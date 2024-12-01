@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
 
+just create-game-folders
+
 RUST_LOG=client=info \
 cargo run \
 --release \
