@@ -836,8 +836,8 @@ invulnerability and the memory of the last mob hit count down), `handle_player_i
 (movement, blocks, blows, eating; a fall hurts here), `boss_system`, `breathe_system`, `burn_system` (lava
 first, then fire), `tick_furnaces_system` (the alembics too), `metabolism_system` (every 80 ticks: regeneration or
 starvation), `trade_system`, `drop_on_death_system`, `pickup_dropped_items_system`, `announce_depths_system`, `home_system` (bedrolls and
-signs), `block_ticks_system` (the one random tick, above), `liquid_flow_system`,
-`weather_system`, `remove_unfit_portals_system`. Every source of damage of a tick, the mobs'
+signs), `block_ticks_system` (the one random tick, above), `liquid_flow_system`, `signal_system` (the
+signal, below), `weather_system`, `remove_unfit_portals_system`. Every source of damage of a tick, the mobs'
 included, comes before `drop_on_death_system`, and the pickups after it.
 
 ### Damage, death and respawn
@@ -1376,6 +1376,62 @@ pattern and colour) are dyed at the crafting grid by dyes of one colour laid in 
 pattern around the banner (`dye_banner`, before the recipes); the client draws them as a picture
 over the cloth (`client/src/world/decor.rs`), and the item framed or the plant potted with the look
 of a dropped item.
+
+### The signal
+
+A machine's power is a number from 0 to 15, held by the blocks themselves: `world/signal.rs`
+(shared) gives each block of the signal a `SignalBlock` (its kind, the block it breaks and sounds
+like, its item) and keeps its state in `BlockData::level` (`signal::state`): the power of a wire or
+of a daylight sensor, a lever on, a button or a plate pressed, a lever or a button on a wall, the
+delay (1 to 4) and the output of a relay, the output of an inverter, the power (low four bits) and
+the mode of a gauge, a ram out, an ejector triggered, the facing up or down of a ram, its head and
+an ejector (their horizontal facing is the `direction`), and the last power a door, a trapdoor or a
+fence gate received (`ON`). So the state is saved with its chunk and reaches the clients as any
+block change; the client only draws it (`voxel.rs`, `of_signal`: `BlockLooks` keeps a look per
+state of each block of the signal, a wire reaches out to what it is linked to, as a fence) and hears
+it (`audio/blocks.rs`, `signal_sound`). A right click on a lever, a button, a sensor, a relay or a
+gauge is simulated by both sides (`use_signal_block`), the ejector opens as a chest of nine slots
+(`OpenContents::Ejector`). The blocks and items of the signal are engine blocks and items, named in
+Rust because their behaviour is; their properties (break times, boxes, drops, light, flags) and their
+recipes are in `data/content/rustcraft/signal.ron`.
+
+The rules: a wire carries the highest power around it, one less than a wire it is linked to (beside
+it, or a block up or down where nothing blocks the way: `linked_wires`), and gives its power to the
+components beside and below it; a source gives 15 (a sensor its level) to its six neighbours and
+charges the whole block it is fixed on, as a relay, an inverter or a gauge charges the block it
+points to; a charged block (`conducts`: whole, solid, not of the signal) passes that charge to its
+neighbours, wires included, and the block a wire lies on passes the wire's power to the components
+around it, not to wires. A relay gives 15 forward while it receives power from behind, after its
+delay; an inverter gives 15 while it receives none; a gauge gives the power behind it (or the
+fullness of the chest, barrel or ejector behind it, `fullness`) if not lower than the highest at its
+sides, or the difference in subtract mode. A lamp lights while powered (`LitSignalLamp`, 15 of
+light, which the light engine takes as any glowing block). A door, a trapdoor or a gate turns when
+the power it receives comes on or goes off, so that a player may still open or shut it. A ram
+receives from every side but its front, and pushes up to `MAX_PUSHED` (12) blocks into the first
+free cell; what has no collision, a door or a block of the signal lying on another breaks, and
+nothing moves past bedrock, obsidian, a block that holds something by its position (a chest, a
+furnace, an ejector, a sign, a frame...) or a ram that is out. A grappling ram pulls the block in
+front of its head back. An ejector throws the first stack of its nine slots: an arrow is shot, a
+bucket of water or lava poured, an empty bucket filled, any other item thrown. `power_at(world,
+pos)` is what any block at a position receives: what the powered rails and the logistics will read.
+
+The server simulates it (`server/src/world/signal.rs`, after the flow of the liquids): a
+`SignalSim` keeps a queue of positions to evaluate and the actions to come by tick. Every block
+changed in the tick (by a player, a fire, a flow) wakes the blocks the signal acts on within two
+steps of it (`notify`), a chest whose contents changed the gauges beside it; a chunk loaded has all
+its blocks of the signal evaluated again (`ChunkMap::take_loaded_chunks`), its pressed buttons
+spring back in time and its sensors are followed, so the state of a world loaded is recomputed
+deterministically. Each tick runs, in order, the plates (pressed by the feet of the players, the
+mobs and the dropped items, let go 10 ticks after), the sensors every second (the daylight, 0 at
+night, 15 at midday, of the cell under the open sky; inverted, 15 minus it), the actions whose tick
+came (a relay's output after its delay of 2 to 8 ticks, a button let go, a ram pushing or drawing
+back, an ejector throwing), then the queue: a wire changes at once and wakes its neighbours, so a
+line of wires settles within the tick. The evaluations and the actions of a tick are capped at
+`MAX_SIGNAL_UPDATES` (4096): the rest waits for the next tick, so that a large machine or a clock
+never freezes the server. Everything runs in a fixed order (a queue, events by tick then order,
+changes sorted), so a machine behaves the same each time. The server then drops the items of what
+broke, throws what the ejectors threw, and lifts the players and the mobs standing where a ram
+pushed a block, which makes lifts.
 
 ### The progress of a player
 

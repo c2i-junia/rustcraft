@@ -267,7 +267,9 @@ fn opened(
         Some(BlockId::CraftingTable) => Some(InventoryAction::OpenCraftingTable(position)),
         Some(BlockId::EngravingTable) => Some(InventoryAction::OpenEngravingTable(position)),
         Some(BlockId::Anvil) => Some(InventoryAction::OpenAnvil(position)),
-        Some(BlockId::Chest | BlockId::Barrel) => Some(InventoryAction::OpenChest(position)),
+        Some(BlockId::Chest | BlockId::Barrel | BlockId::Ejector) => {
+            Some(InventoryAction::OpenChest(position))
+        }
         Some(BlockId::Furnace | BlockId::LitFurnace | BlockId::Alembic) => {
             Some(InventoryAction::OpenFurnace(position))
         }

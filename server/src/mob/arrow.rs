@@ -39,7 +39,7 @@ const SHOOTER_SAFE_TICKS: u32 = 5;
 /// The longest move of an arrow tested at once, in blocks.
 const ARROW_STEP: f32 = 0.1;
 /// How far below the eyes an arrow starts, in blocks, so that it does not hide the view.
-const BELOW_EYES: f32 = 0.12;
+pub(crate) const BELOW_EYES: f32 = 0.12;
 /// How far the middle of an arrow stops before what its point is stuck in, in blocks.
 const STUCK_BACK: f32 = 0.22;
 /// What an arrow keeps of its speed over a tick in a liquid.

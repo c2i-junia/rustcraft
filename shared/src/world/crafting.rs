@@ -895,10 +895,11 @@ mod tests {
         let all: Vec<RecipeView> = recipes().collect();
         // + 3: the glowing crystal, the polished basalt and the paper of kelp; + 5: the lead and
         // the four horse armours; + 79: the furniture; + 2: the alembic and
-        // the glass vials. The recipes of the base game come first, those of the packs after.
+        // the glass vials; + 13: the signal. The recipes of the base game come first, those of
+        // the packs after.
         assert_eq!(
             all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13
         );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
@@ -928,11 +929,13 @@ mod tests {
         };
         assert_eq!(counts(ItemId::WoodenPickaxe), (1, 0));
         // + 28: the banners, the tables, the chairs, the item frame and the painting
-        assert_eq!(counts(ItemId::Stick), (1, 55 + 28));
+        // + 1: the lever
+        assert_eq!(counts(ItemId::Stick), (1, 55 + 28 + 1));
         // the recipes of any planks (the shield and the bowl among them), then the slab, stairs, door, trapdoor and gate of the species, its table and its chair, and the bookshelf of any planks
-        assert_eq!(counts(ItemId::OakPlanks), (1, 14 + 5 + 3));
-        assert_eq!(counts(ItemId::SprucePlanks), (1, 14 + 5 + 3));
-        assert_eq!(counts(ItemId::JunglePlanks), (1, 14 + 5 + 3));
+        // + 2: the wooden button and the ram
+        assert_eq!(counts(ItemId::OakPlanks), (1, 14 + 5 + 3 + 2));
+        assert_eq!(counts(ItemId::SprucePlanks), (1, 14 + 5 + 3 + 2));
+        assert_eq!(counts(ItemId::JunglePlanks), (1, 14 + 5 + 3 + 2));
         let uses = |item| uses_of(item).map(|r| r.index).collect::<Vec<_>>();
         assert_eq!(
             uses(ItemId::OakPlanks)[..14],
@@ -946,11 +949,13 @@ mod tests {
             uses(ItemId::OakPlanks)[14..],
             uses(ItemId::SprucePlanks)[14..]
         );
-        // the tools, the furnace, the alembic, and the slab, stairs and low wall
-        assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3));
-        assert_eq!(counts(ItemId::IronIngot), (1, 23));
-        // the lantern
-        assert_eq!(counts(ItemId::Torch), (2, 1));
+        // the tools, the furnace, the alembic, and the slab, stairs and low wall; the lever, the
+        // ram and the ejector
+        assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3 + 3));
+        // + 1: the ram
+        assert_eq!(counts(ItemId::IronIngot), (1, 23 + 1));
+        // the lantern and the inverter
+        assert_eq!(counts(ItemId::Torch), (2, 1 + 1));
         assert_eq!(counts(ItemId::Bedrock), (0, 0));
         assert!(recipes_for(ItemId::Chest).all(|r| r.output.item_id == ItemId::Chest));
         assert!(uses_of(ItemId::Stick)
@@ -1268,6 +1273,8 @@ mod tests {
                 ItemId::Shield,
                 ItemId::Bowl,
                 ItemId::Bookshelf,
+                ItemId::WoodenButton,
+                ItemId::Ram,
             ]
         );
         for recipe in &with_planks {

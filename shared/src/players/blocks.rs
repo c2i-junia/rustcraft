@@ -12,9 +12,11 @@ use crate::{
         global_block_to_chunk_pos,
         growth::{is_sapling, next_stage},
         liquid::{is_source, Liquid, LAVA, WATER},
-        raycast, BannerPatterns, BlockData, BlockDirection, BlockHitbox, BlockId,
-        BlockTransparency, ChunkMap, Container, DecorKind, FaceDirectionExt, Form, Furnace, ItemId,
-        ItemStack, ItemType, MobKind, PortalColor, RaycastResponse, ServerMob, Tool, ToolKind,
+        raycast,
+        signal::{self, state},
+        BannerPatterns, BlockData, BlockDirection, BlockHitbox, BlockId, BlockTransparency,
+        ChunkMap, Container, DecorKind, FaceDirectionExt, Form, Furnace, ItemId, ItemStack,
+        ItemType, MobKind, PortalColor, RaycastResponse, ServerMob, SignalKind, Tool, ToolKind,
     },
     HALF_BLOCK, MAX_INVENTORY_SLOTS,
 };
@@ -679,17 +681,27 @@ fn use_block(
             dropped.push(ItemStack { nb: left, ..stack });
         }
     };
+    // A door keeps the signal it last received (`signal::state::ON`)
+    let keep_level = |world_map: &mut ChunkMap, pos: IVec3, id: BlockId| {
+        if let Some(&half) = world_map.get_block(pos) {
+            world_map.set_block(pos, BlockData { id, ..half });
+        }
+    };
     if let Some((turned, step)) = block.id.door() {
-        become_block(world_map, pos, turned);
+        keep_level(world_map, pos, turned);
         let other = pos + step;
         let half = world_map.get_block(other).and_then(|half| half.id.door());
         if let Some((other_turned, _)) = half {
-            become_block(world_map, other, other_turned);
+            keep_level(world_map, other, other_turned);
         }
         return true;
     }
     if let Some(turned) = block.id.toggled() {
-        become_block(world_map, pos, turned);
+        keep_level(world_map, pos, turned);
+        return true;
+    }
+    if let Some(used) = use_signal_block(&block) {
+        world_map.set_block(pos, used);
         return true;
     }
     // A canvas shows the next of its size, both halves of one of two blocks
@@ -787,6 +799,35 @@ fn use_block(
     true
 }
 
+/// What a right click makes of a block of the signal: a lever pulled, a button pressed, a sensor
+/// inverted, the next delay of a relay and the other mode of a gauge. `None` for any other.
+fn use_signal_block(block: &BlockData) -> Option<BlockData> {
+    let level = block.level;
+    let (id, level) = match block.id.signal_kind()? {
+        SignalKind::Lever => (block.id, level ^ state::ON),
+        SignalKind::Button { .. } => (block.id, level | state::ON),
+        SignalKind::LightSensor { inverted } => {
+            let other = if inverted {
+                BlockId::LightSensor
+            } else {
+                BlockId::InvertedLightSensor
+            };
+            (other, level)
+        }
+        SignalKind::Relay => {
+            let delay = ((level & state::DELAY) + 1) & state::DELAY;
+            (block.id, (level & !state::DELAY) | delay)
+        }
+        SignalKind::Gauge => (block.id, level ^ state::SUBTRACT),
+        _ => return None,
+    };
+    Some(BlockData {
+        id,
+        level,
+        ..*block
+    })
+}
+
 /// Refuses a right click on a block that it uses, like a chest, unless the player sneaks.
 fn refuse_used_block(
     world_map: &ChunkMap,
@@ -880,6 +921,20 @@ fn place_block(
         },
         _ => return refused(Refusal::NotABlock(item.item_type)),
     };
+    // A block of the signal lies on a whole block, or a lever or a button on its side
+    let signal = block_id.signal_kind();
+    let face = target.face.to_ivec3();
+    let on_wall = signal.is_some_and(SignalKind::goes_on_walls) && face.y == 0;
+    if signal.is_some_and(SignalKind::needs_support) {
+        let holder = if on_wall {
+            target.position
+        } else {
+            position - IVec3::Y
+        };
+        if face == IVec3::NEG_Y || !signal::holds(world_map.get_block(holder)) {
+            return refused(Refusal::NoSoil(block_id));
+        }
+    }
     // A carpet lies on a block
     if block_id.decor_kind() == Some(DecorKind::Carpet)
         && !world_map
@@ -970,7 +1025,30 @@ fn place_block(
             toward
         }
         id if id.decor_kind().is_some_and(DecorKind::faces_placer) => facing(&action.camera),
+        // A lever or a button on a wall is turned toward it
+        _ if on_wall => match BlockDirection::toward(-face) {
+            Some(toward) => toward,
+            None => return refused(Refusal::NotASide),
+        },
+        // A relay, an inverter or a gauge gives its power away from the player
+        _ if signal.is_some_and(SignalKind::is_diode) => signal::opposite(facing(&action.camera)),
+        // A ram or an ejector faces the player, up or down too
+        _ if signal.is_some_and(SignalKind::faces_six_ways) => facing(&action.camera),
         _ => BlockDirection::Front,
+    };
+    let level = if on_wall {
+        state::ON_WALL
+    } else if signal.is_some_and(SignalKind::faces_six_ways) {
+        let look = action.camera.forward();
+        if look.y < -0.7 {
+            state::UP
+        } else if look.y > 0.7 {
+            state::DOWN
+        } else {
+            0
+        }
+    } else {
+        0
     };
     // A canvas of two blocks takes the cell on its right too
     if let Some((right_half, step)) = block_id.other_painting_half(direction) {
@@ -988,7 +1066,13 @@ fn place_block(
     }
 
     player.inventory.remove_item_from_stack(slot, 1);
-    world_map.set_block(position, BlockData::new(block_id, direction));
+    world_map.set_block(
+        position,
+        BlockData {
+            level,
+            ..BlockData::new(block_id, direction)
+        },
+    );
     if block_id.is_container() {
         world_map.insert_container(position, Container::default());
     }

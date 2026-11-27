@@ -617,6 +617,7 @@ mod tests {
             [
                 "stone",
                 "stone_axe",
+                "stone_button",
                 "stone_hoe",
                 "stone_low_wall",
                 "stone_pickaxe",

@@ -37,6 +37,9 @@ pub struct ChunkMap {
     /// while a player has one open: the server lends them here while it simulates the inputs
     /// of their player, a client keeps that of the pack its player has open.
     pub packs: HashMap<crate::world::MobId, Container>,
+    /// The chunks inserted since the last `take_loaded_chunks`, if the map keeps them: the
+    /// server's signal evaluates the blocks of each chunk it loads (`signal::SignalSim`).
+    loaded: Option<Vec<IVec3>>,
 }
 
 /// What blocks of one kind hold, by position, like the contents of the chests, and the
@@ -117,6 +120,9 @@ impl ChunkMap {
 
     /// Adds a chunk, replacing the one already at `chunk_pos`. This is not a block change.
     pub fn insert_chunk(&mut self, chunk_pos: IVec3, chunk: Chunk) {
+        if let Some(loaded) = &mut self.loaded {
+            loaded.push(chunk_pos);
+        }
         self.chunks.insert(chunk_pos, chunk);
     }
 
@@ -279,6 +285,27 @@ impl ChunkMap {
         if self.is_chunk_loaded(global_block_to_chunk_pos(&pos)) {
             self.changed.insert(pos);
         }
+    }
+
+    /// Keeps the chunks inserted from now on, for `take_loaded_chunks`.
+    pub fn keep_loaded_chunks(&mut self) {
+        self.loaded.get_or_insert_with(Vec::new);
+    }
+
+    /// Whether the map keeps the chunks inserted (`keep_loaded_chunks`).
+    pub fn keeps_loaded_chunks(&self) -> bool {
+        self.loaded.is_some()
+    }
+
+    /// The chunks inserted since the last call, in order, if the map keeps them.
+    pub fn take_loaded_chunks(&mut self) -> Vec<IVec3> {
+        self.loaded.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// The positions of the chests whose contents changed since the last
+    /// `take_changed_containers`, in no order, left in the log.
+    pub fn changed_containers(&self) -> impl Iterator<Item = IVec3> + '_ {
+        self.containers.changed.iter().copied()
     }
 
     /// The positions of the blocks changed since the last `take_changed_blocks`, in no order,

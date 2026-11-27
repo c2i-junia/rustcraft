@@ -167,6 +167,7 @@ impl SoundMaterial {
             // as the block they are made of
             _ if block.palette().is_some() => return Self::of(block.palette()?.base),
             shared::new_decor_blocks!() => return Self::of(block.decor()?.base),
+            id if id.signal().is_some() => return Self::of(id.signal()?.base),
             // a block only the content files define
             _ => Self::Stone,
         })
@@ -394,6 +395,12 @@ pub enum Sound {
     PotionShatter,
     /// A glass vial is filled at the water.
     VialFill,
+    /// A lever pulled, a button or a plate pressed: a dry mechanical click.
+    SignalClick,
+    /// A ram puts its head out or draws it back: a heavy thud and a slide of stone.
+    RamMove,
+    /// An ejector throws: a spring's twang and a rattle.
+    EjectorFire,
 }
 
 impl Sound {
@@ -444,7 +451,7 @@ impl Sound {
 
     /// The sounds of the later features (`scripts/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 48] = [
+    pub const FEATURES: [Sound; 51] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -493,6 +500,9 @@ impl Sound {
         Sound::PotionDrink,
         Sound::PotionShatter,
         Sound::VialFill,
+        Sound::SignalClick,
+        Sound::RamMove,
+        Sound::EjectorFire,
     ];
 
     /// The sounds of the weather, played by `audio::weather`.
@@ -623,6 +633,9 @@ impl Sound {
             Sound::PotionDrink => one("alchemy/drink"),
             Sound::PotionShatter => one("alchemy/shatter"),
             Sound::VialFill => one("alchemy/fill"),
+            Sound::SignalClick => one("signal/click"),
+            Sound::RamMove => one("signal/ram"),
+            Sound::EjectorFire => one("signal/ejector"),
             Sound::PortalPass => vec!["sounds/player/pickup.ogg".to_string()],
             Sound::Creature(kind, call) => creature_files(creature_folder(kind), kind, call),
         }

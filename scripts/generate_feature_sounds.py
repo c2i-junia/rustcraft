@@ -9,7 +9,8 @@ a bite and the line drawn in; and the creatures of the seas and the deep caves: 
 Mossback, the Shardling and the Slagcrawler; and the companions: horse armour put on, a lead
 tied, a chest strapped on a donkey and a wolf's bite; and the furniture: a chair sat on, and an item
 put in a frame or turned in it; and the alchemy: an alembic bubbling open, a potion drunk, a splash
-potion shattering and a vial filled.
+potion shattering and a vial filled; and the signal: the click of a lever or a button, a ram
+that pushes or draws back, and an ejector that throws.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -670,6 +671,36 @@ def build_vial_fill(rng):
     return finish(outdoors(rng, gurgle + pour * 0.3), -23)
 
 
+# --- signal -----------------------------------------------------------------
+
+
+def build_signal_click(rng):
+    """A lever pulled or a button pressed: a dry snap of metal on stone and a tiny spring."""
+    d = 0.2
+    snap = modes(rng, d, [(2400, 0.012, 1.0), (3700, 0.008, 0.6), (1300, 0.02, 0.4)], 0.002)
+    knock = thump(rng, d, 320, 180, 0.015) * 0.5
+    return finish(outdoors(rng, snap * 0.6 + knock), -24)
+
+
+def build_ram(rng):
+    """A ram pushing or drawing back: a heavy thud, a slide of stone on stone and a clank."""
+    d = 0.55
+    thud = thump(rng, d, 110, 55, 0.08)
+    slide = band(colored(rng, d, 1), 250, 1800) * curve(d, (0, 0), (0.02, 1), (0.18, 0.5), (0.3, 0))
+    clank = place_at(d, modes(rng, 0.3, [(620, 0.05, 1.0), (1450, 0.03, 0.5)], 0.01), 0.12)
+    return finish(outdoors(rng, thud * 0.8 + slide * 0.4 + clank * 0.35), -20)
+
+
+def build_ejector(rng):
+    """An ejector throwing: the twang of a spring, a rattle of its works and a puff of air."""
+    d = 0.45
+    t = t_axis(d)
+    twang = np.sin(2 * np.pi * (260 + 120 * np.exp(-t / 0.05)) * t) * env(d, 0.002, 0.09)
+    rattle = band(white(rng, d), 1500, 5000) * curve(d, (0, 0), (0.01, 0.8), (0.08, 0.2), (0.15, 0))
+    puff = whoosh(rng, d, 300, 2500, 0.01, 0.06) * 0.3
+    return finish(outdoors(rng, twang * 0.6 + rattle * 0.35 + puff), -22)
+
+
 # --- fishing ----------------------------------------------------------------
 
 
@@ -905,6 +936,9 @@ def main():
     write_ogg("alchemy/drink", build_potion_drink)
     write_ogg("alchemy/shatter", build_potion_shatter)
     write_ogg("alchemy/fill", build_vial_fill)
+    write_ogg("signal/click", build_signal_click)
+    write_ogg("signal/ram", build_ram)
+    write_ogg("signal/ejector", build_ejector)
 
 
 if __name__ == "__main__":

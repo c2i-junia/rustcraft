@@ -7,8 +7,10 @@ use shared::world::blocks::{
     BEDROLL, DOOR, HANGING_LANTERN, LANTERN, OPEN_DOOR, SIGN, SLAB, STAIR_BACK, TRAPDOOR,
 };
 use shared::world::decor::{CARPET, FLOWER_POT, ITEM_FRAME, PAINTING};
+use shared::world::signal::{state, DIODE, SENSOR};
 use shared::world::{
-    BlockData, BlockDirection, BlockHitbox, BlockId, Decor, DecorKind, Form, Palette, VINE_GAP,
+    BlockData, BlockDirection, BlockHitbox, BlockId, Decor, DecorKind, Form, Palette, SignalKind,
+    VINE_GAP,
 };
 
 /// Specifies which position in the voxel this face occupies
@@ -183,6 +185,12 @@ impl VoxelShape {
         // The furniture is drawn as a family of its own, as its kind says (`of_decor`)
         if let Some(decor) = block.id.decor() {
             return Self::of_decor(block.id, decor);
+        }
+        // The signal too, in the state its `level` holds (`of_signal`)
+        if let Some(signal) = block.id.signal() {
+            if let Some(shape) = Self::of_signal(block, signal.kind) {
+                return shape;
+            }
         }
         let look = block.id.look();
         let texture = look.faces[0].as_str();
@@ -366,6 +374,149 @@ impl VoxelShape {
                 Self::boxes(&lantern, &[if hanging { HANGING_LANTERN } else { LANTERN }])
             }
         }
+    }
+
+    /// A block of the signal, in the state its `level` holds (`signal::state`): a wire flat on
+    /// the floor, a lever, a button and a plate, a sensor and the diodes as slabs, the rams and
+    /// the ejector facing their way. `None` for a lamp, a whole block of its own texture.
+    fn of_signal(block: &BlockData, kind: SignalKind) -> Option<VoxelShape> {
+        let own = format!("{:?}", block.id);
+        let level = block.level;
+        let on = level & state::ON != 0;
+        let of = |a: [f32; 3], b: [f32; 3]| Aabb3d {
+            min: (Vec3::from(a) / 16.).to_vec3a(),
+            max: (Vec3::from(b) / 16.).to_vec3a(),
+        };
+        let with = |texture: &str, boxes: &[Aabb3d]| Self::boxes(texture, boxes).faces;
+        let vertical = level & state::VERTICAL;
+        Some(match kind {
+            SignalKind::Wire => {
+                // brighter as it carries more
+                let texture = match (level + 4) / 5 {
+                    0 => "CopperWire".to_string(),
+                    stage => format!("CopperWire{}", stage.min(3)),
+                };
+                let mut parts = vec![of([6., 0., 6.], [10., 1., 10.])];
+                // the arms, toward -Z, +Z, -X and +X, as `arm_side` reads them
+                parts.extend([
+                    of([7., 0., 0.], [9., 1., 6.]),
+                    of([7., 0., 10.], [9., 1., 16.]),
+                    of([0., 0., 7.], [6., 1., 9.]),
+                    of([10., 0., 7.], [16., 1., 9.]),
+                ]);
+                Self::boxes(&texture, &parts)
+            }
+            SignalKind::Lever => {
+                let wall = level & state::ON_WALL != 0;
+                let (base, handle) = match (wall, on) {
+                    (false, false) => (of([5., 0., 4.], [11., 2., 12.]), of([7., 2., 4.], [9., 10., 6.])),
+                    (false, true) => (of([5., 0., 4.], [11., 2., 12.]), of([7., 2., 10.], [9., 10., 12.])),
+                    (true, false) => (of([5., 4., 0.], [11., 12., 2.]), of([7., 4., 2.], [9., 6., 10.])),
+                    (true, true) => (of([5., 4., 0.], [11., 12., 2.]), of([7., 10., 2.], [9., 12., 10.])),
+                };
+                let mut faces = with("Cobblestone", &[base]);
+                faces.extend(with("Lever", &[handle]));
+                VoxelShape { faces }
+            }
+            SignalKind::Button { wooden } => {
+                let depth = if on { 1. } else { 2. };
+                let button = if level & state::ON_WALL != 0 {
+                    of([5., 6., 0.], [11., 10., depth])
+                } else {
+                    of([5., 0., 6.], [11., depth, 10.])
+                };
+                Self::boxes(if wooden { "OakPlanks" } else { "Stone" }, &[button])
+            }
+            SignalKind::PressurePlate => {
+                let height = if on { 0.5 } else { 1. };
+                Self::boxes("Stone", &[of([1., 0., 1.], [15., height, 15.])])
+            }
+            SignalKind::LightSensor { .. } => {
+                let mut shape = Self::boxes("LightSensorSide", &[SENSOR]);
+                shape.faces[TOP].texture = own;
+                shape
+            }
+            SignalKind::Relay | SignalKind::Inverter | SignalKind::Gauge => {
+                let lit = match kind {
+                    SignalKind::Gauge => level & state::GAUGE_POWER != 0,
+                    _ => level & state::OUTPUT != 0,
+                };
+                let mut shape = Self::boxes("Stone", &[DIODE]);
+                shape.faces[TOP].texture = if lit { own + "On" } else { own };
+                let pins = match kind {
+                    SignalKind::Relay => {
+                        let z = 6. + 2. * f32::from(level & state::DELAY);
+                        vec![of([7., 2., 2.], [9., 5., 4.]), of([7., 2., z], [9., 5., z + 2.])]
+                    }
+                    SignalKind::Inverter => vec![of([7., 2., 7.], [9., 6., 9.])],
+                    _ => {
+                        let high = if level & state::SUBTRACT != 0 { 6. } else { 4. };
+                        vec![of([7., 2., 2.], [9., high, 4.])]
+                    }
+                };
+                shape.faces.extend(with("CopperBlock", &pins));
+                shape
+            }
+            SignalKind::Lamp { .. } => return None,
+            SignalKind::Ram { grappling } => {
+                let mut shape = Self::full_cube(block);
+                let front = if level & state::EXTENDED != 0 {
+                    "RamInner".to_string()
+                } else if grappling {
+                    "GrapplingRam".to_string()
+                } else {
+                    "Ram".to_string()
+                };
+                // top, bottom, front, back, left, right
+                let textures: [&str; 6] = match vertical {
+                    state::UP => [&front, "RamBack", "RamSide", "RamSide", "RamSide", "RamSide"],
+                    state::DOWN => ["RamBack", &front, "RamSide", "RamSide", "RamSide", "RamSide"],
+                    _ => ["RamSide", "RamSide", &front, "RamBack", "RamSide", "RamSide"],
+                };
+                for (face, texture) in shape.faces.iter_mut().zip(textures) {
+                    face.texture = texture.into();
+                }
+                // the head of the side texture toward the front
+                for (index, face) in shape.faces.iter_mut().enumerate() {
+                    let turn: Option<fn([f32; 2]) -> [f32; 2]> = match (vertical, index) {
+                        (state::DOWN, 2..) => Some(|[u, v]| [u, 1. - v]),
+                        (state::UP | state::DOWN, _) => None,
+                        (_, TOP) => Some(|[u, v]| [1. - u, 1. - v]),
+                        (_, 4) => Some(|[u, v]| [1. - v, u]),
+                        (_, 5) => Some(|[u, v]| [v, 1. - u]),
+                        _ => None,
+                    };
+                    if let Some(turn) = turn {
+                        face.uvs.iter_mut().for_each(|uv| *uv = turn(*uv));
+                    }
+                }
+                shape
+            }
+            SignalKind::RamHead { grappling } => {
+                let front = if grappling { "GrapplingRam" } else { "Ram" };
+                let (plate, rod, face) = match vertical {
+                    state::UP => (of([0., 12., 0.], [16., 16., 16.]), of([6., 0., 6.], [10., 12., 10.]), TOP),
+                    state::DOWN => (of([0., 0., 0.], [16., 4., 16.]), of([6., 4., 6.], [10., 16., 10.]), BOTTOM),
+                    _ => (of([0., 0., 0.], [16., 16., 4.]), of([6., 6., 4.], [10., 10., 16.]), 2),
+                };
+                let mut faces = with("RamSide", &[plate]);
+                faces[face].texture = front.into();
+                faces.extend(with("RamSide", &[rod]));
+                VoxelShape { faces }
+            }
+            SignalKind::Ejector => {
+                let mut shape = Self::full_cube(block);
+                let textures: [&str; 6] = match vertical {
+                    state::UP => ["EjectorVertical", "FurnaceTop", "FurnaceSide", "FurnaceSide", "FurnaceSide", "FurnaceSide"],
+                    state::DOWN => ["FurnaceTop", "EjectorVertical", "FurnaceSide", "FurnaceSide", "FurnaceSide", "FurnaceSide"],
+                    _ => ["FurnaceTop", "FurnaceTop", "Ejector", "FurnaceSide", "FurnaceSide", "FurnaceSide"],
+                };
+                for (face, texture) in shape.faces.iter_mut().zip(textures) {
+                    face.texture = texture.into();
+                }
+                shape
+            }
+        })
     }
 
     /// Brings each top corner of the shape down to its height above the bottom, in blocks: the
@@ -638,6 +789,7 @@ impl VoxelShape {
     pub fn arm_side(id: BlockId, face_index: usize) -> Option<IVec3> {
         let per_side = match (id, id.form()) {
             (BlockId::Fence, _) => 12,
+            (BlockId::CopperWire, _) => 6,
             (_, Some(Form::Pane | Form::LowWall)) => 6,
             _ => return None,
         };
@@ -987,6 +1139,29 @@ mod tests {
             .flat_map(|f| f.vertices.iter())
             .filter(|v| v[1] > 0.6);
         assert!(back.clone().count() > 0 && back.clone().all(|v| v[2] >= 0.74));
+    }
+
+    #[test]
+    fn every_face_of_the_signal_in_every_state_and_every_icon_of_it_has_its_texture() {
+        let textures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
+        for id in BlockId::ENGINE.into_iter().filter(|id| id.signal().is_some()) {
+            for level in 0..32 {
+                let block = BlockData {
+                    level,
+                    ..BlockData::new(id, BlockDirection::Front)
+                };
+                for face in VoxelShape::create_from_block(&block).faces {
+                    let path = textures.join(format!("blocks/{}.png", face.texture));
+                    assert!(path.is_file(), "{id:?} {level}: {}", path.display());
+                }
+            }
+            let Some(item) = id.signal().unwrap().item else {
+                continue;
+            };
+            let icon = |folder: &str| textures.join(format!("{folder}/{item:?}.png")).is_file();
+            assert!(icon("items") || icon("blocks"), "{item:?}");
+        }
     }
 
     /// An item with no texture of its own shows its block texture untinted, as the oak leaves

@@ -68,6 +68,11 @@ impl DroppedItems {
         ids.iter().map(|id| self.items[id].clone()).collect()
     }
 
+    /// Where each item lies: the centre of its box.
+    pub fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.items.values().map(|item| item.position)
+    }
+
     pub fn spawn(&mut self, item: DroppedItem) -> DroppedItemId {
         let id = self.next_id;
         self.next_id += 1;

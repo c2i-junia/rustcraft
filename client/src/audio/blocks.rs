@@ -28,6 +28,9 @@ fn block_sound(
 ) -> Option<Sound> {
     // The flow never makes nor takes a source: one that comes or goes amid water or air is a
     // bucket's
+    if let Some(sound) = signal_sound(before, after) {
+        return sound;
+    }
     let water_or_air = |block: Option<BlockData>| block.is_none_or(|b| b.id == BlockId::Water);
     let source = |block: Option<BlockData>| block.is_some_and(|b| is_source(&b));
     if water_or_air(before) && water_or_air(after) && source(before) != source(after) {
@@ -48,6 +51,54 @@ fn block_sound(
         _ => return None,
     };
     SoundMaterial::of(block).map(sound)
+}
+
+/// The sound of a block of the signal changing its state, `Some(None)` for a change that is
+/// heard as nothing: a wire, a lamp or a diode changing, the head of a ram coming or going.
+fn signal_sound(before: Option<BlockData>, after: Option<BlockData>) -> Option<Option<Sound>> {
+    use shared::world::{signal::state, SignalKind};
+    let kind = |block: Option<BlockData>| block.and_then(|b| b.id.signal_kind());
+    let (was, now) = (kind(before), kind(after));
+    if matches!(was, Some(SignalKind::RamHead { .. }))
+        || matches!(now, Some(SignalKind::RamHead { .. }))
+    {
+        return Some(None);
+    }
+    let (Some(before), Some(after)) = (before, after) else {
+        return None;
+    };
+    let (Some(was), Some(now)) = (was, now) else {
+        return None;
+    };
+    // placed in place of another, or broken: as any block
+    if before.breaking_progress != after.breaking_progress {
+        return None;
+    }
+    let flipped = |bit: u8| (before.level ^ after.level) & bit != 0;
+    Some(match now {
+        SignalKind::Lever | SignalKind::Button { .. } | SignalKind::PressurePlate
+            if flipped(state::ON) =>
+        {
+            Some(Sound::SignalClick)
+        }
+        SignalKind::Ram { .. } if flipped(state::EXTENDED) => Some(Sound::RamMove),
+        SignalKind::Ejector if after.level & state::TRIGGERED != 0 && flipped(state::TRIGGERED) => {
+            Some(Sound::EjectorFire)
+        }
+        // a sensor inverted, a relay's delay, a gauge's mode: a click too
+        SignalKind::LightSensor { .. } if was != now => Some(Sound::SignalClick),
+        SignalKind::Relay if flipped(state::DELAY) => Some(Sound::SignalClick),
+        SignalKind::Gauge if flipped(state::SUBTRACT) => Some(Sound::SignalClick),
+        _ if was == now
+            || matches!(
+                (was, now),
+                (SignalKind::Lamp { .. }, SignalKind::Lamp { .. })
+            ) =>
+        {
+            None
+        }
+        _ => return None,
+    })
 }
 
 pub fn block_sounds(

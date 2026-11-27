@@ -621,7 +621,21 @@ SplashPoisonPotion,
 SplashSlownessPotion,
 SplashWeaknessPotion,
 /// The fang of a Gnawer, which distils into strength.
-GnawerFang,}
+GnawerFang,
+// The signal: see `signal`
+CopperWire,
+Lever,
+WoodenButton,
+StoneButton,
+PressurePlate,
+LightSensor,
+Relay,
+Inverter,
+Gauge,
+SignalLamp,
+Ram,
+GrapplingRam,
+Ejector,}
 
 impl ItemId {
     /// The number of the item, where the table of the content holds its properties.

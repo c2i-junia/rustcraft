@@ -296,6 +296,22 @@ blocks/Geodestone, blocks/Glowcrystal, blocks/Moss, items/CrystalShard, items/Tr
 `scripts/generate_spawn_eggs.py` the eggs of the Glintfin, the Shoalback, the Mossback, the
 Shardling and the Slagcrawler.
 
+## Added after the audit, the signal
+
+From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), as they are (the first frame of the
+animated ones): blocks/SignalLamp (`block/redstone_lamp`), blocks/LitSignalLamp
+(`block/redstone_lamp_on`), blocks/Ram (`block/piston_top`), blocks/GrapplingRam
+(`block/piston_top_sticky`), blocks/RamSide (`block/piston_side`), blocks/RamBack
+(`block/piston_bottom`), blocks/RamInner (`block/piston_inner`), blocks/Ejector
+(`block/dispenser_front`), blocks/EjectorVertical (`block/dispenser_front_vertical`), blocks/Lever
+(`block/lever`), blocks/LightSensor (`block/daylight_detector_top`), blocks/InvertedLightSensor
+(`block/daylight_detector_inverted_top`), blocks/LightSensorSide (`block/daylight_detector_side`).
+
+Drawn by `scripts/generate_signal.py` (MIT), from textures of the game: blocks/CopperWire,
+CopperWire1, CopperWire2, CopperWire3 (the copper of `CopperBlock`, brighter with the power),
+blocks/Relay, RelayOn, Inverter, InverterOn, Gauge, GaugeOn (our stone with copper traces), and
+items/CopperWire, WoodenButton, StoneButton, PressurePlate.
+
 ## Added after the audit, the furniture
 
 From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), as they are: blocks/Bookshelf

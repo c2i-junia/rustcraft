@@ -1,0 +1,56 @@
+// The signal: copper wire, its sources, its components and what it moves. Their behaviour is
+// the engine's (`shared/src/world/signal.rs`), which also draws each of them in its state: the
+// faces below are those of their icons and of a block the engine does not draw.
+(
+    blocks: {
+        "copper_wire": (look: Decoration, break: 2, collision: None, outline: Aabb((min: (0, 0, 0), max: (1, 0.0625, 1)))),
+        "lever": (look: Decoration, break: 4, collision: None, outline: Aabb((min: (0.25, 0, 0.1875), max: (0.75, 0.625, 0.8125))), usable: true),
+        "wooden_button": (look: Decoration, break: 4, collision: None, outline: Aabb((min: (0.3125, 0, 0.375), max: (0.6875, 0.125, 0.625))), usable: true, faces: (all: "OakPlanks")),
+        "stone_button": (look: Decoration, break: 4, collision: None, outline: Aabb((min: (0.3125, 0, 0.375), max: (0.6875, 0.125, 0.625))), usable: true, faces: (all: "Stone")),
+        "pressure_plate": (look: Decoration, break: 8, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: None, outline: Aabb((min: (0.0625, 0, 0.0625), max: (0.9375, 0.0625, 0.9375))), faces: (all: "Stone")),
+        "light_sensor": (look: Decoration, break: 8, collision: Aabb((min: (0, 0, 0), max: (1, 0.375, 1))), usable: true, faces: (all: "LightSensorSide", top: "LightSensor")),
+        "inverted_light_sensor": (like: "light_sensor", drops: [(1, "light_sensor", 1)], faces: (all: "LightSensorSide", top: "InvertedLightSensor")),
+        "relay": (look: Decoration, break: 2, collision: Aabb((min: (0, 0, 0), max: (1, 0.125, 1))), usable: true, faces: (all: "Stone", top: "Relay")),
+        "inverter": (look: Decoration, break: 2, collision: Aabb((min: (0, 0, 0), max: (1, 0.125, 1))), faces: (all: "Stone", top: "Inverter")),
+        "gauge": (look: Decoration, break: 2, collision: Aabb((min: (0, 0, 0), max: (1, 0.125, 1))), usable: true, faces: (all: "Stone", top: "Gauge")),
+        "signal_lamp": (break: 6),
+        "lit_signal_lamp": (break: 6, light: 15, drops: [(1, "signal_lamp", 1)]),
+        "ram": (break: 12, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), faces: (all: "RamSide", front: "Ram", back: "RamBack")),
+        "grappling_ram": (like: "ram", drops: [(1, "grappling_ram", 1)], faces: (all: "RamSide", front: "GrapplingRam", back: "RamBack")),
+        // The head a ram pushes out: its ram drops the item
+        "ram_head": (look: Decoration, break: 12, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), drops: [], faces: (all: "RamSide", front: "Ram")),
+        "grappling_ram_head": (like: "ram_head", faces: (all: "RamSide", front: "GrapplingRam")),
+        "ejector": (break: 12, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, container: true, faces: (all: "FurnaceSide", top: "FurnaceTop", bottom: "FurnaceTop", front: "Ejector")),
+    },
+    items: {
+        "copper_wire": (category: Stations),
+        "lever": (category: Stations),
+        "wooden_button": (category: Stations),
+        "stone_button": (category: Stations),
+        "pressure_plate": (category: Stations),
+        "light_sensor": (category: Stations),
+        "relay": (category: Stations),
+        "inverter": (category: Stations),
+        "gauge": (category: Stations),
+        "signal_lamp": (category: Stations),
+        "ram": (category: Stations),
+        "grappling_ram": (category: Stations),
+        "ejector": (category: Stations),
+    },
+    recipes: [
+        (out: "copper_wire", count: 6, pattern: ["C"], key: {'C': "copper_ingot"}),
+        (out: "lever", pattern: ["S", "C"], key: {'S': "stick", 'C': "#cobble"}),
+        (out: "wooden_button", pattern: ["P"], key: {'P': "#planks"}),
+        (out: "stone_button", pattern: ["S"], key: {'S': "stone"}),
+        (out: "pressure_plate", pattern: ["SS"], key: {'S': "stone"}),
+        (out: "light_sensor", pattern: ["GGG", "XWX", "LLL"], key: {'G': "glass", 'X': "crystal_shard", 'W': "copper_wire", 'L': "stone_slab"}),
+        (out: "relay", pattern: ["WCW", "SSS"], key: {'W': "copper_wire", 'C': "copper_ingot", 'S': "stone"}),
+        (out: "inverter", pattern: ["WTW", "SSS"], key: {'W': "copper_wire", 'T': "torch", 'S': "stone"}),
+        (out: "gauge", pattern: [" W ", "WXW", "SSS"], key: {'W': "copper_wire", 'X': "crystal_shard", 'S': "stone"}),
+        (out: "signal_lamp", pattern: [" W ", "WGW", " W "], key: {'W': "copper_wire", 'G': "glowcrystal"}),
+        // cobblestone itself: a grid of planks of any species and of one tag only checks out
+        (out: "ram", pattern: ["PPP", "CIC", "CWC"], key: {'P': "#planks", 'C': "cobblestone", 'I': "iron_ingot", 'W': "copper_wire"}),
+        (out: "grappling_ram", pattern: ["R", "M"], key: {'R': "rope", 'M': "ram"}),
+        (out: "ejector", pattern: ["CCC", "CBC", "CWC"], key: {'C': "#cobble", 'B': "bow", 'W': "copper_wire"}),
+    ],
+)

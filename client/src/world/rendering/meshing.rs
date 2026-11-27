@@ -634,6 +634,8 @@ impl BlockLook {
 pub(crate) struct BlockLooks {
     /// By `BlockId::index`.
     looks: Vec<BlockLook>,
+    /// The looks of the blocks of the signal in each state (`BlockData::level`) but the first.
+    states: HashMap<(BlockId, u8), BlockLook>,
     /// The block texture of the cracks of each breaking stage, `None` where the pack lacks it.
     cracks: [Option<u32>; MAX_BREAKING_LEVEL as usize + 1],
 }
@@ -646,7 +648,24 @@ impl BlockLooks {
             .collect();
         let cracks =
             std::array::from_fn(|stage| tiles.get(&format!("DestroyStage{stage}")).copied());
-        Self { looks, cracks }
+        // a gauge's mode is its fifth bit, the highest any of them uses
+        let states = BlockId::ENGINE
+            .into_iter()
+            .filter(|id| id.signal().is_some())
+            .flat_map(|id| (1..32).map(move |level| (id, level)))
+            .map(|(id, level)| {
+                let block = BlockData {
+                    level,
+                    ..BlockData::new(id, BlockDirection::Front)
+                };
+                ((id, level), BlockLook::new(&block, tiles))
+            })
+            .collect();
+        Self {
+            looks,
+            states,
+            cracks,
+        }
     }
 
     /// The look of `id`, or that of `BlockId::Debug` for a block these looks were not made with:
@@ -655,6 +674,16 @@ impl BlockLooks {
         self.looks
             .get(id.index())
             .unwrap_or(&self.looks[BlockId::Debug.index()])
+    }
+
+    /// The look of `block`, in its state for a block of the signal.
+    fn of(&self, block: &BlockData) -> &BlockLook {
+        if block.level != 0 && block.id.signal().is_some() {
+            if let Some(look) = self.states.get(&(block.id, block.level)) {
+                return look;
+            }
+        }
+        self.get(block.id)
     }
 
     /// The shape of `id`, with the names of the textures of its faces.
@@ -1371,7 +1400,7 @@ fn chunk_faces<O: FaceObserver>(
             .then(|| looks.cracks[block.get_breaking_level() as usize])
             .flatten();
 
-        let look = looks.get(block.id);
+        let look = looks.of(block);
         // The water around a plant of the sea is under more water: whole
         let corners = (visibility == BlockTransparency::Liquid && !block.id.is_submerged())
             .then(|| corner_heights(world_map, to_global_pos(chunk_pos, &local_block_pos)))
@@ -1407,8 +1436,13 @@ fn chunk_faces<O: FaceObserver>(
             let mesh_creator = if blended { &mut liquid } else { &mut solid };
             // An arm of a fence only reaches to what it connects to
             if let Some(step) = VoxelShape::arm_side(block.id, face_index) {
-                let next = world_map.get_block(block_pos + step);
-                if !next.is_some_and(|next| block.id.connects_to(next.id)) {
+                let reaches = if block.id == BlockId::CopperWire {
+                    shared::world::signal::wire_reaches(world_map, block_pos, step)
+                } else {
+                    let next = world_map.get_block(block_pos + step);
+                    next.is_some_and(|next| block.id.connects_to(next.id))
+                };
+                if !reaches {
                     continue;
                 }
             }

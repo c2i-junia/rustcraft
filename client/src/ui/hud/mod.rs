@@ -173,7 +173,7 @@ pub fn hud_plugin(app: &mut App) {
                     shift_drag_inventory_cells_system,
                     wheel_inventory_cells_system,
                     display_inventory_system,
-                    display_crafting_system,
+                    (display_crafting_system, display_ejector_slots_system).chain(),
                     show_armour_outlines,
                     clear_grid_ghost,
                     show_grid_ghost,

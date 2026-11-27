@@ -491,6 +491,33 @@ engine_blocks! {
     /// A torch held on the side of a block: its direction names the side of its cell the block
     /// holding it lies on, as a vine's. `Torch` is the one standing on the block below.
     WallTorch,
+    // The signal: see `signal`
+    /// A wire of copper laid on a block: it carries a signal from 0 to 15, its `level`, which
+    /// loses one at each block.
+    CopperWire,
+    /// The sources: a lever, the buttons of wood and of stone, a plate pressed by what stands on
+    /// it, and the sensors of the daylight, plain and inverted.
+    Lever,
+    WoodenButton,
+    StoneButton,
+    PressurePlate,
+    LightSensor,
+    InvertedLightSensor,
+    /// The components: a relay, an inverter and a gauge, which a signal goes through in one way.
+    Relay,
+    Inverter,
+    Gauge,
+    /// A lamp that the signal lights.
+    SignalLamp,
+    LitSignalLamp,
+    /// A ram, plain or grappling, pushes up to 12 blocks with its head; the grappling one pulls
+    /// one back.
+    Ram,
+    GrapplingRam,
+    RamHead,
+    GrapplingRamHead,
+    /// Throws out what it holds, an item at each signal.
+    Ejector,
 }
 
 impl BlockId {
@@ -769,7 +796,22 @@ impl BlockData {
     /// block, as it is drawn: for a vine, a slab around its plate, on the side of the block
     /// holding it.
     pub fn get_ray_hitbox(&self) -> BlockHitbox {
+        if let Some(wall) = self.wall_box() {
+            return self.turned(BlockHitbox::Aabb(wall));
+        }
         self.turned(self.id.get_ray_hitbox())
+    }
+
+    /// The box of a lever or a button fixed on a wall, turned to the front.
+    fn wall_box(&self) -> Option<Aabb3d> {
+        if self.level & super::signal::state::ON_WALL == 0 {
+            return None;
+        }
+        match self.id.signal_kind()? {
+            super::SignalKind::Lever => Some(super::signal::WALL_LEVER),
+            super::SignalKind::Button { .. } => Some(super::signal::WALL_BUTTON),
+            _ => None,
+        }
     }
 
     /// The collision box, as `BlockId::get_hitbox`, but turned to the direction of the block:
@@ -1044,7 +1086,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 400] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 417] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 3] = [BlockId::Bedrock, BlockId::Water, BlockId::Lava];

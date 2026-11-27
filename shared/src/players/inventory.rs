@@ -19,6 +19,7 @@ use crate::{
         copies_a_map, fuel_ticks, grid_slot, lacking_cells, match_recipe, plan_fill, recipes,
         smelting_result, BlockId, ChunkMap, Container, CraftingGrid, Enchantment, FillPlan,
         ForgeRefusal, Furnace, ItemId, ItemName, ItemStack, ItemType, RecipeView, CHEST_SLOTS,
+        signal::EJECTOR_SLOTS,
         CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
     },
     HALF_BLOCK, HOTBAR_SLOTS, MAX_INVENTORY_ACTIONS_PER_INPUT, MAX_INVENTORY_SLOTS,
@@ -247,7 +248,7 @@ fn block_in_reach(world_map: &ChunkMap, position: Vec3, pos: IVec3, id: BlockId)
 
 /// Whether `pos` holds a chest or a barrel `in_reach`.
 fn container_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bool {
-    in_reach(pos, BlockId::Chest) || in_reach(pos, BlockId::Barrel)
+    in_reach(pos, BlockId::Chest) || in_reach(pos, BlockId::Barrel) || in_reach(pos, BlockId::Ejector)
 }
 
 /// Whether `pos` holds a furnace, lit or out, or an alembic, `in_reach`: both open alike.
@@ -257,9 +258,22 @@ fn furnace_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bo
         || in_reach(pos, BlockId::Alembic)
 }
 
+impl<'a> OpenContents<'a> {
+    /// The contents of the container of the block `id`: an ejector's, or a chest's.
+    pub fn of_container(id: Option<BlockId>, contents: &'a mut Container) -> Self {
+        if id == Some(BlockId::Ejector) {
+            Self::Ejector(contents)
+        } else {
+            Self::Chest(contents)
+        }
+    }
+}
+
 /// What the block a player has open holds, lent to its inventory while an action applies.
 pub enum OpenContents<'a> {
     Chest(&'a mut Container),
+    /// The container of an ejector, of which only the first `EJECTOR_SLOTS` are used.
+    Ejector(&'a mut Container),
     Furnace(&'a mut Furnace),
     /// The `Furnace` of an alembic: its output is the vial, which takes what goes in a vial.
     Alembic(&'a mut Furnace),
@@ -280,9 +294,15 @@ impl<'a> OpenContents<'a> {
 #[derive(Clone, Copy, PartialEq)]
 enum Lent {
     Nothing,
-    Chest,
+    /// A chest of this many slots, the first ones: an ejector has nine.
+    Chest(u32),
     Furnace,
     Alembic,
+}
+
+/// The slots of an open chest of `slots` slots.
+fn lent_chest(slots: u32) -> Range<u32> {
+    CHEST_SLOT_START..CHEST_SLOT_START + slots
 }
 
 /// What one inventory action of an input did: the client's feedback.
@@ -389,7 +409,10 @@ pub fn simulate_inventory_actions(
         };
         let output_before = output(&furnace);
         let contents = match (&mut chest, &mut furnace, &mut pack) {
-            (Some((_, contents)), _, _) => Some(OpenContents::Chest(contents)),
+            (Some((pos, contents)), _, _) => Some(OpenContents::of_container(
+                world_map.get_block(*pos).map(|block| block.id),
+                contents,
+            )),
             (None, Some((pos, furnace)), _) => Some(OpenContents::of_furnace(
                 world_map.get_block(*pos).map(|block| block.id),
                 furnace,
@@ -569,7 +592,14 @@ fn with_lent<T>(
         Some(OpenContents::Chest(chest)) if inventory.has_chest_open() => {
             let stacks: Vec<_> = chest.slots.iter_mut().collect();
             lend(inventory, stacks, chest_slots(), |inventory| {
-                apply(inventory, Lent::Chest)
+                apply(inventory, Lent::Chest(CHEST_SLOTS))
+            })
+        }
+        Some(OpenContents::Ejector(chest)) if inventory.has_chest_open() => {
+            let slots = EJECTOR_SLOTS as u32;
+            let stacks: Vec<_> = chest.slots.iter_mut().take(EJECTOR_SLOTS).collect();
+            lend(inventory, stacks, lent_chest(slots), |inventory| {
+                apply(inventory, Lent::Chest(slots))
             })
         }
         Some(OpenContents::Furnace(furnace)) if inventory.open_furnace.is_some() => {
@@ -991,7 +1021,7 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
         None
     } else {
         match lent {
-            Lent::Chest => Some(chest_slots()),
+            Lent::Chest(slots) => Some(lent_chest(slots)),
             Lent::Furnace if smelting_result(stack.item_id).is_some() => {
                 Some(FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT)
             }
@@ -1081,7 +1111,7 @@ fn collect_all(
         return Err(InventoryRefusal::CursorFull);
     }
     let chest = match lent {
-        Lent::Chest => chest_slots(),
+        Lent::Chest(slots) => lent_chest(slots),
         _ => 0..0,
     };
     let mut sources: Vec<(u32, u32)> = (0..MAX_INVENTORY_SLOTS)
@@ -1345,7 +1375,7 @@ fn take_one_from_each_cell(inventory: &mut Inventory) {
 fn is_lent(slot: u32, lent: Lent) -> bool {
     match lent {
         Lent::Nothing => false,
-        Lent::Chest => chest_slots().contains(&slot),
+        Lent::Chest(slots) => lent_chest(slots).contains(&slot),
         Lent::Furnace | Lent::Alembic => furnace_slots().contains(&slot),
     }
 }

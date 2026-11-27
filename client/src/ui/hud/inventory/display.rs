@@ -450,6 +450,29 @@ pub fn display_inventory_system(
     }
 }
 
+/// Shows only the first nine slots of the chest grid while an ejector is open: it has no more.
+pub fn display_ejector_slots_system(
+    inventory: Res<Inventory>,
+    world_map: Res<ClientWorldMap>,
+    mut cells: Query<(&InventoryCell, &mut Node)>,
+) {
+    let ejector = inventory.open_pack.is_none()
+        && inventory
+            .open_chest
+            .and_then(|pos| world_map.blocks.get_block(pos))
+            .is_some_and(|block| block.id == shared::world::BlockId::Ejector);
+    let last = CHEST_SLOT_START + shared::world::signal::EJECTOR_SLOTS as u32;
+    for (cell, mut node) in &mut cells {
+        if !chest_slots().contains(&cell.id) || cell.id < last {
+            continue;
+        }
+        let display = if ejector { Display::None } else { Display::Flex };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
 /// What the cell of `slot` shows: a slot of the open chest or furnace shows what it holds, once
 /// the server sent it.
 pub(crate) fn stack_in(
