@@ -294,7 +294,7 @@ pub(super) fn chat_message(
     world_map: &mut ServerWorldMap,
     time: &mut ServerTime,
     weather: &mut ServerWeather,
-    mods: &Mods,
+    mods: &mut Mods,
     (seed, generation, locator): (WorldSeed, &WorldGeneration, &Locator),
     access: Access,
     content_files: Option<&mut ContentFiles>,
@@ -397,7 +397,9 @@ pub(super) fn chat_message(
                 },
                 &mut overflow,
             ),
-            Err(error) => mods.run_command(line, &author, world_map).unwrap_or(error),
+            Err(error) => mods
+                .run_command(line, client_id, world_map)
+                .unwrap_or(error),
         };
         if let Some(player) = world_map.players.get(&client_id) {
             for stack in overflow {

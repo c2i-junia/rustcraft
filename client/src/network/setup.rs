@@ -53,6 +53,10 @@ use super::cleanup::{close_session_on_app_exit, join_local_server, ExitSent};
 use super::leave::STOP_TIMEOUT;
 use super::SendGameMessageExtension;
 
+/// The folder of a test's game folder whose packs its solo server runs the mods of; the game
+/// itself runs those of its assets.
+pub const TEST_PACKS_FOLDER: &str = "packs";
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum TargetServerState {
     Initial,
@@ -349,6 +353,18 @@ pub fn launch_local_server_system(
                 shared::ContentSource::Initial
             } else {
                 shared::ContentSource::WatchedFiles
+            },
+            // the tests build no mod, but those that put a pack in `packs/` of their game folder
+            // (`e2e::seed::GameFolder::with_probe`)
+            mods: if cfg!(test) {
+                let packs = paths.game_folder_path.join(TEST_PACKS_FOLDER);
+                if packs.is_dir() {
+                    shared::ModSource::Folder(packs)
+                } else {
+                    shared::ModSource::Off
+                }
+            } else {
+                shared::ModSource::Packs
             },
         };
         let result = server::init(socket, config, paths);

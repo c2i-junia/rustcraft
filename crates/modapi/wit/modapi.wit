@@ -56,7 +56,8 @@ interface %world {
   now: func() -> u64;
   /// The block at `pos`; air where the world is not loaded.
   get-block: func(pos: block-pos) -> block-id;
-  /// Puts `block` at `pos`; false where the world is not loaded.
+  /// Puts `block` at `pos`; false where the world is not loaded, or for a number that is no
+  /// block.
   set-block: func(pos: block-pos, block: block-id) -> bool;
 }
 
@@ -66,7 +67,8 @@ interface players {
 
   /// The name of `player`, if they are connected.
   name: func(player: player-id) -> option<string>;
-  /// The position of `player`, if they are connected.
+  /// The position of `player`, if they are connected: the centre of their body, the engine's
+  /// position of a player; its floor is the block the player is in.
   position: func(player: player-id) -> option<vec3>;
   /// Writes `message` in the chat of `player`.
   tell: func(player: player-id, message: string);

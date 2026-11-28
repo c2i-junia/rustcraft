@@ -76,6 +76,21 @@ pub struct GameServerConfig {
     /// Whether the server reads the content files of its assets, or keeps the content of its
     /// process.
     pub content: ContentSource,
+    /// Whether the server runs the mods of the packs.
+    pub mods: ModSource,
+}
+
+/// Where a server takes the mods it runs from: the components (`gameplay.wasm`) of the packs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ModSource {
+    /// No mod runs: the tests, which do not build the mods.
+    #[default]
+    Off,
+    /// The packs beside the content files of the base game, in `<assets>/content/`.
+    Packs,
+    /// The packs of this folder: for the tests that run a mod on a game whose assets they
+    /// cannot add a pack to.
+    Folder(std::path::PathBuf),
 }
 
 /// Where a server takes the properties of its blocks and items from. The content is shared by

@@ -18,7 +18,9 @@ notify = "8"
 clap = { version = "4.5.19", features = ["derive"] }
 ulid = "1.1.4"
 ctrlc = { version = "3.4", features = ["termination"] }
-mlua = { version = "0.12", features = ["luau", "send"] }
+# The mods of the packs: wasm components, compiled by Cranelift (`src/mods/`)
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 rustcraft-protocol = { path = "../crates/protocol" }
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 uuid = { version = "1", default-features = false, features = ["serde"] }

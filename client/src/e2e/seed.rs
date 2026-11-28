@@ -14,8 +14,8 @@ use shared::world::{ItemId, ItemStack};
 use tempfile::TempDir;
 
 use crate::constants::{INTERFACE_SETTINGS_PATH, SAVE_PATH, SERVER_LIST_SAVE_NAME};
-use crate::network::hash_string_to_u64;
 use crate::network::status::ServerStatus;
+use crate::network::{hash_string_to_u64, TEST_PACKS_FOLDER};
 use crate::ui::menus::servers::ServerItem;
 
 /// The status of the server at `ip` without the network, as tests ask it: two servers online,
@@ -178,11 +178,10 @@ impl GameFolder {
         self
     }
 
-    /// Adds the server mod `name`, whose `init.luau` is `source`.
-    pub fn with_mod(self, name: &str, source: &str) -> Self {
-        let folder = self.path().join("mods").join(name);
-        fs::create_dir_all(&folder).expect("a mod folder");
-        fs::write(folder.join("init.luau"), source).expect("an init.luau");
+    /// Adds the mod of the server's probe pack, whose `/probe` builds what a test needs
+    /// (`server/tests/fixtures/packs/probe`), for the solo server to run.
+    pub fn with_probe(self) -> Self {
+        server::mods::testing::copy_mod("probe", &self.path().join(TEST_PACKS_FOLDER));
         self
     }
 

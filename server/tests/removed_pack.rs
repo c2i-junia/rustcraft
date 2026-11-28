@@ -180,6 +180,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
         new_world: Default::default(),
         auth: Default::default(),
         content: ContentSource::Files,
+        mods: Default::default(),
     };
     let paths = paths.clone();
     (

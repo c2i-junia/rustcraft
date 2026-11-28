@@ -381,6 +381,7 @@ mod tests {
                 new_world: Default::default(),
                 auth: Default::default(),
                 content: Default::default(),
+                mods: Default::default(),
             };
             let server = std::thread::spawn(move || server::init(socket, config, paths));
 

@@ -32,7 +32,7 @@ use shared::world::{
 };
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
-    ChannelResolvableExt, GameFolderPaths, GameServerConfig, HubTrust, ServerAuth,
+    ChannelResolvableExt, GameFolderPaths, GameServerConfig, HubTrust, ModSource, ServerAuth,
     DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY, PROTOCOL_ID,
     STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
 };
@@ -210,6 +210,12 @@ impl TestServer {
             new_world: Default::default(),
             auth,
             content: Default::default(),
+            // the tests that put a mod in their assets (`with_probe`) run it
+            mods: if paths.assets_folder_path.join("content").is_dir() {
+                ModSource::Packs
+            } else {
+                ModSource::Off
+            },
         };
         let handle = thread::spawn(move || match (realm, status) {
             (Some(realm), status) => {
@@ -914,6 +920,7 @@ fn corrupt_world_file_stops_the_server_without_touching_it() {
         new_world: Default::default(),
         auth: Default::default(),
         content: Default::default(),
+        mods: Default::default(),
     };
 
     let err = server::init(socket, config, paths).unwrap_err();
@@ -2699,19 +2706,17 @@ fn a_survival_player_is_hurt_by_a_fall_dies_of_a_higher_one_and_respawns_at_the_
     server.join_after_exit();
 }
 
-/// A mod whose `/wall` builds a stone wall 4 wide and 4 high, facing +Z, 6 blocks north of its
-/// author, from 2 blocks above its centre.
-const WALL_MOD: &str = r#"
-    rustcraft.register_command("wall", function(ctx, args)
-        local p = rustcraft.player_position(ctx.player)
-        for x = -2, 1 do
-            for y = 2, 5 do
-                rustcraft.set_block({ x = p.x + x, y = p.y + y, z = p.z - 6 }, "stone")
-            end
-        end
-        return "Wall built"
-    end)
-"#;
+/// A command of the probe's mod that builds a stone wall 4 wide and 4 high, facing +Z, 6 blocks
+/// north of its author, from 2 blocks above its centre.
+const WALL: &str = "/probe fill -2 2 -6 1 5 -6 stone";
+
+/// Puts the probe's mod in the assets of the game folder `tmp`, which `TestServer` then runs.
+fn with_probe(tmp: &tempfile::TempDir) {
+    let content = tmp.path().join("assets").join("content");
+    // the folder of the base game, which the packs are found beside; its content is not read
+    std::fs::create_dir_all(content.join("rustcraft")).unwrap();
+    server::mods::testing::copy_mod("probe", &content);
+}
 
 /// The portals of the next `PortalUpdates` the client receives.
 fn portal_updates(client: &mut TestClient) -> Vec<Portal> {
@@ -2724,10 +2729,8 @@ fn portal_updates(client: &mut TestClient) -> Vec<Portal> {
 #[test]
 fn a_portal_reaches_every_player_and_goes_with_its_owner() {
     let tmp = tempfile::tempdir().unwrap();
-    let wall_mod = tmp.path().join("mods").join("wall");
-    std::fs::create_dir_all(&wall_mod).unwrap();
-    std::fs::write(wall_mod.join("init.luau"), WALL_MOD).unwrap();
-    // alice runs /wall and /give, an operator's commands
+    with_probe(&tmp);
+    // alice runs /probe and /give, an operator's commands
     std::fs::write(tmp.path().join(server::OPS_FILE), r#"["alice"]"#).unwrap();
     let server = TestServer::start_with(tmp, WORLD_NAME, false);
 
@@ -2736,8 +2739,8 @@ fn a_portal_reaches_every_player_and_goes_with_its_owner() {
     join(&mut alice, "alice");
     assert_eq!(portal_updates(&mut alice), []);
     let (landed, _) = land_and_aim_down(&mut alice);
-    alice.send(chat_message("/wall"));
-    command_answer(&mut alice, "Wall built");
+    alice.send(chat_message(WALL));
+    command_answer(&mut alice, "ok");
     alice.send(chat_message("/give portal_gun 1"));
     command_answer(&mut alice, "Gave 1 PortalGun");
 
@@ -2778,18 +2781,16 @@ fn a_portal_reaches_every_player_and_goes_with_its_owner() {
 #[test]
 fn a_shot_reaches_every_other_player_before_its_portal() {
     let tmp = tempfile::tempdir().unwrap();
-    let wall_mod = tmp.path().join("mods").join("wall");
-    std::fs::create_dir_all(&wall_mod).unwrap();
-    std::fs::write(wall_mod.join("init.luau"), WALL_MOD).unwrap();
-    // alice runs /wall and /give, an operator's commands
+    with_probe(&tmp);
+    // alice runs /probe and /give, an operator's commands
     std::fs::write(tmp.path().join(server::OPS_FILE), r#"["alice"]"#).unwrap();
     let server = TestServer::start_with(tmp, WORLD_NAME, false);
     let mut alice = TestClient::connect(server.addr, PLAYER_ID);
     join(&mut alice, "alice");
     assert_eq!(portal_updates(&mut alice), []);
     let (landed, _) = land_and_aim_down(&mut alice);
-    alice.send(chat_message("/wall"));
-    command_answer(&mut alice, "Wall built");
+    alice.send(chat_message(WALL));
+    command_answer(&mut alice, "ok");
     alice.send(chat_message("/give portal_gun 1"));
     command_answer(&mut alice, "Gave 1 PortalGun");
     let position = landed.translation;

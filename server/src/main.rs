@@ -350,6 +350,7 @@ fn main() -> ExitCode {
         new_world,
         auth,
         content: shared::ContentSource::WatchedFiles,
+        mods: shared::ModSource::Packs,
     };
     if !args.ops.is_empty() {
         let folder = &game_folder_paths.game_folder_path;

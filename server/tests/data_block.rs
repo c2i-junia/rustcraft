@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use bevy::math::IVec3;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
+use server::mods::testing;
 use shared::content::Content;
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, ServerToClientMessage,
@@ -18,7 +19,7 @@ use shared::messages::{
 use shared::world::{global_block_to_chunk_pos, to_local_pos, BlockId, LEGACY_BLOCK_NAMES};
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
-    ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, PROTOCOL_ID,
+    ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, ModSource, PROTOCOL_ID,
     STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
@@ -166,15 +167,6 @@ fn write_content_files(folder: &Path) {
     .unwrap();
 }
 
-/// A mod whose command `/moss` puts a glow moss two blocks east of its author, and answers where.
-const MOSS_MOD: &str = r#"
-    rustcraft.register_command("moss", function(ctx, args)
-        local p = rustcraft.player_position(ctx.player)
-        rustcraft.set_block({ x = p.x + 2, y = p.y, z = p.z }, "glow_moss")
-        return (p.x + 2) .. " " .. p.y .. " " .. p.z
-    end)
-"#;
-
 /// Starts a solo server of the world `moss` in `paths`, which reads its content files.
 fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinHandle<()>) {
     let socket =
@@ -189,6 +181,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
         new_world: Default::default(),
         auth: Default::default(),
         content: ContentSource::Files,
+        mods: ModSource::Packs,
     };
     let paths = paths.clone();
     (
@@ -205,9 +198,8 @@ fn a_block_only_a_content_file_defines_is_placed_saved_and_loaded_back() {
         assets_folder_path: tmp.path().join("assets"),
     };
     write_content_files(&paths.assets_folder_path.join("content").join("rustcraft"));
-    let mod_dir = tmp.path().join("mods").join("moss");
-    std::fs::create_dir_all(&mod_dir).unwrap();
-    std::fs::write(mod_dir.join("init.luau"), MOSS_MOD).unwrap();
+    // the probe's mod (`/probe`), which puts the moss
+    testing::copy_mod("probe", &paths.assets_folder_path.join("content"));
 
     // 1. The server numbers it after the blocks of the engine, and sends it at join
     let (addr, server) = start_server(&paths);
@@ -223,14 +215,17 @@ fn a_block_only_a_content_file_defines_is_placed_saved_and_loaded_back() {
     assert_eq!(ron::ser::to_string(&moss).unwrap(), "GlowMoss");
     assert_eq!(ron::de::from_str::<BlockId>("GlowMoss").unwrap(), moss);
 
-    // 2. A command of a mod places it, and the world saves it under its name
-    client.chat("/moss");
-    let answer = client.wait_for_chat();
-    let at: Vec<i32> = answer
+    // 2. A command of a mod places it two blocks east of the player, and the world saves it
+    // under its name
+    client.chat("/probe where");
+    let at: Vec<i32> = client
+        .wait_for_chat()
         .split_whitespace()
         .map(|word| word.parse().unwrap())
         .collect();
-    let at = IVec3::new(at[0], at[1], at[2]);
+    let at = IVec3::new(at[0] + 2, at[1], at[2]);
+    client.chat(&format!("/probe set {} {} {} glow_moss", at.x, at.y, at.z));
+    assert_eq!(client.wait_for_chat(), "ok");
     client.exit(server);
 
     let world_dir = tmp.path().join("saves").join("moss");

@@ -54,7 +54,7 @@ use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
 use super::game::{enter_world_with, hold_click, slot};
 use super::harness::{Harness, Options, SERVER};
 use super::locator::Locator as L;
-use super::portals::{local_player, own_portal, FAR_MOD};
+use super::portals::{local_player, own_portal, WALL};
 use super::seed::GameFolder;
 use crate::camera::{CameraController, FOV_DEGREES};
 use crate::portal::approach::{track_approach, Approach};
@@ -943,7 +943,7 @@ fn folder_at(
                 if clouds { "Fancy" } else { "Off" }
             ),
         );
-    folder.with_mod("far", FAR_MOD)
+    folder.with_probe()
 }
 
 fn options() -> Options {
@@ -1549,7 +1549,7 @@ fn far_seam(quality: ShaderQuality, hour: Hour) {
     let place = |h: &mut Harness, button: MouseButton, color: PortalColor| {
         let here = local_player(h.world()).unwrap().position.floor().as_ivec3();
         let wall = IVec3::new(here.x, eyes(h).y.floor() as i32, here.z - 8);
-        h.command("/wall");
+        h.command(WALL);
         h.wait_until("the wall", SERVER, |w| {
             w.resource::<ClientWorldMap>()
                 .blocks
@@ -1730,19 +1730,9 @@ far_seam! {
     seam_far_ultra_noon: Ultra, Noon;
 }
 
-/// A wall of stone 8 blocks south of the player, 4 wide and 5 high, its north face toward it.
-const SOUTH_WALL_MOD: &str = r#"
-    local rc = rustcraft
-    rc.register_command("southwall", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        for x = -2, 1 do
-            for y = -1, 3 do
-                rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + 8 }, "stone")
-            end
-        end
-        return "Wall built"
-    end)
-"#;
+/// A command of the probe's mod: a wall of stone 8 blocks south of the player, 4 wide and 5
+/// high, its north face toward it.
+const SOUTH_WALL: &str = "/probe fill -2 -1 8 1 3 8 stone";
 
 /// How far south of the blue portal the player goes before coming back to it, in blocks: past
 /// the approach of the portal and the margin the client keeps its chunks in.
@@ -1820,8 +1810,7 @@ fn back_at_the_blue_portal(
     render_distance: u32,
 ) -> (Harness, Portal, Portal, Affine3A) {
     let start = Vec3::new(-60.5, 110.9, 0.5);
-    let folder = folder_at("Approach", start, false, true, render_distance)
-        .with_mod("southwall", SOUTH_WALL_MOD);
+    let folder = folder_at("Approach", start, false, true, render_distance).with_probe();
     let mut h = enter_world_with(folder, "Approach", options());
     install(&mut h);
     h.wait_until("the gun in the hand", SERVER, |w| {
@@ -1833,13 +1822,13 @@ fn back_at_the_blue_portal(
         let y = eyes(h).y.floor() as i32;
         let (command, wall, face) = if south {
             (
-                "/southwall",
+                SOUTH_WALL,
                 IVec3::new(here.x, y, here.z + 8),
                 Vec3::new(0.5, 0.5, 0.0),
             )
         } else {
             (
-                "/wall",
+                WALL,
                 IVec3::new(here.x, y, here.z - 8),
                 Vec3::new(0.5, 0.5, 1.0),
             )
@@ -2473,8 +2462,7 @@ fn seam_far_off_noon_rd12() {
 fn own_view_with_a_portal_approached(quality: ShaderQuality, hour: Hour) {
     let render_distance = RENDER_DISTANCE;
     let start = Vec3::new(-60.5, 110.9, 0.5);
-    let folder = folder_at("Approach", start, false, true, render_distance)
-        .with_mod("southwall", SOUTH_WALL_MOD);
+    let folder = folder_at("Approach", start, false, true, render_distance).with_probe();
     let mut h = enter_world_with(folder, "Approach", options());
     install(&mut h);
     h.wait_until("the gun in the hand", SERVER, |w| {
@@ -2493,7 +2481,7 @@ fn own_view_with_a_portal_approached(quality: ShaderQuality, hour: Hour) {
         });
         wall
     };
-    let wall = wall_at(&mut h, "/southwall", 8);
+    let wall = wall_at(&mut h, SOUTH_WALL, 8);
     h.aim_at(wall.as_vec3() + Vec3::new(0.5, 0.5, 0.0), wall);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 3);
     h.wait_until("the orange portal", SERVER, |w| {
@@ -2506,7 +2494,7 @@ fn own_view_with_a_portal_approached(quality: ShaderQuality, hour: Hour) {
     });
     h.frames(20);
     h.wait_until("the player in the air", SERVER, in_the_air);
-    let wall = wall_at(&mut h, "/wall", -8);
+    let wall = wall_at(&mut h, WALL, -8);
     set_quality(&mut h, quality);
     let case = format!(
         "own_view_{}_{}",
@@ -2756,22 +2744,9 @@ fn own_view_high_dusk_is_unchanged_by_a_stacked_floor_and_ceiling_pair() {
     );
 }
 
-/// A wall of stone 224 blocks south of the player, 48 wide, 2 deep, from 60 blocks under it up
-/// to it.
-const SHADOW_WALL_MOD: &str = r#"
-    local rc = rustcraft
-    rc.register_command("shadowwall", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        for x = -24, 23 do
-            for y = -60, 0 do
-                for z = 224, 225 do
-                    rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + z }, "stone")
-                end
-            end
-        end
-        return "Wall built"
-    end)
-"#;
+/// A command of the probe's mod: a wall of stone 224 blocks south of the player, 48 wide, 2
+/// deep, from 60 blocks under it up to it.
+const SHADOW_WALL: &str = "/probe fill -24 -60 224 23 0 225 stone";
 
 /// The player's render distance in `own_view_dusk_is_unchanged_by_the_shadows_of_a_close_twin`:
 /// past `SHADOW_CASTER_DISTANCE`, so that the player holds groups that cast shadows only around
@@ -2782,7 +2757,7 @@ const SHADOWS_RENDER_DISTANCE: u32 = 18;
 /// approached 6 chunks towards the sun and without: the groups within `SHADOW_CASTER_DISTANCE`
 /// of the twin cast shadows for the portal cameras, some of them 12 to 18 chunks from the
 /// player, among its own chunks at a render distance of 18. A stone wall 60 blocks high and 48
-/// wide stands 14 chunks towards the sun among them (`SHADOW_WALL_MOD`): with the sun that
+/// wide stands 14 chunks towards the sun among them (`SHADOW_WALL`): with the sun that
 /// low, its shadow would reach the player. Nothing but the approach changes: no portal, no
 /// clouds. As a control, the wall's shadow shows once its group casts in every view.
 #[test]
@@ -2792,8 +2767,7 @@ fn own_view_dusk_is_unchanged_by_the_shadows_of_a_close_twin() {
     // In the third chunk of its group along z: the groups 16 to 19 chunks south, 14 to 17 from
     // the player, cast no shadows but around a twin 6 chunks south, and are whole
     let start = Vec3::new(-60.5, 110.9, 40.5);
-    let folder = folder_at("Approach", start, false, false, SHADOWS_RENDER_DISTANCE)
-        .with_mod("shadowwall", SHADOW_WALL_MOD);
+    let folder = folder_at("Approach", start, false, false, SHADOWS_RENDER_DISTANCE).with_probe();
     let mut h = enter_world_with(folder, "Approach", options());
     install(&mut h);
     let reach = SHADOWS_RENDER_DISTANCE as i32 - 1;
@@ -2816,7 +2790,7 @@ fn own_view_dusk_is_unchanged_by_the_shadows_of_a_close_twin() {
     let towards = Vec3::new(towards.x, 0.0, towards.y);
     let twin = shared::world::world_position_to_chunk_position(start) + IVec3::Z * 6;
     let case = "own_view_shadows_dusk";
-    h.command("/shadowwall");
+    h.command(SHADOW_WALL);
     let wall = (start + Vec3::new(0.0, -10.0, 224.0)).floor().as_ivec3();
     h.wait_until("the wall", SERVER, |w| {
         w.resource::<ClientWorldMap>()

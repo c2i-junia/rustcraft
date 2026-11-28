@@ -168,6 +168,7 @@ fn serve_and_join(
         new_world: Default::default(),
         auth: Default::default(),
         content: source,
+        mods: Default::default(),
     };
     let server = thread::spawn(move || server::init(socket, config, paths).unwrap());
 

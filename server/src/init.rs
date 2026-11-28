@@ -1,7 +1,7 @@
 use crate::{
-    content::ContentFiles,
+    content::{content_folder, ContentFiles},
     hub::RealmWatch,
-    mods::Mods,
+    mods::{ModLimits, Mods},
     network::{
         cleanup::cleanup_all_players_from_world,
         dispatcher::{self, setup_resources_and_events},
@@ -33,7 +33,7 @@ use shared::{
     messages::PlayerId,
     status::status_port,
     world::{Biomes, ChunkMap, WorldSeed},
-    GameFolderPaths, GameServerConfig, NewWorldSettings, ServerAuth, TICKS_PER_SECOND,
+    GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings, ServerAuth, TICKS_PER_SECOND,
 };
 use std::fmt::Debug;
 use std::sync::{atomic::AtomicU32, Arc};
@@ -206,6 +206,7 @@ fn run(
     let new_world = config.new_world.clone();
     let config_auth = config.auth.clone();
     let content_source = config.content;
+    let mods_source = config.mods.clone();
 
     app.insert_resource(config);
 
@@ -251,14 +252,22 @@ fn run(
     app.insert_resource(ServerTime(time));
     app.insert_resource(weather);
 
-    let mods = Mods::new().map_err(|err| format!("Could not start the mods: {err}"))?;
-    mods.load_folder(&game_folder_paths.game_folder_path.join("mods"));
-    app.insert_resource(mods);
-
     // Before the first player joins, who is sent the content
     if let Some(files) = ContentFiles::start(&game_folder_paths, content_source) {
         app.insert_resource(files);
     }
+
+    // After the content, whose names their registrations are checked against
+    let packs_dir = match &mods_source {
+        ModSource::Off => None,
+        ModSource::Packs => {
+            content_folder(&game_folder_paths).and_then(|base| Some(base.parent()?.to_path_buf()))
+        }
+        ModSource::Folder(dir) => Some(dir.clone()),
+    };
+    let mut mods = Mods::start(packs_dir.as_deref(), ModLimits::default());
+    mods.set_now(time);
+    app.insert_resource(mods);
 
     // Create save folder if does not already exist
     let players_dir = world_dir.join("players");
@@ -437,6 +446,7 @@ mod tests {
                 new_world: Default::default(),
                 auth: Default::default(),
                 content: Default::default(),
+                mods: Default::default(),
             },
             GameFolderPaths {
                 game_folder_path: tmp.path().into(),

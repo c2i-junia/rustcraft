@@ -3,7 +3,8 @@
 use rustcraft_modapi::prelude::*;
 
 /// How `/probe` is written.
-const USAGE: &str = "/probe count | set <x> <y> <z> <block> | where | loop | panic | alloc <MiB>";
+const USAGE: &str = "/probe count | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> <dx1> <dy1> \
+                     <dz1> <block>... | where | loop | panic | alloc <MiB> | register";
 
 /// The probe's state.
 #[derive(Default, Serialize, Deserialize)]
@@ -35,14 +36,31 @@ impl Gameplay for Probe {
                     Err("not loaded".to_owned())
                 }
             }
+            // Boxes of blocks, 7 words each, from `dx0 dy0 dz0` to `dx1 dy1 dz1` from the block of
+            // the caller, included
+            ["fill", ref boxes @ ..] if !boxes.is_empty() && boxes.len() % 7 == 0 => {
+                let at = block_of(player)?;
+                for words in boxes.chunks(7) {
+                    let offset = |i: usize| number::<i32>(words[i]);
+                    let id = block(words[6]);
+                    for x in offset(0)?..=offset(3)? {
+                        for y in offset(1)?..=offset(4)? {
+                            for z in offset(2)?..=offset(5)? {
+                                let pos = BlockPos {
+                                    x: at.x + x,
+                                    y: at.y + y,
+                                    z: at.z + z,
+                                };
+                                world::set_block(pos, id);
+                            }
+                        }
+                    }
+                }
+                Ok("ok".to_owned())
+            }
             ["where"] => {
-                let at = players::position(player).ok_or("no such player")?;
-                let (x, y, z) = (
-                    at.x.floor() as i32,
-                    at.y.floor() as i32,
-                    at.z.floor() as i32,
-                );
-                Ok(format!("{x} {y} {z}"))
+                let at = block_of(player)?;
+                Ok(format!("{} {} {}", at.x, at.y, at.z))
             }
             ["loop"] => loop {
                 std::hint::spin_loop();
@@ -52,6 +70,12 @@ impl Gameplay for Probe {
                 let bytes = vec![1u8; number::<usize>(mib)? << 20];
                 std::hint::black_box(&bytes);
                 Ok("ok".to_owned())
+            }
+            // Out of `init`, where the host refuses it: through the bindings, since the SDK lends
+            // its `Registry` to `init` alone
+            ["register"] => {
+                rustcraft_modapi::bindings::rustcraft::modapi::registry::command("late", "/late");
+                Ok("registered".to_owned())
             }
             _ => Err(USAGE.to_owned()),
         }
@@ -66,6 +90,16 @@ impl Gameplay for Probe {
             *self = saved;
         }
     }
+}
+
+/// The block `player` is in.
+fn block_of(player: PlayerId) -> Result<BlockPos, String> {
+    let at = players::position(player).ok_or("no such player")?;
+    Ok(BlockPos {
+        x: at.x.floor() as i32,
+        y: at.y.floor() as i32,
+        z: at.z.floor() as i32,
+    })
 }
 
 /// The number `word` writes.

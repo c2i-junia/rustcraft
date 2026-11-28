@@ -798,27 +798,12 @@ fn bench_portal_recursion_frame_time() {
     println!("the frame after: {}", summary(after));
 }
 
-/// A mod with two commands: `/walls` builds two stone walls 4 wide and 4 high, from 10 blocks
-/// above the centre of its author, 8 blocks north of it facing south and 8 blocks south facing
-/// north; `/plug` puts a block in front of the north wall, 11 blocks up.
-const WALLS_MOD: &str = r#"
-    local rc = rustcraft
-    rc.register_command("walls", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        for x = -2, 1 do
-            for y = 10, 13 do
-                rc.set_block({ x = p.x + x, y = p.y + y, z = p.z - 8 }, "stone")
-                rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + 8 }, "stone")
-            end
-        end
-        return "Walls built"
-    end)
-    rc.register_command("plug", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        rc.set_block({ x = p.x, y = p.y + 11, z = p.z - 7 }, "stone")
-        return "Plugged"
-    end)
-"#;
+/// Two commands of the probe's mod (`e2e::seed::GameFolder::with_probe`): `WALLS` builds two
+/// stone walls 4 wide and 4 high, from 10 blocks above the centre of its author, 8 blocks north
+/// of it facing south and 8 blocks south facing north; `PLUG` puts a block in front of the north
+/// wall, 11 blocks up.
+const WALLS: &str = "/probe fill -2 10 -8 1 13 -8 stone -2 10 8 1 13 8 stone";
+const PLUG: &str = "/probe fill 0 11 -7 0 11 -7 stone";
 
 impl Harness {
     /// Sends `command` from the chat.
@@ -916,7 +901,7 @@ fn the_portal_gun_places_both_portals_and_a_blocked_one_goes() {
     let folder = GameFolder::new()
         .with_world("Gun")
         .with_items("Gun", "Tester", &[(0, ItemId::PortalGun, 1)])
-        .with_mod("walls", WALLS_MOD);
+        .with_probe();
     let mut h = enter_world(folder, "Gun");
     h.wait_until("the gun in the hand", SERVER, |w| {
         slot(w, 0) == Some((ItemId::PortalGun, 1))
@@ -942,7 +927,7 @@ fn the_portal_gun_places_both_portals_and_a_blocked_one_goes() {
         .position
         .floor()
         .as_ivec3();
-    h.command("/walls");
+    h.command(WALLS);
     let north = centre + IVec3::new(0, 11, -8);
     let south = centre + IVec3::new(0, 11, 8);
     h.wait_until("the walls", SERVER, |w| {
@@ -997,7 +982,7 @@ fn the_portal_gun_places_both_portals_and_a_blocked_one_goes() {
 
     // A block put in front of the blue portal by the server takes it away, which closes the
     // orange one
-    h.command("/plug");
+    h.command(PLUG);
     h.wait_until("the blue portal gone", SERVER, |w| {
         own_portal(w, PortalColor::Blue).is_none()
     });
@@ -1006,28 +991,10 @@ fn the_portal_gun_places_both_portals_and_a_blocked_one_goes() {
     assert_eq!(portal_cameras(h.world_mut()), 0);
 }
 
-/// A mod with a command, `/course`, that builds around its author, from the block it is in: a
+/// A command of the probe's mod that builds around its author, from the block it is in: a
 /// stone platform 3 blocks below, and on it two stone walls of 2 by 3 blocks, one 6 blocks
 /// north facing south, one 6 blocks east facing west.
-const COURSE_MOD: &str = r#"
-    local rc = rustcraft
-    rc.register_command("course", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        local function fill(x0, y0, z0, x1, y1, z1)
-            for x = x0, x1 do
-                for y = y0, y1 do
-                    for z = z0, z1 do
-                        rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + z }, "stone")
-                    end
-                end
-            end
-        end
-        fill(-6, -3, -9, 8, -3, 4)
-        fill(0, -2, -6, 1, 0, -6)
-        fill(6, -2, -2, 6, 0, -1)
-        return "Course built"
-    end)
-"#;
+const COURSE: &str = "/probe fill -6 -3 -9 8 -3 4 stone 0 -2 -6 1 0 -6 stone 6 -2 -2 6 0 -1 stone";
 
 /// The local player, as the client has it.
 pub(super) fn local_player(w: &World) -> Option<Player> {
@@ -1132,7 +1099,7 @@ fn walking_through_a_portal_is_seamless() {
                 },
             );
         })
-        .with_mod("course", COURSE_MOD);
+        .with_probe();
     let mut h = enter_world(folder, "Course");
     h.wait_until("the gun in the hand", SERVER, |w| {
         slot(w, 0) == Some((ItemId::PortalGun, 1))
@@ -1147,7 +1114,7 @@ fn walking_through_a_portal_is_seamless() {
     // be taken for the orange portal
     h.set_time("day");
     let start = local_player(h.world()).unwrap().position.floor().as_ivec3();
-    h.command("/course");
+    h.command(COURSE);
     let blue_cell = start + IVec3::new(0, -1, -6);
     let orange_cell = start + IVec3::new(6, -1, -2);
     h.wait_until("the course", SERVER, |w| {
@@ -1354,30 +1321,12 @@ fn walking_through_a_portal_is_seamless() {
     );
 }
 
-/// A mod with two commands, from the block its author is in: `/wall` builds a stone wall 4 wide
-/// and 5 high 8 blocks north, facing south, from a block below; `/landmark` builds a block of
-/// sand 3 blocks wide and 2 high, below the eyes, between 3 and 5 blocks north, in front of
+/// Two commands of the probe's mod, from the block its author is in: `WALL` builds a stone wall
+/// 4 wide and 5 high 8 blocks north, facing south, from a block below; `LANDMARK` builds a block
+/// of sand 3 blocks wide and 2 high, below the eyes, between 3 and 5 blocks north, in front of
 /// that wall.
-pub(super) const FAR_MOD: &str = r#"
-    local rc = rustcraft
-    local function fill(p, x0, y0, z0, x1, y1, z1, block)
-        for x = x0, x1 do
-            for y = y0, y1 do
-                for z = z0, z1 do
-                    rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + z }, block)
-                end
-            end
-        end
-    end
-    rc.register_command("wall", function(ctx, args)
-        fill(rc.player_position(ctx.player), -2, -1, -8, 1, 3, -8, "stone")
-        return "Wall built"
-    end)
-    rc.register_command("landmark", function(ctx, args)
-        fill(rc.player_position(ctx.player), -1, -1, -5, 1, 0, -3, "sand")
-        return "Landmark built"
-    end)
-"#;
+pub(super) const WALL: &str = "/probe fill -2 -1 -8 1 3 -8 stone";
+pub(super) const LANDMARK: &str = "/probe fill -1 -1 -5 1 0 -3 sand";
 
 /// How far south the player flies from the orange portal to place the blue one, in blocks: 10
 /// chunks, far beyond its render distance (`FAR_RENDER_DISTANCE`) and the margin.
@@ -1405,7 +1354,7 @@ fn the_view_through_a_portal_reaches_a_far_place() {
                 },
             );
         })
-        .with_mod("far", FAR_MOD)
+        .with_probe()
         // No clouds, which drift with the clock over the sky and the sun this test looks at
         .with_file(
             crate::constants::VIDEO_SETTINGS_PATH,
@@ -1438,7 +1387,7 @@ fn the_view_through_a_portal_reaches_a_far_place() {
     };
     let wall_here = wall(&mut h, here);
     assert!((here.y - 1..=here.y + 3).contains(&wall_here.y));
-    h.command("/wall");
+    h.command(WALL);
     h.wait_until("the wall", SERVER, |w| {
         w.resource::<ClientWorldMap>()
             .blocks
@@ -1452,7 +1401,7 @@ fn the_view_through_a_portal_reaches_a_far_place() {
     });
     // The front of the sand, below the eyes
     let sand = here + IVec3::new(0, 0, -3);
-    h.command("/landmark");
+    h.command(LANDMARK);
     h.wait_until("the sand", SERVER, |w| {
         w.resource::<ClientWorldMap>()
             .blocks
@@ -1480,7 +1429,7 @@ fn the_view_through_a_portal_reaches_a_far_place() {
     // The blue portal on a wall to the north of the far place, facing the player
     let there = local_player(h.world()).unwrap().position.floor().as_ivec3();
     let wall_there = wall(&mut h, there);
-    h.command("/wall");
+    h.command(WALL);
     h.wait_until("the far wall", SERVER, |w| {
         w.resource::<ClientWorldMap>()
             .blocks
@@ -1699,31 +1648,11 @@ fn the_view_through_a_portal_reaches_a_far_place() {
     );
 }
 
-/// A mod with two commands, from the block its author is in: `/floorcourse` builds a stone
-/// platform 3 blocks down and, on it, a stone wall 2 wide and 3 high 6 blocks east, its face
-/// to the west; `/pillar` a pillar of gold as wide and high, 4 blocks west of that wall.
-const FLOOR_COURSE_MOD: &str = r#"
-    local rc = rustcraft
-    local function fill(p, x0, y0, z0, x1, y1, z1, block)
-        for x = x0, x1 do
-            for y = y0, y1 do
-                for z = z0, z1 do
-                    rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + z }, block)
-                end
-            end
-        end
-    end
-    rc.register_command("floorcourse", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        fill(p, -6, -3, -9, 8, -3, 6, "stone")
-        fill(p, 6, -2, -2, 6, 0, -1, "stone")
-        return "Course built"
-    end)
-    rc.register_command("pillar", function(ctx, args)
-        fill(rc.player_position(ctx.player), 2, -2, -2, 2, 0, -1, "gold_block")
-        return "Pillar built"
-    end)
-"#;
+/// Two commands of the probe's mod, from the block its author is in: `FLOOR_COURSE` builds a
+/// stone platform 3 blocks down and, on it, a stone wall 2 wide and 3 high 6 blocks east, its
+/// face to the west; `PILLAR` a pillar of gold as wide and high, 4 blocks west of that wall.
+const FLOOR_COURSE: &str = "/probe fill -6 -3 -9 8 -3 6 stone 6 -2 -2 6 0 -1 stone";
+const PILLAR: &str = "/probe fill 2 -2 -2 2 0 -1 gold_block";
 
 const FALLING: &str = "falling_through_a_floor_portal_comes_out_of_a_wall";
 
@@ -1750,7 +1679,7 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
                 },
             );
         })
-        .with_mod("floorcourse", FLOOR_COURSE_MOD);
+        .with_probe();
     let mut h = enter_world(folder, "FloorCourse");
     h.wait_until("the gun in the hand", SERVER, |w| {
         slot(w, 0) == Some((ItemId::PortalGun, 1))
@@ -1763,7 +1692,7 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
     });
     h.set_time("day");
     let start = local_player(h.world()).unwrap().position.floor().as_ivec3();
-    h.command("/floorcourse");
+    h.command(FLOOR_COURSE);
     let floor_cell = start + IVec3::new(0, -3, 0);
     let wall_cell = start + IVec3::new(6, -1, -2);
     h.wait_until("the course", SERVER, |w| {
@@ -1800,7 +1729,7 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
 
     // The pillar in front of the wall, seen through the floor, looking down at the middle of
     // the blue portal, the top of the view to the north
-    h.command("/pillar");
+    h.command(PILLAR);
     let pillar = start + IVec3::new(2, -1, -1);
     h.wait_until("the pillar", SERVER, |w| {
         w.resource::<ClientWorldMap>()
@@ -1902,27 +1831,10 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
     assert_eq!(player.velocity, Vec3::ZERO);
 }
 
-/// A mod with a command, `/ceilingcourse`, that builds from the block its author is in: a stone
-/// platform 3 blocks down, and a stone ceiling 4 blocks up, 8 to 13 blocks east, 4 blocks
-/// above the platform's top.
-const CEILING_COURSE_MOD: &str = r#"
-    local rc = rustcraft
-    local function fill(p, x0, y0, z0, x1, y1, z1, block)
-        for x = x0, x1 do
-            for y = y0, y1 do
-                for z = z0, z1 do
-                    rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + z }, block)
-                end
-            end
-        end
-    end
-    rc.register_command("ceilingcourse", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        fill(p, -6, -3, -6, 16, -3, 6, "stone")
-        fill(p, 8, 4, -3, 13, 4, 3, "stone")
-        return "Course built"
-    end)
-"#;
+/// A command of the probe's mod that builds from the block its author is in: a stone platform 3
+/// blocks down, and a stone ceiling 4 blocks up, 8 to 13 blocks east, 4 blocks above the
+/// platform's top.
+const CEILING_COURSE: &str = "/probe fill -6 -3 -6 16 -3 6 stone 8 4 -3 13 4 3 stone";
 
 /// Whether the block at `point` is a full block, which the eye must never be drawn from.
 fn solid_at(w: &World, point: Vec3) -> bool {
@@ -1954,7 +1866,7 @@ fn falling_out_of_a_ceiling_portal_the_eye_is_never_drawn_in_the_ceiling() {
                 },
             );
         })
-        .with_mod("ceilingcourse", CEILING_COURSE_MOD);
+        .with_probe();
     let mut h = enter_world(folder, "CeilingCourse");
     h.wait_until("the gun in the hand", SERVER, |w| {
         slot(w, 0) == Some((ItemId::PortalGun, 1))
@@ -1967,7 +1879,7 @@ fn falling_out_of_a_ceiling_portal_the_eye_is_never_drawn_in_the_ceiling() {
     });
     h.set_time("day");
     let start = local_player(h.world()).unwrap().position.floor().as_ivec3();
-    h.command("/ceilingcourse");
+    h.command(CEILING_COURSE);
     let ceiling_cell = start + IVec3::new(10, 4, 0);
     let floor_cell = start + IVec3::new(0, -3, 0);
     h.wait_until("the course", SERVER, |w| {
@@ -2184,31 +2096,10 @@ fn hold_the_player_now(h: &mut Harness) {
 
 const CEILING: &str = "falling_out_of_a_ceiling_portal_the_eye_is_never_drawn_in_the_ceiling";
 
-/// A mod with a command, `/throwcourse`, that builds from the block its author is in: a stone
-/// platform 3 blocks down, with a hole 4 blocks north on a stone below it, and on it a stone
-/// wall 2 wide and 3 high, 5 blocks west and 8 north, its face to the east.
-const THROW_COURSE_MOD: &str = r#"
-    local rc = rustcraft
-    local function fill(p, x0, y0, z0, x1, y1, z1, block)
-        for x = x0, x1 do
-            for y = y0, y1 do
-                for z = z0, z1 do
-                    rc.set_block({ x = p.x + x, y = p.y + y, z = p.z + z }, block)
-                end
-            end
-        end
-    end
-    rc.register_command("throwcourse", function(ctx, args)
-        local p = rc.player_position(ctx.player)
-        fill(p, -8, -3, -10, 6, -3, -5, "stone")
-        fill(p, -8, -3, -3, 6, -3, 4, "stone")
-        fill(p, -8, -3, -4, -1, -3, -4, "stone")
-        fill(p, 1, -3, -4, 6, -3, -4, "stone")
-        fill(p, 0, -4, -4, 0, -4, -4, "stone")
-        fill(p, -5, -2, -8, -5, 0, -7, "stone")
-        return "Course built"
-    end)
-"#;
+/// A command of the probe's mod that builds from the block its author is in: a stone platform 3
+/// blocks down, with a hole 4 blocks north on a stone below it, and on it a stone wall 2 wide
+/// and 3 high, 5 blocks west and 8 north, its face to the east.
+const THROW_COURSE: &str = "/probe fill -8 -3 -10 6 -3 -5 stone -8 -3 -3 6 -3 4 stone -8 -3 -4 -1 -3 -4 stone 1 -3 -4 6 -3 -4 stone 0 -4 -4 0 -4 -4 stone -5 -2 -8 -5 0 -7 stone";
 
 const THROWN: &str = "an_item_thrown_into_a_floor_portal_comes_out_of_a_wall";
 
@@ -2248,7 +2139,7 @@ fn an_item_thrown_into_a_floor_portal_comes_out_of_a_wall() {
                 inventory.insert(slot, stack(ItemId::Stone, 64));
             }
         })
-        .with_mod("throwcourse", THROW_COURSE_MOD);
+        .with_probe();
     let mut h = enter_world(folder, "ThrowCourse");
     h.wait_until("the gun in the hand", SERVER, |w| {
         slot(w, 0) == Some((ItemId::PortalGun, 1))
@@ -2261,7 +2152,7 @@ fn an_item_thrown_into_a_floor_portal_comes_out_of_a_wall() {
     });
     h.set_time("day");
     let start = local_player(h.world()).unwrap().position.floor().as_ivec3();
-    h.command("/throwcourse");
+    h.command(THROW_COURSE);
     let floor_cell = start + IVec3::new(1, -3, -2);
     let wall_cell = start + IVec3::new(-5, -1, -8);
     let hole = start + IVec3::new(0, -3, -4);
@@ -2437,7 +2328,7 @@ fn the_shot_flies_to_the_wall_and_the_portal_opens_where_it_lands() {
     let folder = GameFolder::new()
         .with_world("Shot")
         .with_items("Shot", "Tester", &[(0, ItemId::PortalGun, 1)])
-        .with_mod("walls", WALLS_MOD);
+        .with_probe();
     let mut h = enter_world(folder, "Shot");
     h.wait_until("the gun in the hand", SERVER, |w| {
         slot(w, 0) == Some((ItemId::PortalGun, 1))
@@ -2454,7 +2345,7 @@ fn the_shot_flies_to_the_wall_and_the_portal_opens_where_it_lands() {
     h.frames(30);
     h.set_time("day");
     let centre = local_player(h.world()).unwrap().position.floor().as_ivec3();
-    h.command("/walls");
+    h.command(WALLS);
     let north = centre + IVec3::new(0, 11, -8);
     h.wait_until("the wall", SERVER, |w| {
         w.resource::<ClientWorldMap>()

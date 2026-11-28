@@ -2,7 +2,7 @@ mod content;
 pub mod hub;
 mod init;
 mod mob;
-mod mods;
+pub mod mods;
 mod network;
 mod shutdown;
 mod world;
@@ -16,5 +16,6 @@ pub use network::permissions::{Entry, Permissions, BANNED_FILE, OPS_FILE, WHITEL
 pub use network::profiles::{set_profile_lookup, ProfileLookup};
 pub use shutdown::request_shutdown;
 pub use world::chunk_files::{read_chunk, region_file_name, region_of, write_chunk_in_region};
+pub use world::data::ServerWorldMap;
 pub use world::format::{write_meta, WorldMeta, FORMAT_VERSION, WORLD_FILE};
 pub use world::generation::{generate_chunk, WorldGenerator};

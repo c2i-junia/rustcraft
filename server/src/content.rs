@@ -177,7 +177,7 @@ fn install_if_new(new: Content) -> bool {
 
 /// The players of `lobby` who may run the commands of the operators: those told what is wrong
 /// in a content file, whose errors name the paths of the server.
-fn operators<'a>(
+pub(crate) fn operators<'a>(
     lobby: &'a ServerLobby,
     permissions: &'a Permissions,
     is_solo: bool,
@@ -190,7 +190,7 @@ fn operators<'a>(
 }
 
 /// A chat message of the server.
-fn server_chat(content: String) -> ServerToClientMessage {
+pub(crate) fn server_chat(content: String) -> ServerToClientMessage {
     ServerToClientMessage::ChatMessage(FullChatMessage {
         author: SERVER_AUTHOR.to_string(),
         content,

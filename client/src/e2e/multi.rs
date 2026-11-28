@@ -362,6 +362,7 @@ fn the_keyboard_alone_adds_a_server_sees_it_online_and_joins() {
         new_world: Default::default(),
         auth: Default::default(),
         content: Default::default(),
+        mods: Default::default(),
     };
     let (stopped, server_error) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

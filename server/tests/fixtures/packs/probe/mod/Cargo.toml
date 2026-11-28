@@ -1,12 +1,15 @@
 # The mods of the probe pack, which the server's tests load. `probe_core` holds the mod;
-# `gameplay` exports it as `gameplay.wasm`.
+# `gameplay` exports it as `gameplay.wasm`. The other members are variants a test copies over
+# `gameplay.wasm`: `gameplay_give` asks for a command of the game, `gameplay_old_api` is built
+# for an older version of the mod API.
 [workspace]
 resolver = "2"
-members = ["gameplay", "probe_core"]
+members = ["gameplay", "gameplay_give", "gameplay_old_api", "probe_core"]
 
 [workspace.dependencies]
 rustcraft-modapi = { path = "../../../../../../crates/modapi" }
 serde = { version = "1", features = ["derive"] }
+wit-bindgen = "0.63"
 
 [profile.release]
 opt-level = "s"

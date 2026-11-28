@@ -61,6 +61,7 @@ pub(super) fn spawn_test_server(world: &str) -> (SocketAddr, JoinHandle<Result<(
         new_world: Default::default(),
         auth: Default::default(),
         content: Default::default(),
+        mods: Default::default(),
     };
     let server = std::thread::spawn(move || {
         let _folder = folder;
@@ -93,6 +94,7 @@ pub(super) fn spawn_dedicated_server(world: &str, lists: &[(&str, &str)]) -> Soc
         new_world: Default::default(),
         auth: Default::default(),
         content: Default::default(),
+        mods: Default::default(),
     };
     std::thread::spawn(move || {
         let _folder = folder;

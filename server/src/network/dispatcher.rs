@@ -177,10 +177,15 @@ pub fn register_systems(app: &mut App) {
     .add_systems(
         FixedUpdate,
         (
-            broadcast_player_updates_system,
-            broadcast_world_state,
-            world::portals::broadcast_portals_system,
+            // What the mods asked of the network, after every call of the tick
+            crate::mods::flush_system,
+            (
+                broadcast_player_updates_system,
+                broadcast_world_state,
+                world::portals::broadcast_portals_system,
+            ),
         )
+            .chain()
             .in_set(ServerSet::Broadcast),
     )
     .add_systems(
@@ -311,7 +316,7 @@ fn handle_client_messages_system(
     mut time: ResMut<ServerTime>,
     (seed, generation, locator): (Res<WorldSeed>, Option<Res<WorldGeneration>>, Res<Locator>),
     game_folder_paths: Res<GameFolderPaths>,
-    mods: Res<Mods>,
+    mut mods: ResMut<Mods>,
     mut join_requests: ResMut<JoinRequests>,
     mut weather: ResMut<ServerWeather>,
     (mut permissions, mut dismissals, mut lookups): (
@@ -401,7 +406,7 @@ fn handle_client_messages_system(
                         &mut world_map,
                         &mut time,
                         &mut weather,
-                        &mods,
+                        &mut mods,
                         (
                             *seed,
                             generation.as_deref().unwrap_or(&default_generation),
@@ -556,6 +561,7 @@ mod tests {
                 new_world: Default::default(),
                 auth: Default::default(),
                 content: Default::default(),
+                mods: Default::default(),
             })
             .insert_resource(GameFolderPaths {
                 game_folder_path: folder.join("game"),
@@ -566,7 +572,7 @@ mod tests {
             .insert_resource(crate::world::save::Autosave { last_save_tick: 0 })
             .insert_resource(ServerTime(0))
             .insert_resource(ServerWeather::new(&mut rand::thread_rng()))
-            .insert_resource(Mods::new().unwrap())
+            .insert_resource(Mods::start(None, Default::default()))
             .insert_resource(WorldWriter::spawn(folder.into(), None).unwrap());
         setup_resources_and_events(&mut app);
         register_systems(&mut app);

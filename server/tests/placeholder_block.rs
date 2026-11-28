@@ -150,17 +150,20 @@ impl TestClient {
     }
 }
 
-/// A mod: `/where` answers the block its author stands in, `/put x y z name` puts a block.
-const BUILDER_MOD: &str = r#"
-    rustcraft.register_command("where", function(ctx, args)
-        local p = rustcraft.player_position(ctx.player)
-        return p.x .. " " .. p.y .. " " .. p.z
-    end)
-    rustcraft.register_command("put", function(ctx, args)
-        rustcraft.set_block({ x = tonumber(args[1]), y = tonumber(args[2]), z = tonumber(args[3]) }, args[4])
-        return "put"
-    end)
-"#;
+/// Copies the content files of the game into the assets of `paths`, and beside them the probe's
+/// mod: `/probe where` answers the block its author stands in, `/probe set x y z name` puts a
+/// block.
+fn write_assets(paths: &GameFolderPaths) {
+    let content = paths.assets_folder_path.join("content");
+    let base = content.join("rustcraft");
+    std::fs::create_dir_all(&base).unwrap();
+    let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    for entry in std::fs::read_dir(game).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();
+    }
+    server::mods::testing::copy_mod("probe", &content);
+}
 
 /// Starts a solo server of the world `kept` in `paths`, on the content files of the game.
 fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinHandle<()>) {
@@ -176,6 +179,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
         new_world: Default::default(),
         auth: Default::default(),
         content: ContentSource::Files,
+        mods: shared::ModSource::Packs,
     };
     let paths = paths.clone();
     (
@@ -195,9 +199,7 @@ fn a_block_whose_file_is_gone_is_kept_under_its_name() {
         game_folder_path: tmp.path().to_path_buf(),
         assets_folder_path: tmp.path().join("assets"),
     };
-    let mod_dir = tmp.path().join("mods").join("builder");
-    std::fs::create_dir_all(&mod_dir).unwrap();
-    std::fs::write(mod_dir.join("init.luau"), BUILDER_MOD).unwrap();
+    write_assets(&paths);
     assert_eq!(
         BlockId::from_name("glow_moss"),
         None,
@@ -208,7 +210,7 @@ fn a_block_whose_file_is_gone_is_kept_under_its_name() {
     let (addr, server) = start_server(&paths);
     let mut client = TestClient::join(addr, "keeper");
     client.wait_for_content();
-    client.chat("/where");
+    client.chat("/probe where");
     let at: Vec<i32> = client
         .wait_for_chat()
         .split_whitespace()
@@ -245,10 +247,10 @@ fn a_block_whose_file_is_gone_is_kept_under_its_name() {
     assert_eq!(*content().block(moss), BlockProps::placeholder(debug));
     // a change to its chunk, so that the chunk is saved again
     client.chat(&format!(
-        "/put {} {} {} stone",
+        "/probe set {} {} {} stone",
         stone_at.x, stone_at.y, stone_at.z
     ));
-    assert_eq!(client.wait_for_chat(), "put");
+    assert_eq!(client.wait_for_chat(), "ok");
     client.exit(server);
 
     // 4. Saved back under its name, in the chunk written again

@@ -404,8 +404,8 @@ of the operators only:
 
 - `Mod abyss not loaded: <reason>` (start; kept for the first operator who joins, as
   `ContentFiles::untold`), `Mod abyss not reloaded: <reason>` (the old one keeps running);
-- `Mod abyss disabled: <trap, with the guest's panic message>` or `... ran over 20 ms in a
-  tick`; a disabled pack's hooks are skipped, its blocks and mobs stay, inert, and the next
+- `Mod abyss disabled: <trap, with the guest's panic message>` or `Mod abyss disabled: it ran
+  over 20 ms in a tick`; a disabled pack's hooks are skipped, its blocks and mobs stay, inert, and the next
   reload of its `.wasm` (or `/reload`) starts it again from `init`, without its state;
 - `Mod abyss is not built: run just build-mods` when a pack has `mod/Cargo.toml` and no
   `.wasm`;

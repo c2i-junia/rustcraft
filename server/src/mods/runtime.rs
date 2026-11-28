@@ -1,0 +1,433 @@
+//! The engine that runs the mods (`docs/design/wasm-mods.md`, 3 and 10): one `Engine` and the
+//! thread that ticks its epoch, and for each pack its `Store` and instance, called within the
+//! budget of `ModLimits`.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use bevy::platform::cell::SyncCell;
+use bevy::prelude::*;
+use shared::commands::COMMANDS;
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
+use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+use super::Notice;
+use crate::network::commands::OPEN_COMMANDS;
+use crate::world::data::ServerWorldMap;
+
+wasmtime::component::bindgen!({
+    path: "../crates/modapi/wit",
+    world: "gameplay",
+    imports: { "rustcraft:modapi/registry.command": trappable },
+});
+
+/// How often the epoch of the engine moves on: the unit of the deadlines of the calls.
+const EPOCH_TICK: Duration = Duration::from_millis(1);
+
+/// The budget of the mods. Each field is a limit of `docs/design/wasm-mods.md`, 10; the tests
+/// tighten or loosen them.
+#[derive(Clone, Copy, Debug)]
+pub struct ModLimits {
+    /// The time the calls to a pack may take in one tick, in milliseconds; past it, the call
+    /// traps and the pack is disabled.
+    pub tick_ms: u64,
+    /// The time the calls to a pack may take per tick on average, over `AVERAGE_TICKS` ticks, in
+    /// milliseconds; past it, the operators are warned, at most once a minute.
+    pub average_ms: f64,
+    /// The time `init`, `load-state` and `save-state` may take, in milliseconds.
+    pub load_ms: u64,
+    /// The time the worldgen of a pack may take per chunk, in milliseconds.
+    pub generate_ms: u64,
+    /// The memory of the gameplay instance of a pack, in bytes.
+    pub gameplay_bytes: usize,
+    /// The memory of each worldgen instance of a pack, in bytes.
+    pub worldgen_bytes: usize,
+    /// The largest state a pack may keep, in bytes.
+    pub state_bytes: usize,
+}
+
+impl Default for ModLimits {
+    fn default() -> Self {
+        Self {
+            tick_ms: 20,
+            average_ms: 2.0,
+            load_ms: 1000,
+            generate_ms: 100,
+            gameplay_bytes: 64 << 20,
+            worldgen_bytes: 32 << 20,
+            state_bytes: 1 << 20,
+        }
+    }
+}
+
+/// The ticks the average of `ModLimits::average_ms` is taken over.
+pub const AVERAGE_TICKS: usize = 200;
+
+/// How long the operators are not warned again of a slow pack.
+const SLOW_WARNING_EVERY: Duration = Duration::from_secs(60);
+
+/// What a mod asks of the network, sent once the system that called it is done
+/// (`super::flush_system`).
+pub(crate) enum Outgoing {
+    /// A line in the chat of a player.
+    Tell { player: PlayerId, text: String },
+}
+
+/// The data of the store of a pack: what its imports reach.
+pub(crate) struct HostState {
+    /// The world, swapped in for the time of a call (`Pack::call`), empty otherwise.
+    pub(crate) world: ServerWorldMap,
+    pub(crate) outbox: Vec<Outgoing>,
+    /// The name of the pack, which its lines of the log carry.
+    pub(super) pack: String,
+    /// The server's tick.
+    pub(super) now: u64,
+    /// Whether `init` runs, the only time the registry is open.
+    pub(super) registering: bool,
+    /// The commands `init` registered, with their usage.
+    pub(super) commands: Vec<(String, String)>,
+    /// The last error the mod logged during the call: the message of its panic, when it traps.
+    pub(super) last_error: Option<String>,
+    limits: StoreLimits,
+    wasi: WasiCtx,
+    table: ResourceTable,
+}
+
+impl WasiView for HostState {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}
+
+/// The engine, its linker, and the thread that ticks its epoch while they live.
+pub(super) struct Runtime {
+    engine: Engine,
+    linker: Linker<HostState>,
+    _ticker: Ticker,
+}
+
+impl Runtime {
+    pub(super) fn new() -> Result<Self, String> {
+        let mut config = Config::new();
+        config
+            .concurrency_support(false)
+            .epoch_interruption(true)
+            .cranelift_nan_canonicalization(true);
+        let engine = Engine::new(&config).map_err(|err| err.to_string())?;
+        let mut linker = Linker::new(&engine);
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|err| err.to_string())?;
+        Gameplay::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)
+            .map_err(|err| err.to_string())?;
+        let ticker = Ticker::start(engine.clone());
+        Ok(Self {
+            engine,
+            linker,
+            _ticker: ticker,
+        })
+    }
+}
+
+/// Moves the epoch of an engine on every `EPOCH_TICK`, until dropped.
+struct Ticker {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Ticker {
+    fn start(engine: Engine) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let thread = thread::Builder::new()
+            .name("mods epoch".to_string())
+            .spawn(move || {
+                while !stopped.load(Ordering::Relaxed) {
+                    engine.increment_epoch();
+                    thread::sleep(EPOCH_TICK);
+                }
+            })
+            .expect("a thread for the epoch of the mods");
+        Self {
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The gameplay mod of a pack: its instance, the commands it registered, and what it spent of
+/// the budget.
+pub(crate) struct Pack {
+    pub(crate) name: String,
+    /// A store is not `Sync`: the cell lends it to `&mut self` alone.
+    store: SyncCell<Store<HostState>>,
+    gameplay: Gameplay,
+    /// The names of its commands.
+    pub(super) commands: Vec<String>,
+    /// Set by a trap or an overrun: its hooks are skipped.
+    pub(super) disabled: bool,
+    tick_ms: u64,
+    average_ms: f64,
+    /// The time its calls took in this tick.
+    used: Duration,
+    /// The time its calls took in each of the last ticks, up to `AVERAGE_TICKS`.
+    recent: std::collections::VecDeque<Duration>,
+    /// When the operators were last warned it is slow.
+    warned: Option<Instant>,
+    /// What is to be told of it.
+    pub(super) notices: Vec<Notice>,
+}
+
+impl Pack {
+    /// Loads the `gameplay.wasm` of the pack `name` in `dir` and runs its `init`, whose commands
+    /// must be neither the game's nor one of `taken`, those of the other packs.
+    pub(super) fn load(
+        runtime: &Runtime,
+        name: &str,
+        dir: &Path,
+        limits: &ModLimits,
+        taken: &[String],
+    ) -> Result<Self, String> {
+        let file = dir.join("gameplay.wasm");
+        let bytes =
+            std::fs::read(&file).map_err(|err| format!("cannot read {}: {err}", file.display()))?;
+        let component = Component::from_binary(&runtime.engine, &bytes)
+            .map_err(|err| format!("{} is not a component: {err}", file.display()))?;
+        let state = HostState {
+            world: ServerWorldMap::default(),
+            outbox: Vec::new(),
+            pack: name.to_string(),
+            now: 0,
+            registering: false,
+            commands: Vec::new(),
+            last_error: None,
+            limits: StoreLimitsBuilder::new()
+                .memory_size(limits.gameplay_bytes)
+                .trap_on_grow_failure(true)
+                .build(),
+            wasi: WasiCtxBuilder::new().build(),
+            table: ResourceTable::new(),
+        };
+        let mut store = Store::new(&runtime.engine, state);
+        store.limiter(|state| &mut state.limits);
+        store.set_epoch_deadline(limits.load_ms);
+        let gameplay =
+            Gameplay::instantiate(&mut store, &component, &runtime.linker).map_err(|err| {
+                let err = format!("{err:#}");
+                if err.contains("rustcraft:modapi") {
+                    "built for another version of the mod API: rebuild it".to_string()
+                } else {
+                    err
+                }
+            })?;
+
+        store.data_mut().registering = true;
+        let init = gameplay.call_init(&mut store);
+        store.data_mut().registering = false;
+        if let Err(err) = init {
+            return Err(match trap_reason(&err, store.data_mut()) {
+                Some(reason) => reason,
+                None => format!("its init ran over {} ms", limits.load_ms),
+            });
+        }
+
+        let mut commands = Vec::new();
+        for (command, _usage) in std::mem::take(&mut store.data_mut().commands) {
+            if COMMANDS.iter().any(|known| known.name == command)
+                || OPEN_COMMANDS.contains(&command.as_str())
+            {
+                return Err(format!("/{command} is a command of the game"));
+            }
+            if taken.contains(&command) {
+                return Err(format!("/{command} is a command of another mod"));
+            }
+            if !commands.contains(&command) {
+                commands.push(command);
+            }
+        }
+        Ok(Self {
+            name: name.to_string(),
+            store: SyncCell::new(store),
+            gameplay,
+            commands,
+            disabled: false,
+            tick_ms: limits.tick_ms,
+            average_ms: limits.average_ms,
+            used: Duration::ZERO,
+            recent: Default::default(),
+            warned: None,
+            notices: Vec::new(),
+        })
+    }
+
+    /// Calls the mod through `f` on `world_map`, which the store holds for the time of the call,
+    /// with what is left of the tick's budget. Returns what `f` returned, or `None` when the pack
+    /// is disabled, or when the call trapped or ran over the budget, which disables it. What
+    /// the call had changed of the world stays.
+    pub(crate) fn call<R>(
+        &mut self,
+        world_map: &mut ServerWorldMap,
+        f: impl FnOnce(&Gameplay, &mut Store<HostState>) -> wasmtime::Result<R>,
+    ) -> Option<R> {
+        if self.disabled {
+            return None;
+        }
+        let budget = Duration::from_millis(self.tick_ms);
+        let left = budget.saturating_sub(self.used);
+        let ticks = left.as_micros().div_ceil(EPOCH_TICK.as_micros()).max(1);
+        self.store.get().set_epoch_deadline(ticks as u64);
+        self.store.get().data_mut().last_error = None;
+        std::mem::swap(world_map, &mut self.store.get().data_mut().world);
+        let start = Instant::now();
+        let result = f(&self.gameplay, self.store.get());
+        self.used += start.elapsed();
+        std::mem::swap(world_map, &mut self.store.get().data_mut().world);
+        match result {
+            Ok(value) => Some(value),
+            Err(err) => {
+                let reason = trap_reason(&err, self.store.get().data_mut())
+                    .unwrap_or_else(|| format!("it ran over {} ms in a tick", self.tick_ms));
+                self.disabled = true;
+                self.notices.push(Notice::operators(format!(
+                    "Mod {} disabled: {reason}",
+                    self.name
+                )));
+                None
+            }
+        }
+    }
+
+    /// Closes the tick of `now`: what the calls took is added to the average, and the
+    /// operators are warned when it is over the budget.
+    pub(super) fn end_tick(&mut self, now: Instant) {
+        if self.recent.len() == AVERAGE_TICKS {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(std::mem::take(&mut self.used));
+        if self.disabled || self.recent.len() < AVERAGE_TICKS {
+            return;
+        }
+        let average =
+            self.recent.iter().sum::<Duration>().as_secs_f64() * 1e3 / AVERAGE_TICKS as f64;
+        let warned_lately = self
+            .warned
+            .is_some_and(|warned| now.duration_since(warned) < SLOW_WARNING_EVERY);
+        if average > self.average_ms && !warned_lately {
+            self.warned = Some(now);
+            self.notices.push(Notice::operators(format!(
+                "Mod {} is slow: {average:.1} ms per tick over the last {AVERAGE_TICKS} ticks",
+                self.name
+            )));
+        }
+    }
+
+    pub(super) fn set_now(&mut self, now: u64) {
+        self.store.get().data_mut().now = now;
+    }
+
+    pub(super) fn take_outbox(&mut self) -> Vec<Outgoing> {
+        std::mem::take(&mut self.store.get().data_mut().outbox)
+    }
+}
+
+/// Why a call that failed with `err` failed, from the panic the mod logged when there is one:
+/// `None` when it was interrupted, having run past its deadline.
+fn trap_reason(err: &wasmtime::Error, state: &mut HostState) -> Option<String> {
+    if err.downcast_ref::<Trap>() == Some(&Trap::Interrupt) {
+        return None;
+    }
+    // the root cause, without the backtrace of the guest the error carries
+    Some(
+        state
+            .last_error
+            .take()
+            .unwrap_or_else(|| err.root_cause().to_string()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mods::testing::fixture;
+
+    fn load(file: &str) -> Result<Pack, String> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::copy(fixture("probe", file), dir.path().join("gameplay.wasm")).unwrap();
+        let runtime = Runtime::new().unwrap();
+        Pack::load(&runtime, "probe", dir.path(), &ModLimits::default(), &[])
+    }
+
+    #[test]
+    fn a_command_of_the_game_cannot_be_registered() {
+        let err = load("gameplay_give.wasm").err().expect("the load fails");
+        assert_eq!(err, "/give is a command of the game");
+    }
+
+    #[test]
+    fn a_command_of_another_mod_cannot_be_registered() {
+        let dir = fixture("probe", "gameplay.wasm");
+        let runtime = Runtime::new().unwrap();
+        let taken = ["probe".to_string()];
+        let err = Pack::load(
+            &runtime,
+            "probe",
+            dir.parent().unwrap(),
+            &ModLimits::default(),
+            &taken,
+        )
+        .err()
+        .expect("the load fails");
+        assert_eq!(err, "/probe is a command of another mod");
+    }
+
+    #[test]
+    fn the_registry_is_closed_after_init() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        assert_eq!(pack.commands, ["probe"]);
+        let args = ["register".to_string()];
+        let answer = pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+            gameplay.call_command(store, "probe", &args, 1)
+        });
+
+        assert!(answer.is_none());
+        assert!(pack.disabled);
+        assert_eq!(
+            pack.notices[0].text,
+            "Mod probe disabled: the registry is open during init only"
+        );
+        assert_eq!(pack.commands, ["probe"], "nothing was registered");
+    }
+
+    #[test]
+    fn a_pack_slow_on_average_is_told_once() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        pack.average_ms = 0.0;
+        let now = Instant::now();
+        for tick in 0..AVERAGE_TICKS * 2 {
+            pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+                gameplay.call_command(store, "probe", &["count".to_string()], 1)
+            });
+            pack.end_tick(now + Duration::from_millis(50 * tick as u64));
+        }
+        assert_eq!(pack.notices.len(), 1, "once a minute at most");
+        assert!(
+            pack.notices[0].text.starts_with("Mod probe is slow: "),
+            "{}",
+            pack.notices[0].text
+        );
+    }
+}
