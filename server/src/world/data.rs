@@ -16,8 +16,11 @@ use crate::mob::villager::Trades;
 use shared::{
     messages::PlayerId,
     players::game_mode::GameMode,
-    players::{blocks::PortalShot, Player},
-    world::{hostiles::Difficulty, ChunkMap, ChunkReach, DroppedItemId, MobId, ServerMob},
+    players::{
+        blocks::{PortalShot, UsedBlock},
+        Player,
+    },
+    world::{hostiles::Difficulty, BlockId, ChunkMap, ChunkReach, DroppedItemId, MobId, ServerMob},
     GameFolderPaths, MIN_RENDER_DISTANCE,
 };
 
@@ -74,6 +77,12 @@ pub struct ServerWorldMap {
     pub paper_maps: PaperMaps,
     /// The floats of the fishing rods cast.
     pub fishing: crate::mob::fishing::Lines,
+    /// The clicks of this tick on `Scripted` blocks, by player, until the mods get them
+    /// (`mods::use_system`).
+    pub mod_uses: Vec<(PlayerId, UsedBlock)>,
+    /// The cells of this tick's random ticks whose block a mod registered, with that block,
+    /// until the mods get them (`mods::tick_system`).
+    pub mod_ticks: Vec<(IVec3, BlockId)>,
 }
 
 /// What one client has received of the world.

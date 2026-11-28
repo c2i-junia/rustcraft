@@ -93,6 +93,9 @@ pub enum Behaviour {
     None,
     /// It holds a `Furnace`, and smelts; lit, it turns back into its unlit block once out.
     Furnace { lit: bool },
+    /// A mod gives it its use (`docs/design/wasm-mods.md`, 6): a right click on it is taken,
+    /// changes nothing where it is predicted, and is handed to the mod on the server.
+    Scripted,
 }
 
 /// The yes-or-no properties of a block, a bit each.

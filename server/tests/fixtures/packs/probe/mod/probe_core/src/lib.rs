@@ -1,11 +1,23 @@
-//! The probe mod of the server's tests: `/probe` and its words do what a test needs a mod to do.
+//! The probe mod of the server's tests: `/probe` and its words do what a test needs a mod to do,
+//! and its hooks: a right click on `probe_seal` with a stone held takes the stone and removes
+//! the seal and the seals joined to it; a random tick turns a torch into `probe_block`; a timer
+//! counts every 20 ticks; `/locate probe` answers (123, 64, -45). The hooks of the blocks are
+//! registered only when the content has the pack's blocks, which a test may leave out.
 
+use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
 
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
-                     <dx1> <dy1> <dz1> <block>... | where | loop | panic | panic-on-save | alloc <MiB> | \
-                     register";
+                     <dx1> <dy1> <dz1> <block>... | where | ticks | timer | loop | panic | \
+                     panic-on-save | alloc <MiB> | register";
+
+/// Where `/locate probe` finds the place `probe`.
+const PROBE_PLACE: BlockPos = BlockPos {
+    x: 123,
+    y: 64,
+    z: -45,
+};
 
 /// The probe's state. `VERSION`, which `/probe version` answers, tells a build from another,
 /// so that a test sees which one a reload put in place.
@@ -16,12 +28,52 @@ pub struct Probe<const VERSION: u32> {
     /// Set by `/probe panic-on-save`: its next `save` panics.
     #[serde(skip)]
     panic_on_save: bool,
+    /// The calls of `random_ticks`, and the ticks they held, which `/probe ticks` answers.
+    #[serde(skip)]
+    random_calls: u32,
+    #[serde(skip)]
+    random_ticks: u32,
+    /// The calls of `tick`, which `/probe timer` answers.
+    #[serde(skip)]
+    timer: u32,
 }
 
 impl<const VERSION: u32> Gameplay for Probe<VERSION> {
     fn init(reg: &mut Registry) -> Self {
         reg.command("probe", USAGE);
+        if let Some(seal) = names::block("probe_seal") {
+            reg.on_use(seal);
+        }
+        if names::block("probe_block").is_some() {
+            reg.on_random_tick(block("torch"));
+        }
+        reg.every(20);
+        reg.locate_place("probe");
         Self::default()
+    }
+
+    fn use_block(&mut self, event: UseEvent) {
+        let stone = item("stone");
+        if event.held == Some(stone) && players::take_item(event.player, stone, 1) == 1 {
+            world::flood_remove(event.pos, &[event.block], 4096);
+        }
+    }
+
+    fn random_ticks(&mut self, events: &[TickEvent]) {
+        self.random_calls += 1;
+        self.random_ticks += events.len() as u32;
+        let (torch, probe_block) = (block("torch"), block("probe_block"));
+        for event in events.iter().filter(|event| event.block == torch) {
+            world::set_block(event.pos, probe_block);
+        }
+    }
+
+    fn tick(&mut self, _now: u64) {
+        self.timer += 1;
+    }
+
+    fn locate(&mut self, place: &str, _from: BlockPos) -> Option<BlockPos> {
+        (place == "probe").then_some(PROBE_PLACE)
     }
 
     fn command(&mut self, _: &str, args: &[String], player: PlayerId) -> Result<String, String> {
@@ -66,6 +118,8 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 }
                 Ok("ok".to_owned())
             }
+            ["ticks"] => Ok(format!("{} {}", self.random_calls, self.random_ticks)),
+            ["timer"] => Ok(self.timer.to_string()),
             ["where"] => {
                 let at = block_of(player)?;
                 Ok(format!("{} {} {}", at.x, at.y, at.z))

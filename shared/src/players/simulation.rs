@@ -5,6 +5,7 @@ use crate::{
     players::{
         blocks::{
             simulate_player_block_interactions, BrokenBlock, CallerType, PortalShot, SpawnedMob,
+            UsedBlock,
         },
         bow::{shoot_bow, BowShot},
         hunger::BREAK_EXHAUSTION,
@@ -46,6 +47,8 @@ pub struct ActionsOutcome {
     pub fallen: Option<f32>,
     /// The shots of the portal gun.
     pub shots: Vec<PortalShot>,
+    /// The `Scripted` blocks the player clicked (`BlockInteractions::used`).
+    pub used: Vec<UsedBlock>,
     /// The arrow the player let fly.
     pub arrow: Option<BowShot>,
     /// How much the move and the broken blocks tired the player, for the server to apply
@@ -95,6 +98,7 @@ pub fn simulate_player_actions(
         smelted: inventory.iter().filter_map(|o| o.smelted).collect(),
         fallen: movement.fallen,
         shots: interactions.shots,
+        used: interactions.used,
         arrow,
         exhaustion,
     }

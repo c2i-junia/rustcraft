@@ -1562,7 +1562,7 @@ pub(super) mod tests {
             .into_iter()
             .filter_map(|id| match game.block(id).behaviour {
                 Behaviour::Furnace { lit } => Some((id, lit)),
-                Behaviour::None => None,
+                Behaviour::None | Behaviour::Scripted => None,
             })
             .collect();
         assert_eq!(

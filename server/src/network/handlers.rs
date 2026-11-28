@@ -23,7 +23,8 @@ use crate::mods::Mods;
 use crate::network::broadcast_chat::record_chat_message;
 use crate::network::cleanup::cleanup_player_from_world;
 use crate::network::commands::{
-    command_line, list_players, parse_command, refusal, run_command, Command, Place, SERVER_AUTHOR,
+    command_line, list_players, mod_place_answer, parse_command, refusal, run_command, Command,
+    Place, SERVER_AUTHOR,
 };
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::join::{check_proof, BAD_NAME};
@@ -313,6 +314,7 @@ pub(super) fn chat_message(
         };
         let clock = time.0;
         let sky = weather.kind;
+        let from = player.position.floor().as_ivec3();
         let name = line.split_whitespace().next().unwrap_or_default();
         let known = shared::commands::COMMANDS
             .iter()
@@ -397,9 +399,16 @@ pub(super) fn chat_message(
                 },
                 &mut overflow,
             ),
-            Err(error) => mods
-                .run_command(line, client_id, world_map)
-                .unwrap_or(error),
+            // a place of the game's `/locate` is parsed: the others may be a mod's
+            Err(error) => match line.split_whitespace().collect::<Vec<_>>()[..] {
+                ["locate", place] => mods
+                    .locate(place, from, world_map)
+                    .map(|found| mod_place_answer(place, from, found))
+                    .unwrap_or(error),
+                _ => mods
+                    .run_command(line, client_id, world_map)
+                    .unwrap_or(error),
+            },
         };
         if let Some(player) = world_map.players.get(&client_id) {
             for stack in overflow {

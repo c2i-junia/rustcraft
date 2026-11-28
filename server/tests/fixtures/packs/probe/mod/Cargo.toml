@@ -1,12 +1,14 @@
 # The mods of the probe pack, which the server's tests load. `probe_core` holds the mod;
 # `gameplay` exports it as `gameplay.wasm`. The other members are variants a test copies over
-# `gameplay.wasm`: `gameplay_give` asks for a command of the game, `gameplay_old_api` is built
+# `gameplay.wasm`: `gameplay_give` asks for a command of the game, `gameplay_bad_use` for the
+# right clicks on a block that is not `Scripted`, `gameplay_old_api` is built
 # for an older version of the mod API, `gameplay_v2` is another build of the probe and
 # `gameplay_v3` one whose state has another layout.
 [workspace]
 resolver = "2"
 members = [
     "gameplay",
+    "gameplay_bad_use",
     "gameplay_give",
     "gameplay_old_api",
     "gameplay_v2",

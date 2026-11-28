@@ -23,8 +23,13 @@
 mod gameplay;
 pub mod state;
 
+pub use bindings::{TickEvent, UseEvent};
 pub use gameplay::{Gameplay, Registry};
-pub use types::{BlockId, BlockPos, ItemId, MobKind, PlayerId, Vec3};
+pub use types::{BlockId, BlockPos, ItemId, MobKind, PlayerId, Region, Vec3};
+
+/// The number of air: what `world::get_block` reads where there is no block, and what
+/// `world::set_block` puts to remove one.
+pub const AIR: BlockId = 0xFFFF;
 
 /// The bindings of the contract, for [`gameplay!`] only.
 #[doc(hidden)]
@@ -41,7 +46,9 @@ pub mod bindings {
 #[doc(hidden)]
 pub mod __private {
     pub use crate::bindings::Guest;
-    pub use crate::gameplay::{command, init, load_state, save_state};
+    pub use crate::gameplay::{
+        command, init, load_state, locate, random_ticks, save_state, tick, use_block,
+    };
 }
 
 use bindings::rustcraft::modapi as api;
@@ -90,20 +97,29 @@ pub mod content {
 
 /// The blocks of the world.
 pub mod world {
-    pub use crate::api::world::{get_block, now, set_block};
+    pub use crate::api::world::{
+        drop_item, find_in_box, find_nearest, flood_remove, get_block, is_loaded, now, set_block,
+    };
 }
 
 /// The players of the server.
 pub mod players {
-    pub use crate::api::players::{name, position, tell};
+    pub use crate::api::players::{
+        all, count_item, give_item, name, nearest, position, take_item, tell,
+    };
+}
+
+/// The ground of the world: pure functions of its seed.
+pub mod terrain {
+    pub use crate::api::terrain::{bottom, sea_level, seed, surface_height};
 }
 
 /// What a mod uses, at once: `use rustcraft_modapi::prelude::*;`.
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        log, players, state, world, BlockId, BlockPos, Gameplay, ItemId, MobKind, PlayerId,
-        Registry, Vec3,
+        log, players, state, terrain, world, BlockId, BlockPos, Gameplay, ItemId, MobKind,
+        PlayerId, Region, Registry, TickEvent, UseEvent, Vec3, AIR,
     };
     pub use serde::{Deserialize, Serialize};
 }

@@ -2,7 +2,8 @@
 //! change reach the clients as block updates, and are saved, like the blocks changed by the
 //! players. What a block does on its tick is shared (`shared::world::ticks::random_tick`): fire,
 //! lava, crops, berries, cisterns and campfires in the rain; the server only shapes the tree a
-//! sapling grows into, from its generator.
+//! sapling grows into, from its generator. The cells drawn whose block a mod registered are
+//! also queued for the mods (`ServerWorldMap::mod_ticks`, `mods::tick_system`).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -27,6 +28,7 @@ use shared::{
 use super::data::ServerWorldMap;
 use super::generation::sapling_tree;
 use super::weather::ServerWeather;
+use crate::mods::Mods;
 
 /// How far from a player, in chunks, the blocks get random ticks: a cube of 9 chunks a side
 /// around its chunk, or its render distance when lower.
@@ -48,11 +50,13 @@ pub struct BlockTicks {
 }
 
 /// Gives the blocks near the players their random ticks, and the fires their own: the one
-/// system of the blocks that change by themselves.
+/// system of the blocks that change by themselves. The cells drawn whose block a mod registered
+/// are queued for the mods, before the game's rule runs on them.
 pub fn block_ticks_system(
     mut ticks: ResMut<BlockTicks>,
     mut world_map: ResMut<ServerWorldMap>,
     weather: Res<ServerWeather>,
+    mods: Option<Res<Mods>>,
 ) {
     let context = TickContext {
         raining: weather.kind != WeatherKind::Clear,
@@ -62,10 +66,18 @@ pub fn block_ticks_system(
         players,
         render_distances,
         dropped_items,
+        mod_ticks,
         ..
     } = &mut *world_map;
     let radius = |id| render_distances.get(id).min(SIMULATION_DISTANCE);
-    let fallen = ticks.tick(chunks, players, radius, &context, &mut rand::thread_rng());
+    let scripted = |id| mods.as_ref().is_some_and(|mods| mods.ticks_block(id));
+    let fallen = ticks.tick(
+        chunks,
+        players,
+        radius,
+        (&context, (scripted, mod_ticks)),
+        &mut rand::thread_rng(),
+    );
     for pos in fallen {
         let apple = shared::world::ItemStack {
             item_id: shared::world::ItemId::Apple,
@@ -158,14 +170,18 @@ fn is_fire(chunks: &ChunkMap, pos: IVec3) -> bool {
 
 impl BlockTicks {
     /// One tick: schedules the fires lit since the last one, gives the random ticks, then ticks
-    /// up to `MAX_FIRE_UPDATES` of the fires whose time has come. Returns the leaves of the
+    /// up to `MAX_FIRE_UPDATES` of the fires whose time has come. The cells of the random ticks
+    /// whose block is `scripted` go to `queued` with their block. Returns the leaves of the
     /// apple trees an apple falls from.
     fn tick(
         &mut self,
         chunks: &mut ChunkMap,
         players: &HashMap<PlayerId, Player>,
         radius: impl Fn(PlayerId) -> i32,
-        context: &TickContext,
+        (context, (scripted, queued)): (
+            &TickContext,
+            (impl Fn(BlockId) -> bool, &mut Vec<(IVec3, BlockId)>),
+        ),
         rng: &mut impl Rng,
     ) -> Vec<IVec3> {
         let mut fallen = Vec::new();
@@ -179,6 +195,9 @@ impl BlockTicks {
         }
 
         for pos in random_tick_cells(chunks, players, radius, rng) {
+            if let Some(block) = chunks.get_block(pos).filter(|block| scripted(block.id)) {
+                queued.push((pos, block.id));
+            }
             if is_fire(chunks, pos) {
                 // a fire found here is ticked on its schedule, never twice
                 self.schedule(pos, rng);
@@ -333,7 +352,7 @@ mod tests {
                 world,
                 &players,
                 |_| SIMULATION_DISTANCE,
-                &TickContext::default(),
+                (&TickContext::default(), (|_| false, &mut Vec::new())),
                 rng,
             );
             world.take_changed_blocks();
@@ -406,7 +425,13 @@ mod tests {
         let mut ticks = BlockTicks::default();
         let mut rng = StdRng::seed_from_u64(21);
         for _ in 0..count {
-            ticks.tick(world, &players, |_| SIMULATION_DISTANCE, &context, &mut rng);
+            ticks.tick(
+                world,
+                &players,
+                |_| SIMULATION_DISTANCE,
+                (&context, (|_| false, &mut Vec::new())),
+                &mut rng,
+            );
             world.take_changed_blocks();
         }
         cells

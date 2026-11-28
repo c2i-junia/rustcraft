@@ -69,7 +69,7 @@ A field left out takes its default:
 | `opacity: 0..15` | Light it takes | from `look` (decoration and glass 0, solid and other 1) |
 | `collision`, `outline` | `FullBlock`, `None` or `Aabb((min: (x, y, z), max: (x, y, z)))`, inside the cell, up to 1.5 high | `FullBlock`; `outline` is `collision` |
 | `usable`, `replaceable`, `tall`, `glass`, `container`, `submerged`, `hangs` | The flags: right click uses it, placing replaces it, fence-high, glass panes reach it, holds items, grows under water, hangs from above | false |
-| `behaviour` | `None` or `Furnace(lit: false)` (a new behaviour is a Rust change) | `None` |
+| `behaviour` | `None`, `Furnace(lit: false)` or `Scripted` (a right click on it goes to the mod of its pack, `docs/design/wasm-mods.md`); any other behaviour is a Rust change | `None` |
 | `sapling`, `soil: [..]`, `toggled`, `top`, `hardens` | Block or item names for leaves, plants, doors and gates, concrete | none |
 | `palette: (form, base, item)` | A slab, stairs, door, trapdoor or gate of a base block (`Form`) | none |
 
@@ -80,6 +80,18 @@ A field left out takes its default:
     blocks: {
         "amber_bricks": (like: "stone", faces: (all: "AmberBricks"), drops: [(1, "cobblestone", 1)]),
         "amber_lamp": (like: "amber_bricks", light: 14, break: 4, faces: (all: "AmberLamp")),
+    },
+)
+```
+
+A block whose use a mod gives is `Scripted`: a right click on it places nothing and uses no
+held item, and the server hands it to the mod of the pack that registered the block
+(`docs/design/wasm-mods.md`, 6). Sneaking places a block against it, as against a chest:
+
+```ron
+(
+    blocks: {
+        "amber_seal": (like: "stone", faces: (all: "AmberBricks"), behaviour: Scripted),
     },
 )
 ```

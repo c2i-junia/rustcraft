@@ -267,6 +267,7 @@ fn run(
     };
     let mut mods = Mods::start(packs_dir.as_deref(), ModLimits::default());
     mods.set_now(time);
+    mods.set_terrain(seed.0, None);
     mods.load_states(
         &world_dir,
         &mut app.world_mut().resource_mut::<ServerWorldMap>(),
@@ -376,6 +377,8 @@ fn load_world(
         boss: crate::mob::boss::Boss::saved(world_data.boss_defeated),
         paper_maps: Default::default(),
         fishing: Default::default(),
+        mod_uses: Vec::new(),
+        mod_ticks: Vec::new(),
     };
     cleanup_all_players_from_world(&mut world_map);
 

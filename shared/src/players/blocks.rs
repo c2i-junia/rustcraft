@@ -1,6 +1,7 @@
 //! Breaking and placing blocks, run by the client (prediction) and by the server (authority).
 
 use crate::{
+    content::Behaviour,
     messages::{NetworkAction, PlayerFrameInput},
     players::{hunger::MAX_FOOD, movement::MAX_FRAME_DELTA_MS, sitting, Player, ViewMode},
     world::{
@@ -137,6 +138,15 @@ pub struct PortalShot {
     pub placed: bool,
 }
 
+/// A right click on a `Scripted` block, which the server hands to the mod of its pack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsedBlock {
+    /// The block clicked.
+    pub pos: IVec3,
+    /// The hotbar slot selected, whose item the player held.
+    pub slot: u32,
+}
+
 /// What the block interactions of one input did that the server acts upon.
 #[derive(Debug, Default, PartialEq)]
 pub struct BlockInteractions {
@@ -162,6 +172,8 @@ pub struct BlockInteractions {
     pub placed: Vec<ItemId>,
     /// The shots of the portal gun, which the server tells the other players of.
     pub shots: Vec<PortalShot>,
+    /// The `Scripted` blocks the player clicked, which the server hands to the mods.
+    pub used: Vec<UsedBlock>,
 }
 
 /// Breaks and places the blocks `action` asks for, or uses a spawn egg or a bucket, and returns
@@ -205,6 +217,7 @@ pub fn simulate_player_block_interactions(
     let (mut signs, mut bedrolls, mut fertilized) = (Vec::new(), Vec::new(), Vec::new());
     let (mut frames, mut drawn_maps) = (Vec::new(), Vec::new());
     let (mut displays, mut banners) = (Vec::new(), Vec::new());
+    let mut used = Vec::new();
     // Both count the time the button is held, so that a block takes as long to break, and
     // blocks are placed as often, at any frame rate.
     let hits = mining_hits(player, action);
@@ -230,6 +243,7 @@ pub fn simulate_player_block_interactions(
                     &mut frames,
                     &mut displays,
                     &mut fertilized,
+                    &mut used,
                 ) =>
             {
                 player.place_wait_ms = UNTIL_RELEASED_MS;
@@ -355,6 +369,7 @@ pub fn simulate_player_block_interactions(
         fertilized,
         placed,
         shots: Vec::new(),
+        used,
     }
 }
 
@@ -637,6 +652,7 @@ fn use_block(
     frames: &mut Vec<IVec3>,
     displays: &mut Vec<IVec3>,
     fertilized: &mut Vec<IVec3>,
+    used: &mut Vec<UsedBlock>,
 ) -> bool {
     if action.is_pressed(NetworkAction::SneakOrFlyDown) {
         return false;
@@ -688,6 +704,11 @@ fn use_block(
         if let Some(next_right) = next_right {
             become_block(world_map, left + right, next_right);
         }
+        return true;
+    }
+    // A mod uses it, on the server: both sides change nothing here, the neutral prediction
+    if block.id.behaviour() == Behaviour::Scripted {
+        used.push(UsedBlock { pos, slot });
         return true;
     }
     match (block.id, held) {

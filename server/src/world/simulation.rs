@@ -430,6 +430,9 @@ pub fn handle_player_inputs_system(
         }
         home.drawn
             .extend(outcome.drawn_maps.iter().map(|&slot| (ev.client_id, slot)));
+        world_map
+            .mod_uses
+            .extend(outcome.used.iter().map(|&used| (ev.client_id, used)));
         // Compost grows a sapling at once one time in two
         for &pos in &outcome.fertilized {
             if rng.gen_bool(0.5) {

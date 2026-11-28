@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, panic, thread::LocalKey};
 
-use crate::{api::registry, PlayerId};
+use crate::{api::registry, BlockId, BlockPos, PlayerId, TickEvent, UseEvent};
 
 /// The behaviour of a pack. Every hook but [`init`](Gameplay::init) does nothing by default.
 pub trait Gameplay: Sized + 'static {
@@ -14,6 +14,30 @@ pub trait Gameplay: Sized + 'static {
     fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
         let _ = (args, player);
         Err(format!("/{name} does nothing"))
+    }
+
+    /// A right click on a block that `init` registered with [`Registry::on_use`].
+    fn use_block(&mut self, event: UseEvent) {
+        let _ = event;
+    }
+
+    /// The random ticks of this tick of the blocks that `init` registered with
+    /// [`Registry::on_random_tick`], all at once.
+    fn random_ticks(&mut self, events: &[TickEvent]) {
+        let _ = events;
+    }
+
+    /// Called every so many ticks, as `init` asked with [`Registry::every`], with the server's
+    /// tick.
+    fn tick(&mut self, now: u64) {
+        let _ = now;
+    }
+
+    /// The place `place`, which `init` registered with [`Registry::locate_place`], nearest to
+    /// `from`, the block of the player who asked, or `None`.
+    fn locate(&mut self, place: &str, from: BlockPos) -> Option<BlockPos> {
+        let _ = (place, from);
+        None
     }
 
     /// The state handed to the next instance on a reload and kept with the world; see
@@ -37,6 +61,28 @@ impl Registry {
     /// to whoever writes it wrong.
     pub fn command(&mut self, name: &str, usage: &str) {
         registry::command(name, usage);
+    }
+
+    /// Asks for the right clicks on `block`, which must be `behaviour: Scripted`, to be sent
+    /// to [`Gameplay::use_block`].
+    pub fn on_use(&mut self, block: BlockId) {
+        registry::on_use(block);
+    }
+
+    /// Asks for the random ticks of `block`, any block, to be sent to
+    /// [`Gameplay::random_ticks`]. The game's own rule for the block still runs.
+    pub fn on_random_tick(&mut self, block: BlockId) {
+        registry::on_random_tick(block);
+    }
+
+    /// Asks for `/locate name` to be sent to [`Gameplay::locate`].
+    pub fn locate_place(&mut self, name: &str) {
+        registry::locate_place(name);
+    }
+
+    /// Asks for [`Gameplay::tick`] to be called every `ticks` ticks, at least 1.
+    pub fn every(&mut self, ticks: u32) {
+        registry::every(ticks);
     }
 }
 
@@ -69,6 +115,30 @@ pub fn command<M: Gameplay>(
     player: PlayerId,
 ) -> Result<String, String> {
     with(slot, |value| value.command(&name, &args, player))
+}
+
+/// The export `use-block`.
+pub fn use_block<M: Gameplay>(slot: &'static Slot<M>, event: UseEvent) {
+    with(slot, |value| value.use_block(event));
+}
+
+/// The export `random-ticks`.
+pub fn random_ticks<M: Gameplay>(slot: &'static Slot<M>, events: Vec<TickEvent>) {
+    with(slot, |value| value.random_ticks(&events));
+}
+
+/// The export `tick`.
+pub fn tick<M: Gameplay>(slot: &'static Slot<M>, now: u64) {
+    with(slot, |value| value.tick(now));
+}
+
+/// The export `locate`.
+pub fn locate<M: Gameplay>(
+    slot: &'static Slot<M>,
+    place: String,
+    from: BlockPos,
+) -> Option<BlockPos> {
+    with(slot, |value| value.locate(&place, from))
 }
 
 /// The export `save-state`.
@@ -105,6 +175,25 @@ macro_rules! gameplay {
                     player: $crate::PlayerId,
                 ) -> ::core::result::Result<::std::string::String, ::std::string::String> {
                     $crate::__private::command(&MOD, name, args, player)
+                }
+
+                fn use_block(event: $crate::UseEvent) {
+                    $crate::__private::use_block(&MOD, event);
+                }
+
+                fn random_ticks(events: ::std::vec::Vec<$crate::TickEvent>) {
+                    $crate::__private::random_ticks(&MOD, events);
+                }
+
+                fn tick(now: u64) {
+                    $crate::__private::tick(&MOD, now);
+                }
+
+                fn locate(
+                    place: ::std::string::String,
+                    from: $crate::BlockPos,
+                ) -> ::core::option::Option<$crate::BlockPos> {
+                    $crate::__private::locate(&MOD, place, from)
                 }
 
                 fn save_state() -> ::std::vec::Vec<u8> {

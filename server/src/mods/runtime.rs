@@ -2,6 +2,7 @@
 //! thread that ticks its epoch, and for each pack its `Store` and instance, called within the
 //! budget of `ModLimits`.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -11,18 +12,21 @@ use std::time::{Duration, Instant};
 use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 use shared::commands::COMMANDS;
+use shared::content::{content, Behaviour};
+use shared::world::{BlockId as Block, TerrainNoises};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::Notice;
-use crate::network::commands::OPEN_COMMANDS;
+use crate::network::commands::{parse_command, OPEN_COMMANDS};
 use crate::world::data::ServerWorldMap;
+use crate::world::generation::WorldGenerator;
 
 wasmtime::component::bindgen!({
     path: "../crates/modapi/wit",
     world: "gameplay",
-    imports: { "rustcraft:modapi/registry.command": trappable },
+    imports: { "rustcraft:modapi/registry": trappable },
 });
 
 /// How often the epoch of the engine moves on: the unit of the deadlines of the calls.
@@ -77,6 +81,52 @@ pub(crate) enum Outgoing {
     Tell { player: PlayerId, text: String },
 }
 
+/// What `init` registered, as it asked, before it is checked against the content.
+#[derive(Default)]
+pub(super) struct Registrations {
+    /// The commands, with their usage.
+    pub(super) commands: Vec<(String, String)>,
+    /// The blocks of `on-use`, and of `on-random-tick`.
+    pub(super) uses: Vec<u16>,
+    pub(super) random_ticks: Vec<u16>,
+    /// The places of `/locate`.
+    pub(super) places: Vec<String>,
+    /// The ticks between two calls of `tick`, the last `every` asked.
+    pub(super) every: Option<u32>,
+}
+
+/// The ground of the world the mods read (`terrain`): the generator's, once the server made it
+/// (`LoadedGenerator`), the noises of the seed's default world until then.
+#[derive(Default)]
+pub(super) struct Terrain {
+    pub(super) seed: u32,
+    pub(super) generator: Option<Arc<WorldGenerator>>,
+    /// Made from `seed` when asked before the generator exists.
+    noises: Option<TerrainNoises>,
+}
+
+impl Terrain {
+    /// The noises of the ground.
+    pub(super) fn noises(&mut self) -> &TerrainNoises {
+        match &self.generator {
+            Some(generator) => generator.terrain(),
+            None => self
+                .noises
+                .get_or_insert_with(|| TerrainNoises::new(self.seed)),
+        }
+    }
+
+    /// The lowest height of the world.
+    pub(super) fn bottom(&self) -> i32 {
+        match &self.generator {
+            Some(generator) => generator.underground().bottom(),
+            None => shared::world::WorldGenSettings::default()
+                .underground()
+                .bottom(),
+        }
+    }
+}
+
 /// The data of the store of a pack: what its imports reach.
 pub(crate) struct HostState {
     /// The world, swapped in for the time of a call (`Pack::call`), empty otherwise.
@@ -88,8 +138,10 @@ pub(crate) struct HostState {
     pub(super) now: u64,
     /// Whether `init` runs, the only time the registry is open.
     pub(super) registering: bool,
-    /// The commands `init` registered, with their usage.
-    pub(super) commands: Vec<(String, String)>,
+    /// What `init` registered.
+    pub(super) registered: Registrations,
+    /// The ground of the world.
+    pub(super) terrain: Terrain,
     /// The last error the mod logged during the call: the message of its panic, when it traps.
     pub(super) last_error: Option<String>,
     /// The last warning the mod logged during the call: why its `load-state` dropped a state.
@@ -97,6 +149,29 @@ pub(crate) struct HostState {
     limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
+}
+
+impl HostState {
+    /// The data of a new store of the pack `pack`, whose memory `limits` bound.
+    pub(super) fn new(pack: &str, limits: &ModLimits) -> Self {
+        Self {
+            world: ServerWorldMap::default(),
+            outbox: Vec::new(),
+            pack: pack.to_string(),
+            now: 0,
+            registering: false,
+            registered: Registrations::default(),
+            terrain: Terrain::default(),
+            last_error: None,
+            last_warning: None,
+            limits: StoreLimitsBuilder::new()
+                .memory_size(limits.gameplay_bytes)
+                .trap_on_grow_failure(true)
+                .build(),
+            wasi: WasiCtxBuilder::new().build(),
+            table: ResourceTable::new(),
+        }
+    }
 }
 
 impl WasiView for HostState {
@@ -180,6 +255,13 @@ pub(crate) struct Pack {
     gameplay: Gameplay,
     /// The names of its commands.
     pub(super) commands: Vec<String>,
+    /// The `Scripted` blocks whose uses it gets, and the blocks whose random ticks it gets.
+    pub(super) uses: HashSet<Block>,
+    pub(super) random_ticks: HashSet<Block>,
+    /// The places of `/locate` it finds.
+    pub(super) places: Vec<String>,
+    /// The ticks between two calls of its `tick`, if it asked for them.
+    pub(super) every: Option<u32>,
     /// Set by a trap or an overrun: its hooks are skipped.
     pub(super) disabled: bool,
     /// A hash of the `gameplay.wasm` it was made from, which a reload compares.
@@ -214,22 +296,7 @@ impl Pack {
         let source = source_hash(&bytes);
         let component = Component::from_binary(&runtime.engine, &bytes)
             .map_err(|err| format!("{} is not a component: {err}", file.display()))?;
-        let state = HostState {
-            world: ServerWorldMap::default(),
-            outbox: Vec::new(),
-            pack: name.to_string(),
-            now: 0,
-            registering: false,
-            commands: Vec::new(),
-            last_error: None,
-            last_warning: None,
-            limits: StoreLimitsBuilder::new()
-                .memory_size(limits.gameplay_bytes)
-                .trap_on_grow_failure(true)
-                .build(),
-            wasi: WasiCtxBuilder::new().build(),
-            table: ResourceTable::new(),
-        };
+        let state = HostState::new(name, limits);
         let mut store = Store::new(&runtime.engine, state);
         store.limiter(|state| &mut state.limits);
         store.set_epoch_deadline(limits.load_ms);
@@ -253,8 +320,9 @@ impl Pack {
             });
         }
 
+        let registered = std::mem::take(&mut store.data_mut().registered);
         let mut commands = Vec::new();
-        for (command, _usage) in std::mem::take(&mut store.data_mut().commands) {
+        for (command, _usage) in registered.commands {
             if COMMANDS.iter().any(|known| known.name == command)
                 || OPEN_COMMANDS.contains(&command.as_str())
             {
@@ -267,11 +335,45 @@ impl Pack {
                 commands.push(command);
             }
         }
+        let uses = registered
+            .uses
+            .into_iter()
+            .map(|number| {
+                let (id, name) = block_named_by("on-use", number)?;
+                if id.behaviour() != Behaviour::Scripted {
+                    return Err(format!(
+                        "on-use names {name}, which is not behaviour: Scripted"
+                    ));
+                }
+                Ok(id)
+            })
+            .collect::<Result<_, String>>()?;
+        let random_ticks = registered
+            .random_ticks
+            .into_iter()
+            .map(|number| Ok(block_named_by("on-random-tick", number)?.0))
+            .collect::<Result<_, String>>()?;
+        let mut places = Vec::new();
+        for place in registered.places {
+            if parse_command(&format!("locate {place}")).is_ok() {
+                return Err(format!("/locate {place} is a place of the game"));
+            }
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+        if registered.every == Some(0) {
+            return Err("every 0 ticks: it must be at least 1".to_string());
+        }
         Ok(Self {
             name: name.to_string(),
             store: SyncCell::new(store),
             gameplay,
             commands,
+            uses,
+            random_ticks,
+            places,
+            every: registered.every,
             disabled: false,
             source,
             tick_ms: limits.tick_ms,
@@ -430,8 +532,32 @@ impl Pack {
         self.store.get().data_mut().now = now;
     }
 
+    /// Sets the ground the mod reads: the seed of the world, and its generator once made.
+    pub(super) fn set_terrain(&mut self, seed: u32, generator: Option<&Arc<WorldGenerator>>) {
+        let terrain = &mut self.store.get().data_mut().terrain;
+        if terrain.seed != seed {
+            *terrain = Terrain {
+                seed,
+                ..Default::default()
+            };
+        }
+        terrain.generator = generator.cloned();
+    }
+
     pub(super) fn take_outbox(&mut self) -> Vec<Outgoing> {
         std::mem::take(&mut self.store.get().data_mut().outbox)
+    }
+}
+
+/// The block of the number `number`, which the registration `what` gave, and its name; why
+/// not, when the content has no such block.
+fn block_named_by(what: &str, number: u16) -> Result<(Block, String), String> {
+    let content = content();
+    match content.block_names.get(usize::from(number)) {
+        Some(name) => Ok((Block::from_index(number), name.clone())),
+        None => Err(format!(
+            "{what} names block {number}, which the content does not have"
+        )),
     }
 }
 
@@ -474,6 +600,12 @@ mod tests {
     fn a_command_of_the_game_cannot_be_registered() {
         let err = load("gameplay_give.wasm").err().expect("the load fails");
         assert_eq!(err, "/give is a command of the game");
+    }
+
+    #[test]
+    fn the_uses_of_a_block_that_is_not_scripted_cannot_be_registered() {
+        let err = load("gameplay_bad_use.wasm").err().expect("the load fails");
+        assert_eq!(err, "on-use names stone, which is not behaviour: Scripted");
     }
 
     #[test]

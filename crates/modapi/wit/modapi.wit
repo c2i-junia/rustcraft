@@ -41,51 +41,118 @@ interface content {
   mob: func(name: string) -> option<mob-kind>;
 }
 
-/// What the mod handles; callable during `init` only.
+/// The ground of the world: pure functions of its seed.
+interface terrain {
+  /// The seed of the world.
+  seed: func() -> u64;
+  /// The height of the surface block of the column `(x, z)`, as the world generates it.
+  surface-height: func(x: s32, z: s32) -> s32;
+  /// The height of the surface of the seas.
+  sea-level: func() -> s32;
+  /// The lowest height of the world.
+  bottom: func() -> s32;
+}
+
+/// What the mod handles; callable during `init` only. A registration that names nothing the
+/// content has fails the load of the mod.
 interface registry {
+  use types.{block-id};
+
   /// Asks for `/name` to be sent to the mod's `command`; operators only. `usage` is shown to
   /// whoever writes it wrong.
   command: func(name: string, usage: string);
+  /// Asks for the right clicks on `block` to be sent to the mod's `use-block`; the block must
+  /// be `behaviour: Scripted`.
+  on-use: func(block: block-id);
+  /// Asks for the random ticks of `block`, any block, the game's included, to be sent to the
+  /// mod's `random-ticks`. The game's own rule for the block still runs.
+  on-random-tick: func(block: block-id);
+  /// Asks for `/locate name` to be sent to the mod's `locate`.
+  locate-place: func(name: string);
+  /// Asks for the mod's `tick` to be called every `ticks` ticks, at least 1.
+  every: func(ticks: u32);
 }
 
-/// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`.)
+/// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
+/// as `%from` names the parameters `from`.)
 interface %world {
-  use types.{block-pos, block-id};
+  use types.{block-pos, block-id, item-id, region, vec3};
 
   /// The server's tick.
   now: func() -> u64;
+  /// Whether the chunk of `pos` is loaded.
+  is-loaded: func(pos: block-pos) -> bool;
   /// The block at `pos`; air where the world is not loaded.
   get-block: func(pos: block-pos) -> block-id;
   /// Puts `block` at `pos`; false where the world is not loaded, or for a number that is no
   /// block.
   set-block: func(pos: block-pos, block: block-id) -> bool;
+  /// The loaded cell nearest to `from` that holds one of `blocks`, its centre within `radius`
+  /// blocks (at most 24) of it.
+  find-nearest: func(%from: vec3, radius: u32, blocks: list<block-id>) -> option<block-pos>;
+  /// The loaded cells of `box` (at most 262 144 of them) that hold one of `blocks`, at most
+  /// `limit` (at most 1024), in the order of x, then y, then z.
+  find-in-box: func(box: region, blocks: list<block-id>, limit: u32) -> list<block-pos>;
+  /// Removes the cell `start` and the cells joined to it by a face, through the cells that hold
+  /// one of `blocks`, at most `limit` of them (at most 4096). Returns how many it removed.
+  flood-remove: func(start: block-pos, blocks: list<block-id>, limit: u32) -> u32;
+  /// Drops `count` of `item` at `at`, in stacks.
+  drop-item: func(item: item-id, count: u32, at: vec3);
 }
 
 /// The players of the server.
 interface players {
-  use types.{player-id, vec3};
+  use types.{player-id, item-id, vec3};
 
+  /// The players connected, in the order of their ids.
+  all: func() -> list<player-id>;
   /// The name of `player`, if they are connected.
   name: func(player: player-id) -> option<string>;
   /// The position of `player`, if they are connected: the centre of their body, the engine's
   /// position of a player; its floor is the block the player is in.
   position: func(player: player-id) -> option<vec3>;
+  /// The player nearest to `from`, within `radius` blocks.
+  nearest: func(%from: vec3, radius: f32) -> option<player-id>;
+  /// How many of `item` `player` has in their inventory.
+  count-item: func(player: player-id, item: item-id) -> u32;
+  /// Takes at most `count` of `item` from the inventory of `player`; returns how many it took.
+  take-item: func(player: player-id, item: item-id, count: u32) -> u32;
+  /// Gives `count` of `item` to `player`; what their inventory has no room for falls at their
+  /// feet.
+  give-item: func(player: player-id, item: item-id, count: u32);
   /// Writes `message` in the chat of `player`.
   tell: func(player: player-id, message: string);
 }
 
-/// The behaviour of a pack: commands, and a state kept across reloads.
+/// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
+/// and a state kept across reloads.
 world gameplay {
   import log;
   import content;
+  import terrain;
   import registry;
   import %world;
   import players;
 
-  use types.{player-id};
+  use types.{block-pos, block-id, item-id, player-id};
+
+  /// A right click of `player` on `block`, at `pos`, holding `held`.
+  record use-event { pos: block-pos, block: block-id, player: player-id, held: option<item-id> }
+  /// A random tick of `block`, at `pos`.
+  record tick-event { pos: block-pos, block: block-id }
 
   /// Called once, first: the mod registers what it handles.
   export init: func();
+  /// Called for each right click on a block the mod registered with `on-use`.
+  export use-block: func(event: use-event);
+  /// Called once per tick with the random ticks of the blocks the mod registered with
+  /// `on-random-tick`, when there are any.
+  export random-ticks: func(events: list<tick-event>);
+  /// Called every `every` ticks, with the server's tick.
+  export tick: func(now: u64);
+  /// Called for `/locate place`, a place the mod registered, from the block of the player who
+  /// asked: the place nearest to them, or none.
+  export locate: func(place: string, %from: block-pos) -> option<block-pos>;
   /// Called for each `/name` the mod registered, with the words after the name, by `player`.
   /// The text of `ok` or of `err` is the answer the player reads.
   export command: func(name: string, args: list<string>, player: player-id) -> result<string, string>;

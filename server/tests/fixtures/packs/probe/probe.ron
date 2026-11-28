@@ -1,7 +1,9 @@
-// The probe pack of the server's tests: a block, and a mod (`mod/`) that the tests drive through
-// `/probe`.
+// The probe pack of the server's tests: two blocks, and a mod (`mod/`) that the tests drive
+// through `/probe` and through the hooks of the blocks.
 (
     blocks: {
         "probe_block": (like: "stone"),
+        // A right click on it with a stone held takes the stone and removes the seal
+        "probe_seal": (like: "stone", behaviour: Scripted),
     },
 )

@@ -140,7 +140,8 @@ pub fn register_systems(app: &mut App) {
         FixedUpdate,
         (
             tick_damage_timers_system,
-            handle_player_inputs_system,
+            // The clicks on the `Scripted` blocks go to the mods at once
+            (handle_player_inputs_system, crate::mods::use_system).chain(),
             // The mounts go where their riders took them
             crate::mob::riding::riding_system,
             // Once the blows and the arrows of the tick landed
@@ -165,7 +166,8 @@ pub fn register_systems(app: &mut App) {
                 .chain(),
             // Fires, lava, plants, cisterns and campfires; before the flow, which washes the
             // fires away and fills what they burnt
-            world::ticks::block_ticks_system,
+            // and the mods get the random ticks of their blocks, and their timers
+            (world::ticks::block_ticks_system, crate::mods::tick_system).chain(),
             world::flow::liquid_flow_system,
             world::weather::weather_system,
             // The blocks no longer hit, once the hits of the tick are in

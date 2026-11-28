@@ -5,6 +5,10 @@
 //! are done (`flush_system`). A mod that traps or runs over its budget is disabled, and the
 //! operators are told. A `gameplay.wasm` saved again is loaded in place of the running one,
 //! with its state, which is also kept with the world (`reload`).
+//!
+//! What a mod registered in its `init` is handed to it: the right clicks on its `Scripted`
+//! blocks (`use_system`), the random ticks of its blocks and its timer (`tick_system`), its
+//! commands and its places of `/locate` (`network::handlers`).
 
 mod host;
 mod reload;
@@ -13,22 +17,31 @@ mod runtime;
 pub mod testing;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::messages::PlayerId;
+use shared::players::blocks::UsedBlock;
+use shared::world::BlockId;
 use shared::GameServerConfig;
 
 use crate::content::{operators, server_chat};
 use crate::init::ServerLobby;
+use crate::init::ServerTime;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::permissions::Permissions;
 use crate::world::data::ServerWorldMap;
+use crate::world::generation::WorldGenerator;
+use crate::world::simulation::LoadedGenerator;
 use crate::world::weather::send_to_players;
+pub use host::{FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS, FLOOD_REMOVE_CELLS};
 pub use reload::{check, reload_mods_system, STATES_DIR};
+use runtime::rustcraft::modapi::types::BlockPos;
 pub use runtime::ModLimits;
 use runtime::{Outgoing, Pack, Runtime};
+use runtime::{TickEvent, UseEvent};
 
 /// A line about the mods, for the chat of the operators alone or of every player.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,6 +76,9 @@ pub struct Mods {
     /// What is to be told and is not a pack's: the packs that could not be loaded.
     notices: Vec<Notice>,
     now: u64,
+    /// The seed of the world, and its generator once made, whose ground the mods read.
+    seed: u32,
+    generator: Option<Arc<WorldGenerator>>,
 }
 
 impl Mods {
@@ -79,6 +95,8 @@ impl Mods {
             packs: Vec::new(),
             notices: Vec::new(),
             now: 0,
+            seed: 0,
+            generator: None,
         };
         for (name, dir) in packs_dir.map(pack_folders).unwrap_or_default() {
             if dir.join("gameplay.wasm").is_file() {
@@ -120,6 +138,7 @@ impl Mods {
             .collect();
         let mut pack = Pack::load(runtime, name, dir, &self.limits, &taken)?;
         pack.set_now(self.now);
+        pack.set_terrain(self.seed, self.generator.as_ref());
         Ok(pack)
     }
 
@@ -160,6 +179,94 @@ impl Mods {
         })
     }
 
+    /// Hands the right click `used` of `player` on a `Scripted` block to the pack that
+    /// registered the block with `on-use`. Nothing happens when the block is gone, or when no
+    /// pack that runs registered it: its pack is disabled or absent.
+    pub fn use_block(&mut self, player: PlayerId, used: UsedBlock, world_map: &mut ServerWorldMap) {
+        let Some(block) = world_map.chunks.get_block(used.pos).map(|block| block.id) else {
+            return;
+        };
+        let Some(pack) = self
+            .packs
+            .iter_mut()
+            .find(|pack| !pack.disabled && pack.uses.contains(&block))
+        else {
+            return;
+        };
+        let held = world_map
+            .players
+            .get(&player)
+            .and_then(|player| player.inventory.in_hand(used.slot))
+            .map(|held| held.item.index() as u16);
+        let event = UseEvent {
+            pos: block_pos(used.pos),
+            block: block.index() as u16,
+            player,
+            held,
+        };
+        pack.call(world_map, |gameplay, store| {
+            gameplay.call_use_block(store, event)
+        });
+    }
+
+    /// Whether a pack that runs registered the random ticks of `id` (`on-random-tick`).
+    pub fn ticks_block(&self, id: BlockId) -> bool {
+        self.packs
+            .iter()
+            .any(|pack| !pack.disabled && pack.random_ticks.contains(&id))
+    }
+
+    /// Hands each pack that runs the random ticks of `cells` whose block it registered, in one
+    /// call, when there are any.
+    pub fn random_ticks(&mut self, cells: &[(IVec3, BlockId)], world_map: &mut ServerWorldMap) {
+        for pack in self.packs.iter_mut().filter(|pack| !pack.disabled) {
+            let events: Vec<TickEvent> = cells
+                .iter()
+                .filter(|(_, block)| pack.random_ticks.contains(block))
+                .map(|&(pos, block)| TickEvent {
+                    pos: block_pos(pos),
+                    block: block.index() as u16,
+                })
+                .collect();
+            if events.is_empty() {
+                continue;
+            }
+            pack.call(world_map, |gameplay, store| {
+                gameplay.call_random_ticks(store, &events)
+            });
+        }
+    }
+
+    /// Calls the `tick` of each pack that runs whose `every` divides `now`, the server's tick.
+    pub fn tick(&mut self, now: u64, world_map: &mut ServerWorldMap) {
+        for pack in self.packs.iter_mut().filter(|pack| !pack.disabled) {
+            if pack
+                .every
+                .is_some_and(|every| now.is_multiple_of(u64::from(every)))
+            {
+                pack.call(world_map, |gameplay, store| gameplay.call_tick(store, now));
+            }
+        }
+    }
+
+    /// Asks the pack that registered the place `place` for the one nearest to `from`: `None`
+    /// when no pack that runs has the place, `Some(None)` when its pack found none (or failed).
+    pub fn locate(
+        &mut self,
+        place: &str,
+        from: IVec3,
+        world_map: &mut ServerWorldMap,
+    ) -> Option<Option<IVec3>> {
+        let pack = self
+            .packs
+            .iter_mut()
+            .find(|pack| !pack.disabled && pack.places.iter().any(|known| known == place))?;
+        let found = pack.call(world_map, |gameplay, store| {
+            gameplay.call_locate(store, place, block_pos(from))
+        });
+        Some(found.flatten().map(|at| IVec3::new(at.x, at.y, at.z)))
+    }
+
     /// The names of the commands of the mods that run, in alphabetical order.
     pub fn command_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self
@@ -188,6 +295,16 @@ impl Mods {
         notices
     }
 
+    /// Sets the ground the mods read: the seed of the world, and its generator once the server
+    /// made it.
+    pub(crate) fn set_terrain(&mut self, seed: u32, generator: Option<&Arc<WorldGenerator>>) {
+        self.seed = seed;
+        self.generator = generator.cloned();
+        for pack in &mut self.packs {
+            pack.set_terrain(seed, generator);
+        }
+    }
+
     /// Sets the server's tick, which the mods read.
     pub(crate) fn set_now(&mut self, now: u64) {
         self.now = now;
@@ -203,6 +320,49 @@ impl Mods {
             pack.end_tick(now);
         }
     }
+}
+
+fn block_pos(pos: IVec3) -> BlockPos {
+    BlockPos {
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+    }
+}
+
+/// Hands the clicks of the tick on `Scripted` blocks to the mods, in the order they came. Runs
+/// right after `handle_player_inputs_system`, which queues them.
+pub fn use_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMap>) {
+    let uses = std::mem::take(&mut world_map.mod_uses);
+    for (player, used) in uses {
+        mods.use_block(player, used, &mut world_map);
+    }
+}
+
+/// Hands the random ticks of the tick that the mods registered to them, then calls the timers
+/// due. Runs right after `world::ticks::block_ticks_system`, which queues the ticks. The ground
+/// the mods read is the generator's once the server made it.
+pub fn tick_system(
+    mut mods: ResMut<Mods>,
+    mut world_map: ResMut<ServerWorldMap>,
+    time: Res<ServerTime>,
+    generator: Option<Res<LoadedGenerator>>,
+) {
+    if let Some(LoadedGenerator(generator)) = generator.as_deref() {
+        if !mods
+            .generator
+            .as_ref()
+            .is_some_and(|known| Arc::ptr_eq(known, generator))
+        {
+            let seed = mods.seed;
+            mods.set_terrain(seed, Some(generator));
+        }
+    }
+    let cells = std::mem::take(&mut world_map.mod_ticks);
+    if !cells.is_empty() {
+        mods.random_ticks(&cells, &mut world_map);
+    }
+    mods.tick(time.0, &mut world_map);
 }
 
 /// Every folder of `dir`, by name, in the order of their names.
@@ -226,11 +386,7 @@ pub fn flush_system(
     mut mods: ResMut<Mods>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (permissions, config, time): (
-        Res<Permissions>,
-        Res<GameServerConfig>,
-        Res<crate::init::ServerTime>,
-    ),
+    (permissions, config, time): (Res<Permissions>, Res<GameServerConfig>, Res<ServerTime>),
 ) {
     mods.end_tick();
     // the calls of the next tick
