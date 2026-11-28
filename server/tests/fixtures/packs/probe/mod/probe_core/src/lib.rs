@@ -3,25 +3,29 @@
 use rustcraft_modapi::prelude::*;
 
 /// How `/probe` is written.
-const USAGE: &str = "/probe count | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> <dx1> <dy1> \
-                     <dz1> <block>... | where | loop | panic | alloc <MiB> | register";
+const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
+                     <dx1> <dy1> <dz1> <block>... | where | loop | panic | alloc <MiB> | register";
 
-/// The probe's state.
+/// The probe's state. `VERSION`, which `/probe version` answers, tells a build from another,
+/// so that a test sees which one a reload put in place.
 #[derive(Default, Serialize, Deserialize)]
-pub struct Probe {
-    /// How many times `/probe` ran.
-    count: u32,
+pub struct Probe<const VERSION: u32> {
+    /// How many times `/probe` ran, `/probe version` left out.
+    pub count: u32,
 }
 
-impl Gameplay for Probe {
+impl<const VERSION: u32> Gameplay for Probe<VERSION> {
     fn init(reg: &mut Registry) -> Self {
         reg.command("probe", USAGE);
         Self::default()
     }
 
     fn command(&mut self, _: &str, args: &[String], player: PlayerId) -> Result<String, String> {
-        self.count += 1;
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        if args[..] == ["version"] {
+            return Ok(VERSION.to_string());
+        }
+        self.count += 1;
         match args[..] {
             ["count"] => Ok(self.count.to_string()),
             ["set", x, y, z, name] => {

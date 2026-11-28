@@ -1,6 +1,8 @@
 //! The content files of the server (`docs/design/content-registry.md`, 4.1): read at start, then
 //! again on `/reload` and, when they are watched, a moment after one of them is saved. A set of
-//! files with an error changes nothing; a good one is installed and sent to every player.
+//! files with an error changes nothing; a good one is installed and sent to every player. The
+//! watcher also sees the mods of the packs (`*.wasm`), which `crate::mods::reload_mods_system`
+//! loads again.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
@@ -37,12 +39,10 @@ pub struct ContentFiles {
     /// Where those of the base game are, `content_folder`; those of the packs are beside it
     /// (`Content::load_packs`).
     folder: PathBuf,
-    /// Set by `/reload`: they are read on the next tick.
-    asked: bool,
-    /// A message for each change the watcher saw, when they are watched.
-    changes: Option<Mutex<Receiver<()>>>,
-    /// When they are read, after a change: `SETTLE` after the last one.
-    due: Option<Instant>,
+    /// When the content files (`*.ron`) are read again.
+    files: Due,
+    /// When the mods of the packs (`*.wasm`) are loaded again.
+    mods: Due,
     /// Watches them while it lives.
     _watcher: Option<Mutex<RecommendedWatcher>>,
     /// Why the files were not used at start, told in the chat to the first operator who joins:
@@ -90,9 +90,8 @@ impl ContentFiles {
     fn new(folder: PathBuf) -> Self {
         Self {
             folder,
-            asked: false,
-            changes: None,
-            due: None,
+            files: Due::default(),
+            mods: Due::default(),
             _watcher: None,
             untold: None,
         }
@@ -107,7 +106,8 @@ impl ContentFiles {
             );
             return;
         };
-        let (sender, receiver) = mpsc::channel();
+        let (files, files_changed) = mpsc::channel();
+        let (mods, mods_changed) = mpsc::channel();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let event = match event {
                 Ok(event) => event,
@@ -116,11 +116,16 @@ impl ContentFiles {
                     return;
                 }
             };
-            if !matches!(event.kind, EventKind::Access(_))
-                && event.paths.iter().any(|path| is_ron(path))
-            {
-                // the receiver is gone only with the server
-                let _ = sender.send(());
+            if matches!(event.kind, EventKind::Access(_)) {
+                return;
+            }
+            // the receivers are gone only with the server
+            if event.paths.iter().any(|path| has_extension(path, "ron")) {
+                let _ = files.send(());
+            }
+            // not `gameplay.wasm.tmp`, written aside before it is renamed
+            if event.paths.iter().any(|path| has_extension(path, "wasm")) {
+                let _ = mods.send(());
             }
         })
         .and_then(|mut watcher| {
@@ -129,7 +134,8 @@ impl ContentFiles {
         });
         match watcher {
             Ok(watcher) => {
-                self.changes = Some(Mutex::new(receiver));
+                self.files.changes = Some(Mutex::new(files_changed));
+                self.mods.changes = Some(Mutex::new(mods_changed));
                 self._watcher = Some(Mutex::new(watcher));
                 info!("Watching the content files of {}", watched.display());
             }
@@ -140,14 +146,40 @@ impl ContentFiles {
         }
     }
 
-    /// Asks for the files to be read on the next tick.
+    /// Asks for the files and the mods to be read on the next tick.
     pub fn ask_reload(&mut self) {
-        self.asked = true;
+        self.files.asked = true;
+        self.mods.asked = true;
     }
 
-    /// Whether the files are to be read at `now`: they were asked for, or they changed and
-    /// have stayed unchanged for `SETTLE`.
+    /// Whether the files are to be read at `now`: they were asked for, or one of them changed
+    /// and they have stayed unchanged for `SETTLE`.
     fn take_due(&mut self, now: Instant) -> bool {
+        self.files.take(now)
+    }
+
+    /// Whether the mods are to be loaded again at `now`: they were asked for (`/reload`), or a
+    /// `.wasm` changed and they have stayed unchanged for `SETTLE`.
+    pub fn take_mods_due(&mut self, now: Instant) -> bool {
+        self.mods.take(now)
+    }
+}
+
+/// When something the watcher sees is to be read again.
+#[derive(Default)]
+struct Due {
+    /// Set by `/reload`: read on the next tick.
+    asked: bool,
+    /// A message for each change the watcher saw, when it watches.
+    changes: Option<Mutex<Receiver<()>>>,
+    /// When it is read, after a change: `SETTLE` after the last one.
+    due: Option<Instant>,
+}
+
+impl Due {
+    /// Whether it is to be read at `now`: it was asked for, or it changed and has stayed
+    /// unchanged for `SETTLE`.
+    fn take(&mut self, now: Instant) -> bool {
         if let Some(changes) = &self.changes {
             let changes = changes.lock().unwrap_or_else(|poison| poison.into_inner());
             if changes.try_iter().count() > 0 {
@@ -162,8 +194,8 @@ impl ContentFiles {
     }
 }
 
-fn is_ron(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| ext == "ron")
+fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension().is_some_and(|ext| ext == extension)
 }
 
 /// Installs `new` if its properties differ from those of the process. Returns whether it did.
@@ -274,7 +306,7 @@ mod tests {
     fn the_files_are_read_once_they_stay_unchanged_for_a_moment() {
         let (sender, receiver) = mpsc::channel();
         let mut files = ContentFiles::new(PathBuf::new());
-        files.changes = Some(Mutex::new(receiver));
+        files.files.changes = Some(Mutex::new(receiver));
         let start = Instant::now();
 
         sender.send(()).unwrap();
@@ -286,6 +318,26 @@ mod tests {
         assert!(!files.take_due(start + SETTLE));
         assert!(files.take_due(start + SETTLE / 2 + SETTLE));
         assert!(!files.take_due(start + SETTLE * 3));
+    }
+
+    #[test]
+    fn a_saved_mod_reloads_the_mods_alone_and_reload_asks_for_both() {
+        let (sender, receiver) = mpsc::channel();
+        let mut files = ContentFiles::new(PathBuf::new());
+        files.mods.changes = Some(Mutex::new(receiver));
+        let start = Instant::now();
+
+        sender.send(()).unwrap();
+        assert!(!files.take_mods_due(start));
+        assert!(files.take_mods_due(start + SETTLE));
+        assert!(
+            !files.take_due(start + SETTLE),
+            "the content files did not change"
+        );
+
+        files.ask_reload();
+        assert!(files.take_due(start));
+        assert!(files.take_mods_due(start));
     }
 
     #[test]

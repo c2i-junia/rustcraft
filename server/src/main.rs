@@ -70,7 +70,8 @@ struct Args {
     /// Reads the content files, prints what is wrong in them (the file, the key and the reason)
     /// or what may be a typo in them, and exits: no world, no network. 0 when they are valid.
     /// Takes the folder of the `*.ron` files, checked alone; by default, those the server reads:
-    /// the base game's and those of every pack beside it
+    /// the base game's and those of every pack beside it, whose built mods are also loaded and
+    /// their `init` run
     #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = "")]
     check_content: Option<String>,
 
@@ -205,21 +206,29 @@ impl Args {
 }
 
 /// Reads the content files of `folder` (by default those of the assets and of their packs) for
-/// `--check-content`: the lines to print on success, or the error to print.
+/// `--check-content`: the lines to print on success, or the error to print. Without a folder,
+/// the mods of the packs are loaded too, on the content of the packs.
 fn check_content(
     folder: &str,
     assets: Option<String>,
     verbose: bool,
 ) -> Result<Vec<String>, String> {
-    let checked = if folder.is_empty() {
-        let paths = get_game_folder_paths(None, assets);
-        let folder = shared::content::folder(&paths.assets_folder_path);
-        let folder = shared::content::files_folder(&folder).unwrap_or(folder);
-        shared::content::check_packs(&folder, verbose)
-    } else {
-        shared::content::check(std::path::Path::new(folder), verbose)
-    };
-    checked.map_err(|err| err.to_string())
+    if !folder.is_empty() {
+        return shared::content::check(std::path::Path::new(folder), verbose)
+            .map_err(|err| err.to_string());
+    }
+    let paths = get_game_folder_paths(None, assets);
+    let folder = shared::content::folder(&paths.assets_folder_path);
+    let folder = shared::content::files_folder(&folder).unwrap_or(folder);
+    let lines = shared::content::check_packs(&folder, verbose).map_err(|err| err.to_string())?;
+    // the names their `init` may ask for
+    let (loaded, ..) =
+        shared::content::Content::load_packs(&folder, None).map_err(|err| err.to_string())?;
+    shared::content::install(loaded);
+    if let Some(packs) = folder.parent() {
+        server::mods::check(packs)?;
+    }
+    Ok(lines)
 }
 
 fn main() -> ExitCode {
@@ -444,6 +453,33 @@ mod tests {
         assert!(
             error.contains("bad.ron") && error.contains("lite"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn check_content_runs_the_init_of_the_mods_of_the_packs() {
+        let assets = tempfile::tempdir().unwrap();
+        let content = assets.path().join("content");
+        let base = content.join("rustcraft");
+        std::fs::create_dir_all(&base).unwrap();
+        let game =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+        for entry in std::fs::read_dir(game).unwrap() {
+            let path = entry.unwrap().path();
+            std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();
+        }
+        server::mods::testing::copy_pack("probe", &content);
+        let assets_path = Some(assets.path().to_str().unwrap().to_string());
+        assert!(check_content("", assets_path.clone(), false).is_ok());
+
+        std::fs::copy(
+            server::mods::testing::fixture("probe", "gameplay_give.wasm"),
+            content.join("probe/gameplay.wasm"),
+        )
+        .unwrap();
+        assert_eq!(
+            check_content("", assets_path, false),
+            Err("mod probe: /give is a command of the game".to_string())
         );
     }
 

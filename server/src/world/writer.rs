@@ -17,6 +17,8 @@ use bevy::{
 use shared::world::Chunk;
 use shared::SaveCounter;
 
+use crate::mods::STATES_DIR;
+
 use super::block_numbers::SavedNumbers;
 use super::chunk_files::{
     chunk_file_name, region_file_name, region_of, remove_interrupted_writes, write_region_pending,
@@ -33,11 +35,14 @@ use super::format::{
 /// The folder of a world that holds a file per player.
 const PLAYERS_DIR: &str = "players";
 
-/// What one save writes: the metadata of the world, the file of each player to write, and a
-/// copy of each chunk to write, with what its chests and furnaces hold.
+/// What one save writes: the metadata of the world, the file of each player to write, the
+/// state of the mod of each pack, and a copy of each chunk to write, with what its chests and
+/// furnaces hold.
 pub struct SaveJob {
     pub meta: WorldMeta,
     pub players: Vec<(String, String)>,
+    /// The state of each mod that runs, by pack: `<world>/mods/<pack>.state`.
+    pub mods: Vec<(String, Vec<u8>)>,
     pub chunks: Vec<(IVec3, Chunk, ChunkContents)>,
     /// The numbers the world saves its blocks and its items as: the chunks and what their
     /// blocks hold are written in them, and the metadata lists them.
@@ -75,6 +80,8 @@ struct RegionFiles {
 enum Owner {
     Meta,
     Player,
+    /// The state of the mod of a pack.
+    Mod,
     /// The chests or the furnaces of a chunk.
     Chunk(IVec3),
     Region(Vec<IVec3>),
@@ -82,7 +89,7 @@ enum Owner {
 
 /// Writes `job` into the folder `world_dir`. Every file is written aside, then all are synced
 /// at once and put in place, the metadata first, so that the seed of a new world is on disk
-/// before any of its chunks, then the players. Every failure is logged with its path.
+/// before any of its chunks, then the players and the states of the mods. Every failure is logged with its path.
 pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
     // every block and item written has its number before the metadata lists them
     job.numbers
@@ -107,6 +114,14 @@ pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
             .and_then(|()| write_pending(&path, contents.as_bytes()))
         {
             Ok(player) => head.push((Owner::Player, player)),
+            Err(err) => error!("Failed to write {}: {err}", path.display()),
+        }
+    }
+    let mods_dir = world_dir.join(STATES_DIR);
+    for (pack, state) in &job.mods {
+        let path = mods_dir.join(format!("{pack}.state"));
+        match std::fs::create_dir_all(&mods_dir).and_then(|()| write_pending(&path, state)) {
+            Ok(file) => head.push((Owner::Mod, file)),
             Err(err) => error!("Failed to write {}: {err}", path.display()),
         }
     }
@@ -223,7 +238,7 @@ fn commit_owned(
                 match owner {
                     Owner::Chunk(chunk_pos) => failed.push(chunk_pos),
                     Owner::Region(chunks) => failed.extend(chunks),
-                    Owner::Meta | Owner::Player => {}
+                    Owner::Meta | Owner::Player | Owner::Mod => {}
                 }
             }
             (_, Ok(())) => {}
@@ -461,6 +476,7 @@ mod tests {
         SaveJob {
             meta: meta(1),
             players: Vec::new(),
+            mods: Vec::new(),
             chunks: positions
                 .iter()
                 .map(|&p| (p, stone_chunk(), ChunkContents::default()))
@@ -517,6 +533,7 @@ mod tests {
         let with_chest = SaveJob {
             meta: meta(1),
             players: Vec::new(),
+            mods: Vec::new(),
             chunks: vec![(
                 IVec3::X,
                 stone_chunk(),
@@ -559,6 +576,7 @@ mod tests {
         let with_furnace = SaveJob {
             meta: meta(1),
             players: Vec::new(),
+            mods: Vec::new(),
             chunks: vec![(
                 IVec3::X,
                 stone_chunk(),
@@ -595,6 +613,7 @@ mod tests {
         let with_both = SaveJob {
             meta: meta(1),
             players: Vec::new(),
+            mods: Vec::new(),
             chunks: vec![(
                 IVec3::X,
                 stone_chunk(),
@@ -651,6 +670,7 @@ mod tests {
         let old = SaveJob {
             meta: meta(1),
             players: Vec::new(),
+            mods: Vec::new(),
             chunks: vec![(IVec3::ZERO, Chunk::new(), ChunkContents::default())],
             numbers: Default::default(),
         };

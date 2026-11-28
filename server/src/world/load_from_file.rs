@@ -858,6 +858,7 @@ mod tests {
         let job = SaveJob {
             meta: WorldMeta::from(&world),
             players: Vec::new(),
+            mods: Vec::new(),
             chunks: vec![(IVec3::new(0, 4, 0), chunk.clone(), contents.clone())],
             numbers,
         };
@@ -927,6 +928,7 @@ mod tests {
         let job = SaveJob {
             meta: WorldMeta::from(&world),
             players: Vec::new(),
+            mods: Vec::new(),
             chunks: vec![(pos, chunk.clone(), Default::default())],
             numbers,
         };

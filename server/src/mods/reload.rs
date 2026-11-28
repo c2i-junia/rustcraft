@@ -1,0 +1,181 @@
+//! The reload of the mods (`docs/design/wasm-mods.md`, 10): a `gameplay.wasm` saved again, or
+//! `/reload`, puts a new instance in place of the running one, with its state, at a tick
+//! boundary. The states are also kept with the world, in `<world>/mods/<pack>.state`.
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use bevy::prelude::*;
+
+use super::runtime::source_hash;
+use super::{pack_folders, ModLimits, Mods, Notice};
+use crate::content::ContentFiles;
+use crate::world::data::ServerWorldMap;
+
+/// The folder of a world that holds the state of each pack, as `<pack>.state`.
+pub const STATES_DIR: &str = "mods";
+
+impl Mods {
+    /// Loads again the mod of every pack of the folder of packs: a pack whose `gameplay.wasm`
+    /// changed, or whose mod was disabled, or that the server did not run. Everyone is told
+    /// `Mod <pack> reloaded`; a pack that cannot be keeps its running instance, and the
+    /// operators are told why. A pack whose `gameplay.wasm` is gone is unloaded.
+    pub fn reload_all(&mut self, world_map: &mut ServerWorldMap) {
+        let folders: Vec<(String, PathBuf)> = self
+            .packs_dir
+            .as_deref()
+            .map(pack_folders)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, dir)| dir.join("gameplay.wasm").is_file())
+            .collect();
+        self.packs.retain(|pack| {
+            let kept = folders.iter().any(|(name, _)| *name == pack.name);
+            if !kept {
+                info!("Mod {} unloaded: its gameplay.wasm is gone", pack.name);
+            }
+            kept
+        });
+        for (name, dir) in folders {
+            match self.reload_pack(&name, &dir, world_map) {
+                Ok(false) => {}
+                Ok(true) => {
+                    info!("Mod {name} reloaded");
+                    self.notices.push(Notice {
+                        text: format!("Mod {name} reloaded"),
+                        operators_only: false,
+                    });
+                }
+                Err(reason) => self.notices.push(Notice::operators(format!(
+                    "Mod {name} not reloaded: {reason}"
+                ))),
+            }
+        }
+    }
+
+    /// Puts a new instance of the `gameplay.wasm` of the pack `name` in `dir` in place of the
+    /// running one: it is compiled and instantiated, its `init` runs, the state of the running
+    /// one (`save-state`) is handed to it (`load-state`), then it takes its place. A disabled
+    /// mod starts from `init`, without its state; a pack the server did not run gets the state
+    /// the world kept. Returns whether it was put in place: not when the running instance is
+    /// of the same file. On a failure, the running instance stays, untouched.
+    fn reload_pack(
+        &mut self,
+        name: &str,
+        dir: &Path,
+        world_map: &mut ServerWorldMap,
+    ) -> Result<bool, String> {
+        let old = self.packs.iter().position(|pack| pack.name == name);
+        if let Some(old) = old.map(|at| &self.packs[at]) {
+            let bytes = std::fs::read(dir.join("gameplay.wasm")).ok();
+            if !old.disabled && bytes.as_deref().map(source_hash) == Some(old.source) {
+                return Ok(false);
+            }
+        }
+        let mut new = self.new_pack(name, dir)?;
+        let state = match old {
+            Some(at) if self.packs[at].disabled => None,
+            Some(at) => Some(self.packs[at].save_state(world_map)?),
+            None => self.saved_state(name)?,
+        };
+        if let Some(state) = state {
+            if let Some(warning) = new.load_state(world_map, &state)? {
+                self.notices.push(warning_notice(name, warning));
+            }
+        }
+        self.put_pack(new);
+        Ok(true)
+    }
+
+    /// The state of every mod that runs (`save-state`), by pack, for the save of the world. A
+    /// state that cannot be had is told to the operators, and left out: the one saved before
+    /// stays on disk.
+    pub fn save_states(&mut self, world_map: &mut ServerWorldMap) -> Vec<(String, Vec<u8>)> {
+        let mut states = Vec::new();
+        for pack in self.packs.iter_mut().filter(|pack| !pack.disabled) {
+            match pack.save_state(world_map) {
+                Ok(state) => states.push((pack.name.clone(), state)),
+                Err(reason) => {
+                    let text = format!("Mod {}: its state is not saved: {reason}", pack.name);
+                    pack.notices.push(Notice::operators(text));
+                }
+            }
+        }
+        states
+    }
+
+    /// Hands every mod the state the world `world_dir` kept for its pack, if any, when the
+    /// server starts. A mod whose state cannot be read, or is refused, is disabled, so that the
+    /// next save does not write its state over the one kept.
+    pub fn load_states(&mut self, world_dir: &Path, world_map: &mut ServerWorldMap) {
+        self.world_dir = Some(world_dir.to_path_buf());
+        for at in 0..self.packs.len() {
+            let name = self.packs[at].name.clone();
+            let state = match self.saved_state(&name) {
+                Ok(Some(state)) => state,
+                Ok(None) => continue,
+                Err(reason) => {
+                    self.packs[at].disable(&reason);
+                    continue;
+                }
+            };
+            match self.packs[at].load_state(world_map, &state) {
+                Ok(None) => {}
+                Ok(Some(warning)) => self.notices.push(warning_notice(&name, warning)),
+                Err(reason) => self.packs[at].disable(&reason),
+            }
+        }
+    }
+
+    /// The state the world keeps for the pack `name`, if it keeps one.
+    fn saved_state(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        let Some(world_dir) = &self.world_dir else {
+            return Ok(None);
+        };
+        let path = world_dir.join(STATES_DIR).join(format!("{name}.state"));
+        match std::fs::read(&path) {
+            Ok(state) => Ok(Some(state)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(format!("cannot read {}: {err}", path.display())),
+        }
+    }
+}
+
+/// What the mod of `pack` warned of while it took a state: the state it dropped.
+fn warning_notice(pack: &str, warning: String) -> Notice {
+    // the log already has it, from the mod
+    Notice {
+        text: format!("Mod {pack}: {warning}"),
+        operators_only: true,
+    }
+}
+
+/// Loads the mods again once they are due: a `.wasm` of the content folder was saved and
+/// settled, or `/reload` asked. Runs in `ServerSet::Receive`, after `reload_content_system`,
+/// so that the mods find the names of the content it installed.
+pub fn reload_mods_system(
+    files: Option<ResMut<ContentFiles>>,
+    mut mods: ResMut<Mods>,
+    mut world_map: ResMut<ServerWorldMap>,
+) {
+    let Some(mut files) = files else {
+        return;
+    };
+    if files.take_mods_due(Instant::now()) {
+        mods.reload_all(&mut world_map);
+    }
+}
+
+/// `--check-content`: loads the mod of every pack of `packs_dir` and runs its `init`, against
+/// the content of the process. The first that fails, as `mod <pack>: <reason>`. A pack that is
+/// not built is left out.
+pub fn check(packs_dir: &Path) -> Result<(), String> {
+    let mut mods = Mods::start(None, ModLimits::default());
+    for (name, dir) in pack_folders(packs_dir) {
+        if dir.join("gameplay.wasm").is_file() {
+            mods.load_pack(&name, &dir)
+                .map_err(|reason| format!("mod {name}: {reason}"))?;
+        }
+    }
+    Ok(())
+}

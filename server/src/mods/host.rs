@@ -25,7 +25,10 @@ impl log::Host for HostState {
         let pack = &self.pack;
         match level {
             log::Level::Info => info!("Mod {pack}: {message}"),
-            log::Level::Warn => warn!("Mod {pack}: {message}"),
+            log::Level::Warn => {
+                warn!("Mod {pack}: {message}");
+                self.last_warning = Some(message);
+            }
             log::Level::Error => {
                 error!("Mod {pack}: {message}");
                 self.last_error = Some(message);

@@ -269,6 +269,7 @@ mod tests {
                     Default::default()
                 ),
                 players: Vec::new(),
+                mods: Vec::new(),
                 chunks: Vec::new(),
                 numbers: Default::default(),
             })

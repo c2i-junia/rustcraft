@@ -267,6 +267,10 @@ fn run(
     };
     let mut mods = Mods::start(packs_dir.as_deref(), ModLimits::default());
     mods.set_now(time);
+    mods.load_states(
+        &world_dir,
+        &mut app.world_mut().resource_mut::<ServerWorldMap>(),
+    );
     app.insert_resource(mods);
 
     // Create save folder if does not already exist

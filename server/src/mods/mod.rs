@@ -3,9 +3,11 @@
 //! memory (`ModLimits`). A mod reads and changes the world through its imports
 //! (`crates/modapi/wit/modapi.wit`); what it asks of the network is sent once the tick's calls
 //! are done (`flush_system`). A mod that traps or runs over its budget is disabled, and the
-//! operators are told.
+//! operators are told. A `gameplay.wasm` saved again is loaded in place of the running one,
+//! with its state, which is also kept with the world (`reload`).
 
 mod host;
+mod reload;
 mod runtime;
 #[doc(hidden)]
 pub mod testing;
@@ -24,6 +26,7 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::network::permissions::Permissions;
 use crate::world::data::ServerWorldMap;
 use crate::world::weather::send_to_players;
+pub use reload::{check, reload_mods_system, STATES_DIR};
 pub use runtime::ModLimits;
 use runtime::{Outgoing, Pack, Runtime};
 
@@ -50,6 +53,11 @@ impl Notice {
 pub struct Mods {
     /// The engine, made with the first pack.
     runtime: Option<Runtime>,
+    /// The folder of the packs, read again on a reload.
+    packs_dir: Option<PathBuf>,
+    /// The folder of the world, whose `mods/` holds the states of the packs, once they were
+    /// read from it (`load_states`).
+    world_dir: Option<PathBuf>,
     limits: ModLimits,
     packs: Vec<Pack>,
     /// What is to be told and is not a pack's: the packs that could not be loaded.
@@ -65,6 +73,8 @@ impl Mods {
     pub fn start(packs_dir: Option<&Path>, limits: ModLimits) -> Self {
         let mut mods = Self {
             runtime: None,
+            packs_dir: packs_dir.map(Path::to_path_buf),
+            world_dir: None,
             limits,
             packs: Vec::new(),
             notices: Vec::new(),
@@ -90,6 +100,14 @@ impl Mods {
     /// Loads the `gameplay.wasm` of the pack `name` in `dir` and runs its `init`, in place of
     /// the pack's mod if it had one. Returns why it could not, in which case nothing changed.
     pub fn load_pack(&mut self, name: &str, dir: &Path) -> Result<(), String> {
+        let pack = self.new_pack(name, dir)?;
+        self.put_pack(pack);
+        Ok(())
+    }
+
+    /// A new instance of the `gameplay.wasm` of the pack `name` in `dir`, whose `init` ran, as
+    /// `load_pack` makes it, not yet in place.
+    fn new_pack(&mut self, name: &str, dir: &Path) -> Result<Pack, String> {
         if self.runtime.is_none() {
             self.runtime = Some(Runtime::new()?);
         }
@@ -102,11 +120,19 @@ impl Mods {
             .collect();
         let mut pack = Pack::load(runtime, name, dir, &self.limits, &taken)?;
         pack.set_now(self.now);
-        match self.packs.iter_mut().find(|old| old.name == name) {
+        Ok(pack)
+    }
+
+    /// Puts `pack` in place of the instance of the same pack, or beside the others, in the
+    /// order of their names.
+    fn put_pack(&mut self, pack: Pack) {
+        match self.packs.iter_mut().find(|old| old.name == pack.name) {
             Some(old) => *old = pack,
-            None => self.packs.push(pack),
+            None => {
+                let at = self.packs.partition_point(|other| other.name < pack.name);
+                self.packs.insert(at, pack);
+            }
         }
-        Ok(())
     }
 
     /// Runs the mod command of `line`, a command line without its `/`, for `player`. Returns

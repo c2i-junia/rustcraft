@@ -130,6 +130,8 @@ pub fn register_systems(app: &mut App) {
             finish_lookups_system,
             // after `/reload`
             crate::content::reload_content_system,
+            // after the content, whose new names the mods may use
+            crate::mods::reload_mods_system,
         )
             .chain()
             .in_set(ServerSet::Receive),

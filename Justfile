@@ -89,6 +89,11 @@ check-content *args:
 build-mods *args:
     scripts/build-mods.sh {{args}}
 
+# Builds the mods of PACK at each save of their sources (`scripts/mod-dev.sh`), quick to
+# rebuild: a server watching its content folder loads each new `.wasm` with the mod's state.
+mod-dev PACK:
+    scripts/mod-dev.sh {{PACK}}
+
 # Fmt, clippy and the whole suite; returns at once when the tree already passed.
 # `just check --force` runs it anyway.
 check *args:

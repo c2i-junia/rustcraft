@@ -92,6 +92,8 @@ pub(crate) struct HostState {
     pub(super) commands: Vec<(String, String)>,
     /// The last error the mod logged during the call: the message of its panic, when it traps.
     pub(super) last_error: Option<String>,
+    /// The last warning the mod logged during the call: why its `load-state` dropped a state.
+    pub(super) last_warning: Option<String>,
     limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -180,8 +182,12 @@ pub(crate) struct Pack {
     pub(super) commands: Vec<String>,
     /// Set by a trap or an overrun: its hooks are skipped.
     pub(super) disabled: bool,
+    /// A hash of the `gameplay.wasm` it was made from, which a reload compares.
+    pub(super) source: u64,
     tick_ms: u64,
     average_ms: f64,
+    load_ms: u64,
+    state_bytes: usize,
     /// The time its calls took in this tick.
     used: Duration,
     /// The time its calls took in each of the last ticks, up to `AVERAGE_TICKS`.
@@ -205,6 +211,7 @@ impl Pack {
         let file = dir.join("gameplay.wasm");
         let bytes =
             std::fs::read(&file).map_err(|err| format!("cannot read {}: {err}", file.display()))?;
+        let source = source_hash(&bytes);
         let component = Component::from_binary(&runtime.engine, &bytes)
             .map_err(|err| format!("{} is not a component: {err}", file.display()))?;
         let state = HostState {
@@ -215,6 +222,7 @@ impl Pack {
             registering: false,
             commands: Vec::new(),
             last_error: None,
+            last_warning: None,
             limits: StoreLimitsBuilder::new()
                 .memory_size(limits.gameplay_bytes)
                 .trap_on_grow_failure(true)
@@ -265,8 +273,11 @@ impl Pack {
             gameplay,
             commands,
             disabled: false,
+            source,
             tick_ms: limits.tick_ms,
             average_ms: limits.average_ms,
+            load_ms: limits.load_ms,
+            state_bytes: limits.state_bytes,
             used: Duration::ZERO,
             recent: Default::default(),
             warned: None,
@@ -318,8 +329,64 @@ impl Pack {
         }
     }
 
+    /// The state of the mod (`save-state`), within `ModLimits::load_ms`. Why it could not be
+    /// had: the call failed, or the state is over `ModLimits::state_bytes`.
+    pub(super) fn save_state(&mut self, world_map: &mut ServerWorldMap) -> Result<Vec<u8>, String> {
+        let state = self.call_unbudgeted(world_map, "save-state", |gameplay, store| {
+            gameplay.call_save_state(store)
+        })?;
+        self.check_state_size(state.len())?;
+        Ok(state)
+    }
+
+    /// Hands `state` to the mod (`load-state`), within `ModLimits::load_ms`. Returns the
+    /// warning the mod logged meanwhile, such as why it dropped a state it could not read. Why
+    /// it could not be handed: the call failed, or `state` is over `ModLimits::state_bytes`.
+    pub(super) fn load_state(
+        &mut self,
+        world_map: &mut ServerWorldMap,
+        state: &[u8],
+    ) -> Result<Option<String>, String> {
+        self.check_state_size(state.len())?;
+        self.store.get().data_mut().last_warning = None;
+        self.call_unbudgeted(world_map, "load-state", |gameplay, store| {
+            gameplay.call_load_state(store, state)
+        })?;
+        Ok(self.store.get().data_mut().last_warning.take())
+    }
+
+    fn check_state_size(&self, bytes: usize) -> Result<(), String> {
+        if bytes > self.state_bytes {
+            return Err(format!(
+                "its state is {bytes} bytes, over the {} allowed",
+                self.state_bytes
+            ));
+        }
+        Ok(())
+    }
+
+    /// Calls the mod through `f` on `world_map`, as `call` does but outside the budget of the
+    /// tick, within `ModLimits::load_ms`. A failure, named after the `export` called, does not
+    /// disable the pack: the caller decides.
+    fn call_unbudgeted<R>(
+        &mut self,
+        world_map: &mut ServerWorldMap,
+        export: &str,
+        f: impl FnOnce(&Gameplay, &mut Store<HostState>) -> wasmtime::Result<R>,
+    ) -> Result<R, String> {
+        self.store.get().set_epoch_deadline(self.load_ms);
+        self.store.get().data_mut().last_error = None;
+        std::mem::swap(world_map, &mut self.store.get().data_mut().world);
+        let result = f(&self.gameplay, self.store.get());
+        std::mem::swap(world_map, &mut self.store.get().data_mut().world);
+        result.map_err(|err| match trap_reason(&err, self.store.get().data_mut()) {
+            Some(reason) => format!("its {export} failed: {reason}"),
+            None => format!("its {export} ran over {} ms", self.load_ms),
+        })
+    }
+
     /// Disables the pack, and tells the operators why.
-    fn disable(&mut self, reason: &str) {
+    pub(super) fn disable(&mut self, reason: &str) {
         self.disabled = true;
         self.notices.push(Notice::operators(format!(
             "Mod {} disabled: {reason}",
@@ -363,6 +430,14 @@ impl Pack {
     pub(super) fn take_outbox(&mut self) -> Vec<Outgoing> {
         std::mem::take(&mut self.store.get().data_mut().outbox)
     }
+}
+
+/// A hash of the bytes of a `gameplay.wasm`, to tell whether it changed.
+pub(super) fn source_hash(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Why a call that failed with `err` failed, from the panic the mod logged when there is one:
@@ -481,6 +556,23 @@ mod tests {
         assert!(!pack.disabled);
         pack.end_tick(Instant::now());
         assert_eq!(pack.used, Duration::ZERO, "a new tick, a new budget");
+    }
+
+    #[test]
+    fn a_state_over_its_limit_is_refused_both_ways() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        let mut world_map = ServerWorldMap::default();
+        let state = pack.save_state(&mut world_map).unwrap();
+        pack.state_bytes = state.len() - 1;
+
+        let refused = format!(
+            "its state is {} bytes, over the {} allowed",
+            state.len(),
+            state.len() - 1
+        );
+        assert_eq!(pack.save_state(&mut world_map), Err(refused.clone()));
+        assert_eq!(pack.load_state(&mut world_map, &state), Err(refused));
+        assert!(!pack.disabled, "the caller decides");
     }
 
     #[test]

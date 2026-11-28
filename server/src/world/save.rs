@@ -1,4 +1,5 @@
 use crate::init::ServerTime;
+use crate::mods::Mods;
 use crate::world::container_files::{ChunkContainers, ChunkContents};
 use crate::world::format::{SavedWeather, WorldMeta};
 use crate::world::generation::WorldGeneration;
@@ -34,7 +35,8 @@ pub struct Autosave {
 }
 
 /// Reacts to the save requests, and to the autosave coming due, by handing the metadata, the
-/// files of the players to save and the dirty chunks to the writer thread.
+/// files of the players to save, the states of the mods and the dirty chunks to the writer
+/// thread.
 ///
 /// Runs after the broadcast, which is what feeds `dirty_chunks` from the change log.
 pub fn save_world_system(
@@ -46,6 +48,8 @@ pub fn save_world_system(
     mut writer: ResMut<WorldWriter>,
     mut autosave: ResMut<Autosave>,
     mut event: MessageReader<SaveRequestEvent>,
+    // none in the apps of the tests that set up no mods
+    mods: Option<ResMut<Mods>>,
 ) {
     // A chunk the writer could not write is dirty again, so that this save retries it
     for chunk_pos in writer.take_failed_chunks() {
@@ -87,19 +91,23 @@ pub fn save_world_system(
     if save_requested || autosave_due {
         autosave.last_save_tick = time.0;
         let settings = generation.map(|g| g.settings.clone()).unwrap_or_default();
+        let mods = mods
+            .map(|mut mods| mods.save_states(&mut world_map))
+            .unwrap_or_default();
         queue_save(
             &mut world_map,
             (*world_seed, settings),
             time.0,
             weather.saved(),
+            mods,
             &mut writer,
         );
     }
 }
 
 /// Hands the metadata, with the seed and the generation settings of the world and the
-/// `weather`, the files of the players to save and a copy of every dirty chunk, with its chests
-/// and furnaces, to the writer. A chunk is dirty until it
+/// `weather`, the files of the players to save, the states of the mods `mods` and a copy of
+/// every dirty chunk, with its chests and furnaces, to the writer. A chunk is dirty until it
 /// is handed over, so a second save queued while the first is being written does not copy it
 /// again unless it changed.
 fn queue_save(
@@ -107,6 +115,7 @@ fn queue_save(
     (seed, generation): (WorldSeed, WorldGenSettings),
     tick: u64,
     weather: SavedWeather,
+    mods: Vec<(String, Vec<u8>)>,
     writer: &mut WorldWriter,
 ) {
     let dir = world_map.saved.clone();
@@ -147,6 +156,7 @@ fn queue_save(
             )
         },
         players: std::mem::take(&mut world_map.players_to_save),
+        mods,
         chunks,
         numbers: Arc::clone(&world_map.numbers),
     };
@@ -299,6 +309,7 @@ mod tests {
                 (WorldSeed(1), Default::default()),
                 1,
                 CLEAR,
+                Vec::new(),
                 &mut writer,
             );
             queue_save(
@@ -306,6 +317,7 @@ mod tests {
                 (WorldSeed(1), Default::default()),
                 2,
                 CLEAR,
+                Vec::new(),
                 &mut writer,
             );
             map.dirty_chunks.insert(IVec3::X);
@@ -314,6 +326,7 @@ mod tests {
                 (WorldSeed(1), Default::default()),
                 3,
                 CLEAR,
+                Vec::new(),
                 &mut writer,
             );
             drop(writer);
@@ -547,6 +560,7 @@ mod tests {
                 (WorldSeed(1), Default::default()),
                 1,
                 CLEAR,
+                Vec::new(),
                 &mut writer,
             );
 

@@ -70,6 +70,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gameplay_v2"
+version = "0.0.0"
+dependencies = [
+ "probe_core",
+ "rustcraft-modapi",
+]
+
+[[package]]
+name = "gameplay_v3"
+version = "0.0.0"
+dependencies = [
+ "probe_core",
+ "rustcraft-modapi",
+ "serde",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
