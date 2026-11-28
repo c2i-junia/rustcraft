@@ -29,7 +29,7 @@
 		},
 		{
 			title: 'Open source',
-			text: 'Written in Rust with the Bevy engine. Read the code, build it yourself, write server mods in Luau, or send a pull request.'
+			text: 'Written in Rust with the Bevy engine. Read the code, build it yourself, write server mods in Rust compiled to WebAssembly, or send a pull request.'
 		}
 	];
 </script>
