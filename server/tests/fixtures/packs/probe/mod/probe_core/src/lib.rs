@@ -241,3 +241,46 @@ fn block_of(player: PlayerId) -> Result<BlockPos, String> {
 fn number<T: std::str::FromStr>(word: &str) -> Result<T, String> {
     word.parse().map_err(|_| format!("{word} is not a number"))
 }
+
+/// The chunk whose cells the probe's worldgen changes, alone.
+pub const WORLDGEN_CHUNK: BlockPos = BlockPos { x: 4, y: 4, z: 4 };
+
+/// The probe's worldgen: in the chunk `WORLDGEN_CHUNK`, the cells where `x == z` hold
+/// `probe_block`, or `probe_seal` in its second build (`VERSION` 2), so that a test sees which
+/// one made a chunk.
+pub struct Diagonal<const VERSION: u32> {
+    block: BlockId,
+}
+
+impl<const VERSION: u32> Worldgen for Diagonal<VERSION> {
+    fn init() -> (Self, Vec<Region>) {
+        let block = block(if VERSION == 2 {
+            "probe_seal"
+        } else {
+            "probe_block"
+        });
+        (Self { block }, vec![worldgen_region()])
+    }
+
+    fn generate(&mut self, _chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+        for x in 0..16 {
+            for y in 0..16 {
+                cells[cell_index(x, y, x)] = self.block;
+            }
+        }
+        true
+    }
+}
+
+/// The cells of the chunk `WORLDGEN_CHUNK`, in blocks.
+pub fn worldgen_region() -> Region {
+    let at = |offset: i32| BlockPos {
+        x: WORLDGEN_CHUNK.x * 16 + offset,
+        y: WORLDGEN_CHUNK.y * 16 + offset,
+        z: WORLDGEN_CHUNK.z * 16 + offset,
+    };
+    Region {
+        min: at(0),
+        max: at(15),
+    }
+}

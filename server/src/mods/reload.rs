@@ -1,14 +1,15 @@
 //! The reload of the mods (`docs/design/wasm-mods.md`, 10): a `gameplay.wasm` saved again, or
 //! `/reload`, puts a new instance in place of the running one, with its state, at a tick
-//! boundary. The states are also kept with the world, in `<world>/mods/<pack>.state`.
+//! boundary. The states are also kept with the world, in `<world>/mods/<pack>.state`. A
+//! `worldgen.wasm` saved again is used by the chunks generated from then on.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use bevy::prelude::*;
 
-use super::runtime::source_hash;
-use super::{pack_folders, ModLimits, Mods, Notice};
+use super::runtime::{source_hash, Runtime};
+use super::{pack_folders, ModLimits, Mods, Notice, WorldgenMods};
 use crate::content::ContentFiles;
 use crate::world::data::ServerWorldMap;
 
@@ -19,7 +20,8 @@ impl Mods {
     /// Loads again the mod of every pack of the folder of packs: a pack whose `gameplay.wasm`
     /// changed, or whose mod was disabled, or that the server did not run. Everyone is told
     /// `Mod <pack> reloaded`; a pack that cannot be keeps its running instance, and the
-    /// operators are told why. A pack whose `gameplay.wasm` is gone is unloaded.
+    /// operators are told why. A pack whose `gameplay.wasm` is gone is unloaded. The same goes
+    /// for the worldgen mods of the generator, but that a `worldgen.wasm` gone leaves its mod.
     pub fn reload_all(&mut self, world_map: &mut ServerWorldMap) {
         let folders: Vec<(String, PathBuf)> = self
             .packs_dir
@@ -45,6 +47,39 @@ impl Mods {
                         text: format!("Mod {name} reloaded"),
                         operators_only: false,
                     });
+                }
+                Err(reason) => self.notices.push(Notice::operators(format!(
+                    "Mod {name} not reloaded: {reason}"
+                ))),
+            }
+        }
+        self.reload_worldgen();
+    }
+
+    /// Replaces each worldgen mod of the generator whose `worldgen.wasm` changed, or that was
+    /// disabled, or that the generator did not have.
+    fn reload_worldgen(&mut self) {
+        let Some(worldgen) = self.worldgen.clone() else {
+            return;
+        };
+        for (name, wasm) in self.worldgen_files() {
+            let Ok(bytes) = std::fs::read(&wasm) else {
+                continue;
+            };
+            if !worldgen.is_stale(&name, source_hash(&bytes)) {
+                continue;
+            }
+            match worldgen.replace(&name, &wasm) {
+                Ok(()) => {
+                    info!("Mod {name}: its worldgen reloaded");
+                    let text = format!("Mod {name} reloaded");
+                    // told once, when its gameplay mod reloaded too
+                    if !self.notices.iter().any(|notice| notice.text == text) {
+                        self.notices.push(Notice {
+                            text,
+                            operators_only: false,
+                        });
+                    }
                 }
                 Err(reason) => self.notices.push(Notice::operators(format!(
                     "Mod {name} not reloaded: {reason}"
@@ -169,14 +204,33 @@ pub fn reload_mods_system(
     }
 }
 
-/// `--check-content`: loads the mod of every pack of `packs_dir` and runs its `init`, against
-/// the content of the process. The first that fails, as `mod <pack>: <reason>`. A pack that is
-/// not built is left out.
+/// `--check-content`: loads the mods of every pack of `packs_dir`, its `gameplay.wasm` and its
+/// `worldgen.wasm`, and runs their `init`, against the content of the process; a worldgen mod
+/// reads the ground of the default world of the seed 0. The first that fails, as
+/// `mod <pack>: <reason>`. A pack that is not built is left out.
 pub fn check(packs_dir: &Path) -> Result<(), String> {
-    let mut mods = Mods::start(None, ModLimits::default());
+    let limits = ModLimits::default();
+    let mut mods = Mods::start(None, limits);
+    let mut worldgen_files = Vec::new();
     for (name, dir) in pack_folders(packs_dir) {
         if dir.join("gameplay.wasm").is_file() {
             mods.load_pack(&name, &dir)
+                .map_err(|reason| format!("mod {name}: {reason}"))?;
+        }
+        if dir.join("worldgen.wasm").is_file() {
+            worldgen_files.push((name, dir.join("worldgen.wasm")));
+        }
+    }
+    if !worldgen_files.is_empty() {
+        let runtime = Runtime::new()?;
+        let bottom = shared::world::WorldGenSettings::default()
+            .underground()
+            .bottom();
+        let terrain = std::sync::Arc::new(shared::world::TerrainNoises::new(0));
+        let worldgen = WorldgenMods::new(&runtime, terrain, 0, bottom, &limits);
+        for (name, wasm) in &worldgen_files {
+            worldgen
+                .replace(name, wasm)
                 .map_err(|reason| format!("mod {name}: {reason}"))?;
         }
     }

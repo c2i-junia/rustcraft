@@ -1,0 +1,438 @@
+//! The worldgen mods (`docs/design/wasm-mods.md`, 7): the `worldgen.wasm` of a pack, a pure
+//! component that changes the chunks of its regions once the engine made them. One compiled
+//! component per pack is shared; each thread that generates chunks makes its own instance on
+//! first use, and makes it again when the pack's component was replaced. A trap or a call past
+//! `ModLimits::generate_ms` disables the pack's worldgen: the chunk stays as the engine made
+//! it, and the operators are told once.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use bevy::math::IVec3;
+use shared::content::content;
+use shared::world::{BlockData, BlockDirection, BlockId, Chunk, TerrainNoises};
+use shared::CHUNK_SIZE;
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+use super::host::AIR;
+use super::runtime::rustcraft::modapi::log::Level;
+use super::runtime::rustcraft::modapi::types::BlockPos;
+use super::runtime::{reason_of, source_hash, Runtime, SharedImports, Terrain, Ticker};
+use super::{ModLimits, Notice};
+
+mod bindings {
+    wasmtime::component::bindgen!({
+        path: "../crates/modapi/wit",
+        world: "worldgen",
+        with: {
+            "rustcraft:modapi/types": crate::mods::runtime::rustcraft::modapi::types,
+            "rustcraft:modapi/log": crate::mods::runtime::rustcraft::modapi::log,
+            "rustcraft:modapi/content": crate::mods::runtime::rustcraft::modapi::content,
+            "rustcraft:modapi/terrain": crate::mods::runtime::rustcraft::modapi::terrain,
+        },
+    });
+}
+use bindings::{Worldgen, WorldgenPre};
+
+/// The last id given to a component of a worldgen mod: each is unique in the process, so that
+/// an instance a thread keeps is never taken for one of another component, of a reload or of
+/// another server.
+static LAST_ID: AtomicU64 = AtomicU64::new(0);
+
+/// The version of the mod API, which every import of the contract names.
+const API_VERSION: &str = "0.1.0";
+
+thread_local! {
+    /// The instances of the worldgen mods this thread made, by pack, with the id of their
+    /// component.
+    static INSTANCES: RefCell<HashMap<String, (u64, Store<WorldgenState>, Worldgen)>> =
+        RefCell::new(HashMap::new());
+}
+
+/// The data of the store of a worldgen instance: what its imports reach.
+pub(super) struct WorldgenState {
+    pack: String,
+    terrain: Terrain,
+    /// The last error the mod logged during the call: the message of its panic, when it traps.
+    last_error: Option<String>,
+    limits: StoreLimits,
+    wasi: WasiCtx,
+    table: ResourceTable,
+}
+
+impl SharedImports for WorldgenState {
+    fn pack(&self) -> &str {
+        &self.pack
+    }
+
+    fn terrain(&mut self) -> &mut Terrain {
+        &mut self.terrain
+    }
+
+    fn keep_line(&mut self, level: Level, message: String) {
+        if level == Level::Error {
+            self.last_error = Some(message);
+        }
+    }
+}
+
+impl WasiView for WorldgenState {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}
+
+/// The worldgen mod of a pack: its compiled component, ready to instantiate, and its regions.
+struct WorldgenPack {
+    name: String,
+    /// Unique in the process (`LAST_ID`).
+    id: u64,
+    /// A hash of the `worldgen.wasm` it was made from, which a reload compares.
+    source: u64,
+    pre: WorldgenPre<WorldgenState>,
+    /// The boxes of blocks whose chunks it changes, `min` and `max` included; none is every
+    /// chunk.
+    regions: Vec<(IVec3, IVec3)>,
+    /// Set by a trap or an overrun: it changes no chunk any more.
+    disabled: AtomicBool,
+    /// Whether the operators were told it gave numbers of no block.
+    told_unknown: AtomicBool,
+}
+
+impl WorldgenPack {
+    /// Whether its regions meet the chunk at `chunk_pos`.
+    fn meets(&self, chunk_pos: IVec3) -> bool {
+        let min = chunk_pos * CHUNK_SIZE;
+        let max = min + IVec3::splat(CHUNK_SIZE - 1);
+        self.regions.is_empty()
+            || self
+                .regions
+                .iter()
+                .any(|&(low, high)| min.cmple(high).all() && max.cmpge(low).all())
+    }
+}
+
+/// The worldgen mods of the packs of a world, in the order of the pack names, which change the
+/// chunks its generator makes (`WorldGenerator::with_mods`), on any thread.
+pub struct WorldgenMods {
+    engine: Engine,
+    /// Keeps the epoch moving, which interrupts a `generate` past its time.
+    _ticker: Arc<Ticker>,
+    linker: Linker<WorldgenState>,
+    /// The ground the mods read: the generator's.
+    terrain: Arc<TerrainNoises>,
+    seed: u32,
+    bottom: i32,
+    limits: ModLimits,
+    packs: RwLock<Vec<Arc<WorldgenPack>>>,
+    /// What is to be told, from the threads that generate chunks.
+    notices: Mutex<Vec<Notice>>,
+}
+
+impl WorldgenMods {
+    /// Loads the worldgen mod of each of `packs`, a pack name and its `worldgen.wasm`, on the
+    /// engine of `runtime`, and asks each its regions (`init`). Its mods read the ground of
+    /// `terrain`, the noises of the generator of the world of `seed`, whose lowest height is
+    /// `bottom`. A pack that cannot be loaded is left out, and told in the notices returned.
+    pub fn load(
+        runtime: &Runtime,
+        packs: &[(String, PathBuf)],
+        terrain: Arc<TerrainNoises>,
+        seed: u32,
+        bottom: i32,
+        limits: &ModLimits,
+    ) -> (Arc<Self>, Vec<Notice>) {
+        let mods = Self::new(runtime, terrain, seed, bottom, limits);
+        let mut notices = Vec::new();
+        for (name, wasm) in packs {
+            if let Err(reason) = mods.replace(name, wasm) {
+                notices.push(Notice::operators(format!(
+                    "Mod {name} not loaded: {reason}"
+                )));
+            }
+        }
+        (Arc::new(mods), notices)
+    }
+
+    /// No worldgen mod yet, on the engine of `runtime`, as `load` makes them.
+    pub(super) fn new(
+        runtime: &Runtime,
+        terrain: Arc<TerrainNoises>,
+        seed: u32,
+        bottom: i32,
+        limits: &ModLimits,
+    ) -> Self {
+        let mut linker = Linker::new(&runtime.engine);
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
+            .and_then(|()| Worldgen::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state))
+            .expect("the imports of the worldgen mods link");
+        Self {
+            engine: runtime.engine.clone(),
+            _ticker: runtime.ticker.clone(),
+            linker,
+            terrain,
+            seed,
+            bottom,
+            limits: *limits,
+            packs: RwLock::default(),
+            notices: Mutex::default(),
+        }
+    }
+
+    /// Changes `chunk`, which the engine made at `chunk_pos`, through the mod of each pack
+    /// whose regions meet it, in the order of their names: the cells whose number the mod
+    /// changed get that block, facing front, or air; the others are left as they were, as is a
+    /// cell the mod gave a number of no block, which the operators are told of once.
+    pub fn apply(&self, chunk_pos: IVec3, chunk: &mut Chunk) {
+        let packs: Vec<Arc<WorldgenPack>> = self
+            .packs
+            .read()
+            .expect("the worldgen mods")
+            .iter()
+            .filter(|pack| !pack.disabled.load(Ordering::Relaxed) && pack.meets(chunk_pos))
+            .cloned()
+            .collect();
+        for pack in packs {
+            self.apply_pack(&pack, chunk_pos, chunk);
+        }
+    }
+
+    /// Changes `chunk` through the mod of `pack`, with this thread's instance of it.
+    fn apply_pack(&self, pack: &WorldgenPack, chunk_pos: IVec3, chunk: &mut Chunk) {
+        INSTANCES.with_borrow_mut(|instances| {
+            if instances
+                .get(&pack.name)
+                .is_none_or(|(id, ..)| *id != pack.id)
+            {
+                match self.instantiate(pack) {
+                    Ok((store, worldgen)) => {
+                        instances.insert(pack.name.clone(), (pack.id, store, worldgen));
+                    }
+                    Err(reason) => {
+                        instances.remove(&pack.name);
+                        return self.disable(pack, reason);
+                    }
+                }
+            }
+            let (_, store, worldgen) = instances.get_mut(&pack.name).expect("made above");
+            let cells = chunk.map_cells(|cell| cell.map_or(AIR, |block| block.id.index() as u16));
+            let at = BlockPos {
+                x: chunk_pos.x,
+                y: chunk_pos.y,
+                z: chunk_pos.z,
+            };
+            store.set_epoch_deadline(self.limits.generate_ms);
+            store.data_mut().last_error = None;
+            match worldgen.call_generate(&mut *store, at, &cells) {
+                Ok(None) => {}
+                Ok(Some(answer)) => {
+                    let unknown = write_back(chunk, &cells, &answer);
+                    if unknown > 0 && !pack.told_unknown.swap(true, Ordering::Relaxed) {
+                        self.tell(format!(
+                            "Mod {}: its generate gave {unknown} numbers of no block in chunk \
+                             {chunk_pos}, left as they were",
+                            pack.name
+                        ));
+                    }
+                }
+                Err(err) => {
+                    let panic = store.data_mut().last_error.take();
+                    // an instance that trapped cannot be entered again
+                    instances.remove(&pack.name);
+                    let reason = match reason_of(&err, panic) {
+                        Some(reason) => {
+                            format!("its generate failed in chunk {chunk_pos}: {reason}")
+                        }
+                        None => format!(
+                            "its generate ran over {} ms in chunk {chunk_pos}",
+                            self.limits.generate_ms
+                        ),
+                    };
+                    self.disable(pack, reason);
+                }
+            }
+        });
+    }
+
+    /// Puts the `worldgen.wasm` `wasm` in place of the worldgen mod of the pack `pack`, or
+    /// beside the others: the chunks generated from then on use it, under a new id; the chunks
+    /// already made keep what they hold. Returns why it could not, in which case nothing
+    /// changed.
+    pub fn replace(&self, pack: &str, wasm: &Path) -> Result<(), String> {
+        let new = Arc::new(self.compile(pack, wasm)?);
+        let mut packs = self.packs.write().expect("the worldgen mods");
+        match packs.iter_mut().find(|old| old.name == pack) {
+            Some(old) => *old = new,
+            None => {
+                let at = packs.partition_point(|other| other.name.as_str() < pack);
+                packs.insert(at, new);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the worldgen mod of `pack` is to be loaded again from a `worldgen.wasm` whose
+    /// bytes hash to `source`: it changed, or the mod was disabled, or there is none yet.
+    pub(super) fn is_stale(&self, pack: &str, source: u64) -> bool {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs
+            .iter()
+            .find(|known| known.name == pack)
+            .is_none_or(|known| known.source != source || known.disabled.load(Ordering::Relaxed))
+    }
+
+    /// Whether the worldgen mod of `pack` was disabled.
+    pub fn is_disabled(&self, pack: &str) -> bool {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs
+            .iter()
+            .any(|known| known.name == pack && known.disabled.load(Ordering::Relaxed))
+    }
+
+    /// What is to be told, in the order it happened.
+    pub fn take_notices(&self) -> Vec<Notice> {
+        std::mem::take(&mut *self.notices.lock().expect("the notices"))
+    }
+
+    /// Compiles the `worldgen.wasm` `wasm` of the pack `pack`, and asks its regions of an
+    /// instance of it.
+    fn compile(&self, pack: &str, wasm: &Path) -> Result<WorldgenPack, String> {
+        let bytes =
+            std::fs::read(wasm).map_err(|err| format!("cannot read {}: {err}", wasm.display()))?;
+        let component = Component::from_binary(&self.engine, &bytes)
+            .map_err(|err| format!("{} is not a component: {err}", wasm.display()))?;
+        let pre = self
+            .linker
+            .instantiate_pre(&component)
+            .and_then(WorldgenPre::new)
+            .map_err(|err| {
+                let err = format!("{err:#}");
+                if err.contains(&format!("@{API_VERSION}`")) {
+                    // an import of this version that the world `worldgen` lacks
+                    format!("it is not a worldgen component: {err}")
+                } else if err.contains("rustcraft:modapi") {
+                    "built for another version of the mod API: rebuild it".to_string()
+                } else {
+                    err
+                }
+            })?;
+        let mut pack = WorldgenPack {
+            name: pack.to_string(),
+            id: LAST_ID.fetch_add(1, Ordering::Relaxed) + 1,
+            source: source_hash(&bytes),
+            pre,
+            regions: Vec::new(),
+            disabled: AtomicBool::new(false),
+            told_unknown: AtomicBool::new(false),
+        };
+        let (mut store, worldgen) = self.make_instance(&pack)?;
+        let regions = worldgen
+            .call_init(&mut store)
+            .map_err(|err| self.init_failure(&err, &mut store))?;
+        pack.regions = regions
+            .into_iter()
+            .map(|region| {
+                let (a, b) = (ivec(region.min), ivec(region.max));
+                (a.min(b), a.max(b))
+            })
+            .collect();
+        Ok(pack)
+    }
+
+    /// A new instance of the mod of `pack` whose `init` ran, for this thread.
+    fn instantiate(&self, pack: &WorldgenPack) -> Result<(Store<WorldgenState>, Worldgen), String> {
+        let (mut store, worldgen) = self.make_instance(pack)?;
+        worldgen
+            .call_init(&mut store)
+            .map_err(|err| self.init_failure(&err, &mut store))?;
+        Ok((store, worldgen))
+    }
+
+    /// A new instance of the mod of `pack`, in a store of its own, before its `init`.
+    fn make_instance(
+        &self,
+        pack: &WorldgenPack,
+    ) -> Result<(Store<WorldgenState>, Worldgen), String> {
+        let state = WorldgenState {
+            pack: pack.name.clone(),
+            terrain: Terrain::new(self.seed, self.terrain.clone(), self.bottom),
+            last_error: None,
+            limits: StoreLimitsBuilder::new()
+                .memory_size(self.limits.worldgen_bytes)
+                .trap_on_grow_failure(true)
+                .build(),
+            wasi: WasiCtxBuilder::new().build(),
+            table: ResourceTable::new(),
+        };
+        let mut store = Store::new(&self.engine, state);
+        store.limiter(|state| &mut state.limits);
+        store.set_epoch_deadline(self.limits.load_ms);
+        let worldgen = pack
+            .pre
+            .instantiate(&mut store)
+            .map_err(|err| format!("its worldgen cannot be instantiated: {err:#}"))?;
+        Ok((store, worldgen))
+    }
+
+    /// Why the `init` of a worldgen instance failed with `err`.
+    fn init_failure(&self, err: &wasmtime::Error, store: &mut Store<WorldgenState>) -> String {
+        match reason_of(err, store.data_mut().last_error.take()) {
+            Some(reason) => format!("its worldgen init failed: {reason}"),
+            None => format!("its worldgen init ran over {} ms", self.limits.load_ms),
+        }
+    }
+
+    /// Disables the worldgen mod of `pack`, and tells the operators why, once.
+    fn disable(&self, pack: &WorldgenPack, reason: String) {
+        if !pack.disabled.swap(true, Ordering::Relaxed) {
+            self.tell(format!("Mod {} disabled: {reason}", pack.name));
+        }
+    }
+
+    fn tell(&self, text: String) {
+        let notice = Notice::operators(text);
+        self.notices.lock().expect("the notices").push(notice);
+    }
+}
+
+fn ivec(pos: BlockPos) -> IVec3 {
+    IVec3::new(pos.x, pos.y, pos.z)
+}
+
+/// Writes in `chunk` the cells of `answer` whose number is not that of `cells`, the chunk's as
+/// it was: the block of the number facing front, or air. Returns how many numbers were of no
+/// block, whose cells are left as they were.
+fn write_back(chunk: &mut Chunk, cells: &[u16], answer: &[u16]) -> usize {
+    let blocks = content().blocks.len();
+    let mut unknown = 0;
+    for (index, (&old, &new)) in cells.iter().zip(answer).enumerate() {
+        if old == new {
+            continue;
+        }
+        let index = index as i32;
+        let local = IVec3::new(
+            index / (CHUNK_SIZE * CHUNK_SIZE),
+            index / CHUNK_SIZE % CHUNK_SIZE,
+            index % CHUNK_SIZE,
+        );
+        if new == AIR {
+            chunk.remove(local);
+        } else if usize::from(new) < blocks {
+            chunk.set(
+                local,
+                BlockData::new(BlockId::from_index(new), BlockDirection::Front),
+            );
+        } else {
+            unknown += 1;
+        }
+    }
+    unknown
+}

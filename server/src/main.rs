@@ -472,6 +472,19 @@ mod tests {
         let assets_path = Some(assets.path().to_str().unwrap().to_string());
         assert!(check_content("", assets_path.clone(), false).is_ok());
 
+        // its worldgen too: a gameplay component is no worldgen
+        let worldgen = content.join("probe/worldgen.wasm");
+        let fixture = |file| server::mods::testing::fixture("probe", file);
+        std::fs::copy(fixture("worldgen.wasm"), &worldgen).unwrap();
+        assert!(check_content("", assets_path.clone(), false).is_ok());
+        std::fs::copy(fixture("gameplay.wasm"), &worldgen).unwrap();
+        let error = check_content("", assets_path.clone(), false).unwrap_err();
+        assert!(
+            error.starts_with("mod probe: it is not a worldgen component: "),
+            "{error}"
+        );
+        std::fs::remove_file(&worldgen).unwrap();
+
         std::fs::copy(
             server::mods::testing::fixture("probe", "gameplay_give.wasm"),
             content.join("probe/gameplay.wasm"),

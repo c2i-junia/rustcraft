@@ -45,6 +45,7 @@ use crate::{
 
 use super::broadcast_world::{self, active_chunks, active_chunks_of};
 use super::pool::generation_pool;
+use crate::mods::Mods;
 
 #[derive(Message, Debug)]
 pub struct PlayerInputsEvent {
@@ -296,14 +297,23 @@ pub fn handle_player_inputs_system(
     generation: Option<Res<WorldGeneration>>,
     mut loader: Local<Option<ChunkLoader>>,
     mut loaded_around: Local<LoadedAround>,
+    mods: Option<ResMut<Mods>>,
 ) {
     // The noises are built once per seed, not once per chunk; the generation of the world does
     // not change while the server runs
     if loader.as_ref().is_none_or(|l| l.generator.seed() != seed.0) {
-        let generator = match generation {
+        let mut generator = match generation {
             Some(generation) => generation.generator(seed.0),
             None => WorldGenerator::new(seed.0),
         };
+        // the worldgen mods read the generator's own noises
+        if let Some(mut mods) = mods {
+            let terrain = generator.terrain().clone();
+            let bottom = generator.underground().bottom();
+            if let Some(worldgen) = mods.worldgen(terrain, seed.0, bottom) {
+                generator = generator.with_mods(worldgen);
+            }
+        }
         let made = ChunkLoader::with(generator);
         commands.insert_resource(LoadedGenerator(made.generator.clone()));
         *loader = Some(made);

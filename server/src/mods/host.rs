@@ -15,7 +15,7 @@ use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 
 use super::runtime::rustcraft::modapi::{
     client, content as wit_content, log, mobs, players, registry, terrain, types, world,
 };
-use super::runtime::{HostState, Outgoing};
+use super::runtime::{HostState, Outgoing, SharedImports};
 
 /// The number of air in the contract.
 pub(super) const AIR: u16 = 0xFFFF;
@@ -84,38 +84,60 @@ fn stacks(item: ItemId, count: u32) -> impl Iterator<Item = ItemStack> {
     })
 }
 
-impl types::Host for HostState {}
+/// The imports both worlds have, `gameplay` and `worldgen`, on the data of the store `$state`,
+/// which reaches them through `SharedImports`.
+macro_rules! shared_imports {
+    ($state:ty) => {
+        impl types::Host for $state {}
 
-impl log::Host for HostState {
-    fn log(&mut self, level: log::Level, message: String) {
-        let pack = &self.pack;
-        match level {
-            log::Level::Info => info!("Mod {pack}: {message}"),
-            log::Level::Warn => {
-                warn!("Mod {pack}: {message}");
-                self.last_warning = Some(message);
-            }
-            log::Level::Error => {
-                error!("Mod {pack}: {message}");
-                self.last_error = Some(message);
+        impl log::Host for $state {
+            fn log(&mut self, level: log::Level, message: String) {
+                let pack = self.pack();
+                match level {
+                    log::Level::Info => info!("Mod {pack}: {message}"),
+                    log::Level::Warn => warn!("Mod {pack}: {message}"),
+                    log::Level::Error => error!("Mod {pack}: {message}"),
+                }
+                self.keep_line(level, message);
             }
         }
-    }
+
+        impl wit_content::Host for $state {
+            fn block(&mut self, name: String) -> Option<u16> {
+                content().block_named(&name).map(|id| id.index() as u16)
+            }
+
+            fn item(&mut self, name: String) -> Option<u16> {
+                content().item_named(&name).map(|id| id.index() as u16)
+            }
+
+            fn mob(&mut self, name: String) -> Option<u16> {
+                content().mob_named(&name).map(|kind| kind.index() as u16)
+            }
+        }
+
+        impl terrain::Host for $state {
+            fn seed(&mut self) -> u64 {
+                u64::from(self.terrain().seed)
+            }
+
+            fn surface_height(&mut self, x: i32, z: i32) -> i32 {
+                self.terrain().noises().column_shape(x, z).height
+            }
+
+            fn sea_level(&mut self) -> i32 {
+                SEA_LEVEL
+            }
+
+            fn bottom(&mut self) -> i32 {
+                self.terrain().bottom()
+            }
+        }
+    };
 }
 
-impl wit_content::Host for HostState {
-    fn block(&mut self, name: String) -> Option<u16> {
-        content().block_named(&name).map(|id| id.index() as u16)
-    }
-
-    fn item(&mut self, name: String) -> Option<u16> {
-        content().item_named(&name).map(|id| id.index() as u16)
-    }
-
-    fn mob(&mut self, name: String) -> Option<u16> {
-        content().mob_named(&name).map(|kind| kind.index() as u16)
-    }
-}
+shared_imports!(HostState);
+shared_imports!(super::worldgen::WorldgenState);
 
 impl HostState {
     /// Fails outside `init`, the only time the registry is open.
@@ -162,24 +184,6 @@ impl registry::Host for HostState {
         self.registry_open()?;
         self.registered.thinks.push(kind);
         Ok(())
-    }
-}
-
-impl terrain::Host for HostState {
-    fn seed(&mut self) -> u64 {
-        u64::from(self.terrain.seed)
-    }
-
-    fn surface_height(&mut self, x: i32, z: i32) -> i32 {
-        self.terrain.noises().column_shape(x, z).height
-    }
-
-    fn sea_level(&mut self) -> i32 {
-        SEA_LEVEL
-    }
-
-    fn bottom(&mut self) -> i32 {
-        self.terrain.bottom()
     }
 }
 

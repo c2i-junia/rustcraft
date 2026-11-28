@@ -106,8 +106,9 @@ impl Registry {
 /// The value of the mod of a [`gameplay!`](crate::gameplay!), set by `init`.
 type Slot<M> = LocalKey<RefCell<Option<M>>>;
 
-/// The export `init`: sends the panics to the log and keeps the mod's first value.
-pub fn init<M: Gameplay>(slot: &'static Slot<M>) {
+/// Sends the panics of the mod to the log, as errors: the host tells the message of the panic
+/// with the trap.
+pub(crate) fn log_panics() {
     panic::set_hook(Box::new(|info| {
         let message = info.payload_as_str().unwrap_or("a panic");
         match info.location() {
@@ -115,6 +116,11 @@ pub fn init<M: Gameplay>(slot: &'static Slot<M>) {
             None => crate::log::error(message),
         }
     }));
+}
+
+/// The export `init`: sends the panics to the log and keeps the mod's first value.
+pub fn init<M: Gameplay>(slot: &'static Slot<M>) {
+    log_panics();
     let value = M::init(&mut Registry(()));
     slot.set(Some(value));
 }

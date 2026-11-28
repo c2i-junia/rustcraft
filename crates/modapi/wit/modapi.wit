@@ -200,3 +200,20 @@ world gameplay {
   /// Called after `init` with what `save-state` returned, by this instance or an older one.
   export load-state: func(state: list<u8>);
 }
+
+/// What a pack adds to the chunks the world generates: a pure function of the seed and of the
+/// chunk, run on the threads that generate them, with no access to the live world.
+world worldgen {
+  import log;
+  import content;
+  import terrain;
+
+  use types.{block-pos, block-id, region};
+
+  /// Called once per instance, first: the regions whose chunks the pack changes. An empty list
+  /// is every chunk.
+  export init: func() -> list<region>;
+  /// The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the
+  /// engine's, as it generated them: returns them changed, or none to leave the chunk.
+  export generate: func(chunk: block-pos, cells: list<block-id>) -> option<list<block-id>>;
+}

@@ -109,36 +109,59 @@ pub(super) struct Registrations {
     pub(super) thinks: Vec<u16>,
 }
 
-/// The ground of the world the mods read (`terrain`): the generator's, once the server made it
-/// (`LoadedGenerator`), the noises of the seed's default world until then.
-#[derive(Default)]
+/// The ground of the world the mods read (`terrain`): the generator's noises, those of the seed's
+/// default world until the server made its generator.
 pub(super) struct Terrain {
     pub(super) seed: u32,
-    pub(super) generator: Option<Arc<WorldGenerator>>,
     /// Made from `seed` when asked before the generator exists.
-    noises: Option<TerrainNoises>,
+    noises: Option<Arc<TerrainNoises>>,
+    bottom: i32,
 }
 
 impl Terrain {
-    /// The noises of the ground.
-    pub(super) fn noises(&mut self) -> &TerrainNoises {
-        match &self.generator {
-            Some(generator) => generator.terrain(),
-            None => self
-                .noises
-                .get_or_insert_with(|| TerrainNoises::new(self.seed)),
+    /// The ground of the generator whose noises are `noises` and whose lowest height is
+    /// `bottom`, for the world of `seed`.
+    pub(super) fn new(seed: u32, noises: Arc<TerrainNoises>, bottom: i32) -> Self {
+        Self {
+            seed,
+            noises: Some(noises),
+            bottom,
         }
     }
 
-    /// The lowest height of the world.
-    pub(super) fn bottom(&self) -> i32 {
-        match &self.generator {
-            Some(generator) => generator.underground().bottom(),
-            None => shared::world::WorldGenSettings::default()
+    /// The ground of the default world of `seed`, whose noises are made on first use.
+    pub(super) fn of_seed(seed: u32) -> Self {
+        Self {
+            seed,
+            noises: None,
+            bottom: shared::world::WorldGenSettings::default()
                 .underground()
                 .bottom(),
         }
     }
+
+    /// The noises of the ground.
+    pub(super) fn noises(&mut self) -> &TerrainNoises {
+        let seed = self.seed;
+        self.noises
+            .get_or_insert_with(|| Arc::new(TerrainNoises::new(seed)))
+    }
+
+    /// The lowest height of the world.
+    pub(super) fn bottom(&self) -> i32 {
+        self.bottom
+    }
+}
+
+/// The data of a store that the imports both worlds have, `log`, `content` and `terrain`,
+/// reach (`host`).
+pub(super) trait SharedImports {
+    /// The name of the pack, which its lines of the log carry.
+    fn pack(&self) -> &str;
+    /// The ground of the world.
+    fn terrain(&mut self) -> &mut Terrain;
+    /// Keeps the line `message` the mod logged at `level`, which the call that failed tells.
+    fn keep_line(&mut self, level: rustcraft::modapi::log::Level, message: String);
 }
 
 /// The data of the store of a pack: what its imports reach.
@@ -175,7 +198,7 @@ impl HostState {
             now: 0,
             registering: false,
             registered: Registrations::default(),
-            terrain: Terrain::default(),
+            terrain: Terrain::of_seed(0),
             last_error: None,
             last_warning: None,
             limits: StoreLimitsBuilder::new()
@@ -184,6 +207,25 @@ impl HostState {
                 .build(),
             wasi: WasiCtxBuilder::new().build(),
             table: ResourceTable::new(),
+        }
+    }
+}
+
+impl SharedImports for HostState {
+    fn pack(&self) -> &str {
+        &self.pack
+    }
+
+    fn terrain(&mut self) -> &mut Terrain {
+        &mut self.terrain
+    }
+
+    fn keep_line(&mut self, level: rustcraft::modapi::log::Level, message: String) {
+        use rustcraft::modapi::log::Level;
+        match level {
+            Level::Info => {}
+            Level::Warn => self.last_warning = Some(message),
+            Level::Error => self.last_error = Some(message),
         }
     }
 }
@@ -197,15 +239,16 @@ impl WasiView for HostState {
     }
 }
 
-/// The engine, its linker, and the thread that ticks its epoch while they live.
-pub(super) struct Runtime {
-    engine: Engine,
+/// The engine of the mods, the linker of the gameplay mods, and the thread that ticks the
+/// epoch of the engine while they live, or while the worldgen mods made with it do.
+pub struct Runtime {
+    pub(super) engine: Engine,
     linker: Linker<HostState>,
-    _ticker: Ticker,
+    pub(super) ticker: Arc<Ticker>,
 }
 
 impl Runtime {
-    pub(super) fn new() -> Result<Self, String> {
+    pub fn new() -> Result<Self, String> {
         let mut config = Config::new();
         config
             .concurrency_support(false)
@@ -216,17 +259,17 @@ impl Runtime {
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|err| err.to_string())?;
         Gameplay::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)
             .map_err(|err| err.to_string())?;
-        let ticker = Ticker::start(engine.clone());
+        let ticker = Arc::new(Ticker::start(engine.clone()));
         Ok(Self {
             engine,
             linker,
-            _ticker: ticker,
+            ticker,
         })
     }
 }
 
 /// Moves the epoch of an engine on every `EPOCH_TICK`, until dropped.
-struct Ticker {
+pub(super) struct Ticker {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -560,13 +603,14 @@ impl Pack {
     /// Sets the ground the mod reads: the seed of the world, and its generator once made.
     pub(super) fn set_terrain(&mut self, seed: u32, generator: Option<&Arc<WorldGenerator>>) {
         let terrain = &mut self.store.get().data_mut().terrain;
-        if terrain.seed != seed {
-            *terrain = Terrain {
-                seed,
-                ..Default::default()
-            };
+        match generator {
+            Some(generator) => {
+                let bottom = generator.underground().bottom();
+                *terrain = Terrain::new(seed, generator.terrain().clone(), bottom);
+            }
+            None if terrain.seed != seed => *terrain = Terrain::of_seed(seed),
+            None => {}
         }
-        terrain.generator = generator.cloned();
     }
 
     pub(super) fn take_outbox(&mut self) -> Vec<Outgoing> {
@@ -602,7 +646,7 @@ fn mob_named_by_think(number: u16) -> Result<Kind, String> {
     Ok(kind)
 }
 
-/// A hash of the bytes of a `gameplay.wasm`, to tell whether it changed.
+/// A hash of the bytes of a `gameplay.wasm` or a `worldgen.wasm`, to tell whether it changed.
 pub(super) fn source_hash(bytes: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -613,16 +657,17 @@ pub(super) fn source_hash(bytes: &[u8]) -> u64 {
 /// Why a call that failed with `err` failed, from the panic the mod logged when there is one:
 /// `None` when it was interrupted, having run past its deadline.
 fn trap_reason(err: &wasmtime::Error, state: &mut HostState) -> Option<String> {
+    reason_of(err, state.last_error.take())
+}
+
+/// Why a call that failed with `err` failed: `panic`, the panic the mod logged, when there is
+/// one; `None` when it was interrupted, having run past its deadline.
+pub(super) fn reason_of(err: &wasmtime::Error, panic: Option<String>) -> Option<String> {
     if err.downcast_ref::<Trap>() == Some(&Trap::Interrupt) {
         return None;
     }
     // the root cause, without the backtrace of the guest the error carries
-    Some(
-        state
-            .last_error
-            .take()
-            .unwrap_or_else(|| err.root_cause().to_string()),
-    )
+    Some(panic.unwrap_or_else(|| err.root_cause().to_string()))
 }
 
 #[cfg(test)]

@@ -437,6 +437,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "worldgen"
+version = "0.0.0"
+dependencies = [
+ "probe_core",
+ "rustcraft-modapi",
+]
+
+[[package]]
+name = "worldgen_loop"
+version = "0.0.0"
+dependencies = [
+ "probe_core",
+ "rustcraft-modapi",
+]
+
+[[package]]
+name = "worldgen_v2"
+version = "0.0.0"
+dependencies = [
+ "probe_core",
+ "rustcraft-modapi",
+]
+
+[[package]]
 name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"

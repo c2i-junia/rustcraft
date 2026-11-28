@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use shared::{players::PLAYER_HEIGHT, world::*, CHUNK_SIZE};
 
 use super::caves::{CaveMask, Caves, Noise3};
+use crate::mods::WorldgenMods;
 use jungle::{GIANT_MARGIN, GIANT_SINK, GIANT_STEP};
 use shared::world::depths::{Underground, ROUGH_BEDROCK};
 
@@ -868,7 +869,8 @@ impl WorldGeneration {
 /// Generates the chunks of one world. Its noises are built once, from the seed.
 pub struct WorldGenerator {
     seed: u32,
-    terrain: TerrainNoises,
+    /// Shared with the mods, whose `terrain` reads them.
+    terrain: Arc<TerrainNoises>,
     caves: Caves,
     bed_patches: Noise3,
     columns: Mutex<ColumnsCache>,
@@ -888,6 +890,8 @@ pub struct WorldGenerator {
     caverns: caverns::Caverns,
     /// The plants, the reefs, the fish and the wrecks of the seas.
     seas: ocean::Seas,
+    /// What the packs add to the chunks, after the engine made them.
+    mods: Option<Arc<WorldgenMods>>,
 }
 
 impl WorldGenerator {
@@ -898,7 +902,7 @@ impl WorldGenerator {
 
     /// The generator of the world of `seed` and `settings`, whose biomes are `biomes`.
     pub fn with(seed: u32, settings: &WorldGenSettings, biomes: Arc<Biomes>) -> Self {
-        let terrain = TerrainNoises::with(seed, settings, biomes);
+        let terrain = Arc::new(TerrainNoises::with(seed, settings, biomes));
         let underground = settings.underground();
         Self {
             seed,
@@ -916,6 +920,15 @@ impl WorldGenerator {
             dungeon_plans: Mutex::default(),
             caverns: caverns::Caverns::new(seed),
             seas: ocean::Seas::new(seed),
+            mods: None,
+        }
+    }
+
+    /// The generator whose chunks `mods` change once it made them (`WorldgenMods::apply`).
+    pub fn with_mods(self, mods: Arc<WorldgenMods>) -> Self {
+        Self {
+            mods: Some(mods),
+            ..self
         }
     }
 
@@ -1063,15 +1076,24 @@ impl WorldGenerator {
     }
 
     /// The noises the shape of the world comes from.
-    pub fn terrain(&self) -> &TerrainNoises {
+    pub fn terrain(&self) -> &Arc<TerrainNoises> {
         &self.terrain
     }
 
     /// Generates a chunk. It is a pure function of the seed and the position: terrain comes
     /// from the noise, and decorations are decided per world column, so a structure rooted in
     /// a neighbouring column is cut at the chunk border the same way whichever chunk is
-    /// generated first.
+    /// generated first. The worldgen mods, pure functions too, then change it.
     pub fn generate_chunk(&self, chunk_pos: IVec3) -> Chunk {
+        let mut chunk = self.engine_chunk(chunk_pos);
+        if let Some(mods) = &self.mods {
+            mods.apply(chunk_pos, &mut chunk);
+        }
+        chunk
+    }
+
+    /// The chunk at `chunk_pos` as the engine makes it, before the mods.
+    fn engine_chunk(&self, chunk_pos: IVec3) -> Chunk {
         let chunk_origin = chunk_pos * CHUNK_SIZE;
         // Most chunks lie above everything or deep underground: they need no column noise
         if chunk_origin.y > (HIGHEST_SURFACE + STRUCTURE_HEIGHT).max(SEA_LEVEL) {

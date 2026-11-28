@@ -1,0 +1,92 @@
+//! What a pack adds to the generated chunks, and the glue that [`worldgen!`](crate::worldgen!)
+//! exports.
+
+use std::{cell::RefCell, thread::LocalKey};
+
+use crate::{BlockId, BlockPos, Region};
+
+/// The cells of a chunk: 16 by 16 by 16.
+pub const CHUNK_CELLS: usize = 4096;
+
+/// The index in the cells of a chunk of the cell at `(x, y, z)`, each in `0..16`, from its
+/// lowest corner: `(x * 16 + y) * 16 + z`, the engine's order.
+pub const fn cell_index(x: usize, y: usize, z: usize) -> usize {
+    (x * 16 + y) * 16 + z
+}
+
+/// What a pack adds to the chunks the world generates. It runs on the threads that generate
+/// them, one value per thread, and must be a pure function of the seed (`terrain::seed`) and of
+/// the chunk: the same chunk is the same wherever and whenever it is generated. It reads
+/// `terrain`, `content` and `log` only; the live world is out of its reach.
+pub trait Worldgen: Sized + 'static {
+    /// The mod's first value, and the regions whose chunks it changes; none is every chunk.
+    fn init() -> (Self, Vec<Region>);
+
+    /// Changes `cells`, those of the chunk at `chunk` (in chunks) as the engine generated them,
+    /// indexed by [`cell_index`], [`AIR`](crate::AIR) where there is no block; returns whether
+    /// it changed any. Where a number changes, the engine puts that block facing front; the
+    /// cells left keep what they were.
+    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool;
+}
+
+/// The value of the mod of a [`worldgen!`](crate::worldgen!), set by `init`.
+type Slot<M> = LocalKey<RefCell<Option<M>>>;
+
+/// The export `init`: sends the panics to the log, keeps the mod's first value and returns its
+/// regions.
+pub fn init<M: Worldgen>(slot: &'static Slot<M>) -> Vec<Region> {
+    crate::gameplay::log_panics();
+    let (value, regions) = M::init();
+    slot.set(Some(value));
+    regions
+}
+
+/// The export `generate`.
+pub fn generate<M: Worldgen>(
+    slot: &'static Slot<M>,
+    chunk: BlockPos,
+    cells: Vec<BlockId>,
+) -> Option<Vec<BlockId>> {
+    let mut cells: Box<[BlockId; CHUNK_CELLS]> = cells
+        .into_boxed_slice()
+        .try_into()
+        .unwrap_or_else(|cells: Box<[BlockId]>| panic!("{} cells, not 4096", cells.len()));
+    let changed = slot.with_borrow_mut(|value| {
+        value
+            .as_mut()
+            .expect("init ran first")
+            .generate(chunk, &mut cells)
+    });
+    changed.then(|| Vec::from(cells as Box<[BlockId]>))
+}
+
+/// Exports the [`Worldgen`] `$mod` as the pack's worldgen component.
+#[macro_export]
+#[rustfmt::skip] // rustfmt would move the `export` line out of its block.
+macro_rules! worldgen {
+    ($mod:ty) => {
+        const _: () = {
+            ::std::thread_local! {
+                static MOD: ::core::cell::RefCell<::core::option::Option<$mod>> =
+                    const { ::core::cell::RefCell::new(::core::option::Option::None) };
+            }
+
+            struct Export;
+
+            impl $crate::__private::WorldgenGuest for Export {
+                fn init() -> ::std::vec::Vec<$crate::Region> {
+                    $crate::__private::worldgen_init(&MOD)
+                }
+
+                fn generate(
+                    chunk: $crate::BlockPos,
+                    cells: ::std::vec::Vec<$crate::BlockId>,
+                ) -> ::core::option::Option<::std::vec::Vec<$crate::BlockId>> {
+                    $crate::__private::worldgen_generate(&MOD, chunk, cells)
+                }
+            }
+
+            $crate::worldgen_bindings::__export_worldgen!(Export with_types_in $crate::worldgen_bindings);
+        };
+    };
+}

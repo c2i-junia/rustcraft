@@ -1,0 +1,213 @@
+//! The worldgen mods: the probe pack's `worldgen.wasm` (`fixtures/packs/probe`) claims the
+//! region of the chunk (4, 4, 4) alone and puts `probe_block` in its cells where `x == z`; its
+//! `worldgen_v2` puts `probe_seal` there, and its `worldgen_loop` never returns. Every test
+//! installs the same content (the game's and `probe.ron`), so that they can share their process.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bevy::math::IVec3;
+use server::mods::{testing::fixture, ModLimits, Mods, Runtime, WorldgenMods};
+use server::{ServerWorldMap, WorldGenerator};
+use shared::content::{install, Content};
+use shared::world::{BlockData, BlockDirection, BlockId, Chunk};
+
+const SEED: u32 = 42;
+/// The chunk the probe's worldgen changes, and one beside it.
+const CLAIMED: IVec3 = IVec3::new(4, 4, 4);
+const BESIDE: IVec3 = IVec3::new(5, 4, 4);
+
+/// A folder of packs holding the game's content and the probe's, installed in the process.
+fn content() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("rustcraft");
+    std::fs::create_dir_all(&base).unwrap();
+    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    for entry in std::fs::read_dir(game).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();
+    }
+    let probe = tmp.path().join("probe");
+    std::fs::create_dir_all(&probe).unwrap();
+    std::fs::copy(fixture("probe", "probe.ron"), probe.join("probe.ron")).unwrap();
+    let (loaded, ..) = Content::load_packs(&base, None).unwrap();
+    install(loaded);
+    tmp
+}
+
+/// The worldgen mods of the probe pack made of its `file`, on the noises of `generator`.
+fn probe_mods(
+    runtime: &Runtime,
+    generator: &WorldGenerator,
+    file: &str,
+    limits: &ModLimits,
+) -> Arc<WorldgenMods> {
+    let packs: [(String, PathBuf); 1] = [("probe".to_string(), fixture("probe", file))];
+    let bottom = generator.underground().bottom();
+    let (mods, notices) = WorldgenMods::load(
+        runtime,
+        &packs,
+        generator.terrain().clone(),
+        SEED,
+        bottom,
+        limits,
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    mods
+}
+
+/// The generator of the world of `SEED` with the probe's worldgen of `file`.
+fn with_probe(runtime: &Runtime, file: &str, limits: &ModLimits) -> WorldGenerator {
+    let generator = WorldGenerator::new(SEED);
+    let mods = probe_mods(runtime, &generator, file, limits);
+    generator.with_mods(mods)
+}
+
+fn block(chunk: &Chunk, x: i32, y: i32, z: i32) -> Option<BlockData> {
+    chunk.get(IVec3::new(x, y, z)).copied()
+}
+
+fn named(name: &str) -> BlockId {
+    BlockId::from_name(name).unwrap()
+}
+
+#[test]
+fn a_worldgen_mod_changes_the_chunks_of_its_regions_and_no_other() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let plain = WorldGenerator::new(SEED);
+    let modded = with_probe(&runtime, "worldgen.wasm", &ModLimits::default());
+
+    let (mine, engine) = (
+        modded.generate_chunk(CLAIMED),
+        plain.generate_chunk(CLAIMED),
+    );
+    let probe_block = BlockData::new(named("probe_block"), BlockDirection::Front);
+    assert_eq!(block(&mine, 3, 0, 3), Some(probe_block));
+    for x in 0..16 {
+        for y in 0..16 {
+            for z in 0..16 {
+                let expected = if x == z {
+                    Some(probe_block)
+                } else {
+                    block(&engine, x, y, z)
+                };
+                assert_eq!(block(&mine, x, y, z), expected, "at ({x}, {y}, {z})");
+            }
+        }
+    }
+    assert!(modded.generate_chunk(BESIDE) == plain.generate_chunk(BESIDE));
+}
+
+#[test]
+fn the_same_seed_gives_the_same_chunk_on_every_thread() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let generator = Arc::new(with_probe(&runtime, "worldgen.wasm", &ModLimits::default()));
+    let first = generator.generate_chunk(CLAIMED);
+
+    let threads: Vec<_> = (0..16)
+        .map(|thread| {
+            let generator = generator.clone();
+            std::thread::spawn(move || {
+                // in another order on each thread, and twice on its instance
+                if thread % 2 == 1 {
+                    generator.generate_chunk(BESIDE);
+                }
+                let chunk = generator.generate_chunk(CLAIMED);
+                assert!(generator.generate_chunk(CLAIMED) == chunk);
+                chunk
+            })
+        })
+        .collect();
+    for thread in threads {
+        assert!(thread.join().unwrap() == first);
+    }
+    // and from another component of the same file
+    let again = with_probe(&runtime, "worldgen.wasm", &ModLimits::default());
+    assert!(again.generate_chunk(CLAIMED) == first);
+}
+
+#[test]
+fn a_cell_the_mod_leaves_keeps_its_direction() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let mods = probe_mods(
+        &runtime,
+        &WorldGenerator::new(SEED),
+        "worldgen.wasm",
+        &ModLimits::default(),
+    );
+    let stone_left = BlockData::new(BlockId::Stone, BlockDirection::Left);
+    let mut chunk = Chunk::new();
+    chunk.set(IVec3::new(1, 0, 2), stone_left);
+    chunk.set(IVec3::new(3, 0, 3), stone_left);
+
+    mods.apply(CLAIMED, &mut chunk);
+
+    assert_eq!(block(&chunk, 1, 0, 2), Some(stone_left));
+    assert_eq!(
+        block(&chunk, 3, 0, 3),
+        Some(BlockData::new(named("probe_block"), BlockDirection::Front)),
+        "a cell it changed faces front"
+    );
+}
+
+#[test]
+fn a_worldgen_mod_that_loops_is_disabled_and_the_chunk_is_the_engines() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let limits = ModLimits {
+        generate_ms: 20,
+        ..Default::default()
+    };
+    let generator = WorldGenerator::new(SEED);
+    let mods = probe_mods(&runtime, &generator, "worldgen_loop.wasm", &limits);
+    let modded = WorldGenerator::new(SEED).with_mods(mods.clone());
+
+    assert!(modded.generate_chunk(CLAIMED) == generator.generate_chunk(CLAIMED));
+    assert!(mods.is_disabled("probe"));
+    let texts: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(
+        texts,
+        ["Mod probe disabled: its generate ran over 20 ms in chunk [4, 4, 4]"]
+    );
+
+    // disabled, it is not called again, nor told again
+    assert!(modded.generate_chunk(CLAIMED) == generator.generate_chunk(CLAIMED));
+    assert!(mods.take_notices().is_empty());
+}
+
+#[test]
+fn a_replaced_worldgen_is_used_by_the_next_chunk() {
+    let content = content();
+    let probe = content.path().join("probe");
+    std::fs::copy(
+        fixture("probe", "worldgen.wasm"),
+        probe.join("worldgen.wasm"),
+    )
+    .unwrap();
+    let mut mods = Mods::start(Some(content.path()), ModLimits::default());
+    let plain = WorldGenerator::new(SEED);
+    let worldgen = mods
+        .worldgen(plain.terrain().clone(), SEED, plain.underground().bottom())
+        .expect("the probe has a worldgen.wasm");
+    let generator = WorldGenerator::new(SEED).with_mods(worldgen);
+    let at = |chunk: &Chunk| block(chunk, 3, 0, 3).map(|block| block.id);
+    let before = generator.generate_chunk(CLAIMED);
+    assert_eq!(at(&before), Some(named("probe_block")));
+
+    // saved again, as `scripts/build-mods.sh` does
+    let new = probe.join("worldgen.wasm.tmp");
+    std::fs::copy(fixture("probe", "worldgen_v2.wasm"), &new).unwrap();
+    std::fs::rename(&new, probe.join("worldgen.wasm")).unwrap();
+    mods.reload_all(&mut ServerWorldMap::default());
+
+    assert_eq!(
+        at(&generator.generate_chunk(CLAIMED)),
+        Some(named("probe_seal"))
+    );
+    assert_eq!(at(&before), Some(named("probe_block")), "made before, kept");
+    let texts: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(texts, ["Mod probe reloaded"]);
+}

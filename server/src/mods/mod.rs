@@ -6,6 +6,9 @@
 //! operators are told. A `gameplay.wasm` saved again is loaded in place of the running one,
 //! with its state, which is also kept with the world (`reload`).
 //!
+//! A pack's `worldgen.wasm` changes the chunks of its regions once the engine made them, on the
+//! threads that generate them (`worldgen`).
+//!
 //! What a mod registered in its `init` is handed to it: the right clicks on its `Scripted`
 //! blocks (`use_system`), the random ticks of its blocks and its timer (`tick_system`), the
 //! mobs of its kinds, which it tells what to do (`think_system`, carried out by
@@ -16,6 +19,7 @@ mod reload;
 mod runtime;
 #[doc(hidden)]
 pub mod testing;
+mod worldgen;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -44,9 +48,11 @@ pub use host::{
 };
 pub use reload::{check, reload_mods_system, STATES_DIR};
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
-pub use runtime::ModLimits;
 use runtime::{Intent, MobView, TickEvent, UseEvent};
-use runtime::{Outgoing, Pack, Runtime};
+pub use runtime::{ModLimits, Runtime};
+use runtime::{Outgoing, Pack};
+use shared::world::TerrainNoises;
+pub use worldgen::WorldgenMods;
 
 /// The ticks between two calls of `think` (5 a second): on the ticks it divides.
 pub const THINK_INTERVAL: u64 = 4;
@@ -89,6 +95,8 @@ pub struct Mods {
     generator: Option<Arc<WorldGenerator>>,
     /// The commands of the mods the players were last told of (`command_names`).
     told_commands: Vec<String>,
+    /// The worldgen mods of the generator, once the server made it with some.
+    worldgen: Option<Arc<WorldgenMods>>,
 }
 
 impl Mods {
@@ -108,6 +116,7 @@ impl Mods {
             seed: 0,
             generator: None,
             told_commands: Vec::new(),
+            worldgen: None,
         };
         for (name, dir) in packs_dir.map(pack_folders).unwrap_or_default() {
             if dir.join("gameplay.wasm").is_file() {
@@ -117,7 +126,9 @@ impl Mods {
                         "Mod {name} not loaded: {reason}"
                     ))),
                 }
-            } else if dir.join("mod").join("Cargo.toml").is_file() {
+            } else if !dir.join("worldgen.wasm").is_file()
+                && dir.join("mod").join("Cargo.toml").is_file()
+            {
                 mods.notices.push(Notice::operators(format!(
                     "Mod {name} is not built: run just build-mods"
                 )));
@@ -152,6 +163,52 @@ impl Mods {
         pack.set_now(self.now);
         pack.set_terrain(self.seed, self.generator.as_ref());
         Ok(pack)
+    }
+
+    /// The worldgen mods of the generator whose ground is `terrain`, of the world of `seed` and
+    /// whose lowest height is `bottom`: the `worldgen.wasm` of each pack of the folder of packs.
+    /// `None` when no pack has one. A pack whose worldgen cannot be loaded is told to the
+    /// operators. A `worldgen.wasm` saved again replaces its mod (`reload_all`).
+    pub fn worldgen(
+        &mut self,
+        terrain: Arc<TerrainNoises>,
+        seed: u32,
+        bottom: i32,
+    ) -> Option<Arc<WorldgenMods>> {
+        self.worldgen = None;
+        let packs = self.worldgen_files();
+        if packs.is_empty() {
+            return None;
+        }
+        if self.runtime.is_none() {
+            match Runtime::new() {
+                Ok(runtime) => self.runtime = Some(runtime),
+                Err(reason) => {
+                    for (name, _) in &packs {
+                        let text = format!("Mod {name} not loaded: {reason}");
+                        self.notices.push(Notice::operators(text));
+                    }
+                    return None;
+                }
+            }
+        }
+        let runtime = self.runtime.as_ref().expect("made above");
+        let (worldgen, notices) =
+            WorldgenMods::load(runtime, &packs, terrain, seed, bottom, &self.limits);
+        self.notices.extend(notices);
+        self.worldgen = Some(worldgen.clone());
+        Some(worldgen)
+    }
+
+    /// The `worldgen.wasm` of each pack of the folder of packs that has one, by pack.
+    fn worldgen_files(&self) -> Vec<(String, PathBuf)> {
+        let folders = self.packs_dir.as_deref().map(pack_folders);
+        folders
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, dir)| (name, dir.join("worldgen.wasm")))
+            .filter(|(_, wasm)| wasm.is_file())
+            .collect()
     }
 
     /// Puts `pack` in place of the instance of the same pack, or beside the others, in the
@@ -375,6 +432,9 @@ impl Mods {
         let mut notices = std::mem::take(&mut self.notices);
         for pack in &mut self.packs {
             notices.append(&mut pack.notices);
+        }
+        if let Some(worldgen) = &self.worldgen {
+            notices.extend(worldgen.take_notices());
         }
         notices
     }

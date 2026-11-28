@@ -1,6 +1,7 @@
 //! The SDK of Rustcraft's wasm mods: a mod implements [`Gameplay`] and exports it with
 //! [`gameplay!`], and calls the game through the modules that mirror the interfaces of
-//! `wit/modapi.wit`. The code `wit-bindgen` generates stays inside.
+//! `wit/modapi.wit`. What a pack adds to the generated chunks implements [`Worldgen`], exported
+//! with [`worldgen!`] from a crate of its own. The code `wit-bindgen` generates stays inside.
 //!
 //! ```ignore
 //! use rustcraft_modapi::prelude::*;
@@ -22,10 +23,12 @@
 
 mod gameplay;
 pub mod state;
+mod worldgen;
 
 pub use bindings::{Intent, MobView, TickEvent, UseEvent};
 pub use gameplay::{Gameplay, Registry};
 pub use types::{BlockId, BlockPos, ItemId, MobId, MobKind, PlayerId, Region, Vec3};
+pub use worldgen::{cell_index, Worldgen, CHUNK_CELLS};
 
 /// The number of air: what `world::get_block` reads where there is no block, and what
 /// `world::set_block` puts to remove one.
@@ -42,13 +45,33 @@ pub mod bindings {
     });
 }
 
-/// What [`gameplay!`] expands to needs.
+/// The bindings of the world `worldgen`, for [`worldgen!`] only. Its imports are those of
+/// [`bindings`], so that the modules of the SDK serve both worlds.
+#[doc(hidden)]
+pub mod worldgen_bindings {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "worldgen",
+        pub_export_macro: true,
+        export_macro_name: "__export_worldgen",
+        with: {
+            "rustcraft:modapi/types@0.1.0": crate::bindings::rustcraft::modapi::types,
+            "rustcraft:modapi/log@0.1.0": crate::bindings::rustcraft::modapi::log,
+            "rustcraft:modapi/content@0.1.0": crate::bindings::rustcraft::modapi::content,
+            "rustcraft:modapi/terrain@0.1.0": crate::bindings::rustcraft::modapi::terrain,
+        },
+    });
+}
+
+/// What [`gameplay!`] and [`worldgen!`] expand to need.
 #[doc(hidden)]
 pub mod __private {
     pub use crate::bindings::Guest;
     pub use crate::gameplay::{
         command, init, load_state, locate, random_ticks, save_state, think, tick, use_block,
     };
+    pub use crate::worldgen::{generate as worldgen_generate, init as worldgen_init};
+    pub use crate::worldgen_bindings::Guest as WorldgenGuest;
 }
 
 use bindings::rustcraft::modapi as api;
@@ -128,9 +151,9 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        client, log, mobs, players, state, terrain, world, BlockId, BlockPos, Gameplay, Intent,
-        ItemId, MobId, MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent, Vec3,
-        AIR,
+        cell_index, client, log, mobs, players, state, terrain, world, BlockId, BlockPos, Gameplay,
+        Intent, ItemId, MobId, MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent,
+        Vec3, Worldgen, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }
