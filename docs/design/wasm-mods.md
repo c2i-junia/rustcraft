@@ -314,10 +314,14 @@ mobs: {
     "glass_moth": (
         name: (en: "Glass Moth", fr: "Phalène de verre"),
         health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer,
-        model: "models/animated/GlassMoth.glb", clips: [Idle, Walk], sounds: "glass_moth",
+        // in the order of the model's animations
+        model: "models/animated/GlassMoth.glb", clips: [Attack, Idle, Walk], sounds: "glass_moth",
     ),
 },
 ```
+
+`clips` follow the order of the animations in the `.glb`: `GlassMoth.glb` holds Attack, Idle
+and Walk, in that order, so `[Idle, Walk]` would play the wrong ones.
 
 - `MobKind::Pack(u16)`: the place of the kind among the pack kinds. `MobKind::index` is
   `ALL.len() + n`; `Content::mobs` grows past the 33 engine kinds and `Content::mob_names`
@@ -410,6 +414,15 @@ of the operators only:
 - `Mod abyss is not built: run just build-mods` when a pack has `mod/Cargo.toml` and no
   `.wasm`;
 - everyone is told `Mod abyss reloaded`, as for the content.
+
+The implementation added these, worded the same way: `Mod abyss: the state was dropped: it does
+not decode (<error>)` (a state of another layout), `Mod abyss: its state is not saved: <reason>`
+(the save of the world keeps the state saved before), `Mod abyss is slow: <x> ms per tick over
+the last 200 ticks` (the average), `Mod abyss: its generate gave <n> numbers of no block in chunk
+<pos>, left as they were`, and, to the log only, `Mod abyss loaded`, `Mod abyss unloaded: its
+gameplay.wasm is gone` and `Mod abyss: its worldgen reloaded`. The reasons (registrations,
+states, traps, worldgen), the `/locate` answers (`No <place> was found`) and the Abyss's own
+lines are listed in `docs/MODS.md`, "What the operators read".
 
 A trap leaves what the call had already changed in the world: there is no rollback.
 

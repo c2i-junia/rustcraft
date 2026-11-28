@@ -1,0 +1,535 @@
+# Writing a mod
+
+The properties of the content are data (`docs/CONTENT.md`). Its behaviour, for new content, is a
+mod: a Rust crate compiled to a WebAssembly component, which the server loads with wasmtime and
+replaces while it runs, keeping its state. The engine stays Rust; a mod adds rules to it without
+a build of the game. The design, with its reasons, is `docs/design/wasm-mods.md`.
+
+Every Rust example of this page is a file of the repository, named above it: the Abyss pack
+(`data/content/abyss/`), which uses every part of the API once, or the probe pack of the
+server's tests (`server/tests/fixtures/packs/probe/`).
+
+## What a pack is
+
+A pack is a folder of `data/content/`, beside the base game's `rustcraft/`. It holds:
+
+```
+data/content/abyss/
+  abyss.ron                      its content: blocks, items, recipes, mobs (docs/CONTENT.md)
+  gameplay.wasm                  built from mod/gameplay, ignored by git
+  worldgen.wasm                  built from mod/worldgen, ignored by git
+  mod/Cargo.toml                 a cargo workspace of its own: gameplay, worldgen, common
+  mod/Cargo.lock                 committed
+```
+
+- Its `.ron` files are read after those of the base game, packs in the order of their names.
+  Names are global: a pack prefixes its own (`abyss_seal`, `abyss_key`).
+- Its mods are two components, both optional: `gameplay.wasm` (hooks on blocks, mobs, commands,
+  timers, a state) and `worldgen.wasm` (what the pack adds to the chunks the world generates). A
+  crate named `gameplay` builds the first, a crate named `worldgen` the second: the file is
+  named after the crate.
+- Its assets are not in the pack: textures go in `data/graphics/base_textures/`, sounds in
+  `data/sounds/`, models in `data/models/animated/`, as for the base game. A pack's own sounds
+  are best kept in a folder of its name (`sounds/abyss/seal_open.ogg`).
+- The `.wasm` files are built, never committed. A release carries them, without the `mod/`
+  sources; players never build.
+
+`mod/` is excluded from the root workspace (`exclude = [..., "data/content", ...]` in the root
+`Cargo.toml`), so `cargo build`, `clippy` and `test` of the game never see it. The repository's
+`.cargo/config.toml` still applies to it: its `dev` profile uses the Cranelift backend, which
+cannot emit wasm, so a mod is never built in `dev`, only in `release` or `mod-dev`, which the
+workspace of the pack defines. `data/content/abyss/mod/Cargo.toml`:
+
+```toml
+[workspace]
+resolver = "2"
+members = ["common", "gameplay", "worldgen"]
+
+[workspace.dependencies]
+common = { path = "common" }
+rustcraft-modapi = { path = "../../../../crates/modapi" }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Built at each save while a mod is worked on: `scripts/build-mods.sh --dev`.
+[profile.mod-dev]
+inherits = "release"
+opt-level = 1
+lto = false
+codegen-units = 256
+incremental = true
+strip = false
+```
+
+and `data/content/abyss/mod/gameplay/Cargo.toml`:
+
+```toml
+[package]
+name = "gameplay"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+common.workspace = true
+rustcraft-modapi.workspace = true
+serde.workspace = true
+```
+
+`common` is a plain library the two components share (the site of the shaft and its strata). It
+is pure, so `just check` tests it natively.
+
+## A first mod
+
+The SDK is `crates/modapi` (package `rustcraft-modapi`): a mod implements the trait `Gameplay`
+and exports it with `gameplay!`; every hook but `init` does nothing by default. The heart of the
+Abyss's gameplay, from `data/content/abyss/mod/gameplay/src/lib.rs` (cut where `// ...` says):
+
+```rust
+use rustcraft_modapi::prelude::*;
+
+#[derive(Default)]
+pub struct Abyss {
+    /// The keys given to the mouth's seal and to the second one.
+    pub keys: [u32; 2],
+    // ...
+}
+
+impl Gameplay for Abyss {
+    fn init(reg: &mut Registry) -> Self {
+        reg.on_use(block("abyss_seal"));
+        reg.on_random_tick(block("torch"));
+        // ...
+        reg.command("abyss", USAGE);
+        reg.locate_place("abyss");
+        Self::default()
+    }
+
+    fn use_block(&mut self, event: UseEvent) {
+        let site = self.site();
+        seals::use_seal(&mut self.keys, &site, event);
+    }
+    // ...
+}
+
+rustcraft_modapi::gameplay!(Abyss);
+```
+
+`init` registers everything the mod handles; the host checks each registration against the
+content and builds the pack's tables from them. `block`, `item` and `mob` (from
+`content::`) turn a name into the number of this process, and panic with the name when the
+content has none, which fails the load with that name in the message.
+
+What the click does, `data/content/abyss/mod/gameplay/src/seals.rs`:
+
+```rust
+pub fn use_seal(keys: &mut [u32; 2], site: &Site, event: UseEvent) {
+    let seal = which(site, event.pos);
+    let key = item("abyss_key");
+    if event.held == Some(key) && players::take_item(event.player, key, 1) == 1 {
+        keys[seal] += 1;
+    }
+    let wanted = KEYS_NEEDED[seal].saturating_sub(keys[seal]);
+    if wanted > 0 {
+        players::tell(
+            event.player,
+            &format!("The seal wants {wanted} more key(s)"),
+        );
+        return;
+    }
+    world::flood_remove(event.pos, &[event.block], DISC_CELLS);
+    let at = Vec3 {
+        x: event.pos.x as f32 + 0.5,
+        y: event.pos.y as f32 + 0.5,
+        z: event.pos.z as f32 + 0.5,
+    };
+    client::play_sound("abyss/seal_open", at, 1.0);
+    client::show_title(event.player, "The seal gives way", "");
+}
+```
+
+## Building and the dev loop
+
+```
+just build-mods              # every pack, profile release: <pack>/gameplay.wasm, worldgen.wasm
+just build-mods abyss        # that pack only
+just build-mods --dev abyss  # profile mod-dev: quick to rebuild (0.2 s for a change)
+just mod-dev abyss           # builds the pack at each save under its mod/ or crates/modapi/
+```
+
+`scripts/build-mods.sh` builds each `mod/Cargo.toml` of `data/content/*/` and of
+`server/tests/fixtures/packs/*/` for `wasm32-wasip2` (a target `rust-toolchain.toml` installs),
+in `target/mods/<pack>/`, and copies each component to `<pack>/<crate>.wasm` through a
+temporary name, so that a server never reads half a file. `just mod-dev` needs `inotifywait`
+(inotify-tools).
+
+`just check`, `just test`, `just play`, `just debug`, `just brp`, `just release` and both
+release folders build the mods first. A server whose pack has `mod/Cargo.toml` and no `.wasm`
+starts without the mod and tells it (`Mod abyss is not built: run just build-mods`).
+
+**Hot reload.** A running server (solo included) watches `content/`: 200 ms after a `.wasm`
+is saved, or at once on `/reload` (which reads the `.ron` files and the mods together), at a
+tick boundary, each changed `gameplay.wasm` is:
+
+1. compiled and instantiated;
+2. given `init`, whose registrations are checked against the content (new names resolve first);
+3. handed the state of the running instance (`save` on the old one, `load` on the new one);
+4. swapped in, with its tables. The players are sent the new list of the mods' commands if it
+   changed, for the completion of the chat.
+
+A failure at any step keeps the old instance running, untouched, and tells why. A `.wasm` of
+the same bytes is not reloaded. A pack whose `gameplay.wasm` is gone is unloaded. A new
+`worldgen.wasm` is used by the chunks generated from then on; the chunks already made keep what
+they hold. A disabled mod (below) is started again by the next reload of its `.wasm` or by
+`/reload`, from `init`, without its state.
+
+`just check-content` (the server's `--check-content` without a folder) also loads the mods of
+every built pack, its `gameplay.wasm` and its `worldgen.wasm`, and runs their `init` against the
+content of the files; a worldgen reads the ground of the default world of the seed 0. Its first
+failure is printed as `error: mod <pack>: <reason>`. A pack that is not built is left out. No
+hook but `init` runs.
+
+## The hooks
+
+| Hook (`Gameplay::`) | Registered in `init` with | Called |
+|---|---|---|
+| `init(reg) -> Self` | | once, first; registrations are open during `init` only |
+| `use_block(event)` | `reg.on_use(block)`: the block must be `behaviour: Scripted` | for each right click on it, in `Simulate` right after the inputs of the tick |
+| `random_ticks(events)` | `reg.on_random_tick(block)`: any block, the game's included | once per tick, with every random tick of the tick of the blocks registered, when there are any; the game's own rule for the block still runs |
+| `tick(now)` | `reg.every(ticks)`, at least 1 | on the ticks `now` that `ticks` divides |
+| `think(kind, mobs)` | `reg.think(kind)`: a kind of a pack | every 4 ticks (5 a second), per kind, with the mobs of the kind whose ground is loaded, when there are any |
+| `command(name, args, player)` | `reg.command(name, usage)` | for `/name ...`, an operator's command; the text of `Ok` or `Err` is the answer |
+| `locate(place, from)` | `reg.locate_place(place)` | for `/locate place`; the answer is worded as the game's |
+| `save() -> Vec<u8>`, `load(bytes)` | | on a reload, at each save of the world and when the server starts (below) |
+
+A use event holds the cell, its block, the player and the item held (`held`, `None` for an
+empty hand). A tick event holds the cell and its block. A click while sneaking places a block
+against a `Scripted` block instead of calling the hook, as on a chest.
+
+**The click is predicted neutral.** A mod runs on the server only. A `Scripted` block, as data
+both sides share, consumes the click on the client and on the server alike: nothing is placed
+against it, the held item is not used, and nothing changes. What the hook changes (blocks, the
+inventory) reaches the client one round trip later, as any change of the server does. A
+`Scripted` block whose pack is absent or disabled consumes the click and does nothing.
+
+Registrations that fail the load, with these reasons:
+
+- `/<name> is a command of the game`; `/<name> is a command of another mod`;
+- `/locate <place> is a place of the game`;
+- `on-use names <block>, which is not behaviour: Scripted`;
+- `<on-use|on-random-tick> names block <n>, which the content does not have`;
+- `think names mob <n>, which the content does not have`; `think names <mob>, which is not a
+  kind of a pack`;
+- `every 0 ticks: it must be at least 1`;
+- a registration outside `init` disables the mod: `the registry is open during init only`.
+
+## The API, by module
+
+`use rustcraft_modapi::prelude::*;` brings the modules, the types and `serde`'s derives. Nothing
+the host offers calls back into the mod. Every number a function takes or gives is one of this
+process; positions are in blocks.
+
+| Module | Functions | Limits and rules |
+|---|---|---|
+| `content` | `block(name)`, `item(name)`, `mob(name)` | Panics with the name when the content has none. The numbers are stable while the process lives, not across runs |
+| `world` | `now()`, `is_loaded(pos)`, `get_block(pos)`, `set_block(pos, block)`, `find_nearest(from, radius, blocks)`, `find_in_box(region, blocks, limit)`, `flood_remove(start, blocks, limit)`, `drop_item(item, count, at)` | `get_block` reads `AIR` (`0xFFFF`) where the world is not loaded; `set_block` returns false there, or for a number that is no block. `find_nearest`: radius at most 24, loaded cells only. `find_in_box`: at most 262 144 cells and 1024 results, in the order of x, then y, then z. `flood_remove`: at most 4096 cells, 6-connected, through the listed blocks only. Arguments above a limit are clamped. A changed block is broadcast and saved like any other |
+| `players` | `all()`, `name(p)`, `position(p)`, `nearest(from, radius)`, `count_item(p, item)`, `take_item(p, item, count)`, `give_item(p, item, count)`, `tell(p, message)` | `position` is the centre of the body; its floor is the block the player is in. `take_item` returns how many it took. What `give_item` finds no room for falls at the player's feet. `tell` writes a chat line |
+| `mobs` | `spawn(kind, at)`, `remove(mob)`, `count(kind, around, radius)` | `spawn` puts the feet at `at`; none where the world is not loaded, or for a projectile or the boss |
+| `client` | `play_sound(name, at, volume)`, `show_title(player, title, subtitle)` | A sound is a file of the assets (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`), heard by the players within 48 blocks; a name is `[a-z0-9_/]`, and a client logs an unknown one once. A title shows a few seconds in the upper part of the screen; a text that is a key of the language files is translated, any other shown as it is |
+| `terrain` | `seed()`, `surface_height(x, z)`, `sea_level()`, `bottom()` | Pure functions of the seed. In a gameplay mod, the seed is the world's only once the server set it, after `init`: read it in the hooks |
+| `log` | `info`, `warn`, `error` | Lines of the server's log, as `Mod <pack>: <message>`. A panic goes there too, with its place, before the call traps |
+| `state` | `to_bytes(value)`, `from_bytes(bytes)` | `postcard` over `serde`; see State |
+
+The types are those of the contract: `BlockPos`, `Vec3`, `Region` (both corners included),
+`MobId` (two halves, `hi` and `lo`), `PlayerId`, `BlockId`, `ItemId`, `MobKind`. The contract
+itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.1.0`; a mod built for
+another version fails to load (`built for another version of the mod API: rebuild it`).
+
+## Worldgen
+
+A crate named `worldgen` implements `Worldgen` and exports it with `worldgen!`. It sees `log`,
+`content` and `terrain` only: the live world is out of its reach, by its types. The Abyss's,
+`data/content/abyss/mod/worldgen/src/lib.rs` (its `init` cut where `// ...` says):
+
+```rust
+impl Worldgen for Shaft {
+    fn init() -> (Self, Vec<Region>) {
+        let site = common::site(terrain::seed(), terrain::surface_height);
+        let ([x0, y0, z0], [x1, y1, z1]) = common::region(&site);
+        // ...
+        (shaft, vec![region])
+    }
+
+    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+        let mut changed = false;
+        for x in 0..16 {
+            for y in 0..16 {
+                for z in 0..16 {
+                    let at = |chunk: i32, offset: usize| chunk * 16 + offset as i32;
+                    let id = match common::cell(
+                        &self.site,
+                        at(chunk.x, x),
+                        at(chunk.y, y),
+                        at(chunk.z, z),
+                    ) {
+                        Cell::Keep => continue,
+                        Cell::Air => AIR,
+                        Cell::Rock(Stratum::Drizzle) => self.slate,
+                        Cell::Rock(Stratum::Glass) => self.glassrock,
+                        Cell::Seal => self.seal,
+                        Cell::Lamp => self.lamp,
+                        Cell::Nest => self.nest,
+                    };
+                    let index = cell_index(x, y, z);
+                    if cells[index] != id {
+                        cells[index] = id;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+}
+
+rustcraft_modapi::worldgen!(Shaft);
+```
+
+The rules:
+
+- **Pure.** `generate` must be a function of the seed and of the chunk alone: the same chunk is
+  the same wherever and whenever it is made. Each thread that generates chunks runs its own
+  instance, so a value kept between calls is a cache at most. Never read a clock or a random
+  source (WASI's are reachable; the SDK offers none).
+- **Regions.** `init` returns the boxes of blocks whose chunks the pack changes; `generate` is
+  called only for the chunks that meet one. An empty list is every chunk: avoid it.
+- **Cells.** The 4096 cells of the chunk at `chunk` (in chunks), as the engine made them, indexed
+  by `cell_index(x, y, z)`, `(x * 16 + y) * 16 + z`, each in `0..16` from the chunk's lowest
+  corner; `AIR` where there is no block. Return whether any changed. Where a number changed, the
+  engine writes that block facing front; the other cells keep their direction and level. A
+  number of no block is left as it was, and told once.
+- Packs run in the order of their names, each on what the one before left.
+
+## Mob kinds and `think`
+
+A pack defines a kind of mob in its `.ron`, under a name no engine kind has
+(`data/content/abyss/abyss.ron`):
+
+```ron
+mobs: {
+    "glass_moth": (
+        name: (en: "Glass Moth", fr: "Phalène de verre"),
+        health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer,
+        // in the order of the model's animations
+        model: "models/animated/GlassMoth.glb", clips: [Attack, Idle, Walk], sounds: "glass_moth",
+    ),
+},
+```
+
+`clips` name the animations of the `.glb` in their order in the file (`GlassMoth.glb` has
+Attack, Idle and Walk, in that order); they need `Idle` and `Walk`. `body: Flyer` has no
+gravity. The fields are in `docs/CONTENT.md`, Mobs.
+
+A pack kind has no engine behaviour at all: the engine never spawns, breeds, tames, leashes or
+grazes it. It has health, takes blows, drops its `drops`, and is saved with the world; a world
+loaded without its pack leaves its mobs out, and the log counts them. No spawn egg can name it,
+it has no Codex page, and its death line is a generic one that names it.
+
+What it does is the mod's: `think` gets the views of the mobs of the kind whose ground is
+loaded (`id`, `position`, the centre of the body, `health`, `on_ground`) and returns an
+`Intent` for some of them, which the engine carries out every tick until it is told another:
+
+| Intent | What the engine does |
+|---|---|
+| `Keep` | goes on with what it was told before (as does a mob left out of the answer) |
+| `Stand` | stops where it is |
+| `Wander` | wanders, as an animal does |
+| `WalkTo(point)` | walks there along the way it finds |
+| `FlyTo(point)` | a flyer flies there in a straight line at its `walk_speed`, stopped by the blocks; a walker walks |
+| `Attack(player)` | goes at the player and strikes in reach with the kind's `strike` |
+
+The points are where the centre of its body goes. Physics, collisions, pushing and pathfinding
+stay the engine's. An id of no mob of the kind is ignored. What a mob remembers lives in the mod,
+keyed by its id, and so in its state. The glass moth, `data/content/abyss/mod/gameplay/src/moth.rs`
+(cut where `// ...` says):
+
+```rust
+pub fn think(
+    site: &Site,
+    moths: &mut Vec<(MobId, Moth)>,
+    mobs: &[MobView],
+) -> Vec<(MobId, Intent)> {
+    moths.retain(|(id, _)| mobs.iter().any(|view| same(view.id, *id)));
+    let (lamp, dim) = (block("abyss_lamp"), block("abyss_lamp_dim"));
+    mobs.iter()
+        .map(|view| {
+            let moth = match moths.iter().position(|(id, _)| same(*id, view.id)) {
+                Some(index) => &mut moths[index].1,
+                None => {
+                    moths.push((view.id, Moth::default()));
+                    &mut moths.last_mut().expect("pushed above").1
+                }
+            };
+            (view.id, step(site, moth, view, (lamp, dim)))
+        })
+        .collect()
+}
+
+fn step(site: &Site, moth: &mut Moth, view: &MobView, (lamp, dim): (BlockId, BlockId)) -> Intent {
+    // ...
+    if moth.light.is_none() {
+        moth.settled = 0;
+        moth.flying = 0;
+        moth.light = world::find_nearest(view.position, MOTH_SIGHT, &[lamp]);
+    }
+    let Some(light) = moth.light else {
+        return Intent::Wander;
+    };
+    // ...
+}
+```
+
+## State
+
+`save` returns the bytes of what the mod must not forget; `load` gets them back, after `init`,
+in a new instance on a reload, or when the server starts. The host keeps them in
+`<world>/mods/<pack>.state` at each save of the world. A state is at most 1 MiB. The state of a
+disabled mod is neither carried nor saved.
+
+- Keep positions, counts, ids of mobs and players: what stays true across a restart.
+- **Never keep a number of the content** (`BlockId`, `ItemId`, `MobKind`): another run, or a
+  reload of the content, may number it otherwise. Resolve names in `init` or in the hook.
+- `state::to_bytes` and `state::from_bytes` encode with `postcard`. Bytes that do not decode,
+  written by another layout of the state, give `None` and a warning (`the state was dropped: it
+  does not decode (...)`), and the mod keeps the value of its `init`: change the layout freely,
+  at the cost of the state.
+
+The contract's types have no `serde`, so the Abyss saves a copy of its state with them as
+plain numbers (`data/content/abyss/mod/gameplay/src/lib.rs`):
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    keys: [u32; 2],
+    strata: Vec<(PlayerId, u8)>,
+    moths: Vec<SavedMoth>,
+}
+```
+
+and a build of the probe whose layout differs from the others, so that a reload to it drops the
+state (`server/tests/fixtures/packs/probe/mod/gameplay_v3/src/lib.rs`, cut where `// ...` says):
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct State {
+    version: u32,
+    count: u32,
+}
+
+impl Gameplay for ProbeV3 {
+    // ...
+    fn save(&self) -> Vec<u8> {
+        state::to_bytes(&State {
+            version: 3,
+            count: self.0.count,
+        })
+    }
+
+    fn load(&mut self, bytes: &[u8]) {
+        if let Some(saved) = state::from_bytes::<State>(bytes) {
+            self.0.count = saved.count;
+        }
+    }
+}
+```
+
+## The budget
+
+| Limit | Value | Past it |
+|---|---|---|
+| Calls of a gameplay mod in one tick | 20 ms in all (each call gets what is left) | the call traps; the mod is disabled |
+| Average of a gameplay mod | 2 ms per tick over 200 ticks | a warning to the operators, at most one a minute |
+| `init`, `load`, `save` | 1000 ms each | the load or reload fails; a `save` that fails disables the mod |
+| `generate` | 100 ms per chunk | the pack's worldgen is disabled; the chunk stays as the engine made it |
+| Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance | the allocation fails, and the mod traps |
+| State | 1 MiB | refused |
+
+A mod is **disabled** when a call traps (a panic, an allocation refused) or overruns: its hooks are skipped, its commands and places are no longer its, and its blocks
+and mobs stay, inert. A trap keeps what the call had changed of the world: there is no rollback.
+The rest of the server goes on. The next reload of its `.wasm`, or `/reload`, starts it again.
+The limits are the fields of `ModLimits` (`server/src/mods/runtime.rs`), which the tests tighten.
+
+## What the operators read
+
+The lines go to the server's log and to the chat of the operators only, but `Mod <pack>
+reloaded`, which every player reads. A line for the operators while none is online is kept for
+the first who joins.
+
+| Line | When |
+|---|---|
+| `Mod <pack> loaded` | at the start (the log only) |
+| `Mod <pack> is not built: run just build-mods` | at the start: `mod/Cargo.toml` and no `.wasm` |
+| `Mod <pack> not loaded: <reason>` | at the start; the pack runs no mod |
+| `Mod <pack> reloaded` | a reload of its gameplay or worldgen mod (everyone; once for both) |
+| `Mod <pack> not reloaded: <reason>` | a reload that failed; the old instance keeps running |
+| `Mod <pack> unloaded: its gameplay.wasm is gone` | a reload (the log only) |
+| `Mod <pack>: its worldgen reloaded` | a reload of its worldgen (the log only) |
+| `Mod <pack>: the state was dropped: it does not decode (<error>)` | a state of another layout |
+| `Mod <pack>: its state is not saved: <reason>` | the save of the world, which keeps the state saved before |
+| `Mod <pack> disabled: <reason>` | a trap or an overrun |
+| `Mod <pack> is slow: <x> ms per tick over the last 200 ticks` | the average budget |
+| `Mod <pack>: its generate gave <n> numbers of no block in chunk <pos>, left as they were` | once per worldgen mod |
+| `Mod <pack>: <message>` | a line the mod logged (the log only) |
+
+The reasons:
+
+- of a load: `cannot read <file>: <error>`, `<file> is not a component: <error>`, `built for
+  another version of the mod API: rebuild it`, `it is not a worldgen component: <error>`, `its
+  worldgen cannot be instantiated: <error>`, the message of a panic in `init` with its place
+  (`no block is named <name> (at <file>:<line>:<column>)`), `its init ran over 1000 ms`,
+  `its worldgen init failed: <panic>`, `its worldgen init ran over 1000 ms`, and the
+  registrations above;
+- of a state: `its load-state failed: <panic>`, `its load-state ran over 1000 ms`, `its state is
+  <n> bytes, over the 1048576 allowed`, `cannot read <world>/mods/<pack>.state: <error>`;
+- of a disabling: the message of the panic with its place, `it ran over 20 ms in a tick`, `its
+  save-state failed: <panic>`, `its save-state ran over 1000 ms`, `its generate failed in chunk
+  <pos>: <panic>`, `its generate ran over 100 ms in chunk <pos>`, `the registry is open during
+  init only`.
+
+`/locate <place>` of a mod answers `The nearest <place> is at <x> <y> <z>, <d> blocks away`, or
+`No <place> was found`. A command of a disabled or absent mod is answered as an unknown command
+of the game. The Abyss's own lines: `The seal wants <n> more key(s)` and the title `The seal
+gives way`; the titles `The Drizzle` (`Torches do not last here`) and `The Glass` (`Something
+loves the light`), each shown once to each player; `/abyss` answers `mouth: <open|closed, k/n
+keys>, second seal: <...>; moths: <n>, dimmed: <n>`, and `/abyss moth` `A glass moth appears`
+(or `no such player`, `no moth could appear here`, `Usage: /abyss | /abyss moth`).
+
+## What a mod cannot do
+
+- Run on the client, or have its effect predicted; draw UI, particles or shaders.
+- Change vanilla behaviour, or hook breaking, placing, deaths, pickups, damage or the use of an
+  item.
+- Rely on a stable API: v0.x changes freely, and there is one version at a time, with no
+  registry of mods and no signatures.
+- Bring its own assets, or send assets to the clients; its names are not namespaced.
+- Be written in another language (the contract allows it; nothing is tested).
+- Give its mob kinds spawn eggs, Codex pages or natural spawning rules.
+- Roll back a failed call, or keep the state of a disabled mod.
+
+## Tests
+
+The server's tests that load mods need them built: run `just build-mods` first (`just test` and
+`just check` do). A test whose `.wasm` is missing fails with `run just build-mods`. The probe
+pack, `server/tests/fixtures/packs/probe/`, is the host's test mod: its `/probe` commands loop,
+panic, allocate and count, and its other builds (`gameplay_v2.wasm`, `gameplay_v3.wasm`,
+`gameplay_old_api.wasm`...) are the files a test puts in place of `gameplay.wasm`
+(`server/tests/mods_*.rs`). The Abyss is tested in `server/tests/abyss_pack.rs`, and its `common`
+natively by `just check`.

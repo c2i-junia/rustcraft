@@ -233,15 +233,16 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
 
 ## Sounds, music and models
 
-- The 261 files of `data/sounds/` and the 8 of `data/music/`: synthesised by `scripts/generate_sounds.py`
+- The 265 files of `data/sounds/` and the 8 of `data/music/`: synthesised by `scripts/generate_sounds.py`
   (the voices of the donkey and the mule among them),
   `scripts/generate_feature_sounds.py` (the 84 of the armour, the bow, the experience, the engraving
   table, the anvil, the trade, the villagers, the breeding, the progress, the melee, the mounts, the
   shield, the crossbow, the fishing, the companions, the furniture and the alchemy, and the voices of
   the fish and the creatures of the deep caves) and `scripts/generate_music.py`, as commits `86973646`, `52050487`, `2396d533`, `75bd05c9` and others
-  and `docs/ressources.txt` say. Not run again to compare their output.
-- The 38 models of `data/models/animated/`: built by `scripts/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`.
-  Not run again either.
+  and `docs/ressources.txt` say. Not run again to compare their output. The 4 of the Abyss pack
+  are told below.
+- The 39 models of `data/models/animated/`: built by `scripts/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`,
+  but `GlassMoth.glb`, of the Abyss pack (below). Not run again either.
 
 ## Added after the audit, from Nova_Wostra's pack (10)
 
@@ -335,6 +336,31 @@ hud/effect_fireresistance (`mob_effect/fire_resistance`, its reds turned golden)
 script, MIT (1): items/GnawerFang. The model of the splash potion in flight,
 models/animated/ThrownPotion.glb, is built by `scripts/generate_thrown_potion.py`.
 
+## Added after the audit, the Abyss pack (13)
+
+Copied, renamed, from the branch `feat/ombilic` of this repository (`git show feat/ombilic:...`),
+whose `docs/ASSETS.md` and `docs/ressources.txt` say where they come from. Not compared here
+with the packs nor with Minecraft. Licences **unconfirmed** unless said otherwise.
+
+- From Nova_Wostra's pack, taken as they are on that branch, not compared with CE: as B, not
+  cleared by a license, **unconfirmed** (6). blocks/AbyssSlate (Ombilic's `Tuff`, the pack's
+  `block/tuff`), blocks/AbyssGlassrock (`Calcite`, `block/calcite`), blocks/AbyssSeal and
+  blocks/AbyssSealTop (`EmberSeal` and `EmberSealTop`, `block/reinforced_deepslate_side` and
+  `_top`), blocks/AbyssMothNest (`LivingAmber`, `block/shroomlight`), items/AbyssKey (`Prism`,
+  `item/amethyst_shard`).
+- Derived from that pack by scripts of `feat/ombilic` that this branch does not have: as C,
+  **unconfirmed** (2). blocks/AbyssLampDim (`LitAmethyst`, `block/amethyst_block` brightened by
+  `scripts/generate_glass_organs.py`), blocks/AbyssLamp (`AmberLantern`, our `blocks/Lantern`,
+  of F, turned to bronze and amber by `scripts/generate_ombilic_lights.py`).
+- Built by scripts of `feat/ombilic`, claimed by its commits as made for Rustcraft; the scripts
+  are not on this branch, and were not run again: **unconfirmed** (4).
+  models/animated/GlassMoth.glb (`scripts/generate_ombilic_creatures.py`), and
+  sounds/mob/glass_moth/cry1.ogg, cry2.ogg and hurt.ogg (`scripts/generate_ombilic_sounds.py`).
+- A copy of a sound of this repository (1): sounds/abyss/seal_open.ogg, our
+  `sounds/weather/thunder_far1.ogg`, synthesised by `scripts/generate_sounds.py`, MIT as the
+  other sounds of that script.
+- The 8 textures came after the audit, whose 495 PNG files leave them out.
+
 ## To do before the release
 
 1. Read XSSheep's page, and settle the 79 files of B and C with Nova_Wostra or with XSSheep's originals.
@@ -342,3 +368,4 @@ models/animated/ThrownPotion.glb, is built by `scripts/generate_thrown_potion.py
 3. Find the author of, or replace, the 5 files of H, and have the authors confirm F and G.
 4. Correct the fonts in `LICENSE.txt`, and ship the text of the Open Font License.
 5. CC BY-SA 4.0 asks for the changes to be told: section C does it.
+6. Confirm the licences of the 12 files of the Abyss pack copied from `feat/ombilic`.

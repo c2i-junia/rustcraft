@@ -29,16 +29,24 @@ RUN rustup toolchain install
 
 COPY . .
 
+# How many jobs cargo runs at once (`docker build --build-arg CARGO_BUILD_JOBS=16`); left unset,
+# as many as the builder has cores
+ARG CARGO_BUILD_JOBS
+
 # Like `just generate-release-folder-server`, but with the features of the server alone: the
 # workspace unification of .cargo/config.toml would turn on the `dev` feature of the client, and
-# link Bevy as a shared library the image does not have. The cache mounts keep the dependencies
-# between builds.
+# link Bevy as a shared library the image does not have. The mods of the packs are built too
+# (`scripts/build-mods.sh`), and the content goes to /content with them but without their
+# sources. The cache mounts keep the dependencies between builds.
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/root/.cargo/git \
     --mount=type=cache,target=/app/target \
     cargo build --release --no-default-features -p server --bin server \
     --config 'resolver.feature-unification="selected"' \
-    && cp target/release/server /rustcraft-server
+    && cp target/release/server /rustcraft-server \
+    && sh scripts/build-mods.sh \
+    && cp -r data/content /content \
+    && rm -rf /content/*/mod
 
 
 FROM debian:bookworm-slim
@@ -53,8 +61,9 @@ RUN useradd --uid 10001 --no-create-home --home-dir /data --shell /usr/sbin/nolo
     && mkdir /data && chown rustcraft /data
 
 COPY --from=builder /rustcraft-server /usr/local/bin/rustcraft-server
-# The content files, which define the blocks and items: the server cannot start without them
-COPY data/content /usr/local/share/rustcraft/content
+# The content files, which define the blocks and items: the server cannot start without them.
+# The packs carry their built mods
+COPY --from=builder /content /usr/local/share/rustcraft/content
 
 USER rustcraft
 ENV HOME=/data

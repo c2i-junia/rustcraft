@@ -131,6 +131,63 @@ files, and `docs/design/content-registry.md` the design.
   `ContentGeneration` is the generation applied last, which the caches watch
   (`resource_changed`): the new textures, the dropped items, the minimap and the item browser.
 
+## Mods
+
+The behaviour of new content runs as mods: Rust compiled to WebAssembly components, loaded by
+the server with wasmtime (`server/src/mods/`). A pack, a folder of `content/` beside
+`rustcraft/` (`data/content/abyss/`), holds its `.ron` files, read after the base game's
+(`Content::load_packs`), and up to two components, built from its `mod/` by `just build-mods`
+and not committed: `gameplay.wasm` and `worldgen.wasm`. The contract is
+`crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.1.0`), the guest SDK `crates/modapi`. How
+to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
+
+- **The runtime** (`runtime.rs`): one `wasmtime::Engine` per server (no async, epoch
+  interruption, canonical NaNs), with WASI linked over an empty context, and a thread that ticks
+  its epoch every millisecond while it lives. `Mods` (`mod.rs`), a resource, owns one `Store`
+  and one instance per pack (`Pack`), with its tables: the blocks of its `on-use` and its random
+  ticks, its commands, its places, its timer, its kinds. `init` fills them, and a registration
+  that names nothing the content has fails the load. Around each call the store holds the
+  `ServerWorldMap`, swapped in and back (`std::mem::swap`); the imports (`host.rs`) read and
+  change it, and what goes to the network waits in an outbox. `ModLimits` bounds a pack: 20 ms of
+  calls per tick (past it, it traps and is disabled until its next reload), 2 ms on average over
+  200 ticks (a warning), 1000 ms for `init`, `load-state` and `save-state`, 64 MiB of memory.
+- **Its systems in the tick**: `mods::think_system` first of the mobs, before Receive (every 4
+  ticks, one `think` per registered kind with its loaded mobs, whose intents `ServerMob::intent`
+  keeps and `mob::scripted::act` carries out each tick); in Receive, the commands and `/locate`
+  in `handle_client_messages_system`, then `mods::reload_mods_system` after
+  `reload_content_system`; in Simulate, `mods::use_system` right after
+  `handle_player_inputs_system` (the clicks on `Scripted` blocks that `use_block` queued in
+  `ServerWorldMap::mod_uses`) and `mods::tick_system` right after `block_ticks_system` (the
+  random ticks of the registered blocks, `ServerWorldMap::mod_ticks`, in one call, and the
+  timers); `mods::flush_system` first of Broadcast (the outbox, the commands, the notices, the
+  budget of the tick); `save-state` in `save_world_system`. A block a mod changes is logged as
+  any other, so the broadcast and the save of the tick carry it.
+- **Worldgen** (`worldgen.rs`): `WorldgenMods`, held by the `WorldGenerator`, keeps per pack an
+  `InstancePre`, a process-unique id and the regions its `init` gave. After the engine made a
+  chunk (`generate_chunk`), each pack whose regions meet it, in the order of their names, gets a
+  copy of its 4096 cells and the host writes back those it changed. Every thread that makes
+  chunks, of the `generation_pool` or the server's, keeps its own instance of each pack in a
+  `thread_local`, made on first use; one of another id (a reload, another session) is made again.
+  Its world imports `log`, `content` and `terrain` only: it is a pure function of the seed.
+  100 ms per chunk and 32 MiB per instance; a trap or an overrun disables the pack's worldgen,
+  told through a channel the server's thread reads.
+- **Reload** (`reload.rs`): the content watcher (`server/src/content.rs`) also sees `.wasm`
+  files, and `/reload` reads content and mods together. A changed `gameplay.wasm` is compiled and
+  instantiated, its `init` checked, the old instance's `save-state` handed to the new one's
+  `load-state`, and the two swapped, with their tables; a failure keeps the old one, untouched.
+  A new `worldgen.wasm` serves the chunks made from then on. The states are also written to
+  `<world>/mods/<pack>.state` at each save, and handed back when the server starts.
+  `--check-content` loads every built pack and runs its `init` (`mods::check`).
+- **Three messages**, appended to `ServerToClientMessage`: `ModSound` (a sound of the assets by
+  name, to the players within 48 blocks; `client/src/audio/playback.rs`), `ModTitle` (a title
+  and a line under it, `client/src/ui/hud/title.rs`) and `ModCommands` (the commands of the
+  mods, after a reload changed them, for the completion of the chat; `AuthRegisterResponse`
+  carries them at the join). Errors go to the log and to the chat of the operators.
+- **`MobKind::Pack(u16)`**: a kind a pack's `.ron` defines, numbered after the engine's kinds
+  (`MobKind::index` is `ALL.len() + n`), sent as variant 33 and its number. It is always
+  scripted (`is_scripted`): no engine behaviour but a body, a walker or a flyer
+  (`MobKind::flies`), and what its mod's `think` tells it.
+
 ## Network
 
 The game goes through netcode (renet) on one UDP port, the game port (`shared::DEFAULT_PORT`,
@@ -462,7 +519,9 @@ server, asked by `Respawn`, brings the player back. Players spawn and respawn at
 inside a biome that is not cold, wet or high, in a clearing where nothing grows. `/gamemode`
 changes the mode of its author. `/locate biome <biome>` searches the nearest column of a biome
 on the generation pool, and answers once it is found (`world/locate.rs`); `/locate village` the
-nearest village, and `/locate ruin|crypt|sanctuary` the nearest dungeon, the same way.
+nearest village, and `/locate ruin|crypt|sanctuary` the nearest dungeon, the same way. A place
+the game does not know goes to the mod that registered it (`Mods::locate`), which answers at
+once, worded as the game (`commands::mod_place_answer`).
 
 ## One server tick
 
@@ -479,6 +538,8 @@ has come. A request to join brings the next tick forward to the turn it arrives 
    it and answers its author alone. Their syntax is in `shared/src/commands.rs`, which the
    client completes them from. On a dedicated server every command but `/list` is an
    operator's (`commands::refusal`), the mods' included; a solo player is always an operator.
+   A line the game does not parse goes to the mod that registered its first word
+   (`Mods::run_command`).
    `Permissions` (`network/permissions.rs`) holds the operators, the bans and the whitelist,
    read from `ops.ron`, `banned.ron` and `whitelist.ron` of the game folder when the server
    starts (a list it cannot read stops it, rather than forget its bans) and written atomically
@@ -839,8 +900,9 @@ mob keeps the damage it took against its new health. Every 20 ticks `fit_boxes_s
 is free of blocks in loaded chunks; until then it keeps its own. So a size edited in the files,
 or a mob saved with the box of an older tuning, comes to agree with what the client draws and
 rides by. What a kind is and does (`is_hostile`, `is_villager`,
-`inflicted_effect`, the AI of `server/src/mob/`) and the spawn rules stay Rust: a new kind is
-still an enum variant.
+`inflicted_effect`, the AI of `server/src/mob/`) and the spawn rules stay Rust: a new kind of
+the engine is still an enum variant. A pack defines kinds of its own in its files
+(`MobKind::Pack`, Mods above), which do what its mod tells them.
 
 The rules are shared (`shared/src/world/hostiles.rs`): `MobKind::hunt` (sight, forget distance,
 speed) and `strike` (damage, reach, cooldown, knock back), `is_prey` (a living survival player),
@@ -1772,12 +1834,13 @@ A world is a folder under `saves/`:
 
 | Path | Content | Written by |
 |------|---------|------------|
-| `world.ron` | Name, seed, world type (`generation`), difficulty, the game mode new players start in, whether the boss was beaten, time, mobs, the items lying on the ground, the weather and the ticks it has left, the names of its blocks and its items by the numbers its files hold them as (`block_names`, `item_names`), and the format version | the writer thread |
+| `world.ron` | Name, seed, world type (`generation`), difficulty, the game mode new players start in, whether the boss was beaten, time, mobs, the items lying on the ground, the weather and the ticks it has left, the names of its blocks and its items by the numbers its files hold them as (`block_names`, `item_names`), the names of the kinds of mobs of the packs (`mob_names`), and the format version | the writer thread |
 | `chunks/<x>_<y>_<z>.region` | The chunks of a region of 8×8×8 chunks, each encoded like a network message, after an index of where each starts | the writer thread |
 | `chunks/<x>_<y>_<z>.bin` | One chunk, encoded the same way, as worlds saved before version 5 hold them: read when its region does not hold it | worlds saved before |
 | `containers/<x>_<y>_<z>.bin` | The contents of the chests of one chunk, encoded the same way; only a chunk holding a chest has one | the writer thread |
 | `furnaces/<x>_<y>_<z>.bin` | The furnaces of one chunk, what they hold and how far they burnt and cooked, likewise | the writer thread |
 | `players/<id>.ron` | Position, orientation and inventory of one player; `<account uuid>` instead of the id on a server in hub mode | the writer thread |
+| `mods/<pack>.state` | The state of the mod of a pack (`save-state`), an opaque blob of at most 1 MiB, handed back to it when the server starts; an older game ignores it | the writer thread |
 
 Every file is written to a temporary file and renamed, so a crash never leaves a half-written
 file (`server/src/world/format.rs`). The writer thread (`world/writer.rs`) keeps the disk out
@@ -1809,6 +1872,11 @@ placeholder: a block of its own, drawn as the debug block and dropping nothing, 
 item, installed in the content of the process (`SavedNames::open` for the lists; `HoldingPlaces`
 while `world.ron` and the player files, which name blocks and items in RON, are read), so that the world saves it back under its name until
 the name is defined again. Adding a block or an item needs no new version.
+
+Format version 8 lists the names of the kinds of mobs of the packs (`WorldMeta::mob_names`), by
+the number a `MobKind::Pack` of the world holds: a load maps them to the numbers of the process,
+and a mob whose kind no pack defines any more is left out, the log counting them. A world of an
+older version has no pack kind.
 
 The Singleplayer screen manages the folders (`client/src/ui/menus/worlds.rs`): it writes
 `world.ron` when a world is created, with the world type, the game mode and the difficulty

@@ -12,7 +12,8 @@
 # crates only.
 set -eu
 
-cd "$(git rev-parse --show-toplevel)"
+# the folder above this script, not git's: the Docker builder has no `.git`
+cd "$(dirname "$0")/.."
 
 profile=release
 if [ "${1:-}" = "--dev" ]; then

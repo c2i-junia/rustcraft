@@ -52,6 +52,19 @@ is a full server build. Editing `data/content/*.ron` alone rebuilds nothing. In 
 server `/reload` reads them again (a saved file is read by itself). The schema and examples are in
 `docs/CONTENT.md`.
 
+### Mods
+
+A pack is a folder of `data/content/` beside `rustcraft/` (the Abyss: `data/content/abyss/`):
+its `.ron` files, and its mods' sources in `mod/`, a cargo workspace of its own, outside the
+root one. `just build-mods [--dev] [pack]` builds them into `<pack>/gameplay.wasm` and
+`worldgen.wasm` (ignored by git, never committed); run it before the server's tests that load
+mods (`server/tests/mods_*.rs`, `abyss_pack.rs`), which fail with `run just build-mods` without
+them (`just test` and `just check` build them first). `just mod-dev <pack>` rebuilds a pack at
+each save, and a running server loads the new `.wasm` with the mod's state. A guest is never
+built in `dev` (its Cranelift backend cannot emit wasm): `release` or `mod-dev` only, for
+`wasm32-wasip2`, in `target/mods/`. The host's tests use the probe pack,
+`server/tests/fixtures/packs/probe/`. How to write a mod: `docs/MODS.md`.
+
 ## Where things are
 
 - UI goldens: `client/tests/golden/`. `UPDATE_GOLDEN=1` rewrites the ones a test run touches
@@ -66,7 +79,8 @@ server `/reload` reads them again (a saved file is read by itself). The schema a
 Agents run the game headless only, never on the desktop, through `scripts/headless.sh SECONDS
 <command>`: it runs the command under headless gamescope and kills it with everything it started
 once SECONDS have passed (exit 124). Never use a bare `timeout` around gamescope: it kills
-gamescope and leaves the game running, and the run never ends.
+gamescope and leaves the game running, and the run never ends. It sets `RUSTCRAFT_SILENT=1`, so
+a game it runs is never heard.
 
 To play at release speed with fast rebuilds, use `just play [client args]` (the `play` profile).
 Agents run it through `scripts/headless.sh` like any other command; the owner runs it directly.

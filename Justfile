@@ -15,28 +15,29 @@ create-game-folders:
     # server
     mkdir -p appdata/server appdata/server/saves
 
-debug: create-game-folders
+debug: create-game-folders build-mods
     cargo build
 
-release: create-game-folders
+release: create-game-folders build-mods
     cargo build --release --no-default-features
 
 # Runs the client at release speed with a fast rebuild (the `play` profile). Extra arguments go
 # to the client.
-play *args: create-game-folders
+play *args: create-game-folders build-mods
     cargo run --profile play --package client --bin client -- \
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
         --assets-folder-path {{justfile_directory()}}/data {{args}}
 
-generate-release-folder:
+generate-release-folder: build-mods
     cargo build --release --no-default-features
 
     # create folder
     mkdir -p release
     mkdir -p release release/saves release/data release/bin
 
-    # copy paste data folder 
+    # copy paste data folder, with the built mods of the packs but not their sources
     cp -r data release/
+    rm -rf release/data/content/*/mod
 
     # add config files 
     touch release/servers.ron
@@ -50,7 +51,7 @@ generate-release-folder:
     cp target/release/client release/bin/rustcraft
     cp target/release/server release/bin/rustcraft-server
 
-generate-release-folder-server:
+generate-release-folder-server: build-mods
     cargo build --release --no-default-features --bin server
 
     # create folder
@@ -61,6 +62,8 @@ generate-release-folder-server:
     # `--assets-folder-path data` from the release folder
     mkdir -p release/data
     cp -r data/content release/data/
+    # the built mods of the packs stay, their sources go
+    rm -rf release/data/content/*/mod
 
     # add other files 
     cp CHANGELOG.txt release/
@@ -72,7 +75,7 @@ generate-release-folder-server:
 # Runs the client headless under gamescope for SECONDS with the Bevy Remote Protocol on
 # http://127.0.0.1:15702 (the `brp` feature), for an agent to drive it and take screenshots of it.
 # Run it in the background; CLAUDE.md lists the calls. Extra arguments go to the client.
-brp seconds="240" *args="": create-game-folders
+brp seconds="240" *args="": create-game-folders build-mods
     scripts/headless.sh {{seconds}} cargo run --package client --bin client --features brp -- \
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
         --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne {{args}}

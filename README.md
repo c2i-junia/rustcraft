@@ -29,6 +29,7 @@ Minecraft game clone written in Rust, using the Bevy game engine.
 - [How to Build](#how-to-build)
     - [Prerequisites](#prerequisites)
     - [Running the Project](#running-the-project)
+    - [Mods](#mods)
 - [Contributing](#contributing)
     - [Guidelines](#guidelines)
 
@@ -58,8 +59,9 @@ Minecraft game clone written in Rust, using the Bevy game engine.
 - Weather: clear spells, rain and thunderstorms follow each other on their own, the same for every player and kept in the save. Rain rolls in under thicker, darker clouds and a grey sky that dims the light and closes the fog in; drops slanted by the wind splash on the ground and ring the water, but not under a roof or the leaves; snow falls in the cold, nothing in the deserts. In the High and Ultra shaders the ground open to the rain darkens, glistens and gathers puddles that mirror the sky, and dries after. Thunderstorms strike lightning that lights the world and the clouds, its thunder heard after the flash. The rain hisses in the open and drums on a roof, at its own Weather volume in Settings > Audio.
 - Sprinting, sneaking and swimming.
 - Portals: with the portal gun (`/give portal_gun 1`), a left click shoots your blue portal at a wall, a floor or a ceiling and a right click your orange one: a glowing bolt flies there, every player sees it, and the portal opens where it lands. Through each, you see what lies in front of the other, yourself included, and two facing portals show each other three times over; walk or fall in and you come out of the other, keeping your speed.
+- Mods: the behaviour of new content is Rust compiled to WebAssembly, which the server loads and swaps while it runs, keeping its state (see [Mods](#mods)). The Abyss, a small pack, is a shaft sealed twice under the surface, `/locate abyss`: its seals open with keys, torches go out in its upper stratum, and glass moths dim the lamps of the lower one.
 - Credits, opened from the main menu. [docs/ASSETS.md](./docs/ASSETS.md) says where the textures, sounds and fonts come from.
-- In-game chat, with commands completed as they are typed (Tab, ↑↓): `/time set <day|night>`, `/give <item> <count>` (e.g. `/give oak_log 64`), `/gamemode <creative|survival>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>` and `/locate <biome|village|ruin|crypt|sanctuary>`; on a server they are its operators' (see [Operators, bans and the whitelist](#operators-bans-and-the-whitelist)), and `/list` names the players online. In Singleplayer you are always an operator.
+- In-game chat, with commands completed as they are typed (Tab, ↑↓): `/time set <day|night>`, `/give <item> <count>` (e.g. `/give oak_log 64`), `/gamemode <creative|survival>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>` and `/locate <biome|village|ruin|crypt|sanctuary>`, and the commands of the mods (`/locate abyss`, `/abyss`); on a server they are its operators' (see [Operators, bans and the whitelist](#operators-bans-and-the-whitelist)), and `/list` names the players online. In Singleplayer you are always an operator.
 - Customizable keybindings, a mouse sensitivity, a field of view, fullscreen, and a render distance set in Settings > Video or with O and P.
 
 <br>
@@ -415,7 +417,7 @@ To build and run this project, you need the following tools and dependencies ins
 
 ### 1. **Rust**
 - Install Rust using [Rustup](https://rustup.rs)
-- The repository pins its nightly toolchain (with the Cranelift backend) in `rust-toolchain.toml`: rustup installs it automatically on the first `cargo` command run in the repository.
+- The repository pins its nightly toolchain (with the Cranelift backend) in `rust-toolchain.toml`: rustup installs it automatically on the first `cargo` command run in the repository, with the `wasm32-wasip2` target the mods are built for. A toolchain installed otherwise needs that target too: `rustup target add wasm32-wasip2`.
 
 ### 2. **Just**
 - **Just** is used in this project to manage build. Install it using Cargo:
@@ -491,6 +493,18 @@ just generate-release-folder
 
 ./release/bin/rustcraft-server  # (optional) do this only to test multiplayer features
 ```
+
+## Mods
+
+The mods of the packs (`data/content/<pack>/mod/`) are built to `.wasm` files beside their pack, which git ignores: `just play`, `just debug`, `just release`, `just test`, `just check` and the release folders build them first.
+
+```sh
+just build-mods              # every pack; `just build-mods abyss` for one
+just mod-dev abyss           # rebuilds the pack at each save: a running game loads it a moment later
+just check-content           # also loads the built mods and runs their init
+```
+
+In a running game or server, `/reload` reads the content files and the mods again. How to write a mod: [docs/MODS.md](./docs/MODS.md).
 
 <br>
 

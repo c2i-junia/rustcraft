@@ -69,10 +69,10 @@ jobs:
       run: |
         tar -tzf "dist/rustcraft-$GITHUB_REF_NAME-linux-x86_64.tar.gz" > linux.txt
         unzip -Z1 "dist/rustcraft-$GITHUB_REF_NAME-windows-x86_64.zip" > windows.txt
-        for name in LICENSE.txt CHANGELOG.txt ASSETS.md data/credits.txt bin/rustcraft bin/rustcraft-server; do
+        for name in LICENSE.txt CHANGELOG.txt ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft bin/rustcraft-server; do
           grep -qxE "(\./)?$name" linux.txt || { echo "::error::$name is not in the Linux archive"; exit 1; }
         done
-        for name in LICENSE.txt CHANGELOG.txt ASSETS.md data/credits.txt bin/rustcraft.exe bin/rustcraft-server.exe; do
+        for name in LICENSE.txt CHANGELOG.txt ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft.exe bin/rustcraft-server.exe; do
           grep -qxE "(\./)?$name" windows.txt || { echo "::error::$name is not in the Windows archive"; exit 1; }
         done
 

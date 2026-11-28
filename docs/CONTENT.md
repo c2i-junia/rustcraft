@@ -13,7 +13,7 @@ The fields below are those of the structs of `shared/src/content/` (`BlockDef` a
 `files.rs`, `RecipeDef` and `FuelDef` in `recipes.rs`, `FamilyDef` in `families.rs`, `MobDef` in
 `mobs.rs`). Every example of this page that is fenced as `ron` is loaded by a test
 (`docs_examples_validate` in `shared/src/content/mod.rs`), each added to a copy of the game's
-files. The one fenced `ron schema-only` (a mob, which a file cannot add) is parsed only.
+files.
 
 ## Where the files are
 
@@ -22,7 +22,8 @@ other folder of `data/content/`, a pack (`data/content/<pack>/`), folders in the
 names. The names are what matters, not the file nor the folder: they are shared by the game and
 every pack (a pack prefixes its own, `abyss_seal`), and a block or an item is defined in one file
 only (two files that define it are an error naming both). A new file, `amber.ron`, is enough for
-a new feature.
+a new feature. A pack may also carry mods, Rust compiled to WebAssembly, which give its blocks
+and its mobs their behaviour: `docs/MODS.md`.
 Each file is one `( ... )` with any of these keys, all optional: `blocks`, `items`, `tags`,
 `recipes`, `smelting`, `fuel`, `families`, `mobs`. `//` comments are fine. The names are
 snake_case, as the commands name them (`oak_log`); the texture of a block or an item is named
@@ -86,7 +87,7 @@ A field left out takes its default:
 
 A block whose use a mod gives is `Scripted`: a right click on it places nothing and uses no
 held item, and the server hands it to the mod of the pack that registered the block
-(`docs/design/wasm-mods.md`, 6). Sneaking places a block against it, as against a chest:
+(`docs/MODS.md`). Sneaking places a block against it, as against a chest:
 
 ```ron
 (
@@ -245,57 +246,48 @@ the commands and in other files. To rename a block, give it the new key and put 
 ## Mobs
 
 `mobs.ron` has one entry per kind of the engine (`MobKind::ALL`), which the Rust code gives
-its behaviour; the file gives it its numbers, so an example of one cannot be a new file (a kind
-is defined in one file only) and is parsed, not loaded:
+its behaviour; the file gives it its numbers. A name no engine kind has defines a kind of a
+pack (`MobKind::Pack`), numbered after the engine's kinds, as a block of a pack is. Each field
+of a pack kind, in the Abyss's glass moth (`data/content/abyss/abyss.ron`) with every optional
+field it uses written out:
 
-```ron schema-only
+```ron
 (
     mobs: {
-        "fox": (
-            health: 10,                      // points; required, as the next five
-            size: (0.7, 0.7, 0.7),           // width, height, depth of its box, in blocks
-            walk_speed: 1.6,                 // blocks/s
-            model: "models/animated/Fox.glb",
-            clips: [Idle, Run, Walk],        // in the order of the model's animations; needs Idle and Walk
-            sounds: "fox",                   // folder in sounds/mob/
-            hunt: (sight: 16.0, forget: 24.0, speed: 2.8),                    // a hostile's
-            strike: (damage: 2, reach: 1.0, cooldown: 15, knock_back: 0.0),   // a hostile's
-            experience: 3,                   // 0
-            tameable: false,                 // false; tamed by feeding it `eats`
-            eats: ["berries"],
-            drops: [(item: "stick", count: Range(1, 3), when: Always)],
+        "glass_moth": (
+            name: (en: "Glass Moth", fr: "Phalène de verre"),   // a pack kind's only; its name in the files otherwise
+            health: 4,                       // points; required, as the next five
+            size: (0.6, 0.4, 0.6),           // width, height, depth of its box, in blocks
+            walk_speed: 1.6,                 // blocks/s; a flyer's speed too
+            model: "models/animated/GlassMoth.glb",
+            clips: [Attack, Idle, Walk],     // in the order of the model's animations; needs Idle and Walk
+            sounds: "glass_moth",            // folder in sounds/mob/
+            body: Flyer,                     // a pack kind's only: Walker (the default) or Flyer, which has no gravity
+            strike: (damage: 1, reach: 1.0, cooldown: 20, knock_back: 0.0),   // none; what it strikes with when told to attack
+            experience: 0,                   // 0
+            drops: [(item: "glass", count: Odds(1, 4), when: Always)],
             lift: 0.0,                       // metres its box is above its model's origin
         ),
     },
 )
 ```
 
+An engine kind takes the same fields but `name` and `body`, and three more: `hunt: (sight:
+16.0, forget: 24.0, speed: 2.8)` and `strike`, which a hostile has and an animal has not,
+`tameable` (false; tamed by feeding it `eats`) and `eats: ["berries"]`. Its entry cannot be an
+example here: a kind is defined in one file only, and `mobs.ron` defines them all.
+
 `drops` lines are `item`, `count` (`Range(min, max)`, `Odds(n, d)` or `Chance(p)`; default one)
 and `when` (`Always`, `NotSheared`, `Saddled` or `Otherwise`, default `Always`). A spawn egg is
 an item with `spawned_mob: Fox`.
 
-A name no engine kind has defines a kind of a pack (`MobKind::Pack`), numbered after the
-engine's kinds, as a block of a pack is. It is always scripted: its pack's mod tells it what
-to do five times a second (stand, wander, walk or fly to a point, attack a player), and the
-engine moves it; the engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it
-a hunt. It may have a `strike`, which it strikes with when its mod tells it to attack. It has
-health, takes blows, drops its `drops` and is saved with the world, which lists
-the names of the pack kinds; a mob whose kind no pack defines any more is left out of a load.
-Only a pack kind takes a `body` (`Walker`, the default, or `Flyer`, which has no gravity) and a
-`name` to show, by language (its name in the files otherwise). A spawn egg cannot name it, nor
-does it have a page in the Codex; its death line is a generic one that names it.
-
-```ron
-(
-    mobs: {
-        "glass_moth": (
-            name: (en: "Glass Moth", fr: "Phalène de verre"),
-            health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer,
-            model: "models/animated/Fox.glb", clips: [Idle, Walk], sounds: "fox",
-        ),
-    },
-)
-```
+A pack kind is always scripted: its pack's mod tells it what to do five times a second (stand,
+wander, walk or fly to a point, attack a player; `docs/MODS.md`), and the engine moves it; the
+engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it a hunt. It strikes
+with its `strike`, if it has one, when its mod tells it to attack. It has health, takes blows,
+drops its `drops` and is saved with the world, which lists the names of the pack kinds; a mob
+whose kind no pack defines any more is left out of a load. A spawn egg cannot name it, nor does
+it have a page in the Codex; its death line is a generic one that names it.
 
 ## Checking, and how a reload works
 
@@ -311,7 +303,8 @@ position of a syntax error.
 DIR is the folder of the `*.ron` files, which must hold the complete base set (every block and
 item of the engine, every mob): a partial folder fails the engine check, and the error is
 named after the folder, not a file. DIR is checked alone, without the packs. No DIR means the
-files the server reads: those of the base game, then those of every pack beside it.
+files the server reads: those of the base game, then those of every pack beside it; the built
+mods of the packs are then loaded too, and their `init` run (`docs/MODS.md`).
 
 Speed: the check itself takes about 0.5 s, but `just check-content` is `cargo run -p server`,
 so it first rebuilds the server when `shared/` or `server/` changed, or `data/lang/*.ron` or

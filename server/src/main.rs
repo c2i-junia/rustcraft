@@ -221,10 +221,9 @@ fn check_content(
     let folder = shared::content::folder(&paths.assets_folder_path);
     let folder = shared::content::files_folder(&folder).unwrap_or(folder);
     let lines = shared::content::check_packs(&folder, verbose).map_err(|err| err.to_string())?;
-    // the names their `init` may ask for
-    let (loaded, ..) =
-        shared::content::Content::load_packs(&folder, None).map_err(|err| err.to_string())?;
-    shared::content::install(loaded);
+    // the names their `init` may ask for; `start`, as `install` would read the content of the
+    // source tree first, which a release does not have
+    shared::content::start(&folder).map_err(|err| err.to_string())?;
     if let Some(packs) = folder.parent() {
         server::mods::check(packs)?;
     }
