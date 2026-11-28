@@ -1606,6 +1606,7 @@
     "item.ShardlingSpawnEgg": "Œuf d’apparition d’éclatin",
     "mob.Slagcrawler": "Rampe-scorie",
     "death.mob.Slagcrawler": "Un rampe-scorie vous a eu",
+    "death.mob.other": "{mob} a eu raison de vous",
     "death.thrown.Slagcrawler": "Un rampe-scorie vous a fait tomber dans le vide",
     "item.SlagcrawlerSpawnEgg": "Œuf d’apparition de rampe-scorie",
     "item.Kelp": "Varech",

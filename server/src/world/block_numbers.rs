@@ -14,8 +14,8 @@ use std::sync::{PoisonError, RwLock};
 use bevy::log::{info, warn};
 use shared::content::{content, install_changed, Content};
 use shared::world::{
-    BlockId, Chunk, Container, Furnace, ItemId, ItemStack, ItemType, LEGACY_BLOCK_NAMES,
-    LEGACY_ITEM_NAMES,
+    BlockId, Chunk, Container, Furnace, ItemId, ItemStack, ItemType, MobId, MobKind, ServerMob,
+    LEGACY_BLOCK_NAMES, LEGACY_ITEM_NAMES,
 };
 
 use super::container_files::{ChunkContainers, ChunkContents};
@@ -437,6 +437,41 @@ fn map_contents(
     ChunkContents { chests, furnaces }
 }
 
+/// The names of the kinds of mobs of the packs in `content`, by `n` of `MobKind::Pack(n)`: what
+/// `world.ron` lists (`WorldMeta::mob_names`).
+pub fn pack_mob_names(content: &Content) -> Vec<String> {
+    content.mob_names[MobKind::ALL.len()..].to_vec()
+}
+
+/// `mobs`, read from a world whose pack kinds `names` names by number, with their kinds turned
+/// into those of `content`, and how many mobs were left out: those of a kind `names` does not
+/// list or `content` does not define. The engine's kinds keep their numbers.
+pub fn read_mobs(
+    mobs: HashMap<MobId, ServerMob>,
+    names: Option<&[String]>,
+    content: &Content,
+) -> (HashMap<MobId, ServerMob>, usize) {
+    let names = names.unwrap_or_default();
+    let mut left_out = 0;
+    let mobs = mobs
+        .into_iter()
+        .filter_map(|(id, mut mob)| {
+            if let MobKind::Pack(n) = mob.kind {
+                let kind = names
+                    .get(usize::from(n))
+                    .and_then(|name| content.mob_named(name));
+                let Some(kind) = kind else {
+                    left_out += 1;
+                    return None;
+                };
+                mob.kind = kind;
+            }
+            Some((id, mob))
+        })
+        .collect();
+    (mobs, left_out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,5 +689,55 @@ mod tests {
         assert_eq!(both.names(), ["oak_slab", "wooden_slab"]);
         assert_eq!(both.read_block(BlockId::from_index(1)), BlockId::OakSlab);
         assert_eq!(both.write_block(BlockId::OakSlab), BlockId::from_index(0));
+    }
+
+    /// The content of the process, with the pack kinds `names` after the engine's, of the props
+    /// of the fox.
+    fn with_pack_kinds(names: &[&str]) -> Content {
+        let mut content = content().clone();
+        content.mob_names.truncate(MobKind::ALL.len());
+        content.mobs.truncate(MobKind::ALL.len());
+        for name in names {
+            content.mob_names.push(name.to_string());
+            content.mobs.push(content.mobs[0].clone());
+        }
+        content
+    }
+
+    fn mob_of(kind: MobKind) -> ServerMob {
+        ServerMob::new(kind, bevy::math::Vec3::ZERO)
+    }
+
+    #[test]
+    fn a_world_with_a_pack_mob_loads_under_other_numbers() {
+        let saved = with_pack_kinds(&["b_moth"]);
+        let mobs = HashMap::from([(1, mob_of(MobKind::Pack(0))), (2, mob_of(MobKind::Cow))]);
+        let names = pack_mob_names(&saved);
+        assert_eq!(names, ["b_moth"]);
+        let process = with_pack_kinds(&["a_moth", "b_moth"]);
+        let (read, left_out) = read_mobs(mobs, Some(&names), &process);
+        assert_eq!(left_out, 0);
+        assert_eq!(read[&1].kind, MobKind::Pack(1));
+        assert_eq!(process.mob_names[read[&1].kind.index()], "b_moth");
+        assert_eq!(read[&2].kind, MobKind::Cow);
+    }
+
+    #[test]
+    fn a_mob_of_a_kind_no_pack_defines_is_left_out() {
+        let mobs = HashMap::from([
+            (1, mob_of(MobKind::Pack(0))),
+            (2, mob_of(MobKind::Pack(1))),
+            (3, mob_of(MobKind::Pack(7))),
+            (4, mob_of(MobKind::Sheep)),
+        ]);
+        let names = ["gone_moth".to_string(), "a_moth".to_string()];
+        let (read, left_out) = read_mobs(mobs, Some(&names), &with_pack_kinds(&["a_moth"]));
+        assert_eq!(
+            left_out, 2,
+            "the moth of no pack, and a number the list lacks"
+        );
+        assert_eq!(read[&2].kind, MobKind::Pack(0));
+        assert_eq!(read[&4].kind, MobKind::Sheep);
+        assert_eq!(read.len(), 2);
     }
 }

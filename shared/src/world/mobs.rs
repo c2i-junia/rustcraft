@@ -71,6 +71,9 @@ pub enum MobKind {
     /// A splash potion in flight (`ServerMob::potion`): a projectile, which bursts where it
     /// lands (`crate::world::alchemy`).
     ThrownPotion,
+    /// A kind a pack's content files define (`Content::mob_names`), by its place among the
+    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 33 and its number.
+    Pack(u16),
 }
 
 impl MobKind {
@@ -110,10 +113,73 @@ impl MobKind {
         MobKind::ThrownPotion,
     ];
 
-    /// The place of this kind in `ALL`, and of its numbers in `Content::mobs`.
+    /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
+    /// `Content::mob_names`: its place in `ALL` for a kind of the engine, `ALL.len() + n` for
+    /// `Pack(n)`.
     #[inline]
     pub fn index(self) -> usize {
-        self as usize
+        match self {
+            MobKind::Fox => 0,
+            MobKind::Sheep => 1,
+            MobKind::Cow => 2,
+            MobKind::Pig => 3,
+            MobKind::Chicken => 4,
+            MobKind::Rabbit => 5,
+            MobKind::Wolf => 6,
+            MobKind::Horse => 7,
+            MobKind::Goat => 8,
+            MobKind::Cat => 9,
+            MobKind::Gnawer => 10,
+            MobKind::Bramble => 11,
+            MobKind::Roller => 12,
+            MobKind::Stumpling => 13,
+            MobKind::Drowner => 14,
+            MobKind::Cinderling => 15,
+            MobKind::Ember => 16,
+            MobKind::GustOwl => 17,
+            MobKind::Arrow => 18,
+            MobKind::Farmer => 19,
+            MobKind::Smith => 20,
+            MobKind::Cartographer => 21,
+            MobKind::EmberMother => 22,
+            MobKind::Boat => 23,
+            MobKind::Bobber => 24,
+            MobKind::Glintfin => 25,
+            MobKind::Shoalback => 26,
+            MobKind::Mossback => 27,
+            MobKind::Shardling => 28,
+            MobKind::Slagcrawler => 29,
+            MobKind::Donkey => 30,
+            MobKind::Mule => 31,
+            MobKind::ThrownPotion => 32,
+            MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
+        }
+    }
+
+    /// The kind numbered `index` (`index`) in the content of the process, if it has one.
+    pub fn from_index(index: usize) -> Option<MobKind> {
+        content().mob_kind(index)
+    }
+
+    /// The name of this kind in the files and the commands: `gust_owl` for `MobKind::GustOwl`.
+    pub fn name(self) -> String {
+        crate::content::mob_name(self)
+    }
+
+    /// The kind named `name` in the content of the process.
+    pub fn named(name: &str) -> Option<MobKind> {
+        content().mob_named(name)
+    }
+
+    /// Whether a pack's mod moves mobs of this kind (`think`): the kinds of the packs. The
+    /// engine neither spawns, breeds, tames, leashes nor grazes them.
+    pub fn is_scripted(self) -> bool {
+        matches!(self, MobKind::Pack(_))
+    }
+
+    /// Whether mobs of this kind fly, without gravity: a pack kind of `body: Flyer`.
+    pub fn flies(self) -> bool {
+        self.props().flies
     }
 
     /// The numbers of this kind, as the content files define them (`mobs.ron`).
@@ -238,9 +304,14 @@ impl MobKind {
         }
     }
 
-    /// Whether mobs of this kind are animals: neither hostile, nor projectiles, nor villagers.
+    /// Whether mobs of this kind are animals: neither hostile, nor projectiles, nor villagers,
+    /// nor vehicles, nor scripted.
     pub fn is_animal(self) -> bool {
-        !self.is_hostile() && !self.is_projectile() && !self.is_villager() && !self.is_vehicle()
+        !self.is_hostile()
+            && !self.is_projectile()
+            && !self.is_villager()
+            && !self.is_vehicle()
+            && !self.is_scripted()
     }
 
     /// Whether a player tames mobs of this kind by feeding them (`MobKind::eats`): the wolf,
@@ -262,9 +333,10 @@ impl MobKind {
         self.props().eats.contains(&item)
     }
 
-    /// The name the player reads, in the death messages.
-    pub fn display_name(self) -> &'static str {
-        match self {
+    /// The name the player reads, in the death messages: in English, that of its `display`
+    /// for a pack kind, else its name.
+    pub fn display_name(self) -> String {
+        let name = match self {
             MobKind::Fox => "Fox",
             MobKind::Sheep => "Sheep",
             MobKind::Cow => "Cow",
@@ -298,7 +370,15 @@ impl MobKind {
             MobKind::Donkey => "Donkey",
             MobKind::Mule => "Mule",
             MobKind::ThrownPotion => "Splash Potion",
-        }
+            MobKind::Pack(_) => {
+                let props = self.props();
+                return match props.display.as_ref().and_then(|name| name.en.clone()) {
+                    Some(en) => en,
+                    None => self.name(),
+                };
+            }
+        };
+        name.to_string()
     }
 
     /// Width, height and depth of the hitbox, in blocks. It does not turn with the mob, so it

@@ -1,9 +1,17 @@
-// The probe pack of the server's tests: two blocks, and a mod (`mod/`) that the tests drive
-// through `/probe` and through the hooks of the blocks.
+// The probe pack of the server's tests: two blocks, a kind of mob, and a mod (`mod/`) that the
+// tests drive through `/probe` and through the hooks of the blocks.
 (
     blocks: {
         "probe_block": (like: "stone"),
         // A right click on it with a stone held takes the stone and removes the seal
         "probe_seal": (like: "stone", behaviour: Scripted),
+    },
+    mobs: {
+        // `/probe spawn` makes one appear where the caller stands
+        "probe_moth": (
+            name: (en: "Probe Moth", fr: "Phalène sonde"),
+            health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer,
+            model: "models/animated/Fox.glb", clips: [Idle, Walk], sounds: "fox",
+        ),
     },
 )

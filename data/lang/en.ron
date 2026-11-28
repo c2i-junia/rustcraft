@@ -1606,6 +1606,7 @@
     "item.ShardlingSpawnEgg": "Shardling Spawn Egg",
     "mob.Slagcrawler": "Slagcrawler",
     "death.mob.Slagcrawler": "A Slagcrawler got you",
+    "death.mob.other": "{mob} was the end of you",
     "death.thrown.Slagcrawler": "A Slagcrawler threw you off a ledge",
     "item.SlagcrawlerSpawnEgg": "Slagcrawler Spawn Egg",
     "item.Kelp": "Kelp",

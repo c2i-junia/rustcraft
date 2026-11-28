@@ -14,15 +14,16 @@
 //! )
 //! ```
 //!
-//! `MobKind` stays an enum: a file gives each of its kinds its numbers, not its behaviour, and
-//! must give every kind.
+//! A file gives each kind of `MobKind::ALL` its numbers, not its behaviour, and the files must
+//! give every one. A name no engine kind has defines a kind of a pack (`MobKind::Pack`), which
+//! a mod moves: it may also have a `body` and a `name` to show.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::files::{present, Kind, Named, Names};
-use super::{ContentError, ItemProps};
+use super::files::{is_content_name, present, Kind, NameDef, Named, Names};
+use super::{Content, ContentError, DisplayName, ItemProps};
 use crate::utils::snake_case;
 use crate::world::hostiles::{Hunt, Strike};
 use crate::world::{ItemId, Loot, LootCount, LootWhen, MobKind};
@@ -76,6 +77,18 @@ pub struct MobProps {
     pub lift: f32,
     /// The folder of its sounds in `sounds/mob/`.
     pub sounds: String,
+    /// `MobKind::flies`: a pack kind of `body: Flyer`, which has no gravity.
+    pub flies: bool,
+    /// The name a pack kind is shown under, by language; its name when it has none.
+    pub display: Option<DisplayName>,
+}
+
+/// How a kind of a pack moves: on its feet, or flying, without gravity.
+#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Body {
+    #[default]
+    Walker,
+    Flyer,
 }
 
 /// A kind of mob in a file. What it leaves out is none: no hunt, no strike, no experience, not
@@ -103,6 +116,12 @@ pub(super) struct MobDef {
     #[serde(default)]
     pub lift: f32,
     pub sounds: String,
+    /// A pack kind's only: `Walker` by default.
+    #[serde(default, deserialize_with = "present")]
+    pub body: Option<Body>,
+    /// A pack kind's only: the name it is shown under, by language.
+    #[serde(default, deserialize_with = "present")]
+    pub name: Option<NameDef>,
 }
 
 impl Kind for MobDef {
@@ -124,34 +143,76 @@ fn one() -> LootCount {
     LootCount::Range(1, 1)
 }
 
-/// The name of `kind` in the files: `gust_owl` for `MobKind::GustOwl`.
+/// The name of `kind` in the files: `gust_owl` for `MobKind::GustOwl`, and for a pack kind the
+/// name the content of the process gives it (`Content::mob_names`).
 pub fn mob_name(kind: MobKind) -> String {
-    snake_case(&format!("{kind:?}"))
+    match kind {
+        MobKind::Pack(n) => super::content()
+            .mob_names
+            .get(kind.index())
+            .cloned()
+            .unwrap_or_else(|| format!("pack_mob_{n}")),
+        engine => snake_case(&format!("{engine:?}")),
+    }
 }
 
-/// The props of every kind of `MobKind::ALL`, in its order, from the `mobs` of `files`, the
+/// The names and the props of every kind, by `MobKind::index`, from the `mobs` of `files`, the
 /// definitions of each file by its path, against the items of `names`, whose properties are
-/// `items`. Every kind must be defined, in one file.
+/// `items`. Every kind of `MobKind::ALL` must be defined, in one file. The kinds of the packs
+/// come after, numbered as in `previous`, the content they replace in a process, and the new
+/// ones after in the order of their names; one of `previous` the files no longer define keeps
+/// its props.
 pub(super) fn build(
     files: Vec<(&Path, Named<MobDef>)>,
     folder: &Path,
     names: &Names,
     items: &[ItemProps],
-) -> Result<Vec<MobProps>, ContentError> {
+    previous: Option<&Content>,
+) -> Result<(Vec<String>, Vec<MobProps>), ContentError> {
     let fail = |file: &Path, reason: String| ContentError {
         file: file.to_path_buf(),
         reason,
     };
-    let kind_names: Vec<String> = MobKind::ALL.into_iter().map(mob_name).collect();
-    let mut mobs: Vec<Option<(MobProps, &Path)>> = vec![None; MobKind::ALL.len()];
+    let engine = MobKind::ALL.len();
+    let mut kind_names: Vec<String> = MobKind::ALL.into_iter().map(mob_name).collect();
+    if let Some(previous) = previous {
+        kind_names.extend(previous.mob_names.iter().skip(engine).cloned());
+    }
+    let mut new: Vec<(&String, &Path)> = Vec::new();
+    for (file, defs) in &files {
+        for (name, _) in &defs.0 {
+            if !kind_names.contains(name) && !new.iter().any(|(other, _)| *other == name) {
+                if !is_content_name(name) {
+                    return Err(fail(
+                        file,
+                        format!(
+                            "mob \"{name}\": a name is words in lowercase joined by _, as gust_owl"
+                        ),
+                    ));
+                }
+                new.push((name, file));
+            }
+        }
+    }
+    new.sort();
+    kind_names.extend(new.into_iter().map(|(name, _)| name.clone()));
+    if kind_names.len() - engine > usize::from(u16::MAX) {
+        return Err(fail(folder, "more than 65535 kinds of mobs".to_string()));
+    }
+
+    let mut mobs: Vec<Option<(MobProps, &Path)>> = vec![None; kind_names.len()];
     for (file, defs) in files {
         for (name, def) in defs.0 {
             let in_mob = |reason: String| fail(file, format!("mob \"{name}\": {reason}"));
             let index = kind_names
                 .iter()
                 .position(|known| *known == name)
-                .ok_or_else(|| in_mob("no kind of mob is named so".to_string()))?;
-            let props = build_mob(MobKind::ALL[index], def, names, items).map_err(in_mob)?;
+                .expect("numbered above");
+            let kind = MobKind::ALL
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| MobKind::Pack((index - engine) as u16));
+            let props = build_mob(kind, def, names, items).map_err(in_mob)?;
             if let Some((_, other)) = mobs[index].replace((props, file)) {
                 return Err(fail(
                     file,
@@ -160,13 +221,23 @@ pub(super) fn build(
             }
         }
     }
-    mobs.into_iter()
+    let props = mobs
+        .into_iter()
         .zip(&kind_names)
-        .map(|(mob, name)| {
-            mob.map(|(props, _)| props)
-                .ok_or_else(|| fail(folder, format!("mob \"{name}\" is defined in no file")))
+        .enumerate()
+        .map(|(index, (mob, name))| match mob {
+            Some((props, _)) => Ok(props),
+            // a pack kind the files dropped keeps its last props
+            None if index >= engine => {
+                Ok(previous.expect("a former pack kind").mobs[index].clone())
+            }
+            None => Err(fail(
+                folder,
+                format!("mob \"{name}\" is defined in no file"),
+            )),
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((kind_names, props))
 }
 
 /// The item `name` names, which a file must define (not a placeholder).
@@ -243,7 +314,15 @@ fn build_mob(
             return Err(format!("clips: a model has {needed:?}"));
         }
     }
-    if !super::files::is_content_name(&def.sounds) {
+    // what only a pack kind may have
+    if !kind.is_scripted() {
+        for (field, present) in [("body", def.body.is_some()), ("name", def.name.is_some())] {
+            if present {
+                return Err(format!("{field}: only a kind of a pack has one"));
+            }
+        }
+    }
+    if !is_content_name(&def.sounds) {
         return Err(format!(
             "sounds \"{}\": a folder is words in lowercase joined by _",
             def.sounds
@@ -282,6 +361,8 @@ fn build_mob(
         clips: def.clips,
         lift: def.lift,
         sounds: def.sounds,
+        flies: def.body == Some(Body::Flyer),
+        display: def.name.map(DisplayName::from),
     })
 }
 
@@ -302,7 +383,7 @@ fn check_count(count: LootCount) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::files::tests::game_folder;
+    use crate::content::files::tests::{content_with_packs, game_folder};
     use crate::content::Content;
 
     const FOX: &str = r#""fox": (
@@ -347,8 +428,8 @@ mod tests {
         let cases = [
             (String::new(), "mob \"fox\" is defined in no file"),
             (
-                format!("{FOX}{}", fox("\"fox\"", "\"dragon\"")),
-                "mob \"dragon\": no kind of mob is named so",
+                format!("{FOX}{}", fox("\"fox\"", "\"Dragon\"")),
+                "mob \"Dragon\": a name is words in lowercase joined by _",
             ),
             (
                 fox("berries", "bery"),
@@ -475,5 +556,112 @@ mod tests {
             "{err}"
         );
         assert!(err.reason.contains("extra.ron"), "{err}");
+    }
+
+    /// A pack's file of one kind of mob, `name`, which flies when `body` is `Flyer`.
+    fn moth(name: &str, body: &str) -> String {
+        format!(
+            r#"(mobs: {{"{name}": (
+                health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: {body},
+                name: (en: "Probe Moth", fr: "Phalène sonde"),
+                model: "models/animated/Fox.glb", clips: [Idle, Walk], sounds: "fox",
+            )}})"#
+        )
+    }
+
+    #[test]
+    fn a_file_defines_a_new_kind_of_mob_numbered_after_the_engines() {
+        let file = moth("probe_moth", "Flyer");
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &file)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        let kind = content.mob_named("probe_moth").expect("the pack's kind");
+        assert_eq!(kind, MobKind::Pack(0));
+        assert_eq!(kind.index(), 33);
+        assert_eq!(content.mob_kind(33), Some(kind));
+        assert_eq!(content.mob_kind(34), None);
+        assert_eq!(content.mob_names[33], "probe_moth");
+        let props = content.mob(kind);
+        assert!(props.flies);
+        assert_eq!(props.health, 4);
+        assert_eq!(
+            props.display.as_ref().and_then(|name| name.fr.as_deref()),
+            Some("Phalène sonde")
+        );
+        assert!(kind.is_scripted());
+        assert!(!kind.is_animal() && !kind.is_hostile() && !kind.is_leashable());
+        assert!(MobKind::ALL.iter().all(|engine| !engine.is_scripted()));
+        assert_eq!(content.flaw(), None);
+        // a walker, by default
+        let walker = moth("probe_moth", "Walker").replace("body: Walker,", "");
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &walker)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        assert!(!content.mob(MobKind::Pack(0)).flies);
+    }
+
+    #[test]
+    fn a_reload_keeps_the_number_of_a_pack_kind() {
+        let (folder, base) = content_with_packs(&[("probe", "b.ron", &moth("b_moth", "Flyer"))]);
+        let (first, ..) = Content::load_packs(&base, None).unwrap();
+        assert_eq!(first.mob_named("b_moth"), Some(MobKind::Pack(0)));
+        // a kind named before it comes after it, and one the files drop keeps its place
+        let probe = folder.path().join("probe");
+        std::fs::remove_file(probe.join("b.ron")).unwrap();
+        std::fs::write(probe.join("a.ron"), moth("a_moth", "Walker")).unwrap();
+        let (again, ..) = Content::load_packs(&base, Some(&first)).unwrap();
+        assert_eq!(again.mob_named("b_moth"), Some(MobKind::Pack(0)));
+        assert_eq!(again.mob_named("a_moth"), Some(MobKind::Pack(1)));
+        assert_eq!(again.mob(MobKind::Pack(0)), first.mob(MobKind::Pack(0)));
+        assert!(!again.mob(MobKind::Pack(1)).flies);
+        // the same files numbered afresh
+        let (fresh, ..) = Content::load_packs(&base, None).unwrap();
+        assert_eq!(fresh.mob_named("a_moth"), Some(MobKind::Pack(0)));
+        assert_eq!(fresh.mob_named("b_moth"), None);
+    }
+
+    #[test]
+    fn a_pack_kind_round_trips_through_bincode_and_ron() {
+        use bincode::Options;
+        for kind in [MobKind::Pack(0), MobKind::Pack(300), MobKind::GustOwl] {
+            let bytes = bincode::options().serialize(&kind).unwrap();
+            let read: MobKind = bincode::options().deserialize(&bytes).unwrap();
+            assert_eq!(read, kind);
+            let text = ron::ser::to_string(&kind).unwrap();
+            assert_eq!(ron::de::from_str::<MobKind>(&text).unwrap(), kind, "{text}");
+        }
+        assert_eq!(ron::ser::to_string(&MobKind::Pack(2)).unwrap(), "Pack(2)");
+    }
+
+    #[test]
+    fn an_engine_kind_cannot_be_given_a_body() {
+        for (field, to) in [
+            ("body", "walk_speed: 1.6, body: Flyer"),
+            ("name", "walk_speed: 1.6, name: (en: \"Vixen\")"),
+        ] {
+            let folder = mobs_edited(FOX, &FOX.replace("walk_speed: 1.6", to));
+            let err = Content::load(folder.path()).unwrap_err();
+            assert!(
+                err.reason.contains(&format!(
+                    "mob \"fox\": {field}: only a kind of a pack has one"
+                )),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_engine_kind_is_still_required() {
+        // a pack kind is no stand-in for an engine kind the files lack
+        let folder = mobs_edited(FOX, "");
+        std::fs::write(folder.path().join("moth.ron"), moth("probe_moth", "Flyer")).unwrap();
+        let err = Content::load(folder.path()).unwrap_err();
+        assert!(
+            err.reason.contains("mob \"fox\" is defined in no file"),
+            "{err}"
+        );
+        let mut short = Content::load(&game_folder()).unwrap();
+        short.mobs.pop();
+        assert!(short.flaw().is_some(), "not one name per kind");
+        short.mob_names.pop();
+        assert!(short.flaw().is_some(), "short of an engine kind");
     }
 }

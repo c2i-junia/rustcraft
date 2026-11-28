@@ -244,9 +244,9 @@ the commands and in other files. To rename a block, give it the new key and put 
 
 ## Mobs
 
-`mobs.ron` has one entry per kind of `MobKind`, and only those: a new kind is a Rust change,
-which gives it its behaviour. The file gives it its numbers, so an example cannot be a new
-file (a kind is defined in one file only) and is parsed, not loaded:
+`mobs.ron` has one entry per kind of the engine (`MobKind::ALL`), which the Rust code gives
+its behaviour; the file gives it its numbers, so an example of one cannot be a new file (a kind
+is defined in one file only) and is parsed, not loaded:
 
 ```ron schema-only
 (
@@ -273,6 +273,27 @@ file (a kind is defined in one file only) and is parsed, not loaded:
 `drops` lines are `item`, `count` (`Range(min, max)`, `Odds(n, d)` or `Chance(p)`; default one)
 and `when` (`Always`, `NotSheared`, `Saddled` or `Otherwise`, default `Always`). A spawn egg is
 an item with `spawned_mob: Fox`.
+
+A name no engine kind has defines a kind of a pack (`MobKind::Pack`), numbered after the
+engine's kinds, as a block of a pack is. It is always scripted: its pack's mod moves it, and
+the engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it a hunt or a
+strike. It has health, takes blows, drops its `drops` and is saved with the world, which lists
+the names of the pack kinds; a mob whose kind no pack defines any more is left out of a load.
+Only a pack kind takes a `body` (`Walker`, the default, or `Flyer`, which has no gravity) and a
+`name` to show, by language (its name in the files otherwise). A spawn egg cannot name it, nor
+does it have a page in the Codex; its death line is a generic one that names it.
+
+```ron
+(
+    mobs: {
+        "glass_moth": (
+            name: (en: "Glass Moth", fr: "Phalène de verre"),
+            health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer,
+            model: "models/animated/Fox.glb", clips: [Idle, Walk], sounds: "fox",
+        ),
+    },
+)
+```
 
 ## Checking, and how a reload works
 

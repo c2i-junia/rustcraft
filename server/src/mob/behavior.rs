@@ -95,6 +95,7 @@ fn flee_speed(kind: MobKind) -> f32 {
         MobKind::Fox | MobKind::Wolf | MobKind::Cat | MobKind::Rabbit => 4.0,
         MobKind::Goat => 3.0,
         MobKind::Sheep | MobKind::Cow | MobKind::Pig | MobKind::Chicken => 2.0,
+        MobKind::Pack(_) => kind.walk_speed(),
     }
 }
 
@@ -272,10 +273,11 @@ fn step_mob(
 }
 
 /// Whether `mob` escapes gravity: a Stumpling sinking through the ground, a Drowner in water, a
-/// Cinderling or a Gust Owl always.
+/// Cinderling, a Gust Owl or a pack kind that flies (`MobKind::flies`) always.
 fn floats(mob: &ServerMob, chunks: &ChunkMap) -> bool {
     mob.action == MobAction::Burrow
         || matches!(mob.kind, MobKind::Cinderling | MobKind::GustOwl)
+        || mob.kind.flies()
         || (mob.kind == MobKind::Drowner || mob.kind.is_aquatic())
             && is_in_water(chunks, mob.position)
 }
@@ -361,7 +363,8 @@ fn pass_through_portal(mob: &mut ServerMob, chunks: &ChunkMap, from: Vec3) -> bo
 }
 
 /// What the mob's action asks of it this step: a hostile hunts (`hostile::act`), and returns
-/// what it threw; a villager goes about its day (`villager::act`).
+/// what it threw; a villager goes about its day (`villager::act`); a scripted kind does nothing
+/// yet.
 fn act(
     (id, mob): (MobId, &mut ServerMob),
     chunks: &ChunkMap,
@@ -371,6 +374,9 @@ fn act(
     rng: &mut impl Rng,
     (pathing, pack): (&mut Pathing, &mut super::companions::Pack),
 ) -> Option<ServerMob> {
+    if mob.kind.is_scripted() {
+        return None;
+    }
     if mob.kind.is_hostile() {
         let cats = &pack.cats;
         return super::hostile::act(mob, chunks, players, difficulty, delta, rng, pathing, cats);

@@ -244,9 +244,11 @@ impl Progress {
         self.achievements.contains(&achievement)
     }
 
-    /// Whether the player met `kind`. Projectiles and vehicles are not creatures to meet.
+    /// Whether the player met `kind`. Projectiles and vehicles are not creatures to meet, and
+    /// the kinds of the packs have no page in the bestiary (nor a number a player file could
+    /// keep).
     pub fn has_seen(&self, kind: MobKind) -> bool {
-        kind.is_projectile() || kind.is_vehicle() || self.seen.contains(&kind)
+        kind.is_projectile() || kind.is_vehicle() || kind.is_scripted() || self.seen.contains(&kind)
     }
 }
 

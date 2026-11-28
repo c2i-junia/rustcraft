@@ -43,6 +43,11 @@ pub fn audio_plugin(app: &mut App) {
         .add_systems(Startup, sounds::load_sound_library)
         .add_systems(
             Update,
+            sounds::load_pack_sounds
+                .run_if(resource_exists_and_changed::<crate::world::content::ContentGeneration>),
+        )
+        .add_systems(
+            Update,
             (
                 (
                     blocks::block_sounds,

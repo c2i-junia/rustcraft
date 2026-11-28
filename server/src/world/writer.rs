@@ -14,6 +14,7 @@ use bevy::{
     log::{debug, error, info},
     math::IVec3,
 };
+use shared::content::content;
 use shared::world::Chunk;
 use shared::SaveCounter;
 
@@ -99,6 +100,7 @@ pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
         .number_new_in(job.chunks.iter().map(|(_, _, contents)| contents));
     job.meta.block_names = Some(job.numbers.blocks.names());
     job.meta.item_names = Some(job.numbers.items.names());
+    job.meta.mob_names = Some(super::block_numbers::pack_mob_names(content()));
     let mut head = Vec::new();
     match write_meta_pending(world_dir, &job.meta) {
         Ok(meta) => head.push((Owner::Meta, meta)),

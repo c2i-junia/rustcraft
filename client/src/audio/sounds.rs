@@ -4,6 +4,7 @@
 
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
+use shared::content::{content, Content};
 use shared::players::armour::ArmourMaterial;
 use shared::world::{BlockId, MobKind};
 
@@ -623,24 +624,43 @@ impl Sound {
             Sound::PotionShatter => one("alchemy/shatter"),
             Sound::VialFill => one("alchemy/fill"),
             Sound::PortalPass => vec!["sounds/player/pickup.ogg".to_string()],
-            Sound::Creature(kind, call) => {
-                let folder = creature_folder(kind);
-                let name = call.file_name();
-                // Two cries, so a flock does not repeat itself; a projectile has one
-                let variants = match call {
-                    CreatureCall::Cry if !kind.is_projectile() => 2,
-                    _ => 1,
-                };
-                if call == CreatureCall::Cry {
-                    (1..=variants)
-                        .map(|i| format!("sounds/mob/{folder}/{name}{i}.ogg"))
-                        .collect()
-                } else {
-                    vec![format!("sounds/mob/{folder}/{name}.ogg")]
-                }
-            }
+            Sound::Creature(kind, call) => creature_files(creature_folder(kind), kind, call),
         }
     }
+}
+
+/// The files of the `call` of a creature of `kind` whose sounds are in `sounds/mob/<folder>`.
+fn creature_files(folder: &str, kind: MobKind, call: CreatureCall) -> Vec<String> {
+    let name = call.file_name();
+    // Two cries, so a flock does not repeat itself; a projectile has one
+    let variants = match call {
+        CreatureCall::Cry if !kind.is_projectile() => 2,
+        _ => 1,
+    };
+    if call == CreatureCall::Cry {
+        (1..=variants)
+            .map(|i| format!("sounds/mob/{folder}/{name}{i}.ogg"))
+            .collect()
+    } else {
+        vec![format!("sounds/mob/{folder}/{name}.ogg")]
+    }
+}
+
+/// The sounds of the kinds of mobs of the packs of `content`, which `Sound::all` leaves out, with
+/// their files: those of the folder each kind's file names.
+fn pack_creature_files(content: &Content) -> Vec<(Sound, Vec<String>)> {
+    (MobKind::ALL.len()..content.mobs.len())
+        .filter_map(|index| content.mob_kind(index))
+        .flat_map(|kind| {
+            let folder = &content.mob(kind).sounds;
+            CreatureCall::of(kind).iter().map(move |&call| {
+                (
+                    Sound::Creature(kind, call),
+                    creature_files(folder, kind, call),
+                )
+            })
+        })
+        .collect()
 }
 
 /// The name of `material` in the files of the armour sounds.
@@ -696,6 +716,21 @@ pub fn load_sound_library(mut commands: Commands, asset_server: Res<AssetServer>
         })
         .collect();
     commands.insert_resource(SoundLibrary(library));
+}
+
+/// Loads the sounds of the kinds of mobs of the packs, when the content is applied: those of
+/// a kind already loaded are loaded again, its folder may have changed.
+pub fn load_pack_sounds(library: Option<ResMut<SoundLibrary>>, asset_server: Res<AssetServer>) {
+    let Some(mut library) = library else {
+        return;
+    };
+    for (sound, files) in pack_creature_files(content()) {
+        let handles = files
+            .into_iter()
+            .map(|file| asset_server.load(file))
+            .collect();
+        library.0.insert(sound, handles);
+    }
 }
 
 #[cfg(test)]
@@ -818,6 +853,33 @@ mod tests {
                 assert_eq!(Sound::Creature(kind, call).channel(), Channel::Effects);
             }
         }
+    }
+
+    #[test]
+    fn the_sounds_of_a_pack_kind_are_those_of_its_folder() {
+        let mut content = content().clone();
+        content.mob_names.truncate(MobKind::ALL.len());
+        content.mobs.truncate(MobKind::ALL.len());
+        assert!(pack_creature_files(&content).is_empty());
+        let mut moth = content.mob(MobKind::Sheep).clone();
+        moth.sounds = "fox".to_string();
+        content.mob_names.push("probe_moth".to_string());
+        content.mobs.push(moth);
+        let moth = MobKind::Pack(0);
+        let fox = |call| Sound::Creature(MobKind::Fox, call).files();
+        assert_eq!(
+            pack_creature_files(&content),
+            [
+                (
+                    Sound::Creature(moth, CreatureCall::Cry),
+                    fox(CreatureCall::Cry)
+                ),
+                (
+                    Sound::Creature(moth, CreatureCall::Hurt),
+                    fox(CreatureCall::Hurt)
+                ),
+            ]
+        );
     }
 
     #[test]

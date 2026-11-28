@@ -124,6 +124,19 @@ interface players {
   tell: func(player: player-id, message: string);
 }
 
+/// The mobs of the world.
+interface mobs {
+  use types.{mob-id, mob-kind, vec3};
+
+  /// Makes a mob of `kind` appear standing at `at`, its feet there; none where the world is
+  /// not loaded, or for a number that is no kind, a projectile or the boss.
+  spawn: func(kind: mob-kind, at: vec3) -> option<mob-id>;
+  /// Removes the mob `mob`, if it is there.
+  remove: func(mob: mob-id);
+  /// How many mobs of `kind` are within `radius` blocks of `around`.
+  count: func(kind: mob-kind, around: vec3, radius: f32) -> u32;
+}
+
 /// What the players see and hear.
 interface client {
   use types.{player-id, vec3};
@@ -145,6 +158,7 @@ world gameplay {
   import registry;
   import %world;
   import players;
+  import mobs;
   import client;
 
   use types.{block-pos, block-id, item-id, player-id};

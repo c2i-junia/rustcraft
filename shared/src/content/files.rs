@@ -310,7 +310,8 @@ impl Content {
             }
         }
         let crafting = Crafting::build(crafting_defs, folder, &names, &item_props)?;
-        let mobs = super::mobs::build(mob_defs, folder, &names, &item_props)?;
+        let (mob_names, mobs) =
+            super::mobs::build(mob_defs, folder, &names, &item_props, previous)?;
         let debug = blocks[BlockId::Debug.index()]
             .as_ref()
             .map(|(props, _)| BlockProps::placeholder(props))
@@ -330,6 +331,7 @@ impl Content {
             block_aliases,
             item_aliases,
             crafting,
+            mob_names,
             mobs,
         };
         Ok((content, new_names, replaced))
@@ -345,6 +347,7 @@ impl Content {
             && self.block_aliases == other.block_aliases
             && self.item_aliases == other.item_aliases
             && self.crafting == other.crafting
+            && self.mob_names == other.mob_names
             && self.mobs == other.mobs
     }
 
@@ -1242,6 +1245,9 @@ impl ItemDef {
             (None, Some(given)) => given,
             (None, None) => default_type(name, names),
         };
+        if let Some(kind @ MobKind::Pack(_)) = spawned_mob {
+            return Err(format!("spawned_mob {kind:?}: a kind of the engine"));
+        }
         Ok(ItemProps {
             max_stack: stack.unwrap_or(64),
             attack_damage: attack_damage.unwrap_or(1),
@@ -1662,7 +1668,7 @@ pub(super) mod tests {
 
     /// A `content/` folder holding a copy of the game's files in `rustcraft/` and each
     /// `(pack, file, text)` of `packs`, with the path of `rustcraft/`.
-    fn content_with_packs(packs: &[(&str, &str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    pub fn content_with_packs(packs: &[(&str, &str, &str)]) -> (tempfile::TempDir, PathBuf) {
         let game = edited_game_folder(&[]);
         let content = tempfile::tempdir().unwrap();
         let base = content.path().join("rustcraft");

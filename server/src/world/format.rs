@@ -35,8 +35,11 @@ pub const WORLD_FILE: &str = "world.ron";
 /// the list reads as one of `LEGACY_BLOCK_NAMES`. Version 7 lists the names of its items as
 /// well (`WorldMeta::item_names`), by the numbers its chest and furnace files hold them as, for
 /// the same reason; a world without that list reads as one of `LEGACY_ITEM_NAMES`. Adding a
-/// block or an item needs no bump.
-pub const FORMAT_VERSION: u32 = 7;
+/// block or an item needs no bump. Version 8 lists the names of the kinds of mobs the packs
+/// define (`WorldMeta::mob_names`), by the numbers its mobs hold them as (`MobKind::Pack`): a
+/// load maps them to those of the process, and leaves out a mob of a kind no pack defines any
+/// more. A world without the list reads as one without pack mobs.
+pub const FORMAT_VERSION: u32 = 8;
 
 /// The weather of a world as `world.ron` holds it: its kind and the ticks it has left.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -84,6 +87,11 @@ pub struct WorldMeta {
     /// converted from an older format, which read as `LEGACY_ITEM_NAMES`.
     #[serde(default)]
     pub item_names: Option<Vec<String>>,
+    /// The name of each kind of mob of the packs, by the number `n` its mobs hold it as
+    /// (`MobKind::Pack(n)`). Missing from the worlds saved before version 8, which hold no
+    /// such mob.
+    #[serde(default)]
+    pub mob_names: Option<Vec<String>>,
 }
 
 impl WorldMeta {
@@ -102,6 +110,7 @@ impl WorldMeta {
             boss_defeated: false,
             block_names: None,
             item_names: None,
+            mob_names: None,
         }
     }
 }

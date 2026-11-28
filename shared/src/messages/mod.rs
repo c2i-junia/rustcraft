@@ -560,6 +560,18 @@ mod tests {
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobKind::Boat), 23, "{ENCODING_WARNING}");
+        assert_eq!(
+            variant_index(&MobKind::ThrownPotion),
+            32,
+            "{ENCODING_WARNING}"
+        );
+        // a pack kind: variant 33, then its number
+        use bincode::Options;
+        assert_eq!(
+            bincode::options().serialize(&MobKind::Pack(7)).unwrap(),
+            [33, 7],
+            "{ENCODING_WARNING}"
+        );
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobTarget::Position(Vec3::ZERO)), 1);
         assert_eq!(variant_index(&MobTarget::Player(0)), 2);

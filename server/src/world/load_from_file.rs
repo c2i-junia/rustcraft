@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use ron::de::from_str;
 use serde::Deserialize;
-use shared::content::HoldingPlaces;
+use shared::content::{content, HoldingPlaces};
 use shared::messages::PlayerId;
 use shared::players::{game_mode::GameMode, Player};
 use shared::world::data::WorldSeed;
@@ -9,6 +9,7 @@ use shared::{GameFolderPaths, NewWorldSettings, NEW_WORLD_TIME};
 use std::fs;
 use std::path::Path;
 
+use crate::world::block_numbers::read_mobs;
 use crate::world::chunk_files::{has_chunk_files, read_chunks_with, write_chunk, CHUNKS_DIR};
 use crate::world::data::{world_dir, SAVE_PATH};
 use crate::world::format::{write_meta, WorldData, WorldMeta, FORMAT_VERSION, WORLD_FILE};
@@ -104,11 +105,11 @@ pub fn open_world(
         parse_world_file(&contents).map_err(|err| format!("{}: {err}", file_path.display()))?;
 
     let world_data = match world_file {
-        WorldFile::Current(meta) => WorldData::from(meta),
+        WorldFile::Current(meta) => WorldData::from(with_mobs_of_the_process(meta)),
         WorldFile::V1(meta) => {
             convert_v1_chunks(&dir, &meta)
                 .map_err(|err| format!("could not convert {}: {err}", dir.display()))?;
-            WorldData::from(meta)
+            WorldData::from(with_mobs_of_the_process(meta))
         }
         WorldFile::SingleFile(world_data) => {
             convert_single_file_world(&dir, &world_data)
@@ -120,6 +121,17 @@ pub fn open_world(
     info!("Found world data file from disk: {}", file_path.display());
 
     Ok(world_data)
+}
+
+/// `meta` with the kinds of its pack mobs turned into those of the process (`read_mobs`), and
+/// the mobs of a kind no pack defines left out, which the log counts.
+fn with_mobs_of_the_process(mut meta: WorldMeta) -> WorldMeta {
+    let (mobs, left_out) = read_mobs(meta.mobs, meta.mob_names.as_deref(), content());
+    if left_out > 0 {
+        warn!("{left_out} mobs of kinds no pack defines were left out");
+    }
+    meta.mobs = mobs;
+    meta
 }
 
 /// `world`, with the chunk and chest files of the folder of the world `dir`.
@@ -796,7 +808,7 @@ mod tests {
     /// `tests/fixtures/worlds/v5`, a world saved by the game of format version 5 (6fd126a4):
     /// a chunk of a few blocks, one with a chest, and one of stone below it.
     #[test]
-    fn a_world_of_format_version_5_loads_and_is_saved_in_version_7() {
+    fn a_world_of_format_version_5_loads_and_is_saved_in_version_8() {
         use crate::world::block_numbers::{SavedBlocks, SavedNumbers};
         use crate::world::chunk_files::read_chunk;
         use crate::world::container_files::read_chunk_contents;
@@ -854,7 +866,7 @@ mod tests {
             (IVec3::ONE, ItemId::Cobblestone, 12)
         );
 
-        // saved again: version 7, which lists the names its chunks and chests were read with
+        // saved again: version 8, which lists the names its chunks and chests were read with
         let job = SaveJob {
             meta: WorldMeta::from(&world),
             players: Vec::new(),
@@ -872,7 +884,11 @@ mod tests {
         let items = again.item_names.clone().expect("version 7 lists the items");
         assert_eq!(items, LEGACY_ITEM_NAMES);
         let text = fs::read_to_string(dir.join(WORLD_FILE)).unwrap();
-        assert!(text.contains("format_version: 7"), "{text}");
+        assert!(text.contains("format_version: 8"), "{text}");
+        assert!(
+            text.contains("mob_names: Some("),
+            "version 8 lists the pack kinds: {text}"
+        );
         let numbers = SavedNumbers::open(again.block_names, again.item_names);
         assert_eq!(read(&numbers.blocks, IVec3::new(0, 4, 0)), chunk);
         let read_again = numbers.read_contents(read_chunk_contents(&dir, IVec3::new(0, 4, 0)));
@@ -1110,16 +1126,35 @@ mod tests {
     }
 
     #[test]
+    fn a_format_7_world_reads_as_one_without_pack_mobs() {
+        use shared::world::{MobKind, ServerMob};
+        use std::collections::HashMap;
+        let tmp = tempfile::tempdir().unwrap();
+        let cow = ServerMob::new(MobKind::Cow, Vec3::new(1.0, 70.0, 2.0));
+        let meta = WorldMeta {
+            format_version: 7,
+            ..WorldMeta::new(WORLD.into(), WorldSeed(1), 0, HashMap::from([(5, cow)]))
+        };
+        let text = ron::ser::to_string(&meta).unwrap();
+        assert!(text.contains("mob_names:None"), "{text}");
+        let text = text.replace(",mob_names:None", "");
+        let paths = write_world_file(&tmp, &text);
+        let world = load_world_data(WORLD, &paths).unwrap();
+        assert_eq!(world.mobs.len(), 1);
+        assert_eq!(world.mobs[&5].kind, MobKind::Cow);
+    }
+
+    #[test]
     fn a_world_in_a_newer_format_version_is_refused_and_left_alone() {
         let tmp = tempfile::tempdir().unwrap();
         let text =
-            r#"(format_version: 8, name: "world", seed: (1), time: 0, mobs: {}, biomes: [])"#;
+            r#"(format_version: 9, name: "world", seed: (1), time: 0, mobs: {}, biomes: [])"#;
         let paths = write_world_file(&tmp, text);
 
         let err = load_world_data(WORLD, &paths).err().unwrap().to_string();
 
         assert!(err.contains("world.ron"), "{err}");
-        assert!(err.contains("version 8"), "{err}");
+        assert!(err.contains("version 9"), "{err}");
         assert_eq!(
             fs::read_to_string(world_dir_of(&tmp).join("world.ron")).unwrap(),
             text

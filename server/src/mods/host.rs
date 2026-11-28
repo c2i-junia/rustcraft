@@ -4,16 +4,16 @@ use std::collections::{HashSet, VecDeque};
 
 use bevy::math::IVec3;
 use bevy::prelude::*;
-use shared::content::{content, mob_name};
+use shared::content::content;
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
-    ItemStack, MobKind, SEA_LEVEL,
+    ItemStack, MobId, ServerMob, SEA_LEVEL,
 };
 use shared::MAX_INVENTORY_SLOTS;
 
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
 use super::runtime::rustcraft::modapi::{
-    client, content as wit_content, log, players, registry, terrain, types, world,
+    client, content as wit_content, log, mobs, players, registry, terrain, types, world,
 };
 use super::runtime::{HostState, Outgoing};
 
@@ -113,10 +113,7 @@ impl wit_content::Host for HostState {
     }
 
     fn mob(&mut self, name: String) -> Option<u16> {
-        MobKind::ALL
-            .into_iter()
-            .find(|kind| mob_name(*kind) == name)
-            .map(|kind| kind.index() as u16)
+        content().mob_named(&name).map(|kind| kind.index() as u16)
     }
 }
 
@@ -393,6 +390,53 @@ impl players::Host for HostState {
             player,
             text: message,
         });
+    }
+}
+
+/// The engine's id of the mob `mob`.
+fn mob_id(mob: types::MobId) -> MobId {
+    (u128::from(mob.hi) << 64) | u128::from(mob.lo)
+}
+
+impl mobs::Host for HostState {
+    fn spawn(&mut self, kind: u16, at: WitVec3) -> Option<types::MobId> {
+        let kind = content().mob_kind(usize::from(kind))?;
+        if kind.is_projectile() || kind.is_boss() {
+            return None;
+        }
+        let feet = vec3(at);
+        if !self
+            .world
+            .chunks
+            .is_chunk_loaded(global_block_to_chunk_pos(&feet.floor().as_ivec3()))
+        {
+            return None;
+        }
+        let mob = ServerMob::new(kind, ServerMob::standing_at(kind, feet.x, feet.y, feet.z));
+        let world = &mut self.world;
+        let id = crate::mob::add_mob(&mut world.mobs, &mut world.changed_mobs, mob);
+        Some(types::MobId {
+            hi: (id >> 64) as u64,
+            lo: id as u64,
+        })
+    }
+
+    fn remove(&mut self, mob: types::MobId) {
+        let id = mob_id(mob);
+        self.world.mobs.remove(&id);
+        self.world.changed_mobs.remove(&id);
+    }
+
+    fn count(&mut self, kind: u16, around: WitVec3, radius: f32) -> u32 {
+        let around = vec3(around);
+        let count = self
+            .world
+            .mobs
+            .values()
+            .filter(|mob| mob.kind.index() == usize::from(kind))
+            .filter(|mob| mob.position.distance(around) <= radius)
+            .count();
+        count as u32
     }
 }
 

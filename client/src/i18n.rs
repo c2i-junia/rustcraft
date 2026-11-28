@@ -298,9 +298,32 @@ pub fn effect_kind_name(kind: shared::players::effects::EffectKind) -> &'static 
     tr_built(format!("effect.{kind:?}"))
 }
 
-/// The name of a mob, an animal or a villager.
+/// The name of a mob, an animal or a villager; of a kind of a pack, the name its content file
+/// gives it in the language, else its name in the files.
 pub fn mob_name(kind: MobKind) -> &'static str {
+    if kind.is_scripted() {
+        return pack_mob_name(shared::content::content(), kind, language());
+    }
     tr_built(format!("mob.{kind:?}"))
+}
+
+/// The name of the pack kind `kind` of `content` in `language` (`mob_name`).
+fn pack_mob_name(
+    content: &'static shared::content::Content,
+    kind: MobKind,
+    language: Language,
+) -> &'static str {
+    let written = content
+        .mob(kind)
+        .display
+        .as_ref()
+        .and_then(|name| match language {
+            Language::English => name.en.as_deref(),
+            Language::French => name.fr.as_deref(),
+        });
+    written
+        .or_else(|| content.mob_names.get(kind.index()).map(String::as_str))
+        .unwrap_or("?")
 }
 
 pub fn achievement_title(achievement: Achievement) -> &'static str {
@@ -351,6 +374,10 @@ pub fn tag_name(tag: ItemTag) -> &'static str {
 pub fn death_message(cause: DeathCause, shooter: Option<&str>) -> String {
     match (cause, shooter) {
         (DeathCause::Shot(_), Some(name)) => trf("death.shot_by", &[("name", &name)]),
+        // the kinds of the packs have a line for them all, which names them
+        (DeathCause::Mob(kind) | DeathCause::ThrownOff(kind), _) if kind.is_scripted() => {
+            trf("death.mob.other", &[("mob", &mob_name(kind))])
+        }
         (DeathCause::Mob(kind), _) => tr_built(format!("death.mob.{kind:?}")).to_string(),
         (DeathCause::ThrownOff(kind), _) => tr_built(format!("death.thrown.{kind:?}")).to_string(),
         (DeathCause::Shot(_), None) => tr("death.Shot").to_string(),
@@ -505,6 +532,31 @@ mod tests {
             .skip(1)
             .filter_map(|part| part.split_once('}').map(|(name, _)| name))
             .collect()
+    }
+
+    #[test]
+    fn a_pack_kind_is_named_in_the_language_else_by_its_name() {
+        let mut content = shared::content::content().clone();
+        content.mob_names.truncate(MobKind::ALL.len());
+        content.mobs.truncate(MobKind::ALL.len());
+        let mut moth = content.mob(MobKind::Fox).clone();
+        moth.display = Some(shared::content::DisplayName {
+            en: Some("Probe Moth".to_string()),
+            fr: None,
+        });
+        content.mob_names.push("probe_moth".to_string());
+        content.mobs.push(moth);
+        let content: &'static _ = Box::leak(Box::new(content));
+        let moth = MobKind::Pack(0);
+        assert_eq!(
+            pack_mob_name(content, moth, Language::English),
+            "Probe Moth"
+        );
+        assert_eq!(pack_mob_name(content, moth, Language::French), "probe_moth");
+        // and the line of its death names it
+        let line = |language| in_language(language, || trf("death.mob.other", &[("mob", &"Moth")]));
+        assert_eq!(line(Language::English), "Moth was the end of you");
+        assert_eq!(line(Language::French), "Moth a eu raison de vous");
     }
 
     #[test]

@@ -21,7 +21,7 @@ pub use families::Replaced;
 pub use files::{ContentError, NewName};
 pub use items::{DisplayName, ItemProps};
 pub use look::{Behaviour, BlockFlags, Look, Shape, Sway, Tint};
-pub use mobs::{mob_name, MobClip, MobProps};
+pub use mobs::{mob_name, Body, MobClip, MobProps};
 pub use recipes::{Crafting, Recipe, Tag};
 
 use serde::{Deserialize, Serialize};
@@ -64,7 +64,11 @@ pub struct Content {
     pub item_aliases: std::collections::BTreeMap<String, ItemId>,
     /// The recipes, what a furnace smelts and burns, and the families of items they take.
     pub crafting: Crafting,
-    /// By `MobKind::index`: the numbers of each kind of mob, in the order of `MobKind::ALL`.
+    /// The name of each kind of mob, by `MobKind::index`, as the files and the commands name
+    /// it: those of `MobKind::ALL` first, in its order, then those of the packs
+    /// (`MobKind::Pack`). What a world saves its pack kinds as.
+    pub mob_names: Vec<String>,
+    /// By `MobKind::index`: the numbers of each kind of mob, as `mob_names`.
     pub mobs: Vec<MobProps>,
 }
 
@@ -107,7 +111,7 @@ impl Content {
         if self.items.len() < ItemId::ENGINE.len() {
             return Some("not one entry per item of the engine".to_string());
         }
-        if self.mobs.len() != MobKind::ALL.len() {
+        if self.mobs.len() < MobKind::ALL.len() || self.mob_names.len() != self.mobs.len() {
             return Some("not one entry per kind of mob".to_string());
         }
         (self.item_names.len() != self.items.len() || self.item_idents.len() != self.items.len())
@@ -189,10 +193,30 @@ impl Content {
             .unwrap_or(&ItemProps::PLACEHOLDER)
     }
 
-    /// The numbers of the kind of mob `kind`.
+    /// The numbers of the kind of mob `kind`, those of the first kind for a pack kind the
+    /// content does not define, as one a server of other content may send.
     #[inline]
     pub fn mob(&self, kind: MobKind) -> &MobProps {
-        &self.mobs[kind.index()]
+        self.mobs.get(kind.index()).unwrap_or(&self.mobs[0])
+    }
+
+    /// The kind of mob numbered `index` (`MobKind::index`), if the content has one.
+    pub fn mob_kind(&self, index: usize) -> Option<MobKind> {
+        if index >= self.mobs.len() {
+            return None;
+        }
+        Some(
+            MobKind::ALL
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| MobKind::Pack((index - MobKind::ALL.len()) as u16)),
+        )
+    }
+
+    /// The kind of mob named `name`, as the files name it.
+    pub fn mob_named(&self, name: &str) -> Option<MobKind> {
+        let index = self.mob_names.iter().position(|known| known == name)?;
+        self.mob_kind(index)
     }
 
     /// The item named `name`, as the files name it, or by one of its aliases.
@@ -519,7 +543,8 @@ mod tests {
     }
 
     /// The examples of `docs/CONTENT.md`: each ```ron block is added to a copy of the game's
-    /// files and loaded; a ```ron schema-only one (a mob, which a file cannot add) is parsed.
+    /// files and loaded; a ```ron schema-only one (a mob of the engine, which a file cannot
+    /// add) is parsed.
     #[test]
     fn docs_examples_validate() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/CONTENT.md");

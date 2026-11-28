@@ -1,7 +1,8 @@
 //! The probe mod of the server's tests: `/probe` and its words do what a test needs a mod to do,
 //! and its hooks: a right click on `probe_seal` with a stone held takes the stone and removes
 //! the seal and the seals joined to it; a random tick turns a torch into `probe_block`; a timer
-//! counts every 20 ticks; `/locate probe` answers (123, 64, -45). The hooks of the blocks are
+//! counts every 20 ticks; `/locate probe` answers (123, 64, -45); `/probe spawn` makes a
+//! `probe_moth` appear where the caller stands. The hooks of the blocks are
 //! registered only when the content has the pack's blocks, which a test may leave out.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
@@ -9,8 +10,8 @@ use rustcraft_modapi::prelude::*;
 
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
-                     <dx1> <dy1> <dz1> <block>... | where | show | ticks | timer | loop | panic | \
-                     panic-on-save | alloc <MiB> | register";
+                     <dx1> <dy1> <dz1> <block>... | where | show | spawn | ticks | timer | loop | \
+                     panic | panic-on-save | alloc <MiB> | register";
 
 /// Where `/locate probe` finds the place `probe`.
 const PROBE_PLACE: BlockPos = BlockPos {
@@ -123,6 +124,15 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 let at = players::position(player).ok_or("no such player")?;
                 client::show_title(player, "Probe", "sub");
                 client::play_sound("ui/depth", at, 1.0);
+                Ok("ok".to_owned())
+            }
+            ["spawn"] => {
+                let at = players::position(player).ok_or("no such player")?;
+                let feet = Vec3 {
+                    y: at.y.floor(),
+                    ..at
+                };
+                mobs::spawn(mob("probe_moth"), feet).ok_or("not spawned")?;
                 Ok("ok".to_owned())
             }
             ["ticks"] => Ok(format!("{} {}", self.random_calls, self.random_ticks)),
