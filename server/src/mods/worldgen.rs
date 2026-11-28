@@ -19,7 +19,7 @@ use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
-use super::host::AIR;
+use super::host::{Spent, AIR};
 use super::runtime::rustcraft::modapi::log::Level;
 use super::runtime::rustcraft::modapi::types::BlockPos;
 use super::runtime::{reason_of, source_hash, Runtime, SharedImports, Terrain, Ticker};
@@ -60,6 +60,8 @@ pub(super) struct WorldgenState {
     terrain: Terrain,
     /// The last error the mod logged during the call: the message of its panic, when it traps.
     last_error: Option<String>,
+    /// The lines the mod logged during the call, against `LOG_LINES_PER_TICK`.
+    spent: Spent,
     limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -78,6 +80,10 @@ impl SharedImports for WorldgenState {
         if level == Level::Error {
             self.last_error = Some(message);
         }
+    }
+
+    fn spent(&mut self) -> &mut Spent {
+        &mut self.spent
     }
 }
 
@@ -105,6 +111,8 @@ struct WorldgenPack {
     disabled: AtomicBool,
     /// Whether the operators were told it gave numbers of no block.
     told_unknown: AtomicBool,
+    /// Whether the operators were told it logged more lines in a chunk than it may.
+    told_lines: AtomicBool,
 }
 
 impl WorldgenPack {
@@ -231,7 +239,19 @@ impl WorldgenMods {
             };
             store.set_epoch_deadline(self.limits.generate_ms);
             store.data_mut().last_error = None;
-            match worldgen.call_generate(&mut *store, at, &cells) {
+            store.data_mut().spent = Spent::default();
+            let generated = worldgen.call_generate(&mut *store, at, &cells);
+            let spent = std::mem::take(&mut store.data_mut().spent);
+            if let Some(over) = spent.over() {
+                if !pack.told_lines.swap(true, Ordering::Relaxed) {
+                    self.tell(format!(
+                        "Mod {} went past its quota in chunk {chunk_pos}: {over}; the rest was \
+                         dropped",
+                        pack.name
+                    ));
+                }
+            }
+            match generated {
                 Ok(None) => {}
                 Ok(Some(answer)) => {
                     let unknown = write_back(chunk, &cells, &answer);
@@ -332,6 +352,7 @@ impl WorldgenMods {
             regions: Vec::new(),
             disabled: AtomicBool::new(false),
             told_unknown: AtomicBool::new(false),
+            told_lines: AtomicBool::new(false),
         };
         let (mut store, worldgen) = self.make_instance(&pack)?;
         let regions = worldgen
@@ -365,6 +386,7 @@ impl WorldgenMods {
             pack: pack.name.clone(),
             terrain: Terrain::new(self.seed, self.terrain.clone(), self.bottom),
             last_error: None,
+            spent: Spent::default(),
             limits: StoreLimitsBuilder::new()
                 .memory_size(self.limits.worldgen_bytes)
                 .trap_on_grow_failure(true)

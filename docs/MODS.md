@@ -249,7 +249,15 @@ process; positions are in blocks.
 | `state` | `to_bytes(value)`, `from_bytes(bytes)` | `postcard` over `serde`; see State |
 
 The types are those of the contract: `BlockPos`, `Vec3`, `Region` (both corners included),
-`MobId` (two halves, `hi` and `lo`), `PlayerId`, `BlockId`, `ItemId`, `MobKind`. The contract
+`MobId` (two halves, `hi` and `lo`), `PlayerId`, `BlockId`, `ItemId`, `MobKind`.
+
+**What a mod gives is checked.** A position past 30 000 000 blocks from the origin on an axis
+(`WORLD_EXTENT`) is out of the world: a cell there is not loaded, a box is cut at it, and
+`find-nearest`, `drop-item`, `spawn` and `play-sound` at such a point, or at a point that is not
+finite (a NaN), do nothing. `drop-item`, like `spawn`, needs loaded ground. A sound's volume is
+clamped to `0..=1`, a NaN to 0. A point of `walk-to` or `fly-to` farther than 128 blocks from
+its mob on an axis (`INTENT_REACH`) is brought back to 128 blocks; a `locate` answer out of the
+world is "No <place> was found". The contract
 itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.1.0`; a mod built for
 another version fails to load (`built for another version of the mod API: rebuild it`).
 
@@ -462,6 +470,22 @@ impl Gameplay for ProbeV3 {
 | Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance | the allocation fails, and the mod traps |
 | State | 1 MiB | refused |
 
+What leaves the sandbox is bounded too, per pack and per tick. Past a quota the rest of the
+tick's is dropped (the call goes on, and the mod is not disabled), and the operators read
+`Mod <pack> went past its quota in a tick: <quotas>; the rest was dropped`, at most once a
+minute. A longer text is cut, on a character's boundary.
+
+| Quota | Value | Constant (`server/src/mods/host.rs`) |
+|---|---|---|
+| Messages to players: `tell`, `show-title`, `play-sound` | 128 a tick | `MESSAGES_PER_TICK` |
+| `spawn` | 64 mobs a tick | `SPAWNS_PER_TICK` |
+| Dropped stacks: `drop-item`, and what `give-item` finds no room for | 64 a tick | `DROPPED_STACKS_PER_TICK` |
+| Lines of `log` written to the server's log | 100 a tick (a worldgen: per chunk) | `LOG_LINES_PER_TICK` |
+| A line of `tell`, the answer of a command | 512 bytes | `TEXT_BYTES` |
+| A title, the line under it | 256 bytes each | `TITLE_BYTES` |
+| A sound's name | 64 bytes | `SOUND_NAME_BYTES` |
+| A line of `log` | 1024 bytes | `LOG_LINE_BYTES` |
+
 A mod is **disabled** when a call traps (a panic, an allocation refused) or overruns: its hooks are skipped, its commands and places are no longer its, and its blocks
 and mobs stay, inert. A trap keeps what the call had changed of the world: there is no rollback.
 The rest of the server goes on. The next reload of its `.wasm`, or `/reload`, starts it again.
@@ -486,6 +510,8 @@ the first who joins.
 | `Mod <pack>: its state is not saved: <reason>` | the save of the world, which keeps the state saved before |
 | `Mod <pack> disabled: <reason>` | a trap or an overrun |
 | `Mod <pack> is slow: <x> ms per tick over the last 200 ticks` | the average budget |
+| `Mod <pack> went past its quota in a tick: <quotas>; the rest was dropped` | a quota of what leaves the sandbox, at most once a minute (`<quotas>` as `128 messages, 100 log lines`) |
+| `Mod <pack> went past its quota in chunk <pos>: 100 log lines; the rest was dropped` | the lines of a worldgen, once per worldgen mod |
 | `Mod <pack>: its generate gave <n> numbers of no block in chunk <pos>, left as they were` | once per worldgen mod |
 | `Mod <pack>: <message>` | a line the mod logged (the log only) |
 

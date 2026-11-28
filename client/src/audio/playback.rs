@@ -99,8 +99,11 @@ pub fn play_named_sounds(
         let Some(source) = named.get(&request.name, &asset_server) else {
             continue;
         };
-        let volume = settings.volume_of(Channel::Effects) * request.volume.clamp(0.0, 1.0);
-        if volume <= 0.0 {
+        let Some(volume) = named_volume(settings.volume_of(Channel::Effects), request.volume)
+        else {
+            continue;
+        };
+        if !request.at.is_finite() {
             continue;
         }
         let playback = PlaybackSettings::DESPAWN
@@ -115,9 +118,26 @@ pub fn play_named_sounds(
     }
 }
 
+/// The volume a named sound asked at `asked` is played at, on a channel of the effects at
+/// `effects`: `None` when it is not heard, a NaN of the server's included, which `clamp` keeps.
+fn named_volume(effects: f32, asked: f32) -> Option<f32> {
+    let volume = effects * asked.clamp(0.0, 1.0);
+    (volume > 0.0).then_some(volume)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_sound_of_no_volume_or_of_a_nan_is_not_heard() {
+        assert_eq!(named_volume(0.5, 2.0), Some(0.5));
+        assert_eq!(named_volume(0.5, 0.5), Some(0.25));
+        for asked in [0.0, -1.0, f32::NAN] {
+            assert_eq!(named_volume(1.0, asked), None, "{asked}");
+        }
+        assert_eq!(named_volume(f32::NAN, 1.0), None);
+    }
 
     #[test]
     fn a_sound_name_is_a_plain_path() {

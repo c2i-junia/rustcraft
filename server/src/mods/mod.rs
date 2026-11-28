@@ -44,7 +44,9 @@ use crate::world::generation::WorldGenerator;
 use crate::world::simulation::LoadedGenerator;
 use crate::world::weather::send_to_players;
 pub use host::{
-    FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS, FLOOD_REMOVE_CELLS, SOUND_RADIUS,
+    DROPPED_STACKS_PER_TICK, FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS,
+    FLOOD_REMOVE_CELLS, LOG_LINES_PER_TICK, LOG_LINE_BYTES, MESSAGES_PER_TICK, SOUND_NAME_BYTES,
+    SOUND_RADIUS, SPAWNS_PER_TICK, TEXT_BYTES, TITLE_BYTES, WORLD_EXTENT,
 };
 pub use reload::{check, reload_mods_system, STATES_DIR};
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
@@ -56,6 +58,9 @@ pub use worldgen::WorldgenMods;
 
 /// The ticks between two calls of `think` (5 a second): on the ticks it divides.
 pub const THINK_INTERVAL: u64 = 4;
+/// How far from its mob, on each axis, a point of `walk-to` or `fly-to` may be, in blocks; a
+/// farther one is brought back to it.
+pub const INTENT_REACH: f32 = 128.0;
 
 /// A line about the mods, for the chat of the operators alone or of every player.
 #[derive(Clone, Debug, PartialEq)]
@@ -243,7 +248,7 @@ impl Mods {
             gameplay.call_command(store, name, &args, player)
         });
         Some(match answer {
-            Some(Ok(text) | Err(text)) => text,
+            Some(Ok(text) | Err(text)) => host::cut(text, TEXT_BYTES),
             None => String::new(),
         })
     }
@@ -382,7 +387,7 @@ impl Mods {
                     if mob.kind != kind {
                         continue;
                     }
-                    if let Some(intent) = mob_intent(intent) {
+                    if let Some(intent) = mob_intent(intent, mob.position) {
                         mob.intent = intent;
                     }
                 }
@@ -391,7 +396,8 @@ impl Mods {
     }
 
     /// Asks the pack that registered the place `place` for the one nearest to `from`: `None`
-    /// when no pack that runs has the place, `Some(None)` when its pack found none (or failed).
+    /// when no pack that runs has the place, `Some(None)` when its pack found none (or failed,
+    /// or answered a place past `WORLD_EXTENT`).
     pub fn locate(
         &mut self,
         place: &str,
@@ -405,7 +411,7 @@ impl Mods {
         let found = pack.call(world_map, |gameplay, store| {
             gameplay.call_locate(store, place, block_pos(from))
         });
-        Some(found.flatten().map(|at| IVec3::new(at.x, at.y, at.z)))
+        Some(found.flatten().and_then(host::in_world))
     }
 
     /// The names of the commands of the mods that run, in alphabetical order.
@@ -474,10 +480,16 @@ fn wit_mob_id(id: shared::world::MobId) -> wit::MobId {
     }
 }
 
-/// What `intent` tells a mob to do; `None` for `keep`. A point that is not finite, which would
-/// make the mob's position a NaN, tells it to stand.
-fn mob_intent(intent: Intent) -> Option<MobIntent> {
-    let point = |at: wit::Vec3| Some(Vec3::new(at.x, at.y, at.z)).filter(|at| at.is_finite());
+/// What `intent` tells the mob at `from` to do; `None` for `keep`. A point that is not finite,
+/// which would make the mob's position a NaN, tells it to stand; one farther than
+/// `INTENT_REACH` on an axis is brought back to it, so that the path search's sums stay small.
+fn mob_intent(intent: Intent, from: Vec3) -> Option<MobIntent> {
+    let reach = Vec3::splat(INTENT_REACH);
+    let point = |at: wit::Vec3| {
+        Some(Vec3::new(at.x, at.y, at.z))
+            .filter(|at| at.is_finite() && from.is_finite())
+            .map(|at| at.clamp(from - reach, from + reach))
+    };
     Some(match intent {
         Intent::Keep => return None,
         Intent::Stand => MobIntent::Stand,
@@ -642,13 +654,76 @@ mod tests {
     fn a_point_of_a_mod_that_is_not_finite_makes_the_mob_stand() {
         let at = |x: f32| wit::Vec3 { x, y: 2.0, z: 3.0 };
         assert_eq!(
-            mob_intent(Intent::FlyTo(at(1.0))),
+            mob_intent(Intent::FlyTo(at(1.0)), Vec3::ZERO),
             Some(MobIntent::FlyTo(Vec3::new(1.0, 2.0, 3.0)))
         );
         for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert_eq!(mob_intent(Intent::FlyTo(at(x))), Some(MobIntent::Stand));
-            assert_eq!(mob_intent(Intent::WalkTo(at(x))), Some(MobIntent::Stand));
+            let fly = mob_intent(Intent::FlyTo(at(x)), Vec3::ZERO);
+            assert_eq!(fly, Some(MobIntent::Stand));
+            let walk = mob_intent(Intent::WalkTo(at(x)), Vec3::ZERO);
+            assert_eq!(walk, Some(MobIntent::Stand));
         }
-        assert_eq!(mob_intent(Intent::Keep), None);
+        let lost = Vec3::splat(f32::NAN);
+        assert_eq!(
+            mob_intent(Intent::WalkTo(at(1.0)), lost),
+            Some(MobIntent::Stand)
+        );
+        assert_eq!(mob_intent(Intent::Keep, Vec3::ZERO), None);
+    }
+
+    #[test]
+    fn a_point_of_a_mod_far_from_its_mob_is_brought_back_within_reach() {
+        let from = Vec3::new(10.0, 64.0, -10.0);
+        for far in [-3e9, 3e9, i32::MIN as f32, i32::MAX as f32] {
+            let at = wit::Vec3 {
+                x: far,
+                y: far,
+                z: 5.0,
+            };
+            let reach = INTENT_REACH;
+            let expected = Vec3::new(10.0 + reach.copysign(far), 64.0 + reach.copysign(far), 5.0);
+            assert_eq!(
+                mob_intent(Intent::WalkTo(at), from),
+                Some(MobIntent::WalkTo(expected))
+            );
+        }
+    }
+
+    /// What the reach guards: the path search's estimate of a goal near `i32::MIN` overflowed.
+    #[test]
+    fn a_mob_told_to_walk_to_the_edge_of_the_numbers_walks_without_overflow() {
+        let from = Vec3::new(0.5, 0.0, 0.5);
+        let at = wit::Vec3 {
+            x: i32::MIN as f32,
+            y: 0.0,
+            z: i32::MIN as f32,
+        };
+        let Some(MobIntent::WalkTo(goal)) = mob_intent(Intent::WalkTo(at), from) else {
+            panic!("a walk");
+        };
+        use crate::mob::path::{find_path, Cell, Walker};
+        let walker = Walker {
+            clearance: 2,
+            max_drop: 3,
+            opens_doors: false,
+        };
+        let start = from.floor().as_ivec3();
+        let (found, _) = find_path(start, goal.floor().as_ivec3(), walker, 64, |_| Cell::Solid);
+        assert_eq!(found, None, "walled in");
+    }
+
+    #[test]
+    fn the_answer_of_a_mod_command_is_cut() {
+        let wasm = testing::fixture("probe", "gameplay.wasm");
+        let mut mods = Mods::start(None, ModLimits::default());
+        mods.load_pack("probe", wasm.parent().unwrap()).unwrap();
+        let mut world_map = ServerWorldMap::default();
+        let player =
+            shared::players::Player::new(1, "steve".into(), Vec3::ZERO, Default::default());
+        world_map.players.insert(1, player);
+
+        let answer = mods.run_command("probe flood 1", 1, &mut world_map);
+
+        assert_eq!(answer, Some("y".repeat(TEXT_BYTES)));
     }
 }

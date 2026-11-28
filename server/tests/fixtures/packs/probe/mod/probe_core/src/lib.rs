@@ -12,7 +12,7 @@ use rustcraft_modapi::prelude::*;
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
                      <dx1> <dy1> <dz1> <block>... | where | show | spawn | thinks | quiet | ticks | \
-                     timer | loop | panic | panic-on-save | alloc <MiB> | register";
+                     timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n>";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -201,6 +201,25 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             ["register"] => {
                 rustcraft_modapi::bindings::rustcraft::modapi::registry::command("late", "/late");
                 Ok("registered".to_owned())
+            }
+            // What leaves the sandbox, `n` times each, past the host's quotas and caps: a line
+            // of 1000 bytes in the caller's chat, a title of as many, a sound of a NaN volume, a
+            // spawn and a drop at a NaN, a line of the log, and an answer of 2000 bytes
+            ["flood", n] => {
+                let at = players::position(player).ok_or("no such player")?;
+                let nan = Vec3 { x: f32::NAN, ..at };
+                let long = "x".repeat(1000);
+                for _ in 0..number::<u32>(n)? {
+                    players::tell(player, &long);
+                    client::show_title(player, &long, &long);
+                    client::play_sound("ui/depth", at, f32::NAN);
+                    if let Some(moth) = names::mob("probe_moth") {
+                        mobs::spawn(moth, nan);
+                    }
+                    world::drop_item(item("stone"), 1, nan);
+                    rustcraft_modapi::log::info("flood");
+                }
+                Ok("y".repeat(2000))
             }
             _ => Err(USAGE.to_owned()),
         }

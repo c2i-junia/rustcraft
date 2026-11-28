@@ -151,6 +151,12 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   change it, and what goes to the network waits in an outbox. `ModLimits` bounds a pack: 20 ms of
   calls per tick (past it, it traps and is disabled until its next reload), 2 ms on average over
   200 ticks (a warning), 1000 ms for `init`, `load-state` and `save-state`, 64 MiB of memory.
+  What leaves the sandbox has quotas per pack and per tick, `pub const`s of `host.rs` (128
+  messages, 64 spawns, 64 dropped stacks, 100 log lines; texts cut to a few hundred bytes): the
+  excess is dropped and the operators warned, once a minute at most. The imports refuse a
+  position past `WORLD_EXTENT` (30 000 000) or a NaN before any integer sum, read the lists of
+  blocks into a bitset once per call, and `think`'s points are brought within 128 blocks of
+  their mob.
 - **Its systems in the tick**: `mods::think_system` first of the mobs, before Receive (every 4
   ticks, one `think` per registered kind with its loaded mobs, whose intents `ServerMob::intent`
   keeps and `mob::scripted::act` carries out each tick); in Receive, the commands and `/locate`

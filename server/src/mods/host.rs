@@ -31,9 +31,114 @@ pub const SOUND_RADIUS: f32 = 48.0;
 /// The most stacks `drop-item` and what `give-item` has no room for drop at once: a backpack,
 /// as `/give`.
 const DROPPED_STACKS: u32 = MAX_INVENTORY_SLOTS;
+/// How far from the origin a position a mod gives may be, on each axis, in blocks. A cell past
+/// it is not loaded, a box is cut to it, and a point past it is refused, so that no sum of the
+/// host's overflows.
+pub const WORLD_EXTENT: i32 = 30_000_000;
+
+/// What a pack may push out of its sandbox in one tick. Past a quota, the rest of the tick's is
+/// dropped, and the operators are warned, once a minute at most (`Pack::end_tick`). The
+/// messages are those to the players: `tell`, `show-title` and `play-sound`.
+pub const MESSAGES_PER_TICK: u32 = 128;
+pub const SPAWNS_PER_TICK: u32 = 64;
+/// The stacks `drop-item` drops, and those `give-item` has no room for.
+pub const DROPPED_STACKS_PER_TICK: u32 = 64;
+/// The lines `log` writes to the server's log; a worldgen mod has as many per chunk.
+pub const LOG_LINES_PER_TICK: u32 = 100;
+/// The longest texts a mod sends, in bytes; a longer one is cut. `TEXT_BYTES` is a line of
+/// `tell` or the answer of a command, `TITLE_BYTES` a title or the line under it.
+pub const TEXT_BYTES: usize = 512;
+pub const TITLE_BYTES: usize = 256;
+pub const SOUND_NAME_BYTES: usize = 64;
+pub const LOG_LINE_BYTES: usize = 1024;
+
+/// A quota of what a pack may push out of its sandbox in one tick.
+#[derive(Clone, Copy)]
+pub(crate) enum Quota {
+    Messages,
+    Spawns,
+    DroppedStacks,
+    LogLines,
+}
+
+impl Quota {
+    const ALL: [Self; 4] = [
+        Self::Messages,
+        Self::Spawns,
+        Self::DroppedStacks,
+        Self::LogLines,
+    ];
+
+    fn limit(self) -> u32 {
+        match self {
+            Self::Messages => MESSAGES_PER_TICK,
+            Self::Spawns => SPAWNS_PER_TICK,
+            Self::DroppedStacks => DROPPED_STACKS_PER_TICK,
+            Self::LogLines => LOG_LINES_PER_TICK,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Messages => "messages",
+            Self::Spawns => "spawns",
+            Self::DroppedStacks => "dropped stacks",
+            Self::LogLines => "log lines",
+        }
+    }
+}
+
+/// What a pack pushed out of its sandbox in the tick, against its quotas.
+#[derive(Default)]
+pub(crate) struct Spent([u32; 4]);
+
+impl Spent {
+    /// Spends one of `quota`: whether there was one left.
+    pub(crate) fn spend(&mut self, quota: Quota) -> bool {
+        let spent = &mut self.0[quota as usize];
+        *spent = spent.saturating_add(1);
+        *spent <= quota.limit()
+    }
+
+    /// The quotas it went past, as `128 messages`, joined; `None` when none.
+    pub(crate) fn over(&self) -> Option<String> {
+        let over: Vec<String> = Quota::ALL
+            .into_iter()
+            .filter(|&quota| self.0[quota as usize] > quota.limit())
+            .map(|quota| format!("{} {}", quota.limit(), quota.name()))
+            .collect();
+        (!over.is_empty()).then(|| over.join(", "))
+    }
+}
+
+/// `text` cut to `max` bytes at most, on a character's boundary.
+pub(crate) fn cut(mut text: String, max: usize) -> String {
+    text.truncate(text.floor_char_boundary(max));
+    text
+}
 
 fn ivec(pos: BlockPos) -> IVec3 {
     IVec3::new(pos.x, pos.y, pos.z)
+}
+
+/// The cell `pos` a mod gave, if it is within `WORLD_EXTENT`.
+pub(super) fn in_world(pos: BlockPos) -> Option<IVec3> {
+    let extent = -WORLD_EXTENT..=WORLD_EXTENT;
+    [pos.x, pos.y, pos.z]
+        .iter()
+        .all(|axis| extent.contains(axis))
+        .then(|| ivec(pos))
+}
+
+/// The cell `pos` a mod gave, brought within `WORLD_EXTENT`: a corner of a box.
+fn clamped(pos: BlockPos) -> IVec3 {
+    ivec(pos).clamp(IVec3::splat(-WORLD_EXTENT), IVec3::splat(WORLD_EXTENT))
+}
+
+/// The point `at` a mod gave, if it is finite and within `WORLD_EXTENT`.
+fn point(at: WitVec3) -> Option<Vec3> {
+    let at = vec3(at);
+    (at.is_finite() && at.abs().max_element() <= WORLD_EXTENT as f32).then_some(at)
 }
 
 fn block_pos(pos: IVec3) -> BlockPos {
@@ -46,6 +151,24 @@ fn block_pos(pos: IVec3) -> BlockPos {
 
 fn vec3(at: WitVec3) -> Vec3 {
     Vec3::new(at.x, at.y, at.z)
+}
+
+/// A set of numbers of blocks, one bit each, which a bulk query reads at every cell: made once
+/// per call, so that its cost is the list's once, and not once per cell.
+struct Blocks(Box<[u64; 1024]>);
+
+impl Blocks {
+    fn of(numbers: &[u16]) -> Self {
+        let mut bits = Box::new([0u64; 1024]);
+        for &number in numbers {
+            bits[usize::from(number) / 64] |= 1 << (number % 64);
+        }
+        Self(bits)
+    }
+
+    fn has(&self, number: u16) -> bool {
+        self.0[usize::from(number) / 64] & (1 << (number % 64)) != 0
+    }
 }
 
 /// The number of the block at `pos` in the contract, air for an empty cell; `None` where the
@@ -92,12 +215,16 @@ macro_rules! shared_imports {
 
         impl log::Host for $state {
             fn log(&mut self, level: log::Level, message: String) {
-                let pack = self.pack();
-                match level {
-                    log::Level::Info => info!("Mod {pack}: {message}"),
-                    log::Level::Warn => warn!("Mod {pack}: {message}"),
-                    log::Level::Error => error!("Mod {pack}: {message}"),
+                let message = cut(message, LOG_LINE_BYTES);
+                if self.spent().spend(Quota::LogLines) {
+                    let pack = self.pack();
+                    match level {
+                        log::Level::Info => info!("Mod {pack}: {message}"),
+                        log::Level::Warn => warn!("Mod {pack}: {message}"),
+                        log::Level::Error => error!("Mod {pack}: {message}"),
+                    }
                 }
+                // past the quota too: the panic a trap tells
                 self.keep_line(level, message);
             }
         }
@@ -122,6 +249,10 @@ macro_rules! shared_imports {
             }
 
             fn surface_height(&mut self, x: i32, z: i32) -> i32 {
+                let (x, z) = (
+                    x.clamp(-WORLD_EXTENT, WORLD_EXTENT),
+                    z.clamp(-WORLD_EXTENT, WORLD_EXTENT),
+                );
                 self.terrain().noises().column_shape(x, z).height
             }
 
@@ -193,20 +324,23 @@ impl world::Host for HostState {
     }
 
     fn is_loaded(&mut self, pos: BlockPos) -> bool {
-        self.world
-            .chunks
-            .is_chunk_loaded(global_block_to_chunk_pos(&ivec(pos)))
+        in_world(pos).is_some_and(|pos| {
+            self.world
+                .chunks
+                .is_chunk_loaded(global_block_to_chunk_pos(&pos))
+        })
     }
 
     fn get_block(&mut self, pos: BlockPos) -> u16 {
-        self.world
-            .chunks
-            .get_block(ivec(pos))
+        in_world(pos)
+            .and_then(|pos| self.world.chunks.get_block(pos))
             .map_or(AIR, |block| block.id.index() as u16)
     }
 
     fn set_block(&mut self, pos: BlockPos, block: u16) -> bool {
-        let pos = ivec(pos);
+        let Some(pos) = in_world(pos) else {
+            return false;
+        };
         let chunks = &mut self.world.chunks;
         if chunks.chunk(global_block_to_chunk_pos(&pos)).is_none() {
             return false;
@@ -225,7 +359,8 @@ impl world::Host for HostState {
     }
 
     fn find_nearest(&mut self, from: WitVec3, radius: u32, blocks: Vec<u16>) -> Option<BlockPos> {
-        let from = vec3(from);
+        let from = point(from)?;
+        let blocks = Blocks::of(&blocks);
         let radius = radius.min(FIND_NEAREST_RADIUS) as i32;
         let centre = from.floor().as_ivec3();
         let mut nearest: Option<(f32, IVec3)> = None;
@@ -238,7 +373,7 @@ impl world::Host for HostState {
                     {
                         continue;
                     }
-                    if cell(&self.world.chunks, pos).is_some_and(|id| blocks.contains(&id)) {
+                    if cell(&self.world.chunks, pos).is_some_and(|id| blocks.has(id)) {
                         nearest = Some((distance, pos));
                     }
                 }
@@ -248,8 +383,9 @@ impl world::Host for HostState {
     }
 
     fn find_in_box(&mut self, area: Region, blocks: Vec<u16>, limit: u32) -> Vec<BlockPos> {
-        let (a, b) = (ivec(area.min), ivec(area.max));
+        let (a, b) = (clamped(area.min), clamped(area.max));
         let (min, max) = (a.min(b), a.max(b));
+        let blocks = Blocks::of(&blocks);
         let limit = limit.min(FIND_IN_BOX_RESULTS) as usize;
         let mut found = Vec::new();
         let mut read = 0;
@@ -261,7 +397,7 @@ impl world::Host for HostState {
                     }
                     read += 1;
                     let pos = IVec3::new(x, y, z);
-                    if cell(&self.world.chunks, pos).is_some_and(|id| blocks.contains(&id)) {
+                    if cell(&self.world.chunks, pos).is_some_and(|id| blocks.has(id)) {
                         found.push(block_pos(pos));
                     }
                 }
@@ -271,12 +407,16 @@ impl world::Host for HostState {
     }
 
     fn flood_remove(&mut self, start: BlockPos, blocks: Vec<u16>, limit: u32) -> u32 {
+        let Some(start) = in_world(start) else {
+            return 0;
+        };
         let limit = limit.min(FLOOD_REMOVE_CELLS);
         let chunks = &mut self.world.chunks;
+        let blocks = Blocks::of(&blocks);
+        // a cell it removes is within the world, so a step from it is one block past it at most
         let joins = |chunks: &ChunkMap, pos: IVec3| {
-            cell(chunks, pos).is_some_and(|id| id != AIR && blocks.contains(&id))
+            cell(chunks, pos).is_some_and(|id| id != AIR && blocks.has(id))
         };
-        let start = ivec(start);
         let mut removed = 0;
         let mut seen = HashSet::from([start]);
         let mut next = VecDeque::from([start]);
@@ -306,13 +446,23 @@ impl world::Host for HostState {
     }
 
     fn drop_item(&mut self, item: u16, count: u32, at: WitVec3) {
-        let Some(item) = item_of(item) else {
+        let (Some(item), Some(at)) = (item_of(item), point(at)) else {
             return;
         };
+        if !self
+            .world
+            .chunks
+            .is_chunk_loaded(global_block_to_chunk_pos(&at.floor().as_ivec3()))
+        {
+            return;
+        }
         for stack in stacks(item, count) {
+            if !self.spent.spend(Quota::DroppedStacks) {
+                return;
+            }
             self.world
                 .dropped_items
-                .spawn(DroppedItem::new(stack, vec3(at), Vec3::ZERO));
+                .spawn(DroppedItem::new(stack, at, Vec3::ZERO));
         }
     }
 }
@@ -391,15 +541,20 @@ impl players::Host for HostState {
             nb: count,
         });
         for stack in stacks(item, left) {
+            if !self.spent.spend(Quota::DroppedStacks) {
+                return;
+            }
             self.world.dropped_items.drop_from_player(stack, player);
         }
     }
 
     fn tell(&mut self, player: PlayerId, message: String) {
-        self.outbox.push(Outgoing::Tell {
-            player,
-            text: message,
-        });
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::Tell {
+                player,
+                text: cut(message, TEXT_BYTES),
+            });
+        }
     }
 }
 
@@ -414,12 +569,15 @@ impl mobs::Host for HostState {
         if kind.is_projectile() || kind.is_boss() {
             return None;
         }
-        let feet = vec3(at);
+        let feet = point(at)?;
         if !self
             .world
             .chunks
             .is_chunk_loaded(global_block_to_chunk_pos(&feet.floor().as_ivec3()))
         {
+            return None;
+        }
+        if !self.spent.spend(Quota::Spawns) {
             return None;
         }
         let mob = ServerMob::new(kind, ServerMob::standing_at(kind, feet.x, feet.y, feet.z));
@@ -452,19 +610,30 @@ impl mobs::Host for HostState {
 
 impl client::Host for HostState {
     fn play_sound(&mut self, name: String, at: WitVec3, volume: f32) {
-        self.outbox.push(Outgoing::Sound {
-            name,
-            at: vec3(at),
-            volume,
-        });
+        let Some(at) = point(at) else {
+            return;
+        };
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::Sound {
+                name: cut(name, SOUND_NAME_BYTES),
+                at,
+                volume: if volume.is_finite() {
+                    volume.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+            });
+        }
     }
 
     fn show_title(&mut self, player: PlayerId, title: String, subtitle: String) {
-        self.outbox.push(Outgoing::Title {
-            player,
-            title,
-            subtitle,
-        });
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::Title {
+                player,
+                title: cut(title, TITLE_BYTES),
+                subtitle: cut(subtitle, TITLE_BYTES),
+            });
+        }
     }
 }
 
@@ -645,5 +814,215 @@ mod tests {
             "no such player"
         );
         assert!(state.world.players[&1].inventory.inner.is_empty());
+    }
+
+    #[test]
+    fn a_list_of_a_million_numbers_costs_its_length_once_per_query() {
+        let mut state = state();
+        put(&mut state, at(5, 5, 5), BlockId::Glass);
+        // a number of no block, a million times, then glass
+        let mut blocks = vec![60_000; 1_000_000];
+        blocks.push(number(BlockId::Glass));
+        // every loaded cell, 48 cubed
+        let area = Region {
+            min: at(-16, -16, -16),
+            max: at(31, 31, 31),
+        };
+        let from = WitVec3 {
+            x: 0.5,
+            y: 0.5,
+            z: 0.5,
+        };
+        let start = std::time::Instant::now();
+
+        let found = world::Host::find_in_box(&mut state, area, blocks.clone(), 1024);
+        let nearest = world::Host::find_nearest(&mut state, from, 24, blocks.clone());
+        let removed = world::Host::flood_remove(&mut state, at(5, 5, 5), blocks, 4096);
+
+        let found: Vec<IVec3> = found.into_iter().map(ivec).collect();
+        assert_eq!(found, [IVec3::new(5, 5, 5)]);
+        assert_eq!(nearest.map(ivec), Some(IVec3::new(5, 5, 5)));
+        assert_eq!(removed, 1);
+        let took = start.elapsed();
+        assert!(
+            took.as_secs_f32() < 2.0,
+            "{took:?}: once per cell, it took minutes"
+        );
+    }
+
+    #[test]
+    fn positions_at_the_edge_of_the_numbers_do_not_overflow() {
+        let mut state = state();
+        // a loaded chunk at the largest cell, which holds stone
+        let edge = IVec3::splat(i32::MAX);
+        let chunk_pos = global_block_to_chunk_pos(&edge);
+        state
+            .world
+            .chunks
+            .insert_chunk(chunk_pos, Default::default());
+        state.world.chunks.fill_box(edge, edge, BlockId::Stone);
+        let stone = vec![number(BlockId::Stone)];
+        let far = |x: f32| WitVec3 { x, y: x, z: x };
+
+        for x in [3e9, i32::MAX as f32, -3e9, i32::MIN as f32] {
+            let found = world::Host::find_nearest(&mut state, far(x), 24, stone.clone());
+            assert!(found.is_none(), "{x}");
+        }
+        let removed = world::Host::flood_remove(&mut state, block_pos(edge), stone.clone(), 10);
+        assert_eq!(removed, 0, "past the world, nothing is loaded");
+        let corner = Region {
+            min: at(i32::MAX - 3, i32::MAX - 3, i32::MAX - 3),
+            max: block_pos(edge),
+        };
+        assert!(world::Host::find_in_box(&mut state, corner, stone.clone(), 10).is_empty());
+        assert_eq!(world::Host::get_block(&mut state, block_pos(edge)), AIR);
+        assert!(!world::Host::is_loaded(&mut state, block_pos(edge)));
+        assert!(!world::Host::set_block(&mut state, block_pos(edge), AIR));
+        let min = at(i32::MIN, i32::MIN, i32::MIN);
+        assert_eq!(world::Host::flood_remove(&mut state, min, stone, 10), 0);
+        let _ = terrain::Host::surface_height(&mut state, i32::MAX, i32::MIN);
+
+        // the edge of the world itself is within it
+        let last = IVec3::splat(WORLD_EXTENT);
+        state
+            .world
+            .chunks
+            .insert_chunk(global_block_to_chunk_pos(&last), Default::default());
+        state.world.chunks.fill_box(last, last, BlockId::Stone);
+        let stone = vec![number(BlockId::Stone)];
+        assert_eq!(
+            world::Host::flood_remove(&mut state, block_pos(last), stone, 10),
+            1
+        );
+    }
+
+    fn sheep() -> u16 {
+        content().mob_named("sheep").expect("a sheep").index() as u16
+    }
+
+    #[test]
+    fn a_spawn_or_a_drop_at_a_nan_or_in_unloaded_ground_does_nothing() {
+        let mut state = state();
+        let nan = WitVec3 {
+            x: f32::NAN,
+            y: 1.0,
+            z: 1.0,
+        };
+        let unloaded = WitVec3 {
+            x: 1000.5,
+            y: 1.0,
+            z: 1.0,
+        };
+        let here = WitVec3 {
+            x: 1.5,
+            y: 1.0,
+            z: 1.5,
+        };
+        let stone = ItemId::Stone.index() as u16;
+
+        for at in [nan, unloaded] {
+            assert!(mobs::Host::spawn(&mut state, sheep(), at).is_none());
+            world::Host::drop_item(&mut state, stone, 1, at);
+        }
+        assert!(state.world.mobs.is_empty());
+        assert!(state.world.dropped_items.to_saved().is_empty());
+
+        assert!(mobs::Host::spawn(&mut state, sheep(), here).is_some());
+        world::Host::drop_item(&mut state, stone, 1, here);
+        assert_eq!(state.world.mobs.len(), 1);
+        assert_eq!(state.world.dropped_items.to_saved().len(), 1);
+    }
+
+    #[test]
+    fn a_sound_of_a_nan_is_not_sent_and_its_volume_is_finite() {
+        let mut state = state();
+        let at = WitVec3 {
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+        };
+        for volume in [f32::NAN, f32::INFINITY, 2.0, -1.0] {
+            client::Host::play_sound(&mut state, "ui/depth".into(), at, volume);
+        }
+        let nan = WitVec3 { x: f32::NAN, ..at };
+        client::Host::play_sound(&mut state, "ui/depth".into(), nan, 1.0);
+
+        let volumes: Vec<f32> = state
+            .outbox
+            .iter()
+            .map(|outgoing| match outgoing {
+                Outgoing::Sound { volume, .. } => *volume,
+                _ => panic!("a sound"),
+            })
+            .collect();
+        assert_eq!(volumes, [0.0, 0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn what_leaves_the_sandbox_in_a_tick_stops_at_its_quotas_and_texts_are_cut() {
+        let mut state = state();
+        let mut player = Player::new(
+            1,
+            "steve".into(),
+            Vec3::new(1.5, 1.0, 1.5),
+            Default::default(),
+        );
+        // a full backpack: what `give-item` gives is dropped
+        for slot in 0..MAX_INVENTORY_SLOTS {
+            player.inventory.inner.insert(
+                slot,
+                ItemStack {
+                    item_id: ItemId::Dirt,
+                    item_type: ItemId::Dirt.get_default_type(),
+                    nb: ItemId::Dirt.get_max_stack(),
+                },
+            );
+        }
+        state.world.players.insert(1, player);
+        let here = WitVec3 {
+            x: 1.5,
+            y: 1.0,
+            z: 1.5,
+        };
+        let stone = ItemId::Stone.index() as u16;
+        let long = "é".repeat(1000);
+
+        for _ in 0..1000 {
+            players::Host::tell(&mut state, 1, long.clone());
+            mobs::Host::spawn(&mut state, sheep(), here);
+            world::Host::drop_item(&mut state, stone, 1, here);
+            players::Host::give_item(&mut state, 1, stone, 1);
+            log::Host::log(&mut state, log::Level::Info, long.clone());
+        }
+
+        assert_eq!(state.outbox.len(), MESSAGES_PER_TICK as usize);
+        let Outgoing::Tell { text, .. } = &state.outbox[0] else {
+            panic!("a line");
+        };
+        assert_eq!(
+            text.len(),
+            TEXT_BYTES,
+            "cut between two characters of 2 bytes"
+        );
+        assert_eq!(state.world.mobs.len(), SPAWNS_PER_TICK as usize);
+        let dropped = state.world.dropped_items.to_saved().len();
+        assert_eq!(dropped, DROPPED_STACKS_PER_TICK as usize);
+        assert_eq!(
+            state.spent.over().as_deref(),
+            Some("128 messages, 64 spawns, 64 dropped stacks, 100 log lines")
+        );
+
+        let mut state = self::state();
+        client::Host::show_title(&mut state, 1, long.clone(), long);
+        client::Host::play_sound(&mut state, "a".repeat(100), here, 1.0);
+        let [Outgoing::Title {
+            title, subtitle, ..
+        }, Outgoing::Sound { name, .. }] = &state.outbox[..]
+        else {
+            panic!("a title and a sound");
+        };
+        assert_eq!((title.len(), subtitle.len()), (TITLE_BYTES, TITLE_BYTES));
+        assert_eq!(name.len(), SOUND_NAME_BYTES);
+        assert_eq!(state.spent.over(), None);
     }
 }

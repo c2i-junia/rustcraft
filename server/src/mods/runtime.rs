@@ -18,6 +18,7 @@ use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
+use super::host::Spent;
 use super::Notice;
 use crate::network::commands::{parse_command, OPEN_COMMANDS};
 use crate::world::data::ServerWorldMap;
@@ -71,7 +72,7 @@ impl Default for ModLimits {
 /// The ticks the average of `ModLimits::average_ms` is taken over.
 pub const AVERAGE_TICKS: usize = 200;
 
-/// How long the operators are not warned again of a slow pack.
+/// How long the operators are not warned again of a slow pack, or of one past a quota.
 const SLOW_WARNING_EVERY: Duration = Duration::from_secs(60);
 
 /// What a mod asks of the network, sent once the system that called it is done
@@ -162,6 +163,8 @@ pub(super) trait SharedImports {
     fn terrain(&mut self) -> &mut Terrain;
     /// Keeps the line `message` the mod logged at `level`, which the call that failed tells.
     fn keep_line(&mut self, level: rustcraft::modapi::log::Level, message: String);
+    /// What the mod pushed out of its sandbox, against its quotas.
+    fn spent(&mut self) -> &mut Spent;
 }
 
 /// The data of the store of a pack: what its imports reach.
@@ -169,6 +172,8 @@ pub(crate) struct HostState {
     /// The world, swapped in for the time of a call (`Pack::call`), empty otherwise.
     pub(crate) world: ServerWorldMap,
     pub(crate) outbox: Vec<Outgoing>,
+    /// What the mod pushed out of its sandbox in the tick, against its quotas.
+    pub(crate) spent: Spent,
     /// The name of the pack, which its lines of the log carry.
     pub(super) pack: String,
     /// The server's tick.
@@ -194,6 +199,7 @@ impl HostState {
         Self {
             world: ServerWorldMap::default(),
             outbox: Vec::new(),
+            spent: Spent::default(),
             pack: pack.to_string(),
             now: 0,
             registering: false,
@@ -227,6 +233,10 @@ impl SharedImports for HostState {
             Level::Warn => self.last_warning = Some(message),
             Level::Error => self.last_error = Some(message),
         }
+    }
+
+    fn spent(&mut self) -> &mut Spent {
+        &mut self.spent
     }
 }
 
@@ -336,6 +346,8 @@ pub(crate) struct Pack {
     recent: std::collections::VecDeque<Duration>,
     /// When the operators were last warned it is slow.
     warned: Option<Instant>,
+    /// When the operators were last warned it went past a quota (`host::Quota`).
+    warned_quota: Option<Instant>,
     /// What is to be told of it.
     pub(super) notices: Vec<Notice>,
 }
@@ -451,6 +463,7 @@ impl Pack {
             used: Duration::ZERO,
             recent: Default::default(),
             warned: None,
+            warned_quota: None,
             notices: Vec::new(),
         })
     }
@@ -573,8 +586,22 @@ impl Pack {
     }
 
     /// Closes the tick of `now`: what the calls took is added to the average, and the
-    /// operators are warned when it is over the budget.
+    /// operators are warned when it is over the budget, or when the tick went past a quota of
+    /// what the mod may push out of its sandbox, at most once a minute each.
     pub(super) fn end_tick(&mut self, now: Instant) {
+        let spent = std::mem::take(&mut self.store.get().data_mut().spent);
+        let warned_lately = |warned: Option<Instant>| {
+            warned.is_some_and(|warned| now.duration_since(warned) < SLOW_WARNING_EVERY)
+        };
+        if let Some(over) = spent.over() {
+            if !warned_lately(self.warned_quota) {
+                self.warned_quota = Some(now);
+                self.notices.push(Notice::operators(format!(
+                    "Mod {} went past its quota in a tick: {over}; the rest was dropped",
+                    self.name
+                )));
+            }
+        }
         if self.recent.len() == AVERAGE_TICKS {
             self.recent.pop_front();
         }
@@ -584,10 +611,7 @@ impl Pack {
         }
         let average =
             self.recent.iter().sum::<Duration>().as_secs_f64() * 1e3 / AVERAGE_TICKS as f64;
-        let warned_lately = self
-            .warned
-            .is_some_and(|warned| now.duration_since(warned) < SLOW_WARNING_EVERY);
-        if average > self.average_ms && !warned_lately {
+        if average > self.average_ms && !warned_lately(self.warned) {
             self.warned = Some(now);
             self.notices.push(Notice::operators(format!(
                 "Mod {} is slow: {average:.1} ms per tick over the last {AVERAGE_TICKS} ticks",
@@ -864,5 +888,63 @@ mod tests {
             "{}",
             pack.notices[0].text
         );
+    }
+
+    #[test]
+    fn a_mod_past_its_quotas_is_cut_and_the_operators_are_warned_once_a_minute() {
+        use super::super::host::{MESSAGES_PER_TICK, TEXT_BYTES};
+        let mut pack = load("gameplay.wasm").unwrap();
+        let mut world_map = ServerWorldMap::default();
+        let player = shared::players::Player::new(
+            1,
+            "steve".into(),
+            bevy::math::Vec3::ZERO,
+            Default::default(),
+        );
+        world_map.players.insert(1, player);
+        let flood = |pack: &mut Pack, world_map: &mut ServerWorldMap| {
+            let args = ["flood".to_string(), "1000".to_string()];
+            pack.call(world_map, |gameplay, store| {
+                gameplay.call_command(store, "probe", &args, 1)
+            })
+        };
+        let now = Instant::now();
+
+        let answer = flood(&mut pack, &mut world_map).expect("it runs");
+        assert_eq!(
+            answer.map(|text| text.len()),
+            Ok(2000),
+            "cut by `run_command`"
+        );
+        let outbox = pack.take_outbox();
+        assert_eq!(outbox.len(), MESSAGES_PER_TICK as usize);
+        assert!(outbox.iter().all(|outgoing| match outgoing {
+            Outgoing::Tell { text, .. } => text.len() <= TEXT_BYTES,
+            Outgoing::Title { title, .. } => title.len() <= 256,
+            Outgoing::Sound { volume, .. } => *volume == 0.0,
+        }));
+        assert!(
+            world_map.dropped_items.to_saved().is_empty(),
+            "dropped at a NaN"
+        );
+        pack.end_tick(now);
+        let told: Vec<&str> = pack.notices.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(
+            told,
+            [
+                "Mod probe went past its quota in a tick: 128 messages, 100 log lines; the rest \
+              was dropped"
+            ]
+        );
+
+        // the next tick, a new quota, and no warning within the minute
+        flood(&mut pack, &mut world_map);
+        assert_eq!(pack.take_outbox().len(), MESSAGES_PER_TICK as usize);
+        pack.end_tick(now + Duration::from_secs(30));
+        assert_eq!(pack.notices.len(), 1);
+        flood(&mut pack, &mut world_map);
+        pack.end_tick(now + Duration::from_secs(61));
+        assert_eq!(pack.notices.len(), 2);
+        assert!(!pack.disabled, "dropped, not disabled");
     }
 }
