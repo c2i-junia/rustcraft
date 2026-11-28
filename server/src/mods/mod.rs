@@ -172,8 +172,10 @@ impl Mods {
 
     /// The worldgen mods of the generator whose ground is `terrain`, of the world of `seed` and
     /// whose lowest height is `bottom`: the `worldgen.wasm` of each pack of the folder of packs.
-    /// `None` when no pack has one. A pack whose worldgen cannot be loaded is told to the
-    /// operators. A `worldgen.wasm` saved again replaces its mod (`reload_all`).
+    /// `None` when there is no folder of packs; none yet when no pack has one, so that a
+    /// `worldgen.wasm` built later is loaded by a reload. A pack whose worldgen cannot be
+    /// loaded is told to the operators. A `worldgen.wasm` saved again replaces its mod
+    /// (`reload_all`).
     pub fn worldgen(
         &mut self,
         terrain: Arc<TerrainNoises>,
@@ -181,10 +183,8 @@ impl Mods {
         bottom: i32,
     ) -> Option<Arc<WorldgenMods>> {
         self.worldgen = None;
+        self.packs_dir.as_ref()?;
         let packs = self.worldgen_files();
-        if packs.is_empty() {
-            return None;
-        }
         if self.runtime.is_none() {
             match Runtime::new() {
                 Ok(runtime) => self.runtime = Some(runtime),

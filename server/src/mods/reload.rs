@@ -1,7 +1,7 @@
 //! The reload of the mods (`docs/design/wasm-mods.md`, 10): a `gameplay.wasm` saved again, or
 //! `/reload`, puts a new instance in place of the running one, with its state, at a tick
 //! boundary. The states are also kept with the world, in `<world>/mods/<pack>.state`. A
-//! `worldgen.wasm` saved again is used by the chunks generated from then on.
+//! `worldgen.wasm` saved again, or added, is used by the chunks generated from then on.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -10,19 +10,31 @@ use bevy::prelude::*;
 
 use super::runtime::{source_hash, Runtime};
 use super::{pack_folders, ModLimits, Mods, Notice, WorldgenMods};
-use crate::content::ContentFiles;
+use crate::content::{ContentFiles, ModsDue};
 use crate::world::data::ServerWorldMap;
 
 /// The folder of a world that holds the state of each pack, as `<pack>.state`.
 pub const STATES_DIR: &str = "mods";
 
 impl Mods {
-    /// Loads again the mod of every pack of the folder of packs: a pack whose `gameplay.wasm`
-    /// changed, or whose mod was disabled, or that the server did not run. Everyone is told
-    /// `Mod <pack> reloaded`; a pack that cannot be keeps its running instance, and the
-    /// operators are told why. A pack whose `gameplay.wasm` is gone is unloaded. The same goes
-    /// for the worldgen mods of the generator, but that a `worldgen.wasm` gone leaves its mod.
+    /// Loads again the mod of every pack of the folder of packs, as `/reload` asks: a pack
+    /// whose `gameplay.wasm` changed, or whose mod was disabled, or that the server did not
+    /// run. Everyone is told `Mod <pack> reloaded`; a pack that cannot be keeps its running
+    /// instance, and the operators are told why. A pack whose `gameplay.wasm` is gone is
+    /// unloaded. The same goes for the worldgen mods of the generator, but that a
+    /// `worldgen.wasm` gone leaves its mod.
     pub fn reload_all(&mut self, world_map: &mut ServerWorldMap) {
+        self.reload(world_map, true);
+    }
+
+    /// Loads again the mods as `reload_all` does, once a `.wasm` was saved: a disabled mod
+    /// starts again only when its own `.wasm` changed.
+    pub fn reload_saved(&mut self, world_map: &mut ServerWorldMap) {
+        self.reload(world_map, false);
+    }
+
+    /// `reload_all` when `restart_disabled`, else `reload_saved`.
+    fn reload(&mut self, world_map: &mut ServerWorldMap, restart_disabled: bool) {
         let folders: Vec<(String, PathBuf)> = self
             .packs_dir
             .as_deref()
@@ -39,7 +51,7 @@ impl Mods {
             kept
         });
         for (name, dir) in folders {
-            match self.reload_pack(&name, &dir, world_map) {
+            match self.reload_pack(&name, &dir, world_map, restart_disabled) {
                 Ok(false) => {}
                 Ok(true) => {
                     info!("Mod {name} reloaded");
@@ -53,12 +65,12 @@ impl Mods {
                 ))),
             }
         }
-        self.reload_worldgen();
+        self.reload_worldgen(restart_disabled);
     }
 
-    /// Replaces each worldgen mod of the generator whose `worldgen.wasm` changed, or that was
-    /// disabled, or that the generator did not have.
-    fn reload_worldgen(&mut self) {
+    /// Replaces each worldgen mod of the generator whose `worldgen.wasm` changed, or that the
+    /// generator did not have, or that was disabled when `restart_disabled`.
+    fn reload_worldgen(&mut self, restart_disabled: bool) {
         let Some(worldgen) = self.worldgen.clone() else {
             return;
         };
@@ -66,7 +78,7 @@ impl Mods {
             let Ok(bytes) = std::fs::read(&wasm) else {
                 continue;
             };
-            if !worldgen.is_stale(&name, source_hash(&bytes)) {
+            if !worldgen.is_stale(&name, source_hash(&bytes), restart_disabled) {
                 continue;
             }
             match worldgen.replace(&name, &wasm) {
@@ -93,18 +105,21 @@ impl Mods {
     /// one (`save-state`) is handed to it (`load-state`), then it takes its place. A disabled
     /// mod starts from `init`, without its state; a pack the server did not run gets the state
     /// the world kept. Returns whether it was put in place: not when the running instance is
-    /// of the same file. On a failure, the running instance stays, untouched, unless its
-    /// `save-state` failed, which disabled it.
+    /// of the same file, nor a disabled one of the same file unless `restart_disabled`. On a
+    /// failure, the running instance stays, untouched, unless its `save-state` failed, which
+    /// disabled it.
     fn reload_pack(
         &mut self,
         name: &str,
         dir: &Path,
         world_map: &mut ServerWorldMap,
+        restart_disabled: bool,
     ) -> Result<bool, String> {
         let old = self.packs.iter().position(|pack| pack.name == name);
         if let Some(old) = old.map(|at| &self.packs[at]) {
             let bytes = std::fs::read(dir.join("gameplay.wasm")).ok();
-            if !old.disabled && bytes.as_deref().map(source_hash) == Some(old.source) {
+            let restart = old.disabled && restart_disabled;
+            if !restart && bytes.as_deref().map(source_hash) == Some(old.source) {
                 return Ok(false);
             }
         }
@@ -189,7 +204,7 @@ fn warning_notice(pack: &str, warning: String) -> Notice {
 }
 
 /// Loads the mods again once they are due: a `.wasm` of the content folder was saved and
-/// settled, or `/reload` asked. Runs in `ServerSet::Receive`, after `reload_content_system`,
+/// settled (`reload_saved`), or `/reload` asked (`reload_all`). Runs in `ServerSet::Receive`, after `reload_content_system`,
 /// so that the mods find the names of the content it installed.
 pub fn reload_mods_system(
     files: Option<ResMut<ContentFiles>>,
@@ -199,8 +214,10 @@ pub fn reload_mods_system(
     let Some(mut files) = files else {
         return;
     };
-    if files.take_mods_due(Instant::now()) {
-        mods.reload_all(&mut world_map);
+    match files.take_mods_due(Instant::now()) {
+        Some(ModsDue::Asked) => mods.reload_all(&mut world_map),
+        Some(ModsDue::Saved) => mods.reload_saved(&mut world_map),
+        None => {}
     }
 }
 

@@ -158,11 +158,25 @@ impl ContentFiles {
         self.files.take(now)
     }
 
-    /// Whether the mods are to be loaded again at `now`: they were asked for (`/reload`), or a
-    /// `.wasm` changed and they have stayed unchanged for `SETTLE`.
-    pub fn take_mods_due(&mut self, now: Instant) -> bool {
-        self.mods.take(now)
+    /// Whether the mods are to be loaded again at `now`, and why: they were asked for
+    /// (`/reload`), or a `.wasm` changed and they have stayed unchanged for `SETTLE`.
+    pub fn take_mods_due(&mut self, now: Instant) -> Option<ModsDue> {
+        let asked = self.mods.asked;
+        self.mods.take(now).then_some(if asked {
+            ModsDue::Asked
+        } else {
+            ModsDue::Saved
+        })
     }
+}
+
+/// Why the mods are to be loaded again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModsDue {
+    /// `/reload` asked.
+    Asked,
+    /// A `.wasm` was saved, and settled.
+    Saved,
 }
 
 /// When something the watcher sees is to be read again.
@@ -328,8 +342,8 @@ mod tests {
         let start = Instant::now();
 
         sender.send(()).unwrap();
-        assert!(!files.take_mods_due(start));
-        assert!(files.take_mods_due(start + SETTLE));
+        assert_eq!(files.take_mods_due(start), None);
+        assert_eq!(files.take_mods_due(start + SETTLE), Some(ModsDue::Saved));
         assert!(
             !files.take_due(start + SETTLE),
             "the content files did not change"
@@ -337,7 +351,7 @@ mod tests {
 
         files.ask_reload();
         assert!(files.take_due(start));
-        assert!(files.take_mods_due(start));
+        assert_eq!(files.take_mods_due(start), Some(ModsDue::Asked));
     }
 
     #[test]

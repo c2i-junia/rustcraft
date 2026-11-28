@@ -356,3 +356,31 @@ fn a_mod_whose_save_state_fails_is_disabled_with_its_reason() {
         assert!(mods.take_notices().is_empty());
     }
 }
+
+/// A saved `.wasm` starts a disabled mod again only when it is its own and changed, while
+/// `/reload` starts it again whatever changed.
+#[test]
+fn a_disabled_mod_starts_again_on_a_save_of_its_own_wasm_alone() {
+    let (_tmp, mut mods, probe, mut world_map) = probe_mods();
+    let disable = |mods: &mut server::mods::Mods, world_map: &mut server::ServerWorldMap| {
+        mods.run_command("probe panic", 1, world_map);
+        assert!(mods.is_disabled("probe"));
+        mods.take_notices();
+    };
+    disable(&mut mods, &mut world_map);
+
+    // a `.wasm` of another pack, or this one saved with the same bytes
+    mods.reload_saved(&mut world_map);
+    assert!(mods.is_disabled("probe"), "not started again");
+    assert!(mods.take_notices().is_empty());
+
+    replace_wasm(&probe, &build("gameplay_v2.wasm"));
+    mods.reload_saved(&mut world_map);
+    assert!(!mods.is_disabled("probe"));
+    let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(told, ["Mod probe reloaded"]);
+
+    disable(&mut mods, &mut world_map);
+    mods.reload_all(&mut world_map);
+    assert!(!mods.is_disabled("probe"), "/reload starts it again");
+}

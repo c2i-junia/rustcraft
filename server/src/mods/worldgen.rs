@@ -300,13 +300,17 @@ impl WorldgenMods {
     }
 
     /// Whether the worldgen mod of `pack` is to be loaded again from a `worldgen.wasm` whose
-    /// bytes hash to `source`: it changed, or the mod was disabled, or there is none yet.
-    pub(super) fn is_stale(&self, pack: &str, source: u64) -> bool {
+    /// bytes hash to `source`: it changed, or there is none yet, or the mod was disabled and
+    /// `restart_disabled`.
+    pub(super) fn is_stale(&self, pack: &str, source: u64, restart_disabled: bool) -> bool {
         let packs = self.packs.read().expect("the worldgen mods");
         packs
             .iter()
             .find(|known| known.name == pack)
-            .is_none_or(|known| known.source != source || known.disabled.load(Ordering::Relaxed))
+            .is_none_or(|known| {
+                known.source != source
+                    || (restart_disabled && known.disabled.load(Ordering::Relaxed))
+            })
     }
 
     /// Whether the worldgen mod of `pack` was disabled.

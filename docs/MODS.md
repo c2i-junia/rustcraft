@@ -186,10 +186,11 @@ tick boundary, each changed `gameplay.wasm` is:
    changed, for the completion of the chat.
 
 A failure at any step keeps the old instance running, untouched, and tells why. A `.wasm` of
-the same bytes is not reloaded. A pack whose `gameplay.wasm` is gone is unloaded. A new
-`worldgen.wasm` is used by the chunks generated from then on; the chunks already made keep what
-they hold. A disabled mod (below) is started again by the next reload of its `.wasm` or by
-`/reload`, from `init`, without its state.
+the same bytes is not reloaded. A pack whose `gameplay.wasm` is gone is unloaded. A
+`worldgen.wasm` saved again, or added to a pack, even one built after the server started, is
+used by the chunks generated from then on; the chunks already made keep what they hold. A
+disabled mod (below) is started again, from `init` and without its state, by `/reload`, or by
+a save of its own `.wasm` with other bytes; a save of another pack's leaves it disabled.
 
 `just check-content` (the server's `--check-content` without a folder) also loads the mods of
 every built pack, its `gameplay.wasm` and its `worldgen.wasm`, and runs their `init` against the
@@ -488,7 +489,8 @@ minute. A longer text is cut, on a character's boundary.
 
 A mod is **disabled** when a call traps (a panic, an allocation refused) or overruns: its hooks are skipped, its commands and places are no longer its, and its blocks
 and mobs stay, inert. A trap keeps what the call had changed of the world: there is no rollback.
-The rest of the server goes on. The next reload of its `.wasm`, or `/reload`, starts it again.
+The rest of the server goes on. `/reload`, or a save of its own `.wasm` with other bytes,
+starts it again.
 The limits are the fields of `ModLimits` (`server/src/mods/runtime.rs`), which the tests tighten.
 
 ## What the operators read

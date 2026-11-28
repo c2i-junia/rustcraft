@@ -181,7 +181,10 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   files, and `/reload` reads content and mods together. A changed `gameplay.wasm` is compiled and
   instantiated, its `init` checked, the old instance's `save-state` handed to the new one's
   `load-state`, and the two swapped, with their tables; a failure keeps the old one, untouched.
-  A new `worldgen.wasm` serves the chunks made from then on. The states are also written to
+  A new `worldgen.wasm`, saved again or added to a pack after the start, serves the chunks made
+  from then on (a server with a folder of packs always gives its generator a `WorldgenMods`,
+  empty until one comes). A file event restarts a disabled mod only when its own `.wasm`
+  changed; `/reload` restarts every disabled one. The states are also written to
   `<world>/mods/<pack>.state` at each save, and handed back when the server starts.
   `--check-content` loads every built pack and runs its `init` (`mods::check`).
 - **Three messages**, appended to `ServerToClientMessage`: `ModSound` (a sound of the assets by

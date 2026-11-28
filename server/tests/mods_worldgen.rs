@@ -211,3 +211,38 @@ fn a_replaced_worldgen_is_used_by_the_next_chunk() {
     let texts: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
     assert_eq!(texts, ["Mod probe reloaded"]);
 }
+
+#[test]
+fn a_worldgen_wasm_built_after_the_generator_was_made_is_used_by_the_next_chunk() {
+    let content = content();
+    let mut mods = Mods::start(Some(content.path()), ModLimits::default());
+    let plain = WorldGenerator::new(SEED);
+    let worldgen = mods
+        .worldgen(plain.terrain().clone(), SEED, plain.underground().bottom())
+        .expect("a folder of packs, whose worldgens may come later");
+    let generator = WorldGenerator::new(SEED).with_mods(worldgen);
+    assert!(generator.generate_chunk(CLAIMED) == plain.generate_chunk(CLAIMED));
+
+    std::fs::copy(
+        fixture("probe", "worldgen.wasm"),
+        content.path().join("probe").join("worldgen.wasm"),
+    )
+    .unwrap();
+    mods.reload_saved(&mut ServerWorldMap::default());
+
+    let chunk = generator.generate_chunk(CLAIMED);
+    assert_eq!(
+        block(&chunk, 3, 0, 3).map(|block| block.id),
+        Some(named("probe_block"))
+    );
+    let texts: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(texts, ["Mod probe reloaded"]);
+}
+
+#[test]
+fn no_folder_of_packs_makes_no_worldgen() {
+    let mut mods = Mods::start(None, ModLimits::default());
+    let plain = WorldGenerator::new(SEED);
+    let worldgen = mods.worldgen(plain.terrain().clone(), SEED, plain.underground().bottom());
+    assert!(worldgen.is_none());
+}
