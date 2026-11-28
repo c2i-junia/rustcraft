@@ -276,8 +276,9 @@ impl Pack {
 
     /// Calls the mod through `f` on `world_map`, which the store holds for the time of the call,
     /// with what is left of the tick's budget. Returns what `f` returned, or `None` when the pack
-    /// is disabled, or when the call trapped or ran over the budget, which disables it. What
-    /// the call had changed of the world stays.
+    /// is disabled, or when the call trapped, which disables it. A pack whose calls of the tick
+    /// went past the budget is disabled too: before the call when the budget is already spent,
+    /// or after it, whose value is still returned. What the call had changed of the world stays.
     pub(crate) fn call<R>(
         &mut self,
         world_map: &mut ServerWorldMap,
@@ -287,7 +288,10 @@ impl Pack {
             return None;
         }
         let budget = Duration::from_millis(self.tick_ms);
-        let left = budget.saturating_sub(self.used);
+        let Some(left) = budget.checked_sub(self.used).filter(|left| !left.is_zero()) else {
+            self.disable_overrun();
+            return None;
+        };
         let ticks = left.as_micros().div_ceil(EPOCH_TICK.as_micros()).max(1);
         self.store.get().set_epoch_deadline(ticks as u64);
         self.store.get().data_mut().last_error = None;
@@ -297,18 +301,35 @@ impl Pack {
         self.used += start.elapsed();
         std::mem::swap(world_map, &mut self.store.get().data_mut().world);
         match result {
-            Ok(value) => Some(value),
+            Ok(value) => {
+                // the epoch only interrupts the guest's own code, at its granularity
+                if self.used > budget {
+                    self.disable_overrun();
+                }
+                Some(value)
+            }
             Err(err) => {
-                let reason = trap_reason(&err, self.store.get().data_mut())
-                    .unwrap_or_else(|| format!("it ran over {} ms in a tick", self.tick_ms));
-                self.disabled = true;
-                self.notices.push(Notice::operators(format!(
-                    "Mod {} disabled: {reason}",
-                    self.name
-                )));
+                match trap_reason(&err, self.store.get().data_mut()) {
+                    Some(reason) => self.disable(&reason),
+                    None => self.disable_overrun(),
+                }
                 None
             }
         }
+    }
+
+    /// Disables the pack, and tells the operators why.
+    fn disable(&mut self, reason: &str) {
+        self.disabled = true;
+        self.notices.push(Notice::operators(format!(
+            "Mod {} disabled: {reason}",
+            self.name
+        )));
+    }
+
+    /// Disables the pack, whose calls ran over the budget of a tick.
+    fn disable_overrun(&mut self) {
+        self.disable(&format!("it ran over {} ms in a tick", self.tick_ms));
     }
 
     /// Closes the tick of `now`: what the calls took is added to the average, and the
@@ -410,6 +431,56 @@ mod tests {
             "Mod probe disabled: the registry is open during init only"
         );
         assert_eq!(pack.commands, ["probe"], "nothing was registered");
+    }
+
+    fn count(pack: &mut Pack) -> Option<Result<String, String>> {
+        pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+            gameplay.call_command(store, "probe", &["count".to_string()], 1)
+        })
+    }
+
+    #[test]
+    fn a_pack_whose_budget_of_the_tick_is_spent_is_disabled_before_its_call() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        pack.used = Duration::from_millis(pack.tick_ms);
+
+        assert_eq!(count(&mut pack), None);
+        assert!(pack.disabled);
+        assert_eq!(
+            pack.notices[0].text,
+            "Mod probe disabled: it ran over 20 ms in a tick"
+        );
+        assert_eq!(count(&mut pack), None, "disabled, it is not called");
+        assert_eq!(pack.notices.len(), 1);
+    }
+
+    #[test]
+    fn a_call_that_ends_past_the_budget_of_the_tick_disables_the_pack() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        // less than any call takes: the epoch, a millisecond, cannot catch it
+        pack.used = Duration::from_millis(pack.tick_ms) - Duration::from_nanos(1);
+
+        assert_eq!(
+            count(&mut pack),
+            Some(Ok("1".to_string())),
+            "its answer stays"
+        );
+        assert!(pack.disabled);
+        assert_eq!(
+            pack.notices[0].text,
+            "Mod probe disabled: it ran over 20 ms in a tick"
+        );
+    }
+
+    #[test]
+    fn short_calls_within_the_budget_of_a_tick_go_on() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        for _ in 0..100 {
+            assert!(count(&mut pack).is_some());
+        }
+        assert!(!pack.disabled);
+        pack.end_tick(Instant::now());
+        assert_eq!(pack.used, Duration::ZERO, "a new tick, a new budget");
     }
 
     #[test]
