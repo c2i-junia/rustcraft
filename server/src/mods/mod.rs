@@ -414,15 +414,16 @@ fn wit_mob_id(id: shared::world::MobId) -> wit::MobId {
     }
 }
 
-/// What `intent` tells a mob to do; `None` for `keep`.
+/// What `intent` tells a mob to do; `None` for `keep`. A point that is not finite, which would
+/// make the mob's position a NaN, tells it to stand.
 fn mob_intent(intent: Intent) -> Option<MobIntent> {
-    let point = |at: wit::Vec3| Vec3::new(at.x, at.y, at.z);
+    let point = |at: wit::Vec3| Some(Vec3::new(at.x, at.y, at.z)).filter(|at| at.is_finite());
     Some(match intent {
         Intent::Keep => return None,
         Intent::Stand => MobIntent::Stand,
         Intent::Wander => MobIntent::Wander,
-        Intent::WalkTo(at) => MobIntent::WalkTo(point(at)),
-        Intent::FlyTo(at) => MobIntent::FlyTo(point(at)),
+        Intent::WalkTo(at) => point(at).map_or(MobIntent::Stand, MobIntent::WalkTo),
+        Intent::FlyTo(at) => point(at).map_or(MobIntent::Stand, MobIntent::FlyTo),
         Intent::Attack(player) => MobIntent::Attack(player),
     })
 }
@@ -570,5 +571,24 @@ pub fn flush_system(
                 server.send_game_message(id, message.clone());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_of_a_mod_that_is_not_finite_makes_the_mob_stand() {
+        let at = |x: f32| wit::Vec3 { x, y: 2.0, z: 3.0 };
+        assert_eq!(
+            mob_intent(Intent::FlyTo(at(1.0))),
+            Some(MobIntent::FlyTo(Vec3::new(1.0, 2.0, 3.0)))
+        );
+        for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(mob_intent(Intent::FlyTo(at(x))), Some(MobIntent::Stand));
+            assert_eq!(mob_intent(Intent::WalkTo(at(x))), Some(MobIntent::Stand));
+        }
+        assert_eq!(mob_intent(Intent::Keep), None);
     }
 }

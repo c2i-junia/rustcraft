@@ -29,9 +29,25 @@ const NO_STRIKE_REACH: f32 = 1.0;
 
 /// One step of `mob`, a mob of a pack kind, doing what its mod told it (`ServerMob::intent`).
 /// It faces where it goes; its action is `Walk` while it moves, `Idle` otherwise, and `Attack`
-/// while a strike shows.
+/// while a strike shows. Only a kind of `body: Flyer` flies (`MobKind::flies`): a walker told
+/// to fly to a point walks to it instead.
 pub(super) fn act(
     mob: &mut ServerMob,
+    chunks: &ChunkMap,
+    players: &mut HashMap<PlayerId, Player>,
+    delta: f32,
+    rng: &mut impl Rng,
+    pathing: &mut Pathing,
+) {
+    let flies = mob.kind.flies();
+    act_as(mob, flies, chunks, players, delta, rng, pathing);
+}
+
+/// `act`, for a mob that flies if `flies`, whatever its kind: the tests make a mob of an engine
+/// kind fly, as no pack kind can be installed in their process.
+fn act_as(
+    mob: &mut ServerMob,
+    flies: bool,
     chunks: &ChunkMap,
     players: &mut HashMap<PlayerId, Player>,
     delta: f32,
@@ -45,8 +61,11 @@ pub(super) fn act(
             wander(mob, chunks, players, delta, rng);
         }
         MobIntent::WalkTo(to) => walk_to(mob, chunks, (to, mob.height), delta, pathing),
-        MobIntent::FlyTo(to) => fly(mob, chunks, to, delta),
-        MobIntent::Attack(player) => attack(mob, chunks, players, player, delta, pathing),
+        MobIntent::FlyTo(to) if flies => fly(mob, chunks, to, delta),
+        MobIntent::FlyTo(to) => walk_to(mob, chunks, (to, mob.height), delta, pathing),
+        MobIntent::Attack(player) => {
+            attack(mob, flies, chunks, players, player, delta, pathing);
+        }
     }
 }
 
@@ -97,6 +116,7 @@ fn fly(mob: &mut ServerMob, chunks: &ChunkMap, to: Vec3, delta: f32) {
 /// them. It stands when `player` is gone, dead or out of harm's way (`is_prey`).
 fn attack(
     mob: &mut ServerMob,
+    flies: bool,
     chunks: &ChunkMap,
     players: &mut HashMap<PlayerId, Player>,
     player: PlayerId,
@@ -119,7 +139,7 @@ fn attack(
         stand_still(mob);
         return face(mob, player.position);
     }
-    if mob.kind.flies() {
+    if flies {
         fly(mob, chunks, player.position, delta);
     } else {
         walk_to(
@@ -166,8 +186,8 @@ mod tests {
         }
     }
 
-    /// Runs `ticks` steps of `mob` in `chunks`, with the gravity of a walker if `falls`, and calls
-    /// `each` after every step.
+    /// Runs `ticks` steps of `mob` in `chunks`, as a walker with its gravity if `falls`, else as
+    /// a flyer, and calls `each` after every step.
     fn run(
         mob: &mut ServerMob,
         chunks: &ChunkMap,
@@ -181,7 +201,16 @@ mod tests {
                 apply_gravity(mob, chunks, DELTA);
             }
             mob.attack_wait = mob.attack_wait.saturating_sub(1);
-            act(mob, chunks, players, DELTA, rng, &mut Pathing::default());
+            let flies = !falls;
+            act_as(
+                mob,
+                flies,
+                chunks,
+                players,
+                DELTA,
+                rng,
+                &mut Pathing::default(),
+            );
             each(mob);
         }
     }
@@ -253,6 +282,20 @@ mod tests {
         );
         assert_eq!(mob.position.yz(), start.yz());
         assert_eq!(mob.action, MobAction::Idle, "stopped");
+    }
+
+    #[test]
+    fn a_walker_told_to_fly_to_a_point_in_the_air_walks_under_it() {
+        let chunks = ground();
+        let to = Vec3::new(6.5, 8.0, 0.5);
+        let mut mob = standing(MobKind::Fox, 0.5, 0.5, MobIntent::FlyTo(to));
+        let ground_y = mob.position.y;
+        let mut highest = f32::MIN;
+        run(&mut mob, &chunks, &mut HashMap::new(), (120, true), |mob| {
+            highest = highest.max(mob.position.y);
+        });
+        assert!(highest < ground_y + 0.01, "it rose to {highest}");
+        assert!((mob.position - to).xz().length() < 0.5, "{}", mob.position);
     }
 
     #[test]
