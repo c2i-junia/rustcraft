@@ -4,7 +4,8 @@ use rustcraft_modapi::prelude::*;
 
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
-                     <dx1> <dy1> <dz1> <block>... | where | loop | panic | alloc <MiB> | register";
+                     <dx1> <dy1> <dz1> <block>... | where | loop | panic | panic-on-save | alloc <MiB> | \
+                     register";
 
 /// The probe's state. `VERSION`, which `/probe version` answers, tells a build from another,
 /// so that a test sees which one a reload put in place.
@@ -12,6 +13,9 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
 pub struct Probe<const VERSION: u32> {
     /// How many times `/probe` ran, `/probe version` left out.
     pub count: u32,
+    /// Set by `/probe panic-on-save`: its next `save` panics.
+    #[serde(skip)]
+    panic_on_save: bool,
 }
 
 impl<const VERSION: u32> Gameplay for Probe<VERSION> {
@@ -70,6 +74,10 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 std::hint::spin_loop();
             },
             ["panic"] => panic!("probe panicked"),
+            ["panic-on-save"] => {
+                self.panic_on_save = true;
+                Ok("ok".to_owned())
+            }
             ["alloc", mib] => {
                 let bytes = vec![1u8; number::<usize>(mib)? << 20];
                 std::hint::black_box(&bytes);
@@ -86,6 +94,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
     }
 
     fn save(&self) -> Vec<u8> {
+        assert!(!self.panic_on_save, "probe panicked in save");
         state::to_bytes(self)
     }
 

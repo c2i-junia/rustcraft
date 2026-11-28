@@ -58,7 +58,8 @@ impl Mods {
     /// one (`save-state`) is handed to it (`load-state`), then it takes its place. A disabled
     /// mod starts from `init`, without its state; a pack the server did not run gets the state
     /// the world kept. Returns whether it was put in place: not when the running instance is
-    /// of the same file. On a failure, the running instance stays, untouched.
+    /// of the same file. On a failure, the running instance stays, untouched, unless its
+    /// `save-state` failed, which disabled it.
     fn reload_pack(
         &mut self,
         name: &str,
@@ -88,13 +89,15 @@ impl Mods {
     }
 
     /// The state of every mod that runs (`save-state`), by pack, for the save of the world. A
-    /// state that cannot be had is told to the operators, and left out: the one saved before
-    /// stays on disk.
+    /// state that cannot be had is left out, so that the one saved before stays on disk: a mod
+    /// whose call failed is disabled, and the operators are told; a state too large is told.
     pub fn save_states(&mut self, world_map: &mut ServerWorldMap) -> Vec<(String, Vec<u8>)> {
         let mut states = Vec::new();
         for pack in self.packs.iter_mut().filter(|pack| !pack.disabled) {
             match pack.save_state(world_map) {
                 Ok(state) => states.push((pack.name.clone(), state)),
+                // told by its disabling
+                Err(_) if pack.disabled => {}
                 Err(reason) => {
                     let text = format!("Mod {}: its state is not saved: {reason}", pack.name);
                     pack.notices.push(Notice::operators(text));

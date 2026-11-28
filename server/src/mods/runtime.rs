@@ -330,11 +330,14 @@ impl Pack {
     }
 
     /// The state of the mod (`save-state`), within `ModLimits::load_ms`. Why it could not be
-    /// had: the call failed, or the state is over `ModLimits::state_bytes`.
+    /// had: the call failed, which disables the pack (an instance that trapped cannot be
+    /// entered again), or the state is over `ModLimits::state_bytes`.
     pub(super) fn save_state(&mut self, world_map: &mut ServerWorldMap) -> Result<Vec<u8>, String> {
-        let state = self.call_unbudgeted(world_map, "save-state", |gameplay, store| {
-            gameplay.call_save_state(store)
-        })?;
+        let state = self
+            .call_unbudgeted(world_map, "save-state", |gameplay, store| {
+                gameplay.call_save_state(store)
+            })
+            .inspect_err(|reason| self.disable(reason))?;
         self.check_state_size(state.len())?;
         Ok(state)
     }
@@ -572,7 +575,50 @@ mod tests {
         );
         assert_eq!(pack.save_state(&mut world_map), Err(refused.clone()));
         assert_eq!(pack.load_state(&mut world_map, &state), Err(refused));
-        assert!(!pack.disabled, "the caller decides");
+        assert!(!pack.disabled, "a state too large leaves the mod running");
+    }
+
+    fn panic_on_save(pack: &mut Pack) {
+        let args = ["panic-on-save".to_string()];
+        let answer = pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+            gameplay.call_command(store, "probe", &args, 1)
+        });
+        assert_eq!(answer, Some(Ok("ok".to_string())));
+    }
+
+    /// What the disabling on a failed `save-state` rests on: wasmtime does not enter again an
+    /// instance that trapped.
+    #[test]
+    fn an_instance_whose_save_state_trapped_cannot_be_called_again() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        panic_on_save(&mut pack);
+        let store = pack.store.get();
+        assert!(pack.gameplay.call_save_state(&mut *store).is_err());
+
+        let err = pack
+            .gameplay
+            .call_command(&mut *store, "probe", &["count".to_string()], 1)
+            .expect_err("the instance is poisoned");
+        assert_eq!(
+            err.downcast_ref::<Trap>(),
+            Some(&Trap::CannotEnterComponent),
+            "{err:#}"
+        );
+    }
+
+    #[test]
+    fn a_save_state_that_fails_disables_the_pack_with_its_reason() {
+        let mut pack = load("gameplay.wasm").unwrap();
+        panic_on_save(&mut pack);
+
+        let err = pack.save_state(&mut ServerWorldMap::default()).unwrap_err();
+
+        assert!(
+            err.starts_with("its save-state failed: probe panicked in save"),
+            "{err}"
+        );
+        assert!(pack.disabled);
+        assert_eq!(pack.notices[0].text, format!("Mod probe disabled: {err}"));
     }
 
     #[test]

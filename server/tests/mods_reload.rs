@@ -309,3 +309,50 @@ fn a_disabled_mod_starts_again_on_reload() {
     );
     client.exit(server);
 }
+
+/// The mods of a folder holding the probe pack alone, the folder of the probe, and a world.
+fn probe_mods() -> (
+    tempfile::TempDir,
+    server::mods::Mods,
+    PathBuf,
+    server::ServerWorldMap,
+) {
+    let tmp = tempfile::tempdir().unwrap();
+    testing::copy_mod("probe", tmp.path());
+    let mods = server::mods::Mods::start(Some(tmp.path()), Default::default());
+    let probe = tmp.path().join("probe");
+    (tmp, mods, probe, Default::default())
+}
+
+/// A `save-state` that fails leaves an instance that cannot be entered again: the mod is
+/// disabled with the reason, on a reload as on a save of the world.
+#[test]
+fn a_mod_whose_save_state_fails_is_disabled_with_its_reason() {
+    for on_reload in [true, false] {
+        let (_tmp, mut mods, probe, mut world_map) = probe_mods();
+        let answer = mods.run_command("probe panic-on-save", 1, &mut world_map);
+        assert_eq!(answer.as_deref(), Some("ok"));
+
+        if on_reload {
+            replace_wasm(&probe, &build("gameplay_v2.wasm"));
+            mods.reload_all(&mut world_map);
+        } else {
+            assert!(mods.save_states(&mut world_map).is_empty());
+        }
+
+        let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+        let disabled = "Mod probe disabled: its save-state failed: probe panicked in save";
+        assert!(told.iter().any(|t| t.starts_with(disabled)), "{told:?}");
+        if on_reload {
+            let not_reloaded = "Mod probe not reloaded: its save-state failed: ";
+            assert!(told.iter().any(|t| t.starts_with(not_reloaded)), "{told:?}");
+        }
+        assert_eq!(told.len(), 1 + on_reload as usize, "{told:?}");
+        assert!(mods.is_disabled("probe"));
+        assert!(
+            mods.save_states(&mut world_map).is_empty(),
+            "not called again"
+        );
+        assert!(mods.take_notices().is_empty());
+    }
+}
