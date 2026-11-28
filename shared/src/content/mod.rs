@@ -217,6 +217,21 @@ pub fn folder(assets: &Path) -> PathBuf {
     assets.join("content").join("rustcraft")
 }
 
+/// The name and the folder of each pack beside `base`, the folder of the base game: every other
+/// folder of the folder that holds it (`content/`), in the order of their names.
+pub fn pack_folders(base: &Path) -> Vec<(String, PathBuf)> {
+    let Some(Ok(entries)) = base.parent().map(std::fs::read_dir) else {
+        return Vec::new();
+    };
+    let mut packs: Vec<(String, PathBuf)> = entries
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.is_dir() && path.file_name() != base.file_name())
+        .filter_map(|path| Some((path.file_name()?.to_str()?.to_string(), path)))
+        .collect();
+    packs.sort();
+    packs
+}
+
 /// The content files of the source tree: those a process reads that was not started on others,
 /// such as the tests.
 fn source_folder() -> PathBuf {
@@ -245,7 +260,8 @@ pub fn content() -> &'static Content {
 #[inline(never)]
 fn start_from_source() -> &'static Content {
     let folder = source_folder();
-    let loaded = Content::load(&folder).unwrap_or_else(|err| {
+    let loaded = Content::load_packs(&folder, None).map(|(content, ..)| content);
+    let loaded = loaded.unwrap_or_else(|err| {
         panic!("the game has no content: {err} (start it with --assets-folder-path)")
     });
     start_with(loaded)
@@ -276,16 +292,17 @@ pub fn files_folder(folder: &Path) -> Option<PathBuf> {
         .find(|folder| folder.is_dir())
 }
 
-/// Starts the process on the content files of `files_folder(folder)`, what a game does before
-/// anything reads its content, and returns that folder. If the process already has content,
-/// the content of the files is installed over it, numbered as it, unless it is the same.
+/// Starts the process on the content files of `files_folder(folder)` and of the packs beside it
+/// (`Content::load_packs`), what a game does before anything reads its content, and returns that
+/// folder. If the process already has content, the content of the files is installed over it,
+/// numbered as it, unless it is the same.
 pub fn start(folder: &Path) -> Result<PathBuf, ContentError> {
     let folder = files_folder(folder).ok_or_else(|| ContentError {
         file: folder.to_path_buf(),
         reason: "no such folder of content files".to_string(),
     })?;
     let started = !CONTENT.load(Ordering::Acquire).is_null();
-    let (loaded, new, replaced) = Content::load_telling(&folder, started.then(content))?;
+    let (loaded, new, replaced) = Content::load_packs(&folder, started.then(content))?;
     tell_new_names(&new);
     tell_replaced(&replaced);
     if !started {
@@ -296,8 +313,8 @@ pub fn start(folder: &Path) -> Result<PathBuf, ContentError> {
     Ok(folder)
 }
 
-/// Reads the content files of `folder` as a game would, without installing them, for the
-/// `--check-content` flag of the server: what an agent runs after editing them instead of
+/// Reads the content files of `folder` alone as a game would, without installing them, for the
+/// `--check-content DIR` flag of the server: what an agent runs after editing them instead of
 /// building and starting a game.
 ///
 /// Returns the lines to tell on success: the warnings (a block or an item that is new and
@@ -306,7 +323,22 @@ pub fn start(folder: &Path) -> Result<PathBuf, ContentError> {
 /// `verbose`, then a summary. Fails with the first error, which names the file, the block,
 /// item, recipe or mob, and what is wrong with it.
 pub fn check(folder: &Path, verbose: bool) -> Result<Vec<String>, ContentError> {
-    let (loaded, new, replaced) = Content::load_telling(folder, None)?;
+    told_check(folder, Content::load_telling(folder, None)?, verbose)
+}
+
+/// `check` over the files of `base` and of the packs beside it (`Content::load_packs`), as a
+/// game reads them: `--check-content` without a folder.
+pub fn check_packs(base: &Path, verbose: bool) -> Result<Vec<String>, ContentError> {
+    told_check(base, Content::load_packs(base, None)?, verbose)
+}
+
+/// The lines `check` tells of `loaded`, the content read from `folder`, of its new names `new`
+/// and of the members of a family `replaced` written out.
+fn told_check(
+    folder: &Path,
+    (loaded, new, replaced): (Content, Vec<NewName>, Vec<Replaced>),
+    verbose: bool,
+) -> Result<Vec<String>, ContentError> {
     if let Some(flaw) = loaded.flaw() {
         return Err(ContentError {
             file: folder.to_path_buf(),
@@ -566,7 +598,8 @@ mod tests {
 
     #[test]
     fn the_process_starts_on_the_content_files_of_the_source_tree() {
-        assert!(content().same_properties(&Content::load(&source_folder()).unwrap()));
+        let (packs, ..) = Content::load_packs(&source_folder(), None).unwrap();
+        assert!(content().same_properties(&packs));
         // started already: the same files change nothing
         let started = content();
         assert_eq!(start(&source_folder()), Ok(source_folder()));

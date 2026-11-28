@@ -34,7 +34,8 @@ pub fn content_folder(paths: &GameFolderPaths) -> Option<PathBuf> {
 /// The content files of a server that reads them (`ContentSource::Files`, `WatchedFiles`).
 #[derive(Resource)]
 pub struct ContentFiles {
-    /// Where they are, `content_folder`.
+    /// Where those of the base game are, `content_folder`; those of the packs are beside it
+    /// (`Content::load_packs`).
     folder: PathBuf,
     /// Set by `/reload`: they are read on the next tick.
     asked: bool,
@@ -65,7 +66,7 @@ impl ContentFiles {
             return None;
         };
         let mut untold = None;
-        match Content::load_telling(&folder, Some(content())) {
+        match Content::load_packs(&folder, Some(content())) {
             Ok((new, new_names, replaced)) => {
                 tell_new_names(&new_names);
                 tell_replaced(&replaced);
@@ -222,7 +223,7 @@ pub fn reload_content_system(
         return;
     }
     let mut told = Vec::new();
-    match Content::load_telling(&files.folder, Some(content())) {
+    match Content::load_packs(&files.folder, Some(content())) {
         Ok((new, new_names, replaced)) => {
             tell_new_names(&new_names);
             tell_replaced(&replaced);

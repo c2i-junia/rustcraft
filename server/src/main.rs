@@ -62,14 +62,15 @@ struct Args {
     #[arg(short, long)]
     game_folder_path: Option<String>,
 
-    /// The data folder, whose `content/rustcraft/*.ron` define the properties of the blocks
-    /// and items, read again once saved
+    /// The data folder, whose `content/rustcraft/*.ron`, then `content/<pack>/*.ron`, define the
+    /// properties of the blocks and items, read again once saved
     #[arg(long)]
     assets_folder_path: Option<String>,
 
     /// Reads the content files, prints what is wrong in them (the file, the key and the reason)
     /// or what may be a typo in them, and exits: no world, no network. 0 when they are valid.
-    /// Takes the folder of the `*.ron` files; by default, the one the server reads
+    /// Takes the folder of the `*.ron` files, checked alone; by default, those the server reads:
+    /// the base game's and those of every pack beside it
     #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = "")]
     check_content: Option<String>,
 
@@ -203,21 +204,22 @@ impl Args {
     }
 }
 
-/// Reads the content files of `folder` (by default those of the assets) for `--check-content`:
-/// the lines to print on success, or the error to print.
+/// Reads the content files of `folder` (by default those of the assets and of their packs) for
+/// `--check-content`: the lines to print on success, or the error to print.
 fn check_content(
     folder: &str,
     assets: Option<String>,
     verbose: bool,
 ) -> Result<Vec<String>, String> {
-    let folder = if folder.is_empty() {
+    let checked = if folder.is_empty() {
         let paths = get_game_folder_paths(None, assets);
         let folder = shared::content::folder(&paths.assets_folder_path);
-        shared::content::files_folder(&folder).unwrap_or(folder)
+        let folder = shared::content::files_folder(&folder).unwrap_or(folder);
+        shared::content::check_packs(&folder, verbose)
     } else {
-        folder.into()
+        shared::content::check(std::path::Path::new(folder), verbose)
     };
-    shared::content::check(&folder, verbose).map_err(|err| err.to_string())
+    checked.map_err(|err| err.to_string())
 }
 
 fn main() -> ExitCode {

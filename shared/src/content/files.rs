@@ -147,16 +147,35 @@ impl Content {
         folder: &Path,
         previous: Option<&Content>,
     ) -> Result<(Content, Vec<NewName>, Vec<Replaced>), ContentError> {
+        Self::load_files(folder, ron_files(folder)?, previous)
+    }
+
+    /// `load_telling` over the files of `base`, then over those of each pack beside it
+    /// (`pack_folders`), in the order of their names: the content of the base game and of every
+    /// pack of `content/`. Names are shared by all: a block or an item is defined in one file of
+    /// one folder only. An error that no file is at fault for names `base`.
+    pub fn load_packs(
+        base: &Path,
+        previous: Option<&Content>,
+    ) -> Result<(Content, Vec<NewName>, Vec<Replaced>), ContentError> {
+        let mut paths = ron_files(base)?;
+        for (_, folder) in super::pack_folders(base) {
+            paths.extend(ron_files(&folder)?);
+        }
+        Self::load_files(base, paths, previous)
+    }
+
+    /// `load_telling` over the files `paths`, read in this order, the errors that no file is
+    /// at fault for named after `folder`.
+    fn load_files(
+        folder: &Path,
+        paths: Vec<PathBuf>,
+        previous: Option<&Content>,
+    ) -> Result<(Content, Vec<NewName>, Vec<Replaced>), ContentError> {
         let in_folder = |reason: String| ContentError {
             file: folder.to_path_buf(),
             reason,
         };
-        let mut paths = std::fs::read_dir(folder)
-            .map_err(|err| in_folder(err.to_string()))?
-            .filter_map(|entry| Some(entry.ok()?.path()))
-            .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
-            .collect::<Vec<_>>();
-        paths.sort();
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
             let fail = |reason: String| ContentError {
@@ -346,6 +365,20 @@ impl Content {
                 && a.hitbox == b.hitbox
         })
     }
+}
+
+/// The `*.ron` files of `folder`, in the order of their names.
+fn ron_files(folder: &Path) -> Result<Vec<PathBuf>, ContentError> {
+    let mut paths = std::fs::read_dir(folder)
+        .map_err(|err| ContentError {
+            file: folder.to_path_buf(),
+            reason: err.to_string(),
+        })?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
+        .collect::<Vec<_>>();
+    paths.sort();
+    Ok(paths)
 }
 
 /// The name of a block of the engine in the files: `oak_log` for `BlockId::OakLog`.
@@ -1625,6 +1658,84 @@ pub(super) mod tests {
         let folder = edited_game_folder(&[]);
         std::fs::write(folder.path().join("extra.ron"), text).unwrap();
         folder
+    }
+
+    /// A `content/` folder holding a copy of the game's files in `rustcraft/` and each
+    /// `(pack, file, text)` of `packs`, with the path of `rustcraft/`.
+    fn content_with_packs(packs: &[(&str, &str, &str)]) -> (tempfile::TempDir, PathBuf) {
+        let game = edited_game_folder(&[]);
+        let content = tempfile::tempdir().unwrap();
+        let base = content.path().join("rustcraft");
+        std::fs::create_dir(&base).unwrap();
+        for entry in std::fs::read_dir(game.path()).unwrap() {
+            let path = entry.unwrap().path();
+            std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();
+        }
+        for (pack, file, text) in packs {
+            let folder = content.path().join(pack);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(file), text).unwrap();
+        }
+        (content, base)
+    }
+
+    #[test]
+    fn a_pack_beside_the_base_adds_its_blocks_after_the_base() {
+        let zeta = r#"(blocks: {"zeta_rock": (like: "stone")})"#;
+        let (_content, base) = content_with_packs(&[("zeta", "z.ron", zeta)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        let rock = content
+            .block_named("zeta_rock")
+            .expect("the block of the pack");
+        let game = Content::load(&game_folder()).unwrap();
+        assert_eq!(
+            rock.index(),
+            game.blocks.len(),
+            "numbered after every base block"
+        );
+        assert_eq!(
+            content.block(rock).break_time,
+            game.block(BlockId::Stone).break_time
+        );
+        // the base alone knows nothing of the pack
+        let (alone, ..) = Content::load_telling(&base, None).unwrap();
+        assert_eq!(alone.block_named("zeta_rock"), None);
+    }
+
+    #[test]
+    fn a_block_two_packs_define_is_an_error_naming_both_files() {
+        let (_content, base) = content_with_packs(&[
+            ("alpha", "a.ron", r#"(blocks: {"twin_rock": ()})"#),
+            ("zeta", "z.ron", r#"(blocks: {"twin_rock": ()})"#),
+        ]);
+        let error = Content::load_packs(&base, None).unwrap_err().to_string();
+        assert!(error.contains("alpha/a.ron"), "{error}");
+        assert!(error.contains("zeta/z.ron"), "{error}");
+        assert!(error.contains("twin_rock"), "{error}");
+    }
+
+    #[test]
+    fn an_error_in_a_pack_names_its_file() {
+        let zeta = r#"(blocks: {"zeta_rock": (light: 99)})"#;
+        let (_content, base) = content_with_packs(&[("zeta", "z.ron", zeta)]);
+        let error = Content::load_packs(&base, None).unwrap_err();
+        assert!(error.file.ends_with("zeta/z.ron"), "{error}");
+        assert!(error.reason.contains("zeta_rock"), "{error}");
+    }
+
+    #[test]
+    fn the_packs_are_the_folders_beside_the_base_in_the_order_of_their_names() {
+        let (content, base) =
+            content_with_packs(&[("zeta", "z.ron", "()"), ("alpha", "a.ron", "()")]);
+        std::fs::write(content.path().join("stray.ron"), "()").unwrap();
+        let packs = crate::content::pack_folders(&base);
+        assert_eq!(
+            packs,
+            [
+                ("alpha".to_string(), content.path().join("alpha")),
+                ("zeta".to_string(), content.path().join("zeta")),
+            ]
+        );
     }
 
     #[test]

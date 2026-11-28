@@ -17,9 +17,12 @@ files. The one fenced `ron schema-only` (a mob, which a file cannot add) is pars
 
 ## Where the files are
 
-Every `*.ron` of `data/content/rustcraft/` is read, in the order of its name, and the names are
-what matters, not the file: a block or an item is defined in one file only (two files that
-define it are an error naming both). A new file, `amber.ron`, is enough for a new feature.
+Every `*.ron` of `data/content/rustcraft/` is read, in the order of its name, then those of each
+other folder of `data/content/`, a pack (`data/content/<pack>/`), folders in the order of their
+names. The names are what matters, not the file nor the folder: they are shared by the game and
+every pack (a pack prefixes its own, `abyss_seal`), and a block or an item is defined in one file
+only (two files that define it are an error naming both). A new file, `amber.ron`, is enough for
+a new feature.
 Each file is one `( ... )` with any of these keys, all optional: `blocks`, `items`, `tags`,
 `recipes`, `smelting`, `fuel`, `families`, `mobs`. `//` comments are fine. The names are
 snake_case, as the commands name them (`oak_log`); the texture of a block or an item is named
@@ -272,7 +275,8 @@ position of a syntax error.
 
 DIR is the folder of the `*.ron` files, which must hold the complete base set (every block and
 item of the engine, every mob): a partial folder fails the engine check, and the error is
-named after the folder, not a file. No DIR means the folder the server reads.
+named after the folder, not a file. DIR is checked alone, without the packs. No DIR means the
+files the server reads: those of the base game, then those of every pack beside it.
 
 Speed: the check itself takes about 0.5 s, but `just check-content` is `cargo run -p server`,
 so it first rebuilds the server when `shared/` or `server/` changed, or `data/lang/*.ron` or
