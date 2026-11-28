@@ -2,16 +2,20 @@
 //! and its hooks: a right click on `probe_seal` with a stone held takes the stone and removes
 //! the seal and the seals joined to it; a random tick turns a torch into `probe_block`; a timer
 //! counts every 20 ticks; `/locate probe` answers (123, 64, -45); `/probe spawn` makes a
-//! `probe_moth` appear where the caller stands. The hooks of the blocks are
-//! registered only when the content has the pack's blocks, which a test may leave out.
+//! `probe_moth` appear where the caller stands, and its `think` sends each moth to the top of the
+//! nearest `probe_block`, counting its calls (`/probe thinks`). The hooks of the blocks and of
+//! the moth are registered only when the content has them, which a test may leave out.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
 
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
-                     <dx1> <dy1> <dz1> <block>... | where | show | spawn | ticks | timer | loop | \
-                     panic | panic-on-save | alloc <MiB> | register";
+                     <dx1> <dy1> <dz1> <block>... | where | show | spawn | thinks | quiet | ticks | \
+                     timer | loop | panic | panic-on-save | alloc <MiB> | register";
+
+/// How far from a moth `think` looks for a `probe_block`, in blocks.
+const MOTH_SIGHT: u32 = 16;
 
 /// Where `/locate probe` finds the place `probe`.
 const PROBE_PLACE: BlockPos = BlockPos {
@@ -37,6 +41,13 @@ pub struct Probe<const VERSION: u32> {
     /// The calls of `tick`, which `/probe timer` answers.
     #[serde(skip)]
     timer: u32,
+    /// The calls of `think`, which `/probe thinks` answers.
+    #[serde(skip)]
+    thinks: u32,
+    /// Set by `/probe quiet`: `think` tells each moth to keep what it does, looking for nothing,
+    /// so that a test measures the call alone.
+    #[serde(skip)]
+    quiet: bool,
 }
 
 impl<const VERSION: u32> Gameplay for Probe<VERSION> {
@@ -47,6 +58,9 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         }
         if names::block("probe_block").is_some() {
             reg.on_random_tick(block("torch"));
+        }
+        if let Some(moth) = names::mob("probe_moth") {
+            reg.think(moth);
         }
         reg.every(20);
         reg.locate_place("probe");
@@ -73,6 +87,28 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         self.timer += 1;
     }
 
+    fn think(&mut self, _kind: MobKind, mobs: &[MobView]) -> Vec<(MobId, Intent)> {
+        self.thinks += 1;
+        if self.quiet {
+            return mobs.iter().map(|moth| (moth.id, Intent::Keep)).collect();
+        }
+        let probe_block = [block("probe_block")];
+        mobs.iter()
+            .map(|moth| {
+                let intent = match world::find_nearest(moth.position, MOTH_SIGHT, &probe_block) {
+                    // its centre half a block above the top of it
+                    Some(at) => Intent::FlyTo(Vec3 {
+                        x: at.x as f32 + 0.5,
+                        y: at.y as f32 + 1.5,
+                        z: at.z as f32 + 0.5,
+                    }),
+                    None => Intent::Stand,
+                };
+                (moth.id, intent)
+            })
+            .collect()
+    }
+
     fn locate(&mut self, place: &str, _from: BlockPos) -> Option<BlockPos> {
         (place == "probe").then_some(PROBE_PLACE)
     }
@@ -91,7 +127,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     y: number(y)?,
                     z: number(z)?,
                 };
-                if world::set_block(pos, block(name)) {
+                if world::set_block(pos, block_named(name)) {
                     Ok("ok".to_owned())
                 } else {
                     Err("not loaded".to_owned())
@@ -103,7 +139,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 let at = block_of(player)?;
                 for words in boxes.chunks(7) {
                     let offset = |i: usize| number::<i32>(words[i]);
-                    let id = block(words[6]);
+                    let id = block_named(words[6]);
                     for x in offset(0)?..=offset(3)? {
                         for y in offset(1)?..=offset(4)? {
                             for z in offset(2)?..=offset(5)? {
@@ -133,6 +169,12 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     ..at
                 };
                 mobs::spawn(mob("probe_moth"), feet).ok_or("not spawned")?;
+                Ok("ok".to_owned())
+            }
+            // The calls of `think`, and the server's tick
+            ["thinks"] => Ok(format!("{} {}", self.thinks, world::now())),
+            ["quiet"] => {
+                self.quiet = true;
                 Ok("ok".to_owned())
             }
             ["ticks"] => Ok(format!("{} {}", self.random_calls, self.random_ticks)),
@@ -173,6 +215,15 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         if let Some(saved) = state::from_bytes(bytes) {
             *self = saved;
         }
+    }
+}
+
+/// The block named `name`, `air` included.
+fn block_named(name: &str) -> BlockId {
+    if name == "air" {
+        AIR
+    } else {
+        block(name)
     }
 }
 

@@ -197,7 +197,7 @@ fn ground_below(chunks: &ChunkMap, mob: &ServerMob) -> Option<f32> {
 
 /// One step of a floating `mob` toward `target` at `speed`: straight, else only up or down,
 /// else only horizontally, each step taken only if `may_move_to` lets it.
-fn fly_to(mob: &mut ServerMob, chunks: &ChunkMap, target: Vec3, speed: f32, delta: f32) {
+pub(super) fn fly_to(mob: &mut ServerMob, chunks: &ChunkMap, target: Vec3, speed: f32, delta: f32) {
     let step = (target - mob.position).clamp_length_max(speed * delta);
     for step in [step, Vec3::Y * step.y, step.with_y(0.0)] {
         let moved = mob.position + step;
@@ -388,7 +388,7 @@ fn half_box(player: &Player) -> Vec3 {
 }
 
 /// How far the centre of `mob` is from the box of `player`.
-fn distance(mob: &ServerMob, player: &Player) -> f32 {
+pub(super) fn distance(mob: &ServerMob, player: &Player) -> f32 {
     distance_to_box(mob.position, player.position, half_box(player))
 }
 
@@ -431,7 +431,7 @@ fn prey(
 }
 
 /// Turns `mob` toward `target`, on the horizontal plane.
-fn face(mob: &mut ServerMob, target: Vec3) {
+pub(super) fn face(mob: &mut ServerMob, target: Vec3) {
     let towards = (target - mob.position).with_y(0.0);
     if towards.length_squared() > 1e-6 {
         mob.rotation = Quat::from_rotation_y(atan2(towards.x, towards.z));
@@ -482,7 +482,7 @@ pub fn inflicted_effect(kind: MobKind) -> Option<(EffectKind, u8, u32)> {
 
 /// Strikes `player` if it is in reach and the cooldown of `mob` is over, and shows it for
 /// `ATTACK_SHOW_TICKS`. Returns whether `mob` is busy striking: it then stands.
-fn strike_in_reach(mob: &mut ServerMob, player: &mut Player, strike: &Strike) -> bool {
+pub(super) fn strike_in_reach(mob: &mut ServerMob, player: &mut Player, strike: &Strike) -> bool {
     if distance(mob, player) <= strike.reach && mob.attack_wait == 0 {
         let away = player.position - mob.position;
         strike_player(mob, player, strike, away);
@@ -499,7 +499,7 @@ fn strike_in_reach(mob: &mut ServerMob, player: &mut Player, strike: &Strike) ->
 }
 
 /// Stops `mob` where it stands, which a strike or a wind-up does.
-fn stand(mob: &mut ServerMob) {
+pub(super) fn stand(mob: &mut ServerMob) {
     mob.velocity.x = 0.0;
     mob.velocity.z = 0.0;
 }

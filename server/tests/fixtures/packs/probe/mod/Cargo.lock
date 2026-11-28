@@ -56,6 +56,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gameplay_bad_think"
+version = "0.0.0"
+dependencies = [
+ "rustcraft-modapi",
+]
+
+[[package]]
 name = "gameplay_bad_use"
 version = "0.0.0"
 dependencies = [

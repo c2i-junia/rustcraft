@@ -56,7 +56,7 @@ interface terrain {
 /// What the mod handles; callable during `init` only. A registration that names nothing the
 /// content has fails the load of the mod.
 interface registry {
-  use types.{block-id};
+  use types.{block-id, mob-kind};
 
   /// Asks for `/name` to be sent to the mod's `command`; operators only. `usage` is shown to
   /// whoever writes it wrong.
@@ -71,6 +71,8 @@ interface registry {
   locate-place: func(name: string);
   /// Asks for the mod's `tick` to be called every `ticks` ticks, at least 1.
   every: func(ticks: u32);
+  /// Asks for the mobs of `kind`, a kind of the pack, to be sent to the mod's `think`.
+  think: func(kind: mob-kind);
 }
 
 /// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
@@ -150,7 +152,7 @@ interface client {
 }
 
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
-/// and a state kept across reloads.
+/// what the mobs of its kinds do, and a state kept across reloads.
 world gameplay {
   import log;
   import content;
@@ -161,12 +163,18 @@ world gameplay {
   import mobs;
   import client;
 
-  use types.{block-pos, block-id, item-id, player-id};
+  use types.{block-pos, block-id, item-id, player-id, mob-id, mob-kind, vec3};
 
   /// A right click of `player` on `block`, at `pos`, holding `held`.
   record use-event { pos: block-pos, block: block-id, player: player-id, held: option<item-id> }
   /// A random tick of `block`, at `pos`.
   record tick-event { pos: block-pos, block: block-id }
+  /// A mob as `think` sees it: its `position` is the centre of its body, `health` the points it
+  /// has left.
+  record mob-view { id: mob-id, position: vec3, health: u32, on-ground: bool }
+  /// What a mob is to do from now on, until it is told something else: `keep` leaves what it
+  /// does. The points of `walk-to` and `fly-to` are where the centre of its body goes.
+  variant intent { keep, stand, wander, walk-to(vec3), fly-to(vec3), attack(player-id) }
 
   /// Called once, first: the mod registers what it handles.
   export init: func();
@@ -177,6 +185,10 @@ world gameplay {
   export random-ticks: func(events: list<tick-event>);
   /// Called every `every` ticks, with the server's tick.
   export tick: func(now: u64);
+  /// Called every 4 ticks for each kind the mod registered with `think`, with the mobs of the
+  /// kind whose ground is loaded, when there are any: what each of them is to do. A mob left
+  /// out keeps what it does; an id of no mob of the kind is ignored.
+  export think: func(kind: mob-kind, mobs: list<mob-view>) -> list<tuple<mob-id, intent>>;
   /// Called for `/locate place`, a place the mod registered, from the block of the player who
   /// asked: the place nearest to them, or none.
   export locate: func(place: string, %from: block-pos) -> option<block-pos>;

@@ -288,12 +288,16 @@ fn build_mob(
     {
         return Err(format!("{field} {value}: a number of 0 or more"));
     }
-    // the AI of a hostile reads its hunt and its strike, and that of an animal neither
+    // the AI of a hostile reads its hunt and its strike, and that of an animal neither; a kind
+    // of a pack strikes with its strike, if it has one, when its mod tells it to attack
     let hostile = kind.is_hostile();
     for (field, present) in [
         ("hunt", def.hunt.is_some()),
         ("strike", def.strike.is_some()),
     ] {
+        if field == "strike" && kind.is_scripted() {
+            continue;
+        }
         if present != hostile {
             return Err(if hostile {
                 format!("{field}: a hostile kind has one")
@@ -596,6 +600,34 @@ mod tests {
         let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &walker)]);
         let (content, ..) = Content::load_packs(&base, None).unwrap();
         assert!(!content.mob(MobKind::Pack(0)).flies);
+    }
+
+    #[test]
+    fn a_pack_kind_may_strike_but_not_hunt() {
+        let striking = moth("probe_moth", "Flyer").replace(
+            "walk_speed: 1.6,",
+            "walk_speed: 1.6, strike: (damage: 2, reach: 1.0, cooldown: 20, knock_back: 0.0),",
+        );
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &striking)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        let kind = content.mob_named("probe_moth").unwrap();
+        assert_eq!(
+            content.mob(kind).strike.map(|strike| strike.damage),
+            Some(2)
+        );
+        assert!(!kind.is_hostile());
+
+        let hunting = moth("probe_moth", "Flyer").replace(
+            "walk_speed: 1.6,",
+            "walk_speed: 1.6, hunt: (sight: 16.0, forget: 24.0, speed: 2.0),",
+        );
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &hunting)]);
+        let err = Content::load_packs(&base, None).unwrap_err();
+        assert!(
+            err.reason
+                .contains("mob \"probe_moth\": hunt: only a hostile kind has one"),
+            "{err}"
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@ use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 use shared::commands::COMMANDS;
 use shared::content::{content, Behaviour};
-use shared::world::{BlockId as Block, TerrainNoises};
+use shared::world::{BlockId as Block, MobKind as Kind, TerrainNoises};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
@@ -80,7 +80,11 @@ pub(crate) enum Outgoing {
     /// A line in the chat of a player.
     Tell { player: PlayerId, text: String },
     /// A sound of the assets, for the players within `SOUND_RADIUS` blocks of `at`.
-    Sound { name: String, at: Vec3, volume: f32 },
+    Sound {
+        name: String,
+        at: bevy::math::Vec3,
+        volume: f32,
+    },
     /// A title on the screen of a player, and a line under it.
     Title {
         player: PlayerId,
@@ -101,6 +105,8 @@ pub(super) struct Registrations {
     pub(super) places: Vec<String>,
     /// The ticks between two calls of `tick`, the last `every` asked.
     pub(super) every: Option<u32>,
+    /// The kinds of mobs of `think`.
+    pub(super) thinks: Vec<u16>,
 }
 
 /// The ground of the world the mods read (`terrain`): the generator's, once the server made it
@@ -270,6 +276,9 @@ pub(crate) struct Pack {
     pub(super) places: Vec<String>,
     /// The ticks between two calls of its `tick`, if it asked for them.
     pub(super) every: Option<u32>,
+    /// The kinds of mobs whose mobs its `think` is given, kinds of packs, in the order it
+    /// registered them.
+    pub(super) thinks: Vec<Kind>,
     /// Set by a trap or an overrun: its hooks are skipped.
     pub(super) disabled: bool,
     /// A hash of the `gameplay.wasm` it was made from, which a reload compares.
@@ -370,6 +379,13 @@ impl Pack {
                 places.push(place);
             }
         }
+        let mut thinks = Vec::new();
+        for number in registered.thinks {
+            let kind = mob_named_by_think(number)?;
+            if !thinks.contains(&kind) {
+                thinks.push(kind);
+            }
+        }
         if registered.every == Some(0) {
             return Err("every 0 ticks: it must be at least 1".to_string());
         }
@@ -382,6 +398,7 @@ impl Pack {
             random_ticks,
             places,
             every: registered.every,
+            thinks,
             disabled: false,
             source,
             tick_ms: limits.tick_ms,
@@ -569,6 +586,22 @@ fn block_named_by(what: &str, number: u16) -> Result<(Block, String), String> {
     }
 }
 
+/// The kind of mobs of the number `number`, which `think` gave: why not, when the content has
+/// no such kind or when it is not a kind of a pack.
+fn mob_named_by_think(number: u16) -> Result<Kind, String> {
+    let content = content();
+    let Some(kind) = content.mob_kind(usize::from(number)) else {
+        return Err(format!(
+            "think names mob {number}, which the content does not have"
+        ));
+    };
+    if !kind.is_scripted() {
+        let name = &content.mob_names[kind.index()];
+        return Err(format!("think names {name}, which is not a kind of a pack"));
+    }
+    Ok(kind)
+}
+
 /// A hash of the bytes of a `gameplay.wasm`, to tell whether it changed.
 pub(super) fn source_hash(bytes: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -614,6 +647,14 @@ mod tests {
     fn the_uses_of_a_block_that_is_not_scripted_cannot_be_registered() {
         let err = load("gameplay_bad_use.wasm").err().expect("the load fails");
         assert_eq!(err, "on-use names stone, which is not behaviour: Scripted");
+    }
+
+    #[test]
+    fn the_mobs_of_a_kind_of_the_game_cannot_be_thought_for() {
+        let err = load("gameplay_bad_think.wasm")
+            .err()
+            .expect("the load fails");
+        assert_eq!(err, "think names fox, which is not a kind of a pack");
     }
 
     #[test]

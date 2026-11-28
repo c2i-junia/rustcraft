@@ -681,8 +681,9 @@ never moves a player, so the prediction of the clients is left alone.
 
 ### The systems of a tick, in order
 
-Before **Receive**: `villager_day_system` (night sends the villagers home), `mob_behavior_system` (the animals wander, flee, follow their owner and
-breed, the hostiles hunt and strike, `push_mobs`), `cinder_system` (the embers fly), `arrow_system` (the arrows fly), `fishing_system` (the floats of the rods), `hostile_spawning_system`,
+Before **Receive**: `mods::think_system` (every 4 ticks the mods tell the mobs of their kinds what
+to do), `villager_day_system` (night sends the villagers home), `mob_behavior_system` (the animals wander, flee, follow their owner and
+breed, the hostiles hunt and strike, the mobs of the packs do what their mod told them, `push_mobs`), `cinder_system` (the embers fly), `arrow_system` (the arrows fly), `fishing_system` (the floats of the rods), `hostile_spawning_system`,
 `wildlife_system` (the herds coming back), `dungeon_guards_system`, and
 `dropped_items_physics_system`. In **Simulate**, chained: `tick_damage_timers_system` (the
 invulnerability and the memory of the last mob hit count down), `handle_player_inputs_system`

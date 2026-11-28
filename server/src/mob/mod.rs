@@ -13,6 +13,7 @@ pub mod leash;
 pub mod pack;
 pub mod path;
 pub mod riding;
+pub mod scripted;
 pub mod spawning;
 mod swim;
 pub mod villager;

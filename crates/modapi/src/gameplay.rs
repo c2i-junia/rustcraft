@@ -2,7 +2,10 @@
 
 use std::{cell::RefCell, panic, thread::LocalKey};
 
-use crate::{api::registry, BlockId, BlockPos, PlayerId, TickEvent, UseEvent};
+use crate::{
+    api::registry, BlockId, BlockPos, Intent, MobId, MobKind, MobView, PlayerId, TickEvent,
+    UseEvent,
+};
 
 /// The behaviour of a pack. Every hook but [`init`](Gameplay::init) does nothing by default.
 pub trait Gameplay: Sized + 'static {
@@ -31,6 +34,15 @@ pub trait Gameplay: Sized + 'static {
     /// tick.
     fn tick(&mut self, now: u64) {
         let _ = now;
+    }
+
+    /// What each of `mobs`, the mobs of `kind` whose ground is loaded, is to do, for a kind that
+    /// `init` registered with [`Registry::think`]: called every 4 ticks, when there are any. A
+    /// mob left out keeps what it does. What a mob remembers lives in the mod, keyed by its id,
+    /// and so in its state.
+    fn think(&mut self, kind: MobKind, mobs: &[MobView]) -> Vec<(MobId, Intent)> {
+        let _ = (kind, mobs);
+        Vec::new()
     }
 
     /// The place `place`, which `init` registered with [`Registry::locate_place`], nearest to
@@ -84,6 +96,11 @@ impl Registry {
     pub fn every(&mut self, ticks: u32) {
         registry::every(ticks);
     }
+
+    /// Asks for the mobs of `kind`, a kind of the pack, to be sent to [`Gameplay::think`].
+    pub fn think(&mut self, kind: MobKind) {
+        registry::think(kind);
+    }
 }
 
 /// The value of the mod of a [`gameplay!`](crate::gameplay!), set by `init`.
@@ -130,6 +147,15 @@ pub fn random_ticks<M: Gameplay>(slot: &'static Slot<M>, events: Vec<TickEvent>)
 /// The export `tick`.
 pub fn tick<M: Gameplay>(slot: &'static Slot<M>, now: u64) {
     with(slot, |value| value.tick(now));
+}
+
+/// The export `think`.
+pub fn think<M: Gameplay>(
+    slot: &'static Slot<M>,
+    kind: MobKind,
+    mobs: Vec<MobView>,
+) -> Vec<(MobId, Intent)> {
+    with(slot, |value| value.think(kind, &mobs))
 }
 
 /// The export `locate`.
@@ -187,6 +213,13 @@ macro_rules! gameplay {
 
                 fn tick(now: u64) {
                     $crate::__private::tick(&MOD, now);
+                }
+
+                fn think(
+                    kind: $crate::MobKind,
+                    mobs: ::std::vec::Vec<$crate::MobView>,
+                ) -> ::std::vec::Vec<($crate::MobId, $crate::Intent)> {
+                    $crate::__private::think(&MOD, kind, mobs)
                 }
 
                 fn locate(

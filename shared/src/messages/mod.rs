@@ -305,6 +305,7 @@ mod tests {
                 leash: None,
                 prey: None,
                 potion: None,
+                intent: Default::default(),
             },
         };
         let update = PlayerUpdateEvent {

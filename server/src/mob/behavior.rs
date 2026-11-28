@@ -363,8 +363,8 @@ fn pass_through_portal(mob: &mut ServerMob, chunks: &ChunkMap, from: Vec3) -> bo
 }
 
 /// What the mob's action asks of it this step: a hostile hunts (`hostile::act`), and returns
-/// what it threw; a villager goes about its day (`villager::act`); a scripted kind does nothing
-/// yet.
+/// what it threw; a villager goes about its day (`villager::act`); a mob of a pack kind does
+/// what its mod told it (`scripted::act`).
 fn act(
     (id, mob): (MobId, &mut ServerMob),
     chunks: &ChunkMap,
@@ -375,6 +375,7 @@ fn act(
     (pathing, pack): (&mut Pathing, &mut super::companions::Pack),
 ) -> Option<ServerMob> {
     if mob.kind.is_scripted() {
+        super::scripted::act(mob, chunks, players, delta, rng, pathing);
         return None;
     }
     if mob.kind.is_hostile() {

@@ -275,9 +275,11 @@ and `when` (`Always`, `NotSheared`, `Saddled` or `Otherwise`, default `Always`).
 an item with `spawned_mob: Fox`.
 
 A name no engine kind has defines a kind of a pack (`MobKind::Pack`), numbered after the
-engine's kinds, as a block of a pack is. It is always scripted: its pack's mod moves it, and
-the engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it a hunt or a
-strike. It has health, takes blows, drops its `drops` and is saved with the world, which lists
+engine's kinds, as a block of a pack is. It is always scripted: its pack's mod tells it what
+to do five times a second (stand, wander, walk or fly to a point, attack a player), and the
+engine moves it; the engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it
+a hunt. It may have a `strike`, which it strikes with when its mod tells it to attack. It has
+health, takes blows, drops its `drops` and is saved with the world, which lists
 the names of the pack kinds; a mob whose kind no pack defines any more is left out of a load.
 Only a pack kind takes a `body` (`Walker`, the default, or `Flyer`, which has no gravity) and a
 `name` to show, by language (its name in the files otherwise). A spawn egg cannot name it, nor

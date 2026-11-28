@@ -557,6 +557,24 @@ pub enum MobTarget {
     Player(PlayerId),
 }
 
+/// What the mod of its pack last told a mob of a pack kind to do (`server::mob::scripted`),
+/// which the engine carries out every tick until the mod tells it something else.
+/// Append only: the variants are sent by index (see `ENCODING_WARNING`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum MobIntent {
+    /// Stays where it is.
+    #[default]
+    Stand,
+    /// Rests and walks to spots nearby, as an animal does.
+    Wander,
+    /// Walks to the point, its centre there, finding its way round what is in it.
+    WalkTo(Vec3),
+    /// Flies to the point, its centre there, in a straight line that the blocks stop.
+    FlyTo(Vec3),
+    /// Goes at the player and strikes them in reach, with the `strike` of its kind.
+    Attack(PlayerId),
+}
+
 /// Append only: the variants are sent by index (see `ENCODING_WARNING`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum MobAction {
@@ -715,6 +733,9 @@ pub struct ServerMob {
     /// The splash potion a `MobKind::ThrownPotion` is, which the clients colour its burst by.
     #[serde(default)]
     pub potion: Option<ItemId>,
+    /// What the mod of its pack last told a mob of a pack kind to do; `Stand` for the others.
+    #[serde(default)]
+    pub intent: MobIntent,
 }
 
 impl ServerMob {
@@ -761,6 +782,7 @@ impl ServerMob {
             leash: None,
             prey: None,
             potion: None,
+            intent: MobIntent::Stand,
         }
     }
 

@@ -23,7 +23,7 @@
 mod gameplay;
 pub mod state;
 
-pub use bindings::{TickEvent, UseEvent};
+pub use bindings::{Intent, MobView, TickEvent, UseEvent};
 pub use gameplay::{Gameplay, Registry};
 pub use types::{BlockId, BlockPos, ItemId, MobId, MobKind, PlayerId, Region, Vec3};
 
@@ -47,7 +47,7 @@ pub mod bindings {
 pub mod __private {
     pub use crate::bindings::Guest;
     pub use crate::gameplay::{
-        command, init, load_state, locate, random_ticks, save_state, tick, use_block,
+        command, init, load_state, locate, random_ticks, save_state, think, tick, use_block,
     };
 }
 
@@ -128,8 +128,9 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        client, log, mobs, players, state, terrain, world, BlockId, BlockPos, Gameplay, ItemId,
-        MobId, MobKind, PlayerId, Region, Registry, TickEvent, UseEvent, Vec3, AIR,
+        client, log, mobs, players, state, terrain, world, BlockId, BlockPos, Gameplay, Intent,
+        ItemId, MobId, MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent, Vec3,
+        AIR,
     };
     pub use serde::{Deserialize, Serialize};
 }

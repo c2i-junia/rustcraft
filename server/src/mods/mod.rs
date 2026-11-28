@@ -7,8 +7,9 @@
 //! with its state, which is also kept with the world (`reload`).
 //!
 //! What a mod registered in its `init` is handed to it: the right clicks on its `Scripted`
-//! blocks (`use_system`), the random ticks of its blocks and its timer (`tick_system`), its
-//! commands and its places of `/locate` (`network::handlers`).
+//! blocks (`use_system`), the random ticks of its blocks and its timer (`tick_system`), the
+//! mobs of its kinds, which it tells what to do (`think_system`, carried out by
+//! `mob::scripted`), its commands and its places of `/locate` (`network::handlers`).
 
 mod host;
 mod reload;
@@ -16,6 +17,7 @@ mod runtime;
 #[doc(hidden)]
 pub mod testing;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -24,7 +26,8 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::messages::{PlayerId, ServerToClientMessage};
 use shared::players::blocks::UsedBlock;
-use shared::world::BlockId;
+use shared::players::movement::is_terrain_loaded;
+use shared::world::{BlockId, MobIntent, MobKind};
 use shared::GameServerConfig;
 
 use crate::content::{operators, server_chat};
@@ -40,10 +43,13 @@ pub use host::{
     FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS, FLOOD_REMOVE_CELLS, SOUND_RADIUS,
 };
 pub use reload::{check, reload_mods_system, STATES_DIR};
-use runtime::rustcraft::modapi::types::BlockPos;
+use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
 pub use runtime::ModLimits;
+use runtime::{Intent, MobView, TickEvent, UseEvent};
 use runtime::{Outgoing, Pack, Runtime};
-use runtime::{TickEvent, UseEvent};
+
+/// The ticks between two calls of `think` (5 a second): on the ticks it divides.
+pub const THINK_INTERVAL: u64 = 4;
 
 /// A line about the mods, for the chat of the operators alone or of every player.
 #[derive(Clone, Debug, PartialEq)]
@@ -255,6 +261,78 @@ impl Mods {
         }
     }
 
+    /// On the ticks `THINK_INTERVAL` divides, hands each pack that runs the mobs of each kind it
+    /// registered with `think` whose ground is loaded, in one call per kind when there are any,
+    /// and stores what it tells each of them to do in `ServerMob::intent`. An id of the answer
+    /// that is of no mob of the kind is ignored. A mob of a pack kind no pack that runs
+    /// thinks for, its pack disabled or absent, stands.
+    pub fn think(&mut self, now: u64, world_map: &mut ServerWorldMap) {
+        if !now.is_multiple_of(THINK_INTERVAL) {
+            return;
+        }
+        // the pack that thinks for each kind: the first by name that registered it
+        let mut thinker: HashMap<MobKind, usize> = HashMap::new();
+        for (index, pack) in self.packs.iter().enumerate() {
+            if !pack.disabled {
+                for &kind in &pack.thinks {
+                    thinker.entry(kind).or_insert(index);
+                }
+            }
+        }
+        let mut views: HashMap<MobKind, Vec<MobView>> = HashMap::new();
+        let ServerWorldMap { mobs, chunks, .. } = world_map;
+        for (&id, mob) in mobs.iter_mut() {
+            if !mob.kind.is_scripted() {
+                continue;
+            }
+            if !thinker.contains_key(&mob.kind) {
+                mob.intent = MobIntent::Stand;
+                continue;
+            }
+            if !mob.position.is_finite() || !is_terrain_loaded(mob.position, chunks) {
+                continue;
+            }
+            views.entry(mob.kind).or_default().push(MobView {
+                id: wit_mob_id(id),
+                position: wit::Vec3 {
+                    x: mob.position.x,
+                    y: mob.position.y,
+                    z: mob.position.z,
+                },
+                health: mob.max_health().saturating_sub(mob.damage),
+                on_ground: mob.on_ground,
+            });
+        }
+        for (index, pack) in self.packs.iter_mut().enumerate() {
+            // a few kinds, copied so that the pack can be called
+            for kind in pack.thinks.clone() {
+                if thinker.get(&kind) != Some(&index) {
+                    continue;
+                }
+                let Some(views) = views.get(&kind) else {
+                    continue;
+                };
+                let number = kind.index() as u16;
+                let Some(answer) = pack.call(world_map, |gameplay, store| {
+                    gameplay.call_think(store, number, views)
+                }) else {
+                    break;
+                };
+                for (id, intent) in answer {
+                    let Some(mob) = world_map.mobs.get_mut(&host::mob_id(id)) else {
+                        continue;
+                    };
+                    if mob.kind != kind {
+                        continue;
+                    }
+                    if let Some(intent) = mob_intent(intent) {
+                        mob.intent = intent;
+                    }
+                }
+            }
+        }
+    }
+
     /// Asks the pack that registered the place `place` for the one nearest to `from`: `None`
     /// when no pack that runs has the place, `Some(None)` when its pack found none (or failed).
     pub fn locate(
@@ -328,6 +406,27 @@ impl Mods {
     }
 }
 
+/// The id of the mob `id` in the contract.
+fn wit_mob_id(id: shared::world::MobId) -> wit::MobId {
+    wit::MobId {
+        hi: (id >> 64) as u64,
+        lo: id as u64,
+    }
+}
+
+/// What `intent` tells a mob to do; `None` for `keep`.
+fn mob_intent(intent: Intent) -> Option<MobIntent> {
+    let point = |at: wit::Vec3| Vec3::new(at.x, at.y, at.z);
+    Some(match intent {
+        Intent::Keep => return None,
+        Intent::Stand => MobIntent::Stand,
+        Intent::Wander => MobIntent::Wander,
+        Intent::WalkTo(at) => MobIntent::WalkTo(point(at)),
+        Intent::FlyTo(at) => MobIntent::FlyTo(point(at)),
+        Intent::Attack(player) => MobIntent::Attack(player),
+    })
+}
+
 fn block_pos(pos: IVec3) -> BlockPos {
     BlockPos {
         x: pos.x,
@@ -343,6 +442,17 @@ pub fn use_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMap>)
     for (player, used) in uses {
         mods.use_block(player, used, &mut world_map);
     }
+}
+
+/// Hands the mobs of the kinds of the packs to their mods every `THINK_INTERVAL` ticks
+/// (`Mods::think`). Runs first in the chain of the mobs, before `mob_behavior_system` carries
+/// out what they were told.
+pub fn think_system(
+    mut mods: ResMut<Mods>,
+    mut world_map: ResMut<ServerWorldMap>,
+    time: Res<ServerTime>,
+) {
+    mods.think(time.0, &mut world_map);
 }
 
 /// Hands the random ticks of the tick that the mods registered to them, then calls the timers

@@ -157,6 +157,12 @@ impl registry::Host for HostState {
         self.registered.every = Some(ticks);
         Ok(())
     }
+
+    fn think(&mut self, kind: u16) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.thinks.push(kind);
+        Ok(())
+    }
 }
 
 impl terrain::Host for HostState {
@@ -394,7 +400,7 @@ impl players::Host for HostState {
 }
 
 /// The engine's id of the mob `mob`.
-fn mob_id(mob: types::MobId) -> MobId {
+pub(super) fn mob_id(mob: types::MobId) -> MobId {
     (u128::from(mob.hi) << 64) | u128::from(mob.lo)
 }
 
