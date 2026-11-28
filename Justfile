@@ -84,6 +84,11 @@ check-content *args:
     cargo run --quiet --package server --bin server -- \
         --assets-folder-path {{justfile_directory()}}/data --check-content {{args}}
 
+# Builds the mods of the packs to wasm: `<pack>/<crate>.wasm` from each `<pack>/mod/`. `--dev`
+# builds them quicker to rebuild; a pack's name builds that one only.
+build-mods *args:
+    scripts/build-mods.sh {{args}}
+
 # Fmt, clippy and the whole suite; returns at once when the tree already passed.
 # `just check --force` runs it anyway.
 check *args:
@@ -96,6 +101,7 @@ check *args:
 test:
     #!/usr/bin/env bash
     set -u
+    scripts/build-mods.sh || exit 1
     cargo test --workspace --no-run --quiet || exit 1
     cargo test --workspace --exclude client & others=$!
     LP_NUM_THREADS="${LP_NUM_THREADS:-8}" cargo test -p client; client=$?

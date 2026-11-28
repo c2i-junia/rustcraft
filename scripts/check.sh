@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The checks of the repository, run by `just check` and `just test-fast`.
 #
-#   scripts/check.sh [--force]   fmt check, clippy -D warnings and the whole test suite
-#                                (`just test`).
+#   scripts/check.sh [--force]   fmt check, clippy -D warnings (of the root workspace, of the
+#                                SDK of the mods and of the packs' mods) and the whole test
+#                                suite (`just test`).
 #   scripts/check.sh test-fast   the test suite without the e2e tests.
 #
 # `check` remembers the tree it last passed on: the tree of the working directory, untracked
@@ -30,6 +31,7 @@ run_tests() {
 }
 
 if [ "${1:-}" = "test-fast" ]; then
+    scripts/build-mods.sh
     run_tests cargo test --workspace -- --skip e2e::
     exit 0
 fi
@@ -52,6 +54,16 @@ if [ -z "$force" ] && [ -f "$memo" ] && [ "$(cat "$memo")" = "$tree" ]; then
 fi
 
 cargo fmt --all -- --check
+# The SDK and the mods of the packs, which the root workspace leaves out: built for wasm only.
+scripts/build-mods.sh
+for manifest in crates/modapi/Cargo.toml data/content/*/mod/Cargo.toml \
+    server/tests/fixtures/packs/*/mod/Cargo.toml; do
+    [ -f "$manifest" ] || continue
+    echo "check: fmt and clippy of $manifest"
+    CARGO_TARGET_DIR=target/mods cargo fmt --manifest-path "$manifest" --all -- --check
+    CARGO_TARGET_DIR=target/mods cargo clippy --manifest-path "$manifest" \
+        --target wasm32-wasip2 --release -- -D warnings
+done
 cargo clippy --workspace --all-targets -- -D warnings
 run_tests just test
 

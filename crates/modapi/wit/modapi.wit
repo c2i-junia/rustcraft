@@ -1,0 +1,94 @@
+package rustcraft:modapi@0.1.0;
+
+/// The types the other interfaces share.
+interface types {
+  /// The position of a block, in blocks.
+  record block-pos { x: s32, y: s32, z: s32 }
+  /// A position in the world, in blocks.
+  record vec3 { x: f32, y: f32, z: f32 }
+  /// A box of blocks, `min` and `max` included.
+  record region { min: block-pos, max: block-pos }
+  /// A mob, the engine's `u128` in two halves.
+  record mob-id { hi: u64, lo: u64 }
+  /// A player of the server.
+  type player-id = u64;
+  /// The number of a block; `0xFFFF` is air.
+  type block-id = u16;
+  /// The number of an item.
+  type item-id = u16;
+  /// A kind of mob, as `MobKind::index` numbers it.
+  type mob-kind = u16;
+}
+
+/// The log of the server.
+interface log {
+  /// How much a line matters.
+  enum level { info, warn, error }
+
+  /// Writes `message` to the server's log, under the pack's name.
+  log: func(level: level, message: string);
+}
+
+/// The numbers of the content's names; they stay the same while the process lives.
+interface content {
+  use types.{block-id, item-id, mob-kind};
+
+  /// The block named `name`, if there is one.
+  block: func(name: string) -> option<block-id>;
+  /// The item named `name`, if there is one.
+  item: func(name: string) -> option<item-id>;
+  /// The kind of mob named `name`, if there is one.
+  mob: func(name: string) -> option<mob-kind>;
+}
+
+/// What the mod handles; callable during `init` only.
+interface registry {
+  /// Asks for `/name` to be sent to the mod's `command`; operators only. `usage` is shown to
+  /// whoever writes it wrong.
+  command: func(name: string, usage: string);
+}
+
+/// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`.)
+interface %world {
+  use types.{block-pos, block-id};
+
+  /// The server's tick.
+  now: func() -> u64;
+  /// The block at `pos`; air where the world is not loaded.
+  get-block: func(pos: block-pos) -> block-id;
+  /// Puts `block` at `pos`; false where the world is not loaded.
+  set-block: func(pos: block-pos, block: block-id) -> bool;
+}
+
+/// The players of the server.
+interface players {
+  use types.{player-id, vec3};
+
+  /// The name of `player`, if they are connected.
+  name: func(player: player-id) -> option<string>;
+  /// The position of `player`, if they are connected.
+  position: func(player: player-id) -> option<vec3>;
+  /// Writes `message` in the chat of `player`.
+  tell: func(player: player-id, message: string);
+}
+
+/// The behaviour of a pack: commands, and a state kept across reloads.
+world gameplay {
+  import log;
+  import content;
+  import registry;
+  import %world;
+  import players;
+
+  use types.{player-id};
+
+  /// Called once, first: the mod registers what it handles.
+  export init: func();
+  /// Called for each `/name` the mod registered, with the words after the name, by `player`.
+  /// The text of `ok` or of `err` is the answer the player reads.
+  export command: func(name: string, args: list<string>, player: player-id) -> result<string, string>;
+  /// The state of the mod, handed to the next instance on a reload and kept with the world.
+  export save-state: func() -> list<u8>;
+  /// Called after `init` with what `save-state` returned, by this instance or an older one.
+  export load-state: func(state: list<u8>);
+}

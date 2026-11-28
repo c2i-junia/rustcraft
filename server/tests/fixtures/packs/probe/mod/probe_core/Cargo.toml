@@ -1,0 +1,8 @@
+[package]
+name = "probe_core"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+rustcraft-modapi.workspace = true
+serde.workspace = true

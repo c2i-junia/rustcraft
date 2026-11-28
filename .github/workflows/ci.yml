@@ -51,6 +51,9 @@ jobs:
     - name: Check code formatting
       run: cargo fmt --all -- --check
 
+    - name: Build the mods
+      run: sh scripts/build-mods.sh
+
     - name: Run clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
 

@@ -1,0 +1,14 @@
+[package]
+name = "rustcraft-modapi"
+version = "0.1.0"
+edition = "2021"
+description = "The contract between Rustcraft and its wasm mods, and the SDK the mods are written with."
+
+# Not a member of the root workspace: it is built for `wasm32-wasip2` only, by the mods of the
+# packs. Its own workspace keeps a `Cargo.lock` of its own for `just check`.
+[workspace]
+
+[dependencies]
+wit-bindgen = "0.63"
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }

@@ -1,0 +1,7 @@
+// The probe pack of the server's tests: a block, and a mod (`mod/`) that the tests drive through
+// `/probe`.
+(
+    blocks: {
+        "probe_block": (like: "stone"),
+    },
+)
