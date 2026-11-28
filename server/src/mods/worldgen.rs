@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use bevy::math::IVec3;
 use shared::content::content;
@@ -17,7 +18,10 @@ use shared::world::{BlockData, BlockDirection, BlockId, Chunk, TerrainNoises};
 use shared::CHUNK_SIZE;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
-use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+use wasmtime_wasi::{
+    Deterministic, HostMonotonicClock, HostWallClock, WasiCtx, WasiCtxBuilder, WasiCtxView,
+    WasiView,
+};
 
 use super::host::{Spent, AIR};
 use super::runtime::rustcraft::modapi::log::Level;
@@ -395,7 +399,7 @@ impl WorldgenMods {
                 .memory_size(self.limits.worldgen_bytes)
                 .trap_on_grow_failure(true)
                 .build(),
-            wasi: WasiCtxBuilder::new().build(),
+            wasi: pure_wasi(self.seed),
             table: ResourceTable::new(),
         };
         let mut store = Store::new(&self.engine, state);
@@ -426,6 +430,44 @@ impl WorldgenMods {
     fn tell(&self, text: String) {
         let notice = Notice::operators(text);
         self.notices.lock().expect("the notices").push(notice);
+    }
+}
+
+/// The WASI of a worldgen instance, whose randomness and clocks are fixed, so that a mod stays
+/// a pure function of the seed even through what reads them unasked: `std`'s `HashMap` seeds
+/// its hasher from `wasi:random/insecure-seed`. Its random bytes come from `seed`; its clocks
+/// stand at 0.
+fn pure_wasi(seed: u32) -> WasiCtx {
+    let bytes = || Deterministic::new(seed.to_le_bytes().repeat(8));
+    WasiCtxBuilder::new()
+        .secure_random(bytes())
+        .insecure_random(bytes())
+        .insecure_random_seed(u128::from(seed))
+        .wall_clock(StoppedClock)
+        .monotonic_clock(StoppedClock)
+        .build()
+}
+
+/// A clock that stands at 0.
+struct StoppedClock;
+
+impl HostWallClock for StoppedClock {
+    fn resolution(&self) -> Duration {
+        Duration::from_nanos(1)
+    }
+
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+impl HostMonotonicClock for StoppedClock {
+    fn resolution(&self) -> u64 {
+        1
+    }
+
+    fn now(&self) -> u64 {
+        0
     }
 }
 

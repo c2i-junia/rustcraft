@@ -317,7 +317,10 @@ The rules:
 - **Pure.** `generate` must be a function of the seed and of the chunk alone: the same chunk is
   the same wherever and whenever it is made. Each thread that generates chunks runs its own
   instance, so a value kept between calls is a cache at most. Never read a clock or a random
-  source (WASI's are reachable; the SDK offers none).
+  source (the SDK offers none). The server fixes WASI's for a worldgen (its random bytes come
+  from the world's seed, its clocks stand at 0), but what reads them unasked is a trap:
+  `std::collections::HashMap` and `HashSet` seed their hasher from WASI, so never let the
+  order they iterate in decide a block. Iterate a `BTreeMap` or a `Vec`, or use a fixed hasher.
 - **Regions.** `init` returns the boxes of blocks whose chunks the pack changes; `generate` is
   called only for the chunks that meet one. An empty list is every chunk: avoid it.
 - **Cells.** The 4096 cells of the chunk at `chunk` (in chunks), as the engine made them, indexed

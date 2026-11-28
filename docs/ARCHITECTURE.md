@@ -174,7 +174,9 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   copy of its 4096 cells and the host writes back those it changed. Every thread that makes
   chunks, of the `generation_pool` or the server's, keeps its own instance of each pack in a
   `thread_local`, made on first use; one of another id (a reload, another session) is made again.
-  Its world imports `log`, `content` and `terrain` only: it is a pure function of the seed.
+  Its world imports `log`, `content` and `terrain` only: it is a pure function of the seed. Its
+  WASI has fixed random sources (from the seed) and stopped clocks, so that `std`'s `HashMap`,
+  seeded from WASI, iterates alike in every instance.
   100 ms per chunk and 32 MiB per instance; a trap or an overrun disables the pack's worldgen,
   told through a channel the server's thread reads.
 - **Reload** (`reload.rs`): the content watcher (`server/src/content.rs`) also sees `.wasm`

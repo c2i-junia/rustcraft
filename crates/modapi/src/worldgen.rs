@@ -18,6 +18,12 @@ pub const fn cell_index(x: usize, y: usize, z: usize) -> usize {
 /// them, one value per thread, and must be a pure function of the seed (`terrain::seed`) and of
 /// the chunk: the same chunk is the same wherever and whenever it is generated. It reads
 /// `terrain`, `content` and `log` only; the live world is out of its reach.
+///
+/// Beware what reads randomness unasked: `std::collections::HashMap` and `HashSet` seed their
+/// hasher from WASI, so the order they iterate in is not something to build on. The server
+/// fixes that seed, WASI's random bytes (from the world's seed) and its clocks (at 0) for a
+/// worldgen, but a mod that is pure without them is sturdier: iterate a `BTreeMap`, a `Vec`, or
+/// a map with a fixed hasher.
 pub trait Worldgen: Sized + 'static {
     /// The mod's first value, and the regions whose chunks it changes; none is every chunk.
     fn init() -> (Self, Vec<Region>);

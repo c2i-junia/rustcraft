@@ -445,6 +445,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "worldgen_hash"
+version = "0.0.0"
+dependencies = [
+ "probe_core",
+ "rustcraft-modapi",
+]
+
+[[package]]
 name = "worldgen_loop"
 version = "0.0.0"
 dependencies = [

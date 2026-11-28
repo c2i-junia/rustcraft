@@ -246,3 +246,27 @@ fn no_folder_of_packs_makes_no_worldgen() {
     let worldgen = mods.worldgen(plain.terrain().clone(), SEED, plain.underground().bottom());
     assert!(worldgen.is_none());
 }
+
+/// `std`'s `HashMap` seeds its hasher from WASI: the server fixes that seed for a worldgen, so
+/// that the order it iterates in, which `worldgen_hash` writes in the chunk, is the same in
+/// every instance.
+#[test]
+fn a_worldgen_that_iterates_a_hash_map_gives_the_same_chunk_in_every_instance() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let limits = ModLimits::default();
+    let first = with_probe(&runtime, "worldgen_hash.wasm", &limits).generate_chunk(CLAIMED);
+    let row = |chunk: &Chunk| -> Vec<bool> {
+        (0..16)
+            .flat_map(|i| (0..4).map(move |bit| (i, bit)))
+            .map(|(i, bit)| block(chunk, i, bit, 0).map(|b| b.id) == Some(named("probe_block")))
+            .collect()
+    };
+    assert!(row(&first).contains(&true), "it wrote the order");
+
+    for _ in 0..4 {
+        let generator = Arc::new(with_probe(&runtime, "worldgen_hash.wasm", &limits));
+        let other = std::thread::spawn(move || generator.generate_chunk(CLAIMED));
+        assert_eq!(row(&other.join().unwrap()), row(&first));
+    }
+}

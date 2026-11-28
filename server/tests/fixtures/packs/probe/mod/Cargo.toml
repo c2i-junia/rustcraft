@@ -5,8 +5,8 @@
 # the game, `gameplay_old_api` is built
 # for an older version of the mod API, `gameplay_v2` is another build of the probe and
 # `gameplay_v3` one whose state has another layout. `worldgen` exports the probe's worldgen as
-# `worldgen.wasm`; `worldgen_v2` is another build of it and `worldgen_loop` one that never
-# returns.
+# `worldgen.wasm`; `worldgen_v2` is another build of it, `worldgen_loop` one that never
+# returns and `worldgen_hash` one that writes the order a `HashMap` iterates in.
 [workspace]
 resolver = "2"
 members = [
@@ -19,6 +19,7 @@ members = [
     "gameplay_v3",
     "probe_core",
     "worldgen",
+    "worldgen_hash",
     "worldgen_loop",
     "worldgen_v2",
 ]
