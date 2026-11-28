@@ -1,6 +1,7 @@
 // The Abyss: a shaft sealed twice under the surface, whose worldgen (`mod/worldgen`) carves two
 // strata, the Drizzle of slate and the Glass of glassrock, with lamps and moth nests. Its
-// gameplay (`mod/gameplay`) finds it for `/locate abyss`.
+// gameplay (`mod/gameplay`) finds it for `/locate abyss`, opens its seals with keys, puts out the
+// torches of the Drizzle and drives the glass moths, which dim the lamps.
 (
     blocks: {
         "abyss_slate": (

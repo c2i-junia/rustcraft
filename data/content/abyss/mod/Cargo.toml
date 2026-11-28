@@ -1,7 +1,7 @@
 # The mods of the Abyss pack. `common` holds the shaft, a plain library tested natively
 # (`--target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does); `worldgen` carves
-# it into the chunks as `worldgen.wasm`, and `gameplay` finds it for `/locate abyss` as
-# `gameplay.wasm`.
+# it into the chunks as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) opens its seals, puts
+# out its torches and drives its moths.
 [workspace]
 resolver = "2"
 members = ["common", "gameplay", "worldgen"]
@@ -9,6 +9,7 @@ members = ["common", "gameplay", "worldgen"]
 [workspace.dependencies]
 common = { path = "common" }
 rustcraft-modapi = { path = "../../../../crates/modapi" }
+serde = { version = "1", features = ["derive"] }
 
 [profile.release]
 opt-level = "s"
