@@ -886,8 +886,8 @@ mod tests {
         let all: Vec<RecipeView> = recipes().collect();
         // + 3: the glowing crystal, the polished basalt and the paper of kelp; + 5: the lead and
         // the four horse armours; + 79: the furniture; + 2: the alembic and
-        // the glass vials
-        assert_eq!(all.len(), 109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2);
+        // the glass vials; + 2: the key and the lamp of the Abyss pack (data/content/abyss)
+        assert_eq!(all.len(), 109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 2);
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
             assert_eq!(recipe.cells.len(), recipe.width * recipe.height);
@@ -928,7 +928,8 @@ mod tests {
         // the tools, the furnace, the alembic, and the slab, stairs and low wall
         assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3));
         assert_eq!(counts(ItemId::IronIngot), (1, 23));
-        assert_eq!(counts(ItemId::Torch), (2, 1));
+        // the lantern, and the lamp of the Abyss pack
+        assert_eq!(counts(ItemId::Torch), (2, 2));
         assert_eq!(counts(ItemId::Bedrock), (0, 0));
         assert!(recipes_for(ItemId::Chest).all(|r| r.output.item_id == ItemId::Chest));
         assert!(uses_of(ItemId::Stick)

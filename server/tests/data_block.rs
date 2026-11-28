@@ -205,8 +205,10 @@ fn a_block_only_a_content_file_defines_is_placed_saved_and_loaded_back() {
     let (addr, server) = start_server(&paths);
     let mut client = TestClient::join(addr, "gardener");
     let joined = client.wait_for_content();
-    let moss = BlockId::from_index(BlockId::ENGINE.len() as u16);
-    assert_eq!(joined.block_named("glow_moss"), Some(moss));
+    // after the engine's, and after the blocks of the packs of the source tree that the
+    // process started on, which keep their numbers
+    let moss = joined.block_named("glow_moss").expect("the moss");
+    assert!(moss.index() >= BlockId::ENGINE.len());
     assert_eq!(joined.block(moss).light_emission, 7);
     // the process is the server's: its getters, names and formats know the block
     assert_eq!(BlockId::from_name("glow_moss"), Some(moss));

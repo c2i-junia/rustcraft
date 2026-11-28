@@ -525,9 +525,10 @@ mod tests {
             ]
         );
         assert_eq!(complete("/give", &[]).unwrap().suggestions, []);
+        // + 7: the six blocks and the key of the Abyss pack (data/content/abyss)
         assert_eq!(
             complete("/give ", &[]).unwrap().suggestions.len(),
-            ItemId::ENGINE.len()
+            ItemId::ENGINE.len() + 7
         );
     }
 

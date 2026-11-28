@@ -1,0 +1,60 @@
+// The Abyss: a shaft sealed twice under the surface, whose worldgen (`mod/worldgen`) carves two
+// strata, the Drizzle of slate and the Glass of glassrock, with lamps and moth nests. Its
+// gameplay (`mod/gameplay`) finds it for `/locate abyss`.
+(
+    blocks: {
+        "abyss_slate": (
+            name: (en: "Abyss Slate", fr: "Ardoise de l’abîme"),
+            like: "stone",
+            drops: [(1, "abyss_slate", 1)],
+        ),
+        "abyss_glassrock": (
+            name: (en: "Glassrock", fr: "Roche de verre"),
+            like: "stone",
+            drops: [(1, "abyss_glassrock", 1)],
+        ),
+        // Unbreakable: its mod opens it, with keys
+        "abyss_seal": (
+            name: (en: "Abyss Seal", fr: "Sceau de l’abîme"),
+            faces: (all: "AbyssSeal", top: "AbyssSealTop", bottom: "AbyssSealTop"),
+            behaviour: Scripted,
+        ),
+        // A lantern in a niche of the wall of the Glass, which the glass moths dim
+        "abyss_lamp": (
+            name: (en: "Abyss Lamp", fr: "Lampe de l’abîme"),
+            like: "lantern",
+            light: 14,
+        ),
+        "abyss_lamp_dim": (
+            name: (en: "Dimmed Abyss Lamp", fr: "Lampe de l’abîme éteinte"),
+            like: "abyss_lamp",
+            light: 6,
+            drops: [(1, "abyss_lamp", 1)],
+        ),
+        "abyss_moth_nest": (
+            name: (en: "Moth Nest", fr: "Nid de phalènes"),
+            break: 10,
+            tools: [Pickaxe],
+            light: 3,
+        ),
+    },
+    items: {
+        "abyss_key": (
+            name: (en: "Abyss Key", fr: "Clé de l’abîme"),
+            stack: 16,
+            category: Materials,
+        ),
+    },
+    recipes: [
+        (out: "abyss_key", pattern: ["GDG"], key: {'G': "gold_ingot", 'D': "diamond"}),
+        (out: "abyss_lamp", pattern: ["GGG", "GTG", "GGG"], key: {'G': "glass", 'T': "torch"}),
+    ],
+    mobs: {
+        "glass_moth": (
+            name: (en: "Glass Moth", fr: "Phalène de verre"),
+            health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer,
+            // in the order of the model's animations
+            model: "models/animated/GlassMoth.glb", clips: [Attack, Idle, Walk], sounds: "glass_moth",
+        ),
+    },
+)

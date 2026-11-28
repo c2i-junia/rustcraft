@@ -2,8 +2,8 @@
 # The checks of the repository, run by `just check` and `just test-fast`.
 #
 #   scripts/check.sh [--force]   fmt check, clippy -D warnings (of the root workspace, of the
-#                                SDK of the mods and of the packs' mods) and the whole test
-#                                suite (`just test`).
+#                                SDK of the mods and of the packs' mods), the native tests
+#                                of the Abyss's shaft and the whole test suite (`just test`).
 #   scripts/check.sh test-fast   the test suite without the e2e tests.
 #
 # `check` remembers the tree it last passed on: the tree of the working directory, untracked
@@ -64,6 +64,10 @@ for manifest in crates/modapi/Cargo.toml data/content/*/mod/Cargo.toml \
     CARGO_TARGET_DIR=target/mods cargo clippy --manifest-path "$manifest" \
         --target wasm32-wasip2 --release -- -D warnings
 done
+# The shaft of the Abyss, a plain library of its mods, tested natively (never in `dev`, which the
+# guests cannot build in)
+CARGO_TARGET_DIR=target/mods cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 cargo clippy --workspace --all-targets -- -D warnings
 run_tests just test
 
