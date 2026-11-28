@@ -31,6 +31,7 @@ use app::ClientSettings;
 use bevy::{
     app::PluginGroupBuilder,
     asset::io::file::FileAssetReader,
+    audio::{AudioPlugin, GlobalVolume, Volume},
     log::{LogPlugin, DEFAULT_FILTER},
     prelude::*,
     render::{
@@ -162,6 +163,16 @@ fn engine_plugins() -> PluginGroupBuilder {
         .set(app::task_pool_plugin())
         // Ensures that pixel-art textures will remain pixelated, and not become a blurry mess
         .set(ImagePlugin::default_nearest())
+        // `RUSTCRAFT_SILENT` (set by `scripts/headless.sh`) plays the sounds without anything
+        // reaching the speakers: a game run with no window stays unheard
+        .set(AudioPlugin {
+            global_volume: if std::env::var_os("RUSTCRAFT_SILENT").is_some() {
+                GlobalVolume::new(Volume::SILENT)
+            } else {
+                GlobalVolume::default()
+            },
+            ..default()
+        })
         .set(RenderPlugin {
             render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
                 // Drawing wireframes, for the block debug mode. Native only: it does not

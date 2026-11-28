@@ -8,7 +8,7 @@
 //! emitter is kept two blocks from the ears, toward the strike, where Bevy does not attenuate,
 //! and only its balance between the ears follows the strike.
 
-use bevy::audio::{AudioSinkPlayback, Volume};
+use bevy::audio::{AudioSinkPlayback, GlobalVolume, Volume};
 use bevy::prelude::*;
 use rand::{seq::SliceRandom, Rng};
 use shared::world::{BlockTransparency, ChunkMap, LIGHTNING_REACH, SNOW_LINE};
@@ -452,6 +452,7 @@ fn play_weather_loops(
     materials: Option<Res<MaterialResource>>,
     images: Res<Assets<Image>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
+    global: Res<GlobalVolume>,
     mut loops: Query<(&mut WeatherLoop, Option<&mut AudioSink>)>,
 ) {
     let heard = weather.precipitation() > 0. || weather.thunder > 0.;
@@ -484,7 +485,7 @@ fn play_weather_loops(
         let Some(mut sink) = sink else {
             continue;
         };
-        let volume = playing.volume * channel;
+        let volume = sink_gain(playing.volume, channel, *global);
         if volume <= 0. {
             if !sink.is_paused() {
                 sink.pause();
@@ -496,6 +497,12 @@ fn play_weather_loops(
             sink.play();
         }
     }
+}
+
+/// The gain of a playing loop: Bevy weighs a sound by the global volume when it starts it,
+/// but a sink's volume set afterwards replaces that, so the global volume is weighed again.
+fn sink_gain(volume: f32, channel: f32, global: GlobalVolume) -> f32 {
+    volume * channel * global.volume.to_linear()
 }
 
 #[cfg(test)]
@@ -654,6 +661,15 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_global_volume_silences_the_loops_too() {
+        assert_eq!(sink_gain(0.8, 1., GlobalVolume::new(Volume::SILENT)), 0.);
+        assert_eq!(
+            sink_gain(0.8, 0.5, GlobalVolume::new(Volume::Linear(0.5))),
+            0.2
+        );
+    }
+
+    #[test]
     fn without_rain_nor_storm_the_loops_are_silent() {
         let clear = Surroundings {
             falling: 0.,
@@ -764,6 +780,7 @@ mod tests {
             .init_resource::<MaterialResource>()
             .init_resource::<ClientWorldMap>()
             .init_resource::<AudioSettings>()
+            .init_resource::<GlobalVolume>()
             .insert_resource(SoundLibrary(
                 [Sound::Rain, Sound::RainIndoors, Sound::Wind]
                     .into_iter()
