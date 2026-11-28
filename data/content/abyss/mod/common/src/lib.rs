@@ -6,7 +6,8 @@
 //! surface block `top` of its centre. Depths are counted down from `top`: a seal at
 //! `MOUTH_SEAL`, the Drizzle (slate) over `DRIZZLE`, a seal at `SECOND_SEAL`, the Glass
 //! (glassrock) over `GLASS`, with lamps on its wall, and a floor at `FLOOR`, with moth nests.
-//! A stair of one step per sixteenth of a turn winds down along the wall.
+//! A stair of one step per sixteenth of a turn winds down along the wall; at a seal's level its
+//! step is a landing cut into the wall, so that the seal stays whole.
 
 use std::f64::consts::TAU;
 use std::ops::RangeInclusive;
@@ -125,6 +126,8 @@ pub fn cell(site: &Site, x: i32, y: i32, z: i32) -> Cell {
     if r2 >= AIR_RADIUS * AIR_RADIUS {
         return if is_lamp(dx, dz, depth) {
             Cell::Lamp
+        } else if is_landing_headroom(dx, dz, depth) {
+            Cell::Air
         } else {
             rock
         };
@@ -136,7 +139,8 @@ pub fn cell(site: &Site, x: i32, y: i32, z: i32) -> Cell {
             rock
         };
     }
-    // a seal is a whole disc, its step included, so that only its keys open it
+    // a seal is a whole disc, so that only its keys open it: at its level, the step is a
+    // landing cut into the wall (`is_landing_headroom`)
     if depth == MOUTH_SEAL || depth == SECOND_SEAL {
         return Cell::Seal;
     }
@@ -194,6 +198,23 @@ fn sector(dx: i32, dz: i32) -> i32 {
     (turn * f64::from(SECTORS)).floor() as i32 % SECTORS
 }
 
+/// Whether the wall cell `(dx, dz)` from the centre at `depth` is cut out over the landing of
+/// a seal's level. At a seal's level the step is not in the disc of the seal but in the inner
+/// layer of the wall, over the sector of the step above and that of the level, which reach the
+/// steps above and below it; the two cells over the landing are air. The stair so goes one
+/// block lower at each step whether the seal is closed or opened, and the landing is rock of
+/// the wall, whose mining opens nothing but the wall.
+fn is_landing_headroom(dx: i32, dz: i32, depth: i32) -> bool {
+    let inner = dx * dx + dz * dz < (AIR_RADIUS + 1) * (AIR_RADIUS + 1);
+    let sector = sector(dx, dz);
+    inner
+        && [MOUTH_SEAL, SECOND_SEAL].into_iter().any(|seal| {
+            let level = seal % SECTORS;
+            (seal - 2..seal).contains(&depth)
+                && (sector == level || sector == (level + SECTORS - 1) % SECTORS)
+        })
+}
+
 /// Whether the wall cell `(dx, dz)` from the centre at `depth` holds a lamp: four on each
 /// eighth level of the Glass.
 fn is_lamp(dx: i32, dz: i32, depth: i32) -> bool {
@@ -223,17 +244,58 @@ mod tests {
         cells
     }
 
-    /// The steps of `depth`: the rock of the ring along the wall, or the seal, a floor until
-    /// it is opened.
-    fn steps(site: &Site, depth: i32) -> Vec<(i32, i32)> {
-        level(site, depth)
-            .into_iter()
-            .filter(|&((dx, dz), cell)| {
-                let r2 = dx * dx + dz * dz;
-                matches!(cell, Cell::Rock(_) | Cell::Seal) && (16..36).contains(&r2)
-            })
-            .map(|(at, _)| at)
-            .collect()
+    /// What the cell `(dx, depth, dz)` from the centre holds once the seals at the depths
+    /// `opened` are opened: all their cells mined to air.
+    fn cell_with(site: &Site, dx: i32, depth: i32, dz: i32, opened: &[i32]) -> Cell {
+        match cell(site, site.x + dx, site.top - depth, site.z + dz) {
+            Cell::Seal if opened.contains(&depth) => Cell::Air,
+            cell => cell,
+        }
+    }
+
+    /// Whether a player can stand on the cell `(dx, depth, dz)`: it is solid, with two cells of
+    /// air over it. Over the mouth (depth 0 and above) is the surface, which the player dug
+    /// through to reach the seal.
+    fn standable(site: &Site, dx: i32, depth: i32, dz: i32, opened: &[i32]) -> bool {
+        let solid = !matches!(
+            cell_with(site, dx, depth, dz, opened),
+            Cell::Air | Cell::Keep
+        );
+        let clear =
+            |over: i32| over < MOUTH_SEAL || cell_with(site, dx, over, dz, opened) == Cell::Air;
+        solid && clear(depth - 1) && clear(depth - 2)
+    }
+
+    /// Whether `(dx, dz)` is beside one of `cells`, or one of them.
+    fn beside(cells: &[(i32, i32)], dx: i32, dz: i32) -> bool {
+        cells
+            .iter()
+            .any(|&(x, z)| (x - dx).abs() <= 1 && (z - dz).abs() <= 1)
+    }
+
+    /// The cells a player standing at `depth` on one of `from` reaches by stepping down one
+    /// level onto a cell beside it, then walking on that level: the stair, one block lower at
+    /// each step.
+    fn step_down(site: &Site, from: &[(i32, i32)], depth: i32, opened: &[i32]) -> Vec<(i32, i32)> {
+        let below = depth + 1;
+        let mut reached: Vec<(i32, i32)> = Vec::new();
+        loop {
+            let mut grown = false;
+            for dx in -OUTER..=OUTER {
+                for dz in -OUTER..=OUTER {
+                    if !reached.contains(&(dx, dz))
+                        && (beside(from, dx, dz) || beside(&reached, dx, dz))
+                        && standable(site, dx, below, dz, opened)
+                    {
+                        reached.push((dx, dz));
+                        grown = true;
+                    }
+                }
+            }
+            if !grown {
+                return reached;
+            }
+        }
     }
 
     #[test]
@@ -307,38 +369,35 @@ mod tests {
         assert_eq!(max, [s.x + 7, s.top - 1, s.z + 7]);
     }
 
+    /// Walks the stair down from the mouth's level to `last`, the seals at the depths `opened`
+    /// opened: each step one lower than the last, beside it, with its headroom. Returns where
+    /// a player stands at `last`.
+    fn walk_down(site: &Site, opened: &[i32], last: i32) -> Vec<(i32, i32)> {
+        let mut at: Vec<(i32, i32)> = level(site, MOUTH_SEAL)
+            .into_iter()
+            .map(|(at, _)| at)
+            .filter(|&(dx, dz)| standable(site, dx, MOUTH_SEAL, dz, opened))
+            .collect();
+        assert!(!at.is_empty(), "no step at the mouth's level");
+        for depth in MOUTH_SEAL..last {
+            at = step_down(site, &at, depth, opened);
+            assert!(
+                !at.is_empty(),
+                "seals {opened:?} open: no step of depth {} is reached",
+                depth + 1
+            );
+        }
+        at
+    }
+
     #[test]
     fn every_level_has_a_step_one_lower_than_the_last() {
         let s = flat_site();
-        for depth in *DRIZZLE.start()..FLOOR - 1 {
-            let (here, below) = (steps(&s, depth), steps(&s, depth + 1));
-            assert!(!here.is_empty(), "depth {depth} has no step");
-            let reached = here.iter().any(|&(x0, z0)| {
-                below
-                    .iter()
-                    .any(|&(x1, z1)| (x1 - x0).abs() <= 1 && (z1 - z0).abs() <= 1)
-            });
-            assert!(
-                reached,
-                "no step of depth {} is beside one of {depth}",
-                depth + 1
-            );
-            // two blocks of air over the next step, when it is one of rock: a seal is a whole
-            // floor, under the step above it
-            if depth + 1 == SECOND_SEAL {
-                continue;
-            }
-            for &(dx, dz) in &below {
-                for over in [depth, depth - 1] {
-                    let cell = cell(&s, s.x + dx, s.top - over, s.z + dz);
-                    assert!(
-                        matches!(cell, Cell::Air | Cell::Seal),
-                        "{cell:?} over the step ({dx}, {dz}) of depth {}",
-                        depth + 1
-                    );
-                }
-            }
-        }
+        // both seals open: down to the floor
+        walk_down(&s, &[MOUTH_SEAL, SECOND_SEAL], FLOOR);
+        // the second seal closed: down onto its level, and not past it
+        let landing = walk_down(&s, &[MOUTH_SEAL], SECOND_SEAL);
+        assert!(step_down(&s, &landing, SECOND_SEAL, &[MOUTH_SEAL]).is_empty());
     }
 
     #[test]
