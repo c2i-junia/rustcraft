@@ -1,5 +1,6 @@
 //! The announcement of a depth tier the local player reaches for the first time: its name in the
-//! upper part of the screen, which fades in, stays a while and fades out.
+//! upper part of the screen, which fades in, stays a while and fades out, as a title does
+//! (`title.rs`).
 
 use crate::i18n::tr;
 use bevy::prelude::*;
@@ -9,8 +10,7 @@ use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::theme;
 
-const FADE_SECONDS: f32 = 0.6;
-const SHOWN_SECONDS: f32 = 4.0;
+use super::title::{opacity, SHOWN_SECONDS};
 
 /// The tier the server says the local player reached for the first time, not announced yet: it
 /// may come while the world loads.
@@ -21,13 +21,6 @@ pub struct DepthReached(pub Option<DepthTier>);
 #[derive(Component)]
 pub struct DepthBanner {
     age: f32,
-}
-
-/// How opaque the banner is `age` seconds after it appeared.
-fn opacity(age: f32) -> f32 {
-    (age / FADE_SECONDS)
-        .min((SHOWN_SECONDS - age) / FADE_SECONDS)
-        .clamp(0.0, 1.0)
 }
 
 /// Forgets the tier of an earlier session.

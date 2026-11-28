@@ -79,6 +79,14 @@ const SLOW_WARNING_EVERY: Duration = Duration::from_secs(60);
 pub(crate) enum Outgoing {
     /// A line in the chat of a player.
     Tell { player: PlayerId, text: String },
+    /// A sound of the assets, for the players within `SOUND_RADIUS` blocks of `at`.
+    Sound { name: String, at: Vec3, volume: f32 },
+    /// A title on the screen of a player, and a line under it.
+    Title {
+        player: PlayerId,
+        title: String,
+        subtitle: String,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.

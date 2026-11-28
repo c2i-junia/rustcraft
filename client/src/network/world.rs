@@ -8,14 +8,17 @@ use shared::messages::{
     ServerToClientMessage,
 };
 
+use crate::audio::PlayNamedSound;
 use crate::mob::ClientMobs;
 use crate::portal::shot::ShotFired;
 use crate::ui::credits::CreditsDue;
 use crate::ui::hud::boss::NearBoss;
+use crate::ui::hud::chat_completion::ModCommands;
 use crate::ui::hud::depths::DepthReached;
 use crate::ui::hud::minimap::cartography::Cartography;
 use crate::ui::hud::progress::Earn;
 use crate::ui::hud::sign::SignToEdit;
+use crate::ui::hud::title::ModTitle;
 use crate::ui::hud::TradeUpdated;
 use shared::players::blocks::PortalShot;
 use shared::world::SIX_OFFSETS;
@@ -226,6 +229,15 @@ pub fn update_world_from_network(
             }
             ServerToClientMessage::Content(content) => {
                 commands.insert_resource(crate::world::content::ReceivedContent(content));
+            }
+            ServerToClientMessage::ModSound { name, at, volume } => {
+                commands.write_message(PlayNamedSound { name, at, volume });
+            }
+            ServerToClientMessage::ModTitle { title, subtitle } => {
+                commands.insert_resource(ModTitle(Some((title, subtitle))));
+            }
+            ServerToClientMessage::ModCommands(names) => {
+                commands.insert_resource(ModCommands(names));
             }
             // The levels ease towards it
             ServerToClientMessage::WeatherSet(kind) => {

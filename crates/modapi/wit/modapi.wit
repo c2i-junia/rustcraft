@@ -124,6 +124,18 @@ interface players {
   tell: func(player: player-id, message: string);
 }
 
+/// What the players see and hear.
+interface client {
+  use types.{player-id, vec3};
+
+  /// Plays the sound of the assets `name` (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`)
+  /// at `at`, at `volume` (1 is full), to the players within 48 blocks of it.
+  play-sound: func(name: string, at: vec3, volume: f32);
+  /// Shows `title` in the upper part of the screen of `player`, and `subtitle` under it, for a
+  /// few seconds. A text that is a key of the language files is translated.
+  show-title: func(player: player-id, title: string, subtitle: string);
+}
+
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
 /// and a state kept across reloads.
 world gameplay {
@@ -133,6 +145,7 @@ world gameplay {
   import registry;
   import %world;
   import players;
+  import client;
 
   use types.{block-pos, block-id, item-id, player-id};
 

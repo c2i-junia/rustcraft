@@ -23,7 +23,7 @@ pub mod settings;
 pub(crate) mod sounds;
 pub(crate) mod weather;
 
-pub(crate) use playback::PlaySound;
+pub(crate) use playback::{PlayNamedSound, PlaySound};
 use sounds::CreatureCall;
 pub(crate) use sounds::Sound;
 
@@ -35,6 +35,8 @@ const SPATIAL_SCALE: f32 = 0.25;
 pub fn audio_plugin(app: &mut App) {
     app.insert_resource(DefaultSpatialScale(SpatialScale::new(SPATIAL_SCALE)))
         .add_message::<PlaySound>()
+        .add_message::<PlayNamedSound>()
+        .init_resource::<sounds::NamedSounds>()
         .add_plugins((weather::weather_sound_plugin, music::music_plugin))
         .add_observer(click_on_activate)
         .add_observer(cues::refused_click)
@@ -70,6 +72,7 @@ pub fn audio_plugin(app: &mut App) {
                 // The credits roll from the menu too
                 cues::credits_cue,
                 playback::play_sounds,
+                playback::play_named_sounds,
             )
                 .chain(),
         );

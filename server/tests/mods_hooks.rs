@@ -2,7 +2,7 @@
 //! timer and a place of `/locate`, through the probe pack (`fixtures/packs/probe`). Its mod takes
 //! a stone from a player who clicks `probe_seal` holding one and removes the seal, turns the
 //! torches its random ticks land on into `probe_block`, counts its timer every 20 ticks and finds
-//! the place `probe` at (123, 64, -45). Every test installs the same content (the game's and
+//! the place `probe` at (123, 64, -45), and `/probe show` shows a title and plays a sound. Every test installs the same content (the game's and
 //! `probe.ron`), so that they can share their process.
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
@@ -394,6 +394,59 @@ fn locate_of_a_mod_place_answers_like_the_games() {
         client.ask("/locate nowhere").starts_with("Usage: /locate"),
         "a place no mod has is the game's usage"
     );
+    client.exit(server);
+}
+
+#[test]
+fn probe_show_sends_a_title_to_the_player_and_a_sound_where_it_is() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    let landed = client.input((0..40).map(|_| PlayerFrameInput {
+        delta_ms: 100,
+        ..Default::default()
+    }));
+    let position = client.wait_for("the player on the ground", |m| match m {
+        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
+            Some(update.movement.position)
+        }
+        _ => None,
+    });
+
+    assert_eq!(client.ask("/probe show"), "ok");
+
+    let (title, subtitle) = client.wait_for("the title", |m| match m {
+        ServerToClientMessage::ModTitle { title, subtitle } => {
+            Some((title.clone(), subtitle.clone()))
+        }
+        _ => None,
+    });
+    assert_eq!((title.as_str(), subtitle.as_str()), ("Probe", "sub"));
+    let (name, at, volume) = client.wait_for("the sound", |m| match m {
+        ServerToClientMessage::ModSound { name, at, volume } => Some((name.clone(), *at, *volume)),
+        _ => None,
+    });
+    assert_eq!(name, "ui/depth");
+    assert!(at.distance(position) < 0.01, "{at} is not {position}");
+    assert_eq!(volume, 1.0);
+    client.exit(server);
+}
+
+#[test]
+fn the_players_are_told_the_commands_of_the_mods_when_a_pack_is_disabled() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    client.send(ClientToServerMessage::ChatMessage(ChatMessageRequest {
+        content: "/probe panic".to_string(),
+    }));
+
+    let commands = client.wait_for("the commands of the mods", |m| match m {
+        ServerToClientMessage::ModCommands(names) => Some(names.clone()),
+        _ => None,
+    });
+
+    assert!(commands.is_empty(), "{commands:?}");
     client.exit(server);
 }
 

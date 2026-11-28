@@ -2,7 +2,7 @@
 //! `scripts/generate_sounds.py` and, for the later features,
 //! `scripts/generate_feature_sounds.py`, in `data/sounds/`.
 
-use bevy::platform::collections::HashMap;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use shared::players::armour::ArmourMaterial;
 use shared::world::{BlockId, MobKind};
@@ -656,6 +656,33 @@ fn armour_name(material: ArmourMaterial) -> &'static str {
 /// The loaded variants of every sound.
 #[derive(Resource, Default)]
 pub struct SoundLibrary(pub HashMap<Sound, Vec<Handle<AudioSource>>>);
+
+/// The sounds of the assets played by name (`playback::PlayNamedSound`), loaded on first use,
+/// and the names refused, logged once.
+#[derive(Resource, Default)]
+pub struct NamedSounds {
+    loaded: HashMap<String, Handle<AudioSource>>,
+    refused: HashSet<String>,
+}
+
+impl NamedSounds {
+    /// The handle of the sound `name`, loaded now the first time; none for a name that cannot
+    /// be one, logged the first time.
+    pub fn get(&mut self, name: &str, asset_server: &AssetServer) -> Option<Handle<AudioSource>> {
+        if let Some(handle) = self.loaded.get(name) {
+            return Some(handle.clone());
+        }
+        if !super::playback::is_sound_name(name) {
+            if self.refused.insert(name.to_string()) {
+                warn!("The server asked for the sound {name:?}, which is not a sound name");
+            }
+            return None;
+        }
+        let handle = asset_server.load(format!("sounds/{name}.ogg"));
+        self.loaded.insert(name.to_string(), handle.clone());
+        Some(handle)
+    }
+}
 
 pub fn load_sound_library(mut commands: Commands, asset_server: Res<AssetServer>) {
     let library = Sound::all()

@@ -150,6 +150,22 @@ pub enum ServerToClientMessage {
     /// and to everyone once the server read its content files again. A client of a remote
     /// server installs it (`content::install`).
     Content(Content),
+    /// A sound of the assets, by name (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`),
+    /// heard from `at`: sent by a mod to the players within 48 blocks.
+    ModSound {
+        name: String,
+        at: Vec3,
+        volume: f32,
+    },
+    /// A title in the upper part of the screen, and a line under it, for a few seconds: sent
+    /// by a mod to one player. A text that is a key of the language files is translated.
+    ModTitle {
+        title: String,
+        subtitle: String,
+    },
+    /// The commands of the mods, to everyone when a reload or a disabled pack changed them
+    /// (`AuthRegisterResponse::mod_commands`).
+    ModCommands(Vec<String>),
 }
 
 /// What the bar of a boss shows.
@@ -390,6 +406,22 @@ mod tests {
                 ServerToClientMessage::Content(crate::content::content().clone()),
                 27,
             ),
+            (
+                ServerToClientMessage::ModSound {
+                    name: String::new(),
+                    at: Vec3::ZERO,
+                    volume: 0.0,
+                },
+                28,
+            ),
+            (
+                ServerToClientMessage::ModTitle {
+                    title: String::new(),
+                    subtitle: String::new(),
+                },
+                29,
+            ),
+            (ServerToClientMessage::ModCommands(vec![]), 30),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

@@ -109,6 +109,11 @@ pub mod players {
     };
 }
 
+/// What the players see and hear: sounds of the assets and titles.
+pub mod client {
+    pub use crate::api::client::{play_sound, show_title};
+}
+
 /// The ground of the world: pure functions of its seed.
 pub mod terrain {
     pub use crate::api::terrain::{bottom, sea_level, seed, surface_height};
@@ -118,7 +123,7 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        log, players, state, terrain, world, BlockId, BlockPos, Gameplay, ItemId, MobKind,
+        client, log, players, state, terrain, world, BlockId, BlockPos, Gameplay, ItemId, MobKind,
         PlayerId, Region, Registry, TickEvent, UseEvent, Vec3, AIR,
     };
     pub use serde::{Deserialize, Serialize};

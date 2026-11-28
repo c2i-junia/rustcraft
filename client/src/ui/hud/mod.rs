@@ -49,6 +49,7 @@ pub mod progress;
 pub mod recharge;
 pub mod reticle;
 pub mod sign;
+pub mod title;
 mod ui_mode;
 
 pub use inventory::*;
@@ -288,6 +289,12 @@ pub fn hud_plugin(app: &mut App) {
             .chain()
             .run_if(in_state(GameState::Game)),
     );
+    app.init_resource::<title::ModTitle>().add_systems(
+        Update,
+        (title::show_title, title::fade_title)
+            .chain()
+            .run_if(in_state(GameState::Game)),
+    );
     app.init_resource::<boss::NearBoss>()
         .add_systems(
             Update,
@@ -300,6 +307,7 @@ pub fn hud_plugin(app: &mut App) {
         (
             boss::forget_boss,
             depths::forget_depth,
+            title::forget_title,
             progress::forget_progress,
             crate::ui::credits::forget_credits,
         ),

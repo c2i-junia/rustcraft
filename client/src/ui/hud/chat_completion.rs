@@ -70,7 +70,8 @@ pub struct CommandCompletion {
     dismissed: Option<String>,
 }
 
-/// The chat commands the mods of the server add, as it told them when the player joined.
+/// The chat commands the mods of the server add, as it told them when the player joined, and
+/// again each time a reload of its mods changed them (`ServerToClientMessage::ModCommands`).
 #[derive(Resource, Default)]
 pub struct ModCommands(pub Vec<String>);
 

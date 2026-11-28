@@ -13,7 +13,7 @@ use shared::MAX_INVENTORY_SLOTS;
 
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
 use super::runtime::rustcraft::modapi::{
-    content as wit_content, log, players, registry, terrain, types, world,
+    client, content as wit_content, log, players, registry, terrain, types, world,
 };
 use super::runtime::{HostState, Outgoing};
 
@@ -26,6 +26,8 @@ pub const FIND_IN_BOX_CELLS: u64 = 262_144;
 pub const FIND_IN_BOX_RESULTS: u32 = 1024;
 /// The most cells `flood-remove` removes; a larger limit is clamped.
 pub const FLOOD_REMOVE_CELLS: u32 = 4096;
+/// How far from where it plays a sound of `play-sound` is sent, in blocks.
+pub const SOUND_RADIUS: f32 = 48.0;
 /// The most stacks `drop-item` and what `give-item` has no room for drop at once: a backpack,
 /// as `/give`.
 const DROPPED_STACKS: u32 = MAX_INVENTORY_SLOTS;
@@ -390,6 +392,24 @@ impl players::Host for HostState {
         self.outbox.push(Outgoing::Tell {
             player,
             text: message,
+        });
+    }
+}
+
+impl client::Host for HostState {
+    fn play_sound(&mut self, name: String, at: WitVec3, volume: f32) {
+        self.outbox.push(Outgoing::Sound {
+            name,
+            at: vec3(at),
+            volume,
+        });
+    }
+
+    fn show_title(&mut self, player: PlayerId, title: String, subtitle: String) {
+        self.outbox.push(Outgoing::Title {
+            player,
+            title,
+            subtitle,
         });
     }
 }

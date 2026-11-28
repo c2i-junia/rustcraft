@@ -2,8 +2,8 @@ use bevy::audio::Volume;
 use bevy::prelude::*;
 use rand::{seq::SliceRandom, Rng};
 
-use super::settings::AudioSettings;
-use super::sounds::{Sound, SoundLibrary};
+use super::settings::{AudioSettings, Channel};
+use super::sounds::{NamedSounds, Sound, SoundLibrary};
 
 /// Asks for `sound` to be played once.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
@@ -25,6 +25,27 @@ impl PlaySound {
             at: Some(position),
         }
     }
+}
+
+/// Asks for the sound of the assets named `name` to be played once, heard from `at`: one a mod
+/// of the server plays (`ServerToClientMessage::ModSound`). `abyss/seal_open` is the file
+/// `sounds/abyss/seal_open.ogg`.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct PlayNamedSound {
+    pub name: String,
+    pub at: Vec3,
+    pub volume: f32,
+}
+
+/// Whether `name` can name a sound of the assets: a path of `[a-z0-9_/]` that is neither empty,
+/// nor starts with `/`, nor holds `//`, so that it stays in the sounds folder.
+pub fn is_sound_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains("//")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'/')
 }
 
 /// Playback speeds a sound is picked from, which shift its pitch: the same sound played twice
@@ -60,5 +81,70 @@ pub fn play_sounds(
         if let Some(position) = request.at {
             entity.insert(Transform::from_translation(position));
         }
+    }
+}
+
+/// Plays the named sounds asked for, as `play_sounds` plays one heard from a position, on the
+/// channel of the effects. A file is loaded the first time its name is asked for, and its handle
+/// kept; a name that cannot be one is logged once (and a missing file by the asset server).
+pub fn play_named_sounds(
+    mut commands: Commands,
+    mut requests: MessageReader<PlayNamedSound>,
+    mut named: ResMut<NamedSounds>,
+    asset_server: Res<AssetServer>,
+    settings: Res<AudioSettings>,
+) {
+    let mut rng = rand::thread_rng();
+    for request in requests.read() {
+        let Some(source) = named.get(&request.name, &asset_server) else {
+            continue;
+        };
+        let volume = settings.volume_of(Channel::Effects) * request.volume.clamp(0.0, 1.0);
+        if volume <= 0.0 {
+            continue;
+        }
+        let playback = PlaybackSettings::DESPAWN
+            .with_volume(Volume::Linear(volume))
+            .with_speed(rng.gen_range(SPEED_RANGE))
+            .with_spatial(true);
+        commands.spawn((
+            AudioPlayer::new(source),
+            playback,
+            Transform::from_translation(request.at),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sound_name_is_a_plain_path() {
+        for ok in ["abyss/seal_open", "ui/depth"] {
+            assert!(is_sound_name(ok), "{ok}");
+        }
+        for bad in ["", "../x", "/abs", "a//b", "A", "a.ogg", "a b"] {
+            assert!(!is_sound_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_named_sound_is_loaded_once_and_a_bad_name_never() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<AudioSource>()
+            .init_resource::<NamedSounds>();
+        let asset_server = app.world().resource::<AssetServer>().clone();
+        let mut named = app.world_mut().resource_mut::<NamedSounds>();
+        let first = named.get("ui/depth", &asset_server).unwrap();
+        let again = named.get("ui/depth", &asset_server).unwrap();
+        assert_eq!(first, again);
+        assert_eq!(
+            asset_server.get_path(&first).unwrap().to_string(),
+            "sounds/ui/depth.ogg"
+        );
+        assert!(named.get("../secret", &asset_server).is_none());
+        assert!(named.get("../secret", &asset_server).is_none());
     }
 }

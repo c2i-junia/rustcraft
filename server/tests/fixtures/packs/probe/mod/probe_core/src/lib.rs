@@ -9,7 +9,7 @@ use rustcraft_modapi::prelude::*;
 
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
-                     <dx1> <dy1> <dz1> <block>... | where | ticks | timer | loop | panic | \
+                     <dx1> <dy1> <dz1> <block>... | where | show | ticks | timer | loop | panic | \
                      panic-on-save | alloc <MiB> | register";
 
 /// Where `/locate probe` finds the place `probe`.
@@ -116,6 +116,13 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                         }
                     }
                 }
+                Ok("ok".to_owned())
+            }
+            // The title `Probe` over `sub`, and the sound of a depth tier where the caller is
+            ["show"] => {
+                let at = players::position(player).ok_or("no such player")?;
+                client::show_title(player, "Probe", "sub");
+                client::play_sound("ui/depth", at, 1.0);
                 Ok("ok".to_owned())
             }
             ["ticks"] => Ok(format!("{} {}", self.random_calls, self.random_ticks)),

@@ -22,7 +22,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
-use shared::messages::PlayerId;
+use shared::messages::{PlayerId, ServerToClientMessage};
 use shared::players::blocks::UsedBlock;
 use shared::world::BlockId;
 use shared::GameServerConfig;
@@ -36,7 +36,9 @@ use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGenerator;
 use crate::world::simulation::LoadedGenerator;
 use crate::world::weather::send_to_players;
-pub use host::{FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS, FLOOD_REMOVE_CELLS};
+pub use host::{
+    FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS, FLOOD_REMOVE_CELLS, SOUND_RADIUS,
+};
 pub use reload::{check, reload_mods_system, STATES_DIR};
 use runtime::rustcraft::modapi::types::BlockPos;
 pub use runtime::ModLimits;
@@ -79,6 +81,8 @@ pub struct Mods {
     /// The seed of the world, and its generator once made, whose ground the mods read.
     seed: u32,
     generator: Option<Arc<WorldGenerator>>,
+    /// The commands of the mods the players were last told of (`command_names`).
+    told_commands: Vec<String>,
 }
 
 impl Mods {
@@ -97,6 +101,7 @@ impl Mods {
             now: 0,
             seed: 0,
             generator: None,
+            told_commands: Vec::new(),
         };
         for (name, dir) in packs_dir.map(pack_folders).unwrap_or_default() {
             if dir.join("gameplay.wasm").is_file() {
@@ -112,6 +117,7 @@ impl Mods {
                 )));
             }
         }
+        mods.told_commands = mods.command_names();
         mods
     }
 
@@ -379,23 +385,67 @@ fn pack_folders(dir: &Path) -> Vec<(String, PathBuf)> {
     packs
 }
 
-/// Sends what the mods asked of the network during the tick, and what is to be told of them:
+/// Sends what the mods asked of the network during the tick: chat lines and titles to their
+/// player, sounds to the players within `SOUND_RADIUS` blocks; the commands of the mods to
+/// everyone when a reload or a disabled pack changed them; and what is to be told of the mods:
 /// to the operators once one is connected, for those of the start. Then closes the tick's
 /// budget. Runs once, at the start of `ServerSet::Broadcast`, after every call of the tick.
 pub fn flush_system(
     mut mods: ResMut<Mods>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (permissions, config, time): (Res<Permissions>, Res<GameServerConfig>, Res<ServerTime>),
+    (permissions, config, time, world_map): (
+        Res<Permissions>,
+        Res<GameServerConfig>,
+        Res<ServerTime>,
+        Res<ServerWorldMap>,
+    ),
 ) {
     mods.end_tick();
     // the calls of the next tick
     mods.set_now(time.0 + 1);
     let outbox: Vec<Outgoing> = mods.packs.iter_mut().flat_map(Pack::take_outbox).collect();
-    for Outgoing::Tell { player, text } in outbox {
-        if lobby.players.contains_key(&player) {
-            server.send_game_message(player, server_chat(text));
+    for outgoing in outbox {
+        match outgoing {
+            Outgoing::Tell { player, text } => {
+                if lobby.players.contains_key(&player) {
+                    server.send_game_message(player, server_chat(text));
+                }
+            }
+            Outgoing::Title {
+                player,
+                title,
+                subtitle,
+            } => {
+                if lobby.players.contains_key(&player) {
+                    server.send_game_message(
+                        player,
+                        ServerToClientMessage::ModTitle { title, subtitle },
+                    );
+                }
+            }
+            Outgoing::Sound { name, at, volume } => {
+                let message = ServerToClientMessage::ModSound { name, at, volume };
+                for &id in lobby.players.keys() {
+                    if world_map
+                        .players
+                        .get(&id)
+                        .is_some_and(|player| player.position.distance(at) <= SOUND_RADIUS)
+                    {
+                        server.send_game_message(id, message.clone());
+                    }
+                }
+            }
         }
+    }
+    let commands = mods.command_names();
+    if commands != mods.told_commands {
+        send_to_players(
+            &mut server,
+            &lobby,
+            ServerToClientMessage::ModCommands(commands.clone()),
+        );
+        mods.told_commands = commands;
     }
     let told: Vec<PlayerId> = operators(&lobby, &permissions, config.is_solo).collect();
     for notice in mods.take_notices() {
