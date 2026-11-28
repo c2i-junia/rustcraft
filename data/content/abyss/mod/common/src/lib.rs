@@ -136,13 +136,13 @@ pub fn cell(site: &Site, x: i32, y: i32, z: i32) -> Cell {
             rock
         };
     }
-    // the step of this level, which crosses the seals' levels too, so that it goes on once
-    // they are open
-    if r2 >= STAIR_INNER * STAIR_INNER && sector(dx, dz) == depth % SECTORS {
-        return rock;
-    }
+    // a seal is a whole disc, its step included, so that only its keys open it
     if depth == MOUTH_SEAL || depth == SECOND_SEAL {
-        Cell::Seal
+        return Cell::Seal;
+    }
+    // the step of this level
+    if r2 >= STAIR_INNER * STAIR_INNER && sector(dx, dz) == depth % SECTORS {
+        rock
     } else {
         Cell::Air
     }
@@ -223,13 +223,14 @@ mod tests {
         cells
     }
 
-    /// The steps of `depth`: the rock of the ring along the wall.
+    /// The steps of `depth`: the rock of the ring along the wall, or the seal, a floor until
+    /// it is opened.
     fn steps(site: &Site, depth: i32) -> Vec<(i32, i32)> {
         level(site, depth)
             .into_iter()
             .filter(|&((dx, dz), cell)| {
                 let r2 = dx * dx + dz * dz;
-                matches!(cell, Cell::Rock(_)) && (16..36).contains(&r2)
+                matches!(cell, Cell::Rock(_) | Cell::Seal) && (16..36).contains(&r2)
             })
             .map(|(at, _)| at)
             .collect()
@@ -285,14 +286,17 @@ mod tests {
         assert_eq!(at(7, 40), Cell::Rock(Stratum::Glass));
         assert_eq!(at(9, 10), Cell::Keep);
         assert_eq!(at(9, 40), Cell::Keep);
-        // the seals close the whole air: every cell of their level within the wall is sealed,
-        // but the step that crosses it
+        // the seals are whole discs over the air, the stair's ring included: no cell of them
+        // can be mined past
         for depth in [MOUTH_SEAL, SECOND_SEAL] {
-            let open = level(&s, depth)
+            let disc: Vec<_> = level(&s, depth)
                 .into_iter()
-                .filter(|&(_, cell)| matches!(cell, Cell::Air | Cell::Keep))
-                .filter(|&((dx, dz), _)| dx * dx + dz * dz < OUTER * OUTER);
-            assert_eq!(open.count(), 0, "depth {depth}");
+                .filter(|&((dx, dz), _)| dx * dx + dz * dz < AIR_RADIUS * AIR_RADIUS)
+                .collect();
+            assert_eq!(disc.len(), 109, "depth {depth}: the cells of r < 6");
+            for (at, cell) in disc {
+                assert_eq!(cell, Cell::Seal, "depth {depth}, at {at:?}");
+            }
         }
         assert_eq!(stratum(&s, s.x, s.top - 10, s.z), Some(Stratum::Drizzle));
         assert_eq!(stratum(&s, s.x, s.top - 40, s.z), Some(Stratum::Glass));
@@ -319,7 +323,11 @@ mod tests {
                 "no step of depth {} is beside one of {depth}",
                 depth + 1
             );
-            // two blocks of air over the next step
+            // two blocks of air over the next step, when it is one of rock: a seal is a whole
+            // floor, under the step above it
+            if depth + 1 == SECOND_SEAL {
+                continue;
+            }
             for &(dx, dz) in &below {
                 for over in [depth, depth - 1] {
                     let cell = cell(&s, s.x + dx, s.top - over, s.z + dz);
