@@ -15,8 +15,11 @@ const SITE: Site = Site {
     phases: [1.0, 2.0],
     turn: 0.3,
 };
-const SLICES: [i32; 9] = [71, 36, 0, -24, -64, -105, -150, -224, -254];
-const SECTIONS: [f32; 3] = [0.0, 22.5, 60.0];
+/// The tops of the ledges are at -24, -64, ...; a gallery's air at -101 and -141, a bridge's
+/// Root under its level's top.
+const SLICES: [i32; 12] = [71, 36, 0, -24, -27, -64, -101, -105, -141, -150, -224, -254];
+/// Through the centre, from `turn`: 112.5 down fall 1 to its basin, 120 along a ledge.
+const SECTIONS: [f32; 5] = [0.0, 22.5, 60.0, 112.5, 120.0];
 const WIDTH: usize = 660;
 const SECTION_TOP: i32 = 80;
 const SECTION_BOTTOM: i32 = -259;

@@ -1,11 +1,15 @@
 //! The shape of the Abyss, a pure function of the seed.
 
 mod chunk;
+mod galleries;
+mod ledges;
 mod rim;
 mod site;
 mod woods;
 
 pub use chunk::*;
+pub use galleries::*;
+pub use ledges::*;
 pub use rim::*;
 pub use site::*;
 pub use woods::*;
@@ -73,6 +77,12 @@ pub struct Column<'a> {
     /// On a waterfall's ray near the wall, the narrowest the wall is from the lip down to each
     /// level (`woods::fall_walls`), worked out at the first cell under the lip that asks.
     pub(crate) fall_walls: std::cell::OnceCell<Option<[f32; woods::FALL_LEVELS]>>,
+    /// On a waterfall's ray, the y its water stops over: its basin's, or the lake's top.
+    pub(crate) fall_end: i32,
+    /// The ledges, bridges and basins whose plan holds the column.
+    pub(crate) ledges: ledges::LedgeHits,
+    /// The galleries whose plan holds the column.
+    pub(crate) galleries: Vec<galleries::GalleryHit>,
 }
 
 pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
@@ -84,7 +94,15 @@ pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
     let r = (r2 as f64).sqrt() as f32;
     let angle = (dz as f32).atan2(dx as f32);
     let on_fall = rim::on_fall(site, r, angle);
+    let plan = ledges::plan(site);
+    let fall = ((rim::nearest_fall(site, angle) - rim::fall_angle(site, 0))
+        / (std::f32::consts::TAU / 4.0))
+        .round()
+        .rem_euclid(4.0) as usize;
     Column {
+        fall_end: plan.fall_ends[fall],
+        ledges: ledges::ledge_hits(&plan, dx as f32, dz as f32, r, angle),
+        galleries: galleries::gallery_hits(&plan.galleries, x, z),
         site,
         r2,
         r,
@@ -179,7 +197,13 @@ mod tests {
     fn no_cell_left_to_the_engine_is_within_four_blocks_of_the_air() {
         // from 24 columns around, every cell `Keep` has no air within 4 along x, y or z, nor
         // along the diagonals of the planes through y: the engine's liquids there stay still
-        let air = |x: i32, y: i32, z: i32| cell(&TEST, x, y, z) == Cell::Air;
+        // the galleries, under `GALLERY_TOP` where the engine's world is whole bedrock, are
+        // carved in the rock with no margin: only the shaft's own air counts
+        let air = |x: i32, y: i32, z: i32| {
+            let c = column(&TEST, x, z);
+            c.cell(y) == Cell::Air
+                && (y > GALLERY_TOP || c.r < wall_radius(&TEST, y.min(-1), c.angle))
+        };
         let steps: Vec<(i32, i32, i32)> = (1..=LIQUID_MARGIN)
             .flat_map(|d| {
                 [

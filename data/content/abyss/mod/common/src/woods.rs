@@ -1,11 +1,13 @@
 //! The Hanging Woods, `FLOOR_Y` <= y < 0: a wavering wall under 4 blocks of rootstone, down
 //! to a lake on a rootstone floor.
 
+use crate::galleries::{gallery_air, gallery_skin};
+use crate::ledges::ledge_cell;
 use crate::rim::{nearest_fall, rim_air, rim_radius};
 use crate::{Cell, Column, Material, Site, FLOOR_Y, LAKE_TOP, LIQUID_MARGIN, WAVER};
 
 /// How thick the rootstone over the wall is.
-const SKIN: f32 = 4.0;
+pub(crate) const SKIN: f32 = 4.0;
 /// How far the engine's liquids are dammed beyond the skin, so that none is within
 /// `LIQUID_MARGIN` of the air of the wall at a nearby cell. The wall's radius changes by at most
 /// 0.75 a block in y (0.08 of its narrowing, 0.5 of its waver growing under the lip, 0.17 of its
@@ -33,7 +35,7 @@ pub fn wall_radius(site: &Site, y: i32, angle: f32) -> f32 {
 /// How far in from the wall's face a waterfall's water reaches: a block, the most two
 /// neighbouring columns of a ray differ in radius, and 0.3, the most the wall moves between
 /// the ray and a column of it, so that every level of the fall has a cell against the face.
-const FALL_DEPTH: f32 = 1.5;
+pub(crate) const FALL_DEPTH: f32 = 1.5;
 /// The narrowest the wall gets: 140 at the floor, less the waver.
 const WALL_LEAST: f32 = 140.0 - WAVER;
 
@@ -71,13 +73,20 @@ fn under_lip_fall(column: &Column, y: i32) -> bool {
         .is_some_and(|walls| walls[(1 - y) as usize] <= column.r + FALL_DEPTH)
 }
 
-/// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0).
+/// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0). The ledges, their bridges and the basins
+/// of the falls are put first, over the shaft's air and into the wall's skin; then a fall's
+/// water, down to its basin or the lake; then the galleries' air, in the rock as in the shaft.
 pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
     let wall = wall_radius(column.site, y, column.angle);
-    if column.r < wall {
-        if column.on_fall && y > LAKE_TOP && under_lip_fall(column, y) {
-            Cell::Put(Material::Water)
-        } else if y == FLOOR_Y {
+    if let Some(cell) = ledge_cell(column, y, wall) {
+        return cell;
+    }
+    if column.r < wall && column.on_fall && y > column.fall_end && under_lip_fall(column, y) {
+        Cell::Put(Material::Water)
+    } else if gallery_air(&column.galleries, y) {
+        Cell::Air
+    } else if column.r < wall {
+        if y == FLOOR_Y {
             Cell::Put(Material::Rootstone)
         } else if y <= LAKE_TOP {
             Cell::Put(Material::Water)
@@ -91,7 +100,7 @@ pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
         } else {
             Cell::Face(Material::Turf)
         }
-    } else if column.r < wall + SKIN {
+    } else if column.r < wall + SKIN || gallery_skin(&column.galleries, y) {
         Cell::Face(Material::Rootstone)
     } else if y >= -LIQUID_MARGIN && column.within(rim_radius(0) + LIQUID_MARGIN) {
         // the engine's liquids within `LIQUID_MARGIN` under the lip's air

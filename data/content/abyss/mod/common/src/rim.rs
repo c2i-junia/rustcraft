@@ -228,8 +228,44 @@ mod tests {
         assert!((36..=48).contains(&count), "{count} cells of flight");
     }
 
+    /// The cells of a basin among `cells`, the water of a fall: those at a ledge's top over
+    /// `Put(Rootstone)`. Under the lip a fall's water is otherwise on water or on the wall's rock.
+    fn basin_of(site: &Site, cells: &HashSet<(i32, i32, i32)>) -> Vec<(i32, i32, i32)> {
+        cells
+            .iter()
+            .copied()
+            .filter(|&(x, y, z)| {
+                LEDGE_TOPS.contains(&y) && cell(site, x, y - 1, z) == Cell::Put(Material::Rootstone)
+            })
+            .collect()
+    }
+
+    /// A basin is one deep: each of its cells is on `Put(Rootstone)` and ringed by its water or
+    /// by `Put(Rootstone)`, all at one ledge's top; its height.
+    fn check_basin(site: &Site, basin: &[(i32, i32, i32)], what: &str) -> i32 {
+        use {Cell::*, Material::*};
+        let top = basin[0].1;
+        for &(x, y, z) in basin {
+            assert_eq!(y, top, "{what}: a basin on two heights");
+            assert_eq!(
+                cell(site, x, y - 1, z),
+                Put(Rootstone),
+                "{what}: ({x}, {y}, {z})"
+            );
+            for (nx, nz) in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
+                let ring = cell(site, nx, y, nz);
+                assert!(
+                    ring == Put(Water) || ring == Put(Rootstone),
+                    "{what}: ({nx}, {y}, {nz}) beside the basin is {ring:?}"
+                );
+            }
+        }
+        top
+    }
+
     #[test]
-    fn four_waterfalls_fall_from_the_mouth_to_the_lake_each_cell_on_water_or_on_a_block() {
+    fn four_waterfalls_fall_from_the_mouth_to_the_lake_or_a_basin_each_cell_on_water_or_on_a_block()
+    {
         let rays: Vec<f32> = (0..4).map(|k| fall_angle(&TEST, k)).collect();
         for (k, &angle) in rays.iter().enumerate() {
             let mut cells = HashSet::new();
@@ -263,7 +299,20 @@ mod tests {
                     assert_eq!(cell, expected, "fall {k}: ({x}, {y}, {z})");
                 }
             }
-            for y in -251..=70 {
+            // a fall ends in the lake, or in a basin on the first ledge under it: for TEST, falls
+            // 1 and 2, 7.5 and 2.5 degrees from a ledge
+            let basin = basin_of(&TEST, &cells);
+            assert_eq!(!basin.is_empty(), k == 1 || k == 2, "fall {k}: its basin");
+            let end = if basin.is_empty() {
+                -251
+            } else {
+                check_basin(&TEST, &basin, &format!("fall {k}"))
+            };
+            assert!(
+                cells.iter().all(|c| c.1 >= end),
+                "fall {k}: water under its basin at y {end}"
+            );
+            for y in end..=70 {
                 assert!(
                     cells.iter().any(|c| c.1 == y),
                     "fall {k}: no water at y {y}"
@@ -273,7 +322,7 @@ mod tests {
             let mut seen: HashSet<_> = queue.iter().copied().collect();
             let mut bottom = false;
             while let Some((x, y, z)) = queue.pop_front() {
-                bottom |= y == -251;
+                bottom |= y == end;
                 for next in [
                     (x + 1, y, z),
                     (x - 1, y, z),
@@ -289,7 +338,7 @@ mod tests {
             }
             assert!(
                 bottom,
-                "fall {k}: the water of the mouth does not reach y -251"
+                "fall {k}: the water of the mouth does not reach y {end}"
             );
         }
         for x in -240..=240 {
@@ -383,7 +432,7 @@ mod tests {
     ];
 
     #[test]
-    fn under_the_lip_each_fall_runs_down_the_face_of_the_wall_to_the_lake() {
+    fn under_the_lip_each_fall_runs_down_the_face_of_the_wall_to_the_lake_or_a_basin() {
         use {Cell::*, Material::*};
         for (n, site) in SITES.iter().enumerate() {
             for k in 0..4 {
@@ -395,13 +444,37 @@ mod tests {
                 let rock = |c: &Column, y: i32| c.r >= wall_radius(site, y, c.angle);
                 let fall = |x: i32, y: i32, z: i32| cell(site, x, y, z) == Put(Water);
                 let mut above: Vec<(i32, i32)> = Vec::new();
+                let mut basin = None;
                 for y in (LAKE_TOP + 1..=-1).rev() {
                     let level: Vec<(i32, i32)> = columns
                         .iter()
                         .filter(|(_, c)| c.cell(y) == Put(Water))
                         .map(|&(xz, _)| xz)
                         .collect();
+                    if let Some(top) = basin {
+                        assert!(
+                            level.is_empty(),
+                            "site {n}, fall {k}: water at y {y} under its basin at {top}"
+                        );
+                        continue;
+                    }
                     assert!(!level.is_empty(), "site {n}, fall {k}: dry at y {y}");
+                    let cells: HashSet<_> = level.iter().map(|&(x, z)| (x, y, z)).collect();
+                    let found = basin_of(site, &cells);
+                    if !found.is_empty() {
+                        assert_eq!(
+                            found.len(),
+                            cells.len(),
+                            "site {n}, fall {k}: a basin at y {y} beside a fall"
+                        );
+                        assert!(
+                            level.iter().any(|xz| above.contains(xz)),
+                            "site {n}, fall {k}: its basin is not under y {}",
+                            y + 1
+                        );
+                        basin = Some(check_basin(site, &found, &format!("site {n}, fall {k}")));
+                        continue;
+                    }
                     assert!(
                         y == -1 || level.iter().any(|xz| above.contains(xz)),
                         "site {n}, fall {k}: y {y} is not under y {}",
@@ -420,9 +493,10 @@ mod tests {
                             outward,
                             "site {n}, fall {k}: ({x}, {y}, {z}) has neither rock nor water outward"
                         );
+                        // on water, on the rock, or on a ledge it passes by
                         let under = cell(site, x, y - 1, z);
                         assert!(
-                            under == Put(Water) || rock(&c, y - 1),
+                            under == Put(Water) || under == Put(Rootstone) || rock(&c, y - 1),
                             "site {n}, fall {k}: ({x}, {y}, {z}) is water over air"
                         );
                     }
@@ -436,6 +510,10 @@ mod tests {
                         );
                     }
                     above = level;
+                }
+                // from `turn`, the falls at 112.5 and 202.5 degrees are 7.5 and 2.5 from a ledge
+                if k == 1 || k == 2 {
+                    assert!(basin.is_some(), "site {n}, fall {k}: ends on no ledge");
                 }
             }
         }
