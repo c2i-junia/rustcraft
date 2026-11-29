@@ -115,6 +115,7 @@ pub fn plugin(app: &mut App) {
     });
     app.add_systems(First, frame_start);
     app.add_systems(Update, (look, raise_render_distance));
+    app.add_systems(Last, archetypes.after(frame_end));
     app.add_systems(Last, frame_end);
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.add_systems(
@@ -631,4 +632,36 @@ fn stable_secs() -> f64 {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(15.)
+}
+
+/// Every 10 s, the 25 largest archetypes (entity count and the short names of their
+/// components) into the probe's file.
+fn archetypes(world: &mut World, mut last: Local<Option<Instant>>) {
+    if last.is_some_and(|l| l.elapsed().as_secs_f64() < 10.) {
+        return;
+    }
+    *last = Some(Instant::now());
+    let components = world.components();
+    let mut list: Vec<(usize, String)> = world
+        .archetypes()
+        .iter()
+        .filter(|a| !a.is_empty())
+        .map(|a| {
+            let names: Vec<String> = a
+                .components()
+                .iter()
+                .filter_map(|c| components.get_info(*c))
+                .map(|info| {
+                    let name = info.name().to_string();
+                    name.rsplit("::").next().unwrap_or(&name).to_string()
+                })
+                .collect();
+            (a.len() as usize, names.join(","))
+        })
+        .collect();
+    list.sort_by(|a, b| b.0.cmp(&a.0));
+    list.truncate(25);
+    let t = world.resource::<Probe>().started.elapsed().as_secs_f64();
+    let line = json!({"archetypes_at": t, "top": list});
+    writeln!(world.resource_mut::<Probe>().out, "{line}").unwrap();
 }
