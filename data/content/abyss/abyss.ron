@@ -1,0 +1,46 @@
+// The Abyss: a shaft 400 blocks across somewhere in each world, whose worldgen (`mod/worldgen`)
+// carves the Rim, tiers of turf and limestone in daylight, and the Hanging Woods under it, down
+// to a lake on rootstone at y -256. Its gameplay (`mod/gameplay`) finds it for `/locate abyss`
+// and shows the titles of its bands. The faces are provisional, textures of the game.
+(
+    blocks: {
+        "abyss_rootstone": (
+            name: (en: "Rootstone", fr: "Pierre-racine"),
+            like: "stone",
+            faces: (all: "AbyssSlate"),
+            drops: [(1, "abyss_rootstone", 1)],
+        ),
+        "abyss_root": (
+            name: (en: "Abyss Root", fr: "Racine de l’abîme"),
+            break: 20,
+            tools: [Axe],
+            faces: (all: "AbyssSlate"),
+        ),
+        "abyss_hanging_leaves": (
+            name: (en: "Hanging Leaves", fr: "Feuilles pendantes"),
+            like: "jungle_leaves",
+            faces: (all: "JungleLeaves"),
+            drops: [],
+            tint: None,
+        ),
+        "abyss_liana": (
+            name: (en: "Liana", fr: "Liane"),
+            like: "cave_vine",
+            faces: (all: "CaveVine"),
+            drops: [(1, "abyss_liana", 1)],
+        ),
+        "abyss_hanging_roots": (
+            name: (en: "Hanging Roots", fr: "Racines pendantes"),
+            like: "cave_vine",
+            faces: (all: "CaveVine"),
+            drops: [(1, "abyss_hanging_roots", 1)],
+        ),
+        "abyss_amber": (
+            name: (en: "Living Amber", fr: "Ambre vivant"),
+            like: "stone",
+            faces: (all: "Limestone"),
+            light: 12,
+            drops: [(1, "abyss_amber", 1)],
+        ),
+    },
+)

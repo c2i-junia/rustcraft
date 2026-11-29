@@ -3,7 +3,7 @@
 use crate::{column, regions, Box3, Cell, Material, Site};
 
 /// The block numbers of the world.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     pub air: u16,
     pub water: u16,
@@ -16,6 +16,9 @@ pub struct Palette {
     pub liana: u16,
     pub hanging_roots: u16,
     pub amber: u16,
+    /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
+    /// they are, so that no turf or limestone hangs in a tree.
+    pub soft: Vec<u16>,
 }
 
 impl Palette {
@@ -62,7 +65,9 @@ pub fn fill_chunk(
                     }
                     Cell::Dam => engine,
                     Cell::Air => palette.air,
-                    Cell::Face(_) if engine == palette.air => engine,
+                    Cell::Face(_) if engine == palette.air || palette.soft.contains(&engine) => {
+                        engine
+                    }
                     Cell::Face(material) | Cell::Put(material) => palette.of(material),
                 };
                 changed |= new != engine;
@@ -101,10 +106,27 @@ mod tests {
         for liquid in [PALETTE.water, PALETTE.lava] {
             let (wet, _) = fill(liquid);
             assert_eq!(
-                [wet[i(201, 70)], wet[i(203, 70)], wet[i(204, 70)]],
+                [wet[i(201, 70)], wet[i(207, 70)], wet[i(204, 64)]],
                 [3, 3, liquid]
             );
         }
+    }
+
+    #[test]
+    fn a_face_leaves_the_leaves_the_logs_and_the_plants() {
+        // a canopy over the tread of y 70: the riser's limestone, the tread's turf and the
+        // dam leave it, the carved air does not
+        let palette = Palette {
+            soft: vec![50],
+            ..PALETTE
+        };
+        let mut c = [50; 4096];
+        assert!(fill_chunk(&TEST, [12, 4, 0], &mut c, &palette));
+        let i = |x: usize, y: usize| ((x - 192) * 16 + (y - 64)) * 16;
+        assert_eq!(
+            [c[i(199, 70)], c[i(200, 70)], c[i(200, 71)], c[i(203, 70)]],
+            [0xFFFF, 50, 50, 50]
+        );
     }
 
     #[test]

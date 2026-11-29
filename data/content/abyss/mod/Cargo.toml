@@ -1,9 +1,16 @@
 # The mods of the Abyss pack. `common` holds the shape of the abyss, a plain library tested
 # natively (`--target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does), with a
-# native picture tool (`--example preview`).
+# native picture tool (`--example preview`); `worldgen` carves it into the chunks as
+# `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) finds it for `/locate abyss` and shows the
+# titles of its bands.
 [workspace]
 resolver = "2"
-members = ["common"]
+members = ["common", "gameplay", "worldgen"]
+
+[workspace.dependencies]
+common = { path = "common" }
+rustcraft-modapi = { path = "../../../../crates/modapi" }
+serde = { version = "1", features = ["derive"] }
 
 [profile.release]
 opt-level = "s"

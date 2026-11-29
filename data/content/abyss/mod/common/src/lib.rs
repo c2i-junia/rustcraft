@@ -141,6 +141,7 @@ pub const PALETTE: Palette = Palette {
     liana: 8,
     hanging_roots: 9,
     amber: 10,
+    soft: Vec::new(),
 };
 #[cfg(test)]
 fn at(dx: i32, y: i32) -> Cell {
@@ -158,5 +159,50 @@ mod tests {
             [s(0, 70), s(199, 76), s(204, 70), s(240, 70)],
             [Some(-256), Some(65), None, None]
         );
+    }
+
+    #[test]
+    fn no_cell_left_to_the_engine_is_within_four_blocks_of_the_air() {
+        // from 24 columns around, every cell `Keep` has no air within 4 along x, y or z, nor
+        // along the diagonals of the planes through y: the engine's liquids there stay still
+        let air = |x: i32, y: i32, z: i32| cell(&TEST, x, y, z) == Cell::Air;
+        let steps: Vec<(i32, i32, i32)> = (1..=LIQUID_MARGIN)
+            .flat_map(|d| {
+                [
+                    (d, 0, 0),
+                    (0, d, 0),
+                    (0, 0, d),
+                    (d, d, 0),
+                    (d, -d, 0),
+                    (0, d, d),
+                    (0, d, -d),
+                ]
+            })
+            .flat_map(|(a, b, c)| [(a, b, c), (-a, -b, -c)])
+            .collect();
+        for k in 0..24 {
+            let angle = k as f32 * std::f32::consts::TAU / 24.0;
+            for r in 140..=240 {
+                let (x, z) = (
+                    (r as f32 * angle.cos()).round() as i32,
+                    (r as f32 * angle.sin()).round() as i32,
+                );
+                let column = column(&TEST, x, z);
+                for y in FLOOR_Y..=REGION_TOP {
+                    if column.cell(y) != Cell::Keep {
+                        continue;
+                    }
+                    for &(dx, dy, dz) in &steps {
+                        assert!(
+                            !air(x + dx, y + dy, z + dz),
+                            "({x}, {y}, {z}) is kept, and ({}, {}, {}) is air",
+                            x + dx,
+                            y + dy,
+                            z + dz
+                        );
+                    }
+                }
+            }
+        }
     }
 }

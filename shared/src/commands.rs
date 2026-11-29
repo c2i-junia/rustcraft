@@ -468,9 +468,21 @@ mod tests {
 
     #[test]
     fn items_that_start_with_the_word_come_before_those_that_contain_it() {
+        // the order is checked on the items of the base content, whatever the packs add
+        let base = crate::content::Content::load(&crate::content::folder(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
+        ))
+        .unwrap();
+        let of_base = |completion: &Completion| -> Vec<String> {
+            texts(completion)
+                .into_iter()
+                .filter(|text| base.item_names.iter().any(|name| name == text))
+                .map(str::to_owned)
+                .collect()
+        };
         let completion = complete("/give LOG", &[]).unwrap();
         assert_eq!(
-            texts(&completion),
+            of_base(&completion),
             [
                 "acacia_log",
                 "jungle_log",
@@ -482,7 +494,7 @@ mod tests {
         assert_eq!(completion.suggestions[0].matched, 7..10);
         let completion = complete("/give s", &[]).unwrap();
         assert_eq!(
-            texts(&completion)[..6],
+            of_base(&completion)[..6],
             [
                 "saddle",
                 "sand",
@@ -494,7 +506,7 @@ mod tests {
         );
         // `stone` is a value, the stone tools start with it, and `cobblestone` contains it
         assert_eq!(
-            texts(&complete("/give stone", &[]).unwrap()),
+            of_base(&complete("/give stone", &[]).unwrap()),
             [
                 "stone",
                 "stone_axe",
@@ -526,10 +538,6 @@ mod tests {
         );
         assert_eq!(complete("/give", &[]).unwrap().suggestions, []);
         // the items of the engine, and those of the packs, however many the packs declare
-        let base = crate::content::Content::load(&crate::content::folder(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
-        ))
-        .unwrap();
         let of_packs = crate::content::content().item_names.len() - base.item_names.len();
         assert_eq!(
             complete("/give ", &[]).unwrap().suggestions.len(),

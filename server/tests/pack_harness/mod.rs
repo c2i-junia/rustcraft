@@ -315,6 +315,11 @@ pub fn locate(paths: &GameFolderPaths, seed: u32, place: &str) -> IVec3 {
 /// The generator of the world of `seed`, with the worldgen mods of the packs of `paths`, made
 /// as the server makes it.
 pub fn generator(paths: &GameFolderPaths, seed: u32) -> WorldGenerator {
+    generator_and_mods(paths, seed).0
+}
+
+/// `generator`, with the mods whose notices tell what befell its worldgen mods.
+pub fn generator_and_mods(paths: &GameFolderPaths, seed: u32) -> (WorldGenerator, Mods) {
     let generator = WorldGenerator::new(seed);
     let packs = paths.assets_folder_path.join("content");
     let mut mods = Mods::start(Some(&packs), ModLimits::default());
@@ -324,7 +329,7 @@ pub fn generator(paths: &GameFolderPaths, seed: u32) -> WorldGenerator {
         .worldgen(terrain, seed, bottom)
         .expect("the Abyss's worldgen");
     assert!(mods.take_notices().is_empty(), "the worldgen loaded");
-    generator.with_mods(worldgen)
+    (generator.with_mods(worldgen), mods)
 }
 
 /// The block at `at` in the world `generator` makes, `None` for air.

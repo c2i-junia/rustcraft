@@ -6,6 +6,11 @@ use crate::{Cell, Column, Material, Site, FLOOR_Y, LAKE_TOP, LIQUID_MARGIN, WAVE
 
 /// How thick the rootstone over the wall is.
 const SKIN: f32 = 4.0;
+/// How far the wall moves within `LIQUID_MARGIN` blocks of a cell, at most: 0.75 a block up or
+/// down (0.08 of its narrowing, 0.5 of its waver growing under the lip, 0.17 of its phases),
+/// 0.43 a block around (the waver's 3 and 7 turns at radius 130), so 3 + 1.7. The engine's
+/// liquids are dammed that far beyond the skin.
+const WALL_DRIFT: f32 = 5.0;
 
 /// The radius of the wall at `y` (y < 0) and the world angle `angle`: 152 at y 0, 150 at y -128,
 /// 140 at y -256, linear between, and a waver that grows over the 24 blocks under the lip.
@@ -41,6 +46,10 @@ pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
     } else if y >= -LIQUID_MARGIN && column.within(rim_radius(0) + LIQUID_MARGIN) {
         // the engine's liquids within `LIQUID_MARGIN` under the lip's air
         Cell::Dam
+    } else if column.r < wall + SKIN + WALL_DRIFT {
+        // and within `LIQUID_MARGIN` of the air of the wall nearby, which the skin of this
+        // cell's wall alone does not keep
+        Cell::Dam
     } else {
         Cell::Keep
     }
@@ -62,9 +71,10 @@ mod tests {
                 at(146, -128),
                 at(147, -128),
                 at(149, -128),
-                at(152, -128)
+                at(152, -128),
+                at(156, -128)
             ],
-            [Air, Air, Face(Rootstone), Face(Rootstone), Keep]
+            [Air, Air, Face(Rootstone), Face(Rootstone), Dam, Keep]
         );
     }
 
