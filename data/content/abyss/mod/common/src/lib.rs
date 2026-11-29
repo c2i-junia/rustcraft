@@ -70,6 +70,9 @@ pub struct Column<'a> {
     pub(crate) ramp_arc: f32,
     /// Whether the column is on the ray of a waterfall: the square of the column meets the ray.
     pub(crate) on_fall: bool,
+    /// On a waterfall's ray near the wall, the narrowest the wall is from the lip down to each
+    /// level (`woods::fall_walls`), worked out at the first cell under the lip that asks.
+    pub(crate) fall_walls: std::cell::OnceCell<Option<[f32; woods::FALL_LEVELS]>>,
 }
 
 pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
@@ -80,13 +83,15 @@ pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
     let r2 = dx * dx + dz * dz;
     let r = (r2 as f64).sqrt() as f32;
     let angle = (dz as f32).atan2(dx as f32);
+    let on_fall = rim::on_fall(site, r, angle);
     Column {
         site,
         r2,
         r,
         angle,
         ramp_arc: rim::ramp_arc(site, r, angle),
-        on_fall: rim::on_fall(site, r, angle),
+        on_fall,
+        fall_walls: std::cell::OnceCell::new(),
     }
 }
 

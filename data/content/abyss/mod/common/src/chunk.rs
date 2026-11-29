@@ -45,7 +45,7 @@ pub struct Palette {
     pub hanging_roots: u16,
     pub amber: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
-    /// they are, so that no turf or limestone hangs in a tree.
+    /// they are, so that no turf, limestone or water hangs in a tree.
     pub soft: BlockSet,
 }
 
@@ -93,7 +93,6 @@ pub fn fill_chunk(
                     }
                     Cell::Dam => engine,
                     Cell::Air => palette.air,
-                    Cell::Face(Material::Water) if engine != palette.air => palette.water,
                     Cell::Face(_) if engine == palette.air || palette.soft.contains(engine) => {
                         engine
                     }
@@ -156,6 +155,59 @@ mod tests {
             [c[i(199, 70)], c[i(200, 70)], c[i(200, 71)], c[i(203, 70)]],
             [0xFFFF, 50, 50, 50]
         );
+    }
+
+    #[test]
+    fn a_fall_leaves_the_leaves_and_the_logs_over_the_air() {
+        // a leaf on the ring of a fall's riser at y 70, a log on its groove at y 71, each over
+        // the engine's air: neither becomes water, and no water rests on air
+        let ray = around(fall_angle(&TEST, 0));
+        let ring = ray
+            .iter()
+            .find(|&&(x, z)| cell(&TEST, x, 70, z) == Cell::Face(Material::Water))
+            .map(|&(x, z)| (x, 70, z));
+        let groove = ray
+            .iter()
+            .find(|&&(x, z)| {
+                cell(&TEST, x, 71, z) == Cell::Face(Material::Water)
+                    && cell(&TEST, x, 70, z) == Cell::Face(Material::Limestone)
+            })
+            .map(|&(x, z)| (x, 71, z));
+        let palette = Palette {
+            soft: BlockSet::of([50, 51]),
+            ..PALETTE
+        };
+        for ((x, y, z), block) in [(ring.unwrap(), 50), (groove.unwrap(), 51)] {
+            let chunk = [x, y, z].map(|c| c.div_euclid(16));
+            let i = |x: i32, y: i32, z: i32| {
+                let [a, b, c] = [x, y, z].map(|c| c.rem_euclid(16) as usize);
+                (a * 16 + b) * 16 + c
+            };
+            let mut c = [0xFFFF; 4096];
+            c[i(x, y, z)] = block;
+            fill_chunk(&TEST, chunk, &mut c, &palette);
+            assert_eq!(c[i(x, y, z)], block, "({x}, {y}, {z})");
+            for (index, &b) in c.iter().enumerate() {
+                assert!(
+                    b != PALETTE.water || index % 256 >= 16 && c[index - 16] != 0xFFFF,
+                    "water over air at cell {index} of {chunk:?}"
+                );
+            }
+        }
+    }
+
+    /// The columns of the waterfall on the ray of `angle`, 150 to 240 blocks out.
+    fn around(angle: f32) -> Vec<(i32, i32)> {
+        let mut columns = Vec::new();
+        for x in -240..=240 {
+            for z in -240..=240 {
+                let c = column(&TEST, x, z);
+                if c.on_fall && (150.0..240.0).contains(&c.r) && (c.angle - angle).cos() > 0.9 {
+                    columns.push((x, z));
+                }
+            }
+        }
+        columns
     }
 
     #[test]

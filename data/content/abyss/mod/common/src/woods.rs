@@ -37,6 +37,24 @@ const FALL_DEPTH: f32 = 1.5;
 /// The narrowest the wall gets: 140 at the floor, less the waver.
 const WALL_LEAST: f32 = 140.0 - WAVER;
 
+/// The levels of a fall's walls, indexed `-y`: from the lip's y -1 down to `LAKE_TOP`.
+pub(crate) const FALL_LEVELS: usize = (1 - LAKE_TOP) as usize;
+
+/// For a column of a waterfall's ray near enough the wall to hold its water, the narrowest the
+/// wall is on the ray from y -1 down to each level (indexed `-y`); `None` for any other column.
+/// Worked out once per column (`Column::fall_walls`), not once per cell.
+pub(crate) fn fall_walls(site: &Site, r: f32, angle: f32) -> Option<[f32; FALL_LEVELS]> {
+    if r + FALL_DEPTH < WALL_LEAST {
+        return None;
+    }
+    let ray = nearest_fall(site, angle);
+    let mut walls = [f32::INFINITY; FALL_LEVELS];
+    for depth in 1..FALL_LEVELS {
+        walls[depth] = walls[depth - 1].min(wall_radius(site, -(depth as i32), ray));
+    }
+    Some(walls)
+}
+
 /// Whether the cell at `y` (`LAKE_TOP` < y < 0), on the ray of a waterfall and in the shaft's
 /// air, is its water under the lip. The fall follows the wall's face at the fall's own angle:
 /// its water is the air within `FALL_DEPTH` of the face; where the wall steps out on the way
@@ -47,9 +65,10 @@ const WALL_LEAST: f32 = 140.0 - WAVER;
 /// from `y - 1` up to the lip; one wall for the whole ray, so that the water is the outer end
 /// of the ray's air at each level, with no air between it and the rock.
 fn under_lip_fall(column: &Column, y: i32) -> bool {
-    let ray = nearest_fall(column.site, column.angle);
-    column.r + FALL_DEPTH >= WALL_LEAST
-        && (y - 1..=-1).any(|y| wall_radius(column.site, y, ray) <= column.r + FALL_DEPTH)
+    column
+        .fall_walls
+        .get_or_init(|| fall_walls(column.site, column.r, column.angle))
+        .is_some_and(|walls| walls[(1 - y) as usize] <= column.r + FALL_DEPTH)
 }
 
 /// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0).
