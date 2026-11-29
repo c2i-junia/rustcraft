@@ -68,6 +68,9 @@ done
 # guests cannot build in)
 CARGO_TARGET_DIR=target/mods cargo test --manifest-path server/tests/fixtures/packs/shaft/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The shape of the Abyss, the plain library of its mods, tested natively in the same way
+CARGO_TARGET_DIR=target/mods cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 cargo clippy --workspace --all-targets -- -D warnings
 run_tests just test
 

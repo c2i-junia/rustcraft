@@ -1,0 +1,116 @@
+//! The abyss written into a chunk of block numbers.
+
+use crate::{column, regions, Box3, Cell, Material, Site};
+
+/// The block numbers of the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    pub air: u16,
+    pub water: u16,
+    pub lava: u16,
+    pub limestone: u16,
+    pub turf: u16,
+    pub rootstone: u16,
+    pub root: u16,
+    pub leaves: u16,
+    pub liana: u16,
+    pub hanging_roots: u16,
+    pub amber: u16,
+}
+
+impl Palette {
+    fn of(&self, material: Material) -> u16 {
+        match material {
+            Material::Limestone => self.limestone,
+            Material::Turf => self.turf,
+            Material::Rootstone => self.rootstone,
+            Material::Root => self.root,
+            Material::Leaves => self.leaves,
+            Material::Liana => self.liana,
+            Material::HangingRoots => self.hanging_roots,
+            Material::Amber => self.amber,
+            Material::Water => self.water,
+        }
+    }
+}
+
+/// Changes the 4096 cells of the chunk `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z`;
+/// returns whether any changed.
+pub fn fill_chunk(
+    site: &Site,
+    chunk: [i32; 3],
+    cells: &mut [u16; 4096],
+    palette: &Palette,
+) -> bool {
+    let min = chunk.map(|c| c * 16);
+    let max = min.map(|m| m + 15);
+    let meets = |(lo, hi): &Box3| (0..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]);
+    if !regions(site).iter().any(meets) {
+        return false;
+    }
+    let mut changed = false;
+    for x in 0..16 {
+        for z in 0..16 {
+            let column = column(site, min[0] + x as i32, min[2] + z as i32);
+            for y in 0..16 {
+                let index = (x * 16 + y) * 16 + z;
+                let engine = cells[index];
+                let new = match column.cell(min[1] + y as i32) {
+                    Cell::Keep => engine,
+                    Cell::Dam if engine == palette.water || engine == palette.lava => {
+                        palette.limestone
+                    }
+                    Cell::Dam => engine,
+                    Cell::Air => palette.air,
+                    Cell::Face(_) if engine == palette.air => engine,
+                    Cell::Face(material) | Cell::Put(material) => palette.of(material),
+                };
+                changed |= new != engine;
+                cells[index] = new;
+            }
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    #[test]
+    fn a_chunk_is_carved_faced_and_dammed() {
+        // the chunk of x 192..=207, y 64..=79, z 0..=15
+        let fill = |engine: u16| {
+            let mut c = [engine; 4096];
+            let changed = fill_chunk(&TEST, [12, 4, 0], &mut c, &PALETTE);
+            (c, changed)
+        };
+        let i = |x: usize, y: usize| ((x - 192) * 16 + (y - 64)) * 16;
+        let (stone, changed) = fill(42);
+        assert!(changed);
+        assert_eq!(
+            [
+                stone[i(199, 70)],
+                stone[i(200, 70)],
+                stone[i(200, 71)],
+                stone[i(201, 70)],
+                stone[i(204, 70)]
+            ],
+            [0xFFFF, 3, 4, 42, 42]
+        );
+        for liquid in [PALETTE.water, PALETTE.lava] {
+            let (wet, _) = fill(liquid);
+            assert_eq!(
+                [wet[i(201, 70)], wet[i(203, 70)], wet[i(204, 70)]],
+                [3, 3, liquid]
+            );
+        }
+    }
+
+    #[test]
+    fn a_face_never_fills_the_air() {
+        let mut c = [0xFFFF; 4096];
+        assert!(!fill_chunk(&TEST, [12, 4, 0], &mut c, &PALETTE));
+        assert!(!fill_chunk(&TEST, [100, 0, 100], &mut [42; 4096], &PALETTE));
+    }
+}
