@@ -82,6 +82,7 @@ impl Worldgen for Abyss {
             hanging_roots: block("abyss_hanging_roots"),
             amber: block("abyss_amber"),
             soft: common::BlockSet::of(SOFT.map(block)),
+            submerged: common::BlockSet::of(["kelp", "seagrass"].map(block)),
         };
         (Self { site, palette }, regions)
     }

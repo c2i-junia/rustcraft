@@ -50,7 +50,10 @@ impl<'a> Chunks<'a> {
 }
 
 fn is_liquid(block: Option<BlockId>) -> bool {
-    matches!(block, Some(BlockId::Water | BlockId::Lava))
+    matches!(
+        block,
+        Some(BlockId::Water | BlockId::Lava | BlockId::Kelp | BlockId::Seagrass)
+    )
 }
 
 #[test]

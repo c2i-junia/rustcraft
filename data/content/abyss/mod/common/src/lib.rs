@@ -187,6 +187,7 @@ pub const PALETTE: Palette = Palette {
     hanging_roots: 9,
     amber: 10,
     soft: BlockSet::EMPTY,
+    submerged: BlockSet::EMPTY,
 };
 #[cfg(test)]
 fn at(dx: i32, y: i32) -> Cell {

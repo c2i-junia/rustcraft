@@ -47,6 +47,9 @@ pub struct Palette {
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no turf, limestone or water hangs in a tree.
     pub soft: BlockSet,
+    /// The engine's water plants (kelp, seagrass), which hold the water they stand in: the dam
+    /// takes them for that water.
+    pub submerged: BlockSet,
 }
 
 impl Palette {
@@ -88,7 +91,11 @@ pub fn fill_chunk(
                 let engine = cells[index];
                 let new = match column.cell(min[1] + y as i32) {
                     Cell::Keep => engine,
-                    Cell::Dam if engine == palette.water || engine == palette.lava => {
+                    Cell::Dam
+                        if engine == palette.water
+                            || engine == palette.lava
+                            || palette.submerged.contains(engine) =>
+                    {
                         palette.limestone
                     }
                     Cell::Dam => engine,
@@ -138,6 +145,17 @@ mod tests {
                 [3, 3, liquid]
             );
         }
+        // a water plant is dammed like its water
+        let palette = Palette {
+            submerged: BlockSet::of([60]),
+            ..PALETTE
+        };
+        let mut wet = [60; 4096];
+        fill_chunk(&TEST, [12, 4, 0], &mut wet, &palette);
+        assert_eq!(
+            [wet[i(201, 70)], wet[i(207, 70)], wet[i(204, 64)]],
+            [3, 3, 60]
+        );
     }
 
     #[test]
