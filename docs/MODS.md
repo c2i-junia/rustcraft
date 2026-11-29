@@ -5,17 +5,18 @@ mod: a Rust crate compiled to a WebAssembly component, which the server loads wi
 replaces while it runs, keeping its state. The engine stays Rust; a mod adds rules to it without
 a build of the game. The design, with its reasons, is `docs/design/wasm-mods.md`.
 
-Every Rust example of this page is a file of the repository, named above it: the Abyss pack
-(`data/content/abyss/`), which uses every part of the API once, or the probe pack of the
-server's tests (`server/tests/fixtures/packs/probe/`).
+Every Rust example of this page is a file of the repository, named above it: the shaft pack
+(`server/tests/fixtures/packs/shaft/`), which uses every part of the API once, or the probe pack
+of the server's tests (`server/tests/fixtures/packs/probe/`). The shaft is the first Abyss, kept
+as the worked example; the game's own pack is `data/content/abyss/`.
 
 ## What a pack is
 
 A pack is a folder of `data/content/`, beside the base game's `rustcraft/`. It holds:
 
 ```
-data/content/abyss/
-  abyss.ron                      its content: blocks, items, recipes, mobs (docs/CONTENT.md)
+server/tests/fixtures/packs/shaft/
+  shaft.ron                      its content: blocks, items, recipes, mobs (docs/CONTENT.md)
   gameplay.wasm                  built from mod/gameplay, ignored by git
   worldgen.wasm                  built from mod/worldgen, ignored by git
   mod/Cargo.toml                 a cargo workspace of its own: gameplay, worldgen, common
@@ -38,7 +39,7 @@ data/content/abyss/
 `Cargo.toml`), so `cargo build`, `clippy` and `test` of the game never see it. The repository's
 `.cargo/config.toml` still applies to it: its `dev` profile uses the Cranelift backend, which
 cannot emit wasm, so a mod is never built in `dev`, only in `release` or `mod-dev`, which the
-workspace of the pack defines. `data/content/abyss/mod/Cargo.toml`:
+workspace of the pack defines. `server/tests/fixtures/packs/shaft/mod/Cargo.toml`:
 
 ```toml
 [workspace]
@@ -47,7 +48,7 @@ members = ["common", "gameplay", "worldgen"]
 
 [workspace.dependencies]
 common = { path = "common" }
-rustcraft-modapi = { path = "../../../../crates/modapi" }
+rustcraft-modapi = { path = "../../../../../../crates/modapi" }
 serde = { version = "1", features = ["derive"] }
 
 [profile.release]
@@ -67,7 +68,7 @@ incremental = true
 strip = false
 ```
 
-and `data/content/abyss/mod/gameplay/Cargo.toml`:
+and `server/tests/fixtures/packs/shaft/mod/gameplay/Cargo.toml`:
 
 ```toml
 [package]
@@ -91,7 +92,7 @@ is pure, so `just check` tests it natively.
 
 The SDK is `crates/modapi` (package `rustcraft-modapi`): a mod implements the trait `Gameplay`
 and exports it with `gameplay!`; every hook but `init` does nothing by default. The heart of the
-Abyss's gameplay, from `data/content/abyss/mod/gameplay/src/lib.rs` (cut where `// ...` says):
+Abyss's gameplay, from `server/tests/fixtures/packs/shaft/mod/gameplay/src/lib.rs` (cut where `// ...` says):
 
 ```rust
 use rustcraft_modapi::prelude::*;
@@ -128,7 +129,7 @@ content and builds the pack's tables from them. `block`, `item` and `mob` (from
 `content::`) turn a name into the number of this process, and panic with the name when the
 content has none, which fails the load with that name in the message.
 
-What the click does, `data/content/abyss/mod/gameplay/src/seals.rs`:
+What the click does, `server/tests/fixtures/packs/shaft/mod/gameplay/src/seals.rs`:
 
 ```rust
 pub fn use_seal(keys: &mut [u32; 2], site: &Site, event: UseEvent) {
@@ -266,7 +267,7 @@ another version fails to load (`built for another version of the mod API: rebuil
 
 A crate named `worldgen` implements `Worldgen` and exports it with `worldgen!`. It sees `log`,
 `content` and `terrain` only: the live world is out of its reach, by its types. The Abyss's,
-`data/content/abyss/mod/worldgen/src/lib.rs` (its `init` cut where `// ...` says):
+`server/tests/fixtures/packs/shaft/mod/worldgen/src/lib.rs` (its `init` cut where `// ...` says):
 
 ```rust
 impl Worldgen for Shaft {
@@ -333,7 +334,7 @@ The rules:
 ## Mob kinds and `think`
 
 A pack defines a kind of mob in its `.ron`, under a name no engine kind has
-(`data/content/abyss/abyss.ron`):
+(`server/tests/fixtures/packs/shaft/shaft.ron`):
 
 ```ron
 mobs: {
@@ -370,7 +371,7 @@ loaded (`id`, `position`, the centre of the body, `health`, `on_ground`) and ret
 
 The points are where the centre of its body goes. Physics, collisions, pushing and pathfinding
 stay the engine's. An id of no mob of the kind is ignored. What a mob remembers lives in the mod,
-keyed by its id, and so in its state. The glass moth, `data/content/abyss/mod/gameplay/src/moth.rs`
+keyed by its id, and so in its state. The glass moth, `server/tests/fixtures/packs/shaft/mod/gameplay/src/moth.rs`
 (cut where `// ...` says):
 
 ```rust
@@ -425,7 +426,7 @@ disabled mod is neither carried nor saved.
   at the cost of the state.
 
 The contract's types have no `serde`, so the Abyss saves a copy of its state with them as
-plain numbers (`data/content/abyss/mod/gameplay/src/lib.rs`):
+plain numbers (`server/tests/fixtures/packs/shaft/mod/gameplay/src/lib.rs`):
 
 ```rust
 #[derive(Serialize, Deserialize)]

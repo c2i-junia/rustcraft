@@ -64,9 +64,9 @@ for manifest in crates/modapi/Cargo.toml data/content/*/mod/Cargo.toml \
     CARGO_TARGET_DIR=target/mods cargo clippy --manifest-path "$manifest" \
         --target wasm32-wasip2 --release -- -D warnings
 done
-# The shaft of the Abyss, a plain library of its mods, tested natively (never in `dev`, which the
+# The shaft of the shaft pack, a plain library of its mods, tested natively (never in `dev`, which the
 # guests cannot build in)
-CARGO_TARGET_DIR=target/mods cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
+CARGO_TARGET_DIR=target/mods cargo test --manifest-path server/tests/fixtures/packs/shaft/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
 cargo clippy --workspace --all-targets -- -D warnings
 run_tests just test

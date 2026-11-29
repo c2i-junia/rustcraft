@@ -525,10 +525,15 @@ mod tests {
             ]
         );
         assert_eq!(complete("/give", &[]).unwrap().suggestions, []);
-        // + 7: the six blocks and the key of the Abyss pack (data/content/abyss)
+        // the items of the engine, and those of the packs, however many the packs declare
+        let base = crate::content::Content::load(&crate::content::folder(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
+        ))
+        .unwrap();
+        let of_packs = crate::content::content().item_names.len() - base.item_names.len();
         assert_eq!(
             complete("/give ", &[]).unwrap().suggestions.len(),
-            ItemId::ENGINE.len() + 7
+            ItemId::ENGINE.len() + of_packs
         );
     }
 

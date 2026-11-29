@@ -8,7 +8,7 @@ members = ["common", "gameplay", "worldgen"]
 
 [workspace.dependencies]
 common = { path = "common" }
-rustcraft-modapi = { path = "../../../../crates/modapi" }
+rustcraft-modapi = { path = "../../../../../../crates/modapi" }
 serde = { version = "1", features = ["derive"] }
 
 [profile.release]

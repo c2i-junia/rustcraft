@@ -58,7 +58,7 @@ A pack is a folder of `data/content/` beside `rustcraft/` (the Abyss: `data/cont
 its `.ron` files, and its mods' sources in `mod/`, a cargo workspace of its own, outside the
 root one. `just build-mods [--dev] [pack]` builds them into `<pack>/gameplay.wasm` and
 `worldgen.wasm` (ignored by git, never committed); run it before the server's tests that load
-mods (`server/tests/mods_*.rs`, `abyss_pack.rs`), which fail with `run just build-mods` without
+mods (`server/tests/mods_*.rs`, `abyss_pack.rs`, `shaft_pack.rs`), which fail with `run just build-mods` without
 them (`just test` and `just check` build them first). `just mod-dev <pack>` rebuilds a pack at
 each save, and a running server loads the new `.wasm` with the mod's state. A guest is never
 built in `dev` (its Cranelift backend cannot emit wasm): `release` or `mod-dev` only, for

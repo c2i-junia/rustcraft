@@ -440,6 +440,15 @@ mod tests {
     const JUNGLE: Option<ItemId> = Some(ItemId::JunglePlanks);
     const COBBLE: Option<ItemId> = Some(ItemId::Cobblestone);
 
+    /// How many recipes the packs add to those of the base game.
+    fn of_packs() -> usize {
+        let base = crate::content::Content::load(&crate::content::folder(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
+        ))
+        .unwrap();
+        content().crafting.recipes.len() - base.crafting.recipes.len()
+    }
+
     fn grid(cells: [Option<ItemId>; 9]) -> CraftingGrid {
         cells
     }
@@ -886,8 +895,11 @@ mod tests {
         let all: Vec<RecipeView> = recipes().collect();
         // + 3: the glowing crystal, the polished basalt and the paper of kelp; + 5: the lead and
         // the four horse armours; + 79: the furniture; + 2: the alembic and
-        // the glass vials; + 2: the key and the lamp of the Abyss pack (data/content/abyss)
-        assert_eq!(all.len(), 109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 2);
+        // the glass vials. The recipes of the base game come first, those of the packs after.
+        assert_eq!(
+            all.len() - of_packs(),
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2
+        );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
             assert_eq!(recipe.cells.len(), recipe.width * recipe.height);
@@ -904,7 +916,16 @@ mod tests {
 
     #[test]
     fn recipes_for_and_uses_of_find_the_recipes_of_an_item() {
-        let counts = |item| (recipes_for(item).count(), uses_of(item).count());
+        // the recipes of the base game only: the packs add theirs after them
+        let base = recipes().count() - of_packs();
+        let counts = |item| {
+            (
+                recipes_for(item)
+                    .filter(|r| (r.index as usize) < base)
+                    .count(),
+                uses_of(item).filter(|r| (r.index as usize) < base).count(),
+            )
+        };
         assert_eq!(counts(ItemId::WoodenPickaxe), (1, 0));
         // + 28: the banners, the tables, the chairs, the item frame and the painting
         assert_eq!(counts(ItemId::Stick), (1, 55 + 28));
@@ -928,8 +949,8 @@ mod tests {
         // the tools, the furnace, the alembic, and the slab, stairs and low wall
         assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3));
         assert_eq!(counts(ItemId::IronIngot), (1, 23));
-        // the lantern, and the lamp of the Abyss pack
-        assert_eq!(counts(ItemId::Torch), (2, 2));
+        // the lantern
+        assert_eq!(counts(ItemId::Torch), (2, 1));
         assert_eq!(counts(ItemId::Bedrock), (0, 0));
         assert!(recipes_for(ItemId::Chest).all(|r| r.output.item_id == ItemId::Chest));
         assert!(uses_of(ItemId::Stick)
