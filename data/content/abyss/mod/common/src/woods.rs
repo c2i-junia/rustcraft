@@ -1,7 +1,7 @@
 //! The Hanging Woods, `FLOOR_Y` <= y < 0: a wavering wall under 4 blocks of rootstone, down
 //! to a lake on a rootstone floor.
 
-use crate::rim::{rim_air, rim_radius};
+use crate::rim::{nearest_fall, rim_air, rim_radius};
 use crate::{Cell, Column, Material, Site, FLOOR_Y, LAKE_TOP, LIQUID_MARGIN, WAVER};
 
 /// How thick the rootstone over the wall is.
@@ -14,8 +14,6 @@ const SKIN: f32 = 4.0;
 /// of slack. It covers the wall's own air only: whatever else is carved under the lip (ledges
 /// add rock and need none of it) must dam its own surroundings.
 const WALL_DRIFT: f32 = 5.0;
-/// The radius of the waterfalls' column under the lip.
-const FALL_RADIUS: i32 = 151;
 
 /// The radius of the wall at `y` (y < 0) and the world angle `angle`: 152 at y 0, 150 at y -128,
 /// 140 at y -256, linear between, and a waver that grows over the 24 blocks under the lip.
@@ -32,28 +30,35 @@ pub fn wall_radius(site: &Site, y: i32, angle: f32) -> f32 {
     base + WAVER * (-y / 24.0).min(1.0) * waver
 }
 
-/// Whether the cell at `y` (`LAKE_TOP` < y < 0), on the ray of a waterfall, is its water under
-/// the lip: the groove across the lip's tread at y -1 (r 151 to 156), the column at r 151 down
-/// to the lake through air and rock alike, and, under the groove, the water that hangs down
-/// the inside of the wall where it bulges out, so that no source rests on air.
+/// How far in from the wall's face a waterfall's water reaches: a block, the most two
+/// neighbouring columns of a ray differ in radius, and 0.3, the most the wall moves between
+/// the ray and a column of it, so that every level of the fall has a cell against the face.
+const FALL_DEPTH: f32 = 1.5;
+/// The narrowest the wall gets: 140 at the floor, less the waver.
+const WALL_LEAST: f32 = 140.0 - WAVER;
+
+/// Whether the cell at `y` (`LAKE_TOP` < y < 0), on the ray of a waterfall and in the shaft's
+/// air, is its water under the lip. The fall follows the wall's face at the fall's own angle:
+/// its water is the air within `FALL_DEPTH` of the face; where the wall steps out on the way
+/// down, every cell out from the face above to the face here, which the water above rests on;
+/// where it steps in, the cells over the face below, so that each level is joined to the next
+/// by a face. So it is never in the rock, each source is on water or on a block, and it runs
+/// to the lake. That is the air within `FALL_DEPTH` of the narrowest the wall is, on the ray,
+/// from `y - 1` up to the lip; one wall for the whole ray, so that the water is the outer end
+/// of the ray's air at each level, with no air between it and the rock.
 fn under_lip_fall(column: &Column, y: i32) -> bool {
-    if column.within(FALL_RADIUS) || !column.within(rim_radius(0)) {
-        false
-    } else if column.within(FALL_RADIUS + 1) {
-        true
-    } else {
-        (y..-1).all(|y| column.r < wall_radius(column.site, y, column.angle))
-    }
+    let ray = nearest_fall(column.site, column.angle);
+    column.r + FALL_DEPTH >= WALL_LEAST
+        && (y - 1..=-1).any(|y| wall_radius(column.site, y, ray) <= column.r + FALL_DEPTH)
 }
 
 /// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0).
 pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
-    if column.on_fall && y > LAKE_TOP && under_lip_fall(column, y) {
-        return Cell::Put(Material::Water);
-    }
     let wall = wall_radius(column.site, y, column.angle);
     if column.r < wall {
-        if y == FLOOR_Y {
+        if column.on_fall && y > LAKE_TOP && under_lip_fall(column, y) {
+            Cell::Put(Material::Water)
+        } else if y == FLOOR_Y {
             Cell::Put(Material::Rootstone)
         } else if y <= LAKE_TOP {
             Cell::Put(Material::Water)
@@ -61,8 +66,12 @@ pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
             Cell::Air
         }
     } else if y == -1 && rim_air(column, 0) {
-        // the lip's tread, asked before the wall's skin
-        Cell::Face(Material::Turf)
+        // the lip's tread, asked before the wall's skin, and the waterfall's groove across it
+        if column.on_fall {
+            Cell::Put(Material::Water)
+        } else {
+            Cell::Face(Material::Turf)
+        }
     } else if column.r < wall + SKIN {
         Cell::Face(Material::Rootstone)
     } else if y >= -LIQUID_MARGIN && column.within(rim_radius(0) + LIQUID_MARGIN) {

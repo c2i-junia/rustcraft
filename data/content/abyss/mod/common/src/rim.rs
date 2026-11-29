@@ -48,6 +48,11 @@ pub(crate) fn on_fall(site: &Site, r: f32, angle: f32) -> bool {
     (r * off.sin()).abs() <= 0.5 * (ray.cos().abs() + ray.sin().abs())
 }
 
+/// The azimuth of the waterfall nearest the world angle `angle`.
+pub(crate) fn nearest_fall(site: &Site, angle: f32) -> f32 {
+    angle - from_nearest(angle, fall_angle(site, 0), 4)
+}
+
 /// Whether the cell at `y`, in the air of its tier, is a step of the tier's flight. The flight
 /// of tier `i` climbs from the tread at y `6i - 1` to the one at `6i + 5`, against the riser in
 /// the band `[R_i - 2, R_i)`: step `j` (0..6) fills y `6i..=6i + j`, `j + 1` blocks along the arc
@@ -245,13 +250,10 @@ mod tests {
                         !column.within(VOID_RADIUS),
                         "fall {k}: ({x}, {y}, {z}) in the void"
                     );
-                    // under the lip's groove: the column at r 151, or water hanging in the air
-                    // of the shaft from the groove, never in the rock beyond
+                    // under the lip's groove, never in the rock
                     assert!(
-                        y >= -1
-                            || column.within(152)
-                            || column.r < wall_radius(&TEST, y, column.angle),
-                        "fall {k}: ({x}, {y}, {z}) is water in the rock beyond r 152"
+                        y >= -1 || column.r < wall_radius(&TEST, y, column.angle),
+                        "fall {k}: ({x}, {y}, {z}) is water in the rock"
                     );
                     let expected = if y >= 0 {
                         Cell::Face(Material::Water)
@@ -343,5 +345,99 @@ mod tests {
             [at(231, 200), at(236, 200), at(0, 255), at(0, 256)],
             [Air, Keep, Air, Keep]
         );
+    }
+
+    /// Sites of assorted phases and turns, centred on the origin.
+    const SITES: [Site; 6] = [
+        TEST,
+        Site {
+            x: 0,
+            z: 0,
+            phases: [1.0, 2.0],
+            turn: 0.3,
+        },
+        Site {
+            x: 0,
+            z: 0,
+            phases: [0.84, 5.33],
+            turn: 0.85,
+        },
+        Site {
+            x: 0,
+            z: 0,
+            phases: [4.4, 1.2],
+            turn: 2.6,
+        },
+        Site {
+            x: 0,
+            z: 0,
+            phases: [2.9, 3.7],
+            turn: 4.1,
+        },
+        Site {
+            x: 0,
+            z: 0,
+            phases: [6.0, 0.4],
+            turn: 5.5,
+        },
+    ];
+
+    #[test]
+    fn under_the_lip_each_fall_runs_down_the_face_of_the_wall_to_the_lake() {
+        use {Cell::*, Material::*};
+        for (n, site) in SITES.iter().enumerate() {
+            for k in 0..4 {
+                let angle = fall_angle(site, k);
+                let columns: Vec<_> = around_ray(angle, 3.0, 110.0, 170.0)
+                    .into_iter()
+                    .map(|(x, z)| ((x, z), column(site, x, z)))
+                    .collect();
+                let rock = |c: &Column, y: i32| c.r >= wall_radius(site, y, c.angle);
+                let fall = |x: i32, y: i32, z: i32| cell(site, x, y, z) == Put(Water);
+                let mut above: Vec<(i32, i32)> = Vec::new();
+                for y in (LAKE_TOP + 1..=-1).rev() {
+                    let level: Vec<(i32, i32)> = columns
+                        .iter()
+                        .filter(|(_, c)| c.cell(y) == Put(Water))
+                        .map(|&(xz, _)| xz)
+                        .collect();
+                    assert!(!level.is_empty(), "site {n}, fall {k}: dry at y {y}");
+                    assert!(
+                        y == -1 || level.iter().any(|xz| above.contains(xz)),
+                        "site {n}, fall {k}: y {y} is not under y {}",
+                        y + 1
+                    );
+                    for &(x, z) in &level {
+                        let c = column(site, x, z);
+                        if y < -1 {
+                            assert!(!rock(&c, y), "site {n}, fall {k}: ({x}, {y}, {z}) in rock");
+                        }
+                        let outward = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+                            let o = column(site, x + dx, z + dz);
+                            o.r > c.r && (rock(&o, y) || fall(x + dx, y, z + dz))
+                        });
+                        assert!(
+                            outward,
+                            "site {n}, fall {k}: ({x}, {y}, {z}) has neither rock nor water outward"
+                        );
+                        let under = cell(site, x, y - 1, z);
+                        assert!(
+                            under == Put(Water) || rock(&c, y - 1),
+                            "site {n}, fall {k}: ({x}, {y}, {z}) is water over air"
+                        );
+                    }
+                    if y == LAKE_TOP + 1 {
+                        assert!(
+                            level.iter().any(|&(x, z)| {
+                                let c = column(site, x, z);
+                                !rock(&c, LAKE_TOP) && cell(site, x, LAKE_TOP, z) == Put(Water)
+                            }),
+                            "site {n}, fall {k}: does not meet the lake"
+                        );
+                    }
+                    above = level;
+                }
+            }
+        }
     }
 }
