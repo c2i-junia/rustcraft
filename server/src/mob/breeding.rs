@@ -16,6 +16,8 @@ use shared::{
     },
 };
 
+use super::sleep::AwakeMobs;
+
 /// How far an animal that wants a mate looks for one, in blocks.
 const MATE_SEARCH: f32 = 8.0;
 /// The living player nearest to a birth, at most this far, is who had the two breed, in blocks.
@@ -158,10 +160,13 @@ pub const EGG_ODDS: u32 = 5 * 60 * shared::TICKS_PER_SECOND as u32;
 /// Where the adult hens in loaded terrain lay an egg in this tick: under them.
 pub fn lay_eggs(
     mobs: &HashMap<MobId, ServerMob>,
+    awake: &AwakeMobs,
     loaded: impl Fn(Vec3) -> bool,
     rng: &mut impl Rng,
 ) -> Vec<Vec3> {
-    mobs.values()
+    awake
+        .iter(mobs)
+        .map(|(_, mob)| mob)
         .filter(|mob| mob.kind == MobKind::Chicken && !mob.is_young())
         .filter(|mob| loaded(mob.position) && rng.gen_ratio(1, EGG_ODDS))
         .map(|mob| mob.position - Vec3::Y * (mob.height / 2.0 - 0.15))
@@ -173,39 +178,20 @@ pub fn lay_eggs(
 /// (`MATE_DISTANCE`). A young one born of a tamed pair belongs to their owner. The mobs
 /// changed are added to `changed`, the young ones born to the mobs. `free` tells whether a mob has
 /// room at a position. Returns where they were born.
+/// Only the awake mobs (`AwakeMobs`) are looked at.
 pub fn breed(
     mobs: &mut HashMap<MobId, ServerMob>,
+    awake: &AwakeMobs,
     changed: &mut HashSet<MobId>,
     loaded: impl Fn(Vec3) -> bool,
     free: impl Fn(&ServerMob, Vec3) -> bool,
 ) -> Vec<Vec3> {
     let mut wanting = Vec::new();
-    for (id, mob) in mobs.iter_mut() {
-        if !mob.kind.is_animal() || !loaded(mob.position) {
-            continue;
+    awake.for_each_mut(mobs, |id, mob| {
+        if mob.kind.is_animal() && loaded(mob.position) && age(id, mob, 1, changed, &free) {
+            wanting.push(id);
         }
-        mob.breed_wait = mob.breed_wait.saturating_sub(1);
-        if mob.growing > 0 {
-            mob.growing -= 1;
-            if mob.growing == 0 {
-                match grown_up(mob, &free) {
-                    Some(adult) => {
-                        *mob = adult;
-                        changed.insert(*id);
-                    }
-                    None => mob.growing = GROW_RETRY_TICKS,
-                }
-            }
-        }
-        if mob.in_love > 0 {
-            mob.in_love -= 1;
-            if mob.in_love == 0 {
-                changed.insert(*id);
-            } else {
-                wanting.push(*id);
-            }
-        }
-    }
+    });
     // Sorted, so that the same mobs pair up whatever the order of the map
     wanting.sort_unstable();
     let mut paired = HashSet::new();
@@ -272,6 +258,38 @@ pub fn breed(
     places
 }
 
+/// `ticks` ticks of the life of the animal `id`: the wait before it breeds again, its growing up
+/// and its wish for a mate go down. Whether it still wants a mate.
+pub(super) fn age(
+    id: MobId,
+    mob: &mut ServerMob,
+    ticks: u32,
+    changed: &mut HashSet<MobId>,
+    free: impl Fn(&ServerMob, Vec3) -> bool,
+) -> bool {
+    mob.breed_wait = mob.breed_wait.saturating_sub(ticks);
+    if mob.growing > 0 {
+        mob.growing = mob.growing.saturating_sub(ticks);
+        if mob.growing == 0 {
+            match grown_up(mob, &free) {
+                Some(adult) => {
+                    *mob = adult;
+                    changed.insert(id);
+                }
+                None => mob.growing = GROW_RETRY_TICKS,
+            }
+        }
+    }
+    if mob.in_love == 0 {
+        return false;
+    }
+    mob.in_love = mob.in_love.saturating_sub(ticks);
+    if mob.in_love == 0 {
+        changed.insert(id);
+    }
+    mob.in_love > 0
+}
+
 /// The player named `name`, alive, if it is there.
 pub fn owner_of<'a>(players: &'a HashMap<PlayerId, Player>, mob: &ServerMob) -> Option<&'a Player> {
     let name = mob.owner.as_deref()?;
@@ -318,7 +336,13 @@ mod tests {
     fn run(mobs: &mut HashMap<MobId, ServerMob>, ticks: u32) -> HashSet<MobId> {
         let mut changed = HashSet::new();
         for _ in 0..ticks {
-            breed(mobs, &mut changed, |_| true, |_, _| true);
+            breed(
+                mobs,
+                &AwakeMobs::default(),
+                &mut changed,
+                |_| true,
+                |_, _| true,
+            );
         }
         changed
     }

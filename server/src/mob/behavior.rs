@@ -31,6 +31,7 @@ use shared::{
 use super::breeding::{FOLLOW_START, FOLLOW_STOP, FOLLOW_TELEPORT};
 use super::float::{climb_out, float, is_afloat, swim_ashore, swim_speed};
 use super::path::Pathing;
+use super::sleep::AwakeMobs;
 use crate::world::data::ServerWorldMap;
 
 /// A walking mob this close to its target, on the horizontal plane, has arrived.
@@ -118,13 +119,22 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
         changed_mobs,
         difficulty,
         dropped_items,
+        awake_mobs: awake,
         ..
     } = world_map.as_mut();
-    super::swim::school(mobs, &mut rand::thread_rng());
-    super::companions::guard(mobs, players);
-    let mut pack = super::companions::Pack::survey(mobs);
+    {
+        let _span = bevy::log::info_span!("mobs::school").entered();
+        super::swim::school(mobs, awake, &mut rand::thread_rng());
+    }
+    let mut pack = {
+        let _span = bevy::log::info_span!("mobs::guard_survey").entered();
+        super::companions::guard(mobs, awake, players);
+        super::companions::Pack::survey(mobs, awake)
+    };
+    let step_span = bevy::log::info_span!("mobs::step").entered();
     let doors = step_mobs(
         mobs,
+        awake,
         chunks,
         players,
         changed_mobs,
@@ -133,12 +143,15 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
         &mut rand::thread_rng(),
         &mut pack,
     );
+    drop(step_span);
     let rng = &mut rand::thread_rng();
     super::companions::apply_bites(pack.bites, mobs, changed_mobs, players, dropped_items, rng);
     super::companions::bear_mount_blows(players, mobs, changed_mobs, dropped_items, rng);
     super::path::open_doors(chunks, &doors);
+    let breed_span = bevy::log::info_span!("mobs::breed_eggs").entered();
     let births = super::breeding::breed(
         mobs,
+        awake,
         changed_mobs,
         |position| is_terrain_loaded(position, chunks),
         |mob, position| !collides_at(mob, chunks, position),
@@ -146,6 +159,7 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
     super::breeding::credit_births(births, players);
     for at in super::breeding::lay_eggs(
         mobs,
+        awake,
         |position| is_terrain_loaded(position, chunks),
         &mut rand::thread_rng(),
     ) {
@@ -159,15 +173,19 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
             Vec3::ZERO,
         ));
     }
-    push_mobs(mobs, chunks, players, changed_mobs, delta);
+    drop(breed_span);
+    let _span = bevy::log::info_span!("mobs::push").entered();
+    push_mobs(mobs, awake, chunks, players, changed_mobs, delta);
 }
 
 /// One step of every mob but the projectiles, which `cinder::cinder_system` and `arrow::arrow_system` fly. Those that
 /// moved or changed what they do are added to `changed`; what the hostiles threw is added to
 /// the mobs after them. The walking hostiles share one budget of path search (`path::Pathing`).
-/// Returns the doors the hostiles open, which the caller opens.
+/// Returns the doors the hostiles open, which the caller opens. Only the awake mobs step
+/// (`AwakeMobs`).
 fn step_mobs(
     mobs: &mut HashMap<MobId, ServerMob>,
+    awake: &AwakeMobs,
     chunks: &ChunkMap,
     players: &mut HashMap<PlayerId, Player>,
     changed: &mut HashSet<MobId>,
@@ -178,34 +196,33 @@ fn step_mobs(
 ) -> Vec<IVec3> {
     let mut thrown = Vec::new();
     let mut pathing = Pathing::default();
-    for (id, mob) in mobs.iter_mut() {
+    awake.for_each_mut(mobs, |id, mob| {
         if mob.kind.is_projectile() || mob.kind.is_boss() {
-            continue;
+            return;
         }
         mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
         mob.guard_down = mob.guard_down.saturating_sub(1);
         // Its rider moves it (`riding::riding_system`)
         if super::riding::is_driven(mob) {
-            continue;
+            return;
         }
         // A steed of a save from before the coats is given its own
         if mob.kind.is_steed() && mob.horse.is_none() {
             mob.horse = Some(shared::world::HorseTraits::of_kind(mob.kind, rng));
-            changed.insert(*id);
+            changed.insert(id);
         }
         // A mob whose position is not a number cannot be simulated: it stays as it is
         if !mob.position.is_finite() || !mob.velocity.is_finite() {
-            continue;
+            return;
         }
-        // A mob far from every player stays where it is: the chunks around it may be unloaded,
-        // and it would fall through them
+        // A mob over chunks that are not loaded stays where it is: it would fall through them
         if !is_terrain_loaded(mob.position, chunks) {
-            continue;
+            return;
         }
         mob.attack_wait = mob.attack_wait.saturating_sub(1);
         let before = (mob.position, mob.rotation, mob.action);
         thrown.extend(step_mob(
-            (*id, mob),
+            (id, mob),
             chunks,
             players,
             difficulty,
@@ -214,9 +231,9 @@ fn step_mobs(
             (&mut pathing, &mut *pack),
         ));
         if before != (mob.position, mob.rotation, mob.action) {
-            changed.insert(*id);
+            changed.insert(id);
         }
-    }
+    });
     for mob in thrown {
         super::add_mob(mobs, changed, mob);
     }
@@ -869,13 +886,14 @@ fn push_cell(position: Vec3) -> IVec2 {
 /// of two by half of the overlap. A mob against a block slides along it.
 fn push_mobs(
     mobs: &mut HashMap<MobId, ServerMob>,
+    awake: &AwakeMobs,
     chunks: &ChunkMap,
     players: &HashMap<PlayerId, Player>,
     changed: &mut HashSet<MobId>,
     delta: f32,
 ) {
     let mut grid: HashMap<IVec2, Vec<(Option<MobId>, Pusher)>> = HashMap::new();
-    for (&id, mob) in mobs.iter() {
+    for (id, mob) in awake.iter(mobs) {
         // A projectile goes through what it does not hit; a rider moves its mount
         if mob.kind.is_projectile() || mob.kind.is_boss() || super::riding::is_driven(mob) {
             continue;
@@ -1285,6 +1303,7 @@ mod tests {
             let delta = tick().as_secs_f32();
             step_mobs(
                 &mut map.mobs,
+                &AwakeMobs::default(),
                 &map.chunks,
                 &mut map.players,
                 changed,
@@ -1333,6 +1352,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(1);
         step_mobs(
             &mut map.mobs,
+            &AwakeMobs::default(),
             &map.chunks,
             &mut map.players,
             &mut changed,
@@ -1372,6 +1392,7 @@ mod tests {
         for _ in 0..ticks {
             step_mobs(
                 &mut map.mobs,
+                &AwakeMobs::default(),
                 &map.chunks,
                 &mut map.players,
                 &mut HashSet::new(),
@@ -1523,6 +1544,7 @@ mod tests {
             let before = map.mobs[&0].clone();
             step_mobs(
                 &mut map.mobs,
+                &AwakeMobs::default(),
                 &map.chunks,
                 &mut map.players,
                 &mut HashSet::new(),
@@ -1583,6 +1605,7 @@ mod tests {
             let mut changed = HashSet::new();
             step_mobs(
                 &mut map.mobs,
+                &AwakeMobs::default(),
                 &map.chunks,
                 &mut map.players,
                 &mut changed,

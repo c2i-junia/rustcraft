@@ -42,6 +42,11 @@ pub const MOB_VIEW_DISTANCE: i32 = 12;
 /// A mob a client was told of is forgotten only once it is this many chunks beyond the mob view
 /// distance, so that one on the border is not sent and taken back over and over.
 pub const MOB_VIEW_MARGIN: i32 = 1;
+/// How far from a player, in chunks along x and z and at any height, the mobs live: one
+/// farther from every player sleeps (it neither moves nor thinks, `mob::sleep` on the server),
+/// and stands still in the view of a client between this and `MOB_VIEW_DISTANCE`. Around the
+/// twins of the portals a player sees too, as far, or their own radius when smaller.
+pub const MOB_SIMULATION_DISTANCE: i32 = 8;
 pub const MAX_INVENTORY_SLOTS: u32 = 4 * 9;
 /// The first slots of the inventory, the ones the hotbar shows.
 pub const HOTBAR_SLOTS: u32 = 9;

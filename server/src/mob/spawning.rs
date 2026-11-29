@@ -25,6 +25,7 @@ use shared::{
 
 use super::combat::tier_times;
 use super::hostile::BURROW_TICKS;
+use super::sleep::AwakeMobs;
 
 use crate::init::ServerTime;
 use crate::world::data::ServerWorldMap;
@@ -69,6 +70,7 @@ fn spawning_tick(world_map: &mut ServerWorldMap, tick: u64, rng: &mut impl Rng) 
         changed_mobs,
         difficulty,
         boss,
+        awake_mobs,
         ..
     } = world_map;
     if !difficulty.has_hostiles() {
@@ -77,7 +79,7 @@ fn spawning_tick(world_map: &mut ServerWorldMap, tick: u64, rng: &mut impl Rng) 
         });
         return;
     }
-    burrow_at_dawn(mobs, changed_mobs, is_night(tick));
+    burrow_at_dawn(mobs, awake_mobs, changed_mobs, is_night(tick));
     if !tick.is_multiple_of(SPAWN_INTERVAL_TICKS) {
         return;
     }
@@ -104,20 +106,33 @@ fn spawning_tick(world_map: &mut ServerWorldMap, tick: u64, rng: &mut impl Rng) 
 }
 
 /// Removes the Stumplings that burrowed all the way (`MobAction::Burrow` with no ticks left),
-/// and, by day, starts the others burrowing (`hostile::BURROW_TICKS`).
-fn burrow_at_dawn(mobs: &mut HashMap<MobId, ServerMob>, changed: &mut HashSet<MobId>, night: bool) {
-    mobs.retain(|_, mob| !(mob.action == MobAction::Burrow && mob.action_ticks == 0));
+/// and, by day, starts the others burrowing (`hostile::BURROW_TICKS`). Only the awake ones
+/// (`AwakeMobs`): a sleeping one is far from every player, where the hostiles are despawned.
+fn burrow_at_dawn(
+    mobs: &mut HashMap<MobId, ServerMob>,
+    awake: &AwakeMobs,
+    changed: &mut HashSet<MobId>,
+    night: bool,
+) {
+    let burrowed: Vec<MobId> = awake
+        .iter(mobs)
+        .filter(|(_, mob)| mob.action == MobAction::Burrow && mob.action_ticks == 0)
+        .map(|(id, _)| id)
+        .collect();
+    for id in burrowed {
+        mobs.remove(&id);
+    }
     if night {
         return;
     }
-    for (id, mob) in mobs.iter_mut() {
+    awake.for_each_mut(mobs, |id, mob| {
         if mob.kind == MobKind::Stumpling && mob.action != MobAction::Burrow {
             mob.action = MobAction::Burrow;
             mob.action_ticks = BURROW_TICKS;
             mob.target = MobTarget::None;
-            changed.insert(*id);
+            changed.insert(id);
         }
-    }
+    });
 }
 
 /// Removes the hostiles farther than `DESPAWN_DISTANCE` from every player. The clients are

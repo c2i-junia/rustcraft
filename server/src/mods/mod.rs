@@ -394,17 +394,23 @@ impl Mods {
             }
         }
         let mut views: HashMap<MobKind, Vec<MobView>> = HashMap::new();
-        let ServerWorldMap { mobs, chunks, .. } = world_map;
-        for (&id, mob) in mobs.iter_mut() {
+        let ServerWorldMap {
+            mobs,
+            chunks,
+            awake_mobs,
+            ..
+        } = world_map;
+        // Only the awake mobs think (`mob::sleep`)
+        awake_mobs.for_each_mut(mobs, |id, mob| {
             if !mob.kind.is_scripted() {
-                continue;
+                return;
             }
             if !thinker.contains_key(&mob.kind) {
                 mob.intent = MobIntent::Stand;
-                continue;
+                return;
             }
             if !mob.position.is_finite() || !is_terrain_loaded(mob.position, chunks) {
-                continue;
+                return;
             }
             views.entry(mob.kind).or_default().push(MobView {
                 id: wit_mob_id(id),
@@ -416,7 +422,7 @@ impl Mods {
                 health: mob.max_health().saturating_sub(mob.damage),
                 on_ground: mob.on_ground,
             });
-        }
+        });
         for (index, pack) in self.packs.iter_mut().enumerate() {
             // a few kinds, copied so that the pack can be called
             for kind in pack.thinks.clone() {

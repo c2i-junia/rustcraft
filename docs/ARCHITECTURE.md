@@ -780,9 +780,25 @@ The mobs and the dropped items move first, before the inputs of the tick are rea
 then pushed out of the players and of one another (`push_mobs`): only the server does it, and it
 never moves a player, so the prediction of the clients is left alone.
 
+Far mobs sleep (`mob/sleep.rs`). `wake_system`, first of the mob systems, works out once per tick
+which mobs are awake (`ServerWorldMap::awake_mobs`): those within `MOB_SIMULATION_DISTANCE` (8)
+chunks of a player along x and z, at any height (a set of chunk columns built from the players'
+chunks), and those in the areas of the twins of the portals a player sees (`ChunkReach::areas`,
+their radius capped at 8, as the mob view caps them at 12), plus the projectiles and the boss,
+which their own systems fly and fight. The mob systems after it go through the awake mobs only:
+`think_system`, `villager_day_system`, the steps, the paths, the shoals, the pack survey, the
+guards, breeding and the eggs, `push_mobs`, `burrow_at_dawn`, `fit_boxes_system`. A sleeping mob
+is not marked changed, so its clients are sent nothing: between 8 and 12 chunks a player sees it
+stand still. A sleeping animal still ages: once every `SLEEP_TICK_INTERVAL` (20) ticks its timers
+(growing up, love, the wait before breeding again) go down by 20, so a young one grows up as fast;
+it looks for no mate. A world with no player has no sleep at all (every mob is awake, the loaded
+terrain alone keeping one still, as before): the tests of the mobs run with none, and a server
+with no one unloads its saved chunks within seconds (`unload_far_chunks`). A tamed pet whose owner went farther than
+8 chunks sleeps too, and no longer comes to it (`FOLLOW_TELEPORT`) until the owner comes back.
+
 ### The systems of a tick, in order
 
-Before **Receive**: `mods::think_system` (every 4 ticks the mods tell the mobs of their kinds what
+Before **Receive**: `mob::sleep::wake_system` (which mobs are awake), `mods::think_system` (every 4 ticks the mods tell the mobs of their kinds what
 to do), `villager_day_system` (night sends the villagers home), `mob_behavior_system` (the animals wander, flee, follow their owner and
 breed, the hostiles hunt and strike, the mobs of the packs do what their mod told them, `push_mobs`), `cinder_system` (the embers fly), `arrow_system` (the arrows fly), `fishing_system` (the floats of the rods), `hostile_spawning_system`,
 `wildlife_system` (the herds coming back), `dungeon_guards_system`, and

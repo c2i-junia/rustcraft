@@ -223,12 +223,13 @@ pub fn register_systems(app: &mut App) {
                 .after(RenetReceive),
         );
 
-    // The mobs and the items move before the inputs of the tick are read; the mods tell the
-    // mobs of their kinds what to do first
+    // The mobs and the items move before the inputs of the tick are read; which mobs are awake
+    // is worked out first, then the mods tell the mobs of their kinds what to do
     app.add_systems(
         FixedUpdate,
         (
             (
+                crate::mob::sleep::wake_system,
                 crate::mods::think_system,
                 crate::mob::villager::villager_day_system,
                 mob_behavior_system,

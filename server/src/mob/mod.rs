@@ -14,6 +14,7 @@ pub mod pack;
 pub mod path;
 pub mod riding;
 pub mod scripted;
+pub mod sleep;
 pub mod spawning;
 mod swim;
 pub mod villager;
@@ -59,7 +60,8 @@ const FIT_INTERVAL_TICKS: u64 = 20;
 /// Gives each mob the box of its kind (`ServerMob::fit_kind_box`) where it stands, once that box
 /// is free of blocks in loaded chunks: after a reload of the content changed a size, or after
 /// a world saved with an older one was loaded. A mob whose new box does not fit keeps its own,
-/// and is tried again. The projectiles keep theirs.
+/// and is tried again. The projectiles keep theirs, and a sleeping mob (`sleep`) is fitted once
+/// awake.
 pub fn fit_boxes_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>) {
     if !time.0.is_multiple_of(FIT_INTERVAL_TICKS) {
         return;
@@ -68,15 +70,16 @@ pub fn fit_boxes_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerT
         chunks,
         mobs,
         changed_mobs,
+        awake_mobs,
         ..
     } = world_map.as_mut();
-    for (id, mob) in mobs.iter_mut() {
+    awake_mobs.for_each_mut(mobs, |id, mob| {
         if !mob.kind.is_projectile()
             && mob.fit_kind_box(|centre, half| is_free(chunks, centre, half))
         {
-            changed_mobs.insert(*id);
+            changed_mobs.insert(id);
         }
-    }
+    });
 }
 
 /// Whether the box of `centre` and `half` lies in loaded chunks and overlaps no block.

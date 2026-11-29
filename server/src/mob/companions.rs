@@ -19,6 +19,7 @@ use shared::{
 };
 
 use super::path::Pathing;
+use super::sleep::AwakeMobs;
 use crate::world::dropped_items::DroppedItems;
 
 /// A hostile that fears the cats keeps this far from a tamed one, in blocks: on the
@@ -79,17 +80,17 @@ pub struct Pack {
 }
 
 impl Pack {
-    /// What `mobs` are before their step.
-    pub fn survey(mobs: &HashMap<MobId, ServerMob>) -> Self {
+    /// What the awake `mobs` (`AwakeMobs`) are before their step.
+    pub fn survey(mobs: &HashMap<MobId, ServerMob>, awake: &AwakeMobs) -> Self {
         Self {
-            cats: mobs
-                .values()
-                .filter(|mob| mob.kind == MobKind::Cat && mob.owner.is_some())
-                .map(|mob| mob.position)
+            cats: awake
+                .iter(mobs)
+                .filter(|(_, mob)| mob.kind == MobKind::Cat && mob.owner.is_some())
+                .map(|(_, mob)| mob.position)
                 .collect(),
-            boxes: mobs
-                .iter()
-                .map(|(&id, mob)| {
+            boxes: awake
+                .iter(mobs)
+                .map(|(id, mob)| {
                     let size = Vec3::new(mob.width, mob.height, mob.depth);
                     (id, (mob.position, size))
                 })
@@ -131,12 +132,16 @@ pub fn rally(mobs: &mut HashMap<MobId, ServerMob>, owner: &str, prey: MobId) {
 }
 
 /// Each wolf without a prey takes as its prey the nearest hostile that goes at its owner within
-/// `GUARD_DISTANCE` of it.
-pub fn guard(mobs: &mut HashMap<MobId, ServerMob>, players: &HashMap<PlayerId, Player>) {
-    let threats: Vec<(MobId, PlayerId, Vec3)> = mobs
-        .iter()
+/// `GUARD_DISTANCE` of it. Only the awake mobs (`AwakeMobs`) are looked at.
+pub fn guard(
+    mobs: &mut HashMap<MobId, ServerMob>,
+    awake: &AwakeMobs,
+    players: &HashMap<PlayerId, Player>,
+) {
+    let threats: Vec<(MobId, PlayerId, Vec3)> = awake
+        .iter(mobs)
         .filter(|(_, mob)| mob.kind.is_hostile() && may_hunt(mob))
-        .filter_map(|(&id, mob)| match mob.target {
+        .filter_map(|(id, mob)| match mob.target {
             MobTarget::Player(player) => Some((id, player, mob.position)),
             _ => None,
         })
@@ -144,12 +149,12 @@ pub fn guard(mobs: &mut HashMap<MobId, ServerMob>, players: &HashMap<PlayerId, P
     if threats.is_empty() {
         return;
     }
-    for mob in mobs.values_mut() {
+    awake.for_each_mut(mobs, |_, mob| {
         if mob.kind != MobKind::Wolf || mob.prey.is_some() || mob.sitting || mob.is_young() {
-            continue;
+            return;
         }
         let Some(owner) = super::breeding::owner_of(players, mob) else {
-            continue;
+            return;
         };
         mob.prey = threats
             .iter()
@@ -161,7 +166,7 @@ pub fn guard(mobs: &mut HashMap<MobId, ServerMob>, players: &HashMap<PlayerId, P
                 to(&a.2).total_cmp(&to(&b.2))
             })
             .map(|(id, _, _)| *id);
-    }
+    });
 }
 
 /// How far the centre of `mob` is from the box at `target`.
@@ -409,10 +414,10 @@ mod tests {
         let mut gnawer = ServerMob::new(MobKind::Gnawer, Vec3::Z * 6.0);
         gnawer.target = MobTarget::Player(8);
         mobs.insert(2, gnawer);
-        guard(&mut mobs, &players);
+        guard(&mut mobs, &AwakeMobs::default(), &players);
         assert_eq!(mobs[&1].prey, None, "it hunts another player");
         mobs.get_mut(&2).unwrap().target = MobTarget::Player(7);
-        guard(&mut mobs, &players);
+        guard(&mut mobs, &AwakeMobs::default(), &players);
         assert_eq!(mobs[&1].prey, Some(2));
     }
 

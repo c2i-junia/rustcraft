@@ -365,6 +365,7 @@ fn load_world(
         render_distances: Default::default(),
         players: HashMap::new(),
         mobs: world_data.mobs,
+        awake_mobs: Default::default(),
         changed_mobs: HashSet::new(),
         sent_mobs: HashMap::new(),
         dropped_items: DroppedItems::from_saved(world_data.dropped_items),

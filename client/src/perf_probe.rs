@@ -411,6 +411,7 @@ fn frame_end(
         "scene": scene,
         "server": server_stats(&server.runs, server.mob_messages, server.mob_bytes, 1.),
         "server_mobs": server.mobs,
+        "server_awake_mobs": server.awake_mobs,
         "server_bytes_sent_per_s": server.bytes_sent_per_second,
         "client_mobs": probe.client_mobs,
     });
@@ -432,6 +433,7 @@ fn frame_end(
             "chunks": chunks,
             "client_mobs": probe.client_mobs,
             "server_mobs": server.mobs,
+        "server_awake_mobs": server.awake_mobs,
             "rss_mib": rss,
         });
         writeln!(probe.out, "{line}").unwrap();
@@ -471,33 +473,34 @@ fn frame_end(
                 .map(|(k, (s, n))| (k.clone(), json!(s / *n as f64)))
                 .collect();
             let line = json!({
-                "summary": true,
-                "completed": true,
-                "in_game_at": probe.in_game_at,
-                "measure_s": t - since,
-                "chunks_at_start": probe.measure_start_chunks,
-                "chunks": chunks,
-                "client_mobs": probe.client_mobs,
-                "server_mobs": server.mobs,
-                "server_bytes_sent_per_s": server.bytes_sent_per_second,
-                "server": server_stats(
-                    &probe.measure_server,
-                    probe.measure_mob_messages,
-                    probe.measure_mob_bytes,
-                    t - since,
-                ),
-                "frame_ms": stats(&probe.measure_frames),
-                "main_ms": stats(&probe.measure_mains),
-                "gpu_frame_ms": stats(&probe.measure_gpu),
-                "render_prepare_ms": stats(&colr(0)),
-                "render_graph_ms": stats(&colr(1)),
-                "render_total_ms": stats(&colr(2)),
-                "meshes_started_during": started - probe.measure_start_meshes.0,
-                "meshes_shown_during": shown - probe.measure_start_meshes.1,
-                "passes": passes,
-                "scene": scene,
-                "rss_mib": rss,
-            });
+                    "summary": true,
+                    "completed": true,
+                    "in_game_at": probe.in_game_at,
+                    "measure_s": t - since,
+                    "chunks_at_start": probe.measure_start_chunks,
+                    "chunks": chunks,
+                    "client_mobs": probe.client_mobs,
+                    "server_mobs": server.mobs,
+            "server_awake_mobs": server.awake_mobs,
+                    "server_bytes_sent_per_s": server.bytes_sent_per_second,
+                    "server": server_stats(
+                        &probe.measure_server,
+                        probe.measure_mob_messages,
+                        probe.measure_mob_bytes,
+                        t - since,
+                    ),
+                    "frame_ms": stats(&probe.measure_frames),
+                    "main_ms": stats(&probe.measure_mains),
+                    "gpu_frame_ms": stats(&probe.measure_gpu),
+                    "render_prepare_ms": stats(&colr(0)),
+                    "render_graph_ms": stats(&colr(1)),
+                    "render_total_ms": stats(&colr(2)),
+                    "meshes_started_during": started - probe.measure_start_meshes.0,
+                    "meshes_shown_during": shown - probe.measure_start_meshes.1,
+                    "passes": passes,
+                    "scene": scene,
+                    "rss_mib": rss,
+                });
             writeln!(probe.out, "{line}").unwrap();
             let shot = probe.path.with_extension("png");
             commands

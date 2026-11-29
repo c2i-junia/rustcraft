@@ -28,8 +28,9 @@ const MAX_RUNS: usize = 10_000;
 pub struct ServerPerf {
     /// Each run of the loop: its time (ms) and the ticks (`FixedUpdate` runs) it ran.
     pub runs: Vec<(f64, u32)>,
-    /// The mobs the server holds, all simulated, at the last run.
+    /// The mobs the server holds at the last run, and those of them awake (`mob::sleep`).
     pub mobs: usize,
+    pub awake_mobs: usize,
     pub clients: usize,
     /// Renet's estimate of the bytes sent a second, summed over the clients.
     pub bytes_sent_per_second: f64,
@@ -43,6 +44,7 @@ impl ServerPerf {
         Self {
             runs: Vec::new(),
             mobs: 0,
+            awake_mobs: 0,
             clients: 0,
             bytes_sent_per_second: 0.,
             mob_messages: 0,
@@ -64,6 +66,7 @@ pub fn take() -> ServerPerf {
     // the gauges stay until the next run sets them
     let mut kept = STATS.lock().unwrap();
     kept.mobs = stats.mobs;
+    kept.awake_mobs = stats.awake_mobs;
     kept.clients = stats.clients;
     kept.bytes_sent_per_second = stats.bytes_sent_per_second;
     stats
@@ -128,6 +131,7 @@ pub(crate) fn plugin(app: &mut App) {
             }
             stats.runs.push((ms, run.ticks));
             stats.mobs = map.mobs.len();
+            stats.awake_mobs = map.awake_mobs.count(&map.mobs);
             if let Some(server) = server {
                 let clients = server.clients_id();
                 stats.clients = clients.len();

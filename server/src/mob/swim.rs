@@ -15,6 +15,7 @@ use shared::{
 };
 
 use super::behavior::{is_in_water, jump, may_move_to, WALK_TICKS};
+use super::sleep::AwakeMobs;
 
 /// How fast a fish swims about, and darts away, in blocks per second.
 pub const SWIM_SPEED: f32 = 1.6;
@@ -36,12 +37,12 @@ const SHOAL_SPREAD: f32 = 1.5;
 const WATER_SEARCH: i32 = 4;
 
 /// Sends each fish about to choose a spot back towards its shoal, the middle of the fish of its
-/// kind around it, if it has strayed from it.
-pub fn school(mobs: &mut HashMap<MobId, ServerMob>, rng: &mut impl Rng) {
-    let fish: Vec<(MobId, ServerMob)> = mobs
-        .iter()
+/// kind around it, if it has strayed from it. Only the awake fish (`AwakeMobs`) are looked at.
+pub fn school(mobs: &mut HashMap<MobId, ServerMob>, awake: &AwakeMobs, rng: &mut impl Rng) {
+    let fish: Vec<(MobId, ServerMob)> = awake
+        .iter(mobs)
         .filter(|(_, mob)| mob.kind.is_aquatic())
-        .map(|(id, mob)| (*id, mob.clone()))
+        .map(|(id, mob)| (id, mob.clone()))
         .collect();
     for (id, mob) in &fish {
         if mob.action != MobAction::Idle || mob.action_ticks > 1 {

@@ -36,6 +36,8 @@ pub struct ServerWorldMap {
     pub render_distances: RenderDistances,
     pub players: HashMap<PlayerId, Player>,
     pub mobs: HashMap<MobId, ServerMob>,
+    /// The mobs awake in this tick, the others sleeping far from every player (`mob::sleep`).
+    pub awake_mobs: crate::mob::sleep::AwakeMobs,
     /// The mobs that appeared, moved or changed what they do since the last broadcast.
     pub changed_mobs: HashSet<MobId>,
     /// For each connected client, the mobs it has been sent and holds.

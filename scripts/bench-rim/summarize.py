@@ -26,6 +26,7 @@ COLUMNS = [
     ("mob_kib_per_tick", "mob KiB/tick", 1),
     ("client_mobs", "mobs client", 0),
     ("server_mobs", "mobs server", 0),
+    ("server_awake_mobs", "mobs awake", 0),
     ("chunks", "chunks", 0),
     ("reconnects", "reconnects", 1),
     ("channel_exhausted", "channel exhausted", 1),
@@ -59,7 +60,7 @@ def run_row(path):
     row["join_started_s"] = next((l["join_started_at"] for l in lines if "join_started_at" in l), None)
     if row["in_game_s"] is not None and row["join_started_s"] is not None:
         row["in_game_s"] -= row["join_started_s"]
-    for key in ("client_mobs", "server_mobs", "rss_mib"):
+    for key in ("client_mobs", "server_mobs", "server_awake_mobs", "rss_mib"):
         row[key] = summary.get(key)
     row["chunks"] = summary.get("chunks")
     row["chunks_at_start"] = summary.get("chunks_at_start")

@@ -57,14 +57,17 @@ pub fn is_door(block: BlockId) -> bool {
     )
 }
 
-/// Tells the villagers whether to go home.
+/// Tells the awake villagers whether to go home.
 pub fn villager_day_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>) {
     let night = is_night(time.0);
-    for mob in world_map.mobs.values_mut() {
+    let ServerWorldMap {
+        mobs, awake_mobs, ..
+    } = world_map.as_mut();
+    awake_mobs.for_each_mut(mobs, |_, mob| {
         if let Some(villager) = &mut mob.villager {
             villager.homeward = night;
         }
-    }
+    });
 }
 
 /// The cell of the feet of `mob`: the one above, for feet sunk into a slab.
