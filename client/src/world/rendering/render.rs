@@ -108,7 +108,6 @@ pub(super) fn update_chunk(
     new_meshes: ChunkMeshResponse,
     shadow: ShadowRole,
 ) {
-    #[cfg(test)]
     {
         let triangles = |mesh: &Option<Mesh>| {
             mesh.as_ref()
@@ -118,6 +117,11 @@ pub(super) fn update_chunk(
         chunk.triangles = [
             triangles(&new_meshes.solid_mesh),
             triangles(&new_meshes.liquid_mesh),
+        ];
+        let vertices = |mesh: &Option<Mesh>| mesh.as_ref().map_or(0, Mesh::count_vertices);
+        chunk.vertices = [
+            vertices(&new_meshes.solid_mesh),
+            vertices(&new_meshes.liquid_mesh),
         ];
     }
     let mut show = |entity: &mut Option<Entity>, mesh, material, shadow| {
@@ -572,7 +576,6 @@ pub fn world_render_system(
             .map(Mesh::count_vertices)
             .sum::<usize>();
         vertices_left = vertices_left.saturating_sub(vertices);
-        #[cfg(test)]
         MESHES_SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         update_chunk(
             chunk,
@@ -803,12 +806,10 @@ fn drawn_by_player(group: IVec2, reach: &ChunkReach) -> bool {
 }
 
 /// How many group meshes were started, for the benchmarks.
-#[cfg(test)]
 pub(crate) static MESHES_STARTED: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 /// How many group meshes were shown, for the benchmarks.
-#[cfg(test)]
 pub(crate) static MESHES_SHOWN: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
@@ -848,7 +849,6 @@ pub(super) fn spawn_meshing_tasks(
     groups
         .into_iter()
         .map(|(group, chunks)| {
-            #[cfg(test)]
             MESHES_STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let blocks = Arc::clone(&shared_blocks);
             let looks = Arc::clone(looks);

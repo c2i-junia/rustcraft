@@ -47,6 +47,9 @@ opener = "0.8"
 # The watcher of the language files, in a dev build
 notify = { version = "8", optional = true }
 
+# The GPU frame timer of the perf probe (study/perf)
+wgpu = { version = "29", default-features = false }
+
 [features]
 default = ["dev"]
 # Links Bevy dynamically to speed up debug builds, and reloads the assets, the shaders and the

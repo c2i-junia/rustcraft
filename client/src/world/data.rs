@@ -46,8 +46,9 @@ pub struct ChunkRender {
     pub meshed: bool,
     /// The triangles of the solid and the liquid meshes on display, for the benchmarks: the
     /// data of a mesh leaves the main world once on the GPU.
-    #[cfg(test)]
     pub triangles: [usize; 2],
+    /// The vertices of the same meshes (perf study).
+    pub vertices: [usize; 2],
 }
 
 impl ChunkRender {
@@ -58,8 +59,8 @@ impl ChunkRender {
             liquid_entity: None,
             last_mesh_ts: Instant::now(),
             meshed: false,
-            #[cfg(test)]
             triangles: [0; 2],
+            vertices: [0; 2],
         }
     }
 

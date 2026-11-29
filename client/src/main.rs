@@ -20,6 +20,7 @@ mod i18n;
 mod input;
 mod mob;
 mod network;
+mod perf_probe;
 mod player;
 mod portal;
 mod shader_assets;
@@ -104,7 +105,20 @@ fn main() {
     }
 
     let mut app = App::new();
-    app.add_plugins(engine_plugins());
+    let mut plugins = engine_plugins();
+    if perf_probe::enabled() {
+        let mut window = Window {
+            title: "Rustcraft".to_string(),
+            ..default()
+        };
+        perf_probe::window(&mut window);
+        plugins = plugins.set(WindowPlugin {
+            primary_window: Some(window),
+            close_when_requested: false,
+            ..default()
+        });
+    }
+    app.add_plugins(plugins);
 
     // Logging is set up by the engine plugins above, so these lines come after them
     info!("Using {texture_path} for textures");
@@ -143,6 +157,9 @@ fn main() {
     app.add_plugins(hot::hot_plugin);
     #[cfg(feature = "brp")]
     app.add_plugins(brp::brp_plugin);
+    if perf_probe::enabled() {
+        perf_probe::plugin(&mut app);
+    }
     app.run();
 }
 
