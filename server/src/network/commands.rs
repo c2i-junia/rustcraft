@@ -498,10 +498,12 @@ mod tests {
                 &mut Vec::new(),
             )
         };
-        let mut player = Player::default();
-        player.position = Vec3::new(3.0, 70.0 + PLAYER_HEIGHT / 2.0, 4.0);
-        player.velocity = Vec3::new(0.0, -30.0, 0.0);
-        player.fall_distance = 40.0;
+        let mut player = Player {
+            position: Vec3::new(3.0, 70.0 + PLAYER_HEIGHT / 2.0, 4.0),
+            velocity: Vec3::new(0.0, -30.0, 0.0),
+            fall_distance: 40.0,
+            ..Default::default()
+        };
         let answer = run(parse_command("tp 100 -200 ~-1").unwrap(), &mut player);
         assert_eq!(answer, "Teleported to 100.5 -200.0 3.0");
         assert_eq!(

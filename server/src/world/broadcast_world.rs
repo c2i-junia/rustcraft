@@ -1027,7 +1027,7 @@ mod tests {
         let mut mobs = HashMap::from([(1, sheep(0.3, 0)), (2, sheep(edge + 0.3, 0))]);
         let mut sent = HashSet::new();
         let portals = Portals::default();
-        let mut told = |mobs: &_, changed: &[MobId], sent: &mut _| {
+        let told = |mobs: &_, changed: &[MobId], sent: &mut _| {
             mobs_told(RENDER_DISTANCE, &portals, mobs, changed, sent)
         };
 

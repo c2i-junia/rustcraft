@@ -787,7 +787,7 @@ fn archetypes(world: &mut World, mut last: Local<Option<Instant>>) {
             (a.len() as usize, names.join(","))
         })
         .collect();
-    list.sort_by(|a, b| b.0.cmp(&a.0));
+    list.sort_by_key(|a| std::cmp::Reverse(a.0));
     list.truncate(25);
     let t = world.resource::<Probe>().started.elapsed().as_secs_f64();
     let line = json!({"archetypes_at": t, "top": list});
