@@ -61,6 +61,8 @@ pub fn broadcast_world_state(
     );
     let (changed_items, removed_items) = world_map.dropped_items.take_changes();
     let changed_mobs = std::mem::take(&mut world_map.changed_mobs);
+    // Those that came near a player wake with the next tick (`mob::sleep`)
+    world_map.awake_mobs.note_changed(&changed_mobs);
 
     for client in server.clients_id() {
         let Some(player) = players.get(&client) else {

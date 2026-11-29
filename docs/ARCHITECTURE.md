@@ -785,7 +785,10 @@ which mobs are awake (`ServerWorldMap::awake_mobs`): those within `MOB_SIMULATIO
 chunks of a player along x and z, at any height (a set of chunk columns built from the players'
 chunks), and those in the areas of the twins of the portals a player sees (`ChunkReach::areas`,
 their radius capped at 8, as the mob view caps them at 12), plus the projectiles and the boss,
-which their own systems fly and fight. The mob systems after it go through the awake mobs only:
+which their own systems fly and fight. It looks at every mob only once in 20 ticks and when a
+player changes chunk or the twins seen change; in between, at the mobs awake and those changed
+since (`AwakeMobs::note_changed`, from `broadcast_world_state`), a sleeping mob not moving. The mob
+systems after it go through the awake mobs only:
 `think_system`, `villager_day_system`, the steps, the paths, the shoals, the pack survey, the
 guards, breeding and the eggs, `push_mobs`, `burrow_at_dawn`, `fit_boxes_system`. A sleeping mob
 is not marked changed, so its clients are sent nothing: between 8 and 12 chunks a player sees it

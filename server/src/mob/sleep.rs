@@ -32,15 +32,30 @@ pub const SLEEP_TICK_INTERVAL: u64 = 20;
 /// The mobs awake in this tick (`wake_system`): every mob until it ran, and in a world with no
 /// player.
 #[derive(Default)]
-pub struct AwakeMobs(Option<Vec<MobId>>);
+pub struct AwakeMobs {
+    ids: Option<Vec<MobId>>,
+    /// The centres of the area (`AwakeArea::key`) the ids were listed for.
+    key: Option<AreaKey>,
+    /// The mobs changed since the ids were listed (`note_changed`): new ones, or moved, which
+    /// may have come into the area.
+    touched: Vec<MobId>,
+}
 
 impl AwakeMobs {
+    /// Notes the mobs `changed` since the last broadcast, which drains them: the next
+    /// `wake_system` looks at them as well as at the mobs awake.
+    pub fn note_changed(&mut self, changed: &HashSet<MobId>) {
+        if self.ids.is_some() {
+            self.touched.extend(changed);
+        }
+    }
+
     /// The mobs of `mobs` that are awake, with their ids.
     pub fn iter<'a>(
         &'a self,
         mobs: &'a HashMap<MobId, ServerMob>,
     ) -> Box<dyn Iterator<Item = (MobId, &'a ServerMob)> + 'a> {
-        match &self.0 {
+        match &self.ids {
             None => Box::new(mobs.iter().map(|(&id, mob)| (id, mob))),
             Some(ids) => Box::new(
                 ids.iter()
@@ -55,7 +70,7 @@ impl AwakeMobs {
         mobs: &mut HashMap<MobId, ServerMob>,
         mut f: impl FnMut(MobId, &mut ServerMob),
     ) {
-        match &self.0 {
+        match &self.ids {
             None => {
                 for (&id, mob) in mobs.iter_mut() {
                     f(id, mob);
@@ -73,14 +88,23 @@ impl AwakeMobs {
 
     /// How many mobs are awake, all of `mobs` when every one is.
     pub fn count(&self, mobs: &HashMap<MobId, ServerMob>) -> usize {
-        self.0.as_ref().map_or(mobs.len(), Vec::len)
+        self.ids.as_ref().map_or(mobs.len(), Vec::len)
     }
 }
+
+/// What an `AwakeArea` is made from: the chunk columns of the players, sorted, and the twin
+/// areas.
+type AreaKey = (Vec<IVec2>, Vec<TwinArea>);
 
 /// Where the mobs are awake: the chunk columns within `MOB_SIMULATION_DISTANCE` of the chunk of
 /// a player, and the areas of the twins its portals show, as far at most.
 struct AwakeArea {
+    centres: Vec<IVec2>,
     columns: HashSet<IVec2>,
+    /// The corners of the box around the columns: most mobs are outside, and told so without
+    /// hashing.
+    low: IVec2,
+    high: IVec2,
     twins: Vec<TwinArea>,
 }
 
@@ -92,7 +116,10 @@ impl AwakeArea {
         }
         let radius = MOB_SIMULATION_DISTANCE;
         let mut area = Self {
+            centres: Vec::new(),
             columns: HashSet::new(),
+            low: IVec2::MAX,
+            high: IVec2::MIN,
             twins: Vec::new(),
         };
         for player in world_map.players.values() {
@@ -102,6 +129,9 @@ impl AwakeArea {
                 world_map.chunks.portals(),
             );
             let center = reach.center.xz();
+            area.centres.push(center);
+            area.low = area.low.min(center - radius);
+            area.high = area.high.max(center + radius);
             for dx in -radius..=radius {
                 for dz in -radius..=radius {
                     if dx * dx + dz * dz <= radius * radius {
@@ -118,9 +148,26 @@ impl AwakeArea {
         Some(area)
     }
 
+    fn key(&self) -> AreaKey {
+        let mut centres = self.centres.clone();
+        centres.sort_by_key(|centre| (centre.x, centre.y));
+        (centres, self.twins.clone())
+    }
+
+    /// Whether `mob` is awake in the area: the projectiles and the boss always are.
+    fn wakes(&self, mob: &ServerMob) -> bool {
+        mob.kind.is_projectile()
+            || mob.kind.is_boss()
+            || mob.position.is_finite() && self.holds(mob.position)
+    }
+
     fn holds(&self, position: Vec3) -> bool {
         let chunk = world_position_to_chunk_position(position);
-        self.columns.contains(&chunk.xz()) || self.twins.iter().any(|twin| twin.contains(chunk, 0))
+        let column = chunk.xz();
+        column.cmpge(self.low).all()
+            && column.cmple(self.high).all()
+            && self.columns.contains(&column)
+            || self.twins.iter().any(|twin| twin.contains(chunk, 0))
     }
 }
 
@@ -133,7 +180,10 @@ pub fn wake_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>)
     );
 }
 
-/// `wake_system`, aging the sleepers when `slow_tick`.
+/// `wake_system`, aging the sleepers when `slow_tick`. Every mob is looked at on a slow tick,
+/// and once the players moved to other chunks or the twins they see changed; in between, only
+/// those awake and those changed since (`AwakeMobs::note_changed`): a sleeping mob does not
+/// move. One moved without being marked changed would wake on the next slow tick.
 fn wake(world_map: &mut ServerWorldMap, slow_tick: bool) {
     let Some(area) = AwakeArea::of(world_map) else {
         world_map.awake_mobs = AwakeMobs::default();
@@ -146,24 +196,46 @@ fn wake(world_map: &mut ServerWorldMap, slow_tick: bool) {
         awake_mobs,
         ..
     } = world_map;
+    let key = area.key();
+    let touched = std::mem::take(&mut awake_mobs.touched);
     let mut awake = Vec::new();
-    for (&id, mob) in mobs.iter_mut() {
-        if mob.kind.is_projectile()
-            || mob.kind.is_boss()
-            || mob.position.is_finite() && area.holds(mob.position)
-        {
-            awake.push(id);
-        } else if slow_tick && mob.kind.is_animal() && is_terrain_loaded(mob.position, chunks) {
-            super::breeding::age(
-                id,
-                mob,
-                SLEEP_TICK_INTERVAL as u32,
-                changed_mobs,
-                |mob, at| !super::behavior::collides_at(mob, chunks, at),
-            );
+    match awake_mobs.ids.take() {
+        Some(previous) if !slow_tick && awake_mobs.key.as_ref() == Some(&key) => {
+            let mut seen = HashSet::new();
+            for id in previous
+                .into_iter()
+                .chain(touched)
+                .chain(changed_mobs.iter().copied())
+            {
+                if seen.insert(id) && mobs.get(&id).is_some_and(|mob| area.wakes(mob)) {
+                    awake.push(id);
+                }
+            }
+        }
+        _ => {
+            for (&id, mob) in mobs.iter_mut() {
+                if area.wakes(mob) {
+                    awake.push(id);
+                } else if slow_tick
+                    && mob.kind.is_animal()
+                    && is_terrain_loaded(mob.position, chunks)
+                {
+                    super::breeding::age(
+                        id,
+                        mob,
+                        SLEEP_TICK_INTERVAL as u32,
+                        changed_mobs,
+                        |mob, at| !super::behavior::collides_at(mob, chunks, at),
+                    );
+                }
+            }
         }
     }
-    *awake_mobs = AwakeMobs(Some(awake));
+    *awake_mobs = AwakeMobs {
+        ids: Some(awake),
+        key: Some(key),
+        touched: Vec::new(),
+    };
 }
 
 #[cfg(test)]
@@ -293,6 +365,28 @@ mod tests {
             });
         }
         assert_eq!(moved(map), [0]);
+    }
+
+    #[test]
+    fn a_mob_that_comes_near_a_player_between_two_slow_ticks_wakes_at_once() {
+        let mut map = world(10, &[0], vec![sheep(9)]);
+        wake(&mut map, true);
+        assert_eq!(map.awake_mobs.count(&map.mobs), 0);
+        // Born near the player, then brought near it, both marked changed and broadcast
+        let born = super::super::add_mob(&mut map.mobs, &mut map.changed_mobs, sheep(1));
+        map.mobs.get_mut(&0).unwrap().position.x = x_of(2);
+        map.changed_mobs.insert(0);
+        let changed = std::mem::take(&mut map.changed_mobs);
+        map.awake_mobs.note_changed(&changed);
+        wake(&mut map, false);
+        let mut awake: Vec<MobId> = map.awake_mobs.iter(&map.mobs).map(|(id, _)| id).collect();
+        awake.sort();
+        assert_eq!(awake, [0, born]);
+        // Gone far again, it sleeps
+        map.mobs.get_mut(&born).unwrap().position.x = x_of(9);
+        wake(&mut map, false);
+        let awake: Vec<MobId> = map.awake_mobs.iter(&map.mobs).map(|(id, _)| id).collect();
+        assert_eq!(awake, [0]);
     }
 
     #[test]
