@@ -193,6 +193,8 @@ fn enter_at(name: &str, seed: u32, packs: &[String], stand: Vec3) -> Harness {
 
 /// Copies the built `.wasm` of each pack of `packs` (`data/content/<pack>/`) into `content`, the
 /// folder of packs of the solo server of a test: its mods run, and the content stays the game's.
+/// It checks that each `.wasm` exists, not that the server loads it: a stale one, built for
+/// another mod API, gives pictures without the pack and no failure (`just build-mods` first).
 fn copy_mods(packs: &[String], content: &std::path::Path) {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content");
     for pack in packs {

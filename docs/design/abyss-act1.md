@@ -150,14 +150,17 @@ A generated chunk schedules no flow (`server/src/world/flow.rs`): a lake a pack 
 stands still until a block beside it changes, then pours. The pack therefore leaves no liquid
 within `LIQUID_MARGIN` = 4 blocks of its air: in the Rim, the cells of that ring that the engine
 filled with water or lava become limestone (`Cell::Dam`), as do those within 4 blocks under the
-lip; under y 0 the wall skin, 4 thick, replaces them. The margin is for the engine's liquids:
-the pack's own waterfalls stand in it. No engine change.
+lip; under y 0 the wall skin, 4 thick, replaces them. The dam takes the engine's water plants
+(kelp, seagrass), which hold the water they stand in, for that water. The margin is for the
+engine's liquids: the pack's own waterfalls stand in it. No engine change.
 
 ### Waterfalls (pack only, one engine test)
 
 A worldgen writes block numbers, so it can place sources only, never falling water. Read from
-`flow_step`: a column of sources, once disturbed, wets its four neighbouring columns with
-falling water and nothing more, since a falling cell over water does not spread. So a waterfall
+`flow_step`: a column of sources, once a block placed beside it disturbs it, wets three of its
+neighbouring columns with falling water (not the one away from the block, beside which no cell
+changed) and nothing more, since a falling cell over water does not spread; only the water that
+lands on the block spills farther, under it. So a waterfall
 is a column of sources, and each of its cells rests on water or on a block. A test in `flow.rs`
 pins the bound. Considered: a non-flowing waterfall block (a new liquid in the engine, for a
 look we can have now) and a single source at the top (nothing falls until a player touches it).

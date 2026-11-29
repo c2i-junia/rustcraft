@@ -68,7 +68,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    pictures (items/Compass.png, items/Compass_Draw1..16.png, every other compass_NN of the pack);
    the map drawn (items/FilledMap.png) is its filled_map under its filled_map_markings tinted
    brown, the front of the frame of a map (blocks/MapFrame.png) its item_frame over our oak planks.
--> The Abyss pack (server/tests/fixtures/packs/shaft), copies of files of the Ombilic (branch feat/ombilic),
+-> The shaft fixture pack (server/tests/fixtures/packs/shaft), copies of files of the Ombilic (branch feat/ombilic),
    renamed: blocks/AbyssSlate and AbyssGlassrock, the pack's block/tuff and calcite;
    blocks/AbyssSeal and AbyssSealTop, its reinforced_deepslate_side and _top; blocks/AbyssMothNest,
    its shroomlight; items/AbyssKey, its item/amethyst_shard; blocks/AbyssLampDim, its

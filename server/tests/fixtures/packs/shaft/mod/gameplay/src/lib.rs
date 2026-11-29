@@ -54,8 +54,8 @@ struct SavedMoth {
 }
 
 impl Abyss {
-    /// The site of the shaft. Worked out at the first call, not in `init`: the ground the mod
-    /// reads is the world's only once the server set its seed, after `init`.
+    /// The site of the shaft, worked out at the first call and kept. The ground the mod reads
+    /// is the world's from `init` on, so `init` could work it out as well.
     fn site(&mut self) -> Site {
         *self
             .site
