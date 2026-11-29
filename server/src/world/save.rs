@@ -148,6 +148,7 @@ fn queue_save(
             difficulty: world_map.difficulty,
             game_mode: world_map.game_mode,
             boss_defeated: world_map.boss.defeated,
+            unborn: world_map.unborn.to_saved(),
             ..WorldMeta::new(
                 world_map.name.clone(),
                 seed,

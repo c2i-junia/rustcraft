@@ -274,7 +274,7 @@ fn bench_join_generation() {
     let (reaches, behind) = reaches_of(&players, radius, &chunks);
     loop {
         let tick_start = Instant::now();
-        loader.insert_made(&mut chunks, &mut dirty, &mut Vec::new());
+        loader.insert_made(&mut chunks, &mut dirty, &mut Default::default());
         let complete = loader.ask(&reaches, behind.clone(), None, &chunks, &mut asked);
         ticks.push(tick_start.elapsed().as_secs_f64() * 1e3);
         if complete || ticks.len() == 10000 {
@@ -364,7 +364,7 @@ fn bench_inputs_generation() {
         |_| 1,
         &mut chunks,
         &mut dirty,
-        &mut Vec::new(),
+        &mut Default::default(),
         None,
         &generator,
     );
@@ -378,7 +378,7 @@ fn bench_inputs_generation() {
                     |_| 1,
                     &mut chunks,
                     &mut dirty,
-                    &mut Vec::new(),
+                    &mut Default::default(),
                     None,
                     &generator,
                 );
@@ -473,7 +473,7 @@ fn bench_portal_area() {
     let mut asked = 0;
     let (reaches, behind) = reaches_of(&players, radius, &chunks);
     loop {
-        loader.insert_made(&mut chunks, &mut dirty, &mut Vec::new());
+        loader.insert_made(&mut chunks, &mut dirty, &mut Default::default());
         if loader.ask(&reaches, behind.clone(), None, &chunks, &mut asked) {
             break;
         }
@@ -513,7 +513,7 @@ fn bench_portal_area() {
     let listing = listed.elapsed().as_secs_f64() * 1e3;
     while sent.chunks.len() < own + area && ticks < 10_000 {
         let tick_start = Instant::now();
-        loader.insert_made(&mut chunks, &mut dirty, &mut Vec::new());
+        loader.insert_made(&mut chunks, &mut dirty, &mut Default::default());
         let ask_start = Instant::now();
         let complete = loader.ask(&reaches, behind.clone(), None, &chunks, &mut asked);
         longest_ask = longest_ask.max(ask_start.elapsed().as_secs_f64() * 1e3);

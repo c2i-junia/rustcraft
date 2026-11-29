@@ -808,7 +808,7 @@ mod tests {
     /// `tests/fixtures/worlds/v5`, a world saved by the game of format version 5 (6fd126a4):
     /// a chunk of a few blocks, one with a chest, and one of stone below it.
     #[test]
-    fn a_world_of_format_version_5_loads_and_is_saved_in_version_8() {
+    fn a_world_of_format_version_5_loads_and_is_saved_in_version_9() {
         use crate::world::block_numbers::{SavedBlocks, SavedNumbers};
         use crate::world::chunk_files::read_chunk;
         use crate::world::container_files::read_chunk_contents;
@@ -866,7 +866,7 @@ mod tests {
             (IVec3::ONE, ItemId::Cobblestone, 12)
         );
 
-        // saved again: version 8, which lists the names its chunks and chests were read with
+        // saved again: version 9, which lists the names its chunks and chests were read with
         let job = SaveJob {
             meta: WorldMeta::from(&world),
             players: Vec::new(),
@@ -884,7 +884,7 @@ mod tests {
         let items = again.item_names.clone().expect("version 7 lists the items");
         assert_eq!(items, LEGACY_ITEM_NAMES);
         let text = fs::read_to_string(dir.join(WORLD_FILE)).unwrap();
-        assert!(text.contains("format_version: 8"), "{text}");
+        assert!(text.contains("format_version: 9"), "{text}");
         assert!(
             text.contains("mob_names: Some("),
             "version 8 lists the pack kinds: {text}"
@@ -1144,17 +1144,50 @@ mod tests {
         assert_eq!(world.mobs[&5].kind, MobKind::Cow);
     }
 
+    /// A world saved before the animals were born on approach has those of every chunk it
+    /// saved in its mobs: none of its chunks waits for a player (`mob::birth`).
+    #[test]
+    fn the_chunks_of_a_format_8_world_all_have_their_animals() {
+        use shared::world::{MobKind, ServerMob};
+        use std::collections::HashMap;
+        let tmp = tempfile::tempdir().unwrap();
+        let cow = ServerMob::new(MobKind::Cow, Vec3::new(1.0, 70.0, 2.0));
+        let meta = WorldMeta {
+            format_version: 8,
+            ..WorldMeta::new(WORLD.into(), WorldSeed(1), 0, HashMap::from([(5, cow)]))
+        };
+        let text = ron::ser::to_string(&meta).unwrap();
+        assert!(text.contains(",unborn:[]"), "{text}");
+        let paths = write_world_file(&tmp, &text.replace(",unborn:[]", ""));
+        let world = load_world_data(WORLD, &paths).unwrap();
+        assert_eq!(world.mobs.len(), 1);
+        assert!(world.unborn.is_empty());
+    }
+
+    #[test]
+    fn the_unborn_chunks_of_a_world_are_saved_and_read_back() {
+        use std::collections::HashMap;
+        let tmp = tempfile::tempdir().unwrap();
+        let unborn = vec![IVec3::new(-3, 4, 70), IVec3::new(12, -1, 5)];
+        let meta = WorldMeta {
+            unborn: unborn.clone(),
+            ..WorldMeta::new(WORLD.into(), WorldSeed(1), 0, HashMap::new())
+        };
+        let paths = write_world_file(&tmp, &ron::ser::to_string(&meta).unwrap());
+        assert_eq!(load_world_data(WORLD, &paths).unwrap().unborn, unborn);
+    }
+
     #[test]
     fn a_world_in_a_newer_format_version_is_refused_and_left_alone() {
         let tmp = tempfile::tempdir().unwrap();
         let text =
-            r#"(format_version: 9, name: "world", seed: (1), time: 0, mobs: {}, biomes: [])"#;
+            r#"(format_version: 10, name: "world", seed: (1), time: 0, mobs: {}, biomes: [])"#;
         let paths = write_world_file(&tmp, text);
 
         let err = load_world_data(WORLD, &paths).err().unwrap().to_string();
 
         assert!(err.contains("world.ron"), "{err}");
-        assert!(err.contains("version 9"), "{err}");
+        assert!(err.contains("version 10"), "{err}");
         assert_eq!(
             fs::read_to_string(world_dir_of(&tmp).join("world.ron")).unwrap(),
             text

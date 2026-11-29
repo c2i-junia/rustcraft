@@ -742,10 +742,22 @@ has come. A request to join brings the next tick forward to the turn it arrives 
    not saved yet, and none while the writer has saves to write: their file could be read back
    before it is written. A mob over chunks that are not loaded stays where it is.
 
-The animals are born with the chunks (`world/generation/animals.rs`): each column of chunks
-may hold a herd, decided by its position and the biome of its centre, which belongs to the
-chunk holding the surface there. That chunk is saved once generated, so the herd is never
-born again. A spawn egg used on a block brings its mob there too (`place_block`).
+The animals of a chunk are decided with it (`WorldGenerator::chunk_animals`): each column of
+chunks may hold a herd (`world/generation/animals.rs`), decided by its position and the biome of
+its centre, which belongs to the chunk holding the surface there, and the seas their shoals, the
+deep caves their creatures, the villages their villagers and pens. They are born on approach
+(`mob/birth.rs`), not with the chunk, which a render distance of 64 generates a kilometre away:
+a generated chunk that has some is noted unborn (`ServerWorldMap::unborn`, saved in `world.ron`
+as `unborn`) and saved, even when it is a single kind of cell, and its animals are born, from the
+seed and its position as the generator puts them, once a player comes within
+`MOB_BIRTH_DISTANCE` (13) chunks of it along x and z, or it lies in the area of a twin a player
+sees through a portal (as far at most). That is the distance a client forgets a mob at
+(`MOB_VIEW_DISTANCE` and its margin): they are born out of the client's view and walk into it
+like the others. They are worked out at the end of `handle_player_inputs_system`, against the
+columns around the players only when one moved to another chunk (or the twins changed), else
+against the chunks noted since. A chunk is born once: it leaves the set, and a chunk read from
+its file is never noted. A world saved before format version 9 has the animals of every chunk
+it saved already. A spawn egg used on a block brings its mob there too (`place_block`).
 
 The animals breed (`mob/breeding.rs`). A right click on an animal with its food in hand
 (`MobKind::eats`: rye, carrots, potatoes, berries or meat by kind) feeds it, one item every
@@ -771,7 +783,7 @@ by region in the `WorldGenerator`, and each chunk it touches places the blocks o
 fall in it after the terrain and the plants: a village is the same whichever of its chunks is
 generated first. Nothing grows on its columns (`Column::village`), and the caves stay under
 them. The chests and barrels of a generated chunk come filled (`loot.rs`), and the animals of
-its pens are born with it, like the herds.
+its pens are born as a player comes near, like the herds.
 
 The dungeons (`world/generation/dungeon/`) are built likewise where `WorldGenSettings::dungeons`
 is set: a ruin with a cellar on flat land, a crypt off a cave (y 20 to 50), a sanctuary off a
@@ -1021,8 +1033,9 @@ blocks (`swim_ashore`); an animal on land never wanders across a liquid.
 
 ### Villagers and trade
 
-`MobKind::{Farmer, Smith, Cartographer}` (`is_villager`) are born with the chunks of a village,
-one per house (`Piece::home`): the villages of a world already generated get none. They are
+`MobKind::{Farmer, Smith, Cartographer}` (`is_villager`) are born with the animals of the
+chunks of a village, as a player comes near (`mob/birth.rs`), one per house (`Piece::home`): the
+villages of a world already generated get none. They are
 saved with the mobs, with what they remember (`ServerMob::villager`: their home and what they
 sold), never despawn, are never hurt, and the hostiles ignore them. By day they walk about their
 home, at night they go into it, along routes of cells (`server/src/mob/villager.rs`,
@@ -1325,8 +1338,8 @@ caverns (a shell of geodestone with glowing crystal in it, clusters on the floor
 galleries of basalt (magma on the floors, lava in the pits). `decorate` changes the rock next to
 the air of the caves (`Caves::carve`, the masks of the chunks around asked as needed) and the air
 itself after the ores, so that a cell is the same whichever chunk is generated first. The
-creatures: the Mossback, an animal, and the Shardling, a hostile, are born with their chunk
-(`chunk_creatures`); the Slagcrawler appears in the dark on basalt and magma (`spawn_kind`), as
+creatures: the Mossback, an animal, and the Shardling, a hostile, are born with the animals of their chunk
+(`chunk_creatures`, `mob/birth.rs`); the Slagcrawler appears in the dark on basalt and magma (`spawn_kind`), as
 the Shardling on geodestone; its bite burns (`inflicted_effect`), as magma does who stands on it
 without sneaking (`fire::stands_on_magma`). The fish (`MobKind::is_aquatic`) live in
 `server/src/mob/swim.rs`: no gravity in water, still a while, then a swim to a spot nearby or back
@@ -1907,7 +1920,7 @@ A world is a folder under `saves/`:
 
 | Path | Content | Written by |
 |------|---------|------------|
-| `world.ron` | Name, seed, world type (`generation`), difficulty, the game mode new players start in, whether the boss was beaten, time, mobs, the items lying on the ground, the weather and the ticks it has left, the names of its blocks and its items by the numbers its files hold them as (`block_names`, `item_names`), the names of the kinds of mobs of the packs (`mob_names`), and the format version | the writer thread |
+| `world.ron` | Name, seed, world type (`generation`), difficulty, the game mode new players start in, whether the boss was beaten, time, mobs, the items lying on the ground, the weather and the ticks it has left, the names of its blocks and its items by the numbers its files hold them as (`block_names`, `item_names`), the names of the kinds of mobs of the packs (`mob_names`), the chunks whose animals are not born yet (`unborn`), and the format version | the writer thread |
 | `chunks/<x>_<y>_<z>.region` | The chunks of a region of 8×8×8 chunks, each encoded like a network message, after an index of where each starts | the writer thread |
 | `chunks/<x>_<y>_<z>.bin` | One chunk, encoded the same way, as worlds saved before version 5 hold them: read when its region does not hold it | worlds saved before |
 | `containers/<x>_<y>_<z>.bin` | The contents of the chests of one chunk, encoded the same way; only a chunk holding a chest has one | the writer thread |
@@ -1950,6 +1963,10 @@ Format version 8 lists the names of the kinds of mobs of the packs (`WorldMeta::
 the number a `MobKind::Pack` of the world holds: a load maps them to the numbers of the process,
 and a mob whose kind no pack defines any more is left out, the log counting them. A world of an
 older version has no pack kind.
+
+Format version 9 lists the chunks generated whose animals are not born yet (`WorldMeta::unborn`,
+`mob/birth.rs`): an older game would never bear them, so it refuses the world. A world of an
+older version has none: the animals of every chunk it saved are in its mobs.
 
 The Singleplayer screen manages the folders (`client/src/ui/menus/worlds.rs`): it writes
 `world.ron` when a world is created, with the world type, the game mode and the difficulty
@@ -2021,8 +2038,8 @@ folder of its game folder (`GameFolder::with_probe`, or a `pack` line of the fil
 - A rider is not saved on its mount: a player who joins again stands where it sat. The passenger of a
   boat is carried by the server, a tick behind its rower. A horse's coat and gifts are rolled by the
   server, so a horse of an older save gets them the first tick it moves.
-- A player is not held back by the mobs it pushes; no animal is born after a chunk is
-  generated: a herd led away is gone for good.
+- A player is not held back by the mobs it pushes; the animals of a chunk are born once, as a
+  player first comes near: a herd led away is gone for good.
 - What `/give` finds no room for falls at the feet of the player up to a backpack of it (36 stacks);
   the rest is lost, and the answer says so. The item browser of creative puts into the inventory
   what fits of a stack taken from it, and forgets the rest.

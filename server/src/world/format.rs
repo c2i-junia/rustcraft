@@ -38,8 +38,10 @@ pub const WORLD_FILE: &str = "world.ron";
 /// block or an item needs no bump. Version 8 lists the names of the kinds of mobs the packs
 /// define (`WorldMeta::mob_names`), by the numbers its mobs hold them as (`MobKind::Pack`): a
 /// load maps them to those of the process, and leaves out a mob of a kind no pack defines any
-/// more. A world without the list reads as one without pack mobs.
-pub const FORMAT_VERSION: u32 = 8;
+/// more. A world without the list reads as one without pack mobs. Version 9 lists the chunks
+/// generated whose animals are not born yet (`WorldMeta::unborn`, `mob::birth`): an older game
+/// would never bear them. A world without the list has the animals of every chunk it saved.
+pub const FORMAT_VERSION: u32 = 9;
 
 /// The weather of a world as `world.ron` holds it: its kind and the ticks it has left.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -92,6 +94,11 @@ pub struct WorldMeta {
     /// such mob.
     #[serde(default)]
     pub mob_names: Option<Vec<String>>,
+    /// The chunks generated whose animals are not born yet, until a player comes near
+    /// (`mob::birth`). Missing from the worlds saved before version 9, whose saved chunks all
+    /// have their animals in `mobs`.
+    #[serde(default)]
+    pub unborn: Vec<IVec3>,
 }
 
 impl WorldMeta {
@@ -111,6 +118,7 @@ impl WorldMeta {
             block_names: None,
             item_names: None,
             mob_names: None,
+            unborn: Vec::new(),
         }
     }
 }
@@ -151,6 +159,10 @@ pub struct WorldData {
     /// The single-file formats had none: their items are those of `LEGACY_ITEM_NAMES`.
     #[serde(default)]
     pub item_names: Option<Vec<String>>,
+    /// The chunks whose animals are not born yet (`WorldMeta::unborn`). The single-file
+    /// formats had none.
+    #[serde(default)]
+    pub unborn: Vec<IVec3>,
 }
 
 impl From<&WorldData> for WorldMeta {
@@ -164,6 +176,7 @@ impl From<&WorldData> for WorldMeta {
             boss_defeated: world.boss_defeated,
             block_names: world.block_names.clone(),
             item_names: world.item_names.clone(),
+            unborn: world.unborn.clone(),
             ..Self::new(
                 world.name.clone(),
                 world.seed,
@@ -190,6 +203,7 @@ impl From<WorldMeta> for WorldData {
             boss_defeated: meta.boss_defeated,
             block_names: meta.block_names,
             item_names: meta.item_names,
+            unborn: meta.unborn,
             ..Self::default()
         }
     }

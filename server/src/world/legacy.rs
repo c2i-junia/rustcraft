@@ -113,6 +113,7 @@ impl From<LegacyWorldData> for WorldData {
             boss_defeated: false,
             block_names: None,
             item_names: None,
+            unborn: Vec::new(),
         }
     }
 }

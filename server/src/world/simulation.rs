@@ -45,6 +45,7 @@ use crate::{
 
 use super::broadcast_world::{self, active_chunks, active_chunks_of};
 use super::pool::generation_pool;
+use crate::mob::birth::{self, Unborn};
 use crate::mods::{floor_of, reserved_of, Mods};
 
 #[derive(Message, Debug)]
@@ -60,11 +61,11 @@ const CHUNKS_IN_FLIGHT: usize = 8192;
 /// Chunks made on one task of the pool.
 const CHUNKS_PER_TASK: usize = 16;
 
-/// A chunk that was not loaded, read from its file or generated with the animals born in it
-/// and what its chests hold.
+/// A chunk that was not loaded, read from its file or generated, with whether animals are to
+/// be born in it (`mob::birth`) and what its chests hold.
 enum Made {
     Read(Chunk, ChunkContents),
-    Generated(Chunk, Vec<ServerMob>, ChunkContents),
+    Generated(Chunk, bool, ChunkContents),
 }
 
 /// The folder of a saved world, and the numbers its blocks and its items are saved as; `None`
@@ -83,7 +84,7 @@ fn make_chunk(chunk_pos: IVec3, saved: Saved<'_>, generator: &WorldGenerator) ->
     }
     Made::Generated(
         generator.generate_chunk(chunk_pos),
-        generator.chunk_animals(chunk_pos),
+        !generator.chunk_animals(chunk_pos).is_empty(),
         ChunkContents {
             chests: generator.chunk_containers(chunk_pos),
             ..ChunkContents::default()
@@ -93,19 +94,20 @@ fn make_chunk(chunk_pos: IVec3, saved: Saved<'_>, generator: &WorldGenerator) ->
 
 /// Inserts a chunk just made. A generated chunk is dirty: it has to be saved, as inserting it
 /// is not logged as a block change; but not one made of a single kind of cell, such as the air
-/// above the ground, which is generated again at once. A chunk read from its file is not dirty.
-/// The animals born with a generated chunk are added to `born`.
+/// above the ground, which is generated again at once, unless animals are to be born in it: they
+/// would be again. A chunk read from its file is not dirty. A generated chunk with animals is
+/// added to `unborn`, until a player comes near (`mob::birth`).
 fn insert_made(
     chunks: &mut ChunkMap,
     dirty_chunks: &mut HashSet<IVec3>,
-    born: &mut Vec<ServerMob>,
+    unborn: &mut Unborn,
     chunk_pos: IVec3,
     made: Made,
 ) {
     match made {
         Made::Read(chunk, contents) => insert_with_contents(chunks, chunk_pos, chunk, contents),
         Made::Generated(chunk, animals, contents) => {
-            if chunk.uniform().is_none() {
+            if chunk.uniform().is_none() || animals {
                 dirty_chunks.insert(chunk_pos);
             }
             // only the chunks of the villages and the dungeons hold chests and furnaces when generated
@@ -117,21 +119,23 @@ fn insert_made(
             } else {
                 chunks.insert_chunk(chunk_pos, chunk);
             }
-            born.extend(animals);
+            if animals {
+                unborn.insert(chunk_pos);
+            }
         }
     }
 }
 
 /// Loads the chunks within `radius` of each of `players` that are missing, at once and on the
 /// calling thread: from their files in the folder of the world `saved`, else generated. The
-/// animals born with the generated chunks are added to `born`.
+/// generated chunks with animals are added to `unborn`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn generate_missing_chunks<'a>(
     players: impl IntoIterator<Item = (&'a PlayerId, &'a Player)>,
     radius: impl Fn(PlayerId) -> i32,
     chunks: &mut ChunkMap,
     dirty_chunks: &mut HashSet<IVec3>,
-    born: &mut Vec<ServerMob>,
+    unborn: &mut Unborn,
     saved: Saved<'_>,
     generator: &WorldGenerator,
 ) {
@@ -140,7 +144,7 @@ pub(super) fn generate_missing_chunks<'a>(
         .collect();
     for c in missing {
         let made = make_chunk(c, saved, generator);
-        insert_made(chunks, dirty_chunks, born, c, made);
+        insert_made(chunks, dirty_chunks, unborn, c, made);
     }
 }
 
@@ -192,19 +196,19 @@ impl ChunkLoader {
     }
 
     /// Inserts the chunks made since the last call, but those loaded meanwhile, by
-    /// `generate_missing_chunks`: they may have changed since. The animals born with the
-    /// generated ones are added to `born`.
+    /// `generate_missing_chunks`: they may have changed since. The generated ones with animals
+    /// are added to `unborn`.
     pub(super) fn insert_made(
         &mut self,
         chunks: &mut ChunkMap,
         dirty_chunks: &mut HashSet<IVec3>,
-        born: &mut Vec<ServerMob>,
+        unborn: &mut Unborn,
     ) {
         for made in self.receiver.try_iter() {
             for (c, made) in made {
                 self.in_flight.remove(&c);
                 if !chunks.is_chunk_loaded(c) {
-                    insert_made(chunks, dirty_chunks, born, c, made);
+                    insert_made(chunks, dirty_chunks, unborn, c, made);
                 }
             }
         }
@@ -398,10 +402,11 @@ pub fn handle_player_inputs_system(
     let spawn = world_map.spawn;
     let floor = chunks.floor();
     let portal_shots = &mut world_map.portal_shots;
-    // The animals born with the chunks generated, and those hatched from spawn eggs
+    let unborn = &mut world_map.unborn;
+    // The animals of the chunks the players came near, and those hatched from spawn eggs
     let mut born = Vec::new();
 
-    loader.insert_made(chunks, dirty_chunks, &mut born);
+    loader.insert_made(chunks, dirty_chunks, unborn);
     let mut around: Vec<_> = players
         .values()
         .map(|player| {
@@ -425,7 +430,7 @@ pub fn handle_player_inputs_system(
             |_| 1,
             chunks,
             dirty_chunks,
-            &mut born,
+            unborn,
             saved,
             loader.generator(),
         );
@@ -583,12 +588,13 @@ pub fn handle_player_inputs_system(
             |_| 1,
             chunks,
             dirty_chunks,
-            &mut born,
+            unborn,
             saved,
             loader.generator(),
         );
     }
 
+    birth::bear(world_map, loader.generator(), &mut born);
     for mob in born {
         crate::mob::add_mob(&mut world_map.mobs, &mut world_map.changed_mobs, mob);
     }
@@ -947,7 +953,7 @@ mod tests {
             |_| 2,
             &mut chunks,
             &mut dirty,
-            &mut Vec::new(),
+            &mut Default::default(),
             None,
             &WorldGenerator::new(1),
         );
@@ -975,9 +981,81 @@ mod tests {
         let start = std::time::Instant::now();
         while !loader.in_flight.is_empty() {
             assert!(start.elapsed().as_secs() < 60, "the chunks are never made");
-            loader.insert_made(chunks, dirty, &mut Vec::new());
+            loader.insert_made(chunks, dirty, &mut Default::default());
             std::thread::yield_now();
         }
+    }
+
+    /// The players of `world_map` reduced to one, at the middle of the column of chunks
+    /// `column`.
+    fn one_player_at(world_map: &mut ServerWorldMap, column: IVec2) {
+        let position = Vec3::new(
+            (column.x * shared::CHUNK_SIZE + 8) as f32,
+            70.0,
+            (column.y * shared::CHUNK_SIZE + 8) as f32,
+        );
+        world_map.players.clear();
+        world_map.players.insert(
+            1,
+            Player::new(1, "p".into(), position, Transform::default()),
+        );
+    }
+
+    #[test]
+    fn the_animals_of_far_chunks_are_born_once_a_player_comes_near_and_once_only() {
+        let generator = WorldGenerator::new(42);
+        // A player 43 chunks away, its render distance generating the land of herds
+        let land = IVec2::new(-16, 40);
+        let mut generating = ServerWorldMap::default();
+        one_player_at(&mut generating, land);
+        let mut world_map = ServerWorldMap::default();
+        generate_missing_chunks(
+            &generating.players,
+            |_| 2,
+            &mut world_map.chunks,
+            &mut world_map.dirty_chunks,
+            &mut world_map.unborn,
+            None,
+            &generator,
+        );
+        let unborn = world_map.unborn.to_saved();
+        assert!(!unborn.is_empty(), "herds on the land of seed 42");
+        let animals: usize = unborn
+            .iter()
+            .map(|&chunk| generator.chunk_animals(chunk).len())
+            .sum();
+        // ... where no player is: none is born
+        one_player_at(&mut world_map, IVec2::ZERO);
+        let mut born = Vec::new();
+        birth::bear(&mut world_map, &generator, &mut born);
+        assert!(born.is_empty());
+        assert!(unborn
+            .iter()
+            .all(|&chunk| world_map.dirty_chunks.contains(&chunk)));
+
+        // saved and loaded again, they are still to be born
+        world_map.unborn = Unborn::from_saved(world_map.unborn.to_saved());
+        one_player_at(
+            &mut world_map,
+            land + IVec2::new(birth::MOB_BIRTH_DISTANCE + 3, 0),
+        );
+        birth::bear(&mut world_map, &generator, &mut born);
+        assert!(born.is_empty(), "still too far");
+        one_player_at(
+            &mut world_map,
+            land + IVec2::new(birth::MOB_BIRTH_DISTANCE - 3, 0),
+        );
+        birth::bear(&mut world_map, &generator, &mut born);
+        assert_eq!(born.len(), animals);
+        assert!(world_map.unborn.is_empty());
+
+        // once only: not again after a save, nor when the player comes back
+        world_map.unborn = Unborn::from_saved(world_map.unborn.to_saved());
+        for column in [IVec2::ZERO, land] {
+            one_player_at(&mut world_map, column);
+            birth::bear(&mut world_map, &generator, &mut born);
+        }
+        assert_eq!(born.len(), animals);
     }
 
     fn player_at_the_origin() -> std::collections::HashMap<PlayerId, Player> {
@@ -1236,7 +1314,7 @@ mod tests {
             |_| 1,
             &mut chunks,
             &mut dirty,
-            &mut Vec::new(),
+            &mut Default::default(),
             Some((dir.path(), &Arc::new(SavedNumbers::default()))),
             &WorldGenerator::new(1),
         );

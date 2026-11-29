@@ -366,6 +366,7 @@ fn load_world(
         players: HashMap::new(),
         mobs: world_data.mobs,
         awake_mobs: Default::default(),
+        unborn: crate::mob::birth::Unborn::from_saved(world_data.unborn),
         changed_mobs: HashSet::new(),
         sent_mobs: HashMap::new(),
         dropped_items: DroppedItems::from_saved(world_data.dropped_items),
