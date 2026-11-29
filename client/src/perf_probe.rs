@@ -86,6 +86,8 @@ struct Probe {
     measure_server: Vec<(f64, u32)>,
     measure_mob_messages: u64,
     measure_mob_bytes: u64,
+    measure_motion_messages: u64,
+    measure_motion_bytes: u64,
     measure_start_chunks: usize,
     client_mobs: usize,
 }
@@ -128,6 +130,8 @@ pub fn plugin(app: &mut App) {
         measure_server: Vec::new(),
         measure_mob_messages: 0,
         measure_mob_bytes: 0,
+        measure_motion_messages: 0,
+        measure_motion_bytes: 0,
         measure_start_chunks: 0,
         client_mobs: 0,
     });
@@ -385,6 +389,8 @@ fn frame_end(
         probe.measure_server.extend(server.runs.iter().copied());
         probe.measure_mob_messages += server.mob_messages;
         probe.measure_mob_bytes += server.mob_bytes;
+        probe.measure_motion_messages += server.motion_messages;
+        probe.measure_motion_bytes += server.motion_bytes;
     }
     let frames = std::mem::take(&mut probe.frames);
     let mains = std::mem::take(&mut probe.mains);
@@ -409,7 +415,16 @@ fn frame_end(
         "rss_mib": rss, "peak_mib": peak,
         "window": res,
         "scene": scene,
-        "server": server_stats(&server.runs, server.mob_messages, server.mob_bytes, 1.),
+        "server": server_stats(
+            &server.runs,
+            MobTraffic {
+                messages: server.mob_messages,
+                bytes: server.mob_bytes,
+                motion_messages: server.motion_messages,
+                motion_bytes: server.motion_bytes,
+            },
+            1.,
+        ),
         "server_mobs": server.mobs,
         "server_awake_mobs": server.awake_mobs,
         "server_bytes_sent_per_s": server.bytes_sent_per_second,
@@ -485,8 +500,12 @@ fn frame_end(
                     "server_bytes_sent_per_s": server.bytes_sent_per_second,
                     "server": server_stats(
                         &probe.measure_server,
-                        probe.measure_mob_messages,
-                        probe.measure_mob_bytes,
+                        MobTraffic {
+                            messages: probe.measure_mob_messages,
+                            bytes: probe.measure_mob_bytes,
+                            motion_messages: probe.measure_motion_messages,
+                            motion_bytes: probe.measure_motion_bytes,
+                        },
                         t - since,
                     ),
                     "frame_ms": stats(&probe.measure_frames),
@@ -517,13 +536,9 @@ fn frame_end(
 
 /// The server's loop over `secs` seconds: its work per tick (all runs, ticking or not, over the
 /// ticks), the time of the runs that ticked, the share of the time it worked, the ticks a second
-/// and the mob messages and bytes per tick. Null without a server (or before it runs).
-fn server_stats(
-    runs: &[(f64, u32)],
-    mob_messages: u64,
-    mob_bytes: u64,
-    secs: f64,
-) -> serde_json::Value {
+/// and the mob messages and bytes per tick, in all and on the unreliable channel of the motions.
+/// Null without a server (or before it runs).
+fn server_stats(runs: &[(f64, u32)], mobs: MobTraffic, secs: f64) -> serde_json::Value {
     let ticks: u32 = runs.iter().map(|r| r.1).sum();
     if runs.is_empty() || ticks == 0 {
         return json!(null);
@@ -535,9 +550,19 @@ fn server_stats(
         "tick_run_ms": stats(&ticking),
         "busy_fraction": busy / (secs * 1e3),
         "ticks_per_s": ticks as f64 / secs,
-        "mob_messages_per_tick": mob_messages as f64 / ticks as f64,
-        "mob_bytes_per_tick": mob_bytes as f64 / ticks as f64,
+        "mob_messages_per_tick": mobs.messages as f64 / ticks as f64,
+        "mob_bytes_per_tick": mobs.bytes as f64 / ticks as f64,
+        "mob_motion_messages_per_tick": mobs.motion_messages as f64 / ticks as f64,
+        "mob_motion_bytes_per_tick": mobs.motion_bytes as f64 / ticks as f64,
     })
+}
+
+/// The mob messages the server sent, and their bytes, in all and on the channel of the motions.
+struct MobTraffic {
+    messages: u64,
+    bytes: u64,
+    motion_messages: u64,
+    motion_bytes: u64,
 }
 
 /// Counts the mobs shown.

@@ -7,13 +7,13 @@ use bevy::math::IVec3;
 use bevy::prelude::*;
 use bevy_ecs::system::ResMut;
 use bevy_renet::RenetServer;
-use shared::messages::mob::MobUpdateEvent;
+use shared::messages::mob::{MobMotions, MobStates, MobUpdateEvent, MOTIONS_PER_MESSAGE};
 use shared::messages::{BlockUpdate, PlayerId, ServerToClientMessage, WorldUpdate};
 use shared::players::Player;
 use shared::world::{
     global_block_to_chunk_pos, render_distance_offsets, vertical_render_distance,
-    world_position_to_chunk_position, Chunk, ChunkMap, ChunkReach, MobId, Portals, ServerMob,
-    TwinArea,
+    world_position_to_chunk_position, Chunk, ChunkMap, ChunkReach, MobId, MobTarget, Portals,
+    ServerMob, TwinArea,
 };
 use shared::{
     game_message_to_payload, CHUNK_SIZE, MOB_VIEW_DISTANCE, MOB_VIEW_MARGIN,
@@ -32,7 +32,11 @@ pub fn broadcast_world_state(
     mut server: ResMut<RenetServer>,
     time: Res<ServerTime>,
     mut world_map: ResMut<ServerWorldMap>,
+    mut last_changed: Local<HashSet<MobId>>,
+    mut broadcasts: Local<u64>,
 ) {
+    // The mob messages are stamped with it, not the clock, which `/time set` moves back
+    *broadcasts += 1;
     let ts = shared::utils::unix_time_ms();
 
     let world_map = world_map.as_mut();
@@ -63,6 +67,14 @@ pub fn broadcast_world_state(
     let changed_mobs = std::mem::take(&mut world_map.changed_mobs);
     // Those that came near a player wake with the next tick (`mob::sleep`)
     world_map.awake_mobs.note_changed(&changed_mobs);
+    // Those that changed last tick and no more: their last motion is sent once more, should the
+    // first have been lost
+    let rested: HashSet<MobId> = if batching() {
+        last_changed.difference(&changed_mobs).copied().collect()
+    } else {
+        HashSet::new()
+    };
+    let mut looks = HashMap::new();
 
     for client in server.clients_id() {
         let Some(player) = players.get(&client) else {
@@ -71,12 +83,17 @@ pub fn broadcast_world_state(
 
         let render_distance = world_map.render_distances.get(player.id);
         let reach = ChunkReach::of_player(player, render_distance, chunks.portals());
-        for message in mob_messages(
+        let news = mob_news(
             &reach,
             &world_map.mobs,
-            &changed_mobs,
+            MobChanges {
+                changed: &changed_mobs,
+                rested: &rested,
+                looks: &mut looks,
+            },
             world_map.sent_mobs.entry(player.id).or_default(),
-        ) {
+        );
+        for message in mob_messages(news, &world_map.mobs, *broadcasts) {
             server.send_game_message(client, message);
         }
 
@@ -107,6 +124,7 @@ pub fn broadcast_world_state(
             server.send_message(client, STC_CHUNK_DATA_CHANNEL, payload);
         }
     }
+    *last_changed = changed_mobs;
 }
 
 /// The most chunks in one `WorldUpdate`: the new chunks of a tick are split into messages of
@@ -157,40 +175,244 @@ fn encode_world_updates(
     }
 }
 
+/// The mobs that changed this tick (`ServerWorldMap::changed_mobs`), those that changed last
+/// tick and no more, and the looks (`look_of`) of the mobs worked out this tick, for every client.
+struct MobChanges<'a> {
+    changed: &'a HashSet<MobId>,
+    rested: &'a HashSet<MobId>,
+    looks: &'a mut HashMap<MobId, u64>,
+}
+
+/// What a client is told of the mobs on a tick.
+#[derive(Debug, Default)]
+struct MobNews {
+    /// Come into view, or their look changed: their whole state, reliably.
+    states: Vec<MobId>,
+    /// Only moved: where they are now, unreliably.
+    motions: Vec<MobId>,
+    out_of_view: Vec<MobId>,
+    removed: Vec<MobId>,
+}
+
+/// The most mobs come into the view of a client sent on one tick, the nearest first, the others
+/// on the next ones: joining by thousands of mobs spreads their states over a few ticks rather
+/// than queueing them all on the reliable channel at once.
+const MAX_NEW_MOBS_PER_TICK: usize = 256;
+/// The most mobs in one `MobStates`: some 5 KiB, a few packets.
+const STATES_PER_MESSAGE: usize = 32;
+/// The most motions sent to a client on one tick, the nearest first, the others on the next
+/// ones: 32 messages of one packet, some 35 KiB, which the first update of the connection after
+/// the tick sends whole (`AVAILABLE_BYTES_PER_TICK`, 48 KiB, the channel of the motions first):
+/// an unreliable message beyond the bytes of an update is dropped, not kept for the next.
+const MAX_MOTIONS_PER_TICK: usize = 32 * MOTIONS_PER_MESSAGE;
+
 /// What the client of a player of reach `reach` must be told of the mobs, given the mobs it
-/// holds, `sent`, which this updates: a mob that came within view (`MobView`) is sent, one
-/// within view is sent again when it changed this tick (`changed`), one that left the view is
-/// taken back (`MobOutOfView`), and one gone from the world is removed (`MobRemoved`).
-fn mob_messages(
+/// holds, `sent`, with the look it was last sent of each (`look_of`), which this updates. A mob
+/// that came within view (`MobView`) is sent whole, at most `MAX_NEW_MOBS_PER_TICK` of them, the
+/// nearest first. One within view that changed this tick, or the last, is sent whole again when
+/// its look changed, else only its motion. One that left the view is taken back
+/// (`MobOutOfView`), and one gone from the world is removed (`MobRemoved`).
+fn mob_news(
     reach: &ChunkReach,
     mobs: &HashMap<MobId, ServerMob>,
-    changed: &HashSet<MobId>,
-    sent: &mut HashSet<MobId>,
-) -> Vec<ServerToClientMessage> {
+    changes: MobChanges,
+    sent: &mut HashMap<MobId, SentMob>,
+) -> MobNews {
     let view = MobView::of(reach);
-    let mut messages = Vec::new();
+    let mut news = MobNews::default();
+    let mut newcomers = Vec::new();
+    let mut moved = Vec::new();
     for (id, mob) in mobs {
-        let known = sent.contains(id);
-        let within = view.holds(mob.position, if known { MOB_VIEW_MARGIN } else { 0 });
-        if within && (!known || changed.contains(id)) {
-            sent.insert(*id);
-            messages.push(ServerToClientMessage::MobUpdate(MobUpdateEvent {
-                id: *id,
-                mob: mob.clone(),
-            }));
-        } else if !within && known {
-            sent.remove(id);
-            messages.push(ServerToClientMessage::MobOutOfView(*id));
+        let known = sent.get(id).copied();
+        let within = view.holds(
+            mob.position,
+            if known.is_some() { MOB_VIEW_MARGIN } else { 0 },
+        );
+        match known {
+            None if within => newcomers.push((view.distance(mob.position), *id)),
+            Some(_) if !within => {
+                sent.remove(id);
+                news.out_of_view.push(*id);
+            }
+            Some(held)
+                if held.waiting > 0
+                    || changes.changed.contains(id)
+                    || changes.rested.contains(id) =>
+            {
+                let look = *changes.looks.entry(*id).or_insert_with(|| look_of(mob));
+                if look == held.look {
+                    moved.push((held.waiting, view.distance(mob.position), *id));
+                } else {
+                    sent.insert(*id, SentMob { look, waiting: 0 });
+                    news.states.push(*id);
+                }
+            }
+            _ => {}
         }
     }
-    sent.retain(|id| {
+    // the others come on the next ticks
+    first(&mut newcomers, MAX_NEW_MOBS_PER_TICK, |a, b| {
+        a.0.total_cmp(&b.0)
+    });
+    for (_, id) in newcomers {
+        let look = *changes
+            .looks
+            .entry(id)
+            .or_insert_with(|| look_of(&mobs[&id]));
+        sent.insert(id, SentMob { look, waiting: 0 });
+        news.states.push(id);
+    }
+    // The motions beyond the budget are owed, and sent on the next ticks: those that waited
+    // longest first, then the nearest, so that none waits more than a few ticks
+    let owed = first(&mut moved, MAX_MOTIONS_PER_TICK, |a, b| {
+        b.0.cmp(&a.0).then(a.1.total_cmp(&b.1))
+    });
+    for &(_, _, id) in &moved {
+        sent.get_mut(&id).unwrap().waiting = 0;
+    }
+    for &(_, _, id) in &owed {
+        sent.get_mut(&id).unwrap().waiting += 1;
+    }
+    news.motions = moved.into_iter().map(|(_, _, id)| id).collect();
+    sent.retain(|id, _| {
         let exists = mobs.contains_key(id);
         if !exists {
-            messages.push(ServerToClientMessage::MobRemoved(*id));
+            news.removed.push(*id);
         }
         exists
     });
+    news
+}
+
+/// Keeps in `mobs` the `most` first by `order`, and returns the others; none when the mobs are
+/// not sent in batches (`batching`).
+fn first<T>(
+    mobs: &mut Vec<T>,
+    most: usize,
+    order: impl FnMut(&T, &T) -> std::cmp::Ordering,
+) -> Vec<T> {
+    if !batching() || mobs.len() <= most {
+        return Vec::new();
+    }
+    mobs.select_nth_unstable_by(most, order);
+    mobs.split_off(most)
+}
+
+/// A mob a client holds: the look it was last sent of it (`look_of`), and for how many ticks its
+/// motion is owed, which did not fit in the budget of a tick (`MAX_MOTIONS_PER_TICK`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SentMob {
+    look: u64,
+    waiting: u32,
+}
+
+/// The messages of `news` as of the server's broadcast `tick` (counted from its start): the states of the mobs in a few
+/// `MobStates`, their motions in `MobMotions` of one packet each, then one message for each mob
+/// out of view or removed. With `RUSTCRAFT_BENCH_MOB_BATCH=0` (to bench against), one whole
+/// `MobUpdate` for each mob sent, as before the batches.
+fn mob_messages(
+    news: MobNews,
+    mobs: &HashMap<MobId, ServerMob>,
+    tick: u64,
+) -> Vec<ServerToClientMessage> {
+    let mut messages = Vec::new();
+    if batching() {
+        for part in news.states.chunks(STATES_PER_MESSAGE) {
+            messages.push(ServerToClientMessage::MobStates(MobStates {
+                tick,
+                mobs: part
+                    .iter()
+                    .map(|&id| MobUpdateEvent {
+                        id,
+                        mob: wire_mob(&mobs[&id]),
+                    })
+                    .collect(),
+            }));
+        }
+        let motions: Vec<_> = news
+            .motions
+            .iter()
+            .map(|id| (*id, mobs[id].position, mobs[id].rotation))
+            .collect();
+        for part in motions.chunks(MOTIONS_PER_MESSAGE) {
+            messages.push(ServerToClientMessage::MobMotions(MobMotions::new(
+                tick, part,
+            )));
+        }
+    } else {
+        for id in news.states.into_iter().chain(news.motions) {
+            messages.push(ServerToClientMessage::MobUpdate(MobUpdateEvent {
+                id,
+                mob: mobs[&id].clone(),
+            }));
+        }
+    }
+    messages.extend(
+        news.out_of_view
+            .into_iter()
+            .map(ServerToClientMessage::MobOutOfView),
+    );
+    messages.extend(
+        news.removed
+            .into_iter()
+            .map(ServerToClientMessage::MobRemoved),
+    );
     messages
+}
+
+/// A mob as a client is sent it: the contents of the chest on a donkey's back stay on the
+/// server, which sends them to the player who opens it; the client only shows the chest.
+fn wire_mob(mob: &ServerMob) -> ServerMob {
+    let mut wire = mob.clone();
+    if let Some(pack) = &mut wire.pack {
+        **pack = Default::default();
+    }
+    wire
+}
+
+/// What a client draws of a mob but its motion, hashed: a mob whose look is the same as the
+/// one a client was last sent of it is only sent its motion. Its position, rotation, velocity,
+/// footing, target and the ticks of its action are left out, its growth and its love only
+/// count as whether they go on: the client draws none of those otherwise.
+fn look_of(mob: &ServerMob) -> u64 {
+    use bincode::Options;
+    use std::hash::{Hash, Hasher};
+    let look = ServerMob {
+        target: MobTarget::None,
+        position: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+        velocity: Vec3::ZERO,
+        on_ground: false,
+        action_ticks: 0,
+        growing: mob.growing.min(1),
+        in_love: mob.in_love.min(1),
+        ..wire_mob(mob)
+    };
+    let bytes = bincode::options()
+        .serialize(&look)
+        .expect("a mob serializes to memory");
+    let mut hasher = std::hash::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Whether the mobs are sent in batches: unless `RUSTCRAFT_BENCH_MOB_BATCH=0`, which the rim
+/// bench sets to compare with one message for each mob.
+fn batching() -> bool {
+    static BATCHING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BATCHING.get_or_init(|| std::env::var("RUSTCRAFT_BENCH_MOB_BATCH").as_deref() != Ok("0"))
+}
+
+/// `MOB_VIEW_DISTANCE`, or `RUSTCRAFT_BENCH_MOB_VIEW` chunks for the rim bench, which raises it
+/// to see thousands of mobs.
+fn mob_view_distance() -> i32 {
+    static VIEW: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    *VIEW.get_or_init(|| {
+        std::env::var("RUSTCRAFT_BENCH_MOB_VIEW")
+            .ok()
+            .and_then(|view| view.parse().ok())
+            .unwrap_or(MOB_VIEW_DISTANCE)
+    })
 }
 
 /// Where the client of a reach is told of the mobs, whatever its render distance: within
@@ -214,7 +436,7 @@ struct MobView {
 
 impl MobView {
     fn of(reach: &ChunkReach) -> Self {
-        let chunks = reach.distance.min(MOB_VIEW_DISTANCE);
+        let chunks = reach.distance.min(mob_view_distance());
         let center = (reach.center * CHUNK_SIZE).as_vec3() + Vec3::splat(CHUNK_SIZE as f32 / 2.0);
         Self {
             center: center.xz(),
@@ -227,11 +449,16 @@ impl MobView {
                 .areas()
                 .into_iter()
                 .map(|area| TwinArea {
-                    radius: area.radius.min(MOB_VIEW_DISTANCE),
+                    radius: area.radius.min(mob_view_distance()),
                     ..area
                 })
                 .collect(),
         }
+    }
+
+    /// How far a mob at `position` is from the centre of the view along x and z, in blocks.
+    fn distance(&self, position: Vec3) -> f32 {
+        (position.xz() - self.center).length()
     }
 
     /// Whether a mob at `position` is within the view grown by `margin` chunks.
@@ -465,8 +692,8 @@ mod tests {
     use super::*;
     use bevy_renet::renet::ClientId;
     use shared::world::{
-        chunk_distance, BlockData, BlockDirection, BlockId, FaceDirection, Portal, PortalColor,
-        PORTAL_APPROACH_RADIUS, PORTAL_VIEW_RADIUS,
+        chunk_distance, BlockData, BlockDirection, BlockId, FaceDirection, MobAction, Portal,
+        PortalColor, PORTAL_APPROACH_RADIUS, PORTAL_VIEW_RADIUS,
     };
 
     fn stone() -> BlockData {
@@ -982,18 +1209,11 @@ mod tests {
         assert!(updates.iter().all(|u| u.mobs.is_empty()));
     }
 
-    /// The ids of the mobs `messages` send, of those they take out of view, and of those they
-    /// remove from the world.
-    fn told(messages: &[ServerToClientMessage]) -> (Vec<MobId>, Vec<MobId>, Vec<MobId>) {
-        let (mut sent, mut out, mut removed) = (Vec::new(), Vec::new(), Vec::new());
-        for message in messages {
-            match message {
-                ServerToClientMessage::MobUpdate(update) => sent.push(update.id),
-                ServerToClientMessage::MobOutOfView(id) => out.push(*id),
-                ServerToClientMessage::MobRemoved(id) => removed.push(*id),
-                other => panic!("not about a mob: {other:?}"),
-            }
-        }
+    /// The ids of the mobs `news` tells of (whole or their motion), of those it takes out of
+    /// view, and of those it removes from the world.
+    fn told(news: &MobNews) -> (Vec<MobId>, Vec<MobId>, Vec<MobId>) {
+        let mut sent: Vec<MobId> = news.states.iter().chain(&news.motions).copied().collect();
+        let (mut out, mut removed) = (news.out_of_view.clone(), news.removed.clone());
         sent.sort();
         out.sort();
         removed.sort();
@@ -1016,18 +1236,37 @@ mod tests {
         portals: &Portals,
         mobs: &HashMap<MobId, ServerMob>,
         changed: &[MobId],
-        sent: &mut HashSet<MobId>,
+        sent: &mut HashMap<MobId, SentMob>,
     ) -> (Vec<MobId>, Vec<MobId>, Vec<MobId>) {
+        told(&news_of(distance, portals, mobs, changed, &[], sent))
+    }
+
+    /// `mob_news` for a client of a player in the chunk at the origin, of render distance
+    /// `distance`, the mobs of `changed` changed this tick and those of `rested` the last.
+    fn news_of(
+        distance: i32,
+        portals: &Portals,
+        mobs: &HashMap<MobId, ServerMob>,
+        changed: &[MobId],
+        rested: &[MobId],
+        sent: &mut HashMap<MobId, SentMob>,
+    ) -> MobNews {
         let changed = changed.iter().copied().collect();
+        let rested = rested.iter().copied().collect();
         let reach = ChunkReach::new(IVec3::ZERO, distance, portals);
-        told(&mob_messages(&reach, mobs, &changed, sent))
+        let changes = MobChanges {
+            changed: &changed,
+            rested: &rested,
+            looks: &mut HashMap::new(),
+        };
+        mob_news(&reach, mobs, changes, sent)
     }
 
     #[test]
     fn a_mob_is_sent_when_it_comes_within_view_or_changes_and_taken_back_when_it_leaves() {
         let edge = RENDER_DISTANCE as f32;
         let mut mobs = HashMap::from([(1, sheep(0.3, 0)), (2, sheep(edge + 0.3, 0))]);
-        let mut sent = HashSet::new();
+        let mut sent = HashMap::new();
         let portals = Portals::default();
         let told = |mobs: &_, changed: &[MobId], sent: &mut _| {
             mobs_told(RENDER_DISTANCE, &portals, mobs, changed, sent)
@@ -1056,14 +1295,14 @@ mod tests {
             (3, sheep(20.0, 0)),
         ]);
         let told = |distance| {
-            let mut sent = HashSet::new();
+            let mut sent = HashMap::new();
             mobs_told(distance, &Portals::default(), &mobs, &[], &mut sent).0
         };
         assert_eq!(told(32), [1]);
         assert_eq!(told(64), [1]);
         // a smaller render distance is the view: no mob is drawn over chunks the client lacks
         let near = HashMap::from([(1, sheep(5.5, 0)), (2, sheep(6.5, 0))]);
-        let mut sent = HashSet::new();
+        let mut sent = HashMap::new();
         assert_eq!(
             mobs_told(6, &Portals::default(), &near, &[], &mut sent).0,
             [1]
@@ -1079,7 +1318,7 @@ mod tests {
             (1, sheep(view - 1.0, vertical)),
             (2, sheep(0.0, vertical + 1)),
         ]);
-        let mut sent = HashSet::new();
+        let mut sent = HashMap::new();
         assert_eq!(
             mobs_told(32, &Portals::default(), &mobs, &[], &mut sent).0,
             [1]
@@ -1091,7 +1330,7 @@ mod tests {
         let view = MOB_VIEW_DISTANCE as f32;
         let margin = MOB_VIEW_MARGIN as f32;
         let mut mobs = HashMap::from([(1, sheep(view - 0.1, 0))]);
-        let mut sent = HashSet::new();
+        let mut sent = HashMap::new();
         let portals = Portals::default();
         let mut walk = |chunks: f32, sent: &mut _| {
             mobs.insert(1, sheep(chunks, 0));
@@ -1122,7 +1361,7 @@ mod tests {
             1,
             shared::world::ServerMob::new(shared::world::MobKind::Sheep, by_twin),
         )]);
-        let mut sent = HashSet::new();
+        let mut sent = HashMap::new();
         let told = |chunks: &ChunkMap, sent: &mut _| {
             mobs_told(RENDER_DISTANCE, chunks.portals(), &mobs, &[], sent)
         };
@@ -1143,7 +1382,7 @@ mod tests {
             (1, sheep(twin + radius - 0.5, 0)),
             (2, sheep(twin + radius + 2.0, 0)),
         ]);
-        let mut sent = HashSet::new();
+        let mut sent = HashMap::new();
         assert_eq!(
             mobs_told(32, chunks.portals(), &mobs, &[], &mut sent).0,
             [1]
@@ -1160,6 +1399,239 @@ mod tests {
             .iter()
             .all(|area| area.radius <= MOB_VIEW_DISTANCE));
     }
+
+    #[test]
+    fn a_mob_that_only_moved_is_sent_its_motion_and_one_whose_look_changed_its_state() {
+        let mut mobs = HashMap::from([(1, sheep(0.3, 0))]);
+        let mut sent = HashMap::new();
+        let portals = Portals::default();
+        let mut news = |mobs: &HashMap<MobId, ServerMob>, changed: &[MobId], rested: &[MobId]| {
+            let news = news_of(RENDER_DISTANCE, &portals, mobs, changed, rested, &mut sent);
+            (news.states, news.motions)
+        };
+        assert_eq!(news(&mobs, &[], &[]), (vec![1], vec![]));
+        // it walks, turns, falls, its action counts down, it grows: its motion only
+        let sheep = mobs.get_mut(&1).unwrap();
+        sheep.position += Vec3::new(0.2, -0.1, 0.0);
+        sheep.rotation = Quat::from_rotation_y(1.0);
+        sheep.velocity = Vec3::X;
+        sheep.on_ground = true;
+        sheep.action_ticks = 7;
+        sheep.target = MobTarget::Position(Vec3::ONE);
+        assert_eq!(news(&mobs, &[1], &[]), (vec![], vec![1]));
+        // it stopped changing: its last motion once more, then nothing
+        assert_eq!(news(&mobs, &[], &[1]), (vec![], vec![1]));
+        assert_eq!(news(&mobs, &[], &[]), (vec![], vec![]));
+        // hurt, sheared, grazing: what the client draws changed, its whole state
+        for change in [
+            (|mob: &mut ServerMob| mob.damage += 1) as fn(&mut ServerMob),
+            |mob| mob.sheared = true,
+            |mob| mob.action = MobAction::Graze,
+            |mob| mob.leash = Some(shared::world::Leash::Post(IVec3::ONE)),
+            |mob| mob.owner = Some("Ann".into()),
+            |mob| mob.in_love = 600,
+        ] {
+            change(mobs.get_mut(&1).unwrap());
+            assert_eq!(news(&mobs, &[1], &[]), (vec![1], vec![]));
+            assert_eq!(news(&mobs, &[1], &[]), (vec![], vec![1]));
+        }
+        // its love counting down is no change, its end is
+        mobs.get_mut(&1).unwrap().in_love = 1;
+        assert_eq!(news(&mobs, &[1], &[]), (vec![], vec![1]));
+        mobs.get_mut(&1).unwrap().in_love = 0;
+        assert_eq!(news(&mobs, &[1], &[]), (vec![1], vec![]));
+    }
+
+    #[test]
+    fn the_chest_of_a_donkey_is_sent_empty_and_its_contents_are_no_change() {
+        let mut donkey = ServerMob::new(shared::world::MobKind::Donkey, Vec3::ZERO);
+        donkey.pack = Some(Box::default());
+        let empty = look_of(&donkey);
+        let stack = diamonds(3);
+        donkey.pack.as_mut().unwrap().slots[0] = Some(stack);
+        assert_eq!(look_of(&donkey), empty);
+        assert_eq!(wire_mob(&donkey).pack.as_deref(), Some(&Default::default()));
+        donkey.pack = None;
+        assert_ne!(look_of(&donkey), empty);
+    }
+
+    #[test]
+    fn many_moving_mobs_are_sent_in_a_few_messages_of_one_packet_each() {
+        let count = 100;
+        let mut mobs: HashMap<MobId, ServerMob> = (0..count)
+            .map(|id| (id, sheep(id as f32 / count as f32, 0)))
+            .collect();
+        let ids: Vec<MobId> = mobs.keys().copied().collect();
+        let mut sent = HashMap::new();
+        news_of(
+            RENDER_DISTANCE,
+            &Portals::default(),
+            &mobs,
+            &[],
+            &[],
+            &mut sent,
+        );
+        for mob in mobs.values_mut() {
+            mob.position.y += 0.3;
+        }
+        let news = news_of(
+            RENDER_DISTANCE,
+            &Portals::default(),
+            &mobs,
+            &ids,
+            &[],
+            &mut sent,
+        );
+        let messages = mob_messages(news, &mobs, 42);
+        let batches: Vec<&MobMotions> = messages
+            .iter()
+            .map(|message| match message {
+                ServerToClientMessage::MobMotions(motions) => motions,
+                other => panic!("not a motion: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            batches.len(),
+            (count as usize).div_ceil(MOTIONS_PER_MESSAGE)
+        );
+        let mut told: Vec<MobId> = Vec::new();
+        for batch in &batches {
+            assert_eq!(batch.tick, 42);
+            for (id, position, _) in batch.iter() {
+                assert!(position.distance(mobs[&id].position) < 0.01);
+                told.push(id);
+            }
+            let message = ServerToClientMessage::MobMotions((*batch).clone());
+            assert!(shared::game_message_to_payload(message).len() <= 1200);
+        }
+        told.sort();
+        assert_eq!(told, (0..count).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn mobs_come_into_view_by_hundreds_a_tick_the_nearest_first() {
+        let count = 3 * MAX_NEW_MOBS_PER_TICK as u128 + 10;
+        let mobs: HashMap<MobId, ServerMob> = (0..count)
+            .map(|id| (id, sheep(id as f32 / count as f32 * 10.0, 0)))
+            .collect();
+        let mut sent = HashMap::new();
+        let mut ticks = 0;
+        let mut told = Vec::new();
+        while told.len() < count as usize {
+            let news = news_of(32, &Portals::default(), &mobs, &[], &[], &mut sent);
+            assert!(news.states.len() <= MAX_NEW_MOBS_PER_TICK);
+            let messages = mob_messages(news, &mobs, ticks);
+            for message in &messages {
+                let ServerToClientMessage::MobStates(states) = message else {
+                    panic!("not states: {message:?}");
+                };
+                assert!(states.mobs.len() <= STATES_PER_MESSAGE);
+                told.extend(states.mobs.iter().map(|update| update.id));
+            }
+            ticks += 1;
+        }
+        assert_eq!(ticks, 4);
+        // the ids grow with the distance
+        assert!(told[..MAX_NEW_MOBS_PER_TICK]
+            .iter()
+            .all(|&id| id < MAX_NEW_MOBS_PER_TICK as u128));
+    }
+
+    #[test]
+    fn a_client_joining_by_thousands_of_mobs_gets_them_all_and_stays_connected() {
+        let count = 3000u128;
+        // donkeys carrying full chests, within 11 chunks
+        let stack = diamonds(64);
+        let mobs: HashMap<MobId, ServerMob> = (0..count)
+            .map(|id| {
+                let angle = id as f32 * 2.399;
+                let radius = (id as f32 / count as f32).sqrt() * 11.0 * CHUNK_SIZE as f32;
+                let at = Vec3::new(angle.cos() * radius, 10.0, angle.sin() * radius);
+                let mut donkey = ServerMob::new(shared::world::MobKind::Donkey, at);
+                let mut pack = shared::world::Container::default();
+                pack.slots.fill(Some(stack));
+                donkey.pack = Some(Box::new(pack));
+                (id << 64 | id, donkey)
+            })
+            .collect();
+        let ids: Vec<MobId> = mobs.keys().copied().collect();
+        let mut render_distances = crate::world::data::RenderDistances::default();
+        render_distances.set(1, 32, 32);
+        let mut server = RenetServer::new(shared::get_shared_renet_config());
+        server.add_connection(1);
+        let mut client = bevy_renet::renet::RenetClient::new(shared::get_shared_renet_config());
+        client.set_connected();
+        let mut app = App::new();
+        app.insert_resource(server)
+            .insert_resource(ServerTime(0))
+            .insert_resource(ServerWorldMap {
+                players: HashMap::from([(
+                    1,
+                    Player::new(1, "p".into(), Vec3::new(0.5, 10.0, 0.5), default()),
+                )]),
+                render_distances,
+                mobs: mobs.clone(),
+                ..default()
+            });
+        app.add_systems(Update, broadcast_world_state);
+
+        let mut held: HashSet<MobId> = HashSet::new();
+        let mut moved: HashSet<MobId> = HashSet::new();
+        let mut most_queued = 0;
+        for tick in 0..40 {
+            // from tick 20, every mob walks
+            if tick >= 20 {
+                let mut map = app.world_mut().resource_mut::<ServerWorldMap>();
+                for mob in map.mobs.values_mut() {
+                    mob.position.x += 0.1;
+                }
+                map.changed_mobs.extend(ids.iter().copied());
+            }
+            app.world_mut().resource_mut::<ServerTime>().0 = tick;
+            app.update();
+            let mut server = app.world_mut().resource_mut::<RenetServer>();
+            let queued = MAX_MEMORY_OF_A_CHANNEL
+                - server.channel_available_memory(1, shared::STC_STANDARD_CHANNEL);
+            most_queued = most_queued.max(queued);
+            // the server's loop turns 12 times a tick
+            for _ in 0..12 {
+                let step = std::time::Duration::from_millis(4);
+                server.update(step);
+                client.update(step);
+                server.process_local_client(1, &mut client).unwrap();
+            }
+            assert!(client.is_connected(), "dropped on tick {tick}");
+            for channel in [shared::STC_STANDARD_CHANNEL, shared::STC_MOB_MOTION_CHANNEL] {
+                while let Some(payload) = client.receive_message(channel) {
+                    match shared::payload_to_game_message(&payload).unwrap() {
+                        ServerToClientMessage::MobStates(states) => {
+                            held.extend(states.mobs.iter().map(|update| update.id));
+                        }
+                        ServerToClientMessage::MobMotions(motions) => {
+                            moved.extend(motions.iter().map(|(id, ..)| id));
+                        }
+                        other => panic!("unexpected {other:?}"),
+                    }
+                }
+            }
+        }
+        assert_eq!(held.len(), count as usize);
+        assert_eq!(moved.len(), count as usize);
+        // a few ticks' worth of states at most waits on the reliable channel
+        assert!(most_queued < 256 * 1024, "{most_queued} bytes queued");
+    }
+
+    fn diamonds(nb: u32) -> shared::world::ItemStack {
+        let item_id = shared::world::ItemId::Diamond;
+        shared::world::ItemStack {
+            item_id,
+            item_type: item_id.get_default_type(),
+            nb,
+        }
+    }
+
+    /// `channels::MAX_MEMORY`, which renet's channels start with.
+    const MAX_MEMORY_OF_A_CHANNEL: usize = 128 * 1024 * 1024;
 
     fn xs<'a>(chunks: impl IntoIterator<Item = &'a IVec3>) -> Vec<i32> {
         let mut xs: Vec<i32> = chunks.into_iter().map(|chunk| chunk.x).collect();

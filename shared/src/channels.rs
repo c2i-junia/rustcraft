@@ -35,8 +35,10 @@ pub const CTS_AUTH_CHANNEL: u8 = 1;
 pub const STC_STANDARD_CHANNEL: u8 = 0;
 pub const STC_CHUNK_DATA_CHANNEL: u8 = 1;
 pub const STC_AUTH_CHANNEL: u8 = 2;
+/// The motions of the mobs (`MobMotions`), unreliable: a lost one is followed by the next tick's.
+pub const STC_MOB_MOTION_CHANNEL: u8 = 3;
 
-/// Every channel of the game is reliable and ordered; they only differ by their id.
+/// Every channel of the game but that of the motions of the mobs is reliable and ordered.
 fn reliable_ordered_channel(channel_id: u8) -> ChannelConfig {
     ChannelConfig {
         channel_id,
@@ -47,20 +49,33 @@ fn reliable_ordered_channel(channel_id: u8) -> ChannelConfig {
     }
 }
 
+/// A message on it is sent once, and dropped when the bandwidth of the update is spent.
+fn unreliable_channel(channel_id: u8) -> ChannelConfig {
+    ChannelConfig {
+        channel_id,
+        max_memory_usage_bytes: MAX_MEMORY,
+        send_type: SendType::Unreliable,
+    }
+}
+
 pub fn get_customized_client_to_server_channels() -> Vec<ChannelConfig> {
     [CTS_STANDARD_CHANNEL, CTS_AUTH_CHANNEL]
         .map(reliable_ordered_channel)
         .into()
 }
 
+/// In the order renet gives them the bandwidth of an update: the motions of the mobs first, as
+/// an unreliable message left without bandwidth is dropped, not kept for the next update, and
+/// the chunks of a join, or the states of thousands of mobs, would spend it all. The server
+/// sends at most some 35 KiB of motions a tick (`MAX_MOTIONS_PER_TICK`), which leaves the
+/// reliable channels the rest of the first update after the tick, and all of the others.
 pub fn get_customized_server_to_client_channels() -> Vec<ChannelConfig> {
-    [
-        STC_STANDARD_CHANNEL,
-        STC_CHUNK_DATA_CHANNEL,
-        STC_AUTH_CHANNEL,
+    vec![
+        unreliable_channel(STC_MOB_MOTION_CHANNEL),
+        reliable_ordered_channel(STC_STANDARD_CHANNEL),
+        reliable_ordered_channel(STC_CHUNK_DATA_CHANNEL),
+        reliable_ordered_channel(STC_AUTH_CHANNEL),
     ]
-    .map(reliable_ordered_channel)
-    .into()
 }
 
 pub fn get_shared_renet_config() -> ConnectionConfig {
@@ -94,6 +109,7 @@ impl ChannelResolvableExt for ServerToClientMessage {
             ServerToClientMessage::AuthRegisterResponse(_)
             | ServerToClientMessage::Dismissed(_)
             | ServerToClientMessage::AuthChallenge { .. } => STC_AUTH_CHANNEL,
+            ServerToClientMessage::MobMotions(_) => STC_MOB_MOTION_CHANNEL,
             _ => STC_STANDARD_CHANNEL,
         }
     }
@@ -104,11 +120,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_direction_declares_its_channels_in_id_order() {
+    fn each_direction_declares_its_channels_in_the_order_of_their_bandwidth() {
         let ids = |channels: Vec<ChannelConfig>| -> Vec<u8> {
             channels.iter().map(|channel| channel.channel_id).collect()
         };
         assert_eq!(ids(get_customized_client_to_server_channels()), [0, 1]);
-        assert_eq!(ids(get_customized_server_to_client_channels()), [0, 1, 2]);
+        // the states of the mobs reliably, their motions on their own unreliable channel
+        let states = ServerToClientMessage::MobStates(crate::messages::mob::MobStates {
+            tick: 0,
+            mobs: vec![],
+        });
+        assert_eq!(states.get_channel_id(), STC_STANDARD_CHANNEL);
+        let motions =
+            ServerToClientMessage::MobMotions(crate::messages::mob::MobMotions::new(0, &[]));
+        assert_eq!(motions.get_channel_id(), STC_MOB_MOTION_CHANNEL);
+        assert!(matches!(
+            get_customized_server_to_client_channels()[0].send_type,
+            SendType::Unreliable
+        ));
+        // the motions of the mobs, 3, first
+        assert_eq!(
+            ids(get_customized_server_to_client_channels()),
+            [3, 0, 1, 2]
+        );
     }
 }

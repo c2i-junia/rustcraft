@@ -40,8 +40,9 @@ pub struct ServerWorldMap {
     pub awake_mobs: crate::mob::sleep::AwakeMobs,
     /// The mobs that appeared, moved or changed what they do since the last broadcast.
     pub changed_mobs: HashSet<MobId>,
-    /// For each connected client, the mobs it has been sent and holds.
-    pub sent_mobs: HashMap<PlayerId, HashSet<MobId>>,
+    /// For each connected client, the mobs it has been sent and holds, with the look it was last
+    /// sent of each and whether it owes its motion (`broadcast_world::SentMob`).
+    pub sent_mobs: HashMap<PlayerId, HashMap<MobId, crate::world::broadcast_world::SentMob>>,
     pub dropped_items: DroppedItems,
     /// For each connected client, the dropped items it has been told of.
     pub sent_items: HashMap<PlayerId, HashSet<DroppedItemId>>,

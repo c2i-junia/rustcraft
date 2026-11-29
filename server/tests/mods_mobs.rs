@@ -22,7 +22,7 @@ use shared::messages::{
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, ModSource, PROTOCOL_ID,
-    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
+    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -31,6 +31,7 @@ struct TestClient {
     client: RenetClient,
     transport: NetcodeClientTransport,
     inbox: Vec<ServerToClientMessage>,
+    mob_batches: shared::messages::mob::MobUnbatcher,
     last_pump: Instant,
     time_ms: u64,
 }
@@ -52,6 +53,7 @@ impl TestClient {
             client: RenetClient::new(get_shared_renet_config()),
             transport: NetcodeClientTransport::new(now, authentication, socket).unwrap(),
             inbox: Vec::new(),
+            mob_batches: Default::default(),
             last_pump: Instant::now(),
             time_ms: 0,
         };
@@ -82,12 +84,13 @@ impl TestClient {
         if self.transport.update(dt, &mut self.client).is_ok() {
             for channel in [
                 STC_STANDARD_CHANNEL,
+                STC_MOB_MOTION_CHANNEL,
                 STC_CHUNK_DATA_CHANNEL,
                 STC_AUTH_CHANNEL,
             ] {
                 while let Some(payload) = self.client.receive_message(channel) {
                     let message: ServerToClientMessage = payload_to_game_message(&payload).unwrap();
-                    self.inbox.push(message);
+                    self.inbox.extend(self.mob_batches.unbatch(message));
                 }
             }
             let _ = self.transport.send_packets(&mut self.client);

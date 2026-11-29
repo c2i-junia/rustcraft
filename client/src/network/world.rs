@@ -22,7 +22,9 @@ use crate::ui::hud::title::ModTitle;
 use crate::ui::hud::TradeUpdated;
 use shared::players::blocks::PortalShot;
 use shared::world::SIX_OFFSETS;
-use shared::{payload_to_game_message, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL};
+use shared::{
+    payload_to_game_message, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
+};
 
 use crate::world::lightning::Strike;
 use crate::world::time::ClientTime;
@@ -113,6 +115,9 @@ pub fn update_world_from_network(
     while let Some(Ok(msg)) = client.receive_game_message_by_channel(STC_STANDARD_CHANNEL) {
         messages.push(msg);
     }
+    while let Some(Ok(msg)) = client.receive_game_message_by_channel(STC_MOB_MOTION_CHANNEL) {
+        messages.push(msg);
+    }
     messages.extend(decoding.receive(client));
     for msg in messages {
         match msg {
@@ -134,7 +139,7 @@ pub fn update_world_from_network(
                 }
 
                 for (id, mob) in world_update.mobs {
-                    mobs.update(id, mob);
+                    mobs.update(id, world_update.tick, mob);
                 }
             }
             ServerToClientMessage::ChunkUnloads(chunks) => {
@@ -169,8 +174,19 @@ pub fn update_world_from_network(
                 info!("Received SINGLE spawn event {:?}", spawn_event);
                 ev_player_spawn.write(spawn_event);
             }
+            // of no tick: a server before the batches sent no motions
             ServerToClientMessage::MobUpdate(MobUpdateEvent { id, mob }) => {
-                mobs.update(id, mob);
+                mobs.update(id, 0, mob);
+            }
+            ServerToClientMessage::MobStates(states) => {
+                for MobUpdateEvent { id, mob } in states.mobs {
+                    mobs.update(id, states.tick, mob);
+                }
+            }
+            ServerToClientMessage::MobMotions(motions) => {
+                for (id, position, rotation) in motions.iter() {
+                    mobs.motion(id, motions.tick, position, rotation);
+                }
             }
             ServerToClientMessage::MobRemoved(id) => {
                 mobs.remove(id);

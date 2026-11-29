@@ -26,31 +26,72 @@ const JUMP_DISTANCE: f32 = 4.0;
 /// How long a mob takes to go from one clip to the next.
 const CLIP_TRANSITION: Duration = Duration::from_millis(250);
 
-/// The mobs the server told of and not drawn yet, and those it took back: gone from the world
-/// (true), or only out of view (false). They are kept here from the loading screen on, when no
-/// mob is drawn yet.
+/// The mobs the server told of and not drawn yet, with the server's tick of what it told, the
+/// motions it told of since (`MobMotions`), and those it took back: gone from the world (true),
+/// or only out of view (false). They are kept here from the loading screen on, when no mob is
+/// drawn yet.
 #[derive(Resource, Default)]
 pub struct ClientMobs {
-    updated: HashMap<MobId, ServerMob>,
+    updated: HashMap<MobId, (u64, ServerMob)>,
+    motions: HashMap<MobId, Motion>,
     removed: HashMap<MobId, bool>,
 }
 
+/// Where the server said a mob is and how it is turned, on its tick `tick`.
+#[derive(Clone, Copy, Debug)]
+struct Motion {
+    tick: u64,
+    position: Vec3,
+    rotation: Quat,
+}
+
 impl ClientMobs {
-    pub fn update(&mut self, id: MobId, mob: ServerMob) {
+    /// The whole state of the mob `id`, as of the server's tick `tick`.
+    pub fn update(&mut self, id: MobId, tick: u64, mob: ServerMob) {
         self.removed.remove(&id);
-        self.updated.insert(id, mob);
+        self.motions.remove(&id);
+        self.updated.insert(id, (tick, mob));
+    }
+
+    /// Where the mob `id` is, as of the server's tick `tick`, on the unreliable channel: it may
+    /// come after a later one, or for a mob the client does not hold, and is then dropped
+    /// (`apply_mob_updates`).
+    pub fn motion(&mut self, id: MobId, tick: u64, position: Vec3, rotation: Quat) {
+        if let Some((told, mob)) = self.updated.get_mut(&id) {
+            if tick > *told {
+                *told = tick;
+                mob.position = position;
+                mob.rotation = rotation;
+            }
+            return;
+        }
+        let motion = Motion {
+            tick,
+            position,
+            rotation,
+        };
+        self.motions
+            .entry(id)
+            .and_modify(|last| {
+                if tick > last.tick {
+                    *last = motion;
+                }
+            })
+            .or_insert(motion);
     }
 
     /// The mob `id` is gone from the world: it ends with its effects, a float's reel or a
     /// potion's burst.
     pub fn remove(&mut self, id: MobId) {
         self.updated.remove(&id);
+        self.motions.remove(&id);
         self.removed.insert(id, true);
     }
 
     /// The mob `id` left the view of the client: it is forgotten, with no effect.
     pub fn out_of_view(&mut self, id: MobId) {
         self.updated.remove(&id);
+        self.motions.remove(&id);
         self.removed.insert(id, false);
     }
 }
@@ -73,6 +114,8 @@ pub struct Mob {
     pub action: MobAction,
     position: Vec3,
     rotation: Quat,
+    /// The server's tick of `position`: a motion of an earlier one came late, and is dropped.
+    tick: u64,
     /// How many portals the server said the mob went through.
     passes: u32,
     /// The points of health the server said the mob lost.
@@ -157,6 +200,7 @@ impl Mob {
             action: server.action,
             position: server.position,
             rotation: server.rotation,
+            tick: 0,
             passes: server.passes,
             damage: server.damage,
             hurt_seconds: None,
@@ -228,7 +272,7 @@ pub fn apply_mob_updates(
             commands.entity(entity).despawn();
         }
     }
-    for (id, server) in std::mem::take(&mut client_mobs.updated) {
+    for (id, (tick, server)) in std::mem::take(&mut client_mobs.updated) {
         if let Some((mut mob, mut transform)) =
             entities.0.get(&id).and_then(|&e| mobs.get_mut(e).ok())
         {
@@ -249,7 +293,7 @@ pub fn apply_mob_updates(
                     at: server.position,
                 });
             }
-            if take_update(&mut mob, &mut transform, &server) {
+            if take_update(&mut mob, &mut transform, tick, &server) {
                 hurts.write(MobHurt {
                     kind: server.kind,
                     at: server.position,
@@ -261,17 +305,34 @@ pub fn apply_mob_updates(
         if server.kind == MobKind::Bobber {
             sounds.write(PlaySound::at(Sound::FishingCast, server.position));
         }
-        let entity = spawn_mob(&mut commands, id, &server, &asset_server);
+        let entity = spawn_mob(&mut commands, id, tick, &server, &asset_server);
         entities.0.insert(id, entity);
+    }
+    // After the states: a motion of a mob not drawn, or older than what the mob drawn was told,
+    // is dropped
+    for (id, motion) in std::mem::take(&mut client_mobs.motions) {
+        if let Some((mut mob, _)) = entities.0.get(&id).and_then(|&e| mobs.get_mut(e).ok()) {
+            take_motion(&mut mob, motion);
+        }
     }
 }
 
-/// Takes the update `server` of the mob `mob`, drawn at `transform`: the mob drawn moves on
-/// toward where the server says (`smooth_mob_motion`), but one that went through a portal
-/// since the last update (`ServerMob::passes`) is put there at once, turned as it is, rather
-/// than eased across the gap between the portals. Returns whether the mob was hurt: whether
-/// its damage rose, which starts its red flash.
-fn take_update(mob: &mut Mob, transform: &mut Transform, server: &ServerMob) -> bool {
+/// Takes the motion `motion` of `mob`, unless the mob was told of a later tick.
+fn take_motion(mob: &mut Mob, motion: Motion) {
+    if motion.tick > mob.tick {
+        mob.tick = motion.tick;
+        mob.position = motion.position;
+        mob.rotation = motion.rotation;
+    }
+}
+
+/// Takes the update `server` of the mob `mob`, drawn at `transform`, as of the server's tick
+/// `tick`: the mob drawn moves on toward where the server says (`smooth_mob_motion`), unless a
+/// motion of a later tick came first, but one that went through a portal since the last update
+/// (`ServerMob::passes`) is put there at once, turned as it is, rather than eased across the gap
+/// between the portals. Returns whether the mob was hurt: whether its damage rose, which starts
+/// its red flash.
+fn take_update(mob: &mut Mob, transform: &mut Transform, tick: u64, server: &ServerMob) -> bool {
     let hurt = server.damage > mob.damage;
     mob.damage = server.damage;
     if hurt {
@@ -288,12 +349,15 @@ fn take_update(mob: &mut Mob, transform: &mut Transform, server: &ServerMob) -> 
     mob.chested = server.pack.is_some();
     mob.leash.clone_from(&server.leash);
     mob.max_health = server.max_health();
-    mob.position = server.position;
-    mob.rotation = server.rotation;
+    if tick >= mob.tick {
+        mob.tick = tick;
+        mob.position = server.position;
+        mob.rotation = server.rotation;
+    }
     if mob.passes != server.passes {
         mob.passes = server.passes;
-        transform.translation = server.position;
-        transform.rotation = server.rotation;
+        transform.translation = mob.position;
+        transform.rotation = mob.rotation;
     }
     hurt
 }
@@ -303,6 +367,7 @@ fn take_update(mob: &mut Mob, transform: &mut Transform, server: &ServerMob) -> 
 fn spawn_mob(
     commands: &mut Commands,
     id: MobId,
+    tick: u64,
     server: &ServerMob,
     asset_server: &AssetServer,
 ) -> Entity {
@@ -311,7 +376,10 @@ fn spawn_mob(
     commands
         .spawn((
             MobRoot,
-            Mob::of(id, server),
+            Mob {
+                tick,
+                ..Mob::of(id, server)
+            },
             Transform::from_translation(server.position).with_rotation(server.rotation),
             Visibility::default(),
             DespawnOnExit(GameState::Game),
@@ -582,11 +650,11 @@ mod tests {
         let mut server = ServerMob::new(MobKind::Pig, Vec3::ZERO);
         let mut mob = Mob::of(0, &server);
         let mut transform = Transform::default();
-        assert!(!take_update(&mut mob, &mut transform, &server));
+        assert!(!take_update(&mut mob, &mut transform, 1, &server));
         server.damage = 3;
-        assert!(take_update(&mut mob, &mut transform, &server));
+        assert!(take_update(&mut mob, &mut transform, 2, &server));
         // The same damage told again, as a moving mob is, is no new hurt
-        assert!(!take_update(&mut mob, &mut transform, &server));
+        assert!(!take_update(&mut mob, &mut transform, 3, &server));
         // A mob first seen hurt is not flashing
         assert_eq!(Mob::of(0, &server).hurt_seconds, None);
     }
@@ -599,6 +667,7 @@ mod tests {
             action: MobAction::Walk,
             position: shown,
             rotation: Quat::from_rotation_y(PI),
+            tick: 0,
             passes: 0,
             damage: 0,
             hurt_seconds: None,
@@ -626,16 +695,78 @@ mod tests {
         };
 
         // A step on the same side is eased
-        take_update(&mut mob, &mut transform, &server);
+        take_update(&mut mob, &mut transform, 1, &server);
         assert_eq!(transform.translation, shown);
 
         // Out of a portal two blocks away, closer than a mob ever jumps by itself, turned west
         server.position = Vec3::new(2.9, 1.625, -1.0);
         server.rotation = Quat::from_rotation_y(-FRAC_PI_2);
         server.passes = 1;
-        take_update(&mut mob, &mut transform, &server);
+        take_update(&mut mob, &mut transform, 2, &server);
         assert_eq!(transform.translation, server.position);
         assert_eq!(transform.rotation, server.rotation);
         assert_eq!(mob.passes, 1);
+    }
+
+    /// The position the mob of id `id` of `app` is told it is at.
+    fn told_position(app: &mut App, id: MobId) -> Vec3 {
+        let entity = app.world().resource::<MobEntities>().0[&id];
+        app.world().get::<Mob>(entity).unwrap().position
+    }
+
+    #[test]
+    fn a_motion_older_than_what_a_mob_was_told_or_of_a_mob_not_held_is_dropped() {
+        let mut app = app_with_a_potion_and_a_float();
+        let at = |x: f32| Vec3::new(x, 0.0, 0.0);
+        {
+            let mut mobs = app.world_mut().resource_mut::<ClientMobs>();
+            mobs.motion(1, 10, at(10.0), Quat::IDENTITY);
+            // came late, after the motion of tick 10
+            mobs.motion(1, 9, at(9.0), Quat::IDENTITY);
+            // a mob the client does not hold
+            mobs.motion(77, 10, at(5.0), Quat::IDENTITY);
+        }
+        app.update();
+        assert_eq!(told_position(&mut app, 1), at(10.0));
+        assert!(!app.world().resource::<MobEntities>().0.contains_key(&77));
+        app.world_mut()
+            .resource_mut::<ClientMobs>()
+            .motion(1, 8, at(8.0), Quat::IDENTITY);
+        app.update();
+        assert_eq!(told_position(&mut app, 1), at(10.0));
+
+        // A state of tick 12, then a motion of tick 11 that came after it: the state stands
+        let state = ServerMob::new(MobKind::ThrownPotion, at(12.0));
+        {
+            let mut mobs = app.world_mut().resource_mut::<ClientMobs>();
+            mobs.update(1, 12, state);
+            mobs.motion(1, 11, at(11.0), Quat::IDENTITY);
+        }
+        app.update();
+        assert_eq!(told_position(&mut app, 1), at(12.0));
+        app.world_mut()
+            .resource_mut::<ClientMobs>()
+            .motion(1, 13, at(13.0), Quat::IDENTITY);
+        app.update();
+        assert_eq!(told_position(&mut app, 1), at(13.0));
+
+        // A motion after the mob was taken back is dropped: it is not drawn again
+        {
+            let mut mobs = app.world_mut().resource_mut::<ClientMobs>();
+            mobs.out_of_view(1);
+            mobs.motion(1, 14, at(14.0), Quat::IDENTITY);
+        }
+        app.update();
+        assert!(!app.world().resource::<MobEntities>().0.contains_key(&1));
+    }
+
+    #[test]
+    fn a_motion_of_a_mob_not_drawn_yet_moves_the_state_it_will_be_drawn_with() {
+        let mut mobs = ClientMobs::default();
+        mobs.update(5, 3, ServerMob::new(MobKind::Pig, Vec3::ZERO));
+        mobs.motion(5, 4, Vec3::ONE, Quat::IDENTITY);
+        mobs.motion(5, 2, Vec3::NEG_ONE, Quat::IDENTITY);
+        let (tick, mob) = &mobs.updated[&5];
+        assert_eq!((*tick, mob.position), (4, Vec3::ONE));
     }
 }

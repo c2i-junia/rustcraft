@@ -18,6 +18,8 @@ use crate::world::data::ServerWorldMap;
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static MOB_MESSAGES: AtomicU64 = AtomicU64::new(0);
 static MOB_BYTES: AtomicU64 = AtomicU64::new(0);
+static MOTION_MESSAGES: AtomicU64 = AtomicU64::new(0);
+static MOTION_BYTES: AtomicU64 = AtomicU64::new(0);
 static STATS: Mutex<ServerPerf> = Mutex::new(ServerPerf::new());
 
 /// Beyond this many loop runs not taken (no probe drains them), the oldest are dropped.
@@ -34,9 +36,13 @@ pub struct ServerPerf {
     pub clients: usize,
     /// Renet's estimate of the bytes sent a second, summed over the clients.
     pub bytes_sent_per_second: f64,
-    /// `MobUpdate`, `MobRemoved` and `MobOutOfView` messages sent, and their bytes.
+    /// The mob messages sent on both channels (`MobUpdate`, `MobStates`, `MobRemoved`,
+    /// `MobOutOfView`, and `MobMotions`), and their bytes.
     pub mob_messages: u64,
     pub mob_bytes: u64,
+    /// Those of them on the unreliable channel (`MobMotions`), and their bytes.
+    pub motion_messages: u64,
+    pub motion_bytes: u64,
 }
 
 impl ServerPerf {
@@ -49,6 +55,8 @@ impl ServerPerf {
             bytes_sent_per_second: 0.,
             mob_messages: 0,
             mob_bytes: 0,
+            motion_messages: 0,
+            motion_bytes: 0,
         }
     }
 }
@@ -63,6 +71,8 @@ pub fn take() -> ServerPerf {
     let mut stats = std::mem::take(&mut *STATS.lock().unwrap());
     stats.mob_messages = MOB_MESSAGES.swap(0, Ordering::Relaxed);
     stats.mob_bytes = MOB_BYTES.swap(0, Ordering::Relaxed);
+    stats.motion_messages = MOTION_MESSAGES.swap(0, Ordering::Relaxed);
+    stats.motion_bytes = MOTION_BYTES.swap(0, Ordering::Relaxed);
     // the gauges stay until the next run sets them
     let mut kept = STATS.lock().unwrap();
     kept.mobs = stats.mobs;
@@ -78,15 +88,21 @@ pub(crate) fn is_mob_message(message: &ServerToClientMessage) -> bool {
         && matches!(
             message,
             ServerToClientMessage::MobUpdate(_)
+                | ServerToClientMessage::MobStates(_)
+                | ServerToClientMessage::MobMotions(_)
                 | ServerToClientMessage::MobRemoved(_)
                 | ServerToClientMessage::MobOutOfView(_)
         )
 }
 
-/// Counts a mob message sent, of `size` bytes.
-pub(crate) fn count_mob_message(size: u64) {
+/// Counts a mob message sent, of `size` bytes, a `MobMotions` when `motion`.
+pub(crate) fn count_mob_message(size: u64, motion: bool) {
     MOB_MESSAGES.fetch_add(1, Ordering::Relaxed);
     MOB_BYTES.fetch_add(size, Ordering::Relaxed);
+    if motion {
+        MOTION_MESSAGES.fetch_add(1, Ordering::Relaxed);
+        MOTION_BYTES.fetch_add(size, Ordering::Relaxed);
+    }
 }
 
 #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]

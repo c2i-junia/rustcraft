@@ -20,6 +20,7 @@ Date: 11.10.2026
     - /tp <x> <y> <z> takes its author there, feet at y; ~ is where the player is, ~10 an offset. An operator's command.
     - The chat suggests the places of /locate the mods add, such as abyss (protocol 67).
     - The creatures are shown within 12 chunks of you, whatever the render distance (or within it when smaller): a large render distance in a world of thousands of animals no longer slows the game down nor fails to join. A creature leaving the view no longer plays the sound of its end (protocol 68).
+    - The creatures in view are sent in batches: their moves on a channel of their own that drops a late one rather than waiting for it, their changes and their coming into view a few dozen to a message, a few hundred a tick, so that joining among thousands of them, or a crowded farm, no longer chokes the connection (protocol 69).
     - /locate shipwreck, lush_caves, crystal_caves and basalt_galleries.
     - A wider, colourful palette: slabs, stairs, doors, trapdoors and fence gates of each of the five woods; slabs, stairs and low walls (which join like fences) of stone, cobblestone, hewn stone, limestone, slate, bricks, gloomrock and cobbled gloomrock; polished and chiseled stone, limestone, slate and gloomrock.
     - Sixteen dyes, from flowers, berries, cocoa beans (brown), coal, limestone, copper ore and a smelted cactus, mixed into the others. They colour wool, glass and panes, terracotta (clay and a fired brick) and concrete powder, which hardens into concrete where water touches it.

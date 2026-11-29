@@ -13,7 +13,7 @@ use crate::world::{
 pub use auth::*;
 use bevy::math::{IVec3, Vec3};
 pub use chat::*;
-use mob::MobUpdateEvent;
+use mob::{MobMotions, MobStates, MobUpdateEvent};
 pub use player::*;
 use serde::{Deserialize, Serialize};
 pub use world::*;
@@ -169,6 +169,22 @@ pub enum ServerToClientMessage {
     /// This mob left the view of the client (`MOB_VIEW_DISTANCE`), and is still in the world:
     /// the client forgets it without the effects of a mob that ends.
     MobOutOfView(MobId),
+    /// The whole state of the mobs that came into the view of the client or whose look changed
+    /// (reliable), a few dozens to a message.
+    MobStates(MobStates),
+    /// Where the mobs that only moved are (unreliable, `STC_MOB_MOTION_CHANNEL`).
+    MobMotions(MobMotions),
+}
+
+impl ServerToClientMessage {
+    /// This message, but `MobStates` as one `MobUpdate` per mob: for the clients of the tests
+    /// and tools, which read the mobs one by one.
+    pub fn unbatched(self) -> Vec<Self> {
+        match self {
+            Self::MobStates(states) => states.mobs.into_iter().map(Self::MobUpdate).collect(),
+            other => vec![other],
+        }
+    }
 }
 
 /// What the bar of a boss shows.
@@ -428,6 +444,17 @@ mod tests {
             ),
             (ServerToClientMessage::ModCommands(Default::default()), 30),
             (ServerToClientMessage::MobOutOfView(0), 31),
+            (
+                ServerToClientMessage::MobStates(MobStates {
+                    tick: 0,
+                    mobs: vec![],
+                }),
+                32,
+            ),
+            (
+                ServerToClientMessage::MobMotions(MobMotions::new(0, &[])),
+                33,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

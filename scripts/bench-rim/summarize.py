@@ -24,6 +24,8 @@ COLUMNS = [
     ("server_ticks_per_s", "ticks/s", 1),
     ("mob_msgs_per_tick", "mob msgs/tick", 1),
     ("mob_kib_per_tick", "mob KiB/tick", 1),
+    ("motion_msgs_per_tick", "of which motion msgs", 1),
+    ("motion_kib_per_tick", "motion KiB", 1),
     ("client_mobs", "mobs client", 0),
     ("server_mobs", "mobs server", 0),
     ("server_awake_mobs", "mobs awake", 0),
@@ -83,6 +85,8 @@ def run_row(path):
             server_ticks_per_s=server["ticks_per_s"],
             mob_msgs_per_tick=server["mob_messages_per_tick"],
             mob_kib_per_tick=server["mob_bytes_per_tick"] / 1024,
+            motion_msgs_per_tick=server.get("mob_motion_messages_per_tick", 0),
+            motion_kib_per_tick=server.get("mob_motion_bytes_per_tick", 0) / 1024,
         )
     return row
 

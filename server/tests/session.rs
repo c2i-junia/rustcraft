@@ -34,7 +34,7 @@ use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, GameFolderPaths, GameServerConfig, HubTrust, ModSource, ServerAuth,
     DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY, PROTOCOL_ID,
-    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
+    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
@@ -270,6 +270,7 @@ struct TestClient {
     client: RenetClient,
     transport: NetcodeClientTransport,
     inbox: Vec<ServerToClientMessage>,
+    mob_batches: shared::messages::mob::MobUnbatcher,
     /// The blocks this client knows, built like the game client does: from the chunks it
     /// receives and the block updates applied on top.
     world: ChunkMap,
@@ -295,6 +296,7 @@ impl TestClient {
             client: RenetClient::new(get_shared_renet_config()),
             transport: NetcodeClientTransport::new(now, authentication, socket).unwrap(),
             inbox: Vec::new(),
+            mob_batches: Default::default(),
             world: ChunkMap::default(),
             chunk_arrivals: Vec::new(),
             last_pump: Instant::now(),
@@ -310,13 +312,14 @@ impl TestClient {
         if self.transport.update(dt, &mut self.client).is_ok() {
             for channel in [
                 STC_STANDARD_CHANNEL,
+                STC_MOB_MOTION_CHANNEL,
                 STC_CHUNK_DATA_CHANNEL,
                 STC_AUTH_CHANNEL,
             ] {
                 while let Some(payload) = self.client.receive_message(channel) {
                     let message: ServerToClientMessage = payload_to_game_message(&payload).unwrap();
                     self.apply_to_world(&message);
-                    self.inbox.push(message);
+                    self.inbox.extend(self.mob_batches.unbatch(message));
                 }
             }
             // Fails only when the server disconnected us, which `update` reports next time.

@@ -29,7 +29,9 @@ with status 130.
   the decompressed size before allocating.
 - `channels.rs`: the renet channels and the channel of each message, how many bytes a
   connection may send per tick (`AVAILABLE_BYTES_PER_TICK`), and the size of the socket
-  buffers, enlarged by both ends so that a burst of chunks is not dropped by the kernel.
+  buffers, enlarged by both ends so that a burst of chunks is not dropped by the kernel. All
+  are reliable and ordered but that of the motions of the mobs (`STC_MOB_MOTION_CHANNEL`),
+  unreliable, and first in the order renet shares the bandwidth of an update in.
 - `world/`: `Chunk` (a cube of `CHUNK_SIZE`³ cells, held as the one cell they all are when
   they are of one kind, as the air above the ground and the stone below it, else as the kinds
   of cells it holds and a byte per cell naming its kind, else, past 256 kinds, as a dense
@@ -666,11 +668,23 @@ has come. A request to join brings the next tick forward to the turn it arrives 
    above and below as far as the client's chunks reach, so that the deep shaft of a pack keeps
    its mobs below the player; and in the chunks around the twin of a portal it sees, at most
    as far from the twin. A large render distance thus costs chunks, not the thousands of
-   animals they hold. A mob is sent (`MobUpdate`) when it comes within the view, and again
-   when it changes; `MobOutOfView` takes it back once it is `MOB_VIEW_MARGIN` (1) chunk beyond
-   the view, so that one on the border is not sent over and over, and `MobRemoved` when it
-   leaves the world, which a client alone ends with its effects, a float's reel or a potion's
-   burst (`sent_mobs` holds what each client was sent).
+   animals they hold. A mob is sent whole when it comes within the view, and again when its
+   look changes, what the client draws of it but where it is (`look_of`: its action, damage,
+   wool, saddle, lead, owner, age, love, portal passes and so on); one that only moved is sent
+   its motion. The states go in `MobStates`, 32 mobs to a message, on the reliable channel, at
+   most `MAX_NEW_MOBS_PER_TICK` (256) mobs come into view a tick, the nearest first, so that a
+   join by thousands of mobs spreads over a few ticks; the chest on a donkey's back is sent
+   empty, its contents going to the player who opens it. The motions, the position in 1/256
+   of a block and the rotation in 32 bits (`MobMotions`, 32 bytes a mob, 34 to a message of
+   one packet), go on the unreliable channel of the motions, which renet gives the bandwidth
+   of an update first: an unreliable message beyond it would be dropped, not kept. At most
+   `MAX_MOTIONS_PER_TICK` (1,088, some 35 KiB) a tick, those owed longest first, then the
+   nearest; the last motion of a mob that stopped is sent once more. Each message carries the
+   number of the server's broadcast (not its clock, which `/time set` moves back): a client drops a motion older than what it holds of the mob, and one of a
+   mob it does not hold. `MobOutOfView` takes a mob back once it is `MOB_VIEW_MARGIN` (1) chunk
+   beyond the view, so that one on the border is not sent over and over, and `MobRemoved` when
+   it leaves the world, which a client alone ends with its effects, a float's reel or a
+   potion's burst (`sent_mobs` holds what each client was sent, and the look it was sent).
    The player chooses it, from 1 to `MAX_CHUNK_RENDER_DISTANCE_RADIUS` (64), in the Video
    tab of the settings or with the O and P keys (`RenderDistance`, saved in `video.ron`): the
    authentication request carries it and `SetRenderDistance` changes it. The answer to the
@@ -853,7 +867,7 @@ A left click on a mob within reach (3 blocks, 5 with the spear) is a blow
 weapon (1 for a sword, 2 for another tool). A hit animal flees for 5 s; a hit hostile takes the
 player as its prey (`hostile::provoke`). A killed mob is removed and drops its loot
 (`combat::loot`) as dropped items. The client tints a hurt mob red and plays its hurt sound when
-`ServerMob::damage` rises in a `MobUpdate`.
+`ServerMob::damage` rises in the state of a mob (`MobStates`).
 
 The blows have a rhythm (`shared/src/players/melee.rs`). Each `WeaponClass` recharges in its own
 time (hand 0.4 s, sword 0.5 s, pickaxe, shovel or hoe 0.65 s, spear 0.75 s, axe 1 s); a

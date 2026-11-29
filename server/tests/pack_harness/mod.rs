@@ -25,7 +25,8 @@ use shared::world::{BlockId, ChunkMap};
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, ModSource,
-    NewWorldSettings, PROTOCOL_ID, STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
+    NewWorldSettings, PROTOCOL_ID, STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL,
+    STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
 pub const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -78,6 +79,7 @@ pub struct TestClient {
     pub client: RenetClient,
     pub transport: NetcodeClientTransport,
     pub inbox: Vec<ServerToClientMessage>,
+    mob_batches: shared::messages::mob::MobUnbatcher,
     pub last_pump: Instant,
     /// The chunks the server sent, kept up to date by its updates.
     pub world: ChunkMap,
@@ -102,6 +104,7 @@ impl TestClient {
             client: RenetClient::new(get_shared_renet_config()),
             transport: NetcodeClientTransport::new(now, authentication, socket).unwrap(),
             inbox: Vec::new(),
+            mob_batches: Default::default(),
             last_pump: Instant::now(),
             world: ChunkMap::default(),
             time_ms: 0,
@@ -133,13 +136,14 @@ impl TestClient {
         if self.transport.update(dt, &mut self.client).is_ok() {
             for channel in [
                 STC_STANDARD_CHANNEL,
+                STC_MOB_MOTION_CHANNEL,
                 STC_CHUNK_DATA_CHANNEL,
                 STC_AUTH_CHANNEL,
             ] {
                 while let Some(payload) = self.client.receive_message(channel) {
                     let message: ServerToClientMessage = payload_to_game_message(&payload).unwrap();
                     self.apply_to_world(&message);
-                    self.inbox.push(message);
+                    self.inbox.extend(self.mob_batches.unbatch(message));
                 }
             }
             let _ = self.transport.send_packets(&mut self.client);

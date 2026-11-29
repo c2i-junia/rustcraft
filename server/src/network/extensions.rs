@@ -36,7 +36,7 @@ impl SendGameMessageExtension for RenetServer {
         let payload = shared::game_message_to_payload(message);
         let size = payload.len() as u64;
         if mob {
-            crate::perf::count_mob_message(size);
+            crate::perf::count_mob_message(size, channel == shared::STC_MOB_MOTION_CHANNEL);
         }
         if size > LARGE_MESSAGE_SIZE {
             info!("Sending game message of size: {}", format_bytes(size));

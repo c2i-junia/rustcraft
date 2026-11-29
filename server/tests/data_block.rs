@@ -20,7 +20,7 @@ use shared::world::{global_block_to_chunk_pos, to_local_pos, BlockId, LEGACY_BLO
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, ModSource, PROTOCOL_ID,
-    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
+    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -59,11 +59,16 @@ impl TestClient {
         if self.transport.update(dt, &mut self.client).is_ok() {
             for channel in [
                 STC_STANDARD_CHANNEL,
+                STC_MOB_MOTION_CHANNEL,
                 STC_CHUNK_DATA_CHANNEL,
                 STC_AUTH_CHANNEL,
             ] {
                 while let Some(payload) = self.client.receive_message(channel) {
-                    self.inbox.push(payload_to_game_message(&payload).unwrap());
+                    self.inbox.extend(
+                        payload_to_game_message::<ServerToClientMessage>(&payload)
+                            .unwrap()
+                            .unbatched(),
+                    );
                 }
             }
             let _ = self.transport.send_packets(&mut self.client);
