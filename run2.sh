@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 
-just create-game-folders
+just create-game-folders build-mods || exit 1
 
 # RUST_BACKTRACE=1 \
 RUST_LOG=client=debug,server=debug,shared=debug,warn \
