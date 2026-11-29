@@ -16,6 +16,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 - */weather <clear|rain|thunder>*: sets the weather.
 - */difficulty <peaceful|easy|normal|hard>*: sets the difficulty of the world.
 - */locate <place>*: finds the nearest biome, village, dungeon, shipwreck or cave biome.
+- */tp <x> <y> <z>*: takes you to these coordinates.
 - */list*: names the players online. Open to everyone.
 - */op <player>*, */deop <player>*: makes a player an operator, or no longer one.
 - */kick <player> [reason]*: disconnects a player.
@@ -83,6 +84,10 @@ Every item is on the [[page:items|items page]].
 */locate biome* takes the key of a biome, such as */locate biome jungle*. A biome added by a mod is written with its namespace, such as *mymod:name*; the base game's can also be written *rustcraft:jungle*.
 
 {{table commands.biomes | Biome | Key}}
+
+## /tp
+
+*/tp 412 70 -880* takes you there, your feet at height 70: a whole X or Z is the middle of its block. A coordinate written *~* is where you are, and *~10* or *~-10* so many blocks from it: */tp ~ ~50 ~* lifts you 50 blocks. Pick a height above the ground, or you land inside it; the coordinates */locate* answers are a good start.
 
 ## /list
 

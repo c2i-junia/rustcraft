@@ -18,6 +18,38 @@ pub struct ModNames {
     pub places: Vec<String>,
 }
 
+/// A coordinate of `/tp`, in blocks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Coordinate {
+    /// `12`, `-3.5`: where in the world. A whole x or z is the middle of its block, a y the
+    /// height of the feet.
+    Absolute(f32),
+    /// `~`, `~-10`: so far from where the player is.
+    Relative(f32),
+}
+
+impl Coordinate {
+    /// The coordinate `word` writes, if any.
+    pub fn parse(word: &str) -> Option<Coordinate> {
+        let number = |word: &str| word.parse::<f32>().ok().filter(|value| value.is_finite());
+        match word.strip_prefix('~') {
+            Some("") => Some(Coordinate::Relative(0.0)),
+            Some(offset) => number(offset).map(Coordinate::Relative),
+            None => number(word).map(Coordinate::Absolute),
+        }
+    }
+
+    /// The coordinate from `current`, that of the player on its axis; `centred` for x and z,
+    /// whose whole numbers are taken to the middle of their block.
+    pub fn from(self, current: f32, centred: bool) -> f32 {
+        match self {
+            Coordinate::Absolute(value) if centred && value.fract() == 0.0 => value + 0.5,
+            Coordinate::Absolute(value) => value,
+            Coordinate::Relative(offset) => current + offset,
+        }
+    }
+}
+
 /// An argument of a command.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Arg {
@@ -32,6 +64,9 @@ pub enum Arg {
     /// The key of a biome, such as `jungle` or `rustcraft:jungle`. The biomes of the base game
     /// are suggested; those the mods of the server add are only known to it.
     Biome,
+    /// A coordinate of `/tp`, called so in the usage: a number, or `~` and an offset
+    /// (`Coordinate`).
+    Coordinate(&'static str),
     /// The name of a player, who may be offline: any word.
     Player,
     /// The rest of the line, which may be left out: the reason of a `/kick` or a `/ban`. It is
@@ -49,6 +84,7 @@ impl Arg {
             Arg::Item => "<item>".into(),
             Arg::Count => "<count>".into(),
             Arg::Biome => "<biome>".into(),
+            Arg::Coordinate(axis) => format!("<{axis}>"),
             Arg::Player => "<player>".into(),
             Arg::Reason => "[reason]".into(),
         }
@@ -64,7 +100,7 @@ impl Arg {
                 .chain(mods.places.iter().cloned())
                 .collect(),
             Arg::Item => ItemId::all().map(|item| item.name()).collect(),
-            Arg::Count | Arg::Player | Arg::Reason => Vec::new(),
+            Arg::Count | Arg::Coordinate(_) | Arg::Player | Arg::Reason => Vec::new(),
             Arg::Biome => Biomes::vanilla()
                 .defs()
                 .iter()
@@ -87,6 +123,7 @@ impl Arg {
             }
             Arg::Item => ItemId::from_name(word).is_some(),
             Arg::Count => word.parse::<u32>().is_ok_and(|count| count > 0),
+            Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
             // a biome of a mod is checked by the server
             Arg::Biome | Arg::Player | Arg::Reason => true,
         }
@@ -121,6 +158,7 @@ impl CommandSyntax {
             Arg::Word(_) | Arg::Place(_) => format!("Usage: {}", self.usage()),
             Arg::Item => format!("Unknown item: {word}"),
             Arg::Count => format!("Invalid count: {word}"),
+            Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Player | Arg::Reason => format!("Usage: {}", self.usage()),
         }
@@ -191,6 +229,14 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "time",
         args: &[Arg::Word(&["set"]), Arg::Word(&["day", "night"])],
+    },
+    CommandSyntax {
+        name: "tp",
+        args: &[
+            Arg::Coordinate("x"),
+            Arg::Coordinate("y"),
+            Arg::Coordinate("z"),
+        ],
     },
     CommandSyntax {
         name: "weather",
@@ -387,6 +433,7 @@ mod tests {
                 "pardon",
                 "reload",
                 "time",
+                "tp",
                 "weather",
                 "whitelist"
             ]
@@ -406,6 +453,7 @@ mod tests {
             "<biome|village|ruin|crypt|sanctuary|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>"
         );
         assert_eq!(detail("time"), "set <day|night>");
+        assert_eq!(detail("tp"), "<x> <y> <z>");
         assert_eq!(detail("weather"), "<clear|rain|thunder>");
         assert_eq!(detail("whitelist"), "<on|off|add|remove|list> <player>");
         assert_eq!(completion.error, None);
@@ -487,6 +535,24 @@ mod tests {
         assert_eq!(complete("/locate abyss", &mods).unwrap().error, None);
         let unknown = complete("/locate abyss", &ModNames::default()).unwrap();
         assert!(unknown.error.is_some());
+    }
+
+    #[test]
+    fn tp_takes_three_coordinates_each_a_number_or_an_offset() {
+        let completion = complete("/tp 12 ~ ~-3.5", &ModNames::default()).unwrap();
+        assert_eq!(completion.error, None);
+        assert_eq!(completion.usage, ["/tp", "<x>", "<y>", "<z>"]);
+        let completion = complete("/tp 12 up", &ModNames::default()).unwrap();
+        assert_eq!(completion.error.as_deref(), Some("Invalid coordinate: up"));
+        assert_eq!(Coordinate::parse("~"), Some(Coordinate::Relative(0.0)));
+        assert_eq!(Coordinate::parse("-7"), Some(Coordinate::Absolute(-7.0)));
+        for wrong in ["", "~~", "nan", "inf", "~x"] {
+            assert_eq!(Coordinate::parse(wrong), None, "{wrong}");
+        }
+        assert_eq!(Coordinate::Absolute(12.0).from(3.0, true), 12.5);
+        assert_eq!(Coordinate::Absolute(12.0).from(3.0, false), 12.0);
+        assert_eq!(Coordinate::Absolute(-0.25).from(3.0, true), -0.25);
+        assert_eq!(Coordinate::Relative(-2.0).from(3.0, true), 1.0);
     }
 
     #[test]

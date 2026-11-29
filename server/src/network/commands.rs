@@ -2,8 +2,9 @@
 //! who alone gets the answer, instead of being relayed.
 
 use bevy::math::{IVec3, Vec3, Vec3Swizzles};
+use shared::commands::Coordinate;
 use shared::players::game_mode::GameMode;
-use shared::players::Player;
+use shared::players::{MovementState, Player, PLAYER_HEIGHT};
 use shared::world::hostiles::Difficulty;
 use shared::world::{ItemId, ItemStack, WeatherKind};
 use shared::{DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
@@ -31,6 +32,7 @@ const PARDON_USAGE: &str = "Usage: /pardon <player>";
 const WHITELIST_USAGE: &str = "Usage: /whitelist <on|off|add|remove|list> <player>";
 const LIST_USAGE: &str = "Usage: /list";
 const RELOAD_USAGE: &str = "Usage: /reload";
+const TP_USAGE: &str = "Usage: /tp <x> <y> <z>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
@@ -65,6 +67,8 @@ pub enum Command {
     Admin(Admin),
     /// `/reload`: the content files are read again.
     Reload,
+    /// `/tp <x> <y> <z>`: the author of the command is taken there, its feet at `y`.
+    Teleport([Coordinate; 3]),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -213,6 +217,13 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["difficulty", ..] => Err(DIFFICULTY_USAGE.to_string()),
         ["list"] => Ok(Command::List),
         ["list", ..] => Err(LIST_USAGE.to_string()),
+        ["tp", x, y, z] => {
+            let coordinate = |word: &str| {
+                Coordinate::parse(word).ok_or_else(|| format!("Invalid coordinate: {word}"))
+            };
+            Ok(Command::Teleport([coordinate(x)?, coordinate(y)?, coordinate(z)?]))
+        }
+        ["tp", ..] => Err(TP_USAGE.to_string()),
         ["reload"] => Ok(Command::Reload),
         ["reload", ..] => Err(RELOAD_USAGE.to_string()),
         ["op", ..] => only_player(after_words(line, 1))
@@ -308,6 +319,21 @@ pub fn run_command(
         Command::SetDifficulty(new) => {
             *difficulty = new;
             format!("Difficulty set to {}", new.name())
+        }
+        Command::Teleport([x, y, z]) => {
+            let feet = player.position - Vec3::Y * PLAYER_HEIGHT / 2.0;
+            let to = Vec3::new(x.from(feet.x, true), y.from(feet.y, false), z.from(feet.z, true));
+            let extent = crate::mods::WORLD_EXTENT as f32;
+            if to.abs().max_element() > extent {
+                return format!("Too far: the world ends {extent} blocks from the origin");
+            }
+            // still, so that it does not take the fall it was in with it
+            player.set_movement_state(MovementState {
+                position: to + Vec3::Y * PLAYER_HEIGHT / 2.0,
+                is_flying: player.is_flying,
+                ..Default::default()
+            });
+            format!("Teleported to {:.1} {:.1} {:.1}", to.x, to.y, to.z)
         }
         // run by the handler
         Command::List | Command::Admin(_) | Command::Reload => String::new(),
@@ -412,7 +438,7 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 14);
+        assert_eq!(shared::commands::COMMANDS.len(), 15);
         assert_eq!(OP_USAGE, usage("op"));
         assert_eq!(DEOP_USAGE, usage("deop"));
         assert_eq!(KICK_USAGE, usage("kick"));
@@ -427,6 +453,56 @@ mod tests {
         assert_eq!(WEATHER_USAGE, usage("weather"));
         assert_eq!(GIVE_USAGE, usage("give"));
         assert_eq!(GAMEMODE_USAGE, usage("gamemode"));
+        assert_eq!(TP_USAGE, usage("tp"));
+    }
+
+    #[test]
+    fn tp_takes_three_coordinates() {
+        assert_eq!(
+            parse_command("tp 10 ~ ~-2"),
+            Ok(Command::Teleport([
+                Coordinate::Absolute(10.0),
+                Coordinate::Relative(0.0),
+                Coordinate::Relative(-2.0),
+            ]))
+        );
+        assert_eq!(
+            parse_command("tp 1 up 3"),
+            Err("Invalid coordinate: up".to_string())
+        );
+        for wrong in ["tp", "tp 1 2", "tp 1 2 3 4"] {
+            assert_eq!(parse_command(wrong), Err(TP_USAGE.to_string()), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn tp_takes_its_author_there_still_its_feet_at_y() {
+        let run = |command, player: &mut Player| {
+            run_command(
+                command,
+                (
+                    &mut ServerTime(0),
+                    &mut ServerWeather::new(&mut rand::thread_rng()),
+                    &mut Difficulty::Normal,
+                ),
+                player,
+                |_, _| unreachable!(),
+                &mut Vec::new(),
+            )
+        };
+        let mut player = Player::default();
+        player.position = Vec3::new(3.0, 70.0 + PLAYER_HEIGHT / 2.0, 4.0);
+        player.velocity = Vec3::new(0.0, -30.0, 0.0);
+        player.fall_distance = 40.0;
+        let answer = run(parse_command("tp 100 -200 ~-1").unwrap(), &mut player);
+        assert_eq!(answer, "Teleported to 100.5 -200.0 3.0");
+        assert_eq!(player.position, Vec3::new(100.5, -200.0 + PLAYER_HEIGHT / 2.0, 3.0));
+        assert_eq!(player.velocity, Vec3::ZERO);
+        assert_eq!(player.fall_distance, 0.0);
+
+        let answer = run(parse_command("tp 40000000 64 0").unwrap(), &mut player);
+        assert!(answer.starts_with("Too far"), "{answer}");
+        assert_eq!(player.position.x, 100.5);
     }
 
     #[test]

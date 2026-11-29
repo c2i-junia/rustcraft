@@ -2611,6 +2611,41 @@ fn give_adds_the_items_to_the_inventory_of_its_author() {
 }
 
 #[test]
+fn tp_takes_the_player_there_and_its_client_is_told() {
+    let mut server = TestServer::start(WORLD_NAME);
+    let mut client = TestClient::connect(server.addr, PLAYER_ID);
+    client.wait_connected();
+    client.send(auth_request("traveller"));
+    let id = client.id;
+    let spawn = client.wait_for("PlayerSpawn for our id", |m| match m {
+        ServerToClientMessage::PlayerSpawn(s) if s.id == id => Some(s.data.position),
+        _ => None,
+    });
+    let idle: &[NetworkAction] = &[];
+    play(&mut client, 1, &[idle; 10]);
+
+    // the flat world is as high there: the player stands at once
+    client.send(chat_message("/tp ~20 ~ ~-30"));
+    client.wait_for("the answer to /tp", |m| match m {
+        ServerToClientMessage::ChatMessage(message) if message.content.starts_with("Teleported to") => {
+            Some(())
+        }
+        _ => None,
+    });
+    let update = play(&mut client, 11, &[idle; 10]);
+    let expected = spawn + Vec3::new(20.0, 0.0, -30.0);
+    assert!(
+        (update.movement.position - expected).length() < 0.05,
+        "{} instead of {expected}",
+        update.movement.position
+    );
+
+    client.send(ClientToServerMessage::Exit);
+    client.send_packets();
+    server.join_after_exit();
+}
+
+#[test]
 fn a_survival_player_is_hurt_by_a_fall_dies_of_a_higher_one_and_respawns_at_the_spawn() {
     use shared::players::game_mode::{DeathCause, GameMode, INVULNERABILITY_TICKS, MAX_HEALTH};
     use shared::TICKS_PER_SECOND;

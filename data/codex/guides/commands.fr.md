@@ -16,6 +16,7 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 - */weather <clear|rain|thunder>* : fixe la météo.
 - */difficulty <peaceful|easy|normal|hard>* : fixe la difficulté du monde.
 - */locate <lieu>* : trouve le biome, village, donjon, naufrage ou biome de grotte le plus proche.
+- */tp <x> <y> <z>* : vous emmène à ces coordonnées.
 - */list* : nomme les joueurs en ligne. Ouverte à tous.
 - */op <joueur>*, */deop <joueur>* : fait d’un joueur un opérateur, ou lui retire ce rang.
 - */kick <joueur> [motif]* : déconnecte un joueur.
@@ -83,6 +84,10 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 */locate biome* prend la clé d’un biome, comme */locate biome jungle*. Un biome ajouté par un mod s’écrit avec son espace de noms, comme *mymod:name* ; ceux du jeu de base peuvent aussi s’écrire *rustcraft:jungle*.
 
 {{table commands.biomes | Biome | Clé}}
+
+## /tp
+
+*/tp 412 70 -880* vous emmène là, les pieds à la hauteur 70 : un X ou un Z entier est le milieu de son bloc. Une coordonnée écrite *~* est celle où vous êtes, et *~10* ou *~-10* à tant de blocs d’elle : */tp ~ ~50 ~* vous élève de 50 blocs. Choisissez une hauteur au-dessus du sol, sinon vous arrivez dedans ; les coordonnées que répond */locate* sont un bon départ.
 
 ## /list
 

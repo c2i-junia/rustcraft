@@ -17,6 +17,7 @@ Date: 11.10.2026
     - Wrecks of ships lie on the sea floor, broken and rotten. The chest in their stern holds some loot and a treasure map: held, it marks with a red cross on your maps where a chest is buried nearby, under two blocks of ground.
     - Three biomes in the deep caves of new worlds, under height 0: damp caves of moss, clay, hanging vines and pools, where the slow Mossback grazes; crystal caverns lined with geode stone and glowing crystal, guarded by Shardlings; and galleries of basalt floored with magma and lava pools, the hunting ground of the Slagcrawler, whose bite sets you burning. Magma burns who stands on it without sneaking.
     - New blocks to build with: the reefs, moss, basalt and polished basalt (four basalt), magma, geode stone, the glowing crystal (four crystal shards), and kelp, which also makes paper.
+    - /tp <x> <y> <z> takes its author there, feet at y; ~ is where the player is, ~10 an offset. An operator's command.
     - The chat suggests the places of /locate the mods add, such as abyss (protocol 67).
     - /locate shipwreck, lush_caves, crystal_caves and basalt_galleries.
     - A wider, colourful palette: slabs, stairs, doors, trapdoors and fence gates of each of the five woods; slabs, stairs and low walls (which join like fences) of stone, cobblestone, hewn stone, limestone, slate, bricks, gloomrock and cobbled gloomrock; polished and chiseled stone, limestone, slate and gloomrock.
