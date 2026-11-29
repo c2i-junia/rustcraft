@@ -2,6 +2,7 @@
 //! dots of the other players and of the mobs, and the coordinates of the player under it.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::entity::EntityHashMap;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -12,6 +13,7 @@ use super::{column_of, MinimapCoords, MinimapImage, MinimapView};
 use crate::camera::CameraController;
 use crate::mob::MobRoot;
 use crate::player::CurrentPlayerMarker;
+use crate::ui::settings::{InterfaceSettings, MinimapChoice};
 use crate::ui::theme;
 
 /// The arrow of the player pointing north, from its top row: `#` its outline, `a` its fill.
@@ -126,58 +128,65 @@ pub fn dot_corner(offset: Vec2, held: bool) -> Option<Vec2> {
 }
 
 /// Puts a dot on the map for every other player, held at its edge, and for every mob within it,
-/// and takes away the dots of those gone.
-#[allow(clippy::type_complexity)]
+/// and takes away the dots of those gone or beyond the map. Only what the map shows has a node,
+/// and none while the minimap is off.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn place_minimap_dots(
     mut commands: Commands,
+    settings: Res<InterfaceSettings>,
     image: Option<Res<MinimapImage>>,
     view: Query<Entity, With<MinimapView>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     others: Query<(Entity, &GlobalTransform), (With<Player>, Without<CurrentPlayerMarker>)>,
     mobs: Query<(Entity, &GlobalTransform), With<MobRoot>>,
-    mut dots: Query<(Entity, &MinimapDot, &mut Node, &mut Visibility)>,
+    mut dots: Query<(Entity, &MinimapDot, &mut Node)>,
+    mut shown: Local<EntityHashMap<(Vec2, bool)>>,
 ) {
     let (Some(image), Ok(view), Ok(player)) = (image, view.single(), player.single()) else {
         return;
     };
+    if settings.minimap == MinimapChoice::Off {
+        for (dot, ..) in &dots {
+            commands.entity(dot).despawn();
+        }
+        return;
+    }
     let center = column_of(player.translation);
     let zoom = image.blocks_per_pixel();
-    let targets: Vec<(Entity, Vec3, bool)> = others
-        .iter()
-        .map(|(entity, transform)| (entity, transform.translation(), true))
-        .chain(
+    // the corner of the dot of every target the map shows
+    shown.clear();
+    let targets = || {
+        let others = others
+            .iter()
+            .map(|(entity, transform)| (entity, transform, true));
+        others.chain(
             mobs.iter()
-                .map(|(entity, transform)| (entity, transform.translation(), false)),
+                .map(|(entity, transform)| (entity, transform, false)),
         )
-        .collect();
+    };
+    for (entity, transform, held) in targets() {
+        if let Some(corner) = dot_corner(map_offset(transform.translation(), center, zoom), held) {
+            shown.insert(entity, (corner, held));
+        }
+    }
 
-    let mut placed = Vec::new();
-    for (dot, MinimapDot { target }, mut node, mut visibility) in &mut dots {
-        let Some(&(_, position, held)) = targets.iter().find(|(entity, ..)| entity == target)
-        else {
+    for (dot, MinimapDot { target }, mut node) in &mut dots {
+        // taken out, so that what is left has no dot yet, and a second dot of a target goes
+        let Some((corner, _)) = shown.remove(target) else {
             commands.entity(dot).despawn();
             continue;
         };
-        placed.push(*target);
-        match dot_corner(map_offset(position, center, zoom), held) {
-            Some(corner) => {
-                // A write marks the node changed, which lays the UI out again: only on a move
-                if node.left != px(corner.x) || node.top != px(corner.y) {
-                    node.left = px(corner.x);
-                    node.top = px(corner.y);
-                }
-                visibility.set_if_neq(Visibility::Inherited);
-            }
-            None => {
-                visibility.set_if_neq(Visibility::Hidden);
-            }
+        // A write marks the node changed, which lays the UI out again: only on a move
+        if node.left != px(corner.x) || node.top != px(corner.y) {
+            node.left = px(corner.x);
+            node.top = px(corner.y);
         }
     }
-    for &(target, position, held) in &targets {
-        if placed.contains(&target) {
+    // in the order of the targets, as they are drawn over one another
+    for (target, ..) in targets() {
+        let Some((corner, held)) = shown.remove(&target) else {
             continue;
-        }
-        let corner = dot_corner(map_offset(position, center, zoom), held);
+        };
         let color = if held { theme::text() } else { theme::danger() };
         commands.spawn((
             MinimapDot { target },
@@ -185,18 +194,13 @@ pub fn place_minimap_dots(
                 position_type: PositionType::Absolute,
                 width: px(DOT_SIZE),
                 height: px(DOT_SIZE),
-                left: px(corner.unwrap_or_default().x),
-                top: px(corner.unwrap_or_default().y),
+                left: px(corner.x),
+                top: px(corner.y),
                 border: UiRect::all(px(1)),
                 ..default()
             },
             BackgroundColor(color),
             BorderColor::all(theme::bevel_lo()),
-            if corner.is_some() {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            },
             ChildOf(view),
         ));
     }
@@ -222,6 +226,8 @@ pub fn write_minimap_coords(
 #[cfg(test)]
 mod tests {
     use std::f32::consts::{FRAC_PI_2, PI};
+
+    use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
 
@@ -255,5 +261,139 @@ mod tests {
         let beyond = Vec2::new(500.0, -30.0);
         assert_eq!(dot_corner(beyond, true), Some(Vec2::new(123.0, 0.0)));
         assert_eq!(dot_corner(beyond, false), None);
+    }
+
+    /// A world with the minimap On, the player at the origin, and `mobs` at their positions.
+    fn world_with(mobs: &[Vec3]) -> (World, Vec<Entity>) {
+        let mut world = World::new();
+        world.insert_resource(InterfaceSettings::default());
+        world.insert_resource(MinimapImage {
+            handle: Handle::default(),
+            zoom: 0,
+            drawn: None,
+        });
+        world.spawn(MinimapView);
+        world.spawn((CurrentPlayerMarker {}, Transform::from_xyz(0.5, 64.0, 0.5)));
+        let mobs = mobs
+            .iter()
+            .map(|&at| {
+                world
+                    .spawn((MobRoot, GlobalTransform::from_translation(at)))
+                    .id()
+            })
+            .collect();
+        (world, mobs)
+    }
+
+    fn place(world: &mut World) {
+        world.run_system_once(place_minimap_dots).unwrap();
+    }
+
+    /// The targets of the dots, sorted.
+    fn dotted(world: &mut World) -> Vec<Entity> {
+        let mut targets: Vec<Entity> = world
+            .query::<&MinimapDot>()
+            .iter(world)
+            .map(|dot| dot.target)
+            .collect();
+        targets.sort();
+        targets
+    }
+
+    #[test]
+    fn only_the_mobs_on_the_map_have_a_dot_one_each_written_only_on_a_move() {
+        // 3000 mobs, every other one beyond the map
+        let positions: Vec<Vec3> = (0..3000)
+            .map(|i| {
+                let near = Vec3::new((i % 100) as f32 - 50.0, 64.0, (i / 100) as f32 - 15.0);
+                if i % 2 == 0 {
+                    near
+                } else {
+                    near + Vec3::X * 500.0
+                }
+            })
+            .collect();
+        let (mut world, mobs) = world_with(&positions);
+        place(&mut world);
+        let mut on_the_map: Vec<Entity> = mobs.iter().copied().step_by(2).collect();
+        on_the_map.sort();
+        assert_eq!(dotted(&mut world), on_the_map);
+
+        // nothing moved: no dot is spawned again nor written
+        world.clear_trackers();
+        place(&mut world);
+        assert_eq!(dotted(&mut world), on_the_map);
+        let changed = world
+            .query_filtered::<(), (With<MinimapDot>, Changed<Node>)>()
+            .iter(&world)
+            .count();
+        assert_eq!(changed, 0);
+    }
+
+    #[test]
+    fn a_dot_goes_with_its_mob_and_comes_when_one_walks_onto_the_map() {
+        let (mut world, mobs) = world_with(&[
+            Vec3::new(5.0, 64.0, 5.0),
+            Vec3::new(-20.0, 64.0, 10.0),
+            Vec3::new(300.0, 64.0, 0.0),
+        ]);
+        place(&mut world);
+        let mut first_two = vec![mobs[0], mobs[1]];
+        first_two.sort();
+        assert_eq!(dotted(&mut world), first_two);
+
+        // the first leaves the map, the second is gone, the third walks onto the map
+        world
+            .entity_mut(mobs[0])
+            .insert(GlobalTransform::from_xyz(-400.0, 64.0, 0.0));
+        world.despawn(mobs[1]);
+        world
+            .entity_mut(mobs[2])
+            .insert(GlobalTransform::from_xyz(30.0, 64.0, -30.0));
+        place(&mut world);
+        assert_eq!(dotted(&mut world), vec![mobs[2]]);
+        let node = world
+            .query::<(&MinimapDot, &Node)>()
+            .single(&world)
+            .unwrap()
+            .1;
+        let corner = dot_corner(
+            map_offset(Vec3::new(30.0, 64.0, -30.0), IVec2::ZERO, 1),
+            false,
+        )
+        .unwrap();
+        assert_eq!((node.left, node.top), (px(corner.x), px(corner.y)));
+    }
+
+    #[test]
+    fn another_player_beyond_the_map_keeps_a_dot_at_its_edge() {
+        let (mut world, _) = world_with(&[Vec3::new(900.0, 64.0, 0.0)]);
+        let other = world
+            .spawn((
+                Player::default(),
+                GlobalTransform::from_xyz(900.0, 64.0, 0.0),
+            ))
+            .id();
+        place(&mut world);
+        assert_eq!(dotted(&mut world), vec![other]);
+    }
+
+    #[test]
+    fn the_minimap_off_holds_no_dot() {
+        let (mut world, mobs) = world_with(&[Vec3::new(5.0, 64.0, 5.0), Vec3::new(8.0, 64.0, 1.0)]);
+        place(&mut world);
+        assert_eq!(dotted(&mut world).len(), 2);
+
+        world.resource_mut::<InterfaceSettings>().minimap = MinimapChoice::Off;
+        place(&mut world);
+        assert!(dotted(&mut world).is_empty());
+        place(&mut world);
+        assert!(dotted(&mut world).is_empty());
+
+        world.resource_mut::<InterfaceSettings>().minimap = MinimapChoice::On;
+        place(&mut world);
+        let mut both = mobs.clone();
+        both.sort();
+        assert_eq!(dotted(&mut world), both);
     }
 }

@@ -12,6 +12,7 @@ use std::time::Duration;
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::entity::EntityHashMap;
 use bevy::image::ImageSampler;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -479,7 +480,7 @@ pub fn draw_world_map(
 }
 
 /// Places the image in the view, and the arrow of the player and the dots of the other players
-/// and of the mobs on it.
+/// and of the mobs on it. Only the targets the view shows have a dot.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn place_world_map(
     mut commands: Commands,
@@ -493,9 +494,10 @@ pub fn place_world_map(
     mobs: Query<(Entity, &GlobalTransform), With<MobRoot>>,
     mut arrows: Query<&mut Node, (With<WorldMapArrow>, Without<WorldMapPicture>)>,
     mut dots: Query<
-        (Entity, &WorldMapDot, &mut Node, &mut Visibility),
+        (Entity, &WorldMapDot, &mut Node),
         (Without<WorldMapPicture>, Without<WorldMapArrow>),
     >,
+    mut shown: Local<EntityHashMap<(Vec2, bool)>>,
 ) {
     let (Some(map), Ok((picture, mut node)), Ok(player)) =
         (map, pictures.single_mut(), player.single())
@@ -520,34 +522,45 @@ pub fn place_world_map(
         set_percent(&mut arrow, at(player.translation));
     }
 
-    let targets: Vec<(Entity, Vec3, Color)> = others
-        .iter()
-        .map(|(entity, transform)| (entity, transform.translation(), theme::text()))
-        .chain(
+    // shown when on the world and within the view, a dot at its edge included; before the view
+    // has a size, everywhere on the world
+    let margin = Vec2::splat(DOT_SIZE / 2.0);
+    let in_view = |percent: Vec2| {
+        let at = corner + percent / 100.0 * size;
+        view.cmple(Vec2::ZERO).any() || (at.cmpge(-margin).all() && at.cmple(view + margin).all())
+    };
+
+    // where the dot of every target the map shows goes
+    shown.clear();
+    let targets = || {
+        let others = others
+            .iter()
+            .map(|(entity, transform)| (entity, transform, true));
+        others.chain(
             mobs.iter()
-                .map(|(entity, transform)| (entity, transform.translation(), theme::danger())),
+                .map(|(entity, transform)| (entity, transform, false)),
         )
-        .collect();
-    let mut placed = Vec::new();
-    for (dot, WorldMapDot { target }, mut node, mut visibility) in &mut dots {
-        let Some(&(_, position, _)) = targets.iter().find(|(entity, ..)| entity == target) else {
+    };
+    for (entity, transform, held) in targets() {
+        let percent = at(transform.translation());
+        if on_the_world(percent) && in_view(percent) {
+            shown.insert(entity, (percent, held));
+        }
+    }
+    for (dot, WorldMapDot { target }, mut node) in &mut dots {
+        // taken out, so that what is left has no dot yet, and a second dot of a target goes
+        let Some((percent, _)) = shown.remove(target) else {
             commands.entity(dot).despawn();
             continue;
         };
-        placed.push(*target);
-        let percent = at(position);
         set_percent(&mut node, percent);
-        visibility.set_if_neq(if on_the_world(percent) {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
     }
-    for &(target, position, color) in &targets {
-        if placed.contains(&target) {
+    // in the order of the targets, as they are drawn over one another
+    for (target, ..) in targets() {
+        let Some((percent, held)) = shown.remove(&target) else {
             continue;
-        }
-        let percent = at(position);
+        };
+        let color = if held { theme::text() } else { theme::danger() };
         commands.spawn((
             WorldMapDot { target },
             Node {
@@ -562,11 +575,6 @@ pub fn place_world_map(
             UiTransform::from_translation(Val2::percent(-50., -50.)),
             BackgroundColor(color),
             BorderColor::all(theme::bevel_lo()),
-            if on_the_world(percent) {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            },
             Pickable::IGNORE,
             ChildOf(picture),
         ));
@@ -592,6 +600,8 @@ fn set_percent(node: &mut Mut<Node>, at: Vec2) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
 
     #[test]
@@ -623,5 +633,54 @@ mod tests {
         // on whole px
         let corner = picture_corner(IVec2::ZERO, Vec2::splat(0.3), Vec2::splat(101.0), 1.0);
         assert_eq!(corner, Vec2::splat(50.0));
+    }
+
+    #[test]
+    fn only_the_mobs_within_the_view_have_a_dot_and_dragging_moves_which() {
+        let mut world = World::new();
+        world.insert_resource(UiScale::default());
+        // 128 blocks wide from (-64, -64), at 2 px a block, in a view of 100 px
+        world.insert_resource(WorldMap {
+            handle: Handle::default(),
+            arrow: (Handle::default(), Vec2::ONE),
+            scale: 1,
+            focus: None,
+            corner: IVec2::splat(-64),
+            size: UVec2::splat(128),
+            drawn: None,
+            dragged: false,
+        });
+        world.spawn((
+            WorldMapView,
+            ComputedNode {
+                size: Vec2::splat(100.0),
+                ..default()
+            },
+        ));
+        world.spawn((WorldMapPicture, Node::default()));
+        world.spawn((CurrentPlayerMarker {}, Transform::from_xyz(0.0, 64.0, 0.0)));
+        let mut mob = |x: f32| {
+            world
+                .spawn((MobRoot, GlobalTransform::from_xyz(x, 64.0, 0.0)))
+                .id()
+        };
+        // within the view, on the world beyond the view, beyond the world
+        let (near, east) = (mob(10.0), mob(40.0));
+        mob(500.0);
+        let dotted = |world: &mut World| {
+            world.run_system_once(place_world_map).unwrap();
+            world
+                .query::<&WorldMapDot>()
+                .iter(world)
+                .map(|dot| dot.target)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(dotted(&mut world), vec![near]);
+
+        // dragged 40 blocks east: the first leaves the view, the second comes in
+        world.resource_mut::<WorldMap>().focus = Some(Vec2::new(40.0, 0.0));
+        assert_eq!(dotted(&mut world), vec![east]);
+        world.despawn(east);
+        assert!(dotted(&mut world).is_empty());
     }
 }
