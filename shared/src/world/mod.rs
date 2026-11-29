@@ -30,6 +30,7 @@ pub mod palette;
 pub mod portal;
 pub mod raycast;
 pub mod reach;
+pub mod sky_wells;
 pub mod structure_loot;
 pub mod terrain;
 #[cfg(any(test, feature = "test-helpers"))]
@@ -60,6 +61,7 @@ pub use palette::{DyeColor, Form, Palette};
 pub use portal::*;
 pub use raycast::*;
 pub use reach::*;
+pub use sky_wells::{well_surface, SkyWell, SKY_WELL_STEP};
 pub use terrain::*;
 pub use trade::{TradeView, Villager};
 pub use utils::*;

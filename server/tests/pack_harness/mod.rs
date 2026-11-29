@@ -12,7 +12,7 @@ use bevy::math::{IVec3, Vec3};
 use bevy::transform::components::Transform;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::{ModLimits, Mods};
+use server::mods::{reserved_of, ModLimits, Mods};
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
@@ -322,11 +322,12 @@ pub fn generator(paths: &GameFolderPaths, seed: u32) -> WorldGenerator {
 pub fn generator_and_mods(paths: &GameFolderPaths, seed: u32) -> (WorldGenerator, Mods) {
     let generator = WorldGenerator::new(seed);
     let packs = paths.assets_folder_path.join("content");
-    let mut mods = Mods::start(Some(&packs), ModLimits::default());
+    let settings = shared::world::WorldGenSettings::default();
+    let mut mods = Mods::start_with(Some(&packs), ModLimits::default(), seed, &settings);
     let terrain = generator.terrain().clone();
     let bottom = generator.underground().bottom();
     let worldgen = mods
-        .worldgen(terrain, seed, bottom)
+        .worldgen(terrain, seed, bottom, reserved_of(&generator))
         .expect("the Abyss's worldgen");
     assert!(mods.take_notices().is_empty(), "the worldgen loaded");
     (generator.with_mods(worldgen), mods)

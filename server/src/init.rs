@@ -18,6 +18,7 @@ use crate::{
         generation::{spawn_position, WorldGeneration},
         load_from_file::open_world,
         save::Autosave,
+        simulation::{load_generator, LoadedGenerator},
         weather::ServerWeather,
         writer::WorldWriter,
     },
@@ -265,14 +266,24 @@ fn run(
         }
         ModSource::Folder(dir) => Some(dir.clone()),
     };
-    let mut mods = Mods::start(packs_dir.as_deref(), ModLimits::default());
+    let settings = &app.world().resource::<WorldGeneration>().settings;
+    let mut mods = Mods::start_with(packs_dir.as_deref(), ModLimits::default(), seed.0, settings);
     mods.set_now(time);
-    mods.set_terrain(seed.0, None);
     mods.load_states(
         &world_dir,
         &mut app.world_mut().resource_mut::<ServerWorldMap>(),
     );
     app.insert_resource(mods);
+
+    // Before the first player joins, who is sent the sky wells of the worldgen mods
+    let generator = app
+        .world_mut()
+        .resource_scope(|world, mut mods: Mut<Mods>| {
+            let generation = world.resource::<WorldGeneration>().clone();
+            let chunks = &mut world.resource_mut::<ServerWorldMap>().into_inner().chunks;
+            load_generator(seed.0, Some(&generation), Some(&mut mods), chunks)
+        });
+    app.insert_resource(LoadedGenerator(generator));
 
     // Create save folder if does not already exist
     let players_dir = world_dir.join("players");

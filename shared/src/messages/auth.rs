@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ClientToServerMessage, PlayerSpawnEvent, ServerToClientMessage};
 use crate::players::skin::PlayerSkin;
-use crate::world::{BiomeDef, WeatherKind, WorldGenSettings};
+use crate::world::{BiomeDef, SkyWell, WeatherKind, WorldGenSettings};
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct AuthRegisterRequest {
@@ -59,6 +59,9 @@ pub struct AuthRegisterResponse {
     pub mod_commands: Vec<String>,
     /// The weather at the time of the answer, which the client takes at once.
     pub weather: WeatherKind,
+    /// Where the worldgen mods of the server lowered the surface, which the light of the
+    /// client reads where the chunks above are not loaded.
+    pub sky_wells: Vec<SkyWell>,
 }
 
 impl From<AuthRegisterResponse> for ServerToClientMessage {

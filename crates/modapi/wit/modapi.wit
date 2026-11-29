@@ -1,4 +1,4 @@
-package rustcraft:modapi@0.1.0;
+package rustcraft:modapi@0.2.0;
 
 /// The types the other interfaces share.
 interface types {
@@ -43,6 +43,8 @@ interface content {
 
 /// The ground of the world: pure functions of its seed.
 interface terrain {
+  use types.{region};
+
   /// The seed of the world.
   seed: func() -> u64;
   /// The height of the surface block of the column `(x, z)`, as the world generates it.
@@ -51,6 +53,9 @@ interface terrain {
   sea-level: func() -> s32;
   /// The lowest height of the world.
   bottom: func() -> s32;
+  /// The boxes of what the engine builds once in a world (the lair of the Ember Mother): a
+  /// worldgen keeps away from them.
+  reserved: func() -> list<region>;
 }
 
 /// What the mod handles; callable during `init` only. A registration that names nothing the
@@ -216,4 +221,7 @@ world worldgen {
   /// The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the
   /// engine's, as it generated them: returns them changed, or none to leave the chunk.
   export generate: func(chunk: block-pos, cells: list<block-id>) -> option<list<block-id>>;
+  /// The height of the surface block of the column `(x, z)` once the pack changed its chunks;
+  /// none where it is the engine's.
+  export surface: func(x: s32, z: s32) -> option<s32>;
 }

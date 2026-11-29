@@ -13,9 +13,9 @@ use shared::{
         Player,
     },
     world::{
-        step_dropped_item, world_position_to_chunk_position, BlockId, ChunkMap, DroppedItem,
-        DroppedItemId, ItemId, ItemStack, DROPPED_ITEM_SIZE, LIFETIME_TICKS, MERGE_RADIUS,
-        THROWN_PICKUP_DELAY_TICKS, VOID_Y,
+        step_dropped_item, void_y, world_position_to_chunk_position, BlockId, ChunkMap,
+        DroppedItem, DroppedItemId, ItemId, ItemStack, DROPPED_ITEM_SIZE, LIFETIME_TICKS,
+        MERGE_RADIUS, THROWN_PICKUP_DELAY_TICKS,
     },
     HALF_BLOCK,
 };
@@ -225,9 +225,10 @@ impl DroppedItems {
     /// world. Every `MERGE_INTERVAL_TICKS` steps, the items lying together merge.
     pub fn step(&mut self, chunks: &ChunkMap, delta: f32) {
         let mut gone = Vec::new();
+        let void = void_y(chunks.floor());
         for (&id, item) in self.items.iter_mut() {
             item.age_ticks = item.age_ticks.saturating_add(1);
-            if item.age_ticks >= LIFETIME_TICKS || item.position.y < VOID_Y {
+            if item.age_ticks >= LIFETIME_TICKS || item.position.y < void {
                 gone.push(id);
                 continue;
             }

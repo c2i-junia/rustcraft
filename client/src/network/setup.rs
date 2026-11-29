@@ -31,7 +31,7 @@ use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
 use crate::world::{
     BlockChanged, ChunkLoadEvent, RenderDistance, ServerRenderDistanceLimit, WorldBiomes,
-    WorldRenderRequestUpdateEvent,
+    WorldRenderRequestUpdateEvent, WorldSkyWells,
 };
 use rustcraft_protocol::{hub_host, normalize_address};
 use shared::messages::{
@@ -649,6 +649,7 @@ pub fn establish_authenticated_connection_to_server(
                     .then(|| lair::heart(lair::centre(message.seed, &noises, underground)));
                 commands.insert_resource(LairPlace(lair));
                 commands.insert_resource(WorldBiomes(Arc::new(noises)));
+                commands.insert_resource(WorldSkyWells(Arc::from(message.sky_wells)));
                 if let Some(warning) = warning {
                     warn!("{warning}");
                     commands.insert_resource(UnknownBiomesWarning(warning));

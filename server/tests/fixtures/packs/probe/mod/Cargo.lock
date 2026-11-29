@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "rustcraft-modapi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "postcard",
  "serde",
@@ -454,6 +454,14 @@ dependencies = [
 
 [[package]]
 name = "worldgen_loop"
+version = "0.0.0"
+dependencies = [
+ "probe_core",
+ "rustcraft-modapi",
+]
+
+[[package]]
+name = "worldgen_slow_surface"
 version = "0.0.0"
 dependencies = [
  "probe_core",

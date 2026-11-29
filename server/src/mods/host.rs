@@ -263,6 +263,17 @@ macro_rules! shared_imports {
             fn bottom(&mut self) -> i32 {
                 self.terrain().bottom()
             }
+
+            fn reserved(&mut self) -> Vec<Region> {
+                let boxes = self.terrain().reserved();
+                boxes
+                    .iter()
+                    .map(|&(min, max)| Region {
+                        min: block_pos(min),
+                        max: block_pos(max),
+                    })
+                    .collect()
+            }
         }
     };
 }
@@ -640,12 +651,14 @@ impl client::Host for HostState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mods::runtime::Terrain;
     use crate::mods::ModLimits;
     use shared::players::Player;
 
     /// The data of a store over a world of empty chunks around the origin, from -16 to 31.
     fn state() -> HostState {
-        let mut state = HostState::new("probe", &ModLimits::default());
+        let terrain = Terrain::of_seed(0, &shared::world::WorldGenSettings::default());
+        let mut state = HostState::new("probe", &ModLimits::default(), terrain);
         state.world.chunks = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(31));
         state
     }
@@ -894,6 +907,20 @@ mod tests {
             world::Host::flood_remove(&mut state, block_pos(last), stone, 10),
             1
         );
+    }
+
+    #[test]
+    fn reserved_gives_the_boxes_of_the_terrain() {
+        let mut state = state();
+        let noises = std::sync::Arc::new(shared::world::TerrainNoises::new(0));
+        let lair = (IVec3::new(-36, -100, 200), IVec3::new(36, -46, 272));
+        state.terrain = Terrain::new(0, noises, -64, vec![lair]);
+        let boxes = terrain::Host::reserved(&mut state);
+        let corners: Vec<(IVec3, IVec3)> = boxes
+            .into_iter()
+            .map(|region| (ivec(region.min), ivec(region.max)))
+            .collect();
+        assert_eq!(corners, [lair]);
     }
 
     fn sheep() -> u16 {

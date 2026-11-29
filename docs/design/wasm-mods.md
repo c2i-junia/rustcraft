@@ -13,7 +13,7 @@ state kept. The engine stays Rust. A small content pack, **Abyss**, proves every
 
 In scope:
 
-- a WIT contract, `rustcraft:modapi@0.1.0`, with two worlds: `gameplay` and `worldgen`;
+- a WIT contract, `rustcraft:modapi@0.2.0`, with two worlds: `gameplay` and `worldgen`;
 - a wasmtime host in the server (solo embeds a server, so solo has mods);
 - a guest SDK crate, so that a mod is plain Rust;
 - hot reload with state, a time and memory budget, errors told to the operators;
@@ -30,7 +30,7 @@ content, a stable public API, pack-local assets, other guest languages.
 | # | Decision | Why |
 |---|---|---|
 | D1 | wasmtime 51, Component Model, Cranelift; `Config::concurrency_support(false)`, `epoch_interruption(true)`, `cranelift_nan_canonicalization(true)` | Measured in the lab: 75 ns per call instead of 450 ns without concurrency support; epochs cost 0-2 ns per call; canonical NaNs make worldgen the same on every machine |
-| D2 | WIT package `rustcraft:modapi@0.1.0` | `rustcraft:mod` makes `bindgen!` emit `pub mod mod` |
+| D2 | WIT package `rustcraft:modapi@0.2.0` | `rustcraft:mod` makes `bindgen!` emit `pub mod mod` |
 | D3 | Guests target `wasm32-wasip2`; the host links `wasmtime-wasi` with an empty context | rustc emits the component itself, with no extra tool (no `wasm-tools`), on Linux and Windows. `std` imports WASI even when unused, so the host must provide it; the context grants nothing (no files, no environment, no network, no stdio) |
 | D4 | Two worlds, two components per pack: `gameplay.wasm` and `worldgen.wasm` | The purity of worldgen is in its types: its world imports nothing of the live world, so its instances can run on any thread. One component with both would need a stub of every gameplay import on the worker threads |
 | D5 | The `.wasm` files are **built, not committed** (`just build-mods`, ignored by git) | One source of truth, no stale or unreviewable binary in the history. The cost is one rustup target, installed from `rust-toolchain.toml` wherever the game is built. Section 11 says who builds them |
@@ -76,7 +76,7 @@ One file, `crates/modapi/wit/modapi.wit`. Sketch (the plan grows it task by task
 are binding):
 
 ```wit
-package rustcraft:modapi@0.1.0;
+package rustcraft:modapi@0.2.0;
 
 interface types {
   record block-pos { x: s32, y: s32, z: s32 }
@@ -97,11 +97,12 @@ interface content {            // names to numbers; stable while the process liv
   mob: func(name: string) -> option<mob-kind>;
 }
 
-interface terrain {            // pure functions of the seed
+interface terrain {            // pure functions of the seed and the settings of the world
   seed: func() -> u64;
   surface-height: func(x: s32, z: s32) -> s32;
   sea-level: func() -> s32;
   bottom: func() -> s32;
+  reserved: func() -> list<region>;   // 0.2.0: the lair of the Ember Mother, kept away from
 }
 
 interface registry {           // callable during `init` only
@@ -176,6 +177,9 @@ world worldgen {
   /// The 4096 cells of the chunk at `chunk` (chunk coordinates), indexed `(x * 16 + y) * 16 + z`
   /// as the engine's, as it generated them. Returns them changed, or none to leave the chunk.
   export generate: func(chunk: block-pos, cells: list<block-id>) -> option<list<block-id>>;
+  /// 0.2.0: the height of the surface block of the column once the pack changed its chunks,
+  /// none where it is the engine's; sampled every 8 blocks at load into a sky well.
+  export surface: func(x: s32, z: s32) -> option<s32>;
 }
 ```
 
@@ -191,8 +195,12 @@ Rules of the contract:
 - **No re-entrance**: a host function never calls back into the guest.
 - **Cells of worldgen** carry a block number only. Where the module changes a number, the
   host writes that block facing front; the cells it leaves keep their direction and level.
+- **0.2.0** (the Abyss, Act I, `docs/design/abyss-act1.md`) added `terrain::reserved` and the
+  worldgen export `surface` (the SDK defaults it to none). A gameplay mod's `init` reads the
+  ground of the world (its seed, settings and lair), the same as its worldgen's; under 0.1.0 it
+  read the ground of seed 0 until the server made its generator.
 - **Versioning**: v0.x is internal and free to change. The version is in every import name
-  (`rustcraft:modapi/world@0.1.0`), so a mod built for another version fails to link, and the
+  (`rustcraft:modapi/world@0.2.0`), so a mod built for another version fails to link, and the
   host tells it as "built for another version of the mod API: rebuild it".
 
 ### The guest SDK (`crates/modapi`, package `rustcraft-modapi`)

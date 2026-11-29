@@ -33,6 +33,14 @@ pub trait Worldgen: Sized + 'static {
     /// it changed any. Where a number changes, the engine puts that block facing front; the
     /// cells left keep what they were.
     fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool;
+
+    /// The height of the surface block of the column `(x, z)` once the mod changed its chunks,
+    /// or none where it is the engine's. The server asks it at load, every 8 blocks over the
+    /// regions, and sends what it gets to the clients, whose light of the sky reads it where the
+    /// chunks above are not loaded. None, by default: the mod lowers no column.
+    fn surface(&self, _x: i32, _z: i32) -> Option<i32> {
+        None
+    }
 }
 
 /// The value of the mod of a [`worldgen!`](crate::worldgen!), set by `init`.
@@ -66,6 +74,11 @@ pub fn generate<M: Worldgen>(
     changed.then(|| Vec::from(cells as Box<[BlockId]>))
 }
 
+/// The export `surface`.
+pub fn surface<M: Worldgen>(slot: &'static Slot<M>, x: i32, z: i32) -> Option<i32> {
+    slot.with_borrow(|value| value.as_ref().expect("init ran first").surface(x, z))
+}
+
 /// Exports the [`Worldgen`] `$mod` as the pack's worldgen component.
 #[macro_export]
 #[rustfmt::skip] // rustfmt would move the `export` line out of its block.
@@ -89,6 +102,10 @@ macro_rules! worldgen {
                     cells: ::std::vec::Vec<$crate::BlockId>,
                 ) -> ::core::option::Option<::std::vec::Vec<$crate::BlockId>> {
                     $crate::__private::worldgen_generate(&MOD, chunk, cells)
+                }
+
+                fn surface(x: i32, z: i32) -> ::core::option::Option<i32> {
+                    $crate::__private::worldgen_surface(&MOD, x, z)
                 }
             }
 

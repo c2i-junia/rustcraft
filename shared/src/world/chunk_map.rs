@@ -29,6 +29,10 @@ pub struct ChunkMap {
     portals: Portals,
     /// How deep the world goes, which sets its depth tiers (`depths::DepthTier::of`).
     underground: Underground,
+    /// The lowest height of the world, under which a player or an item falls out of it: the
+    /// engine's bottom, or lower where the worldgen mods declare regions under it; the deepest
+    /// world's bottom until the server sets it (`floor`).
+    floor: Option<i32>,
     /// What the chests on the backs of donkeys and mules hold, by mob (`ServerMob::pack`),
     /// while a player has one open: the server lends them here while it simulates the inputs
     /// of their player, a client keeps that of the pack its player has open.
@@ -94,6 +98,16 @@ impl ChunkMap {
 
     pub fn set_underground(&mut self, underground: Underground) {
         self.underground = underground;
+    }
+
+    /// The lowest height of the world: a player falls out of it `FALL_MARGIN` blocks under it,
+    /// an item `VOID_MARGIN`, and the depth statistic counts down to it.
+    pub fn floor(&self) -> i32 {
+        self.floor.unwrap_or(crate::world::depths::WORLD_BOTTOM)
+    }
+
+    pub fn set_floor(&mut self, floor: i32) {
+        self.floor = Some(floor);
     }
 
     /// Whether the chunk at `chunk_pos` is present in this map.
@@ -394,6 +408,14 @@ fn cells_overlapped(hitbox: &Aabb3d) -> impl Iterator<Item = IVec3> {
 mod tests {
     use super::*;
     use crate::world::{BlockDirection, BlockId, Furnace};
+
+    #[test]
+    fn the_floor_is_the_deepest_bottom_until_set() {
+        assert_eq!(ChunkMap::default().floor(), -64);
+        let mut map = ChunkMap::default();
+        map.set_floor(-256);
+        assert_eq!(map.floor(), -256);
+    }
 
     fn block(id: BlockId) -> BlockData {
         BlockData::new(id, BlockDirection::Front)

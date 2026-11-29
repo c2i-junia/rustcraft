@@ -33,8 +33,9 @@ pub fn progress_system(
     mut server: ResMut<RenetServer>,
     mut told: Local<HashMap<PlayerId, Progress>>,
 ) {
+    let floor = world_map.chunks.floor();
     for player in world_map.players.values_mut() {
-        player.count_tick();
+        player.count_tick(floor);
     }
     told.retain(|id, _| lobby.players.contains_key(id));
     if time.0.is_multiple_of(LOOK_INTERVAL_TICKS) {

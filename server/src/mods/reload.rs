@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 
-use super::runtime::{source_hash, Runtime};
-use super::{pack_folders, ModLimits, Mods, Notice, WorldgenMods};
+use super::runtime::{source_hash, Runtime, Terrain};
+use super::{floor_of, pack_folders, ModLimits, Mods, Notice, WorldgenMods};
 use crate::content::{ContentFiles, ModsDue};
 use crate::world::data::ServerWorldMap;
 
@@ -65,12 +65,14 @@ impl Mods {
                 ))),
             }
         }
-        self.reload_worldgen(restart_disabled);
+        self.reload_worldgen(world_map, restart_disabled);
     }
 
     /// Replaces each worldgen mod of the generator whose `worldgen.wasm` changed, or that the
-    /// generator did not have, or that was disabled when `restart_disabled`.
-    fn reload_worldgen(&mut self, restart_disabled: bool) {
+    /// generator did not have, or that was disabled when `restart_disabled`; then keeps their
+    /// sky wells, and sets the floor of `world_map` to their regions. The players connected
+    /// keep the wells they were sent.
+    fn reload_worldgen(&mut self, world_map: &mut ServerWorldMap, restart_disabled: bool) {
         let Some(worldgen) = self.worldgen.clone() else {
             return;
         };
@@ -98,6 +100,9 @@ impl Mods {
                 ))),
             }
         }
+        self.sky_wells = worldgen.sky_wells();
+        let bottom = world_map.chunks.underground().bottom();
+        world_map.chunks.set_floor(floor_of(&worldgen, bottom));
     }
 
     /// Puts a new instance of the `gameplay.wasm` of the pack `name` in `dir` in place of the
@@ -244,7 +249,10 @@ pub fn check(packs_dir: &Path) -> Result<(), String> {
             .underground()
             .bottom();
         let terrain = std::sync::Arc::new(shared::world::TerrainNoises::new(0));
-        let worldgen = WorldgenMods::new(&runtime, terrain, 0, bottom, &limits);
+        let reserved = Terrain::of_seed(0, &shared::world::WorldGenSettings::default())
+            .reserved()
+            .to_vec();
+        let worldgen = WorldgenMods::new(&runtime, terrain, 0, bottom, reserved, &limits);
         for (name, wasm) in &worldgen_files {
             worldgen
                 .replace(name, wasm)

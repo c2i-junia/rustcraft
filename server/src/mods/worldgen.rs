@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use bevy::math::IVec3;
+use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use shared::content::content;
-use shared::world::{BlockData, BlockDirection, BlockId, Chunk, TerrainNoises};
+use shared::world::{
+    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, SKY_WELL_STEP,
+};
 use shared::CHUNK_SIZE;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
@@ -48,8 +50,12 @@ use bindings::{Worldgen, WorldgenPre};
 /// another server.
 static LAST_ID: AtomicU64 = AtomicU64::new(0);
 
+/// The most cells of `SKY_WELL_STEP` blocks a sky well has along x and along z: a pack whose
+/// regions span more makes none.
+const MOST_WELL_CELLS: i32 = 128;
+
 /// The version of the mod API, which every import of the contract names.
-const API_VERSION: &str = "0.1.0";
+const API_VERSION: &str = "0.2.0";
 
 thread_local! {
     /// The instances of the worldgen mods this thread made, by pack, with the id of their
@@ -111,6 +117,8 @@ struct WorldgenPack {
     /// The boxes of blocks whose chunks it changes, `min` and `max` included; none is every
     /// chunk.
     regions: Vec<(IVec3, IVec3)>,
+    /// Where it lowered the surface, as its `surface` told at load; none where it lowered none.
+    well: Option<SkyWell>,
     /// Set by a trap or an overrun: it changes no chunk any more.
     disabled: AtomicBool,
     /// Whether the operators were told it gave numbers of no block.
@@ -143,6 +151,8 @@ pub struct WorldgenMods {
     terrain: Arc<TerrainNoises>,
     seed: u32,
     bottom: i32,
+    /// The boxes of what the engine builds once in the world, which the mods read.
+    reserved: Vec<(IVec3, IVec3)>,
     limits: ModLimits,
     packs: RwLock<Vec<Arc<WorldgenPack>>>,
     /// What is to be told, from the threads that generate chunks.
@@ -151,18 +161,20 @@ pub struct WorldgenMods {
 
 impl WorldgenMods {
     /// Loads the worldgen mod of each of `packs`, a pack name and its `worldgen.wasm`, on the
-    /// engine of `runtime`, and asks each its regions (`init`). Its mods read the ground of
-    /// `terrain`, the noises of the generator of the world of `seed`, whose lowest height is
-    /// `bottom`. A pack that cannot be loaded is left out, and told in the notices returned.
+    /// engine of `runtime`, and asks each its regions (`init`) and its sky well (`surface`). Its
+    /// mods read the ground of `terrain`, the noises of the generator of the world of `seed`,
+    /// whose lowest height is `bottom` and whose unique structures fill `reserved`. A pack that
+    /// cannot be loaded is left out, and told in the notices returned.
     pub fn load(
         runtime: &Runtime,
         packs: &[(String, PathBuf)],
         terrain: Arc<TerrainNoises>,
         seed: u32,
         bottom: i32,
+        reserved: Vec<(IVec3, IVec3)>,
         limits: &ModLimits,
     ) -> (Arc<Self>, Vec<Notice>) {
-        let mods = Self::new(runtime, terrain, seed, bottom, limits);
+        let mods = Self::new(runtime, terrain, seed, bottom, reserved, limits);
         let mut notices = Vec::new();
         for (name, wasm) in packs {
             if let Err(reason) = mods.replace(name, wasm) {
@@ -180,6 +192,7 @@ impl WorldgenMods {
         terrain: Arc<TerrainNoises>,
         seed: u32,
         bottom: i32,
+        reserved: Vec<(IVec3, IVec3)>,
         limits: &ModLimits,
     ) -> Self {
         let mut linker = Linker::new(&runtime.engine);
@@ -193,6 +206,7 @@ impl WorldgenMods {
             terrain,
             seed,
             bottom,
+            reserved,
             limits: *limits,
             packs: RwLock::default(),
             notices: Mutex::default(),
@@ -325,6 +339,32 @@ impl WorldgenMods {
             .any(|known| known.name == pack && known.disabled.load(Ordering::Relaxed))
     }
 
+    /// The sky well of each pack that lowered a column, in the order of their names.
+    pub fn sky_wells(&self) -> Vec<SkyWell> {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs.iter().filter_map(|pack| pack.well.clone()).collect()
+    }
+
+    /// The surface of the column `(x, z)` the packs lowered (`well_surface`), or none where it
+    /// is the engine's.
+    pub fn surface_at(&self, x: i32, z: i32) -> Option<i32> {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs
+            .iter()
+            .filter_map(|pack| pack.well.as_ref()?.surface(x, z))
+            .min()
+    }
+
+    /// The lowest height of the regions of the packs, none without a region.
+    pub fn floor(&self) -> Option<i32> {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs
+            .iter()
+            .flat_map(|pack| &pack.regions)
+            .map(|(min, _)| min.y)
+            .min()
+    }
+
     /// What is to be told, in the order it happened.
     pub fn take_notices(&self) -> Vec<Notice> {
         std::mem::take(&mut *self.notices.lock().expect("the notices"))
@@ -358,6 +398,7 @@ impl WorldgenMods {
             source: source_hash(&bytes),
             pre,
             regions: Vec::new(),
+            well: None,
             disabled: AtomicBool::new(false),
             told_unknown: AtomicBool::new(false),
             told_lines: AtomicBool::new(false),
@@ -373,7 +414,60 @@ impl WorldgenMods {
                 (a.min(b), a.max(b))
             })
             .collect();
+        pack.well = self.sample_well(&pack.regions, &worldgen, &mut store)?;
         Ok(pack)
+    }
+
+    /// The sky well of a worldgen whose regions are `regions`: its `surface` at the middle of
+    /// each cell of `SKY_WELL_STEP` blocks over the x-z box of the regions, grown to whole cells,
+    /// under one deadline of `ModLimits::load_ms`. None without a region, over more than
+    /// `MOST_WELL_CELLS` cells along an axis, or where every cell keeps the engine's surface.
+    fn sample_well(
+        &self,
+        regions: &[(IVec3, IVec3)],
+        worldgen: &Worldgen,
+        store: &mut Store<WorldgenState>,
+    ) -> Result<Option<SkyWell>, String> {
+        let Some(low) = regions.iter().map(|(min, _)| min.xz()).reduce(IVec2::min) else {
+            return Ok(None);
+        };
+        let high = regions
+            .iter()
+            .map(|(_, max)| max.xz())
+            .fold(low, IVec2::max);
+        let step = IVec2::splat(SKY_WELL_STEP);
+        let min = low.div_euclid(step) * step;
+        let size = high.div_euclid(step) - low.div_euclid(step) + 1;
+        if size.cmpgt(IVec2::splat(MOST_WELL_CELLS)).any() {
+            return Ok(None);
+        }
+        store.set_epoch_deadline(self.limits.load_ms);
+        let mut surfaces = Vec::with_capacity((size.x * size.y) as usize);
+        for cx in 0..size.x {
+            for cz in 0..size.y {
+                let at = min + IVec2::new(cx, cz) * step + SKY_WELL_STEP / 2;
+                let surface =
+                    worldgen.call_surface(&mut *store, at.x, at.y).map_err(
+                        |err| match reason_of(&err, store.data_mut().last_error.take()) {
+                            Some(reason) => format!("its worldgen surface failed: {reason}"),
+                            None => {
+                                format!("its worldgen surface ran over {} ms", self.limits.load_ms)
+                            }
+                        },
+                    )?;
+                surfaces.push(surface.map_or(SkyWell::KEEP, |height| {
+                    height.clamp(i32::from(i16::MIN), i32::from(SkyWell::KEEP) - 1) as i16
+                }));
+            }
+        }
+        Ok(surfaces
+            .iter()
+            .any(|&surface| surface != SkyWell::KEEP)
+            .then_some(SkyWell {
+                min,
+                size,
+                surfaces,
+            }))
     }
 
     /// A new instance of the mod of `pack` whose `init` ran, for this thread.
@@ -392,7 +486,12 @@ impl WorldgenMods {
     ) -> Result<(Store<WorldgenState>, Worldgen), String> {
         let state = WorldgenState {
             pack: pack.name.clone(),
-            terrain: Terrain::new(self.seed, self.terrain.clone(), self.bottom),
+            terrain: Terrain::new(
+                self.seed,
+                self.terrain.clone(),
+                self.bottom,
+                self.reserved.clone(),
+            ),
             last_error: None,
             spent: Spent::default(),
             limits: StoreLimitsBuilder::new()

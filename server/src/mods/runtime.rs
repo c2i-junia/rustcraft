@@ -13,7 +13,9 @@ use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 use shared::commands::COMMANDS;
 use shared::content::{content, Behaviour};
-use shared::world::{BlockId as Block, MobKind as Kind, TerrainNoises};
+use shared::world::{
+    lair, Biomes, BlockId as Block, MobKind as Kind, TerrainNoises, WorldGenSettings,
+};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
@@ -110,48 +112,98 @@ pub(super) struct Registrations {
     pub(super) thinks: Vec<u16>,
 }
 
-/// The ground of the world the mods read (`terrain`): the generator's noises, those of the seed's
-/// default world until the server made its generator.
+/// The ground of the world the mods read (`terrain`): the generator's noises and reserved boxes,
+/// or those of the seed and the settings of the world until the server made its generator.
 pub(super) struct Terrain {
     pub(super) seed: u32,
-    /// Made from `seed` when asked before the generator exists.
+    /// The settings of the world, whose noises and lair are made from them on first use; none
+    /// once the generator gave them.
+    settings: Option<WorldGenSettings>,
     noises: Option<Arc<TerrainNoises>>,
     bottom: i32,
+    /// The boxes of what the engine builds once in the world, `min` and `max` included.
+    reserved: Option<Vec<(IVec3, IVec3)>>,
 }
 
 impl Terrain {
-    /// The ground of the generator whose noises are `noises` and whose lowest height is
-    /// `bottom`, for the world of `seed`.
-    pub(super) fn new(seed: u32, noises: Arc<TerrainNoises>, bottom: i32) -> Self {
+    /// The ground of the generator whose noises are `noises`, whose lowest height is `bottom`
+    /// and whose unique structures fill `reserved`, for the world of `seed`.
+    pub(super) fn new(
+        seed: u32,
+        noises: Arc<TerrainNoises>,
+        bottom: i32,
+        reserved: Vec<(IVec3, IVec3)>,
+    ) -> Self {
         Self {
             seed,
+            settings: None,
             noises: Some(noises),
             bottom,
+            reserved: Some(reserved),
         }
     }
 
-    /// The ground of the default world of `seed`, whose noises are made on first use.
-    pub(super) fn of_seed(seed: u32) -> Self {
+    /// The ground of the world of `seed` and `settings`, before its generator exists: its
+    /// noises are the settings', and its reserved boxes the lair's when the settings have
+    /// dungeons, both made on first use.
+    pub(super) fn of_seed(seed: u32, settings: &WorldGenSettings) -> Self {
         Self {
             seed,
+            settings: Some(settings.clone()),
             noises: None,
-            bottom: shared::world::WorldGenSettings::default()
-                .underground()
-                .bottom(),
+            bottom: settings.underground().bottom(),
+            reserved: None,
         }
     }
 
     /// The noises of the ground.
     pub(super) fn noises(&mut self) -> &TerrainNoises {
-        let seed = self.seed;
-        self.noises
-            .get_or_insert_with(|| Arc::new(TerrainNoises::new(seed)))
+        let (seed, settings) = (self.seed, &self.settings);
+        self.noises.get_or_insert_with(|| {
+            let settings = settings.clone().unwrap_or_default();
+            Arc::new(TerrainNoises::with(seed, &settings, Biomes::vanilla()))
+        })
     }
 
     /// The lowest height of the world.
     pub(super) fn bottom(&self) -> i32 {
         self.bottom
     }
+
+    /// The boxes of what the engine builds once in the world: the lair of the Ember Mother.
+    pub(super) fn reserved(&mut self) -> &[(IVec3, IVec3)] {
+        if self.reserved.is_none() {
+            let settings = self.settings.clone().unwrap_or_default();
+            let seed = self.seed;
+            let boxes = settings
+                .dungeons
+                .then(|| lair_box(lair::centre(seed, self.noises(), settings.underground())))
+                .into_iter()
+                .collect();
+            self.reserved = Some(boxes);
+        }
+        self.reserved.as_deref().expect("made above")
+    }
+}
+
+/// The box the lair of the Ember Mother around `centre`, the centre of its ground, fills: `REACH`
+/// across from its centre, from `REACH` under its ground up to its roof.
+pub(super) fn lair_box(centre: IVec3) -> (IVec3, IVec3) {
+    let reach = IVec3::new(lair::REACH, 0, lair::REACH);
+    (
+        centre - reach - IVec3::Y * lair::REACH,
+        centre + reach + IVec3::Y * lair::ROOF,
+    )
+}
+
+/// The reserved boxes of the world `generator` makes: those its `terrain` imports give the
+/// mods (`Terrain::reserved`).
+pub fn reserved_of(generator: &WorldGenerator) -> Vec<(IVec3, IVec3)> {
+    generator
+        .lair()
+        .map(|lair| lair_box(lair.centre))
+        .into_iter()
+        .collect()
 }
 
 /// The data of a store that the imports both worlds have, `log`, `content` and `terrain`,
@@ -194,8 +246,9 @@ pub(crate) struct HostState {
 }
 
 impl HostState {
-    /// The data of a new store of the pack `pack`, whose memory `limits` bound.
-    pub(super) fn new(pack: &str, limits: &ModLimits) -> Self {
+    /// The data of a new store of the pack `pack`, whose memory `limits` bound, reading the
+    /// ground of `terrain`.
+    pub(super) fn new(pack: &str, limits: &ModLimits, terrain: Terrain) -> Self {
         Self {
             world: ServerWorldMap::default(),
             outbox: Vec::new(),
@@ -204,7 +257,7 @@ impl HostState {
             now: 0,
             registering: false,
             registered: Registrations::default(),
-            terrain: Terrain::of_seed(0),
+            terrain,
             last_error: None,
             last_warning: None,
             limits: StoreLimitsBuilder::new()
@@ -354,13 +407,15 @@ pub(crate) struct Pack {
 
 impl Pack {
     /// Loads the `gameplay.wasm` of the pack `name` in `dir` and runs its `init`, whose commands
-    /// must be neither the game's nor one of `taken`, those of the other packs.
+    /// must be neither the game's nor one of `taken`, those of the other packs. Its imports read
+    /// the ground of `terrain`, `init` included.
     pub(super) fn load(
         runtime: &Runtime,
         name: &str,
         dir: &Path,
         limits: &ModLimits,
         taken: &[String],
+        terrain: Terrain,
     ) -> Result<Self, String> {
         let file = dir.join("gameplay.wasm");
         let bytes =
@@ -368,7 +423,7 @@ impl Pack {
         let source = source_hash(&bytes);
         let component = Component::from_binary(&runtime.engine, &bytes)
             .map_err(|err| format!("{} is not a component: {err}", file.display()))?;
-        let state = HostState::new(name, limits);
+        let state = HostState::new(name, limits, terrain);
         let mut store = Store::new(&runtime.engine, state);
         store.limiter(|state| &mut state.limits);
         store.set_epoch_deadline(limits.load_ms);
@@ -624,17 +679,9 @@ impl Pack {
         self.store.get().data_mut().now = now;
     }
 
-    /// Sets the ground the mod reads: the seed of the world, and its generator once made.
-    pub(super) fn set_terrain(&mut self, seed: u32, generator: Option<&Arc<WorldGenerator>>) {
-        let terrain = &mut self.store.get().data_mut().terrain;
-        match generator {
-            Some(generator) => {
-                let bottom = generator.underground().bottom();
-                *terrain = Terrain::new(seed, generator.terrain().clone(), bottom);
-            }
-            None if terrain.seed != seed => *terrain = Terrain::of_seed(seed),
-            None => {}
-        }
+    /// Sets the ground the mod reads.
+    pub(super) fn set_terrain(&mut self, terrain: Terrain) {
+        self.store.get().data_mut().terrain = terrain;
     }
 
     pub(super) fn take_outbox(&mut self) -> Vec<Outgoing> {
@@ -703,7 +750,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::copy(fixture("probe", file), dir.path().join("gameplay.wasm")).unwrap();
         let runtime = Runtime::new().unwrap();
-        Pack::load(&runtime, "probe", dir.path(), &ModLimits::default(), &[])
+        Pack::load(
+            &runtime,
+            "probe",
+            dir.path(),
+            &ModLimits::default(),
+            &[],
+            Terrain::of_seed(0, &WorldGenSettings::default()),
+        )
     }
 
     #[test]
@@ -737,6 +791,7 @@ mod tests {
             dir.parent().unwrap(),
             &ModLimits::default(),
             &taken,
+            Terrain::of_seed(0, &WorldGenSettings::default()),
         )
         .err()
         .expect("the load fails");

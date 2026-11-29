@@ -246,6 +246,7 @@ pub(super) fn auth_register_request(
         biomes: generation.biomes.defs().to_vec(),
         mod_commands: mods.command_names(),
         weather: weather.kind,
+        sky_wells: mods.sky_wells(),
     };
     server.send_game_message(client_id, auth_res.into());
     let content = ServerToClientMessage::Content(shared::content::content().clone());

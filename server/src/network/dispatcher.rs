@@ -13,8 +13,9 @@ use crate::world::generation::WorldGeneration;
 use crate::world::locate::Locator;
 use crate::world::save::SaveRequestEvent;
 use crate::world::simulation::{
-    breathe_system, broadcast_player_updates_system, burn_system, handle_player_inputs_system,
-    metabolism_system, status_effects_system, tick_damage_timers_system, PlayerInputsEvent,
+    breathe_system, broadcast_player_updates_system, burn_system, generator_of,
+    handle_player_inputs_system, metabolism_system, status_effects_system,
+    tick_damage_timers_system, LoadedGenerator, PlayerInputsEvent,
 };
 use crate::world::weather::ServerWeather;
 use bevy::prelude::*;
@@ -332,9 +333,13 @@ fn handle_client_messages_system(
     ),
     (challenges, server_key): (Res<Challenges>, Res<ServerKey>),
     mut content_files: Option<ResMut<ContentFiles>>,
+    (mut commands, loaded): (Commands, Option<Res<LoadedGenerator>>),
 ) {
     // the base game's, for the apps of the tests that set up no world
     let default_generation = WorldGeneration::default();
+    // The worldgen mods are loaded before a join is answered, which carries their sky wells:
+    // the server loads them when it starts, the apps of the tests at the first join
+    let mut generator_ready = loaded.is_some_and(|loaded| loaded.0.seed() == seed.0);
     for client_id in server.clients_id() {
         let mut input_budget = MAX_INPUTS_PER_TICK;
         let mut dropped_inputs = 0;
@@ -373,6 +378,17 @@ fn handle_client_messages_system(
             };
             match message {
                 ClientToServerMessage::AuthRegisterRequest(auth_req) => {
+                    if !generator_ready {
+                        generator_of(
+                            &mut commands,
+                            None,
+                            seed.0,
+                            generation.as_deref(),
+                            Some(&mut *mods),
+                            &mut world_map.chunks,
+                        );
+                        generator_ready = true;
+                    }
                     let flow = handlers::auth_register_request(
                         clients,
                         client_id,

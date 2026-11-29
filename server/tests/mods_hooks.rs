@@ -14,8 +14,8 @@ use bevy::math::{IVec3, Vec3};
 use bevy::transform::components::Transform;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::{testing, Mods};
-use server::ServerWorldMap;
+use server::mods::{reserved_of, testing, Mods};
+use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, NetworkAction,
@@ -23,14 +23,15 @@ use shared::messages::{
 };
 use shared::players::blocks::UsedBlock;
 use shared::players::Player;
+use shared::world::depths::Underground;
 use shared::world::{
-    raycast, BlockData, BlockDirection, BlockId, ChunkMap, FaceDirectionExt, ItemId,
-    RaycastResponse,
+    lair, raycast, Biomes, BlockData, BlockDirection, BlockId, ChunkMap, FaceDirectionExt, ItemId,
+    RaycastResponse, TerrainNoises, WorldGenSettings,
 };
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
-    ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, ModSource, PROTOCOL_ID,
-    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
+    ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, ModSource,
+    NewWorldSettings, PROTOCOL_ID, STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -305,6 +306,14 @@ fn game_folder() -> (tempfile::TempDir, GameFolderPaths) {
 
 /// Starts a solo server of `paths`, which reads its content files and runs its packs' mods.
 fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinHandle<()>) {
+    start_server_with(paths, Default::default())
+}
+
+/// `start_server`, whose world is new as `new_world` says.
+fn start_server_with(
+    paths: &GameFolderPaths,
+    new_world: NewWorldSettings,
+) -> (std::net::SocketAddr, thread::JoinHandle<()>) {
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
@@ -314,7 +323,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
         saves: None,
         max_render_distance: 2,
         max_players: shared::MAX_PLAYERS,
-        new_world: Default::default(),
+        new_world,
         auth: Default::default(),
         content: ContentSource::Files,
         mods: ModSource::Packs,
@@ -324,6 +333,68 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
         addr,
         thread::spawn(move || server::init(socket, config, paths).unwrap()),
     )
+}
+
+/// A game folder of `game_folder` whose probe pack has its `worldgen.wasm` too.
+fn game_folder_with_worldgen() -> (tempfile::TempDir, GameFolderPaths) {
+    let (tmp, paths) = game_folder();
+    let probe = paths.assets_folder_path.join("content").join("probe");
+    std::fs::copy(
+        testing::fixture("probe", "worldgen.wasm"),
+        probe.join("worldgen.wasm"),
+    )
+    .unwrap();
+    (tmp, paths)
+}
+
+/// The server loads its worldgen mods when it starts, before it answers a join: the first
+/// player, who has sent no input yet, is sent the sky well of the probe's worldgen, which says
+/// the columns of `x` and `z` in `0..16` lie at -100.
+#[test]
+fn the_first_join_answer_carries_the_sky_wells() {
+    let (_tmp, paths) = game_folder_with_worldgen();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+
+    let wells = client.wait_for("the answer to the join", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.sky_wells.clone()),
+        _ => None,
+    });
+
+    assert_eq!(wells.len(), 1);
+    assert_eq!(wells[0].surface(4, 12), Some(-100));
+    client.exit(server);
+}
+
+/// The `init` of a gameplay mod reads the ground of the world, before the generator exists:
+/// its seed, and the box of its lair, the same as its worldgen reads (`reserved_of`).
+#[test]
+fn a_gameplay_mod_reads_the_ground_of_the_world_from_its_init() {
+    let (_tmp, paths) = game_folder_with_worldgen();
+    let settings = WorldGenSettings::default();
+    assert!(settings.dungeons && settings.deep);
+    let (addr, server) = start_server_with(
+        &paths,
+        NewWorldSettings {
+            seed: Some(7),
+            generation: Some(settings.clone()),
+            ..Default::default()
+        },
+    );
+    let mut client = TestClient::join(addr, "prober");
+
+    let answer = client.ask("/probe ground");
+
+    let centre = lair::centre(7, &TerrainNoises::new(7), Underground::Deep);
+    let (min, max) = (centre - IVec3::splat(36), centre + IVec3::new(36, 18, 36));
+    let expected = format!(
+        "7 1 {} {} {} {} {} {}",
+        min.x, min.y, min.z, max.x, max.y, max.z
+    );
+    assert_eq!(answer, expected);
+    let generator = WorldGenerator::with(7, &settings, Biomes::vanilla());
+    assert_eq!(reserved_of(&generator), [(min, max)]);
+    client.exit(server);
 }
 
 #[test]

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Player;
-use crate::world::depths::{DepthTier, WORLD_BOTTOM};
+use crate::world::depths::DepthTier;
 use crate::world::{hostiles::is_night, BlockId, ItemId, MobKind};
 use crate::{DAY_DURATION_IN_TICKS, TICKS_PER_SECOND};
 
@@ -317,13 +317,14 @@ impl Player {
         }
     }
 
-    /// Counts a tick of the world the player is in.
-    pub fn count_tick(&mut self) {
+    /// Counts a tick of the world the player is in, whose floor is `floor`
+    /// (`ChunkMap::floor`).
+    pub fn count_tick(&mut self, floor: i32) {
         let stats = &mut self.progress.stats;
         stats.play_ticks += 1;
         let feet = (self.position.y - self.height / 2.0 + 0.01).floor() as i32;
         // The void under the world is no depth
-        if feet >= WORLD_BOTTOM && self.game_mode.takes_damage() && self.health > 0 {
+        if feet >= floor && self.game_mode.takes_damage() && self.health > 0 {
             stats.lowest = Some(stats.lowest.map_or(feet, |lowest| lowest.min(feet)));
         }
     }
@@ -384,6 +385,7 @@ impl Player {
 mod tests {
     use super::*;
     use crate::players::game_mode::GameMode;
+    use crate::world::depths::WORLD_BOTTOM;
     use crate::world::ItemStack;
 
     #[test]
@@ -419,7 +421,7 @@ mod tests {
             ..Default::default()
         };
         player.position.y = 12.9;
-        player.count_tick();
+        player.count_tick(WORLD_BOTTOM);
         player.mined(3);
         player.beat(MobKind::Cow);
         let time = |play_ticks| Stats {
@@ -429,11 +431,11 @@ mod tests {
         assert_eq!(player.progress.stats, time(1));
 
         player.game_mode = GameMode::Survival;
-        player.count_tick();
+        player.count_tick(WORLD_BOTTOM);
         player.position.y = 70.9;
-        player.count_tick();
+        player.count_tick(WORLD_BOTTOM);
         player.position.y = WORLD_BOTTOM as f32 - 5.0;
-        player.count_tick();
+        player.count_tick(WORLD_BOTTOM);
         player.mined(3);
         player.beat(MobKind::Cow);
         player.hurt(1000, DamageSource::Fall);
@@ -451,6 +453,21 @@ mod tests {
             ["0 min", "Y 12", "3", "1", "1"]
         );
         assert_eq!(time(20 * 60 * 125).values()[0], "2 h 05 min");
+    }
+
+    #[test]
+    fn count_tick_counts_the_depth_down_to_the_floor_of_the_world() {
+        let deep_feet = |floor| {
+            let mut player = Player {
+                game_mode: GameMode::Survival,
+                ..Default::default()
+            };
+            player.position.y = -200.0 + player.height / 2.0;
+            player.count_tick(floor);
+            player.progress.stats.lowest
+        };
+        assert_eq!(deep_feet(-256), Some(-200));
+        assert_eq!(deep_feet(-64), None);
     }
 
     const DAWN: u64 = DAY_DURATION_IN_TICKS / 2;

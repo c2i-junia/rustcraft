@@ -21,9 +21,13 @@ pub const PICKUP_DELAY_TICKS: u32 = 10;
 pub const THROWN_PICKUP_DELAY_TICKS: u32 = 40;
 /// Ticks after which an item nobody picked up vanishes: 5 minutes.
 pub const LIFETIME_TICKS: u32 = 6000;
-/// Below this height an item has fallen out of the world, and vanishes: 64 blocks under the
-/// bottom of the deepest world.
-pub const VOID_Y: f32 = crate::world::depths::WORLD_BOTTOM as f32 - 64.0;
+/// How far under the floor of its world (`ChunkMap::floor`) an item has fallen out of it.
+pub const VOID_MARGIN: f32 = 64.0;
+
+/// Below this height an item has fallen out of the world whose floor is `floor`, and vanishes.
+pub fn void_y(floor: i32) -> f32 {
+    floor as f32 - VOID_MARGIN
+}
 /// Two items of the same kind closer than this merge into one stack.
 pub const MERGE_RADIUS: f32 = 0.5;
 /// Share of its velocity an item keeps per tick in the air, then on the ground.
@@ -245,6 +249,11 @@ mod tests {
     use super::*;
     use crate::world::{BlockId, FaceDirection, ItemId, Portal, PortalColor};
     use bevy::math::IVec3;
+
+    #[test]
+    fn an_item_falls_out_sixty_four_blocks_under_the_floor() {
+        assert_eq!((void_y(-64), void_y(-256)), (-128.0, -320.0));
+    }
 
     const FLOOR_TOP: f32 = 64.0;
 

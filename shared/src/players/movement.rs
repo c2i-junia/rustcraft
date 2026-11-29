@@ -28,9 +28,14 @@ pub fn is_terrain_loaded(position: Vec3, world_map: &ChunkMap) -> bool {
     world_map.is_chunk_loaded(chunk) && world_map.is_chunk_loaded(chunk - IVec3::Y)
 }
 
-/// Below this height a player has fallen out of the world: the server takes it back to the
-/// spawn, or kills it in survival: 50 blocks under the bottom of the deepest world.
-pub const FALL_LIMIT: f32 = crate::world::depths::WORLD_BOTTOM as f32 - 50.0;
+/// How far under the floor of its world (`ChunkMap::floor`) a player has fallen out of it.
+pub const FALL_MARGIN: f32 = 50.0;
+
+/// Below this height a player has fallen out of the world whose floor is `floor`: the server
+/// takes it back to the spawn, or kills it in survival.
+pub fn fall_limit(floor: i32) -> f32 {
+    floor as f32 - FALL_MARGIN
+}
 
 /// Room left between a player and the block it lands on or bumps into: a box that touches a
 /// cell to the last bit could be read as inside it.
@@ -597,6 +602,11 @@ mod tests {
             PortalColor,
         },
     };
+
+    #[test]
+    fn a_player_falls_out_fifty_blocks_under_the_floor() {
+        assert_eq!((fall_limit(-64), fall_limit(-256)), (-114.0, -306.0));
+    }
 
     /// Top surface of the test floor.
     const FLOOR_TOP: f32 = 64.0;

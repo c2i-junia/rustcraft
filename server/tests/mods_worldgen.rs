@@ -1,13 +1,15 @@
 //! The worldgen mods: the probe pack's `worldgen.wasm` (`fixtures/packs/probe`) claims the
-//! region of the chunk (4, 4, 4) alone and puts `probe_block` in its cells where `x == z`; its
-//! `worldgen_v2` puts `probe_seal` there, and its `worldgen_loop` never returns. Every test
+//! region of the chunk (4, 4, 4) and the columns `0..16` down to -100, which it says it lowered,
+//! and puts `probe_block` in the cells of the chunk where `x == z`; its `worldgen_v2` puts
+//! `probe_seal` there, its `worldgen_loop` never returns, and the `surface` of its
+//! `worldgen_slow_surface` never returns. Every test
 //! installs the same content (the game's and `probe.ron`), so that they can share their process.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bevy::math::IVec3;
-use server::mods::{testing::fixture, ModLimits, Mods, Runtime, WorldgenMods};
+use bevy::math::{IVec2, IVec3};
+use server::mods::{reserved_of, testing::fixture, ModLimits, Mods, Runtime, WorldgenMods};
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::world::{BlockData, BlockDirection, BlockId, Chunk};
@@ -50,6 +52,7 @@ fn probe_mods(
         generator.terrain().clone(),
         SEED,
         bottom,
+        Vec::new(),
         limits,
     );
     assert!(notices.is_empty(), "{notices:?}");
@@ -190,7 +193,12 @@ fn a_replaced_worldgen_is_used_by_the_next_chunk() {
     let mut mods = Mods::start(Some(content.path()), ModLimits::default());
     let plain = WorldGenerator::new(SEED);
     let worldgen = mods
-        .worldgen(plain.terrain().clone(), SEED, plain.underground().bottom())
+        .worldgen(
+            plain.terrain().clone(),
+            SEED,
+            plain.underground().bottom(),
+            Vec::new(),
+        )
         .expect("the probe has a worldgen.wasm");
     let generator = WorldGenerator::new(SEED).with_mods(worldgen);
     let at = |chunk: &Chunk| block(chunk, 3, 0, 3).map(|block| block.id);
@@ -218,7 +226,12 @@ fn a_worldgen_wasm_built_after_the_generator_was_made_is_used_by_the_next_chunk(
     let mut mods = Mods::start(Some(content.path()), ModLimits::default());
     let plain = WorldGenerator::new(SEED);
     let worldgen = mods
-        .worldgen(plain.terrain().clone(), SEED, plain.underground().bottom())
+        .worldgen(
+            plain.terrain().clone(),
+            SEED,
+            plain.underground().bottom(),
+            Vec::new(),
+        )
         .expect("a folder of packs, whose worldgens may come later");
     let generator = WorldGenerator::new(SEED).with_mods(worldgen);
     assert!(generator.generate_chunk(CLAIMED) == plain.generate_chunk(CLAIMED));
@@ -243,7 +256,12 @@ fn a_worldgen_wasm_built_after_the_generator_was_made_is_used_by_the_next_chunk(
 fn no_folder_of_packs_makes_no_worldgen() {
     let mut mods = Mods::start(None, ModLimits::default());
     let plain = WorldGenerator::new(SEED);
-    let worldgen = mods.worldgen(plain.terrain().clone(), SEED, plain.underground().bottom());
+    let worldgen = mods.worldgen(
+        plain.terrain().clone(),
+        SEED,
+        plain.underground().bottom(),
+        Vec::new(),
+    );
     assert!(worldgen.is_none());
 }
 
@@ -269,4 +287,91 @@ fn a_worldgen_that_iterates_a_hash_map_gives_the_same_chunk_in_every_instance() 
         let other = std::thread::spawn(move || generator.generate_chunk(CLAIMED));
         assert_eq!(row(&other.join().unwrap()), row(&first));
     }
+}
+
+/// The probe's worldgen says the columns of `x` and `z` in `0..16` lie at -100, in its second
+/// region, which reaches down to -100; its first is the chunk (4, 4, 4).
+#[test]
+fn the_sky_well_of_a_worldgen_samples_its_surface_every_eight_blocks_over_its_regions() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let mods = probe_mods(
+        &runtime,
+        &WorldGenerator::new(SEED),
+        "worldgen.wasm",
+        &ModLimits::default(),
+    );
+
+    let wells = mods.sky_wells();
+    assert_eq!(wells.len(), 1);
+    // over x and z 0..=79: 10 by 10 cells of 8 blocks
+    assert_eq!(
+        (wells[0].min, wells[0].size),
+        (IVec2::ZERO, IVec2::splat(10))
+    );
+    assert_eq!(wells[0].surface(4, 12), Some(-100));
+    assert_eq!(wells[0].surface(20, 4), None);
+    assert_eq!(mods.surface_at(4, 12), Some(-100));
+    assert_eq!(mods.surface_at(-4, 12), None);
+    assert_eq!(mods.floor(), Some(-100));
+}
+
+#[test]
+fn a_worldgen_whose_surface_never_returns_is_not_loaded() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let generator = WorldGenerator::new(SEED);
+    let packs = [(
+        "probe".to_string(),
+        fixture("probe", "worldgen_slow_surface.wasm"),
+    )];
+    let (mods, notices) = WorldgenMods::load(
+        &runtime,
+        &packs,
+        generator.terrain().clone(),
+        SEED,
+        generator.underground().bottom(),
+        Vec::new(),
+        &ModLimits::default(),
+    );
+    let texts: Vec<String> = notices.into_iter().map(|n| n.text).collect();
+    assert_eq!(
+        texts,
+        ["Mod probe not loaded: its worldgen surface ran over 1000 ms"]
+    );
+    assert!(mods.sky_wells().is_empty());
+    assert!(generator.generate_chunk(CLAIMED) == WorldGenerator::new(SEED).generate_chunk(CLAIMED));
+}
+
+/// The probe's worldgen writes how many boxes `terrain::reserved` gave its `init` in the cells
+/// `(1..=n, 0, 0)` of its chunk: those of the lair of the world, as the server gives them
+/// (`reserved_of`), the same its gameplay reads (`mods_hooks`).
+#[test]
+fn a_worldgen_reads_the_reserved_boxes_of_its_world() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let generator = WorldGenerator::new(SEED);
+    let reserved = reserved_of(&generator);
+    let lair = generator.lair().expect("a default world has a lair").centre;
+    assert_eq!(
+        reserved,
+        [(lair - IVec3::splat(36), lair + IVec3::new(36, 18, 36))]
+    );
+    let packs = [("probe".to_string(), fixture("probe", "worldgen.wasm"))];
+    let (mods, notices) = WorldgenMods::load(
+        &runtime,
+        &packs,
+        generator.terrain().clone(),
+        SEED,
+        generator.underground().bottom(),
+        reserved,
+        &ModLimits::default(),
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    let chunk = WorldGenerator::new(SEED)
+        .with_mods(mods)
+        .generate_chunk(CLAIMED);
+    let probe_block = Some(named("probe_block"));
+    assert_eq!(block(&chunk, 1, 0, 0).map(|b| b.id), probe_block);
+    assert_ne!(block(&chunk, 2, 0, 0).map(|b| b.id), probe_block);
 }

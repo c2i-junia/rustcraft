@@ -49,11 +49,12 @@ pub use host::{
     SOUND_RADIUS, SPAWNS_PER_TICK, TEXT_BYTES, TITLE_BYTES, WORLD_EXTENT,
 };
 pub use reload::{check, reload_mods_system, STATES_DIR};
+pub use runtime::reserved_of;
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
 use runtime::{Intent, MobView, TickEvent, UseEvent};
 pub use runtime::{ModLimits, Runtime};
-use runtime::{Outgoing, Pack};
-use shared::world::TerrainNoises;
+use runtime::{Outgoing, Pack, Terrain};
+use shared::world::{SkyWell, TerrainNoises, WorldGenSettings};
 pub use worldgen::WorldgenMods;
 
 /// The ticks between two calls of `think` (5 a second): on the ticks it divides.
@@ -95,21 +96,37 @@ pub struct Mods {
     /// What is to be told and is not a pack's: the packs that could not be loaded.
     notices: Vec<Notice>,
     now: u64,
-    /// The seed of the world, and its generator once made, whose ground the mods read.
+    /// The seed of the world, its settings, and its generator once made, whose ground the
+    /// mods read.
     seed: u32,
+    settings: WorldGenSettings,
     generator: Option<Arc<WorldGenerator>>,
     /// The commands of the mods the players were last told of (`command_names`).
     told_commands: Vec<String>,
     /// The worldgen mods of the generator, once the server made it with some.
     worldgen: Option<Arc<WorldgenMods>>,
+    /// Their sky wells, as they were loaded or last reloaded, sent to the players who join.
+    sky_wells: Vec<SkyWell>,
 }
 
 impl Mods {
     /// Loads the mod of every pack of `packs_dir`, a folder of packs, in the order of their
     /// names: each folder with a `gameplay.wasm`. A pack that fails to load, or that has the
     /// sources of a mod (`mod/Cargo.toml`) and no `gameplay.wasm`, is told to the operators.
-    /// `None` runs no mod.
+    /// `None` runs no mod. Their `init` reads the ground of the world of the seed 0 and the
+    /// default settings (`start_with`).
     pub fn start(packs_dir: Option<&Path>, limits: ModLimits) -> Self {
+        Self::start_with(packs_dir, limits, 0, &WorldGenSettings::default())
+    }
+
+    /// `start`, for the world of `seed` and `settings`: the `init` of a gameplay reads its
+    /// ground.
+    pub fn start_with(
+        packs_dir: Option<&Path>,
+        limits: ModLimits,
+        seed: u32,
+        settings: &WorldGenSettings,
+    ) -> Self {
         let mut mods = Self {
             runtime: None,
             packs_dir: packs_dir.map(Path::to_path_buf),
@@ -118,10 +135,12 @@ impl Mods {
             packs: Vec::new(),
             notices: Vec::new(),
             now: 0,
-            seed: 0,
+            seed,
+            settings: settings.clone(),
             generator: None,
             told_commands: Vec::new(),
             worldgen: None,
+            sky_wells: Vec::new(),
         };
         for (name, dir) in packs_dir.map(pack_folders).unwrap_or_default() {
             if dir.join("gameplay.wasm").is_file() {
@@ -157,21 +176,37 @@ impl Mods {
         if self.runtime.is_none() {
             self.runtime = Some(Runtime::new()?);
         }
-        let runtime = self.runtime.as_ref().expect("made above");
         let taken: Vec<String> = self
             .packs
             .iter()
             .filter(|pack| pack.name != name && !pack.disabled)
             .flat_map(|pack| pack.commands.iter().cloned())
             .collect();
-        let mut pack = Pack::load(runtime, name, dir, &self.limits, &taken)?;
+        let terrain = self.terrain();
+        let runtime = self.runtime.as_ref().expect("made above");
+        let mut pack = Pack::load(runtime, name, dir, &self.limits, &taken, terrain)?;
         pack.set_now(self.now);
-        pack.set_terrain(self.seed, self.generator.as_ref());
         Ok(pack)
     }
 
-    /// The worldgen mods of the generator whose ground is `terrain`, of the world of `seed` and
-    /// whose lowest height is `bottom`: the `worldgen.wasm` of each pack of the folder of packs.
+    /// The ground the mods read: the generator's once the server made it, else that of the
+    /// seed and the settings of the world.
+    fn terrain(&self) -> Terrain {
+        match &self.generator {
+            Some(generator) => Terrain::new(
+                self.seed,
+                generator.terrain().clone(),
+                generator.underground().bottom(),
+                reserved_of(generator),
+            ),
+            None => Terrain::of_seed(self.seed, &self.settings),
+        }
+    }
+
+    /// The worldgen mods of the generator whose ground is `terrain`, of the world of `seed`,
+    /// whose lowest height is `bottom` and whose unique structures fill `reserved` (`reserved_of`):
+    /// the `worldgen.wasm` of each pack of the folder of packs. Their sky wells are kept
+    /// (`sky_wells`).
     /// `None` when there is no folder of packs; none yet when no pack has one, so that a
     /// `worldgen.wasm` built later is loaded by a reload. A pack whose worldgen cannot be
     /// loaded is told to the operators. A `worldgen.wasm` saved again replaces its mod
@@ -181,8 +216,10 @@ impl Mods {
         terrain: Arc<TerrainNoises>,
         seed: u32,
         bottom: i32,
+        reserved: Vec<(IVec3, IVec3)>,
     ) -> Option<Arc<WorldgenMods>> {
         self.worldgen = None;
+        self.sky_wells = Vec::new();
         self.packs_dir.as_ref()?;
         let packs = self.worldgen_files();
         if self.runtime.is_none() {
@@ -198,11 +235,25 @@ impl Mods {
             }
         }
         let runtime = self.runtime.as_ref().expect("made above");
-        let (worldgen, notices) =
-            WorldgenMods::load(runtime, &packs, terrain, seed, bottom, &self.limits);
+        let (worldgen, notices) = WorldgenMods::load(
+            runtime,
+            &packs,
+            terrain,
+            seed,
+            bottom,
+            reserved,
+            &self.limits,
+        );
         self.notices.extend(notices);
+        self.sky_wells = worldgen.sky_wells();
         self.worldgen = Some(worldgen.clone());
         Some(worldgen)
+    }
+
+    /// The sky wells of the worldgen mods, as they were loaded or last reloaded: none before
+    /// `worldgen`.
+    pub fn sky_wells(&self) -> Vec<SkyWell> {
+        self.sky_wells.clone()
     }
 
     /// The `worldgen.wasm` of each pack of the folder of packs that has one, by pack.
@@ -450,8 +501,9 @@ impl Mods {
     pub(crate) fn set_terrain(&mut self, seed: u32, generator: Option<&Arc<WorldGenerator>>) {
         self.seed = seed;
         self.generator = generator.cloned();
-        for pack in &mut self.packs {
-            pack.set_terrain(seed, generator);
+        for at in 0..self.packs.len() {
+            let terrain = self.terrain();
+            self.packs[at].set_terrain(terrain);
         }
     }
 
@@ -552,6 +604,12 @@ pub fn tick_system(
         mods.random_ticks(&cells, &mut world_map);
     }
     mods.tick(time.0, &mut world_map);
+}
+
+/// The floor of a world whose engine's bottom is `bottom`, with the worldgen mods `worldgen`: the
+/// lowest of their regions, never above the bottom (`ChunkMap::floor`).
+pub fn floor_of(worldgen: &WorldgenMods, bottom: i32) -> i32 {
+    worldgen.floor().map_or(bottom, |floor| floor.min(bottom))
 }
 
 /// Every folder of `dir`, by name, in the order of their names.

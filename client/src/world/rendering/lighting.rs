@@ -14,7 +14,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bevy::math::{IVec2, IVec3, Vec3Swizzles};
-use shared::world::{BlockData, ChunkMap, TerrainNoises, HIGHEST_SURFACE, LOWEST_SURFACE};
+use shared::world::{
+    well_surface, BlockData, ChunkMap, SkyWell, TerrainNoises, HIGHEST_SURFACE, LOWEST_SURFACE,
+};
 use shared::CHUNK_SIZE;
 
 /// The highest light level: that of the open sky.
@@ -34,8 +36,10 @@ fn emission(block: Option<&BlockData>) -> u8 {
 
 /// The surface of the terrain as the seed generates it, by chunk column, worked out once for
 /// all the meshing tasks of a world: the noises cost about as much as the rest of the light.
+/// Where the worldgen mods of the server lowered it, its sky wells give it.
 pub(crate) struct TerrainSurfaces {
     pub noises: Arc<TerrainNoises>,
+    pub wells: Arc<[SkyWell]>,
     /// The height of the surface of each column of a chunk column, by `x * CHUNK_SIZE + z`.
     columns: Mutex<HashMap<IVec2, Arc<ChunkSurface>>>,
 }
@@ -46,11 +50,17 @@ type ChunkSurface = [i32; (CHUNK_SIZE * CHUNK_SIZE) as usize];
 const MAX_SURFACES: usize = 8192;
 
 impl TerrainSurfaces {
-    pub fn new(noises: Arc<TerrainNoises>) -> Arc<Self> {
+    pub fn new(noises: Arc<TerrainNoises>, wells: Arc<[SkyWell]>) -> Arc<Self> {
         Arc::new(Self {
             noises,
+            wells,
             columns: Mutex::default(),
         })
+    }
+
+    /// The surface the wells give the column `column`, if one changed it.
+    fn in_well(&self, column: IVec2) -> Option<i32> {
+        well_surface(&self.wells, column.x, column.y)
     }
 
     /// The surface of the chunk column `chunk_column`.
@@ -61,8 +71,11 @@ impl TerrainSurfaces {
         // Worked out without the lock: another task may do the same meanwhile
         let first = chunk_column * CHUNK_SIZE;
         let surface: Arc<ChunkSurface> = Arc::new(std::array::from_fn(|at| {
-            let (x, z) = (at as i32 / CHUNK_SIZE, at as i32 % CHUNK_SIZE);
-            self.noises.column_shape(first.x + x, first.y + z).height
+            let (x, z) = (
+                first.x + at as i32 / CHUNK_SIZE,
+                first.y + at as i32 % CHUNK_SIZE,
+            );
+            well_surface(&self.wells, x, z).unwrap_or_else(|| self.noises.column_shape(x, z).height)
         }));
         let mut columns = self.columns.lock().unwrap();
         if columns.len() >= MAX_SURFACES {
@@ -97,13 +110,16 @@ impl TerrainPrior {
 
     /// How many of the `count` cells of the column `column` from the height `bottom` up are
     /// under the surface of the generated terrain: they are the lowest ones. The noises are
-    /// only read when the cells reach between the lowest and the highest surface.
+    /// only read when the cells reach between the lowest and the highest surface; a column in a
+    /// sky well has the surface the well gives, which may be lower than the lowest.
     fn ground_cells(&mut self, column: IVec2, bottom: i32, count: i32) -> usize {
         let Some(surfaces) = &self.surfaces else {
             return 0;
         };
         let top = if bottom > HIGHEST_SURFACE {
             return 0;
+        } else if let Some(top) = surfaces.in_well(column) {
+            top.min(HIGHEST_SURFACE)
         } else if bottom + count - 1 <= LOWEST_SURFACE {
             LOWEST_SURFACE
         } else {
@@ -564,7 +580,7 @@ mod tests {
     fn the_ground_of_the_prior_is_the_bottom_of_a_column_up_to_the_surface() {
         let noises = Arc::new(TerrainNoises::new(42));
         let surface = noises.column_shape(5, 9).height;
-        let mut prior = TerrainPrior::new(Some(TerrainSurfaces::new(noises)));
+        let mut prior = TerrainPrior::new(Some(TerrainSurfaces::new(noises, Arc::from([]))));
         let column = IVec2::new(5, 9);
         for bottom in [surface - 20, surface - 3, surface, surface + 1] {
             let ground = prior.ground_cells(column, bottom, CHUNK_SIZE);
@@ -777,12 +793,51 @@ mod tests {
         // A block in a corner, so that the chunk has faces to light
         world.set_block(deep * CHUNK_SIZE, block(BlockId::Stone));
         let inside = deep * CHUNK_SIZE + IVec3::splat(8);
-        let mut prior = TerrainPrior::new(Some(TerrainSurfaces::new(noises)));
+        let mut prior = TerrainPrior::new(Some(TerrainSurfaces::new(noises, Arc::from([]))));
         let light = LightVolume::of_chunks(&world, &[deep], &mut prior);
         assert_eq!(light.light(inside).sky, 0);
         // Without the noises, what is not loaded is air
         let light = LightVolume::of_chunks(&world, &[deep], &mut TerrainPrior::new(None));
         assert_eq!(light.light(inside).sky, MAX_LIGHT);
+    }
+
+    #[test]
+    fn a_sky_well_opens_the_prior_down_to_its_surface() {
+        let noises = Arc::new(TerrainNoises::new(42));
+        let well = SkyWell {
+            min: IVec2::ZERO,
+            size: IVec2::new(2, 2),
+            surfaces: vec![-256; 4],
+        };
+        let surfaces = TerrainSurfaces::new(noises, Arc::from(vec![well]));
+        let mut prior = TerrainPrior::new(Some(surfaces.clone()));
+        assert_eq!(prior.ground_cells(IVec2::new(3, 3), -112, 16), 0);
+        // y -260..=-256
+        assert_eq!(prior.ground_cells(IVec2::new(3, 3), -260, 16), 5);
+        assert_eq!(prior.ground_cells(IVec2::new(16, 3), -112, 16), 16);
+
+        // A chunk of air loaded alone, a block in its corner so that it has faces to light
+        let lit = |chunk: IVec3, prior: &mut TerrainPrior| {
+            let mut world = ChunkMap::default();
+            world.insert_chunk(chunk, Chunk::new());
+            world.set_block(chunk * CHUNK_SIZE, block(BlockId::Stone));
+            LightVolume::of_chunks(&world, &[chunk], prior)
+        };
+        let in_well = IVec3::new(0, -7, 0);
+        let light = lit(in_well, &mut TerrainPrior::new(Some(surfaces.clone())));
+        for local in [
+            IVec3::new(0, 15, 15),
+            IVec3::splat(8),
+            IVec3::new(15, 0, 15),
+        ] {
+            let at = in_well * CHUNK_SIZE + local;
+            assert_eq!(light.light(at).sky, MAX_LIGHT, "{at}");
+        }
+        // beside the well, under the ground: dark but for what spreads from the well's side
+        let beside = IVec3::new(1, -7, 0);
+        let light = lit(beside, &mut TerrainPrior::new(Some(surfaces)));
+        let far = beside * CHUNK_SIZE + IVec3::new(15, 8, 8);
+        assert_eq!(light.light(far).sky, 0);
     }
 
     #[test]

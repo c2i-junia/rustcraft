@@ -1,0 +1,220 @@
+//! Pictures of the places of a file, for a human to look at: any place of any world, a pack's
+//! included, without a test of its own.
+//!
+//! The file `RUSTCRAFT_PLACES` names gives the seed of the world, a centre, then the places to
+//! stand at, each followed by the pictures taken from there:
+//!
+//! ```text
+//! seed 7
+//! centre 912 -340
+//! stand 0 90 0
+//! shot 00_mouth 60 150 -210 0 10 0
+//! shot 01_rim 145 72 40 110 40 -110
+//! stand 0 -150 0
+//! shot 02_ledges -40 -125 30 -110 -175 -10
+//! ```
+//!
+//! Positions are from the centre in x and z, absolute in y: `stand x y z`, then `shot name fx fy
+//! fz tx ty tz`, the camera at `f` looking at `t`. Blank lines and lines starting with `#` are
+//! left out.
+
+use std::time::{Duration, Instant};
+
+use bevy::ecs::system::RunSystemOnce;
+use bevy::prelude::*;
+use shared::players::game_mode::GameMode;
+use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
+
+use super::game::enter_world;
+use super::harness::Harness;
+use super::seed::GameFolder;
+use super::shaders::looking;
+use crate::camera::{underwater_fog_system, CameraController};
+use crate::constants::SAVE_PATH;
+use crate::world::ClientWorldMap;
+
+/// One place to stand, and the pictures taken from there: their name, where the camera is and
+/// where it looks, from the centre.
+struct Stand {
+    at: Vec3,
+    shots: Vec<(String, Vec3, Vec3)>,
+}
+
+/// What a file of places says.
+struct Places {
+    seed: u32,
+    centre: Vec3,
+    stands: Vec<Stand>,
+}
+
+/// Reads the places of `text`, written as the module says.
+fn parse(text: &str) -> Result<Places, String> {
+    let (mut seed, mut centre, mut stands) = (None, None, Vec::<Stand>::new());
+    for (number, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let numbers = |from: usize, count: usize| -> Result<Vec<f32>, String> {
+            let numbers: Vec<f32> = words[from..]
+                .iter()
+                .map(|word| word.parse::<f32>())
+                .collect::<Result<_, _>>()
+                .map_err(|err| format!("line {}: {err}", number + 1))?;
+            if numbers.len() != count {
+                return Err(format!("line {}: {count} numbers wanted", number + 1));
+            }
+            Ok(numbers)
+        };
+        match words[0] {
+            "seed" => {
+                let word = words
+                    .get(1)
+                    .ok_or(format!("line {}: no seed", number + 1))?;
+                seed = Some(
+                    word.parse()
+                        .map_err(|err| format!("line {}: {err}", number + 1))?,
+                );
+            }
+            "centre" => {
+                let at = numbers(1, 2)?;
+                centre = Some(Vec3::new(at[0] + 0.5, 0.0, at[1] + 0.5));
+            }
+            "stand" => {
+                let at = numbers(1, 3)?;
+                stands.push(Stand {
+                    at: Vec3::new(at[0], at[1], at[2]),
+                    shots: Vec::new(),
+                });
+            }
+            "shot" if words.len() > 1 => {
+                let at = numbers(2, 6)?;
+                let stand = stands
+                    .last_mut()
+                    .ok_or(format!("line {}: a shot before any stand", number + 1))?;
+                stand.shots.push((
+                    words[1].to_string(),
+                    Vec3::new(at[0], at[1], at[2]),
+                    Vec3::new(at[3], at[4], at[5]),
+                ));
+            }
+            other => return Err(format!("line {}: what is {other}?", number + 1)),
+        }
+    }
+    Ok(Places {
+        seed: seed.ok_or("no seed")?,
+        centre: centre.ok_or("no centre")?,
+        stands,
+    })
+}
+
+/// Saved with `UI_SNAPSHOTS=1`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=<file> cargo test -p client e2e::places -- --ignored"]
+fn snapshot_the_places_of_a_file() {
+    let file = std::env::var("RUSTCRAFT_PLACES").expect("RUSTCRAFT_PLACES names a file");
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|err| panic!("{file}: {err}"));
+    let places = parse(&text).unwrap_or_else(|err| panic!("{file}: {err}"));
+    let from_centre = |at: Vec3| places.centre + at;
+    for (i, stand) in places.stands.iter().enumerate() {
+        let mut h = enter_at(&format!("Places{i}"), places.seed, from_centre(stand.at));
+        // the chunks that came last are meshed, and lit, a while after
+        settle_frames(&mut h, 20.);
+        for (name, from, to) in &stand.shots {
+            shoot(&mut h, name, from_centre(*from), from_centre(*to));
+        }
+    }
+}
+
+#[test]
+fn a_file_of_places_is_read_from_the_centre() {
+    let places = parse(
+        "seed 7\n# the mouth\ncentre 10 -20\n\nstand 0 90 0\nshot a 1 2 3 4 5 6\n\
+         stand 0 -150 0\n",
+    )
+    .unwrap();
+    assert_eq!(places.seed, 7);
+    assert_eq!(places.centre, Vec3::new(10.5, 0.0, -19.5));
+    assert_eq!(places.stands.len(), 2);
+    let (name, from, to) = &places.stands[0].shots[0];
+    assert_eq!(
+        (name.as_str(), *from, *to),
+        ("a", Vec3::new(1., 2., 3.), Vec3::new(4., 5., 6.))
+    );
+    assert!(places.stands[1].shots.is_empty());
+    assert!(parse("seed 7\ncentre 0 0\nshot a 1 2 3 4 5 6").is_err());
+    assert!(parse("centre 0 0").is_err());
+}
+
+/// A client in a new world of `seed`, deep and with dungeons, at noon, its player flying in
+/// creative at `stand`, once the chunks around it are loaded.
+fn enter_at(name: &str, seed: u32, stand: Vec3) -> Harness {
+    let noon = 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 16)")
+        .with_seeded_world(name, seed, noon, Duration::ZERO)
+        .with_player(name, "Tester", move |player| {
+            player.position = stand;
+            player.game_mode = GameMode::Creative;
+            player.is_flying = true;
+        });
+    let meta = format!(
+        "(format_version: 5, name: {name:?}, seed: ({seed}), time: {noon}, mobs: {{}}, \
+         generation: (preset: Default, villages: true, dungeons: true, deep: true))"
+    );
+    let world = folder.path().join(SAVE_PATH).join(name);
+    std::fs::write(world.join("world.ron"), meta).unwrap();
+    let mut h = enter_world(folder, name);
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, With<CameraController>>()
+        .single(world)
+        .unwrap();
+    world.entity_mut(camera).remove::<CameraController>();
+    settle(&mut h);
+    h
+}
+
+/// Runs frames until no chunk has come for 3 s.
+fn settle(h: &mut Harness) {
+    let mut last = (usize::MAX, Instant::now());
+    while last.1.elapsed().as_secs_f64() < 3. {
+        h.frames(1);
+        let held = h
+            .world()
+            .resource::<ClientWorldMap>()
+            .blocks
+            .chunk_positions()
+            .count();
+        if held != last.0 {
+            last = (held, Instant::now());
+        }
+    }
+}
+
+/// Runs frames for `seconds`.
+fn settle_frames(h: &mut Harness, seconds: f64) {
+    let start = Instant::now();
+    while start.elapsed().as_secs_f64() < seconds {
+        h.frames(1);
+    }
+}
+
+/// Saves the picture `name` from `from`, looking at `to`.
+fn shoot(h: &mut Harness, name: &str, from: Vec3, to: Vec3) {
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, With<Camera3d>>()
+        .iter(world)
+        .next()
+        .unwrap();
+    *world.get_mut::<Transform>(camera).unwrap() =
+        Transform::from_translation(from).with_rotation(looking(from, to));
+    // the fog of the water the camera is in, found for the camera of the player only
+    world.entity_mut(camera).insert(CameraController::default());
+    world.run_system_once(underwater_fog_system).unwrap();
+    world.entity_mut(camera).remove::<CameraController>();
+    h.frames(10);
+    h.snapshot(name);
+}

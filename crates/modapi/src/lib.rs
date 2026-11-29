@@ -55,10 +55,10 @@ pub mod worldgen_bindings {
         pub_export_macro: true,
         export_macro_name: "__export_worldgen",
         with: {
-            "rustcraft:modapi/types@0.1.0": crate::bindings::rustcraft::modapi::types,
-            "rustcraft:modapi/log@0.1.0": crate::bindings::rustcraft::modapi::log,
-            "rustcraft:modapi/content@0.1.0": crate::bindings::rustcraft::modapi::content,
-            "rustcraft:modapi/terrain@0.1.0": crate::bindings::rustcraft::modapi::terrain,
+            "rustcraft:modapi/types@0.2.0": crate::bindings::rustcraft::modapi::types,
+            "rustcraft:modapi/log@0.2.0": crate::bindings::rustcraft::modapi::log,
+            "rustcraft:modapi/content@0.2.0": crate::bindings::rustcraft::modapi::content,
+            "rustcraft:modapi/terrain@0.2.0": crate::bindings::rustcraft::modapi::terrain,
         },
     });
 }
@@ -70,7 +70,9 @@ pub mod __private {
     pub use crate::gameplay::{
         command, init, load_state, locate, random_ticks, save_state, think, tick, use_block,
     };
-    pub use crate::worldgen::{generate as worldgen_generate, init as worldgen_init};
+    pub use crate::worldgen::{
+        generate as worldgen_generate, init as worldgen_init, surface as worldgen_surface,
+    };
     pub use crate::worldgen_bindings::Guest as WorldgenGuest;
 }
 
@@ -144,7 +146,7 @@ pub mod client {
 
 /// The ground of the world: pure functions of its seed.
 pub mod terrain {
-    pub use crate::api::terrain::{bottom, sea_level, seed, surface_height};
+    pub use crate::api::terrain::{bottom, reserved, sea_level, seed, surface_height};
 }
 
 /// What a mod uses, at once: `use rustcraft_modapi::prelude::*;`.

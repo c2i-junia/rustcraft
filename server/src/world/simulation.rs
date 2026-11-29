@@ -9,7 +9,7 @@ use shared::{
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
         game_mode::{fall_damage, DamageSource, REGENERATION_TICKS},
-        movement::FALL_LIMIT,
+        movement::fall_limit,
         progress::Achievement,
         simulation::simulate_player_actions,
         Player,
@@ -45,7 +45,7 @@ use crate::{
 
 use super::broadcast_world::{self, active_chunks, active_chunks_of};
 use super::pool::generation_pool;
-use crate::mods::Mods;
+use crate::mods::{floor_of, reserved_of, Mods};
 
 #[derive(Message, Debug)]
 pub struct PlayerInputsEvent {
@@ -165,14 +165,21 @@ impl ChunkLoader {
     }
 
     /// The loader of the chunks `generator` makes.
+    #[cfg(test)]
     pub fn with(generator: WorldGenerator) -> Self {
         Self::with_most_in_flight(generator, CHUNKS_IN_FLIGHT)
     }
 
+    #[cfg(test)]
     fn with_most_in_flight(generator: WorldGenerator, most_in_flight: usize) -> Self {
+        Self::of(Arc::new(generator), most_in_flight)
+    }
+
+    /// The loader of the chunks of the generator `generator`, shared.
+    fn of(generator: Arc<WorldGenerator>, most_in_flight: usize) -> Self {
         let (sender, receiver) = channel();
         Self {
-            generator: Arc::new(generator),
+            generator,
             in_flight: HashSet::new(),
             sender,
             receiver,
@@ -289,6 +296,65 @@ pub struct LoadedAround {
 #[derive(Resource)]
 pub struct LoadedGenerator(pub Arc<WorldGenerator>);
 
+/// Makes the generator of the world of `seed` made as `generation` says (the base game's
+/// without), with the worldgen mods of `mods`, which read its own noises, and sets the floor of
+/// `chunks` to their regions. The server makes it once, when it starts, before the first player
+/// joins, who is sent the sky wells of the mods; a server that did not (the apps of the tests)
+/// makes it when a player joins or sends inputs, whichever comes first.
+pub fn load_generator(
+    seed: u32,
+    generation: Option<&WorldGeneration>,
+    mods: Option<&mut Mods>,
+    chunks: &mut ChunkMap,
+) -> Arc<WorldGenerator> {
+    // The noises are built once per seed, not once per chunk; the generation of the world does
+    // not change while the server runs
+    let generator = match generation {
+        Some(generation) => generation.generator(seed),
+        None => WorldGenerator::new(seed),
+    };
+    let bottom = generator.underground().bottom();
+    let mut mods = mods;
+    let worldgen = mods.as_mut().and_then(|mods| {
+        let terrain = generator.terrain().clone();
+        mods.worldgen(terrain, seed, bottom, reserved_of(&generator))
+    });
+    chunks.set_floor(
+        worldgen
+            .as_ref()
+            .map_or(bottom, |worldgen| floor_of(worldgen, bottom)),
+    );
+    let generator = Arc::new(match worldgen {
+        Some(worldgen) => generator.with_mods(worldgen),
+        None => generator,
+    });
+    if let Some(mods) = mods {
+        mods.set_terrain(seed, Some(&generator));
+    }
+    generator
+}
+
+/// The generator of the world of `seed`: the one loaded, else one made and inserted
+/// (`load_generator`).
+pub(crate) fn generator_of(
+    commands: &mut Commands,
+    loaded: Option<&LoadedGenerator>,
+    seed: u32,
+    generation: Option<&WorldGeneration>,
+    mods: Option<&mut Mods>,
+    chunks: &mut ChunkMap,
+) -> Arc<WorldGenerator> {
+    match loaded {
+        Some(LoadedGenerator(generator)) if generator.seed() == seed => generator.clone(),
+        _ => {
+            let generator = load_generator(seed, generation, mods, chunks);
+            commands.insert_resource(LoadedGenerator(generator.clone()));
+            generator
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn handle_player_inputs_system(
     mut commands: Commands,
     mut events: MessageReader<PlayerInputsEvent>,
@@ -297,26 +363,21 @@ pub fn handle_player_inputs_system(
     generation: Option<Res<WorldGeneration>>,
     mut loader: Local<Option<ChunkLoader>>,
     mut loaded_around: Local<LoadedAround>,
-    mods: Option<ResMut<Mods>>,
+    (mods, loaded): (Option<ResMut<Mods>>, Option<Res<LoadedGenerator>>),
 ) {
-    // The noises are built once per seed, not once per chunk; the generation of the world does
-    // not change while the server runs
-    if loader.as_ref().is_none_or(|l| l.generator.seed() != seed.0) {
-        let mut generator = match generation {
-            Some(generation) => generation.generator(seed.0),
-            None => WorldGenerator::new(seed.0),
-        };
-        // the worldgen mods read the generator's own noises
-        if let Some(mut mods) = mods {
-            let terrain = generator.terrain().clone();
-            let bottom = generator.underground().bottom();
-            if let Some(worldgen) = mods.worldgen(terrain, seed.0, bottom) {
-                generator = generator.with_mods(worldgen);
-            }
-        }
-        let made = ChunkLoader::with(generator);
-        commands.insert_resource(LoadedGenerator(made.generator.clone()));
-        *loader = Some(made);
+    let generator = generator_of(
+        &mut commands,
+        loaded.as_deref(),
+        seed.0,
+        generation.as_deref(),
+        mods.map(ResMut::into_inner),
+        &mut world_map.chunks,
+    );
+    if loader
+        .as_ref()
+        .is_none_or(|l| !Arc::ptr_eq(&l.generator, &generator))
+    {
+        *loader = Some(ChunkLoader::of(generator, CHUNKS_IN_FLIGHT));
         *loaded_around = LoadedAround::default();
     }
     let loader = loader.as_mut().unwrap();
@@ -332,6 +393,7 @@ pub fn handle_player_inputs_system(
         .as_deref()
         .map(|dir| (dir, &world_map.numbers));
     let spawn = world_map.spawn;
+    let floor = chunks.floor();
     let portal_shots = &mut world_map.portal_shots;
     // The animals born with the chunks generated, and those hatched from spawn eggs
     let mut born = Vec::new();
@@ -503,7 +565,7 @@ pub fn handle_player_inputs_system(
         if let Some(fallen) = outcome.fallen {
             player.hurt(fall_damage(fallen), DamageSource::Fall);
         }
-        if player.position.y < FALL_LIMIT {
+        if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);
         }
 
@@ -529,7 +591,13 @@ pub fn handle_player_inputs_system(
     }
 }
 
-/// A player below `FALL_LIMIT` is taken back to `spawn`, and dies on the way in survival.
+/// Whether a player at the height `y` fell out of the world whose floor is `floor`: below
+/// `fall_limit`.
+pub fn fell_out(y: f32, floor: i32) -> bool {
+    y < fall_limit(floor)
+}
+
+/// A player who `fell_out` is taken back to `spawn`, and dies on the way in survival.
 fn fall_out_of_the_world(player: &mut Player, spawn: Vec3) {
     player.hurt(player.health, DamageSource::Void);
     player.set_movement_state(shared::players::MovementState {
@@ -780,12 +848,25 @@ mod tests {
     }
 
     #[test]
+    fn a_player_falls_out_fifty_blocks_under_the_floor_of_its_world() {
+        assert_eq!(
+            [
+                fell_out(-200.0, -256),
+                fell_out(-307.0, -256),
+                fell_out(-113.0, -64),
+                fell_out(-115.0, -64)
+            ],
+            [false, true, false, true]
+        );
+    }
+
+    #[test]
     fn a_player_out_of_the_world_comes_back_at_the_spawn_and_dies_in_survival() {
         let spawn = Vec3::new(0.5, 65.0, 0.5);
         for (mode, dies) in [(GameMode::Survival, true), (GameMode::Creative, false)] {
             let mut player = Player {
                 game_mode: mode,
-                position: Vec3::new(3.0, FALL_LIMIT - 1.0, 4.0),
+                position: Vec3::new(3.0, fall_limit(-64) - 1.0, 4.0),
                 velocity: Vec3::new(0.0, -40.0, 0.0),
                 ..Default::default()
             };

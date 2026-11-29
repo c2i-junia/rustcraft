@@ -1117,8 +1117,21 @@ impl WorldGenerator {
         self.generate_chunk_from_columns(chunk_pos, &columns)
     }
 
-    /// The animals born with the chunk at `chunk_pos` when it is generated (`animals`).
+    /// The animals born with the chunk at `chunk_pos` when it is generated (`animals`): none in
+    /// a column whose surface a pack lowered (`WorldgenMods::surface_at`).
     pub fn chunk_animals(&self, chunk_pos: IVec3) -> Vec<ServerMob> {
+        let mut animals = self.engine_animals(chunk_pos);
+        if let Some(mods) = &self.mods {
+            animals.retain(|animal| {
+                let column = animal.position.floor().as_ivec3();
+                mods.surface_at(column.x, column.z).is_none()
+            });
+        }
+        animals
+    }
+
+    /// The animals the engine has born with the chunk at `chunk_pos`.
+    fn engine_animals(&self, chunk_pos: IVec3) -> Vec<ServerMob> {
         let chunk_origin = chunk_pos * CHUNK_SIZE;
         // The creatures of the deep caves
         if chunk_origin.y + CHUNK_SIZE - 1 < LOWEST_SURFACE - CAVE_ROOF.max(4) {
@@ -1143,8 +1156,16 @@ impl WorldGenerator {
     }
 
     /// The herds the animals coming back to the column at `(x, z)` are drawn from
-    /// (`mob::wildlife`): those of its biome, none on a village.
+    /// (`mob::wildlife`): those of its biome, none on a village nor in a column whose surface a
+    /// pack lowered.
     pub fn wild_herds_at(&self, x: i32, z: i32) -> Vec<Herd> {
+        if self
+            .mods
+            .as_ref()
+            .is_some_and(|mods| mods.surface_at(x, z).is_some())
+        {
+            return Vec::new();
+        }
         let chunk = IVec2::new(x.div_euclid(CHUNK_SIZE), z.div_euclid(CHUNK_SIZE));
         let columns = self.chunk_columns(chunk);
         let column = columns.at(x.rem_euclid(CHUNK_SIZE), z.rem_euclid(CHUNK_SIZE));
@@ -1640,6 +1661,58 @@ mod tests {
             }
         }
         (surface.0, biome, surface.1)
+    }
+
+    /// The probe pack's worldgen says it lowered the columns of `x` and `z` in `0..16`
+    /// (`fixtures/packs/probe`): no animal is born there, and no herd comes back.
+    #[test]
+    fn no_animal_is_born_nor_comes_back_where_a_pack_lowered_the_surface() {
+        use crate::mods::{testing::fixture, ModLimits, Runtime, WorldgenMods};
+        let runtime = Runtime::new().unwrap();
+        let packs = [("probe".to_string(), fixture("probe", "worldgen.wasm"))];
+        let lowered = |at: Vec3| (0.0..16.0).contains(&at.x) && (0.0..16.0).contains(&at.z);
+        // a seed whose engine has animals born in the lowered chunk column
+        let (seed, chunk) = (0..500)
+            .find_map(|seed| {
+                let plain = WorldGenerator::new(seed);
+                (0..8)
+                    .map(|y| IVec3::new(0, y, 0))
+                    .find(|&chunk| {
+                        plain
+                            .chunk_animals(chunk)
+                            .iter()
+                            .any(|m| lowered(m.position))
+                    })
+                    .map(|chunk| (seed, chunk))
+            })
+            .expect("a seed with animals at the origin");
+        let plain = WorldGenerator::new(seed);
+        let (mods, notices) = WorldgenMods::load(
+            &runtime,
+            &packs,
+            plain.terrain().clone(),
+            seed,
+            plain.underground().bottom(),
+            Vec::new(),
+            &ModLimits::default(),
+        );
+        assert!(notices.is_empty(), "{notices:?}");
+        assert_eq!(mods.surface_at(4, 12), Some(-100));
+        let modded = WorldGenerator::new(seed).with_mods(mods);
+
+        let born = modded.chunk_animals(chunk);
+        assert!(!born.iter().any(|m| lowered(m.position)), "{born:?}");
+        let first = plain.chunk_animals(chunk);
+        let animal = first.iter().find(|m| lowered(m.position)).unwrap();
+        let animal = animal.position.floor().as_ivec3();
+        assert!(!plain.wild_herds_at(animal.x, animal.z).is_empty());
+        assert!(modded.wild_herds_at(animal.x, animal.z).is_empty());
+        assert!(modded.wild_herds_at(4, 12).is_empty());
+        let beside = (
+            plain.wild_herds_at(40, 12).len(),
+            modded.wild_herds_at(40, 12).len(),
+        );
+        assert_eq!(beside.0, beside.1);
     }
 
     #[test]

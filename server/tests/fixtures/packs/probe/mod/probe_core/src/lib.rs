@@ -3,7 +3,8 @@
 //! the seal and the seals joined to it; a random tick turns a torch into `probe_block`; a timer
 //! counts every 20 ticks; `/locate probe` answers (123, 64, -45); `/probe spawn` makes a
 //! `probe_moth` appear where the caller stands, and its `think` sends each moth to the top of the
-//! nearest `probe_block`, counting its calls (`/probe thinks`). The hooks of the blocks and of
+//! nearest `probe_block`, counting its calls (`/probe thinks`); `/probe ground` tells the seed
+//! and the reserved boxes its `init` read. The hooks of the blocks and of
 //! the moth are registered only when the content has them, which a test may leave out.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
@@ -12,7 +13,8 @@ use rustcraft_modapi::prelude::*;
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
                      <dx1> <dy1> <dz1> <block>... | where | show | spawn | thinks | quiet | ticks | \
-                     timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n>";
+                     timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n> | \
+                     ground";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -48,6 +50,10 @@ pub struct Probe<const VERSION: u32> {
     /// so that a test measures the call alone.
     #[serde(skip)]
     quiet: bool,
+    /// The seed and the reserved boxes `init` read of the ground, `min` then `max` of each,
+    /// which `/probe ground` answers.
+    #[serde(skip)]
+    ground: (u64, Vec<[i32; 6]>),
 }
 
 impl<const VERSION: u32> Gameplay for Probe<VERSION> {
@@ -64,7 +70,14 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         }
         reg.every(20);
         reg.locate_place("probe");
-        Self::default()
+        let reserved = terrain::reserved()
+            .into_iter()
+            .map(|b| [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z])
+            .collect();
+        Self {
+            ground: (terrain::seed(), reserved),
+            ..Self::default()
+        }
     }
 
     fn use_block(&mut self, event: UseEvent) {
@@ -117,6 +130,13 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         if args[..] == ["version"] {
             return Ok(VERSION.to_string());
+        }
+        // The seed, the number of reserved boxes and their corners, as `init` read them
+        if args[..] == ["ground"] {
+            let (seed, boxes) = &self.ground;
+            let mut words = vec![seed.to_string(), boxes.len().to_string()];
+            words.extend(boxes.iter().flatten().map(i32::to_string));
+            return Ok(words.join(" "));
         }
         self.count += 1;
         match args[..] {
@@ -264,30 +284,64 @@ fn number<T: std::str::FromStr>(word: &str) -> Result<T, String> {
 /// The chunk whose cells the probe's worldgen changes, alone.
 pub const WORLDGEN_CHUNK: BlockPos = BlockPos { x: 4, y: 4, z: 4 };
 
+/// The height the probe's worldgen says the surface of the columns of `WELL` lies at.
+pub const WELL_SURFACE: i32 = -100;
+
+/// The columns whose surface the probe's worldgen says it lowered: `x` and `z` in `0..16`, from
+/// `y` -100 up, the second of its regions.
+pub const WELL: Region = Region {
+    min: BlockPos {
+        x: 0,
+        y: WELL_SURFACE,
+        z: 0,
+    },
+    max: BlockPos {
+        x: 15,
+        y: 79,
+        z: 15,
+    },
+};
+
 /// The probe's worldgen: in the chunk `WORLDGEN_CHUNK`, the cells where `x == z` hold
 /// `probe_block`, or `probe_seal` in its second build (`VERSION` 2), so that a test sees which
-/// one made a chunk.
+/// one made a chunk; the cells `(1..=n, 0, 0)` of the chunk hold it too, `n` the number of boxes
+/// `terrain::reserved` gave its `init`. It declares `WELL` too, whose chunks it leaves, and says
+/// their surface is at `WELL_SURFACE` (`surface`). A content without its block gets air.
 pub struct Diagonal<const VERSION: u32> {
     block: BlockId,
+    reserved: usize,
 }
 
 impl<const VERSION: u32> Worldgen for Diagonal<VERSION> {
     fn init() -> (Self, Vec<Region>) {
-        let block = block(if VERSION == 2 {
+        let name = if VERSION == 2 {
             "probe_seal"
         } else {
             "probe_block"
-        });
-        (Self { block }, vec![worldgen_region()])
+        };
+        let block = names::block(name).unwrap_or(AIR);
+        let reserved = terrain::reserved().len();
+        (Self { block, reserved }, vec![worldgen_region(), WELL])
     }
 
-    fn generate(&mut self, _chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+        let at = WORLDGEN_CHUNK;
+        if (chunk.x, chunk.y, chunk.z) != (at.x, at.y, at.z) {
+            return false;
+        }
         for x in 0..16 {
             for y in 0..16 {
                 cells[cell_index(x, y, x)] = self.block;
             }
         }
+        for x in 1..=self.reserved.min(15) {
+            cells[cell_index(x, 0, 0)] = self.block;
+        }
         true
+    }
+
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        ((0..16).contains(&x) && (0..16).contains(&z)).then_some(WELL_SURFACE)
     }
 }
 

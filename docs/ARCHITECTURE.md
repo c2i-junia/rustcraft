@@ -138,7 +138,7 @@ the server with wasmtime (`server/src/mods/`). A pack, a folder of `content/` be
 `rustcraft/` (`data/content/abyss/`), holds its `.ron` files, read after the base game's
 (`Content::load_packs`), and up to two components, built from its `mod/` by `just build-mods`
 and not committed: `gameplay.wasm` and `worldgen.wasm`. The contract is
-`crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.1.0`), the guest SDK `crates/modapi`. How
+`crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.2.0`), the guest SDK `crates/modapi`. How
 to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
 
 - **The runtime** (`runtime.rs`): one `wasmtime::Engine` per server (no async, epoch
@@ -178,7 +178,28 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   WASI has fixed random sources (from the seed) and stopped clocks, so that `std`'s `HashMap`,
   seeded from WASI, iterates alike in every instance.
   100 ms per chunk and 32 MiB per instance; a trap or an overrun disables the pack's worldgen,
-  told through a channel the server's thread reads.
+  told through a channel the server's thread reads. The worldgen mods are loaded with the
+  generator when the server starts (`simulation::load_generator`, from `init.rs`; the apps of
+  the tests, at the first join or input), before it answers a join; a gameplay mod's `init`
+  already reads the ground of the world's seed and settings (`Mods::start_with`,
+  `runtime::Terrain`), its lair included (`terrain::reserved`, `reserved_of`).
+- **Sky wells** (`shared/src/world/sky_wells.rs`): after its `init`, each worldgen's `surface`
+  is asked at the middle of every square of `SKY_WELL_STEP` (8) blocks over the x-z box of its
+  regions, at most 128 by 128 squares, under the 1000 ms of a load; a pack whose answers are not
+  all none gets a `SkyWell`, its surfaces by square (`KEEP` where the engine's stays). `Mods`
+  keeps them (`sky_wells`), and `AuthRegisterResponse` carries them to every player who joins
+  (a worldgen reloaded later sends none to the players connected). The client keeps them in
+  `WorldSkyWells`, and its light prior (`TerrainSurfaces`, `client/src/world/rendering/
+  lighting.rs`), which says where the chunks that are not loaded are ground, reads a column's
+  well before the noise, with no lower bound: a shaft whose upper chunks are far is lit by the
+  sky down to its bottom. The generator reads them too (`WorldgenMods::surface_at`): no engine
+  animal is born, nor comes back, in a column a pack lowered.
+- **The world floor** (`ChunkMap::floor`): the lowest height of the world, which the server
+  sets with its generator, and again after a reload of the worldgen mods: the engine's bottom,
+  or the lowest `min.y` of the packs' regions when it is lower. A player falls out of the world
+  50 blocks under it (`fall_limit`, read through `simulation::fell_out`), an item 64
+  (`void_y`), and the depth statistic counts down to it (`Player::count_tick`). The client
+  never reads it.
 - **Reload** (`reload.rs`): the content watcher (`server/src/content.rs`) also sees `.wasm`
   files, and `/reload` reads content and mods together. A changed `gameplay.wasm` is compiled and
   instantiated, its `init` checked, the old instance's `save-state` handed to the new one's
@@ -489,7 +510,8 @@ The game mode (`shared/src/players/game_mode.rs`), the health and the cause of a
 server's: they are saved with the player, sent in every `PlayerUpdate`, and the client takes
 them as they come, before it checks its prediction. The simulation reads the mode, which keeps
 a survival player from flying, but changes neither: the server hurts a player that landed
-(`fall_damage`, one point per block beyond 3) or fell below `FALL_LIMIT`, in survival only, and
+(`fall_damage`, one point per block beyond 3) or fell below `fall_limit` of the floor of its
+world (`ChunkMap::floor`), in survival only, and
 runs each player's metabolism every `REGENERATION_TICKS` (`metabolism_system`). Every hurt
 goes through `Player::hurt(amount, DamageSource)`, which ignores a hit within
 `INVULNERABILITY_TICKS` of the last one (the void and starvation pierce it) and turns the source

@@ -251,6 +251,7 @@ mod tests {
             biomes: vec![],
             mod_commands: vec![],
             weather: WeatherKind::Clear,
+            sky_wells: vec![],
         };
         let chat = FullChatMessage {
             content: String::new(),

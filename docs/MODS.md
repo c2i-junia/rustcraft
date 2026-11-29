@@ -246,7 +246,7 @@ process; positions are in blocks.
 | `players` | `all()`, `name(p)`, `position(p)`, `nearest(from, radius)`, `count_item(p, item)`, `take_item(p, item, count)`, `give_item(p, item, count)`, `tell(p, message)` | `position` is the centre of the body; its floor is the block the player is in. `take_item` returns how many it took. What `give_item` finds no room for falls at the player's feet. `tell` writes a chat line |
 | `mobs` | `spawn(kind, at)`, `remove(mob)`, `count(kind, around, radius)` | `spawn` puts the feet at `at`; none where the world is not loaded, or for a projectile or the boss |
 | `client` | `play_sound(name, at, volume)`, `show_title(player, title, subtitle)` | A sound is a file of the assets (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`), heard by the players within 48 blocks; a name is `[a-z0-9_/]`, and a client logs an unknown one once. A title shows a few seconds in the upper part of the screen; a text that is a key of the language files is translated, any other shown as it is |
-| `terrain` | `seed()`, `surface_height(x, z)`, `sea_level()`, `bottom()` | Pure functions of the seed. In a gameplay mod, the seed is the world's only once the server set it, after `init`: read it in the hooks |
+| `terrain` | `seed()`, `surface_height(x, z)`, `sea_level()`, `bottom()`, `reserved()` | Pure functions of the seed and the settings of the world, the same in a gameplay mod, from its `init` on, as in its worldgen. `reserved()` is the boxes of what the engine builds once in the world (the lair of the Ember Mother, in a world with dungeons: 36 blocks across its centre, from 36 under its ground to 18 over it), both corners included; a worldgen keeps away from them |
 | `log` | `info`, `warn`, `error` | Lines of the server's log, as `Mod <pack>: <message>`. A panic goes there too, with its place, before the call traps |
 | `state` | `to_bytes(value)`, `from_bytes(bytes)` | `postcard` over `serde`; see State |
 
@@ -260,7 +260,7 @@ finite (a NaN), do nothing. `drop-item`, like `spawn`, needs loaded ground. A so
 clamped to `0..=1`, a NaN to 0. A point of `walk-to` or `fly-to` farther than 128 blocks from
 its mob on an axis (`INTENT_REACH`) is brought back to 128 blocks; a `locate` answer out of the
 world is "No <place> was found". The contract
-itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.1.0`; a mod built for
+itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.2.0`; a mod built for
 another version fails to load (`built for another version of the mod API: rebuild it`).
 
 ## Worldgen
@@ -330,6 +330,16 @@ The rules:
   engine writes that block facing front; the other cells keep their direction and level. A
   number of no block is left as it was, and told once.
 - Packs run in the order of their names, each on what the one before left.
+- **Surface.** A worldgen that lowers the ground (a shaft, a crater) says so with `surface(x, z)`:
+  the height of the surface block of the column once its chunks are changed, `None` (the
+  default) where it is the engine's. The server asks it at load, at the middle of each square
+  of 8 by 8 columns over the x-z box of the regions (at most 128 by 128 squares, under the 1000
+  ms of `init`), and sends the result, the pack's *sky well*, to each player who joins: where
+  the chunks above are not loaded, the client lights the column from the sky down to that
+  surface instead of the seed's. No animal of the engine is born, nor comes back, in a column a
+  well lowered. A `surface` that traps or overruns fails the load, like `init`.
+- **Floor.** The lowest `min.y` of the regions is the world's floor, when it is under the
+  engine's bottom (-64): a player falls out of the world 50 blocks under it, an item 64.
 
 ## Mob kinds and `think`
 
@@ -472,6 +482,7 @@ impl Gameplay for ProbeV3 {
 | Average of a gameplay mod | 2 ms per tick over 200 ticks | a warning to the operators, at most one a minute |
 | `init`, `load`, `save` | 1000 ms each | the load or reload fails; a `save` that fails disables the mod |
 | `generate` | 100 ms per chunk | the pack's worldgen is disabled; the chunk stays as the engine made it |
+| The `surface` calls of a worldgen's sky well | 1000 ms in all, at load | the worldgen is not loaded |
 | Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance | the allocation fails, and the mod traps |
 | State | 1 MiB | refused |
 

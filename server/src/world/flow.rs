@@ -176,6 +176,54 @@ mod tests {
         assert!(flow.water.scheduled.is_empty(), "the flow settled");
     }
 
+    /// What a worldgen mod's waterfall is: a column of sources in the air, which a worldgen
+    /// writes without a flow scheduled. A block placed beside it wakes the whole column: the
+    /// cells around it take falling water, which spreads no further over water, and the flow
+    /// settles. The side of the column away from the block takes none, as no cell beside it
+    /// changes; only the water that lands on the block itself spills farther, under it.
+    #[test]
+    fn a_column_of_sources_in_the_air_wets_its_four_neighbours_and_no_more() {
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-16, 0, -16), IVec3::new(31, 79, 31));
+        world.fill_box(
+            IVec3::new(-16, 0, -16),
+            IVec3::new(31, 3, 31),
+            BlockId::Stone,
+        );
+        for y in 1..=70 {
+            world.set_block(ON_FLOOR + IVec3::Y * y, source());
+        }
+        world.take_changed_blocks();
+        let mut flow = LiquidFlow::default();
+        let placed = ON_FLOOR.with_y(40) + IVec3::X;
+        world.set_block(
+            placed,
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        run(&mut flow, &mut world, 400 * TICKS_PER_FLOW_STEP);
+
+        assert!(flow.water.scheduled.is_empty(), "the flow settled");
+        let wet = |pos: IVec3| water_level(&world, pos).is_some();
+        let around = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
+        for y in 12..=60 {
+            let at = ON_FLOOR.with_y(y);
+            assert!(wet(at), "y = {y}");
+            let near: Vec<bool> = around.iter().map(|&d| wet(at + d)).collect();
+            let expected = [at + IVec3::X != placed, false, true, true];
+            assert_eq!(near, expected, "y = {y}");
+            if y > placed.y + 1 {
+                for d in around {
+                    assert!(!wet(at + d * 2), "y = {y}, {d}");
+                }
+            }
+        }
+        let cells = (-16..32)
+            .flat_map(|x| (0..80).flat_map(move |y| (-16..32).map(move |z| IVec3::new(x, y, z))))
+            .filter(|&pos| wet(pos))
+            .count();
+        assert!(cells < 70 * 5 + 400, "{cells} cells of water");
+    }
+
     #[test]
     fn a_flow_drains_once_its_source_is_gone() {
         let mut world = floor();

@@ -26,6 +26,11 @@ use crate::world::{ChunkLoadEvent, ClientWorldMap, MaterialResource};
 #[derive(Resource, Clone)]
 pub struct WorldBiomes(pub Arc<TerrainNoises>);
 
+/// Where the worldgen mods of the server joined lowered the surface, as it sent them with its
+/// answer: the light of the sky reads them where the chunks above are not loaded.
+#[derive(Resource, Clone)]
+pub struct WorldSkyWells(pub Arc<[shared::world::SkyWell]>);
+
 /// The largest `BiomeBlend::radius` the player may choose: a square of 15 by 15 columns, as
 /// Minecraft's largest biome blend.
 pub const MAX_BIOME_BLEND: u32 = 7;

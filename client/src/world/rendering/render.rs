@@ -35,7 +35,7 @@ use crate::{
 use crate::world::{
     granted_render_distance, group_of, group_origin, BlockChanged, ChunkLoadEvent, ChunkRender,
     ClientWorldMap, GraphicsSettings, RenderDistance, ServerRenderDistanceLimit, WorldBiomes,
-    GROUP_WIDTH,
+    WorldSkyWells, GROUP_WIDTH,
 };
 
 use super::lighting::{chunks_lighting, LightVolume, TerrainPrior, TerrainSurfaces, MAX_LIGHT};
@@ -452,11 +452,12 @@ pub fn world_render_system(
     mut commands: Commands,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     (render_distance, server_limit): (Res<RenderDistance>, Option<Res<ServerRenderDistanceLimit>>),
-    (biomes, graphics, shown, approach): (
+    (biomes, graphics, shown, approach, wells): (
         Option<Res<WorldBiomes>>,
         Res<GraphicsSettings>,
         Res<ShownPortals>,
         Option<Res<Approach>>,
+        Option<Res<WorldSkyWells>>,
     ),
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
 ) {
@@ -521,12 +522,19 @@ pub fn world_render_system(
     if !groups.is_empty() {
         // Kept for the world, whose terrain they are
         let noises = biomes.map(|biomes| biomes.0.clone());
+        let wells = wells.map(|wells| wells.0.clone());
         let same_world = match (surfaces.as_ref(), noises.as_ref()) {
-            (Some(surfaces), Some(noises)) => Arc::ptr_eq(&surfaces.noises, noises),
+            (Some(surfaces), Some(noises)) => {
+                Arc::ptr_eq(&surfaces.noises, noises)
+                    && wells.as_ref().map_or(surfaces.wells.is_empty(), |wells| {
+                        Arc::ptr_eq(&surfaces.wells, wells)
+                    })
+            }
             (kept, noises) => kept.is_none() && noises.is_none(),
         };
         if !same_world {
-            *surfaces = noises.map(TerrainSurfaces::new);
+            let wells = wells.unwrap_or_else(|| Arc::from([]));
+            *surfaces = noises.map(|noises| TerrainSurfaces::new(noises, wells));
         }
         let alone = queued_meshes.meshes.is_empty() && groups.len() == 1;
         queued_meshes.meshes.extend(spawn_meshing_tasks(
