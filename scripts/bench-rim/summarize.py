@@ -1,0 +1,135 @@
+"""summarize.py DIR: the summary of the bench runs in DIR (bench.sh), into DIR/summary.json (each
+run, and the mean, min and max of each scenario and binary) and DIR/summary.md (the table).
+A run folder is named <scenario>_<label>_<round>."""
+
+import json
+import os
+import statistics
+import sys
+
+# (key, column title, digits)
+COLUMNS = [
+    ("completed", "got in", 2),
+    ("in_game_s", "in game (s)", 1),
+    ("frame_mean", "frame mean", 2),
+    ("frame_p50", "p50", 2),
+    ("frame_p95", "p95", 2),
+    ("frame_p99", "p99", 2),
+    ("fps", "FPS", 1),
+    ("main_mean", "main thread", 2),
+    ("gpu_frame", "GPU frame", 2),
+    ("server_ms_per_tick", "server ms/tick", 1),
+    ("server_tick_p95", "tick run p95", 1),
+    ("server_ticks_per_s", "ticks/s", 1),
+    ("mob_msgs_per_tick", "mob msgs/tick", 1),
+    ("mob_kib_per_tick", "mob KiB/tick", 1),
+    ("client_mobs", "mobs client", 0),
+    ("server_mobs", "mobs server", 0),
+    ("chunks", "chunks", 0),
+    ("disconnects", "disconnects", 0),
+    ("rss_mib", "RSS MiB", 0),
+    ("load1", "load", 1),
+]
+
+
+def run_row(path):
+    name = os.path.basename(path)
+    scenario, label, round_ = name.rsplit("_", 2)
+    row = {"run": name, "scenario": scenario, "label": label, "round": int(round_)}
+    with open(os.path.join(path, "load.txt")) as f:
+        load = f.read()
+    row["load"] = load.strip()
+    row["load1"] = float(load.split("load average:")[1].split(",")[0])
+    probe = os.path.join(path, "probe.jsonl")
+    lines = [json.loads(line) for line in open(probe)] if os.path.exists(probe) else []
+    summary = next((line for line in lines if line.get("summary")), None)
+    log = open(os.path.join(path, "log.txt"), errors="replace").read()
+    row["log_channel_exhausted"] = log.count("reliable channel memory usage was exhausted")
+    if summary is None:
+        row["completed"] = 0
+        return row
+    row["completed"] = int(summary["completed"])
+    row["in_game_s"] = summary.get("in_game_at")
+    row["join_started_s"] = next((l["join_started_at"] for l in lines if "join_started_at" in l), None)
+    if row["in_game_s"] is not None and row["join_started_s"] is not None:
+        row["in_game_s"] -= row["join_started_s"]
+    for key in ("client_mobs", "server_mobs", "connections", "disconnects", "rss_mib"):
+        row[key] = summary.get(key)
+    row["chunks"] = summary.get("chunks")
+    row["chunks_at_start"] = summary.get("chunks_at_start")
+    if not summary["completed"]:
+        return row
+    frame = summary["frame_ms"]
+    row.update(
+        frame_mean=frame["mean"], frame_p50=frame["p50"], frame_p95=frame["p95"],
+        frame_p99=frame["p99"], frames=frame["n"], fps=1000 / frame["mean"],
+        main_mean=summary["main_ms"]["mean"], main_p95=summary["main_ms"]["p95"],
+        gpu_frame=(summary.get("gpu_frame_ms") or {}).get("mean"),
+    )
+    server = summary.get("server")
+    if server:
+        row.update(
+            server_ms_per_tick=server["work_ms_per_tick"],
+            server_tick_mean=server["tick_run_ms"]["mean"],
+            server_tick_p95=server["tick_run_ms"]["p95"],
+            server_busy=server["busy_fraction"],
+            server_ticks_per_s=server["ticks_per_s"],
+            mob_msgs_per_tick=server["mob_messages_per_tick"],
+            mob_kib_per_tick=server["mob_bytes_per_tick"] / 1024,
+        )
+    return row
+
+
+def aggregate(rows):
+    groups = {}
+    for row in rows:
+        groups.setdefault((row["scenario"], row["label"]), []).append(row)
+    out = []
+    for (scenario, label), group in groups.items():
+        agg = {"scenario": scenario, "label": label, "runs": len(group)}
+        for key, _, _ in COLUMNS:
+            values = [r[key] for r in group if isinstance(r.get(key), (int, float))]
+            if values:
+                agg[key] = {"mean": statistics.mean(values), "min": min(values), "max": max(values), "n": len(values)}
+        out.append(agg)
+    return out
+
+
+def cell(stat, digits):
+    if stat is None:
+        return "—"
+    mean, lo, hi = stat["mean"], stat["min"], stat["max"]
+    if stat["n"] == 1 or round(lo, digits) == round(hi, digits):
+        return f"{mean:.{digits}f}"
+    return f"{mean:.{digits}f} ({lo:.{digits}f}–{hi:.{digits}f})"
+
+
+def main():
+    folder = sys.argv[1]
+    runs = sorted(
+        os.path.join(folder, d) for d in os.listdir(folder)
+        if os.path.isdir(os.path.join(folder, d)) and d.count("_") >= 2
+    )
+    rows = [run_row(r) for r in runs]
+    groups = aggregate(rows)
+    order = ["H64r", "M64r", "M48", "M32", "J64", "N64"]
+    groups.sort(key=lambda g: (order.index(g["scenario"]) if g["scenario"] in order else 99, g["label"]))
+    with open(os.path.join(folder, "summary.json"), "w") as f:
+        json.dump({"runs": rows, "aggregates": groups}, f, indent=1)
+    lines = [
+        "Mean of the runs (min–max). Times in ms; \"got in\" is the share of runs whose join got in"
+        " and measured; \"in game\" counts from the click on the world.",
+        "",
+        "| scenario | bin | runs | " + " | ".join(title for _, title, _ in COLUMNS) + " |",
+        "|---|---|---|" + "---|" * len(COLUMNS),
+    ]
+    for g in groups:
+        cells = [cell(g.get(key), digits) for key, _, digits in COLUMNS]
+        lines.append(f"| {g['scenario']} | {g['label']} | {g['runs']} | " + " | ".join(cells) + " |")
+    with open(os.path.join(folder, "summary.md"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

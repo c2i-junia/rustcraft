@@ -97,6 +97,18 @@ build-mods *args:
 mod-dev PACK:
     scripts/mod-dev.sh {{PACK}}
 
+# The client the rim bench plays (scripts/bench-rim/): release, without the default features,
+# with the abyss pack built, copied to OUT. The probe in it is off unless RUSTCRAFT_PERF is set.
+bench-build OUT:
+    scripts/build-mods.sh abyss
+    cargo build --release --no-default-features -p client
+    mkdir -p "$(dirname {{OUT}})" && cp target/release/client {{OUT}}
+
+# The rim bench: `just bench-rim [-n RUNS] [-s "M64r J64 N64"] NAME A=BIN B=BIN`, with
+# BENCH_DIR set (scripts/bench-rim/bench.sh).
+bench-rim *args:
+    scripts/bench-rim/bench.sh {{args}}
+
 # Fmt, clippy and the whole suite; returns at once when the tree already passed.
 # `just check --force` runs it anyway.
 check *args:

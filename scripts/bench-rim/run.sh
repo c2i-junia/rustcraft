@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# run.sh SCENARIO BIN OUT: one run of the rim bench. Plays BIN (a release client built with the
+# probe, `just bench-build`) headless on the real GPU in a fresh copy of a base game folder and
+# writes into OUT: probe.jsonl (client/src/perf_probe.rs), log.txt, gpu.csv (nvidia-smi each
+# second), load.txt (uptime and memory before the run) and the probe's screenshot.
+#
+# BENCH_DIR holds the base game folders: base/game (the owner's world "Abyss test", with its mobs)
+# and base_nomobs/game (the same with `mobs: {}` in its world.ron). The assets are this
+# worktree's data/ (build the abyss pack first: `just build-mods abyss`).
+#
+# Scenarios: all at 1280x720, shaders High, minimap on, vsync off (gamescope -r 1000, present
+# mode Immediate), camera pinned on the rim looking into the hole.
+#   M64r  owner's world, joined at RD 12, raised to 64 2 s in; measured 30 s after joining
+#   H64r  M64r at 2000x1045, the owner's window (the headline)
+#   M48   owner's world joined directly at RD 48
+#   M32   owner's world joined directly at RD 32
+#   J64   owner's world joined directly at RD 64: does the join get in, how fast, disconnects
+#   N64   the world without mobs at RD 64 (the control)
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+WT=$(cd "$here/../.." && pwd)
+scenario=$1; bin=$(realpath "$2"); out=$3
+: "${BENCH_DIR:?set BENCH_DIR to the folder holding base/game and base_nomobs/game}"
+
+base=base; rd=64; join_rd=; w=1280; h=720; settle=30; measure=20; deadline=; secs=150
+case $scenario in
+  M64r) join_rd=12 ;;
+  H64r) join_rd=12; w=2000; h=1045 ;;
+  M48) rd=48 ;;
+  M32) rd=32 ;;
+  J64) deadline=150; secs=170 ;;
+  N64) base=base_nomobs ;;
+  *) echo "unknown scenario $scenario" >&2; exit 2 ;;
+esac
+
+rm -rf "$out"; mkdir -p "$out"
+cp -a --reflink=auto "$BENCH_DIR/$base/game" "$out/game"
+cat > "$out/game/video.ron" <<V
+(render_distance: ${join_rd:-$rd}, clouds: Fancy, biome_blend: 2, smooth_lighting: true, brightness: 0.5, shadows: true, effects: true, shaders: High)
+V
+sed -i "s/minimap: Off/minimap: On/" "$out/game/interface.ron"
+{ uptime; free -g | grep -E 'Mem|Swap'; } > "$out/load.txt"
+
+nvidia-smi --query-gpu=timestamp,utilization.gpu,memory.used,clocks.gr --format=csv,noheader -lms 1000 > "$out/gpu.csv" &
+smi=$!
+cd "$WT"
+# The binary finds the assets through CARGO_MANIFEST_DIR when it is not run by cargo: without
+# it, it logs a missing font 60 times a second, which costs about 5 ms a frame.
+setsid gamescope --backend headless -W $w -H $h -w $w -h $h -r 1000 -- env -u WAYLAND_DISPLAY \
+  RUSTCRAFT_SILENT=1 CARGO_MANIFEST_DIR="$WT/client" \
+  RUSTCRAFT_PERF="$out/probe.jsonl" RUSTCRAFT_WINDOW=${w}x${h} RUSTCRAFT_PERF_LOOK=-135.7,13 \
+  RUSTCRAFT_PERF_RD=$rd RUSTCRAFT_PERF_SETTLE=$settle RUSTCRAFT_PERF_MEASURE=$measure \
+  ${deadline:+RUSTCRAFT_PERF_DEADLINE=$deadline} \
+  taskset -c 0-15 "$bin" --game-folder-path "$out/game" --assets-folder-path "$WT/data" \
+  > "$out/log.txt" 2>&1 &
+leader=$!
+# killed by group, as scripts/headless.sh does: a bare timeout leaves the game running
+( sleep "$secs"; kill -TERM -- "-$leader" 2>/dev/null; sleep 5; kill -KILL -- "-$leader" 2>/dev/null ) &
+reaper=$!
+wait $leader; status=$?
+kill $reaper 2>/dev/null; kill -KILL -- "-$leader" 2>/dev/null; kill $smi 2>/dev/null
+rm -rf "$out/game"
+echo "$scenario $(basename "$out"): exit $status"

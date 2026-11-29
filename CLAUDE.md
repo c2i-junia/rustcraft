@@ -71,6 +71,9 @@ built in `dev` (its Cranelift backend cannot emit wasm): `release` or `mod-dev` 
   (`client/src/ui/golden.rs`).
 - Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
   `server/src/world/bench.rs`. Run them in release with `--ignored`.
+  The rim bench (frame, server tick, mobs, join at RD 64 in the owner's world, headless on the
+  real GPU, A/B of binaries): `just bench-build PATH`, then `just bench-rim`; scenarios and setup
+  in `scripts/bench-rim/run.sh`, the probe in `client/src/perf_probe.rs` (`RUSTCRAFT_PERF`).
 - Assets are in `data/`, generators in `scripts/`, recipes in `Justfile`, and the architecture
   in `docs/ARCHITECTURE.md`. Never `find /`.
 
