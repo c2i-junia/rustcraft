@@ -654,7 +654,7 @@ pub fn establish_authenticated_connection_to_server(
                     warn!("{warning}");
                     commands.insert_resource(UnknownBiomesWarning(warning));
                 }
-                commands.insert_resource(ModCommands(message.mod_commands));
+                commands.insert_resource(ModCommands(message.mod_names));
                 // Joined in the middle of a storm: the storm is there at once
                 commands.insert_resource(ClientWeather::settled(message.weather));
                 // `timestamp_ms` is not used yet: the clock starts at the server's tick as it

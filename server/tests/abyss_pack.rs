@@ -211,14 +211,18 @@ fn fresh_abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
 }
 
 #[test]
-fn the_first_player_to_join_is_sent_the_sky_well() {
+fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     let (_tmp, paths, centre) = fresh_abyss();
     let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
-    let wells = client.wait_for("the answer to the join", |m| match m {
-        ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.sky_wells.clone()),
+    let (wells, names) = client.wait_for("the answer to the join", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => {
+            Some((answer.sky_wells.clone(), answer.mod_names.clone()))
+        }
         _ => None,
     });
     client.exit(server);
+    // the chat completes `/locate abyss`
+    assert_eq!(names.places, ["abyss"]);
     assert_eq!(wells.len(), 1);
     // 641 columns across, on the grid of 8
     assert!(

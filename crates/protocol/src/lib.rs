@@ -10,8 +10,8 @@ pub mod status;
 /// misreading each other. A new block or item needs no bump: a client takes the numbers of the
 /// blocks and the items of its server, and refuses a server whose blocks or items of the engine
 /// are named otherwise (`Content::engine_mismatch`). The hub announces it in its well-known
-/// document. 66: the answer to a join carries the sky wells of the worldgen mods.
-pub const PROTOCOL_ID: u64 = 66;
+/// document. 67: the mods of the server tell their places of `/locate` with their commands.
+pub const PROTOCOL_ID: u64 = 67;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

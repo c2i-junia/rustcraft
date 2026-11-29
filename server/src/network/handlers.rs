@@ -244,7 +244,7 @@ pub(super) fn auth_register_request(
         seed: seed.0,
         generation: generation.settings.clone(),
         biomes: generation.biomes.defs().to_vec(),
-        mod_commands: mods.command_names(),
+        mod_names: mods.names(),
         weather: weather.kind,
         sky_wells: mods.sky_wells(),
     };

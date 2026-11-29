@@ -513,7 +513,7 @@ fn the_players_are_told_the_commands_of_the_mods_when_a_pack_is_disabled() {
     }));
 
     let commands = client.wait_for("the commands of the mods", |m| match m {
-        ServerToClientMessage::ModCommands(names) => Some(names.clone()),
+        ServerToClientMessage::ModCommands(names) => Some(names.commands.clone()),
         _ => None,
     });
 

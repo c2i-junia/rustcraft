@@ -163,9 +163,9 @@ pub enum ServerToClientMessage {
         title: String,
         subtitle: String,
     },
-    /// The commands of the mods, to everyone when a reload or a disabled pack changed them
-    /// (`AuthRegisterResponse::mod_commands`).
-    ModCommands(Vec<String>),
+    /// The commands and the places of `/locate` of the mods, to everyone when a reload or a
+    /// disabled pack changed them (`AuthRegisterResponse::mod_names`).
+    ModCommands(crate::commands::ModNames),
 }
 
 /// What the bar of a boss shows.
@@ -249,7 +249,7 @@ mod tests {
             seed: 0,
             generation: Default::default(),
             biomes: vec![],
-            mod_commands: vec![],
+            mod_names: Default::default(),
             weather: WeatherKind::Clear,
             sky_wells: vec![],
         };
@@ -423,7 +423,7 @@ mod tests {
                 },
                 29,
             ),
-            (ServerToClientMessage::ModCommands(vec![]), 30),
+            (ServerToClientMessage::ModCommands(Default::default()), 30),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

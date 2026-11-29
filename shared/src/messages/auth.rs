@@ -55,8 +55,8 @@ pub struct AuthRegisterResponse {
     pub seed: u32,
     pub generation: WorldGenSettings,
     pub biomes: Vec<BiomeDef>,
-    /// The chat commands the mods of the server add, by name.
-    pub mod_commands: Vec<String>,
+    /// The chat commands and the places of `/locate` the mods of the server add.
+    pub mod_names: crate::commands::ModNames,
     /// The weather at the time of the answer, which the client takes at once.
     pub weather: WeatherKind,
     /// Where the worldgen mods of the server lowered the surface, which the light of the

@@ -28,6 +28,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
+use shared::commands::ModNames;
 use shared::messages::{PlayerId, ServerToClientMessage};
 use shared::players::blocks::UsedBlock;
 use shared::players::movement::is_terrain_loaded;
@@ -101,8 +102,8 @@ pub struct Mods {
     seed: u32,
     settings: WorldGenSettings,
     generator: Option<Arc<WorldGenerator>>,
-    /// The commands of the mods the players were last told of (`command_names`).
-    told_commands: Vec<String>,
+    /// The commands and places of the mods the players were last told of (`names`).
+    told_names: ModNames,
     /// The worldgen mods of the generator, once the server made it with some.
     worldgen: Option<Arc<WorldgenMods>>,
     /// Their sky wells, as they were loaded or last reloaded, sent to the players who join.
@@ -138,7 +139,7 @@ impl Mods {
             seed,
             settings: settings.clone(),
             generator: None,
-            told_commands: Vec::new(),
+            told_names: ModNames::default(),
             worldgen: None,
             sky_wells: Vec::new(),
         };
@@ -158,7 +159,7 @@ impl Mods {
                 )));
             }
         }
-        mods.told_commands = mods.command_names();
+        mods.told_names = mods.names();
         mods
     }
 
@@ -477,6 +478,23 @@ impl Mods {
         names
     }
 
+    /// The commands and the places of `/locate` of the mods that run, each in alphabetical
+    /// order, as the players are told them.
+    pub fn names(&self) -> ModNames {
+        let mut places: Vec<String> = self
+            .packs
+            .iter()
+            .filter(|pack| !pack.disabled)
+            .flat_map(|pack| pack.places.iter().cloned())
+            .collect();
+        places.sort();
+        places.dedup();
+        ModNames {
+            commands: self.command_names(),
+            places,
+        }
+    }
+
     /// Whether the mod of `pack` was disabled.
     pub fn is_disabled(&self, pack: &str) -> bool {
         self.packs
@@ -679,14 +697,14 @@ pub fn flush_system(
             }
         }
     }
-    let commands = mods.command_names();
-    if commands != mods.told_commands {
+    let names = mods.names();
+    if names != mods.told_names {
         send_to_players(
             &mut server,
             &lobby,
-            ServerToClientMessage::ModCommands(commands.clone()),
+            ServerToClientMessage::ModCommands(names.clone()),
         );
-        mods.told_commands = commands;
+        mods.told_names = names;
     }
     let told: Vec<PlayerId> = operators(&lobby, &permissions, config.is_solo).collect();
     for notice in mods.take_notices() {

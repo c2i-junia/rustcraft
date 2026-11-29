@@ -552,7 +552,8 @@ The reasons:
   init only`.
 
 `/locate <place>` of a mod answers `The nearest <place> is at <x> <y> <z>, <d> blocks away`, or
-`No <place> was found`. A command of a disabled or absent mod is answered as an unknown command
+`No <place> was found`. The chat suggests the commands and the places of the mods that run: the
+server tells them at the join, and again when a reload or a disabled pack changes them. A command of a disabled or absent mod is answered as an unknown command
 of the game. The Abyss's own lines: `The seal wants <n> more key(s)` and the title `The seal
 gives way`; the titles `The Drizzle` (`Torches do not last here`) and `The Glass` (`Something
 loves the light`), each shown once to each player; `/abyss` answers `mouth: <open|closed, k/n

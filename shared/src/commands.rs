@@ -4,13 +4,27 @@
 
 use std::ops::Range;
 
+use serde::{Deserialize, Serialize};
+
 use crate::world::{Biomes, ItemId, BASE_NAMESPACE};
+
+/// What the mods of the server add to the commands, as it tells the client: the chat suggests
+/// them, and accepts them.
+#[derive(Serialize, Deserialize, PartialEq, Eq, Debug, Clone, Default)]
+pub struct ModNames {
+    /// Their commands, by name; their arguments are not known, so any is accepted.
+    pub commands: Vec<String>,
+    /// Their places of `/locate`, such as `abyss`.
+    pub places: Vec<String>,
+}
 
 /// An argument of a command.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Arg {
     /// One of these words.
     Word(&'static [&'static str]),
+    /// One of these words, or a place of `/locate` the mods of the server add.
+    Place(&'static [&'static str]),
     /// The name of an item, such as `oak_log`.
     Item,
     /// A whole number above 0.
@@ -31,7 +45,7 @@ impl Arg {
     pub fn placeholder(&self) -> String {
         match self {
             Arg::Word([word]) => word.to_string(),
-            Arg::Word(words) => format!("<{}>", words.join("|")),
+            Arg::Word(words) | Arg::Place(words) => format!("<{}>", words.join("|")),
             Arg::Item => "<item>".into(),
             Arg::Count => "<count>".into(),
             Arg::Biome => "<biome>".into(),
@@ -41,9 +55,14 @@ impl Arg {
     }
 
     /// The values to suggest, lowercase: none for a count, a player or a reason.
-    fn values(&self) -> Vec<String> {
+    fn values(&self, mods: &ModNames) -> Vec<String> {
         match self {
             Arg::Word(words) => words.iter().map(|word| word.to_string()).collect(),
+            Arg::Place(words) => words
+                .iter()
+                .map(|word| word.to_string())
+                .chain(mods.places.iter().cloned())
+                .collect(),
             Arg::Item => ItemId::all().map(|item| item.name()).collect(),
             Arg::Count | Arg::Player | Arg::Reason => Vec::new(),
             Arg::Biome => Biomes::vanilla()
@@ -60,9 +79,12 @@ impl Arg {
     }
 
     /// Whether the server reads `word` as a value of the argument.
-    fn accepts(&self, word: &str) -> bool {
+    fn accepts(&self, word: &str, mods: &ModNames) -> bool {
         match self {
             Arg::Word(words) => words.contains(&word),
+            Arg::Place(words) => {
+                words.contains(&word) || mods.places.iter().any(|place| place == word)
+            }
             Arg::Item => ItemId::from_name(word).is_some(),
             Arg::Count => word.parse::<u32>().is_ok_and(|count| count > 0),
             // a biome of a mod is checked by the server
@@ -96,7 +118,7 @@ impl CommandSyntax {
     /// The answer of the server to a wrong `word` for `arg`.
     fn error(&self, arg: &Arg, word: &str) -> String {
         match arg {
-            Arg::Word(_) => format!("Usage: {}", self.usage()),
+            Arg::Word(_) | Arg::Place(_) => format!("Usage: {}", self.usage()),
             Arg::Item => format!("Unknown item: {word}"),
             Arg::Count => format!("Invalid count: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
@@ -140,7 +162,7 @@ pub const COMMANDS: &[CommandSyntax] = &[
         name: "locate",
         // but for a biome, it stops after its first word
         args: &[
-            Arg::Word(&[
+            Arg::Place(&[
                 "biome",
                 "village",
                 "ruin",
@@ -214,9 +236,10 @@ pub struct Completion {
 }
 
 /// What to suggest for `line`, the text of the chat before the caret, or `None` when it is not a
-/// command. `mod_commands` are the commands the mods of the server add: their arguments are not
-/// known, so any is accepted.
-pub fn complete(line: &str, mod_commands: &[String]) -> Option<Completion> {
+/// command. `mods` is what the mods of the server add: commands, whose arguments are not known,
+/// so any is accepted, and places of `/locate`.
+pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
+    let mod_commands = &mods.commands[..];
     let typed = line.strip_prefix('/')?;
     let word_start = typed
         .char_indices()
@@ -270,7 +293,7 @@ pub fn complete(line: &str, mod_commands: &[String]) -> Option<Completion> {
         return Some(completion);
     }
     for (arg, typed) in command.args.iter().zip(typed_args) {
-        if !arg.accepts(typed) {
+        if !arg.accepts(typed, mods) {
             completion.error = Some(command.error(arg, typed));
             return Some(completion);
         }
@@ -288,8 +311,8 @@ pub fn complete(line: &str, mod_commands: &[String]) -> Option<Completion> {
     };
     completion.current = Some(index + 1);
     completion.more = index + 1 < command.args.len();
-    completion.suggestions = suggest(word, arg.values().into_iter().map(|v| (v, String::new())));
-    if completion.suggestions.is_empty() && !word.is_empty() && !arg.accepts(word) {
+    completion.suggestions = suggest(word, arg.values(mods).into_iter().map(|v| (v, String::new())));
+    if completion.suggestions.is_empty() && !word.is_empty() && !arg.accepts(word, mods) {
         completion.error = Some(command.error(arg, word));
     }
     Some(completion)
@@ -340,14 +363,14 @@ mod tests {
 
     #[test]
     fn only_a_line_starting_with_a_slash_is_completed() {
-        assert_eq!(complete("hello", &[]), None);
-        assert_eq!(complete(" /time", &[]), None);
-        assert!(complete("/", &[]).is_some());
+        assert_eq!(complete("hello", &ModNames::default()), None);
+        assert_eq!(complete(" /time", &ModNames::default()), None);
+        assert!(complete("/", &ModNames::default()).is_some());
     }
 
     #[test]
     fn a_slash_alone_suggests_every_command_with_its_arguments() {
-        let completion = complete("/", &[]).unwrap();
+        let completion = complete("/", &ModNames::default()).unwrap();
         assert_eq!(completion.word_start, 1);
         assert_eq!(
             texts(&completion),
@@ -391,15 +414,15 @@ mod tests {
 
     #[test]
     fn the_difficulty_is_completed() {
-        let completion = complete("/difficulty p", &[]).unwrap();
+        let completion = complete("/difficulty p", &ModNames::default()).unwrap();
         assert_eq!(texts(&completion), ["peaceful"]);
-        let completion = complete("/diff", &[]).unwrap();
+        let completion = complete("/diff", &ModNames::default()).unwrap();
         assert_eq!(texts(&completion), ["difficulty"]);
     }
 
     #[test]
     fn a_biome_is_completed_from_those_of_the_base_game_and_any_is_accepted() {
-        let completion = complete("/locate biome jun", &[]).unwrap();
+        let completion = complete("/locate biome jun", &ModNames::default()).unwrap();
         assert_eq!(texts(&completion), ["jungle", "jungle_edge"]);
         assert_eq!(
             completion.usage,
@@ -407,9 +430,9 @@ mod tests {
         );
         assert_eq!(completion.current, Some(2));
         // the biome of a mod of the server, which only the server knows
-        let completion = complete("/locate biome mymod:mangrove", &[]).unwrap();
+        let completion = complete("/locate biome mymod:mangrove", &ModNames::default()).unwrap();
         assert_eq!(completion.error, None);
-        let completion = complete("/locate jungle", &[]).unwrap();
+        let completion = complete("/locate jungle", &ModNames::default()).unwrap();
         assert_eq!(
             completion.error.as_deref(),
             Some("Usage: /locate <biome|village|ruin|crypt|sanctuary|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>")
@@ -418,11 +441,11 @@ mod tests {
 
     #[test]
     fn the_name_of_a_command_is_completed_from_its_start() {
-        let completion = complete("/ti", &[]).unwrap();
+        let completion = complete("/ti", &ModNames::default()).unwrap();
         assert_eq!(texts(&completion), ["time"]);
         assert_eq!(completion.suggestions[0].matched, 0..2);
         // typed in full, it is not suggested again, and its usage shows
-        let completion = complete("/time", &[]).unwrap();
+        let completion = complete("/time", &ModNames::default()).unwrap();
         assert!(completion.suggestions.is_empty());
         assert_eq!(completion.usage, ["/time", "set", "<day|night>"]);
         assert_eq!(completion.current, Some(0));
@@ -431,16 +454,19 @@ mod tests {
 
     #[test]
     fn an_unknown_command_is_told_as_it_is_typed() {
-        let completion = complete("/fly", &[]).unwrap();
+        let completion = complete("/fly", &ModNames::default()).unwrap();
         assert!(completion.suggestions.is_empty());
         assert_eq!(completion.error.as_deref(), Some("Unknown command: /fly"));
-        let completion = complete("/fly high", &[]).unwrap();
+        let completion = complete("/fly high", &ModNames::default()).unwrap();
         assert_eq!(completion.error.as_deref(), Some("Unknown command: /fly"));
     }
 
     #[test]
     fn the_commands_of_the_mods_are_suggested_and_take_any_argument() {
-        let mods = ["tower".to_string()];
+        let mods = ModNames {
+            commands: vec!["tower".to_string()],
+            ..ModNames::default()
+        };
         assert!(texts(&complete("/", &mods).unwrap()).contains(&"tower"));
         assert_eq!(texts(&complete("/to", &mods).unwrap()), ["tower"]);
         let completion = complete("/tower", &mods).unwrap();
@@ -452,14 +478,26 @@ mod tests {
     }
 
     #[test]
+    fn the_places_of_the_mods_are_suggested_and_accepted_by_locate() {
+        let mods = ModNames {
+            places: vec!["abyss".to_string()],
+            ..ModNames::default()
+        };
+        assert_eq!(texts(&complete("/locate aby", &mods).unwrap()), ["abyss"]);
+        assert_eq!(complete("/locate abyss", &mods).unwrap().error, None);
+        let unknown = complete("/locate abyss", &ModNames::default()).unwrap();
+        assert!(unknown.error.is_some());
+    }
+
+    #[test]
     fn the_arguments_are_suggested_in_turn() {
-        let completion = complete("/time ", &[]).unwrap();
+        let completion = complete("/time ", &ModNames::default()).unwrap();
         assert_eq!(completion.word_start, 6);
         assert_eq!(texts(&completion), ["set"]);
         assert_eq!(completion.current, Some(1));
         assert!(completion.more);
 
-        let completion = complete("/time set n", &[]).unwrap();
+        let completion = complete("/time set n", &ModNames::default()).unwrap();
         assert_eq!(completion.word_start, 10);
         assert_eq!(texts(&completion), ["night"]);
         assert_eq!(completion.current, Some(2));
@@ -480,7 +518,7 @@ mod tests {
                 .map(str::to_owned)
                 .collect()
         };
-        let completion = complete("/give LOG", &[]).unwrap();
+        let completion = complete("/give LOG", &ModNames::default()).unwrap();
         assert_eq!(
             of_base(&completion),
             [
@@ -492,7 +530,7 @@ mod tests {
             ]
         );
         assert_eq!(completion.suggestions[0].matched, 7..10);
-        let completion = complete("/give s", &[]).unwrap();
+        let completion = complete("/give s", &ModNames::default()).unwrap();
         assert_eq!(
             of_base(&completion)[..6],
             [
@@ -506,7 +544,7 @@ mod tests {
         );
         // `stone` is a value, the stone tools start with it, and `cobblestone` contains it
         assert_eq!(
-            of_base(&complete("/give stone", &[]).unwrap()),
+            of_base(&complete("/give stone", &ModNames::default()).unwrap()),
             [
                 "stone",
                 "stone_axe",
@@ -536,28 +574,28 @@ mod tests {
                 "polished_stone"
             ]
         );
-        assert_eq!(complete("/give", &[]).unwrap().suggestions, []);
+        assert_eq!(complete("/give", &ModNames::default()).unwrap().suggestions, []);
         // the items of the engine, and those of the packs, however many the packs declare
         let of_packs = crate::content::content().item_names.len() - base.item_names.len();
         assert_eq!(
-            complete("/give ", &[]).unwrap().suggestions.len(),
+            complete("/give ", &ModNames::default()).unwrap().suggestions.len(),
             ItemId::ENGINE.len() + of_packs
         );
     }
 
     #[test]
     fn a_count_is_not_suggested_but_its_place_is_shown() {
-        let completion = complete("/give dirt ", &[]).unwrap();
+        let completion = complete("/give dirt ", &ModNames::default()).unwrap();
         assert!(completion.suggestions.is_empty());
         assert_eq!(completion.usage, ["/give", "<item>", "<count>"]);
         assert_eq!(completion.current, Some(2));
         assert_eq!(completion.error, None);
-        assert_eq!(complete("/give dirt 64", &[]).unwrap().error, None);
+        assert_eq!(complete("/give dirt 64", &ModNames::default()).unwrap().error, None);
     }
 
     #[test]
     fn a_wrong_argument_is_told_with_the_answer_of_the_server() {
-        let error = |line| complete(line, &[]).unwrap().error;
+        let error = |line| complete(line, &ModNames::default()).unwrap().error;
         assert_eq!(
             error("/give emerald 3").as_deref(),
             Some("Unknown item: emerald")
@@ -576,43 +614,43 @@ mod tests {
 
     #[test]
     fn the_weathers_suggested_are_those_the_server_knows() {
-        let completion = complete("/weather ", &[]).unwrap();
+        let completion = complete("/weather ", &ModNames::default()).unwrap();
         let names: Vec<&str> = crate::world::WeatherKind::ALL
             .iter()
             .map(|kind| kind.name())
             .collect();
         assert_eq!(texts(&completion), names);
         assert_eq!(
-            complete("/weather snow", &[]).unwrap().error.as_deref(),
+            complete("/weather snow", &ModNames::default()).unwrap().error.as_deref(),
             Some("Usage: /weather <clear|rain|thunder>")
         );
     }
 
     #[test]
     fn a_reason_takes_every_word_left_and_may_be_left_out() {
-        let completion = complete("/kick ", &[]).unwrap();
+        let completion = complete("/kick ", &ModNames::default()).unwrap();
         assert_eq!(completion.usage, ["/kick", "<player>", "[reason]"]);
         assert_eq!(completion.current, Some(1));
         assert!(completion.suggestions.is_empty());
         assert!(completion.more);
-        let completion = complete("/ban steve griefed my house", &[]).unwrap();
+        let completion = complete("/ban steve griefed my house", &ModNames::default()).unwrap();
         assert_eq!(completion.error, None);
         assert_eq!(completion.current, Some(2));
         assert!(!completion.more);
-        assert_eq!(complete("/pardon steve", &[]).unwrap().error, None);
+        assert_eq!(complete("/pardon steve", &ModNames::default()).unwrap().error, None);
         assert_eq!(
-            complete("/pardon steve now", &[]).unwrap().error.as_deref(),
+            complete("/pardon steve now", &ModNames::default()).unwrap().error.as_deref(),
             Some("Usage: /pardon <player>")
         );
     }
 
     #[test]
     fn the_whitelist_actions_are_completed() {
-        let completion = complete("/whitelist r", &[]).unwrap();
+        let completion = complete("/whitelist r", &ModNames::default()).unwrap();
         assert_eq!(texts(&completion), ["remove"]);
         assert!(completion.more);
-        let completion = complete("/whitelist add ", &[]).unwrap();
+        let completion = complete("/whitelist add ", &ModNames::default()).unwrap();
         assert_eq!(completion.current, Some(2));
-        assert_eq!(complete("/whitelist add alex", &[]).unwrap().error, None);
+        assert_eq!(complete("/whitelist add alex", &ModNames::default()).unwrap().error, None);
     }
 }
