@@ -15,7 +15,10 @@ use shared::world::{
     world_position_to_chunk_position, Chunk, ChunkMap, ChunkReach, MobId, Portals, ServerMob,
     TwinArea,
 };
-use shared::{game_message_to_payload, CHUNK_SIZE, STC_CHUNK_DATA_CHANNEL, UNLOAD_MARGIN};
+use shared::{
+    game_message_to_payload, CHUNK_SIZE, MOB_VIEW_DISTANCE, MOB_VIEW_MARGIN,
+    STC_CHUNK_DATA_CHANNEL, UNLOAD_MARGIN,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -67,7 +70,6 @@ pub fn broadcast_world_state(
         let render_distance = world_map.render_distances.get(player.id);
         let reach = ChunkReach::of_player(player, render_distance, chunks.portals());
         for message in mob_messages(
-            player.position,
             &reach,
             &world_map.mobs,
             &changed_mobs,
@@ -153,27 +155,21 @@ fn encode_world_updates(
     }
 }
 
-/// What the client of a player at `player_position` must be told of the mobs, given the mobs
-/// it holds, `sent`, which this updates: a mob that came within reach is sent, one within
-/// reach is sent again when it changed this tick (`changed`), and the client forgets one that
-/// left its reach or the world. Within reach is within the render distance of `reach`, or in
-/// the chunks around the twin of a portal it sees (`ChunkReach::kept`): a mob there is seen
-/// through the portal, and one that walks through it stays known.
+/// What the client of a player of reach `reach` must be told of the mobs, given the mobs it
+/// holds, `sent`, which this updates: a mob that came within view (`MobView`) is sent, one
+/// within view is sent again when it changed this tick (`changed`), one that left the view is
+/// taken back (`MobOutOfView`), and one gone from the world is removed (`MobRemoved`).
 fn mob_messages(
-    player_position: Vec3,
     reach: &ChunkReach,
     mobs: &HashMap<MobId, ServerMob>,
     changed: &HashSet<MobId>,
     sent: &mut HashSet<MobId>,
 ) -> Vec<ServerToClientMessage> {
-    let distance = (reach.distance * CHUNK_SIZE) as f32;
-    let keeps = reach.kept(0);
+    let view = MobView::of(reach);
     let mut messages = Vec::new();
     for (id, mob) in mobs {
-        let chunk = world_position_to_chunk_position(mob.position);
-        let within = mob.position.distance(player_position) < distance
-            || (keeps.contains(chunk) && !reach.within(chunk, 0));
         let known = sent.contains(id);
+        let within = view.holds(mob.position, if known { MOB_VIEW_MARGIN } else { 0 });
         if within && (!known || changed.contains(id)) {
             sent.insert(*id);
             messages.push(ServerToClientMessage::MobUpdate(MobUpdateEvent {
@@ -182,7 +178,7 @@ fn mob_messages(
             }));
         } else if !within && known {
             sent.remove(id);
-            messages.push(ServerToClientMessage::MobRemoved(*id));
+            messages.push(ServerToClientMessage::MobOutOfView(*id));
         }
     }
     sent.retain(|id| {
@@ -193,6 +189,57 @@ fn mob_messages(
         exists
     });
     messages
+}
+
+/// Where the client of a reach is told of the mobs, whatever its render distance: within
+/// `MOB_VIEW_DISTANCE` chunks of its player (the render distance when smaller), and around the
+/// twins of the portals it sees, as far, or their own radius when smaller.
+///
+/// Around the player it is a cylinder: the distance along x and z from the centre of the
+/// player's chunk, and above and below as far as the client's chunks reach, a mob over chunks
+/// the client lacks being drawn over nothing. A distance in three dimensions would take the
+/// mobs of a deep shaft (the Abyss) below the player away first, though its chunks are sent,
+/// and every animal stands within a few chunks of the ground anyway. Taken from the chunk, not
+/// the player, it only changes when the reach does.
+struct MobView {
+    center: Vec2,
+    radius: f32,
+    /// The player's chunk along y, and how far above and below it the view reaches.
+    level: i32,
+    vertical: i32,
+    twins: Vec<TwinArea>,
+}
+
+impl MobView {
+    fn of(reach: &ChunkReach) -> Self {
+        let chunks = reach.distance.min(MOB_VIEW_DISTANCE);
+        let center = (reach.center * CHUNK_SIZE).as_vec3() + Vec3::splat(CHUNK_SIZE as f32 / 2.0);
+        Self {
+            center: center.xz(),
+            radius: chunks as f32,
+            level: reach.center.y,
+            vertical: vertical_render_distance(reach.distance),
+            // At most `MOB_VIEW_DISTANCE` around each: a twin approached gets the player's
+            // render distance (`ChunkReach::areas`), which its mobs must not follow
+            twins: reach
+                .areas()
+                .into_iter()
+                .map(|area| TwinArea {
+                    radius: area.radius.min(MOB_VIEW_DISTANCE),
+                    ..area
+                })
+                .collect(),
+        }
+    }
+
+    /// Whether a mob at `position` is within the view grown by `margin` chunks.
+    fn holds(&self, position: Vec3, margin: i32) -> bool {
+        let chunk = world_position_to_chunk_position(position);
+        let horizontal = (position.xz() - self.center).length() / CHUNK_SIZE as f32;
+        (horizontal < self.radius + margin as f32
+            && (chunk.y - self.level).abs() <= self.vertical + margin)
+            || self.twins.iter().any(|area| area.contains(chunk, margin))
+    }
 }
 
 /// What the client of a player of reach `reach` must be sent: the chunks it must forget, then
@@ -417,7 +464,7 @@ mod tests {
     use bevy_renet::renet::ClientId;
     use shared::world::{
         chunk_distance, BlockData, BlockDirection, BlockId, FaceDirection, Portal, PortalColor,
-        PORTAL_VIEW_RADIUS,
+        PORTAL_APPROACH_RADIUS, PORTAL_VIEW_RADIUS,
     };
 
     fn stone() -> BlockData {
@@ -933,47 +980,135 @@ mod tests {
         assert!(updates.iter().all(|u| u.mobs.is_empty()));
     }
 
-    /// The ids of the mobs `messages` send, and of those they remove.
-    fn sent_and_removed(messages: &[ServerToClientMessage]) -> (Vec<MobId>, Vec<MobId>) {
-        let (mut sent, mut removed) = (Vec::new(), Vec::new());
+    /// The ids of the mobs `messages` send, of those they take out of view, and of those they
+    /// remove from the world.
+    fn told(messages: &[ServerToClientMessage]) -> (Vec<MobId>, Vec<MobId>, Vec<MobId>) {
+        let (mut sent, mut out, mut removed) = (Vec::new(), Vec::new(), Vec::new());
         for message in messages {
             match message {
                 ServerToClientMessage::MobUpdate(update) => sent.push(update.id),
+                ServerToClientMessage::MobOutOfView(id) => out.push(*id),
                 ServerToClientMessage::MobRemoved(id) => removed.push(*id),
                 other => panic!("not about a mob: {other:?}"),
             }
         }
         sent.sort();
+        out.sort();
         removed.sort();
-        (sent, removed)
+        (sent, out, removed)
+    }
+
+    /// A sheep `chunks` chunks along x from the centre of the chunk at the origin, and `below`
+    /// chunks below it.
+    fn sheep(chunks: f32, below: i32) -> ServerMob {
+        let half = CHUNK_SIZE as f32 / 2.0;
+        let at = Vec3::new(half + chunks * CHUNK_SIZE as f32, half, half)
+            - Vec3::Y * (below * CHUNK_SIZE) as f32;
+        ServerMob::new(shared::world::MobKind::Sheep, at)
+    }
+
+    /// What a client of a player in the chunk at the origin, of render distance `distance`, is
+    /// told of `mobs`, `changed` this tick, given the mobs it holds, `sent`.
+    fn mobs_told(
+        distance: i32,
+        portals: &Portals,
+        mobs: &HashMap<MobId, ServerMob>,
+        changed: &[MobId],
+        sent: &mut HashSet<MobId>,
+    ) -> (Vec<MobId>, Vec<MobId>, Vec<MobId>) {
+        let changed = changed.iter().copied().collect();
+        let reach = ChunkReach::new(IVec3::ZERO, distance, portals);
+        told(&mob_messages(&reach, mobs, &changed, sent))
     }
 
     #[test]
-    fn a_mob_is_sent_when_it_comes_within_reach_or_changes_and_removed_when_it_leaves() {
-        let sheep = |x: f32| {
-            shared::world::ServerMob::new(shared::world::MobKind::Sheep, Vec3::new(x, 0.0, 0.0))
-        };
-        let reach = (RENDER_DISTANCE * CHUNK_SIZE) as f32;
-        let mut mobs = HashMap::from([(1, sheep(5.0)), (2, sheep(reach + 5.0))]);
+    fn a_mob_is_sent_when_it_comes_within_view_or_changes_and_taken_back_when_it_leaves() {
+        let edge = RENDER_DISTANCE as f32;
+        let mut mobs = HashMap::from([(1, sheep(0.3, 0)), (2, sheep(edge + 0.3, 0))]);
         let mut sent = HashSet::new();
-        let messages = |mobs: &HashMap<MobId, ServerMob>, changed: &[MobId], sent: &mut _| {
-            let changed = changed.iter().copied().collect();
-            let reach = ChunkReach::new(IVec3::ZERO, RENDER_DISTANCE, &Portals::default());
-            sent_and_removed(&mob_messages(Vec3::ZERO, &reach, mobs, &changed, sent))
+        let portals = Portals::default();
+        let mut told = |mobs: &_, changed: &[MobId], sent: &mut _| {
+            mobs_told(RENDER_DISTANCE, &portals, mobs, changed, sent)
         };
 
         // the near one is sent, once, then again only when it changes
-        assert_eq!(messages(&mobs, &[1, 2], &mut sent), (vec![1], vec![]));
-        assert_eq!(messages(&mobs, &[], &mut sent), (vec![], vec![]));
-        assert_eq!(messages(&mobs, &[1], &mut sent), (vec![1], vec![]));
-        // the far one comes within reach, the near one leaves it
-        mobs.insert(1, sheep(reach + 1.0));
-        mobs.insert(2, sheep(1.0));
-        assert_eq!(messages(&mobs, &[1, 2], &mut sent), (vec![2], vec![1]));
-        // a mob gone from the world is removed too
+        assert_eq!(told(&mobs, &[1, 2], &mut sent), (vec![1], vec![], vec![]));
+        assert_eq!(told(&mobs, &[], &mut sent), (vec![], vec![], vec![]));
+        assert_eq!(told(&mobs, &[1], &mut sent), (vec![1], vec![], vec![]));
+        // the far one comes within view, the near one leaves it
+        mobs.insert(1, sheep(edge + MOB_VIEW_MARGIN as f32 + 0.1, 0));
+        mobs.insert(2, sheep(0.1, 0));
+        assert_eq!(told(&mobs, &[1, 2], &mut sent), (vec![2], vec![1], vec![]));
+        // a mob gone from the world is removed
         mobs.remove(&2);
-        assert_eq!(messages(&mobs, &[], &mut sent), (vec![], vec![2]));
+        assert_eq!(told(&mobs, &[], &mut sent), (vec![], vec![], vec![2]));
         assert!(sent.is_empty());
+    }
+
+    #[test]
+    fn mobs_are_sent_within_the_mob_view_distance_whatever_a_larger_render_distance() {
+        let view = MOB_VIEW_DISTANCE as f32;
+        let mobs = HashMap::from([
+            (1, sheep(view - 0.5, 0)),
+            (2, sheep(view + 0.5, 0)),
+            (3, sheep(20.0, 0)),
+        ]);
+        let told = |distance| {
+            let mut sent = HashSet::new();
+            mobs_told(distance, &Portals::default(), &mobs, &[], &mut sent).0
+        };
+        assert_eq!(told(32), [1]);
+        assert_eq!(told(64), [1]);
+        // a smaller render distance is the view: no mob is drawn over chunks the client lacks
+        let near = HashMap::from([(1, sheep(5.5, 0)), (2, sheep(6.5, 0))]);
+        let mut sent = HashSet::new();
+        assert_eq!(
+            mobs_told(6, &Portals::default(), &near, &[], &mut sent).0,
+            [1]
+        );
+    }
+
+    #[test]
+    fn the_mob_view_reaches_as_deep_as_the_chunks_of_the_client() {
+        let view = MOB_VIEW_DISTANCE as f32;
+        let vertical = vertical_render_distance(32);
+        // Near the edge and deep down: farther than the view in three dimensions, still sent
+        let mobs = HashMap::from([
+            (1, sheep(view - 1.0, vertical)),
+            (2, sheep(0.0, vertical + 1)),
+        ]);
+        let mut sent = HashSet::new();
+        assert_eq!(
+            mobs_told(32, &Portals::default(), &mobs, &[], &mut sent).0,
+            [1]
+        );
+    }
+
+    #[test]
+    fn a_mob_on_the_border_of_the_view_is_taken_back_only_beyond_the_margin() {
+        let view = MOB_VIEW_DISTANCE as f32;
+        let margin = MOB_VIEW_MARGIN as f32;
+        let mut mobs = HashMap::from([(1, sheep(view - 0.1, 0))]);
+        let mut sent = HashSet::new();
+        let portals = Portals::default();
+        let mut walk = |chunks: f32, sent: &mut _| {
+            mobs.insert(1, sheep(chunks, 0));
+            mobs_told(32, &portals, &mobs, &[1], sent)
+        };
+        assert_eq!(walk(view - 0.1, &mut sent), (vec![1], vec![], vec![]));
+        // Out of the view but within the margin: still held, still told
+        assert_eq!(walk(view + 0.1, &mut sent), (vec![1], vec![], vec![]));
+        assert_eq!(
+            walk(view + margin - 0.1, &mut sent),
+            (vec![1], vec![], vec![])
+        );
+        assert_eq!(
+            walk(view + margin + 0.1, &mut sent),
+            (vec![], vec![1], vec![])
+        );
+        // Back within the margin, it is not sent again until it is within the view
+        assert_eq!(walk(view + 0.1, &mut sent), (vec![], vec![], vec![]));
+        assert_eq!(walk(view - 0.1, &mut sent), (vec![1], vec![], vec![]));
     }
 
     #[test]
@@ -986,20 +1121,42 @@ mod tests {
             shared::world::ServerMob::new(shared::world::MobKind::Sheep, by_twin),
         )]);
         let mut sent = HashSet::new();
-        let messages = |chunks: &ChunkMap, sent: &mut _| {
-            let reach = ChunkReach::new(IVec3::ZERO, RENDER_DISTANCE, chunks.portals());
-            sent_and_removed(&mob_messages(
-                Vec3::ZERO,
-                &reach,
-                &mobs,
-                &HashSet::new(),
-                sent,
-            ))
+        let told = |chunks: &ChunkMap, sent: &mut _| {
+            mobs_told(RENDER_DISTANCE, chunks.portals(), &mobs, &[], sent)
         };
-        assert_eq!(messages(&chunks, &mut sent), (vec![1], vec![]));
-        assert_eq!(messages(&chunks, &mut sent), (vec![], vec![]));
+        assert_eq!(told(&chunks, &mut sent), (vec![1], vec![], vec![]));
+        assert_eq!(told(&chunks, &mut sent), (vec![], vec![], vec![]));
         chunks.portals_mut().remove(1, PortalColor::Orange);
-        assert_eq!(messages(&chunks, &mut sent), (vec![], vec![1]));
+        assert_eq!(told(&chunks, &mut sent), (vec![], vec![1], vec![]));
+    }
+
+    #[test]
+    fn the_mobs_by_a_twin_are_sent_within_its_view_radius_at_a_large_render_distance() {
+        // A portal beyond the approach: its twin, 40 chunks off, shows its view radius
+        let mut chunks = ChunkMap::default();
+        open_pair(&mut chunks, PORTAL_APPROACH_RADIUS + 1);
+        let twin = FAR_TWIN.x as f32;
+        let radius = PORTAL_VIEW_RADIUS as f32;
+        let mobs = HashMap::from([
+            (1, sheep(twin + radius - 0.5, 0)),
+            (2, sheep(twin + radius + 2.0, 0)),
+        ]);
+        let mut sent = HashSet::new();
+        assert_eq!(
+            mobs_told(32, chunks.portals(), &mobs, &[], &mut sent).0,
+            [1]
+        );
+        // Approached, a twin's area is the player's render distance, but its mobs stay within
+        // the mob view distance of it
+        let reach = ChunkReach::new(IVec3::ZERO, 64, chunks.portals()).approaching(8);
+        assert!(reach
+            .areas()
+            .iter()
+            .any(|area| area.radius > PORTAL_VIEW_RADIUS));
+        assert!(MobView::of(&reach)
+            .twins
+            .iter()
+            .all(|area| area.radius <= MOB_VIEW_DISTANCE));
     }
 
     fn xs<'a>(chunks: impl IntoIterator<Item = &'a IVec3>) -> Vec<i32> {

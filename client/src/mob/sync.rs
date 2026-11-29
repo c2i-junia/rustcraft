@@ -1,7 +1,7 @@
 //! The server's updates of the mobs, turned into entities that move smoothly between them and
 //! play the clip of what they do.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -26,12 +26,13 @@ const JUMP_DISTANCE: f32 = 4.0;
 /// How long a mob takes to go from one clip to the next.
 const CLIP_TRANSITION: Duration = Duration::from_millis(250);
 
-/// The mobs the server told of and not drawn yet, and those it took back. They are kept here
-/// from the loading screen on, when no mob is drawn yet.
+/// The mobs the server told of and not drawn yet, and those it took back: gone from the world
+/// (true), or only out of view (false). They are kept here from the loading screen on, when no
+/// mob is drawn yet.
 #[derive(Resource, Default)]
 pub struct ClientMobs {
     updated: HashMap<MobId, ServerMob>,
-    removed: HashSet<MobId>,
+    removed: HashMap<MobId, bool>,
 }
 
 impl ClientMobs {
@@ -40,9 +41,17 @@ impl ClientMobs {
         self.updated.insert(id, mob);
     }
 
+    /// The mob `id` is gone from the world: it ends with its effects, a float's reel or a
+    /// potion's burst.
     pub fn remove(&mut self, id: MobId) {
         self.updated.remove(&id);
-        self.removed.insert(id);
+        self.removed.insert(id, true);
+    }
+
+    /// The mob `id` left the view of the client: it is forgotten, with no effect.
+    pub fn out_of_view(&mut self, id: MobId) {
+        self.updated.remove(&id);
+        self.removed.insert(id, false);
     }
 }
 
@@ -200,10 +209,10 @@ pub fn apply_mob_updates(
     mut bursts: MessageWriter<super::potions::PotionBurst>,
 ) {
     use crate::audio::{PlaySound, Sound};
-    for id in std::mem::take(&mut client_mobs.removed) {
+    for (id, gone) in std::mem::take(&mut client_mobs.removed) {
         if let Some(entity) = entities.0.remove(&id) {
             // A float drawn in winds the reel
-            if let Ok((mob, transform)) = mobs.get(entity) {
+            if let Some((mob, transform)) = mobs.get(entity).ok().filter(|_| gone) {
                 if mob.kind == MobKind::Bobber {
                     sounds.write(PlaySound::at(Sound::FishingReel, transform.translation));
                 }
@@ -502,6 +511,71 @@ pub fn forget_mobs(mut client_mobs: ResMut<ClientMobs>, mut entities: ResMut<Mob
 mod tests {
     use super::*;
     use std::f32::consts::{FRAC_PI_2, PI};
+
+    /// An app that applies the mob updates, holding a thrown potion and a float drawn, of ids
+    /// 1 and 2.
+    fn app_with_a_potion_and_a_float() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_resource::<ClientMobs>()
+            .init_resource::<MobEntities>()
+            .add_message::<MobHurt>()
+            .add_message::<crate::audio::PlaySound>()
+            .add_message::<super::super::fishing::BobberBite>()
+            .add_message::<super::super::potions::PotionBurst>()
+            .add_systems(Update, apply_mob_updates);
+        for (id, kind) in [(1, MobKind::ThrownPotion), (2, MobKind::Bobber)] {
+            let server = ServerMob::new(kind, Vec3::X * id as f32);
+            let entity = app
+                .world_mut()
+                .spawn((Mob::of(id, &server), Transform::default()))
+                .id();
+            app.world_mut()
+                .resource_mut::<MobEntities>()
+                .0
+                .insert(id, entity);
+        }
+        app
+    }
+
+    /// The sounds and the potion bursts of the last update of `app`.
+    fn effects(app: &mut App) -> (usize, usize) {
+        let world = app.world_mut();
+        let sounds = world
+            .resource_mut::<Messages<crate::audio::PlaySound>>()
+            .drain()
+            .count();
+        let bursts = world
+            .resource_mut::<Messages<super::super::potions::PotionBurst>>()
+            .drain()
+            .count();
+        (sounds, bursts)
+    }
+
+    #[test]
+    fn a_mob_out_of_view_is_forgotten_without_the_effects_of_one_that_ends() {
+        let mut app = app_with_a_potion_and_a_float();
+        {
+            let mut mobs = app.world_mut().resource_mut::<ClientMobs>();
+            mobs.out_of_view(1);
+            mobs.out_of_view(2);
+        }
+        app.update();
+        assert_eq!(effects(&mut app), (0, 0));
+        assert!(app.world().resource::<MobEntities>().0.is_empty());
+        assert_eq!(app.world_mut().query::<&Mob>().iter(app.world()).count(), 0);
+
+        // Gone from the world, the potion shatters and bursts, the float winds the reel
+        let mut app = app_with_a_potion_and_a_float();
+        {
+            let mut mobs = app.world_mut().resource_mut::<ClientMobs>();
+            mobs.remove(1);
+            mobs.remove(2);
+        }
+        app.update();
+        assert_eq!(effects(&mut app), (2, 1));
+        assert!(app.world().resource::<MobEntities>().0.is_empty());
+    }
 
     #[test]
     fn an_update_that_raises_the_damage_of_a_mob_is_a_hurt() {

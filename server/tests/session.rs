@@ -2627,7 +2627,9 @@ fn tp_takes_the_player_there_and_its_client_is_told() {
     // the flat world is as high there: the player stands at once
     client.send(chat_message("/tp ~20 ~ ~-30"));
     client.wait_for("the answer to /tp", |m| match m {
-        ServerToClientMessage::ChatMessage(message) if message.content.starts_with("Teleported to") => {
+        ServerToClientMessage::ChatMessage(message)
+            if message.content.starts_with("Teleported to") =>
+        {
             Some(())
         }
         _ => None,
@@ -3143,7 +3145,7 @@ fn known_mobs(client: &TestClient) -> HashMap<MobId, ServerMob> {
             ServerToClientMessage::MobUpdate(update) => {
                 mobs.insert(update.id, update.mob.clone());
             }
-            ServerToClientMessage::MobRemoved(id) => {
+            ServerToClientMessage::MobRemoved(id) | ServerToClientMessage::MobOutOfView(id) => {
                 mobs.remove(id);
             }
             _ => {}

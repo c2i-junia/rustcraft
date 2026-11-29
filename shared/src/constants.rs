@@ -33,6 +33,15 @@ pub const SPAWN_CHUNK_RADIUS: i32 = MIN_RENDER_DISTANCE as i32;
 /// `UNLOAD_MARGIN` chunks from its player, so that walking to and fro across a chunk border
 /// neither unloads nor sends anything.
 pub const UNLOAD_MARGIN: i32 = 1;
+/// How far from its player, in chunks along x and z, a client is told of the mobs: the smaller
+/// of this and its render distance, whatever the render distance, so that a large one costs
+/// chunks but not thousands of animals. Above and below, as far as its chunks reach
+/// (`world::vertical_render_distance`). A fixed distance for now, which a setting may choose
+/// later.
+pub const MOB_VIEW_DISTANCE: i32 = 12;
+/// A mob a client was told of is forgotten only once it is this many chunks beyond the mob view
+/// distance, so that one on the border is not sent and taken back over and over.
+pub const MOB_VIEW_MARGIN: i32 = 1;
 pub const MAX_INVENTORY_SLOTS: u32 = 4 * 9;
 /// The first slots of the inventory, the ones the hotbar shows.
 pub const HOTBAR_SLOTS: u32 = 9;

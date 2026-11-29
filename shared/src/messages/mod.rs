@@ -80,7 +80,7 @@ pub enum ServerToClientMessage {
     DroppedItems(DroppedItemsUpdate),
     /// The server's clock jumped to this tick (`/time set`).
     TimeSet(u64),
-    /// This mob is gone for this client: out of its reach, or removed.
+    /// This mob is gone from the world: dead, picked up, landed (a projectile), removed.
     MobRemoved(MobId),
     /// The weather changed to this one, by itself or by `/weather`.
     WeatherSet(WeatherKind),
@@ -166,6 +166,9 @@ pub enum ServerToClientMessage {
     /// The commands and the places of `/locate` of the mods, to everyone when a reload or a
     /// disabled pack changed them (`AuthRegisterResponse::mod_names`).
     ModCommands(crate::commands::ModNames),
+    /// This mob left the view of the client (`MOB_VIEW_DISTANCE`), and is still in the world:
+    /// the client forgets it without the effects of a mob that ends.
+    MobOutOfView(MobId),
 }
 
 /// What the bar of a boss shows.
@@ -424,6 +427,7 @@ mod tests {
                 29,
             ),
             (ServerToClientMessage::ModCommands(Default::default()), 30),
+            (ServerToClientMessage::MobOutOfView(0), 31),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

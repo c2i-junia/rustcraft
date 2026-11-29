@@ -408,8 +408,8 @@ portal it rests on collide with it once it no longer rises, and it goes up out o
 Each counts the portals it went through (`DroppedItem::passes`, `ServerMob::passes`, sent with
 it): a client that sees the count change puts the entity where it is told at once, instead of
 easing it across the gap. Items are sent by the chunks a client has, those around the twins
-included, and mobs by distance or in those chunks: what walks or falls to a far twin stays
-known to a client that sees it there.
+included, and mobs within their view or in those chunks (`MobView`): what walks or falls to a far
+twin stays known to a client that sees it there.
 
 The contents of a chest live in the `ChunkMap`, at its position (`shared/src/world/container.rs`):
 the server holds those of every chest, a client only those of the chest its player has open,
@@ -660,10 +660,17 @@ has come. A request to join brings the next tick forward to the turn it arrives 
    and within at most `MAX_VERTICAL_RENDER_DISTANCE` (8) of it along y, as the ground lies
    within a few chunks of height (`within_render_distance`): nearest first
    (`render_distance_offsets`) and at most 1024 per tick, not counting the chunks of one kind
-   of cell, in messages of 32 chunks encoded in parallel. A mob is sent (`MobUpdate`) when it
-   comes within the render distance of a player, or into the chunks around the twin of a
-   portal it sees, or changes, and `MobRemoved` when it leaves them or the world (`sent_mobs`
-   holds what each client was sent).
+   of cell, in messages of 32 chunks encoded in parallel. The mobs are sent within a view of
+   their own (`MobView`), whatever the render distance: within `MOB_VIEW_DISTANCE` (12) chunks
+   of the centre of the player's chunk along x and z, or the render distance when smaller, and
+   above and below as far as the client's chunks reach, so that the deep shaft of a pack keeps
+   its mobs below the player; and in the chunks around the twin of a portal it sees, at most
+   as far from the twin. A large render distance thus costs chunks, not the thousands of
+   animals they hold. A mob is sent (`MobUpdate`) when it comes within the view, and again
+   when it changes; `MobOutOfView` takes it back once it is `MOB_VIEW_MARGIN` (1) chunk beyond
+   the view, so that one on the border is not sent over and over, and `MobRemoved` when it
+   leaves the world, which a client alone ends with its effects, a float's reel or a potion's
+   burst (`sent_mobs` holds what each client was sent).
    The player chooses it, from 1 to `MAX_CHUNK_RENDER_DISTANCE_RADIUS` (64), in the Video
    tab of the settings or with the O and P keys (`RenderDistance`, saved in `video.ron`): the
    authentication request carries it and `SetRenderDistance` changes it. The answer to the

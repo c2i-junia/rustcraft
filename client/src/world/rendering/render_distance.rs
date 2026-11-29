@@ -17,7 +17,8 @@ use std::fs;
 
 /// The render distance the player asks for, in chunks, from `MIN_RENDER_DISTANCE` to
 /// `MAX_CHUNK_RENDER_DISTANCE_RADIUS`: the server sends the chunks within it, up to its own
-/// maximum. It also bounds how far away the mobs are drawn. Saved in `video.ron`.
+/// maximum. The mobs are drawn within the smaller of it and `MOB_VIEW_DISTANCE`, which the
+/// server keeps. Saved in `video.ron`.
 #[derive(Resource, Reflect, Clone, Copy, Debug, PartialEq)]
 pub struct RenderDistance {
     pub distance: u32,

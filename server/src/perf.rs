@@ -33,7 +33,7 @@ pub struct ServerPerf {
     pub clients: usize,
     /// Renet's estimate of the bytes sent a second, summed over the clients.
     pub bytes_sent_per_second: f64,
-    /// `MobUpdate` and `MobRemoved` messages sent, and their bytes.
+    /// `MobUpdate`, `MobRemoved` and `MobOutOfView` messages sent, and their bytes.
     pub mob_messages: u64,
     pub mob_bytes: u64,
 }
@@ -74,7 +74,9 @@ pub(crate) fn is_mob_message(message: &ServerToClientMessage) -> bool {
     enabled()
         && matches!(
             message,
-            ServerToClientMessage::MobUpdate(_) | ServerToClientMessage::MobRemoved(_)
+            ServerToClientMessage::MobUpdate(_)
+                | ServerToClientMessage::MobRemoved(_)
+                | ServerToClientMessage::MobOutOfView(_)
         )
 }
 
