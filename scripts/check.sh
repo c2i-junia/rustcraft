@@ -54,22 +54,28 @@ if [ -z "$force" ] && [ -f "$memo" ] && [ "$(cat "$memo")" = "$tree" ]; then
 fi
 
 cargo fmt --all -- --check
-# The SDK and the mods of the packs, which the root workspace leaves out: built for wasm only.
+# The SDK and the mods of the packs, which the root workspace leaves out: built for wasm only,
+# each in the target of its pack, as `build-mods.sh` does: the packs' crates of the same name and
+# path in their workspaces (`common`) have the same hash, and one would link against the other's.
 scripts/build-mods.sh
 for manifest in crates/modapi/Cargo.toml data/content/*/mod/Cargo.toml \
     server/tests/fixtures/packs/*/mod/Cargo.toml; do
     [ -f "$manifest" ] || continue
     echo "check: fmt and clippy of $manifest"
-    CARGO_TARGET_DIR=target/mods cargo fmt --manifest-path "$manifest" --all -- --check
-    CARGO_TARGET_DIR=target/mods cargo clippy --manifest-path "$manifest" \
+    case "$manifest" in
+        crates/modapi/*) target=target/mods/modapi ;;
+        *) target="target/mods/$(basename "$(dirname "$(dirname "$manifest")")")" ;;
+    esac
+    CARGO_TARGET_DIR="$target" cargo fmt --manifest-path "$manifest" --all -- --check
+    CARGO_TARGET_DIR="$target" cargo clippy --manifest-path "$manifest" \
         --target wasm32-wasip2 --release -- -D warnings
 done
 # The shaft of the shaft pack, a plain library of its mods, tested natively (never in `dev`, which the
 # guests cannot build in)
-CARGO_TARGET_DIR=target/mods cargo test --manifest-path server/tests/fixtures/packs/shaft/mod/Cargo.toml \
+CARGO_TARGET_DIR=target/mods/shaft cargo test --manifest-path server/tests/fixtures/packs/shaft/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
 # The shape of the Abyss, the plain library of its mods, tested natively in the same way
-CARGO_TARGET_DIR=target/mods cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
+CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
 cargo clippy --workspace --all-targets -- -D warnings
 run_tests just test
