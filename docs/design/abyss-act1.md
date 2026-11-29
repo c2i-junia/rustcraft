@@ -43,7 +43,8 @@ All heights are absolute. Distances `r` are from the centre column of the site, 
 ### Site
 
 200 candidates drawn from the seed, 800 to 1100 blocks from the origin (Ombilic's placement). A
-candidate nearer than 264 blocks (232 + 32) to a box of `terrain::reserved()` is passed over.
+candidate nearer than 264 blocks (232 + 32) to a box of `terrain::reserved()`, measured in x
+and z to the nearest point of the box, is passed over.
 Its wetness is how many of the points of a 9 by 9 grid, 54 blocks apart, within 216 blocks of
 it, have their surface under the sea level (in this engine all open water lies at the sea
 level, so this counts rivers, lakes and seas). The first candidate with none wet is the site,
@@ -73,7 +74,8 @@ azimuth.
 
 **Waterfalls.** Four, between the ramps (22.5 degrees + 90 k). Each is still water: a groove of
 sources across each tread, a column of sources down each riser, then a column from the lip down
-to the lake or to a basin on the first ledge under it.
+to the lake or to a basin on the first ledge under it (two of the four always meet a ledge).
+In the Rim the water too only faces the ground: none stands over land lower than a tier.
 
 ### The Hanging Woods, -256 <= y < 0
 
@@ -83,10 +85,10 @@ to the lake or to a basin on the first ledge under it.
 | waver | `12 * min(1, -y / 24) * (0.6 sin(3a + p0 + y / 97) + 0.4 sin(7a + p1 - y / 53))` |
 | wall skin | 4 blocks of rootstone (`abyss_rootstone`) over what the engine made, air excepted |
 | guaranteed void | every cell with r < 90 is air, from y -1 to y -251 |
-| ledges | 6 levels, tops at y -24, -64, -104, -144, -184, -224; 3 per level, 120 degrees apart, each level turned 40 degrees from the one above; reach 40 to 60 from the wall, half-width 24 to 32, 8 thick at the wall and 3 at the tip, flat on top |
+| ledges | 6 levels, tops at y -24, -64, -104, -144, -184, -224; 3 per level, 120 degrees apart, each level turned 40 degrees from the one above; reach 40 to 60 from the wall, its tip between r 90 and r 106 (out of the void, under the bridge), half-width 24 to 32, 8 thick at the wall and 3 at the tip, flat on top |
 | root bridges | one per level between two neighbouring ledges, 3 wide, along radius 108, sagging at most 6, walkable |
-| galleries | one behind each ledge of the four lower levels (12): 5 by 5, floor level with the ledge, winding out to r 280 to 320, ending in a round chamber of radius 9; all under y -72 |
-| hanging forest | under ledges and bridges: foliage up to 6 thick, lianas 20 to 40 long, hanging roots 1 to 3, amber (light 12) in the undersides and the chambers |
+| galleries | one behind each ledge of the four lower levels (12): 5 by 5, floor level with the ledge, winding out to r 280 or more, ending in a round chamber of radius 9 whose centre stays within 309 blocks of the site along x and along z; all under y -72 |
+| hanging forest | under ledges and bridges: foliage up to 6 thick, lianas 20 to 40 long, none where it would not leave two cells of air over what is under it, hanging roots 1 to 3, amber (light 12) in the undersides and the chambers |
 | bottom | rootstone at y -256, a lake of water sources from y -255 to y -252 across the shaft |
 
 Under y -64 the engine's world is whole bedrock: the galleries, which stay under y -72, meet no
@@ -94,7 +96,8 @@ cave and no liquid.
 
 ### Regions
 
-Two boxes, declared at `init`: the shaft, `x ± 232, y -256..=255, z ± 232`, and the galleries,
+Two boxes, declared at `init`: the shaft, `x ± 236, y -256..=255, z ± 236` (the mouth's 232 and
+the 4 blocks of its liquid margin), and the galleries,
 `x ± 320, y -256..=-72, z ± 320`. No cell outside them is changed (a test scans for it).
 
 ### Blocks
@@ -122,7 +125,9 @@ is exactly a surface per column, so that is what a pack gives: a new export of t
 world, `surface(x, z) -> option<s32>`, the height of the surface block of the column once the
 pack changed it. At load the server samples it every 8 blocks over the footprint of the pack's
 regions (81 by 81 cells for the Abyss, 13 kB) into a `SkyWell`, sent once in the answer to a
-join. The client's `TerrainSurfaces` reads the wells before the noise.
+join. The client's `TerrainSurfaces` reads the wells before the noise. The server loads its
+worldgen mods before it answers the first join (today it does at the first input), and keeps
+the wells beside its mods.
 
 Considered:
 
@@ -144,8 +149,9 @@ herd returns, in a column a pack lowered.
 A generated chunk schedules no flow (`server/src/world/flow.rs`): a lake a pack cuts open
 stands still until a block beside it changes, then pours. The pack therefore leaves no liquid
 within `LIQUID_MARGIN` = 4 blocks of its air: in the Rim, the cells of that ring that the engine
-filled with water or lava become limestone (`Cell::Dam`); under y 0 the wall skin, 4 thick,
-replaces them. No engine change.
+filled with water or lava become limestone (`Cell::Dam`), as do those within 4 blocks under the
+lip; under y 0 the wall skin, 4 thick, replaces them. The margin is for the engine's liquids:
+the pack's own waterfalls stand in it. No engine change.
 
 ### Waterfalls (pack only, one engine test)
 
@@ -160,7 +166,9 @@ look we can have now) and a single source at the top (nothing falls until a play
 
 `rustcraft:modapi@0.2.0`: `terrain::reserved() -> list<region>` (the lair of the Ember Mother,
 when the world has one) and the `worldgen` export `surface`, which the SDK defaults to none. A
-component built for 0.1.0 is told to rebuild, as today.
+component built for 0.1.0 is told to rebuild, as today. A gameplay mod reads the same ground as
+its worldgen from its `init`: the server gives it the world's seed, settings and lair before
+the generator exists, where today `init` reads the ground of seed 0.
 
 ## The old pack
 
