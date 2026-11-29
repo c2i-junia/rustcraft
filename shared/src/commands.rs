@@ -357,7 +357,10 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     };
     completion.current = Some(index + 1);
     completion.more = index + 1 < command.args.len();
-    completion.suggestions = suggest(word, arg.values(mods).into_iter().map(|v| (v, String::new())));
+    completion.suggestions = suggest(
+        word,
+        arg.values(mods).into_iter().map(|v| (v, String::new())),
+    );
     if completion.suggestions.is_empty() && !word.is_empty() && !arg.accepts(word, mods) {
         completion.error = Some(command.error(arg, word));
     }
@@ -640,11 +643,17 @@ mod tests {
                 "polished_stone"
             ]
         );
-        assert_eq!(complete("/give", &ModNames::default()).unwrap().suggestions, []);
+        assert_eq!(
+            complete("/give", &ModNames::default()).unwrap().suggestions,
+            []
+        );
         // the items of the engine, and those of the packs, however many the packs declare
         let of_packs = crate::content::content().item_names.len() - base.item_names.len();
         assert_eq!(
-            complete("/give ", &ModNames::default()).unwrap().suggestions.len(),
+            complete("/give ", &ModNames::default())
+                .unwrap()
+                .suggestions
+                .len(),
             ItemId::ENGINE.len() + of_packs
         );
     }
@@ -656,7 +665,12 @@ mod tests {
         assert_eq!(completion.usage, ["/give", "<item>", "<count>"]);
         assert_eq!(completion.current, Some(2));
         assert_eq!(completion.error, None);
-        assert_eq!(complete("/give dirt 64", &ModNames::default()).unwrap().error, None);
+        assert_eq!(
+            complete("/give dirt 64", &ModNames::default())
+                .unwrap()
+                .error,
+            None
+        );
     }
 
     #[test]
@@ -687,7 +701,10 @@ mod tests {
             .collect();
         assert_eq!(texts(&completion), names);
         assert_eq!(
-            complete("/weather snow", &ModNames::default()).unwrap().error.as_deref(),
+            complete("/weather snow", &ModNames::default())
+                .unwrap()
+                .error
+                .as_deref(),
             Some("Usage: /weather <clear|rain|thunder>")
         );
     }
@@ -703,9 +720,17 @@ mod tests {
         assert_eq!(completion.error, None);
         assert_eq!(completion.current, Some(2));
         assert!(!completion.more);
-        assert_eq!(complete("/pardon steve", &ModNames::default()).unwrap().error, None);
         assert_eq!(
-            complete("/pardon steve now", &ModNames::default()).unwrap().error.as_deref(),
+            complete("/pardon steve", &ModNames::default())
+                .unwrap()
+                .error,
+            None
+        );
+        assert_eq!(
+            complete("/pardon steve now", &ModNames::default())
+                .unwrap()
+                .error
+                .as_deref(),
             Some("Usage: /pardon <player>")
         );
     }
@@ -717,6 +742,11 @@ mod tests {
         assert!(completion.more);
         let completion = complete("/whitelist add ", &ModNames::default()).unwrap();
         assert_eq!(completion.current, Some(2));
-        assert_eq!(complete("/whitelist add alex", &ModNames::default()).unwrap().error, None);
+        assert_eq!(
+            complete("/whitelist add alex", &ModNames::default())
+                .unwrap()
+                .error,
+            None
+        );
     }
 }

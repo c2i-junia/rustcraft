@@ -221,7 +221,11 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             let coordinate = |word: &str| {
                 Coordinate::parse(word).ok_or_else(|| format!("Invalid coordinate: {word}"))
             };
-            Ok(Command::Teleport([coordinate(x)?, coordinate(y)?, coordinate(z)?]))
+            Ok(Command::Teleport([
+                coordinate(x)?,
+                coordinate(y)?,
+                coordinate(z)?,
+            ]))
         }
         ["tp", ..] => Err(TP_USAGE.to_string()),
         ["reload"] => Ok(Command::Reload),
@@ -322,7 +326,11 @@ pub fn run_command(
         }
         Command::Teleport([x, y, z]) => {
             let feet = player.position - Vec3::Y * PLAYER_HEIGHT / 2.0;
-            let to = Vec3::new(x.from(feet.x, true), y.from(feet.y, false), z.from(feet.z, true));
+            let to = Vec3::new(
+                x.from(feet.x, true),
+                y.from(feet.y, false),
+                z.from(feet.z, true),
+            );
             let extent = crate::mods::WORLD_EXTENT as f32;
             if to.abs().max_element() > extent {
                 return format!("Too far: the world ends {extent} blocks from the origin");
@@ -496,7 +504,10 @@ mod tests {
         player.fall_distance = 40.0;
         let answer = run(parse_command("tp 100 -200 ~-1").unwrap(), &mut player);
         assert_eq!(answer, "Teleported to 100.5 -200.0 3.0");
-        assert_eq!(player.position, Vec3::new(100.5, -200.0 + PLAYER_HEIGHT / 2.0, 3.0));
+        assert_eq!(
+            player.position,
+            Vec3::new(100.5, -200.0 + PLAYER_HEIGHT / 2.0, 3.0)
+        );
         assert_eq!(player.velocity, Vec3::ZERO);
         assert_eq!(player.fall_distance, 0.0);
 
