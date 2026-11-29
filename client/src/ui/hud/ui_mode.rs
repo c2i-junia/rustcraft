@@ -2,7 +2,6 @@
 
 use bevy::{
     input_focus::InputFocus,
-    log::debug,
     prelude::{Component, Query, Res, ResMut, Resource, Visibility, With},
     text::EditableText,
 };
@@ -31,7 +30,6 @@ pub fn set_ui_mode(
     editable: Query<(), With<EditableText>>,
 ) {
     if focus.get().is_some_and(|entity| editable.contains(entity)) {
-        debug!("Typing...");
         *ui_mode = UIMode::Typing;
         return;
     }
