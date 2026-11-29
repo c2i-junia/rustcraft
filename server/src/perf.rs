@@ -1,0 +1,140 @@
+//! The server's side of the client's perf probe (`client/src/perf_probe.rs`), on only when
+//! `RUSTCRAFT_PERF` is set: the time of each run of the server's loop and the ticks it ran, the
+//! mobs held, and the mob messages sent. The probe of the client the server runs in drains them
+//! with `take` once a second. Off, nothing is added to the app and the counters are never touched.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Instant;
+
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
+use bevy::prelude::*;
+use bevy_renet::RenetServer;
+use shared::messages::ServerToClientMessage;
+
+use crate::world::data::ServerWorldMap;
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static MOB_MESSAGES: AtomicU64 = AtomicU64::new(0);
+static MOB_BYTES: AtomicU64 = AtomicU64::new(0);
+static STATS: Mutex<ServerPerf> = Mutex::new(ServerPerf::new());
+
+/// Beyond this many loop runs not taken (no probe drains them), the oldest are dropped.
+const MAX_RUNS: usize = 10_000;
+
+/// What the server measured since the last `take`.
+#[derive(Debug, Default, Clone)]
+pub struct ServerPerf {
+    /// Each run of the loop: its time (ms) and the ticks (`FixedUpdate` runs) it ran.
+    pub runs: Vec<(f64, u32)>,
+    /// The mobs the server holds, all simulated, at the last run.
+    pub mobs: usize,
+    pub clients: usize,
+    /// Renet's estimate of the bytes sent a second, summed over the clients.
+    pub bytes_sent_per_second: f64,
+    /// `MobUpdate` and `MobRemoved` messages sent, and their bytes.
+    pub mob_messages: u64,
+    pub mob_bytes: u64,
+}
+
+impl ServerPerf {
+    const fn new() -> Self {
+        Self {
+            runs: Vec::new(),
+            mobs: 0,
+            clients: 0,
+            bytes_sent_per_second: 0.,
+            mob_messages: 0,
+            mob_bytes: 0,
+        }
+    }
+}
+
+/// Whether the measures are on (in a process with `RUSTCRAFT_PERF`, once a server started).
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+/// What was measured since the last call.
+pub fn take() -> ServerPerf {
+    let mut stats = std::mem::take(&mut *STATS.lock().unwrap());
+    stats.mob_messages = MOB_MESSAGES.swap(0, Ordering::Relaxed);
+    stats.mob_bytes = MOB_BYTES.swap(0, Ordering::Relaxed);
+    // the gauges stay until the next run sets them
+    let mut kept = STATS.lock().unwrap();
+    kept.mobs = stats.mobs;
+    kept.clients = stats.clients;
+    kept.bytes_sent_per_second = stats.bytes_sent_per_second;
+    stats
+}
+
+/// Whether `message` is one `count_mob_message` counts: always false with the measures off.
+pub(crate) fn is_mob_message(message: &ServerToClientMessage) -> bool {
+    enabled()
+        && matches!(
+            message,
+            ServerToClientMessage::MobUpdate(_) | ServerToClientMessage::MobRemoved(_)
+        )
+}
+
+/// Counts a mob message sent, of `size` bytes.
+pub(crate) fn count_mob_message(size: u64) {
+    MOB_MESSAGES.fetch_add(1, Ordering::Relaxed);
+    MOB_BYTES.fetch_add(size, Ordering::Relaxed);
+}
+
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+struct RunStart;
+
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+struct RunEnd;
+
+#[derive(Resource)]
+struct Run {
+    start: Instant,
+    ticks: u32,
+}
+
+/// Times each run of the main schedule, from before `First` to after `Last`, when
+/// `RUSTCRAFT_PERF` is set.
+pub(crate) fn plugin(app: &mut App) {
+    if std::env::var_os("RUSTCRAFT_PERF").is_none() {
+        return;
+    }
+    ENABLED.store(true, Ordering::Relaxed);
+    app.insert_resource(Run {
+        start: Instant::now(),
+        ticks: 0,
+    });
+    app.init_schedule(RunStart).init_schedule(RunEnd);
+    let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+    order.insert_before(First, RunStart);
+    order.insert_after(Last, RunEnd);
+    app.add_systems(RunStart, |mut run: ResMut<Run>| {
+        run.start = Instant::now();
+        run.ticks = 0;
+    });
+    app.add_systems(FixedFirst, |mut run: ResMut<Run>| run.ticks += 1);
+    app.add_systems(
+        RunEnd,
+        |run: Res<Run>, map: Res<ServerWorldMap>, server: Option<Res<RenetServer>>| {
+            let ms = run.start.elapsed().as_secs_f64() * 1e3;
+            let mut stats = STATS.lock().unwrap();
+            if stats.runs.len() >= MAX_RUNS {
+                stats.runs.clear();
+            }
+            stats.runs.push((ms, run.ticks));
+            stats.mobs = map.mobs.len();
+            if let Some(server) = server {
+                let clients = server.clients_id();
+                stats.clients = clients.len();
+                stats.bytes_sent_per_second = clients
+                    .iter()
+                    .filter_map(|c| server.network_info(*c).ok())
+                    .map(|info| info.bytes_sent_per_second)
+                    .sum();
+            }
+        },
+    );
+}

@@ -32,8 +32,12 @@ const LARGE_MESSAGE_SIZE: u64 = 10 * 1024;
 impl SendGameMessageExtension for RenetServer {
     fn send_game_message(&mut self, client_id: ClientId, message: ServerToClientMessage) {
         let channel = message.get_channel_id();
+        let mob = crate::perf::is_mob_message(&message);
         let payload = shared::game_message_to_payload(message);
         let size = payload.len() as u64;
+        if mob {
+            crate::perf::count_mob_message(size);
+        }
         if size > LARGE_MESSAGE_SIZE {
             info!("Sending game message of size: {}", format_bytes(size));
         }

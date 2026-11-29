@@ -4,6 +4,7 @@ mod init;
 mod mob;
 pub mod mods;
 mod network;
+pub mod perf;
 mod shutdown;
 mod world;
 

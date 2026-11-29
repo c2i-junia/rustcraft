@@ -4,6 +4,12 @@
 //! have settled measures `RUSTCRAFT_PERF_MEASURE` seconds (default 20), takes a screenshot next
 //! to the file and quits.
 //!
+//! `RUSTCRAFT_PERF_SETTLE=S` starts the measure S seconds after reaching the game instead of
+//! once the chunks have settled; `RUSTCRAFT_PERF_DEADLINE=S` writes a summary with
+//! `"completed": false` and quits when no measure has ended S seconds after the launch (a join
+//! that never gets in). The lines also carry the in-process server's loop times
+//! (`server::perf`), the mobs on both sides and the connections opened and dropped.
+//!
 //! `RUSTCRAFT_PRESENT` (`immediate`, `mailbox`, `fifo`, default `immediate`) and
 //! `RUSTCRAFT_WINDOW` (`WxH`) set the window; `RUSTCRAFT_PERF_HIDE=liquid` hides the liquid
 //! meshes and `RUSTCRAFT_PERF_HIDE=solid` the solid ones.
@@ -75,6 +81,16 @@ struct Probe {
     measure_secs: f64,
     measure_start_meshes: (usize, usize),
     in_game_at: Option<f64>,
+    /// Over the measure window: the server's loop runs (ms, ticks) and its mob messages, bytes.
+    measure_server: Vec<(f64, u32)>,
+    measure_mob_messages: u64,
+    measure_mob_bytes: u64,
+    measure_start_chunks: usize,
+    /// Connections to the server opened, and dropped.
+    connections: u32,
+    disconnects: u32,
+    disconnected: bool,
+    client_mobs: usize,
 }
 
 #[derive(PartialEq, Debug, Clone, Copy)]
@@ -112,11 +128,19 @@ pub fn plugin(app: &mut App) {
             .unwrap_or(20.),
         measure_start_meshes: (0, 0),
         in_game_at: None,
+        measure_server: Vec::new(),
+        measure_mob_messages: 0,
+        measure_mob_bytes: 0,
+        measure_start_chunks: 0,
+        connections: 0,
+        disconnects: 0,
+        disconnected: true,
+        client_mobs: 0,
     });
     app.add_systems(First, frame_start);
     app.add_systems(Update, (look, raise_render_distance));
     app.add_systems(Last, archetypes.after(frame_end));
-    app.add_systems(Last, frame_end);
+    app.add_systems(Last, (count_connections_and_mobs, frame_end).chain());
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.add_systems(
             Render,
@@ -251,6 +275,8 @@ fn frame_end(
                 &mut next_menu,
             );
             probe.phase = Phase::Loading;
+            let line = json!({"join_started_at": probe.started.elapsed().as_secs_f64()});
+            writeln!(probe.out, "{line}").unwrap();
         }
     }
     if *game.get() == GameState::Game && probe.in_game_at.is_none() {
@@ -263,13 +289,19 @@ fn frame_end(
     probe.last_tick = now;
     let shown = MESHES_SHOWN.load(std::sync::atomic::Ordering::Relaxed);
     let started = MESHES_STARTED.load(std::sync::atomic::Ordering::Relaxed);
-    let chunks = map.as_ref().map_or(0, |m| m.blocks.chunk_positions().count());
+    let chunks = map
+        .as_ref()
+        .map_or(0, |m| m.blocks.chunk_positions().count());
 
     // hide meshes as asked
     if let (Ok(hide), Some(materials)) = (std::env::var("RUSTCRAFT_PERF_HIDE"), &materials) {
         let wanted = match hide.as_str() {
-            "liquid" => materials.chunk_materials.get(&crate::world::GlobalMaterial::Liquids),
-            _ => materials.chunk_materials.get(&crate::world::GlobalMaterial::Blocks),
+            "liquid" => materials
+                .chunk_materials
+                .get(&crate::world::GlobalMaterial::Liquids),
+            _ => materials
+                .chunk_materials
+                .get(&crate::world::GlobalMaterial::Blocks),
         };
         if let Some(wanted) = wanted {
             for (entity, _) in &meshes {
@@ -286,7 +318,8 @@ fn frame_end(
     let mut scene = json!(null);
     if let Some(map) = &map {
         let camera = cameras.iter().find(|(_, _, c)| c.is_active && c.order == 0);
-        let (mut tri, mut vert, mut tri_vis, mut vert_vis) = ([0usize; 2], [0usize; 2], [0usize; 2], [0usize; 2]);
+        let (mut tri, mut vert, mut tri_vis, mut vert_vis) =
+            ([0usize; 2], [0usize; 2], [0usize; 2], [0usize; 2]);
         let (mut ents, mut ents_vis) = ([0usize; 2], [0usize; 2]);
         let mut casters = 0usize;
         let mut caster_tris = 0usize;
@@ -302,7 +335,10 @@ fn frame_end(
                 Vec3::new(origin.x + 64., (hi + 1) as f32 * 16., origin.z + 64.),
             );
             let visible = camera.is_some_and(|(_, f, _)| f.intersects_obb_identity(&aabb));
-            for (i, e) in [render.entity, render.liquid_entity].into_iter().enumerate() {
+            for (i, e) in [render.entity, render.liquid_entity]
+                .into_iter()
+                .enumerate()
+            {
                 if let Some(e) = e {
                     ents[i] += 1;
                     tri[i] += render.triangles[i];
@@ -350,10 +386,19 @@ fn frame_end(
     if matches!(probe.phase, Phase::Measuring(_)) {
         probe.measure_gpu.extend(gpu_frames.iter().copied());
     }
+    let server = server::perf::take();
+    if matches!(probe.phase, Phase::Measuring(_)) {
+        probe.measure_server.extend(server.runs.iter().copied());
+        probe.measure_mob_messages += server.mob_messages;
+        probe.measure_mob_bytes += server.mob_bytes;
+    }
     let frames = std::mem::take(&mut probe.frames);
     let mains = std::mem::take(&mut probe.mains);
     let (rss, peak) = rss_mib();
-    let res = window.single().map(|w| (w.physical_width(), w.physical_height())).ok();
+    let res = window
+        .single()
+        .map(|w| (w.physical_width(), w.physical_height()))
+        .ok();
     let line = json!({
         "t": t,
         "phase": format!("{:?}", probe.phase),
@@ -370,17 +415,55 @@ fn frame_end(
         "rss_mib": rss, "peak_mib": peak,
         "window": res,
         "scene": scene,
+        "server": server_stats(&server.runs, server.mob_messages, server.mob_bytes, 1.),
+        "server_mobs": server.mobs,
+        "server_bytes_sent_per_s": server.bytes_sent_per_second,
+        "client_mobs": probe.client_mobs,
+        "connections": probe.connections,
+        "disconnects": probe.disconnects,
     });
     writeln!(probe.out, "{line}").unwrap();
 
     // phases
-    if *game.get() == GameState::Game && probe.phase == Phase::Loading {
+    let settle = env_secs("RUSTCRAFT_PERF_SETTLE");
+    let deadline = env_secs("RUSTCRAFT_PERF_DEADLINE");
+    if deadline.is_some_and(|d| t >= d)
+        && matches!(
+            probe.phase,
+            Phase::Menu | Phase::Loading | Phase::Measuring(_)
+        )
+    {
+        let line = json!({
+            "summary": true,
+            "completed": false,
+            "in_game_at": probe.in_game_at,
+            "connections": probe.connections,
+            "disconnects": probe.disconnects,
+            "chunks": chunks,
+            "client_mobs": probe.client_mobs,
+            "server_mobs": server.mobs,
+            "rss_mib": rss,
+        });
+        writeln!(probe.out, "{line}").unwrap();
+        probe.phase = Phase::Done(t);
+    } else if let (Some(settle), Some(in_game), Phase::Loading) =
+        (settle, probe.in_game_at, probe.phase)
+    {
+        if t - in_game >= settle {
+            probe.phase = Phase::Measuring(t);
+            probe.measure_start_meshes = (started, shown);
+            probe.measure_start_chunks = chunks;
+            let line = json!({"settled_at": t, "in_game_at": in_game});
+            writeln!(probe.out, "{line}").unwrap();
+        }
+    } else if settle.is_none() && *game.get() == GameState::Game && probe.phase == Phase::Loading {
         let key = (chunks, shown);
         match probe.last_change {
             Some((c, s, at)) if (c, s) == key => {
                 if at.elapsed().as_secs_f64() > stable_secs() {
                     probe.phase = Phase::Measuring(t);
                     probe.measure_start_meshes = (started, shown);
+                    probe.measure_start_chunks = chunks;
                     let in_game = probe.in_game_at.unwrap_or(0.);
                     let line = json!({"settled_at": t - stable_secs(), "in_game_at": in_game});
                     writeln!(probe.out, "{line}").unwrap();
@@ -399,6 +482,22 @@ fn frame_end(
                 .collect();
             let line = json!({
                 "summary": true,
+                "completed": true,
+                "in_game_at": probe.in_game_at,
+                "measure_s": t - since,
+                "chunks_at_start": probe.measure_start_chunks,
+                "chunks": chunks,
+                "client_mobs": probe.client_mobs,
+                "server_mobs": server.mobs,
+                "server_bytes_sent_per_s": server.bytes_sent_per_second,
+                "connections": probe.connections,
+                "disconnects": probe.disconnects,
+                "server": server_stats(
+                    &probe.measure_server,
+                    probe.measure_mob_messages,
+                    probe.measure_mob_bytes,
+                    t - since,
+                ),
                 "frame_ms": stats(&probe.measure_frames),
                 "main_ms": stats(&probe.measure_mains),
                 "gpu_frame_ms": stats(&probe.measure_gpu),
@@ -425,6 +524,54 @@ fn frame_end(
     }
 }
 
+/// The server's loop over `secs` seconds: its work per tick (all runs, ticking or not, over the
+/// ticks), the time of the runs that ticked, the share of the time it worked, the ticks a second
+/// and the mob messages and bytes per tick. Null without a server (or before it runs).
+fn server_stats(
+    runs: &[(f64, u32)],
+    mob_messages: u64,
+    mob_bytes: u64,
+    secs: f64,
+) -> serde_json::Value {
+    let ticks: u32 = runs.iter().map(|r| r.1).sum();
+    if runs.is_empty() || ticks == 0 {
+        return json!(null);
+    }
+    let busy: f64 = runs.iter().map(|r| r.0).sum();
+    let ticking: Vec<f64> = runs.iter().filter(|r| r.1 > 0).map(|r| r.0).collect();
+    json!({
+        "work_ms_per_tick": busy / ticks as f64,
+        "tick_run_ms": stats(&ticking),
+        "busy_fraction": busy / (secs * 1e3),
+        "ticks_per_s": ticks as f64 / secs,
+        "mob_messages_per_tick": mob_messages as f64 / ticks as f64,
+        "mob_bytes_per_tick": mob_bytes as f64 / ticks as f64,
+    })
+}
+
+/// Counts the connections opened (a new client) and dropped, and the mobs shown.
+fn count_connections_and_mobs(
+    mut probe: ResMut<Probe>,
+    client: Option<Res<bevy_renet::RenetClient>>,
+    mobs: Query<(), With<crate::mob::MobRoot>>,
+) {
+    // a reconnection replaces the client, which is not then "added": watch its status
+    if let Some(client) = client {
+        let disconnected = client.is_disconnected();
+        match (probe.disconnected, disconnected) {
+            (true, false) => probe.connections += 1,
+            (false, true) => probe.disconnects += 1,
+            _ => {}
+        }
+        probe.disconnected = disconnected;
+    }
+    probe.client_mobs = mobs.iter().count();
+}
+
+fn env_secs(name: &str) -> Option<f64> {
+    std::env::var(name).ok().and_then(|s| s.parse().ok())
+}
+
 /// `RUSTCRAFT_PERF_LOOK=yaw,pitch` (degrees; pitch > 0 looks down) keeps the camera so.
 fn look(mut controllers: Query<&mut crate::camera::CameraController>) {
     let Ok(look) = std::env::var("RUSTCRAFT_PERF_LOOK") else {
@@ -446,7 +593,8 @@ fn look(mut controllers: Query<&mut crate::camera::CameraController>) {
 pub static GPU_FRAMES: Mutex<Vec<f64>> = Mutex::new(Vec::new());
 
 const SLOTS: usize = 8;
-pub static RING_COUNTS: [std::sync::atomic::AtomicUsize; 4] = [const { std::sync::atomic::AtomicUsize::new(0) }; 4];
+pub static RING_COUNTS: [std::sync::atomic::AtomicUsize; 4] =
+    [const { std::sync::atomic::AtomicUsize::new(0) }; 4];
 
 struct Slot {
     readback: wgpu::Buffer,
@@ -584,7 +732,13 @@ fn ring_end(
     stamp(&ring.queries, &mut encoder, 2 * i as u32 + 1);
     let at = 2 * i as u32;
     encoder.resolve_query_set(&ring.queries, at..at + 2, &ring.resolved, 256 * i as u64);
-    encoder.copy_buffer_to_buffer(&ring.resolved, 256 * i as u64, &ring.slots[i].readback, 0, 16);
+    encoder.copy_buffer_to_buffer(
+        &ring.resolved,
+        256 * i as u64,
+        &ring.slots[i].readback,
+        0,
+        16,
+    );
     queue.submit([encoder.finish()]);
     RING_COUNTS[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

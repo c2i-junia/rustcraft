@@ -303,6 +303,7 @@ fn run(
     });
 
     dispatcher::register_systems(&mut app);
+    crate::perf::plugin(&mut app);
 
     if let Some(status) = status {
         let players = Arc::new(AtomicU32::new(0));
