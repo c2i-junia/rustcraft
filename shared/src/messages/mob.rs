@@ -56,13 +56,17 @@ impl MobMotions {
 
     /// Every mob of the message, its id, position and rotation; a truncated last one is left out.
     pub fn iter(&self) -> impl Iterator<Item = (MobId, Vec3, Quat)> + '_ {
-        self.bytes.chunks_exact(MOTION_BYTES).map(|entry| {
-            let word = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap());
-            let id = MobId::from_le_bytes(entry[..16].try_into().unwrap());
-            let axis = |at: usize| word(at) as i32 as f32 / POSITION_STEPS;
-            let position = Vec3::new(axis(16), axis(20), axis(24));
-            (id, position, decode_rotation(word(28)))
-        })
+        self.bytes
+            .as_chunks::<MOTION_BYTES>()
+            .0
+            .iter()
+            .map(|entry| {
+                let word = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap());
+                let id = MobId::from_le_bytes(entry[..16].try_into().unwrap());
+                let axis = |at: usize| word(at) as i32 as f32 / POSITION_STEPS;
+                let position = Vec3::new(axis(16), axis(20), axis(24));
+                (id, position, decode_rotation(word(28)))
+            })
     }
 
     pub fn len(&self) -> usize {
