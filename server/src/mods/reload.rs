@@ -12,9 +12,14 @@ use super::runtime::{source_hash, Runtime, Terrain};
 use super::{floor_of, pack_folders, ModLimits, Mods, Notice, WorldgenMods};
 use crate::content::{ContentFiles, ModsDue};
 use crate::world::data::ServerWorldMap;
+use crate::world::format::write_atomically;
 
 /// The folder of a world that holds the state of each pack, as `<pack>.state`.
 pub const STATES_DIR: &str = "mods";
+
+/// The file of `STATES_DIR` that remembers the lowest floor the world ever had
+/// (`Mods::lowest_floor`).
+const FLOOR_FILE: &str = "floor.ron";
 
 impl Mods {
     /// Loads again the mod of every pack of the folder of packs, as `/reload` asks: a pack
@@ -102,7 +107,8 @@ impl Mods {
         }
         self.sky_wells = worldgen.sky_wells();
         let bottom = world_map.chunks.underground().bottom();
-        world_map.chunks.set_floor(floor_of(&worldgen, bottom));
+        let floor = self.lowest_floor(floor_of(&worldgen, bottom), bottom);
+        world_map.chunks.set_floor(floor);
     }
 
     /// Puts a new instance of the `gameplay.wasm` of the pack `name` in `dir` in place of the
@@ -183,6 +189,32 @@ impl Mods {
                 Err(reason) => self.packs[at].disable(&reason),
             }
         }
+    }
+
+    /// `floor`, the floor of the world whose engine's bottom is `bottom` by the worldgens that
+    /// loaded, or the lowest floor the world `load_states` named ever had when it is lower. A
+    /// floor under both is remembered in `<world>/mods/floor.ron`, so that a worldgen that
+    /// fails to load, or a world started without its pack, does not raise the floor over the
+    /// players and the items kept below it. A world that never had a floor under its bottom
+    /// keeps no file. `floor` itself without a world.
+    pub fn lowest_floor(&self, floor: i32, bottom: i32) -> i32 {
+        let Some(world_dir) = &self.world_dir else {
+            return floor;
+        };
+        let path = world_dir.join(STATES_DIR).join(FLOOR_FILE);
+        let remembered = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| text.trim().parse::<i32>().ok());
+        let lowest = remembered.unwrap_or(bottom);
+        if lowest <= floor {
+            return lowest;
+        }
+        let written = std::fs::create_dir_all(path.parent().expect("in STATES_DIR"))
+            .and_then(|()| write_atomically(&path, floor.to_string().as_bytes()));
+        if let Err(err) = written {
+            warn!("Could not remember the floor in {}: {err}", path.display());
+        }
+        floor
     }
 
     /// The state the world keeps for the pack `name`, if it keeps one.

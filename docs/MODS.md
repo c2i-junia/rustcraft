@@ -340,7 +340,10 @@ The rules:
   column a well lowered. A `surface` that traps or overruns fails the load, like `init`.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
   bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
-  player falls out of the world 50 blocks under it, an item 64.
+  player falls out of the world 50 blocks under it, an item 64. The world remembers the lowest
+  floor it ever had, in `<world>/mods/floor.ron`, and keeps it: started again without the pack,
+  or with a `worldgen.wasm` that fails to load, its floor does not rise over the players and the
+  items kept below it.
 
 ## Mob kinds and `think`
 

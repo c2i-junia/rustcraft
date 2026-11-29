@@ -298,7 +298,8 @@ pub struct LoadedGenerator(pub Arc<WorldGenerator>);
 
 /// Makes the generator of the world of `seed` made as `generation` says (the base game's
 /// without), with the worldgen mods of `mods`, which read its own noises, and sets the floor of
-/// `chunks` to their regions. The server makes it once, when it starts, before the first player
+/// `chunks` to their regions, or to the lowest floor the world ever had (`Mods::lowest_floor`).
+/// The server makes it once, when it starts, before the first player
 /// joins, who is sent the sky wells of the mods; a server that did not (the apps of the tests)
 /// makes it when a player joins or sends inputs, whichever comes first.
 pub fn load_generator(
@@ -319,10 +320,12 @@ pub fn load_generator(
         let terrain = generator.terrain().clone();
         mods.worldgen(terrain, seed, bottom, reserved_of(&generator))
     });
+    let floor = worldgen
+        .as_ref()
+        .map_or(bottom, |worldgen| floor_of(worldgen, bottom));
     chunks.set_floor(
-        worldgen
-            .as_ref()
-            .map_or(bottom, |worldgen| floor_of(worldgen, bottom)),
+        mods.as_ref()
+            .map_or(floor, |mods| mods.lowest_floor(floor, bottom)),
     );
     let generator = Arc::new(match worldgen {
         Some(worldgen) => generator.with_mods(worldgen),

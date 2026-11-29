@@ -252,6 +252,39 @@ fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
     assert!(position.y < -240.0, "{position}");
 }
 
+/// A world started once with the Abyss remembers its floor of -256: started again without its
+/// `worldgen.wasm` (not built, or built for another API), a player saved deep in the shaft stays
+/// where it is.
+#[test]
+fn a_world_keeps_the_floor_of_the_abyss_when_started_without_its_worldgen() {
+    let (_tmp, paths, centre) = fresh_abyss();
+    let (client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
+    client.exit(server);
+    let worldgen = paths.assets_folder_path.join("content/abyss/worldgen.wasm");
+    std::fs::remove_file(worldgen).unwrap();
+
+    let (mut client, server) =
+        join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
+    let last = 40;
+    let frames = (1..=last)
+        .map(|time_ms| PlayerFrameInput {
+            time_ms,
+            delta_ms: 100,
+            ..Default::default()
+        })
+        .collect();
+    client.send(ClientToServerMessage::PlayerInputs(frames));
+    let position = client.wait_for("the answer to the last input", |m| match m {
+        ServerToClientMessage::PlayerUpdate(u) if u.last_ack_time == last => {
+            Some(u.movement.position)
+        }
+        _ => None,
+    });
+    client.exit(server);
+    // the fall limit of the engine's floor, -114, took it back to the spawn
+    assert!(position.y < -240.0, "{position}");
+}
+
 #[test]
 fn the_site_keeps_264_blocks_from_the_lair() {
     let (_tmp, paths, centre) = abyss();
