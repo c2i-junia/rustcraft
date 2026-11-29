@@ -20,7 +20,7 @@ const FIRST: usize = 6;
 const HALF_WIDTH: f32 = 2.5;
 const HEIGHT: i32 = 5;
 const GALLERY_SKIN: i32 = 2;
-const CHAMBER_RADIUS: i32 = 9;
+pub(crate) const CHAMBER_RADIUS: i32 = 9;
 /// How far from the centre a chamber ends, at least and at most: 280 or more, and within 309
 /// along x and z at any angle.
 const CHAMBER_NEAREST: u64 = 284;
@@ -41,6 +41,8 @@ pub(crate) struct GalleryPlan {
     top: i32,
     points: Vec<(f32, f32)>,
     end: [i32; 3],
+    /// The amber in the dome of its chamber (`flora::chamber_amber`).
+    amber: Vec<[i32; 3]>,
     min: (f32, f32),
     max: (f32, f32),
 }
@@ -97,6 +99,7 @@ pub(crate) fn gallery_plans(site: &Site, ledges: &[LedgePlan]) -> Vec<GalleryPla
                     fold(f32::max, |p| p.0) + OUTER,
                     fold(f32::max, |p| p.1) + OUTER,
                 ),
+                amber: crate::flora::chamber_amber(site, n as u64, end),
                 end,
                 points,
             }
@@ -122,6 +125,8 @@ pub(crate) struct GalleryHit {
     top: i32,
     line: f32,
     chamber: i32,
+    /// The y of the amber of its chamber's dome in the column, if any.
+    amber: Option<i32>,
 }
 
 /// The galleries whose plan holds the column `(x, z)`.
@@ -144,6 +149,11 @@ pub(crate) fn gallery_hits(plans: &[GalleryPlan], x: i32, z: i32) -> Vec<Gallery
                 top: g.top,
                 line,
                 chamber,
+                amber: g
+                    .amber
+                    .iter()
+                    .find(|a| a[0] == x && a[2] == z)
+                    .map(|a| a[1]),
             });
         }
     }
@@ -165,6 +175,11 @@ pub(crate) fn gallery_air(hits: &[GalleryHit], y: i32) -> bool {
             && (h <= HEIGHT && g.line <= HALF_WIDTH
                 || g.chamber + h * h < CHAMBER_RADIUS * CHAMBER_RADIUS)
     })
+}
+
+/// Whether the cell at `y` is amber in the dome of a gallery's chamber.
+pub(crate) fn gallery_amber(hits: &[GalleryHit], y: i32) -> bool {
+    hits.iter().any(|g| g.amber == Some(y))
 }
 
 /// Whether the cell at `y` is in a gallery's skin, `GALLERY_SKIN` around its air.

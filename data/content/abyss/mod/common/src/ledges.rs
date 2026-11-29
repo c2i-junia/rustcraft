@@ -211,6 +211,16 @@ pub(crate) struct LedgeHits {
     basins: Vec<(i32, bool)>,
 }
 
+impl LedgeHits {
+    /// The y under each ledge and bridge over the column, its underside's first cell below,
+    /// and whether it is a ledge's.
+    pub(crate) fn undersides(&self) -> impl Iterator<Item = (i32, bool)> + '_ {
+        let ledges = self.ledges.iter().map(|&(top, thick)| (top - thick, true));
+        let bridges = self.bridges.iter().map(|&top| (top - BRIDGE_THICK, false));
+        ledges.chain(bridges)
+    }
+}
+
 pub(crate) fn ledge_hits(plan: &Plan, dx: f32, dz: f32, r: f32, angle: f32) -> LedgeHits {
     let mut hits = LedgeHits::default();
     if r >= LEDGE_FARTHEST {

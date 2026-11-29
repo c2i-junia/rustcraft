@@ -16,8 +16,11 @@ const SITE: Site = Site {
     turn: 0.3,
 };
 /// The tops of the ledges are at -24, -64, ...; a gallery's air at -101 and -141, a bridge's
-/// Root under its level's top.
-const SLICES: [i32; 12] = [71, 36, 0, -24, -27, -64, -101, -105, -141, -150, -224, -254];
+/// Root under its level's top; the foliage under the ledges of the first level at -34, their
+/// lianas at -50; the amber of the domes of the third level's chambers about -96.
+const SLICES: [i32; 16] = [
+    71, 36, 0, -24, -27, -34, -50, -64, -96, -101, -105, -141, -150, -160, -224, -254,
+];
 /// Through the centre, from `turn`: 112.5 down fall 1 to its basin, 120 along a ledge.
 const SECTIONS: [f32; 5] = [0.0, 22.5, 60.0, 112.5, 120.0];
 const WIDTH: usize = 660;

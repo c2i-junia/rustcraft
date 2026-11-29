@@ -1,6 +1,7 @@
 //! The shape of the Abyss, a pure function of the seed.
 
 mod chunk;
+mod flora;
 mod galleries;
 mod ledges;
 mod rim;
@@ -63,6 +64,9 @@ pub enum Cell {
 /// A column of the world seen from the site: what every cell of it needs, worked out once.
 pub struct Column<'a> {
     pub(crate) site: &'a Site,
+    /// The world column.
+    pub(crate) x: i32,
+    pub(crate) z: i32,
     /// The squared distance to the centre column, in whole blocks.
     pub(crate) r2: i64,
     /// The distance to the centre column.
@@ -85,6 +89,9 @@ pub struct Column<'a> {
     pub(crate) ledges: ledges::LedgeHits,
     /// The galleries whose plan holds the column.
     pub(crate) galleries: Vec<galleries::GalleryHit>,
+    /// The runs of the hanging forest under the column's ledges and bridges (`flora::runs`),
+    /// worked out at the first cell near them that asks.
+    pub(crate) flora: std::cell::OnceCell<Vec<flora::Run>>,
 }
 
 pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
@@ -107,12 +114,15 @@ pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
         ledges: ledges::ledge_hits(&plan, dx as f32, dz as f32, r, angle),
         galleries: galleries::gallery_hits(&plan.galleries, x, z),
         site,
+        x,
+        z,
         r2,
         r,
         angle,
         ramp_arc: rim::ramp_arc(site, r, angle),
         on_fall,
         fall_walls: std::cell::OnceCell::new(),
+        flora: std::cell::OnceCell::new(),
     }
 }
 

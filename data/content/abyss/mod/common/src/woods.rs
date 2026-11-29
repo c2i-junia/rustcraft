@@ -1,7 +1,8 @@
 //! The Hanging Woods, `FLOOR_Y` <= y < 0: a wavering wall under 4 blocks of rootstone, down
 //! to a lake on a rootstone floor.
 
-use crate::galleries::{gallery_air, gallery_skin};
+use crate::flora::flora_cell;
+use crate::galleries::{gallery_air, gallery_amber, gallery_skin};
 use crate::ledges::ledge_cell;
 use crate::rim::{nearest_fall, rim_air, rim_radius};
 use crate::{Cell, Column, Material, Site, FLOOR_Y, LAKE_TOP, LIQUID_MARGIN, WAVER};
@@ -83,16 +84,26 @@ fn beside_fall(column: &Column, y: i32, wall: f32) -> bool {
     column.fall_side <= FALL_CLEAR && y > column.fall_end && column.r < wall + 1.0
 }
 
-/// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0). The ledges, their bridges and the basins
-/// of the falls are put first, over the shaft's air and into the wall's skin; then a fall's
-/// water, down to its basin or the lake; then the galleries' air, in the rock as in the shaft.
+/// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0): its bare shape, then the hanging forest
+/// in the air under the ledges and bridges, and the amber of their undersides.
 pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
+    let bare = bare_cell(column, y);
+    flora_cell(column, y, bare).unwrap_or(bare)
+}
+
+/// A cell of the Hanging Woods without its forest. The ledges, their bridges and the basins
+/// of the falls are put first, over the shaft's air and into the wall's skin; then a fall's
+/// water, down to its basin or the lake; then the amber of the chambers and the galleries'
+/// air, in the rock as in the shaft.
+pub(crate) fn bare_cell(column: &Column, y: i32) -> Cell {
     let wall = wall_radius(column.site, y, column.angle);
     if let Some(cell) = ledge_cell(column, y, wall) {
         return cell;
     }
     if column.r < wall && column.on_fall && y > column.fall_end && under_lip_fall(column, y) {
         Cell::Put(Material::Water)
+    } else if gallery_amber(&column.galleries, y) {
+        Cell::Put(Material::Amber)
     } else if gallery_air(&column.galleries, y) && !beside_fall(column, y, wall) {
         Cell::Air
     } else if column.r < wall {
