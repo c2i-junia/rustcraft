@@ -21,6 +21,8 @@
             name: (en: "Hanging Leaves", fr: "Feuilles pendantes"),
             like: "jungle_leaves",
             drops: [],
+            // leaves for the engine, but holding no jungle sapling: now and then a hanging leaf
+            sapling: "abyss_hanging_leaves",
             tint: None,
         ),
         "abyss_liana": (

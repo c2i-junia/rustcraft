@@ -307,3 +307,15 @@ fn lianas_and_hanging_roots_are_walked_through() {
         assert_eq!(named(name).get_hitbox(), BlockHitbox::None, "{name}");
     }
 }
+
+/// Hanging leaves are leaves (the depths and the spawns take a block with a sapling for one),
+/// but no jungle's: what they sometimes hold is a hanging leaf.
+#[test]
+fn hanging_leaves_hold_no_jungle_sapling() {
+    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+    let _content = generator(&paths, SEED);
+    assert_eq!(
+        named("abyss_hanging_leaves").sapling(),
+        shared::world::ItemId::from_name("abyss_hanging_leaves")
+    );
+}
