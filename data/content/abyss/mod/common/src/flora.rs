@@ -3,9 +3,6 @@
 //! the chambers. It only fills the shaft's air (and, for the amber, a ledge's lowest rootstone),
 //! so it never meets a fall's water, a basin or the rock.
 
-use std::f32::consts::TAU;
-
-use crate::galleries::CHAMBER_RADIUS;
 use crate::ledges::draw;
 use crate::site::mix;
 use crate::woods::bare_cell;
@@ -14,9 +11,13 @@ use crate::{Cell, Column, Material, Site};
 /// How thick the foliage under an underside is, at least and at most.
 const FOLIAGE_LEAST: i32 = 2;
 const FOLIAGE_MOST: i32 = 6;
-/// A liana in one column of foliage in `LIANA_ONE_IN`, hanging roots in one in `ROOTS_ONE_IN`
-/// of the others.
-const LIANA_ONE_IN: u64 = 12;
+/// The foliage hangs in mounds: its thickness is a value noise over cells of `MOUND` blocks,
+/// whose middle half is stretched over 2 to 6, so that a mound has a core of 6 thinning to 2
+/// at its edges.
+const MOUND: i32 = 6;
+/// A liana in one column of a mound's core in `LIANA_ONE_IN`, hanging roots in one in
+/// `ROOTS_ONE_IN` of the others.
+const LIANA_ONE_IN: u64 = 3;
 const ROOTS_ONE_IN: u64 = 5;
 const LIANA_SHORTEST: i32 = 20;
 const LIANA_LONGEST: i32 = 40;
@@ -41,12 +42,30 @@ fn hash(site: &Site, x: i32, y: i32, z: i32) -> u64 {
     draw(site, mix(column) ^ u64::from(y as u32))
 }
 
+/// The noise of the mounds under the underside of level `level`, at the column `(x, z)`, in
+/// [0, 1]: the hashes of the corners of its cell of `MOUND` blocks, eased in between.
+fn mound(site: &Site, level: i32, x: i32, z: i32) -> f32 {
+    let (cx, cz) = (x.div_euclid(MOUND), z.div_euclid(MOUND));
+    let ease = |t: i32| {
+        let t = t as f32 / MOUND as f32;
+        t * t * (3.0 - 2.0 * t)
+    };
+    let (fx, fz) = (ease(x.rem_euclid(MOUND)), ease(z.rem_euclid(MOUND)));
+    let corner = |i, j| {
+        let h = hash(site, cx + i, level ^ 0x4000_0000, cz + j);
+        (h >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let near = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * fx;
+    let far = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * fx;
+    near + (far - near) * fz
+}
+
 /// The forest's cell at `y` of the column, over its bare cell `bare`, if it has one there.
 pub(crate) fn flora_cell(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
     if !matches!(bare, Cell::Air | Cell::Put(Material::Rootstone)) {
         return None;
     }
-    let near = |(under, _): (i32, bool)| (under - DEEPEST + 1..=under + 1).contains(&y);
+    let near = |(under, _, _): (i32, bool, i32)| (under - DEEPEST + 1..=under + 1).contains(&y);
     if !column.ledges.undersides().any(near) {
         return None;
     }
@@ -59,21 +78,23 @@ pub(crate) fn flora_cell(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
 }
 
 /// The forest of the column: under each ledge and bridge whose underside is over the shaft's
-/// air, foliage 2 to 6 thick down that air, and from a foliage whole, a liana where a run of
-/// 20 to 40 fits with two cells of air left under it, or hanging roots 1 to 3 long with as
+/// air, foliage 2 to 6 thick down that air, in mounds, and from a foliage whole, a liana at
+/// some of the mounds' cores where a run of 20 to 40 fits with two cells of air left under it, or hanging roots 1 to 3 long with as
 /// much air under them; or, in a few columns of a ledge, amber in its lowest cell and nothing
 /// under it.
 fn runs(column: &Column) -> Vec<Run> {
     use Material::*;
     let bare = |y| bare_cell(column, y);
     let mut runs = Vec::new();
-    for (under, ledge) in column.ledges.undersides() {
+    for (under, ledge, level) in column.ledges.undersides() {
         let held = bare(under + 1);
         if !matches!(held, Cell::Put(Rootstone | Root)) || bare(under) != Cell::Air {
             continue;
         }
         let h = hash(column.site, column.x, under, column.z);
-        if ledge && held == Cell::Put(Rootstone) && h % AMBER_ONE_IN == 0 {
+        // a hash of its own for each choice of the column
+        let pick = |k: u64| mix(h ^ k);
+        if ledge && held == Cell::Put(Rootstone) && pick(1) % AMBER_ONE_IN == 0 {
             runs.push(Run {
                 top: under + 1,
                 bottom: under + 1,
@@ -81,7 +102,8 @@ fn runs(column: &Column) -> Vec<Run> {
             });
             continue;
         }
-        let thick = FOLIAGE_LEAST + ((h >> 8) % (FOLIAGE_MOST - FOLIAGE_LEAST + 1) as u64) as i32;
+        let swell = ((mound(column.site, level, column.x, column.z) - 0.25) * 2.0).clamp(0.0, 1.0);
+        let thick = FOLIAGE_LEAST + (swell * (FOLIAGE_MOST - FOLIAGE_LEAST) as f32).round() as i32;
         let leaves = (0..thick)
             .take_while(|&k| bare(under - k) == Cell::Air)
             .count() as i32;
@@ -99,18 +121,18 @@ fn runs(column: &Column) -> Vec<Run> {
                 .take_while(|&k| bare(top - k) == Cell::Air)
                 .count() as i32
         };
-        if (h >> 16) % LIANA_ONE_IN == 0 {
+        if thick == FOLIAGE_MOST && pick(2) % LIANA_ONE_IN == 0 {
             let fits = (air(LIANA_LONGEST + HEADROOM) - HEADROOM).min(LIANA_LONGEST);
             if fits >= LIANA_SHORTEST {
-                let long = LIANA_SHORTEST + ((h >> 24) % (fits - LIANA_SHORTEST + 1) as u64) as i32;
+                let long = LIANA_SHORTEST + (pick(3) % (fits - LIANA_SHORTEST + 1) as u64) as i32;
                 runs.push(Run {
                     top,
                     bottom: top - long + 1,
                     material: Liana,
                 });
             }
-        } else if (h >> 32) % ROOTS_ONE_IN == 0 {
-            let long = 1 + ((h >> 40) % ROOTS_LONGEST as u64) as i32;
+        } else if pick(4) % ROOTS_ONE_IN == 0 {
+            let long = 1 + (pick(5) % ROOTS_LONGEST as u64) as i32;
             if air(long + HEADROOM) == long + HEADROOM {
                 runs.push(Run {
                     top,
@@ -121,30 +143,6 @@ fn runs(column: &Column) -> Vec<Run> {
         }
     }
     runs
-}
-
-/// The amber of the dome of gallery `n`'s chamber, whose floor's centre is `end`: 2 to 4 cells,
-/// evenly around, 3 to 6 blocks from its axis, each in the first cell of rock over the dome's
-/// air.
-pub(crate) fn chamber_amber(site: &Site, n: u64, end: [i32; 3]) -> Vec<[i32; 3]> {
-    let h = draw(site, 200 + n);
-    let count = 2 + h % 3;
-    let phase = (h >> 8 & 0xFFFF) as f32 / 65536.0 * TAU;
-    (0..count)
-        .map(|k| {
-            let angle = phase + k as f32 * TAU / count as f32;
-            let out = (3 + (h >> (24 + 4 * k) & 3)) as f32;
-            let (dx, dz) = (
-                (out * angle.cos()).round() as i32,
-                (out * angle.sin()).round() as i32,
-            );
-            let d2 = dx * dx + dz * dz;
-            let up = (1..)
-                .find(|&h| d2 + h * h >= CHAMBER_RADIUS * CHAMBER_RADIUS)
-                .expect("a dome");
-            [end[0] + dx, end[1] + up, end[2] + dz]
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -283,6 +281,39 @@ mod tests {
     }
 
     #[test]
+    fn the_foliage_hangs_in_mounds() {
+        // the foliage under one underside thickens and thins over a few blocks: the runs of
+        // leaves from the same height in neighbouring columns differ little on average, and
+        // the cores reach the full 6
+        use std::collections::HashMap;
+        let mut thick = HashMap::new();
+        for ((x, z), cells) in forest() {
+            for (top, bottom) in runs_of(cells, Leaves) {
+                thick.insert((*x, *z, top), top - bottom + 1);
+            }
+        }
+        let (mut pairs, mut differ) = (0, 0);
+        for (&(x, z, top), &t) in &thick {
+            for next in [(x + 1, z, top), (x, z + 1, top)] {
+                if let Some(&u) = thick.get(&next) {
+                    pairs += 1;
+                    differ += (t - u).abs();
+                }
+            }
+        }
+        let mean = differ as f32 / pairs as f32;
+        let cores = thick.values().filter(|&&t| t == 6).count();
+        println!(
+            "{pairs} pairs of neighbours, differing by {mean:.2} on average; {cores} cores of 6"
+        );
+        assert!(
+            mean <= 0.6 && cores * 20 >= thick.len(),
+            "{mean:.2} apart, {cores} of {}",
+            thick.len()
+        );
+    }
+
+    #[test]
     fn lianas_hang_20_to_40_blocks_and_roots_1_to_3() {
         let (mut lianas, mut roots) = (0, 0);
         for ((x, z), cells) in forest() {
@@ -346,6 +377,7 @@ mod tests {
             }
             assert!((2..=4).contains(&amber), "{gallery:?}: {amber} amber");
         }
+        // the chambers, at r 284 to 300, are out of the scan: these are the undersides' amber
         let mut amber = 0;
         for ((x, z), cells) in forest() {
             for y in LOWEST..=-1 {

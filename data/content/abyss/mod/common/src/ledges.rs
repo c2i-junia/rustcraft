@@ -204,8 +204,8 @@ pub(crate) fn plan(site: &Site) -> Rc<Plan> {
 pub(crate) struct LedgeHits {
     /// The ledges whose plan holds the column, and the thickness of each there.
     ledges: Vec<(i32, i32)>,
-    /// The tops of the bridges over the column.
-    bridges: Vec<i32>,
+    /// The bridges over the column: their top there, and their level's top.
+    bridges: Vec<(i32, i32)>,
     /// The basins whose ring holds the column: their top, and whether the column is of their
     /// water when in the air.
     basins: Vec<(i32, bool)>,
@@ -213,10 +213,16 @@ pub(crate) struct LedgeHits {
 
 impl LedgeHits {
     /// The y under each ledge and bridge over the column, its underside's first cell below,
-    /// and whether it is a ledge's.
-    pub(crate) fn undersides(&self) -> impl Iterator<Item = (i32, bool)> + '_ {
-        let ledges = self.ledges.iter().map(|&(top, thick)| (top - thick, true));
-        let bridges = self.bridges.iter().map(|&top| (top - BRIDGE_THICK, false));
+    /// whether it is a ledge's, and its level's top.
+    pub(crate) fn undersides(&self) -> impl Iterator<Item = (i32, bool, i32)> + '_ {
+        let ledges = self
+            .ledges
+            .iter()
+            .map(|&(top, thick)| (top - thick, true, top));
+        let bridges = self
+            .bridges
+            .iter()
+            .map(|&(top, level)| (top - BRIDGE_THICK, false, level));
         ledges.chain(bridges)
     }
 }
@@ -241,7 +247,8 @@ pub(crate) fn ledge_hits(plan: &Plan, dx: f32, dz: f32, r: f32, angle: f32) -> L
             let along = (angle - bridge.from).rem_euclid(TAU);
             if along <= bridge.span {
                 let sag = SAG * (PI * along / bridge.span).sin();
-                hits.bridges.push(bridge.top - sag.round() as i32);
+                hits.bridges
+                    .push((bridge.top - sag.round() as i32, bridge.top));
             }
         }
     }
@@ -284,7 +291,7 @@ pub(crate) fn ledge_cell(column: &Column, y: i32, wall: f32) -> Option<Cell> {
             return Some(Cell::Put(Rootstone));
         }
     }
-    for &top in &hits.bridges {
+    for &(top, _) in &hits.bridges {
         if (top - BRIDGE_THICK + 1..=top).contains(&y) {
             return Some(Cell::Put(Root));
         }

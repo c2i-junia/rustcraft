@@ -1,7 +1,7 @@
 //! The galleries of the Hanging Woods: one behind each ledge of the four lower levels, 5 by 5,
 //! winding out through the rock to a round chamber.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 use crate::ledges::{draw, plan, LedgePlan};
 use crate::Site;
@@ -20,7 +20,7 @@ const FIRST: usize = 6;
 const HALF_WIDTH: f32 = 2.5;
 const HEIGHT: i32 = 5;
 const GALLERY_SKIN: i32 = 2;
-pub(crate) const CHAMBER_RADIUS: i32 = 9;
+const CHAMBER_RADIUS: i32 = 9;
 /// How far from the centre a chamber ends, at least and at most: 280 or more, and within 309
 /// along x and z at any angle.
 const CHAMBER_NEAREST: u64 = 284;
@@ -41,7 +41,7 @@ pub(crate) struct GalleryPlan {
     top: i32,
     points: Vec<(f32, f32)>,
     end: [i32; 3],
-    /// The amber in the dome of its chamber (`flora::chamber_amber`).
+    /// The amber in the dome of its chamber (`chamber_amber`).
     amber: Vec<[i32; 3]>,
     min: (f32, f32),
     max: (f32, f32),
@@ -99,10 +99,34 @@ pub(crate) fn gallery_plans(site: &Site, ledges: &[LedgePlan]) -> Vec<GalleryPla
                     fold(f32::max, |p| p.0) + OUTER,
                     fold(f32::max, |p| p.1) + OUTER,
                 ),
-                amber: crate::flora::chamber_amber(site, n as u64, end),
+                amber: chamber_amber(site, n as u64, end),
                 end,
                 points,
             }
+        })
+        .collect()
+}
+
+/// The amber of the dome of gallery `n`'s chamber, whose floor's centre is `end`: 2 to 4 cells,
+/// evenly around, 3 to 6 blocks from its axis, each in the first cell of rock over the dome's
+/// air.
+fn chamber_amber(site: &Site, n: u64, end: [i32; 3]) -> Vec<[i32; 3]> {
+    let h = draw(site, 200 + n);
+    let count = 2 + h % 3;
+    let phase = (h >> 8 & 0xFFFF) as f32 / 65536.0 * TAU;
+    (0..count)
+        .map(|k| {
+            let angle = phase + k as f32 * TAU / count as f32;
+            let out = (3 + (h >> (24 + 4 * k) & 3)) as f32;
+            let (dx, dz) = (
+                (out * angle.cos()).round() as i32,
+                (out * angle.sin()).round() as i32,
+            );
+            let d2 = dx * dx + dz * dz;
+            let up = (1..)
+                .find(|&h| d2 + h * h >= CHAMBER_RADIUS * CHAMBER_RADIUS)
+                .expect("a dome");
+            [end[0] + dx, end[1] + up, end[2] + dz]
         })
         .collect()
 }
