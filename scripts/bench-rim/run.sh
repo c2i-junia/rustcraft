@@ -39,7 +39,7 @@ cat > "$out/game/video.ron" <<V
 (render_distance: ${join_rd:-$rd}, clouds: Fancy, biome_blend: 2, smooth_lighting: true, brightness: 0.5, shadows: true, effects: true, shaders: High)
 V
 sed -i "s/minimap: Off/minimap: On/" "$out/game/interface.ron"
-{ uptime; free -g | grep -E 'Mem|Swap'; } > "$out/load.txt"
+{ LC_ALL=C uptime; free -g | grep -E 'Mem|Swap'; } > "$out/load.txt"
 
 nvidia-smi --query-gpu=timestamp,utilization.gpu,memory.used,clocks.gr --format=csv,noheader -lms 1000 > "$out/gpu.csv" &
 smi=$!

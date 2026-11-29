@@ -8,7 +8,8 @@
 //! once the chunks have settled; `RUSTCRAFT_PERF_DEADLINE=S` writes a summary with
 //! `"completed": false` and quits when no measure has ended S seconds after the launch (a join
 //! that never gets in). The lines also carry the in-process server's loop times
-//! (`server::perf`), the mobs on both sides and the connections opened and dropped.
+//! (`server::perf`) and the mobs on both sides. The connections dropped are in the log
+//! ("connecting to it again"): the session replaces the client in the frame it drops, unseen here.
 //!
 //! `RUSTCRAFT_PRESENT` (`immediate`, `mailbox`, `fifo`, default `immediate`) and
 //! `RUSTCRAFT_WINDOW` (`WxH`) set the window; `RUSTCRAFT_PERF_HIDE=liquid` hides the liquid
@@ -86,10 +87,6 @@ struct Probe {
     measure_mob_messages: u64,
     measure_mob_bytes: u64,
     measure_start_chunks: usize,
-    /// Connections to the server opened, and dropped.
-    connections: u32,
-    disconnects: u32,
-    disconnected: bool,
     client_mobs: usize,
 }
 
@@ -132,15 +129,12 @@ pub fn plugin(app: &mut App) {
         measure_mob_messages: 0,
         measure_mob_bytes: 0,
         measure_start_chunks: 0,
-        connections: 0,
-        disconnects: 0,
-        disconnected: true,
         client_mobs: 0,
     });
     app.add_systems(First, frame_start);
     app.add_systems(Update, (look, raise_render_distance));
     app.add_systems(Last, archetypes.after(frame_end));
-    app.add_systems(Last, (count_connections_and_mobs, frame_end).chain());
+    app.add_systems(Last, (count_mobs, frame_end).chain());
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.add_systems(
             Render,
@@ -419,8 +413,6 @@ fn frame_end(
         "server_mobs": server.mobs,
         "server_bytes_sent_per_s": server.bytes_sent_per_second,
         "client_mobs": probe.client_mobs,
-        "connections": probe.connections,
-        "disconnects": probe.disconnects,
     });
     writeln!(probe.out, "{line}").unwrap();
 
@@ -437,8 +429,6 @@ fn frame_end(
             "summary": true,
             "completed": false,
             "in_game_at": probe.in_game_at,
-            "connections": probe.connections,
-            "disconnects": probe.disconnects,
             "chunks": chunks,
             "client_mobs": probe.client_mobs,
             "server_mobs": server.mobs,
@@ -490,8 +480,6 @@ fn frame_end(
                 "client_mobs": probe.client_mobs,
                 "server_mobs": server.mobs,
                 "server_bytes_sent_per_s": server.bytes_sent_per_second,
-                "connections": probe.connections,
-                "disconnects": probe.disconnects,
                 "server": server_stats(
                     &probe.measure_server,
                     probe.measure_mob_messages,
@@ -549,22 +537,8 @@ fn server_stats(
     })
 }
 
-/// Counts the connections opened (a new client) and dropped, and the mobs shown.
-fn count_connections_and_mobs(
-    mut probe: ResMut<Probe>,
-    client: Option<Res<bevy_renet::RenetClient>>,
-    mobs: Query<(), With<crate::mob::MobRoot>>,
-) {
-    // a reconnection replaces the client, which is not then "added": watch its status
-    if let Some(client) = client {
-        let disconnected = client.is_disconnected();
-        match (probe.disconnected, disconnected) {
-            (true, false) => probe.connections += 1,
-            (false, true) => probe.disconnects += 1,
-            _ => {}
-        }
-        probe.disconnected = disconnected;
-    }
+/// Counts the mobs shown.
+fn count_mobs(mut probe: ResMut<Probe>, mobs: Query<(), With<crate::mob::MobRoot>>) {
     probe.client_mobs = mobs.iter().count();
 }
 

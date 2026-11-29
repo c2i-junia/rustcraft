@@ -3,6 +3,7 @@ run, and the mean, min and max of each scenario and binary) and DIR/summary.md (
 A run folder is named <scenario>_<label>_<round>."""
 
 import json
+import re
 import os
 import statistics
 import sys
@@ -26,7 +27,8 @@ COLUMNS = [
     ("client_mobs", "mobs client", 0),
     ("server_mobs", "mobs server", 0),
     ("chunks", "chunks", 0),
-    ("disconnects", "disconnects", 0),
+    ("reconnects", "reconnects", 1),
+    ("channel_exhausted", "channel exhausted", 1),
     ("rss_mib", "RSS MiB", 0),
     ("load1", "load", 1),
 ]
@@ -39,12 +41,16 @@ def run_row(path):
     with open(os.path.join(path, "load.txt")) as f:
         load = f.read()
     row["load"] = load.strip()
-    row["load1"] = float(load.split("load average:")[1].split(",")[0])
+    # the 1, 5 and 15 minute load averages, written "8.38, 9.13" or "8,38, 9,13" by the locale
+    loads = re.findall(r"(\d+)[.,](\d+)", load.split("load average:")[1])
+    row["load1"], row["load5"], row["load15"] = (float(f"{a}.{b}") for a, b in loads[:3])
     probe = os.path.join(path, "probe.jsonl")
     lines = [json.loads(line) for line in open(probe)] if os.path.exists(probe) else []
     summary = next((line for line in lines if line.get("summary")), None)
     log = open(os.path.join(path, "log.txt"), errors="replace").read()
-    row["log_channel_exhausted"] = log.count("reliable channel memory usage was exhausted")
+    # the probe cannot see a drop: the session replaces the client in the same frame
+    row["reconnects"] = log.count("connecting to it again")
+    row["channel_exhausted"] = log.count("reliable channel memory usage was exhausted")
     if summary is None:
         row["completed"] = 0
         return row
@@ -53,7 +59,7 @@ def run_row(path):
     row["join_started_s"] = next((l["join_started_at"] for l in lines if "join_started_at" in l), None)
     if row["in_game_s"] is not None and row["join_started_s"] is not None:
         row["in_game_s"] -= row["join_started_s"]
-    for key in ("client_mobs", "server_mobs", "connections", "disconnects", "rss_mib"):
+    for key in ("client_mobs", "server_mobs", "rss_mib"):
         row[key] = summary.get(key)
     row["chunks"] = summary.get("chunks")
     row["chunks_at_start"] = summary.get("chunks_at_start")
