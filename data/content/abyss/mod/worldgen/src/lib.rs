@@ -81,7 +81,7 @@ impl Worldgen for Abyss {
             liana: block("abyss_liana"),
             hanging_roots: block("abyss_hanging_roots"),
             amber: block("abyss_amber"),
-            soft: SOFT.iter().map(|name| block(name)).collect(),
+            soft: common::BlockSet::of(SOFT.map(block)),
         };
         (Self { site, palette }, regions)
     }

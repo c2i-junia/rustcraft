@@ -2,8 +2,36 @@
 
 use crate::{column, regions, Box3, Cell, Material, Site};
 
+/// A set of block numbers, one bit for each of the 65536.
+#[derive(Clone, Copy, PartialEq)]
+pub struct BlockSet([u64; 1024]);
+
+impl BlockSet {
+    pub const EMPTY: Self = Self([0; 1024]);
+
+    pub fn of(blocks: impl IntoIterator<Item = u16>) -> Self {
+        let mut set = Self::EMPTY;
+        for block in blocks {
+            set.0[usize::from(block >> 6)] |= 1 << (block & 63);
+        }
+        set
+    }
+
+    pub fn contains(&self, block: u16) -> bool {
+        self.0[usize::from(block >> 6)] & (1 << (block & 63)) != 0
+    }
+}
+
+impl std::fmt::Debug for BlockSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_set()
+            .entries((0..=u16::MAX).filter(|&block| self.contains(block)))
+            .finish()
+    }
+}
+
 /// The block numbers of the world.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub air: u16,
     pub water: u16,
@@ -18,7 +46,7 @@ pub struct Palette {
     pub amber: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no turf or limestone hangs in a tree.
-    pub soft: Vec<u16>,
+    pub soft: BlockSet,
 }
 
 impl Palette {
@@ -65,7 +93,8 @@ pub fn fill_chunk(
                     }
                     Cell::Dam => engine,
                     Cell::Air => palette.air,
-                    Cell::Face(_) if engine == palette.air || palette.soft.contains(&engine) => {
+                    Cell::Face(Material::Water) if engine != palette.air => palette.water,
+                    Cell::Face(_) if engine == palette.air || palette.soft.contains(engine) => {
                         engine
                     }
                     Cell::Face(material) | Cell::Put(material) => palette.of(material),
@@ -117,7 +146,7 @@ mod tests {
         // a canopy over the tread of y 70: the riser's limestone, the tread's turf and the
         // dam leave it, the carved air does not
         let palette = Palette {
-            soft: vec![50],
+            soft: BlockSet::of([50]),
             ..PALETTE
         };
         let mut c = [50; 4096];
@@ -134,5 +163,15 @@ mod tests {
         let mut c = [0xFFFF; 4096];
         assert!(!fill_chunk(&TEST, [12, 4, 0], &mut c, &PALETTE));
         assert!(!fill_chunk(&TEST, [100, 0, 100], &mut [42; 4096], &PALETTE));
+        // no water and no step over land lower than the tiers
+        for angle in [fall_angle(&TEST, 0), ramp_angle(&TEST, 0)] {
+            let (x, z) = (
+                (190.0 * angle.cos()).round() as i32,
+                (190.0 * angle.sin()).round() as i32,
+            );
+            let chunk = [x.div_euclid(16), 60 / 16, z.div_euclid(16)];
+            let mut c = [0xFFFF; 4096];
+            assert!(!fill_chunk(&TEST, chunk, &mut c, &PALETTE), "{chunk:?}");
+        }
     }
 }

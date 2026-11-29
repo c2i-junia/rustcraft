@@ -6,11 +6,16 @@ use crate::{Cell, Column, Material, Site, FLOOR_Y, LAKE_TOP, LIQUID_MARGIN, WAVE
 
 /// How thick the rootstone over the wall is.
 const SKIN: f32 = 4.0;
-/// How far the wall moves within `LIQUID_MARGIN` blocks of a cell, at most: 0.75 a block up or
-/// down (0.08 of its narrowing, 0.5 of its waver growing under the lip, 0.17 of its phases),
-/// 0.43 a block around (the waver's 3 and 7 turns at radius 130), so 3 + 1.7. The engine's
-/// liquids are dammed that far beyond the skin.
+/// How far the engine's liquids are dammed beyond the skin, so that none is within
+/// `LIQUID_MARGIN` of the air of the wall at a nearby cell. The wall's radius changes by at most
+/// 0.75 a block in y (0.08 of its narrowing, 0.5 of its waver growing under the lip, 0.17 of its
+/// phases) and 0.43 a block around it (the waver's 3 and 7 turns at radius 130). Over the 4
+/// blocks of the margin, up and around at once, that is 3 + 1.72 = 4.72 blocks: 5 leaves 0.28
+/// of slack. It covers the wall's own air only: whatever else is carved under the lip (ledges
+/// add rock and need none of it) must dam its own surroundings.
 const WALL_DRIFT: f32 = 5.0;
+/// The radius of the waterfalls' column under the lip.
+const FALL_RADIUS: i32 = 151;
 
 /// The radius of the wall at `y` (y < 0) and the world angle `angle`: 152 at y 0, 150 at y -128,
 /// 140 at y -256, linear between, and a waver that grows over the 24 blocks under the lip.
@@ -27,8 +32,25 @@ pub fn wall_radius(site: &Site, y: i32, angle: f32) -> f32 {
     base + WAVER * (-y / 24.0).min(1.0) * waver
 }
 
+/// Whether the cell at `y` (`LAKE_TOP` < y < 0), on the ray of a waterfall, is its water under
+/// the lip: the groove across the lip's tread at y -1 (r 151 to 156), the column at r 151 down
+/// to the lake through air and rock alike, and, under the groove, the water that hangs down
+/// the inside of the wall where it bulges out, so that no source rests on air.
+fn under_lip_fall(column: &Column, y: i32) -> bool {
+    if column.within(FALL_RADIUS) || !column.within(rim_radius(0)) {
+        false
+    } else if column.within(FALL_RADIUS + 1) {
+        true
+    } else {
+        (y..-1).all(|y| column.r < wall_radius(column.site, y, column.angle))
+    }
+}
+
 /// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0).
 pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
+    if column.on_fall && y > LAKE_TOP && under_lip_fall(column, y) {
+        return Cell::Put(Material::Water);
+    }
     let wall = wall_radius(column.site, y, column.angle);
     if column.r < wall {
         if y == FLOOR_Y {

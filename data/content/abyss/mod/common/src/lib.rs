@@ -65,6 +65,11 @@ pub struct Column<'a> {
     pub(crate) r: f32,
     /// The world angle `atan2(dz, dx)`.
     pub(crate) angle: f32,
+    /// How far along the arc, at this radius, the column is from the ray of the nearest ramp,
+    /// signed (positive turning with the angle).
+    pub(crate) ramp_arc: f32,
+    /// Whether the column is on the ray of a waterfall: the square of the column meets the ray.
+    pub(crate) on_fall: bool,
 }
 
 pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
@@ -73,11 +78,15 @@ pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
         i64::from(z) - i64::from(site.z),
     );
     let r2 = dx * dx + dz * dz;
+    let r = (r2 as f64).sqrt() as f32;
+    let angle = (dz as f32).atan2(dx as f32);
     Column {
         site,
         r2,
-        r: (r2 as f64).sqrt() as f32,
-        angle: (dz as f32).atan2(dx as f32),
+        r,
+        angle,
+        ramp_arc: rim::ramp_arc(site, r, angle),
+        on_fall: rim::on_fall(site, r, angle),
     }
 }
 
@@ -141,7 +150,7 @@ pub const PALETTE: Palette = Palette {
     liana: 8,
     hanging_roots: 9,
     amber: 10,
-    soft: Vec::new(),
+    soft: BlockSet::EMPTY,
 };
 #[cfg(test)]
 fn at(dx: i32, y: i32) -> Cell {

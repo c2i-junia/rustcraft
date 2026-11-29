@@ -1,10 +1,11 @@
 //! Pictures of the abyss, drawn natively to look at its shape without the game: top-down slices
-//! and vertical sections through the centre, one pixel per block, written as PNG files to
+//! and vertical sections through the centre, one pixel per block, and the Rim seen from above
+//! on ramp 0 and on waterfall 0, four pixels per block, written as PNG files to
 //! `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::path::{Path, PathBuf};
 
-use common::{column, Cell, Material, Site};
+use common::{column, fall_angle, ramp_angle, Cell, Material, Site};
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
 const ENGINE_SURFACE: i32 = 76;
@@ -19,6 +20,10 @@ const SECTIONS: [f32; 3] = [0.0, 22.5, 60.0];
 const WIDTH: usize = 660;
 const SECTION_TOP: i32 = 80;
 const SECTION_BOTTOM: i32 = -259;
+/// The views from above: blocks across, pixels a block, and how far out on the ray they centre.
+const ZOOM_BLOCKS: i32 = 96;
+const ZOOM: usize = 4;
+const ZOOM_RADIUS: f32 = 180.0;
 
 fn colour(cell: Cell, y: i32) -> [u8; 3] {
     match cell {
@@ -92,7 +97,57 @@ fn main() {
             &pixels,
         );
     }
+    for (name, angle) in [
+        ("zoom_ramp_0", ramp_angle(&SITE, 0)),
+        ("zoom_fall_0", fall_angle(&SITE, 0)),
+    ] {
+        let (cx, cz) = (
+            SITE.x + (ZOOM_RADIUS * angle.cos()).round() as i32,
+            SITE.z + (ZOOM_RADIUS * angle.sin()).round() as i32,
+        );
+        let side = ZOOM_BLOCKS as usize * ZOOM;
+        let mut pixels = Vec::with_capacity(side * side * 3);
+        for z in cz - ZOOM_BLOCKS / 2..cz + ZOOM_BLOCKS / 2 {
+            let row: Vec<_> = (cx - ZOOM_BLOCKS / 2..cx + ZOOM_BLOCKS / 2)
+                .map(|x| from_above(x, z))
+                .collect();
+            for _ in 0..ZOOM {
+                for rgb in &row {
+                    for _ in 0..ZOOM {
+                        pixels.extend(rgb);
+                    }
+                }
+            }
+        }
+        write(&folder.join(format!("{name}.png")), side, side, &pixels);
+    }
     println!("preview: written to {}", folder.display());
+}
+
+/// The top cell of the column at or under the engine's ground, seen from above: its colour,
+/// darker the lower it is (from the ground down to the lip), and darker still on the edge of a
+/// drop so that each tread and each step stands out.
+fn from_above(x: i32, z: i32) -> [u8; 3] {
+    let top = |x, z| {
+        let column = column(&SITE, x, z);
+        (SECTION_BOTTOM..=ENGINE_SURFACE)
+            .rev()
+            .map(|y| (y, column.cell(y)))
+            .find(|&(_, cell)| cell != Cell::Air)
+            .unwrap_or((SECTION_BOTTOM, Cell::Air))
+    };
+    let (y, cell) = top(x, z);
+    let light = (0.45
+        + 0.55 * (y + 1).clamp(0, ENGINE_SURFACE + 1) as f32 / (ENGINE_SURFACE + 1) as f32)
+        * if [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .any(|&(dx, dz)| top(x + dx, z + dz).0 < y)
+        {
+            0.75
+        } else {
+            1.0
+        };
+    colour(cell, y).map(|c| (f32::from(c) * light) as u8)
 }
 
 /// Writes an 8-bit RGB PNG, its image data in stored (uncompressed) deflate blocks.
