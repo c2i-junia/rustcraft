@@ -6,9 +6,10 @@
 
 use std::collections::HashMap;
 
-use bevy::math::{IVec2, IVec3, Vec2, Vec3Swizzles};
+use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use server::WorldGenerator;
-use shared::world::{BlockId, Chunk};
+use shared::messages::{ClientToServerMessage, PlayerFrameInput, ServerToClientMessage};
+use shared::world::{well_surface, BlockHitbox, BlockId, Chunk};
 
 mod pack_harness;
 use pack_harness::*;
@@ -190,9 +191,83 @@ fn the_pack_is_not_disabled_after_300_chunks() {
     }
     let notices = mods.take_notices();
     assert!(
-        !notices
-            .iter()
-            .any(|notice| notice.text.starts_with("Mod abyss disabled")),
+        !notices.iter().any(|notice| {
+            notice.text.starts_with("Mod abyss disabled")
+                || notice.text.starts_with("Mod abyss not loaded")
+        }),
         "{notices:?}"
     );
+}
+
+/// The centre of the shaft of seed 7, and a fresh game folder with the Abyss, whose world was
+/// never started.
+fn fresh_abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
+    let (_located, _, centre) = abyss();
+    let (tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+    (tmp, paths, centre)
+}
+
+#[test]
+fn the_first_player_to_join_is_sent_the_sky_well() {
+    let (_tmp, paths, centre) = fresh_abyss();
+    let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
+    let wells = client.wait_for("the answer to the join", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.sky_wells.clone()),
+        _ => None,
+    });
+    client.exit(server);
+    assert_eq!(wells.len(), 1);
+    // 641 columns across, on the grid of 8
+    assert!(
+        (81..=82).contains(&wells[0].size.x) && (81..=82).contains(&wells[0].size.y),
+        "{}",
+        wells[0].size
+    );
+    assert_eq!(well_surface(&wells, centre.x, centre.z), Some(-256));
+    assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
+}
+
+#[test]
+fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
+    let (_tmp, paths, centre) = fresh_abyss();
+    let (mut client, server) =
+        join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
+    let last = 40;
+    let frames = (1..=last)
+        .map(|time_ms| PlayerFrameInput {
+            time_ms,
+            delta_ms: 100,
+            ..Default::default()
+        })
+        .collect();
+    client.send(ClientToServerMessage::PlayerInputs(frames));
+    let position = client.wait_for("the answer to the last input", |m| match m {
+        ServerToClientMessage::PlayerUpdate(u) if u.last_ack_time == last => {
+            Some(u.movement.position)
+        }
+        _ => None,
+    });
+    client.exit(server);
+    // the fall limit of -114 took it back to the spawn
+    assert!(position.y < -240.0, "{position}");
+}
+
+#[test]
+fn the_site_keeps_264_blocks_from_the_lair() {
+    let (_tmp, paths, centre) = abyss();
+    let generator = generator(&paths, SEED);
+    let lair = generator.lair().expect("the lair of seed 7").centre;
+    let (dx, dz) = ((centre.x - lair.x).abs(), (centre.z - lair.z).abs());
+    let gap = f64::from((dx - 36).max(0)).hypot(f64::from((dz - 36).max(0)));
+    assert!(gap >= 264.0, "{gap} from the lair at {lair}");
+}
+
+/// A liana or hanging roots can hang across a gallery's mouth: a player walks through them.
+#[test]
+fn lianas_and_hanging_roots_are_walked_through() {
+    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+    let _content = generator(&paths, SEED);
+    for name in ["abyss_liana", "abyss_hanging_roots"] {
+        assert_eq!(named(name).get_hitbox(), BlockHitbox::None, "{name}");
+    }
 }

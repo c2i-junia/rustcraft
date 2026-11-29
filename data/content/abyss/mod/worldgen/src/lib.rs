@@ -1,7 +1,7 @@
 //! The Abyss's worldgen, as the pack's `worldgen.wasm`: carves the shaft of `common` into the
 //! chunks of its regions.
 
-use common::{Palette, Site};
+use common::{Box3, Palette, Site};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::terrain;
 
@@ -52,7 +52,7 @@ impl Worldgen for Abyss {
             terrain::seed(),
             terrain::surface_height,
             terrain::sea_level(),
-            &[],
+            &reserved(),
         );
         let regions = common::regions(&site)
             .iter()
@@ -94,6 +94,24 @@ impl Worldgen for Abyss {
             &self.palette,
         )
     }
+
+    /// The surface of the column once carved: none at once out of the shaft's region, where
+    /// the pack lowers no column.
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        let reach = common::MOUTH_MAX + common::LIQUID_MARGIN;
+        if (x - self.site.x).abs() > reach || (z - self.site.z).abs() > reach {
+            return None;
+        }
+        common::column(&self.site, x, z).surface(terrain::surface_height(x, z))
+    }
+}
+
+/// The boxes the engine reserved, which the site keeps away from.
+fn reserved() -> Vec<Box3> {
+    terrain::reserved()
+        .iter()
+        .map(|r| ([r.min.x, r.min.y, r.min.z], [r.max.x, r.max.y, r.max.z]))
+        .collect()
 }
 
 rustcraft_modapi::worldgen!(Abyss);

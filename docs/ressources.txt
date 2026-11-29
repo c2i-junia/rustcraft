@@ -76,6 +76,12 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    turned to bronze and amber by scripts/generate_ombilic_lights.py (both scripts of that branch).
    The glass moth (models/animated/GlassMoth.glb) was built by scripts/generate_ombilic_creatures.py
    and its voice (sounds/mob/glass_moth/) by scripts/generate_ombilic_sounds.py, of that branch.
+-> The Abyss pack (data/content/abyss): the rootstone (blocks/AbyssRootstone.png), the pack's
+   block/rooted_dirt.png; the root (blocks/AbyssRoot.png, AbyssRootTop.png), its
+   mangrove_roots_side and _top; the hanging leaves (blocks/AbyssHangingLeaves.png), its
+   azalea_leaves; the liana (blocks/AbyssLiana.png), its cave_vines_plant. The hanging roots and
+   the living amber (blocks/AbyssHangingRoots.png, AbyssAmber.png) are copies of the Ombilic's
+   HangingRoots and LivingAmber (branch feat/ombilic), the pack's hanging_roots and shroomlight.
 -> The fishing, the cooking and the farm, from Pixel Perfection CE (CC BY-SA 4.0), made by
    scripts/generate_farm_items.py: the fishing rod, the egg, the apple, the bowl and the soups
    (items/FishingRod.png, Egg.png, Apple.png, Bowl.png, MushroomSoup.png, Stew.png, BerrySalad.png,
