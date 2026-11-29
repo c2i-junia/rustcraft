@@ -239,10 +239,10 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
   table, the anvil, the trade, the villagers, the breeding, the progress, the melee, the mounts, the
   shield, the crossbow, the fishing, the companions, the furniture and the alchemy, and the voices of
   the fish and the creatures of the deep caves) and `scripts/generate_music.py`, as commits `86973646`, `52050487`, `2396d533`, `75bd05c9` and others
-  and `docs/ressources.txt` say. Not run again to compare their output. The 4 of the Abyss pack
+  and `docs/ressources.txt` say. Not run again to compare their output. The 4 of the shaft pack
   are told below.
 - The 39 models of `data/models/animated/`: built by `scripts/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`,
-  but `GlassMoth.glb`, of the Abyss pack (below). Not run again either.
+  but `GlassMoth.glb`, of the shaft pack (below). Not run again either.
 
 ## Added after the audit, from Nova_Wostra's pack (10)
 
@@ -336,11 +336,12 @@ hud/effect_fireresistance (`mob_effect/fire_resistance`, its reds turned golden)
 script, MIT (1): items/GnawerFang. The model of the splash potion in flight,
 models/animated/ThrownPotion.glb, is built by `scripts/generate_thrown_potion.py`.
 
-## Added after the audit, the Abyss pack (13)
+## Added after the audit, the shaft pack (13)
 
-Copied, renamed, from the branch `feat/ombilic` of this repository (`git show feat/ombilic:...`),
-whose `docs/ASSETS.md` and `docs/ressources.txt` say where they come from. Not compared here
-with the packs nor with Minecraft. Licences **unconfirmed** unless said otherwise.
+The first Abyss, now the test pack `server/tests/fixtures/packs/shaft/`; its files stay in
+`data/`. Copied, renamed, from the branch `feat/ombilic` of this repository (`git show
+feat/ombilic:...`), whose `docs/ASSETS.md` and `docs/ressources.txt` say where they come from.
+Not compared here with the packs nor with Minecraft. Licences **unconfirmed** unless said otherwise.
 
 - From Nova_Wostra's pack, taken as they are on that branch, not compared with CE: as B, not
   cleared by a license, **unconfirmed** (6). blocks/AbyssSlate (Ombilic's `Tuff`, the pack's
@@ -361,6 +362,18 @@ with the packs nor with Minecraft. Licences **unconfirmed** unless said otherwis
   other sounds of that script.
 - The 8 textures came after the audit, whose 495 PNG files leave them out.
 
+## Added after the audit, the Abyss pack (7)
+
+The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` says.
+
+- From Nova_Wostra's pack, `block/`: as B, not cleared by a license, **unconfirmed** (5).
+  blocks/AbyssRootstone (`rooted_dirt`), blocks/AbyssRoot and blocks/AbyssRootTop
+  (`mangrove_roots_side` and `_top`), blocks/AbyssHangingLeaves (`azalea_leaves`),
+  blocks/AbyssLiana (`cave_vines_plant`).
+- Copied from `feat/ombilic`, as the shaft pack's above, **unconfirmed** (2).
+  blocks/AbyssHangingRoots (`HangingRoots`, the pack's `block/hanging_roots`), blocks/AbyssAmber
+  (`LivingAmber`, `block/shroomlight`).
+
 ## To do before the release
 
 1. Read XSSheep's page, and settle the 79 files of B and C with Nova_Wostra or with XSSheep's originals.
@@ -368,4 +381,4 @@ with the packs nor with Minecraft. Licences **unconfirmed** unless said otherwis
 3. Find the author of, or replace, the 5 files of H, and have the authors confirm F and G.
 4. Correct the fonts in `LICENSE.txt`, and ship the text of the Open Font License.
 5. CC BY-SA 4.0 asks for the changes to be told: section C does it.
-6. Confirm the licences of the 12 files of the Abyss pack copied from `feat/ombilic`.
+6. Confirm the licences of the 12 files of the shaft pack and the 2 of the Abyss pack copied from `feat/ombilic`.

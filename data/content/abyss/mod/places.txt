@@ -1,0 +1,30 @@
+# The Abyss of seed 42, for the e2e `places` pictures (client/src/e2e/places.rs):
+# UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
+seed 42
+pack abyss
+# `/locate abyss` of seed 42
+centre -312 783
+
+# the Rim
+stand 190 80 0
+shot rim_across 205 78 30 0 20 0
+shot rim_tiers 170 40 60 150 0 -80
+
+# the Hanging Woods, from the upper ledges
+stand 100 -30 0
+shot woods_down 60 -5 0 -100 -120 40
+shot woods_wall 0 -60 0 140 -90 60
+
+# the Hanging Woods, from the middle of the shaft
+stand 0 -150 0
+shot woods_up 0 -170 0 60 -20 60
+shot woods_ledge 40 -140 40 130 -150 20
+
+# the bottom
+stand 0 -235 0
+shot bottom_lake 0 -240 0 120 -252 0
+
+# the chamber at the end of gallery 0 (-261, -104, 489), looking back along it to the shaft
+stand 51 -102 -294
+shot gallery 51 -101 -294 38 -101 -196
+shot gallery_amber 51 -102 -286 51 -98 -296

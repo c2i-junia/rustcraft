@@ -1,11 +1,13 @@
 //! Pictures of the places of a file, for a human to look at: any place of any world, a pack's
 //! included, without a test of its own.
 //!
-//! The file `RUSTCRAFT_PLACES` names gives the seed of the world, a centre, then the places to
+//! The file `RUSTCRAFT_PLACES` names gives the seed of the world, the packs of `data/content/`
+//! whose built mods the world runs (none without a `pack` line), a centre, then the places to
 //! stand at, each followed by the pictures taken from there:
 //!
 //! ```text
 //! seed 7
+//! pack abyss
 //! centre 912 -340
 //! stand 0 90 0
 //! shot 00_mouth 60 150 -210 0 10 0
@@ -31,6 +33,7 @@ use super::seed::GameFolder;
 use super::shaders::looking;
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::constants::SAVE_PATH;
+use crate::network::TEST_PACKS_FOLDER;
 use crate::world::ClientWorldMap;
 
 /// One place to stand, and the pictures taken from there: their name, where the camera is and
@@ -43,6 +46,7 @@ struct Stand {
 /// What a file of places says.
 struct Places {
     seed: u32,
+    packs: Vec<String>,
     centre: Vec3,
     stands: Vec<Stand>,
 }
@@ -50,6 +54,7 @@ struct Places {
 /// Reads the places of `text`, written as the module says.
 fn parse(text: &str) -> Result<Places, String> {
     let (mut seed, mut centre, mut stands) = (None, None, Vec::<Stand>::new());
+    let mut packs = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -77,6 +82,7 @@ fn parse(text: &str) -> Result<Places, String> {
                         .map_err(|err| format!("line {}: {err}", number + 1))?,
                 );
             }
+            "pack" if words.len() == 2 => packs.push(words[1].to_string()),
             "centre" => {
                 let at = numbers(1, 2)?;
                 centre = Some(Vec3::new(at[0] + 0.5, 0.0, at[1] + 0.5));
@@ -104,6 +110,7 @@ fn parse(text: &str) -> Result<Places, String> {
     }
     Ok(Places {
         seed: seed.ok_or("no seed")?,
+        packs,
         centre: centre.ok_or("no centre")?,
         stands,
     })
@@ -118,7 +125,12 @@ fn snapshot_the_places_of_a_file() {
     let places = parse(&text).unwrap_or_else(|err| panic!("{file}: {err}"));
     let from_centre = |at: Vec3| places.centre + at;
     for (i, stand) in places.stands.iter().enumerate() {
-        let mut h = enter_at(&format!("Places{i}"), places.seed, from_centre(stand.at));
+        let mut h = enter_at(
+            &format!("Places{i}"),
+            places.seed,
+            &places.packs,
+            from_centre(stand.at),
+        );
         // the chunks that came last are meshed, and lit, a while after
         settle_frames(&mut h, 20.);
         for (name, from, to) in &stand.shots {
@@ -130,11 +142,12 @@ fn snapshot_the_places_of_a_file() {
 #[test]
 fn a_file_of_places_is_read_from_the_centre() {
     let places = parse(
-        "seed 7\n# the mouth\ncentre 10 -20\n\nstand 0 90 0\nshot a 1 2 3 4 5 6\n\
+        "seed 7\n# the mouth\npack abyss\ncentre 10 -20\n\nstand 0 90 0\nshot a 1 2 3 4 5 6\n\
          stand 0 -150 0\n",
     )
     .unwrap();
     assert_eq!(places.seed, 7);
+    assert_eq!(places.packs, ["abyss"]);
     assert_eq!(places.centre, Vec3::new(10.5, 0.0, -19.5));
     assert_eq!(places.stands.len(), 2);
     let (name, from, to) = &places.stands[0].shots[0];
@@ -147,11 +160,13 @@ fn a_file_of_places_is_read_from_the_centre() {
     assert!(parse("centre 0 0").is_err());
 }
 
-/// A client in a new world of `seed`, deep and with dungeons, at noon, its player flying in
-/// creative at `stand`, once the chunks around it are loaded.
-fn enter_at(name: &str, seed: u32, stand: Vec3) -> Harness {
+/// A client in a new world of `seed`, deep and with dungeons, at noon, running the built mods of
+/// `packs`, its player flying in creative at `stand`, once the chunks around it are loaded.
+fn enter_at(name: &str, seed: u32, packs: &[String], stand: Vec3) -> Harness {
     let noon = 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
-    let folder = GameFolder::new()
+    let folder = GameFolder::new();
+    copy_mods(packs, &folder.path().join(TEST_PACKS_FOLDER));
+    let folder = folder
         .with_file("video.ron", "(render_distance: 16)")
         .with_seeded_world(name, seed, noon, Duration::ZERO)
         .with_player(name, "Tester", move |player| {
@@ -174,6 +189,26 @@ fn enter_at(name: &str, seed: u32, stand: Vec3) -> Harness {
     world.entity_mut(camera).remove::<CameraController>();
     settle(&mut h);
     h
+}
+
+/// Copies the built `.wasm` of each pack of `packs` (`data/content/<pack>/`) into `content`, the
+/// folder of packs of the solo server of a test: its mods run, and the content stays the game's.
+fn copy_mods(packs: &[String], content: &std::path::Path) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content");
+    for pack in packs {
+        let to = content.join(pack);
+        std::fs::create_dir_all(&to).expect("a folder for the pack");
+        for file in ["gameplay.wasm", "worldgen.wasm"] {
+            let from = source.join(pack).join(file);
+            if from.is_file() {
+                std::fs::copy(&from, to.join(file)).expect("a copied mod");
+            }
+        }
+        assert!(
+            std::fs::read_dir(&to).unwrap().next().is_some(),
+            "{pack} has no built mod: run just build-mods {pack}"
+        );
+    }
 }
 
 /// Runs frames until no chunk has come for 3 s.

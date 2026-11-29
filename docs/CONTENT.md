@@ -20,7 +20,7 @@ files.
 Every `*.ron` of `data/content/rustcraft/` is read, in the order of its name, then those of each
 other folder of `data/content/`, a pack (`data/content/<pack>/`), folders in the order of their
 names. The names are what matters, not the file nor the folder: they are shared by the game and
-every pack (a pack prefixes its own, `abyss_seal`), and a block or an item is defined in one file
+every pack (a pack prefixes its own, `abyss_rootstone`), and a block or an item is defined in one file
 only (two files that define it are an error naming both). A new file, `amber.ron`, is enough for
 a new feature. A pack may also carry mods, Rust compiled to WebAssembly, which give its blocks
 and its mobs their behaviour: `docs/MODS.md`.
@@ -248,7 +248,7 @@ the commands and in other files. To rename a block, give it the new key and put 
 `mobs.ron` has one entry per kind of the engine (`MobKind::ALL`), which the Rust code gives
 its behaviour; the file gives it its numbers. A name no engine kind has defines a kind of a
 pack (`MobKind::Pack`), numbered after the engine's kinds, as a block of a pack is. Each field
-of a pack kind, in the Abyss's glass moth (`data/content/abyss/abyss.ron`) with every optional
+of a pack kind, in the shaft pack's glass moth (`server/tests/fixtures/packs/shaft/shaft.ron`) with every optional
 field it uses written out:
 
 ```ron

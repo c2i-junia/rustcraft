@@ -333,13 +333,14 @@ The rules:
 - **Surface.** A worldgen that lowers the ground (a shaft, a crater) says so with `surface(x, z)`:
   the height of the surface block of the column once its chunks are changed, `None` (the
   default) where it is the engine's. The server asks it at load, at the middle of each square
-  of 8 by 8 columns over the x-z box of the regions (at most 128 by 128 squares, under the 1000
-  ms of `init`), and sends the result, the pack's *sky well*, to each player who joins: where
-  the chunks above are not loaded, the client lights the column from the sky down to that
-  surface instead of the seed's. No animal of the engine is born, nor comes back, in a column a
-  well lowered. A `surface` that traps or overruns fails the load, like `init`.
-- **Floor.** The lowest `min.y` of the regions is the world's floor, when it is under the
-  engine's bottom (-64): a player falls out of the world 50 blocks under it, an item 64.
+  of 8 by 8 columns over the x-z box of the regions (at most 128 by 128 squares, within 1000 ms
+  of their own after `init`), and sends the result, the pack's *sky well*, to each player who
+  joins: where the chunks above are not loaded, the client lights the column from the sky down
+  to that surface instead of the seed's. No animal of the engine is born, nor comes back, in a
+  column a well lowered. A `surface` that traps or overruns fails the load, like `init`.
+- **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
+  bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
+  player falls out of the world 50 blocks under it, an item 64.
 
 ## Mob kinds and `think`
 
@@ -554,6 +555,41 @@ gives way`; the titles `The Drizzle` (`Torches do not last here`) and `The Glass
 loves the light`), each shown once to each player; `/abyss` answers `mouth: <open|closed, k/n
 keys>, second seal: <...>; moths: <n>, dimmed: <n>`, and `/abyss moth` `A glass moth appears`
 (or `no such player`, `no moth could appear here`, `Usage: /abyss | /abyss moth`).
+
+## The game's pack: the Abyss
+
+`data/content/abyss/` is the pack the game ships: a shaft 400 blocks across somewhere in each
+world, from the land down to a lake at y -256, its Rim (tiers of turf and limestone, ramps,
+waterfalls) in daylight and its Hanging Woods (ledges, root bridges, galleries, a hanging forest
+lit by amber) under it. The design, with its numbers, is `docs/design/abyss-act1.md`.
+
+- **`common`** (`mod/common/`) is the whole shape, a plain library with no dependency: a pure
+  function of the seed, `site` (where the shaft opens, from the surface heights, the sea level
+  and `terrain::reserved()`), `regions`, `column(site, x, z).cell(y)` and `fill_chunk`. Its
+  `worldgen` and `gameplay` are thin wrappers around it: the first fills the chunks and answers
+  `surface`, the second answers `/locate abyss` and shows the titles of the bands.
+- **Native tests.** The shape is tested without the game or wasm, in seconds (`just check` runs
+  them):
+
+  ```sh
+  CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
+      -p common --target x86_64-unknown-linux-gnu --release
+  ```
+
+  Add `-- --ignored fill` on a quiet machine for the gate of the pack's time (a thousand chunks
+  under two seconds, a margin of 5 under the engine's limits). The pack in the real server is
+  tested by `server/tests/abyss_pack.rs`.
+- **The picture tool.** `cargo run` with the same arguments and `--example preview` (in place of
+  `test`) draws the shape of a test site to PNG, top-down slices and vertical sections, one pixel
+  a block, in `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`): the shape is looked at
+  before the game is ever run.
+- **`surface`.** Its worldgen answers `column(..).surface(terrain::surface_height(x, z))`: the
+  highest cell of the column that hides the sky (its water and its hanging forest do not), so
+  the sky well lights the shaft down to its lake and its ledges.
+- **In the game.** `mod/places.txt` lists the places of seed 42 to look at, for the client's
+  e2e test of places, whose `pack abyss` line has its solo server run the pack's built mods:
+  `UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt
+  cargo test -p client e2e::places -- --ignored` saves them in `target/ui-snapshots/`.
 
 ## What a mod cannot do
 

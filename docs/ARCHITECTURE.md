@@ -185,8 +185,8 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   `runtime::Terrain`), its lair included (`terrain::reserved`, `reserved_of`).
 - **Sky wells** (`shared/src/world/sky_wells.rs`): after its `init`, each worldgen's `surface`
   is asked at the middle of every square of `SKY_WELL_STEP` (8) blocks over the x-z box of its
-  regions, at most 128 by 128 squares, under the 1000 ms of a load; a pack whose answers are not
-  all none gets a `SkyWell`, its surfaces by square (`KEEP` where the engine's stays). `Mods`
+  regions, at most 128 by 128 squares, within a deadline of their own of 1000 ms; a pack whose
+  answers are not all none gets a `SkyWell`, its surfaces by square (`KEEP` where the engine's stays). `Mods`
   keeps them (`sky_wells`), and `AuthRegisterResponse` carries them to every player who joins
   (a worldgen reloaded later sends none to the players connected). The client keeps them in
   `WorldSkyWells`, and its light prior (`TerrainSurfaces`, `client/src/world/rendering/
@@ -1961,7 +1961,9 @@ the same function on an `App` with a surfaceless window, so they run the client 
 run: a `Harness` finds elements by their text, `Name`, marker or accessibility role, injects the
 mouse (including the window events of picking) and keyboard as messages, and draws the cameras
 into an image for the golden screenshots and the review snapshots. In game, the tests go through
-the integrated server, on wall-clock time. How to write one is in the README.
+the integrated server, on wall-clock time; it runs no mod but those a test puts in the `packs/`
+folder of its game folder (`GameFolder::with_probe`, or a `pack` line of the file of
+`e2e/places.rs`, which takes pictures of any place of a seed). How to write one is in the README.
 
 ## Known limits
 

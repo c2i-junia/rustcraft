@@ -182,7 +182,7 @@ mod tests {
     /// settles. The side of the column away from the block takes none, as no cell beside it
     /// changes; only the water that lands on the block itself spills farther, under it.
     #[test]
-    fn a_column_of_sources_in_the_air_wets_its_four_neighbours_and_no_more() {
+    fn a_column_of_sources_in_the_air_wets_three_sides_and_no_more() {
         let mut world =
             ChunkMap::with_loaded_region(IVec3::new(-16, 0, -16), IVec3::new(31, 79, 31));
         world.fill_box(

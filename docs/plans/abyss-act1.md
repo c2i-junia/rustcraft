@@ -15,8 +15,8 @@
 - Worktree `/home/user/Code/rustcraft/feat-abyss-mod`, branch `feat/abyss-mod`. No push. No `Co-Authored-By` trailer. Repository text in English.
 - Compile budget: the game (`shared`, `server`, `client`) is rebuilt in **Task 7 only**. Tasks 2, 4, 5, 6 touch only `data/content/abyss/mod/common` (native tests, seconds). Tasks 1, 3, 8 build wasm and one server test binary. A task that finds it needs an engine edit outside Task 7 stops and reports.
 - Heavy commands are prefixed `CARGO_BUILD_JOBS=16 taskset -c 0-15` and run in the background; never kill another process; never wait with `sleep` or `pgrep` loops.
-- `$NATIVE` below stands for `CARGO_TARGET_DIR=target/mods cargo test --manifest-path data/content/abyss/mod/Cargo.toml -p common --target x86_64-unknown-linux-gnu --release`.
-- `$PREVIEW` stands for `CARGO_TARGET_DIR=target/mods cargo run --manifest-path data/content/abyss/mod/Cargo.toml -p common --example preview --target x86_64-unknown-linux-gnu --release`.
+- `$NATIVE` below stands for `CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss/mod/Cargo.toml -p common --target x86_64-unknown-linux-gnu --release`.
+- `$PREVIEW` stands for `CARGO_TARGET_DIR=target/mods/abyss cargo run --manifest-path data/content/abyss/mod/Cargo.toml -p common --example preview --target x86_64-unknown-linux-gnu --release`.
 - Before a commit: Tasks 2, 4, 5, 6 run `$NATIVE`, then (from Task 3 on) `just build-mods abyss` and `cargo test -p server --test abyss_pack`; Tasks 1, 3, 7, 8, 9 run `just test-fast`. `just check` runs twice in all: at the end of Task 7 and of Task 9. (The pack's sources are outside the root workspace: `just test-fast` after a `common`-only change reruns unchanged binaries.)
 - The game is run by agents only through `scripts/headless.sh` or the e2e harness, and only in Task 9.
 - `PROTOCOL_ID` 65 -> 66 (Task 7). `FORMAT_VERSION` stays 8. Mod API `rustcraft:modapi@0.1.0` -> `0.2.0` (Task 7).
