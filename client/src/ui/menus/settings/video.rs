@@ -18,7 +18,7 @@ use crate::ui::widgets::slider::{spawn_slider, SliderField, SliderScale, LABEL_W
 use crate::world::clouds::mesh::CloudStyle;
 use crate::world::{
     write_video_settings, BiomeBlend, GraphicsSettings, RenderDistance, ServerRenderDistanceLimit,
-    ShaderQuality, MAX_BIOME_BLEND,
+    ShaderQuality, VerticalSync, MAX_BIOME_BLEND,
 };
 
 /// The slider of the render distance.
@@ -94,6 +94,15 @@ fn note_font(font: &Handle<Font>) -> TextFont {
 fn lighting_options() -> [&'static str; 2] {
     [tr("video.smooth"), tr("video.flat")]
 }
+/// The label of a vertical sync choice.
+fn vsync_label(vsync: VerticalSync) -> &'static str {
+    match vsync {
+        VerticalSync::On => tr("video.vsync.on"),
+        VerticalSync::Adaptive => tr("video.vsync.adaptive"),
+        VerticalSync::Off => tr("video.vsync.off"),
+    }
+}
+
 /// The options of the shadows and of the effects: on first.
 fn on_off() -> [&'static str; 2] {
     [tr("common.on"), tr("common.off")]
@@ -377,6 +386,22 @@ pub fn spawn_video_tab(
         (tr("video.effects"), &on_off(), !graphics.effects),
     )
     .observe(choose_effects);
+
+    let row = spawn_row(commands, graphics_column, tr("video.vsync"), &font);
+    let labels = VerticalSync::ALL.map(vsync_label);
+    let segmented = Segmented {
+        label: tr("video.vsync"),
+        options: &labels,
+        selected: VerticalSync::ALL
+            .iter()
+            .position(|&vsync| vsync == graphics.vsync)
+            .unwrap_or_default(),
+    };
+    let group = spawn_segmented(commands, &segmented, font.clone());
+    commands
+        .entity(group)
+        .insert(ChildOf(row))
+        .observe(choose_vsync);
 }
 
 /// Spawns a row of `parent` with the segmented control `label` of two `options`, the second
@@ -479,6 +504,23 @@ fn choose_shadows(
     ),
 ) {
     graphics.shadows = change.index == 0;
+    let (render_distance, clouds, biome_blend, paths) = video;
+    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+}
+
+/// Applies and saves the chosen vertical sync: the window presents its frames so at once
+/// (`apply_vertical_sync_system`).
+fn choose_vsync(
+    change: On<SegmentChange>,
+    mut graphics: ResMut<GraphicsSettings>,
+    video: (
+        Res<RenderDistance>,
+        Res<CloudStyle>,
+        Res<BiomeBlend>,
+        Res<GameFolderPaths>,
+    ),
+) {
+    graphics.vsync = VerticalSync::ALL[change.index];
     let (render_distance, clouds, biome_blend, paths) = video;
     write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
 }
@@ -665,6 +707,14 @@ mod tests {
             assert!(!note.is_empty());
             assert!(!notes[..i].contains(note), "{note}");
         }
+    }
+
+    #[test]
+    fn each_vertical_sync_choice_has_its_label() {
+        assert_eq!(
+            VerticalSync::ALL.map(vsync_label),
+            ["On", "Adaptive", "Off"]
+        );
     }
 
     #[test]

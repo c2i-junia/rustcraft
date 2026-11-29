@@ -92,6 +92,7 @@ pub fn world_plugin(app: &mut App) {
             (
                 update_climate_map_system,
                 (apply_graphics_settings_system, night_vision_system).chain(),
+                apply_vertical_sync_system.run_if(resource_changed::<GraphicsSettings>),
                 reload_modified_textures_system.run_if(on_message::<AssetEvent<Image>>),
                 (
                     content::apply_received_content_system

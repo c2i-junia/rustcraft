@@ -9,7 +9,7 @@ use bevy::input::keyboard::{KeyCode, KeyboardFocusLost};
 use bevy::prelude::*;
 use bevy::ui::{Checked, UiGlobalTransform};
 use bevy::ui_widgets::{ScrollArea, ScrollIntoView, Scrollbar, ScrollbarThumb};
-use bevy::window::{PrimaryWindow, WindowMode};
+use bevy::window::{PresentMode, PrimaryWindow, WindowMode};
 
 use super::game::{enter_world, slot};
 use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
@@ -38,7 +38,7 @@ use crate::world::clouds::mesh::CloudStyle;
 use crate::world::clouds::Clouds;
 use crate::world::{
     BiomeBlend, GraphicsSettings, RenderDistance, ServerRenderDistanceLimit, ShaderQuality,
-    VideoSettings, MAX_BIOME_BLEND,
+    VerticalSync, VideoSettings, MAX_BIOME_BLEND,
 };
 
 /// A client on the settings, with the game folder `folder`.
@@ -567,6 +567,34 @@ fn the_shaders_are_chosen_and_saved_with_the_render_distance() {
         h.world().resource::<GraphicsSettings>().shaders,
         ShaderQuality::Low
     );
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_vertical_sync_is_chosen_applied_to_the_window_and_saved() {
+    let vsync_option = |label: &str| {
+        L::role(Role::RadioButton, label).within(L::role(Role::RadioGroup, "Vertical sync"))
+    };
+    let present_mode = |w: &World| {
+        w.iter_entities()
+            .find_map(|entity| entity.get::<Window>().map(|window| window.present_mode))
+    };
+    // a file saved before the vertical sync existed: the adaptive one
+    let folder = GameFolder::new().with_file(VIDEO_SETTINGS_PATH, "(render_distance: 5)");
+    let mut h = settings_with(folder.clone(), Options::default());
+    h.open_tab_showing("Video", &L::role(Role::RadioGroup, "Vertical sync"));
+    let adaptive = h.get(&vsync_option("Adaptive"));
+    assert!(h.world().get::<Checked>(adaptive).is_some());
+    h.wait_until("the window presents adaptively", SCREEN, |w| {
+        present_mode(w) == Some(PresentMode::FifoRelaxed)
+    });
+
+    h.click_shown(&vsync_option("Off"));
+    h.wait_until("the window presents without vsync", SCREEN, |w| {
+        present_mode(w) == Some(PresentMode::AutoNoVsync)
+    });
+    let saved: VideoSettings = h.saved(VIDEO_SETTINGS_PATH);
+    assert_eq!((saved.render_distance, saved.vsync), (5, VerticalSync::Off));
 }
 
 #[test]

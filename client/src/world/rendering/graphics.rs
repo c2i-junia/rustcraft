@@ -3,6 +3,7 @@
 //! them, the ambient light of the day and of the night. The shaders are drawn by `shaders.rs`.
 
 use bevy::prelude::*;
+use bevy::window::{PresentMode, PrimaryWindow};
 use serde::{Deserialize, Serialize};
 
 use crate::world::celestial::sun_height;
@@ -29,6 +30,8 @@ pub struct GraphicsSettings {
     pub effects: bool,
     /// How much of the shaders is drawn (`shaders.rs`).
     pub shaders: ShaderQuality,
+    /// How the frames are presented to the screen (`VerticalSync`).
+    pub vsync: VerticalSync,
 }
 
 impl Default for GraphicsSettings {
@@ -39,6 +42,7 @@ impl Default for GraphicsSettings {
             shadows: true,
             effects: true,
             shaders: ShaderQuality::default(),
+            vsync: VerticalSync::default(),
         }
     }
 }
@@ -64,6 +68,51 @@ impl ShaderQuality {
         ShaderQuality::High,
         ShaderQuality::Ultra,
     ];
+}
+
+/// How the frames are presented to the screen. With the plain vertical sync a frame that comes
+/// late waits for the next refresh, so a game that takes 18 ms a frame on a 60 Hz screen runs at
+/// 30 FPS; the adaptive one shows a late frame at once, with a tear now and then. Saved in
+/// `video.ron`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VerticalSync {
+    On,
+    /// `FifoRelaxed`, which Bevy replaces by `Fifo` where the surface lacks it.
+    #[default]
+    Adaptive,
+    Off,
+}
+
+impl VerticalSync {
+    /// Every choice, in the order of the control.
+    pub const ALL: [VerticalSync; 3] =
+        [VerticalSync::On, VerticalSync::Adaptive, VerticalSync::Off];
+
+    /// The present mode of the window. Bevy falls back by itself when the surface does not
+    /// support the one asked: `AutoVsync` goes to `FifoRelaxed` then `Fifo`, `AutoNoVsync` to
+    /// `Immediate`, `Mailbox` then `Fifo`, and `FifoRelaxed` to `Fifo` (bevy_render
+    /// `view/window/mod.rs`, `present_mode`).
+    pub fn present_mode(self) -> PresentMode {
+        match self {
+            VerticalSync::On => PresentMode::AutoVsync,
+            VerticalSync::Adaptive => PresentMode::FifoRelaxed,
+            VerticalSync::Off => PresentMode::AutoNoVsync,
+        }
+    }
+}
+
+/// Sets the present mode of the window to the chosen vertical sync, at the start and each time
+/// the graphics settings change.
+pub fn apply_vertical_sync_system(
+    settings: Res<GraphicsSettings>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    for mut window in &mut windows {
+        let mode = settings.vsync.present_mode();
+        if window.present_mode != mode {
+            window.present_mode = mode;
+        }
+    }
 }
 
 impl GraphicsSettings {
@@ -220,6 +269,42 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use shared::world::WeatherKind;
     use shared::DAY_DURATION_IN_TICKS;
+
+    #[test]
+    fn each_vertical_sync_maps_to_its_present_mode() {
+        assert_eq!(VerticalSync::On.present_mode(), PresentMode::AutoVsync);
+        assert_eq!(
+            VerticalSync::Adaptive.present_mode(),
+            PresentMode::FifoRelaxed
+        );
+        assert_eq!(VerticalSync::Off.present_mode(), PresentMode::AutoNoVsync);
+        assert_eq!(VerticalSync::default(), VerticalSync::Adaptive);
+    }
+
+    #[test]
+    fn the_vertical_sync_is_applied_to_the_window_and_follows_the_setting() {
+        let mut app = App::new();
+        app.init_resource::<GraphicsSettings>()
+            .add_systems(Update, apply_vertical_sync_system);
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    present_mode: PresentMode::AutoVsync,
+                    ..default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        app.update();
+        let mode = |app: &App| app.world().get::<Window>(window).unwrap().present_mode;
+        assert_eq!(mode(&app), PresentMode::FifoRelaxed);
+        for vsync in VerticalSync::ALL {
+            app.world_mut().resource_mut::<GraphicsSettings>().vsync = vsync;
+            app.update();
+            assert_eq!(mode(&app), vsync.present_mode());
+        }
+    }
 
     #[test]
     fn turning_the_shadows_on_again_draws_the_chunks_into_new_entities() {

@@ -6,7 +6,7 @@ use crate::{
     network::SendGameMessageExtension,
     state::KeyMap,
     ui::hud::UIMode,
-    world::{clouds::mesh::CloudStyle, BiomeBlend, GraphicsSettings, ShaderQuality},
+    world::{clouds::mesh::CloudStyle, BiomeBlend, GraphicsSettings, ShaderQuality, VerticalSync},
 };
 use bevy::prelude::*;
 use bevy_renet::RenetClient;
@@ -82,6 +82,7 @@ pub struct VideoSettings {
     pub shadows: bool,
     pub effects: bool,
     pub shaders: ShaderQuality,
+    pub vsync: VerticalSync,
 }
 
 impl Default for VideoSettings {
@@ -96,6 +97,7 @@ impl Default for VideoSettings {
             shadows: graphics.shadows,
             effects: graphics.effects,
             shaders: graphics.shaders,
+            vsync: graphics.vsync,
         }
     }
 }
@@ -120,6 +122,7 @@ pub fn load_video_settings(
         shadows: saved.shadows,
         effects: saved.effects,
         shaders: saved.shaders,
+        vsync: saved.vsync,
         ..default()
     };
     graphics.set_brightness(saved.brightness);
@@ -145,6 +148,7 @@ pub fn write_video_settings(
         shadows: graphics.shadows,
         effects: graphics.effects,
         shaders: graphics.shaders,
+        vsync: graphics.vsync,
     };
     let serialized = match ron::ser::to_string_pretty(&settings, PrettyConfig::new()) {
         Ok(serialized) => serialized,
@@ -270,6 +274,30 @@ mod tests {
         assert_eq!(render_distance.distance, MAX_CHUNK_RENDER_DISTANCE_RADIUS);
     }
 
+    #[test]
+    fn the_vertical_sync_is_read_from_a_file_with_or_without_it() {
+        let paths = temp_paths("vsync");
+        let file = paths.game_folder_path.join(VIDEO_SETTINGS_PATH);
+        // a file saved before the vertical sync existed takes the default
+        fs::write(&file, "(render_distance: 5)").unwrap();
+        assert_eq!(load_video_settings(&paths).3.vsync, VerticalSync::Adaptive);
+        fs::write(&file, "(vsync: Off)").unwrap();
+        assert_eq!(load_video_settings(&paths).3.vsync, VerticalSync::Off);
+        let mut graphics = GraphicsSettings::default();
+        for vsync in VerticalSync::ALL {
+            graphics.vsync = vsync;
+            write_video_settings(
+                &RenderDistance::default(),
+                CloudStyle::Fancy,
+                &BiomeBlend::default(),
+                &graphics,
+                &paths,
+            );
+            assert_eq!(load_video_settings(&paths).3.vsync, vsync);
+        }
+        fs::remove_dir_all(&paths.game_folder_path).ok();
+    }
+
     fn temp_paths(name: &str) -> GameFolderPaths {
         let dir = std::env::temp_dir().join(format!("rustcraft-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -300,6 +328,7 @@ mod tests {
             shadows: false,
             effects: false,
             shaders: ShaderQuality::Ultra,
+            vsync: VerticalSync::Off,
         };
         write_video_settings(
             &RenderDistance { distance: 5 },
