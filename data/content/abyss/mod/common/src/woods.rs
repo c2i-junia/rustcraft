@@ -66,11 +66,21 @@ pub(crate) fn fall_walls(site: &Site, r: f32, angle: f32) -> Option<[f32; FALL_L
 /// to the lake. That is the air within `FALL_DEPTH` of the narrowest the wall is, on the ray,
 /// from `y - 1` up to the lip; one wall for the whole ray, so that the water is the outer end
 /// of the ray's air at each level, with no air between it and the rock.
-fn under_lip_fall(column: &Column, y: i32) -> bool {
+pub(crate) fn under_lip_fall(column: &Column, y: i32) -> bool {
     column
         .fall_walls
         .get_or_init(|| fall_walls(column.site, column.r, column.angle))
         .is_some_and(|walls| walls[(1 - y) as usize] <= column.r + FALL_DEPTH)
+}
+
+/// How far from a fall's ray a gallery carves no air over the fall's end, so that the fall's
+/// water and the cells beside it keep the wall's rock: 1 block beyond a column of the ray.
+const FALL_CLEAR: f32 = FALL_DEPTH + 1.0;
+
+/// Whether the cell at `y` is within `FALL_CLEAR` of a fall's ray, over its end, and no
+/// farther out than a block into the wall at `wall`, its radius at `y`.
+fn beside_fall(column: &Column, y: i32, wall: f32) -> bool {
+    column.fall_side <= FALL_CLEAR && y > column.fall_end && column.r < wall + 1.0
 }
 
 /// A cell of the Hanging Woods (`FLOOR_Y` <= y < 0). The ledges, their bridges and the basins
@@ -83,7 +93,7 @@ pub(crate) fn woods_cell(column: &Column, y: i32) -> Cell {
     }
     if column.r < wall && column.on_fall && y > column.fall_end && under_lip_fall(column, y) {
         Cell::Put(Material::Water)
-    } else if gallery_air(&column.galleries, y) {
+    } else if gallery_air(&column.galleries, y) && !beside_fall(column, y, wall) {
         Cell::Air
     } else if column.r < wall {
         if y == FLOOR_Y {

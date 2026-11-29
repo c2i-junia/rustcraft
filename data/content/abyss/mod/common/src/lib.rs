@@ -79,6 +79,8 @@ pub struct Column<'a> {
     pub(crate) fall_walls: std::cell::OnceCell<Option<[f32; woods::FALL_LEVELS]>>,
     /// On a waterfall's ray, the y its water stops over: its basin's, or the lake's top.
     pub(crate) fall_end: i32,
+    /// How far the column is from the ray of the nearest fall.
+    pub(crate) fall_side: f32,
     /// The ledges, bridges and basins whose plan holds the column.
     pub(crate) ledges: ledges::LedgeHits,
     /// The galleries whose plan holds the column.
@@ -95,12 +97,13 @@ pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
     let angle = (dz as f32).atan2(dx as f32);
     let on_fall = rim::on_fall(site, r, angle);
     let plan = ledges::plan(site);
-    let fall = ((rim::nearest_fall(site, angle) - rim::fall_angle(site, 0))
-        / (std::f32::consts::TAU / 4.0))
+    let fall_ray = rim::nearest_fall(site, angle);
+    let fall = ((fall_ray - rim::fall_angle(site, 0)) / (std::f32::consts::TAU / 4.0))
         .round()
         .rem_euclid(4.0) as usize;
     Column {
         fall_end: plan.fall_ends[fall],
+        fall_side: (r * (angle - fall_ray).sin()).abs(),
         ledges: ledges::ledge_hits(&plan, dx as f32, dz as f32, r, angle),
         galleries: galleries::gallery_hits(&plan.galleries, x, z),
         site,

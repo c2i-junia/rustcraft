@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::galleries::{gallery_plans, GalleryPlan};
 use crate::rim::fall_angle;
 use crate::site::mix;
-use crate::woods::{fall_walls, wall_radius, SKIN};
+use crate::woods::{fall_walls, under_lip_fall, wall_radius, SKIN};
 use crate::{Cell, Column, Material, Site, BRIDGE_RADIUS, LAKE_TOP, LEDGE_TOPS};
 
 /// A ledge: its level (0 the highest), the height of its flat top, the world angle of its ray,
@@ -34,9 +34,6 @@ const BRIDGE_THICK: i32 = 2;
 const BRIDGE_INTO: f32 = 2.0;
 /// A basin's water is the air within this of its fall's ray; its ring of rootstone one more.
 const BASIN_HALF: f32 = 1.5;
-/// How near the ray of a fall that passes it a ledge is notched, so that the fall's water, in
-/// the columns its ray meets, stays whole down past the ledge's edge.
-const NOTCH: f32 = 1.5;
 /// The farthest out a ledge or a basin reaches: the widest wall (152 + `WAVER`) and its skin.
 const LEDGE_FARTHEST: f32 = 152.0 + crate::WAVER + SKIN;
 
@@ -112,9 +109,7 @@ pub(crate) struct Plan {
     pub(crate) ledges: Vec<LedgePlan>,
     bridges: Vec<BridgePlan>,
     basins: Vec<BasinPlan>,
-    /// For each fall, the direction of its ray, and the y its water stops over: its basin's
-    /// top, or the lake's.
-    falls: [(f32, f32); 4],
+    /// For each fall, the y its water stops over: its basin's top, or the lake's.
     pub(crate) fall_ends: [i32; 4],
     pub(crate) galleries: Vec<GalleryPlan>,
 }
@@ -146,7 +141,7 @@ impl Plan {
             .collect();
         // a fall ends on the first ledge, from the top, that holds its basin and ring where its
         // water hangs, out of the narrowest wall above the ledge's top; the ledges it passes are
-        // notched where it meets them
+        // notched only where its water hangs (`ledge_cell`)
         let mut basins = Vec::new();
         let mut fall_ends = [LAKE_TOP; 4];
         for (k, end) in fall_ends.iter_mut().enumerate() {
@@ -173,10 +168,6 @@ impl Plan {
             ledges,
             bridges,
             basins,
-            falls: std::array::from_fn(|k| {
-                let ray = fall_angle(site, k);
-                (ray.cos(), ray.sin())
-            }),
             fall_ends,
         }
     }
@@ -228,10 +219,7 @@ pub(crate) fn ledge_hits(plan: &Plan, dx: f32, dz: f32, r: f32, angle: f32) -> L
     for ledge in &plan.ledges {
         let (along, side) = ledge.local(dx, dz);
         let top = ledge.ledge.top;
-        let notched = plan.falls.iter().zip(plan.fall_ends).any(|(&(c, s), end)| {
-            end < top && dx * c + dz * s > 0.0 && (dz * c - dx * s).abs() <= NOTCH
-        });
-        if along > 0.0 && r > ledge.tip && side.abs() <= ledge.ledge.half_width as f32 && !notched {
+        if along > 0.0 && r > ledge.tip && side.abs() <= ledge.ledge.half_width as f32 {
             let frac = ((r - ledge.tip) / ledge.ledge.reach as f32).clamp(0.0, 1.0);
             let thick =
                 THICK_AT_TIP + ((THICK_AT_WALL - THICK_AT_TIP) as f32 * frac).round() as i32;
@@ -276,8 +264,13 @@ pub(crate) fn ledge_cell(column: &Column, y: i32, wall: f32) -> Option<Cell> {
             return Some(Cell::Put(Rootstone));
         }
     }
+    // a ledge leaves its cells to the water of a fall that passes it, so that the fall stays
+    // whole down past the ledge's edge
+    let passing = |top: i32| {
+        column.on_fall && column.fall_end < top && column.r < wall && under_lip_fall(column, y)
+    };
     for &(top, thick) in &hits.ledges {
-        if (top - thick + 1..=top).contains(&y) && in_reach {
+        if (top - thick + 1..=top).contains(&y) && in_reach && !passing(top) {
             return Some(Cell::Put(Rootstone));
         }
     }
@@ -375,6 +368,45 @@ pub(crate) mod tests {
         }
         assert!((all[3].angle - all[0].angle - 40f32.to_radians()).abs() < 1e-4);
         assert!((all[1].angle - all[0].angle - 120f32.to_radians()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_top_of_each_ledge_is_rootstone_but_where_a_fall_hangs() {
+        use crate::rim::tests::SITES;
+        for (n, site) in SITES.iter().enumerate() {
+            for (i, ledge) in ledges(site).iter().enumerate() {
+                let top = ledge.top;
+                let tip = ledge_wall(site, top, ledge.angle, ledge.half_width) - ledge.reach as f32;
+                let (c, s) = (ledge.angle.cos(), ledge.angle.sin());
+                let mut dry = Vec::new();
+                for x in -170..=170 {
+                    for z in -170..=170 {
+                        let (dx, dz) = (x as f32, z as f32);
+                        let (along, side) = (dx * c + dz * s, dz * c - dx * s);
+                        let col = column(site, x, z);
+                        // its footprint, 0.5 in from its edges, in the shaft's air
+                        if along <= 0.0
+                            || side.abs() > ledge.half_width as f32 - 0.5
+                            || col.r <= tip + 0.5
+                            || col.r >= wall_radius(site, top, col.angle)
+                        {
+                            continue;
+                        }
+                        // rootstone, a basin's water or the water of a fall that passes it
+                        let cell = col.cell(top);
+                        if cell != Put(Rootstone) && cell != Put(Water) {
+                            dry.push((x, z, cell));
+                        }
+                    }
+                }
+                assert!(
+                    dry.is_empty(),
+                    "site {n}, ledge {i}: {} cells of its top are not rootstone, e.g. {:?}",
+                    dry.len(),
+                    &dry[..dry.len().min(3)]
+                );
+            }
+        }
     }
 
     #[test]

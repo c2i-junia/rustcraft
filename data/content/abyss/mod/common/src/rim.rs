@@ -106,7 +106,7 @@ pub(crate) fn rim_cell(column: &Column, y: i32) -> Cell {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::{HashMap, HashSet, VecDeque};
 
     use crate::*;
@@ -228,16 +228,20 @@ mod tests {
         assert!((36..=48).contains(&count), "{count} cells of flight");
     }
 
-    /// The cells of a basin among `cells`, the water of a fall: those at a ledge's top over
-    /// `Put(Rootstone)`. Under the lip a fall's water is otherwise on water or on the wall's rock.
+    /// The cells of a basin among `cells`, the water of a fall: all of them at a ledge's top
+    /// where some are over `Put(Rootstone)` and none is under. A fall that passes a ledge goes on
+    /// under its top, so its water there is no basin, even where it is over the ledge in the rock.
     fn basin_of(site: &Site, cells: &HashSet<(i32, i32, i32)>) -> Vec<(i32, i32, i32)> {
-        cells
-            .iter()
-            .copied()
-            .filter(|&(x, y, z)| {
-                LEDGE_TOPS.contains(&y) && cell(site, x, y - 1, z) == Cell::Put(Material::Rootstone)
-            })
-            .collect()
+        let rootstone = Cell::Put(Material::Rootstone);
+        let Some(&top) = LEDGE_TOPS.iter().find(|&&top| {
+            cells
+                .iter()
+                .any(|&(x, y, z)| y == top && cell(site, x, y - 1, z) == rootstone)
+                && !cells.iter().any(|c| c.1 == top - 1)
+        }) else {
+            return Vec::new();
+        };
+        cells.iter().copied().filter(|c| c.1 == top).collect()
     }
 
     /// A basin is one deep: each of its cells is on `Put(Rootstone)` and ringed by its water or
@@ -397,7 +401,7 @@ mod tests {
     }
 
     /// Sites of assorted phases and turns, centred on the origin.
-    const SITES: [Site; 6] = [
+    pub(crate) const SITES: [Site; 6] = [
         TEST,
         Site {
             x: 0,
@@ -460,8 +464,14 @@ mod tests {
                     }
                     assert!(!level.is_empty(), "site {n}, fall {k}: dry at y {y}");
                     let cells: HashSet<_> = level.iter().map(|&(x, z)| (x, y, z)).collect();
-                    let found = basin_of(site, &cells);
-                    if !found.is_empty() {
+                    let under: HashSet<_> = columns
+                        .iter()
+                        .filter(|(_, c)| c.cell(y - 1) == Put(Water))
+                        .map(|&((x, z), _)| (x, y - 1, z))
+                        .chain(cells.iter().copied())
+                        .collect();
+                    let found = basin_of(site, &under);
+                    if found.first().is_some_and(|c| c.1 == y) {
                         assert_eq!(
                             found.len(),
                             cells.len(),
@@ -487,16 +497,25 @@ mod tests {
                         }
                         let outward = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
                             let o = column(site, x + dx, z + dz);
-                            o.r > c.r && (rock(&o, y) || fall(x + dx, y, z + dz))
+                            // the rock of the wall, not a gallery's air in it
+                            o.r > c.r
+                                && (rock(&o, y) && o.cell(y) != Air || fall(x + dx, y, z + dz))
                         });
                         assert!(
                             outward,
                             "site {n}, fall {k}: ({x}, {y}, {z}) has neither rock nor water outward"
                         );
-                        // on water, on the rock, or on a ledge it passes by
+                        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            let o = column(site, x + dx, z + dz);
+                            assert!(
+                                !(rock(&o, y) && o.cell(y) == Air),
+                                "site {n}, fall {k}: ({x}, {y}, {z}) is beside a gallery's air"
+                            );
+                        }
+                        // on water or on the wall's rock, never on a ledge it passes by
                         let under = cell(site, x, y - 1, z);
                         assert!(
-                            under == Put(Water) || under == Put(Rootstone) || rock(&c, y - 1),
+                            under == Put(Water) || rock(&c, y - 1) && under != Air,
                             "site {n}, fall {k}: ({x}, {y}, {z}) is water over air"
                         );
                     }
