@@ -655,6 +655,7 @@ mod tests {
             .add_systems(Update, toggle_pause_menu)
             .add_systems(PostUpdate, close_pause_menu);
         app.world_mut().spawn((InventoryRoot, Visibility::Visible));
+        crate::i18n::on_the_test_thread(&mut app);
         app
     }
 
@@ -758,6 +759,7 @@ mod tests {
                 since: Instant::now(),
             })
             .add_plugins(pause_plugin);
+        crate::i18n::on_the_test_thread(&mut app);
         app
     }
 
@@ -793,6 +795,63 @@ mod tests {
         let mut app = saving_app(&SaveCounter::default());
         open_pause_menu(&mut app);
         assert_eq!(save_now(&mut app), (tr(SAVING).to_string(), true));
+    }
+
+    /// The flake this guards against, made certain: Bevy runs the systems of an app on the
+    /// threads of the compute pool, shared by every test of the process, and a test thread
+    /// waiting in a scope of that pool runs them too. One in another language
+    /// (`i18n::in_language`, which sets the language of its thread) spelt the texts of the pause
+    /// menu of another test. Here every thread of the pool is held, and a thread in French waits
+    /// in a scope of the pool while the menu opens: the menu's app runs its systems on its own
+    /// thread (`i18n::on_the_test_thread`), and speaks English. Run alone: it holds the pool.
+    #[test]
+    #[ignore = "a repro that holds the threads of the compute pool: run it alone, with --ignored"]
+    fn a_thread_in_another_language_never_spells_the_menu_of_a_test() {
+        use bevy::tasks::{ComputeTaskPool, TaskPool};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+        let threads = pool.thread_num();
+        let (held, release) = (
+            Arc::new(AtomicUsize::new(0)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let french = {
+            let (held, release) = (held.clone(), release.clone());
+            std::thread::spawn(move || {
+                let me = std::thread::current().id();
+                crate::i18n::in_language(crate::i18n::Language::French, || {
+                    ComputeTaskPool::get().scope(|scope| {
+                        for _ in 0..threads {
+                            let (held, release) = (held.clone(), release.clone());
+                            scope.spawn(async move {
+                                // this thread hands the task back, a thread of the pool holds it
+                                while std::thread::current().id() == me {
+                                    bevy::tasks::futures_lite::future::yield_now().await;
+                                }
+                                held.fetch_add(1, Ordering::SeqCst);
+                                while !release.load(Ordering::SeqCst) {
+                                    std::thread::yield_now();
+                                }
+                            });
+                        }
+                    });
+                });
+            })
+        };
+        let start = std::time::Instant::now();
+        while held.load(Ordering::SeqCst) < threads {
+            assert!(start.elapsed().as_secs() < 30, "the pool was not held");
+            std::thread::yield_now();
+        }
+
+        let mut app = saving_app(&SaveCounter::default());
+        open_pause_menu(&mut app);
+        let label = save_now(&mut app);
+        release.store(true, Ordering::SeqCst);
+        french.join().unwrap();
+
+        assert_eq!(label, (tr(SAVING).to_string(), true));
     }
 
     #[test]

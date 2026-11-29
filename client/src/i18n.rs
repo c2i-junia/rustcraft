@@ -191,13 +191,36 @@ pub fn set_language(language: Language) {
 }
 
 /// Runs `f` with the texts of `language`, on this thread only: the tests of another language,
-/// beside those in English.
+/// beside those in English. The language is that of the thread again once `f` returns or
+/// panics.
+///
+/// While `f` waits in a scope of Bevy's compute pool (the systems of its app, a `par_iter`),
+/// this thread may run the tasks of other tests too, which then read `language`: a test whose
+/// texts are spelt by the systems of its app runs them on its own thread
+/// (`on_the_test_thread`).
 #[cfg(test)]
 pub fn in_language<T>(language: Language, f: impl FnOnce() -> T) -> T {
-    let before = OVERRIDE.with(|o| o.replace(Some(language)));
-    let result = f();
-    OVERRIDE.with(|o| o.set(before));
-    result
+    /// Puts back the language the thread had, even when `f` panics.
+    struct Restore(Option<Language>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OVERRIDE.with(|o| o.set(self.0));
+        }
+    }
+    let _restore = Restore(OVERRIDE.with(|o| o.replace(Some(language))));
+    f()
+}
+
+/// Runs every schedule of `app` on the thread that updates it, never on the compute pool, whose
+/// threads, and those of the tests waiting in it, may be in another language (`in_language`):
+/// for the apps of the tests whose systems spell texts. Call it once the app has its schedules.
+#[cfg(test)]
+pub fn on_the_test_thread(app: &mut bevy::app::App) {
+    use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
+    let mut schedules = app.world_mut().resource_mut::<Schedules>();
+    for (_, schedule) in schedules.iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
 }
 
 fn lookup(language: Language, key: &str) -> Option<&'static str> {
