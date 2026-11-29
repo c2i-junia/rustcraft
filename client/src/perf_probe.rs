@@ -136,7 +136,7 @@ pub fn plugin(app: &mut App) {
         client_mobs: 0,
     });
     app.add_systems(First, frame_start);
-    app.add_systems(Update, (look, raise_render_distance));
+    app.add_systems(Update, (look, raise_render_distance, walk));
     app.add_systems(Last, archetypes.after(frame_end));
     app.add_systems(Last, (count_mobs, frame_end).chain());
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
@@ -778,6 +778,39 @@ fn raise_render_distance(
     if since.elapsed().as_secs_f64() > 2. {
         distance.set(rd);
         *done = true;
+    }
+}
+
+/// `RUSTCRAFT_PERF_WALK=STEPS,BLOCKS,SECS` takes the player BLOCKS blocks east STEPS times, one
+/// every SECS seconds from 5 s into the game, 120 high (`/tp ~BLOCKS 120 ~`): a player crossing
+/// new land, which the animals are born in as it comes near.
+fn walk(
+    game: Res<State<GameState>>,
+    mut since: Local<Option<Instant>>,
+    mut steps: Local<u32>,
+    client: Option<ResMut<bevy_renet::RenetClient>>,
+) {
+    use crate::network::SendGameMessageExtension;
+    let Some([count, blocks, secs]) = std::env::var("RUSTCRAFT_PERF_WALK").ok().and_then(|walk| {
+        let values: Vec<f64> = walk.split(',').filter_map(|v| v.parse().ok()).collect();
+        <[f64; 3]>::try_from(values).ok()
+    }) else {
+        return;
+    };
+    let Some(mut client) = client else {
+        return;
+    };
+    if *game.get() != GameState::Game || f64::from(*steps) >= count {
+        return;
+    }
+    let since = since.get_or_insert_with(Instant::now);
+    if since.elapsed().as_secs_f64() >= 5. + secs * f64::from(*steps) {
+        client.send_game_message(shared::messages::ClientToServerMessage::ChatMessage(
+            shared::messages::ChatMessageRequest {
+                content: format!("/tp ~{blocks} 120 ~"),
+            },
+        ));
+        *steps += 1;
     }
 }
 

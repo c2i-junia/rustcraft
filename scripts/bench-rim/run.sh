@@ -19,6 +19,11 @@
 #   F64   J64 with the mob view raised to 64 chunks (RUSTCRAFT_BENCH_MOB_VIEW, which a binary
 #         from before lot 4 ignores): thousands of mobs in view, sent in batches
 #   F64u  F64 with one message for each mob, as before the batches (RUSTCRAFT_BENCH_MOB_BATCH=0)
+#   W64   a new world (base_new/game: the owner's seed and world type, no chunk yet, the abyss
+#         pack of data/) joined directly at RD 64; measured 90 s after joining, while it is made
+#   W64w  W64 with the player taken 16 blocks east every 2 s, 20 times, from 5 s in (320 blocks)
+# Each run also writes save.txt: the size of world.ron, of the whole save and the mobs it holds,
+# after the game quit (and saved).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 WT=$(cd "$here/../.." && pwd)
@@ -26,7 +31,7 @@ scenario=$1; bin=$(realpath "$2"); out=$3
 : "${BENCH_DIR:?set BENCH_DIR to the folder holding base/game and base_nomobs/game}"
 
 base=base; rd=64; join_rd=; w=1280; h=720; settle=30; measure=20; deadline=; secs=150
-mob_view=; mob_batch=
+mob_view=; mob_batch=; walk=; world=
 case $scenario in
   M64r) join_rd=12 ;;
   H64r) join_rd=12; w=2000; h=1045 ;;
@@ -36,6 +41,8 @@ case $scenario in
   N64) base=base_nomobs ;;
   F64) deadline=150; secs=170; mob_view=64 ;;
   F64u) deadline=150; secs=170; mob_view=64; mob_batch=0 ;;
+  W64) base=base_new; world=W64; settle=90; deadline=200; secs=230 ;;
+  W64w) base=base_new; world=W64; settle=90; deadline=200; secs=230; walk=20,16,2 ;;
   *) echo "unknown scenario $scenario" >&2; exit 2 ;;
 esac
 
@@ -57,6 +64,7 @@ setsid gamescope --backend headless -W $w -H $h -w $w -h $h -r 1000 -- env -u WA
   RUSTCRAFT_PERF="$out/probe.jsonl" RUSTCRAFT_WINDOW=${w}x${h} RUSTCRAFT_PERF_LOOK=-135.7,13 \
   RUSTCRAFT_PERF_RD=$rd RUSTCRAFT_PERF_SETTLE=$settle RUSTCRAFT_PERF_MEASURE=$measure \
   ${deadline:+RUSTCRAFT_PERF_DEADLINE=$deadline} \
+  ${walk:+RUSTCRAFT_PERF_WALK=$walk} ${world:+RUSTCRAFT_PERF_WORLD=$world} \
   ${mob_view:+RUSTCRAFT_BENCH_MOB_VIEW=$mob_view} ${mob_batch:+RUSTCRAFT_BENCH_MOB_BATCH=$mob_batch} \
   taskset -c 0-15 "$bin" --game-folder-path "$out/game" --assets-folder-path "$WT/data" \
   > "$out/log.txt" 2>&1 &
@@ -66,5 +74,8 @@ leader=$!
 reaper=$!
 wait $leader; status=$?
 kill $reaper 2>/dev/null; kill -KILL -- "-$leader" 2>/dev/null; kill $smi 2>/dev/null
+for save in "$out/game/saves"/*/; do
+  echo "$(basename "$save") world_ron=$(stat -c %s "$save/world.ron") save=$(du -sb "$save" | cut -f1) mobs=$(grep -c '^            kind:' "$save/world.ron")"
+done > "$out/save.txt"
 rm -rf "$out/game"
 echo "$scenario $(basename "$out"): exit $status"

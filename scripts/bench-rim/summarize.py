@@ -33,6 +33,9 @@ COLUMNS = [
     ("reconnects", "reconnects", 1),
     ("channel_exhausted", "channel exhausted", 1),
     ("rss_mib", "RSS MiB", 0),
+    ("saved_mobs", "mobs saved", 0),
+    ("world_ron_kib", "world.ron KiB", 0),
+    ("save_mib", "save MiB", 1),
     ("load1", "load", 1),
 ]
 
@@ -54,6 +57,15 @@ def run_row(path):
     # the probe cannot see a drop: the session replaces the client in the same frame
     row["reconnects"] = log.count("connecting to it again")
     row["channel_exhausted"] = log.count("reliable channel memory usage was exhausted")
+    # the world played, as it was saved once the game quit (run.sh)
+    save = os.path.join(path, "save.txt")
+    if os.path.exists(save):
+        for line in open(save):
+            fields = dict(re.findall(r"(\w+)=(\d+)", line))
+            if fields:
+                row["saved_mobs"] = int(fields["mobs"])
+                row["world_ron_kib"] = int(fields["world_ron"]) / 1024
+                row["save_mib"] = int(fields["save"]) / 2**20
     if summary is None:
         row["completed"] = 0
         return row
@@ -123,7 +135,7 @@ def main():
     )
     rows = [run_row(r) for r in runs]
     groups = aggregate(rows)
-    order = ["H64r", "M64r", "M48", "M32", "J64", "N64"]
+    order = ["W64", "W64w", "H64r", "M64r", "M48", "M32", "J64", "N64"]
     groups.sort(key=lambda g: (order.index(g["scenario"]) if g["scenario"] in order else 99, g["label"]))
     with open(os.path.join(folder, "summary.json"), "w") as f:
         json.dump({"runs": rows, "aggregates": groups}, f, indent=1)
