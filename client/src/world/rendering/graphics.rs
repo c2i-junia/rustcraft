@@ -389,7 +389,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<ClientWorldMap>()
             .render
-            .insert(IVec2::ZERO, render);
+            .insert(IVec3::ZERO, render);
         let requests = |app: &mut App| {
             app.world_mut()
                 .resource_mut::<Messages<WorldRenderRequestUpdateEvent>>()
@@ -408,7 +408,7 @@ mod tests {
         app.update();
         assert!(app.world().get_entity(entity).is_err());
         let map = app.world().resource::<ClientWorldMap>();
-        assert_eq!(map.render[&IVec2::ZERO].entity, None);
+        assert_eq!(map.render[&IVec3::ZERO].entity, None);
         assert_eq!(requests(&mut app), 1);
     }
 

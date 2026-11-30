@@ -126,6 +126,8 @@ fn clear_resources(
 ) {
     world_map.blocks = ChunkMap::default();
     world_map.render = HashMap::new();
+    world_map.liquids = HashMap::new();
+    world_map.stale_liquids.clear();
     decoding.clear();
     *weather = ClientWeather::default();
 }

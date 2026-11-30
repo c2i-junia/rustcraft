@@ -1412,18 +1412,31 @@ the achievements. A player saved before they were has them all done.
    camera is drawn through that portal, from in front of the twin (`Portals::eye_through`,
    `draw_the_eye_through_portals`), never from inside the ceiling, and given back at the start
    of the next frame, for the inputs, the aim and the shots.
-6. **Meshing** (in `PostUpdate`): the chunks are drawn by groups of 4 × 4 columns of chunks
-   (`GROUP_WIDTH`), each one entity, and a second one for its liquids: a frame costs the CPU
-   for each entity, far more than for each face. A group whose chunks changed gets a new
-   mesh, built on the async compute pool, which has up to 8 threads
-   (`app::task_pool_plugin`), with a task per chunk whose faces are put together. A chunk of
-   air, or buried in stone, is not meshed. While chunks arrive, a group waits until its chunks
-   and those of the columns along its sides are in (`WaitingChunks`; around the player and
-   around each twin, `ChunkReach::areas`), which would each mesh it
-   again, so that a group is meshed once; at most 128 groups are
-   meshed at once, the nearest to the player first, and about 200 000 vertices are shown a
-   frame. A vertex holds its normal and colour in bytes and its atlas tile in a `u16`
-   (`meshing.rs`), 32 bytes in all. The GPU culls the groups (`NoCpuCulling`); only those within 12 chunks of the player
+6. **Meshing** (in `PostUpdate`): the chunks are drawn by groups, cubes of 2 × 2 × 2 chunks
+   (32 blocks a side, `GROUP_WIDTH`, `group_of`), each one entity with a mesh of its solid
+   faces, and none when it has none: a frame costs the CPU for each entity, far more than for
+   each face, but the GPU culls each mesh by its box, and a small box is culled more often
+   (behind the camera, under the ground: about 21 000 groups with faces at a render distance
+   of 64; looking at the sky, 0.7 million vertices drawn instead of 10 with the groups of
+   4 × 4 whole columns before). The liquid faces of a group are kept on the CPU and drawn with those of the
+   other groups of the same 4 × 4 columns, at every height, as one entity
+   (`LIQUID_GROUP_WIDTH`, `LiquidRender`, `draw_stale_liquids`): blended, each liquid mesh seen
+   is a draw of its own, sorted, which cost the render thread about 1 ms a frame with a liquid
+   entity per cube. A group whose chunks changed gets a new mesh, built on the async compute
+   pool, which has up to 8 threads (`app::task_pool_plugin`); the groups of the same columns
+   taken together are one task, lit by one `LightVolume` (the light of a group reads the
+   chunks one around it and the sky through those above: it is exact for a cube as for a
+   column, since no light goes 16 blocks), with a task per chunk whose faces are put together
+   when one group alone is meshed. A block that lets the sky through otherwise remeshes the
+   groups under it down to the first chunk of solid rock (`lit_from_above`), as does a chunk
+   that arrives or leaves above them. A chunk of air, or buried in stone, is not meshed. While
+   chunks arrive, a group waits until its chunks and those of the columns along its sides are
+   in, from the layer under it up (`WaitingChunks`; around the player and around each twin,
+   `ChunkReach::areas`), which would each mesh it again, so that a group is meshed once; a
+   chunk that arrives wakes the groups waiting under it (`WaitingChunks::woken_by`); at most
+   1024 groups are meshed at once, the nearest columns to the player first, and about 200 000
+   vertices are shown a frame. A vertex holds its normal and colour in bytes and its atlas
+   tile in a `u16` (`meshing.rs`), 32 bytes in all. The GPU culls the groups (`NoCpuCulling`); only those within 12 chunks of the player
    and within its own reach cast shadows in every view, and those within 12 of the twin of a
    portal it approaches and within the reach the player will have there, but not of the player
    (`Approach`, `portal/approach.rs`, which follows the approach as the
@@ -1448,8 +1461,9 @@ the achievements. A player saved before they were has them all done.
    the CPU, by Newton's method, from the LUT of TonyMcMapface that Bevy keeps in the main
    world (`ToneCurve`). The groups beyond the player's own reach
    (`ChunkReach::within`, the margin included), sent only for a portal, are on layer 3, which
-   only the portal cameras draw (`portal_chunks_layers_system`); a group changes layer as the
-   player moves, culled on the CPU for that frame like a new view's chunks.
+   only the portal cameras draw: a group is spawned on its layer, and changes layer as the
+   player moves (`portal_chunks_layers_system`, which goes through the groups only when the
+   player's reach changes), culled on the CPU for that frame like a new view's chunks.
    The faces of the blocks a portal lies on, sides, tops or bottoms, are not meshed.
 
 Then the portals are drawn (`client/src/portal/`, in `PostUpdate` before `GameSet::Meshing`

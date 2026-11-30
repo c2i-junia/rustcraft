@@ -30,6 +30,12 @@ fn opacity(block: Option<&BlockData>) -> u8 {
     block.map_or(0, |block| block.id.light_opacity().unwrap_or(OPAQUE))
 }
 
+/// Whether no light of the sky goes through `chunk`: it is filled with one block that lets none
+/// through.
+pub(crate) fn stops_the_sky(chunk: &shared::world::Chunk) -> bool {
+    chunk.uniform().is_some_and(|cell| opacity(cell) == OPAQUE)
+}
+
 fn emission(block: Option<&BlockData>) -> u8 {
     block.map_or(0, |block| block.id.light_emission().min(MAX_LIGHT))
 }

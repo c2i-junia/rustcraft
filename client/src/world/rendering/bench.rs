@@ -46,7 +46,7 @@ use shared::world::{BlockData, BlockDirection, BlockId, Chunk, ChunkMap, ItemId,
 use shared::{GameFolderPaths, CHUNK_SIZE};
 
 use super::meshing::{generate_chunk_mesh, generate_lit_chunk_mesh, BlockLooks, ChunkMeshResponse};
-use super::render::{spawn_meshing_tasks, update_chunk, Shading};
+use super::render::{show_mesh, spawn_meshing_tasks, Shading};
 use super::shaders::shaders_plugin;
 use crate::camera::SKY_COLOR;
 use crate::constants::TEXTURE_PATH_BASE;
@@ -54,8 +54,8 @@ use crate::state::{PreLoadingCompletion, TexturePath};
 use crate::world::celestial::{celestial_light_system, CelestialRoot, SkyLight};
 use crate::world::{
     chunk_material_plugin, create_all_atlases, fill_climate_map, group_of, setup_materials,
-    AtlasHandles, BiomeBlend, ChunkMaterial, ChunkRender, GraphicsSettings, MaterialResource,
-    RenderDistance, ShaderQuality,
+    AtlasHandles, BiomeBlend, ChunkMaterial, GraphicsSettings, MaterialResource, RenderDistance,
+    ShaderQuality,
 };
 
 const SEED: u32 = 42;
@@ -258,8 +258,8 @@ fn summary(mut samples: Vec<f64>) -> Value {
 }
 
 /// `positions` gathered by their group, as the game meshes them.
-fn by_group(positions: &[IVec3]) -> Vec<(IVec2, Vec<IVec3>, Shading)> {
-    let mut groups: Vec<(IVec2, Vec<IVec3>, Shading)> = Vec::new();
+fn by_group(positions: &[IVec3]) -> Vec<(IVec3, Vec<IVec3>, Shading)> {
+    let mut groups: Vec<(IVec3, Vec<IVec3>, Shading)> = Vec::new();
     for pos in positions {
         let group = group_of(*pos);
         match groups.iter_mut().find(|(g, _, _)| *g == group) {
@@ -652,17 +652,24 @@ impl Drawing {
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
                       materials: Res<MaterialResource>| {
+                    use super::render::ShadowRole;
+                    use crate::world::GlobalMaterial;
                     for (pos, response) in responses.drain(..) {
-                        let mut render = ChunkRender::new();
-                        update_chunk(
-                            &mut render,
-                            pos * CHUNK_SIZE,
-                            &materials,
-                            &mut commands,
-                            &mut meshes,
-                            response,
-                            super::render::ShadowRole::Own,
-                        );
+                        let mut show = |mesh, role| {
+                            show_mesh(
+                                &mut None,
+                                mesh,
+                                role,
+                                pos * CHUNK_SIZE,
+                                &materials,
+                                &mut commands,
+                                &mut meshes,
+                            )
+                        };
+                        let solid = (GlobalMaterial::Blocks, ShadowRole::Own, false);
+                        show(response.solid_mesh, solid);
+                        let liquid = (GlobalMaterial::Liquids, ShadowRole::None, false);
+                        show(response.liquid_mesh, liquid);
                     }
                 },
             )

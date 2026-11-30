@@ -34,7 +34,7 @@ use crate::state::GameState;
 use crate::ui::menus::solo::SelectedWorld;
 use crate::ui::menus::MenuState;
 use crate::world::rendering::render::{MESHES_SHOWN, MESHES_STARTED};
-use crate::world::{group_origin, ClientWorldMap, MaterialResource};
+use crate::world::{group_origin, liquid_group_origin, ClientWorldMap, MaterialResource};
 
 /// The render thread's time stamps of a frame: its start, before the render graph, after it.
 static RENDER_TIMES: Mutex<Vec<[f64; 3]>> = Mutex::new(Vec::new());
@@ -222,7 +222,7 @@ fn frame_end(
     adapter: Option<Res<RenderAdapterInfo>>,
     window: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&GlobalTransform, &Frustum, &Camera), With<Camera3d>>,
-    meshes: Query<(Entity, Has<bevy::light::NotShadowCaster>), With<Mesh3d>>,
+    meshes: Query<(Entity, Has<bevy::light::NotShadowCaster>, Option<&Aabb>), With<Mesh3d>>,
     lights: Query<&bevy::light::CascadeShadowConfig>,
     materials: Option<Res<MaterialResource>>,
     material_of: Query<&MeshMaterial3d<crate::world::ChunkMaterial>>,
@@ -302,7 +302,7 @@ fn frame_end(
                 .get(&crate::world::GlobalMaterial::Blocks),
         };
         if let Some(wanted) = wanted {
-            for (entity, _) in &meshes {
+            for (entity, _, _) in &meshes {
                 if material_of.get(entity).is_ok_and(|m| m.0 == *wanted) {
                     if let Ok(mut v) = visibility.get_mut(entity) {
                         *v = Visibility::Hidden;
@@ -321,36 +321,51 @@ fn frame_end(
         let (mut ents, mut ents_vis) = ([0usize; 2], [0usize; 2]);
         let mut casters = 0usize;
         let mut caster_tris = 0usize;
+        // The box Bevy culls the mesh of `e` by, placed from `origin`, or else `size` from there
+        let visible = |e: Entity, origin: Vec3, size: Vec3| {
+            let aabb = match meshes.get(e) {
+                Ok((_, _, Some(aabb))) => Aabb {
+                    center: aabb.center + bevy::math::Vec3A::from(origin),
+                    half_extents: aabb.half_extents,
+                },
+                _ => Aabb::from_min_max(origin, origin + size),
+            };
+            camera.is_some_and(|(_, f, _)| f.intersects_obb_identity(&aabb))
+        };
         for (group, render) in &map.render {
-            let (mut lo, mut hi) = (i32::MAX, i32::MIN);
-            for c in &render.chunks {
-                lo = lo.min(c.y);
-                hi = hi.max(c.y);
-            }
             let origin = group_origin(*group).as_vec3();
-            let aabb = Aabb::from_min_max(
-                Vec3::new(origin.x, lo as f32 * 16., origin.z),
-                Vec3::new(origin.x + 64., (hi + 1) as f32 * 16., origin.z + 64.),
-            );
-            let visible = camera.is_some_and(|(_, f, _)| f.intersects_obb_identity(&aabb));
-            for (i, e) in [render.entity, render.liquid_entity]
-                .into_iter()
-                .enumerate()
-            {
-                if let Some(e) = e {
-                    ents[i] += 1;
-                    tri[i] += render.triangles[i];
-                    vert[i] += render.vertices[i];
-                    if visible {
-                        ents_vis[i] += 1;
-                        tri_vis[i] += render.triangles[i];
-                        vert_vis[i] += render.vertices[i];
-                    }
-                    if i == 0 && meshes.get(e).is_ok_and(|(_, not)| !not) {
-                        casters += 1;
-                        caster_tris += render.triangles[0];
-                    }
+            if let Some(e) = render.entity {
+                ents[0] += 1;
+                tri[0] += render.triangles[0];
+                vert[0] += render.vertices[0];
+                if visible(e, origin, Vec3::splat(32.)) {
+                    ents_vis[0] += 1;
+                    tri_vis[0] += render.triangles[0];
+                    vert_vis[0] += render.vertices[0];
                 }
+                if meshes.get(e).is_ok_and(|(_, not, _)| !not) {
+                    casters += 1;
+                    caster_tris += render.triangles[0];
+                }
+            }
+        }
+        for (liquids, render) in &map.liquids {
+            let Some(e) = render.entity else {
+                continue;
+            };
+            let origin = liquid_group_origin(*liquids).as_vec3();
+            let (t, v) = render
+                .groups
+                .iter()
+                .filter_map(|g| map.render.get(g))
+                .fold((0, 0), |(t, v), r| (t + r.triangles[1], v + r.vertices[1]));
+            ents[1] += 1;
+            tri[1] += t;
+            vert[1] += v;
+            if visible(e, origin, Vec3::new(64., 512., 64.)) {
+                ents_vis[1] += 1;
+                tri_vis[1] += t;
+                vert_vis[1] += v;
             }
         }
         let (cam_pos, cam_fwd) = camera.map_or((Vec3::ZERO, Vec3::ZERO), |(g, _, _)| {
@@ -526,7 +541,7 @@ fn frame_end(
                     "scene": scene,
                     // the solid triangles and vertices of each group, for the census
                     "groups": map.as_ref().map(|m| m.render.iter().map(|(g, r)| {
-                        [g.x as i64, g.y as i64, r.triangles[0] as i64, r.vertices[0] as i64]
+                        [g.x as i64, g.y as i64, g.z as i64, r.triangles[0] as i64, r.vertices[0] as i64]
                     }).collect::<Vec<_>>()),
                     "rss_mib": rss,
                     "group_blocks": map.as_ref().and_then(|m| group_blocks(m)),
@@ -564,12 +579,12 @@ fn dump_chunks(map: &ClientWorldMap, path: &std::path::Path) {
     }
 }
 
-/// `RUSTCRAFT_PERF_GROUP=x,z`: the blocks of the chunks of that group the client holds, by
+/// `RUSTCRAFT_PERF_GROUP=x,y,z`: the blocks of the chunks of that group the client holds, by
 /// kind, and its chunks, to check the census against.
 fn group_blocks(map: &ClientWorldMap) -> Option<serde_json::Value> {
     let group = std::env::var("RUSTCRAFT_PERF_GROUP").ok()?;
-    let (x, z) = group.split_once(',')?;
-    let group = IVec2::new(x.parse().ok()?, z.parse().ok()?);
+    let mut parts = group.split(',').map(|part| part.parse().ok());
+    let group = IVec3::new(parts.next()??, parts.next()??, parts.next()??);
     let render = map.render.get(&group)?;
     let mut counts: std::collections::BTreeMap<String, u64> = Default::default();
     for chunk_pos in &render.chunks {

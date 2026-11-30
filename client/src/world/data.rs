@@ -1,3 +1,4 @@
+use super::rendering::meshing::LiquidFaces;
 use bevy::prelude::*;
 use shared::world::{BlockData, ChunkMap};
 use std::hash::Hash;
@@ -15,19 +16,48 @@ pub enum GlobalMaterial {
     Items,
 }
 
-/// How many columns of chunks wide a group is, along x and z: the chunks of a group are drawn
-/// as one entity, or two with their liquids. A frame costs the CPU for each entity drawn, far
-/// more than for each face, and a large render distance shows tens of thousands of chunks.
-pub const GROUP_WIDTH: i32 = 4;
+/// How many chunks wide a group is, along each axis: a group is a cube of 2×2×2 chunks, 32
+/// blocks on a side, drawn as one entity, or two with its liquids. A frame costs the CPU for
+/// each entity drawn, far more than for each face, and a large render distance shows tens of
+/// thousands of chunks; but the GPU culls the meshes by their box, against the frustum and the
+/// depth of what is in front (`OcclusionCulling`), and a smaller box is culled more often. At
+/// 32 blocks a render distance of 64 shows about 20,000 groups, and no group mesh has more
+/// vertices than 16-bit indices reach.
+pub const GROUP_WIDTH: i32 = 2;
 
 /// The group of the chunk at `chunk_pos`.
-pub fn group_of(chunk_pos: IVec3) -> IVec2 {
-    chunk_pos.xz().div_euclid(IVec2::splat(GROUP_WIDTH))
+pub fn group_of(chunk_pos: IVec3) -> IVec3 {
+    chunk_pos.div_euclid(IVec3::splat(GROUP_WIDTH))
 }
 
 /// The block where the group `group` starts, from which its vertices are placed.
-pub fn group_origin(group: IVec2) -> IVec3 {
-    IVec3::new(group.x, 0, group.y) * GROUP_WIDTH * CHUNK_SIZE
+pub fn group_origin(group: IVec3) -> IVec3 {
+    group * GROUP_WIDTH * CHUNK_SIZE
+}
+
+/// How many columns of chunks wide a group of liquids is, along x and z: the liquid faces of
+/// the groups in its columns, at every height, are drawn as one entity. They are blended, and
+/// each blended entity seen is a draw of its own (`LiquidFaces`).
+pub const LIQUID_GROUP_WIDTH: i32 = 4;
+
+/// The group of liquids (`LIQUID_GROUP_WIDTH`) of the group `group`.
+pub fn liquid_group_of(group: IVec3) -> IVec2 {
+    (group.xz() * GROUP_WIDTH).div_euclid(IVec2::splat(LIQUID_GROUP_WIDTH))
+}
+
+/// The block where the group of liquids `liquids` starts, from which its vertices are placed.
+pub fn liquid_group_origin(liquids: IVec2) -> IVec3 {
+    IVec3::new(liquids.x, 0, liquids.y) * LIQUID_GROUP_WIDTH * CHUNK_SIZE
+}
+
+/// The chunks of the group `group`.
+#[cfg(test)]
+pub fn group_chunks(group: IVec3) -> impl Iterator<Item = IVec3> {
+    let first = group * GROUP_WIDTH;
+    (0..GROUP_WIDTH).flat_map(move |x| {
+        (0..GROUP_WIDTH)
+            .flat_map(move |y| (0..GROUP_WIDTH).map(move |z| first + IVec3::new(x, y, z)))
+    })
 }
 
 /// What the renderer keeps about a group of chunks (`group_of`) of which some are loaded.
@@ -35,9 +65,11 @@ pub fn group_origin(group: IVec2) -> IVec3 {
 pub struct ChunkRender {
     /// The loaded chunks of the group.
     pub chunks: HashSet<IVec3>,
+    /// The entity of the solid faces.
     pub entity: Option<Entity>,
-    /// The entity of the liquid faces, apart because they are blended.
-    pub liquid_entity: Option<Entity>,
+    /// The liquid faces, apart because they are blended, drawn with those of the other groups
+    /// of its group of liquids (`liquid_group_of`, `LiquidRender`).
+    pub liquid: Option<LiquidFaces>,
     /// When the mesh on display was requested, or when the chunk arrived if none is yet.
     pub last_mesh_ts: Instant,
     /// Whether what is on display shows every chunk of the group that arrived: a mesh made
@@ -59,7 +91,7 @@ impl ChunkRender {
         Self {
             chunks: HashSet::new(),
             entity: None,
-            liquid_entity: None,
+            liquid: None,
             last_mesh_ts: Instant::now(),
             meshed: false,
             triangles: [0; 2],
@@ -75,11 +107,22 @@ impl ChunkRender {
     }
 }
 
+/// The entity of a group of liquids (`liquid_group_of`), and its groups that hold liquid faces.
+#[derive(Clone, Debug, Default)]
+pub struct LiquidRender {
+    pub entity: Option<Entity>,
+    pub groups: HashSet<IVec3>,
+}
+
 #[derive(Resource, Default)]
 pub struct ClientWorldMap {
     pub blocks: ChunkMap,
     /// The render bookkeeping of each group of chunks (`group_of`) of which some are loaded
-    pub render: HashMap<IVec2, ChunkRender>,
+    pub render: HashMap<IVec3, ChunkRender>,
+    /// The groups of liquids (`liquid_group_of`) that hold liquid faces, or held some
+    pub liquids: HashMap<IVec2, LiquidRender>,
+    /// The groups of liquids whose faces changed since they were last drawn
+    pub stale_liquids: HashSet<IVec2>,
 }
 
 impl ClientWorldMap {
@@ -109,8 +152,11 @@ impl ClientWorldMap {
         };
         render.chunks.remove(&chunk_pos);
         if render.chunks.is_empty() {
-            for entity in [render.entity, render.liquid_entity].into_iter().flatten() {
+            if let Some(entity) = render.entity {
                 commands.entity(entity).despawn();
+            }
+            if render.liquid.is_some() {
+                self.stale_liquids.insert(liquid_group_of(group));
             }
             self.render.remove(&group);
         }
@@ -147,11 +193,11 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn an_unloaded_chunk_leaves_its_group_and_the_last_one_takes_the_entities_with_it() {
+    fn an_unloaded_chunk_leaves_its_group_and_the_last_one_takes_the_entity_and_liquids_with_it() {
         let mut world = World::new();
         let mut map = ClientWorldMap::default();
         let first = IVec3::ZERO;
-        let second = IVec3::new(GROUP_WIDTH - 1, 3, GROUP_WIDTH - 1);
+        let second = IVec3::splat(GROUP_WIDTH - 1);
         let other = IVec3::X * GROUP_WIDTH;
         for pos in [first, second, other] {
             map.blocks.insert_chunk(pos, Chunk::new());
@@ -161,8 +207,8 @@ mod tests {
         let mut entities = |map: &mut ClientWorldMap, pos| {
             let render = map.render.get_mut(&group_of(pos)).unwrap();
             render.entity = Some(world.spawn_empty().id());
-            render.liquid_entity = Some(world.spawn_empty().id());
-            [render.entity, render.liquid_entity]
+            render.liquid = Some(LiquidFaces::none());
+            render.entity
         };
         let group = entities(&mut map, first);
         let kept = entities(&mut map, other);
@@ -175,35 +221,38 @@ mod tests {
         queue.apply(&mut world);
         assert!(!map.blocks.is_chunk_loaded(first));
         assert_eq!(map.render[&group_of(first)].chunks, HashSet::from([second]));
-        for entity in group.into_iter().flatten() {
-            assert!(world.get_entity(entity).is_ok());
-        }
+        assert!(world.get_entity(group.unwrap()).is_ok());
+        assert!(map.stale_liquids.is_empty());
 
         let mut commands = Commands::new(&mut queue, &world);
         map.unload_chunk(second, &mut commands);
         queue.apply(&mut world);
         assert!(!map.render.contains_key(&group_of(first)));
-        for entity in group.into_iter().flatten() {
-            assert!(world.get_entity(entity).is_err());
-        }
+        assert!(world.get_entity(group.unwrap()).is_err());
+        // Its liquids are to be drawn again without it, with those of the groups around
+        assert_eq!(
+            map.stale_liquids,
+            HashSet::from([liquid_group_of(group_of(first))])
+        );
         assert!(map.blocks.is_chunk_loaded(other));
-        for entity in kept.into_iter().flatten() {
-            assert!(world.get_entity(entity).is_ok());
-        }
+        assert!(world.get_entity(kept.unwrap()).is_ok());
     }
 
     #[test]
-    fn the_chunks_of_a_group_lie_side_by_side_at_every_height() {
-        assert_eq!(group_of(IVec3::new(0, -5, GROUP_WIDTH - 1)), IVec2::ZERO);
-        assert_eq!(group_of(IVec3::new(-1, 40, 0)), IVec2::new(-1, 0));
+    fn a_group_is_a_cube_of_chunks() {
+        assert_eq!(group_of(IVec3::splat(GROUP_WIDTH - 1)), IVec3::ZERO);
+        assert_eq!(group_of(IVec3::new(-1, 0, 0)), IVec3::new(-1, 0, 0));
         assert_eq!(
-            group_of(IVec3::new(GROUP_WIDTH, 0, -GROUP_WIDTH)),
-            IVec2::new(1, -1)
+            group_of(IVec3::new(GROUP_WIDTH, -1, -GROUP_WIDTH)),
+            IVec3::new(1, -1, -1)
         );
         assert_eq!(
-            group_origin(IVec2::new(1, -1)),
-            IVec3::new(1, 0, -1) * GROUP_WIDTH * CHUNK_SIZE
+            group_origin(IVec3::new(1, -2, -1)),
+            IVec3::new(1, -2, -1) * GROUP_WIDTH * CHUNK_SIZE
         );
+        let chunks: Vec<_> = group_chunks(IVec3::new(1, 0, 0)).collect();
+        assert_eq!(chunks.len(), 8);
+        assert!(chunks.iter().all(|c| group_of(*c) == IVec3::new(1, 0, 0)));
     }
 
     #[test]

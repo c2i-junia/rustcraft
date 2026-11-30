@@ -46,7 +46,7 @@ use super::meshing::{
     observed_chunk_faces, BlockLooks, FaceEvent, FaceObserver, Lighting, Merge, RectEvent, Unmerged,
 };
 use super::render::{group_distance, is_buried, Shading};
-use crate::world::group_of;
+use crate::world::{group_chunks, group_of};
 
 /// The vertical render distance at every horizontal one (`MAX_VERTICAL_RENDER_DISTANCE`).
 const VERTICAL: i32 = 8;
@@ -664,7 +664,7 @@ impl Observer<'_> {
         if behind(n, chunk_lo, chunk_lo + size, eye) {
             classes[BUCKET_16].add(t, in_frustum);
         }
-        let group = group_of(item.chunk);
+        let group = column_group(item.chunk);
         let section_lo = Vec3::new(
             group.x as f32 * 64.,
             item.chunk.y.div_euclid(4) as f32 * 64.,
@@ -763,35 +763,31 @@ impl FaceObserver for Observer<'_> {
 }
 
 /// The chunks of `group` the game meshes (`chunks_to_mesh`).
-fn chunks_to_mesh(map: &ChunkMap, bounds: ChunkBox, group: IVec2) -> Vec<IVec3> {
-    let mut chunks = Vec::new();
-    for gx in 0..4 {
-        for gz in 0..4 {
-            let (x, z) = (group.x * 4 + gx, group.y * 4 + gz);
-            for y in bounds.min.y..=bounds.max.y {
-                let pos = IVec3::new(x, y, z);
-                if !bounds.contains(pos) {
-                    continue;
-                }
-                if map.chunk(pos).is_some_and(|c| !c.is_empty()) && !is_buried(map, pos) {
-                    chunks.push(pos);
-                }
-            }
-        }
-    }
-    chunks
+fn chunks_to_mesh(map: &ChunkMap, bounds: ChunkBox, group: IVec3) -> Vec<IVec3> {
+    group_chunks(group)
+        .filter(|pos| bounds.contains(*pos))
+        .filter(|pos| map.chunk(*pos).is_some_and(|c| !c.is_empty()) && !is_buried(map, *pos))
+        .collect()
 }
 
-fn groups(bounds: ChunkBox) -> Vec<IVec2> {
+fn groups(bounds: ChunkBox) -> Vec<IVec3> {
     let lo = group_of(bounds.min);
     let hi = group_of(bounds.max);
     let mut groups = Vec::new();
     for x in lo.x..=hi.x {
-        for z in lo.y..=hi.y {
-            groups.push(IVec2::new(x, z));
+        for y in lo.y..=hi.y {
+            for z in lo.z..=hi.z {
+                groups.push(IVec3::new(x, y, z));
+            }
         }
     }
     groups
+}
+
+/// The column group of 4×4 chunk columns at every height of the chunk `c`: the render unit
+/// before the groups became cubes (lot T3), which the probes were measured with.
+fn column_group(c: IVec3) -> IVec2 {
+    c.xz().div_euclid(IVec2::splat(4))
 }
 
 /// Meshes every group of `map` on every core, with `observe` the census of `Merge::On` and the
@@ -1054,11 +1050,11 @@ fn occlusion(census: &Census, map: &ChunkMap, bounds: ChunkBox, view: &View) -> 
     type Key = fn(IVec3) -> IVec3;
     let grains: [(&str, Key); 4] = [
         ("group", |c| {
-            let g = group_of(c);
+            let g = column_group(c);
             IVec3::new(g.x, 0, g.y)
         }),
         ("64", |c| {
-            let g = group_of(c);
+            let g = column_group(c);
             IVec3::new(g.x, c.y.div_euclid(4), g.y)
         }),
         ("32", |c| c.div_euclid(IVec3::splat(2))),
@@ -1211,7 +1207,7 @@ fn sections(census: &Census, key: fn(IVec3) -> IVec3) -> Value {
 fn probe_in_frustum(census: &Census, bounds: ChunkBox, view: &View) -> (u64, u64) {
     let mut by: HashMap<IVec2, (u64, u64)> = HashMap::new();
     for (chunk, t) in &census.chunks {
-        let e = by.entry(group_of(*chunk)).or_default();
+        let e = by.entry(column_group(*chunk)).or_default();
         e.0 += t.triangles;
         e.1 += t.vertices;
     }
@@ -1352,7 +1348,7 @@ fn census_rim() {
     }
     let mut by_group: HashMap<IVec2, [u64; 2]> = HashMap::new();
     for (chunk, t) in &census.chunks {
-        let e = by_group.entry(group_of(*chunk)).or_default();
+        let e = by_group.entry(column_group(*chunk)).or_default();
         e[0] += t.triangles;
         e[1] += t.vertices;
     }
@@ -1408,9 +1404,9 @@ fn census_rim() {
         },
         "layers": layers,
         "per_group": per_group,
-        "sections_64": sections(&census, |c| { let g = group_of(c); IVec3::new(g.x, c.y.div_euclid(4), g.y) }),
+        "sections_64": sections(&census, |c| { let g = column_group(c); IVec3::new(g.x, c.y.div_euclid(4), g.y) }),
         "sections_32": sections(&census, |c| c.div_euclid(IVec3::splat(2))),
-        "groups": sections(&census, |c| { let g = group_of(c); IVec3::new(g.x, 0, g.y) }),
+        "groups": sections(&census, |c| { let g = column_group(c); IVec3::new(g.x, 0, g.y) }),
         "occlusion": views,
     });
     println!(

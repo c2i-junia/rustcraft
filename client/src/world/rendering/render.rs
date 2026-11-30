@@ -17,7 +17,7 @@ use bevy::{
 use shared::world::{
     global_block_to_chunk_pos, vertical_render_distance, within_render_distance,
     world_position_to_chunk_position, BlockData, BlockTransparency, ChunkMap, ChunkReach, Portals,
-    SIX_OFFSETS,
+    MAX_VERTICAL_RENDER_DISTANCE, SIX_OFFSETS,
 };
 use shared::UNLOAD_MARGIN;
 
@@ -33,41 +33,63 @@ use crate::{
 };
 
 use crate::world::{
-    granted_render_distance, group_of, group_origin, BlockChanged, ChunkLoadEvent, ChunkRender,
-    ClientWorldMap, GraphicsSettings, RenderDistance, ServerRenderDistanceLimit, WorldBiomes,
-    WorldSkyWells, GROUP_WIDTH,
+    granted_render_distance, group_of, group_origin, liquid_group_of, liquid_group_origin,
+    BlockChanged, ChunkLoadEvent, ChunkRender, ClientWorldMap, GraphicsSettings, RenderDistance,
+    ServerRenderDistanceLimit, WorldBiomes, WorldSkyWells, GROUP_WIDTH, LIQUID_GROUP_WIDTH,
 };
 
-use super::lighting::{chunks_lighting, LightVolume, TerrainPrior, TerrainSurfaces, MAX_LIGHT};
-use super::meshing::{BlockLooks, ChunkMeshResponse, Lighting};
+use super::lighting::{
+    chunks_lighting, stops_the_sky, LightVolume, TerrainPrior, TerrainSurfaces, MAX_LIGHT,
+};
+use super::meshing::{liquid_mesh, BlockLooks, GroupMeshes, Lighting, LiquidFaces};
 
+/// The meshes of groups of the same columns, made by one task: lit by one light of them all.
 #[derive(Debug)]
 pub struct MeshingTask {
-    pub group: IVec2,
+    pub groups: Vec<IVec3>,
     pub mesh_request_ts: Instant,
-    pub thread: Task<ChunkMeshResponse>,
+    /// The meshes of each of `groups`, in their order
+    pub thread: Task<Vec<GroupMeshes>>,
 }
 
 /// The most group meshes being made at once: enough to keep the threads of the task pool busy,
-/// few enough that looking at each of them in every frame costs nothing.
-const MESHES_IN_FLIGHT: usize = 128;
+/// which also decode the chunks that arrive, while each task done waits for a frame to be shown,
+/// few enough that looking at each of them in every frame costs nothing. As many chunks as 128
+/// groups of 4×4 columns held, before the groups were cubes: with 128 cubes, the join at a render
+/// distance of 64 took 26 s to show its chunks instead of 19.
+const MESHES_IN_FLIGHT: usize = 1024;
+
+impl QueuedMeshes {
+    /// How many group meshes are being made.
+    fn in_flight(&self) -> usize {
+        self.meshes.iter().map(|task| task.groups.len()).sum()
+    }
+}
 
 /// The group meshes being made, and the groups waiting to be meshed once one is done.
 #[derive(Debug, Default)]
 pub struct QueuedMeshes {
     pub meshes: Vec<MeshingTask>,
     /// In no order, each once: the nearest to the player are taken first.
-    pending: Vec<IVec2>,
-    pending_set: HashSet<IVec2>,
+    pending: Vec<IVec3>,
+    pending_set: HashSet<IVec3>,
 }
 
 impl QueuedMeshes {
     /// Asks for a new mesh of each of `groups`: a mesh of one of them still being made is
-    /// dropped, which cancels it, as it would be outdated.
-    fn request(&mut self, groups: Vec<IVec2>) {
-        let remeshed: HashSet<IVec2> = groups.iter().copied().collect();
-        self.meshes.retain(|task| !remeshed.contains(&task.group));
-        for group in groups {
+    /// dropped, which cancels it, as it would be outdated; the other groups of its task wait
+    /// again.
+    fn request(&mut self, groups: Vec<IVec3>) {
+        let remeshed: HashSet<IVec3> = groups.iter().copied().collect();
+        let mut again = Vec::new();
+        self.meshes.retain(|task| {
+            let outdated = task.groups.iter().any(|group| remeshed.contains(group));
+            if outdated {
+                again.extend(task.groups.iter().filter(|g| !remeshed.contains(*g)));
+            }
+            !outdated
+        });
+        for group in groups.into_iter().chain(again) {
             if self.pending_set.insert(group) {
                 self.pending.push(group);
             }
@@ -75,87 +97,129 @@ impl QueuedMeshes {
     }
 
     /// Takes the waiting groups nearest to `center` that the meshes being made leave room for,
-    /// nearest first.
-    fn take_nearest(&mut self, center: IVec2) -> Vec<IVec2> {
-        let room = MESHES_IN_FLIGHT.saturating_sub(self.meshes.len());
+    /// nearest first: by their columns, then up or down, so that the groups of the same columns
+    /// come together, to be lit at once (`spawn_meshing_tasks`).
+    fn take_nearest(&mut self, center: IVec3) -> Vec<IVec3> {
+        let room = MESHES_IN_FLIGHT.saturating_sub(self.in_flight());
         let count = room.min(self.pending.len());
         if count == 0 {
             return Vec::new();
         }
+        let nearest = |group: &IVec3| {
+            (
+                group.xz().distance_squared(center.xz()),
+                (group.y - center.y).abs(),
+            )
+        };
         if count < self.pending.len() {
-            self.pending
-                .select_nth_unstable_by_key(count - 1, |group| group.distance_squared(center));
+            self.pending.select_nth_unstable_by_key(count - 1, nearest);
         }
-        let mut taken: Vec<IVec2> = self.pending.drain(..count).collect();
+        let mut taken: Vec<IVec3> = self.pending.drain(..count).collect();
         for group in &taken {
             self.pending_set.remove(group);
         }
-        taken.sort_by_key(|group| group.distance_squared(center));
+        taken.sort_by_key(nearest);
         taken
     }
 }
 
-/// Shows `new_meshes` for the chunk: the chunk entities are kept and only their meshes
-/// replaced, so that the chunk never disappears for a frame. The solid and the liquid faces
-/// have an entity each, and only while they have faces. A solid entity spawned now casts
-/// shadows as `shadow` says (`shadow_casters_system`).
+/// Shows `new_meshes` for the group: its solid entity is kept and only its mesh replaced, so
+/// that the group never disappears for a frame, and it has one only while it has solid faces. A
+/// solid entity spawned now casts shadows as `shadow` says (`shadow_casters_system`), and is
+/// drawn by the portal cameras only if `portal_only` (`portal_chunks_layers_system`). Its liquid
+/// faces are kept, to be drawn with those of its group of liquids (`draw_stale_liquids`): returns
+/// whether that group has to be drawn again, as the group has or had some.
 pub(super) fn update_chunk(
     chunk: &mut ChunkRender,
     origin: IVec3,
     material_resource: &MaterialResource,
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    new_meshes: ChunkMeshResponse,
-    shadow: ShadowRole,
+    new_meshes: GroupMeshes,
+    (shadow, portal_only): (ShadowRole, bool),
+) -> bool {
+    let solid = &new_meshes.solid_mesh;
+    let liquid = &new_meshes.liquid;
+    chunk.triangles = [
+        solid
+            .as_ref()
+            .and_then(Mesh::indices)
+            .map_or(0, |indices| indices.len() / 3),
+        liquid.as_ref().map_or(0, LiquidFaces::triangles),
+    ];
+    chunk.vertices = [
+        solid.as_ref().map_or(0, Mesh::count_vertices),
+        liquid.as_ref().map_or(0, LiquidFaces::vertices),
+    ];
+    show_mesh(
+        &mut chunk.entity,
+        new_meshes.solid_mesh,
+        (world::GlobalMaterial::Blocks, shadow, portal_only),
+        origin,
+        material_resource,
+        commands,
+        meshes,
+    );
+    let liquids_change = chunk.liquid.is_some() || new_meshes.liquid.is_some();
+    chunk.liquid = new_meshes.liquid;
+    liquids_change
+}
+
+/// Draws again each group of liquids whose faces changed (`ClientWorldMap::stale_liquids`): the
+/// liquid faces of its groups as one mesh, on an entity that casts no shadow, as the light goes
+/// through a liquid, and that is drawn by the portal cameras only if no column of it is within
+/// the player's `reach`.
+fn draw_stale_liquids(
+    world_map: &mut ClientWorldMap,
+    reach: &ChunkReach,
+    material_resource: &MaterialResource,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
 ) {
-    {
-        let triangles = |mesh: &Option<Mesh>| {
-            mesh.as_ref()
-                .and_then(Mesh::indices)
-                .map_or(0, |indices| indices.len() / 3)
-        };
-        chunk.triangles = [
-            triangles(&new_meshes.solid_mesh),
-            triangles(&new_meshes.liquid_mesh),
-        ];
-        let vertices = |mesh: &Option<Mesh>| mesh.as_ref().map_or(0, Mesh::count_vertices);
-        chunk.vertices = [
-            vertices(&new_meshes.solid_mesh),
-            vertices(&new_meshes.liquid_mesh),
-        ];
-    }
-    let mut show = |entity: &mut Option<Entity>, mesh, material, shadow| {
+    let ClientWorldMap {
+        render,
+        liquids,
+        stale_liquids,
+        ..
+    } = world_map;
+    for liquid_group in stale_liquids.drain() {
+        let origin = liquid_group_origin(liquid_group);
+        let drawn = liquids.entry(liquid_group).or_default();
+        drawn
+            .groups
+            .retain(|group| render.get(group).is_some_and(|r| r.liquid.is_some()));
+        let mesh = liquid_mesh(drawn.groups.iter().filter_map(|group| {
+            let offset = (group_origin(*group) - origin).as_vec3();
+            render[group].liquid.as_ref().map(|faces| (faces, offset))
+        }));
+        let first = liquid_group * LIQUID_GROUP_WIDTH;
+        let portal_only = !columns_drawn_by_player(first, LIQUID_GROUP_WIDTH, reach);
         show_mesh(
-            entity,
+            &mut drawn.entity,
             mesh,
-            (material, shadow),
+            (
+                world::GlobalMaterial::Liquids,
+                ShadowRole::None,
+                portal_only,
+            ),
             origin,
             material_resource,
             commands,
             meshes,
-        )
-    };
-    show(
-        &mut chunk.entity,
-        new_meshes.solid_mesh,
-        world::GlobalMaterial::Blocks,
-        shadow,
-    );
-    // The light goes through a liquid: it does not darken the ground below
-    show(
-        &mut chunk.liquid_entity,
-        new_meshes.liquid_mesh,
-        world::GlobalMaterial::Liquids,
-        ShadowRole::None,
-    );
+        );
+        if drawn.entity.is_none() {
+            liquids.remove(&liquid_group);
+        }
+    }
 }
 
 /// Shows `mesh` drawn with `material` on `entity`, spawning it or despawning it as needed. An
-/// entity spawned casts shadows as `shadow` says.
-fn show_mesh(
+/// entity spawned casts shadows as `shadow` says, and is on `PORTAL_CHUNKS_LAYER` if
+/// `portal_only`.
+pub(super) fn show_mesh(
     entity: &mut Option<Entity>,
     mesh: Option<Mesh>,
-    (material, shadow): (world::GlobalMaterial, ShadowRole),
+    (material, shadow, portal_only): (world::GlobalMaterial, ShadowRole, bool),
     origin: IVec3,
     material_resource: &MaterialResource,
     commands: &mut Commands,
@@ -178,6 +242,9 @@ fn show_mesh(
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(handle.clone()),
             ));
+            if portal_only {
+                new_entity.insert(RenderLayers::layer(PORTAL_CHUNKS_LAYER));
+            }
             match shadow {
                 ShadowRole::None => {
                     new_entity.insert((NotShadowCaster, NoCpuCulling));
@@ -224,21 +291,57 @@ fn chunks_touched_by_block(block_pos: IVec3) -> Vec<IVec3> {
 }
 
 /// A chunk of each group whose light the block at `block_pos` may change: the light goes no
-/// farther than `MAX_LIGHT` blocks, and a group is lit and meshed as whole columns of chunks.
-fn chunks_lit_by_block(block_pos: IVec3) -> Vec<IVec3> {
+/// farther than `MAX_LIGHT` blocks, but the sky comes straight down through every block that
+/// lets it through. So if `sky`, the block lets the sky through differently, the loaded chunks
+/// under those come too, down to the first the sky cannot go through (`lit_from_above`).
+fn chunks_lit_by_block(blocks: &ChunkMap, block_pos: IVec3, sky: bool) -> Vec<IVec3> {
     let reach = i32::from(MAX_LIGHT);
     let mut groups = Vec::new();
     let mut lit = Vec::new();
+    let mut add = |chunk_pos: IVec3, lit: &mut Vec<IVec3>| {
+        if !groups.contains(&group_of(chunk_pos)) {
+            groups.push(group_of(chunk_pos));
+            lit.push(chunk_pos);
+        }
+    };
     for x in [-reach, 0, reach] {
         for z in [-reach, 0, reach] {
-            let chunk_pos = global_block_to_chunk_pos(&(block_pos + IVec3::new(x, 0, z)));
-            if !groups.contains(&group_of(chunk_pos)) {
-                groups.push(group_of(chunk_pos));
-                lit.push(chunk_pos);
+            for y in [reach, 0, -reach] {
+                let pos = block_pos + IVec3::new(x, y, z);
+                add(global_block_to_chunk_pos(&pos), &mut lit);
+            }
+            if sky {
+                let lowest = global_block_to_chunk_pos(&(block_pos + IVec3::new(x, -reach, z)));
+                for chunk_pos in lit_from_above(blocks, lowest) {
+                    add(chunk_pos, &mut lit);
+                }
             }
         }
     }
     lit
+}
+
+/// The loaded chunks under the chunk at `chunk_pos`, from the top down, whose light the sky
+/// coming down through it may change: down to the first that lets none through, included, as
+/// its top faces show the light above it. A group is lit with the chunks around it only, and
+/// the sky that comes into them from above (`LightVolume::of_chunks`).
+fn lit_from_above(blocks: &ChunkMap, chunk_pos: IVec3) -> impl Iterator<Item = IVec3> + '_ {
+    let mut open = true;
+    (1..)
+        .map(move |below| chunk_pos - IVec3::Y * below)
+        .map_while(move |pos| {
+            let chunk = blocks.chunk(pos).filter(|_| open)?;
+            open = !stops_the_sky(chunk);
+            Some(pos)
+        })
+}
+
+/// Whether a block that went from `before` to `after` lets the light of the sky through
+/// differently.
+fn shades_differently(before: Option<BlockData>, after: Option<BlockData>) -> bool {
+    let opacity =
+        |block: Option<BlockData>| block.map_or(Some(0), |block| block.id.light_opacity());
+    opacity(before) != opacity(after)
 }
 
 /// Whether a block that went from `before` to `after` changes the light around it: what it
@@ -282,6 +385,9 @@ pub fn request_remesh_of_changed_blocks_system(
     // Likewise, the light is lit again around a change nobody told of
     let mut unchanged_light = HashSet::new();
     let mut lit_again = HashSet::new();
+    // And the sky lit again down under a change nobody told of
+    let mut unchanged_sky = HashSet::new();
+    let mut sky_again = HashSet::new();
     for change in block_changes.read() {
         if drawn_the_same(change.before, change.after) {
             unchanged_look.insert(change.position);
@@ -293,15 +399,21 @@ pub fn request_remesh_of_changed_blocks_system(
         } else {
             unchanged_light.insert(change.position);
         }
+        if shades_differently(change.before, change.after) {
+            sky_again.insert(change.position);
+        } else {
+            unchanged_sky.insert(change.position);
+        }
     }
-    let chunks_to_remesh: HashSet<IVec3> = world_map
-        .blocks
-        .take_changed_blocks()
+    let changed = world_map.blocks.take_changed_blocks();
+    let blocks = &world_map.blocks;
+    let chunks_to_remesh: HashSet<IVec3> = changed
         .into_iter()
         .filter(|pos| !unchanged_look.contains(pos) || drawn_again.contains(pos))
         .flat_map(|pos| {
             let relit = !unchanged_light.contains(&pos) || lit_again.contains(&pos);
-            let lit = relit.then(|| chunks_lit_by_block(pos));
+            let sky = !unchanged_sky.contains(&pos) || sky_again.contains(&pos);
+            let lit = relit.then(|| chunks_lit_by_block(blocks, pos, sky));
             chunks_touched_by_block(pos)
                 .into_iter()
                 .chain(lit.into_iter().flatten())
@@ -315,16 +427,16 @@ pub fn request_remesh_of_changed_blocks_system(
 /// Whether the group `group` is to be meshed: some of its chunks are loaded, and have blocks
 /// whose faces may show, or it shows faces it has to clear. Most chunks a player receives are
 /// air, with nothing to show, or buried in the ground.
-fn needs_mesh(world_map: &ClientWorldMap, group: IVec2) -> bool {
+fn needs_mesh(world_map: &ClientWorldMap, group: IVec3) -> bool {
     world_map.render.get(&group).is_some_and(|render| {
         render.entity.is_some()
-            || render.liquid_entity.is_some()
+            || render.liquid.is_some()
             || chunks_to_mesh(world_map, group).next().is_some()
     })
 }
 
 /// The loaded chunks of the group `group` whose faces may show.
-fn chunks_to_mesh(world_map: &ClientWorldMap, group: IVec2) -> impl Iterator<Item = IVec3> + '_ {
+fn chunks_to_mesh(world_map: &ClientWorldMap, group: IVec3) -> impl Iterator<Item = IVec3> + '_ {
     world_map
         .render
         .get(&group)
@@ -360,11 +472,36 @@ const STREAM_PAUSE: Duration = Duration::from_millis(100);
 /// arrived.
 #[derive(Default)]
 pub struct WaitingChunks {
-    chunks: HashMap<IVec2, HashSet<IVec3>>,
+    chunks: HashMap<IVec3, HashSet<IVec3>>,
     last_arrival: Option<Instant>,
 }
 
 impl WaitingChunks {
+    /// The chunks that wait in the groups whose wait the chunk arriving at `arrived` may end
+    /// (`group_is_complete`): those of its columns and of the columns along their sides, at its
+    /// height and under it, as far as the vertical render distance reaches. A chunk arriving
+    /// asks for its neighbours only, which leaves out the groups far under it.
+    fn woken_by(&self, arrived: IVec3) -> Vec<IVec3> {
+        if self.chunks.is_empty() {
+            return Vec::new();
+        }
+        // The groups whose columns from one before to one after them hold it
+        let first = (arrived - IVec3::ONE).div_euclid(IVec3::splat(GROUP_WIDTH));
+        let last = (arrived + IVec3::ONE).div_euclid(IVec3::splat(GROUP_WIDTH));
+        let lowest = last.y - (2 * MAX_VERTICAL_RENDER_DISTANCE + 1) / GROUP_WIDTH - 1;
+        let mut woken = Vec::new();
+        for x in first.x..=last.x {
+            for z in first.z..=last.z {
+                for y in lowest..=last.y {
+                    if let Some(chunks) = self.chunks.get(&IVec3::new(x, y, z)) {
+                        woken.extend(chunks.iter().copied());
+                    }
+                }
+            }
+        }
+        woken
+    }
+
     /// Of `requested`, the chunks to mesh now: while chunks keep arriving, a chunk waits for
     /// the chunks it is sent with that its mesh depends on: those within the render distance of
     /// each of `reaches`, a chunk and a distance (the player's, and the area around each twin of
@@ -391,8 +528,8 @@ impl WaitingChunks {
                     })
             })
         };
-        let mut complete: HashMap<IVec2, bool> = HashMap::new();
-        let mut group_complete = |group: IVec2| {
+        let mut complete: HashMap<IVec3, bool> = HashMap::new();
+        let mut group_complete = |group: IVec3| {
             *complete.entry(group).or_insert_with(|| {
                 reaches
                     .iter()
@@ -419,23 +556,22 @@ impl WaitingChunks {
 }
 
 /// Whether every chunk within the render distance `distance` of the chunk `center` is loaded,
-/// in the columns of the group `group` and in those along its sides, which its faces touch. The
-/// columns at its corners touch none: a chunk arriving there does not ask for the group again.
-fn group_is_complete(blocks: &ChunkMap, group: IVec2, center: IVec3, distance: i32) -> bool {
-    let inside = group * GROUP_WIDTH..group * GROUP_WIDTH + IVec2::splat(GROUP_WIDTH);
-    let first = inside.start - IVec2::ONE;
+/// in the columns of the group `group` and in those along its sides, which its faces touch, from
+/// the layer under it up: the sky comes down to it through the chunks above. The columns at its
+/// corners touch none: a chunk arriving there does not ask for the group again.
+fn group_is_complete(blocks: &ChunkMap, group: IVec3, center: IVec3, distance: i32) -> bool {
+    let inside = group * GROUP_WIDTH..group * GROUP_WIDTH + IVec3::splat(GROUP_WIDTH);
+    let first = inside.start - IVec3::ONE;
     let last = inside.end;
-    let lowest = IVec2::new(center.x, center.z) - IVec2::splat(distance);
-    let highest = IVec2::new(center.x, center.z) + IVec2::splat(distance);
-    let (first, last) = (first.max(lowest), last.min(highest));
     let vertical = vertical_render_distance(distance);
+    let lowest = center - IVec3::new(distance, vertical, distance);
+    let highest = center + IVec3::new(distance, vertical, distance);
+    let (first, last) = (first.max(lowest), last.min(highest).with_y(highest.y));
     (first.x..=last.x).all(|x| {
-        (first.y..=last.y).all(|z| {
+        (first.z..=last.z).all(|z| {
             let corner = !(inside.start.x..inside.end.x).contains(&x)
-                && !(inside.start.y..inside.end.y).contains(&z);
-            corner
-                || (center.y - vertical..=center.y + vertical)
-                    .all(|y| blocks.is_chunk_loaded(IVec3::new(x, y, z)))
+                && !(inside.start.z..inside.end.z).contains(&z);
+            corner || (first.y..=last.y).all(|y| blocks.is_chunk_loaded(IVec3::new(x, y, z)))
         })
     })
 }
@@ -477,13 +613,21 @@ pub fn world_render_system(
     );
     let now = Instant::now();
     for load in chunk_loads.read() {
-        match load {
-            ChunkLoadEvent::Loaded(_) => waiting.last_arrival = Some(now),
+        let chunk_pos = match load {
+            ChunkLoadEvent::Loaded(chunk_pos) => {
+                waiting.last_arrival = Some(now);
+                let woken = waiting.woken_by(*chunk_pos);
+                requested_chunks.extend(woken);
+                chunk_pos
+            }
             // The other chunks of its group are drawn without it
             ChunkLoadEvent::Unloaded(chunk_pos) => {
                 requested_chunks.insert(*chunk_pos);
+                chunk_pos
             }
-        }
+        };
+        // The sky comes down to the chunks under it through it, or no longer
+        requested_chunks.extend(lit_from_above(&world_map.blocks, *chunk_pos));
     }
 
     // The requests wait until the textures are ready
@@ -526,13 +670,13 @@ pub fn world_render_system(
         queued_meshes.request(reshaded);
         *shaded_for = (!more).then_some(shading_view);
     }
-    let ready: HashSet<IVec2> = waiting
+    let ready: HashSet<IVec3> = waiting
         .ready(&world_map.blocks, &reaches, requested.into_iter(), now)
         .into_iter()
         .map(group_of)
         .collect();
     queued_meshes.request(ready.into_iter().collect());
-    let mut groups: Vec<(IVec2, Vec<IVec3>, Shading)> = Vec::new();
+    let mut groups: Vec<(IVec3, Vec<IVec3>, Shading)> = Vec::new();
     for group in queued_meshes.take_nearest(group_of(player_chunk)) {
         if needs_mesh(&world_map, group) {
             let render = world_map.render.get_mut(&group).expect("a group to mesh");
@@ -574,42 +718,78 @@ pub fn world_render_system(
 
     // The meshes shown in a frame go to the GPU before it is drawn
     let mut vertices_left = VERTICES_SHOWN_PER_FRAME;
+    let player_reach = ChunkReach::new(player_chunk, distance, &Default::default());
+    let ClientWorldMap {
+        render,
+        liquids,
+        stale_liquids,
+        ..
+    } = &mut *world_map;
     queued_meshes.meshes.retain_mut(|task| {
         if vertices_left == 0 {
             return true;
         }
-        let Some(chunk) = world_map.render.get_mut(&task.group) else {
-            // The group is gone: nobody wants this mesh
-            return false;
+        // The groups gone want no mesh, nor those shown with a mesh requested after this one,
+        // which it must not replace
+        let request_ts = task.mesh_request_ts;
+        let wanted = |render: &HashMap<IVec3, ChunkRender>, group: &IVec3| {
+            render
+                .get(group)
+                .is_some_and(|chunk| chunk.is_newer_than_displayed(request_ts))
         };
-        // A mesh requested before the one on display must not replace it
-        if !chunk.is_newer_than_displayed(task.mesh_request_ts) {
+        if !task.groups.iter().any(|group| wanted(render, group)) {
             return false;
         }
         let Some(new_meshes) = block_on(future::poll_once(&mut task.thread)) else {
             // Keep the task until it is done
             return true;
         };
-        chunk.last_mesh_ts = task.mesh_request_ts;
-        chunk.meshed = true;
-        let vertices = [&new_meshes.solid_mesh, &new_meshes.liquid_mesh]
-            .into_iter()
-            .flatten()
-            .map(Mesh::count_vertices)
-            .sum::<usize>();
-        vertices_left = vertices_left.saturating_sub(vertices);
-        MESHES_SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        update_chunk(
-            chunk,
-            group_origin(task.group),
-            &material_resource,
-            &mut commands,
-            &mut meshes,
-            new_meshes,
-            shadow_role(task.group, player_chunk, &approach.twins, distance),
-        );
+        for (group, new_meshes) in task.groups.iter().zip(new_meshes) {
+            if !wanted(render, group) {
+                continue;
+            }
+            let chunk = render.get_mut(group).expect("a group wanted");
+            chunk.last_mesh_ts = task.mesh_request_ts;
+            chunk.meshed = true;
+            let vertices = new_meshes
+                .solid_mesh
+                .as_ref()
+                .map_or(0, Mesh::count_vertices)
+                + new_meshes.liquid.as_ref().map_or(0, LiquidFaces::vertices);
+            vertices_left = vertices_left.saturating_sub(vertices);
+            MESHES_SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let liquids_change = update_chunk(
+                chunk,
+                group_origin(*group),
+                &material_resource,
+                &mut commands,
+                &mut meshes,
+                new_meshes,
+                (
+                    shadow_role(*group, player_chunk, &approach.twins, distance),
+                    !drawn_by_player(*group, &player_reach),
+                ),
+            );
+            if liquids_change {
+                let liquid_group = liquid_group_of(*group);
+                let groups = &mut liquids.entry(liquid_group).or_default().groups;
+                if chunk.liquid.is_some() {
+                    groups.insert(*group);
+                } else {
+                    groups.remove(group);
+                }
+                stale_liquids.insert(liquid_group);
+            }
+        }
         false
     });
+    draw_stale_liquids(
+        &mut world_map,
+        &player_reach,
+        &material_resource,
+        &mut commands,
+        &mut meshes,
+    );
 }
 
 /// About the most vertices of the meshes shown in a frame, give or take a mesh: a group of
@@ -625,14 +805,15 @@ pub const SHADOW_CASTER_DISTANCE: i32 = 12;
 
 /// Whether the solid faces of the group `group` cast shadows, around the chunks `centres`: some
 /// of its columns are within `SHADOW_CASTER_DISTANCE` of one.
-fn casts_shadow(group: IVec2, centres: &[IVec3]) -> bool {
+fn casts_shadow(group: IVec3, centres: &[IVec3]) -> bool {
     group_distance(group, centres) <= SHADOW_CASTER_DISTANCE
 }
 
 /// How far, in chunks along x or z, the nearest column of the group `group` is from the nearest
-/// of the chunks `centres` (`i32::MAX` for none).
-pub(super) fn group_distance(group: IVec2, centres: &[IVec3]) -> i32 {
-    let first = group * GROUP_WIDTH;
+/// of the chunks `centres` (`i32::MAX` for none). Its height does not count: the render distance
+/// is far shorter up and down than across.
+pub(super) fn group_distance(group: IVec3, centres: &[IVec3]) -> i32 {
+    let first = group.xz() * GROUP_WIDTH;
     let last = first + IVec2::splat(GROUP_WIDTH - 1);
     centres
         .iter()
@@ -725,11 +906,11 @@ fn reshaded_groups(
     world_map: &mut ClientWorldMap,
     centres: &[IVec3],
     night_vision: bool,
-) -> (Vec<IVec2>, bool) {
-    let mut changed: Vec<(i32, IVec2, Shading)> = world_map
+) -> (Vec<IVec3>, bool) {
+    let mut changed: Vec<(i32, IVec3, Shading)> = world_map
         .render
         .iter()
-        .filter(|(_, render)| render.entity.is_some() || render.liquid_entity.is_some())
+        .filter(|(_, render)| render.entity.is_some() || render.liquid.is_some())
         .filter_map(|(group, render)| {
             let distance = group_distance(*group, centres);
             let shading = Shading::of(distance, render.shading, night_vision);
@@ -773,7 +954,7 @@ pub enum ShadowRole {
 /// (`keep_twin_shadows_to_portal_cameras`). The sky light shadows `PORTAL_CHUNKS_LAYER` too, for
 /// the groups around a far twin: a group past the player's own reach, on that layer, never casts
 /// in every view, as it would into the player's cascades from beyond its fog.
-fn shadow_role(group: IVec2, player_chunk: IVec3, twins: &[IVec3], distance: i32) -> ShadowRole {
+fn shadow_role(group: IVec3, player_chunk: IVec3, twins: &[IVec3], distance: i32) -> ShadowRole {
     let casts_around = |centre: IVec3| {
         casts_shadow(group, &[centre])
             && drawn_by_player(
@@ -890,54 +1071,67 @@ pub fn keep_twin_shadows_to_portal_cameras(
 /// distance plus `UNLOAD_MARGIN`) on layer 0, which the player's camera draws, and the others,
 /// which the server sent for a portal (`ChunkReach::portal_chunks`), on `PORTAL_CHUNKS_LAYER`,
 /// which only the portal cameras draw: past the player's fog they would show as dark shapes on
-/// the sky, and cost a draw for nothing. A group changes layer as the player moves.
+/// the sky, and cost a draw for nothing. A group changes layer as the player moves; a group
+/// shown since is spawned on its layer (`update_chunk`). Tens of thousands of groups are held at
+/// a large render distance: they are gone through only when the reach changes.
 pub fn portal_chunks_layers_system(
     world_map: Res<ClientWorldMap>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     layers: Query<Option<&RenderLayers>>,
+    mut last: Local<Option<(IVec3, i32)>>,
     mut commands: Commands,
 ) {
     let Ok(player) = player.single() else {
         return;
     };
     let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref()) as i32;
-    let reach = ChunkReach::new(
-        world_position_to_chunk_position(player.translation),
-        distance,
-        &Default::default(),
-    );
+    let centre = world_position_to_chunk_position(player.translation);
+    if last.replace((centre, distance)) == Some((centre, distance)) {
+        return;
+    }
+    let reach = ChunkReach::new(centre, distance, &Default::default());
     let player_layer = RenderLayers::layer(0);
     let portal_layer = RenderLayers::layer(PORTAL_CHUNKS_LAYER);
-    for (group, render) in &world_map.render {
-        let wanted = if drawn_by_player(*group, &reach) {
-            &player_layer
-        } else {
-            &portal_layer
+    let solids = world_map
+        .render
+        .iter()
+        .filter_map(|(group, render)| Some((drawn_by_player(*group, &reach), render.entity?)));
+    let liquids = world_map.liquids.iter().filter_map(|(liquids, render)| {
+        let first = *liquids * LIQUID_GROUP_WIDTH;
+        Some((
+            columns_drawn_by_player(first, LIQUID_GROUP_WIDTH, &reach),
+            render.entity?,
+        ))
+    });
+    for (drawn, entity) in solids.chain(liquids) {
+        let wanted = if drawn { &player_layer } else { &portal_layer };
+        let Ok(layers) = layers.get(entity) else {
+            continue;
         };
-        for entity in [render.entity, render.liquid_entity].into_iter().flatten() {
-            let Ok(layers) = layers.get(entity) else {
-                continue;
-            };
-            if layers.unwrap_or(&player_layer) == wanted {
-                continue;
-            }
-            // Bevy 0.19 hands a mesh culled on the GPU only to the views it was visible to:
-            // culled on the CPU for a frame, it is handed to those of its new layer
-            commands
-                .entity(entity)
-                .try_insert((wanted.clone(), CpuCulledForAFrame))
-                .try_remove::<NoCpuCulling>();
+        if layers.unwrap_or(&player_layer) == wanted {
+            continue;
         }
+        // Bevy 0.19 hands a mesh culled on the GPU only to the views it was visible to: culled
+        // on the CPU for a frame, it is handed to those of its new layer
+        commands
+            .entity(entity)
+            .try_insert((wanted.clone(), CpuCulledForAFrame))
+            .try_remove::<NoCpuCulling>();
     }
 }
 
 /// Whether some column of `group` is within the player's own reach, the margin included.
-fn drawn_by_player(group: IVec2, reach: &ChunkReach) -> bool {
-    let first = group * GROUP_WIDTH;
-    (0..GROUP_WIDTH).any(|x| {
-        (0..GROUP_WIDTH).any(|z| {
+fn drawn_by_player(group: IVec3, reach: &ChunkReach) -> bool {
+    columns_drawn_by_player(group.xz() * GROUP_WIDTH, GROUP_WIDTH, reach)
+}
+
+/// Whether some of the `width` × `width` columns from the column `first` is within the player's
+/// own reach, the margin included.
+fn columns_drawn_by_player(first: IVec2, width: i32, reach: &ChunkReach) -> bool {
+    (0..width).any(|x| {
+        (0..width).any(|z| {
             let column = IVec3::new(first.x + x, reach.center.y, first.y + z);
             reach.within(column, UNLOAD_MARGIN)
         })
@@ -953,8 +1147,9 @@ pub(crate) static MESHES_SHOWN: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 /// Starts meshing each of `groups`, in this order: one mesh of the chunks given with each, lit
-/// by the light of the group (`LightVolume`), where the terrain `surfaces` say what the chunks
-/// that are not loaded hold, and smoothly if `smooth` (`Lighting`). The chunks of a group are
+/// by the light of the groups of its columns among them (`LightVolume`), a task for them all,
+/// where the terrain `surfaces` say what the chunks that are not loaded hold, and smoothly if
+/// `smooth` (`Lighting`). The chunks of a group are
 /// meshed side by side if it is `alone`, the only mesh being made. The tasks share one copy of
 /// the chunks they read: theirs, those around each that `read_by_mesh` gives, as a mesh depends
 /// on the neighbours of its chunk, and those its light depends on. Copying the whole world
@@ -963,7 +1158,7 @@ pub(super) fn spawn_meshing_tasks(
     blocks: &ChunkMap,
     portals: &Portals,
     looks: &Arc<BlockLooks>,
-    groups: Vec<(IVec2, Vec<IVec3>, Shading)>,
+    groups: Vec<(IVec3, Vec<IVec3>, Shading)>,
     (surfaces, smooth, alone): (Option<Arc<TerrainSurfaces>>, bool, bool),
 ) -> Vec<MeshingTask> {
     let pool = AsyncComputeTaskPool::get();
@@ -985,51 +1180,71 @@ pub(super) fn spawn_meshing_tasks(
     *nearby.portals_mut() = portals.clone();
     let shared_blocks = Arc::new(nearby);
 
-    groups
+    // The groups of the same columns are lit at once: the light of a group reads the chunks
+    // around it and above it, which those above and below it share
+    let mut columns: Vec<Vec<(IVec3, Vec<IVec3>, Shading)>> = Vec::new();
+    for group in groups {
+        match columns
+            .iter_mut()
+            .find(|column| column[0].0.xz() == group.0.xz())
+        {
+            Some(column) => column.push(group),
+            None => columns.push(vec![group]),
+        }
+    }
+    columns
         .into_iter()
-        .map(|(group, chunks, shading)| {
-            MESHES_STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        .map(|column| {
+            MESHES_STARTED.fetch_add(column.len(), std::sync::atomic::Ordering::Relaxed);
             let blocks = Arc::clone(&shared_blocks);
             let looks = Arc::clone(looks);
             let surfaces = surfaces.clone();
             MeshingTask {
-                group,
+                groups: column.iter().map(|(group, _, _)| *group).collect(),
                 mesh_request_ts: Instant::now(),
                 thread: pool.spawn(async move {
                     let mut prior = TerrainPrior::new(surfaces);
-                    let light = Arc::new(LightVolume::of_chunks(&blocks, &chunks, &mut prior));
-                    let mut meshed = Vec::with_capacity(chunks.len());
-                    if alone {
-                        // Side by side: a block broken is shown as soon as when each chunk was
-                        // drawn alone
-                        let faces: Vec<_> = chunks
-                            .into_iter()
-                            .map(|chunk_pos| {
-                                let blocks = Arc::clone(&blocks);
-                                let looks = Arc::clone(&looks);
-                                let light = Arc::clone(&light);
-                                pool.spawn(async move {
-                                    let lighting = shading.lighting(&light, smooth);
-                                    world::meshing::chunk_faces_at(
-                                        &blocks, chunk_pos, &looks, lighting,
-                                    )
-                                    .map(|faces| (chunk_pos, faces))
+                    let every_chunk: Vec<IVec3> = column
+                        .iter()
+                        .flat_map(|(_, chunks, _)| chunks.iter().copied())
+                        .collect();
+                    let light = Arc::new(LightVolume::of_chunks(&blocks, &every_chunk, &mut prior));
+                    let mut group_meshes = Vec::with_capacity(column.len());
+                    for (group, chunks, shading) in column {
+                        let mut meshed = Vec::with_capacity(chunks.len());
+                        if alone {
+                            // Side by side: a block broken is shown as soon as when each chunk
+                            // was drawn alone
+                            let faces: Vec<_> = chunks
+                                .into_iter()
+                                .map(|chunk_pos| {
+                                    let blocks = Arc::clone(&blocks);
+                                    let looks = Arc::clone(&looks);
+                                    let light = Arc::clone(&light);
+                                    pool.spawn(async move {
+                                        let lighting = shading.lighting(&light, smooth);
+                                        world::meshing::chunk_faces_at(
+                                            &blocks, chunk_pos, &looks, lighting,
+                                        )
+                                        .map(|faces| (chunk_pos, faces))
+                                    })
                                 })
-                            })
-                            .collect();
-                        for task in faces {
-                            meshed.extend(task.await);
+                                .collect();
+                            for task in faces {
+                                meshed.extend(task.await);
+                            }
+                        } else {
+                            // In turn: tasks of its own would wait behind the light of every
+                            // other column, which delays the nearest
+                            let lighting = shading.lighting(&light, smooth);
+                            meshed.extend(chunks.into_iter().filter_map(|chunk_pos| {
+                                world::meshing::chunk_faces_at(&blocks, chunk_pos, &looks, lighting)
+                                    .map(|faces| (chunk_pos, faces))
+                            }));
                         }
-                    } else {
-                        // In turn: tasks of its own would wait behind the light of every other
-                        // group, which delays the nearest
-                        let lighting = shading.lighting(&light, smooth);
-                        meshed.extend(chunks.into_iter().filter_map(|chunk_pos| {
-                            world::meshing::chunk_faces_at(&blocks, chunk_pos, &looks, lighting)
-                                .map(|faces| (chunk_pos, faces))
-                        }));
+                        group_meshes.push(world::meshing::group_mesh(meshed, group_origin(group)));
                     }
-                    world::meshing::group_mesh(meshed, group_origin(group))
+                    group_meshes
                 }),
             }
         })
@@ -1058,11 +1273,17 @@ pub(crate) fn respawn_every_group(
     commands: &mut Commands,
     ev_writer: &mut MessageWriter<WorldRenderRequestUpdateEvent>,
 ) {
+    for liquids in world_map
+        .liquids
+        .drain()
+        .filter_map(|(_, liquids)| liquids.entity)
+    {
+        commands.entity(liquids).despawn();
+    }
+    world_map.stale_liquids.clear();
     for chunk in world_map.render.values_mut() {
-        for entity in [chunk.entity.take(), chunk.liquid_entity.take()]
-            .into_iter()
-            .flatten()
-        {
+        chunk.liquid = None;
+        if let Some(entity) = chunk.entity.take() {
             commands.entity(entity).despawn();
         }
         for pos in &chunk.chunks {
@@ -1165,7 +1386,7 @@ mod tests {
             chunks_to_mesh(&map, group_of(full)).collect::<Vec<_>>(),
             vec![full]
         );
-        assert!(!needs_mesh(&map, IVec2::Y), "not loaded");
+        assert!(!needs_mesh(&map, IVec3::Y), "not loaded");
 
         // Its last block broken, a group clears the faces it shows
         let mut world = World::new();
@@ -1197,26 +1418,54 @@ mod tests {
         chunks
     }
 
+    /// The groups `chunks_lit_by_block` gives for the block at `pos`, sorted.
+    fn lit_groups(blocks: &ChunkMap, pos: IVec3, sky: bool) -> Vec<IVec3> {
+        let mut groups: Vec<_> = chunks_lit_by_block(blocks, pos, sky)
+            .into_iter()
+            .map(group_of)
+            .collect();
+        groups.sort_by_key(|g| g.to_array());
+        groups
+    }
+
     #[test]
     fn a_block_relights_the_groups_within_the_reach_of_the_light() {
-        let groups = |pos| {
-            let mut groups: Vec<_> = chunks_lit_by_block(pos).into_iter().map(group_of).collect();
-            groups.sort_by_key(|g| (g.x, g.y));
-            groups
-        };
+        let blocks = ChunkMap::default();
         // In the middle of a group, the light stays in it
-        let middle = GROUP_WIDTH * CHUNK_SIZE / 2;
-        assert_eq!(groups(IVec3::new(middle, 5, middle)), vec![IVec2::ZERO]);
-        // Near a corner, it reaches the three groups around the corner
-        assert_eq!(
-            groups(IVec3::new(2, 5, 2)),
-            vec![
-                IVec2::new(-1, -1),
-                IVec2::new(-1, 0),
-                IVec2::new(0, -1),
-                IVec2::ZERO
-            ]
-        );
+        let middle = IVec3::splat(GROUP_WIDTH * CHUNK_SIZE / 2);
+        assert_eq!(lit_groups(&blocks, middle, true), vec![IVec3::ZERO]);
+        // Near a corner, it reaches the seven groups around the corner
+        let corner = lit_groups(&blocks, IVec3::splat(2), false);
+        let around: Vec<_> = (-1..=0)
+            .flat_map(|x| (-1..=0).flat_map(move |y| (-1..=0).map(move |z| IVec3::new(x, y, z))))
+            .collect();
+        assert_eq!(corner, around);
+    }
+
+    #[test]
+    fn a_block_that_lets_the_sky_through_otherwise_relights_the_chunks_under_it_down_to_the_rock() {
+        let mut blocks = ChunkMap::default();
+        for y in -5..=2 {
+            blocks.insert_chunk(IVec3::new(0, y, 0), Chunk::new());
+        }
+        let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        blocks.insert_chunk(IVec3::new(0, -4, 0), Chunk::filled(stone));
+        let block = IVec3::new(5, 40, 5);
+        let around = lit_groups(&blocks, block, false);
+        let column = |groups: &[IVec3]| {
+            groups
+                .iter()
+                .filter(|g| g.xz() == IVec2::ZERO)
+                .map(|g| g.y)
+                .collect::<Vec<_>>()
+        };
+        // The light of a block reaches 15 blocks up and down: chunks 1 to 3
+        assert_eq!(column(&around), vec![0, 1]);
+        // The sky goes down through the air of chunks 0 to -3, and lights the top of the stone
+        // of chunk -4, but no farther
+        let under = lit_groups(&blocks, block, true);
+        assert_eq!(column(&under), vec![-2, -1, 0, 1]);
+        assert!(under.iter().all(|g| g.y >= -2));
     }
 
     #[test]
@@ -1233,6 +1482,13 @@ mod tests {
         ));
         // Air and a flower let the light through alike
         assert!(!lit_differently(None, block(BlockId::Poppy)));
+        // A torch gives light, but lets the sky through as the air does
+        assert!(!shades_differently(None, block(BlockId::Torch)));
+        assert!(shades_differently(None, block(BlockId::Stone)));
+        assert!(shades_differently(
+            block(BlockId::Glass),
+            block(BlockId::OakLeaves)
+        ));
     }
 
     #[test]
@@ -1321,10 +1577,11 @@ mod tests {
                 world,
                 portals,
                 &looks,
-                vec![(IVec2::ZERO, vec![IVec3::ZERO], Shading::Near)],
+                vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near)],
                 (None, true, true),
             );
             block_on(tasks.into_iter().next().unwrap().thread)
+                .remove(0)
                 .solid_mesh
                 .unwrap()
                 .count_vertices()
@@ -1359,11 +1616,11 @@ mod tests {
             &world,
             world.portals(),
             &looks,
-            vec![(IVec2::ZERO, vec![IVec3::ZERO], Shading::Near)],
+            vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near)],
             (None, true, true),
         );
 
-        let meshes = block_on(tasks.into_iter().next().unwrap().thread);
+        let meshes = block_on(tasks.into_iter().next().unwrap().thread).remove(0);
         let in_place = world::meshing::generate_chunk_mesh(
             &world,
             world.chunk(IVec3::ZERO).unwrap(),
@@ -1382,10 +1639,10 @@ mod tests {
         AsyncComputeTaskPool::get_or_init(TaskPool::default);
         let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
         let mut world = ChunkMap::default();
-        // Two chunks of the group west of the origin: its first column, and its last one higher
+        // Two chunks of the group west of the origin: its first, and its last, on top
         let chunks = [
             IVec3::new(-GROUP_WIDTH, 0, 0),
-            IVec3::new(-1, 2, GROUP_WIDTH - 1),
+            IVec3::new(-1, GROUP_WIDTH - 1, GROUP_WIDTH - 1),
         ];
         for chunk_pos in chunks {
             world.insert_chunk(chunk_pos, Default::default());
@@ -1406,6 +1663,7 @@ mod tests {
             (None, true, true),
         );
         let mesh = block_on(tasks.into_iter().next().unwrap().thread)
+            .remove(0)
             .solid_mesh
             .unwrap();
 
@@ -1417,7 +1675,7 @@ mod tests {
         assert_eq!(
             Vec3::from(bounds.max()),
             Vec3::new(1., 0., 0.)
-                + IVec3::new(last_column, 2 * CHUNK_SIZE + 1, last_column + 1).as_vec3()
+                + IVec3::new(last_column, last_column + 1, last_column + 1).as_vec3()
         );
     }
 
@@ -1428,20 +1686,14 @@ mod tests {
         ))
     }
 
-    fn some_mesh() -> ChunkMeshResponse {
-        ChunkMeshResponse {
+    fn some_mesh() -> GroupMeshes {
+        GroupMeshes {
             solid_mesh: empty_mesh(),
-            liquid_mesh: None,
+            liquid: None,
         }
     }
 
-    /// Runs `update_chunk` on a fresh `chunk` state and applies its commands.
-    fn show(
-        world: &mut World,
-        meshes: &mut Assets<Mesh>,
-        chunk: &mut ChunkRender,
-        response: ChunkMeshResponse,
-    ) {
+    fn materials() -> MaterialResource {
         let mut materials = MaterialResource::default();
         materials
             .chunk_materials
@@ -1449,6 +1701,28 @@ mod tests {
         materials
             .chunk_materials
             .insert(world::GlobalMaterial::Liquids, Handle::default());
+        materials
+    }
+
+    /// Runs `update_chunk` on a fresh `chunk` state and applies its commands.
+    fn show(
+        world: &mut World,
+        meshes: &mut Assets<Mesh>,
+        chunk: &mut ChunkRender,
+        response: GroupMeshes,
+    ) {
+        show_on(world, meshes, chunk, response, false);
+    }
+
+    /// `show`, the entities spawned for the portal cameras only if `portal_only`.
+    fn show_on(
+        world: &mut World,
+        meshes: &mut Assets<Mesh>,
+        chunk: &mut ChunkRender,
+        response: GroupMeshes,
+        portal_only: bool,
+    ) {
+        let materials = materials();
         let mut queue = CommandQueue::default();
         let mut commands = Commands::new(&mut queue, world);
         update_chunk(
@@ -1458,9 +1732,24 @@ mod tests {
             &mut commands,
             meshes,
             response,
-            ShadowRole::Own,
+            (ShadowRole::Own, portal_only),
         );
         queue.apply(world);
+    }
+
+    #[test]
+    fn a_group_shown_beyond_the_players_reach_is_spawned_for_the_portal_cameras_only() {
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let (mut near, mut far) = (ChunkRender::new(), ChunkRender::new());
+        show_on(&mut world, &mut meshes, &mut near, some_mesh(), false);
+        show_on(&mut world, &mut meshes, &mut far, some_mesh(), true);
+        let layers = |entity: Option<Entity>| world.get::<RenderLayers>(entity.unwrap()).cloned();
+        assert_eq!(layers(near.entity), None);
+        assert_eq!(
+            layers(far.entity),
+            Some(RenderLayers::layer(PORTAL_CHUNKS_LAYER))
+        );
     }
 
     #[test]
@@ -1517,13 +1806,14 @@ mod tests {
 
     #[test]
     fn the_distance_of_a_group_is_to_its_nearest_column_from_the_nearest_centre() {
-        let group = IVec2::new(2, 0); // columns 8..=11
-        assert_eq!(group_distance(group, &[IVec3::new(9, 5, 2)]), 0);
+        let group = IVec3::new(4, 0, 0); // columns x 8..=9, z 0..=1, at every height
+        assert_eq!(group_distance(group, &[IVec3::new(9, 5, 1)]), 0);
+        assert_eq!(group_distance(group, &[IVec3::new(9, 40, 1)]), 0);
         assert_eq!(group_distance(group, &[IVec3::new(0, 5, 0)]), 8);
-        assert_eq!(group_distance(group, &[IVec3::new(20, 0, 3)]), 9);
+        assert_eq!(group_distance(group, &[IVec3::new(20, 0, 3)]), 11);
         assert_eq!(
             group_distance(group, &[IVec3::new(0, 5, 0), IVec3::new(12, 0, -2)]),
-            2
+            3
         );
     }
 
@@ -1532,10 +1822,10 @@ mod tests {
         let mut map = ClientWorldMap::default();
         let mut world = World::new();
         // The groups around a player at the origin, near, dark and far, each shown
-        let distance = |group: IVec2| group_distance(group, &[IVec3::ZERO]);
-        for x in -8..8 {
-            for z in -8..8 {
-                let group = IVec2::new(x, z);
+        let distance = |group: IVec3| group_distance(group, &[IVec3::ZERO]);
+        for x in -16..16 {
+            for z in -16..16 {
+                let group = IVec3::new(x, 0, z);
                 map.render.insert(
                     group,
                     ChunkRender {
@@ -1547,12 +1837,12 @@ mod tests {
             }
         }
         // A group with nothing shown has nothing to mesh again
-        map.render.insert(IVec2::new(-20, 0), ChunkRender::new());
+        map.render.insert(IVec3::new(-20, 0, 0), ChunkRender::new());
         let (groups, more) = reshaded_groups(&mut map, &[IVec3::ZERO], false);
         assert!(groups.is_empty() && !more);
 
         // Under night vision, every dark group is meshed again, nearest first, a few at a time
-        let dark: HashSet<IVec2> = map
+        let dark: HashSet<IVec3> = map
             .render
             .iter()
             .filter(|(_, render)| render.shading == Some(Shading::Dark))
@@ -1592,10 +1882,10 @@ mod tests {
     fn only_the_groups_near_the_player_cast_shadows_as_it_moves() {
         let mut world = World::new();
         // Its nearest column is as far as shadows are cast
-        let near = IVec2::X * SHADOW_CASTER_DISTANCE / GROUP_WIDTH;
+        let near = IVec3::X * SHADOW_CASTER_DISTANCE / GROUP_WIDTH;
         assert!(casts_shadow(near, &[IVec3::ZERO]));
         let mut map = ClientWorldMap::default();
-        let mut entity_at = |world: &mut World, pos: IVec2| {
+        let mut entity_at = |world: &mut World, pos: IVec3| {
             let entity = world.spawn(NoCpuCulling).id();
             map.render.insert(
                 pos,
@@ -1607,7 +1897,7 @@ mod tests {
             entity
         };
         let near_entity = entity_at(&mut world, near);
-        let far_entity = entity_at(&mut world, near + IVec2::X);
+        let far_entity = entity_at(&mut world, near + IVec3::X);
         world.entity_mut(far_entity).insert(NotShadowCaster);
         world.insert_resource(map);
         // Its reach holds every group within shadow distance
@@ -1789,7 +2079,7 @@ mod tests {
         let mut commands = Commands::new(&mut queue, &world);
         for x in -4..=20 {
             for z in -3..=3 {
-                let group = IVec2::new(x, z);
+                let group = IVec3::new(x, 0, z);
                 let mut render = ChunkRender::new();
                 update_chunk(
                     &mut render,
@@ -1798,7 +2088,7 @@ mod tests {
                     &mut commands,
                     &mut meshes,
                     some_mesh(),
-                    shadow_role(group, IVec3::new(0, 4, 0), &[twin], 8),
+                    (shadow_role(group, IVec3::new(0, 4, 0), &[twin], 8), false),
                 );
                 map.render.insert(group, render);
             }
@@ -1910,22 +2200,29 @@ mod tests {
         use bevy::camera::visibility::{NoCpuCulling, RenderLayers};
         let mut world = World::new();
         let mut map = ClientWorldMap::default();
-        // The group of the player, and one 40 chunks east, each with a solid and a liquid entity
-        let far = IVec2::X * 40 / GROUP_WIDTH;
-        let mut entities_at = |world: &mut World, group: IVec2| {
+        // The group of the player, and one 40 chunks east, each with a solid entity and the
+        // entity of its group of liquids
+        let far = IVec3::X * 40 / GROUP_WIDTH;
+        let mut entities_at = |world: &mut World, group: IVec3| {
             let solid = world.spawn(NoCpuCulling).id();
             let liquid = world.spawn(NoCpuCulling).id();
             map.render.insert(
                 group,
                 ChunkRender {
                     entity: Some(solid),
-                    liquid_entity: Some(liquid),
                     ..ChunkRender::new()
+                },
+            );
+            map.liquids.insert(
+                liquid_group_of(group),
+                crate::world::LiquidRender {
+                    entity: Some(liquid),
+                    groups: HashSet::from([group]),
                 },
             );
             [solid, liquid]
         };
-        let near_entities = entities_at(&mut world, IVec2::ZERO);
+        let near_entities = entities_at(&mut world, IVec3::ZERO);
         let far_entities = entities_at(&mut world, far);
         world.insert_resource(map);
         world.insert_resource(RenderDistance { distance: 2 });
@@ -1980,21 +2277,74 @@ mod tests {
     #[test]
     fn the_waiting_chunks_nearest_to_the_player_are_meshed_first_as_many_as_there_is_room() {
         let mut queued = QueuedMeshes::default();
-        let far: Vec<IVec2> = (0..MESHES_IN_FLIGHT as i32 * 2)
-            .map(|x| IVec2::new(x + 10, 0))
+        let far: Vec<IVec3> = (0..MESHES_IN_FLIGHT as i32 * 2)
+            .map(|x| IVec3::new(x + 10, 0, 0))
             .collect();
         queued.request(far.clone());
         // Asked for twice, waiting once
-        queued.request(vec![IVec2::new(3, 0), IVec2::new(0, -2), IVec2::new(3, 0)]);
+        queued.request(vec![
+            IVec3::new(3, 0, 0),
+            IVec3::new(0, 0, -2),
+            IVec3::new(3, 0, 0),
+        ]);
 
-        let taken = queued.take_nearest(IVec2::ZERO);
+        let taken = queued.take_nearest(IVec3::ZERO);
         assert_eq!(taken.len(), MESHES_IN_FLIGHT);
-        assert_eq!(&taken[..2], &[IVec2::new(0, -2), IVec2::new(3, 0)]);
+        assert_eq!(&taken[..2], &[IVec3::new(0, 0, -2), IVec3::new(3, 0, 0)]);
         assert_eq!(&taken[2..], &far[..MESHES_IN_FLIGHT - 2]);
         // No mesh is being made in this test: there is room for as many again
-        assert_eq!(queued.take_nearest(IVec2::ZERO).len(), MESHES_IN_FLIGHT);
-        assert_eq!(queued.take_nearest(IVec2::ZERO).len(), 2);
-        assert!(queued.take_nearest(IVec2::ZERO).is_empty());
+        assert_eq!(queued.take_nearest(IVec3::ZERO).len(), MESHES_IN_FLIGHT);
+        assert_eq!(queued.take_nearest(IVec3::ZERO).len(), 2);
+        assert!(queued.take_nearest(IVec3::ZERO).is_empty());
+    }
+
+    #[test]
+    fn the_groups_of_a_column_come_together_and_wait_again_when_one_is_asked_for_anew() {
+        use bevy::tasks::TaskPool;
+        AsyncComputeTaskPool::get_or_init(TaskPool::default);
+        let mut queued = QueuedMeshes::default();
+        // The groups of the player's columns before those of the next, whatever their height
+        let (below, above, next) = (IVec3::new(0, -3, 0), IVec3::new(0, 2, 0), IVec3::X);
+        queued.request(vec![next, above, below]);
+        let taken = queued.take_nearest(IVec3::ZERO);
+        assert_eq!(taken, vec![above, below, next]);
+
+        let world = ChunkMap::default();
+        let looks = Arc::new(BlockLooks::new(&HashMap::from([(
+            "_Default".to_string(),
+            0,
+        )])));
+        let groups = taken
+            .iter()
+            .map(|group| (*group, Vec::new(), Shading::Near))
+            .collect();
+        let tasks =
+            spawn_meshing_tasks(&world, world.portals(), &looks, groups, (None, true, false));
+        let columns: Vec<_> = tasks.iter().map(|task| task.groups.clone()).collect();
+        assert_eq!(columns, vec![vec![above, below], vec![next]]);
+        queued.meshes = tasks;
+        assert_eq!(queued.in_flight(), 3);
+
+        // One group asked for again: the other one of its task waits again with it
+        queued.request(vec![below]);
+        assert_eq!(queued.in_flight(), 1);
+        let mut waiting = queued.take_nearest(IVec3::ZERO);
+        waiting.sort_by_key(|group| group.y);
+        assert_eq!(waiting, vec![below, above]);
+    }
+
+    #[test]
+    fn a_chunk_arriving_over_a_group_or_beside_it_wakes_the_chunks_waiting_there() {
+        let mut waiting = WaitingChunks::default();
+        assert!(waiting.woken_by(IVec3::ZERO).is_empty());
+        let low = IVec3::new(0, -6, 1);
+        waiting.chunks.insert(group_of(low), HashSet::from([low]));
+        // High up its columns, or those beside them
+        assert_eq!(waiting.woken_by(IVec3::new(1, 4, 0)), vec![low]);
+        assert_eq!(waiting.woken_by(IVec3::new(-1, 4, 2)), vec![low]);
+        // Not under it, nor two columns away
+        assert!(waiting.woken_by(IVec3::new(0, -9, 0)).is_empty());
+        assert!(waiting.woken_by(IVec3::new(3, 4, 0)).is_empty());
     }
 
     #[test]
@@ -2121,21 +2471,11 @@ mod tests {
         show(&mut world, &mut meshes, &mut chunk, some_mesh());
         let entity = chunk.entity.unwrap();
 
-        show(
-            &mut world,
-            &mut meshes,
-            &mut chunk,
-            ChunkMeshResponse::default(),
-        );
+        show(&mut world, &mut meshes, &mut chunk, GroupMeshes::default());
 
         assert_eq!(chunk.entity, None);
         assert!(world.get_entity(entity).is_err());
-        show(
-            &mut world,
-            &mut meshes,
-            &mut chunk,
-            ChunkMeshResponse::default(),
-        );
+        show(&mut world, &mut meshes, &mut chunk, GroupMeshes::default());
         assert_eq!(chunk.entity, None);
 
         show(&mut world, &mut meshes, &mut chunk, some_mesh());
@@ -2143,28 +2483,81 @@ mod tests {
     }
 
     #[test]
-    fn the_liquid_faces_get_an_entity_of_their_own_that_casts_no_shadow() {
+    fn the_liquid_faces_of_the_groups_of_a_group_of_liquids_are_drawn_as_one_casting_no_shadow() {
         let mut world = World::new();
         let mut meshes = Assets::<Mesh>::default();
-        let mut chunk = ChunkRender::new();
-        let both = || ChunkMeshResponse {
-            solid_mesh: empty_mesh(),
-            liquid_mesh: empty_mesh(),
+        let mut map = ClientWorldMap::default();
+        // Two groups of the same columns of liquids, at different heights, and one east of them
+        let (low, high, east) = (IVec3::ZERO, IVec3::new(1, 3, 1), IVec3::new(2, 0, 0));
+        assert_eq!(liquid_group_of(low), liquid_group_of(high));
+        assert_ne!(liquid_group_of(low), liquid_group_of(east));
+        let mut solid = None;
+        for group in [low, high, east] {
+            let mut render = ChunkRender::new();
+            let response = GroupMeshes {
+                solid_mesh: empty_mesh(),
+                liquid: Some(LiquidFaces::square()),
+            };
+            let mut queue = CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, &world);
+            let changed = update_chunk(
+                &mut render,
+                group_origin(group),
+                &materials(),
+                &mut commands,
+                &mut meshes,
+                response,
+                (ShadowRole::Own, false),
+            );
+            queue.apply(&mut world);
+            assert!(changed);
+            solid = render.entity;
+            map.liquids
+                .entry(liquid_group_of(group))
+                .or_default()
+                .groups
+                .insert(group);
+            map.stale_liquids.insert(liquid_group_of(group));
+            map.render.insert(group, render);
+        }
+        // The player stands by the first group of liquids: the second is past its reach
+        let reach = ChunkReach::new(IVec3::ZERO, 2, &Default::default());
+        let draw = |world: &mut World, map: &mut ClientWorldMap, meshes: &mut Assets<Mesh>| {
+            let mut queue = CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, world);
+            draw_stale_liquids(map, &reach, &materials(), &mut commands, meshes);
+            queue.apply(world);
         };
-
-        show(&mut world, &mut meshes, &mut chunk, both());
-        let solid = chunk.entity.unwrap();
-        let liquid = chunk
-            .liquid_entity
-            .expect("the liquid faces have an entity");
-        assert_ne!(solid, liquid);
+        draw(&mut world, &mut map, &mut meshes);
+        assert!(map.stale_liquids.is_empty());
+        let liquid = map.liquids[&IVec2::ZERO].entity.unwrap();
+        let mesh = &world.get::<Mesh3d>(liquid).unwrap().0;
+        assert_eq!(
+            meshes.get(mesh).unwrap().count_vertices(),
+            8,
+            "both squares"
+        );
         assert!(world.get::<NotShadowCaster>(liquid).is_some());
-        assert!(world.get::<NotShadowCaster>(solid).is_none());
+        assert!(world.get::<NotShadowCaster>(solid.unwrap()).is_none());
+        assert!(world.get::<RenderLayers>(liquid).is_none());
+        let east_liquid = map.liquids[&IVec2::X].entity.unwrap();
+        assert_eq!(
+            world.get::<RenderLayers>(east_liquid),
+            Some(&RenderLayers::layer(PORTAL_CHUNKS_LAYER))
+        );
 
-        // The water is gone, the ground stays
-        show(&mut world, &mut meshes, &mut chunk, some_mesh());
-        assert_eq!(chunk.entity, Some(solid));
-        assert_eq!(chunk.liquid_entity, None);
+        // The water of the lower group is gone: the upper one's stays
+        map.render.get_mut(&low).unwrap().liquid = None;
+        map.stale_liquids.insert(IVec2::ZERO);
+        draw(&mut world, &mut map, &mut meshes);
+        assert_eq!(map.liquids[&IVec2::ZERO].entity, Some(liquid));
+        let mesh = &world.get::<Mesh3d>(liquid).unwrap().0;
+        assert_eq!(meshes.get(mesh).unwrap().count_vertices(), 4);
+        // And then the upper one's, unloaded: no liquid is left there
+        map.render.remove(&high);
+        map.stale_liquids.insert(IVec2::ZERO);
+        draw(&mut world, &mut map, &mut meshes);
+        assert!(!map.liquids.contains_key(&IVec2::ZERO));
         assert!(world.get_entity(liquid).is_err());
     }
 }

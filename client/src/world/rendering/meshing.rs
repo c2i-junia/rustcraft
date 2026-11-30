@@ -21,7 +21,7 @@ use super::voxel::{BiomeTint, Face, FaceColor, FaceDirection, Sway, VoxelShape};
 /// The buffers of a chunk mesh while its faces are added one by one. The normals, the tiles
 /// and the lights are held in the formats of `NORMAL`, `TILE` and `LIGHT`, a fraction of
 /// Bevy's: the meshes of a large render distance are hundreds of MiB to send to the GPU.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct MeshCreator {
     vertices: Vec<[f32; 3]>,
     indices: Vec<u32>,
@@ -186,6 +186,11 @@ impl MeshCreator {
 
     /// Appends the faces of `other`, moved by `offset`.
     fn append(&mut self, other: MeshCreator, offset: Vec3) {
+        self.append_copy(&other, offset);
+    }
+
+    /// `append`, from a borrowed `other`.
+    fn append_copy(&mut self, other: &MeshCreator, offset: Vec3) {
         let first_index = self.vertices.len() as u32;
         self.indices
             .extend(other.indices.iter().map(|index| index + first_index));
@@ -195,10 +200,10 @@ impl MeshCreator {
                 .iter()
                 .map(|vertex| <[f32; 3]>::from(Vec3::from(*vertex) + offset)),
         );
-        self.normals.extend(other.normals);
-        self.uvs.extend(other.uvs);
-        self.tiles.extend(other.tiles);
-        self.lights.extend(other.lights);
+        self.normals.extend_from_slice(&other.normals);
+        self.uvs.extend_from_slice(&other.uvs);
+        self.tiles.extend_from_slice(&other.tiles);
+        self.lights.extend_from_slice(&other.lights);
     }
 
     /// The mesh of the faces added so far, `None` when there is none. It has no tangents: the
@@ -739,6 +744,8 @@ impl FaceObserver for () {
     const WATCHES: bool = false;
 }
 
+/// The meshes of one chunk, for the tests: the game draws them by group (`GroupMeshes`).
+#[cfg(test)]
 #[derive(Debug, Default, Clone)]
 pub struct ChunkMeshResponse {
     pub solid_mesh: Option<Mesh>,
@@ -849,12 +856,66 @@ pub(super) fn observed_chunk_faces<O: FaceObserver>(
     ])
 }
 
+/// The meshes of a group of chunks: its solid faces, and its liquid faces, kept on the CPU to be
+/// drawn with those of the groups around them (`liquid_mesh`).
+#[derive(Debug, Default)]
+pub(crate) struct GroupMeshes {
+    pub solid_mesh: Option<Mesh>,
+    pub liquid: Option<LiquidFaces>,
+}
+
+/// The liquid faces of a group of chunks, placed from its origin. A liquid is blended, drawn
+/// sorted, one draw for each mesh, which costs the CPU of the render far more than the opaque
+/// meshes drawn many at once: they are drawn by a mesh for many groups (`liquid_mesh`).
+#[derive(Clone, Debug)]
+pub(crate) struct LiquidFaces(MeshCreator);
+
+impl LiquidFaces {
+    pub fn triangles(&self) -> usize {
+        self.0.indices.len() / 3
+    }
+
+    pub fn vertices(&self) -> usize {
+        self.0.vertices.len()
+    }
+
+    /// No face, for the tests of the bookkeeping.
+    #[cfg(test)]
+    pub fn none() -> Self {
+        LiquidFaces(MeshCreator::default())
+    }
+
+    /// One square, for the tests.
+    #[cfg(test)]
+    pub fn square() -> Self {
+        LiquidFaces(MeshCreator {
+            vertices: vec![[0., 0., 0.], [1., 0., 0.], [1., 0., 1.], [0., 0., 1.]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            normals: vec![[0, 127, 0, 0]; 4],
+            uvs: vec![[0.; 2]; 4],
+            tiles: vec![[0; 2]; 4],
+            lights: vec![[255; 4]; 4],
+        })
+    }
+}
+
+/// The mesh of the liquid faces of each of `parts`, moved by its offset. `None` for no face.
+pub(crate) fn liquid_mesh<'a>(
+    parts: impl IntoIterator<Item = (&'a LiquidFaces, Vec3)>,
+) -> Option<Mesh> {
+    let mut liquid = MeshCreator::default();
+    for (faces, offset) in parts {
+        liquid.append_copy(&faces.0, offset);
+    }
+    liquid.build()
+}
+
 /// The meshes of the faces of `chunks`, each made by `chunk_faces_at` for the chunk at its
 /// position, drawn as one: a vertex is placed from the block `origin`.
 pub(crate) fn group_mesh(
     chunks: impl IntoIterator<Item = (IVec3, ChunkFaces)>,
     origin: IVec3,
-) -> ChunkMeshResponse {
+) -> GroupMeshes {
     let mut solid = MeshCreator::default();
     let mut liquid = MeshCreator::default();
     for (chunk_pos, ChunkFaces(chunk_solid, chunk_liquid)) in chunks {
@@ -862,9 +923,9 @@ pub(crate) fn group_mesh(
         solid.append(chunk_solid, offset);
         liquid.append(chunk_liquid, offset);
     }
-    ChunkMeshResponse {
+    GroupMeshes {
         solid_mesh: solid.build(),
-        liquid_mesh: liquid.build(),
+        liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
     }
 }
 

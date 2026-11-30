@@ -18,6 +18,7 @@ COLUMNS = [
     ("frame_p99", "p99", 2),
     ("fps", "FPS", 1),
     ("main_mean", "main thread", 2),
+    ("render_mean", "render thread", 2),
     ("gpu_frame", "GPU frame", 2),
     ("prepass_gpu", "prepass (early+late)", 2),
     ("opaque_gpu", "opaque pass", 2),
@@ -25,7 +26,11 @@ COLUMNS = [
     ("opaque_mprims", "opaque Mprims", 2),
     ("prepass_mverts", "prepass Mvert inv", 2),
     ("opaque_mverts", "opaque Mvert inv", 2),
+    ("other_gpu", "GPU outside the listed passes (shadows...)", 2),
     ("vram_mib", "VRAM MiB (GPU max)", 0),
+    ("terrain_entities", "terrain entities", 0),
+    ("terrain_entities_in_frustum", "of which in frustum", 0),
+    ("meshed_s", "last mesh shown (s)", 1),
     ("server_ms_per_tick", "server ms/tick", 1),
     ("server_tick_p95", "tick run p95", 1),
     ("server_ticks_per_s", "ticks/s", 1),
@@ -100,6 +105,16 @@ def run_row(path):
         main_mean=summary["main_ms"]["mean"], main_p95=summary["main_ms"]["p95"],
         gpu_frame=(summary.get("gpu_frame_ms") or {}).get("mean"),
     )
+    row["render_mean"] = (summary.get("render_total_ms") or {}).get("mean")
+    scene = summary.get("scene") or {}
+    if scene.get("entities_solid_liquid"):
+        row["terrain_entities"] = sum(scene["entities_solid_liquid"])
+        row["terrain_entities_in_frustum"] = sum(scene["entities_in_frustum"])
+    # when the last mesh of the join was shown, from the join (1 s lines)
+    seconds = [l for l in lines if "meshes_shown" in l and "t" in l]
+    if seconds and row["join_started_s"] is not None:
+        last = seconds[-1]["meshes_shown"]
+        row["meshed_s"] = next(l["t"] for l in seconds if l["meshes_shown"] == last) - row["join_started_s"]
     # the geometry passes (RenderDiagnosticsPlugin): GPU time, primitives out of the clipper and
     # vertex shader invocations, per frame; the late prepass runs only with occlusion culling
     passes = summary.get("passes") or {}
@@ -110,6 +125,9 @@ def run_row(path):
         return sum(values) if values else None
 
     prepass, opaque = ["early prepass", "late prepass"], ["main_opaque_pass_3d"]
+    listed = [v for k, v in passes.items() if k.endswith("/elapsed_gpu")]
+    if row["gpu_frame"] is not None and listed:
+        row["other_gpu"] = row["gpu_frame"] - sum(listed)
     row["prepass_gpu"] = pass_sum(prepass, "elapsed_gpu")
     row["opaque_gpu"] = pass_sum(opaque, "elapsed_gpu")
     for key, names in (("prepass", prepass), ("opaque", opaque)):
