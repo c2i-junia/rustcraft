@@ -1,12 +1,13 @@
 //! Pictures of the abyss, drawn natively to look at its shape without the game, one pixel per
-//! block: top-down slices, vertical sections through the centre, and the wall unrolled (the
+//! block: top-down slices, vertical sections through the centre and through le Doigt (the great
+//! needle) toward the centre, its top close up, and the wall unrolled (the
 //! angle across, at a block a pixel at the outline, y down), written as PNG files to
 //! `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
-use common::{column, outline, Cell, Material, Shape, Site, Stone};
+use common::{column, needles, outline, Cell, Material, Shape, Site, Stone, DOIGT_TOP};
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
 const GROUND: i32 = 76;
@@ -16,13 +17,13 @@ const SITE: Site = Site {
     phases: [1.0, 2.0],
     turn: 0.3,
 };
-/// The lip, the wall above the Veil, its top and bottom, the four levels of ledges of the
-/// Hanging Woods under it, and the lake.
-const SLICES: [i32; 11] = [78, 60, 30, 0, -30, -60, -104, -144, -184, -224, -254];
+/// Le Doigt's top, the lip, the wall above the Veil, its top and bottom, the four levels of
+/// ledges of the Hanging Woods under it, and the lake.
+const SLICES: [i32; 12] = [100, 78, 60, 30, 0, -30, -60, -104, -144, -184, -224, -254];
 /// Through the centre, in degrees from +x.
 const SECTIONS: [f32; 5] = [0.0, 36.0, 72.0, 108.0, 144.0];
 const WIDTH: usize = 680;
-const TOP: i32 = 90;
+const TOP: i32 = 125;
 const BOTTOM: i32 = -259;
 /// The wall unrolled: pixels across (a block a pixel at radius 200), and how far in and out of
 /// the outline its face is looked for.
@@ -64,6 +65,10 @@ fn material(material: Material) -> [u8; 3] {
         Material::HangingRoots => [170, 140, 100],
         Material::Amber => [240, 170, 40],
         Material::Water => [50, 90, 210],
+        Material::Cascade => [150, 200, 255],
+        Material::OakLog => [100, 75, 45],
+        Material::JungleLog => [70, 50, 25],
+        Material::JungleLeaves => [20, 90, 30],
     }
 }
 
@@ -117,8 +122,59 @@ fn main() {
             &pixels,
         );
     }
+    doigt(&shape, &folder);
     unrolled(&shape, &folder.join("wall_unrolled.png"));
     println!("preview: written to {}", folder.display());
+}
+
+/// Le Doigt: a vertical section through its axis toward the centre of the shaft (its pool's
+/// notch and cascade, on the right), each row through the axis at its height as the needle
+/// leans, and its top close up, 4 pixels a block.
+fn doigt(shape: &Shape, folder: &Path) {
+    let n = needles(shape)
+        .iter()
+        .find(|n| n.top == DOIGT_TOP)
+        .expect("le Doigt");
+    let (dx, dz) = (SITE.x as f32 - n.x, SITE.z as f32 - n.z);
+    let d = dx.hypot(dz);
+    let (ux, uz) = (dx / d, dz / d);
+    let at = |t: f32, y: i32| {
+        let h = (n.top - y).max(0) as f32 / 100.0;
+        let (ax, az) = (n.x + n.lean[0] * h, n.z + n.lean[1] * h);
+        let (x, z) = ((ax + t * ux).round() as i32, (az + t * uz).round() as i32);
+        column(shape, x, z, GROUND).cell(y)
+    };
+    let height = (TOP - BOTTOM + 1) as usize;
+    let mut pixels = Vec::with_capacity(WIDTH * height * 3);
+    for y in (BOTTOM..=TOP).rev() {
+        for t in -half_width()..half_width() {
+            pixels.extend(colour(at(t as f32, y), y));
+        }
+    }
+    write(&folder.join("section_doigt.png"), WIDTH, height, &pixels);
+    // its top, 48 blocks across and 40 high, 4 pixels a block
+    const SCALE: usize = 4;
+    let (across, rows) = (48, 40);
+    let mut pixels = Vec::with_capacity(across as usize * SCALE * rows as usize * SCALE * 3);
+    for row in 0..rows {
+        let y = n.top + 16 - row;
+        let line: Vec<u8> = (0..across)
+            .flat_map(|t| colour(at((t - across / 2) as f32, y), y).repeat(SCALE))
+            .collect();
+        for _ in 0..SCALE {
+            pixels.extend(&line);
+        }
+    }
+    write(
+        &folder.join("section_doigt_top.png"),
+        across as usize * SCALE,
+        rows as usize * SCALE,
+        &pixels,
+    );
+}
+
+fn half_width() -> i32 {
+    WIDTH as i32 / 2
 }
 
 /// The wall unrolled, seen from the middle of the shaft: at each angle (from +x, turning to +z)

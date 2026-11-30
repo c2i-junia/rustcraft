@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use crate::galleries::{gallery_plans, GalleryPlan};
 use crate::site::draw;
 use crate::wall::WALL_MOST;
-use crate::{wall_radius, Cell, Column, Material, Shape, LEDGE_TOPS, SKIN};
+use crate::{wall_radius, Cell, Column, Material, Shape, Site, LEDGE_TOPS, SKIN};
 
 /// A ledge: its level (0 the highest), the height of its flat top, the world angle of its ray,
 /// how far it reaches from the wall into the shaft and how wide it is either side of its ray.
@@ -167,6 +167,58 @@ impl LedgePlan {
     pub(crate) fn local(&self, dx: f32, dz: f32) -> (f32, f32) {
         (dx * self.cos + dz * self.sin, dz * self.cos - dx * self.sin)
     }
+
+    /// How far the point `(dx, dz)` from the centre is from the ledge's plan: along its ray,
+    /// out of its tip's radius, within its width. Out of it, the nearest point is on the arc of
+    /// its tip, or on one of its sides from the corner where they meet.
+    fn distance(&self, dx: f32, dz: f32) -> f32 {
+        let (along, side) = self.local(dx, dz);
+        let (r, half) = (along.hypot(side), self.ledge.half_width as f32);
+        if along > 0.0 && side.abs() <= half && r > self.tip {
+            return 0.0;
+        }
+        let mut nearest = f32::INFINITY;
+        if r > 0.0 && along > 0.0 && (side * self.tip / r).abs() <= half {
+            nearest = (r - self.tip).abs();
+        }
+        let corner = (self.tip * self.tip - half * half).max(0.0).sqrt();
+        for edge in [-half, half] {
+            nearest = nearest.min((corner - along).max(0.0).hypot(side - edge));
+        }
+        nearest
+    }
+}
+
+impl BridgePlan {
+    /// How far the point `(dx, dz)` from the centre, `r` out, is from the bridge's plan.
+    fn distance(&self, dx: f32, dz: f32, r: f32) -> f32 {
+        let along = (dz.atan2(dx) - self.from).rem_euclid(TAU);
+        let line = if along <= self.span {
+            (r - self.radius).abs()
+        } else {
+            [self.from, self.from + self.span]
+                .iter()
+                .map(|a| (dx - self.radius * a.cos()).hypot(dz - self.radius * a.sin()))
+                .fold(f32::INFINITY, f32::min)
+        };
+        (line - BRIDGE_HALF).max(0.0)
+    }
+}
+
+impl Plan {
+    /// Whether the disc of `radius` around the world point `(x, z)` stays out of the plans of
+    /// every ledge, bridge and gallery.
+    pub(crate) fn clear(&self, site: &Site, x: f32, z: f32, radius: f32) -> bool {
+        let (dx, dz) = (x - site.x as f32, z - site.z as f32);
+        let r = dx.hypot(dz);
+        self.ledges
+            .iter()
+            .all(|l| r + radius <= l.tip || l.distance(dx, dz) >= radius)
+            && self.bridges.iter().all(|b| {
+                (r - b.radius).abs() >= radius + BRIDGE_HALF || b.distance(dx, dz, r) >= radius
+            })
+            && self.galleries.iter().all(|g| g.clear(x, z, radius))
+    }
 }
 
 /// What of the ledges and bridges a column holds, found once per column.
@@ -251,6 +303,7 @@ pub(crate) mod tests {
 
     use super::{ledge_wall, BRIDGE_HALF, BRIDGE_THICK, LEDGE_FARTHEST, SAG, THICK_AT_WALL};
     use crate::flora;
+    use crate::needles::tests::of_a_needle;
     use crate::*;
     use {Cell::*, Material::*};
 
@@ -395,6 +448,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_middle_of_the_shaft_stays_empty() {
+        // of the woods: only the needles stand there
         for dx in (-89..=89).step_by(3) {
             for dz in (-89..=89).step_by(3) {
                 if dx * dx + dz * dz >= VOID_RADIUS * VOID_RADIUS {
@@ -402,7 +456,9 @@ pub(crate) mod tests {
                 }
                 let c = column(tested(), dx, dz, TEST_GROUND);
                 for y in -251..=-1 {
-                    assert_eq!(c.cell(y), Air, "({dx}, {y}, {dz})");
+                    if !of_a_needle(&c, y) {
+                        assert_eq!(c.cell(y), Air, "({dx}, {y}, {dz})");
+                    }
                 }
             }
         }
@@ -497,7 +553,7 @@ pub(crate) mod tests {
     }
 
     /// The shape of a site drawn from `s`, centred on the origin, over the flat test ground.
-    fn hashed_shape(s: u64) -> Shape {
+    pub(crate) fn hashed_shape(s: u64) -> Shape {
         let h = crate::site::mix(s);
         let site = Site {
             x: 0,
@@ -554,6 +610,23 @@ pub(crate) mod tests {
             })
     }
 
+    /// Whether the world point `(x, z)` of `shape` is in the plan of a ledge, a bridge or a
+    /// gallery, at any height.
+    pub(crate) fn in_plan(shape: &Shape, x: f32, z: f32) -> bool {
+        let (dx, dz) = (x - shape.site.x as f32, z - shape.site.z as f32);
+        let (r, angle) = (dx.hypot(dz), dz.atan2(dx));
+        let ledge = shape.plan.ledges.iter().any(|l| {
+            let (along, side) = l.local(dx, dz);
+            along > 0.0 && r > l.tip && side.abs() <= l.ledge.half_width as f32
+        });
+        let bridge = shape.plan.bridges.iter().any(|b| {
+            (r - b.radius).abs() < BRIDGE_HALF
+                && (angle - b.from).rem_euclid(std::f32::consts::TAU) <= b.span
+        });
+        let (x, z) = (x.round() as i32, z.round() as i32);
+        ledge || bridge || !crate::galleries::gallery_hits(&shape.plan.galleries, x, z).is_empty()
+    }
+
     /// Whether the liana at `y` of the column is the wall's: its run hangs from the rock.
     fn wall_liana(c: &Column, y: i32) -> bool {
         let above = (y..)
@@ -566,7 +639,7 @@ pub(crate) mod tests {
     fn nothing_of_the_woods_floats_in_the_shaft() {
         // over a grid of the columns within the farthest wall, on both shapes: nothing of the
         // woods from the Veil's bottom to the ground, in the shaft or in the rock, and no
-        // liana in the Veil; under it, each cell of the woods in the shaft's air is under a
+        // liana in the Veil (the wall's or a needle's, where it stands); under it, each cell of the woods in the shaft's air is under a
         // ledge or a bridge, or the floor
         type Ground = fn(i32, i32) -> i32;
         let shapes: [(Shape, Ground); 2] = [
@@ -592,7 +665,8 @@ pub(crate) mod tests {
                             continue;
                         }
                         let what = format!("shape {n}: ({x}, {y}, {z}) is {here:?}");
-                        if here == Put(Liana) && wall_liana(&c, y) {
+                        // a needle's liana, under its rock, where it stands
+                        if here == Put(Liana) && (wall_liana(&c, y) || of_a_needle(&c, y)) {
                             assert!(!(VEIL_BOTTOM..=VEIL_TOP).contains(&y), "{what}");
                             continue;
                         }

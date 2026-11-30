@@ -73,7 +73,7 @@ const BELL_DEPTH: f32 = 45.0;
 const BEDS_TOP: i32 = 160;
 const BEDS_BOTTOM: i32 = -300;
 const BED_THICK: (i32, i32) = (5, 15);
-const BED_OFFSET: (f32, f32) = (-3.5, 4.0);
+pub(crate) const BED_OFFSET: (f32, f32) = (-3.5, 4.0);
 const DIP: f32 = 5.0;
 /// The spurs: the Belvédère's depth, then the two others', their widths, how far from the bays
 /// and from each other they stand, and their rise: none at y 20 and under, whole 50 higher.
@@ -346,6 +346,24 @@ pub fn bed_stone(shape: &Shape, y: i32, angle: f32) -> Stone {
         .wall
         .bed((y as f32 + dip(shape, angle)).floor() as i32)
         .stone
+}
+
+/// The stone of the bed at `y` and the world angle `angle`, and how far that bed is set back.
+pub(crate) fn bed(shape: &Shape, y: i32, angle: f32) -> (Stone, f32) {
+    let bed = shape
+        .wall
+        .bed((y as f32 + dip(shape, angle)).floor() as i32);
+    (bed.stone, bed.offset)
+}
+
+/// A radius the wall never comes within, at any angle and y: the least of the bounds
+/// `near_least` of angles 0.02 apart, each of which holds within 0.01 of its angle.
+pub(crate) fn least_radius(shape: &Shape) -> f32 {
+    let reach = 0.01;
+    let steps = (TAU / (2.0 * reach)).ceil() as usize;
+    (0..steps)
+        .map(|i| WallColumn::new(shape, i as f32 * TAU / steps as f32, reach).near_least)
+        .fold(f32::INFINITY, f32::min)
 }
 
 /// The terms of the wall at an angle, which do not change with `y`.

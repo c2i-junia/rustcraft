@@ -1,14 +1,17 @@
 //! The shape of the abyss in one world: every plan drawn from its site, worked out once.
 
 use crate::ledges::Plan;
+use crate::needles::Needles;
 use crate::wall::WallPlan;
 use crate::Site;
 
-/// The abyss of a world: its site and the plans of its wall, ledges, bridges and galleries.
+/// The abyss of a world: its site and the plans of its wall, ledges, bridges, galleries and
+/// needles.
 pub struct Shape {
     pub site: Site,
     pub(crate) wall: WallPlan,
     pub(crate) plan: Plan,
+    pub(crate) needles: Needles,
 }
 
 impl Shape {
@@ -19,9 +22,11 @@ impl Shape {
             site,
             wall: WallPlan::new(&site),
             plan: Plan::default(),
+            needles: Needles::default(),
         };
-        // the ledges stand on the wall
+        // the ledges stand on the wall, and the needles keep clear of both
         shape.plan = Plan::new(&shape);
+        shape.needles = Needles::new(&shape);
         shape
     }
 }

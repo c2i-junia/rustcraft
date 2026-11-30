@@ -4,15 +4,18 @@ mod chunk;
 mod flora;
 mod galleries;
 mod ledges;
+mod needles;
 mod noise;
 mod shape;
 mod site;
+mod trees;
 mod wall;
 mod woods;
 
 pub use chunk::*;
 pub use galleries::*;
 pub use ledges::*;
+pub use needles::{needles, Needle, NeedleTree, DOIGT_TOP};
 pub use noise::{circle, plane};
 pub use shape::*;
 pub use site::*;
@@ -54,6 +57,11 @@ pub enum Material {
     HangingRoots,
     Amber,
     Water,
+    /// The decorative falling water of the cascades: no collision, no flow.
+    Cascade,
+    OakLog,
+    JungleLog,
+    JungleLeaves,
 }
 
 /// What becomes of a cell the engine generated.
@@ -99,6 +107,8 @@ pub struct Column<'a> {
     /// The runs of the hanging forest under the column's ledges and bridges (`flora::runs`),
     /// worked out at the first cell near them that asks.
     pub(crate) flora: std::cell::OnceCell<Vec<flora::Run>>,
+    /// The needles whose plan holds the column (`needles::needle_hits`).
+    pub(crate) needles: Vec<needles::NeedleHit>,
 }
 
 /// The column `(x, z)` of the shape, over the engine's ground `ground`.
@@ -113,6 +123,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
     Column {
         ledges: ledges::ledge_hits(&shape.plan, dx as f32, dz as f32, r, angle),
         galleries: galleries::gallery_hits(&shape.plan.galleries, x, z),
+        needles: needles::needle_hits(shape, x, z),
         wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
         shape,
         x,
@@ -128,7 +139,8 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
 }
 
 impl Column<'_> {
-    /// The cell at `y`: the wall's, with the Hanging Woods under y 0, and what hangs in the air.
+    /// The cell at `y`: the wall's, with the Hanging Woods under y 0, the needles, and what
+    /// hangs or grows in the air.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
@@ -140,6 +152,9 @@ impl Column<'_> {
             }
         }
         if bare == Cell::Air {
+            if let Some(material) = needles::needle_hanger(self, y) {
+                return Cell::Put(material);
+            }
             if let Some(material) = wall::hanger(self, y) {
                 return Cell::Put(material);
             }
@@ -148,15 +163,16 @@ impl Column<'_> {
     }
 
     /// The highest cell at or under `engine_surface` that hides the sky (not `Air`, and no
-    /// `Water`, `Leaves`, `OakLeaves`, `Liana` or `HangingRoots`, faced or put), when it is
-    /// lower than `engine_surface`.
+    /// `Water`, `Cascade`, `Leaves`, `OakLeaves`, `JungleLeaves`, `Liana` or `HangingRoots`,
+    /// faced or put), when it is lower than `engine_surface`.
     pub fn surface(&self, engine_surface: i32) -> Option<i32> {
         use Material::*;
         let hides = |cell: Cell| match cell {
             Cell::Air => false,
-            Cell::Face(m) | Cell::Put(m) => {
-                !matches!(m, Water | Leaves | OakLeaves | Liana | HangingRoots)
-            }
+            Cell::Face(m) | Cell::Put(m) => !matches!(
+                m,
+                Water | Cascade | Leaves | OakLeaves | JungleLeaves | Liana | HangingRoots
+            ),
             Cell::Keep | Cell::Dam => true,
         };
         // under the floor every cell is `Keep`, so the search ends there at the latest
@@ -254,6 +270,10 @@ pub const PALETTE: Palette = Palette {
     liana: 8,
     hanging_roots: 9,
     amber: 10,
+    cascade: 21,
+    oak_log: 22,
+    jungle_log: 23,
+    jungle_leaves: 24,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
 };
@@ -268,7 +288,14 @@ mod tests {
     fn the_surface_of_a_column_is_where_the_sky_stops() {
         let shape = test_shape();
         let s = |x: i32, z: i32| column(&shape, x, z, TEST_GROUND).surface(TEST_GROUND);
-        assert_eq!([s(0, 0), s(300, 0), s(0, -300)], [Some(-256), None, None]);
+        assert_eq!([s(300, 0), s(0, -300)], [None, None]);
+        // in the middle, where no needle stands, the sky reaches the lake's floor
+        let open = (-60..=60)
+            .step_by(4)
+            .flat_map(|x| (-60..=60).step_by(4).map(move |z| (x, z)))
+            .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).needles.is_empty())
+            .expect("a column of the middle where no needle stands");
+        assert_eq!(s(open.0, open.1), Some(-256), "{open:?}");
         // inside the lip, the sky reaches down to the wall, or to the lake's floor
         for k in 0..12 {
             let angle = k as f32 * std::f32::consts::TAU / 12.0;

@@ -136,6 +136,27 @@ fn chamber_amber(site: &Site, n: u64, end: [i32; 3]) -> Vec<[i32; 3]> {
         .collect()
 }
 
+impl GalleryPlan {
+    /// Whether the disc of `radius` around the world point `(x, z)` stays out of the gallery's
+    /// plan: its line and its chamber, with their skin.
+    pub(crate) fn clear(&self, x: f32, z: f32, radius: f32) -> bool {
+        if x + radius < self.min.0
+            || x - radius > self.max.0
+            || z + radius < self.min.1
+            || z - radius > self.max.1
+        {
+            return true;
+        }
+        let line = self
+            .points
+            .windows(2)
+            .map(|w| segment_distance((x, z), w[0], w[1]))
+            .fold(f32::INFINITY, f32::min);
+        let chamber = (x - self.end[0] as f32).hypot(z - self.end[2] as f32);
+        line >= radius + HALF_WIDTH + GALLERY_SKIN as f32 && chamber >= radius + OUTER
+    }
+}
+
 /// The 12 galleries, one behind each ledge.
 pub fn galleries(shape: &Shape) -> Vec<Gallery> {
     shape

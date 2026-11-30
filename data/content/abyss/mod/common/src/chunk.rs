@@ -49,6 +49,10 @@ pub struct Palette {
     pub liana: u16,
     pub hanging_roots: u16,
     pub amber: u16,
+    pub cascade: u16,
+    pub oak_log: u16,
+    pub jungle_log: u16,
+    pub jungle_leaves: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -73,6 +77,10 @@ impl Palette {
             Material::HangingRoots => self.hanging_roots,
             Material::Amber => self.amber,
             Material::Water => self.water,
+            Material::Cascade => self.cascade,
+            Material::OakLog => self.oak_log,
+            Material::JungleLog => self.jungle_log,
+            Material::JungleLeaves => self.jungle_leaves,
         }
     }
 }
