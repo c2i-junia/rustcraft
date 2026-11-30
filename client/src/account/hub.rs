@@ -7,7 +7,8 @@ use std::time::Duration;
 use rustcraft_protocol::api::{
     CertificateRequest, CertificateResponse, CreateRealmRequest, ErrorBody, ErrorCode,
     LoginRequest, Me, MemberRole, Realm, RealmList, RecoveryRequest, SessionResponse,
-    SessionWithRecovery, SetMemberRequest, SignUpRequest, StartRealmResponse,
+    SessionWithRecovery, SetMemberRequest, SignUpRequest, StartRealmResponse, StartUpdateResponse,
+    UpdateStatus, WellKnown,
 };
 use rustcraft_protocol::identity::key_to_hex;
 use serde::de::DeserializeOwned;
@@ -254,6 +255,31 @@ impl HubClient {
             .header("Authorization", bearer(session))
             .call();
         self.check(response).map(|_| ())
+    }
+
+    /// `GET /.well-known/rustcraft-hub`: the hub's name, keys, and the protocol of its build.
+    pub fn well_known(&self) -> Result<WellKnown, HubError> {
+        self.read(
+            self.agent
+                .get(self.url("/.well-known/rustcraft-hub"))
+                .call(),
+        )
+    }
+
+    /// `GET /v1/update`: where the last update of the hub stands. A hub that cannot update
+    /// itself answers 404.
+    pub fn update_status(&self) -> Result<UpdateStatus, HubError> {
+        self.read(self.agent.get(self.url("/v1/update")).call())
+    }
+
+    /// `POST /v1/update`: asks the hub to update itself, which only an admin may.
+    pub fn start_update(&self, session: &str) -> Result<StartUpdateResponse, HubError> {
+        self.read(
+            self.agent
+                .post(self.url("/v1/update"))
+                .header("Authorization", bearer(session))
+                .send_empty(),
+        )
     }
 
     fn url(&self, path: &str) -> String {
@@ -595,6 +621,88 @@ mod tests {
             requests[1].path,
             format!("/v1/realms/{id}/members/a%20b%2Fc")
         );
+    }
+
+    #[test]
+    fn the_well_known_document_and_the_update_status_need_no_session() {
+        let hub = TestHub::start(vec![
+            Canned::ok(
+                r#"{"name":"Rustcraft","url":"https://hub.example","api_version":1,"keys":[],"protocol_id":44}"#,
+            ),
+            Canned::ok(r#"{"state":"running","id":"u1","step":"building","log":[]}"#),
+        ]);
+        let client = HubClient::new(&hub.url);
+
+        let well_known = client.well_known().unwrap();
+        let status = client.update_status().unwrap();
+
+        assert_eq!(well_known.protocol_id, 44);
+        assert_eq!(status.state, rustcraft_protocol::api::UpdateState::Running);
+        assert_eq!(status.id.as_deref(), Some("u1"));
+        assert_eq!(
+            status.step,
+            Some(rustcraft_protocol::api::UpdateStep::Building)
+        );
+        let requests = hub.requests();
+        assert_eq!(
+            (requests[0].method.as_str(), requests[0].path.as_str()),
+            ("GET", "/.well-known/rustcraft-hub")
+        );
+        assert_eq!(
+            (requests[1].method.as_str(), requests[1].path.as_str()),
+            ("GET", "/v1/update")
+        );
+        for request in &requests {
+            assert_eq!(request.header("authorization"), None);
+        }
+    }
+
+    #[test]
+    fn an_update_is_started_with_the_session_and_refused_with_its_reason() {
+        let hub = TestHub::start(vec![
+            Canned {
+                status: 202,
+                body: r#"{"id":"u2"}"#.into(),
+            },
+            Canned::error(
+                409,
+                "update_running",
+                "An update of the hub is running already.",
+            ),
+            // a hub without an updater
+            Canned::error(404, "not_found", "No such route."),
+        ]);
+        let client = HubClient::new(&hub.url);
+
+        let started = client.start_update("tok").unwrap();
+        let running = client.start_update("tok").unwrap_err();
+        let missing = client.update_status().unwrap_err();
+
+        assert_eq!(started.id, "u2");
+        assert_eq!(
+            running,
+            HubError::Api {
+                code: ErrorCode::UpdateRunning,
+                message: "An update of the hub is running already.".into()
+            }
+        );
+        assert!(
+            matches!(
+                missing,
+                HubError::Api {
+                    code: ErrorCode::NotFound,
+                    ..
+                }
+            ),
+            "{missing:?}"
+        );
+        let requests = hub.requests();
+        assert_eq!(
+            (requests[0].method.as_str(), requests[0].path.as_str()),
+            ("POST", "/v1/update")
+        );
+        assert_eq!(requests[0].header("authorization"), Some("Bearer tok"));
+        assert_eq!(requests[0].body, "");
     }
 
     #[test]

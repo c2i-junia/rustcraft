@@ -7,7 +7,7 @@ use std::time::Duration;
 use accesskit::Role;
 use bevy::math::Vec2;
 use rustcraft_protocol::api::{
-    AccountSummary, MemberRole, Realm, RealmAddress, RealmMember, RealmState,
+    AccountSummary, MemberRole, Realm, RealmAddress, RealmMember, RealmState, UpdateStep,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -24,6 +24,7 @@ use crate::state::GameState;
 use crate::ui::menus::account::{ACCOUNT_TITLE, SESSION_ENDED};
 use crate::ui::menus::connect_error::TRY_AGAIN;
 use crate::ui::menus::connecting::STARTING_HOSTED_WORLD;
+use crate::ui::menus::hub_update::{StepMark, StepRow};
 use crate::ui::menus::multi::hosted::{HostedPane, CREATE_WORLD, HOSTED_TITLE, LOGGED_OUT};
 use crate::ui::menus::multi::hosted_dialogs::{MemberAction, CREATE_TITLE};
 use crate::ui::menus::multi::SERVERS_TITLE;
@@ -558,4 +559,216 @@ fn a_confirmation_open_when_the_account_changes_closes_without_its_action() {
     h.frames(10);
     assert!(requests_to(&hub, "DELETE", &realm_path(&home(), "")).is_empty());
     assert!(requests_to(&hub, "POST", &realm_path(&home(), "/stop")).is_empty());
+}
+
+/// Steve as an admin of the hub.
+const ADMIN: &str = r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Steve","roles":["admin","host"],"realm_quota":2,"created_at":1}"#;
+
+/// The well-known document of a hub whose build has the protocol `protocol_id`.
+fn well_known(protocol_id: u64) -> Canned {
+    Canned::ok(&format!(
+        r#"{{"name":"Rustcraft","url":"https://hub.example","api_version":1,"keys":[],"protocol_id":{protocol_id}}}"#
+    ))
+}
+
+/// How each step of the update shows on its screen.
+fn step_marks(h: &mut Harness) -> Vec<(UpdateStep, StepMark)> {
+    let world = h.world_mut();
+    let mut rows = world.query::<&StepRow>();
+    rows.iter(world).map(|row| (row.step, row.mark)).collect()
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn an_admin_updates_a_hub_behind_the_game_from_the_error_card_then_joins() {
+    use bevy::input::keyboard::KeyCode;
+    use rustcraft_protocol::PROTOCOL_ID;
+
+    let update = Duration::from_secs(15);
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ADMIN)]),
+        ("GET", "/v1/realms".into(), vec![list(&[castle()])]),
+        (
+            "POST",
+            realm_path(&castle(), "/start"),
+            vec![Canned::ok(
+                r#"{"state":"running","host":"127.0.0.1","port":25005}"#,
+            )],
+        ),
+        (
+            "GET",
+            "/.well-known/rustcraft-hub".into(),
+            vec![well_known(PROTOCOL_ID - 1), well_known(PROTOCOL_ID)],
+        ),
+        (
+            "GET",
+            "/v1/update".into(),
+            vec![
+                // the last update, before Steve asks
+                Canned::ok(r#"{"state":"done","id":"u0"}"#),
+                Canned::ok(r#"{"state":"running","id":"u1","step":"building","log":[]}"#),
+                Canned::ok(r#"{"state":"done","id":"u1","log":[]}"#),
+            ],
+        ),
+        (
+            "POST",
+            "/v1/update".into(),
+            vec![Canned {
+                status: 202,
+                body: r#"{"id":"u1"}"#.into(),
+            }],
+        ),
+    ]);
+    // the world runs the hub's build, older than the game
+    let mut h = hosted_tab(&hub, StatusProbe(|_| ServerStatus::Incompatible));
+    h.wait_for(&card("Castle"), SCREEN);
+    h.click(&card("Castle"));
+    h.click(&pane_button("Join"));
+
+    let incompatible = || dialog("\"Castle\" runs another version");
+    h.wait_for(&incompatible(), SCREEN);
+    h.wait_for(
+        &L::role(Role::Button, "Update the Hub").within(incompatible()),
+        SCREEN,
+    );
+    h.frames(1);
+    assert!(h.is_visible(&L::text("ADMIN").within(incompatible())));
+    assert!(h.is_visible(&L::text("The Hub is behind your game.")));
+    assert!(h.is_visible(&L::text(&format!("protocol {}", PROTOCOL_ID - 1))));
+    assert!(h.is_visible(&L::text(&format!("protocol {PROTOCOL_ID}"))));
+    // no golden: the protocols it shows change with every version of the game
+    assert_eq!(h.focus_label().as_deref(), Some("Update the Hub"));
+
+    // Cancel goes back to the card, which offers the update again
+    let confirm = || dialog("Update the Hub?");
+    h.press(KeyCode::Enter);
+    h.wait_for(&confirm(), SCREEN);
+    h.frames(1);
+    assert_eq!(h.focus_label().as_deref(), Some("Update now"));
+    h.press(KeyCode::Escape);
+    h.wait_for(&incompatible(), SCREEN);
+    h.wait_for(
+        &L::role(Role::Button, "Update the Hub").within(incompatible()),
+        SCREEN,
+    );
+    assert!(requests_to(&hub, "POST", "/v1/update").is_empty());
+
+    h.frames(1);
+    h.press(KeyCode::Enter);
+    h.wait_for(&confirm(), SCREEN);
+    h.frames(1);
+    h.press(KeyCode::Enter);
+    let request = wait_for_request(&mut h, &hub, "POST", "/v1/update");
+    assert_eq!(request.header("authorization"), Some("Bearer tok"));
+    h.wait_for(&L::text("Updating the Hub..."), SCREEN);
+    assert_eq!(h.menu_state(), MenuState::HubUpdate);
+    assert!(h.is_visible(&L::text(
+        "The Hub is unavailable until this ends. You can leave: the update goes on."
+    )));
+    let start = std::time::Instant::now();
+    while !step_marks(&mut h).contains(&(UpdateStep::Building, StepMark::Current)) {
+        assert!(start.elapsed() < update, "the build never showed under way");
+        h.frames(1);
+    }
+    let marks = step_marks(&mut h);
+    assert!(marks.contains(&(UpdateStep::SavingWorlds, StepMark::Done)));
+    assert!(marks.contains(&(UpdateStep::Restarting, StepMark::Pending)));
+
+    // done, and the hub now runs the game's version
+    h.wait_for(&L::text("The Hub is up to date"), update);
+    let join = L::role(Role::Button, "Join \"Castle\"");
+    assert!(h.is_visible(&join));
+    h.frames(1);
+    assert_eq!(h.focus_label().as_deref(), Some("Join \"Castle\""));
+    h.press(KeyCode::Enter);
+    h.wait_until("the world joined again", SCREEN, |_| {
+        requests_to(&hub, "POST", &realm_path(&castle(), "/start")).len() == 2
+    });
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_refused_update_stays_on_the_confirmation_and_a_failed_one_shows_its_log() {
+    use bevy::input::keyboard::KeyCode;
+    use rustcraft_protocol::PROTOCOL_ID;
+
+    let log: Vec<String> = (1..=8).map(|line| format!("build line {line}")).collect();
+    let failed = serde_json::to_string(&json!({
+        "state": "failed",
+        "id": "u2",
+        "step": "building",
+        "error": "The server did not build.",
+        "log": log,
+    }))
+    .unwrap();
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ADMIN)]),
+        ("GET", "/v1/realms".into(), vec![list(&[castle()])]),
+        (
+            "POST",
+            realm_path(&castle(), "/start"),
+            vec![Canned::ok(
+                r#"{"state":"running","host":"127.0.0.1","port":25006}"#,
+            )],
+        ),
+        (
+            "GET",
+            "/.well-known/rustcraft-hub".into(),
+            vec![well_known(PROTOCOL_ID - 1)],
+        ),
+        (
+            "GET",
+            "/v1/update".into(),
+            vec![Canned::ok(r#"{"state":"idle"}"#), Canned::ok(&failed)],
+        ),
+        (
+            "POST",
+            "/v1/update".into(),
+            vec![
+                Canned::error(
+                    409,
+                    "update_running",
+                    "An update of the hub is running already.",
+                ),
+                Canned {
+                    status: 202,
+                    body: r#"{"id":"u2"}"#.into(),
+                },
+            ],
+        ),
+    ]);
+    let mut h = hosted_tab(&hub, StatusProbe(|_| ServerStatus::Incompatible));
+    h.wait_for(&card("Castle"), SCREEN);
+    h.click(&card("Castle"));
+    h.click(&pane_button("Join"));
+    h.wait_for(&L::role(Role::Button, "Update the Hub"), SCREEN);
+    h.click(&L::role(Role::Button, "Update the Hub"));
+    let confirm = || dialog("Update the Hub?");
+    h.wait_for(&confirm(), SCREEN);
+    h.click(&L::role(Role::Button, "Update now").within(confirm()));
+
+    // refused: the confirmation says why, and stays
+    h.wait_for(
+        &L::text("An update of the hub is running already.").within(confirm()),
+        SCREEN,
+    );
+    assert_eq!(h.menu_state(), MenuState::ConnectError);
+    h.click(&L::role(Role::Button, "Update now").within(confirm()));
+    h.wait_for(&L::text("The update failed"), Duration::from_secs(10));
+    // the cursor in a corner, so that it hovers nothing
+    h.hover_at(Vec2::ZERO);
+    h.frames(2);
+    h.assert_screenshot("hub_update_failed");
+    assert!(h.is_visible(&L::text(
+        "The server did not build.\n\nThe Hub went back to its previous version and is running \
+         again."
+    )));
+    // the last lines of the log
+    assert!(h.is_visible(&L::text_containing("build line 8")));
+    assert!(h.find(&L::text_containing("build line 2")).is_empty());
+    assert!(h.find(&L::role(Role::Button, "Join \"Castle\"")).is_empty());
+
+    h.press(KeyCode::Escape);
+    h.wait_for(&card("Castle"), SCREEN);
+    assert_eq!(h.menu_state(), MenuState::Hosted);
 }

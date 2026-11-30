@@ -4,6 +4,7 @@ pub mod connect_error;
 pub mod connecting;
 pub mod death;
 pub mod home;
+pub mod hub_update;
 pub mod multi;
 pub mod pause;
 pub mod player_name;
@@ -43,6 +44,8 @@ pub enum MenuState {
     Settings,
     /// The error card of a session that failed.
     ConnectError,
+    /// The update of the hub an admin started from the error card (`hub_update`).
+    HubUpdate,
     /// The skins, and the preview of the chosen one.
     Skins,
     #[default]
@@ -81,6 +84,7 @@ pub fn menu_plugin(app: &mut App) {
         );
     connecting::connecting_plugin(app);
     connect_error::connect_error_plugin(app);
+    hub_update::hub_update_plugin(app);
     settings::settings_plugin(app);
     solo::solo_plugin(app);
     multi::multi_plugin(app);

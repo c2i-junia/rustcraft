@@ -4,6 +4,9 @@
 //! The session is already torn down when the card shows: it is a screen of the menus,
 //! `MenuState::ConnectError`, which `first_menu` opens on a `SessionEnd` with an error. Back
 //! keeps that end, so that the list focuses its card.
+//!
+//! A hosted world in another version may be the hub's fault: an admin of a hub behind the game
+//! is offered to update it on the card (`hub_update`).
 
 use crate::i18n::{tr, trf};
 use bevy::{
@@ -12,6 +15,7 @@ use bevy::{
 };
 
 use super::connecting::CARD_WIDTH;
+use super::hub_update::{act_on_offer_card, offer_block, offer_label, UpdateOffer};
 use super::multi::join_server;
 use super::servers::ServerItem;
 use super::solo::SelectedWorld;
@@ -25,6 +29,7 @@ use crate::network::status::StatusProbe;
 use crate::network::TargetServer;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
+use crate::ui::menus::account::add_to_panel;
 use crate::ui::menus::background::menu_background;
 use crate::ui::widgets::button::ButtonVariant;
 use crate::ui::widgets::dialog::{set_dialog_width, spawn_dialog_with_hints, Dialog, DialogClosed};
@@ -66,9 +71,18 @@ pub fn can_try_again(error: &ConnectError) -> bool {
     )
 }
 
+/// The dirt behind the card of the error screen.
+#[derive(Component)]
+pub(super) struct ErrorScreen;
+
+/// A card of the error screen: the error, or the confirmation of the update of the hub, which
+/// takes its place.
+#[derive(Component)]
+pub(super) struct ErrorCard;
+
 /// The key hints of a card with Try again (`retry`), or with the way back only, where Tab has
 /// nowhere to go.
-fn card_hints(retry: bool) -> &'static [Hint] {
+pub(super) fn card_hints(retry: bool) -> &'static [Hint] {
     if retry {
         &ERROR_HINTS
     } else {
@@ -182,8 +196,7 @@ pub fn connect_error_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::ConnectError), connect_error_setup);
 }
 
-/// Spawns the card of the session's error over the dirt, its last action focused with its ring
-/// (Try again, else the way back): the card was not opened by a click, and Enter acts on it.
+/// Spawns the card of the session's error over the dirt.
 fn connect_error_setup(
     end: Option<Res<SessionEnd>>,
     assets: Res<AssetServer>,
@@ -204,34 +217,58 @@ fn connect_error_setup(
     let root = commands
         .spawn((
             menu_background(&assets),
+            ErrorScreen,
             DespawnOnExit(MenuState::ConnectError),
         ))
         .id();
+    let card = spawn_error_card(&mut commands, origin, error, None, &assets, &focus);
+    commands.entity(card).insert(ChildOf(root));
+    focus_visible.0 = true;
+}
+
+/// The card of `error`, its last action focused with its ring (Try again, else the way back):
+/// the card was not opened by a click, and Enter acts on it. With an `offer`, the card says the
+/// hub is behind and its last action is the update.
+pub(super) fn spawn_error_card(
+    commands: &mut Commands,
+    origin: &SessionOrigin,
+    error: &ConnectError,
+    offer: Option<&UpdateOffer>,
+    assets: &AssetServer,
+    focus: &InputFocus,
+) -> Entity {
     let (title, body) = error_text(error, origin);
     let retry = can_try_again(error);
     let back = (back_label(origin), ButtonVariant::Default);
-    let actions = [back, (crate::i18n::tr(TRY_AGAIN), ButtonVariant::Primary)];
-    let actions = if retry { &actions[..] } else { &actions[..1] };
+    let last = match offer {
+        Some(offer) => offer_label(offer),
+        None => crate::i18n::tr(TRY_AGAIN),
+    };
+    let actions = [back, (last, ButtonVariant::Primary)];
+    let two = retry || offer.is_some();
+    let actions = if two { &actions[..] } else { &actions[..1] };
     let dialog = Dialog {
         title: &title,
         body: &body,
         actions,
         focused: actions.len() - 1,
     };
-    let card = spawn_dialog_with_hints(
-        &mut commands,
-        &dialog,
-        card_hints(retry),
-        assets.load(FONT_PATH),
-        &focus,
-    );
+    let font: Handle<Font> = assets.load(FONT_PATH);
+    let card = spawn_dialog_with_hints(commands, &dialog, card_hints(two), font.clone(), focus);
     // as wide as the connecting card it takes the place of: the body wraps on a few lines
-    set_dialog_width(&mut commands, card, CARD_WIDTH);
-    commands
-        .entity(card)
-        .insert(ChildOf(root))
-        .observe(act_on_error_card);
-    focus_visible.0 = true;
+    set_dialog_width(commands, card, CARD_WIDTH);
+    commands.entity(card).insert(ErrorCard);
+    match offer {
+        Some(offer) => {
+            commands.entity(card).observe(act_on_offer_card);
+            let block = offer_block(commands, offer, &font);
+            add_to_panel(commands, card, vec![block]);
+        }
+        None => {
+            commands.entity(card).observe(act_on_error_card);
+        }
+    }
+    card
 }
 
 /// Try again opens the session again, as it was started; Back and Escape go to the list it came
