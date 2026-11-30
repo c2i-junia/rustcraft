@@ -15,8 +15,9 @@ pub mod status;
 /// the mobs come in batches, their states in `MobStates` and their motions in `MobMotions` on an
 /// unreliable channel of their own. 70: the blocks and items of the signal join those of the
 /// engine. 71: the rails and the minecarts. 72: the villagers of the later professions, their
-/// levels in a trade, and `/orders`.
-pub const PROTOCOL_ID: u64 = 72;
+/// levels in a trade, and `/orders`. 73: six new hostiles, the Frost Shard they throw, and
+/// `MobAction::Lurk`.
+pub const PROTOCOL_ID: u64 = 73;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

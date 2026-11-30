@@ -39,6 +39,8 @@ pub fn clip_for(kind: MobKind, action: MobAction) -> MobClip {
         MobAction::Attack => MobClip::Attack,
         // It sinks standing, the ground hiding it
         MobAction::Burrow => MobClip::Idle,
+        // Buried, the sand hiding all but its back
+        MobAction::Lurk => MobClip::Idle,
     };
     let has = |clip| kind.props().clips.contains(&clip);
     match wanted {

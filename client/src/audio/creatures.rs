@@ -33,7 +33,8 @@ pub fn periodic_call(kind: MobKind, action: MobAction) -> Option<CreatureCall> {
     }
     match action {
         MobAction::Chase if kind.is_hostile() => Some(CreatureCall::Approach),
-        MobAction::Attack | MobAction::Burrow => None,
+        // A buried Dunelurker keeps silent: the ambush is its way
+        MobAction::Attack | MobAction::Burrow | MobAction::Lurk => None,
         _ => Some(CreatureCall::Cry),
     }
 }

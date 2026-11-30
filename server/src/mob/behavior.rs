@@ -81,10 +81,17 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::GustOwl
         | MobKind::EmberMother
         | MobKind::Shardling
-        | MobKind::Slagcrawler => super::hostile::own_speed(kind),
+        | MobKind::Slagcrawler
+        | MobKind::Dunelurker
+        | MobKind::Snatchling
+        | MobKind::Rimeback
+        | MobKind::Brinefang
+        | MobKind::Gloomborer
+        | MobKind::Hushstalker => super::hostile::own_speed(kind),
         MobKind::Glintfin | MobKind::Shoalback => super::swim::DART_SPEED,
         MobKind::Mossback => 1.2,
         MobKind::Ember
+        | MobKind::FrostShard
         | MobKind::Arrow
         | MobKind::Boat
         | MobKind::Minecart
@@ -135,6 +142,7 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
     {
         let _span = bevy::log::info_span!("mobs::school").entered();
         super::swim::school(mobs, awake, &mut rand::thread_rng());
+        super::bestiary::rally(mobs, awake);
     }
     let mut pack = {
         let _span = bevy::log::info_span!("mobs::guard_survey").entered();
@@ -142,7 +150,7 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
         super::companions::Pack::survey(mobs, awake)
     };
     let step_span = bevy::log::info_span!("mobs::step").entered();
-    let doors = step_mobs(
+    let (doors, dug) = step_mobs(
         mobs,
         awake,
         chunks,
@@ -158,6 +166,7 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
     super::companions::apply_bites(pack.bites, mobs, changed_mobs, players, dropped_items, rng);
     super::companions::bear_mount_blows(players, mobs, changed_mobs, dropped_items, rng);
     super::path::open_doors(chunks, &doors);
+    super::bestiary::dig(chunks, &dug);
     let breed_span = bevy::log::info_span!("mobs::breed_eggs").entered();
     let births = super::breeding::breed(
         mobs,
@@ -191,7 +200,8 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
 /// One step of every mob but the projectiles, which `cinder::cinder_system` and `arrow::arrow_system` fly. Those that
 /// moved or changed what they do are added to `changed`; what the hostiles threw is added to
 /// the mobs after them. The walking hostiles share one budget of path search (`path::Pathing`).
-/// Returns the doors the hostiles open, which the caller opens. Only the awake mobs step
+/// Returns the doors the hostiles open and the cells the Gloomborers bore, which the caller
+/// opens and empties. Only the awake mobs step
 /// (`AwakeMobs`).
 fn step_mobs(
     mobs: &mut HashMap<MobId, ServerMob>,
@@ -203,7 +213,7 @@ fn step_mobs(
     delta: f32,
     rng: &mut impl Rng,
     pack: &mut super::companions::Pack,
-) -> Vec<IVec3> {
+) -> (Vec<IVec3>, Vec<IVec3>) {
     let mut thrown = Vec::new();
     let mut pathing = Pathing::default();
     awake.for_each_mut(mobs, |id, mob| {
@@ -251,7 +261,7 @@ fn step_mobs(
     for mob in thrown {
         super::add_mob(mobs, changed, mob);
     }
-    pathing.doors
+    (pathing.doors, pathing.dug)
 }
 
 /// Gravity or flotation, then what the mob does. A mob whose centre went into an open portal comes out of
@@ -306,10 +316,10 @@ fn step_mob(
 /// Whether `mob` escapes gravity: a Stumpling sinking through the ground, a Drowner in water, a
 /// Cinderling, a Gust Owl or a pack kind that flies (`MobKind::flies`) always.
 fn floats(mob: &ServerMob, chunks: &ChunkMap) -> bool {
-    mob.action == MobAction::Burrow
+    matches!(mob.action, MobAction::Burrow | MobAction::Lurk)
         || matches!(mob.kind, MobKind::Cinderling | MobKind::GustOwl)
         || mob.kind.flies()
-        || (mob.kind == MobKind::Drowner || mob.kind.is_aquatic())
+        || (matches!(mob.kind, MobKind::Drowner | MobKind::Brinefang) || mob.kind.is_aquatic())
             && is_in_water(chunks, mob.position)
 }
 
@@ -487,7 +497,9 @@ fn wander_or_flee(
             flee(mob, chunks, threat, flee_speed(mob.kind), delta);
         }
         // An animal never hunts nor burrows
-        MobAction::Chase | MobAction::Attack | MobAction::Burrow => rest(mob, rng),
+        MobAction::Chase | MobAction::Attack | MobAction::Burrow | MobAction::Lurk => {
+            rest(mob, rng)
+        }
     }
 }
 

@@ -119,17 +119,41 @@ pub fn act(
     if shun_cats(mob, chunks, cats, hunt.speed, delta) {
         return None;
     }
-    let prey = prey(mob, chunks, players, &hunt);
+    if mob.kind == MobKind::Dunelurker {
+        let hunting = (hunt, strike);
+        super::bestiary::ambush(mob, chunks, players, hunting, delta, rng, pathing);
+        return None;
+    }
+    let prey = match mob.kind {
+        MobKind::Hushstalker => super::bestiary::hear(mob, players, &hunt),
+        _ => prey(mob, chunks, players, &hunt),
+    };
     if mob.kind == MobKind::Cinderling {
         return hover_and_throw(mob, chunks, players, prey, (hunt, strike), delta);
     }
+    if mob.kind == MobKind::Rimeback {
+        let hunting = (hunt, strike);
+        return super::bestiary::keep_and_throw(
+            mob, chunks, players, prey, hunting, delta, rng, pathing,
+        );
+    }
     match mob.kind {
+        MobKind::Snatchling => {
+            let hunting = (hunt, strike);
+            super::bestiary::snatch(mob, chunks, players, prey, hunting, delta, rng, pathing)
+        }
+        MobKind::Gloomborer => {
+            let hunting = (hunt, strike);
+            super::bestiary::bore(mob, chunks, players, prey, hunting, delta, rng, pathing)
+        }
         MobKind::Roller => roll(mob, chunks, players, prey, (hunt, strike), delta),
         MobKind::Stumpling => {
             let hunting = (hunt, strike);
             stumpling(mob, chunks, players, prey, hunting, delta, rng, pathing)
         }
-        MobKind::Drowner => swim(mob, chunks, players, prey, (hunt, strike), delta, rng),
+        MobKind::Drowner | MobKind::Brinefang => {
+            swim(mob, chunks, players, prey, (hunt, strike), delta, rng)
+        }
         MobKind::GustOwl => circle_and_dive(mob, chunks, players, prey, (hunt, strike), delta),
         _ => melee(
             mob,
@@ -393,7 +417,7 @@ pub(super) fn distance(mob: &ServerMob, player: &Player) -> f32 {
 }
 
 /// Where `mob` looks from: near the top of its box.
-fn eyes(mob: &ServerMob) -> Vec3 {
+pub(super) fn eyes(mob: &ServerMob) -> Vec3 {
     mob.position + Vec3::Y * (mob.height / 2.0 - 0.1)
 }
 
@@ -401,7 +425,7 @@ fn eyes(mob: &ServerMob) -> Vec3 {
 /// distance), else the nearest prey within its sight that it sees (`line_of_sight`), which it
 /// then hunts. Only the players within sight are looked at, each along a segment of at most the
 /// sight.
-fn prey(
+pub(super) fn prey(
     mob: &mut ServerMob,
     chunks: &ChunkMap,
     players: &HashMap<PlayerId, Player>,
@@ -508,7 +532,7 @@ pub(super) fn stand(mob: &mut ServerMob) {
 /// along the way it finds (`chase`), strikes it when its centre is within reach of the prey's box and its cooldown is over, shows
 /// the strike for `ATTACK_SHOW_TICKS`, and waits facing the prey while it is in reach. Without
 /// a prey it wanders as an animal, or stands.
-fn melee(
+pub(super) fn melee(
     mob: &mut ServerMob,
     chunks: &ChunkMap,
     players: &mut HashMap<PlayerId, Player>,
@@ -559,7 +583,7 @@ fn walker(mob: &ServerMob) -> Walker {
 }
 
 /// The cell of the feet of a box `height` tall centred on `position`.
-fn feet_cell(position: Vec3, height: f32) -> IVec3 {
+pub(super) fn feet_cell(position: Vec3, height: f32) -> IVec3 {
     (position - Vec3::Y * (height / 2.0 - 0.05))
         .floor()
         .as_ivec3()

@@ -6,12 +6,14 @@ use crate::world::depths::{strengthened, DepthTier};
 use crate::world::MobKind;
 
 /// The hostiles that appear in the caves, in the order of the guide.
-const CAVE_HOSTILES: [MobKind; 5] = [
+const CAVE_HOSTILES: [MobKind; 7] = [
     MobKind::Gnawer,
     MobKind::Roller,
     MobKind::Cinderling,
     MobKind::Shardling,
     MobKind::Slagcrawler,
+    MobKind::Gloomborer,
+    MobKind::Hushstalker,
 ];
 
 pub fn table(t: &Table) -> Result<Vec<Block>, String> {

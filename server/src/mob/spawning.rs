@@ -75,7 +75,9 @@ fn spawning_tick(world_map: &mut ServerWorldMap, tick: u64, rng: &mut impl Rng) 
     } = world_map;
     if !difficulty.has_hostiles() {
         mobs.retain(|_, mob| {
-            mob.kind.is_boss() || !mob.kind.is_hostile() && mob.kind != MobKind::Ember
+            mob.kind.is_boss()
+                || !mob.kind.is_hostile()
+                    && !matches!(mob.kind, MobKind::Ember | MobKind::FrostShard)
         });
         return;
     }
@@ -197,6 +199,7 @@ fn spawn_in_water(
     players: &HashMap<PlayerId, Player>,
     (top, depth): (IVec3, u32),
     night: bool,
+    room: usize,
     rng: &mut impl Rng,
 ) -> Vec<ServerMob> {
     let centre = Vec3::new(
@@ -215,11 +218,21 @@ fn spawn_in_water(
         covered: false,
         floor: BlockId::Water,
         wooded: false,
+        jungle: false,
         water_depth: depth,
     };
-    spawn_kind(&place, rng)
-        .map(|kind| ServerMob::new(kind, centre))
-        .into_iter()
+    let Some(kind) = spawn_kind(&place, rng) else {
+        return Vec::new();
+    };
+    // A pack of Brinefangs, side by side
+    let count = (pack_size(kind, rng) as usize).min(room.max(1));
+    (0..count)
+        .map(|i| {
+            ServerMob::new(
+                kind,
+                centre + Vec3::new(0.3 * i as f32, 0.0, -0.3 * i as f32),
+            )
+        })
         .collect()
 }
 
@@ -259,7 +272,7 @@ fn spawn_attempt(
         (player.position.z + angle.sin() * distance).floor() as i32,
     );
     let mut pack = if let Some(water) = find_water(chunks, start) {
-        spawn_in_water(players, water, night, rng)
+        spawn_in_water(players, water, night, room, rng)
     } else if let Some((feet, floor)) = find_floor(chunks, start) {
         spawn_at(chunks, players, feet, floor, night, room, rng)
     } else {
@@ -304,6 +317,7 @@ fn spawn_at(
         covered: !open_sky,
         floor,
         wooded: around.leaves,
+        jungle: around.jungle,
         water_depth: 0,
     };
     let Some(kind) = spawn_kind(&place, rng) else {

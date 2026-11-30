@@ -108,9 +108,13 @@ impl MobKind {
 
     /// The status effect the blow of a hostile of `kind` leaves, its level and its seconds: the
     /// Drowner's cold grip slows, the Bramble's thorns poison, the Gnawer's bite weakens, the
-    /// Slagcrawler's sets burning.
+    /// Slagcrawler's sets burning, the Dunelurker's sting poisons, the Brinefang's bite weakens,
+    /// the Hushstalker's numbing claws slow. (The Rimeback's shard slows: `cinder::hit`.)
     pub fn inflicted_effect(self) -> Option<(EffectKind, u8, u32)> {
         match self {
+            MobKind::Dunelurker => Some((EffectKind::Poison, 1, 5)),
+            MobKind::Brinefang => Some((EffectKind::Weakness, 1, 6)),
+            MobKind::Hushstalker => Some((EffectKind::Slowness, 1, 6)),
             MobKind::Drowner => Some((EffectKind::Slowness, 2, 6)),
             MobKind::Bramble => Some((EffectKind::Poison, 1, 6)),
             MobKind::Gnawer => Some((EffectKind::Weakness, 1, 10)),
@@ -169,6 +173,8 @@ pub struct Surroundings {
     pub light: bool,
     /// Leaves of a tree.
     pub leaves: bool,
+    /// Leaves of a jungle tree.
+    pub jungle: bool,
 }
 
 /// What lies in the cube of `LIGHT_RADIUS` around `pos`: 17³ cells at most, the scan stopping
@@ -187,6 +193,7 @@ pub fn surroundings(world: &ChunkMap, pos: IVec3) -> Surroundings {
                     return found;
                 }
                 found.leaves |= block.id.sapling().is_some();
+                found.jungle |= block.id == BlockId::JungleLeaves;
             }
         }
     }
@@ -213,6 +220,8 @@ pub struct SpawnPlace {
     pub floor: BlockId,
     /// Whether leaves are near (`Surroundings::leaves`): a forest or a jungle.
     pub wooded: bool,
+    /// Whether jungle leaves are near (`Surroundings::jungle`).
+    pub jungle: bool,
     /// How deep the water is, for a place at the top of a column of water; 0 on land.
     pub water_depth: u32,
 }
@@ -221,6 +230,9 @@ pub struct SpawnPlace {
 pub const DROWNER_DEPTH: u32 = 3;
 /// The odds of a Drowner in deep enough water by day; at night they are doubled.
 pub const DROWNER_ODDS: (u32, u32) = (1, 4);
+
+/// How deep water must be for a pack of Brinefangs, in blocks: the open sea.
+pub const BRINEFANG_DEPTH: u32 = 8;
 
 /// Above this height, at night under the sky, the peaks: the Gust Owls' home.
 pub const OWL_HEIGHT: i32 = 110;
@@ -232,17 +244,29 @@ pub const MOUNTAIN_HEIGHT: i32 = 100;
 /// woods Brambles and Stumplings half each; Rollers in the mountains, Gnawers (3 in 4) or
 /// Rollers in the caves, and in the deep caves Cinderlings (1 in 3); Drowners in water `DROWNER_DEPTH` deep, at `DROWNER_ODDS` by day and
 /// twice that at night. Under a roof, on the basalt of the galleries Slagcrawlers (2 in 3), on
-/// the stone of the crystal caverns Shardlings (2 in 3). Each later kind adds its place here.
+/// the stone of the crystal caverns Shardlings (2 in 3). At night under the sky, on snow
+/// Rimebacks (2 in 3), on sand Dunelurkers (2 in 3), on the grass of a jungle Snatchlings (1 in
+/// 2); in the open sea, `BRINEFANG_DEPTH` deep, packs of Brinefangs (1 in 3); under a roof on
+/// the gloomrock below height 0, Gloomborers and Hushstalkers (1 in 5 each). Each later kind
+/// adds its place here.
 pub fn spawn_kind(place: &SpawnPlace, rng: &mut impl Rng) -> Option<MobKind> {
-    if place.water_depth > 0 {
+    if place.water_depth >= BRINEFANG_DEPTH && rng.gen_ratio(1, 3) {
+        Some(MobKind::Brinefang)
+    } else if place.water_depth > 0 {
         let (chances, draws) = DROWNER_ODDS;
         let chances = if place.night { chances * 2 } else { chances };
         let drowner = place.water_depth >= DROWNER_DEPTH && rng.gen_ratio(chances, draws);
         drowner.then_some(MobKind::Drowner)
     } else if place.night && !place.covered && place.y > OWL_HEIGHT && rng.gen_bool(0.5) {
         Some(MobKind::GustOwl)
+    } else if place.night && !place.covered && place.floor == BlockId::Snow && rng.gen_ratio(2, 3) {
+        Some(MobKind::Rimeback)
+    } else if place.night && !place.covered && place.floor == BlockId::Sand && rng.gen_ratio(2, 3) {
+        Some(MobKind::Dunelurker)
     } else if place.night && place.floor == BlockId::Grass {
-        Some(if place.wooded && rng.gen_bool(0.5) {
+        Some(if place.jungle && rng.gen_bool(0.5) {
+            MobKind::Snatchling
+        } else if place.wooded && rng.gen_bool(0.5) {
             MobKind::Bramble
         } else {
             MobKind::Stumpling
@@ -254,6 +278,8 @@ pub fn spawn_kind(place: &SpawnPlace, rng: &mut impl Rng) -> Option<MobKind> {
         Some(MobKind::Slagcrawler)
     } else if place.covered && place.floor == BlockId::Geodestone && rng.gen_ratio(2, 3) {
         Some(MobKind::Shardling)
+    } else if let Some(kind) = deep_kind(place, rng) {
+        Some(kind)
     } else if place.y > MOUNTAIN_HEIGHT {
         Some(MobKind::Roller)
     } else if place.covered
@@ -272,10 +298,25 @@ pub fn spawn_kind(place: &SpawnPlace, rng: &mut impl Rng) -> Option<MobKind> {
     }
 }
 
-/// How many hostiles of `kind` appear together: 2 to 4 Gnawers, one of the others.
+/// The kind of the deep rock a covered `place` on gloomrock below height 0 gets, if any: a
+/// Gloomborer or a Hushstalker, 1 in 5 each.
+fn deep_kind(place: &SpawnPlace, rng: &mut impl Rng) -> Option<MobKind> {
+    if !place.covered || place.y >= 0 || place.floor != BlockId::Gloomrock {
+        return None;
+    }
+    match rng.gen_range(0..5) {
+        0 => Some(MobKind::Gloomborer),
+        1 => Some(MobKind::Hushstalker),
+        _ => None,
+    }
+}
+
+/// How many hostiles of `kind` appear together: 2 to 4 Gnawers, 2 or 3 Brinefangs, one of the
+/// others.
 pub fn pack_size(kind: MobKind, rng: &mut impl Rng) -> u32 {
     match kind {
         MobKind::Gnawer => rng.gen_range(2..=4),
+        MobKind::Brinefang => rng.gen_range(2..=3),
         _ => 1,
     }
 }
@@ -457,7 +498,8 @@ mod tests {
             surroundings(&world, IVec3::ZERO),
             Surroundings {
                 light: false,
-                leaves: true
+                leaves: true,
+                jungle: false,
             }
         );
     }
@@ -480,6 +522,7 @@ mod tests {
             covered,
             floor,
             wooded,
+            jungle: false,
             water_depth: 0,
         }
     }
@@ -498,6 +541,24 @@ mod tests {
         (0..1000)
             .filter(|_| spawn_kind(&place, &mut rng) == Some(MobKind::Drowner))
             .count()
+    }
+
+    #[test]
+    fn the_open_sea_gets_packs_of_brinefangs_too() {
+        use MobKind::*;
+        assert_eq!(
+            kinds(water(BRINEFANG_DEPTH, false)),
+            [None, Some(Brinefang), Some(Drowner)]
+        );
+        assert_eq!(
+            kinds(water(BRINEFANG_DEPTH - 1, false)),
+            [None, Some(Drowner)]
+        );
+        let mut rng = StdRng::seed_from_u64(2);
+        let mut sizes: Vec<u32> = (0..100).map(|_| pack_size(Brinefang, &mut rng)).collect();
+        sizes.sort();
+        sizes.dedup();
+        assert_eq!(sizes, [2, 3]);
     }
 
     #[test]
@@ -560,7 +621,31 @@ mod tests {
         // Deep caves: Cinderlings too, below 0 in a deep world, below 20 in a shallow one
         assert_eq!(
             kinds(place(-1, false, true, BlockId::Gloomrock, false)),
-            [Some(Cinderling), Some(Gnawer), Some(Roller)]
+            [
+                Some(Cinderling),
+                Some(Gloomborer),
+                Some(Gnawer),
+                Some(Hushstalker),
+                Some(Roller)
+            ]
+        );
+        // Snow, sand and the jungle at night under the sky
+        assert_eq!(
+            kinds(place(70, true, false, BlockId::Snow, false)),
+            [None, Some(Rimeback)]
+        );
+        assert_eq!(
+            kinds(place(64, true, false, BlockId::Sand, false)),
+            [None, Some(Dunelurker)]
+        );
+        assert_eq!(kinds(place(64, false, true, BlockId::Sand, false)), [None]);
+        let jungle = SpawnPlace {
+            jungle: true,
+            ..place(70, true, false, BlockId::Grass, true)
+        };
+        assert_eq!(
+            kinds(jungle),
+            [Some(Bramble), Some(Snatchling), Some(Stumpling)]
         );
         assert_eq!(
             kinds(place(0, false, true, BlockId::Stone, false)),

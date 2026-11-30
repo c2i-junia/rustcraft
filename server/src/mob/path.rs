@@ -113,6 +113,8 @@ pub struct Found {
 pub struct Pathing {
     pub nodes_left: usize,
     pub doors: Vec<IVec3>,
+    /// The cells the Gloomborers bore through, which the caller empties (`bestiary::dig`).
+    pub dug: Vec<IVec3>,
 }
 
 impl Default for Pathing {
@@ -120,6 +122,7 @@ impl Default for Pathing {
         Self {
             nodes_left: TICK_NODES,
             doors: Vec::new(),
+            dug: Vec::new(),
         }
     }
 }

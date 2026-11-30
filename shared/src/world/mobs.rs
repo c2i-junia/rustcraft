@@ -84,13 +84,28 @@ pub enum MobKind {
     Librarian,
     Healer,
     Mason,
+    /// A thing of the dunes that lies buried in the sand (`MobAction::Lurk`) and springs at
+    /// who walks over it.
+    Dunelurker,
+    /// A long-tailed thief of the jungle that snatches food from the inventory and runs.
+    Snatchling,
+    /// A hunched beast of the snows that keeps its distance and throws shards of ice.
+    Rimeback,
+    /// A Rimeback's shard of ice in flight: a projectile, as the ember.
+    FrostShard,
+    /// An eel of the deep sea that hunts in packs, calling its own to its prey.
+    Brinefang,
+    /// A worm of the deep rock that bores through stone to its prey.
+    Gloomborer,
+    /// A blind stalker of the deep that hunts by ear: who sneaks goes unheard.
+    Hushstalker,
     /// A kind a pack's content files define (`Content::mob_names`), by its place among the
-    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 41 and its number.
+    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 48 and its number.
     Pack(u16),
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 41] = [
+    pub const ALL: [MobKind; 48] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -132,6 +147,13 @@ impl MobKind {
         MobKind::Librarian,
         MobKind::Healer,
         MobKind::Mason,
+        MobKind::Dunelurker,
+        MobKind::Snatchling,
+        MobKind::Rimeback,
+        MobKind::FrostShard,
+        MobKind::Brinefang,
+        MobKind::Gloomborer,
+        MobKind::Hushstalker,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -181,6 +203,13 @@ impl MobKind {
             MobKind::Librarian => 38,
             MobKind::Healer => 39,
             MobKind::Mason => 40,
+            MobKind::Dunelurker => 41,
+            MobKind::Snatchling => 42,
+            MobKind::Rimeback => 43,
+            MobKind::FrostShard => 44,
+            MobKind::Brinefang => 45,
+            MobKind::Gloomborer => 46,
+            MobKind::Hushstalker => 47,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -232,6 +261,12 @@ impl MobKind {
                 | MobKind::EmberMother
                 | MobKind::Shardling
                 | MobKind::Slagcrawler
+                | MobKind::Dunelurker
+                | MobKind::Snatchling
+                | MobKind::Rimeback
+                | MobKind::Brinefang
+                | MobKind::Gloomborer
+                | MobKind::Hushstalker
         )
     }
 
@@ -259,7 +294,11 @@ impl MobKind {
     pub fn is_projectile(self) -> bool {
         matches!(
             self,
-            MobKind::Ember | MobKind::Arrow | MobKind::Bobber | MobKind::ThrownPotion
+            MobKind::Ember
+                | MobKind::Arrow
+                | MobKind::Bobber
+                | MobKind::ThrownPotion
+                | MobKind::FrostShard
         )
     }
 
@@ -422,6 +461,13 @@ impl MobKind {
             MobKind::Librarian => "Librarian",
             MobKind::Healer => "Healer",
             MobKind::Mason => "Mason",
+            MobKind::Dunelurker => "Dunelurker",
+            MobKind::Snatchling => "Snatchling",
+            MobKind::Rimeback => "Rimeback",
+            MobKind::FrostShard => "Frost Shard",
+            MobKind::Brinefang => "Brinefang",
+            MobKind::Gloomborer => "Gloomborer",
+            MobKind::Hushstalker => "Hushstalker",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -644,6 +690,9 @@ pub enum MobAction {
     Attack,
     /// A Stumpling sinks into the ground at dawn, `action_ticks` left before it is gone.
     Burrow,
+    /// A Dunelurker lies buried in the sand, its back showing, still and silent, until a prey
+    /// comes near.
+    Lurk,
 }
 
 /// The way a walking hostile follows to its prey (`server::mob::path`): the cells its feet go
@@ -989,7 +1038,11 @@ mod tests {
         for kind in MobKind::ALL {
             let expected = matches!(
                 kind,
-                MobKind::Ember | MobKind::Arrow | MobKind::Bobber | MobKind::ThrownPotion
+                MobKind::Ember
+                    | MobKind::Arrow
+                    | MobKind::Bobber
+                    | MobKind::ThrownPotion
+                    | MobKind::FrostShard
             );
             assert_eq!(kind.is_projectile(), expected, "{kind:?}");
         }

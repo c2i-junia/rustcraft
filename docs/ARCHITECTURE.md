@@ -1365,6 +1365,21 @@ to the middle of their kind within 10 blocks (`school`), a dart away from a play
 blocks; out of the water they flop toward it. `/locate` finds the nearest wreck by region and the
 nearest cell of a cave biome on a grid of 16 blocks at three heights.
 
+The hostiles of the biomes (`server/src/mob/bestiary.rs`, handed their kinds by `hostile::act`)
+appear by `spawn_kind` from the floor and the leaves around a dark spot, the biome having no
+lookup of its own: the Dunelurker on sand, the Rimeback on snow, the Snatchling on grass by jungle
+leaves (`Surroundings::jungle`), packs of Brinefangs in water `BRINEFANG_DEPTH` deep, and the
+Gloomborer and the Hushstalker on gloomrock below 0. The Dunelurker buries itself on sand
+(`MobAction::Lurk`, sunk to its back, floating, silent on the client) and springs at a prey within
+3 blocks. The Snatchling keeps what it steals from the inventory in `ServerMob::pack`, dropped
+where it dies (`pack::drop_pack`, without the chest of a donkey's). The Rimeback throws a
+`MobKind::FrostShard`, flown by `cinder_system` as the embers, which slows and burns nothing. The
+Brinefangs swim as the Drowner and share their prey within 24 blocks (`bestiary::rally`). The
+Gloomborer, when the way it found does not reach its prey, bores the natural rock in its way:
+the cells go to `Pathing::dug`, emptied after the step as the doors are opened. The Hushstalker
+looks for its prey by ear (`bestiary::hear`): no line of sight, but a sneaking player is heard
+only within 2 blocks.
+
 ### Furniture and decoration
 
 `world/decor.rs` (shared) gives each block of the furniture a `Decor`: its kind (`DecorKind`), the

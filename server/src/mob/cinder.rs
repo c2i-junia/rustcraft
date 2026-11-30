@@ -43,13 +43,19 @@ const EMBER_STEP: f32 = 0.25;
 /// An ember thrown from `from` in an arc that falls on `target` (`EMBER_GRAVITY`, flying
 /// across at `EMBER_SPEED`).
 pub fn ember(from: Vec3, target: Vec3) -> ServerMob {
+    thrown(MobKind::Ember, from, target)
+}
+
+/// A projectile of `kind` (an ember, or a Rimeback's frost shard) thrown from `from` in the arc
+/// of an ember that falls on `target`.
+pub fn thrown(kind: MobKind, from: Vec3, target: Vec3) -> ServerMob {
     let across = (target - from).with_y(0.0);
     let t = (across.length() / EMBER_SPEED).clamp(EMBER_FLIGHT.0, EMBER_FLIGHT.1);
     let rise = (target.y - from.y - EMBER_GRAVITY * t * t / 2.0) / t;
     ServerMob {
         velocity: across / t + Vec3::Y * rise,
         action_ticks: EMBER_LIFE_TICKS,
-        ..ServerMob::new(MobKind::Ember, from)
+        ..ServerMob::new(kind, from)
     }
 }
 
@@ -83,7 +89,7 @@ fn fly_embers(
 ) {
     let mut gone = Vec::new();
     for (id, ember) in mobs.iter_mut() {
-        if ember.kind != MobKind::Ember {
+        if !matches!(ember.kind, MobKind::Ember | MobKind::FrostShard) {
             continue;
         }
         if fly(ember, chunks, players, difficulty, delta) {
@@ -132,7 +138,7 @@ fn fly(
             is_prey(player) && body.intersects(&Aabb3d::new(player.position, half))
         });
         if let Some(player) = struck {
-            hit(player, start, ember.tier, difficulty);
+            hit(player, start, ember.kind, ember.tier, difficulty);
             return false;
         }
         if let Some(block) = chunks.get_block(at.floor().as_ivec3()).copied() {
@@ -141,7 +147,8 @@ fn fly(
             }
             if !matches!(block.get_hitbox(), BlockHitbox::None) {
                 let before = ember.position.floor().as_ivec3();
-                if flammability(block.id).is_some() && chunks.get_block(before).is_none() {
+                let lights = ember.kind == MobKind::Ember && flammability(block.id).is_some();
+                if lights && chunks.get_block(before).is_none() {
                     chunks.set_block(before, BlockData::new(BlockId::Fire, BlockDirection::Front));
                 }
                 return false;
@@ -154,19 +161,37 @@ fn fly(
 
 /// An ember coming from `from` hits `player`: the damage of a Cinderling of `tier`, burning for
 /// `EMBER_BURNING_TICKS` at least, and a burn (`EffectKind::Burn`) for `EMBER_BURN_SECONDS`. A
-/// shield raised toward it parries it all.
-fn hit(player: &mut Player, from: Vec3, tier: Option<DepthTier>, difficulty: Difficulty) {
-    let damage = MobKind::Cinderling
-        .strike()
-        .map_or(1, |strike| strike.damage);
+/// shield raised toward it parries it all. A frost shard (`kind`) deals the damage of a
+/// Rimeback and slows for `SHARD_SLOW_SECONDS`, and burns nothing.
+fn hit(
+    player: &mut Player,
+    from: Vec3,
+    kind: MobKind,
+    tier: Option<DepthTier>,
+    difficulty: Difficulty,
+) {
+    let thrower = match kind {
+        MobKind::FrostShard => MobKind::Rimeback,
+        _ => MobKind::Cinderling,
+    };
+    let damage = thrower.strike().map_or(1, |strike| strike.damage);
     let damage = difficulty.strike_damage(strengthened(damage, tier));
     if player.parry(from, damage, false).is_some() {
         return;
     }
-    player.hurt(damage, DamageSource::Mob(MobKind::Cinderling));
+    let landed = player.hurt(damage, DamageSource::Mob(thrower));
+    if thrower == MobKind::Rimeback {
+        if landed {
+            player.give_effect(EffectKind::Slowness, 2, SHARD_SLOW_SECONDS);
+        }
+        return;
+    }
     player.burning_ticks = player.burning_ticks.max(EMBER_BURNING_TICKS);
     player.give_effect(EffectKind::Burn, 1, EMBER_BURN_SECONDS);
 }
+
+/// How long a frost shard slows the player it hits, in seconds.
+pub const SHARD_SLOW_SECONDS: u32 = 5;
 
 /// How long the burn of an ember lasts, in seconds, once its flames are out.
 const EMBER_BURN_SECONDS: u32 = 6;

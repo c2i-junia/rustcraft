@@ -509,7 +509,8 @@ pub fn loot(mob: &ServerMob, rng: &mut impl Rng) -> Vec<(ItemId, u32)> {
     if let Some(armour) = mob.horse_armour {
         drops.push((armour, 1));
     }
-    if mob.pack.is_some() {
+    // A Snatchling's pack is what it stole (`bestiary::snatch`), dropped with the packs
+    if mob.pack.is_some() && mob.kind != MobKind::Snatchling {
         drops.push((ItemId::Chest, 1));
     }
     let Some(tier) = mob.tier else {

@@ -296,6 +296,11 @@ blocks/Geodestone, blocks/Glowcrystal, blocks/Moss, items/CrystalShard, items/Tr
 `scripts/generate_spawn_eggs.py` the eggs of the Glintfin, the Shoalback, the Mossback, the
 Shardling and the Slagcrawler.
 
+Built by `scripts/generate_bestiary.py` (MIT, our own designs): models/animated/Dunelurker,
+Snatchling, Rimeback, FrostShard, Brinefang, Gloomborer and Hushstalker; their eggs by
+`scripts/generate_spawn_eggs.py`; their voices by `scripts/generate_bestiary_sounds.py`, which
+pitches and filters the voices of earlier creatures.
+
 ## Added after the audit, the signal
 
 From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), as they are (the first frame of the

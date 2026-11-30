@@ -1,5 +1,6 @@
 pub mod arrow;
 pub mod behavior;
+pub mod bestiary;
 pub mod birth;
 pub mod boss;
 pub mod breeding;

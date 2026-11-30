@@ -43,6 +43,12 @@ EGGS = {
     "Librarian": ("#5a2f5f", "#e9dcb0"),
     "Healer": ("#f0ede6", "#c8343a"),
     "Mason": ("#8f8a82", "#4a3a2c"),
+    "Dunelurker": ("#d8b878", "#8a5a2b"),
+    "Snatchling": ("#5b6b2e", "#ffb020"),
+    "Rimeback": ("#e8eef2", "#7cc4f0"),
+    "Brinefang": ("#1f4b52", "#57f0d2"),
+    "Gloomborer": ("#3b3646", "#c9b8ff"),
+    "Hushstalker": ("#b9b4a8", "#3a1f22"),
 }
 CENTRE_X, CENTRE_Y = 7.5, 8.5
 

@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Makes the voices of the hostiles of the biomes (`generate_bestiary.py`) in data/sounds/mob/,
+as variations of the voices of the earlier creatures (themselves synthesised by
+`generate_sounds.py` and `generate_feature_sounds.py`): each is pitched and sped by a factor,
+and coloured by a filter, so that it sounds of a piece with the others and is still its own.
+
+Requirements: ffmpeg built with libvorbis.
+Usage: python3 scripts/generate_bestiary_sounds.py
+"""
+
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MOB = ROOT / "data" / "sounds" / "mob"
+RATE = 44100
+
+# creature: (the voice it is made from, its pitch factor, its filter)
+VOICES = {
+    # a dry rasp of sand
+    "dunelurker": ("slagcrawler", 1.15, "highpass=f=300,lowpass=f=7000"),
+    # a quick chitter
+    "snatchling": ("gnawer", 1.35, "highpass=f=400"),
+    # a low, cold huff
+    "rimeback": ("drowner", 0.8, "lowpass=f=5000,aecho=0.6:0.4:60:0.25"),
+    # wet, quick, hissing
+    "brinefang": ("drowner", 1.25, "highpass=f=200"),
+    # a deep grinding
+    "gloomborer": ("roller", 0.75, "lowpass=f=3500"),
+    # a hollow, far-away keen
+    "hushstalker": ("gust_owl", 0.7, "aecho=0.7:0.6:120:0.35,lowpass=f=4500"),
+}
+CALLS = ("cry1", "cry2", "approach", "attack", "hurt")
+
+
+def vary(source: Path, out: Path, factor: float, colour: str) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    chain = f"asetrate={round(RATE * factor)},aresample={RATE},{colour}"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-af", chain,
+         "-ac", "1", "-c:a", "libvorbis", "-q:a", "4", str(out)],
+        check=True,
+    )
+    print(f"wrote {out.relative_to(ROOT)}")
+
+
+def main() -> None:
+    for creature, (voice, factor, colour) in VOICES.items():
+        for call in CALLS:
+            vary(MOB / voice / f"{call}.ogg", MOB / creature / f"{call}.ogg", factor, colour)
+    # the frost shard whistles as it flies: a crystal chime pitched up
+    vary(MOB / "shardling" / "cry1.ogg", MOB / "frost_shard" / "cry1.ogg", 1.3, "highpass=f=800")
+
+
+if __name__ == "__main__":
+    main()

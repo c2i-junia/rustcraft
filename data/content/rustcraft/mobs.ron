@@ -47,6 +47,12 @@
         "librarian_spawn_egg": (spawned_mob: Librarian, category: Mobs),
         "healer_spawn_egg": (spawned_mob: Healer, category: Mobs),
         "mason_spawn_egg": (spawned_mob: Mason, category: Mobs),
+        "dunelurker_spawn_egg": (spawned_mob: Dunelurker, category: Mobs),
+        "snatchling_spawn_egg": (spawned_mob: Snatchling, category: Mobs),
+        "rimeback_spawn_egg": (spawned_mob: Rimeback, category: Mobs),
+        "brinefang_spawn_egg": (spawned_mob: Brinefang, category: Mobs),
+        "gloomborer_spawn_egg": (spawned_mob: Gloomborer, category: Mobs),
+        "hushstalker_spawn_egg": (spawned_mob: Hushstalker, category: Mobs),
     },
     mobs: {
         "fox": (
@@ -572,6 +578,125 @@
             model: "models/animated/FurnaceMinecart.glb",
             clips: [Attack, Idle, Walk],
             sounds: "boat",
+        ),
+        // The bestiary of the biomes (`scripts/generate_bestiary.py`): one hostile for the
+        // desert, the jungle, the snows and the open sea, two for the deep rock
+        "dunelurker": (
+            health: 16,
+            size: (0.9, 0.6, 0.9),
+            walk_speed: 1.0,
+            // Buried, it ignores the sight: it springs at who comes within 3 blocks
+            // (`hostile::ambush`), then hunts
+            hunt: (sight: 10.0, forget: 16.0, speed: 3.4),
+            // Its sting also poisons (`MobKind::inflicted_effect`)
+            strike: (damage: 4, reach: 1.3, cooldown: 25, knock_back: 3.0),
+            experience: 6,
+            drops: [
+                (item: "sand", count: Range(1, 2)),
+                (item: "leather", count: Odds(1, 3)),
+                (item: "flint", count: Odds(1, 4)),
+            ],
+            model: "models/animated/Dunelurker.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "dunelurker",
+        ),
+        "snatchling": (
+            health: 8,
+            size: (0.6, 0.8, 0.6),
+            walk_speed: 1.8,
+            // It runs off with what it stole faster than a player walks (`hostile::snatch`)
+            hunt: (sight: 14.0, forget: 24.0, speed: 3.6),
+            // A nip; what it wants is the food of the inventory
+            strike: (damage: 1, reach: 1.1, cooldown: 20, knock_back: 0.0),
+            experience: 4,
+            // and the food it stole (`ServerMob::pack`)
+            drops: [
+                (item: "cocoa_beans", count: Range(1, 2)),
+                (item: "vine", count: Odds(1, 2)),
+            ],
+            model: "models/animated/Snatchling.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "snatchling",
+        ),
+        "rimeback": (
+            health: 18,
+            size: (0.9, 1.7, 0.9),
+            walk_speed: 0.9,
+            // It keeps 6 to 10 blocks from its prey (`hostile::keep_and_throw`)
+            hunt: (sight: 20.0, forget: 28.0, speed: 1.6),
+            // Its frost shard, thrown as far as it reaches, slows the player too
+            strike: (damage: 2, reach: 18.0, cooldown: 50, knock_back: 0.0),
+            experience: 7,
+            drops: [
+                (item: "snowball", count: Range(1, 3)),
+                (item: "ice", count: Odds(1, 3)),
+                (item: "wool", count: Odds(1, 4)),
+            ],
+            model: "models/animated/Rimeback.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "rimeback",
+        ),
+        "frost_shard": (
+            // Never struck
+            health: 1,
+            size: (0.25, 0.25, 0.25),
+            walk_speed: 0.0,
+            model: "models/animated/FrostShard.glb",
+            // Its three clips are one spin
+            clips: [Attack, Idle, Walk],
+            sounds: "frost_shard",
+        ),
+        "brinefang": (
+            health: 10,
+            size: (0.7, 0.5, 0.7),
+            walk_speed: 0.6,
+            // Its speed in water; it calls the rest of its pack to its prey (`hostile::rally`)
+            hunt: (sight: 16.0, forget: 24.0, speed: 3.6),
+            // Its bite also weakens
+            strike: (damage: 2, reach: 1.2, cooldown: 20, knock_back: 0.0),
+            experience: 4,
+            drops: [
+                (item: "raw_eel", count: Range(1, 2)),
+                (item: "kelp", count: Odds(1, 3)),
+            ],
+            model: "models/animated/Brinefang.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "brinefang",
+        ),
+        "gloomborer": (
+            health: 22,
+            size: (0.8, 0.7, 0.8),
+            walk_speed: 0.8,
+            // It bores through the natural rock in its way to its prey (`hostile::bore`)
+            hunt: (sight: 16.0, forget: 32.0, speed: 1.8),
+            strike: (damage: 3, reach: 1.2, cooldown: 20, knock_back: 2.0),
+            experience: 8,
+            drops: [
+                (item: "cobbled_gloomrock", count: Range(1, 2)),
+                (item: "coal", count: Range(0, 2)),
+                (item: "iron_ore", count: Odds(1, 6)),
+            ],
+            model: "models/animated/Gloomborer.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "gloomborer",
+        ),
+        "hushstalker": (
+            health: 20,
+            size: (0.7, 1.8, 0.7),
+            walk_speed: 1.0,
+            // Blind: it hears who does not sneak through the rock, within its sight
+            // (`hostile::hear`)
+            hunt: (sight: 12.0, forget: 20.0, speed: 2.6),
+            // Its numbing claws also slow
+            strike: (damage: 5, reach: 1.3, cooldown: 30, knock_back: 4.0),
+            experience: 9,
+            drops: [
+                (item: "leather", count: Range(0, 2)),
+                (item: "crystal_shard", count: Odds(1, 3)),
+            ],
+            model: "models/animated/Hushstalker.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "hushstalker",
         ),
     },
 )

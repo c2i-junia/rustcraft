@@ -601,11 +601,21 @@ mod tests {
         );
         assert_eq!(variant_index(&MobKind::Fisher), 36, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobKind::Mason), 40, "{ENCODING_WARNING}");
-        // a pack kind: variant 41, then its number
+        assert_eq!(
+            variant_index(&MobKind::Dunelurker),
+            41,
+            "{ENCODING_WARNING}"
+        );
+        assert_eq!(
+            variant_index(&MobKind::Hushstalker),
+            47,
+            "{ENCODING_WARNING}"
+        );
+        // a pack kind: variant 48, then its number
         use bincode::Options;
         assert_eq!(
             bincode::options().serialize(&MobKind::Pack(7)).unwrap(),
-            [41, 7],
+            [48, 7],
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");
@@ -618,6 +628,7 @@ mod tests {
         assert_eq!(variant_index(&MobAction::Chase), 4, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobAction::Attack), 5, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobAction::Burrow), 6, "{ENCODING_WARNING}");
+        assert_eq!(variant_index(&MobAction::Lurk), 7, "{ENCODING_WARNING}");
         for (kind, expected) in [
             (WeatherKind::Clear, 0),
             (WeatherKind::Rain, 1),
