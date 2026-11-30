@@ -118,7 +118,7 @@ fn pack_vertex(
     let [sky, block] = [light[0], light[1]].map(u32::from);
     let occlusion = u32::from(light[2]) / 85;
     let [texture, code] = tile.map(u32::from);
-    debug_assert!(texture < 512 && light[2] % 85 == 0 && light[3] == u8::MAX);
+    debug_assert!(texture < 512 && light[2].is_multiple_of(85) && light[3] == u8::MAX);
     [
         x | y << 14 | occlusion << 28 | (texture & 3) << 30,
         z | sky << 14 | block << 22 | (texture >> 2 & 3) << 30,
@@ -286,7 +286,7 @@ impl MeshCreator {
         let mut buckets: [MeshCreator; BUCKETS] = default();
         // Where each vertex went first: its bucket and its index there
         let mut placed = vec![(u8::MAX, 0u32); self.vertices.len()];
-        for triangle in self.indices.chunks_exact(3) {
+        for triangle in self.indices.as_chunks::<3>().0 {
             let corners =
                 [0, 1, 2].map(|corner| Vec3::from(self.vertices[triangle[corner] as usize]));
             let bucket = self.bucket_of(triangle, corners, size);
@@ -371,7 +371,7 @@ impl MeshCreator {
             }
             vertex
         }
-        for triangle in self.indices.chunks_exact(3) {
+        for triangle in self.indices.as_chunks::<3>().0 {
             let first = root(&mut parents, triangle[0]);
             for &other in &triangle[1..] {
                 let other = root(&mut parents, other);
@@ -1140,7 +1140,7 @@ const MIN_BUCKET_TRIANGLES: usize = 256;
 /// The side the faces of the bucket `bucket` face, for the six of the sides: +x, -x, +y, -y,
 /// +z then -z.
 pub(crate) fn bucket_side(bucket: usize) -> Option<(usize, bool)> {
-    (bucket < ANY_BUCKET).then_some((bucket / 2, bucket % 2 == 0))
+    (bucket < ANY_BUCKET).then_some((bucket / 2, bucket.is_multiple_of(2)))
 }
 
 /// Whether the faces of the bucket `bucket` of the group `group` all turn their backs to an
@@ -1820,7 +1820,7 @@ mod tests {
                 continue;
             };
             assert!(creator.indices.len() > 6, "{bucket}");
-            for triangle in creator.indices.chunks_exact(3) {
+            for triangle in creator.indices.as_chunks::<3>().0 {
                 let [a, b, c] =
                     [0, 1, 2].map(|k| Vec3::from(creator.vertices[triangle[k] as usize]));
                 let facing = (b - a).cross(c - a).normalize();
@@ -1858,7 +1858,7 @@ mod tests {
                         if !turned_away(bucket, group, eye_group) {
                             continue;
                         }
-                        for triangle in creator.indices.chunks_exact(3) {
+                        for triangle in creator.indices.as_chunks::<3>().0 {
                             let [a, b, c] = [0, 1, 2].map(|k| {
                                 origin + Vec3::from(creator.vertices[triangle[k] as usize])
                             });
@@ -1936,7 +1936,7 @@ mod tests {
             assert!(uv.cmpge(Vec2::ZERO).all() && uv.cmplt(Vec2::splat(16.)).all());
         }
         // The vertices of a triangle are shifted alike
-        for triangle in faces.indices.chunks_exact(3) {
+        for triangle in faces.indices.as_chunks::<3>().0 {
             let shift = |index: u32| {
                 Vec2::from(faces.uvs[index as usize]) - unpack_vertex(packed[index as usize]).2
             };
