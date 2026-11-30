@@ -1348,7 +1348,15 @@ mod tests {
             let max = if vial.is_vial_filled() { 1 } else { 16 };
             assert_eq!(vial.get_max_stack(), max, "{vial:?}");
         }
-        let buckets = [buckets.as_slice(), &vials].concat();
+        // The scrolls of the rare enchantments stack to 16 (`enchanting.ron`)
+        let scrolls: Vec<ItemId> = crate::world::enchantments::Enchantment::ALL
+            .iter()
+            .filter_map(|e| e.scroll())
+            .collect();
+        for scroll in &scrolls {
+            assert_eq!(scroll.get_max_stack(), 16, "{scroll:?}");
+        }
+        let buckets = [buckets.as_slice(), &vials, &scrolls].concat();
         let others = ItemId::ENGINE
             .iter()
             .filter(|item| !tools.iter().any(|(t, ..)| t == *item) && !buckets.contains(item))
