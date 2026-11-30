@@ -65,8 +65,10 @@ pub fn group_chunks(group: IVec3) -> impl Iterator<Item = IVec3> {
 pub struct ChunkRender {
     /// The loaded chunks of the group.
     pub chunks: HashSet<IVec3>,
-    /// The entity of the solid faces.
-    pub entity: Option<Entity>,
+    /// The entities of the solid faces, by bucket (`meshing::BUCKETS`).
+    pub entities: [Option<Entity>; super::meshing::BUCKETS],
+    /// How the solid entities are shown (`SolidView`), as they were last put on their layers.
+    pub view: super::SolidView,
     /// The liquid faces, apart because they are blended, drawn with those of the other groups
     /// of its group of liquids (`liquid_group_of`, `LiquidRender`).
     pub liquid: Option<LiquidFaces>,
@@ -90,7 +92,8 @@ impl ChunkRender {
     pub fn new() -> Self {
         Self {
             chunks: HashSet::new(),
-            entity: None,
+            entities: Default::default(),
+            view: Default::default(),
             liquid: None,
             last_mesh_ts: Instant::now(),
             meshed: false,
@@ -102,6 +105,16 @@ impl ChunkRender {
 
     /// Whether a mesh requested at `request_ts` is more recent than what is displayed, and so
     /// may replace it. A slow task that finishes after a later one must not undo it.
+    /// The entities of the solid faces.
+    pub fn solid_entities(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.entities.iter().flatten().copied()
+    }
+
+    /// Whether the group has solid faces on display.
+    pub fn has_solid(&self) -> bool {
+        self.entities.iter().any(Option::is_some)
+    }
+
     pub fn is_newer_than_displayed(&self, request_ts: Instant) -> bool {
         request_ts > self.last_mesh_ts
     }
@@ -152,7 +165,7 @@ impl ClientWorldMap {
         };
         render.chunks.remove(&chunk_pos);
         if render.chunks.is_empty() {
-            if let Some(entity) = render.entity {
+            for entity in render.solid_entities() {
                 commands.entity(entity).despawn();
             }
             if render.liquid.is_some() {
@@ -206,9 +219,9 @@ mod tests {
         assert_eq!(map.render.len(), 2);
         let mut entities = |map: &mut ClientWorldMap, pos| {
             let render = map.render.get_mut(&group_of(pos)).unwrap();
-            render.entity = Some(world.spawn_empty().id());
+            render.entities[0] = Some(world.spawn_empty().id());
             render.liquid = Some(LiquidFaces::none());
-            render.entity
+            render.entities[0]
         };
         let group = entities(&mut map, first);
         let kept = entities(&mut map, other);

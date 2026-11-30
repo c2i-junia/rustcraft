@@ -74,7 +74,7 @@ fn bench_join_meshing() {
         .resource::<ClientWorldMap>()
         .render
         .values()
-        .filter(|r| r.entity.is_some() || r.liquid.is_some())
+        .filter(|r| r.has_solid() || r.liquid.is_some())
         .count();
     println!(
         "join meshing: {chunks} chunks, {drawn} drawn, {meshes} meshes started ({:.2} a chunk)",
@@ -406,7 +406,7 @@ fn scene_stats(h: &mut super::harness::Harness) -> serde_json::Value {
         .values()
         .filter(|liquids| liquids.entity.is_some())
         .count();
-    let entities = renders.clone().filter(|r| r.entity.is_some()).count() + liquid_entities;
+    let entities = renders.clone().map(|r| r.solid_entities().count()).sum::<usize>() + liquid_entities;
     let triangles: usize = renders
         .map(|render| render.triangles.iter().sum::<usize>())
         .sum();

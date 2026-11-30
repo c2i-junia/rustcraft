@@ -1518,15 +1518,16 @@ fn the_view_through_a_portal_reaches_a_far_place() {
     // Only the portal cameras draw it
     let world = h.world_mut();
     let sand_group = crate::world::group_of(global_block_to_chunk_pos(&sand));
-    let entity = world.resource::<ClientWorldMap>().render[&sand_group]
-        .entity
-        .unwrap();
-    assert_eq!(
-        world.get::<bevy::camera::visibility::RenderLayers>(entity),
-        Some(&bevy::camera::visibility::RenderLayers::layer(
-            crate::portal::PORTAL_CHUNKS_LAYER
-        ))
-    );
+    let render = &world.resource::<ClientWorldMap>().render[&sand_group];
+    assert!(render.has_solid());
+    for entity in render.solid_entities() {
+        assert_eq!(
+            world.get::<bevy::camera::visibility::RenderLayers>(entity),
+            Some(&bevy::camera::visibility::RenderLayers::layer(
+                crate::portal::PORTAL_CHUNKS_LAYER
+            ))
+        );
+    }
     // Through the portal, the wall of the blue portal, seen from behind far beyond the portal
     // camera's fog, is the sky too
     let wall_back = portals

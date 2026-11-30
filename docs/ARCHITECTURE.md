@@ -1440,7 +1440,15 @@ the achievements. A player saved before they were has them all done.
    camera when it has a depth prepass (Medium and up), behind what the frame before drew in
    front of them (`OcclusionCulling`, `shaders.rs`; Bevy's two passes, the second testing what
    the first culled against this frame's depth, so that a turn drops nothing). A section has 16-bit indices
-   while its vertices fit. Only those within 12 chunks of the player
+   while its vertices fit. The solid faces of a group are split by the side they face into
+   buckets, an entity each (`meshing::BUCKETS`: the six sides, and one for the faces that face
+   none or sway; a side with fewer than `MIN_BUCKET_TRIANGLES` goes with these, as each entity
+   costs the CPU about 14 ns a frame): a bucket whose group lies wholly behind its faces as the
+   player's camera sees them (`turned_away`, by the group the camera is in) moves to
+   `TURNED_AWAY_LAYER`, which every camera but the player's draws and the sky light shadows
+   (`SolidView`, `portal_chunks_layers_system`, when the camera changes group or the reach
+   changes), so that the GPU no longer reads the faces it would cull one by one, a third of
+   those in view on the rim. Only those within 12 chunks of the player
    and within its own reach cast shadows in every view, and those within 12 of the twin of a
    portal it approaches and within the reach the player will have there, but not of the player
    (`Approach`, `portal/approach.rs`, which follows the approach as the

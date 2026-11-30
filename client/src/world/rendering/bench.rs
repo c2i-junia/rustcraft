@@ -666,9 +666,9 @@ impl Drawing {
                                 &mut meshes,
                             )
                         };
-                        let solid = (GlobalMaterial::Blocks, ShadowRole::Own, false);
+                        let solid = (GlobalMaterial::Blocks, ShadowRole::Own, None);
                         show(response.solid_mesh, solid);
-                        let liquid = (GlobalMaterial::Liquids, ShadowRole::None, false);
+                        let liquid = (GlobalMaterial::Liquids, ShadowRole::None, None);
                         show(response.liquid_mesh, liquid);
                     }
                 },

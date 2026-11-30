@@ -346,21 +346,41 @@ fn frame_end(
             };
             camera.is_some_and(|(_, f, _)| f.intersects_obb_identity(&aabb))
         };
+        // The bucket entities the player's camera sees from behind (`SolidView`), and those
+        // of them in the frustum
+        let (mut away, mut away_vis) = (0usize, 0usize);
         for (group, render) in &map.render {
             let origin = group_origin(*group).as_vec3();
-            if let Some(e) = render.entity {
+            if !render.has_solid() {
+                continue;
+            }
+            tri[0] += render.triangles[0];
+            vert[0] += render.vertices[0];
+            let mut seen = false;
+            let mut casts = false;
+            for (bucket, e) in render.entities.iter().enumerate() {
+                let Some(e) = *e else {
+                    continue;
+                };
                 ents[0] += 1;
-                tri[0] += render.triangles[0];
-                vert[0] += render.vertices[0];
+                let turned = render.view.layer(bucket) == Some(crate::portal::TURNED_AWAY_LAYER);
+                away += turned as usize;
                 if visible(e, origin, Vec3::splat(32.)) {
                     ents_vis[0] += 1;
-                    tri_vis[0] += render.triangles[0];
-                    vert_vis[0] += render.vertices[0];
+                    away_vis += turned as usize;
+                    seen = true;
                 }
                 if meshes.get(e).is_ok_and(|(_, not, _)| !not) {
                     casters += 1;
-                    caster_tris += render.triangles[0];
+                    casts = true;
                 }
+            }
+            if seen {
+                tri_vis[0] += render.triangles[0];
+                vert_vis[0] += render.vertices[0];
+            }
+            if casts {
+                caster_tris += render.triangles[0];
             }
         }
         for (liquids, render) in &map.liquids {
@@ -396,6 +416,7 @@ fn frame_end(
             "player_chunk": world_position_to_chunk_position(cam_pos).to_array(),
             "entities_solid_liquid": ents,
             "entities_in_frustum": ents_vis,
+            "entities_turned_away": [away, away_vis],
             "triangles": tri,
             "vertices": vert,
             "triangles_in_frustum": tri_vis,

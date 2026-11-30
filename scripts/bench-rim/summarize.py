@@ -30,6 +30,7 @@ COLUMNS = [
     ("vram_mib", "VRAM MiB (GPU max)", 0),
     ("terrain_entities", "terrain entities", 0),
     ("terrain_entities_in_frustum", "of which in frustum", 0),
+    ("terrain_entities_away_in_frustum", "of which seen from behind", 0),
     ("meshed_s", "last mesh shown (s)", 1),
     ("server_ms_per_tick", "server ms/tick", 1),
     ("server_tick_p95", "tick run p95", 1),
@@ -110,6 +111,8 @@ def run_row(path):
     if scene.get("entities_solid_liquid"):
         row["terrain_entities"] = sum(scene["entities_solid_liquid"])
         row["terrain_entities_in_frustum"] = sum(scene["entities_in_frustum"])
+        if scene.get("entities_turned_away"):
+            row["terrain_entities_away_in_frustum"] = scene["entities_turned_away"][1]
     # when the last mesh of the join was shown, from the join (1 s lines)
     seconds = [l for l in lines if "meshes_shown" in l and "t" in l]
     if seconds and row["join_started_s"] is not None:

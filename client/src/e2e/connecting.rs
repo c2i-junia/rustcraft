@@ -264,7 +264,7 @@ fn a_world_opens_once_the_chunks_around_the_player_are_loaded() {
         cube(center).any(|pos| {
             map.render
                 .get(&crate::world::group_of(pos))
-                .is_some_and(|r| r.entity.is_some())
+                .is_some_and(|r| r.has_solid())
         })
     });
 }

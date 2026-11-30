@@ -384,7 +384,7 @@ mod tests {
             );
         let entity = app.world_mut().spawn_empty().id();
         let mut render = ChunkRender::new();
-        render.entity = Some(entity);
+        render.entities[0] = Some(entity);
         render.chunks.insert(IVec3::ZERO);
         app.world_mut()
             .resource_mut::<ClientWorldMap>()
@@ -408,7 +408,7 @@ mod tests {
         app.update();
         assert!(app.world().get_entity(entity).is_err());
         let map = app.world().resource::<ClientWorldMap>();
-        assert_eq!(map.render[&IVec3::ZERO].entity, None);
+        assert!(!map.render[&IVec3::ZERO].has_solid());
         assert_eq!(requests(&mut app), 1);
     }
 

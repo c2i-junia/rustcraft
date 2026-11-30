@@ -2817,9 +2817,9 @@ fn own_view_dusk_is_unchanged_by_the_shadows_of_a_close_twin() {
     let wall_group = group_of(shared::world::world_position_to_chunk_position(
         wall.as_vec3(),
     ));
-    let wall_entity = world.resource::<ClientWorldMap>().render[&wall_group].entity;
+    let wall = &world.resource::<ClientWorldMap>().render[&wall_group];
     assert!(
-        wall_entity.is_some_and(|wall| for_twins.contains(&wall)),
+        wall.has_solid() && wall.solid_entities().all(|wall| for_twins.contains(&wall)),
         "the wall casts for the twin only"
     );
     for &entity in &for_twins {

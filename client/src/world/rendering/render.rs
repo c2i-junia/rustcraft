@@ -22,10 +22,11 @@ use shared::world::{
 use shared::UNLOAD_MARGIN;
 
 use crate::{
+    camera::CameraController,
     input::{data::GameAction, keyboard::is_action_just_pressed},
     portal::{
         approach::Approach, camera::CpuCulledForAFrame, shot::ShownPortals, PortalCamera,
-        PORTAL_CHUNKS_LAYER,
+        PORTAL_CHUNKS_LAYER, TURNED_AWAY_LAYER,
     },
     state::{GameState, KeyMap},
     ui::hud::UIMode,
@@ -41,7 +42,7 @@ use crate::world::{
 use super::lighting::{
     chunks_lighting, stops_the_sky, LightVolume, TerrainPrior, TerrainSurfaces, MAX_LIGHT,
 };
-use super::meshing::{liquid_mesh, BlockLooks, GroupMeshes, Lighting, LiquidFaces};
+use super::meshing::{liquid_mesh, turned_away, BlockLooks, GroupMeshes, Lighting, LiquidFaces};
 
 /// The meshes of groups of the same columns, made by one task: lit by one light of them all.
 #[derive(Debug)]
@@ -123,12 +124,13 @@ impl QueuedMeshes {
     }
 }
 
-/// Shows `new_meshes` for the group: its solid entity is kept and only its mesh replaced, so
-/// that the group never disappears for a frame, and it has one only while it has solid faces. A
-/// solid entity spawned now casts shadows as `shadow` says (`shadow_casters_system`), and is
-/// drawn by the portal cameras only if `portal_only` (`portal_chunks_layers_system`). Its liquid
-/// faces are kept, to be drawn with those of its group of liquids (`draw_stale_liquids`): returns
-/// whether that group has to be drawn again, as the group has or had some.
+/// Shows `new_meshes` for the group: the solid entity of each bucket is kept and only its mesh
+/// replaced, so that the group never disappears for a frame, and it has one only while the
+/// bucket has faces. A solid entity spawned now casts shadows as `shadow` says
+/// (`shadow_casters_system`), and every solid entity is on the layer `view` gives it
+/// (`portal_chunks_layers_system`). Its liquid faces are kept, to be drawn with those of its
+/// group of liquids (`draw_stale_liquids`): returns whether that group has to be drawn again, as
+/// the group has or had some.
 pub(super) fn update_chunk(
     chunk: &mut ChunkRender,
     origin: IVec3,
@@ -136,30 +138,29 @@ pub(super) fn update_chunk(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     new_meshes: GroupMeshes,
-    (shadow, portal_only): (ShadowRole, bool),
+    (shadow, view): (ShadowRole, SolidView),
 ) -> bool {
-    let solid = &new_meshes.solid_mesh;
     let liquid = &new_meshes.liquid;
     chunk.triangles = [
-        solid
-            .as_ref()
-            .and_then(Mesh::indices)
-            .map_or(0, |indices| indices.len() / 3),
+        new_meshes.solid_triangles(),
         liquid.as_ref().map_or(0, LiquidFaces::triangles),
     ];
     chunk.vertices = [
-        solid.as_ref().map_or(0, Mesh::count_vertices),
+        new_meshes.solid_vertices(),
         liquid.as_ref().map_or(0, LiquidFaces::vertices),
     ];
-    show_mesh(
-        &mut chunk.entity,
-        new_meshes.solid_mesh,
-        (world::GlobalMaterial::Blocks, shadow, portal_only),
-        origin,
-        material_resource,
-        commands,
-        meshes,
-    );
+    show_solid_view(chunk, view, commands);
+    for (bucket, mesh) in new_meshes.solid.into_iter().enumerate() {
+        show_mesh(
+            &mut chunk.entities[bucket],
+            mesh,
+            (world::GlobalMaterial::Blocks, shadow, view.layer(bucket)),
+            origin,
+            material_resource,
+            commands,
+            meshes,
+        );
+    }
     let liquids_change = chunk.liquid.is_some() || new_meshes.liquid.is_some();
     chunk.liquid = new_meshes.liquid;
     liquids_change
@@ -200,7 +201,7 @@ fn draw_stale_liquids(
             (
                 world::GlobalMaterial::Liquids,
                 ShadowRole::None,
-                portal_only,
+                portal_only.then_some(PORTAL_CHUNKS_LAYER),
             ),
             origin,
             material_resource,
@@ -214,12 +215,11 @@ fn draw_stale_liquids(
 }
 
 /// Shows `mesh` drawn with `material` on `entity`, spawning it or despawning it as needed. An
-/// entity spawned casts shadows as `shadow` says, and is on `PORTAL_CHUNKS_LAYER` if
-/// `portal_only`.
+/// entity spawned casts shadows as `shadow` says, and is on `layer`, if any, instead of layer 0.
 pub(super) fn show_mesh(
     entity: &mut Option<Entity>,
     mesh: Option<Mesh>,
-    (material, shadow, portal_only): (world::GlobalMaterial, ShadowRole, bool),
+    (material, shadow, layer): (world::GlobalMaterial, ShadowRole, Option<usize>),
     origin: IVec3,
     material_resource: &MaterialResource,
     commands: &mut Commands,
@@ -242,8 +242,8 @@ pub(super) fn show_mesh(
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(handle.clone()),
             ));
-            if portal_only {
-                new_entity.insert(RenderLayers::layer(PORTAL_CHUNKS_LAYER));
+            if let Some(layer) = layer {
+                new_entity.insert(RenderLayers::layer(layer));
             }
             match shadow {
                 ShadowRole::None => {
@@ -264,6 +264,83 @@ pub(super) fn show_mesh(
         }
         (None, None) => {}
     }
+}
+
+/// How the solid entities of a group are shown: whether the player's camera draws them, as the
+/// group is within the player's reach, else only the portal cameras do
+/// (`portal_chunks_layers_system`), and, by bit, which of its buckets the player's camera sees
+/// from behind (`meshing::turned_away`), which it does not draw either: on `TURNED_AWAY_LAYER`,
+/// they still cast their shadows and show in the portals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SolidView {
+    pub drawn: bool,
+    pub away: u8,
+}
+
+/// Drawn by the player's camera, every bucket on layer 0: as an entity spawned with no layer.
+impl Default for SolidView {
+    fn default() -> Self {
+        Self {
+            drawn: true,
+            away: 0,
+        }
+    }
+}
+
+impl SolidView {
+    /// How the group `group` is shown to a player of reach `reach` whose camera is in the group
+    /// `eye`.
+    fn of(group: IVec3, reach: &ChunkReach, eye: IVec3) -> Self {
+        let away = (0..world::meshing::BUCKETS)
+            .filter(|bucket| turned_away(*bucket, group, eye))
+            .fold(0, |away, bucket| away | 1 << bucket);
+        Self {
+            drawn: drawn_by_player(group, reach),
+            away,
+        }
+    }
+
+    /// The layer of the entity of the bucket `bucket`, `None` for layer 0.
+    pub fn layer(self, bucket: usize) -> Option<usize> {
+        if !self.drawn {
+            Some(PORTAL_CHUNKS_LAYER)
+        } else if self.away & 1 << bucket != 0 {
+            Some(TURNED_AWAY_LAYER)
+        } else {
+            None
+        }
+    }
+}
+
+/// Puts the solid entities of `chunk` on the layers `view` gives them, those that change only.
+/// Bevy 0.19 hands a mesh culled on the GPU only to the views it was visible to: one that
+/// changes layer is culled on the CPU for a frame, and so handed to those of its new layer.
+fn show_solid_view(chunk: &mut ChunkRender, view: SolidView, commands: &mut Commands) {
+    if chunk.view == view {
+        return;
+    }
+    for (bucket, entity) in chunk.entities.iter().enumerate() {
+        let Some(entity) = entity else {
+            continue;
+        };
+        let layer = view.layer(bucket);
+        if chunk.view.layer(bucket) == layer {
+            continue;
+        }
+        commands
+            .entity(*entity)
+            .try_insert((RenderLayers::layer(layer.unwrap_or(0)), CpuCulledForAFrame))
+            .try_remove::<NoCpuCulling>();
+    }
+    chunk.view = view;
+}
+
+/// The group of the player's camera, where it draws from: that of `player_chunk` when there is
+/// none.
+fn eye_group(camera: &Query<&Transform, With<CameraController>>, player_chunk: IVec3) -> IVec3 {
+    camera.single().map_or(group_of(player_chunk), |camera| {
+        group_of(world_position_to_chunk_position(camera.translation))
+    })
 }
 
 /// Where the blocks that the mesh of a block reads lie around it: below and on its sides, for
@@ -429,7 +506,7 @@ pub fn request_remesh_of_changed_blocks_system(
 /// air, with nothing to show, or buried in the ground.
 fn needs_mesh(world_map: &ClientWorldMap, group: IVec3) -> bool {
     world_map.render.get(&group).is_some_and(|render| {
-        render.entity.is_some()
+        render.has_solid()
             || render.liquid.is_some()
             || chunks_to_mesh(world_map, group).next().is_some()
     })
@@ -601,6 +678,7 @@ pub fn world_render_system(
     ),
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
     mut shaded_for: Local<Option<(IVec3, bool, Vec<IVec3>)>>,
+    camera: Query<&Transform, With<CameraController>>,
 ) {
     let approach = approach
         .map(|approach| approach.clone())
@@ -719,6 +797,7 @@ pub fn world_render_system(
     // The meshes shown in a frame go to the GPU before it is drawn
     let mut vertices_left = VERTICES_SHOWN_PER_FRAME;
     let player_reach = ChunkReach::new(player_chunk, distance, &Default::default());
+    let eye = eye_group(&camera, player_chunk);
     let ClientWorldMap {
         render,
         liquids,
@@ -751,10 +830,7 @@ pub fn world_render_system(
             let chunk = render.get_mut(group).expect("a group wanted");
             chunk.last_mesh_ts = task.mesh_request_ts;
             chunk.meshed = true;
-            let vertices = new_meshes
-                .solid_mesh
-                .as_ref()
-                .map_or(0, Mesh::count_vertices)
+            let vertices = new_meshes.solid_vertices()
                 + new_meshes.liquid.as_ref().map_or(0, LiquidFaces::vertices);
             vertices_left = vertices_left.saturating_sub(vertices);
             MESHES_SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -767,7 +843,7 @@ pub fn world_render_system(
                 new_meshes,
                 (
                     shadow_role(*group, player_chunk, &approach.twins, distance),
-                    !drawn_by_player(*group, &player_reach),
+                    SolidView::of(*group, &player_reach, eye),
                 ),
             );
             if liquids_change {
@@ -910,7 +986,7 @@ fn reshaded_groups(
     let mut changed: Vec<(i32, IVec3, Shading)> = world_map
         .render
         .iter()
-        .filter(|(_, render)| render.entity.is_some() || render.liquid.is_some())
+        .filter(|(_, render)| render.has_solid() || render.liquid.is_some())
         .filter_map(|(group, render)| {
             let distance = group_distance(*group, centres);
             let shading = Shading::of(distance, render.shading, night_vision);
@@ -1011,32 +1087,35 @@ pub fn shadow_casters_system(
         return;
     }
     for (group, render) in &world_map.render {
-        let Some(entity) = render.entity else {
-            continue;
-        };
         let role = shadow_role(*group, now.0, &now.1, now.2);
         if shadow_role(*group, before.0, &before.1, before.2) == role {
             continue;
         }
-        let mut entity = commands.entity(entity);
-        match role {
-            ShadowRole::None => {
-                entity
-                    .try_insert((NotShadowCaster, CpuCulledForAFrame))
-                    .try_remove::<(NoCpuCulling, CastsForTwinsOnly)>();
-            }
-            ShadowRole::Own => {
-                entity.try_insert(CpuCulledForAFrame).try_remove::<(
-                    NotShadowCaster,
-                    NoCpuCulling,
-                    CastsForTwinsOnly,
-                )>();
-            }
-            ShadowRole::ForTwinsOnly => {
-                entity
-                    .try_insert(CastsForTwinsOnly)
-                    .try_remove::<(NotShadowCaster, NoCpuCulling)>();
-            }
+        for entity in render.solid_entities() {
+            set_shadow_role(&mut commands.entity(entity), role);
+        }
+    }
+}
+
+/// Makes the solid entity `entity` cast shadows as `role` says (`shadow_casters_system`).
+fn set_shadow_role(entity: &mut EntityCommands, role: ShadowRole) {
+    match role {
+        ShadowRole::None => {
+            entity
+                .try_insert((NotShadowCaster, CpuCulledForAFrame))
+                .try_remove::<(NoCpuCulling, CastsForTwinsOnly)>();
+        }
+        ShadowRole::Own => {
+            entity.try_insert(CpuCulledForAFrame).try_remove::<(
+                NotShadowCaster,
+                NoCpuCulling,
+                CastsForTwinsOnly,
+            )>();
+        }
+        ShadowRole::ForTwinsOnly => {
+            entity
+                .try_insert(CastsForTwinsOnly)
+                .try_remove::<(NotShadowCaster, NoCpuCulling)>();
         }
     }
 }
@@ -1075,12 +1154,13 @@ pub fn keep_twin_shadows_to_portal_cameras(
 /// shown since is spawned on its layer (`update_chunk`). Tens of thousands of groups are held at
 /// a large render distance: they are gone through only when the reach changes.
 pub fn portal_chunks_layers_system(
-    world_map: Res<ClientWorldMap>,
+    mut world_map: ResMut<ClientWorldMap>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
+    camera: Query<&Transform, With<CameraController>>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     layers: Query<Option<&RenderLayers>>,
-    mut last: Local<Option<(IVec3, i32)>>,
+    mut last: Local<Option<(IVec3, i32, IVec3)>>,
     mut commands: Commands,
 ) {
     let Ok(player) = player.single() else {
@@ -1088,16 +1168,16 @@ pub fn portal_chunks_layers_system(
     };
     let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref()) as i32;
     let centre = world_position_to_chunk_position(player.translation);
-    if last.replace((centre, distance)) == Some((centre, distance)) {
+    let eye = eye_group(&camera, centre);
+    if last.replace((centre, distance, eye)) == Some((centre, distance, eye)) {
         return;
     }
     let reach = ChunkReach::new(centre, distance, &Default::default());
+    for (group, render) in &mut world_map.render {
+        show_solid_view(render, SolidView::of(*group, &reach, eye), &mut commands);
+    }
     let player_layer = RenderLayers::layer(0);
     let portal_layer = RenderLayers::layer(PORTAL_CHUNKS_LAYER);
-    let solids = world_map
-        .render
-        .iter()
-        .filter_map(|(group, render)| Some((drawn_by_player(*group, &reach), render.entity?)));
     let liquids = world_map.liquids.iter().filter_map(|(liquids, render)| {
         let first = *liquids * LIQUID_GROUP_WIDTH;
         Some((
@@ -1105,7 +1185,7 @@ pub fn portal_chunks_layers_system(
             render.entity?,
         ))
     });
-    for (drawn, entity) in solids.chain(liquids) {
+    for (drawn, entity) in liquids {
         let wanted = if drawn { &player_layer } else { &portal_layer };
         let Ok(layers) = layers.get(entity) else {
             continue;
@@ -1283,9 +1363,10 @@ pub(crate) fn respawn_every_group(
     world_map.stale_liquids.clear();
     for chunk in world_map.render.values_mut() {
         chunk.liquid = None;
-        if let Some(entity) = chunk.entity.take() {
+        for entity in chunk.solid_entities() {
             commands.entity(entity).despawn();
         }
+        chunk.entities = Default::default();
         for pos in &chunk.chunks {
             ev_writer.write(WorldRenderRequestUpdateEvent::ChunkToReload(*pos));
         }
@@ -1295,6 +1376,7 @@ pub(crate) fn respawn_every_group(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::meshing::{ANY_BUCKET, BUCKETS};
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::ecs::world::CommandQueue;
@@ -1390,7 +1472,7 @@ mod tests {
 
         // Its last block broken, a group clears the faces it shows
         let mut world = World::new();
-        map.render.get_mut(&group_of(empty)).unwrap().entity = Some(world.spawn_empty().id());
+        map.render.get_mut(&group_of(empty)).unwrap().entities[ANY_BUCKET] = Some(world.spawn_empty().id());
         assert!(needs_mesh(&map, group_of(empty)));
     }
 
@@ -1582,9 +1664,7 @@ mod tests {
             );
             block_on(tasks.into_iter().next().unwrap().thread)
                 .remove(0)
-                .solid_mesh
-                .unwrap()
-                .count_vertices()
+                .solid_vertices()
         };
         // The portal not shown yet, its wall is drawn whole, as with no portal at all
         let pierced = vertices(&world, world.portals());
@@ -1628,7 +1708,7 @@ mod tests {
             &looks,
         );
         assert_eq!(
-            meshes.solid_mesh.unwrap().count_vertices(),
+            meshes.solid_vertices(),
             in_place.solid_mesh.unwrap().count_vertices()
         );
     }
@@ -1662,18 +1742,22 @@ mod tests {
             vec![(group, chunks.to_vec(), Shading::Near)],
             (None, true, true),
         );
-        let mesh = block_on(tasks.into_iter().next().unwrap().thread)
-            .remove(0)
-            .solid_mesh
-            .unwrap();
+        let meshes = block_on(tasks.into_iter().next().unwrap().thread).remove(0);
 
         // A lone block shows its six faces, four vertices each
-        assert_eq!(mesh.count_vertices(), 2 * 6 * 4);
-        let bounds = bevy::camera::primitives::MeshAabb::compute_aabb(&mesh).unwrap();
+        assert_eq!(meshes.solid_vertices(), 2 * 6 * 4);
+        let (min, max) = meshes
+            .solid
+            .iter()
+            .flatten()
+            .map(|mesh| bevy::camera::primitives::MeshAabb::compute_aabb(mesh).unwrap())
+            .fold((Vec3::MAX, Vec3::MIN), |(min, max), aabb| {
+                (min.min(aabb.min().into()), max.max(aabb.max().into()))
+            });
         let last_column = (GROUP_WIDTH - 1) * CHUNK_SIZE;
-        assert_eq!(Vec3::from(bounds.min()), Vec3::ZERO);
+        assert_eq!(min, Vec3::ZERO);
         assert_eq!(
-            Vec3::from(bounds.max()),
+            max,
             Vec3::new(1., 0., 0.)
                 + IVec3::new(last_column, last_column + 1, last_column + 1).as_vec3()
         );
@@ -1686,9 +1770,23 @@ mod tests {
         ))
     }
 
+    /// The solid buckets of a group with faces in `ANY_BUCKET` only.
+    fn any_bucket(mesh: Option<Mesh>) -> [Option<Mesh>; BUCKETS] {
+        let mut solid: [Option<Mesh>; BUCKETS] = Default::default();
+        solid[ANY_BUCKET] = mesh;
+        solid
+    }
+
+    /// The solid entities of a group whose faces are in `ANY_BUCKET` only.
+    fn any_entity(entity: Entity) -> [Option<Entity>; BUCKETS] {
+        let mut entities = [None; BUCKETS];
+        entities[ANY_BUCKET] = Some(entity);
+        entities
+    }
+
     fn some_mesh() -> GroupMeshes {
         GroupMeshes {
-            solid_mesh: empty_mesh(),
+            solid: any_bucket(empty_mesh()),
             liquid: None,
         }
     }
@@ -1732,7 +1830,13 @@ mod tests {
             &mut commands,
             meshes,
             response,
-            (ShadowRole::Own, portal_only),
+            (
+                ShadowRole::Own,
+                SolidView {
+                    drawn: !portal_only,
+                    away: 0,
+                },
+            ),
         );
         queue.apply(world);
     }
@@ -1745,9 +1849,9 @@ mod tests {
         show_on(&mut world, &mut meshes, &mut near, some_mesh(), false);
         show_on(&mut world, &mut meshes, &mut far, some_mesh(), true);
         let layers = |entity: Option<Entity>| world.get::<RenderLayers>(entity.unwrap()).cloned();
-        assert_eq!(layers(near.entity), None);
+        assert_eq!(layers(near.entities[ANY_BUCKET]), None);
         assert_eq!(
-            layers(far.entity),
+            layers(far.entities[ANY_BUCKET]),
             Some(RenderLayers::layer(PORTAL_CHUNKS_LAYER))
         );
     }
@@ -1829,7 +1933,7 @@ mod tests {
                 map.render.insert(
                     group,
                     ChunkRender {
-                        entity: Some(world.spawn_empty().id()),
+                        entities: any_entity(world.spawn_empty().id()),
                         shading: Some(Shading::of(distance(group), None, false)),
                         ..ChunkRender::new()
                     },
@@ -1874,7 +1978,7 @@ mod tests {
         assert!(map
             .render
             .iter()
-            .filter(|(g, render)| render.entity.is_some() && distance(**g) >= FAR_FLAT_LIGHT)
+            .filter(|(g, render)| render.has_solid() && distance(**g) >= FAR_FLAT_LIGHT)
             .all(|(_, render)| render.shading == Some(Shading::Far)));
     }
 
@@ -1890,7 +1994,7 @@ mod tests {
             map.render.insert(
                 pos,
                 ChunkRender {
-                    entity: Some(entity),
+                    entities: any_entity(entity),
                     ..ChunkRender::new()
                 },
             );
@@ -1952,7 +2056,7 @@ mod tests {
         map.render.insert(
             group_of(twin),
             ChunkRender {
-                entity: Some(entity),
+                entities: any_entity(entity),
                 ..ChunkRender::new()
             },
         );
@@ -2088,7 +2192,10 @@ mod tests {
                     &mut commands,
                     &mut meshes,
                     some_mesh(),
-                    (shadow_role(group, IVec3::new(0, 4, 0), &[twin], 8), false),
+                    (
+                        shadow_role(group, IVec3::new(0, 4, 0), &[twin], 8),
+                        SolidView::default(),
+                    ),
                 );
                 map.render.insert(group, render);
             }
@@ -2194,6 +2301,69 @@ mod tests {
     }
 
     #[test]
+    fn the_buckets_the_camera_sees_from_behind_leave_its_view_as_it_crosses_the_groups() {
+        use crate::portal::TURNED_AWAY_LAYER;
+        let mut world = World::new();
+        let mut map = ClientWorldMap::default();
+        // A group east of the player, with faces turned east, west and every way
+        let group = IVec3::X;
+        let [east, west, any] = [0, 1, ANY_BUCKET].map(|_| world.spawn(NoCpuCulling).id());
+        let mut render = ChunkRender::new();
+        render.entities[0] = Some(east);
+        render.entities[1] = Some(west);
+        render.entities[ANY_BUCKET] = Some(any);
+        map.render.insert(group, render);
+        world.insert_resource(map);
+        world.insert_resource(RenderDistance { distance: 8 });
+        world.spawn((CurrentPlayerMarker {}, Transform::default()));
+        let camera = world
+            .spawn((CameraController::default(), Transform::from_xyz(5., 5., 5.)))
+            .id();
+        let mut system = IntoSystem::into_system(portal_chunks_layers_system);
+        system.initialize(&mut world);
+        let layer = |world: &World, entity| {
+            world
+                .get::<RenderLayers>(entity)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let away = RenderLayers::layer(TURNED_AWAY_LAYER);
+        let mut look_from = |world: &mut World, x: f32| {
+            world.get_mut::<Transform>(camera).unwrap().translation.x = x;
+            system.run((), world).unwrap();
+            world.flush();
+            [east, west, any].map(|entity| {
+                let culled_anew = world.get::<CpuCulledForAFrame>(entity).is_some()
+                    && world.get::<NoCpuCulling>(entity).is_none();
+                world
+                    .entity_mut(entity)
+                    .remove::<CpuCulledForAFrame>()
+                    .insert(NoCpuCulling);
+                (layer(world, entity) == away, culled_anew)
+            })
+        };
+        // From the west, the faces turned east are seen from behind
+        assert_eq!(
+            look_from(&mut world, 5.),
+            [(true, true), (false, false), (false, false)]
+        );
+        // From within, every face may be seen
+        assert_eq!(
+            look_from(&mut world, 40.),
+            [(false, true), (false, false), (false, false)]
+        );
+        // From the east, the faces turned west are seen from behind
+        assert_eq!(
+            look_from(&mut world, 70.),
+            [(false, false), (true, true), (false, false)]
+        );
+        assert_eq!(
+            look_from(&mut world, 71.),
+            [(false, false), (true, false), (false, false)]
+        );
+    }
+
+    #[test]
     fn the_groups_beyond_the_players_reach_are_drawn_by_the_portal_cameras_only() {
         use crate::portal::camera::CpuCulledForAFrame;
         use crate::portal::PORTAL_CHUNKS_LAYER;
@@ -2209,7 +2379,7 @@ mod tests {
             map.render.insert(
                 group,
                 ChunkRender {
-                    entity: Some(solid),
+                    entities: any_entity(solid),
                     ..ChunkRender::new()
                 },
             );
@@ -2446,7 +2616,7 @@ mod tests {
         let mut chunk = ChunkRender::new();
 
         show(&mut world, &mut meshes, &mut chunk, some_mesh());
-        let entity = chunk.entity.expect("the chunk has an entity");
+        let entity = chunk.entities[ANY_BUCKET].expect("the chunk has an entity");
         assert_eq!(
             world.get::<Transform>(entity).unwrap().translation,
             Vec3::new(16.0, -32.0, 48.0)
@@ -2455,7 +2625,7 @@ mod tests {
 
         show(&mut world, &mut meshes, &mut chunk, some_mesh());
 
-        assert_eq!(chunk.entity, Some(entity));
+        assert_eq!(chunk.entities[ANY_BUCKET], Some(entity));
         assert_ne!(world.get::<Mesh3d>(entity).unwrap().0, first_mesh);
         assert!(world
             .get::<MeshMaterial3d<world::ChunkMaterial>>(entity)
@@ -2469,17 +2639,17 @@ mod tests {
         let mut meshes = Assets::<Mesh>::default();
         let mut chunk = ChunkRender::new();
         show(&mut world, &mut meshes, &mut chunk, some_mesh());
-        let entity = chunk.entity.unwrap();
+        let entity = chunk.entities[ANY_BUCKET].unwrap();
 
         show(&mut world, &mut meshes, &mut chunk, GroupMeshes::default());
 
-        assert_eq!(chunk.entity, None);
+        assert!(!chunk.has_solid());
         assert!(world.get_entity(entity).is_err());
         show(&mut world, &mut meshes, &mut chunk, GroupMeshes::default());
-        assert_eq!(chunk.entity, None);
+        assert!(!chunk.has_solid());
 
         show(&mut world, &mut meshes, &mut chunk, some_mesh());
-        assert!(chunk.entity.is_some());
+        assert!(chunk.has_solid());
     }
 
     #[test]
@@ -2495,7 +2665,7 @@ mod tests {
         for group in [low, high, east] {
             let mut render = ChunkRender::new();
             let response = GroupMeshes {
-                solid_mesh: empty_mesh(),
+                solid: any_bucket(empty_mesh()),
                 liquid: Some(LiquidFaces::square()),
             };
             let mut queue = CommandQueue::default();
@@ -2507,11 +2677,11 @@ mod tests {
                 &mut commands,
                 &mut meshes,
                 response,
-                (ShadowRole::Own, false),
+                (ShadowRole::Own, SolidView::default()),
             );
             queue.apply(&mut world);
             assert!(changed);
-            solid = render.entity;
+            solid = render.entities[ANY_BUCKET];
             map.liquids
                 .entry(liquid_group_of(group))
                 .or_default()

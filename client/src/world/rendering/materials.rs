@@ -965,7 +965,7 @@ mod tests {
         let shown = world.spawn_empty().id();
         let mut map = world.resource_mut::<ClientWorldMap>();
         map.chunk_arrived(IVec3::ZERO);
-        map.render.values_mut().next().unwrap().entity = Some(shown);
+        map.render.values_mut().next().unwrap().entities[0] = Some(shown);
         stone
     }
 
@@ -1033,7 +1033,7 @@ mod tests {
         assert_eq!(atlas.layout, atlas_layout);
         // and every chunk is meshed again
         let map = world.resource::<ClientWorldMap>();
-        assert!(map.render.values().all(|render| render.entity.is_none()));
+        assert!(map.render.values().all(|render| !render.has_solid()));
         let remeshed: Vec<_> = world
             .resource_mut::<Messages<WorldRenderRequestUpdateEvent>>()
             .drain()
@@ -1096,7 +1096,7 @@ mod tests {
             .unwrap();
         assert_eq!(first_layer_texel(&world), GREY);
         let map = world.resource::<ClientWorldMap>();
-        assert!(map.render.values().all(|render| render.entity.is_some()));
+        assert!(map.render.values().all(|render| render.has_solid()));
         assert!(world
             .resource::<Messages<WorldRenderRequestUpdateEvent>>()
             .is_empty());
@@ -1143,7 +1143,7 @@ mod tests {
             (stick, stone_index)
         );
         let map = world.resource::<ClientWorldMap>();
-        assert!(map.render.values().all(|render| render.entity.is_none()));
+        assert!(map.render.values().all(|render| !render.has_solid()));
     }
 
     #[test]

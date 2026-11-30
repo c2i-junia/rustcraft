@@ -51,8 +51,12 @@ pub const PORTAL_CHUNKS_LAYER: usize = 3;
 /// The layer of the arm and the item the player sees in its hand in first person
 /// (`player::hand`): the player's camera's only, so that no portal shows them.
 pub const VIEW_MODEL_LAYER: usize = 4;
+/// The layer of the buckets of solid faces the player's camera sees from behind
+/// (`world::rendering::SolidView`): every camera but the player's draws them, and the sky light
+/// shadows them.
+pub const TURNED_AWAY_LAYER: usize = 5;
 /// The first of the layers of each portal (`stand_in_layer`, `view_layer`).
-const FIRST_PORTAL_LAYER: usize = 5;
+const FIRST_PORTAL_LAYER: usize = 6;
 /// How many levels of portals are seen through portals: through a portal, the portal seen
 /// again shows its view, and that view the portal once more, in its colour.
 pub const PORTAL_RECURSION: usize = 3;
@@ -91,15 +95,15 @@ pub(crate) enum OwnView {
 }
 
 /// The layers a camera of the portal drawn in `slot` sees, `slots` being those of every portal
-/// drawn: the world, the body, the chunks kept for the portals, every other portal in its
-/// colour, and its own portal as `own` says. None may read the image it draws, which wgpu
+/// drawn: the world, the body, the chunks kept for the portals, the faces the player sees from
+/// behind, every other portal in its colour, and its own portal as `own` says. None may read the image it draws, which wgpu
 /// forbids: its own portal seen at `level` shows the image of `level + 1`.
 pub(crate) fn camera_layers(
     slot: usize,
     own: OwnView,
     slots: impl IntoIterator<Item = usize>,
 ) -> RenderLayers {
-    let mut layers = vec![0, BODY_LAYER, PORTAL_CHUNKS_LAYER];
+    let mut layers = vec![0, BODY_LAYER, PORTAL_CHUNKS_LAYER, TURNED_AWAY_LAYER];
     layers.extend(
         slots
             .into_iter()
@@ -1237,7 +1241,7 @@ mod tests {
         let has = |layers: &RenderLayers, layer| layers.intersects(&RenderLayers::layer(layer));
         let slots = [0, 1, 2];
         let first = camera_layers(1, OwnView::Deeper(1), slots);
-        for layer in [0, BODY_LAYER, PORTAL_CHUNKS_LAYER, view_layer(1, 1)] {
+        for layer in [0, BODY_LAYER, PORTAL_CHUNKS_LAYER, TURNED_AWAY_LAYER, view_layer(1, 1)] {
             assert!(has(&first, layer), "{layer}");
         }
         assert!(has(&first, stand_in_layer(0)) && has(&first, stand_in_layer(2)));

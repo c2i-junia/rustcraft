@@ -140,7 +140,7 @@ mod tests {
         let shown = world.spawn_empty().id();
         let mut map = world.resource_mut::<ClientWorldMap>();
         map.chunk_arrived(IVec3::ZERO);
-        map.render.values_mut().next().unwrap().entity = Some(shown);
+        map.render.values_mut().next().unwrap().entities[0] = Some(shown);
         world
     }
 

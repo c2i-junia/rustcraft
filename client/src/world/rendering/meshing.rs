@@ -15,6 +15,8 @@ use shared::{
     CHUNK_SIZE,
 };
 
+use crate::world::GROUP_WIDTH;
+
 use super::lighting::{Light, LightVolume, MAX_LIGHT};
 use super::voxel::{BiomeTint, Face, FaceColor, FaceDirection, Sway, VoxelShape};
 
@@ -206,6 +208,78 @@ impl MeshCreator {
         self.lights.extend_from_slice(&other.lights);
     }
 
+    /// The faces added so far, in their buckets (`BUCKETS`), placed in a group `size` blocks
+    /// wide: a triangle goes to the bucket of the side it faces when its winding, which the GPU
+    /// culls it by, says it faces that side, it lies within the group, and it does not sway,
+    /// else to `ANY_BUCKET`, as do the sides with fewer than `min_triangles`.
+    fn into_buckets(self, size: f32, min_triangles: usize) -> [MeshCreator; BUCKETS] {
+        let mut buckets: [MeshCreator; BUCKETS] = default();
+        // Where each vertex went first: its bucket and its index there
+        let mut placed = vec![(u8::MAX, 0u32); self.vertices.len()];
+        for triangle in self.indices.chunks_exact(3) {
+            let corners = [0, 1, 2].map(|corner| Vec3::from(self.vertices[triangle[corner] as usize]));
+            let bucket = self.bucket_of(triangle, corners, size);
+            let creator = &mut buckets[bucket];
+            for &index in triangle {
+                let index = index as usize;
+                let new_index = match placed[index] {
+                    (b, new_index) if b as usize == bucket => new_index,
+                    (b, _) => {
+                        let new_index = creator.vertices.len() as u32;
+                        creator.vertices.push(self.vertices[index]);
+                        creator.normals.push(self.normals[index]);
+                        creator.uvs.push(self.uvs[index]);
+                        creator.tiles.push(self.tiles[index]);
+                        creator.lights.push(self.lights[index]);
+                        if b == u8::MAX {
+                            placed[index] = (bucket as u8, new_index);
+                        }
+                        new_index
+                    }
+                };
+                creator.indices.push(new_index);
+            }
+        }
+        let [sides @ .., any] = &mut buckets;
+        for side in sides {
+            if side.indices.len() / 3 < min_triangles {
+                any.append(std::mem::take(side), Vec3::ZERO);
+            }
+        }
+        buckets
+    }
+
+    /// The bucket of the triangle `triangle`, whose corners are `corners` (`into_buckets`).
+    fn bucket_of(&self, triangle: &[u32], corners: [Vec3; 3], size: f32) -> usize {
+        let sways = triangle
+            .iter()
+            .any(|index| (self.tiles[*index as usize][1] >> 4) & 0b11 != 0);
+        if sways {
+            return ANY_BUCKET;
+        }
+        // Counter-clockwise is the front, as Bevy draws it
+        let [a, b, c] = corners;
+        let facing = (b - a).cross(c - a);
+        let axis = facing.abs().max_position();
+        let along = facing[axis];
+        let off_axis = (0..3).filter(|other| *other != axis).any(|other| facing[other] != 0.);
+        if along == 0. || off_axis {
+            return ANY_BUCKET;
+        }
+        let positive = along > 0.;
+        let within = corners.iter().all(|corner| {
+            if positive {
+                corner[axis] >= 0.
+            } else {
+                corner[axis] <= size
+            }
+        });
+        if !within {
+            return ANY_BUCKET;
+        }
+        axis * 2 + usize::from(!positive)
+    }
+
     /// The mesh of the faces added so far, `None` when there is none. It has no tangents: the
     /// block materials have no normal map to use them. Its data goes to the GPU and leaves the
     /// main world, which never reads it: the meshes of a large render distance weigh hundreds of
@@ -244,6 +318,16 @@ impl MeshCreator {
 /// not). Read once; off, it costs nothing.
 static PERF_PAD: LazyLock<bool> =
     LazyLock::new(|| std::env::var_os("RUSTCRAFT_PERF_PAD").is_some());
+
+/// `RUSTCRAFT_PERF_BUCKET_MIN` sets the fewest triangles of a bucket of a side instead of
+/// `MIN_BUCKET_TRIANGLES`, a probe of the performance study: a huge one puts every face in
+/// `ANY_BUCKET`, one mesh a group as before the buckets. Read once.
+static PERF_BUCKET_MIN: LazyLock<usize> = LazyLock::new(|| {
+    std::env::var("RUSTCRAFT_PERF_BUCKET_MIN")
+        .ok()
+        .and_then(|min| min.parse().ok())
+        .unwrap_or(MIN_BUCKET_TRIANGLES)
+});
 
 const PERF_PAD_ATTRIBUTE: MeshVertexAttribute =
     MeshVertexAttribute::new("PerfPad", 0x5EED_0001, VertexFormat::Float32x4);
@@ -862,12 +946,56 @@ pub(super) fn observed_chunk_faces<O: FaceObserver>(
     ])
 }
 
-/// The meshes of a group of chunks: its solid faces, and its liquid faces, kept on the CPU to be
-/// drawn with those of the groups around them (`liquid_mesh`).
+/// The meshes of a group of chunks: its solid faces, by bucket (`BUCKETS`), and its liquid
+/// faces, kept on the CPU to be drawn with those of the groups around them (`liquid_mesh`).
 #[derive(Debug, Default)]
 pub(crate) struct GroupMeshes {
-    pub solid_mesh: Option<Mesh>,
+    pub solid: [Option<Mesh>; BUCKETS],
     pub liquid: Option<LiquidFaces>,
+}
+
+impl GroupMeshes {
+    /// The vertices of the solid meshes.
+    pub fn solid_vertices(&self) -> usize {
+        self.solid.iter().flatten().map(Mesh::count_vertices).sum()
+    }
+
+    /// The triangles of the solid meshes.
+    pub fn solid_triangles(&self) -> usize {
+        let triangles = |mesh: &Mesh| mesh.indices().map_or(0, |indices| indices.len() / 3);
+        self.solid.iter().flatten().map(triangles).sum()
+    }
+}
+
+/// The solid faces of a group are drawn in buckets, by the side they face: one mesh for each of
+/// the six sides, and one, `ANY_BUCKET`, for the faces that face no side or sway. A bucket
+/// whose group lies wholly behind its faces as the camera sees them has no face turned towards
+/// the camera, and is left out of the camera's view (`turned_away`): about half the faces in
+/// view are seen from behind, which the GPU would otherwise read and cull one by one.
+pub(crate) const BUCKETS: usize = 7;
+
+/// The bucket of the faces that face no side, or that sway: never left out.
+pub(crate) const ANY_BUCKET: usize = 6;
+
+/// The fewest triangles a bucket of a side has: those of a side with fewer go to `ANY_BUCKET`,
+/// as each mesh drawn costs the CPU more than so few triangles cost the GPU.
+const MIN_BUCKET_TRIANGLES: usize = 64;
+
+/// The side the faces of the bucket `bucket` face, for the six of the sides: +x, -x, +y, -y,
+/// +z then -z.
+pub(crate) fn bucket_side(bucket: usize) -> Option<(usize, bool)> {
+    (bucket < ANY_BUCKET).then_some((bucket / 2, bucket % 2 == 0))
+}
+
+/// Whether the faces of the bucket `bucket` of the group `group` all turn their backs to an
+/// eye in the group `eye`: the group lies wholly behind the planes of its faces, on the side
+/// they face from. Its faces lie within the group (`MeshCreator::into_buckets`).
+pub(crate) fn turned_away(bucket: usize, group: IVec3, eye: IVec3) -> bool {
+    match bucket_side(bucket) {
+        Some((axis, true)) => group[axis] > eye[axis],
+        Some((axis, false)) => group[axis] < eye[axis],
+        None => false,
+    }
 }
 
 /// The liquid faces of a group of chunks, placed from its origin. A liquid is blended, drawn
@@ -922,6 +1050,23 @@ pub(crate) fn group_mesh(
     chunks: impl IntoIterator<Item = (IVec3, ChunkFaces)>,
     origin: IVec3,
 ) -> GroupMeshes {
+    let (solid, liquid) = group_faces(chunks, origin);
+    GroupMeshes {
+        solid: solid
+            .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN)
+            .map(MeshCreator::build),
+        liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
+    }
+}
+
+/// How many blocks wide a group is.
+const GROUP_SIZE: f32 = (GROUP_WIDTH * CHUNK_SIZE) as f32;
+
+/// The solid and the liquid faces of `chunks`, placed from the block `origin` (`group_mesh`).
+fn group_faces(
+    chunks: impl IntoIterator<Item = (IVec3, ChunkFaces)>,
+    origin: IVec3,
+) -> (MeshCreator, MeshCreator) {
     let mut solid = MeshCreator::default();
     let mut liquid = MeshCreator::default();
     for (chunk_pos, ChunkFaces(chunk_solid, chunk_liquid)) in chunks {
@@ -929,10 +1074,7 @@ pub(crate) fn group_mesh(
         solid.append(chunk_solid, offset);
         liquid.append(chunk_liquid, offset);
     }
-    GroupMeshes {
-        solid_mesh: solid.build(),
-        liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
-    }
+    (solid, liquid)
 }
 
 /// `generate_chunk_mesh`, lit by `lighting`, with the faces merged or not.
@@ -1436,6 +1578,138 @@ mod tests {
         generate_chunk_mesh(&world, &chunk, &IVec3::ZERO, &BlockLooks::new(tiles))
             .solid_mesh
             .map_or(0, |mesh| mesh.count_vertices())
+    }
+
+    /// The faces of a group at `group` holding every block in many places, each turned every
+    /// way, over a floor of stone with a pit of lava, lit as under the open sky.
+    fn faces_of_every_block(group: IVec3) -> MeshCreator {
+        let mut world = ChunkMap::default();
+        let first = group * GROUP_WIDTH;
+        for x in 0..GROUP_WIDTH {
+            for y in 0..GROUP_WIDTH {
+                for z in 0..GROUP_WIDTH {
+                    world.insert_chunk(first + IVec3::new(x, y, z), Chunk::new());
+                }
+            }
+        }
+        let origin = group_origin_of(group);
+        let size = GROUP_WIDTH * CHUNK_SIZE;
+        for x in 0..size {
+            for z in 0..size {
+                let id = if (10..14).contains(&x) && (10..14).contains(&z) {
+                    BlockId::Lava
+                } else {
+                    BlockId::Stone
+                };
+                world.set_block(origin + IVec3::new(x, 0, z), BlockData::new(id, BlockDirection::Front));
+            }
+        }
+        let directions = [
+            BlockDirection::Front,
+            BlockDirection::Right,
+            BlockDirection::Back,
+            BlockDirection::Left,
+        ];
+        // Every block, each in four places turned four ways, some on the edges of the group
+        let mut seed = 7u32;
+        let mut next = |below: i32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as i32 % below
+        };
+        for id in BlockId::ENGINE {
+            for direction in directions {
+                let at = IVec3::new(next(size), 1 + next(size - 1), next(size));
+                world.set_block(origin + at, BlockData::new(id, direction));
+            }
+        }
+        let tiles: HashMap<String, u32> = BlockId::ENGINE
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .zip(0..)
+            .collect();
+        let looks = BlockLooks::new(&tiles);
+        let lighting = Lighting {
+            volume: &LightVolume::open_sky(),
+            smooth: true,
+            merge_dark: false,
+        };
+        let chunks: Vec<_> = world
+            .chunk_positions()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter_map(|pos| Some((pos, chunk_faces_at(&world, pos, &looks, lighting)?)))
+            .collect();
+        group_faces(chunks, origin).0
+    }
+
+    fn group_origin_of(group: IVec3) -> IVec3 {
+        group * GROUP_WIDTH * CHUNK_SIZE
+    }
+
+    #[test]
+    fn the_buckets_hold_every_face_once_and_each_side_only_faces_of_its_side() {
+        let faces = faces_of_every_block(IVec3::ZERO);
+        let triangles = faces.indices.len() / 3;
+        let buckets = faces.clone().into_buckets(GROUP_SIZE, 0);
+        let in_buckets: usize = buckets.iter().map(|b| b.indices.len() / 3).sum();
+        assert_eq!(in_buckets, triangles);
+        for (bucket, creator) in buckets.iter().enumerate() {
+            let Some((axis, positive)) = bucket_side(bucket) else {
+                // Plants, sloping lava and swaying leaves are there
+                assert!(!creator.indices.is_empty(), "nothing faces no side");
+                continue;
+            };
+            assert!(creator.indices.len() > 6, "{bucket}");
+            for triangle in creator.indices.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(creator.vertices[triangle[k] as usize]));
+                let facing = (b - a).cross(c - a).normalize();
+                let mut side = Vec3::ZERO;
+                side[axis] = if positive { 1. } else { -1. };
+                assert_eq!(facing, side, "{bucket}");
+                // As the normals say, give or take what shades a few shapes
+                let normal = creator.normals[triangle[0] as usize];
+                let normal = Vec3::new(normal[0] as f32, normal[1] as f32, normal[2] as f32);
+                assert!(normal.normalize().dot(side) > 0.99, "{bucket}: {normal}");
+            }
+        }
+        // Few triangles of a side go with those that face none
+        let folded = faces.into_buckets(GROUP_SIZE, usize::MAX);
+        assert_eq!(folded[ANY_BUCKET].indices.len() / 3, triangles);
+    }
+
+    /// The brute force check: from eyes all around and within a group, no triangle turned
+    /// towards the eye, which the GPU would draw, is in a bucket left out.
+    #[test]
+    fn no_face_turned_towards_the_eye_is_in_a_bucket_left_out() {
+        let group = IVec3::new(1, -1, 2);
+        let origin = group_origin_of(group).as_vec3();
+        let buckets = faces_of_every_block(group).into_buckets(GROUP_SIZE, 0);
+        let mut left_out = 0;
+        let steps = [-40., -0.5, 0., 0.5, 1., 15.5, 31., 31.5, 32., 32.5, 70.];
+        for x in steps {
+            for y in steps {
+                for z in steps {
+                    let eye = origin + Vec3::new(x, y, z);
+                    let eye_group = IVec3::from_array(
+                        [eye.x, eye.y, eye.z].map(|c| (c / GROUP_SIZE).floor() as i32),
+                    );
+                    for (bucket, creator) in buckets.iter().enumerate() {
+                        if !turned_away(bucket, group, eye_group) {
+                            continue;
+                        }
+                        for triangle in creator.indices.chunks_exact(3) {
+                            let [a, b, c] = [0, 1, 2].map(|k| {
+                                origin + Vec3::from(creator.vertices[triangle[k] as usize])
+                            });
+                            let facing = (b - a).cross(c - a);
+                            assert!(facing.dot(eye - a) <= 0., "{bucket} from {eye}");
+                            left_out += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(left_out > 10_000, "{left_out}");
     }
 
     #[test]
