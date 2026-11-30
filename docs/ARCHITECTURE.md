@@ -1451,7 +1451,7 @@ the achievements. A player saved before they were has them all done.
    while its vertices fit. The solid faces of a group are split by the side they face into
    buckets, an entity each (`meshing::BUCKETS`: the six sides, and one for the faces that face
    none or sway; a side with fewer than `MIN_BUCKET_TRIANGLES` goes with these, as each entity
-   costs the CPU about 14 ns a frame): a bucket whose group lies wholly behind its faces as the
+   costs the CPU about 14 ns a frame; 1024 since lot T7): a bucket whose group lies wholly behind its faces as the
    player's camera sees them (`turned_away`, by the group the camera is in) moves to
    `TURNED_AWAY_LAYER`, which every camera but the player's draws and the sky light shadows
    (`SolidView`, `portal_chunks_layers_system`, when the camera changes group or the reach
