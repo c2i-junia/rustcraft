@@ -55,6 +55,11 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> The texture of the vine (blocks/Vine.png).
 -> The texture of the cocoa pod (blocks/Cocoa.png), the pack's block/cocoa_stage2.png, whose
    faces are cut following its model, and the icon of the cocoa beans (items/CocoaBeans.png).
+-> The rails (blocks/Rail.png, RailCorner.png, PoweredRail.png, PoweredRailOn.png and its
+   animation), the pack's block/rail, rail_corner, powered_rail and powered_rail_on, and the
+   icons of the minecarts (items/Minecart.png, ChestMinecart.png, FurnaceMinecart.png), its
+   item/minecart, chest_minecart and furnace_minecart. The models of the minecarts are our own,
+   built by scripts/generate_minecarts.py.
 -> The palette, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA
    4.0), the edition whose license is verified: the wool, stained glass, terracotta, concrete and
    concrete powder of each colour (blocks/<Colour>Wool.png, ...StainedGlass, ...Terracotta,

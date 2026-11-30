@@ -14,8 +14,8 @@ pub mod status;
 /// a mob that leaves the view of a client is taken back by `MobOutOfView`, not `MobRemoved`. 69:
 /// the mobs come in batches, their states in `MobStates` and their motions in `MobMotions` on an
 /// unreliable channel of their own. 70: the blocks and items of the signal join those of the
-/// engine.
-pub const PROTOCOL_ID: u64 = 70;
+/// engine. 71: the rails and the minecarts.
+pub const PROTOCOL_ID: u64 = 71;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

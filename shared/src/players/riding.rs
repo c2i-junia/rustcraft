@@ -7,7 +7,9 @@
 //! The horse walks at its own speed, gallops faster while the sprint key is held for as long
 //! as its breath lasts, and jumps as high as the jump key was held long (`CHARGE_MS`). The boat
 //! is fast on the water and crawls on land; the second seat of a boat is a passenger's, whom
-//! the server carries.
+//! the server carries. A minecart rolls on its rails (`crate::world::rails`), which the server
+//! moves it along: its rider is carried as a passenger, and only pushes it the way it looks
+//! with the forward key (`Riding::pushing`).
 
 use bevy::math::{bounding::Aabb3d, Vec3};
 use serde::{Deserialize, Serialize};
@@ -74,6 +76,9 @@ pub struct Riding {
     pub winded: bool,
     /// How long the jump key has been held on the ground, in ms, up to `CHARGE_MS`.
     pub charge_ms: u32,
+    /// Whether the rider of a minecart holds the forward key: the server pushes the minecart
+    /// the way it looks.
+    pub pushing: bool,
 }
 
 impl Riding {
@@ -97,23 +102,41 @@ impl Riding {
             breath_ms: endurance_ms,
             winded: false,
             charge_ms: 0,
+            pushing: false,
         }
     }
 
     /// The ride of the boat `mob`, on `seat`, facing `heading`.
     pub fn boat(mob: MobId, seat: u8, heading: f32) -> Self {
+        Self::vehicle(mob, MobKind::Boat, seat, heading)
+    }
+
+    /// The ride of the vehicle `mob` of `kind`, a boat or a minecart, on `seat`, facing
+    /// `heading`.
+    pub fn vehicle(mob: MobId, kind: MobKind, seat: u8, heading: f32) -> Self {
         Self {
             mob,
-            kind: MobKind::Boat,
+            kind,
             seat,
             heading,
-            speed: BOAT_WATER_SPEED,
+            speed: if kind == MobKind::Boat {
+                BOAT_WATER_SPEED
+            } else {
+                0.0
+            },
             jump: 0.0,
             endurance_ms: 0,
             breath_ms: 0,
             winded: false,
             charge_ms: 0,
+            pushing: false,
         }
+    }
+
+    /// Whether the server carries the rider, rather than the rider moving its mount: the
+    /// passenger of a boat, and the rider of a minecart.
+    pub fn is_carried(&self) -> bool {
+        self.seat != 0 || self.kind.is_cart()
     }
 
     /// The part of its gallop the horse has left, from 0 to 1.
@@ -150,6 +173,7 @@ pub fn seat_offset(kind: MobKind, seat: u8, heading: f32) -> Vec3 {
         MobKind::Donkey => 1.06,
         MobKind::Mule => 1.19,
         MobKind::Boat => 0.25,
+        MobKind::Minecart => 0.3,
         _ => kind.size().y,
     };
     let up = hips - kind.size().y / 2.0 - 0.75 + PLAYER_HEIGHT / 2.0;
@@ -224,6 +248,11 @@ pub fn simulate_riding(
     let Some(mut riding) = player.riding else {
         return MovementOutcome::default();
     };
+    if riding.kind.is_cart() {
+        riding.pushing = action.is_pressed(NetworkAction::MoveForward);
+        player.riding = Some(riding);
+        return MovementOutcome::default();
+    }
     if riding.seat != 0 {
         return MovementOutcome::default();
     }

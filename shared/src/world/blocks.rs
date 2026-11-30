@@ -518,6 +518,12 @@ engine_blocks! {
     GrapplingRamHead,
     /// Throws out what it holds, an item at each signal.
     Ejector,
+    // The rails: see `rails`
+    /// A rail, straight, sloping or curved by its `level` (`rails::RailShape`), which the
+    /// minecarts follow.
+    Rail,
+    /// A rail that speeds a minecart up while it receives the signal, and brakes it without.
+    PoweredRail,
 }
 
 impl BlockId {
@@ -1086,7 +1092,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 417] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 419] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 3] = [BlockId::Bedrock, BlockId::Water, BlockId::Lava];

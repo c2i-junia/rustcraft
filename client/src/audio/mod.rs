@@ -94,8 +94,8 @@ fn hurt_sounds(mut hurts: MessageReader<LocalPlayerHurt>, mut sounds: MessageWri
 /// sweep swishes over it.
 fn mob_hurt_sounds(mut hurts: MessageReader<MobHurt>, mut sounds: MessageWriter<PlaySound>) {
     for MobHurt { kind, at, struck } in hurts.read() {
-        // A boat has no voice: its planks knock
-        let hurt = if *kind == shared::world::MobKind::Boat {
+        // A boat or a minecart has no voice: it knocks
+        let hurt = if kind.is_vehicle() {
             Sound::BoatHit
         } else {
             Sound::Creature(*kind, CreatureCall::Hurt)

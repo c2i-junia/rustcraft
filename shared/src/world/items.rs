@@ -635,7 +635,10 @@ Gauge,
 SignalLamp,
 Ram,
 GrapplingRam,
-Ejector,}
+Ejector,
+// The rails: see `rails`
+Rail,
+PoweredRail,}
 
 impl ItemId {
     /// The number of the item, where the table of the content holds its properties.

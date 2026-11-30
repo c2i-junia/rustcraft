@@ -11,8 +11,8 @@ use shared::{
 
 use crate::world::data::ServerWorldMap;
 
-/// The seat of `mob` a player named `name` may take, if any: a boat's first free one; the only
-/// one of a steed grown up, saddled and tamed by that player.
+/// The seat of `mob` a player named `name` may take, if any: a boat's first free one, a
+/// minecart's if free; the only one of a steed grown up, saddled and tamed by that player.
 pub fn free_seat(mob: &ServerMob, name: &str) -> Option<u8> {
     match mob.kind {
         kind if kind.is_steed() => (!mob.is_young()
@@ -20,8 +20,8 @@ pub fn free_seat(mob: &ServerMob, name: &str) -> Option<u8> {
             && mob.owner.as_deref() == Some(name)
             && mob.riders[0].is_none())
         .then_some(0),
-        MobKind::Boat => {
-            (0..seats(MobKind::Boat)).find(|&seat| mob.riders[seat as usize].is_none())
+        MobKind::Boat | MobKind::Minecart => {
+            (0..seats(mob.kind)).find(|&seat| mob.riders[seat as usize].is_none())
         }
         _ => None,
     }
@@ -51,7 +51,7 @@ pub fn mount(
                 .get_or_insert_with(|| HorseTraits::of_kind(kind, rng));
             Riding::steed(id, kind, &traits, heading)
         }
-        _ => Riding::boat(id, seat, heading),
+        kind => Riding::vehicle(id, kind, seat, heading),
     };
     mob.riders[seat as usize] = Some(player.id);
     player.riding = Some(riding);
@@ -108,7 +108,7 @@ pub fn riding_system(mut world_map: ResMut<ServerWorldMap>) {
             continue;
         };
         mob.riders[seat] = Some(player_id);
-        if seat == 0 {
+        if !riding.is_carried() {
             let before = (mob.position, mob.rotation, mob.action);
             mob.position = player.position - riding.seat_offset();
             mob.rotation = Quat::from_rotation_y(riding.heading);
@@ -120,7 +120,7 @@ pub fn riding_system(mut world_map: ResMut<ServerWorldMap>) {
                 changed_mobs.insert(riding.mob);
             }
         } else {
-            // The passenger is carried, facing where the boat goes
+            // The passenger is carried, facing where the boat or the minecart goes
             riding.heading = heading_of(mob);
             player.riding = Some(riding);
             player.position = mob.position + riding.seat_offset();

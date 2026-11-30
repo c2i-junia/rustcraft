@@ -30,6 +30,7 @@ pub mod palette;
 pub mod portal;
 pub mod raycast;
 pub mod reach;
+pub mod rails;
 pub mod signal;
 pub mod sky_wells;
 pub mod structure_loot;

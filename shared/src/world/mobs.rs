@@ -71,13 +71,19 @@ pub enum MobKind {
     /// A splash potion in flight (`ServerMob::potion`): a projectile, which bursts where it
     /// lands (`crate::world::alchemy`).
     ThrownPotion,
+    /// The minecarts (`crate::world::rails`), vehicles that roll on the rails: one a player
+    /// rides, one that carries a chest (`ServerMob::pack`), and one that pushes itself while
+    /// it burns a fuel (`ServerMob::cart`).
+    Minecart,
+    ChestMinecart,
+    FurnaceMinecart,
     /// A kind a pack's content files define (`Content::mob_names`), by its place among the
-    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 33 and its number.
+    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 36 and its number.
     Pack(u16),
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 33] = [
+    pub const ALL: [MobKind; 36] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -111,6 +117,9 @@ impl MobKind {
         MobKind::Donkey,
         MobKind::Mule,
         MobKind::ThrownPotion,
+        MobKind::Minecart,
+        MobKind::ChestMinecart,
+        MobKind::FurnaceMinecart,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -152,6 +161,9 @@ impl MobKind {
             MobKind::Donkey => 30,
             MobKind::Mule => 31,
             MobKind::ThrownPotion => 32,
+            MobKind::Minecart => 33,
+            MobKind::ChestMinecart => 34,
+            MobKind::FurnaceMinecart => 35,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -243,16 +255,24 @@ impl MobKind {
         )
     }
 
-    /// Whether mobs of this kind are vehicles, which players ride and break into an item: the
-    /// boat. They neither live nor are born.
+    /// Whether mobs of this kind are vehicles, which break into an item: the boat and the
+    /// minecarts. They neither live nor are born.
     pub fn is_vehicle(self) -> bool {
-        self == MobKind::Boat
+        self == MobKind::Boat || self.is_cart()
+    }
+
+    /// Whether mobs of this kind are minecarts, which roll on the rails (`crate::world::rails`).
+    pub fn is_cart(self) -> bool {
+        matches!(
+            self,
+            MobKind::Minecart | MobKind::ChestMinecart | MobKind::FurnaceMinecart
+        )
     }
 
     /// Whether players ride mobs of this kind (`crate::players::riding`): the horse, saddled and
-    /// tamed, and the boat.
+    /// tamed, the boat and the minecart.
     pub fn is_mount(self) -> bool {
-        self.is_steed() || self == MobKind::Boat
+        self.is_steed() || matches!(self, MobKind::Boat | MobKind::Minecart)
     }
 
     /// Whether mobs of this kind are steeds, ridden saddled once tamed (`crate::players::riding`):
@@ -370,6 +390,9 @@ impl MobKind {
             MobKind::Donkey => "Donkey",
             MobKind::Mule => "Mule",
             MobKind::ThrownPotion => "Splash Potion",
+            MobKind::Minecart => "Minecart",
+            MobKind::ChestMinecart => "Minecart with Chest",
+            MobKind::FurnaceMinecart => "Minecart with Furnace",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -736,6 +759,25 @@ pub struct ServerMob {
     /// What the mod of its pack last told a mob of a pack kind to do; `Stand` for the others.
     #[serde(default)]
     pub intent: MobIntent,
+    /// What a furnace minecart burns (`crate::world::rails`); none for the other mobs.
+    #[serde(default)]
+    pub cart: Option<CartEngine>,
+}
+
+/// The engine of a furnace minecart: how long it still pushes itself, and which way.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct CartEngine {
+    /// Ticks of fuel left.
+    pub fuel: u32,
+    /// The horizontal way it pushes itself.
+    pub way: Vec3,
+}
+
+impl CartEngine {
+    /// Whether it burns a fuel: the clients show its smoke.
+    pub fn is_lit(&self) -> bool {
+        self.fuel > 0
+    }
 }
 
 impl ServerMob {
@@ -783,6 +825,7 @@ impl ServerMob {
             prey: None,
             potion: None,
             intent: MobIntent::Stand,
+            cart: None,
         }
     }
 

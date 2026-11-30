@@ -63,10 +63,10 @@ pub fn handle_block_interactions(
     };
     let world_map = world_map.into_inner();
 
-    // A right click, sneaking, on a donkey or a mule of the player opens the chest on its back
+    // A right click, sneaking, on a donkey or a mule of the player opens the chest on its back;
+    // on a minecart with a chest, it opens its chest
     let sneaking = is_action_pressed(GameAction::FlyDown, &keyboard_input, &key_map);
-    if sneaking
-        && mouse_input.just_pressed(MouseButton::Right)
+    if mouse_input.just_pressed(MouseButton::Right)
         && !pressed_in_ui.contains(&MouseButton::Right)
     {
         let eye = match *view_mode {
@@ -82,7 +82,7 @@ pub fn handle_block_interactions(
             None,
         )
         .map(|target| target.bbox);
-        let pack = aimed_pack(ray, block, &player.name, mobs.iter());
+        let pack = aimed_pack(ray, block, &player.name, sneaking, mobs.iter());
         if let Some(id) = pack {
             frame_inputs
                 .0
@@ -219,6 +219,7 @@ fn aimed_pack<'a>(
     ray: Ray3d,
     block: Option<Aabb3d>,
     name: &str,
+    sneaking: bool,
     mobs: impl Iterator<Item = (&'a Mob, &'a Transform)>,
 ) -> Option<shared::world::MobId> {
     let direction = ray.direction.as_vec3();
@@ -237,7 +238,10 @@ fn aimed_pack<'a>(
     .filter(|&(_, hit)| hit <= PACK_REACH && hit < block)
     .min_by(|a, b| a.1.total_cmp(&b.1))
     .map(|(mob, _)| mob)
-    .filter(|mob| mob.chested && mob.owner.as_deref() == Some(name))
+    .filter(|mob| {
+        mob.kind == shared::world::MobKind::ChestMinecart
+            || (sneaking && mob.chested && mob.owner.as_deref() == Some(name))
+    })
     .map(|mob| mob.id)
 }
 

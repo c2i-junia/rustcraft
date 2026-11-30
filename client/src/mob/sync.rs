@@ -559,7 +559,7 @@ pub fn place_ridden_mount(
     let Ok(player) = local.single() else {
         return;
     };
-    let Some(riding) = player.riding.filter(|riding| riding.seat == 0) else {
+    let Some(riding) = player.riding.filter(|riding| !riding.is_carried()) else {
         return;
     };
     let Some(mut transform) = entities.get(riding.mob).and_then(|e| mobs.get_mut(e).ok()) else {

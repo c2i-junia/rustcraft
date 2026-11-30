@@ -87,6 +87,9 @@ fn flee_speed(kind: MobKind) -> f32 {
         MobKind::Ember
         | MobKind::Arrow
         | MobKind::Boat
+        | MobKind::Minecart
+        | MobKind::ChestMinecart
+        | MobKind::FurnaceMinecart
         | MobKind::Bobber
         | MobKind::ThrownPotion => 0.0,
         // Never struck
@@ -201,6 +204,10 @@ fn step_mobs(
             return;
         }
         mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
+        // A minecart rolls on its rails (`minecart::minecart_system`)
+        if mob.kind.is_cart() {
+            return;
+        }
         mob.guard_down = mob.guard_down.saturating_sub(1);
         // Its rider moves it (`riding::riding_system`)
         if super::riding::is_driven(mob) {
@@ -894,8 +901,13 @@ fn push_mobs(
 ) {
     let mut grid: HashMap<IVec2, Vec<(Option<MobId>, Pusher)>> = HashMap::new();
     for (id, mob) in awake.iter(mobs) {
-        // A projectile goes through what it does not hit; a rider moves its mount
-        if mob.kind.is_projectile() || mob.kind.is_boss() || super::riding::is_driven(mob) {
+        // A projectile goes through what it does not hit; a rider moves its mount; a minecart
+        // is pushed along its rails (`minecart`)
+        if mob.kind.is_projectile()
+            || mob.kind.is_boss()
+            || mob.kind.is_cart()
+            || super::riding::is_driven(mob)
+        {
             continue;
         }
         if mob.position.is_finite() && is_terrain_loaded(mob.position, chunks) {

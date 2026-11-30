@@ -133,6 +133,10 @@ pub fn interact(
         && mob.pack.is_none()
         && !mob.is_young()
         && mine;
+    // A furnace minecart takes a fuel, and pushes itself away from the player
+    let fuels = right
+        && mob.kind == MobKind::FurnaceMinecart
+        && held.is_some_and(|item| shared::world::fuel_ticks(item).is_some());
     let sits = right
         && mob.kind.sits()
         && mine
@@ -156,7 +160,7 @@ pub fn interact(
         && !player.is_sneaking
         && !held.is_some_and(|i| i.spawned_mob().is_some())
         && super::riding::free_seat(mob, &player.name).is_some();
-    let tends = leashes || unleashes || armours || chests || sits;
+    let tends = leashes || unleashes || armours || chests || sits || fuels;
     if !left && !shears && !feeds && !trades && !saddles && !mounts && !milks && !tends {
         return None;
     }
@@ -239,6 +243,12 @@ pub fn interact(
                 player.inventory.remove_item_from_stack(slot, 1);
             } else if sits {
                 super::companions::toggle_sit(mob);
+            } else if let (true, Some(fuel)) = (fuels, held) {
+                stoke(mob, player.position, fuel);
+                player.inventory.remove_item_from_stack(slot, 1);
+                if let Some(remains) = shared::world::fuel_remains(fuel) {
+                    give(player, remains, &mut drops);
+                }
             }
             world.changed.insert(id);
         }
@@ -341,6 +351,20 @@ pub fn interact(
 }
 
 /// Puts one `item` into the inventory of `player`, or into `drops` without room.
+/// Puts one `fuel` into the furnace of a furnace minecart, by a player at `from`: it burns
+/// `FURNACE_FUEL_FACTOR` times as long as in a furnace, up to `MAX_FURNACE_FUEL`, and the
+/// minecart pushes itself away from the player.
+fn stoke(mob: &mut ServerMob, from: Vec3, fuel: ItemId) {
+    use shared::world::rails::{FURNACE_FUEL_FACTOR, MAX_FURNACE_FUEL};
+    let ticks = shared::world::fuel_ticks(fuel).unwrap_or(0) as u32 * FURNACE_FUEL_FACTOR;
+    let engine = mob.cart.get_or_insert_default();
+    engine.fuel = (engine.fuel + ticks).min(MAX_FURNACE_FUEL);
+    let away = (mob.position - from).with_y(0.0).normalize_or_zero();
+    if away != Vec3::ZERO {
+        engine.way = away;
+    }
+}
+
 fn give(player: &mut Player, item: ItemId, drops: &mut Vec<(ItemId, u32)>) {
     let stack = ItemStack {
         item_id: item,

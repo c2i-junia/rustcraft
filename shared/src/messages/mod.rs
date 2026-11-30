@@ -326,6 +326,7 @@ mod tests {
                 prey: None,
                 potion: None,
                 intent: Default::default(),
+                cart: None,
             },
         };
         let update = PlayerUpdateEvent {
@@ -598,11 +599,11 @@ mod tests {
             32,
             "{ENCODING_WARNING}"
         );
-        // a pack kind: variant 33, then its number
+        // a pack kind: variant 36, then its number
         use bincode::Options;
         assert_eq!(
             bincode::options().serialize(&MobKind::Pack(7)).unwrap(),
-            [33, 7],
+            [36, 7],
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");

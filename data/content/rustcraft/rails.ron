@@ -1,0 +1,24 @@
+// The rails and the minecarts. Their behaviour is the engine's (`shared/src/world/rails.rs`):
+// it shapes each rail from the rails beside it, draws it in its shape, speeds a minecart up on
+// a powered rail that receives the signal and brakes it on one that does not. The minecarts
+// are mobs (`mobs.ron`), put on a rail as a spawn egg is used.
+(
+    blocks: {
+        "rail": (look: Decoration, break: 6, tools: [Pickaxe], collision: None, outline: Aabb((min: (0, 0, 0), max: (1, 0.125, 1)))),
+        "powered_rail": (like: "rail", faces: (all: "PoweredRail")),
+    },
+    items: {
+        "rail": (category: Stations),
+        "powered_rail": (category: Stations),
+        "minecart": (stack: 1, spawned_mob: Minecart, category: Tools),
+        "chest_minecart": (stack: 1, spawned_mob: ChestMinecart, category: Tools),
+        "furnace_minecart": (stack: 1, spawned_mob: FurnaceMinecart, category: Tools),
+    },
+    recipes: [
+        (out: "rail", count: 16, pattern: ["I I", "ISI", "I I"], key: {'I': "iron_ingot", 'S': "stick"}),
+        (out: "powered_rail", count: 6, pattern: ["G G", "GSG", "GWG"], key: {'G': "gold_ingot", 'S': "stick", 'W': "copper_wire"}),
+        (out: "minecart", pattern: ["I I", "III"], key: {'I': "iron_ingot"}),
+        (out: "chest_minecart", pattern: ["C", "M"], key: {'C': "chest", 'M': "minecart"}),
+        (out: "furnace_minecart", pattern: ["F", "M"], key: {'F': "furnace", 'M': "minecart"}),
+    ],
+)

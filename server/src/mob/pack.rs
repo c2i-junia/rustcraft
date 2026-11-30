@@ -11,7 +11,7 @@ use bevy::math::Vec3;
 use shared::{
     messages::PlayerFrameInput,
     players::{inventory::InventoryAction, Player},
-    world::{ChunkMap, DroppedItem, MobId, ServerMob},
+    world::{ChunkMap, DroppedItem, MobId, MobKind, ServerMob},
 };
 
 use crate::world::dropped_items::DroppedItems;
@@ -19,12 +19,12 @@ use crate::world::dropped_items::DroppedItems;
 /// How far from the centre of its mob a player uses a pack, in blocks.
 pub const PACK_REACH: f32 = 5.0;
 
-/// Whether `player` may use the pack of `mob`: its owner, within `PACK_REACH`.
+/// Whether `player` may use the pack of `mob`: its owner, within `PACK_REACH`; anyone for the
+/// chest of a minecart.
 pub fn may_open(player: &Player, mob: &ServerMob) -> bool {
-    mob.pack.is_some()
-        && mob.kind.carries_chest()
-        && mob.owner.as_deref() == Some(player.name.as_str())
-        && mob.position.distance(player.position) <= PACK_REACH
+    let allowed = mob.kind == MobKind::ChestMinecart
+        || (mob.kind.carries_chest() && mob.owner.as_deref() == Some(player.name.as_str()));
+    mob.pack.is_some() && allowed && mob.position.distance(player.position) <= PACK_REACH
 }
 
 /// Lends the pack `player` opens with `input`, or has open, to `chunks`, if it may use it.
@@ -85,7 +85,7 @@ pub fn drop_pack(items: &mut DroppedItems, mob: &ServerMob) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::world::{Container, ItemId, ItemStack, MobKind};
+    use shared::world::{Container, ItemId, ItemStack};
 
     #[test]
     fn a_pack_is_lent_to_its_owner_near_it_and_taken_back_with_what_it_put_in() {

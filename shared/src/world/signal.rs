@@ -82,6 +82,11 @@ pub enum SignalKind {
         grappling: bool,
     },
     Ejector,
+    /// A rail (`crate::world::rails`): it falls without the block under it, and a powered one
+    /// follows the signal it receives.
+    Rail {
+        powered: bool,
+    },
 }
 
 /// A block of the signal: its kind, the plain block it breaks and sounds like, and the item it
@@ -148,6 +153,7 @@ impl SignalKind {
                 | Self::Relay
                 | Self::Inverter
                 | Self::Gauge
+                | Self::Rail { .. }
         )
     }
 
@@ -220,6 +226,16 @@ impl BlockId {
             Self::RamHead => (K::RamHead { grappling: false }, Self::Cobblestone, None),
             Self::GrapplingRamHead => (K::RamHead { grappling: true }, Self::Cobblestone, None),
             Self::Ejector => (K::Ejector, Self::Cobblestone, Some(ItemId::Ejector)),
+            Self::Rail => (
+                K::Rail { powered: false },
+                Self::IronBlock,
+                Some(ItemId::Rail),
+            ),
+            Self::PoweredRail => (
+                K::Rail { powered: true },
+                Self::GoldBlock,
+                Some(ItemId::PoweredRail),
+            ),
             _ => return None,
         };
         Some(SignalBlock { kind, base, item })
@@ -428,7 +444,9 @@ pub fn wire_power(world: &ChunkMap, pos: IVec3) -> u8 {
 /// linked to, or to a block of the signal beside it.
 pub fn wire_reaches(world: &ChunkMap, pos: IVec3, side: IVec3) -> bool {
     let beside = world.get_block(pos + side);
-    if beside.is_some_and(|block| block.id.signal().is_some()) {
+    if beside.is_some_and(|block| {
+        block.id.signal().is_some() && block.id.signal_kind() != Some(SignalKind::Rail { powered: false })
+    }) {
         return true;
     }
     linked_wires(world, pos).any(|(step, _)| step.x == side.x && step.z == side.z)
@@ -966,6 +984,13 @@ impl SignalSim {
                     self.schedule(pos, SIGNAL_TICK, Action::Eject);
                 } else if !powered && triggered {
                     self.set(world, pos, with_level(block.level & !state::TRIGGERED));
+                }
+            }
+            SignalKind::Rail { powered: false } => {}
+            SignalKind::Rail { powered: true } => {
+                let level = super::rails::powered_level(world, pos, &block);
+                if level != block.level {
+                    self.set(world, pos, with_level(level));
                 }
             }
         }
@@ -1727,6 +1752,6 @@ mod tests {
             }
         }
         // each item of the signal places a block of its own
-        assert_eq!(items, 13);
+        assert_eq!(items, 15);
     }
 }

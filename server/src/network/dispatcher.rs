@@ -144,8 +144,13 @@ pub fn register_systems(app: &mut App) {
             tick_damage_timers_system,
             // The clicks on the `Scripted` blocks go to the mods at once
             (handle_player_inputs_system, crate::mods::use_system).chain(),
-            // The mounts go where their riders took them
-            crate::mob::riding::riding_system,
+            // The minecarts roll, pushed by their riders, then the mounts go where their
+            // riders took them, and the minecarts carry theirs
+            (
+                crate::mob::minecart::minecart_system,
+                crate::mob::riding::riding_system,
+            )
+                .chain(),
             // Once the blows and the arrows of the tick landed
             crate::mob::boss::boss_system,
             breathe_system,

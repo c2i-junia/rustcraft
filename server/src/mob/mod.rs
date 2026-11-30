@@ -11,6 +11,7 @@ mod float;
 pub mod guards;
 pub mod hostile;
 pub mod leash;
+pub mod minecart;
 pub mod pack;
 pub mod path;
 pub mod riding;
@@ -49,6 +50,8 @@ pub(crate) fn add_mob(
             &mut rand::thread_rng(),
         ));
     }
+    // A minecart comes with its chest or its furnace
+    minecart::fit_out(&mut mob);
     let id = create_new_mob_id();
     mobs.insert(id, mob);
     changed_mobs.insert(id);

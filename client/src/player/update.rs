@@ -276,7 +276,7 @@ fn reconcile_prediction(
         return;
     }
     // A passenger is carried by the server, which no prediction foresees
-    let carried = update.movement.riding.is_some_and(|riding| riding.seat > 0);
+    let carried = update.movement.riding.is_some_and(|riding| riding.is_carried());
     if let Some(predicted) = predicted.filter(|_| !carried) {
         warn!(
             "Player position mismatch: Client({predicted:?}) != Server({:?}) at t={acknowledged} (id={})",

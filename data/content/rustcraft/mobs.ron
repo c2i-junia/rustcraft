@@ -484,5 +484,44 @@
             clips: [Attack, Idle, Walk],
             sounds: "thrown_potion",
         ),
+        // The minecarts (`shared/src/world/rails.rs`): vehicles on the rails, which knock as a
+        // boat when struck. The bodies of `scripts/generate_minecarts.py`, 14 voxels wide and
+        // 20 long, 10 high; their box is as wide as it is deep.
+        "minecart": (
+            health: 6,
+            size: (0.98, 0.7, 0.98),
+            walk_speed: 0.0,
+            drops: [
+                (item: "minecart"),
+            ],
+            model: "models/animated/Minecart.glb",
+            // its three clips stand still
+            clips: [Attack, Idle, Walk],
+            sounds: "boat",
+        ),
+        "chest_minecart": (
+            health: 6,
+            size: (0.98, 0.7, 0.98),
+            walk_speed: 0.0,
+            // and its chest, with what it holds (`ServerMob::pack`)
+            drops: [
+                (item: "minecart"),
+            ],
+            model: "models/animated/ChestMinecart.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "boat",
+        ),
+        "furnace_minecart": (
+            health: 6,
+            size: (0.98, 0.7, 0.98),
+            walk_speed: 0.0,
+            drops: [
+                (item: "minecart"),
+                (item: "furnace"),
+            ],
+            model: "models/animated/FurnaceMinecart.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "boat",
+        ),
     },
 )

@@ -12,7 +12,7 @@ use crate::{
         global_block_to_chunk_pos,
         growth::{is_sapling, next_stage},
         liquid::{is_source, Liquid, LAVA, WATER},
-        raycast,
+        rails, raycast,
         signal::{self, state},
         BannerPatterns, BlockData, BlockDirection, BlockHitbox, BlockId, BlockTransparency,
         ChunkMap, Container, DecorKind, FaceDirectionExt, Form, Furnace, ItemId, ItemStack,
@@ -901,8 +901,16 @@ fn place_block(
         return refused(Refusal::EmptySlot(slot));
     };
     if let Some(kind) = item.item_id.spawned_mob() {
+        // A minecart is put on the rail aimed at
+        let cell = if kind.is_cart() {
+            if !rails::is_rail(world_map.get_block(target.position)) {
+                return refused(Refusal::NoSoil(BlockId::Rail));
+            }
+            target.position.as_vec3()
+        } else {
+            position.as_vec3()
+        };
         player.inventory.remove_item_from_stack(slot, 1);
-        let cell = position.as_vec3();
         let mob = SpawnedMob {
             kind,
             position: ServerMob::standing_at(kind, cell.x + 0.5, cell.y, cell.z + 0.5),
@@ -1073,6 +1081,16 @@ fn place_block(
             ..BlockData::new(block_id, direction)
         },
     );
+    // A rail joins the rails beside it, and takes its shape from them
+    if signal.is_some_and(SignalKind::is_rail) {
+        let look = action.camera.forward();
+        let along = if look.x.abs() > look.z.abs() {
+            IVec3::X
+        } else {
+            IVec3::Z
+        };
+        rails::place_rail(world_map, position, block_id, along);
+    }
     if block_id.is_container() {
         world_map.insert_container(position, Container::default());
     }

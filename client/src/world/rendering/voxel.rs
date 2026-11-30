@@ -516,7 +516,67 @@ impl VoxelShape {
                 }
                 shape
             }
+            SignalKind::Rail { powered } => Self::rail(level, powered),
         })
+    }
+
+    /// A rail of the shape its `level` holds (`rails::RailShape`): a plate a pixel above the
+    /// floor, seen from both sides, raised a block at the high end of a slope. The texture runs
+    /// north to south, as Minecraft's (its top toward -Z); a curve joins south and east, and
+    /// is mirrored for the others.
+    fn rail(level: u8, powered: bool) -> VoxelShape {
+        use shared::world::rails::{RailShape, POWERED};
+        const LIFT: f32 = 1. / 16.;
+        let shape = RailShape::of_level(level);
+        let texture = match (powered, level & POWERED != 0) {
+            (true, true) => "PoweredRailOn",
+            (true, false) => "PoweredRail",
+            _ if shape.is_curve() => "RailCorner",
+            _ => "Rail",
+        };
+        // the part of the texture at the corner (x, z) of the cell
+        let uv = |x: f32, z: f32| -> [f32; 2] {
+            match shape {
+                RailShape::EastWest | RailShape::AscendingEast | RailShape::AscendingWest => [z, x],
+                RailShape::SouthWest => [1. - x, z],
+                RailShape::NorthWest => [1. - x, 1. - z],
+                RailShape::NorthEast => [x, 1. - z],
+                _ => [x, z],
+            }
+        };
+        let rise = shape.rises_toward();
+        let height = |x: f32, z: f32| {
+            let up = match rise {
+                Some(side) if side.x > 0 => x,
+                Some(side) if side.x < 0 => 1. - x,
+                Some(side) if side.z > 0 => z,
+                Some(_) => 1. - z,
+                None => 0.,
+            };
+            up + LIFT
+        };
+        // south-west, south-east, north-east, north-west, as the top of a whole block
+        let corners = [(0., 1.), (1., 1.), (1., 0.), (0., 0.)];
+        let vertices = corners.map(|(x, z)| [x, height(x, z), z]);
+        let uvs = corners.map(|(x, z)| uv(x, z));
+        let normal = {
+            let [a, b, c, _] = vertices.map(Vec3::from);
+            (b - a).cross(c - a).normalize_or_zero()
+        };
+        let up = if normal.y < 0. { -normal } else { normal };
+        let face = |indices, normal: Vec3| {
+            Face::quad(
+                texture,
+                FaceDirection::Inset,
+                vertices,
+                indices,
+                normal.to_array(),
+                uvs,
+            )
+        };
+        VoxelShape {
+            faces: vec![face([0, 1, 2, 2, 3, 0], up), face([0, 3, 2, 2, 1, 0], -up)],
+        }
     }
 
     /// Brings each top corner of the shape down to its height above the bottom, in blocks: the
