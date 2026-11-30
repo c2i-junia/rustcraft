@@ -393,13 +393,15 @@ fn frame_end(
             let in_frustum = camera.is_some_and(|(_, f, _)| {
                 f.intersects_obb_identity(&Aabb::from_min_max(origin, origin + Vec3::splat(32.)))
             });
-            buckets.push(
+            // In the summary only: tens of thousands of rows a second would slow the join
+            let summary = matches!(probe.phase, Phase::Measuring(_));
+            buckets.extend(summary.then(|| {
                 [group.x, group.y, group.z, in_frustum as i32]
                     .into_iter()
                     .map(i64::from)
                     .chain(render.bucket_triangles.iter().map(|t| i64::from(*t)))
-                    .collect(),
-            );
+                    .collect::<Vec<_>>()
+            }));
             if seen {
                 tri_vis[0] += render.triangles[0];
                 vert_vis[0] += render.vertices[0];
