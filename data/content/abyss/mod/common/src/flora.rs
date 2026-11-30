@@ -26,7 +26,7 @@ const HEADROOM: i32 = 2;
 /// Amber in the lowest cell of a ledge, in one column of its underside in `AMBER_ONE_IN`.
 const AMBER_ONE_IN: u64 = 200;
 /// The deepest the forest reaches under an underside's first cell below.
-const DEEPEST: i32 = FOLIAGE_MOST + LIANA_LONGEST;
+pub(crate) const DEEPEST: i32 = FOLIAGE_MOST + LIANA_LONGEST;
 
 /// A run of cells of one material, from `top` down to `bottom`, both included.
 pub(crate) struct Run {
@@ -248,7 +248,6 @@ mod tests {
                 );
             }
         }
-        println!("{leaves} leaves");
         assert!(leaves >= 20_000, "{leaves} leaves");
         for (n, ledge) in ledges(tested()).iter().enumerate() {
             let top = ledge.top;
@@ -297,7 +296,6 @@ mod tests {
                     hung += i32::from(col.cell(under) == Put(Leaves));
                 }
             }
-            println!("ledge {n}: leaves under {hung} of its {columns} columns");
             assert!(
                 columns > 0 && 2 * hung >= columns,
                 "ledge {n}: leaves under {hung} of its {columns} columns"
@@ -328,9 +326,6 @@ mod tests {
         }
         let mean = differ as f32 / pairs as f32;
         let cores = thick.values().filter(|&&t| t == 6).count();
-        println!(
-            "{pairs} pairs of neighbours, differing by {mean:.2} on average; {cores} cores of 6"
-        );
         assert!(
             mean <= 0.6 && cores * 20 >= thick.len(),
             "{mean:.2} apart, {cores} of {}",
@@ -368,7 +363,6 @@ mod tests {
                 }
             }
         }
-        println!("{lianas} lianas, {roots} roots");
         assert!(
             lianas >= 150 && roots >= 300,
             "{lianas} lianas, {roots} roots"
@@ -418,7 +412,6 @@ mod tests {
                 }
             }
         }
-        println!("{amber} amber under the ledges");
         assert!((40..=400).contains(&amber), "{amber} amber");
     }
 

@@ -249,7 +249,8 @@ pub(crate) fn ledge_cell(column: &Column, y: i32, wall: f32) -> Option<Cell> {
 pub(crate) mod tests {
     use std::collections::{HashSet, VecDeque};
 
-    use super::{ledge_wall, BRIDGE_HALF};
+    use super::{ledge_wall, BRIDGE_HALF, BRIDGE_THICK, LEDGE_FARTHEST, SAG, THICK_AT_WALL};
+    use crate::flora;
     use crate::*;
     use {Cell::*, Material::*};
 
@@ -447,7 +448,6 @@ pub(crate) mod tests {
                     }
                 }
             }
-            println!("bridge {level}: {} columns, at r {radius}", tops.len());
             assert!(tops.len() >= 300, "bridge {level}: {} columns", tops.len());
             for (&(x, z), &y) in &tops {
                 for next in [(x + 1, z), (x, z + 1)] {
@@ -478,14 +478,7 @@ pub(crate) mod tests {
         }
         // on every site, each bridge lands on both its ledges, short of their wall
         for s in 0..64 {
-            let h = crate::site::mix(s);
-            let site = Site {
-                x: 0,
-                z: 0,
-                phases: [(h & 0xFFFF) as f32 / 1e4, (h >> 16 & 0xFFFF) as f32 / 1e4],
-                turn: (h >> 32 & 0xFFFF) as f32 / 1e4,
-            };
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+            let shape = hashed_shape(s);
             for bridge in &shape.plan.bridges {
                 for n in [bridge.ledges.0, bridge.ledges.1] {
                     let ledge = &shape.plan.ledges[n];
@@ -498,6 +491,118 @@ pub(crate) mod tests {
                         bridge.radius,
                         ledge.tip
                     );
+                }
+            }
+        }
+    }
+
+    /// The shape of a site drawn from `s`, centred on the origin, over the flat test ground.
+    fn hashed_shape(s: u64) -> Shape {
+        let h = crate::site::mix(s);
+        let site = Site {
+            x: 0,
+            z: 0,
+            phases: [(h & 0xFFFF) as f32 / 1e4, (h >> 16 & 0xFFFF) as f32 / 1e4],
+            turn: (h >> 32 & 0xFFFF) as f32 / 1e4,
+        };
+        Shape::new(site, &|_, _| TEST_GROUND)
+    }
+
+    #[test]
+    fn every_bridge_stays_clear_of_the_wall() {
+        // along its whole arc, over its rows from the deepest of its sag to 2 over its ends,
+        // the wall stays out of the bridge's outer edge by more than a block
+        for s in 0..64 {
+            let shape = hashed_shape(s);
+            for (level, bridge) in shape.plan.bridges.iter().enumerate() {
+                let steps = (2.0 * bridge.span * bridge.radius).ceil() as i32;
+                let lowest = bridge.top - SAG.ceil() as i32 - BRIDGE_THICK + 1;
+                for k in 0..=steps {
+                    let angle = bridge.from + bridge.span * k as f32 / steps as f32;
+                    for y in lowest..=bridge.top + 2 {
+                        let wall = wall_radius(&shape, y, angle);
+                        assert!(
+                            wall > bridge.radius + BRIDGE_HALF + 1.0,
+                            "site {s}, bridge {level} at r {}: the wall at {wall} (y {y}, angle \
+                             {angle})",
+                            bridge.radius
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether `(x, y, z)` of `shape` is under a ledge or a bridge, down to the deepest its
+    /// forest hangs: where the woods may put something in the open shaft.
+    fn in_footprint(shape: &Shape, x: i32, y: i32, z: i32) -> bool {
+        let (dx, dz) = ((x - shape.site.x) as f32, (z - shape.site.z) as f32);
+        let (r, angle) = (dx.hypot(dz), dz.atan2(dx));
+        let hang = |top: i32, thick: i32| (top - thick - flora::DEEPEST..=top).contains(&y);
+        let ledge = shape.plan.ledges.iter().any(|l| {
+            let (along, side) = l.local(dx, dz);
+            along > 0.0
+                && r > l.tip
+                && side.abs() <= l.ledge.half_width as f32
+                && hang(l.ledge.top, THICK_AT_WALL)
+        });
+        ledge
+            || shape.plan.bridges.iter().any(|b| {
+                (r - b.radius).abs() < BRIDGE_HALF
+                    && (angle - b.from).rem_euclid(std::f32::consts::TAU) <= b.span
+                    && hang(b.top, SAG.ceil() as i32 + BRIDGE_THICK)
+            })
+    }
+
+    /// Whether the liana at `y` of the column is the wall's: its run hangs from the rock.
+    fn wall_liana(c: &Column, y: i32) -> bool {
+        let above = (y..)
+            .find(|&y| c.cell(y) != Put(Liana))
+            .expect("a liana's top");
+        matches!(c.cell(above), Face(Stone(_) | Moss) | Dam | Keep)
+    }
+
+    #[test]
+    fn nothing_of_the_woods_floats_in_the_shaft() {
+        // over a grid of the columns within the farthest wall, on both shapes: nothing of the
+        // woods from the Veil's bottom to the ground, in the shaft or in the rock, and no
+        // liana in the Veil; under it, each cell of the woods in the shaft's air is under a
+        // ledge or a bridge, or the floor
+        type Ground = fn(i32, i32) -> i32;
+        let shapes: [(Shape, Ground); 2] = [
+            (test_shape(), |_, _| TEST_GROUND),
+            (sloped_shape(), sloped_ground),
+        ];
+        for (n, (shape, ground)) in shapes.iter().enumerate() {
+            for x in (-276..=276).step_by(4) {
+                for z in (-276..=276).step_by(4) {
+                    let g = ground(x, z);
+                    let c = column(shape, x, z, g);
+                    if c.r >= LEDGE_FARTHEST {
+                        continue;
+                    }
+                    for y in FLOOR_Y..=g {
+                        let here = c.cell(y);
+                        let woods = matches!(
+                            here,
+                            Put(Rootstone | Root | Leaves | HangingRoots | Amber | Liana)
+                                | Face(Rootstone | Amber)
+                        );
+                        if !woods {
+                            continue;
+                        }
+                        let what = format!("shape {n}: ({x}, {y}, {z}) is {here:?}");
+                        if here == Put(Liana) && wall_liana(&c, y) {
+                            assert!(!(VEIL_BOTTOM..=VEIL_TOP).contains(&y), "{what}");
+                            continue;
+                        }
+                        assert!(y < VEIL_BOTTOM, "{what}");
+                        let floor = y == FLOOR_Y && here == Put(Rootstone);
+                        assert!(
+                            floor || c.r >= c.radius(y) || in_footprint(shape, x, y, z),
+                            "{what}, out of every ledge and bridge"
+                        );
+                    }
                 }
             }
         }
