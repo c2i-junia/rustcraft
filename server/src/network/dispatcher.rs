@@ -576,7 +576,7 @@ fn message_kind(message: &ClientToServerMessage) -> &'static str {
 
 fn update_server_time(mut time: ResMut<ServerTime>) {
     if time.0.is_multiple_of(5 * TICKS_PER_SECOND) {
-        debug!("Server time: {}", time.0);
+        trace!("Server time: {}", time.0);
     }
     time.0 += 1;
 }

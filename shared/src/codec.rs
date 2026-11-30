@@ -1,7 +1,7 @@
 //! How a message becomes bytes on the wire and back: bincode, then lz4 with a size prefix.
 //! The decoders bound the decompressed size before allocating anything.
 
-use bevy_log::debug;
+use bevy_log::trace;
 use bincode::Options;
 
 use crate::utils::format_bytes;
@@ -15,11 +15,11 @@ pub fn game_message_to_payload<T: serde::Serialize>(message: T) -> Vec<u8> {
     let output = lz4::block::compress(&payload, None, true)
         .expect("a game message is far below the lz4 size limit");
     if payload.len() > 1024 {
-        debug!(
+        trace!(
             "Original payload size: {}",
             format_bytes(payload.len() as u64)
         );
-        debug!(
+        trace!(
             "Compressed payload of size: {}",
             format_bytes(output.len() as u64)
         );

@@ -122,7 +122,7 @@ pub fn update_world_from_network(
     for msg in messages {
         match msg {
             ServerToClientMessage::WorldUpdate(world_update) => {
-                debug!(
+                trace!(
                     "Received world update, {} chunks received",
                     world_update.new_map.len()
                 );
@@ -143,7 +143,7 @@ pub fn update_world_from_network(
                 }
             }
             ServerToClientMessage::ChunkUnloads(chunks) => {
-                debug!("Unloading {} chunks", chunks.len());
+                trace!("Unloading {} chunks", chunks.len());
                 for chunk_pos in chunks {
                     world.unload_chunk(chunk_pos, commands);
                     ev_chunk_load.write(ChunkLoadEvent::Unloaded(chunk_pos));

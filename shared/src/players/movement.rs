@@ -132,7 +132,7 @@ pub fn simulate_player_movement(
     super::shield::raise_shield(player, action);
     // Hold the player still until its terrain has arrived
     if !is_terrain_loaded(player.position, world_map) {
-        log::debug!(
+        log::trace!(
             "The chunk at {} or the one below is not loaded, skipping movement simulation",
             player.position
         );
