@@ -524,9 +524,17 @@ fn frame_end(
                     "meshes_shown_during": shown - probe.measure_start_meshes.1,
                     "passes": passes,
                     "scene": scene,
+                    // the solid triangles and vertices of each group, for the census
+                    "groups": map.as_ref().map(|m| m.render.iter().map(|(g, r)| {
+                        [g.x as i64, g.y as i64, r.triangles[0] as i64, r.vertices[0] as i64]
+                    }).collect::<Vec<_>>()),
                     "rss_mib": rss,
+                    "group_blocks": map.as_ref().and_then(|m| group_blocks(m)),
                 });
             writeln!(probe.out, "{line}").unwrap();
+            if let (Some(map), Some(path)) = (&map, std::env::var_os("RUSTCRAFT_PERF_DUMP")) {
+                dump_chunks(map, std::path::Path::new(&path));
+            }
             let shot = probe.path.with_extension("png");
             commands
                 .spawn(Screenshot::primary_window())
@@ -538,6 +546,48 @@ fn frame_end(
             exit.write(AppExit::Success);
         }
     }
+}
+
+/// `RUSTCRAFT_PERF_DUMP=FILE`: every chunk the client holds, written into FILE once the measure
+/// ends, for the census (`world/rendering/census.rs`, `CENSUS_DUMP`): for each, its position as
+/// three little-endian i32, the length of its bytes as a u32, and its bytes (the chunk as a
+/// game message: bincode, then lz4).
+fn dump_chunks(map: &ClientWorldMap, path: &std::path::Path) {
+    let mut out = std::io::BufWriter::new(std::fs::File::create(path).expect("the dump file"));
+    for pos in map.blocks.chunk_positions() {
+        let bytes = shared::game_message_to_payload(map.blocks.chunk(pos).unwrap());
+        for v in pos.to_array() {
+            out.write_all(&v.to_le_bytes()).unwrap();
+        }
+        out.write_all(&(bytes.len() as u32).to_le_bytes()).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+}
+
+/// `RUSTCRAFT_PERF_GROUP=x,z`: the blocks of the chunks of that group the client holds, by
+/// kind, and its chunks, to check the census against.
+fn group_blocks(map: &ClientWorldMap) -> Option<serde_json::Value> {
+    let group = std::env::var("RUSTCRAFT_PERF_GROUP").ok()?;
+    let (x, z) = group.split_once(',')?;
+    let group = IVec2::new(x.parse().ok()?, z.parse().ok()?);
+    let render = map.render.get(&group)?;
+    let mut counts: std::collections::BTreeMap<String, u64> = Default::default();
+    for chunk_pos in &render.chunks {
+        let Some(chunk) = map.blocks.chunk(*chunk_pos) else {
+            *counts.entry("<not loaded>".into()).or_default() += 1;
+            continue;
+        };
+        for x in 0..16 {
+            for y in 0..16 {
+                for z in 0..16 {
+                    if let Some(b) = chunk.get(IVec3::new(x, y, z)) {
+                        *counts.entry(format!("{:?}", b.id)).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    Some(json!({"group": group.to_array(), "chunks": render.chunks.len(), "blocks": counts}))
 }
 
 /// The server's loop over `secs` seconds: its work per tick (all runs, ticking or not, over the

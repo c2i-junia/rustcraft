@@ -341,7 +341,7 @@ fn chunks_to_mesh(world_map: &ClientWorldMap, group: IVec2) -> impl Iterator<Ite
 
 /// Whether every face of the chunk at `chunk_pos` is hidden: it is filled with one opaque block,
 /// and so are the six chunks around it.
-fn is_buried(blocks: &ChunkMap, chunk_pos: IVec3) -> bool {
+pub(super) fn is_buried(blocks: &ChunkMap, chunk_pos: IVec3) -> bool {
     let opaque = |pos: IVec3| {
         blocks
             .chunk(pos)

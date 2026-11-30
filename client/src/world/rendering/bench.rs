@@ -173,7 +173,7 @@ impl Scene {
 }
 
 /// An index for each block texture of the game, as the mesher only reads their indices.
-fn tiles() -> HashMap<String, u32> {
+pub(super) fn tiles() -> HashMap<String, u32> {
     let folder =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures/blocks");
     let mut names: Vec<String> = std::fs::read_dir(folder)
@@ -287,7 +287,7 @@ fn label() -> String {
     std::env::var("BENCH_LABEL").unwrap_or_else(|_| "current".into())
 }
 
-fn write_results(bench: &str, results: Value) {
+pub(super) fn write_results(bench: &str, results: Value) {
     let path = output_dir().join(format!("{}-{bench}.json", label()));
     std::fs::write(&path, serde_json::to_string_pretty(&results).unwrap()).unwrap();
     println!("{bench}: wrote {}", path.display());

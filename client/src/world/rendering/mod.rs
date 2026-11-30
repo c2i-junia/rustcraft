@@ -1,5 +1,7 @@
 #[cfg(test)]
 pub(crate) mod bench;
+#[cfg(test)]
+mod census;
 pub mod climate;
 pub mod graphics;
 pub mod lighting;
