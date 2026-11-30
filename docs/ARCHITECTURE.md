@@ -1149,6 +1149,16 @@ kind. Each repair or merge counts on the item, and adds 1, 3, 7, 15... levels to
 worked; `ItemName` holds the name inline, up to 24 characters, so that a stack stays `Copy`, and saves
 and sends it as a string.
 
+The anvil also tempers: diamond gear with the Mother's Ember (`ItemId::MotherEmber`, which the Ember
+Mother drops) in its second slot becomes its emberforged self (`ItemId::EMBERFORGED`,
+`ForgeWork::Temper`), the same stack under another item, its wear, enchantments, repairs and name
+kept, for `TEMPER_COST` levels and the repairs it carries. The emberforged items are data
+(`emberforged.ron`, twice the durability of diamond); diamond to `ItemId::armour` and their tier.
+Rust gives them the rest: `ItemId::is_fireproof` (they, the ember and the Ember Heart lie in lava or
+fire without burning, where the other dropped items burn, `server/world/dropped_items.rs`, and float
+up out of lava), `EMBER_WARD_PERCENT` (a whole emberforged suit wards off half of what fire and lava
+leave, `players/armour.rs`), and the ember layer of the worn armour (`client/player/armour.rs`).
+
 The anvil (`BlockId::Anvil`, from three blocks and four ingots of iron) opens the inventory panel
 with `ANVIL_LEFT_SLOT` and `ANVIL_RIGHT_SLOT`, kept in the inventory as the crafting grid.
 `InventoryAction::Forge` carries the name typed (`players/anvil.rs`): the server alone applies it,
@@ -1469,7 +1479,7 @@ pushed a block, which makes lifts.
 ### The progress of a player
 
 `players/progress.rs` (shared) is what a player achieved in a world, `Player::progress`, kept in its
-save: 21 achievements, all earned through `Player::earn`, which ignores the creative mode: nothing
+save: 22 achievements, all earned through `Player::earn`, which ignores the creative mode: nothing
 is earned there, though what was taken there is if held back in survival.
 `world/progress.rs` (server) looks every 10 ticks at what a player holds and wears, where it is
 (tiers, dungeons, lair) and the night it lives through; kills, trades, births, the bedroll and the

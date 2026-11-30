@@ -267,6 +267,7 @@ pub fn display_anvil(
                 ForgeWork::Repair => trf("anvil.repair", &numbers),
                 ForgeWork::Merge => trf("anvil.merge", &numbers),
                 ForgeWork::Rename => tr("anvil.rename").to_string(),
+                ForgeWork::Temper => trf("anvil.temper", &numbers),
             };
             (line, theme::text())
         }

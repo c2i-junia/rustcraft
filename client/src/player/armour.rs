@@ -7,6 +7,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use shared::players::armour::{Armour, ArmourMaterial, ArmourPiece, WornArmour};
 use shared::players::{Inventory, Player};
+use shared::world::ItemId;
 
 use super::model::{box_mesh, skin_material, BodyPart, MODEL_PIXELS};
 use super::CurrentPlayerMarker;
@@ -19,8 +20,12 @@ pub struct Worn(pub WornArmour);
 #[derive(Component, Debug)]
 pub struct WornMesh;
 
-/// Where the texture of a material worn is.
-fn layer_path(material: ArmourMaterial) -> String {
+/// Where the texture of a piece worn is: that of its material, or the ember layer of the
+/// emberforged gear (`ItemId::is_emberforged`), diamond to the rest of the game.
+fn layer_path(item: ItemId, material: ArmourMaterial) -> String {
+    if item.is_emberforged() {
+        return "./graphics/armour/Emberforged.png".to_string();
+    }
     format!("./graphics/armour/{material:?}.png")
 }
 
@@ -71,16 +76,16 @@ pub fn dress_models(
 ) {
     for (player, worn, player_children) in &players {
         let scale = player.height / MODEL_PIXELS;
-        let worn: Vec<Armour> = worn
+        let worn: Vec<(ItemId, Armour)> = worn
             .0
              .0
             .iter()
-            .filter_map(|item| item.as_ref()?.armour())
+            .filter_map(|item| Some(((*item)?, item.as_ref()?.armour()?)))
             .collect();
         let clothes: Vec<_> = worn
             .into_iter()
-            .map(|armour| {
-                let texture = assets.load(layer_path(armour.material));
+            .map(|(item, armour)| {
+                let texture = assets.load(layer_path(item, armour.material));
                 (armour, materials.add(skin_material(texture)))
             })
             .collect();

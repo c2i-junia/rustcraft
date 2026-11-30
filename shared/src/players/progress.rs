@@ -35,10 +35,12 @@ pub enum Achievement {
     Compass,
     Lair,
     Boss,
+    /// Appended: the saves and the network keep the others' numbers.
+    Emberforged,
 }
 
 impl Achievement {
-    pub const ALL: [Achievement; 21] = [
+    pub const ALL: [Achievement; 22] = [
         Self::Tool,
         Self::CraftingTable,
         Self::Furnace,
@@ -60,6 +62,7 @@ impl Achievement {
         Self::Compass,
         Self::Lair,
         Self::Boss,
+        Self::Emberforged,
     ];
 
     pub fn title(self) -> &'static str {
@@ -85,6 +88,7 @@ impl Achievement {
             Self::Compass => "It Points Down",
             Self::Lair => "At Her Door",
             Self::Boss => "The Last Ember",
+            Self::Emberforged => "Tempered in Her Fire",
         }
     }
 
@@ -112,6 +116,7 @@ impl Achievement {
             Self::Compass => "Get a depths compass",
             Self::Lair => "Enter the lair of the Ember Mother",
             Self::Boss => "Be in the lair as the Ember Mother falls",
+            Self::Emberforged => "Temper diamond gear with the Mother's Ember",
         }
     }
 
@@ -139,6 +144,7 @@ impl Achievement {
             Self::Compass => ItemId::DepthsCompass,
             Self::Lair => ItemId::Obsidian,
             Self::Boss => ItemId::EmberHeart,
+            Self::Emberforged => ItemId::EmberforgedPickaxe,
         }
     }
 

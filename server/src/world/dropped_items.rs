@@ -9,6 +9,7 @@ use shared::{
     messages::{DroppedItemState, DroppedItemsUpdate, ItemRemoval, PlayerId},
     players::{
         blocks::BrokenBlock,
+        constants::GRAVITY,
         experience::{ORB_MERGE_RADIUS, ORB_REACH, ORB_SPEED},
         Player,
     },
@@ -36,6 +37,8 @@ const OVERFLOW_SPEED: f32 = 2.0;
 /// Horizontal speed of an item a player throws out of its inventory, in blocks per second: it
 /// comes to rest a few blocks ahead, out of the player's reach, as in Minecraft.
 const THROWN_SPEED: f32 = 5.0;
+/// The upward speed of an item that does not burn, in lava, in blocks per second: it floats.
+const LAVA_FLOAT_SPEED: f32 = 1.5;
 /// An item that moved less than this is not sent again.
 const MOVE_EPSILON: f32 = 1.0 / 256.0;
 
@@ -238,6 +241,20 @@ impl DroppedItems {
                 continue;
             }
             let before = item.position;
+            match burning_in(item, chunks) {
+                Some(_) if !item.stack.item_id.is_fireproof() => {
+                    gone.push(id);
+                    continue;
+                }
+                // What does not burn floats up out of the lava, to be fished back
+                Some(BlockId::Lava) => {
+                    // Its rise beats the gravity the step adds
+                    let lift = LAVA_FLOAT_SPEED - GRAVITY * delta;
+                    item.velocity.y = item.velocity.y.max(lift);
+                    item.on_ground = false;
+                }
+                _ => {}
+            }
             step_dropped_item(item, chunks, delta);
             if item.position.distance(before) > MOVE_EPSILON {
                 self.changed.insert(id);
@@ -334,6 +351,17 @@ impl DroppedItems {
 }
 
 /// `hundredths` of a point of experience in whole points: the rest is a chance of one more.
+/// The lava or the fire `item` lies in, if any: it burns there, unless it is fireproof
+/// (`ItemId::is_fireproof`). An orb never burns.
+fn burning_in(item: &DroppedItem, chunks: &ChunkMap) -> Option<BlockId> {
+    if item.is_orb() {
+        return None;
+    }
+    let cell = item.position.floor().as_ivec3();
+    let block = chunks.get_block(cell)?.id;
+    matches!(block, BlockId::Lava | BlockId::Fire).then_some(block)
+}
+
 pub fn random_points(hundredths: u32, rng: &mut impl Rng) -> u32 {
     hundredths / 100 + u32::from(rng.gen_range(0..100) < hundredths % 100)
 }
@@ -812,6 +840,28 @@ mod tests {
         items.step(&world, DELTA);
         assert!(items.is_empty());
         assert_eq!(items.take_changes().1, vec![(id, ItemRemoval::Gone)]);
+    }
+
+    #[test]
+    fn items_burn_in_lava_and_fire_but_the_emberforged_gear_floats_up() {
+        let mut world = floor();
+        world.fill_box(IVec3::new(0, 64, 0), IVec3::new(1, 64, 0), BlockId::Lava);
+        world.fill_box(IVec3::new(3, 64, 0), IVec3::new(3, 64, 0), BlockId::Fire);
+        let mut items = DroppedItems::default();
+        let dirt = items.spawn(resting(ItemId::Dirt, 3, ON_FLOOR));
+        let burnt = items.spawn(resting(ItemId::Stick, 1, ON_FLOOR + Vec3::X * 3.0));
+        let sword = items.spawn(resting(ItemId::EmberforgedSword, 1, ON_FLOOR + Vec3::X));
+        let ember = items.spawn(resting(ItemId::MotherEmber, 4, ON_FLOOR + Vec3::X * 3.0));
+        items.take_changes();
+        for _ in 0..120 {
+            items.step(&world, DELTA);
+        }
+        let removed = items.take_changes().1;
+        assert!(removed.contains(&(dirt, ItemRemoval::Gone)));
+        assert!(removed.contains(&(burnt, ItemRemoval::Gone)));
+        assert!(items.get(ember).is_some(), "fireproof in fire");
+        let floating = items.get(sword).expect("fireproof in lava");
+        assert!(floating.position.y > 64.5, "{}", floating.position.y);
     }
 
     #[test]

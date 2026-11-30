@@ -644,6 +644,19 @@ LifeStealScroll,
 ReapingScroll,
 FlameScroll,
 PlunderScroll,
+/// What the Ember Mother leaves when she falls: tempers diamond gear at an anvil
+/// (`anvil::temper`).
+MotherEmber,
+// The diamond gear tempered with it: lasts twice as long, never burns (`ItemId::is_fireproof`)
+EmberforgedPickaxe,
+EmberforgedAxe,
+EmberforgedShovel,
+EmberforgedHoe,
+EmberforgedSword,
+EmberforgedHelmet,
+EmberforgedChestplate,
+EmberforgedLeggings,
+EmberforgedBoots,
 }
 
 impl ItemId {
@@ -731,6 +744,39 @@ impl ItemId {
             Some(_) => 2,
             None => 0,
         }
+    }
+
+    /// The diamond gear and what tempering it with the Mother's Ember at an anvil makes of it,
+    /// in the order of the tools then of `ArmourPiece::ALL`.
+    pub const EMBERFORGED: [(ItemId, ItemId); 9] = [
+        (Self::DiamondPickaxe, Self::EmberforgedPickaxe),
+        (Self::DiamondAxe, Self::EmberforgedAxe),
+        (Self::DiamondShovel, Self::EmberforgedShovel),
+        (Self::DiamondHoe, Self::EmberforgedHoe),
+        (Self::DiamondSword, Self::EmberforgedSword),
+        (Self::DiamondHelmet, Self::EmberforgedHelmet),
+        (Self::DiamondChestplate, Self::EmberforgedChestplate),
+        (Self::DiamondLeggings, Self::EmberforgedLeggings),
+        (Self::DiamondBoots, Self::EmberforgedBoots),
+    ];
+
+    /// What the item becomes once tempered with the Mother's Ember, for the diamond gear.
+    pub fn emberforged(self) -> Option<ItemId> {
+        Self::EMBERFORGED
+            .iter()
+            .find(|(diamond, _)| *diamond == self)
+            .map(|&(_, ember)| ember)
+    }
+
+    /// Whether the item is diamond gear tempered with the Mother's Ember.
+    pub fn is_emberforged(self) -> bool {
+        Self::EMBERFORGED.iter().any(|&(_, ember)| ember == self)
+    }
+
+    /// Whether the item lies in lava or fire without burning: what the Ember Mother leaves, and
+    /// the gear tempered with it.
+    pub fn is_fireproof(self) -> bool {
+        matches!(self, Self::MotherEmber | Self::EmberHeart) || self.is_emberforged()
     }
 
     /// The food points and the saturation eating the item gives, if it is eaten: Minecraft's
@@ -1308,6 +1354,8 @@ mod tests {
             .iter()
             .filter(|item| !tools.iter().any(|(t, ..)| t == *item) && !buckets.contains(item))
             .filter(|item| **item != ItemId::PortalGun && item.armour().is_none())
+            // the emberforged tools: diamond ones that last twice as long (`anvil::forge`)
+            .filter(|item| !item.is_emberforged())
             // a banner may hold patterns of its own
             .filter(|item| item.banner_color().is_none());
         for item in others {

@@ -19,8 +19,9 @@ pub mod status;
 /// `MobAction::Lurk`.
 /// 74: ten more enchantments, four of them taught by scrolls,
 /// two levels more of them on a stack (`Enchantments`), and the refusals of a table short of
-/// bookshelves or of a scroll.
-pub const PROTOCOL_ID: u64 = 74;
+/// bookshelves or of a scroll. 76: the Mother's Ember and the emberforged gear (`ItemId`), the
+/// work `ForgeWork::Temper` and the achievement `Emberforged`.
+pub const PROTOCOL_ID: u64 = 76;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

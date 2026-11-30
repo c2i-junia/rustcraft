@@ -397,6 +397,9 @@
             experience: 500,
             drops: [
                 (item: "ember_heart"),
+                // Enough to temper a whole set of diamond gear, and a spare: she falls once
+                // per world (`emberforged.ron`)
+                (item: "mother_ember", count: Range(10, 12)),
             ],
             model: "models/animated/EmberMother.glb",
             clips: [Attack, Idle, Walk],

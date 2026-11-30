@@ -115,6 +115,14 @@ embers, summons [[mob:Cinderling]]s, and charges once she is down to half. Beate
 Ember Heart and turns the lair's lava to obsidian. Prepare with diamond gear and fire
 resistance: see [[guide:ember-mother|The Ember Mother]].
 
+### 10. Emberforged gear
+
+Beaten, she also leaves ten to twelve [[MotherEmber]]s, once per world: enough to temper a
+whole set. At an [[Anvil]], a diamond tool or piece of armour in the first slot and an ember in
+the second make its emberforged self, for 5 levels: it keeps its wear, its enchantments and its
+name, lasts twice as long, and never burns in lava or fire (it floats up out of lava). A whole
+suit of emberforged armour wards off half of what fire and lava leave. Diamonds repair it.
+
 ## Along the way
 
 - [[guide:structures|Structures]]: villages, ruins, crypts and sanctuaries hold metal, tools and
@@ -125,7 +133,7 @@ resistance: see [[guide:ember-mother|The Ember Mother]].
 
 ## Achievements
 
-The 21 achievements follow the same road, and the game lists them in this order. They are earned
+The 22 achievements follow the same road, and the game lists them in this order. They are earned
 in Survival only; open them from the game menu (Esc), under Progress. See
 [[page:achievements|Achievements]].
 
@@ -133,4 +141,4 @@ in Survival only; open them from the game menu (Esc), under Progress. See
 
 A night slept away does not count for *Still Here at Dawn*: you must be alive from the start of
 the night to dawn. *The Last Ember* goes to every player in the lair when the Ember Mother
-falls.
+falls, and *Tempered in Her Fire* to the first piece of diamond gear tempered with her ember.

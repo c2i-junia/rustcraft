@@ -1,0 +1,23 @@
+// The tier beyond diamond: the Mother's Ember, which the Ember Mother leaves when she falls
+// (`mobs.ron`), tempers a piece of diamond gear at an anvil into its emberforged self
+// (`shared/src/world/anvil.rs`, `ItemId::EMBERFORGED`). The piece keeps its wear, its
+// enchantments and its name; it lasts twice as long, mines and strikes as diamond, never burns
+// in lava or fire, and a whole suit of it wards off half of what fire and lava leave
+// (`shared/src/players/armour.rs`). It is repaired with diamonds.
+//
+// The textures are those of the diamond gear of Pixel Perfection CE turned to ember, and the
+// ember its fire charge, by `scripts/generate_emberforged.py`.
+(
+    items: {
+        "mother_ember": (category: Materials),
+        "emberforged_pickaxe": (stack: 1, attack_damage: 5, tool: (kind: Pickaxe, tier: Diamond, speed: 8, durability: 3122, wear_per_block: 1), durability: 3122, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_axe": (stack: 1, attack_damage: 9, tool: (kind: Axe, tier: Diamond, speed: 8, durability: 3122, wear_per_block: 1), durability: 3122, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_shovel": (stack: 1, attack_damage: 5, tool: (kind: Shovel, tier: Diamond, speed: 8, durability: 3122, wear_per_block: 1), durability: 3122, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_hoe": (stack: 1, attack_damage: 5, tool: (kind: Hoe, tier: Diamond, speed: 8, durability: 3122, wear_per_block: 1), durability: 3122, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_sword": (stack: 1, attack_damage: 7, tool: (kind: Sword, tier: Diamond, speed: 8, durability: 3122, wear_per_block: 2), durability: 3122, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_helmet": (stack: 1, durability: 704, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_chestplate": (stack: 1, durability: 1024, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_leggings": (stack: 1, durability: 960, category: Tools, default_type: Tool(wear: 0)),
+        "emberforged_boots": (stack: 1, durability: 832, category: Tools, default_type: Tool(wear: 0)),
+    },
+)

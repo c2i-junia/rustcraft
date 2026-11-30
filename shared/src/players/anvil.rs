@@ -2,8 +2,9 @@
 //! the server does it; a client sees it in the next `PlayerUpdate`.
 
 use super::inventory::{InventoryRefusal, ANVIL_LEFT_SLOT, ANVIL_RIGHT_SLOT};
+use super::progress::Achievement;
 use super::Player;
-use crate::world::{forge, ForgeRefusal, Forging, ItemName};
+use crate::world::{forge, ForgeRefusal, ForgeWork, Forging, ItemName};
 
 impl Player {
     /// What the anvil would do with its slots and `name`, if the player can pay for it: free in
@@ -31,6 +32,9 @@ impl Player {
         self.inventory
             .remove_item_from_stack(ANVIL_RIGHT_SLOT, forging.used);
         self.spend_levels(forging.cost);
+        if forging.work == ForgeWork::Temper {
+            self.earn(Achievement::Emberforged);
+        }
         Ok(())
     }
 }

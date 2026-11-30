@@ -76,6 +76,12 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> The scrolls of the rare enchantments (items/LifeStealScroll.png, ReapingScroll.png,
    FlameScroll.png, PlunderScroll.png), from the paper of Pixel Perfection CE above (CC BY-SA 4.0),
    aged, rolled, tied and sealed by scripts/generate_scrolls.py.
+-> The emberforged gear (items/EmberforgedPickaxe.png, EmberforgedAxe.png, EmberforgedShovel.png,
+   EmberforgedHoe.png, EmberforgedSword.png, EmberforgedHelmet.png, EmberforgedChestplate.png,
+   EmberforgedLeggings.png, EmberforgedBoots.png, and armour/Emberforged.png): the diamond tools,
+   armour and armour layer above, their diamond turned to ember by scripts/generate_emberforged.py.
+-> The Mother's Ember (items/MotherEmber.png): the fire charge of Pixel Perfection CE
+   (item/fire_charge.png, CC BY-SA 4.0), its core lit by scripts/generate_emberforged.py.
 -> The shaft fixture pack (server/tests/fixtures/packs/shaft), copies of files of the Ombilic (branch feat/ombilic),
    renamed: blocks/AbyssSlate and AbyssGlassrock, the pack's block/tuff and calcite;
    blocks/AbyssSeal and AbyssSealTop, its reinforced_deepslate_side and _top; blocks/AbyssMothNest,

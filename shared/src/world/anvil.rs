@@ -1,7 +1,9 @@
 //! The anvil: what it does to the items of its two slots, for how many levels of experience. It
 //! repairs an item with the material it is made of, merges two worn items of the same kind, their
 //! durabilities and enchantments together, and renames them. Each repair or merge makes the next
-//! one dearer, as in Minecraft. `players::anvil` applies it; only the server does.
+//! one dearer, as in Minecraft. It also tempers a piece of diamond gear with the Mother's Ember
+//! into its emberforged self (`ItemId::EMBERFORGED`). `players::anvil` applies it; only the
+//! server does.
 
 use std::fmt;
 
@@ -24,6 +26,8 @@ const MERGE_BONUS_PERCENT: u32 = 12;
 const UNITS_PER_REPAIR: u32 = 4;
 /// What a merge costs before the enchantments it brings.
 const MERGE_COST: u32 = 2;
+/// What tempering diamond gear with the Mother's Ember costs, before the repairs of the item.
+pub const TEMPER_COST: u32 = 5;
 /// What giving a name costs.
 const RENAME_COST: u32 = 1;
 /// The repairs counted at most for the price of the next one.
@@ -142,6 +146,9 @@ pub enum ForgeWork {
     Merge,
     /// Only renamed.
     Rename,
+    /// Diamond gear tempered with the Mother's Ember: it becomes its emberforged self, with its
+    /// wear, its enchantments and its name.
+    Temper,
 }
 
 /// A work the anvil may do: the item it gives back, its price in levels before the creative
@@ -190,8 +197,16 @@ pub fn forge(
     let mut used = 0;
     let mut work = ForgeWork::Rename;
     let mut changed = false;
+    let mut item_id = item;
     match right {
         None => {}
+        Some(ember) if ember.item_id == ItemId::MotherEmber && item.emberforged().is_some() => {
+            work = ForgeWork::Temper;
+            item_id = item.emberforged().unwrap_or(item);
+            cost += TEMPER_COST;
+            used = 1;
+            changed = true;
+        }
         Some(other) if other.item_id == item => {
             work = ForgeWork::Merge;
             let theirs = other.item_type;
@@ -264,6 +279,7 @@ pub fn forge(
         return Err(ForgeRefusal::TooExpensive(cost));
     }
     let result = ItemStack {
+        item_id,
         item_type: ItemType::worked(wear, enchantments, repairs, name),
         ..*left
     };
@@ -453,5 +469,59 @@ mod tests {
         );
         let unnamed = forge(&named.result, None, ItemName::default()).unwrap();
         assert_eq!(unnamed.result.item_type, ItemType::Tool { wear: 10 });
+    }
+
+    #[test]
+    fn the_mother_s_ember_tempers_diamond_gear_keeping_its_wear_enchantments_and_name() {
+        let named = ItemName::new("Braise");
+        let mut sword = worn(ItemId::DiamondSword, 600);
+        sword = sword.enchanted(Enchantment::Sharpness).unwrap();
+        sword.item_type = ItemType::worked(600, sword.item_type.enchantments(), 2, named);
+        let forging = forge(&sword, Some(&some(ItemId::MotherEmber, 4)), named).unwrap();
+        assert_eq!((forging.work, forging.used), (ForgeWork::Temper, 1));
+        // Its price and the repairs it carries, not one repair more
+        assert_eq!(forging.cost, TEMPER_COST + repair_penalty(2));
+        let tempered = forging.result;
+        assert_eq!(tempered.item_id, ItemId::EmberforgedSword);
+        assert_eq!(tempered.item_type.wear(), Some(600));
+        assert_eq!(tempered.item_type.repairs(), 2);
+        assert_eq!(tempered.enchantment_level(Enchantment::Sharpness), 1);
+        assert_eq!(tempered.custom_name(), Some("Braise"));
+        // Twice the life of diamond
+        assert_eq!(
+            tempered.item_id.durability(),
+            ItemId::DiamondSword.durability().map(|d| d * 2)
+        );
+        // Once only, nor anything but diamond gear; diamonds repair it
+        let again = forge(&tempered, Some(&some(ItemId::MotherEmber, 1)), named);
+        assert_eq!(again, Err(ForgeRefusal::WrongMaterial));
+        let iron = worn(ItemId::IronSword, 10);
+        let ember = some(ItemId::MotherEmber, 1);
+        assert_eq!(
+            forge(&iron, Some(&ember), ItemName::default()),
+            Err(ForgeRefusal::WrongMaterial)
+        );
+        let repair = forge(&tempered, Some(&some(ItemId::Diamond, 1)), named).unwrap();
+        assert_eq!(repair.work, ForgeWork::Repair);
+        // A whole piece is tempered too, and a piece of armour
+        let helmet = forge(
+            &worn(ItemId::DiamondHelmet, 0),
+            Some(&ember),
+            ItemName::default(),
+        );
+        assert_eq!(helmet.unwrap().result.item_id, ItemId::EmberforgedHelmet);
+        for (diamond, ember) in ItemId::EMBERFORGED {
+            assert_eq!(diamond.emberforged(), Some(ember));
+            assert!(ember.is_emberforged() && ember.is_fireproof());
+            assert!(!diamond.is_fireproof());
+            assert_eq!(diamond.armour(), ember.armour());
+            assert_eq!(
+                diamond.tool().map(|t| (t.kind, t.tier, t.speed)),
+                ember.tool().map(|t| (t.kind, t.tier, t.speed))
+            );
+            assert_eq!(diamond.attack_damage(), ember.attack_damage());
+            assert_eq!(ember.durability(), diamond.durability().map(|d| d * 2));
+            assert_eq!(repair_material(ember), repair_material(diamond));
+        }
     }
 }

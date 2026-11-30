@@ -735,7 +735,20 @@ mod tests {
             .iter()
             .filter(|item| item.stack.item_id == ItemId::EmberHeart)
             .count();
-        assert_eq!((hearts, dropped.len()), (1, 2), "a heart and an orb, once");
+        let embers: u32 = dropped
+            .iter()
+            .filter(|item| item.stack.item_id == ItemId::MotherEmber)
+            .map(|item| item.stack.nb)
+            .sum();
+        assert!(
+            (10..=12).contains(&embers),
+            "enough to temper a set: {embers}"
+        );
+        assert_eq!(
+            (hearts, dropped.len()),
+            (1, 3),
+            "a heart, her embers and an orb, once"
+        );
         let pool = map.chunks.get_block(IVec3::new(8, FLOOR, 0)).unwrap().id;
         assert_eq!(pool, BlockId::Obsidian);
 

@@ -14,6 +14,9 @@ pub const ABSORBED_PER_POINT: u32 = 4;
 pub const MAX_ARMOUR_POINTS: u32 = 20;
 /// The most armour absorbs of a hit, its enchantments included, in percent.
 const MAX_ABSORBED: u32 = 90;
+/// The share of what fire and lava leave of a hit, once the armour took its own, that a whole
+/// suit of emberforged armour wards off, in percent.
+pub const EMBER_WARD_PERCENT: u32 = 50;
 /// The wear a hit adds to each piece worn.
 const WEAR_PER_HIT: u32 = 1;
 
@@ -124,6 +127,11 @@ impl ItemId {
             Self::DiamondChestplate => (Diamond, Chestplate),
             Self::DiamondLeggings => (Diamond, Leggings),
             Self::DiamondBoots => (Diamond, Boots),
+            // Diamond tempered: it guards as diamond, lasts longer and wards off fire
+            Self::EmberforgedHelmet => (Diamond, Helmet),
+            Self::EmberforgedChestplate => (Diamond, Chestplate),
+            Self::EmberforgedLeggings => (Diamond, Leggings),
+            Self::EmberforgedBoots => (Diamond, Boots),
             _ => return None,
         };
         Some(Armour { piece, material })
@@ -165,6 +173,14 @@ impl Inventory {
         absorbed.min(MAX_ABSORBED)
     }
 
+    /// Whether the four pieces worn are all emberforged (`ItemId::is_emberforged`).
+    pub fn wears_emberforged_suit(&self) -> bool {
+        self.worn()
+            .0
+            .iter()
+            .all(|item| item.is_some_and(ItemId::is_emberforged))
+    }
+
     /// The levels of `enchantment` the pieces worn carry, added up.
     pub fn worn_level(&self, enchantment: Enchantment) -> u32 {
         ArmourPiece::ALL
@@ -199,14 +215,22 @@ impl Player {
     /// What the armour worn leaves of a hit of `amount` from `source`, and the wear of the
     /// pieces. As health goes by whole points and most hits take 2 or 3 of them, what is left
     /// is counted in hundredths and the rest is kept for the next hit (`armour_carry`): some
-    /// hits take nothing, but over a fight the armour absorbs its exact share.
+    /// hits take nothing, but over a fight the armour absorbs its exact share. A whole
+    /// emberforged suit wards off `EMBER_WARD_PERCENT` more of what fire and lava leave.
     pub(super) fn absorb(&mut self, amount: u32, source: DamageSource) -> u32 {
         let absorbed = self.inventory.absorbed_percent();
         if absorbed == 0 || !source.is_absorbed_by_armour() {
             return amount;
         }
         self.inventory.wear_armour(WEAR_PER_HIT);
-        let left = amount.saturating_mul(100 - absorbed) + self.armour_carry;
+        let burns = matches!(source, DamageSource::Fire | DamageSource::Lava);
+        let ward = if burns && self.inventory.wears_emberforged_suit() {
+            EMBER_WARD_PERCENT
+        } else {
+            0
+        };
+        let kept = (100 - absorbed) * (100 - ward) / 100;
+        let left = amount.saturating_mul(kept) + self.armour_carry;
         self.armour_carry = left % 100;
         left / 100
     }
@@ -297,8 +321,33 @@ mod tests {
                 .iter()
                 .filter(|item| item.armour().is_some())
                 .count(),
-            16
+            20
         );
         const { assert!(MAX_ARMOUR_POINTS * ABSORBED_PER_POINT < 100) };
+    }
+
+    #[test]
+    fn a_whole_emberforged_suit_wards_off_half_of_what_fire_and_lava_leave() {
+        const EMBER: [ItemId; 4] = [
+            ItemId::EmberforgedHelmet,
+            ItemId::EmberforgedChestplate,
+            ItemId::EmberforgedLeggings,
+            ItemId::EmberforgedBoots,
+        ];
+        let mut ember = wearing(EMBER);
+        assert!(ember.inventory.wears_emberforged_suit());
+        // It guards as diamond: 76 % of a blow
+        assert_eq!(ember.inventory.armour_points(), 19);
+        let blow = DamageSource::Mob(MobKind::Stumpling);
+        assert_eq!(ember.absorb(100, blow), 24);
+        // Of fire and lava, half of what is left
+        assert_eq!(ember.absorb(100, DamageSource::Lava), 12);
+        assert_eq!(ember.absorb(100, DamageSource::Fire), 12);
+        // Three pieces of it and one of diamond: no ward
+        let mut mixed = EMBER;
+        mixed[3] = ItemId::DiamondBoots;
+        let mut player = wearing(mixed);
+        assert!(!player.inventory.wears_emberforged_suit());
+        assert_eq!(player.absorb(100, DamageSource::Lava), 24);
     }
 }
