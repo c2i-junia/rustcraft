@@ -14,6 +14,10 @@
 //! `RUSTCRAFT_PRESENT` (`immediate`, `mailbox`, `fifo`, default `immediate`) and
 //! `RUSTCRAFT_WINDOW` (`WxH`) set the window; `RUSTCRAFT_PERF_HIDE=liquid` hides the liquid
 //! meshes and `RUSTCRAFT_PERF_HIDE=solid` the solid ones.
+//!
+//! `RUSTCRAFT_PERF_SNAP=yaw,pitch` turns the camera there at once when the measure ends and
+//! takes the screenshot of that very frame: the first view of it, drawn while the frame before
+//! showed another (what occlusion culling must not drop).
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -90,6 +94,8 @@ struct Probe {
     measure_motion_bytes: u64,
     measure_start_chunks: usize,
     client_mobs: usize,
+    /// Whether the screenshot of `RUSTCRAFT_PERF_SNAP` was taken.
+    snapped: bool,
 }
 
 #[derive(PartialEq, Debug, Clone, Copy)]
@@ -134,9 +140,17 @@ pub fn plugin(app: &mut App) {
         measure_motion_bytes: 0,
         measure_start_chunks: 0,
         client_mobs: 0,
+        snapped: false,
     });
     app.add_systems(First, frame_start);
-    app.add_systems(Update, (look, raise_render_distance, walk));
+    app.add_systems(
+        Update,
+        (
+            look.before(crate::camera::camera_control_system),
+            raise_render_distance,
+            walk,
+        ),
+    );
     app.add_systems(Last, archetypes.after(frame_end));
     app.add_systems(Last, (count_mobs, frame_end).chain());
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
@@ -550,13 +564,22 @@ fn frame_end(
             if let (Some(map), Some(path)) = (&map, std::env::var_os("RUSTCRAFT_PERF_DUMP")) {
                 dump_chunks(map, std::path::Path::new(&path));
             }
-            let shot = probe.path.with_extension("png");
-            commands
-                .spawn(Screenshot::primary_window())
-                .observe(save_to_disk(shot));
+            if std::env::var_os("RUSTCRAFT_PERF_SNAP").is_none() {
+                let shot = probe.path.with_extension("png");
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(shot));
+            }
             probe.phase = Phase::Done(t);
         }
     } else if let Phase::Done(since) = probe.phase {
+        // the frame after the measure: `look` turned the camera before it was placed
+        if !probe.snapped && std::env::var_os("RUSTCRAFT_PERF_SNAP").is_some() {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(probe.path.with_extension("png")));
+            probe.snapped = true;
+        }
         if t - since > 3. {
             exit.write(AppExit::Success);
         }
@@ -645,9 +668,13 @@ fn env_secs(name: &str) -> Option<f64> {
     std::env::var(name).ok().and_then(|s| s.parse().ok())
 }
 
-/// `RUSTCRAFT_PERF_LOOK=yaw,pitch` (degrees; pitch > 0 looks down) keeps the camera so.
-fn look(mut controllers: Query<&mut crate::camera::CameraController>) {
-    let Ok(look) = std::env::var("RUSTCRAFT_PERF_LOOK") else {
+/// `RUSTCRAFT_PERF_LOOK=yaw,pitch` (degrees; pitch > 0 looks down) keeps the camera so, and
+/// `RUSTCRAFT_PERF_SNAP=yaw,pitch` once the measure has ended.
+fn look(probe: Res<Probe>, mut controllers: Query<&mut crate::camera::CameraController>) {
+    let snap = matches!(probe.phase, Phase::Done(_))
+        .then(|| std::env::var("RUSTCRAFT_PERF_SNAP").ok())
+        .flatten();
+    let Some(look) = snap.or_else(|| std::env::var("RUSTCRAFT_PERF_LOOK").ok()) else {
         return;
     };
     let Some((yaw, pitch)) = look.split_once(',') else {

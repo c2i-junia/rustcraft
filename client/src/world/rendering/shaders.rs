@@ -33,6 +33,7 @@ use bevy::pbr::{
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
+use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{
     AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
 };
@@ -317,6 +318,7 @@ fn apply_camera_features(
             DepthPrepass,
             NormalPrepass,
             MotionVectorPrepass,
+            OcclusionCulling,
         )>();
         match features.antialiasing {
             Antialiasing::Msaa => {
@@ -339,6 +341,15 @@ fn apply_camera_features(
         }
         if features.depth_prepass() {
             entity.insert(DepthPrepass);
+            // The GPU tests the box of each mesh against the depth of the meshes drawn in front
+            // of it in the frame before (then the rest against this frame's, so a turn drops
+            // nothing), and draws only those it cannot prove hidden: on the rim at a render
+            // distance of 64 the prepass shades 40 % fewer vertices, facing a wall 80 % fewer.
+            // Not for the portal cameras, whose views move with the portals. The sun's cascades
+            // would cull too, but their own test cost more than it saved (lot T4 bench)
+            if !portal {
+                entity.insert(OcclusionCulling);
+            }
         }
         // Bevy's ambient occlusion is noisy from frame to frame and left to TAA to smooth: a
         // portal camera has no TAA, and its occlusion through the portal was noisier and darker
