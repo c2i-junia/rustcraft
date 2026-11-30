@@ -22,7 +22,7 @@ use sqlx::{types::Json as SqlJson, PgPool};
 use uuid::Uuid;
 
 use super::{archive_volumes, not_found, parse_state, token_hash, MARK_ARCHIVED};
-use crate::{error::AppError, routes::ApiJson, sessions::Session, AppState};
+use crate::{error::AppError, routes::ApiJson, sessions::Session, update::Updates, AppState};
 
 /// The longest name of a world, in `char`s.
 const NAME_LENGTH: usize = 32;
@@ -252,6 +252,10 @@ async fn start(
     let id = visible(&state.db, realm_id(&id)?, session.account_id)
         .await?
         .id;
+    // the worlds stop for an update, which builds with the memory they would take
+    if state.updates.as_deref().is_some_and(Updates::busy) {
+        return Err(crate::update::updating());
+    }
     tokio::spawn(async move { super::start(&state, id).await })
         .await
         .map_err(|_| super::internal())?

@@ -9,7 +9,8 @@ from the game's workspace, but it builds with the repository's nightly toolchain
 So far it serves the `/.well-known/rustcraft-hub` document, `/healthz`, the accounts (sign-up,
 login and logout, recovery codes, `GET /v1/me`, password change and account deletion), device
 certificates, the list of revoked ones, public profiles and hosted worlds, which its realm agent
-runs in Docker containers.
+runs in Docker containers. Its admins update it from the game (`/v1/update`, "Updates from the
+game" below).
 The design, with the routes and their limits, is in
 `docs/superpowers/specs/2026-11-25-hub-design.md`.
 
@@ -217,6 +218,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--max-running` | `HUB_MAX_RUNNING` | `3` (hosted worlds running at once) |
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
 | `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
+| `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |
 
 ## Deploy
 
@@ -295,7 +297,13 @@ docker build -t rustcraft-server:hub .
 ```
 
 A machine with 8 GB of memory and no swap cannot build it: one rustc takes 5 GB and is killed.
-Build the images on another machine from the same commit, then copy them over SSH. In step 7,
+Give it a swap file and build with 2 jobs, as the updater does (step 13):
+
+```sh
+docker build --build-arg CARGO_BUILD_JOBS=2 -t rustcraft-server:hub .
+```
+
+or build the images on another machine from the same commit, then copy them over SSH. In step 7,
 run `docker compose up -d` without `--build`:
 
 ```sh
@@ -393,7 +401,21 @@ cat >> /etc/caddy/Caddyfile <<'CADDY'
 
 hub.rustcraft.dev {
     header Strict-Transport-Security "max-age=31536000"
-    reverse_proxy 127.0.0.1:8080
+    # The status of the hub's updates is the updater's file (step 13), which stays readable
+    # while the hub restarts
+    @update_status {
+        method GET HEAD
+        path /v1/update
+    }
+    handle @update_status {
+        root * /var/lib/rustcraft-update
+        rewrite * /status.json
+        header Cache-Control no-store
+        file_server
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8080
+    }
 }
 CADDY
 caddy validate --config /etc/caddy/Caddyfile
@@ -516,7 +538,63 @@ The worlds themselves are in Docker volumes (`rustcraft-realm-<uuid>`, archived 
 `-archived-<date>`), which the hub's dump does not hold: copy them with `docker run --rm -v
 <volume>:/data:ro -v "$PWD:/out" debian:bookworm-slim tar czf /out/<volume>.tar.gz -C /data .`.
 
-### Update and roll back
+### 13. Updates from the game
+
+An admin whose game is newer than the hub is offered **Update the Hub** on the card that says a
+hosted world runs another version. The game asks the hub (`POST /v1/update`, `admin` role), and
+the hub, which sees neither Docker nor the checkout, leaves a request file in
+`/var/lib/rustcraft-update/request/`. systemd sees it (`rustcraft-update.path`) and runs
+`deploy/rustcraft-update.sh` as root:
+
+1. `fetching`: `git fetch` and a fast-forward of `/srv/rustcraft-hub` to `origin/main`. When the
+   images are already those of that commit, it ends there.
+2. `saving_worlds`: the running worlds are stopped (their servers save on SIGTERM). The hub
+   starts none until the update ends (503 `updating`): the build needs their memory.
+3. `building`: the images of the worlds, the hub and the agent, tagged `:next`, with 2 jobs.
+4. `restarting`: a dump of the database (`/var/backups/rustcraft-hub/hub-before-update.dump`),
+   the current images are tagged `:previous` and the `:next` ones take their names, and Compose
+   restarts the hub and the agent.
+5. `checking`: the hub must answer `/healthz` within 2 minutes.
+
+Any failure goes back: before step 4 only the checkout changed, and it is reset; after, the
+`:previous` images take their names again, the dump is restored if the update brought
+migrations, and the hub restarts on them. The game follows the steps in
+`/var/lib/rustcraft-update/status.json` (`GET /v1/update`, which Caddy serves from the file, step
+8), with the last 30 lines of the log; the whole log is `update.log` beside it. Once done, the
+updater installs its own new version, if the update brought one. The worlds start on the new
+image at their next start.
+
+The first build is long with 2 jobs; the next ones reuse the cache of the dependencies. Building needs memory the machine lacks: a swap file of 8 GB, used only when
+memory runs out.
+
+```sh
+fallocate -l 8G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+echo 'vm.swappiness = 10' > /etc/sysctl.d/60-rustcraft-swap.conf && sysctl --system
+```
+
+Then the updater, its folder (the hub, uid 65532, writes only to `request/`) and its units:
+
+```sh
+cd /srv/rustcraft-hub/hub
+install -d -m 755 /var/lib/rustcraft-update
+install -d -m 700 -o 65532 -g 65532 /var/lib/rustcraft-update/request
+echo '{"state":"idle","log":[]}' > /var/lib/rustcraft-update/status.json
+git -C /srv/rustcraft-hub rev-parse HEAD > /var/lib/rustcraft-update/built   # the running images' commit
+install -m 755 deploy/rustcraft-update.sh /usr/local/sbin/
+install -m 644 deploy/rustcraft-update.path deploy/rustcraft-update.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now rustcraft-update.path
+docker compose up -d hub          # mounts the folder, with HUB_UPDATE_DIR
+curl -fsS https://hub.rustcraft.dev/v1/update
+```
+
+`/etc/default/rustcraft-update` may set `JOBS`, `BRANCH`, `REPO` (the script's header lists
+them). An update by hand is the same request: `echo '{"id":"0000000000000000"}' >
+/var/lib/rustcraft-update/request/update`, then `journalctl -fu rustcraft-update`.
+Without the `built` file, the next update builds even when the commit has not changed.
+
+### Update and roll back by hand
 
 ```sh
 cd /srv/rustcraft-hub

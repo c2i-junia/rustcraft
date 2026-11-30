@@ -13,6 +13,7 @@ pub mod ratelimit;
 pub mod realms;
 pub mod routes;
 pub mod sessions;
+pub mod update;
 
 use std::{sync::Arc, time::Duration};
 
@@ -49,6 +50,8 @@ pub struct AppState {
     pub realms: Arc<realms::Hosting>,
     /// The built web admin, served under `/admin/` when `--admin-dir` is given.
     pub admin_ui: Option<Arc<admin_web::files::AdminUi>>,
+    /// The folder shared with the machine's updater, when `--update-dir` is given.
+    pub updates: Option<Arc<update::Updates>>,
 }
 
 /// Connects to the database and applies the migrations.

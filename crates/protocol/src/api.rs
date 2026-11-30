@@ -29,6 +29,10 @@ pub enum ErrorCode {
     NotFound,
     QuotaReached,
     NoFreeSlot,
+    /// The hub is updating itself (`/v1/update`): hosted worlds cannot start until it is done.
+    Updating,
+    /// An update of the hub is running already.
+    UpdateRunning,
     InvalidRequest,
     Internal,
     #[serde(other)]
@@ -354,6 +358,75 @@ pub struct RealmConfig {
     pub owner: AccountSummary,
 }
 
+/// The steps of an update of the hub, in their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateStep {
+    /// Fetching the latest code.
+    Fetching,
+    /// Stopping the hosted worlds, which save as they stop.
+    SavingWorlds,
+    /// Building the images of the worlds, the hub and its agent.
+    Building,
+    /// Restarting the hub on the new images.
+    Restarting,
+    /// Checking that the new hub answers.
+    Checking,
+}
+
+/// Where the last update of the hub stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateState {
+    /// No update has run since the updater was installed.
+    Idle,
+    Running,
+    /// The hub runs the new version (or was already up to date).
+    Done,
+    /// The update stopped; the hub runs the version it ran before.
+    Failed,
+    #[serde(other)]
+    Unknown,
+}
+
+/// `GET /v1/update`: the status the hub's updater writes. Public: it is served by the reverse
+/// proxy from a file while the hub restarts, and holds nothing but the build's progress.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateStatus {
+    pub state: UpdateState,
+    /// The request this status answers (`StartUpdateResponse::id`); none before the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The step under way while `Running`, the step that failed when `Failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<UpdateStep>,
+    /// Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<u64>,
+    /// Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<u64>,
+    /// The commit the hub ran when the update started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The commit it updates to, once fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Why it failed, in English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The last lines of the update's log.
+    #[serde(default)]
+    pub log: Vec<String>,
+}
+
+/// The answer to `POST /v1/update` (202): the id the status takes once the updater has
+/// picked the request up.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartUpdateResponse {
+    pub id: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,6 +509,20 @@ mod tests {
             session: "tok".into(),
         });
         assert!(json.get("recovery_code").is_none());
+    }
+
+    #[test]
+    fn an_update_status_reads_with_its_optional_fields_left_out() {
+        let idle: UpdateStatus = serde_json::from_str(r#"{"state":"idle"}"#).unwrap();
+        assert_eq!(idle.state, UpdateState::Idle);
+        assert_eq!((idle.id, idle.step, idle.log.len()), (None, None, 0));
+        let running: UpdateStatus = serde_json::from_str(
+            r#"{"state":"running","id":"a1","step":"saving_worlds","started_at":7,"log":["x"]}"#,
+        )
+        .unwrap();
+        assert_eq!(running.step, Some(UpdateStep::SavingWorlds));
+        let later: UpdateStatus = serde_json::from_str(r#"{"state":"paused"}"#).unwrap();
+        assert_eq!(later.state, UpdateState::Unknown);
     }
 
     #[test]

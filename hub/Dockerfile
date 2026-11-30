@@ -37,6 +37,9 @@ COPY crates/protocol crates/protocol
 COPY hub hub
 
 WORKDIR /app/hub
+# How many jobs cargo runs at once (`--build-arg CARGO_BUILD_JOBS=2`, as the updater builds on
+# the hub's machine); left unset, as many as the builder has cores
+ARG CARGO_BUILD_JOBS
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/root/.cargo/git \
     --mount=type=cache,target=/app/hub/target \

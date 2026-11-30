@@ -59,12 +59,17 @@ services:
       HUB_MAX_RUNNING: "3"
       # The web admin, at https://hub.rustcraft.dev/admin/, built into the image
       HUB_ADMIN_DIR: /usr/share/rustcraft-hub/admin
+      # The folder shared with the machine's updater (README.md, "Updates from the game"): the
+      # hub reads its status and writes requests to request/, the only place it writes to
+      HUB_UPDATE_DIR: /run/rustcraft-update
     secrets:
       - database_url
       - signing_key
       - ip_secret
     volumes:
       - agent-socket:/run/realm-agent:ro
+      - /var/lib/rustcraft-update:/run/rustcraft-update:ro
+      - /var/lib/rustcraft-update/request:/run/rustcraft-update/request
     # Only Caddy, on this machine, reaches the hub. Docker's proxy makes every connection come
     # from the gateway of the `default` network (below), which is therefore the trusted proxy.
     ports:

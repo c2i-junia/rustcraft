@@ -1,0 +1,18 @@
+# The hub's updater: fetch, build, restart (see the script). Started by rustcraft-update.path;
+# its settings are in /etc/default/rustcraft-update. Installed by hub/README.md, "Deploy".
+[Unit]
+Description=Rustcraft: update the hub and its worlds to the latest code
+Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/rustcraft-update
+ExecStart=/usr/local/sbin/rustcraft-update.sh
+# A first build of the game takes long with 2 jobs; the script fails and goes back after this
+TimeoutStartSec=3h
+# The build yields to the hub, Postgres and Caddy, which keep running meanwhile
+Nice=10
+IOSchedulingClass=idle

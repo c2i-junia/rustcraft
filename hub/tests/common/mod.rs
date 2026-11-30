@@ -216,6 +216,7 @@ impl TestHub {
             certificates: Default::default(),
             realms: Arc::new(realms),
             admin_ui: None,
+            updates: None,
         };
         Self {
             app: router(state.clone()),

@@ -12,7 +12,9 @@ use rustcraft_hub::{
         probe::UdpProbe,
         Hosting,
     },
-    router, AppState,
+    router,
+    update::Updates,
+    AppState,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -69,6 +71,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         certificates: Default::default(),
         realms: Arc::new(realms),
         admin_ui: admin_ui.map(Arc::new),
+        updates: args.update_dir.map(|dir| Arc::new(Updates::new(dir))),
     };
     maintenance::spawn(state.clone());
     monitor::spawn(state.clone(), Timings::default());
