@@ -1441,8 +1441,11 @@ the achievements. A player saved before they were has them all done.
    the UVs of each face shifted by whole blocks to start near 0, the light bytes as they are, an
    octahedral normal), which `chunk.wgsl` unpacks under `PACKED_VERTEX` for the prepass, the
    main pass and the shadows alike (`materials.rs`, `specialize`); its `Aabb` is computed with
-   the mesh (`NoAutoAabb`). The GPU culls the groups (`NoCpuCulling`): out of the frustum and, for the player's
-   camera when it has a depth prepass (Medium and up), behind what the frame before drew in
+   the mesh (`NoAutoAabb`). The CPU culls the groups out of each view's frustum, so that a view
+   lists and batches only the few thousand in it, not all of the tens of thousands of entities
+   (culled on the GPU only, with `NoCpuCulling`, every view batched every one: lot T7, a frame
+   up to 3.8 ms shorter facing the sky at RD 64); then the GPU culls, for the player's
+   camera when it has a depth prepass (Medium and up), those behind what the frame before drew in
    front of them (`OcclusionCulling`, `shaders.rs`; Bevy's two passes, the second testing what
    the first culled against this frame's depth, so that a turn drops nothing). A section has 16-bit indices
    while its vertices fit. The solid faces of a group are split by the side they face into
@@ -1463,9 +1466,7 @@ the achievements. A player saved before they were has them all done.
    (`keep_twin_shadows_to_portal_cameras`, after `CheckLightVisibility`; the meshing, which sets
    the roles, runs before `CheckVisibility`: `order_the_shadows`, `world/mod.rs`), so that around a close twin, among the player's
    own chunks at a render distance past 12, their long shadows at a low sun never reach the
-   player's view. Bevy hands a mesh culled on the GPU only to the views it was visible to, and
-   the cascades are views: a group that starts or stops casting is culled on the CPU for a
-   frame (`CpuCulledForAFrame`). Bevy 0.19 filters the casters by the layers of the light, not
+   player's view. Bevy 0.19 filters the casters by the layers of the light, not
    of the view, but fits the cascades to each camera: the sky light shadows layer 3 too, the
    groups only portals show, so that through a far twin the portal camera draws the shadows the
    player sees after crossing (about 0.25 ms more of GPU at High and 0.5 ms at Ultra per portal
@@ -1610,10 +1611,8 @@ portal cameras and the meshing of the chunks read it, so a portal, its opening s
 hole in its wall come when its bolt lands; the simulation, on the map, has it at once.
 The rim fades out within 0.3 block of its plane, where only a player passing through stands,
 and from where it would be a line down the screen. The aimed block is not outlined on the face
-of an open portal. The chunks are
-culled on the GPU only, and Bevy 0.19 hands such a
-mesh only to the views there are when it becomes visible: when a portal camera is turned on,
-the chunks are culled on the CPU for a frame (`show_chunks_to_new_views`).
+of an open portal. The chunks are culled on the CPU, per view, so a portal camera turned on
+draws them from its first frame.
 
 The sky follows the world clock (`ClientTime`): the sun and the moon turn around the player
 (`celestial.rs`), and the clear colour and the fog go from `SKY_COLOR` at noon to a warm

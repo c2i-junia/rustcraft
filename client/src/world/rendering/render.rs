@@ -10,7 +10,7 @@ use bevy::{
     asset::Assets,
     camera::{
         primitives::Aabb,
-        visibility::{CascadesVisibleEntities, NoAutoAabb, NoCpuCulling, RenderLayers},
+        visibility::{CascadesVisibleEntities, NoAutoAabb, RenderLayers},
     },
     light::NotShadowCaster,
     math::IVec3,
@@ -28,7 +28,7 @@ use crate::{
     camera::CameraController,
     input::{data::GameAction, keyboard::is_action_just_pressed},
     portal::{
-        approach::Approach, camera::CpuCulledForAFrame, shot::ShownPortals, PortalCamera,
+        approach::Approach, shot::ShownPortals, PortalCamera,
         PORTAL_CHUNKS_LAYER, TURNED_AWAY_LAYER,
     },
     state::{GameState, KeyMap},
@@ -244,6 +244,8 @@ pub(super) fn show_mesh(
                 // before
                 return;
             };
+            // Culled on the CPU, not on the GPU only (`NoCpuCulling`): each view then bins
+            // only the meshes in its frustum, not every one of tens of thousands
             let mut new_entity = commands.spawn((
                 Transform::from_translation(origin.as_vec3()),
                 Visibility::Visible,
@@ -259,11 +261,9 @@ pub(super) fn show_mesh(
             }
             match shadow {
                 ShadowRole::None => {
-                    new_entity.insert((NotShadowCaster, NoCpuCulling));
+                    new_entity.insert(NotShadowCaster);
                 }
-                ShadowRole::Own => {
-                    new_entity.insert(NoCpuCulling);
-                }
+                ShadowRole::Own => {}
                 ShadowRole::ForTwinsOnly => {
                     new_entity.insert(CastsForTwinsOnly);
                 }
@@ -325,8 +325,6 @@ impl SolidView {
 }
 
 /// Puts the solid entities of `chunk` on the layers `view` gives them, those that change only.
-/// Bevy 0.19 hands a mesh culled on the GPU only to the views it was visible to: one that
-/// changes layer is culled on the CPU for a frame, and so handed to those of its new layer.
 fn show_solid_view(chunk: &mut ChunkRender, view: SolidView, commands: &mut Commands) {
     if chunk.view == view {
         return;
@@ -341,8 +339,7 @@ fn show_solid_view(chunk: &mut ChunkRender, view: SolidView, commands: &mut Comm
         }
         commands
             .entity(*entity)
-            .try_insert((RenderLayers::layer(layer.unwrap_or(0)), CpuCulledForAFrame))
-            .try_remove::<NoCpuCulling>();
+            .try_insert(RenderLayers::layer(layer.unwrap_or(0)));
     }
     chunk.view = view;
 }
@@ -1059,19 +1056,15 @@ fn shadow_role(group: IVec3, player_chunk: IVec3, twins: &[IVec3], distance: i32
     }
 }
 
-/// Marks a group that casts shadows for the twins only (`ShadowRole::ForTwinsOnly`). It is
-/// culled on the CPU, as Bevy lists per camera the meshes so culled that each shadow cascade
-/// draws, and `keep_twin_shadows_to_portal_cameras` takes it out of the lists of the other
-/// cameras: a mesh culled on the GPU goes to every cascade of the light alike.
+/// Marks a group that casts shadows for the twins only (`ShadowRole::ForTwinsOnly`). Bevy lists
+/// per camera the meshes each shadow cascade draws, and `keep_twin_shadows_to_portal_cameras`
+/// takes it out of the lists of the other cameras.
 #[derive(Component)]
 pub(crate) struct CastsForTwinsOnly;
 
 /// Makes the groups within `SHADOW_CASTER_DISTANCE` of the player and of the twins it
 /// approaches, and only them, cast shadows as `shadow_role` says, once these change. A group
-/// shown since was spawned as it should be. Bevy 0.19 hands a mesh culled on the GPU only to the
-/// views it was visible to, and the shadow cascades are views: a group that comes to be culled
-/// on the GPU again is culled on the CPU for a frame first (`CpuCulledForAFrame`), or the
-/// cascades would never take it, nor let it go.
+/// shown since was spawned as it should be.
 pub fn shadow_casters_system(
     world_map: Res<ClientWorldMap>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
@@ -1114,18 +1107,16 @@ fn set_shadow_role(entity: &mut EntityCommands, role: ShadowRole) {
     match role {
         ShadowRole::None => {
             entity
-                .try_insert((NotShadowCaster, CpuCulledForAFrame))
-                .try_remove::<(NoCpuCulling, CastsForTwinsOnly)>();
+                .try_insert(NotShadowCaster)
+                .try_remove::<CastsForTwinsOnly>();
         }
         ShadowRole::Own => {
-            entity
-                .try_insert(CpuCulledForAFrame)
-                .try_remove::<(NotShadowCaster, NoCpuCulling, CastsForTwinsOnly)>();
+            entity.try_remove::<(NotShadowCaster, CastsForTwinsOnly)>();
         }
         ShadowRole::ForTwinsOnly => {
             entity
                 .try_insert(CastsForTwinsOnly)
-                .try_remove::<(NotShadowCaster, NoCpuCulling)>();
+                .try_remove::<NotShadowCaster>();
         }
     }
 }
@@ -1203,12 +1194,7 @@ pub fn portal_chunks_layers_system(
         if layers.unwrap_or(&player_layer) == wanted {
             continue;
         }
-        // Bevy 0.19 hands a mesh culled on the GPU only to the views it was visible to: culled
-        // on the CPU for a frame, it is handed to those of its new layer
-        commands
-            .entity(entity)
-            .try_insert((wanted.clone(), CpuCulledForAFrame))
-            .try_remove::<NoCpuCulling>();
+        commands.entity(entity).try_insert(wanted.clone());
     }
 }
 
@@ -2001,7 +1987,7 @@ mod tests {
         assert!(casts_shadow(near, &[IVec3::ZERO]));
         let mut map = ClientWorldMap::default();
         let mut entity_at = |world: &mut World, pos: IVec3| {
-            let entity = world.spawn(NoCpuCulling).id();
+            let entity = world.spawn_empty().id();
             map.render.insert(
                 pos,
                 ChunkRender {
@@ -2025,18 +2011,6 @@ mod tests {
         let mut system = IntoSystem::into_system(shadow_casters_system);
         system.initialize(&mut world);
         let casts = |world: &World, entity| world.get::<NotShadowCaster>(entity).is_none();
-        // Culled on the GPU, a mesh is handed only to the views it was visible to: one that
-        // starts or stops casting is culled on the CPU for a frame, so that every view, the
-        // shadow cascades among them, takes it anew (`show_chunks_to_new_views`)
-        let handed_anew = |world: &mut World, entity| {
-            let anew = world.get::<CpuCulledForAFrame>(entity).is_some()
-                && world.get::<NoCpuCulling>(entity).is_none();
-            world
-                .entity_mut(entity)
-                .remove::<CpuCulledForAFrame>()
-                .insert(NoCpuCulling);
-            anew
-        };
 
         system.run((), &mut world).unwrap();
         world.flush();
@@ -2048,14 +2022,12 @@ mod tests {
         system.run((), &mut world).unwrap();
         world.flush();
         assert!(casts(&world, near_entity) && casts(&world, far_entity));
-        assert!(!handed_anew(&mut world, near_entity) && handed_anew(&mut world, far_entity));
 
         // Back and one more chunk the other way: both are out of reach
         world.get_mut::<Transform>(player).unwrap().translation.x = -1.;
         system.run((), &mut world).unwrap();
         world.flush();
         assert!(!casts(&world, near_entity) && !casts(&world, far_entity));
-        assert!(handed_anew(&mut world, near_entity) && handed_anew(&mut world, far_entity));
     }
 
     #[test]
@@ -2084,20 +2056,18 @@ mod tests {
         assert!(!casts(&world));
 
         // The player approaches a portal whose twin is there: the group casts for the portal
-        // cameras only, culled on the CPU
+        // cameras only
         world.resource_mut::<Approach>().twins = vec![twin];
         system.run((), &mut world).unwrap();
         world.flush();
         assert!(casts(&world));
         assert!(world.get::<CastsForTwinsOnly>(entity).is_some());
-        assert!(world.get::<NoCpuCulling>(entity).is_none());
-        // And leaves it: culled on the GPU again, after a frame
+        // And leaves it
         world.resource_mut::<Approach>().twins.clear();
         system.run((), &mut world).unwrap();
         world.flush();
         assert!(!casts(&world));
         assert!(world.get::<CastsForTwinsOnly>(entity).is_none());
-        assert!(world.get::<CpuCulledForAFrame>(entity).is_some());
     }
 
     #[test]
@@ -2171,7 +2141,6 @@ mod tests {
     /// the way: after each frame, a group on that layer casts no shadow or for the twins only.
     #[test]
     fn no_group_past_the_players_reach_ever_casts_in_every_view() {
-        use crate::portal::camera::{show_chunks_to_new_views, PortalViewsStarted};
         let twin = IVec3::new(40, 4, 0);
         let at = |chunk: i32| Vec3::new((chunk * CHUNK_SIZE) as f32 + 8.0, 70.0, 8.0);
         let mut world = World::new();
@@ -2180,7 +2149,6 @@ mod tests {
             twins: vec![twin],
             ..default()
         });
-        world.init_resource::<PortalViewsStarted>();
         let player = world
             .spawn((CurrentPlayerMarker {}, Transform::from_translation(at(0))))
             .id();
@@ -2215,34 +2183,22 @@ mod tests {
         world.insert_resource(map);
         let mut frame = Schedule::default();
         frame.add_systems(
-            (
-                show_chunks_to_new_views,
-                shadow_casters_system,
-                portal_chunks_layers_system,
-            )
-                .chain(),
+            (shadow_casters_system, portal_chunks_layers_system).chain(),
         );
         let check = |world: &mut World, when: &str| {
             let mut groups = world.query::<(
                 Option<&RenderLayers>,
                 Has<NotShadowCaster>,
                 Has<CastsForTwinsOnly>,
-                Has<NoCpuCulling>,
             )>();
             let portal_layer = RenderLayers::layer(PORTAL_CHUNKS_LAYER);
             let mut past_the_reach = 0;
-            for (layers, not_caster, for_twins, gpu_culled) in groups.iter(world) {
+            for (layers, not_caster, for_twins) in groups.iter(world) {
                 if layers == Some(&portal_layer) {
                     past_the_reach += 1;
                     assert!(
                         not_caster || for_twins,
                         "{when}: a group past the reach casts"
-                    );
-                }
-                if gpu_culled && !not_caster {
-                    assert!(
-                        layers.is_none_or(|layers| *layers == RenderLayers::layer(0)),
-                        "{when}: a group culled on the GPU casts off layer 0"
                     );
                 }
             }
@@ -2252,9 +2208,6 @@ mod tests {
         let mut past = 0;
         for chunk in 0..=60 {
             world.get_mut::<Transform>(player).unwrap().translation = at(chunk);
-            if chunk == 20 {
-                world.resource_mut::<PortalViewsStarted>().0 = true;
-            }
             for distance in [8, 12, 5] {
                 if chunk % 10 == 0 || distance == 8 {
                     world.resource_mut::<RenderDistance>().distance = distance;
@@ -2318,7 +2271,7 @@ mod tests {
         let mut map = ClientWorldMap::default();
         // A group east of the player, with faces turned east, west and every way
         let group = IVec3::X;
-        let [east, west, any] = [0, 1, ANY_BUCKET].map(|_| world.spawn(NoCpuCulling).id());
+        let [east, west, any] = [0, 1, ANY_BUCKET].map(|_| world.spawn_empty().id());
         let mut render = ChunkRender::new();
         render.entities[0] = Some(east);
         render.entities[1] = Some(west);
@@ -2343,50 +2296,29 @@ mod tests {
             world.get_mut::<Transform>(camera).unwrap().translation.x = x;
             system.run((), world).unwrap();
             world.flush();
-            [east, west, any].map(|entity| {
-                let culled_anew = world.get::<CpuCulledForAFrame>(entity).is_some()
-                    && world.get::<NoCpuCulling>(entity).is_none();
-                world
-                    .entity_mut(entity)
-                    .remove::<CpuCulledForAFrame>()
-                    .insert(NoCpuCulling);
-                (layer(world, entity) == away, culled_anew)
-            })
+            [east, west, any].map(|entity| layer(world, entity) == away)
         };
         // From the west, the faces turned east are seen from behind
-        assert_eq!(
-            look_from(&mut world, 5.),
-            [(true, true), (false, false), (false, false)]
-        );
+        assert_eq!(look_from(&mut world, 5.), [true, false, false]);
         // From within, every face may be seen
-        assert_eq!(
-            look_from(&mut world, 40.),
-            [(false, true), (false, false), (false, false)]
-        );
+        assert_eq!(look_from(&mut world, 40.), [false, false, false]);
         // From the east, the faces turned west are seen from behind
-        assert_eq!(
-            look_from(&mut world, 70.),
-            [(false, false), (true, true), (false, false)]
-        );
-        assert_eq!(
-            look_from(&mut world, 71.),
-            [(false, false), (true, false), (false, false)]
-        );
+        assert_eq!(look_from(&mut world, 70.), [false, true, false]);
+        assert_eq!(look_from(&mut world, 71.), [false, true, false]);
     }
 
     #[test]
     fn the_groups_beyond_the_players_reach_are_drawn_by_the_portal_cameras_only() {
-        use crate::portal::camera::CpuCulledForAFrame;
         use crate::portal::PORTAL_CHUNKS_LAYER;
-        use bevy::camera::visibility::{NoCpuCulling, RenderLayers};
+        use bevy::camera::visibility::RenderLayers;
         let mut world = World::new();
         let mut map = ClientWorldMap::default();
         // The group of the player, and one 40 chunks east, each with a solid entity and the
         // entity of its group of liquids
         let far = IVec3::X * 40 / GROUP_WIDTH;
         let mut entities_at = |world: &mut World, group: IVec3| {
-            let solid = world.spawn(NoCpuCulling).id();
-            let liquid = world.spawn(NoCpuCulling).id();
+            let solid = world.spawn_empty().id();
+            let liquid = world.spawn_empty().id();
             map.render.insert(
                 group,
                 ChunkRender {
@@ -2422,29 +2354,11 @@ mod tests {
                 .get::<RenderLayers>(entity)
                 .is_none_or(|layers| *layers == RenderLayers::layer(0))
         };
-        // A mesh that changes layer is culled on the CPU for a frame, so that every view takes it
-        let culled_anew = |world: &World, entity| {
-            world.get::<CpuCulledForAFrame>(entity).is_some()
-                && world.get::<NoCpuCulling>(entity).is_none()
-        };
 
         system.run((), &mut world).unwrap();
         world.flush();
         assert!(near_entities.iter().all(|e| drawn_by_player(&world, *e)));
         assert!(far_entities.iter().all(|e| portal_only(&world, *e)));
-        assert!(far_entities.iter().all(|e| culled_anew(&world, *e)));
-        assert!(near_entities.iter().all(|e| !culled_anew(&world, *e)));
-
-        // Nothing changes while the player stays
-        for entity in far_entities {
-            world
-                .entity_mut(entity)
-                .remove::<CpuCulledForAFrame>()
-                .insert(NoCpuCulling);
-        }
-        system.run((), &mut world).unwrap();
-        world.flush();
-        assert!(far_entities.iter().all(|e| !culled_anew(&world, *e)));
 
         // The player goes to the far group: the two swap
         world.get_mut::<Transform>(player).unwrap().translation.x = (40 * CHUNK_SIZE) as f32;
@@ -2452,7 +2366,6 @@ mod tests {
         world.flush();
         assert!(near_entities.iter().all(|e| portal_only(&world, *e)));
         assert!(far_entities.iter().all(|e| drawn_by_player(&world, *e)));
-        assert!(far_entities.iter().all(|e| culled_anew(&world, *e)));
     }
 
     #[test]

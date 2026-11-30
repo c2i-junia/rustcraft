@@ -251,7 +251,7 @@ fn the_view_through_a_portal_is_the_other_side() {
     );
 
     // Looking away turns the portal camera off; looking back turns it on again, which then
-    // draws the chunks again from its first frame (`show_chunks_to_new_views`)
+    // draws the chunks again from its first frame
     look(&mut h, PI);
     h.frames(5);
     assert!(drawing(h.world_mut()).is_empty());
@@ -728,10 +728,8 @@ fn bench_portal_frame_time() {
 /// The time a frame takes between the facing portals, render distance 8 (4 on lavapipe), the
 /// screen drawn into an image: looking into the blue portal with recursion 3 and with recursion
 /// 1, and away from both, in turns over several rounds. Then the frame on which the views of
-/// the blue portal start, looking back at it after 10 frames looking west, when every chunk is
-/// culled on the CPU for a frame (`show_chunks_to_new_views`), and the frame after it, when they
-/// get their `NoCpuCulling` back, against the frames in view. `BENCH_GPU=1` draws on the GPU
-/// instead of lavapipe.
+/// the blue portal start, looking back at it after 10 frames looking west, and the frame after
+/// it, against the frames in view. `BENCH_GPU=1` draws on the GPU instead of lavapipe.
 #[test]
 #[ignore = "benchmark: run it in release with --ignored"]
 fn bench_portal_recursion_frame_time() {

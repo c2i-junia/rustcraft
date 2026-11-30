@@ -5,7 +5,7 @@
 use bevy::{
     camera::{
         primitives::Aabb,
-        visibility::{NoCpuCulling, RenderLayers},
+        visibility::RenderLayers,
         Hdr, RenderTarget,
     },
     core_pipeline::tonemapping::Tonemapping,
@@ -32,7 +32,6 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::world::overcast::Overcast;
 use crate::world::precipitation::render::PrecipitationView;
-use crate::world::rendering::render::CastsForTwinsOnly;
 use crate::world::weather::ClientWeather;
 use crate::world::{
     granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
@@ -208,7 +207,6 @@ pub(super) fn place_portal_cameras(
     render_distance: Option<Res<RenderDistance>>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     weather: Option<Res<ClientWeather>>,
-    mut started: ResMut<PortalViewsStarted>,
     mut commands: Commands,
 ) {
     let Ok((main_transform, main_projection, main_camera, main_tonemapping, main_hdr, main_fog)) =
@@ -276,7 +274,6 @@ pub(super) fn place_portal_cameras(
             let active = seen.is_some();
             if camera.is_active != active {
                 camera.is_active = active;
-                started.0 |= active;
             }
             let Some((above, portal, twin, through)) = seen else {
                 fog_reach.0 = None;
@@ -350,45 +347,6 @@ pub(super) fn place_portal_cameras(
             };
             layers.set_if_neq(camera_layers(drawn.slot, own, slots.iter().copied()));
         }
-    }
-}
-
-/// Whether a portal camera started drawing this frame.
-#[derive(Resource, Default)]
-pub(crate) struct PortalViewsStarted(pub(crate) bool);
-
-/// Marks a mesh whose `NoCpuCulling` was taken away for a frame by `show_chunks_to_new_views`.
-#[derive(Component)]
-pub(crate) struct CpuCulledForAFrame;
-
-/// Shows the chunks to the portal cameras that started drawing. Bevy 0.19 hands a mesh culled
-/// on the GPU only (`NoCpuCulling`, as the chunks are) to the views there are when it becomes
-/// visible, and a camera that is turned on starts with none: it would draw no chunk. So when a
-/// portal camera is turned on, the chunks are culled on the CPU for a frame, which every view
-/// draws them through, and then given back their `NoCpuCulling`, which hands them to every view
-/// anew. The meshes already culled on the CPU for a frame, which would be given their
-/// `NoCpuCulling` back too late for this frame's query, stay culled on the CPU for another; those
-/// that cast shadows for the twins only stay culled on the CPU (`CastsForTwinsOnly`).
-pub(crate) fn show_chunks_to_new_views(
-    mut started: ResMut<PortalViewsStarted>,
-    gpu_culled: Query<Entity, With<NoCpuCulling>>,
-    cpu_culled_for_a_frame: Query<Entity, (With<CpuCulledForAFrame>, Without<CastsForTwinsOnly>)>,
-    mut commands: Commands,
-) {
-    if std::mem::take(&mut started.0) {
-        for entity in &gpu_culled {
-            commands
-                .entity(entity)
-                .remove::<NoCpuCulling>()
-                .insert(CpuCulledForAFrame);
-        }
-        return;
-    }
-    for entity in &cpu_culled_for_a_frame {
-        commands
-            .entity(entity)
-            .remove::<CpuCulledForAFrame>()
-            .insert(NoCpuCulling);
     }
 }
 
@@ -590,18 +548,6 @@ mod tests {
 
     /// The chunks sent around a twin while its portal is not approached, all held.
     const SENT: Option<i32> = Some(PORTAL_VIEW_RADIUS);
-
-    #[test]
-    fn a_group_casting_for_the_twins_only_stays_culled_on_the_cpu() {
-        use bevy::ecs::system::RunSystemOnce;
-        let mut world = World::new();
-        world.init_resource::<PortalViewsStarted>();
-        let for_a_frame = world.spawn(CpuCulledForAFrame).id();
-        let for_twins = world.spawn((CpuCulledForAFrame, CastsForTwinsOnly)).id();
-        world.run_system_once(show_chunks_to_new_views).unwrap();
-        assert!(world.get::<NoCpuCulling>(for_a_frame).is_some());
-        assert!(world.get::<NoCpuCulling>(for_twins).is_none());
-    }
 
     fn linear(color: Color, start: f32, end: f32) -> DistanceFog {
         DistanceFog {
