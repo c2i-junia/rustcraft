@@ -301,8 +301,20 @@ fn frame_end(
     probe.last_tick = now;
     let shown = MESHES_SHOWN.load(std::sync::atomic::Ordering::Relaxed);
     let started = MESHES_STARTED.load(std::sync::atomic::Ordering::Relaxed);
+    let settle = env_secs("RUSTCRAFT_PERF_SETTLE");
+    let deadline = env_secs("RUSTCRAFT_PERF_DEADLINE");
+    // The census of the chunks and of the scene goes through every terrain entity, several ms
+    // at RD 64 outside `main_ms` but inside the frame: during the measure it is taken only on
+    // its last tick, or it would be a spike of the frame once a second (lot T7)
+    let census = match probe.phase {
+        Phase::Measuring(since) => {
+            t - since >= probe.measure_secs || deadline.is_some_and(|d| t >= d)
+        }
+        _ => true,
+    };
     let chunks = map
         .as_ref()
+        .filter(|_| census)
         .map_or(0, |m| m.blocks.chunk_positions().count());
 
     // hide meshes as asked
@@ -328,7 +340,7 @@ fn frame_end(
 
     // scene counts
     let mut scene = json!(null);
-    if let Some(map) = &map {
+    if let Some(map) = map.as_ref().filter(|_| census) {
         let camera = cameras.iter().find(|(_, _, c)| c.is_active && c.order == 0);
         let (mut tri, mut vert, mut tri_vis, mut vert_vis) =
             ([0usize; 2], [0usize; 2], [0usize; 2], [0usize; 2]);
@@ -489,8 +501,6 @@ fn frame_end(
     writeln!(probe.out, "{line}").unwrap();
 
     // phases
-    let settle = env_secs("RUSTCRAFT_PERF_SETTLE");
-    let deadline = env_secs("RUSTCRAFT_PERF_DEADLINE");
     if deadline.is_some_and(|d| t >= d)
         && matches!(
             probe.phase,
