@@ -3,11 +3,7 @@
 //! size of the window, which the portal shows where it is on the screen.
 
 use bevy::{
-    camera::{
-        primitives::Aabb,
-        visibility::RenderLayers,
-        Hdr, RenderTarget,
-    },
+    camera::{primitives::Aabb, visibility::RenderLayers, Hdr, RenderTarget},
     core_pipeline::tonemapping::Tonemapping,
     prelude::*,
     render::render_resource::{TextureFormat, TextureUsages},

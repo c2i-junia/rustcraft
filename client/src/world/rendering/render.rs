@@ -28,8 +28,8 @@ use crate::{
     camera::CameraController,
     input::{data::GameAction, keyboard::is_action_just_pressed},
     portal::{
-        approach::Approach, shot::ShownPortals, PortalCamera,
-        PORTAL_CHUNKS_LAYER, TURNED_AWAY_LAYER,
+        approach::Approach, shot::ShownPortals, PortalCamera, PORTAL_CHUNKS_LAYER,
+        TURNED_AWAY_LAYER,
     },
     state::{GameState, KeyMap},
     ui::hud::UIMode,
@@ -2182,9 +2182,7 @@ mod tests {
         queue.apply(&mut world);
         world.insert_resource(map);
         let mut frame = Schedule::default();
-        frame.add_systems(
-            (shadow_casters_system, portal_chunks_layers_system).chain(),
-        );
+        frame.add_systems((shadow_casters_system, portal_chunks_layers_system).chain());
         let check = |world: &mut World, when: &str| {
             let mut groups = world.query::<(
                 Option<&RenderLayers>,
