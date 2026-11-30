@@ -51,6 +51,7 @@ pub fn world_plugin(app: &mut App) {
     order_the_shadows(app);
     app.insert_resource(ClientTime(0))
         .init_resource::<ClientWeather>()
+        .init_resource::<MeshBacklog>()
         .insert_resource(GlobalAmbientLight {
             color: Color::WHITE,
             brightness: 400.0,

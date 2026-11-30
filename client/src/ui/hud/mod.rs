@@ -8,7 +8,6 @@ use crate::state::{GameSet, GameState};
 use crate::ui::hud::chat::*;
 use crate::ui::hud::chat_completion::chat_completion_plugin;
 use crate::ui::hud::corner::{spawn_top_left_column, spawn_top_right_column};
-use crate::ui::hud::debug::targeted_block::block_text_update_system;
 use crate::ui::hud::debug::*;
 use crate::ui::hud::fps_counter::{
     cycle_fps_counter_system, draw_fps_graph, record_frame_time, reset_frame_times,
@@ -73,6 +72,7 @@ pub fn hud_plugin(app: &mut App) {
         })
         .insert_resource(UIMode::Closed)
         .insert_resource(DebugOptions::default())
+        .init_resource::<DebugMode>()
         .init_resource::<FrameTimes>()
         .init_resource::<CellGestures>()
         .init_resource::<GridGhost>()
@@ -226,14 +226,14 @@ pub fn hud_plugin(app: &mut App) {
                 (record_frame_time, draw_fps_graph).chain(),
                 // The texts of the overlay are written only while it is shown
                 (
-                    coords_text_update_system,
-                    biome_text_update_system,
-                    loaded_chunks_text_update_system,
+                    write_performance.after(record_frame_time),
+                    write_position,
+                    write_world,
                     // Aimed from the camera as the game knows it, before it may be drawn
                     // through a portal (`draw_the_eye_through_portals`), as the hand aims
-                    block_text_update_system.before(GameSet::Camera),
-                    time_text_update_system,
-                    weather_text_update_system,
+                    write_target.before(GameSet::Camera),
+                    write_network,
+                    show_debug_mode.after(toggle_hud_system),
                 )
                     .run_if(debug_overlay_shown),
                 chunk_ghost_update_system,

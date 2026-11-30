@@ -71,6 +71,10 @@ impl QueuedMeshes {
     }
 }
 
+/// How many groups wait for their mesh or are being meshed, for the debug overlay.
+#[derive(Resource, Debug, Default, PartialEq)]
+pub struct MeshBacklog(pub usize);
+
 /// The group meshes being made, and the groups waiting to be meshed once one is done.
 #[derive(Debug, Default)]
 pub struct QueuedMeshes {
@@ -689,6 +693,7 @@ pub fn world_render_system(
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
     mut shaded_for: Local<Option<(IVec3, bool, Vec<IVec3>)>>,
     camera: Query<&Transform, With<CameraController>>,
+    backlog: Option<ResMut<MeshBacklog>>,
 ) {
     let approach = approach
         .map(|approach| approach.clone())
@@ -885,6 +890,11 @@ pub fn world_render_system(
         &mut commands,
         &mut meshes,
     );
+    if let Some(mut backlog) = backlog {
+        backlog.set_if_neq(MeshBacklog(
+            queued_meshes.pending.len() + queued_meshes.in_flight(),
+        ));
+    }
 }
 
 /// About the most vertices of the meshes shown in a frame, give or take a mesh: a group of

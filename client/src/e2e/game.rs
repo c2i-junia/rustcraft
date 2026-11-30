@@ -24,7 +24,7 @@ use crate::dropped_items::DroppedItemRoot;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::hud::chat::ChatRoot;
-use crate::ui::hud::debug::HudRoot;
+use crate::ui::hud::debug::{Field, HudRoot, TargetIcon};
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::{
     CraftResultCell, FloatingStack, InventoryCell, InventoryDialog, InventoryRoot, CHEST_TITLE,
@@ -153,6 +153,63 @@ fn the_hud_shows_and_f3_toggles_the_debug_overlay() {
     // The chat leaves the reticle
     assert_eq!(h.reticle_bars(), 2);
     h.press(KeyCode::Escape);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn shift_f3_goes_through_the_modes_of_the_debug_overlay() {
+    let mut h = enter_world(GameFolder::new().with_world("Modes"), "Modes");
+    let overlay = L::marker::<HudRoot>();
+    let performance = L::text("Performance");
+    let network = L::text("Entities & network");
+
+    // F3 shows the standard cards
+    h.press(KeyCode::F3);
+    h.frames(2);
+    assert!(h.is_visible(&performance));
+    assert!(!h.is_visible(&network));
+    h.snapshot("standard");
+
+    // Shift+F3 adds the entities and the network, then folds everything into one line
+    let shift_f3 = |h: &mut Harness| {
+        h.key_down(KeyCode::ShiftLeft);
+        h.press(KeyCode::F3);
+        h.key_up(KeyCode::ShiftLeft);
+        h.frames(2);
+    };
+    shift_f3(&mut h);
+    assert!(h.is_visible(&performance));
+    assert!(h.is_visible(&network));
+    // Looking down, the target card names the ground and shows its icon
+    {
+        let w = h.world_mut();
+        let mut cameras = w.query::<&mut CameraController>();
+        cameras.single_mut(w).unwrap().angle_y = 1.4;
+    }
+    h.wait_until("a block aimed at", SERVER, |w| {
+        w.try_query::<(&Field, &Text)>()
+            .unwrap()
+            .iter(w)
+            .any(|(field, text)| *field == Field::TargetName && text.0 != "Nothing in reach")
+    });
+    h.frames(2);
+    assert!(h.is_visible(&L::marker::<TargetIcon>()));
+    h.snapshot("full");
+    shift_f3(&mut h);
+    assert!(h.is_visible(&overlay));
+    assert!(!h.is_visible(&performance));
+    assert!(!h.is_visible(&network));
+    h.snapshot("compact");
+
+    // F3 alone hides the overlay, which comes back in the mode it had
+    h.press(KeyCode::F3);
+    assert!(!h.is_visible(&overlay));
+    h.press(KeyCode::F3);
+    h.frames(2);
+    assert!(h.is_visible(&overlay));
+    assert!(!h.is_visible(&performance));
+    shift_f3(&mut h);
+    assert!(h.is_visible(&performance));
 }
 
 #[test]

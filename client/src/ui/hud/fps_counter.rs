@@ -20,7 +20,7 @@ use crate::ui::theme;
 /// no stutter is averaged away, and many frames share a bar at a high frame rate.
 const BUCKET_MS: u128 = 50;
 /// The bars of the graph, the oldest on the left: 10 s.
-const BARS: usize = 200;
+pub(crate) const BARS: usize = 200;
 const BAR_WIDTH: f32 = 2.0;
 const GRAPH_HEIGHT: f32 = 120.0;
 /// The frame time at the top of the graph; longer frames are cut there.
@@ -51,14 +51,14 @@ pub enum GraphStat {
 
 /// A frame of the game: the bucket of `BUCKET_MS` it ended in, and how long it took.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct FrameTime {
+pub(crate) struct FrameTime {
     bucket: u64,
     ms: f32,
 }
 
 /// The frame times of the last `BARS` buckets, the oldest first.
 #[derive(Resource, Default)]
-pub struct FrameTimes(VecDeque<FrameTime>);
+pub struct FrameTimes(pub(crate) VecDeque<FrameTime>);
 
 impl FrameTimes {
     /// Adds a frame of `ms` that ended in `bucket`, and drops those too old for the graph.
@@ -76,21 +76,21 @@ impl FrameTimes {
 
 /// What the graph shows of the buckets before `current`.
 #[derive(Debug, PartialEq)]
-struct FrameGraph {
+pub(crate) struct FrameGraph {
     /// The worst frame time of each bucket, the oldest first, if a frame ended in it.
-    bars: Vec<Option<f32>>,
-    stats: Option<FrameStats>,
+    pub(crate) bars: Vec<Option<f32>>,
+    pub(crate) stats: Option<FrameStats>,
 }
 
 #[derive(Debug, PartialEq)]
-struct FrameStats {
+pub(crate) struct FrameStats {
     average_fps: f32,
-    one_percent_low_fps: f32,
+    pub(crate) one_percent_low_fps: f32,
     worst_ms: f32,
 }
 
 /// The graph of the last `BARS` buckets that ended before `current`, the one still running.
-fn frame_graph(frames: &VecDeque<FrameTime>, current: u64) -> FrameGraph {
+pub(crate) fn frame_graph(frames: &VecDeque<FrameTime>, current: u64) -> FrameGraph {
     let mut bars = vec![None; BARS];
     let mut shown = Vec::new();
     for frame in frames {
@@ -125,7 +125,7 @@ fn bar_height(ms: f32) -> f32 {
 }
 
 /// The bucket the time `elapsed` is in.
-fn bucket_of(elapsed: std::time::Duration) -> u64 {
+pub(crate) fn bucket_of(elapsed: std::time::Duration) -> u64 {
     (elapsed.as_millis() / BUCKET_MS) as u64
 }
 
