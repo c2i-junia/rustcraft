@@ -109,8 +109,8 @@ impl MobKind {
     /// The status effect the blow of a hostile of `kind` leaves, its level and its seconds: the
     /// Drowner's cold grip slows, the Bramble's thorns poison, the Gnawer's bite weakens, the
     /// Slagcrawler's sets burning, the Dunelurker's sting poisons, the Brinefang's bite weakens,
-    /// the Hushstalker's numbing claws slow; the guardians' blows poison, weaken and burn. (The
-    /// Rimeback's shard slows: `cinder::hit`.)
+    /// the Hushstalker's numbing claws slow; the guardians' blows poison, weaken, burn and
+    /// slow. (The Rimeback's shard slows: `cinder::hit`.)
     pub fn inflicted_effect(self) -> Option<(EffectKind, u8, u32)> {
         match self {
             MobKind::Dunelurker => Some((EffectKind::Poison, 1, 5)),
@@ -124,6 +124,9 @@ impl MobKind {
             MobKind::Thornwarden => Some((EffectKind::Poison, 1, 6)),
             MobKind::HollowKing => Some((EffectKind::Weakness, 2, 8)),
             MobKind::ObsidianSentinel => Some((EffectKind::Burn, 1, 5)),
+            MobKind::Dunecaller => Some((EffectKind::Slowness, 1, 4)),
+            MobKind::IronCastellan => Some((EffectKind::Weakness, 1, 6)),
+            MobKind::Tidecaller => Some((EffectKind::Slowness, 2, 3)),
             _ => None,
         }
     }

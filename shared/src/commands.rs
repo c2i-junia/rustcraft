@@ -212,6 +212,9 @@ pub const COMMANDS: &[CommandSyntax] = &[
                 "ruin",
                 "crypt",
                 "sanctuary",
+                "temple",
+                "fortress",
+                "sunken_city",
                 "shipwreck",
                 "lush_caves",
                 "crystal_caves",
@@ -463,7 +466,7 @@ mod tests {
         assert_eq!(detail("list"), "");
         assert_eq!(
             detail("locate"),
-            "<biome|village|ruin|crypt|sanctuary|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>"
+            "<biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>"
         );
         assert_eq!(detail("time"), "set <day|night>");
         assert_eq!(detail("tp"), "<x> <y> <z>");
@@ -487,7 +490,11 @@ mod tests {
         assert_eq!(texts(&completion), ["jungle", "jungle_edge"]);
         assert_eq!(
             completion.usage,
-            ["/locate", "<biome|village|ruin|crypt|sanctuary|shipwreck|lush_caves|crystal_caves|basalt_galleries>", "<biome>"]
+            [
+                "/locate",
+                "<biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries>",
+                "<biome>"
+            ]
         );
         assert_eq!(completion.current, Some(2));
         // the biome of a mod of the server, which only the server knows
@@ -496,7 +503,9 @@ mod tests {
         let completion = complete("/locate jungle", &ModNames::default()).unwrap();
         assert_eq!(
             completion.error.as_deref(),
-            Some("Usage: /locate <biome|village|ruin|crypt|sanctuary|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>")
+            Some(
+                "Usage: /locate <biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>"
+            )
         );
     }
 

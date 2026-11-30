@@ -225,6 +225,9 @@ fn places_near(generator: &LoadedGenerator, player: &Player) -> Vec<(PlaceKind, 
                     DungeonKind::Ruin => PlaceKind::Ruin,
                     DungeonKind::Crypt => PlaceKind::Crypt,
                     DungeonKind::Sanctuary => PlaceKind::Sanctuary,
+                    DungeonKind::Temple => PlaceKind::Temple,
+                    DungeonKind::Fortress => PlaceKind::Fortress,
+                    DungeonKind::SunkenCity => PlaceKind::SunkenCity,
                 };
                 found.push((place, (plan.min + plan.max) / 2));
             }

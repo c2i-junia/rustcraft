@@ -4,13 +4,18 @@
 //! A guardian is a kind (`MobKind::is_guardian`), a structure and a loot: `GUARDIANS` ties each
 //! kind to the structure it keeps, the plan of a structure gives the cell it appears at
 //! (`DungeonPlan::guardian`), and its kind's drops in `mobs.ron` hold the item that is its own.
-//! A later structure gets one by a line in `GUARDIANS` and its sites in `sites_near`.
+//! A later structure gets one by a line in `GUARDIANS`; its sites are those of its kind of
+//! dungeon (`sites_near`).
 //!
 //! It appears once a player comes near its structure, and walks and strikes as the other
 //! hostiles do (`hostile::act` hands it to `act`): it finds its way to its prey (`chase_to`),
 //! its blows leave their effect (`MobKind::inflicted_effect`), and its power is its own: the
 //! Thornwarden snares who stands near (`snare`), the Hollow King steps out of the shadows behind
-//! its prey (`blink`), the Obsidian Sentinel hurls embers and makes the ground erupt (`erupt`).
+//! its prey (`blink`), the Obsidian Sentinel hurls embers and makes the ground erupt (`erupt`);
+//! those of the great structures: the Dunecaller raises Dunelurkers from the sand (`raise`, by
+//! this system, which sees the other mobs), the Iron Castellan parries from behind its shield
+//! (`MobKind::guards`) and bashes who stands near (`bash`), the Tidecaller's undertow drags its
+//! preys to it (`undertow`).
 //! It keeps to its hall (`LEASH`), going back there without a prey and healing meanwhile. Its
 //! bar shows to the players near while it fights, as the boss's. A blow never kills it: this
 //! system ends it, drops its loot and remembers its place, saved, so that it never comes back
@@ -47,7 +52,7 @@ pub struct Guardian {
 }
 
 /// The guardian of each structure that has one.
-pub const GUARDIANS: [Guardian; 3] = [
+pub const GUARDIANS: [Guardian; 6] = [
     Guardian {
         structure: "ruin",
         kind: MobKind::Thornwarden,
@@ -59,6 +64,18 @@ pub const GUARDIANS: [Guardian; 3] = [
     Guardian {
         structure: "sanctuary",
         kind: MobKind::ObsidianSentinel,
+    },
+    Guardian {
+        structure: "temple",
+        kind: MobKind::Dunecaller,
+    },
+    Guardian {
+        structure: "fortress",
+        kind: MobKind::IronCastellan,
+    },
+    Guardian {
+        structure: "sunken_city",
+        kind: MobKind::Tidecaller,
     },
 ];
 
@@ -127,6 +144,23 @@ const ERUPT_BURN: (u8, u32) = (2, 4);
 const ERUPT_THROW: f32 = 6.0;
 pub const HURL_FAR: f32 = 7.0;
 const HURL_TICKS: u32 = 50;
+/// The Dunecaller: every how many ticks it raises a Dunelurker from the sand beside it, while
+/// fewer than so many of them are within its reach.
+pub const RAISE_TICKS: u32 = 200;
+pub const RAISE_MOST: usize = 3;
+const RAISE_REACH: f32 = 16.0;
+/// The Iron Castellan: how far its shield bashes, every how many ticks, how hard it throws and
+/// the weakness it leaves.
+pub const BASH_REACH: f32 = 3.5;
+pub const BASH_TICKS: u32 = 100;
+const BASH_THROW: f32 = 9.0;
+const BASH_WEAKNESS: (u8, u32) = (2, 6);
+/// The Tidecaller: how far its undertow drags the preys it sees, every how many ticks, how hard,
+/// and the slowness it leaves.
+pub const UNDERTOW_REACH: f32 = 12.0;
+pub const UNDERTOW_TICKS: u32 = 140;
+const UNDERTOW_PULL: f32 = 7.0;
+const UNDERTOW_SLOWNESS: (u8, u32) = (2, 4);
 
 /// The guardians of a world. Only `defeated` is saved: after a load each comes back where it
 /// is not beaten.
@@ -157,8 +191,8 @@ impl Guardians {
     }
 }
 
-/// The sites of the guardians within `reach` of `position`: those of the dungeons. A later
-/// structure adds its own here.
+/// The sites of the guardians within `reach` of `position`: those of the dungeons and the great
+/// structures.
 pub fn sites_near(generator: &WorldGenerator, position: Vec3, reach: f32) -> Vec<Site> {
     let at = position.floor().as_ivec3();
     let around = reach as i32;
@@ -272,7 +306,58 @@ fn step(
         let id = super::add_mob(&mut map.mobs, &mut map.changed_mobs, guardian);
         map.guardians.live.insert(site.place.clone(), id);
     }
+    raise(map);
     tell(map)
+}
+
+/// The Dunecaller's power: once its wait is over, while it fights and fewer than `RAISE_MOST`
+/// Dunelurkers are within `RAISE_REACH` of it, one rises from the ground beside it, in the
+/// first spot its box fits in.
+fn raise(map: &mut ServerWorldMap) {
+    let callers: Vec<MobId> = map
+        .guardians
+        .live
+        .values()
+        .copied()
+        .filter(|id| {
+            map.mobs.get(id).is_some_and(|mob| {
+                mob.kind == MobKind::Dunecaller
+                    && mob.power_wait == 0
+                    && matches!(mob.target, MobTarget::Player(_))
+            })
+        })
+        .collect();
+    for id in callers {
+        let caller = &map.mobs[&id];
+        let near = map
+            .mobs
+            .values()
+            .filter(|mob| {
+                mob.kind == MobKind::Dunelurker
+                    && mob.position.distance(caller.position) <= RAISE_REACH
+            })
+            .count();
+        if near >= RAISE_MOST {
+            continue;
+        }
+        // a hair above the floor, which the box would touch
+        let feet = caller.position.y - caller.height / 2.0 + 0.01;
+        let raised = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z]
+            .into_iter()
+            .map(|way| caller.position + way * 2.0)
+            .map(|at| {
+                let kind = MobKind::Dunelurker;
+                ServerMob::new(kind, ServerMob::standing_at(kind, at.x, feet, at.z))
+            })
+            .find(|mob| may_move_to(mob, &map.chunks, mob.position));
+        let caller = map.mobs.get_mut(&id).unwrap();
+        caller.power_wait = RAISE_TICKS;
+        (caller.action, caller.action_ticks) = (MobAction::Attack, ATTACK_SHOW_TICKS);
+        let tier = caller.tier;
+        if let Some(lurker) = raised {
+            super::add_mob(&mut map.mobs, &mut map.changed_mobs, lurker.in_tier(tier));
+        }
+    }
 }
 
 /// The guardian `id` of `place` is beaten for good: it leaves its loot and its orb, and the
@@ -359,6 +444,8 @@ pub(super) fn act(
     match kind {
         MobKind::Thornwarden if snare(mob, chunks, players) => None,
         MobKind::HollowKing if blink(mob, chunks, &players[&id], home) => None,
+        MobKind::IronCastellan if bash(mob, players) => None,
+        MobKind::Tidecaller if undertow(mob, chunks, players) => None,
         MobKind::ObsidianSentinel => {
             if erupt(mob, players) {
                 return None;
@@ -533,6 +620,70 @@ fn erupt(mob: &mut ServerMob, players: &mut HashMap<PlayerId, Player>) -> bool {
     true
 }
 
+/// The Iron Castellan's power: once its wait is over and a prey is within `BASH_REACH`, its
+/// shield bashes every prey there away and up, and weakens them. Returns whether it bashed,
+/// which is all it does this step.
+fn bash(mob: &mut ServerMob, players: &mut HashMap<PlayerId, Player>) -> bool {
+    if mob.power_wait > 0 {
+        return false;
+    }
+    let near = preys_within(mob, players, BASH_REACH);
+    let Some(&first) = near.first() else {
+        return false;
+    };
+    face(mob, players[&first].position);
+    for id in near {
+        let player = players.get_mut(&id).unwrap();
+        let away = (player.position - mob.position)
+            .with_y(0.0)
+            .normalize_or(Vec3::X);
+        player.knock_back(away + Vec3::Y * 0.4, BASH_THROW);
+        player.give_effect(EffectKind::Weakness, BASH_WEAKNESS.0, BASH_WEAKNESS.1);
+    }
+    mob.power_wait = BASH_TICKS;
+    (mob.action, mob.action_ticks) = (MobAction::Attack, ATTACK_SHOW_TICKS);
+    stand(mob);
+    true
+}
+
+/// The Tidecaller's power: once its wait is over, every prey within `UNDERTOW_REACH` it sees and
+/// farther than its blow is dragged toward it, and slowed. Returns whether it dragged one, which
+/// is all it does this step.
+fn undertow(
+    mob: &mut ServerMob,
+    chunks: &ChunkMap,
+    players: &mut HashMap<PlayerId, Player>,
+) -> bool {
+    if mob.power_wait > 0 {
+        return false;
+    }
+    let reach = mob.kind.strike().map_or(2.0, |strike| strike.reach);
+    let dragged: Vec<PlayerId> = preys_within(mob, players, UNDERTOW_REACH)
+        .into_iter()
+        .filter(|id| distance(mob, &players[id]) > reach + 1.0)
+        .filter(|id| line_of_sight(chunks, eyes(mob), players[id].eye_position()))
+        .collect();
+    if dragged.is_empty() {
+        return false;
+    }
+    for id in dragged {
+        let player = players.get_mut(&id).unwrap();
+        let toward = (mob.position - player.position)
+            .with_y(0.0)
+            .normalize_or(Vec3::X);
+        player.knock_back(toward + Vec3::Y * 0.2, UNDERTOW_PULL);
+        player.give_effect(
+            EffectKind::Slowness,
+            UNDERTOW_SLOWNESS.0,
+            UNDERTOW_SLOWNESS.1,
+        );
+    }
+    mob.power_wait = UNDERTOW_TICKS;
+    (mob.action, mob.action_ticks) = (MobAction::Attack, ATTACK_SHOW_TICKS);
+    stand(mob);
+    true
+}
+
 /// The Obsidian Sentinel hurls an ember (`cinder::ember`) at a prey farther than `HURL_FAR`
 /// and within `reach` times 8 that it sees, every `HURL_TICKS`. Returns the ember.
 fn hurl(mob: &mut ServerMob, chunks: &ChunkMap, player: &Player, reach: f32) -> Option<ServerMob> {
@@ -677,6 +828,67 @@ mod tests {
     }
 
     #[test]
+    fn the_castellan_bashes_who_stands_near_and_the_tidecaller_drags_who_is_far() {
+        let chunks = floor();
+        let mut castellan = guardian(MobKind::IronCastellan, Vec3::new(0.5, 1.0, 0.5));
+        let mut players = HashMap::from([(1, player_at(1, Vec3::new(2.5, 1.9, 0.5)))]);
+        assert!(MobKind::IronCastellan.guards());
+        assert!(bash(&mut castellan, &mut players));
+        let bashed = &players[&1];
+        assert!(bashed.velocity.x > 0.0, "thrown away");
+        assert_eq!(bashed.effects.level(EffectKind::Weakness), BASH_WEAKNESS.0);
+        assert!(!bash(&mut castellan, &mut players), "it waits");
+        let mut caller = guardian(MobKind::Tidecaller, Vec3::new(0.5, 1.0, 0.5));
+        let mut players = HashMap::from([
+            (1, player_at(1, Vec3::new(9.5, 1.9, 0.5))),
+            (2, player_at(2, Vec3::new(-11.0, 1.9, -11.0))),
+        ]);
+        assert!(undertow(&mut caller, &chunks, &mut players));
+        assert!(players[&1].velocity.x < 0.0, "dragged toward it");
+        assert_eq!(
+            players[&1].effects.level(EffectKind::Slowness),
+            UNDERTOW_SLOWNESS.0
+        );
+        assert_eq!(
+            players[&2].effects.level(EffectKind::Slowness),
+            0,
+            "too far"
+        );
+        assert!(!undertow(&mut caller, &chunks, &mut players), "it waits");
+    }
+
+    #[test]
+    fn the_dunecaller_raises_dunelurkers_while_it_fights_three_at_most() {
+        let mut map = ServerWorldMap {
+            chunks: floor(),
+            ..Default::default()
+        };
+        let mut caller = guardian(MobKind::Dunecaller, Vec3::new(0.5, 1.0, 0.5));
+        caller.target = MobTarget::Player(1);
+        let id = super::super::add_mob(&mut map.mobs, &mut map.changed_mobs, caller);
+        let place = GuardianPlace {
+            structure: "temple".into(),
+            feet: IVec3::new(0, 1, 0),
+        };
+        map.guardians.live.insert(place, id);
+        let lurkers = |map: &ServerWorldMap| {
+            map.mobs
+                .values()
+                .filter(|mob| mob.kind == MobKind::Dunelurker)
+                .count()
+        };
+        raise(&mut map);
+        assert_eq!(lurkers(&map), 1);
+        raise(&mut map);
+        assert_eq!(lurkers(&map), 1, "it waits");
+        for _ in 0..5 {
+            map.mobs.get_mut(&id).unwrap().power_wait = 0;
+            raise(&mut map);
+        }
+        assert_eq!(lurkers(&map), RAISE_MOST);
+    }
+
+    #[test]
     fn a_guardian_lets_go_a_prey_beyond_its_leash_and_goes_home_healing() {
         let chunks = floor();
         let kind = MobKind::Thornwarden;
@@ -780,7 +992,7 @@ mod tests {
         let content = shared::content::content();
         let charm = content.item_named("ember_charm").unwrap();
         let mut player = player_at(1, Vec3::ZERO);
-        crate::world::simulation::wear_charm(&mut player, charm);
+        crate::world::simulation::wear_charm(&mut player, charm, EffectKind::FireResistance);
         assert!(!player.resists_fire(), "not carried");
         let stack = shared::world::ItemStack {
             item_id: charm,
@@ -789,13 +1001,13 @@ mod tests {
         };
         player.inventory.inner.insert(20, stack);
         for _ in 0..200 {
-            crate::world::simulation::wear_charm(&mut player, charm);
+            crate::world::simulation::wear_charm(&mut player, charm, EffectKind::FireResistance);
             player.tick_effects();
             assert!(player.resists_fire());
         }
         player.inventory.inner.clear();
         for _ in 0..80 {
-            crate::world::simulation::wear_charm(&mut player, charm);
+            crate::world::simulation::wear_charm(&mut player, charm, EffectKind::FireResistance);
             player.tick_effects();
         }
         assert!(!player.resists_fire(), "it wears off once dropped");

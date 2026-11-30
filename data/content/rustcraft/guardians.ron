@@ -1,4 +1,4 @@
-// The items the guardians of the dungeons leave (`server::mob::guardians`), one each, found
+// The items the guardians of the dungeons and of the great structures leave (`server::mob::guardians`), one each, found
 // nowhere else
 (
     items: {
@@ -18,5 +18,15 @@
         // The Obsidian Sentinel's: carried anywhere in the inventory, fire, lava and magma do
         // not hurt (`world::simulation::status_effects_system`)
         "ember_charm": (stack: 1, category: Materials),
+        // The Dunecaller's: an axe of the sun, the hardest blow of the axes
+        "sunreaver": (
+            stack: 1, attack_damage: 10, category: Tools,
+            tool: (kind: Axe, tier: Diamond, speed: 10, durability: 2000, wear_per_block: 1),
+            durability: 2000, default_type: Tool(wear: 0),
+        ),
+        // The Iron Castellan's: carried, the blows strike harder (strength I)
+        "castellan_signet": (stack: 1, category: Materials),
+        // The Tidecaller's: carried, the air never runs out under water
+        "tide_pearl": (stack: 1, category: Materials),
     },
 )

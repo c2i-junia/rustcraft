@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
@@ -211,8 +211,8 @@ struct Column {
     cave_ceiling: i32,
     /// The part of a giant tree's trunk the column holds, decided with the columns around.
     giant: Option<GiantTrunk>,
-    /// Whether a village or a ruin keeps the column clear: nothing grows on it (see
-    /// `VillagePlan::covers`).
+    /// Whether a village or a dungeon on the ground keeps the column clear: nothing grows on it
+    /// (see `VillagePlan::covers`).
     village: bool,
 }
 
@@ -259,8 +259,9 @@ impl Column {
         column
     }
 
-    /// The column, kept clear by a village or a ruin if `village`: nothing grows on it, and the caves
-    /// stay `VILLAGE_ROOF` under its surface, under the streets and the foundations.
+    /// The column, kept clear by a village or a dungeon on the ground if `village`: nothing
+    /// grows on it, and the caves stay `VILLAGE_ROOF` under its surface, under the streets and
+    /// the foundations.
     fn in_village(mut self, village: bool) -> Self {
         if village {
             self.village = true;
@@ -806,8 +807,8 @@ struct ChunkColumns {
     ring_giants: Vec<IVec3>,
     /// The villages that change or keep clear a column of the chunk or of its margin.
     villages: Vec<Arc<VillagePlan>>,
-    /// The ruin that does, likewise.
-    ruin: Option<Arc<DungeonPlan>>,
+    /// The dungeons on the ground that do, likewise: a ruin, a great structure.
+    surface: Vec<Arc<DungeonPlan>>,
 }
 
 /// Columns along a side of `ChunkColumns`.
@@ -882,6 +883,9 @@ pub struct WorldGenerator {
     dungeons: bool,
     /// The dungeons of each kind and region laid out so far, as `plans`.
     dungeon_plans: Mutex<HashMap<(DungeonKind, IVec2), Option<Arc<DungeonPlan>>>>,
+    /// The regions kept from the great structures (`WorldGenSettings::great_structures`), or
+    /// `None` in a world that has none.
+    kept_from_great: Option<HashSet<IVec2>>,
     /// The lair of the Ember Mother, in a world that has dungeons.
     lair: Option<Lair>,
     /// How deep the world goes (`WorldGenSettings::deep`).
@@ -918,6 +922,10 @@ impl WorldGenerator {
             plans: Mutex::default(),
             dungeons: settings.dungeons,
             dungeon_plans: Mutex::default(),
+            kept_from_great: settings
+                .great_structures
+                .as_ref()
+                .map(|kept| kept.iter().map(|&[x, z]| IVec2::new(x, z)).collect()),
             caverns: caverns::Caverns::new(seed),
             seas: ocean::Seas::new(seed),
             mods: None,
@@ -997,7 +1005,10 @@ impl WorldGenerator {
             return plan.clone();
         }
         // laid out of the lock, as a village
-        let plan = dungeon::plan(&self.dungeon_world(), kind, region).map(Arc::new);
+        let world = self.dungeon_world();
+        let plan = self
+            .dungeon_site(kind, region)
+            .map(|site| Arc::new(dungeon::plan_at(&world, kind, site)));
         self.dungeon_plans
             .lock()
             .unwrap()
@@ -1010,8 +1021,28 @@ impl WorldGenerator {
         self.dungeons
     }
 
+    /// A great structure is only in a region the world does not keep from them, and a region
+    /// that holds one has no common dungeon.
     pub fn dungeon_site(&self, kind: DungeonKind, region: IVec2) -> Option<dungeon::Site> {
-        dungeon::site(&self.dungeon_world(), kind, region)
+        if !self.dungeons {
+            return None;
+        }
+        let world = self.dungeon_world();
+        if kind.is_great() {
+            let kept = self
+                .kept_from_great
+                .as_ref()
+                .is_none_or(|kept| kept.contains(&region));
+            if kept {
+                return None;
+            }
+        } else if DungeonKind::GREAT
+            .iter()
+            .any(|&great| self.dungeon_site(great, region).is_some())
+        {
+            return None;
+        }
+        dungeon::site(&world, kind, region)
     }
 
     fn dungeon_world(&self) -> dungeon::World<'_> {
@@ -1041,13 +1072,14 @@ impl WorldGenerator {
             .filter(move |plan| plan.touches(origin, origin + IVec3::splat(CHUNK_SIZE - 1)))
     }
 
-    /// Whether a village or a ruin keeps the column `(x, z)` clear.
+    /// Whether a village or a dungeon on the ground keeps the column `(x, z)` clear.
     fn village_covers(&self, x: i32, z: i32) -> bool {
         self.village(village::region_of(x, z))
             .is_some_and(|plan| plan.covers(x, z))
-            || self
-                .dungeon(DungeonKind::Ruin, dungeon::region_of(x, z))
-                .is_some_and(|plan| plan.covers(x, z))
+            || DungeonKind::SURFACE.iter().any(|&kind| {
+                self.dungeon(kind, dungeon::region_of(x, z))
+                    .is_some_and(|plan| plan.covers(x, z))
+            })
     }
 
     /// What the containers of the villages and the dungeons in the chunk at `chunk_pos` hold, by their
@@ -1241,17 +1273,19 @@ impl WorldGenerator {
             origin + IVec2::splat(CHUNK_SIZE - 1),
             STRUCTURE_MARGIN,
         );
-        let ruin = self
-            .dungeon(DungeonKind::Ruin, dungeon::region_of(origin.x, origin.y))
+        let surface: Vec<Arc<DungeonPlan>> = DungeonKind::SURFACE
+            .iter()
+            .filter_map(|&kind| self.dungeon(kind, dungeon::region_of(origin.x, origin.y)))
             .filter(|plan| {
                 let margin = IVec2::splat(STRUCTURE_MARGIN);
                 let last = origin + IVec2::splat(CHUNK_SIZE - 1);
                 plan.min.xz().cmple(last + margin).all()
                     && plan.max.xz().cmpge(origin - margin).all()
-            });
+            })
+            .collect();
         let kept_clear = |x: i32, z: i32| {
             villages.iter().any(|plan| plan.covers(x, z))
-                || ruin.as_ref().is_some_and(|plan| plan.covers(x, z))
+                || surface.iter().any(|plan| plan.covers(x, z))
         };
         let mut columns = Vec::with_capacity((MARGIN_SIDE * MARGIN_SIDE) as usize);
         for dz in -STRUCTURE_MARGIN..CHUNK_SIZE + STRUCTURE_MARGIN {
@@ -1310,7 +1344,7 @@ impl WorldGenerator {
                     .map(|root| root.y - 1 + jungle::GIANT_HEIGHT),
             )
             .chain(villages.iter().map(|plan| plan.top))
-            .chain(ruin.iter().map(|plan| plan.max.y))
+            .chain(surface.iter().map(|plan| plan.max.y))
             .max()
             .unwrap();
         ChunkColumns {
@@ -1319,7 +1353,7 @@ impl WorldGenerator {
             highest,
             ring_giants,
             villages,
-            ruin,
+            surface,
         }
     }
 
@@ -1369,7 +1403,11 @@ impl WorldGenerator {
             caves,
             &mut chunk,
         );
-        for plan in self.dungeons_in(&DungeonKind::UNDERGROUND, chunk_pos) {
+        // the great structures reach down here with their foundations and their pits
+        for plan in self
+            .dungeons_in(&DungeonKind::UNDERGROUND, chunk_pos)
+            .chain(self.dungeons_in(&DungeonKind::GREAT, chunk_pos))
+        {
             plan.place_blocks(&mut chunk, chunk_pos);
         }
         if let Some(lair) = &self.lair {
@@ -1484,7 +1522,7 @@ impl WorldGenerator {
         );
         for plan in self
             .dungeons_in(&DungeonKind::UNDERGROUND, chunk_pos)
-            .chain(columns.ruin.clone())
+            .chain(columns.surface.iter().cloned())
         {
             plan.place_blocks(&mut chunk, chunk_pos);
         }

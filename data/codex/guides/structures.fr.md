@@ -1,6 +1,6 @@
 # Les structures
 
-Le monde contient des villages en surface, trois sortes de donjons de la surface jusqu’à la lave, des épaves sur le fond de la mer avec un trésor enterré à proximité, et l’antre de la Mère des Braises. Leurs coffres sont remplis à la génération du monde.
+Le monde contient des villages en surface, trois sortes de donjons de la surface jusqu’à la lave, trois grandes structures rares, des épaves sur le fond de la mer avec un trésor enterré à proximité, et l’antre de la Mère des Braises. Leurs coffres sont remplis à la génération du monde.
 
 ## Comment fonctionne le butin
 
@@ -110,6 +110,44 @@ En plus de ses gardiens, chaque donjon abrite un maître dans sa salle principal
 
 {{table structures.sanctuary | Objet | Chance | Quantité}}
 
+## Grandes structures
+
+Plus rares et bien plus grandes que les donjons, les grandes structures valent une expédition : environ une zone de 256 x 256 blocs sur 30 à 50 en contient une de chaque sorte, là où se trouve son terrain. Une zone qui en contient une n’a aucun autre donjon. Chacune a ses gardiens, son maître, des coffres, et une chambre forte murée de [[Wardstone|pierre de garde]], que rien ne brise, derrière une [[VaultDoor|porte de chambre forte]] qu’aucune main n’ouvre : seul le signal de son énigme l’ouvre. Un levier dans chaque chambre forte rouvre sa porte de l’intérieur. Un monde sauvegardé avant leur arrivée n’en a que dans les zones qu’il n’avait pas encore générées.
+
+| Structure | Où | Gardiens | Maître |
+|---|---|---|---|
+| Temple ensablé | Dans le désert, à moitié sous le sable | [[mob:Dunelurker]] | [[mob:Dunecaller]] |
+| Forteresse déchue | Sur les montagnes, sur trois étages | [[mob:Gnawer|Rongeurs]], [[mob:Roller|Rouleurs]], [[mob:Bramble|Ronces]] | [[mob:IronCastellan]] |
+| Cité engloutie | Sur le fond de la mer, à au moins 15 blocs de profondeur | [[mob:Drowner]] | [[mob:Tidecaller]] |
+
+- **Temple ensablé** : quatre obélisques coiffés d’or se dressent sur une terrasse ; un escalier descend un puits jusqu’à un couloir piégé. Ses plaques de pression déclenchent les éjecteurs de ses murs, qui tirent des flèches dans les jambes (passe par le milieu), et une fosse au fond garni de cactus le traverse. Puis la grande salle, et sur son mur du fond la porte de la chambre forte entre quatre leviers, chacun au-dessus d’un éjecteur et sous un glyphe. Un seul levier ouvre la porte : le temple honore le soleil, comme ses obélisques et la mosaïque de sa salle. Les autres tirent des flèches.
+- **Forteresse déchue** : une enceinte en ruine avec quatre tours et un châtelet autour d’une cour, et un donjon : la salle des gardes, la caserne au-dessus, et la salle du maître au sommet, une échelle dans son angle. La chambre forte saille au fond de cette salle. Sa porte s’ouvre tant que quelque chose pèse sur la plaque de la niche à côté, trop basse pour qu’on y entre : jettes-y un objet.
+- **Cité engloutie** : des maisons noyées autour d’une place, une avenue de colonnes brisées, et un dôme de verre qui garde son air. On y entre par un passage noyé sous son socle, par l’avant, qui remonte en bassin au milieu de son sol. Dans le dôme, la porte de la chambre forte se tient entre quatre leviers sous quatre couleurs ; le bon est de la couleur de l’étoile de la place. Les autres déversent de l’eau.
+
+| Maître | Santé | Son pouvoir | Il laisse |
+|---|---:|---|---|
+| [[mob:Dunecaller]] | 100 | Tant qu’il combat, un [[mob:Dunelurker]] sort du sol à ses côtés toutes les 10 secondes, tant qu’il y en a moins de 3 près de lui ; ses coups ralentissent | [[Sunreaver]] |
+| [[mob:IronCastellan]] | 140 | Son bouclier pare les coups venus de face ; toutes les 5 secondes, il repousse et affaiblit fortement qui est à moins de 3,5 blocs | [[CastellanSignet]] |
+| [[mob:Tidecaller]] | 110 | Toutes les 7 secondes, son ressac attire vers elle qui elle voit à moins de 12 blocs, et le ralentit | [[TidePearl]] |
+
+### Butin des temples ensablés
+
+{{table structures.temple | Objet | Chance | Quantité}}
+
+### Butin des forteresses déchues
+
+{{table structures.fortress | Objet | Chance | Quantité}}
+
+### Butin des cités englouties
+
+{{table structures.sunken_city | Objet | Chance | Quantité}}
+
+### Butin des chambres fortes
+
+Les coffres des chambres fortes, les plus riches du monde : les parchemins des enchantements rares, des diamants, et parfois une [[MotherEmber]].
+
+{{table structures.vault | Objet | Chance | Quantité}}
+
 ## Épaves et trésors enterrés
 
 Chaque zone de 320 x 320 blocs a 70  % de chances d’avoir une épave, sur un fond marin de 9 à 40 blocs de profondeur. Son coffre, sous le pont de la poupe, contient toujours une [[TreasureMap|carte au trésor]] en plus de son butin.
@@ -138,6 +176,9 @@ Tape /locate suivi d’un nom pour obtenir la plus proche (voir [[guide:commands
 | Ruine | /locate ruin |
 | Crypte | /locate crypt |
 | Sanctuaire | /locate sanctuary |
+| Temple ensablé | /locate temple |
+| Forteresse déchue | /locate fortress |
+| Cité engloutie | /locate sunken_city |
 | Épave | /locate shipwreck |
 
-Sans commandes, explore : un village est ajouté à tes points de passage quand tu t’en approches à moins de 48 blocs, un donjon à moins de 8 blocs, l’antre à moins de 40. Le cartographe vend aussi la direction du donjon le plus proche.
+Sans commandes, explore : un village est ajouté à tes points de passage quand tu t’en approches à moins de 48 blocs, un donjon à moins de 8 blocs, l’antre à moins de 40. Le cartographe vend aussi la direction du donjon le plus proche, et parle de la grande structure la plus proche s’il en connaît une à moins de 2048 blocs. /locate cherche une grande structure jusqu’à 4096 blocs.

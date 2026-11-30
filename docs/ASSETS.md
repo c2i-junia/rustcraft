@@ -312,6 +312,20 @@ items/GravediggerMattock (`item/netherite_pickaxe`), items/EmberCharm (`item/fir
 and items/Thornblade, its `item/iron_sword` with the blade turned green and pale thorns added on
 its edges.
 
+## Added after the audit, the guardians of the great structures
+
+Built by `scripts/generate_structure_guardians.py` (MIT, our own designs): models/animated/
+Dunecaller, IronCastellan and Tidecaller; their voices by `scripts/generate_guardian_sounds.py`,
+which pitches and filters those of the Dunelurker, the Gloomborer and the Drowner.
+
+From the `main` branch of Pixel Perfection (XSSheep's, kept up by Nova_Wostra): blocks/VaultDoor
+(`block/iron_door_bottom`) as it is; blocks/VaultDoorTop, its `block/iron_door_top` with the
+window closed in dark iron; blocks/Wardstone, its `block/lodestone_side` tinted ochre;
+items/Sunreaver, its `item/golden_axe` with the head turned to a white-hot sun and the haft to
+terracotta and gold; items/TidePearl, its `item/ender_pearl` turned pale aqua; and
+items/CastellanSignet, its `item/iron_nugget` cut into a ring under the top of its
+`item/gold_nugget` for a seal.
+
 ## Added after the audit, the signal
 
 From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), as they are (the first frame of the

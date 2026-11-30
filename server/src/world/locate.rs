@@ -1,4 +1,4 @@
-//! `/locate biome <biome>`, `/locate village` and `/locate ruin|crypt|sanctuary`: the nearest
+//! `/locate biome <biome>`, `/locate village` and `/locate <dungeon>` (`DungeonKind`): the nearest
 //! column of a biome, village or dungeon to a player. The search runs on the generation pool, since a biome far away takes
 //! longer than a tick to find, and its answer is sent once it is done.
 
@@ -20,6 +20,9 @@ use super::pool::generation_pool;
 use crate::init::ServerLobby;
 use crate::network::commands::SERVER_AUTHOR;
 use crate::network::extensions::SendGameMessageExtension;
+
+/// The farthest a great structure is searched (`DungeonKind::GREAT`): they are rare.
+pub const GREAT_RADIUS: i32 = 4096;
 
 /// The farthest a biome is searched, in blocks along each axis.
 pub const LOCATE_RADIUS: i32 = 4096;
@@ -198,10 +201,15 @@ impl Locator {
         kind: DungeonKind,
         from: Vec3,
     ) -> String {
-        let name = kind.name();
+        let name = kind.spoken();
         if !generation.settings.dungeons {
             return format!("This world has no {name}");
         }
+        let radius = if kind.is_great() {
+            GREAT_RADIUS
+        } else {
+            DUNGEON_RADIUS
+        };
         let sender = self.sender.clone();
         let generation = generation.clone();
         let from = from.floor().as_ivec3().xz();
@@ -210,7 +218,7 @@ impl Locator {
                 let generator = generation.generator(seed);
                 let door_of = |region| generator.dungeon_site(kind, region).map(|site| site.door);
                 let region = dungeon::region_of(from.x, from.y);
-                let nearest = nearest_of(region, dungeon::REGION, from, DUNGEON_RADIUS, door_of);
+                let nearest = nearest_of(region, dungeon::REGION, from, radius, door_of);
                 let answer = match nearest {
                     Some(at) => {
                         let distance = (at.xz() - from).as_vec2().length().round();
@@ -219,7 +227,7 @@ impl Locator {
                             at.x, at.y, at.z
                         )
                     }
-                    None => format!("No {name} within {DUNGEON_RADIUS} blocks"),
+                    None => format!("No {name} within {radius} blocks"),
                 };
                 let _ = sender.send((client, answer));
             })
@@ -227,8 +235,9 @@ impl Locator {
         String::new()
     }
 
-    /// Searches the nearest dungeon of any kind to `from` in the world of `generator`, and tells
-    /// the player `client` its direction and its distance, as a cartographer sells them.
+    /// Searches the nearest common dungeon to `from` in the world of `generator`, and tells the
+    /// player `client` its direction and its distance, as a cartographer sells them; and the
+    /// nearest great structure within `DUNGEON_RADIUS`, which the cartographer has heard of.
     pub fn start_directions(&self, client: ClientId, generator: Arc<WorldGenerator>, from: Vec3) {
         let sender = self.sender.clone();
         let from = from.floor().as_ivec3();
@@ -237,7 +246,7 @@ impl Locator {
                 let region = dungeon::region_of(from.x, from.z);
                 let mut nearest: Option<(DungeonKind, IVec3)> = None;
                 let mut radius = DUNGEON_RADIUS;
-                for kind in DungeonKind::ALL {
+                for kind in DungeonKind::COMMON {
                     let door_of =
                         |region| generator.dungeon_site(kind, region).map(|site| site.door);
                     let found = nearest_of(region, dungeon::REGION, from.xz(), radius, door_of);
@@ -251,10 +260,13 @@ impl Locator {
                         radius = (at.xz() - from.xz()).as_vec2().length().ceil() as i32;
                     }
                 }
-                let answer = match nearest {
+                let mut answer = match nearest {
                     Some((kind, at)) => directions(kind, at - from),
                     None => "The cartographer knows of no dungeon around here".to_string(),
                 };
+                if let Some((kind, at)) = nearest_great(&generator, from.xz(), DUNGEON_RADIUS) {
+                    answer.push_str(&rumour(kind, at - from));
+                }
                 let _ = sender.send((client, answer));
             })
             .detach();
@@ -346,8 +358,24 @@ fn nearest_of(
     nearest.map(|(_, at)| at)
 }
 
-/// What a cartographer says of a dungeon of `kind` at `offset` from the player. North is -Z.
-fn directions(kind: DungeonKind, offset: IVec3) -> String {
+/// The nearest great structure to `from` within `radius`, of any kind, and its door.
+fn nearest_great(
+    generator: &WorldGenerator,
+    from: IVec2,
+    radius: i32,
+) -> Option<(DungeonKind, IVec3)> {
+    let region = dungeon::region_of(from.x, from.y);
+    DungeonKind::GREAT
+        .into_iter()
+        .filter_map(|kind| {
+            let door_of = |region| generator.dungeon_site(kind, region).map(|site| site.door);
+            nearest_of(region, dungeon::REGION, from, radius, door_of).map(|at| (kind, at))
+        })
+        .min_by_key(|(_, at)| (at.xz() - from).as_i64vec2().length_squared())
+}
+
+/// The point of the compass toward `offset`. North is -Z.
+fn point_of(offset: IVec3) -> &'static str {
     const POINTS: [&str; 8] = [
         "north",
         "north-east",
@@ -360,15 +388,35 @@ fn directions(kind: DungeonKind, offset: IVec3) -> String {
     ];
     let flat = offset.xz().as_vec2();
     let eighths = flat.x.atan2(-flat.y) / std::f32::consts::FRAC_PI_4;
-    let point = POINTS[(eighths.round() as i32).rem_euclid(8) as usize];
+    POINTS[(eighths.round() as i32).rem_euclid(8) as usize]
+}
+
+/// What a cartographer adds of the great structure of `kind` at `offset` from the player.
+fn rumour(kind: DungeonKind, offset: IVec3) -> String {
+    let told = match kind {
+        DungeonKind::Temple => "a temple buried in the sands",
+        DungeonKind::Fortress => "a fallen fortress on the mountains",
+        _ => "a city sunk under the sea",
+    };
+    format!(
+        ". They also speak of {told}, some {} blocks to the {}",
+        offset.xz().as_vec2().length().round(),
+        point_of(offset)
+    )
+}
+
+/// What a cartographer says of a dungeon of `kind` at `offset` from the player. North is -Z.
+fn directions(kind: DungeonKind, offset: IVec3) -> String {
+    let flat = offset.xz().as_vec2();
+    let point = point_of(offset);
     let depth = match kind {
-        DungeonKind::Ruin => String::new(),
+        DungeonKind::Ruin | DungeonKind::Temple | DungeonKind::Fortress => String::new(),
         _ if offset.y < 0 => format!(", {} blocks down", -offset.y),
         _ => format!(", {} blocks up", offset.y),
     };
     format!(
         "The nearest dungeon is a {}, {} blocks to the {point}{depth}",
-        kind.name(),
+        kind.spoken(),
         flat.length().round()
     )
 }

@@ -759,5 +759,61 @@
             clips: [Attack, Idle, Walk],
             sounds: "obsidian_sentinel",
         ),
+        // The guardians of the great structures (`server::mob::guardians`)
+        "dunecaller": (
+            health: 100,
+            size: (1.0, 2.6, 1.0),
+            walk_speed: 0.8,
+            // It raises Dunelurkers from the sand beside it (`guardians::raise`)
+            hunt: (sight: 18.0, forget: 30.0, speed: 2.0),
+            // Its blow also slows
+            strike: (damage: 6, reach: 1.9, cooldown: 30, knock_back: 4.0),
+            experience: 120,
+            drops: [
+                (item: "sunreaver"),
+                (item: "gold_ingot", count: Range(2, 5)),
+                (item: "diamond", count: Odds(1, 2)),
+            ],
+            model: "models/animated/Dunecaller.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "dunecaller",
+        ),
+        "iron_castellan": (
+            health: 140,
+            size: (1.2, 2.7, 1.2),
+            walk_speed: 0.6,
+            // It parries from behind its shield (`MobKind::guards`) and bashes who stands near
+            // (`guardians::bash`)
+            hunt: (sight: 16.0, forget: 28.0, speed: 1.8),
+            // Its blow also weakens
+            strike: (damage: 8, reach: 2.0, cooldown: 35, knock_back: 6.0),
+            experience: 140,
+            drops: [
+                (item: "castellan_signet"),
+                (item: "iron_ingot", count: Range(3, 6)),
+                (item: "diamond", count: Odds(1, 2)),
+            ],
+            model: "models/animated/IronCastellan.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "iron_castellan",
+        ),
+        "tidecaller": (
+            health: 110,
+            size: (1.0, 2.5, 1.0),
+            walk_speed: 0.9,
+            // Its undertow drags its preys to it (`guardians::undertow`)
+            hunt: (sight: 18.0, forget: 30.0, speed: 2.2),
+            // Its blow also slows
+            strike: (damage: 7, reach: 2.0, cooldown: 30, knock_back: 4.0),
+            experience: 130,
+            drops: [
+                (item: "tide_pearl"),
+                (item: "crystal_shard", count: Range(2, 5)),
+                (item: "diamond", count: Odds(1, 2)),
+            ],
+            model: "models/animated/Tidecaller.glb",
+            clips: [Attack, Idle, Walk],
+            sounds: "tidecaller",
+        ),
     },
 )

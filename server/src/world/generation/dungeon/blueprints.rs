@@ -3,8 +3,10 @@
 //! lowest layer up.
 
 use bevy::prelude::*;
-use shared::world::{BlockDirection, BlockId, MobKind};
+use shared::world::signal::state;
+use shared::world::{BlockDirection, BlockId, Container, ItemId, ItemStack, MobKind};
 
+use super::super::PositionRandom;
 use super::DungeonKind;
 
 /// What a character of a layer stands for.
@@ -25,6 +27,48 @@ pub enum Cell {
     /// The broken paving of a courtyard.
     Paving,
     Block(BlockId, BlockDirection),
+    /// A block with its state (`BlockData::level`): a lever fixed on a wall.
+    Signal(BlockId, BlockDirection, u8),
+    /// An ejector facing its direction, and what it holds: a trap of a great structure.
+    Ejector(BlockDirection, Arming),
+    /// A chest of the vault of a great structure (`loot::vault`).
+    Vault,
+}
+
+/// What an ejector of a trap holds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Arming {
+    /// Arrows, which it shoots.
+    Arrows,
+    /// A bucket of water, which it pours.
+    Water,
+    /// Nothing: it only looks like the others.
+    Empty,
+}
+
+impl Arming {
+    /// The contents of an ejector armed so, its draws from `random`.
+    pub fn fill(self, random: &PositionRandom<3>, salt: u64) -> Container {
+        let mut container = Container::default();
+        let stack = match self {
+            Arming::Arrows => Some((ItemId::Arrow, 8 + random.below(salt, 9) as u32)),
+            Arming::Water => Some((ItemId::WaterBucket, 1)),
+            Arming::Empty => None,
+        };
+        if let Some((item, nb)) = stack {
+            container.slots[0] = Some(ItemStack {
+                item_id: item,
+                item_type: item.get_default_type(),
+                nb,
+            });
+        }
+        container
+    }
+}
+
+/// The block of the content files named `name`.
+fn named(name: &str) -> BlockId {
+    BlockId::from_name(name).unwrap_or_else(|| panic!("no block {name}"))
 }
 
 /// The cell a character stands for.
@@ -59,6 +103,43 @@ fn cell(c: char) -> Cell {
         '~' => block(BlockId::Lava),
         // a ladder against the wall behind it
         'X' => Cell::Block(BlockId::Ladder, Back),
+        // The great structures (`great`)
+        'd' => Cell::Guard(MobKind::Dunelurker),
+        '&' => Cell::Guard(MobKind::Drowner),
+        'w' => block(BlockId::Water),
+        's' => block(BlockId::Sand),
+        'Y' => block(BlockId::Cactus),
+        'H' => block(named("bookshelf")),
+        'i' => block(named("glowcrystal")),
+        'R' => block(named("chiseled_limestone")),
+        'm' => block(named("polished_limestone")),
+        'x' => block(named("polished_slate")),
+        'z' => block(named("chiseled_slate")),
+        'j' => block(BlockId::CobbledGloomrock),
+        'y' => block(named("yellow_terracotta")),
+        'o' => block(named("orange_terracotta")),
+        'T' => block(BlockId::Terracotta),
+        'q' => block(named("pink_terracotta")),
+        'e' => block(named("cyan_terracotta")),
+        'f' => block(named("light_blue_terracotta")),
+        'n' => block(BlockId::Glass),
+        // the unbreakable stone of the vaults, and their door, which only the signal opens
+        'Q' => block(named("wardstone")),
+        'V' => block(named("vault_door")),
+        'v' => block(named("vault_door_top")),
+        // a lever on the wall behind it, or on the wall before it (inside a vault)
+        'K' => Cell::Signal(BlockId::Lever, Back, state::ON_WALL),
+        'k' => Cell::Signal(BlockId::Lever, Front, state::ON_WALL),
+        'p' => block(BlockId::PressurePlate),
+        '+' => block(BlockId::CopperWire),
+        // ejectors: armed with arrows toward the front, empty, pouring water, and armed toward
+        // the right and the left
+        'E' => Cell::Ejector(Front, Arming::Arrows),
+        'U' => Cell::Ejector(Front, Arming::Empty),
+        'F' => Cell::Ejector(Front, Arming::Water),
+        ')' => Cell::Ejector(Right, Arming::Arrows),
+        '(' => Cell::Ejector(Left, Arming::Arrows),
+        'Z' => Cell::Vault,
         _ => panic!("no cell for {c:?}"),
     }
 }
@@ -80,6 +161,7 @@ impl Blueprint {
             DungeonKind::Ruin => &RUIN,
             DungeonKind::Crypt => &CRYPT,
             DungeonKind::Sanctuary => &SANCTUARY,
+            great => super::great::blueprint(great),
         }
     }
 

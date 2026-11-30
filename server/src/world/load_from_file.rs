@@ -10,9 +10,12 @@ use std::fs;
 use std::path::Path;
 
 use crate::world::block_numbers::read_mobs;
-use crate::world::chunk_files::{has_chunk_files, read_chunks_with, write_chunk, CHUNKS_DIR};
+use crate::world::chunk_files::{
+    has_chunk_files, read_chunks_with, saved_areas, write_chunk, CHUNKS_DIR,
+};
 use crate::world::data::{world_dir, SAVE_PATH};
 use crate::world::format::{write_meta, WorldData, WorldMeta, FORMAT_VERSION, WORLD_FILE};
+use crate::world::generation::dungeon::region_of;
 use crate::world::legacy::{decode_chunk_v1, LegacyWorldData};
 use crate::world::save::player_file_stem;
 #[cfg(test)]
@@ -104,7 +107,7 @@ pub fn open_world(
     let world_file =
         parse_world_file(&contents).map_err(|err| format!("{}: {err}", file_path.display()))?;
 
-    let world_data = match world_file {
+    let mut world_data = match world_file {
         WorldFile::Current(meta) => WorldData::from(with_mobs_of_the_process(meta)),
         WorldFile::V1(meta) => {
             convert_v1_chunks(&dir, &meta)
@@ -120,7 +123,30 @@ pub fn open_world(
 
     info!("Found world data file from disk: {}", file_path.display());
 
+    if world_data.generation.great_structures.is_none() {
+        let chunks_dir = dir.join(CHUNKS_DIR);
+        let kept = regions_generated(&chunks_dir)
+            .map_err(|err| format!("{}: {err}", chunks_dir.display()))?;
+        info!(
+            "The great structures are kept from the {} regions this world already generated",
+            kept.len()
+        );
+        world_data.generation.great_structures = Some(kept);
+    }
+
     Ok(world_data)
+}
+
+/// The regions of the dungeons that hold a chunk of `chunks_dir`, in order: those a world saved
+/// before the great structures keeps them from.
+fn regions_generated(chunks_dir: &Path) -> std::io::Result<Vec<[i32; 2]>> {
+    let mut regions: Vec<[i32; 2]> = saved_areas(chunks_dir)?
+        .into_iter()
+        .map(|corner| region_of(corner.x, corner.y).to_array())
+        .collect();
+    regions.sort_unstable();
+    regions.dedup();
+    Ok(regions)
 }
 
 /// `meta` with the kinds of its pack mobs turned into those of the process (`read_mobs`), and
@@ -702,7 +728,12 @@ mod tests {
         let data = open_world(WORLD, &paths, &all_new_world_settings()).unwrap();
 
         assert_eq!(data.seed.0, 42);
-        assert_eq!(data.generation, WorldGenSettings::legacy());
+        // its great structures measured: it holds no chunk
+        let measured = WorldGenSettings {
+            great_structures: Some(Vec::new()),
+            ..WorldGenSettings::legacy()
+        };
+        assert_eq!(data.generation, measured);
         assert_eq!(data.game_mode, GameMode::Survival);
         assert_eq!(data.difficulty, Difficulty::Normal);
     }
@@ -1031,6 +1062,35 @@ mod tests {
         assert_eq!(loaded.map[&IVec3::new(-1, 4, 2)], chunk);
         assert!(loaded.containers.is_empty());
         assert_eq!(file_names(&dir), ["chunks", "players", "world.ron"]);
+    }
+
+    #[test]
+    fn a_world_saved_before_the_great_structures_keeps_them_from_the_regions_it_generated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths(&tmp);
+        let (mut saved, chunk) = sample_world();
+        saved.generation.great_structures = None;
+        let dir = world_dir_of(&tmp);
+        write_meta(&dir, &WorldMeta::from(&saved)).unwrap();
+        fs::create_dir_all(dir.join(CHUNKS_DIR)).unwrap();
+        // a chunk of its own file in the region (0, 0), and one of a region file in (-1, 2)
+        write_chunk(&dir.join(CHUNKS_DIR), IVec3::new(3, 4, 15), &chunk).unwrap();
+        crate::world::chunk_files::write_chunk_in_region(
+            &dir.join(CHUNKS_DIR),
+            IVec3::new(-2, 0, 33),
+            &chunk,
+        )
+        .unwrap();
+        let loaded = open_world(WORLD, &paths, &NewWorldSettings::default()).unwrap();
+        assert_eq!(
+            loaded.generation.great_structures,
+            Some(vec![[-1, 2], [0, 0]])
+        );
+        // a world that knows them keeps its own
+        saved.generation.great_structures = Some(vec![[5, 5]]);
+        write_meta(&dir, &WorldMeta::from(&saved)).unwrap();
+        let loaded = open_world(WORLD, &paths, &NewWorldSettings::default()).unwrap();
+        assert_eq!(loaded.generation.great_structures, Some(vec![[5, 5]]));
     }
 
     #[test]

@@ -192,6 +192,10 @@ pub enum PlaceKind {
     Sanctuary,
     /// The lair of the Ember Mother.
     Lair,
+    /// The great structures: a buried temple, a fallen fortress, a sunken city.
+    Temple,
+    Fortress,
+    SunkenCity,
 }
 
 impl PlaceKind {
@@ -203,6 +207,9 @@ impl PlaceKind {
             Self::Crypt => "waypoint.Crypt",
             Self::Sanctuary => "waypoint.Sanctuary",
             Self::Lair => "waypoint.Lair",
+            Self::Temple => "waypoint.Temple",
+            Self::Fortress => "waypoint.Fortress",
+            Self::SunkenCity => "waypoint.SunkenCity",
         }
     }
 }

@@ -1,6 +1,6 @@
 # Structures
 
-The world holds villages on the surface, three kinds of dungeon from the surface down to the lava, shipwrecks on the sea floor with treasure buried near them, and the lair of the Ember Mother. Their chests are filled when the world is generated.
+The world holds villages on the surface, three kinds of dungeon from the surface down to the lava, three rare great structures, shipwrecks on the sea floor with treasure buried near them, and the lair of the Ember Mother. Their chests are filled when the world is generated.
 
 ## How loot works
 
@@ -110,6 +110,44 @@ Besides its guards, each dungeon holds a guardian of its own in its main hall: a
 
 {{table structures.sanctuary | Item | Chance | Count}}
 
+## Great structures
+
+Rarer and much larger than the dungeons, the great structures are worth an expedition: about one 256 x 256 block area in 30 to 50 holds one of each kind, where its land is. An area that holds one has no other dungeon. Each has its guards, a guardian of its own, chests, and a vault walled with [[Wardstone]], which nothing breaks, behind a [[VaultDoor]] that no hand opens: only the signal of its puzzle does. A lever inside each vault opens its door from within. A world saved before them has them only in the areas it had not generated yet.
+
+| Structure | Where | Guards | Guardian |
+|---|---|---|---|
+| Buried temple | In the desert, half under the sand | [[mob:Dunelurker]] | [[mob:Dunecaller]] |
+| Fallen fortress | On the mountains, three floors high | [[mob:Gnawer]], [[mob:Roller]], [[mob:Bramble]] | [[mob:IronCastellan]] |
+| Sunken city | On the sea floor, at least 15 blocks deep | [[mob:Drowner]] | [[mob:Tidecaller]] |
+
+- **Buried temple**: four obelisks topped with gold stand on a terrace; a stair goes down a well to a corridor of traps. Its pressure plates set off the ejectors in its walls, which shoot arrows at your legs (walk down the middle), and a pit with cactus at its bottom crosses it. Then the great hall, and on its back wall the vault door between four levers, each over an ejector and under a glyph. Only one lever opens the door: the temple honours the sun, as its obelisks and the mosaic of its hall do. The others shoot arrows.
+- **Fallen fortress**: a ruined curtain wall with four towers and a gatehouse round a courtyard, and a keep: the guard hall, the barracks above it, and the hall of the guardian at the top, a ladder up its corner. The vault juts from the back of that hall. Its door opens while something weighs on the plate in the niche beside it, too low for anyone to step in: throw an item into it.
+- **Sunken city**: flooded houses round a plaza, an avenue of broken columns, and a dome of glass that keeps its air. Its way in is a flooded passage under its podium, from the front, which comes up as a pool in the middle of its floor. In the dome, the vault door stands between four levers under four colours; the right one is the colour of the star of the plaza. The others pour water.
+
+| Guardian | Health | Its power | It leaves |
+|---|---:|---|---|
+| [[mob:Dunecaller]] | 100 | While it fights, a [[mob:Dunelurker]] rises from the ground beside it every 10 seconds, while fewer than 3 are near; its blows slow | [[Sunreaver]] |
+| [[mob:IronCastellan]] | 140 | Its shield parries the blows from its front; every 5 seconds it bashes away and weakens hard who is within 3.5 blocks | [[CastellanSignet]] |
+| [[mob:Tidecaller]] | 110 | Every 7 seconds its undertow drags who it sees within 12 blocks to it, and slows them | [[TidePearl]] |
+
+### Buried temple loot
+
+{{table structures.temple | Item | Chance | Count}}
+
+### Fallen fortress loot
+
+{{table structures.fortress | Item | Chance | Count}}
+
+### Sunken city loot
+
+{{table structures.sunken_city | Item | Chance | Count}}
+
+### Vault loot
+
+The chests of the vaults, the richest of the world: the scrolls of the rare enchantments, diamonds, and at times a [[MotherEmber]].
+
+{{table structures.vault | Item | Chance | Count}}
+
 ## Shipwrecks and buried treasure
 
 Each 320 x 320 block area has a 70 % chance of a shipwreck, on a sea floor 9 to 40 blocks deep. Its chest, under the deck of the stern, always holds a [[TreasureMap]] besides its loot.
@@ -138,6 +176,9 @@ Type /locate followed by a name to get the nearest one (see [[guide:commands|com
 | Ruin | /locate ruin |
 | Crypt | /locate crypt |
 | Sanctuary | /locate sanctuary |
+| Buried temple | /locate temple |
+| Fallen fortress | /locate fortress |
+| Sunken city | /locate sunken_city |
 | Shipwreck | /locate shipwreck |
 
-Without commands, explore: a village is added to your waypoints when you come within 48 blocks of it, a dungeon within 8 blocks, the lair within 40. The cartographer also sells directions to the nearest dungeon.
+Without commands, explore: a village is added to your waypoints when you come within 48 blocks of it, a dungeon within 8 blocks, the lair within 40. The cartographer also sells directions to the nearest dungeon, and tells of the nearest great structure if it knows of one within 2048 blocks. /locate searches a great structure up to 4096 blocks away.

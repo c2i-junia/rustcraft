@@ -554,7 +554,8 @@ server, asked by `Respawn`, brings the player back. Players spawn and respawn at
 inside a biome that is not cold, wet or high, in a clearing where nothing grows. `/gamemode`
 changes the mode of its author. `/locate biome <biome>` searches the nearest column of a biome
 on the generation pool, and answers once it is found (`world/locate.rs`); `/locate village` the
-nearest village, and `/locate ruin|crypt|sanctuary` the nearest dungeon, the same way. A place
+nearest village, and `/locate ruin|crypt|sanctuary|temple|fortress|sunken_city` the nearest
+dungeon or great structure (within 4096 blocks), the same way. A place
 the game does not know goes to the mod that registered it (`Mods::locate`), which answers at
 once, worded as the game (`commands::mod_place_answer`).
 
@@ -798,6 +799,29 @@ hostiles are not born with the chunks, which load beyond where a hostile despawn
 the plan of each dungeon within 36 blocks of a player, up to 5 in it and within the caps of the
 hostiles, out of the sight of the players and 8 blocks from them. A torch, lantern or lit
 campfire within 3 cells of a place keeps it empty; a peaceful world has none.
+
+The great structures (`dungeon/great.rs`) are three more kinds of dungeon (`DungeonKind::GREAT`),
+rare (about one region in 30 to 50 each) and large: a temple buried in the sands of the desert, a
+fortress fallen on the mountains, three floors high, and a city sunk on the sea floor round a
+dome of glass that keeps its air, entered from below through a flooded passage that comes up as
+a pool in its floor (water does not rise). `placement::on_its_land` samples 7 × 7 columns of the
+footprint for the land of each (`suits`: sand and dry, mountain, unfrozen sea) and its flatness;
+`great::Ground` fills under them (sand, cobblestone, gravel) and clears the sea over a city up to
+its surface. Their plans are built by code a box at a time (`Plan`), into the layers of
+characters of `blueprints.rs`, once per process. Each has its guards, its guardian, its chests
+(`loot::table`) and a vault of wardstone, unbreakable, whose chests hold `GREAT_VAULT`, behind a
+`vault_door` no hand opens (`structures.ron`): only the signal does. Its puzzle, all off as
+generated, so that a chunk loaded evaluates the same: four levers on the wall of the temple's
+hall, each over an ejector, the right one under the gold glyph, wired through the thickness of
+the wall to the door (`great::lever_wall`), the others shoot arrows (`Arming`); the same in the
+dome of the city, under coloured glyphs, the right colour that of the mosaic of the plaza, the
+others pour water; the fortress's door beside a plate in a niche too low for a player, pressed by
+an item thrown in. A lever inside each vault opens it from within. The temple's corridor has
+plates beside ejectors and a pit. A region that holds a great structure has no common dungeon
+(`WorldGenerator::dungeon_site`), and a world keeps them from the regions it had generated:
+`WorldGenSettings::great_structures` lists those regions, measured from the names of the chunk
+files (`chunk_files::saved_areas`) when a world saved before them is first opened
+(`load_from_file::regions_generated`); `None` has none.
 
 The systems of the server run one after the other on its thread: an integrated server would
 otherwise share the compute pool with its client, whose frames would wait for its ticks.
@@ -1051,7 +1075,8 @@ changes, holds the villagers trading, and ends the trade of a player farther tha
 `PlayerUpdate` shows it. It draws the offers in the inventory panel
 (`client/src/ui/hud/inventory/trade.rs`), and sends `EndTrade` when the panel closes. The
 directions a cartographer sells are searched on the generation pool
-(`Locator::start_directions`) and come in the chat; a world without dungeons sells none.
+(`Locator::start_directions`) and come in the chat, with the rumour of the nearest great
+structure within 2048 blocks; a world without dungeons sells none.
 
 ### Villages that live
 
@@ -1317,12 +1342,12 @@ the credits (`ui/credits.rs`, read from `data/credits.txt`; `spawn_credits` serv
 
 ### The guardians of the dungeons
 
-`mob/guardians.rs` gives each ruin, crypt and sanctuary a guardian (`MobKind::is_guardian`): a
-kind, a structure and a loot. `GUARDIANS` ties the kind to the structure's name, the plan of the
+`mob/guardians.rs` gives each ruin, crypt, sanctuary and great structure a guardian
+(`MobKind::is_guardian`): a kind, a structure and a loot. `GUARDIANS` ties the kind to the structure's name, the plan of the
 structure holds the cell it appears at (`DungeonPlan::guardian`, the `G` of the blueprints, in
 the main hall, three cells high), and its kind's first drop in `mobs.ron` is the item that is its
-own (`guardians.ron`). A later structure gets one by a line in `GUARDIANS` and its sites in
-`sites_near`. `guardians_system` runs with `boss_system`: it adds the guardian of each site within
+own (`guardians.ron`). A later kind of dungeon gets one by a line in `GUARDIANS`, its sites
+come with it (`sites_near`). `guardians_system` runs with `boss_system`: it adds the guardian of each site within
 36 blocks of a player, unless its place (`GuardianPlace`: the structure and the feet) is in
 `Guardians::defeated`, saved as `guardians_defeated` in `world.ron`, or it is alive. Unlike the
 boss it is a hostile that `behavior` steps: `hostile::act` hands it to `guardians::act`, which
@@ -1330,14 +1355,19 @@ keeps it within 20 blocks of its place (`ServerMob::home`, going back there and 
 prey) and uses its power (`ServerMob::power_wait`): the Thornwarden slows and poisons who stands
 within 6 blocks, the Hollow King steps behind a prey it cannot reach (`blink_spot`, a new `passes`
 so that the clients put it there at once), the Obsidian Sentinel throws and burns who is within 5
-blocks and hurls embers farther; between, it strikes as the Gnawer (`melee`, `chase_to`). Its
+blocks and hurls embers farther; the Iron Castellan parries from the front (`MobKind::guards`)
+and bashes away and weakens who is within 3.5 blocks, the Tidecaller drags to it who it sees
+within 12 blocks, and the Dunecaller raises Dunelurkers beside it, three at most near it, which
+`guardians_system` does (`raise`) since it sees the other mobs; between, it strikes as the
+Gnawer (`melee`, `chase_to`). Its
 blows leave their effect (`inflicted_effect`). As the boss (`MobKind::is_unique`), a blow never
 kills it, no wolf hunts it, and neither an egg, a mod nor the save makes one: `guardians_system`
 ends it, drops its loot and its orb, and the players within 32 blocks beat it. Gone any other way
 (despawned far from the players, a peaceful world), it comes back whole. Its bar is the boss's
 `BossBar`, sent to the players within 28 blocks of a guardian that fights. Its loot: the
 Thornblade gives a point of health back for each blow that lands (`combat::drinks_blood`), the
-Ember Charm anywhere in the inventory keeps the fire resistance up (`simulation::wear_charm`).
+Ember Charm anywhere in the inventory keeps the fire resistance up, the Castellan's Signet the
+strength, the Tide Pearl the water breathing (`simulation::CHARMS`, `wear_charm`).
 
 ### Maps and waypoints
 

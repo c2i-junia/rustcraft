@@ -161,6 +161,13 @@ pub struct WorldGenSettings {
     /// saved before keeps its bedrock at 0, so that what it generates meets what it holds.
     #[serde(default)]
     pub deep: bool,
+    /// Where the great structures (a buried temple, a fallen fortress, a sunken city) are kept
+    /// from: the regions of the dungeons, as `[x, z]`, that already held chunks when a game
+    /// that knew them first loaded the world, so that none is cut by a chunk generated before.
+    /// A new world keeps none; a world saved before them has `None` until its server measures
+    /// it, and has no great structure meanwhile.
+    #[serde(default)]
+    pub great_structures: Option<Vec<[i32; 2]>>,
 }
 
 impl Default for WorldGenSettings {
@@ -171,26 +178,30 @@ impl Default for WorldGenSettings {
             villages: true,
             dungeons: true,
             deep: true,
+            great_structures: Some(Vec::new()),
         }
     }
 }
 
 impl WorldGenSettings {
     /// The settings of a world saved before its generation settings were: the default type,
-    /// without villages nor dungeons, shallow.
+    /// without villages nor dungeons, shallow, its great structures to be measured.
     pub fn legacy() -> Self {
         Self {
             villages: false,
             dungeons: false,
             deep: false,
+            great_structures: None,
             ..Self::default()
         }
     }
 
-    /// The settings of a world of the single-file formats: the default type, shallow.
+    /// The settings of a world of the single-file formats: the default type, shallow, its
+    /// great structures to be measured.
     pub fn single_file() -> Self {
         Self {
             deep: false,
+            great_structures: None,
             ..Self::default()
         }
     }

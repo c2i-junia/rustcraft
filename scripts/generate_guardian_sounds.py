@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Makes the voices of the guardians of the dungeons (`generate_guardians.py`) in
+"""Makes the voices of the guardians of the dungeons (`generate_guardians.py`) and of the great
+structures (`generate_structure_guardians.py`) in
 data/sounds/mob/, as variations of the voices of the earlier creatures, as
 `generate_bestiary_sounds.py` does: each is pitched and sped by a factor, and coloured by a
 filter.
 
 Requirements: ffmpeg built with libvorbis.
-Usage: python3 scripts/generate_guardian_sounds.py
+Usage: python3 scripts/generate_guardian_sounds.py [guardian ...]  (all of them by default)
 """
 
 import sys
@@ -22,11 +23,19 @@ VOICES = {
     "hollow_king": ("hushstalker", 0.85, "highpass=f=250,aecho=0.8:0.7:180:0.4"),
     # a rumble of rock and fire
     "obsidian_sentinel": ("ember_mother", 0.75, "lowpass=f=3000"),
+    # a slow rasp of sand, whispered in a stone hall
+    "dunecaller": ("dunelurker", 0.8, "highpass=f=200,aecho=0.8:0.6:140:0.35"),
+    # a grinding of iron, deep and heavy
+    "iron_castellan": ("gloomborer", 0.65, "lowpass=f=2500,aecho=0.6:0.3:40:0.2"),
+    # a wet call rolling through water, echoing
+    "tidecaller": ("drowner", 0.9, "lowpass=f=5000,aecho=0.8:0.7:220:0.4"),
 }
 
 
 def main() -> None:
-    for creature, (voice, factor, colour) in VOICES.items():
+    chosen = sys.argv[1:] or list(VOICES)
+    for creature in chosen:
+        voice, factor, colour = VOICES[creature]
         for call in CALLS:
             vary(MOB / voice / f"{call}.ogg", MOB / creature / f"{call}.ogg", factor, colour)
 

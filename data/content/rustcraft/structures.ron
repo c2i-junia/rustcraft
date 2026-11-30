@@ -1,0 +1,13 @@
+// The blocks of the great structures (`server/src/world/generation/dungeon/great.rs`): the
+// wardstone that walls their vaults, which nothing breaks, and the vault door, which no hand
+// opens and nothing breaks: only the signal opens it (`shared/src/world/signal.rs`). Neither is
+// crafted, nor dropped.
+(
+    blocks: {
+        "wardstone": (tools: [Pickaxe], drops: []),
+        "vault_door": (palette: (form: Door(top: false, open: false), base: "wardstone", item: "vault_door"), look: Decoration, drops: [], collision: Aabb((min: (0, 0, 0), max: (1, 1, 0.1875))), top: "vault_door_top", toggled: "open_vault_door"),
+        "vault_door_top": (palette: (form: Door(top: true, open: false), base: "wardstone", item: "vault_door"), look: Decoration, drops: [], collision: Aabb((min: (0, 0, 0), max: (1, 1, 0.1875))), toggled: "open_vault_door_top"),
+        "open_vault_door": (palette: (form: Door(top: false, open: true), base: "wardstone", item: "vault_door"), look: Decoration, drops: [], collision: None, outline: Aabb((min: (0, 0, 0), max: (0.1875, 1, 1))), faces: (all: "VaultDoor"), toggled: "vault_door"),
+        "open_vault_door_top": (palette: (form: Door(top: true, open: true), base: "wardstone", item: "vault_door"), look: Decoration, drops: [], collision: None, outline: Aabb((min: (0, 0, 0), max: (0.1875, 1, 1))), faces: (all: "VaultDoorTop"), toggled: "vault_door_top"),
+    },
+)

@@ -244,6 +244,31 @@ pub fn has_chunk_files(chunks_dir: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
+/// The corners, in blocks along x and z, of the areas `chunks_dir` holds chunks in: a chunk of
+/// its own file, or the whole column of chunks of a region file. A folder that does not exist
+/// holds none.
+pub fn saved_areas(chunks_dir: &Path) -> io::Result<Vec<bevy::math::IVec2>> {
+    let entries = match std::fs::read_dir(chunks_dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
+    };
+    let mut areas = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if let Some(chunk_pos) = parse_chunk_file_name(name) {
+            areas.push(bevy::math::IVec2::new(chunk_pos.x, chunk_pos.z) * CHUNK_SIZE);
+        } else if is_region_file_name(name) {
+            let region = parse_chunk_file_name(&name.replace(".region", ".bin")).unwrap();
+            areas.push(bevy::math::IVec2::new(region.x, region.z) * REGION_SIZE * CHUNK_SIZE);
+        }
+    }
+    Ok(areas)
+}
+
 /// Reads every chunk file of `chunks_dir`. A folder that does not exist holds no chunk. A file
 /// that has an unexpected name, is too large to be a chunk, or cannot be read or decoded is
 /// logged and skipped: the chunk it stood for is generated again. The temporary file of an

@@ -108,13 +108,22 @@ pub enum MobKind {
     /// The guardian of the sanctuaries: a giant of obsidian veined with lava, which hurls embers
     /// and makes the ground erupt around it.
     ObsidianSentinel,
+    /// The guardian of the buried temples of the desert: a masked priest of the sands, which
+    /// raises the Dunelurkers from the ground around it.
+    Dunecaller,
+    /// The guardian of the fallen fortresses of the mountains: a knight of slate and iron that
+    /// parries from behind its shield and bashes away who stands before it.
+    IronCastellan,
+    /// The guardian of the sunken cities: a figure of coral and shells, whose undertow drags its
+    /// preys to it and slows them.
+    Tidecaller,
     /// A kind a pack's content files define (`Content::mob_names`), by its place among the
-    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 51 and its number.
+    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 54 and its number.
     Pack(u16),
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 51] = [
+    pub const ALL: [MobKind; 54] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -166,6 +175,9 @@ impl MobKind {
         MobKind::Thornwarden,
         MobKind::HollowKing,
         MobKind::ObsidianSentinel,
+        MobKind::Dunecaller,
+        MobKind::IronCastellan,
+        MobKind::Tidecaller,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -225,6 +237,9 @@ impl MobKind {
             MobKind::Thornwarden => 48,
             MobKind::HollowKing => 49,
             MobKind::ObsidianSentinel => 50,
+            MobKind::Dunecaller => 51,
+            MobKind::IronCastellan => 52,
+            MobKind::Tidecaller => 53,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -285,6 +300,9 @@ impl MobKind {
                 | MobKind::Thornwarden
                 | MobKind::HollowKing
                 | MobKind::ObsidianSentinel
+                | MobKind::Dunecaller
+                | MobKind::IronCastellan
+                | MobKind::Tidecaller
         )
     }
 
@@ -306,7 +324,12 @@ impl MobKind {
     pub fn is_guardian(self) -> bool {
         matches!(
             self,
-            MobKind::Thornwarden | MobKind::HollowKing | MobKind::ObsidianSentinel
+            MobKind::Thornwarden
+                | MobKind::HollowKing
+                | MobKind::ObsidianSentinel
+                | MobKind::Dunecaller
+                | MobKind::IronCastellan
+                | MobKind::Tidecaller
         )
     }
 
@@ -318,9 +341,10 @@ impl MobKind {
     }
 
     /// Whether mobs of this kind parry the blows from their front, as with a shield: the
-    /// Stumpling, behind its thick bark, which an axe knocks aside for a while.
+    /// Stumpling, behind its thick bark, which an axe knocks aside for a while, and the Iron
+    /// Castellan, behind its tower shield.
     pub fn guards(self) -> bool {
-        self == MobKind::Stumpling
+        matches!(self, MobKind::Stumpling | MobKind::IronCastellan)
     }
 
     /// Whether mobs of this kind are projectiles the server flies (`MobKind::Ember`, `MobKind::Arrow`): they do
@@ -506,6 +530,9 @@ impl MobKind {
             MobKind::Thornwarden => "Thornwarden",
             MobKind::HollowKing => "Hollow King",
             MobKind::ObsidianSentinel => "Obsidian Sentinel",
+            MobKind::Dunecaller => "Dunecaller",
+            MobKind::IronCastellan => "Iron Castellan",
+            MobKind::Tidecaller => "Tidecaller",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {

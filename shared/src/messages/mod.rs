@@ -626,11 +626,16 @@ mod tests {
             50,
             "{ENCODING_WARNING}"
         );
-        // a pack kind: variant 51, then its number
+        assert_eq!(
+            variant_index(&MobKind::Tidecaller),
+            53,
+            "{ENCODING_WARNING}"
+        );
+        // a pack kind: variant 54, then its number
         use bincode::Options;
         assert_eq!(
             bincode::options().serialize(&MobKind::Pack(7)).unwrap(),
-            [51, 7],
+            [54, 7],
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");

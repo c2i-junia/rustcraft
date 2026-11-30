@@ -658,18 +658,31 @@ pub fn burn_system(mut world_map: ResMut<ServerWorldMap>, weather: Res<ServerWea
 /// regeneration change its health, and its slowness is set for its next inputs. Runs once the
 /// inputs of the tick moved the players.
 pub fn status_effects_system(mut world_map: ResMut<ServerWorldMap>) {
-    let charm = shared::content::content().item_named("ember_charm");
+    let content = shared::content::content();
+    let charms: Vec<(ItemId, EffectKind)> = CHARMS
+        .iter()
+        .filter_map(|&(name, effect)| Some((content.item_named(name)?, effect)))
+        .collect();
     for player in world_map.players.values_mut() {
-        if let Some(charm) = charm {
-            wear_charm(player, charm);
+        for &(charm, effect) in &charms {
+            wear_charm(player, charm, effect);
         }
         player.tick_effects();
     }
 }
 
-/// The fire resistance an Ember Charm (`mob::guardians`) anywhere in the inventory of a player
-/// keeps up: renewed while it runs low, so that it never runs out while carried.
-pub fn wear_charm(player: &mut Player, charm: ItemId) {
+/// The charms the guardians leave (`mob::guardians`), and the effect each keeps up while
+/// carried: the Ember Charm wards off the fire, the Castellan's Signet strengthens the blows,
+/// the Tide Pearl lets breathe under water.
+pub const CHARMS: [(&str, EffectKind); 3] = [
+    ("ember_charm", EffectKind::FireResistance),
+    ("castellan_signet", EffectKind::Strength),
+    ("tide_pearl", EffectKind::WaterBreathing),
+];
+
+/// The `effect` a `charm` anywhere in the inventory of a player keeps up: renewed while it runs
+/// low, so that it never runs out while carried.
+pub fn wear_charm(player: &mut Player, charm: ItemId, effect: EffectKind) {
     let carried = player
         .inventory
         .inner
@@ -679,14 +692,14 @@ pub fn wear_charm(player: &mut Player, charm: ItemId) {
         .effects
         .0
         .iter()
-        .find(|effect| effect.kind == EffectKind::FireResistance)
-        .map_or(0, |effect| effect.ticks_left);
+        .find(|worn| worn.kind == effect)
+        .map_or(0, |worn| worn.ticks_left);
     if carried && left < CHARM_RENEW_TICKS {
-        player.take_effect(EffectKind::FireResistance, 1, CHARM_TICKS);
+        player.take_effect(effect, 1, CHARM_TICKS);
     }
 }
 
-/// The fire resistance of an Ember Charm: renewed to `CHARM_TICKS` when it has less than
+/// The effect of a charm: renewed to `CHARM_TICKS` when it has less than
 /// `CHARM_RENEW_TICKS` left.
 const CHARM_TICKS: u32 = 3 * shared::TICKS_PER_SECOND as u32;
 const CHARM_RENEW_TICKS: u32 = shared::TICKS_PER_SECOND as u32;

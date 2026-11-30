@@ -15,13 +15,16 @@ use std::collections::HashSet;
 
 use bevy::prelude::*;
 use shared::world::depths::Underground;
-use shared::world::{BlockData, BlockDirection, BlockId, Chunk, Container, MobKind, TerrainNoises};
+use shared::world::{
+    BlockData, BlockDirection, BlockId, Chunk, Container, MobKind, TerrainNoises, SEA_LEVEL,
+};
 
 use super::structure::{fill_container, rotate, rotate_direction, StructureBlocks};
 use super::PositionRandom;
 use crate::world::caves::Caves;
 
 mod blueprints;
+mod great;
 mod lair;
 mod loot;
 mod placement;
@@ -30,18 +33,40 @@ use blueprints::{Blueprint, Cell};
 pub use lair::Lair;
 pub use placement::{region_of, site, REGION};
 
-/// The kinds of dungeons.
+/// The kinds of dungeons, the three common ones then the great structures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DungeonKind {
     Ruin,
     Crypt,
     Sanctuary,
+    /// The great structures (`great`): rare and large, each with a puzzle before its vault.
+    /// A temple buried in the sands of the desert.
+    Temple,
+    /// A fortress fallen to ruin on the mountains, on several floors.
+    Fortress,
+    /// A city sunk on the sea floor, around a dome that keeps its air.
+    SunkenCity,
 }
 
 impl DungeonKind {
-    pub const ALL: [DungeonKind; 3] = [Self::Ruin, Self::Crypt, Self::Sanctuary];
+    pub const ALL: [DungeonKind; 6] = [
+        Self::Ruin,
+        Self::Crypt,
+        Self::Sanctuary,
+        Self::Temple,
+        Self::Fortress,
+        Self::SunkenCity,
+    ];
+    /// The common dungeons, of which a region that holds a great structure has none.
+    pub const COMMON: [DungeonKind; 3] = [Self::Ruin, Self::Crypt, Self::Sanctuary];
+    /// The great structures.
+    pub const GREAT: [DungeonKind; 3] = [Self::Temple, Self::Fortress, Self::SunkenCity];
     /// Those under the ground, which change no column of the surface.
     pub const UNDERGROUND: [DungeonKind; 2] = [Self::Crypt, Self::Sanctuary];
+    /// Those built on the ground, from the columns of the surface or of the sea floor: nothing
+    /// grows on them.
+    pub const SURFACE: [DungeonKind; 4] =
+        [Self::Ruin, Self::Temple, Self::Fortress, Self::SunkenCity];
 
     /// Its name, as `/locate` takes it.
     pub fn name(self) -> &'static str {
@@ -49,11 +74,24 @@ impl DungeonKind {
             Self::Ruin => "ruin",
             Self::Crypt => "crypt",
             Self::Sanctuary => "sanctuary",
+            Self::Temple => "temple",
+            Self::Fortress => "fortress",
+            Self::SunkenCity => "sunken_city",
         }
+    }
+
+    /// Its name in a sentence: "sunken city".
+    pub fn spoken(self) -> String {
+        self.name().replace('_', " ")
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// Whether it is one of the great structures.
+    pub fn is_great(self) -> bool {
+        Self::GREAT.contains(&self)
     }
 
     /// Whether a chunk whose lowest layer is at `y` may hold a block of such a dungeon, in a
@@ -125,9 +163,9 @@ impl DungeonPlan {
     }
 }
 
-/// The dungeon of `kind` in `region`, if it holds one.
-pub fn plan(world: &World, kind: DungeonKind, region: IVec2) -> Option<DungeonPlan> {
-    site(world, kind, region).map(|site| layout(world, kind, site))
+/// The dungeon of `kind` laid out at `site`.
+pub fn plan_at(world: &World, kind: DungeonKind, site: Site) -> DungeonPlan {
+    layout(world, kind, site)
 }
 
 /// Air is kept this high above the floor of a ruin, and its foundations go down this far.
@@ -138,6 +176,9 @@ const RUIN_FOUNDATION: i32 = 6;
 const SALT_STONE: u64 = 0x3000;
 const SALT_DECAY: u64 = 0x3001;
 const SALT_GROUND: u64 = 0x3002;
+
+/// The salt of the draws of the arrows of an ejector.
+const SALT_ARROWS: u64 = 0x3003;
 
 fn layout(world: &World, kind: DungeonKind, site: Site) -> DungeonPlan {
     let blueprint = Blueprint::of(kind);
@@ -169,6 +210,30 @@ fn layout(world: &World, kind: DungeonKind, site: Site) -> DungeonPlan {
         }
         bottom = bottom.min(site.door.y - RUIN_FOUNDATION);
         top = top.max(site.door.y + RUIN_CLEAR);
+    }
+
+    if let Some(ground) = great::Ground::of(kind) {
+        let water_from = top + 1;
+        for x in low.x..=high.x {
+            for z in low.y..=high.y {
+                footprint.insert(IVec2::new(x, z));
+                // down to the ground where it lies lower
+                let height = world.terrain.column_shape(x, z).height;
+                for y in (height + 1).max(site.door.y - ground.depth)..site.door.y {
+                    blocks.push((IVec3::new(x, y, z), block(ground.fill)));
+                }
+                // the sea over a city is clear up to its surface
+                if ground.under_water {
+                    for y in water_from..=SEA_LEVEL {
+                        blocks.push((IVec3::new(x, y, z), block(BlockId::Water)));
+                    }
+                }
+            }
+        }
+        bottom = bottom.min(site.door.y - ground.depth);
+        if ground.under_water {
+            top = top.max(SEA_LEVEL);
+        }
     }
 
     let mut containers = Vec::new();
@@ -220,6 +285,21 @@ fn layout(world: &World, kind: DungeonKind, site: Site) -> DungeonPlan {
             Cell::Block(id, direction) => {
                 Some(BlockData::new(id, rotate_direction(direction, site.turns)))
             }
+            Cell::Signal(id, direction, level) => Some(BlockData {
+                level,
+                ..BlockData::new(id, rotate_direction(direction, site.turns))
+            }),
+            Cell::Ejector(direction, arming) => {
+                containers.push((pos, arming.fill(&random, SALT_ARROWS)));
+                let facing = rotate_direction(direction, site.turns);
+                blocks.push((pos, Some(BlockData::new(BlockId::Ejector, facing))));
+                continue;
+            }
+            Cell::Vault => {
+                containers.push((pos, fill_container(seed, pos, loot::vault(kind))));
+                blocks.push((pos, block(BlockId::Chest)));
+                continue;
+            }
         };
         if placed.is_some_and(|block| block.id.is_container()) {
             containers.push((pos, fill_container(seed, pos, loot::table(kind))));
@@ -249,6 +329,7 @@ fn masonry(random: &PositionRandom<3>) -> BlockId {
 mod tests {
     use super::super::WorldGenerator;
     use super::*;
+    use shared::world::ChunkMap;
     use shared::CHUNK_SIZE;
     use std::collections::HashMap;
 
@@ -260,63 +341,272 @@ mod tests {
             .collect()
     }
 
+    /// The positions of the chunks `plan` touches.
+    fn chunks_of(plan: &DungeonPlan) -> Vec<IVec3> {
+        let side = IVec3::splat(CHUNK_SIZE);
+        let (first, last) = (plan.min.div_euclid(side), plan.max.div_euclid(side));
+        let mut positions = Vec::new();
+        for x in first.x..=last.x {
+            for y in first.y..=last.y {
+                for z in first.z..=last.z {
+                    positions.push(IVec3::new(x, y, z));
+                }
+            }
+        }
+        positions
+    }
+
+    /// Checks that `plan`, a dungeon of `kind` in the world of `generator`, is built whole
+    /// whatever the order of its chunks, its guards and its guardian with room, its containers
+    /// filled; returns its chunks.
+    fn built_whole(
+        generator: &WorldGenerator,
+        backwards: &WorldGenerator,
+        kind: DungeonKind,
+        plan: &DungeonPlan,
+    ) -> HashMap<IVec3, Chunk> {
+        let side = IVec3::splat(CHUNK_SIZE);
+        let positions = chunks_of(plan);
+        let made: HashMap<IVec3, Chunk> = positions
+            .iter()
+            .rev()
+            .map(|&pos| (pos, backwards.generate_chunk(pos)))
+            .collect();
+        for (pos, chunk) in &made {
+            assert!(generator.generate_chunk(*pos) == *chunk, "{kind:?} {pos}");
+        }
+        // the last block of a cell wins
+        let mut wanted = HashMap::new();
+        wanted.extend(plan.blocks.all());
+        for (pos, block) in wanted {
+            let chunk = &made[&pos.div_euclid(side)];
+            assert_eq!(
+                chunk.get(pos.rem_euclid(side)),
+                block.as_ref(),
+                "{kind:?} {pos}"
+            );
+        }
+        // its guards have a floor, and room
+        assert!(!plan.guards.is_empty());
+        let at = |pos: IVec3| made[&pos.div_euclid(side)].get(pos.rem_euclid(side));
+        for (feet, _) in &plan.guards {
+            assert!(at(*feet - IVec3::Y).is_some(), "{kind:?} {feet}");
+            assert!(at(*feet).is_none() && at(*feet + IVec3::Y).is_none());
+        }
+        // its guardian too, three cells tall, and a floor it may stand on
+        let feet = plan.guardian.expect("a guardian");
+        assert!(at(feet - IVec3::Y).is_some(), "{kind:?} {feet}");
+        for up in 0..3 {
+            assert!(at(feet + IVec3::Y * up).is_none(), "{kind:?} {feet} +{up}");
+        }
+        // its containers are filled, the same ones again
+        let mut filled = 0;
+        for &pos in &positions {
+            let contents = generator.chunk_containers(pos);
+            assert_eq!(contents, backwards.chunk_containers(pos));
+            for (local, container) in contents {
+                assert!(made[&pos].get(local).unwrap().id.is_container());
+                filled += usize::from(!container.is_empty());
+            }
+        }
+        assert!(filled >= 2, "{kind:?}: {filled} containers hold something");
+        made
+    }
+
     #[test]
     fn a_dungeon_is_built_whole_whatever_the_order_of_its_chunks() {
-        for kind in DungeonKind::ALL {
+        for kind in DungeonKind::COMMON {
             let generator = WorldGenerator::new(42);
             let found = plans(&generator, kind);
             assert!(found.len() >= 10, "{kind:?}: {} in 144", found.len());
-            let plan = &found[0];
-            let side = IVec3::splat(CHUNK_SIZE);
-            let (first, last) = (plan.min.div_euclid(side), plan.max.div_euclid(side));
-            let mut positions = Vec::new();
-            for x in first.x..=last.x {
-                for y in first.y..=last.y {
-                    for z in first.z..=last.z {
-                        positions.push(IVec3::new(x, y, z));
+            built_whole(&generator, &WorldGenerator::new(42), kind, &found[0]);
+        }
+    }
+
+    /// The great structure of `kind` nearest to the origin of the world of `generator`, within
+    /// `rings` regions, and its region.
+    fn great_plan(
+        generator: &WorldGenerator,
+        kind: DungeonKind,
+        rings: i32,
+    ) -> Option<(IVec2, std::sync::Arc<DungeonPlan>)> {
+        (0..=rings).find_map(|ring| {
+            (-ring..=ring)
+                .flat_map(|x| (-ring..=ring).map(move |z| IVec2::new(x, z)))
+                .filter(|region| region.abs().max_element() == ring)
+                .find_map(|region| Some((region, generator.dungeon(kind, region)?)))
+        })
+    }
+
+    /// What the signal does in `world` in `ticks`, its chunks loaded, with `feet` standing.
+    fn signal(
+        world: &mut ChunkMap,
+        chunks: &[IVec3],
+        changed: &[IVec3],
+        feet: Vec<Vec3>,
+        ticks: u32,
+    ) -> shared::world::signal::SignalEffects {
+        use shared::world::signal::{SignalContext, SignalSim};
+        let mut sim = SignalSim::default();
+        for &chunk in chunks {
+            sim.load_chunk(world, chunk);
+        }
+        for &pos in changed {
+            sim.notify(world, pos);
+        }
+        let context = SignalContext { feet, daylight: 0 };
+        let mut all = shared::world::signal::SignalEffects::default();
+        for _ in 0..ticks {
+            all.ejected.extend(sim.step(world, &context).ejected);
+        }
+        all
+    }
+
+    #[test]
+    fn each_great_structure_is_built_whole_and_its_puzzle_opens_its_vault() {
+        let named = |name: &str| BlockId::from_name(name).unwrap();
+        let (shut, open) = (named("vault_door"), named("open_vault_door"));
+        for kind in DungeonKind::GREAT {
+            let generator = WorldGenerator::new(42);
+            let (region, plan) = great_plan(&generator, kind, 24).expect("one within 24 regions");
+            // no common dungeon shares its region
+            for common in DungeonKind::COMMON {
+                assert!(generator.dungeon(common, region).is_none(), "{kind:?}");
+            }
+            let made = built_whole(&generator, &WorldGenerator::new(42), kind, &plan);
+            let positions: Vec<IVec3> = made.keys().copied().collect();
+            let mut world = ChunkMap::default();
+            for (pos, chunk) in made {
+                world.insert_chunk(pos, chunk);
+            }
+            for &pos in &positions {
+                for (local, container) in generator.chunk_containers(pos) {
+                    world.insert_container(pos * CHUNK_SIZE + local, container);
+                }
+            }
+            let find = |id: BlockId| {
+                let mut found = Vec::new();
+                for x in plan.min.x..=plan.max.x {
+                    for y in plan.min.y..=plan.max.y {
+                        for z in plan.min.z..=plan.max.z {
+                            let pos = IVec3::new(x, y, z);
+                            if world.get_block(pos).is_some_and(|block| block.id == id) {
+                                found.push(pos);
+                            }
+                        }
+                    }
+                }
+                found
+            };
+            let door = find(shut);
+            assert_eq!(door.len(), 1, "{kind:?}");
+            let door = door[0];
+            let levers = find(BlockId::Lever);
+            let plates = find(BlockId::PressurePlate);
+            // left alone, the door stays shut
+            let mut still = world.clone();
+            signal(&mut still, &positions, &[], Vec::new(), 40);
+            assert_eq!(still.get_block(door).map(|b| b.id), Some(shut), "{kind:?}");
+            // each lever alone: which open the door, and what the others do
+            let mut opening = 0;
+            let mut traps = 0;
+            for &lever in &levers {
+                let mut tried = world.clone();
+                let mut on = *tried.get_block(lever).unwrap();
+                on.level |= shared::world::signal::state::ON;
+                tried.set_block(lever, on);
+                let effects = signal(&mut tried, &positions, &[lever], Vec::new(), 40);
+                if tried.get_block(door).map(|b| b.id) == Some(open) {
+                    opening += 1;
+                } else {
+                    let water = (-2..=2).any(|dx| {
+                        (-2..=2).any(|dz| {
+                            (-1..=1).any(|dy| {
+                                let pos = lever + IVec3::new(dx, dy, dz);
+                                tried.get_block(pos).is_some_and(|b| b.id == BlockId::Water)
+                                    && world.get_block(pos).is_none()
+                            })
+                        })
+                    });
+                    let shot = effects.ejected.iter().any(|ejection| ejection.shot);
+                    assert!(
+                        shot || water,
+                        "{kind:?}: the lever at {lever} sets off no trap"
+                    );
+                    traps += 1;
+                }
+            }
+            match kind {
+                // only the lever inside opens it; the plate of the niche, an item on it
+                DungeonKind::Fortress => {
+                    assert_eq!((opening, traps), (1, 0));
+                    assert_eq!(plates.len(), 1);
+                    let mut weighed = world.clone();
+                    let item = plates[0].as_vec3() + Vec3::new(0.5, 0.1, 0.5);
+                    signal(&mut weighed, &positions, &[], vec![item], 40);
+                    let opened = weighed.get_block(door).map(|b| b.id);
+                    assert_eq!(opened, Some(open), "an item on the plate opens it");
+                }
+                // the right lever and the one inside; the three others are traps
+                _ => assert_eq!((opening, traps), (2, 3), "{kind:?}"),
+            }
+            // the plates of the temple's corridor shoot arrows
+            if kind == DungeonKind::Temple {
+                assert_eq!(plates.len(), 4);
+                let mut stepped = world.clone();
+                let feet = plates[0].as_vec3() + Vec3::new(0.5, 0.05, 0.5);
+                let effects = signal(&mut stepped, &positions, &[], vec![feet], 10);
+                assert!(effects.ejected.iter().any(|ejection| ejection.shot));
+            }
+            // its vault holds the scrolls and the diamonds
+            let vault: usize = positions
+                .iter()
+                .flat_map(|&pos| generator.chunk_containers(pos))
+                .filter(|(_, container)| {
+                    container
+                        .slots
+                        .iter()
+                        .flatten()
+                        .any(|stack| stack.item_id == shared::world::ItemId::Diamond)
+                })
+                .count();
+            assert!(vault >= 2, "{kind:?}: {vault} chests with diamonds");
+        }
+    }
+
+    #[test]
+    fn a_great_structure_keeps_away_from_the_regions_a_world_generated_before() {
+        let generator = WorldGenerator::new(42);
+        let (region, _) = great_plan(&generator, DungeonKind::Temple, 24).unwrap();
+        let settings = shared::world::WorldGenSettings {
+            great_structures: Some(vec![region.to_array()]),
+            ..Default::default()
+        };
+        let kept = WorldGenerator::with(42, &settings, shared::world::Biomes::vanilla());
+        assert!(kept.dungeon(DungeonKind::Temple, region).is_none());
+        // a world not measured yet has none
+        let settings = shared::world::WorldGenSettings {
+            great_structures: None,
+            ..Default::default()
+        };
+        let unmeasured = WorldGenerator::with(42, &settings, shared::world::Biomes::vanilla());
+        for kind in DungeonKind::GREAT {
+            assert!(great_plan(&unmeasured, kind, 8).is_none(), "{kind:?}");
+        }
+        // the common dungeons are as they were, where none is
+        for x in -4..4 {
+            for z in -4..4 {
+                let region = IVec2::new(x, z);
+                let great = DungeonKind::GREAT
+                    .iter()
+                    .any(|&great| generator.dungeon_site(great, region).is_some());
+                for kind in DungeonKind::COMMON {
+                    let door = |g: &WorldGenerator| g.dungeon_site(kind, region).map(|s| s.door);
+                    if !great {
+                        assert_eq!(door(&generator), door(&unmeasured), "{kind:?} {region}");
                     }
                 }
             }
-            let backwards = WorldGenerator::new(42);
-            let made: HashMap<IVec3, Chunk> = positions
-                .iter()
-                .rev()
-                .map(|&pos| (pos, backwards.generate_chunk(pos)))
-                .collect();
-            for (pos, chunk) in &made {
-                assert!(generator.generate_chunk(*pos) == *chunk, "{kind:?} {pos}");
-            }
-            // the last block of a cell wins
-            let mut wanted = HashMap::new();
-            wanted.extend(plan.blocks.all());
-            for (pos, block) in wanted {
-                let chunk = &made[&pos.div_euclid(side)];
-                assert_eq!(chunk.get(pos.rem_euclid(side)), block.as_ref(), "{pos}");
-            }
-            // its guards have a floor, and room
-            assert!(!plan.guards.is_empty());
-            let at = |pos: IVec3| made[&pos.div_euclid(side)].get(pos.rem_euclid(side));
-            for (feet, _) in &plan.guards {
-                assert!(at(*feet - IVec3::Y).is_some(), "{kind:?} {feet}");
-                assert!(at(*feet).is_none() && at(*feet + IVec3::Y).is_none());
-            }
-            // its guardian too, three cells tall, and a floor it may stand on
-            let feet = plan.guardian.expect("a guardian");
-            assert!(at(feet - IVec3::Y).is_some(), "{kind:?} {feet}");
-            for up in 0..3 {
-                assert!(at(feet + IVec3::Y * up).is_none(), "{kind:?} {feet} +{up}");
-            }
-            // its containers are filled, the same ones again
-            let mut filled = 0;
-            for &pos in &positions {
-                let contents = generator.chunk_containers(pos);
-                assert_eq!(contents, backwards.chunk_containers(pos));
-                for (local, container) in contents {
-                    assert!(made[&pos].get(local).unwrap().id.is_container());
-                    filled += usize::from(!container.is_empty());
-                }
-            }
-            assert!(filled >= 2, "{kind:?}: {filled} containers hold something");
         }
     }
 
@@ -325,7 +615,11 @@ mod tests {
         let generator = WorldGenerator::new(7);
         for kind in DungeonKind::ALL {
             let heights = placement::heights(kind, generator.underground());
-            for plan in plans(&generator, kind) {
+            let great = great_plan(&generator, kind, 16).filter(|_| kind.is_great());
+            for plan in plans(&generator, kind)
+                .into_iter()
+                .chain(great.map(|(_, plan)| plan))
+            {
                 assert!(heights.contains(&plan.min.y), "{kind:?} {}", plan.min);
                 assert!(heights.contains(&plan.max.y), "{kind:?} {}", plan.max);
                 let inside = IVec2::splat(super::super::STRUCTURE_MARGIN);

@@ -551,10 +551,12 @@ pub fn sensor_power(world: &ChunkMap, pos: IVec3, inverted: bool, daylight: u8) 
 }
 
 /// Whether a block breaks when a ram pushes it, instead of moving: what has no collision, the
-/// doors, and the blocks of the signal that lie on another.
+/// doors but those nothing breaks (a vault's, of `server::world::generation::dungeon::great`,
+/// stops a ram), and the blocks of the signal that lie on another.
 fn is_fragile(block: &BlockData) -> bool {
     matches!(block.get_hitbox(), BlockHitbox::None)
-        || matches!(block.id.form(), Some(Form::Door { .. }))
+        || (matches!(block.id.form(), Some(Form::Door { .. }))
+            && block.id.get_break_time().is_some())
         || block
             .id
             .signal_kind()

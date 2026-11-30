@@ -141,3 +141,64 @@ pub const BURIED_TREASURE: &[LootEntry] = &[
     (ItemId::DiamondSword, 0.08, 1, 1),
     (ItemId::CrystalShard, 0.3, 2, 6),
 ];
+
+/// The halls of a buried temple, in the desert.
+pub const TEMPLE: &[LootEntry] = &[
+    (ItemId::GoldIngot, 0.7, 2, 6),
+    (ItemId::Coin, 0.7, 4, 14),
+    (ItemId::Arrow, 0.5, 4, 12),
+    (ItemId::Bow, 0.2, 1, 1),
+    (ItemId::GoldenSword, 0.2, 1, 1),
+    (ItemId::Diamond, 0.25, 1, 2),
+    (ItemId::Leather, 0.4, 1, 4),
+    (ItemId::Paper, 0.4, 2, 6),
+    (ItemId::GoldHorseArmour, 0.1, 1, 1),
+    (ItemId::PlunderScroll, 0.1, 1, 1),
+];
+
+/// The halls and the barracks of a fallen fortress, on the mountains.
+pub const FORTRESS: &[LootEntry] = &[
+    (ItemId::IronIngot, 0.8, 3, 9),
+    (ItemId::Coal, 0.6, 4, 12),
+    (ItemId::Arrow, 0.6, 6, 16),
+    (ItemId::Crossbow, 0.15, 1, 1),
+    (ItemId::IronSword, 0.25, 1, 1),
+    (ItemId::IronHelmet, 0.15, 1, 1),
+    (ItemId::IronChestplate, 0.1, 1, 1),
+    (ItemId::Shield, 0.15, 1, 1),
+    (ItemId::Mace, 0.08, 1, 1),
+    (ItemId::Diamond, 0.2, 1, 2),
+    (ItemId::RoastBeef, 0.4, 1, 4),
+    (ItemId::ReapingScroll, 0.1, 1, 1),
+];
+
+/// The flooded houses of a sunken city.
+pub const SUNKEN_CITY: &[LootEntry] = &[
+    (ItemId::Coin, 0.8, 6, 18),
+    (ItemId::GoldIngot, 0.6, 2, 6),
+    (ItemId::CrystalShard, 0.5, 2, 6),
+    (ItemId::WaterBreathingPotion, 0.3, 1, 1),
+    (ItemId::NightVisionPotion, 0.2, 1, 1),
+    (ItemId::Diamond, 0.3, 1, 2),
+    (ItemId::Compass, 0.15, 1, 1),
+    (ItemId::FishingRod, 0.15, 1, 1),
+    (ItemId::LifeStealScroll, 0.1, 1, 1),
+];
+
+/// The vault of a great structure, behind its puzzle: the richest chests of the world, with the
+/// scrolls of the rare enchantments and, at times, an ember like the Mother's.
+pub const GREAT_VAULT: &[LootEntry] = &[
+    (ItemId::Diamond, 0.9, 2, 6),
+    (ItemId::GoldIngot, 0.8, 4, 10),
+    (ItemId::Coin, 0.8, 10, 30),
+    (ItemId::DiamondBlock, 0.12, 1, 1),
+    (ItemId::DiamondSword, 0.2, 1, 1),
+    (ItemId::DiamondPickaxe, 0.2, 1, 1),
+    (ItemId::DiamondChestplate, 0.1, 1, 1),
+    (ItemId::DiamondHorseArmour, 0.12, 1, 1),
+    (ItemId::LifeStealScroll, 0.25, 1, 2),
+    (ItemId::FlameScroll, 0.25, 1, 2),
+    (ItemId::PlunderScroll, 0.25, 1, 2),
+    (ItemId::ReapingScroll, 0.25, 1, 2),
+    (ItemId::MotherEmber, 0.08, 1, 1),
+];
