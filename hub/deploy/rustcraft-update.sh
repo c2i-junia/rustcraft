@@ -220,7 +220,7 @@ main() {
         "$repo" >> "$log" 2>&1
 
     step restarting
-    fail_with "Restarting the hub failed. It went back to its previous version."
+    fail_with "Restarting the hub failed."
     install -d -m 700 "$backups"
     dumped=$backups/hub-before-update.dump
     (umask 077 && "${compose[@]}" exec -T db pg_dump -U hub -Fc hub > "$dumped.part")
@@ -231,7 +231,7 @@ main() {
     "${compose[@]}" up -d --no-build hub realm-agent >> "$log" 2>&1
 
     step checking
-    fail_with "The new hub did not answer. It went back to its previous version."
+    fail_with "The new hub did not answer."
     hub_answers
 
     git -C "$repo" rev-parse HEAD > "$state/built"
