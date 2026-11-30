@@ -301,6 +301,17 @@ Snatchling, Rimeback, FrostShard, Brinefang, Gloomborer and Hushstalker; their e
 `scripts/generate_spawn_eggs.py`; their voices by `scripts/generate_bestiary_sounds.py`, which
 pitches and filters the voices of earlier creatures.
 
+## Added after the audit, the guardians of the dungeons
+
+Built by `scripts/generate_guardians.py` (MIT, our own designs): models/animated/Thornwarden,
+HollowKing and ObsidianSentinel; their voices by `scripts/generate_guardian_sounds.py`, which
+pitches and filters those of the Stumpling, the Hushstalker and the Ember Mother.
+
+From the `main` branch of Pixel Perfection (XSSheep's, kept up by Nova_Wostra), as they are:
+items/GravediggerMattock (`item/netherite_pickaxe`), items/EmberCharm (`item/fire_charge`);
+and items/Thornblade, its `item/iron_sword` with the blade turned green and pale thorns added on
+its edges.
+
 ## Added after the audit, the signal
 
 From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), as they are (the first frame of the

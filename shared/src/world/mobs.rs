@@ -99,13 +99,22 @@ pub enum MobKind {
     Gloomborer,
     /// A blind stalker of the deep that hunts by ear: who sneaks goes unheard.
     Hushstalker,
+    /// The guardian of the ruins (`is_guardian`): a hulk of stone grown over with brambles,
+    /// whose thorns snare and poison who stands near.
+    Thornwarden,
+    /// The guardian of the crypts: a crowned husk that steps out of the shadows behind its prey,
+    /// and whose touch weakens.
+    HollowKing,
+    /// The guardian of the sanctuaries: a giant of obsidian veined with lava, which hurls embers
+    /// and makes the ground erupt around it.
+    ObsidianSentinel,
     /// A kind a pack's content files define (`Content::mob_names`), by its place among the
-    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 48 and its number.
+    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 51 and its number.
     Pack(u16),
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 48] = [
+    pub const ALL: [MobKind; 51] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -154,6 +163,9 @@ impl MobKind {
         MobKind::Brinefang,
         MobKind::Gloomborer,
         MobKind::Hushstalker,
+        MobKind::Thornwarden,
+        MobKind::HollowKing,
+        MobKind::ObsidianSentinel,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -210,6 +222,9 @@ impl MobKind {
             MobKind::Brinefang => 45,
             MobKind::Gloomborer => 46,
             MobKind::Hushstalker => 47,
+            MobKind::Thornwarden => 48,
+            MobKind::HollowKing => 49,
+            MobKind::ObsidianSentinel => 50,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -267,6 +282,9 @@ impl MobKind {
                 | MobKind::Brinefang
                 | MobKind::Gloomborer
                 | MobKind::Hushstalker
+                | MobKind::Thornwarden
+                | MobKind::HollowKing
+                | MobKind::ObsidianSentinel
         )
     }
 
@@ -280,6 +298,23 @@ impl MobKind {
     /// others.
     pub fn is_boss(self) -> bool {
         self == MobKind::EmberMother
+    }
+
+    /// Whether this kind is the guardian of a structure (`server::mob::guardians`): a hostile
+    /// that appears once in its structure, whose health shows in a bar as the boss's, and that
+    /// never comes back once beaten.
+    pub fn is_guardian(self) -> bool {
+        matches!(
+            self,
+            MobKind::Thornwarden | MobKind::HollowKing | MobKind::ObsidianSentinel
+        )
+    }
+
+    /// Whether a mob of this kind is one of a kind, the boss or a guardian: its own system ends
+    /// it and drops its loot (a blow never kills it), it is never saved, nor hunted by a wolf,
+    /// nor spawned by an egg or a mod.
+    pub fn is_unique(self) -> bool {
+        self.is_boss() || self.is_guardian()
     }
 
     /// Whether mobs of this kind parry the blows from their front, as with a shield: the
@@ -468,6 +503,9 @@ impl MobKind {
             MobKind::Brinefang => "Brinefang",
             MobKind::Gloomborer => "Gloomborer",
             MobKind::Hushstalker => "Hushstalker",
+            MobKind::Thornwarden => "Thornwarden",
+            MobKind::HollowKing => "Hollow King",
+            MobKind::ObsidianSentinel => "Obsidian Sentinel",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -779,6 +817,14 @@ pub struct ServerMob {
     /// The points of health a boss has beyond those of its kind. Neither saved nor sent.
     #[serde(skip)]
     pub extra_health: u32,
+    /// The place a guardian keeps to, the feet of its spawn (`server::mob::guardians`); none for
+    /// the other mobs. Neither saved nor sent.
+    #[serde(skip)]
+    pub home: Option<Vec3>,
+    /// Ticks left before a guardian uses its power again (`server::mob::guardians`). Neither
+    /// saved nor sent.
+    #[serde(skip)]
+    pub power_wait: u32,
     /// The flight of an arrow. Neither saved nor sent.
     #[serde(skip)]
     pub arrow: Option<ArrowFlight>,
@@ -886,6 +932,8 @@ impl ServerMob {
             hurt_ticks: 0,
             attack_wait: 0,
             extra_health: 0,
+            home: None,
+            power_wait: 0,
             arrow: None,
             route: None,
             bobber: None,

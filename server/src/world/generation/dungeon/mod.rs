@@ -93,6 +93,8 @@ pub struct DungeonPlan {
     pub max: IVec3,
     /// Where its hostiles appear: the cell of their feet, and their kind.
     pub guards: Vec<(IVec3, MobKind)>,
+    /// Where its guardian appears, the cell of its feet in its main hall (`mob::guardians`).
+    pub guardian: Option<IVec3>,
     blocks: StructureBlocks,
     /// The columns where nothing grows.
     footprint: HashSet<IVec2>,
@@ -171,6 +173,7 @@ fn layout(world: &World, kind: DungeonKind, site: Site) -> DungeonPlan {
 
     let mut containers = Vec::new();
     let mut guards = Vec::new();
+    let mut guardian = None;
     for (local, cell) in blueprint.cells() {
         let column = column_of(local.x, local.z);
         let pos = IVec3::new(column.x, site.door.y + blueprint.lowest + local.y, column.y);
@@ -195,6 +198,10 @@ fn layout(world: &World, kind: DungeonKind, site: Site) -> DungeonPlan {
             Cell::Air => None,
             Cell::Guard(mob) => {
                 guards.push((pos, mob));
+                None
+            }
+            Cell::Guardian => {
+                guardian = Some(pos);
                 None
             }
             Cell::Masonry => block(masonry(&random)),
@@ -223,6 +230,7 @@ fn layout(world: &World, kind: DungeonKind, site: Site) -> DungeonPlan {
         min: IVec3::new(low.x, bottom, low.y),
         max: IVec3::new(high.x, top, high.y),
         guards,
+        guardian,
         blocks: StructureBlocks::new(blocks, containers),
         footprint,
     }
@@ -287,10 +295,16 @@ mod tests {
             }
             // its guards have a floor, and room
             assert!(!plan.guards.is_empty());
+            let at = |pos: IVec3| made[&pos.div_euclid(side)].get(pos.rem_euclid(side));
             for (feet, _) in &plan.guards {
-                let at = |pos: IVec3| made[&pos.div_euclid(side)].get(pos.rem_euclid(side));
                 assert!(at(*feet - IVec3::Y).is_some(), "{kind:?} {feet}");
                 assert!(at(*feet).is_none() && at(*feet + IVec3::Y).is_none());
+            }
+            // its guardian too, three cells tall, and a floor it may stand on
+            let feet = plan.guardian.expect("a guardian");
+            assert!(at(feet - IVec3::Y).is_some(), "{kind:?} {feet}");
+            for up in 0..3 {
+                assert!(at(feet + IVec3::Y * up).is_none(), "{kind:?} {feet} +{up}");
             }
             // its containers are filled, the same ones again
             let mut filled = 0;

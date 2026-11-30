@@ -87,7 +87,10 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::Rimeback
         | MobKind::Brinefang
         | MobKind::Gloomborer
-        | MobKind::Hushstalker => super::hostile::own_speed(kind),
+        | MobKind::Hushstalker
+        | MobKind::Thornwarden
+        | MobKind::HollowKing
+        | MobKind::ObsidianSentinel => super::hostile::own_speed(kind),
         MobKind::Glintfin | MobKind::Shoalback => super::swim::DART_SPEED,
         MobKind::Mossback => 1.2,
         MobKind::Ember

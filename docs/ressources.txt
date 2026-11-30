@@ -196,6 +196,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> The furniture (blocks/{Color}Bedroll, {Color}Lantern, {Color}Banner, FlowerPot, ItemFrame, the paintings DawnPainting, MeadowPainting, HarbourPainting, StillLifePainting, ValleyPainting*, SeascapePainting*, ForestPainting*; items/{Color}Bedroll, {Color}Carpet, {Color}Banner, {Wood}Table, {Wood}Chair, WidePainting): drawn for Rustcraft by scripts/generate_furniture.py. blocks/Bookshelf and items/Book, FlowerPot, ItemFrame, Painting: Pixel Perfection CE (CC BY-SA 4.0), https://github.com/Athemis/PixelPerfectionCE.
 -> Alchemy, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA 4.0), made by scripts/generate_alchemy_textures.py: items/GlassVial (glass_bottle), items/Alembic (brewing_stand), the icons hud/effect_healing, effect_nightvision, effect_waterbreathing, effect_swiftness, effect_strength (mob_effect/), and, put together from them, the potions and vials (items/*Potion, WaterVial, NeutralBase, from potion and splash_potion filled with their colour), blocks/Alembic and AlembicTop (from the cauldron) and hud/effect_fireresistance (fire_resistance turned golden). items/GnawerFang is our own, drawn by the same script; the splash potion in flight (models/animated/ThrownPotion.glb) is built by scripts/generate_thrown_potion.py.
 -> The signal (blocks/CopperWire*, Relay*, Inverter*, Gauge*; items/CopperWire, WoodenButton, StoneButton, PressurePlate): drawn for Rustcraft by scripts/generate_signal.py. blocks/SignalLamp, LitSignalLamp, Ram, GrapplingRam, RamSide, RamBack, RamInner, Ejector, EjectorVertical, Lever, LightSensor, InvertedLightSensor, LightSensorSide: Pixel Perfection CE (CC BY-SA 4.0), https://github.com/Athemis/PixelPerfectionCE.
+-> The guardians of the dungeons: items/GravediggerMattock (netherite_pickaxe) and items/EmberCharm (fire_charge) from XSSheep's and Nova_Wostra's Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as they are, and items/Thornblade, its iron_sword turned green with thorns; models/animated/Thornwarden, HollowKing and ObsidianSentinel built for Rustcraft by scripts/generate_guardians.py.
 -> The horse armours on the horses, the donkey and the mule with their saddles and chests (models/animated/{Donkey,Mule}.glb): built for Rustcraft by scripts/generate_animals.py.
 
 ---- SOUNDS AND MUSIC ----
@@ -207,7 +208,9 @@ progress, the saddle and the boat's oars and hull, and the horse armour, the lea
 of a donkey and the wolf's bite, and a chair sat on and an item framed, and the alembic, a potion
 drunk, a splash potion shattering and a vial filled),
 scripts/generate_bestiary_sounds.py (the voices of the Dunelurker, the Snatchling, the Rimeback,
-the Brinefang, the Gloomborer and the Hushstalker, varied from the voices above) and
+the Brinefang, the Gloomborer and the Hushstalker, varied from the voices above),
+scripts/generate_guardian_sounds.py (the voices of the Thornwarden, the Hollow King and the
+Obsidian Sentinel, varied from the voices above) and
 scripts/generate_music.py (the eight pieces of music in data/music/).
 
 ---- OTHER ----

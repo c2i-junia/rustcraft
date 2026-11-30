@@ -331,6 +331,9 @@ pub fn interact(
                     let healed = (damage * life_steal / 100).max(1);
                     player.health = (player.health + healed).min(MAX_HEALTH);
                 }
+                if held.is_some_and(drinks_blood) {
+                    player.health = (player.health + DRAINED_HEALTH).min(MAX_HEALTH);
+                }
                 mob.struck = if critical {
                     Some(Strike::Critical)
                 } else if sweeps {
@@ -489,10 +492,20 @@ fn sweep_around(
     }
 }
 
+/// The points of health a blow that lands with the Thornwarden's blade gives back.
+pub const DRAINED_HEALTH: u32 = 1;
+
+/// Whether a blow struck with `item` gives health back: the Thornwarden's blade
+/// (`mob::guardians`), an item of the files.
+pub fn drinks_blood(item: ItemId) -> bool {
+    shared::content::content().item_named("thornblade") == Some(item)
+}
+
 /// The player `striker` takes `damage` points of health from `mob`, which may be hurt
 /// (`ServerMob::hurt_ticks`), and throws it back at the horizontal velocity `push`: a hostile
-/// turns on the striker, an animal flees from it. Returns whether the mob dies: a
-/// boss is ended by its own system (`boss::step`), which drops what it leaves.
+/// turns on the striker, an animal flees from it. Returns whether the mob dies: a boss or a
+/// guardian is ended by its own system (`boss::step`, `guardians::step`), which drops what it
+/// leaves.
 pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) -> bool {
     mob.damage += damage;
     mob.hurt_ticks = MOB_INVULNERABILITY_TICKS;
@@ -510,7 +523,7 @@ pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) ->
         mob.action_ticks = FLEE_TICKS;
         mob.target = MobTarget::Player(striker);
     }
-    mob.damage >= mob.max_health() && !mob.kind.is_boss()
+    mob.damage >= mob.max_health() && !mob.kind.is_unique()
 }
 
 /// Drops `drops` where a mob was.

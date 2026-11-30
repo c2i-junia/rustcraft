@@ -119,6 +119,10 @@ pub fn act(
     if shun_cats(mob, chunks, cats, hunt.speed, delta) {
         return None;
     }
+    if mob.kind.is_guardian() {
+        let hunting = (hunt, strike);
+        return super::guardians::act(mob, chunks, players, hunting, delta, rng, pathing);
+    }
     if mob.kind == MobKind::Dunelurker {
         let hunting = (hunt, strike);
         super::bestiary::ambush(mob, chunks, players, hunting, delta, rng, pathing);

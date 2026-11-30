@@ -6,6 +6,7 @@ use shared::{
     players::{
         blocks::CallerType,
         constants::EYE_HEIGHT,
+        effects::EffectKind,
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
         game_mode::{fall_damage, DamageSource, REGENERATION_TICKS},
@@ -15,8 +16,8 @@ use shared::{
         Player,
     },
     world::{
-        depths::DepthTier, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap, ChunkReach, ServerMob,
-        WeatherKind, WorldSeed,
+        depths::DepthTier, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap, ChunkReach, ItemId,
+        ServerMob, WeatherKind, WorldSeed,
     },
 };
 use std::collections::HashSet;
@@ -657,10 +658,38 @@ pub fn burn_system(mut world_map: ResMut<ServerWorldMap>, weather: Res<ServerWea
 /// regeneration change its health, and its slowness is set for its next inputs. Runs once the
 /// inputs of the tick moved the players.
 pub fn status_effects_system(mut world_map: ResMut<ServerWorldMap>) {
+    let charm = shared::content::content().item_named("ember_charm");
     for player in world_map.players.values_mut() {
+        if let Some(charm) = charm {
+            wear_charm(player, charm);
+        }
         player.tick_effects();
     }
 }
+
+/// The fire resistance an Ember Charm (`mob::guardians`) anywhere in the inventory of a player
+/// keeps up: renewed while it runs low, so that it never runs out while carried.
+pub fn wear_charm(player: &mut Player, charm: ItemId) {
+    let carried = player
+        .inventory
+        .inner
+        .values()
+        .any(|stack| stack.item_id == charm);
+    let left = player
+        .effects
+        .0
+        .iter()
+        .find(|effect| effect.kind == EffectKind::FireResistance)
+        .map_or(0, |effect| effect.ticks_left);
+    if carried && left < CHARM_RENEW_TICKS {
+        player.take_effect(EffectKind::FireResistance, 1, CHARM_TICKS);
+    }
+}
+
+/// The fire resistance of an Ember Charm: renewed to `CHARM_TICKS` when it has less than
+/// `CHARM_RENEW_TICKS` left.
+const CHARM_TICKS: u32 = 3 * shared::TICKS_PER_SECOND as u32;
+const CHARM_RENEW_TICKS: u32 = shared::TICKS_PER_SECOND as u32;
 
 /// Every `REGENERATION_TICKS`, each player's metabolism (`Player::metabolise`): a fed player
 /// gets a point of health back, a starving one loses one.

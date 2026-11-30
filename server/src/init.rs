@@ -389,6 +389,7 @@ fn load_world(
         difficulty: world_data.difficulty,
         game_mode: world_data.game_mode,
         boss: crate::mob::boss::Boss::saved(world_data.boss_defeated),
+        guardians: crate::mob::guardians::Guardians::saved(world_data.guardians_defeated),
         paper_maps: Default::default(),
         fishing: Default::default(),
         mod_uses: Vec::new(),

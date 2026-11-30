@@ -148,6 +148,7 @@ fn queue_save(
             difficulty: world_map.difficulty,
             game_mode: world_map.game_mode,
             boss_defeated: world_map.boss.defeated,
+            guardians_defeated: world_map.guardians.to_saved(),
             unborn: world_map.unborn.to_saved(),
             ..WorldMeta::new(
                 world_map.name.clone(),
@@ -174,10 +175,11 @@ fn queue_save(
 }
 
 /// The mobs a save keeps: all but the projectiles in flight (`MobKind::is_projectile`), so
-/// that a load never finds one, and the boss, asleep again after a load (`mob::boss`).
+/// that a load never finds one, the boss, asleep again after a load (`mob::boss`), and the
+/// guardians, which come back whole where they are not beaten (`mob::guardians`).
 fn saved_mobs(mobs: &HashMap<MobId, ServerMob>) -> HashMap<MobId, ServerMob> {
     mobs.iter()
-        .filter(|(_, mob)| !mob.kind.is_projectile() && !mob.kind.is_boss())
+        .filter(|(_, mob)| !mob.kind.is_projectile() && !mob.kind.is_unique())
         .map(|(id, mob)| (*id, mob.clone()))
         .collect()
 }

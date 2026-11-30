@@ -83,6 +83,21 @@ Each guard has its own spot in the dungeon's plan. A dungeon wakes while a playe
 
 **To stop the guards**, put a [[Torch]], a [[Lantern]] or a lit [[Campfire]] within 3 blocks of each spot, or fill the spot with any block.
 
+### Guardians
+
+Besides its guards, each dungeon holds a guardian of its own in its main hall: a fight between the common hostiles and the Ember Mother. It appears once a player comes within 36 blocks, and its health shows in a bar at the top of the screen while it fights.
+
+| Dungeon | Guardian | Health | Its power | It leaves |
+|---|---|---:|---|---|
+| Ruin | [[mob:Thornwarden]] | 90 | Its thorns slow hard and poison who stands within 6 blocks, every 7 seconds | [[Thornblade]] |
+| Crypt | [[mob:HollowKing]] | 70 | It steps out of the shadows behind a player it cannot reach, every 6 seconds; its touch weakens | [[GravediggerMattock]] |
+| Sanctuary | [[mob:ObsidianSentinel]] | 120 | The ground erupts around it, throwing and burning who is within 5 blocks, every 8 seconds; it hurls embers from afar | [[EmberCharm]] |
+
+- A guardian never goes farther than 20 blocks from where it appeared: run beyond, and it goes back and heals.
+- Beaten, it drops its item, which is found nowhere else, and never comes back to that dungeon, even after a reload. Each dungeon has its own guardian.
+- Left alone, far from every player, it goes away and comes back whole.
+- Nothing appears on Peaceful.
+
 ### Ruin loot
 
 {{table structures.ruin | Item | Chance | Count}}

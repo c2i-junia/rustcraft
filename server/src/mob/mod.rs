@@ -9,6 +9,7 @@ pub mod combat;
 pub mod companions;
 pub mod fishing;
 mod float;
+pub mod guardians;
 pub mod guards;
 pub mod hostile;
 pub mod leash;

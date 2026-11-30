@@ -309,6 +309,8 @@ mod tests {
                 hurt_ticks: 0,
                 attack_wait: 0,
                 extra_health: 0,
+                home: None,
+                power_wait: 0,
                 arrow: None,
                 route: None,
                 bobber: None,
@@ -611,11 +613,21 @@ mod tests {
             47,
             "{ENCODING_WARNING}"
         );
-        // a pack kind: variant 48, then its number
+        assert_eq!(
+            variant_index(&MobKind::Thornwarden),
+            48,
+            "{ENCODING_WARNING}"
+        );
+        assert_eq!(
+            variant_index(&MobKind::ObsidianSentinel),
+            50,
+            "{ENCODING_WARNING}"
+        );
+        // a pack kind: variant 51, then its number
         use bincode::Options;
         assert_eq!(
             bincode::options().serialize(&MobKind::Pack(7)).unwrap(),
-            [48, 7],
+            [51, 7],
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");

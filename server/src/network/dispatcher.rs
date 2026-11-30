@@ -158,7 +158,10 @@ pub fn register_systems(app: &mut App) {
             )
                 .chain(),
             // Once the blows and the arrows of the tick landed
-            crate::mob::boss::boss_system,
+            (
+                crate::mob::boss::boss_system,
+                crate::mob::guardians::guardians_system,
+            ),
             breathe_system,
             burn_system,
             status_effects_system,

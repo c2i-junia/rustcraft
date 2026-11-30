@@ -83,6 +83,21 @@ Chaque gardien a sa place dans le plan du donjon. Un donjon se réveille tant qu
 
 **Pour arrêter les gardiens**, pose une [[Torch|torche]], une [[Lantern|lanterne]] ou un [[Campfire|feu de camp]] allumé à moins de 3 blocs de chaque place, ou comble la place avec n’importe quel bloc.
 
+### Les maîtres des donjons
+
+En plus de ses gardiens, chaque donjon abrite un maître dans sa salle principale : un combat entre les hostiles ordinaires et la Mère des Braises. Il apparaît dès qu’un joueur approche à moins de 36 blocs, et sa santé s’affiche dans une barre en haut de l’écran pendant le combat.
+
+| Donjon | Maître | Santé | Son pouvoir | Il laisse |
+|---|---|---:|---|---|
+| Ruine | [[mob:Thornwarden]] | 90 | Ses épines ralentissent fortement et empoisonnent qui se tient à moins de 6 blocs, toutes les 7 secondes | [[Thornblade]] |
+| Crypte | [[mob:HollowKing]] | 70 | Il sort des ombres derrière un joueur qu’il ne peut atteindre, toutes les 6 secondes ; son toucher affaiblit | [[GravediggerMattock]] |
+| Sanctuaire | [[mob:ObsidianSentinel]] | 120 | Le sol entre en éruption autour d’elle, projetant et brûlant qui est à moins de 5 blocs, toutes les 8 secondes ; elle lance des braises de loin | [[EmberCharm]] |
+
+- Un maître ne s’éloigne jamais de plus de 20 blocs de l’endroit où il est apparu : fuis plus loin, et il y retourne et se soigne.
+- Vaincu, il laisse son objet, introuvable ailleurs, et ne revient jamais dans ce donjon, même après un rechargement. Chaque donjon a le sien.
+- Laissé seul, loin de tout joueur, il s’en va et revient intact.
+- Rien n’apparaît en mode Paisible.
+
 ### Butin des ruines
 
 {{table structures.ruin | Objet | Chance | Quantité}}

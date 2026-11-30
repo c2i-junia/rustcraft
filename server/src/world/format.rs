@@ -16,6 +16,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use crate::mob::guardians::GuardianPlace;
+
 /// Name of the file of a world that holds its metadata.
 pub const WORLD_FILE: &str = "world.ron";
 
@@ -79,6 +81,10 @@ pub struct WorldMeta {
     /// Whether the Ember Mother was beaten: she never comes back (`mob::boss`).
     #[serde(default)]
     pub boss_defeated: bool,
+    /// The places whose guardian was beaten: it never comes back (`mob::guardians`). Missing
+    /// from the worlds saved before the guardians.
+    #[serde(default)]
+    pub guardians_defeated: Vec<GuardianPlace>,
     /// The name of each block of the world, by the number its chunk files hold it as
     /// (`block_numbers`). Missing from the worlds saved before version 6, and from those
     /// converted from an older format, which read as `LEGACY_BLOCK_NAMES`.
@@ -115,6 +121,7 @@ impl WorldMeta {
             difficulty: Difficulty::default(),
             game_mode: GameMode::default(),
             boss_defeated: false,
+            guardians_defeated: Vec::new(),
             block_names: None,
             item_names: None,
             mob_names: None,
@@ -153,6 +160,10 @@ pub struct WorldData {
     /// Whether the Ember Mother was beaten: she never comes back (`mob::boss`).
     #[serde(default)]
     pub boss_defeated: bool,
+    /// The places whose guardian was beaten (`WorldMeta::guardians_defeated`). The single-file
+    /// formats had none.
+    #[serde(default)]
+    pub guardians_defeated: Vec<GuardianPlace>,
     /// The single-file formats had none: their blocks are those of `LEGACY_BLOCK_NAMES`.
     #[serde(default)]
     pub block_names: Option<Vec<String>>,
@@ -174,6 +185,7 @@ impl From<&WorldData> for WorldMeta {
             difficulty: world.difficulty,
             game_mode: world.game_mode,
             boss_defeated: world.boss_defeated,
+            guardians_defeated: world.guardians_defeated.clone(),
             block_names: world.block_names.clone(),
             item_names: world.item_names.clone(),
             unborn: world.unborn.clone(),
@@ -201,6 +213,7 @@ impl From<WorldMeta> for WorldData {
             difficulty: meta.difficulty,
             game_mode: meta.game_mode,
             boss_defeated: meta.boss_defeated,
+            guardians_defeated: meta.guardians_defeated,
             block_names: meta.block_names,
             item_names: meta.item_names,
             unborn: meta.unborn,

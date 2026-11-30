@@ -1167,12 +1167,11 @@ mod tests {
             ItemId::from_name("sheep_spawn_egg"),
             Some(ItemId::SheepSpawnEgg)
         );
-        // every mob has its egg, but a projectile and the boss
+        // every mob has its egg, of the engine or of the files (a vehicle's is its item), but a
+        // projectile, the boss and the guardians
         for kind in MobKind::ALL {
-            let eggs = ItemId::ENGINE
-                .iter()
-                .filter(|item| item.spawned_mob() == Some(kind));
-            let expected = usize::from(!kind.is_projectile() && !kind.is_boss());
+            let eggs = ItemId::all().filter(|item| item.spawned_mob() == Some(kind));
+            let expected = usize::from(!kind.is_projectile() && !kind.is_unique());
             assert_eq!(eggs.count(), expected, "{kind:?}");
         }
         assert_eq!(ItemId::Stone.spawned_mob(), None);

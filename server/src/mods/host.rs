@@ -577,7 +577,7 @@ pub(super) fn mob_id(mob: types::MobId) -> MobId {
 impl mobs::Host for HostState {
     fn spawn(&mut self, kind: u16, at: WitVec3) -> Option<types::MobId> {
         let kind = content().mob_kind(usize::from(kind))?;
-        if kind.is_projectile() || kind.is_boss() {
+        if kind.is_projectile() || kind.is_unique() {
             return None;
         }
         let feet = point(at)?;

@@ -1,0 +1,22 @@
+// The items the guardians of the dungeons leave (`server::mob::guardians`), one each, found
+// nowhere else
+(
+    items: {
+        // The Thornwarden's: a blade of the ruins whose every blow that lands gives a point of
+        // health back (`mob::combat`)
+        "thornblade": (
+            stack: 1, attack_damage: 7, category: Tools,
+            tool: (kind: Sword, tier: Diamond, speed: 8, durability: 900, wear_per_block: 2),
+            durability: 900, default_type: Tool(wear: 0),
+        ),
+        // The Hollow King's: a pickaxe that digs faster than diamond, and long
+        "gravedigger_mattock": (
+            stack: 1, attack_damage: 6, category: Tools,
+            tool: (kind: Pickaxe, tier: Diamond, speed: 12, durability: 2400, wear_per_block: 1),
+            durability: 2400, default_type: Tool(wear: 0),
+        ),
+        // The Obsidian Sentinel's: carried anywhere in the inventory, fire, lava and magma do
+        // not hurt (`world::simulation::status_effects_system`)
+        "ember_charm": (stack: 1, category: Materials),
+    },
+)

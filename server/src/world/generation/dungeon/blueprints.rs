@@ -15,6 +15,9 @@ pub enum Cell {
     Air,
     /// Air, where a hostile of the dungeon appears.
     Guard(MobKind),
+    /// Air, where the guardian of the dungeon appears (`mob::guardians`): one per plan, in its
+    /// main hall, with room above for the tallest.
+    Guardian,
     /// Worn stone, see `masonry`.
     Masonry,
     /// Worn stone that only stands as high as what is left of its column.
@@ -38,6 +41,7 @@ fn cell(c: char) -> Cell {
         'g' => Cell::Guard(MobKind::Gnawer),
         'r' => Cell::Guard(MobKind::Roller),
         'c' => Cell::Guard(MobKind::Cinderling),
+        'G' => Cell::Guardian,
         'h' => block(BlockId::HewnStone),
         'l' => block(BlockId::HewnStoneSlab),
         'S' => block(BlockId::Slate),
@@ -212,7 +216,7 @@ static RUIN: Blueprint = Blueprint {
             "#...........t.#",
             "#.tb..........#",
             "#......u.......",
-            "#........##.b..",
+            "#......G.##.b..",
             "#.b.#..........",
             "#t...........t#",
             "#.............#",
@@ -323,7 +327,7 @@ static CRYPT: Blueprint = Blueprint {
             "W.P..g..P.W",
             "W..S...S..W",
             "W..S...S.gW",
-            "W.P.....P.W",
+            "W.P..G..P.W",
             "W..S.g.S..W",
             "Wg.S...S..W",
             "W.P.....P.W",
@@ -466,7 +470,7 @@ static SANCTUARY: Blueprint = Blueprint {
             "B...............B",
             "B.......c.......B",
             "B...............B",
-            "BC....O...O....CB",
+            "BC....O.G.O....CB",
             "B...............B",
             "B.......c.......B",
             "B...............B",

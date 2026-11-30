@@ -79,6 +79,8 @@ pub struct ServerWorldMap {
     pub game_mode: GameMode,
     /// The Ember Mother and her fight.
     pub boss: Boss,
+    /// The guardians of the structures, and those beaten (`mob::guardians`).
+    pub guardians: crate::mob::guardians::Guardians,
     /// The paper maps, and what the players were sent of them and of their waypoints.
     pub paper_maps: PaperMaps,
     /// The floats of the fishing rods cast.

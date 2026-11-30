@@ -111,6 +111,7 @@ impl From<LegacyWorldData> for WorldData {
             difficulty: Default::default(),
             game_mode: Default::default(),
             boss_defeated: false,
+            guardians_defeated: Vec::new(),
             block_names: None,
             item_names: None,
             unborn: Vec::new(),

@@ -40,25 +40,32 @@ pub fn forget_boss(mut near: ResMut<NearBoss>, mut mood: ResMut<MusicMoodOverrid
     mood.0 = None;
 }
 
-/// Shows the bar while a boss is near, filled with its health.
+/// Shows the bar while a boss or a guardian is near, filled with its health; a bar of another
+/// kind replaces it, named anew.
 pub fn show_boss_bar(
     near: Res<NearBoss>,
     roots: Query<Entity, With<BossBarRoot>>,
     mut fills: Query<&mut Node, With<BossBarFill>>,
     assets: Res<AssetServer>,
+    mut shown: Local<Option<shared::world::MobKind>>,
     mut commands: Commands,
 ) {
     if !near.is_changed() {
         return;
     }
-    let Some(bar) = near.0 else {
+    let kind = near.0.map(|bar| bar.kind);
+    let replaced = kind != *shown;
+    if replaced {
         for root in &roots {
             commands.entity(root).despawn();
         }
+        *shown = kind;
+    }
+    let Some(bar) = near.0 else {
         return;
     };
     let width = percent(100.0 * bar.health as f32 / bar.max_health.max(1) as f32);
-    if let Ok(mut fill) = fills.single_mut() {
+    if let (false, Ok(mut fill)) = (replaced, fills.single_mut()) {
         fill.width = width;
         return;
     }

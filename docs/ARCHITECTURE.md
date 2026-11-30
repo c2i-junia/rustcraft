@@ -1315,6 +1315,30 @@ when it changes to the players near, and plays the boss music (`ui/hud/boss.rs`)
 leaves her to `boss_system`, which drops her loot; gone any other way, she sleeps anew. Beaten: `boss_defeated` in `world.ron`, the lava is obsidian, and `Victory` shows
 the credits (`ui/credits.rs`, read from `data/credits.txt`; `spawn_credits` serves any screen).
 
+### The guardians of the dungeons
+
+`mob/guardians.rs` gives each ruin, crypt and sanctuary a guardian (`MobKind::is_guardian`): a
+kind, a structure and a loot. `GUARDIANS` ties the kind to the structure's name, the plan of the
+structure holds the cell it appears at (`DungeonPlan::guardian`, the `G` of the blueprints, in
+the main hall, three cells high), and its kind's first drop in `mobs.ron` is the item that is its
+own (`guardians.ron`). A later structure gets one by a line in `GUARDIANS` and its sites in
+`sites_near`. `guardians_system` runs with `boss_system`: it adds the guardian of each site within
+36 blocks of a player, unless its place (`GuardianPlace`: the structure and the feet) is in
+`Guardians::defeated`, saved as `guardians_defeated` in `world.ron`, or it is alive. Unlike the
+boss it is a hostile that `behavior` steps: `hostile::act` hands it to `guardians::act`, which
+keeps it within 20 blocks of its place (`ServerMob::home`, going back there and healing without a
+prey) and uses its power (`ServerMob::power_wait`): the Thornwarden slows and poisons who stands
+within 6 blocks, the Hollow King steps behind a prey it cannot reach (`blink_spot`, a new `passes`
+so that the clients put it there at once), the Obsidian Sentinel throws and burns who is within 5
+blocks and hurls embers farther; between, it strikes as the Gnawer (`melee`, `chase_to`). Its
+blows leave their effect (`inflicted_effect`). As the boss (`MobKind::is_unique`), a blow never
+kills it, no wolf hunts it, and neither an egg, a mod nor the save makes one: `guardians_system`
+ends it, drops its loot and its orb, and the players within 32 blocks beat it. Gone any other way
+(despawned far from the players, a peaceful world), it comes back whole. Its bar is the boss's
+`BossBar`, sent to the players within 28 blocks of a guardian that fights. Its loot: the
+Thornblade gives a point of health back for each blow that lands (`combat::drinks_blood`), the
+Ember Charm anywhere in the inventory keeps the fire resistance up (`simulation::wear_charm`).
+
 ### Maps and waypoints
 
 `world/cartography.rs` (shared) holds what the maps know: `Surface`, the top block of a column as
@@ -2058,7 +2082,7 @@ A world is a folder under `saves/`:
 
 | Path | Content | Written by |
 |------|---------|------------|
-| `world.ron` | Name, seed, world type (`generation`), difficulty, the game mode new players start in, whether the boss was beaten, time, mobs, the items lying on the ground, the weather and the ticks it has left, the names of its blocks and its items by the numbers its files hold them as (`block_names`, `item_names`), the names of the kinds of mobs of the packs (`mob_names`), the chunks whose animals are not born yet (`unborn`), and the format version | the writer thread |
+| `world.ron` | Name, seed, world type (`generation`), difficulty, the game mode new players start in, whether the boss was beaten, time, mobs, the items lying on the ground, the weather and the ticks it has left, the names of its blocks and its items by the numbers its files hold them as (`block_names`, `item_names`), the names of the kinds of mobs of the packs (`mob_names`), the chunks whose animals are not born yet (`unborn`), the places whose guardian was beaten (`guardians_defeated`), and the format version | the writer thread |
 | `chunks/<x>_<y>_<z>.region` | The chunks of a region of 8×8×8 chunks, each encoded like a network message, after an index of where each starts | the writer thread |
 | `chunks/<x>_<y>_<z>.bin` | One chunk, encoded the same way, as worlds saved before version 5 hold them: read when its region does not hold it | worlds saved before |
 | `containers/<x>_<y>_<z>.bin` | The contents of the chests of one chunk, encoded the same way; only a chunk holding a chest has one | the writer thread |
