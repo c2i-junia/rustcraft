@@ -454,7 +454,7 @@ pub fn world_render_system(
     mut queued_meshes: Local<QueuedMeshes>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
-    player: Query<&Transform, With<CurrentPlayerMarker>>,
+    player: Query<(&Transform, Option<&shared::players::Player>), With<CurrentPlayerMarker>>,
     (render_distance, server_limit): (Res<RenderDistance>, Option<Res<ServerRenderDistanceLimit>>),
     (biomes, graphics, shown, approach, wells): (
         Option<Res<WorldBiomes>>,
@@ -464,6 +464,7 @@ pub fn world_render_system(
         Option<Res<WorldSkyWells>>,
     ),
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
+    mut shaded_for: Local<Option<(IVec3, bool, Vec<IVec3>)>>,
 ) {
     let approach = approach
         .map(|approach| approach.clone())
@@ -490,8 +491,15 @@ pub fn world_render_system(
         return;
     };
 
+    let player = player.single().ok();
     let player_chunk =
-        world_position_to_chunk_position(player.single().map_or(Vec3::ZERO, |t| t.translation));
+        world_position_to_chunk_position(player.map_or(Vec3::ZERO, |(t, _)| t.translation));
+    let night_vision = player.and_then(|(_, player)| player).is_some_and(|player| {
+        player
+            .effects
+            .get(shared::players::effects::EffectKind::NightVision)
+            .is_some()
+    });
     let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref()) as i32;
     // Whether a group is to be meshed is asked once it is taken: each chunk that arrives asks for
     // its group seven times, with its neighbours
@@ -508,16 +516,30 @@ pub fn world_render_system(
             .into_iter()
             .map(|area| (area.twin, area.radius)),
     );
+    // The groups are shaded by how far they are from the player and the twins (`Shading`):
+    // those whose shading changes as they move are meshed again, a few in each frame
+    let mut centres = vec![player_chunk];
+    centres.extend(approach.twins.iter().copied());
+    let shading_view = (player_chunk, night_vision, centres.clone());
+    if shaded_for.as_ref() != Some(&shading_view) {
+        let (reshaded, more) = reshaded_groups(&mut world_map, &centres, night_vision);
+        queued_meshes.request(reshaded);
+        *shaded_for = (!more).then_some(shading_view);
+    }
     let ready: HashSet<IVec2> = waiting
         .ready(&world_map.blocks, &reaches, requested.into_iter(), now)
         .into_iter()
         .map(group_of)
         .collect();
     queued_meshes.request(ready.into_iter().collect());
-    let mut groups: Vec<(IVec2, Vec<IVec3>)> = Vec::new();
+    let mut groups: Vec<(IVec2, Vec<IVec3>, Shading)> = Vec::new();
     for group in queued_meshes.take_nearest(group_of(player_chunk)) {
         if needs_mesh(&world_map, group) {
-            groups.push((group, chunks_to_mesh(&world_map, group).collect()));
+            let render = world_map.render.get_mut(&group).expect("a group to mesh");
+            let distance = group_distance(group, &centres);
+            let shading = Shading::of(distance, render.shading, night_vision);
+            render.shading = Some(shading);
+            groups.push((group, chunks_to_mesh(&world_map, group).collect(), shading));
         } else if let Some(render) = world_map.render.get_mut(&group) {
             // Nothing to show: what it holds is shown
             render.meshed = true;
@@ -604,14 +626,124 @@ pub const SHADOW_CASTER_DISTANCE: i32 = 12;
 /// Whether the solid faces of the group `group` cast shadows, around the chunks `centres`: some
 /// of its columns are within `SHADOW_CASTER_DISTANCE` of one.
 fn casts_shadow(group: IVec2, centres: &[IVec3]) -> bool {
+    group_distance(group, centres) <= SHADOW_CASTER_DISTANCE
+}
+
+/// How far, in chunks along x or z, the nearest column of the group `group` is from the nearest
+/// of the chunks `centres` (`i32::MAX` for none).
+pub(super) fn group_distance(group: IVec2, centres: &[IVec3]) -> i32 {
     let first = group * GROUP_WIDTH;
     let last = first + IVec2::splat(GROUP_WIDTH - 1);
-    centres.iter().any(|centre| {
-        let column = centre.xz();
-        // How far the column is from the nearest column of the group, along each axis
-        let apart = (first - column).max(column - last).max(IVec2::ZERO);
-        apart.max_element() <= SHADOW_CASTER_DISTANCE
-    })
+    centres
+        .iter()
+        .map(|centre| {
+            let column = centre.xz();
+            // How far the column is from the nearest column of the group, along each axis
+            let apart = (first - column).max(column - last).max(IVec2::ZERO);
+            apart.max_element()
+        })
+        .min()
+        .unwrap_or(i32::MAX)
+}
+
+/// How the faces of a group are lit, by how far it is from the player and from the twins of the
+/// portals it approaches (`Shading::of`), from the nearest to the farthest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shading {
+    /// As the settings say: smoothly, with ambient occlusion, if `smooth_lighting`.
+    #[default]
+    Near,
+    /// As `Near`, but the faces no light reaches, of neither the sky nor a block, merge across
+    /// their ambient occlusion (`Lighting::merge_dark`). `chunk.wgsl` draws them at 3 % of the
+    /// light the sky would give: the shading of a dark cave shows up close, not so far away.
+    Dark,
+}
+
+/// From how far, in chunks, the dark faces merge (`Shading::Dark`): 128 blocks, past the reach
+/// of the light of a torch and of any cave a player looks into from inside it.
+pub const DARK_MERGE_FROM: i32 = 8;
+
+/// How many chunks past the distance it starts from a group must be to take a farther shading:
+/// it takes a nearer one again as soon as it is nearer than that distance. A player who walks
+/// to and fro across the border of a chunk does not have the groups there meshed again.
+pub const SHADING_HYSTERESIS: i32 = 2;
+
+/// The most groups asked to be meshed again in a frame because their shading changed.
+const SHADING_REMESHES_PER_FRAME: usize = 8;
+
+impl Shading {
+    /// Each shading, by its distance.
+    const ALL: [Shading; 2] = [Shading::Near, Shading::Dark];
+    /// The distance from which each shading of `ALL` but the first starts.
+    const FROM: [i32; 1] = [DARK_MERGE_FROM];
+
+    /// The shading of a group `distance` chunks away (`group_distance`), which had `was`
+    /// (`None` for a group never meshed): a farther one from `SHADING_HYSTERESIS` past the
+    /// distance it starts from, a nearer one as soon as nearer than it. Under night vision,
+    /// which lights the dark faces as a light of the blocks would, they are not merged.
+    pub fn of(distance: i32, was: Option<Shading>, night_vision: bool) -> Shading {
+        let level = |shading: Shading| Self::ALL.iter().position(|s| *s == shading).unwrap_or(0);
+        let mut at = 0;
+        for (threshold, from) in Self::FROM.iter().enumerate() {
+            // Already past it, or first meshed: no margin
+            let margin = match was {
+                Some(was) if level(was) <= threshold => SHADING_HYSTERESIS,
+                _ => 0,
+            };
+            if distance >= from + margin {
+                at = threshold + 1;
+            }
+        }
+        match Self::ALL[at] {
+            Shading::Dark if night_vision => Shading::Near,
+            shading => shading,
+        }
+    }
+
+    /// How the faces are lit with this shading, by the light of `volume`, and smoothly if the
+    /// settings say `smooth`.
+    pub fn lighting(self, volume: &LightVolume, smooth: bool) -> Lighting<'_> {
+        Lighting {
+            volume,
+            smooth,
+            merge_dark: self == Shading::Dark,
+        }
+    }
+}
+
+/// Of the groups of `world_map` that show a mesh, the nearest `SHADING_REMESHES_PER_FRAME`
+/// whose shading should change (`Shading::of`) for the chunks `centres` and `night_vision`,
+/// their new shading set: they are to be meshed again. Also whether more are left.
+fn reshaded_groups(
+    world_map: &mut ClientWorldMap,
+    centres: &[IVec3],
+    night_vision: bool,
+) -> (Vec<IVec2>, bool) {
+    let mut changed: Vec<(i32, IVec2, Shading)> = world_map
+        .render
+        .iter()
+        .filter(|(_, render)| render.entity.is_some() || render.liquid_entity.is_some())
+        .filter_map(|(group, render)| {
+            let distance = group_distance(*group, centres);
+            let shading = Shading::of(distance, render.shading, night_vision);
+            (render.shading != Some(shading)).then_some((distance, *group, shading))
+        })
+        .collect();
+    let more = changed.len() > SHADING_REMESHES_PER_FRAME;
+    if more {
+        changed.select_nth_unstable_by_key(SHADING_REMESHES_PER_FRAME - 1, |c| c.0);
+        changed.truncate(SHADING_REMESHES_PER_FRAME);
+    }
+    let groups = changed
+        .into_iter()
+        .map(|(_, group, shading)| {
+            if let Some(render) = world_map.render.get_mut(&group) {
+                render.shading = Some(shading);
+            }
+            group
+        })
+        .collect();
+    (groups, more)
 }
 
 /// What shadows the solid faces of a group cast (`shadow_role`).
@@ -824,12 +956,12 @@ pub(super) fn spawn_meshing_tasks(
     blocks: &ChunkMap,
     portals: &Portals,
     looks: &Arc<BlockLooks>,
-    groups: Vec<(IVec2, Vec<IVec3>)>,
+    groups: Vec<(IVec2, Vec<IVec3>, Shading)>,
     (surfaces, smooth, alone): (Option<Arc<TerrainSurfaces>>, bool, bool),
 ) -> Vec<MeshingTask> {
     let pool = AsyncComputeTaskPool::get();
     let mut nearby = ChunkMap::default();
-    let read = groups.iter().flat_map(|(_, chunks)| {
+    let read = groups.iter().flat_map(|(_, chunks, _)| {
         let around = chunks
             .iter()
             .flat_map(|chunk_pos| read_by_mesh().map(move |offset| *chunk_pos + offset));
@@ -848,7 +980,7 @@ pub(super) fn spawn_meshing_tasks(
 
     groups
         .into_iter()
-        .map(|(group, chunks)| {
+        .map(|(group, chunks, shading)| {
             MESHES_STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let blocks = Arc::clone(&shared_blocks);
             let looks = Arc::clone(looks);
@@ -870,10 +1002,7 @@ pub(super) fn spawn_meshing_tasks(
                                 let looks = Arc::clone(&looks);
                                 let light = Arc::clone(&light);
                                 pool.spawn(async move {
-                                    let lighting = Lighting {
-                                        volume: &light,
-                                        smooth,
-                                    };
+                                    let lighting = shading.lighting(&light, smooth);
                                     world::meshing::chunk_faces_at(
                                         &blocks, chunk_pos, &looks, lighting,
                                     )
@@ -887,10 +1016,7 @@ pub(super) fn spawn_meshing_tasks(
                     } else {
                         // In turn: tasks of its own would wait behind the light of every other
                         // group, which delays the nearest
-                        let lighting = Lighting {
-                            volume: &light,
-                            smooth,
-                        };
+                        let lighting = shading.lighting(&light, smooth);
                         meshed.extend(chunks.into_iter().filter_map(|chunk_pos| {
                             world::meshing::chunk_faces_at(&blocks, chunk_pos, &looks, lighting)
                                 .map(|faces| (chunk_pos, faces))
@@ -1188,7 +1314,7 @@ mod tests {
                 world,
                 portals,
                 &looks,
-                vec![(IVec2::ZERO, vec![IVec3::ZERO])],
+                vec![(IVec2::ZERO, vec![IVec3::ZERO], Shading::Near)],
                 (None, true, true),
             );
             block_on(tasks.into_iter().next().unwrap().thread)
@@ -1226,7 +1352,7 @@ mod tests {
             &world,
             world.portals(),
             &looks,
-            vec![(IVec2::ZERO, vec![IVec3::ZERO])],
+            vec![(IVec2::ZERO, vec![IVec3::ZERO], Shading::Near)],
             (None, true, true),
         );
 
@@ -1269,7 +1395,7 @@ mod tests {
             &world,
             world.portals(),
             &looks,
-            vec![(group, chunks.to_vec())],
+            vec![(group, chunks.to_vec(), Shading::Near)],
             (None, true, true),
         );
         let mesh = block_on(tasks.into_iter().next().unwrap().thread)
@@ -1328,6 +1454,95 @@ mod tests {
             ShadowRole::Own,
         );
         queue.apply(world);
+    }
+
+    #[test]
+    fn a_group_is_shaded_by_how_far_it_is_with_a_margin_outward() {
+        use Shading::*;
+        let from = DARK_MERGE_FROM;
+        // First meshed: by the distance alone
+        assert_eq!(Shading::of(from - 1, None, false), Near);
+        assert_eq!(Shading::of(from, None, false), Dark);
+        // Outward, past the margin only
+        assert_eq!(Shading::of(from, Some(Near), false), Near);
+        assert_eq!(
+            Shading::of(from + SHADING_HYSTERESIS - 1, Some(Near), false),
+            Near
+        );
+        assert_eq!(
+            Shading::of(from + SHADING_HYSTERESIS, Some(Near), false),
+            Dark
+        );
+        // Inward, as soon as nearer
+        assert_eq!(Shading::of(from, Some(Dark), false), Dark);
+        assert_eq!(Shading::of(from - 1, Some(Dark), false), Near);
+        // Night vision lights the dark faces: their shading shows
+        assert_eq!(Shading::of(from + 20, Some(Dark), true), Near);
+        assert_eq!(Shading::of(from + 20, None, true), Near);
+    }
+
+    #[test]
+    fn the_distance_of_a_group_is_to_its_nearest_column_from_the_nearest_centre() {
+        let group = IVec2::new(2, 0); // columns 8..=11
+        assert_eq!(group_distance(group, &[IVec3::new(9, 5, 2)]), 0);
+        assert_eq!(group_distance(group, &[IVec3::new(0, 5, 0)]), 8);
+        assert_eq!(group_distance(group, &[IVec3::new(20, 0, 3)]), 9);
+        assert_eq!(
+            group_distance(group, &[IVec3::new(0, 5, 0), IVec3::new(12, 0, -2)]),
+            2
+        );
+    }
+
+    #[test]
+    fn the_groups_whose_shading_changes_are_meshed_again_nearest_first_a_few_at_a_time() {
+        let mut map = ClientWorldMap::default();
+        let mut world = World::new();
+        // A row of groups along x, each shown, shaded for a player at the origin
+        let count = SHADING_REMESHES_PER_FRAME as i32 + 12;
+        for x in 0..count {
+            let group = IVec2::new(x, 0);
+            let distance = group_distance(group, &[IVec3::ZERO]);
+            map.render.insert(
+                group,
+                ChunkRender {
+                    entity: Some(world.spawn_empty().id()),
+                    shading: Some(Shading::of(distance, None, false)),
+                    ..ChunkRender::new()
+                },
+            );
+        }
+        // A group with nothing shown has nothing to mesh again
+        map.render.insert(IVec2::new(-9, 0), ChunkRender::new());
+        let (groups, more) = reshaded_groups(&mut map, &[IVec3::ZERO], false);
+        assert!(groups.is_empty() && !more);
+
+        // Under night vision, every dark group is meshed again, nearest first
+        let dark = (0..count)
+            .filter(|x| group_distance(IVec2::new(*x, 0), &[IVec3::ZERO]) >= DARK_MERGE_FROM)
+            .count();
+        assert!(dark > SHADING_REMESHES_PER_FRAME);
+        let (groups, more) = reshaded_groups(&mut map, &[IVec3::ZERO], true);
+        assert!(more);
+        assert_eq!(groups.len(), SHADING_REMESHES_PER_FRAME);
+        let first = DARK_MERGE_FROM / GROUP_WIDTH;
+        let mut xs: Vec<i32> = groups.iter().map(|g| g.x).collect();
+        xs.sort();
+        assert_eq!(xs, (first..first + xs.len() as i32).collect::<Vec<_>>());
+        assert!(groups
+            .iter()
+            .all(|g| map.render[g].shading == Some(Shading::Near)));
+        // Then the others, in the next frames
+        let mut reshaded = groups.len();
+        loop {
+            let (rest, more) = reshaded_groups(&mut map, &[IVec3::ZERO], true);
+            assert!(rest.len() <= SHADING_REMESHES_PER_FRAME);
+            reshaded += rest.len();
+            if !more {
+                break;
+            }
+        }
+        assert_eq!(reshaded, dark);
+        assert!(reshaded_groups(&mut map, &[IVec3::ZERO], true).0.is_empty());
     }
 
     #[test]

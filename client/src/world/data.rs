@@ -49,6 +49,9 @@ pub struct ChunkRender {
     pub triangles: [usize; 2],
     /// The vertices of the same meshes (perf study).
     pub vertices: [usize; 2],
+    /// How the faces of the last mesh asked for are lit, by how far the group is
+    /// (`Shading::of`), `None` before any.
+    pub shading: Option<super::Shading>,
 }
 
 impl ChunkRender {
@@ -61,6 +64,7 @@ impl ChunkRender {
             meshed: false,
             triangles: [0; 2],
             vertices: [0; 2],
+            shading: None,
         }
     }
 

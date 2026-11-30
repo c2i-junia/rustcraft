@@ -45,7 +45,7 @@ use super::lighting::{LightVolume, TerrainPrior, TerrainSurfaces};
 use super::meshing::{
     observed_chunk_faces, BlockLooks, FaceEvent, FaceObserver, Lighting, Merge, RectEvent, Unmerged,
 };
-use super::render::is_buried;
+use super::render::{group_distance, is_buried, Shading};
 use crate::world::group_of;
 
 /// The vertical render distance at every horizontal one (`MAX_VERTICAL_RENDER_DISTANCE`).
@@ -820,10 +820,9 @@ fn mesh_all(
                         continue;
                     }
                     let volume = LightVolume::of_chunks(map, &chunks, &mut prior());
-                    let lighting = Lighting {
-                        volume: &volume,
-                        smooth: true,
-                    };
+                    // Shaded as the game shades it, for a player who stands still
+                    let distance = group_distance(*group, &[bounds.player]);
+                    let lighting = Shading::of(distance, None, false).lighting(&volume, true);
                     for chunk in &chunks {
                         census.meshed_chunks += 1;
                         let mut observer = Observer {
@@ -1662,6 +1661,7 @@ fn lod_triangles(
                     let lighting = Lighting {
                         volume: &volume,
                         smooth: true,
+                        merge_dark: false,
                     };
                     for chunk in chunks {
                         let (ring, shaft) = ring_of(chunk);
@@ -1806,6 +1806,7 @@ mod tests {
         let lighting = Lighting {
             volume: &volume,
             smooth: true,
+            merge_dark: false,
         };
         for merge in [
             Merge::On,

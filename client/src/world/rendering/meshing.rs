@@ -516,9 +516,14 @@ impl FaceLayers {
         face_index: usize,
         local: IVec3,
         block_id: BlockId,
-        look: FaceLook,
+        mut look: FaceLook,
         merge: Merge,
     ) {
+        // The dark faces merged across their ambient occlusion are drawn without it, as a flat
+        // light would draw them
+        if merge == Merge::DarkAlike && is_dark(look.light) {
+            look.light = DARK;
+        }
         let next_id = self.looks.len() as u32 + 1;
         // The census's variants merge across what they ignore
         let block_id = match merge {
@@ -750,6 +755,10 @@ pub(crate) struct Lighting<'a> {
     /// darkened by the blocks next to them (ambient occlusion), as Minecraft's smooth lighting.
     /// Otherwise a face takes the light of the cell in front of it.
     pub smooth: bool,
+    /// Whether the faces no light reaches, of neither the sky nor a block, merge across their
+    /// ambient occlusion, as if lit alike: `chunk.wgsl` draws them at 3 % of the light the sky
+    /// would give, where their shading does not show far away (`Shading::Dark`).
+    pub merge_dark: bool,
 }
 
 /// The mesh of `chunk`: the faces of its blocks that are not hidden by a neighbouring block,
@@ -768,6 +777,7 @@ pub(crate) fn generate_chunk_mesh(
     let lighting = Lighting {
         volume: &LightVolume::open_sky(),
         smooth: true,
+        merge_dark: false,
     };
     mesh_chunk(world_map, chunk, chunk_pos, looks, lighting, true)
 }
@@ -786,6 +796,7 @@ pub(crate) fn generate_lit_chunk_mesh(
     let lighting = Lighting {
         volume: &volume,
         smooth: true,
+        merge_dark: false,
     };
     mesh_chunk(world_map, chunk, chunk_pos, looks, lighting, true)
 }
@@ -889,6 +900,11 @@ fn chunk_faces<O: FaceObserver>(
     merge: Merge,
     observer: &mut O,
 ) -> (MeshCreator, MeshCreator) {
+    // The game's own merge, with the dark faces merged as the lighting says
+    let merge = match merge {
+        Merge::On if lighting.merge_dark => Merge::DarkAlike,
+        merge => merge,
+    };
     let blocks = Neighbourhood::new(world_map, chunk, *chunk_pos);
     let mut lowered_shapes: bevy::platform::collections::HashMap<(BlockId, [u32; 4]), VoxelShape> =
         default();
@@ -1059,6 +1075,9 @@ fn square_corners(indices: &[u32]) -> Option<[usize; 4]> {
     (second[(at + 1) % 3] == a && second[(at + 2) % 3] == c)
         .then_some([a, b, c, fourth].map(|i| i as usize))
 }
+
+/// `LIGHT` of a corner of no light, of the sky nor of a block, in no corner.
+const DARK: [u8; 4] = [0, 0, 255, 255];
 
 /// Whether `LIGHT` `light` has no light of the sky nor of a block.
 fn is_dark(light: [u8; 4]) -> bool {
@@ -1843,6 +1862,7 @@ mod tests {
             let lighting = Lighting {
                 volume: &volume,
                 smooth: true,
+                merge_dark: false,
             };
             let merged = mesh_chunk(
                 &world,
@@ -1906,6 +1926,7 @@ mod tests {
             let lighting = Lighting {
                 volume: &LightVolume::open_sky(),
                 smooth: true,
+                merge_dark: false,
             };
             let mesh = |merge| {
                 let looks = BlockLooks::new(&tiles);
@@ -2165,6 +2186,62 @@ mod tests {
             .filter(|(p, _)| p.y == 6. && p.x >= 2.)
             .collect();
         assert_eq!(tops.len(), 8);
+    }
+
+    /// The floor of a cave of 6 by 6 blocks, 2 high, in a chunk of stone, and its light, with
+    /// the dark faces merged or not: open to the sky through a shaft in its ceiling if `open`.
+    fn cave_floor(open: bool, merge_dark: bool) -> Vec<(Vec3, [u8; 4])> {
+        let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        world.fill_box(IVec3::ZERO, IVec3::splat(15), BlockId::Stone);
+        let cave = (IVec3::new(5, 5, 5), IVec3::new(10, 6, 10));
+        let mut hollow = |(min, max): (IVec3, IVec3)| {
+            for x in min.x..=max.x {
+                for y in min.y..=max.y {
+                    for z in min.z..=max.z {
+                        world.remove_block(IVec3::new(x, y, z));
+                    }
+                }
+            }
+        };
+        hollow(cave);
+        if open {
+            hollow((IVec3::new(7, 7, 7), IVec3::new(7, 15, 7)));
+        }
+        let chunk = world.chunk(IVec3::ZERO).unwrap().clone();
+        let prior = &mut super::super::lighting::TerrainPrior::new(None);
+        let volume = LightVolume::of_chunks(&world, &[IVec3::ZERO], prior);
+        let lighting = Lighting {
+            volume: &volume,
+            smooth: true,
+            merge_dark,
+        };
+        let tiles = HashMap::from([("_Default".to_string(), 0)]);
+        let looks = BlockLooks::new(&tiles);
+        let mesh = mesh_chunk(&world, &chunk, &IVec3::ZERO, &looks, lighting, true);
+        lights_toward(&mesh.solid_mesh.unwrap(), Vec3::Y)
+            .into_iter()
+            .filter(|(p, _)| p.y == 5.)
+            .collect()
+    }
+
+    #[test]
+    fn the_dark_faces_merge_across_their_shading_only_when_asked_and_drawn_without_it() {
+        // Its corners along the walls are shaded: it stays in several rectangles
+        let shaded = cave_floor(false, false);
+        assert!(shaded.iter().all(|(_, light)| is_dark(*light)));
+        assert!(shaded.iter().any(|(_, light)| light[2] < 255));
+        assert!(shaded.len() > 4, "{}", shaded.len());
+        // One rectangle, unshaded
+        let merged = cave_floor(false, true);
+        assert_eq!(merged.len(), 4);
+        assert!(merged.iter().all(|(_, light)| *light == DARK));
+    }
+
+    #[test]
+    fn a_floor_some_light_reaches_is_shaded_as_ever_with_the_dark_faces_merged() {
+        let lit = cave_floor(true, false);
+        assert!(lit.iter().any(|(_, light)| !is_dark(*light)));
+        assert_eq!(cave_floor(true, true), lit);
     }
 
     #[test]
