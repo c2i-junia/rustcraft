@@ -35,8 +35,8 @@ pub const SKIN: i32 = 4;
 /// No engine liquid is left within this many blocks of the shaft's air: a generated chunk
 /// schedules no flow, so a lake cut open would stand still until touched.
 pub const LIQUID_MARGIN: i32 = 4;
-pub const LEDGE_TOPS: [i32; 6] = [-24, -64, -104, -144, -184, -224];
-pub const BRIDGE_RADIUS: i32 = 108;
+/// The tops of the four levels of ledges of the Hanging Woods, under the Veil.
+pub const LEDGE_TOPS: [i32; 4] = [-104, -144, -184, -224];
 
 /// What the shaft puts in a block.
 #[derive(Clone, Copy, Debug, PartialEq)]

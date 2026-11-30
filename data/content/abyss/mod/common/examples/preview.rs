@@ -16,9 +16,9 @@ const SITE: Site = Site {
     phases: [1.0, 2.0],
     turn: 0.3,
 };
-/// The lip, the wall above the Veil, its top and bottom, the Hanging Woods under it, and the
-/// lake.
-const SLICES: [i32; 10] = [78, 60, 30, 0, -30, -60, -100, -150, -224, -254];
+/// The lip, the wall above the Veil, its top and bottom, the four levels of ledges of the
+/// Hanging Woods under it, and the lake.
+const SLICES: [i32; 11] = [78, 60, 30, 0, -30, -60, -104, -144, -184, -224, -254];
 /// Through the centre, in degrees from +x.
 const SECTIONS: [f32; 5] = [0.0, 36.0, 72.0, 108.0, 144.0];
 const WIDTH: usize = 680;

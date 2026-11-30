@@ -152,12 +152,15 @@ mod tests {
     use crate::*;
     use {Cell::*, Material::*};
 
-    /// The scanned box: `-170..=170` in x and z, `-251..=-1` in y.
-    const SCAN: i32 = 170;
+    /// The scanned box: `-276..=276` in x and z, out to the farthest a ledge reaches (the
+    /// widest wall and its skin), `-251..=-1` in y.
+    const SCAN: i32 = 276;
     const LOWEST: i32 = -251;
 
     /// The columns of the scan that hold any of the forest, with their cells from `FLOOR_Y`
-    /// to -1, indexed `y - FLOOR_Y`; worked out once for the tests of this module.
+    /// to -1, indexed `y - FLOOR_Y`; worked out once for the tests of this module. The forest
+    /// hangs only from the ledges and bridges (`flora_cell`): the columns that hold none are
+    /// passed over.
     fn forest() -> &'static [((i32, i32), Vec<Cell>)] {
         static FOREST: OnceLock<Vec<((i32, i32), Vec<Cell>)>> = OnceLock::new();
         FOREST.get_or_init(|| {
@@ -171,6 +174,9 @@ mod tests {
                             for &x in xs {
                                 for z in -SCAN..=SCAN {
                                     let c = column(tested(), x, z, TEST_GROUND);
+                                    if c.ledges.is_empty() {
+                                        continue;
+                                    }
                                     let cells: Vec<Cell> =
                                         (FLOOR_Y..0).map(|y| c.cell(y)).collect();
                                     let any =
@@ -249,9 +255,28 @@ mod tests {
             let tip = crate::ledges::ledge_wall(tested(), top, ledge.angle, ledge.half_width)
                 - ledge.reach as f32;
             let (c, s) = (ledge.angle.cos(), ledge.angle.sin());
+            // the box of its footprint, from its tip out to the farthest wall
+            let half = ledge.half_width as f32;
+            let corners = [
+                (tip, -half),
+                (tip, half),
+                (SCAN as f32, -half),
+                (SCAN as f32, half),
+            ]
+            .map(|(along, side)| (along * c - side * s, along * s + side * c));
+            let least = |of: fn(&(f32, f32)) -> f32| {
+                corners.iter().map(of).fold(f32::INFINITY, f32::min).floor() as i32
+            };
+            let most = |of: fn(&(f32, f32)) -> f32| {
+                corners
+                    .iter()
+                    .map(of)
+                    .fold(f32::NEG_INFINITY, f32::max)
+                    .ceil() as i32
+            };
             let (mut columns, mut hung) = (0, 0);
-            for x in -SCAN..=SCAN {
-                for z in -SCAN..=SCAN {
+            for x in least(|p| p.0)..=most(|p| p.0) {
+                for z in least(|p| p.1)..=most(|p| p.1) {
                     let (dx, dz) = (x as f32, z as f32);
                     let (along, side) = (dx * c + dz * s, dz * c - dx * s);
                     if along <= 0.0 || side.abs() > ledge.half_width as f32 {
@@ -314,7 +339,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Task 2"]
     fn lianas_hang_20_to_40_blocks_and_roots_1_to_3() {
         let (mut lianas, mut roots) = (0, 0);
         for ((x, z), cells) in forest() {
@@ -322,8 +346,13 @@ mod tests {
             for (material, long) in [(Liana, 20..=40), (HangingRoots, 1..=3)] {
                 for (top, bottom) in runs_of(cells, material) {
                     let what = format!("{material:?} ({x}, {top}..={bottom}, {z})");
-                    assert!(long.contains(&(top - bottom + 1)), "{what}: its length");
                     let above = at(cells, x, top + 1, z);
+                    // the wall's own lianas, from its rock (`wall::lianas`), are not the forest's:
+                    // those under its overhangs, and those from over the scan's top
+                    if matches!(above, Face(Stone(_) | Moss) | Dam | Keep | Put(Liana)) {
+                        continue;
+                    }
+                    assert!(long.contains(&(top - bottom + 1)), "{what}: its length");
                     assert!(
                         matches!(above, Put(Leaves | Rootstone | Root)),
                         "{what}: hangs from {above:?}"
@@ -378,7 +407,8 @@ mod tests {
             }
             assert!((2..=4).contains(&amber), "{gallery:?}: {amber} amber");
         }
-        // the chambers, at r 284 to 300, are out of the scan: these are the undersides' amber
+        // the chambers, at r 284 to 300, are out of the ledges' reach and so of the scan: these
+        // are the undersides' amber
         let mut amber = 0;
         for ((x, z), cells) in forest() {
             for y in LOWEST..=-1 {
@@ -398,8 +428,9 @@ mod tests {
         use std::time::{Duration, Instant};
         let centre = [TEST_SITE.x.div_euclid(16), TEST_SITE.z.div_euclid(16)];
         let (mut worst, start) = (Duration::ZERO, Instant::now());
-        for cx in 0..10 {
-            for cz in 0..10 {
+        // a quarter of the ring of the woods, r 68 to 294, from the floor up to the first ledge
+        for cx in 3..13 {
+            for cz in 3..13 {
                 for cy in -16..-6 {
                     let mut cells = [42; 4096];
                     let one = Instant::now();

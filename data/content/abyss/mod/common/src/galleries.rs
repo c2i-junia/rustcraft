@@ -1,5 +1,5 @@
-//! The galleries of the Hanging Woods: one behind each ledge of the four lower levels, 5 by 5,
-//! winding out through the rock to a round chamber.
+//! The galleries of the Hanging Woods: one behind every ledge, 5 by 5, winding out through the
+//! rock to a round chamber.
 
 use std::f32::consts::{PI, TAU};
 
@@ -15,8 +15,8 @@ pub struct Gallery {
     pub end: [i32; 3],
 }
 
-/// The first ledge with a gallery: those of the levels 2 to 5 have one.
-const FIRST: usize = 6;
+/// The first ledge with a gallery: every ledge has one.
+const FIRST: usize = 0;
 /// Half the width of a gallery's air, and how thick its skin of rootstone is.
 const HALF_WIDTH: f32 = 2.5;
 const HEIGHT: i32 = 5;
@@ -53,8 +53,9 @@ fn signed(site: &Site, n: u64) -> f32 {
     (draw(site, n) >> 40) as f32 / (1u64 << 23) as f32 - 1.0
 }
 
-/// From the ledge's top at 2 blocks from the wall, out to the chamber: the radius grows evenly
-/// while the angle bows to one side and turns.
+/// From the ledge's top at 2 blocks inside the wall, the nearest of the rows of its height (the
+/// beds step in and out), out to the chamber: the radius grows evenly while the angle bows to
+/// one side and turns.
 pub(crate) fn gallery_plans(shape: &Shape, ledges: &[LedgePlan]) -> Vec<GalleryPlan> {
     let site = &shape.site;
     (FIRST..ledges.len())
@@ -65,8 +66,10 @@ pub(crate) fn gallery_plans(shape: &Shape, ledges: &[LedgePlan]) -> Vec<GalleryP
             let far = (CHAMBER_NEAREST
                 + draw(site, salt + 2) % (CHAMBER_FARTHEST - CHAMBER_NEAREST + 1))
                 as f32;
-            let near =
-                crate::ledges::ledge_wall(shape, ledge.top, ledge.angle, ledge.half_width) - 2.0;
+            let near = (ledge.top..=ledge.top + HEIGHT)
+                .map(|y| crate::ledges::ledge_wall(shape, y, ledge.angle, HALF_WIDTH.ceil() as i32))
+                .fold(f32::INFINITY, f32::min)
+                - 2.0;
             let at = |t: f32| {
                 let (radius, angle) = (
                     near + t * (far - near),
@@ -133,7 +136,7 @@ fn chamber_amber(site: &Site, n: u64, end: [i32; 3]) -> Vec<[i32; 3]> {
         .collect()
 }
 
-/// The 12 galleries, one behind each ledge of the levels 2 to 5.
+/// The 12 galleries, one behind each ledge.
 pub fn galleries(shape: &Shape) -> Vec<Gallery> {
     shape
         .plan
@@ -226,22 +229,24 @@ mod tests {
     use crate::*;
 
     #[test]
-    #[ignore = "Task 2"]
-    fn twelve_galleries_run_from_the_back_of_the_lower_ledges_to_a_chamber() {
+    fn a_gallery_behind_every_ledge() {
         let all = galleries(tested());
         let ledges = ledges(tested());
         assert_eq!(
             all.iter().map(|g| g.ledge).collect::<Vec<_>>(),
-            (6..18).collect::<Vec<_>>()
+            (0..12).collect::<Vec<_>>()
         );
         for gallery in &all {
             let [ex, ey, ez] = gallery.end;
             let r = f64::from(ex.pow(2) + ez.pow(2)).sqrt();
-            // the chamber, of radius 9 under 2 blocks of skin, stays in the box of ± 320
+            // the chamber, of radius 9 under 2 blocks of skin, stays in the region
             assert!(r >= 280.0 && ex.abs().max(ez.abs()) <= 309, "{gallery:?}");
             let ledge = &ledges[gallery.ledge];
-            assert_eq!(ey, ledge.top);
-            let (x, z) = on_ray(ledge.angle, BRIDGE_RADIUS as f32 + 10.0);
+            // its dome under `GALLERY_TOP`
+            assert!(ey == ledge.top && ey + 9 <= GALLERY_TOP, "{gallery:?}");
+            // walked from the middle of its ledge
+            let wall = crate::ledges::ledge_wall(tested(), ey, ledge.angle, ledge.half_width);
+            let (x, z) = on_ray(ledge.angle, wall - ledge.reach as f32 / 2.0);
             let walked = reach_from((x, ey, z), |x, y, z| {
                 (ey - 1..=ey + 1).contains(&y) && x.abs().max(z.abs()) <= REACH
             });
@@ -250,15 +255,15 @@ mod tests {
                 "{gallery:?}: not reached from ({x}, {ey}, {z})"
             );
         }
-        // every air of the woods out of the shaft's wall is a gallery's, under `GALLERY_TOP`
+        // no air of the woods out of the shaft's wall over `GALLERY_TOP`: the galleries' is
+        // all under it
         for x in (-320..=320).step_by(3) {
             for z in (-320..=320).step_by(3) {
                 let c = column(tested(), x, z, TEST_GROUND);
-                if c.r <= 170.0 {
-                    continue;
-                }
                 for y in GALLERY_TOP + 1..0 {
-                    assert_ne!(c.cell(y), Cell::Air, "({x}, {y}, {z})");
+                    if c.r >= c.radius(y) {
+                        assert_ne!(c.cell(y), Cell::Air, "({x}, {y}, {z})");
+                    }
                 }
             }
         }

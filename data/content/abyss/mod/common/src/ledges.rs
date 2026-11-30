@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use crate::galleries::{gallery_plans, GalleryPlan};
 use crate::site::draw;
 use crate::wall::WALL_MOST;
-use crate::{wall_radius, Cell, Column, Material, Shape, BRIDGE_RADIUS, LEDGE_TOPS, SKIN};
+use crate::{wall_radius, Cell, Column, Material, Shape, LEDGE_TOPS, SKIN};
 
 /// A ledge: its level (0 the highest), the height of its flat top, the world angle of its ray,
 /// how far it reaches from the wall into the shaft and how wide it is either side of its ray.
@@ -21,13 +21,15 @@ pub struct Ledge {
 /// How thick a ledge is at the wall and at its tip.
 const THICK_AT_WALL: i32 = 8;
 const THICK_AT_TIP: i32 = 3;
-/// The most a bridge sags, how far either side of `BRIDGE_RADIUS` it runs, and how thick it is.
+/// The most a bridge sags, how far either side of its radius it runs, and how thick it is.
 const SAG: f32 = 6.0;
 const BRIDGE_HALF: f32 = 1.5;
 const BRIDGE_THICK: i32 = 2;
 /// How far a bridge runs into the ledges it joins, along its arc, so that it meets them at
 /// every radius of its width.
 const BRIDGE_INTO: f32 = 2.0;
+/// How far out of its ledges' tips a bridge runs.
+const BRIDGE_OUT: f32 = 2.0;
 /// How far a ledge's reach from the wall into the shaft is, at least and at most.
 const REACH_LEAST: i32 = 40;
 const REACH_MOST: i32 = 60;
@@ -45,27 +47,9 @@ pub(crate) fn ledge_wall(shape: &Shape, top: i32, angle: f32, half_width: i32) -
         .fold(f32::INFINITY, f32::min)
 }
 
-/// The 18 ledges, by level then around: `angle = turn + level * 40° + j * 120°`.
+/// The 12 ledges, by level then around: `angle = turn + level * 40° + j * 120°`.
 pub fn ledges(shape: &Shape) -> Vec<Ledge> {
-    let site = &shape.site;
-    let mut all = Vec::with_capacity(18);
-    for (level, &top) in LEDGE_TOPS.iter().enumerate() {
-        for j in 0..3 {
-            let n = (level * 3 + j) as u64;
-            let angle = site.turn + (level as f32 * 40.0 + j as f32 * 120.0).to_radians();
-            let half_width = 24 + (draw(site, n) % 9) as i32;
-            let span = (REACH_MOST - REACH_LEAST + 1) as u64;
-            let reach = REACH_LEAST + (draw(site, 18 + n) % span) as i32;
-            all.push(Ledge {
-                level,
-                top,
-                angle,
-                reach,
-                half_width,
-            });
-        }
-    }
-    all
+    shape.plan.ledges.iter().map(|plan| plan.ledge).collect()
 }
 
 /// A ledge and what its cells need: its ray's direction and the radius of its tip.
@@ -76,9 +60,13 @@ pub(crate) struct LedgePlan {
     tip: f32,
 }
 
-/// The arc of a bridge at `top`: from the world angle `from`, `span` radians on.
+/// The arc of a bridge at `top` and `radius`, between the ledges `ledges` (their indices in
+/// the plan): from the world angle `from`, `span` radians on.
 struct BridgePlan {
+    #[cfg_attr(not(test), allow(dead_code))]
+    ledges: (usize, usize),
     top: i32,
+    radius: f32,
     from: f32,
     span: f32,
 }
@@ -91,32 +79,81 @@ pub(crate) struct Plan {
     pub(crate) galleries: Vec<GalleryPlan>,
 }
 
+/// A number in `[0, 1)` drawn from the site and `n`.
+fn unit(shape: &Shape, n: u64) -> f32 {
+    (draw(&shape.site, n) >> 40) as f32 / (1u64 << 24) as f32
+}
+
 impl Plan {
-    /// The plan on the wall of `shape`, whose own plan is not made yet.
+    /// The plan on the wall of `shape`, whose own plan is not made yet. On each level, the two
+    /// neighbouring ledges whose walls are the nearest in radius are bridged: their tips are
+    /// drawn level, `reach` from each wall, so that the bridge, 2 out of them, lands on both;
+    /// the third ledge's reach is drawn alone.
     pub(crate) fn new(shape: &Shape) -> Self {
-        let ledges: Vec<LedgePlan> = ledges(shape)
-            .into_iter()
-            .map(|ledge| LedgePlan {
-                ledge,
-                cos: ledge.angle.cos(),
-                sin: ledge.angle.sin(),
-                tip: ledge_wall(shape, ledge.top, ledge.angle, ledge.half_width)
-                    - ledge.reach as f32,
-            })
-            .collect();
-        let bridges = (0..LEDGE_TOPS.len())
-            .map(|level| {
-                let (a, b) = (&ledges[3 * level].ledge, &ledges[3 * level + 1].ledge);
-                let radius = BRIDGE_RADIUS as f32;
-                let from = a.angle + (a.half_width as f32 / radius).asin() - BRIDGE_INTO / radius;
-                let to = b.angle - (b.half_width as f32 / radius).asin() + BRIDGE_INTO / radius;
-                BridgePlan {
-                    top: a.top,
-                    from,
-                    span: to - from,
-                }
-            })
-            .collect();
+        let site = &shape.site;
+        let span = (REACH_MOST - REACH_LEAST + 1) as u64;
+        let mut ledges = Vec::with_capacity(3 * LEDGE_TOPS.len());
+        let mut bridges = Vec::with_capacity(LEDGE_TOPS.len());
+        for (level, &top) in LEDGE_TOPS.iter().enumerate() {
+            let first = ledges.len();
+            let around: Vec<(f32, i32, f32)> = (0..3)
+                .map(|j| {
+                    let n = (level * 3 + j) as u64;
+                    let angle = site.turn + (level as f32 * 40.0 + j as f32 * 120.0).to_radians();
+                    let half_width = 24 + (draw(site, n) % 9) as i32;
+                    (angle, half_width, ledge_wall(shape, top, angle, half_width))
+                })
+                .collect();
+            let gap = |j: usize| (around[j].2 - around[(j + 1) % 3].2).abs();
+            let pair = (0..3)
+                .min_by(|&i, &j| gap(i).total_cmp(&gap(j)))
+                .expect("three ledges");
+            let (a, b) = (around[pair].2, around[(pair + 1) % 3].2);
+            // the tips' radius, within `REACH_LEAST` to `REACH_MOST` of both walls (on the
+            // sites tried, the nearest walls are never more than 18 apart, under the 20 that
+            // leaves; were they farther, the tips would be the nearest they can)
+            let (lo, hi) = (a.max(b) - REACH_MOST as f32, a.min(b) - REACH_LEAST as f32);
+            let tips = if lo <= hi {
+                lo + unit(shape, 30 + level as u64) * (hi - lo)
+            } else {
+                (lo + hi) / 2.0
+            };
+            for (j, &(angle, half_width, wall)) in around.iter().enumerate() {
+                let n = (level * 3 + j) as u64;
+                let reach = if j == pair || j == (pair + 1) % 3 {
+                    ((wall - tips).round() as i32).clamp(REACH_LEAST, REACH_MOST)
+                } else {
+                    REACH_LEAST + (draw(site, 18 + n) % span) as i32
+                };
+                ledges.push(LedgePlan {
+                    ledge: Ledge {
+                        level,
+                        top,
+                        angle,
+                        reach,
+                        half_width,
+                    },
+                    cos: angle.cos(),
+                    sin: angle.sin(),
+                    tip: wall - reach as f32,
+                });
+            }
+            let ends = (first + pair, first + (pair + 1) % 3);
+            let (a, b) = (&ledges[ends.0], &ledges[ends.1]);
+            let radius = (a.tip + b.tip) / 2.0 + BRIDGE_OUT;
+            let (a, b) = (&a.ledge, &b.ledge);
+            let from = a.angle + (a.half_width as f32 / radius).asin() - BRIDGE_INTO / radius;
+            // the next ledge around is 120° on
+            let to = a.angle + 120f32.to_radians() - (b.half_width as f32 / radius).asin()
+                + BRIDGE_INTO / radius;
+            bridges.push(BridgePlan {
+                ledges: ends,
+                top,
+                radius,
+                from,
+                span: to - from,
+            });
+        }
         Self {
             galleries: gallery_plans(shape, &ledges),
             ledges,
@@ -176,8 +213,8 @@ pub(crate) fn ledge_hits(plan: &Plan, dx: f32, dz: f32, r: f32, angle: f32) -> L
             hits.ledges.push((top, thick));
         }
     }
-    if (r - BRIDGE_RADIUS as f32).abs() < BRIDGE_HALF {
-        for bridge in &plan.bridges {
+    for bridge in &plan.bridges {
+        if (r - bridge.radius).abs() < BRIDGE_HALF {
             let along = (angle - bridge.from).rem_euclid(TAU);
             if along <= bridge.span {
                 let sag = SAG * (PI * along / bridge.span).sin();
@@ -212,6 +249,7 @@ pub(crate) fn ledge_cell(column: &Column, y: i32, wall: f32) -> Option<Cell> {
 pub(crate) mod tests {
     use std::collections::{HashSet, VecDeque};
 
+    use super::{ledge_wall, BRIDGE_HALF};
     use crate::*;
     use {Cell::*, Material::*};
 
@@ -260,19 +298,24 @@ pub(crate) mod tests {
         )
     }
 
+    /// Whether the cell at `y` is of the Hanging Woods: a ledge, a bridge or their forest, or a
+    /// liana in the Veil (the wall's hang over and under it).
+    fn woods(cell: Cell, y: i32) -> bool {
+        matches!(cell, Put(Rootstone | Root | Leaves | HangingRoots | Amber))
+            || cell == Put(Liana) && y <= VEIL_TOP
+    }
+
     #[test]
-    #[ignore = "Task 2"]
-    fn eighteen_ledges_on_six_levels_reach_40_to_60_blocks_into_the_shaft() {
+    fn the_ledges_are_four_levels_under_the_veil() {
         let all = ledges(tested());
-        assert_eq!(all.len(), 18);
+        assert_eq!(all.len(), 12);
         for (n, ledge) in all.iter().enumerate() {
             assert_eq!((ledge.level, ledge.top), (n / 3, LEDGE_TOPS[n / 3]));
             assert!((40..=60).contains(&ledge.reach) && (24..=32).contains(&ledge.half_width));
             let top = ledge.top;
             let wall = ledge_wall(tested(), top, ledge.angle, ledge.half_width);
             let tip = wall - ledge.reach as f32;
-            assert!((90.0..=106.0).contains(&tip), "ledge {n}: its tip at {tip}");
-            for t in 60..=wall.floor() as i32 {
+            for t in (tip - 20.0) as i32..=wall.floor() as i32 {
                 let (x, z) = on_ray(ledge.angle, t as f32);
                 let c = column(tested(), x, z, TEST_GROUND);
                 let t = t as f32;
@@ -287,8 +330,21 @@ pub(crate) mod tests {
                         assert_ne!(c.cell(y), Put(Rootstone), "ledge {n}: ({x}, {y}, {z})");
                     }
                 } else if t <= tip - 1.0 {
-                    for y in top..=top + 2 {
-                        assert_eq!(c.cell(y), Air, "ledge {n}: ({x}, {y}, {z})");
+                    for y in top - 8..=top + 2 {
+                        assert_ne!(c.cell(y), Put(Rootstone), "ledge {n}: ({x}, {y}, {z})");
+                    }
+                }
+                // nothing of the woods from the Veil's bottom up, across the ledge's width
+                for side in [-1.0, 0.0, 1.0] {
+                    let (x, z) = on_ray(ledge.angle, t);
+                    let s = side * ledge.half_width as f32;
+                    let (x, z) = (
+                        x + (-s * ledge.angle.sin()).round() as i32,
+                        z + (s * ledge.angle.cos()).round() as i32,
+                    );
+                    let c = column(tested(), x, z, TEST_GROUND);
+                    for y in VEIL_BOTTOM..0 {
+                        assert!(!woods(c.cell(y), y), "ledge {n}: ({x}, {y}, {z})");
                     }
                 }
             }
@@ -352,17 +408,60 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[ignore = "Task 2"]
-    fn a_root_bridge_joins_two_ledges_of_each_level() {
-        let all = ledges(tested());
-        for level in 0..6 {
-            let (from, to) = (&all[3 * level], &all[3 * level + 1]);
+    fn bridges_join_neighbouring_ledges() {
+        use std::collections::HashMap;
+        let shape = tested();
+        let plan = &shape.plan;
+        assert_eq!(plan.bridges.len(), LEDGE_TOPS.len());
+        for (level, bridge) in plan.bridges.iter().enumerate() {
+            let (a, b) = (&plan.ledges[bridge.ledges.0], &plan.ledges[bridge.ledges.1]);
+            let (from, to) = (&a.ledge, &b.ledge);
+            let turn = (to.angle - from.angle).rem_euclid(std::f32::consts::TAU);
+            assert!(
+                (from.level, to.level, bridge.top) == (level, level, from.top)
+                    && (turn - 120f32.to_radians()).abs() < 1e-4,
+                "bridge {level}: from {from:?} to {to:?}"
+            );
             let top = from.top;
-            let (x, z) = on_ray(from.angle, BRIDGE_RADIUS as f32);
-            let (gx, gz) = on_ray(to.angle, BRIDGE_RADIUS as f32);
+            let radius = (a.tip + b.tip) / 2.0 + 2.0;
+            assert!((bridge.radius - radius).abs() < 1e-4, "bridge {level}");
+            // its cells, the root of its level along its arc: within 2 of its radius, and the
+            // top of each column within 1 of those of the columns beside it
+            let mut tops: HashMap<(i32, i32), i32> = HashMap::new();
+            let steps = (turn * (radius + 12.0) * 2.0) as i32;
+            for k in 0..=steps {
+                let angle = from.angle + turn * k as f32 / steps as f32;
+                for t in (radius - 12.0) as i32..=(radius + 12.0) as i32 {
+                    let (x, z) = on_ray(angle, t as f32);
+                    if tops.contains_key(&(x, z)) {
+                        continue;
+                    }
+                    let c = column(shape, x, z, TEST_GROUND);
+                    if let Some(y) = (top - 12..=top).rev().find(|&y| c.cell(y) == Put(Root)) {
+                        assert!(
+                            (c.r - radius).abs() <= 2.0,
+                            "bridge {level}: ({x}, {y}, {z}) is {} from its radius {radius}",
+                            c.r - radius
+                        );
+                        tops.insert((x, z), y);
+                    }
+                }
+            }
+            println!("bridge {level}: {} columns, at r {radius}", tops.len());
+            assert!(tops.len() >= 300, "bridge {level}: {} columns", tops.len());
+            for (&(x, z), &y) in &tops {
+                for next in [(x + 1, z), (x, z + 1)] {
+                    if let Some(&u) = tops.get(&next) {
+                        assert!((y - u).abs() <= 1, "bridge {level}: ({x}, {z}) to {next:?}");
+                    }
+                }
+            }
+            // and one walks it from one ledge to the other
+            let (x, z) = on_ray(from.angle, radius);
+            let (gx, gz) = on_ray(to.angle, radius);
             let near = |x: i32, y: i32, z: i32| {
-                let r2 = x * x + z * z;
-                (100 * 100..=116 * 116).contains(&r2) && (top - 8..=top + 1).contains(&y)
+                let r = ((x * x + z * z) as f32).sqrt();
+                (r - radius).abs() <= 4.0 && (top - 8..=top + 1).contains(&y)
             };
             let walked = reach_from((x, top, z), near);
             assert!(
@@ -375,6 +474,31 @@ pub(crate) mod tests {
                     c == Put(Rootstone) || c == Put(Root) && y >= top - 6,
                     "level {level}: ({x}, {y}, {z}) stood on is {c:?}"
                 );
+            }
+        }
+        // on every site, each bridge lands on both its ledges, short of their wall
+        for s in 0..64 {
+            let h = crate::site::mix(s);
+            let site = Site {
+                x: 0,
+                z: 0,
+                phases: [(h & 0xFFFF) as f32 / 1e4, (h >> 16 & 0xFFFF) as f32 / 1e4],
+                turn: (h >> 32 & 0xFFFF) as f32 / 1e4,
+            };
+            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+            for bridge in &shape.plan.bridges {
+                for n in [bridge.ledges.0, bridge.ledges.1] {
+                    let ledge = &shape.plan.ledges[n];
+                    let l = &ledge.ledge;
+                    let wall = ledge_wall(&shape, l.top, l.angle, l.half_width);
+                    assert!(
+                        ledge.tip < bridge.radius - BRIDGE_HALF
+                            && bridge.radius + BRIDGE_HALF < wall,
+                        "site {s}: the bridge at {} misses ledge {n} ({} to {wall})",
+                        bridge.radius,
+                        ledge.tip
+                    );
+                }
             }
         }
     }
