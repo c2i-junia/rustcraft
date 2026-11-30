@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use bevy::{
     asset::RenderAssetUsages,
+    camera::primitives::Aabb,
     math::IVec3,
     mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
@@ -56,6 +57,77 @@ const LIGHT: MeshVertexAttribute = MeshVertexAttribute {
     format: VertexFormat::Unorm8x4,
     ..Mesh::ATTRIBUTE_COLOR
 };
+
+/// The whole vertex of a solid face of a group in 16 bytes, which `chunk.wgsl` unpacks
+/// (`PACKED_VERTEX`), half of the standard attributes above: the geometry passes read the
+/// vertices of hundreds of thousands of faces each frame, and are bound by the memory they read.
+/// See `pack_vertex` for its bits.
+pub(crate) const PACKED: MeshVertexAttribute =
+    MeshVertexAttribute::new("RustcraftPacked", 0x5EED_0002, VertexFormat::Uint32x4);
+
+/// The steps of a block along a packed position, and how far before the origin of its group a
+/// packed position starts, in blocks: 14 bits reach 64 blocks, the group and 16 around it.
+const POSITION_STEPS: f32 = 256.;
+const POSITION_OFFSET: f32 = 16.;
+/// The steps of a block along a packed UV: 14 bits reach 16 blocks, the widest merged face, from
+/// the whole block where its UVs start (`MeshCreator::build_packed`).
+const UV_STEPS: f32 = 1024.;
+
+/// The 14 bits of a coordinate packed with `steps` steps a block from `offset`.
+fn pack_coordinate(value: f32, offset: f32, steps: f32) -> u32 {
+    let packed = ((value + offset) * steps).round();
+    debug_assert!(
+        (0. ..16384.).contains(&packed),
+        "{value} out of the packed range"
+    );
+    packed.clamp(0., 16383.) as u32
+}
+
+/// `normal` (`NORMAL`) in 14 bits, octahedral, 7 a coordinate: the axes are exact, the other
+/// directions within about a degree.
+fn pack_normal(normal: [i8; 4]) -> u32 {
+    let n = Vec3::new(normal[0] as f32, normal[1] as f32, normal[2] as f32);
+    let n = n / (n.x.abs() + n.y.abs() + n.z.abs());
+    let sign = |c: f32| if c >= 0. { 1. } else { -1. };
+    let folded = if n.z >= 0. {
+        Vec2::new(n.x, n.y)
+    } else {
+        Vec2::new((1. - n.y.abs()) * sign(n.x), (1. - n.x.abs()) * sign(n.y))
+    };
+    let [x, y] = folded
+        .to_array()
+        .map(|c| ((c * 63.).round() + 63.) as u32);
+    x | y << 7
+}
+
+/// The vertex packed in four words, from the lowest bits:
+/// - x and y in 14 bits each (`POSITION_STEPS` from `POSITION_OFFSET`), then the ambient
+///   occlusion in 2, then bits 0-1 of the block texture;
+/// - z, then the light bytes of the sky and of the blocks, as they are (`light_bytes`: the mean
+///   of 1 to 4 cells, which no fewer levels hold), then bits 2-3 of the block texture;
+/// - the UV in 14 bits each (`UV_STEPS`, from 0), then bits 4-7 of the block texture;
+/// - the normal in 14 bits (`pack_normal`), then the colouring (`Colouring::code`), then bit 8
+///   of the block texture.
+fn pack_vertex(
+    position: [f32; 3],
+    normal: [i8; 4],
+    uv: [f32; 2],
+    tile: [u16; 2],
+    light: [u8; 4],
+) -> [u32; 4] {
+    let [x, y, z] = position.map(|c| pack_coordinate(c, POSITION_OFFSET, POSITION_STEPS));
+    let [u, v] = uv.map(|c| pack_coordinate(c, 0., UV_STEPS));
+    let [sky, block] = [light[0], light[1]].map(u32::from);
+    let occlusion = u32::from(light[2]) / 85;
+    let [texture, code] = tile.map(u32::from);
+    debug_assert!(texture < 512 && light[2] % 85 == 0 && light[3] == u8::MAX);
+    [
+        x | y << 14 | occlusion << 28 | (texture & 3) << 30,
+        z | sky << 14 | block << 22 | (texture >> 2 & 3) << 30,
+        u | v << 14 | (texture >> 4 & 15) << 28,
+        pack_normal(normal) | code << 14 | (texture >> 8) << 30,
+    ]
+}
 
 /// `LIGHT` of a vertex under the open sky, in no corner: that of an item.
 const FULL_LIGHT: [u8; 4] = [u8::MAX, 0, u8::MAX, u8::MAX];
@@ -217,7 +289,8 @@ impl MeshCreator {
         // Where each vertex went first: its bucket and its index there
         let mut placed = vec![(u8::MAX, 0u32); self.vertices.len()];
         for triangle in self.indices.chunks_exact(3) {
-            let corners = [0, 1, 2].map(|corner| Vec3::from(self.vertices[triangle[corner] as usize]));
+            let corners =
+                [0, 1, 2].map(|corner| Vec3::from(self.vertices[triangle[corner] as usize]));
             let bucket = self.bucket_of(triangle, corners, size);
             let creator = &mut buckets[bucket];
             for &index in triangle {
@@ -262,7 +335,9 @@ impl MeshCreator {
         let facing = (b - a).cross(c - a);
         let axis = facing.abs().max_position();
         let along = facing[axis];
-        let off_axis = (0..3).filter(|other| *other != axis).any(|other| facing[other] != 0.);
+        let off_axis = (0..3)
+            .filter(|other| *other != axis)
+            .any(|other| facing[other] != 0.);
         if along == 0. || off_axis {
             return ANY_BUCKET;
         }
@@ -278,6 +353,72 @@ impl MeshCreator {
             return ANY_BUCKET;
         }
         axis * 2 + usize::from(!positive)
+    }
+
+    /// `build`, with each vertex packed in 16 bytes (`PACKED`), and the box that bounds the
+    /// mesh, which Bevy cannot compute from a packed position. The UVs of each face start in the
+    /// whole block of their lowest, as the textures repeat across a face: the face draws the
+    /// same texels.
+    fn build_packed(self) -> Option<(Mesh, Aabb)> {
+        if self.vertices.is_empty() {
+            return None;
+        }
+        // The faces: the vertices joined by triangles
+        let mut parents: Vec<u32> = (0..self.vertices.len() as u32).collect();
+        fn root(parents: &mut [u32], mut vertex: u32) -> u32 {
+            while parents[vertex as usize] != vertex {
+                let parent = parents[vertex as usize];
+                parents[vertex as usize] = parents[parent as usize];
+                vertex = parent;
+            }
+            vertex
+        }
+        for triangle in self.indices.chunks_exact(3) {
+            let first = root(&mut parents, triangle[0]);
+            for &other in &triangle[1..] {
+                let other = root(&mut parents, other);
+                parents[other as usize] = first;
+            }
+        }
+        let mut lowest = vec![Vec2::MAX; self.vertices.len()];
+        for (vertex, uv) in self.uvs.iter().enumerate() {
+            let face = root(&mut parents, vertex as u32) as usize;
+            lowest[face] = lowest[face].min(Vec2::from(*uv));
+        }
+        let mut min = Vec3::MAX;
+        let mut max = Vec3::MIN;
+        let mut packed = Vec::with_capacity(self.vertices.len());
+        for vertex in 0..self.vertices.len() {
+            let face = root(&mut parents, vertex as u32) as usize;
+            let uv = Vec2::from(self.uvs[vertex]) - lowest[face].floor();
+            let words = pack_vertex(
+                self.vertices[vertex],
+                self.normals[vertex],
+                uv.into(),
+                self.tiles[vertex],
+                self.lights[vertex],
+            );
+            let position = Vec3::new(
+                (words[0] & 0x3fff) as f32,
+                (words[0] >> 14 & 0x3fff) as f32,
+                (words[1] & 0x3fff) as f32,
+            ) / POSITION_STEPS
+                - POSITION_OFFSET;
+            min = min.min(position);
+            max = max.max(position);
+            packed.push(words);
+        }
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        mesh.insert_attribute(PACKED, VertexAttributeValues::Uint32x4(packed));
+        if *PERF_PAD {
+            let pad = vec![[0f32; 4]; mesh.count_vertices()];
+            mesh.insert_attribute(PERF_PAD_ATTRIBUTE, pad);
+        }
+        mesh.insert_indices(indices_of(self.indices, mesh.count_vertices()));
+        Some((mesh, Aabb::from_min_max(min, max)))
     }
 
     /// The mesh of the faces added so far, `None` when there is none. It has no tangents: the
@@ -301,14 +442,18 @@ impl MeshCreator {
             let pad = vec![[0f32; 4]; mesh.count_vertices()];
             mesh.insert_attribute(PERF_PAD_ATTRIBUTE, pad);
         }
-        // Half the bytes for the GPU to read: a group never has more vertices than 16 bits
-        // count (about 35,000 at most in the rim world at a render distance of 64)
-        let indices = match u16::try_from(mesh.count_vertices() - 1) {
-            Ok(_) => Indices::U16(self.indices.into_iter().map(|i| i as u16).collect()),
-            Err(_) => Indices::U32(self.indices),
-        };
-        mesh.insert_indices(indices);
+        mesh.insert_indices(indices_of(self.indices, mesh.count_vertices()));
         Some(mesh)
+    }
+}
+
+/// `indices` of a mesh of `vertices` vertices, in 16 bits while they reach them all: half the
+/// bytes for the GPU to read. A group never has more vertices than 16 bits count (about 35,000
+/// at most in the rim world at a render distance of 64).
+fn indices_of(indices: Vec<u32>, vertices: usize) -> Indices {
+    match u16::try_from(vertices.saturating_sub(1)) {
+        Ok(_) => Indices::U16(indices.into_iter().map(|i| i as u16).collect()),
+        Err(_) => Indices::U32(indices),
     }
 }
 
@@ -839,6 +984,8 @@ impl FaceObserver for () {
 #[derive(Debug, Default, Clone)]
 pub struct ChunkMeshResponse {
     pub solid_mesh: Option<Mesh>,
+    /// The same faces packed, as the game draws those of a group (`build_packed`).
+    pub solid_packed: Option<(Mesh, Aabb)>,
     /// The faces of the liquids, drawn apart with a blended material.
     pub liquid_mesh: Option<Mesh>,
 }
@@ -950,20 +1097,29 @@ pub(super) fn observed_chunk_faces<O: FaceObserver>(
 /// faces, kept on the CPU to be drawn with those of the groups around them (`liquid_mesh`).
 #[derive(Debug, Default)]
 pub(crate) struct GroupMeshes {
-    pub solid: [Option<Mesh>; BUCKETS],
+    /// Packed (`MeshCreator::build_packed`), with the box that bounds each.
+    pub solid: [Option<(Mesh, Aabb)>; BUCKETS],
     pub liquid: Option<LiquidFaces>,
 }
 
 impl GroupMeshes {
     /// The vertices of the solid meshes.
     pub fn solid_vertices(&self) -> usize {
-        self.solid.iter().flatten().map(Mesh::count_vertices).sum()
+        self.solid
+            .iter()
+            .flatten()
+            .map(|(mesh, _)| mesh.count_vertices())
+            .sum()
     }
 
     /// The triangles of the solid meshes.
     pub fn solid_triangles(&self) -> usize {
         let triangles = |mesh: &Mesh| mesh.indices().map_or(0, |indices| indices.len() / 3);
-        self.solid.iter().flatten().map(triangles).sum()
+        self.solid
+            .iter()
+            .flatten()
+            .map(|(mesh, _)| triangles(mesh))
+            .sum()
     }
 }
 
@@ -1054,7 +1210,7 @@ pub(crate) fn group_mesh(
     GroupMeshes {
         solid: solid
             .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN)
-            .map(MeshCreator::build),
+            .map(MeshCreator::build_packed),
         liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
     }
 }
@@ -1091,6 +1247,7 @@ fn mesh_chunk(
     let merge = if merge { Merge::On } else { Merge::Off };
     let (solid, liquid) = chunk_faces(world_map, chunk, chunk_pos, looks, lighting, merge, &mut ());
     let response = ChunkMeshResponse {
+        solid_packed: solid.clone().build_packed(),
         solid_mesh: solid.build(),
         liquid_mesh: liquid.build(),
     };
@@ -1601,7 +1758,10 @@ mod tests {
                 } else {
                     BlockId::Stone
                 };
-                world.set_block(origin + IVec3::new(x, 0, z), BlockData::new(id, BlockDirection::Front));
+                world.set_block(
+                    origin + IVec3::new(x, 0, z),
+                    BlockData::new(id, BlockDirection::Front),
+                );
             }
         }
         let directions = [
@@ -1661,7 +1821,8 @@ mod tests {
             };
             assert!(creator.indices.len() > 6, "{bucket}");
             for triangle in creator.indices.chunks_exact(3) {
-                let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(creator.vertices[triangle[k] as usize]));
+                let [a, b, c] =
+                    [0, 1, 2].map(|k| Vec3::from(creator.vertices[triangle[k] as usize]));
                 let facing = (b - a).cross(c - a).normalize();
                 let mut side = Vec3::ZERO;
                 side[axis] = if positive { 1. } else { -1. };
@@ -1710,6 +1871,92 @@ mod tests {
             }
         }
         assert!(left_out > 10_000, "{left_out}");
+    }
+
+    /// What `chunk.wgsl` unpacks of a packed vertex: position, normal, UV, `TILE`, `LIGHT`.
+    fn unpack_vertex(w: [u32; 4]) -> (Vec3, Vec3, Vec2, [u16; 2], [u8; 4]) {
+        let position = Vec3::new(
+            (w[0] & 0x3fff) as f32,
+            (w[0] >> 14 & 0x3fff) as f32,
+            (w[1] & 0x3fff) as f32,
+        ) / POSITION_STEPS
+            - POSITION_OFFSET;
+        let folded = (Vec2::new((w[3] & 127) as f32, (w[3] >> 7 & 127) as f32) - 63.) / 63.;
+        let mut n = Vec3::new(folded.x, folded.y, 1. - folded.x.abs() - folded.y.abs());
+        let t = (-n.z).max(0.);
+        n.x += if n.x >= 0. { -t } else { t };
+        n.y += if n.y >= 0. { -t } else { t };
+        let uv = Vec2::new((w[2] & 0x3fff) as f32, (w[2] >> 14 & 0x3fff) as f32) / UV_STEPS;
+        let texture =
+            (w[0] >> 30 | (w[1] >> 30) << 2 | (w[2] >> 28) << 4 | (w[3] >> 30 & 1) << 8) as u16;
+        let light = [
+            (w[1] >> 14 & 255) as u8,
+            (w[1] >> 22 & 255) as u8,
+            ((w[0] >> 28 & 3) * 85) as u8,
+            u8::MAX,
+        ];
+        (
+            position,
+            n.normalize(),
+            uv,
+            [texture, (w[3] >> 14 & 0xffff) as u16],
+            light,
+        )
+    }
+
+    #[test]
+    fn a_packed_vertex_unpacks_to_the_vertex_of_every_face_of_every_block() {
+        let faces = faces_of_every_block(IVec3::ZERO);
+        let (mesh, aabb) = faces.clone().build_packed().unwrap();
+        let Some(VertexAttributeValues::Uint32x4(packed)) = mesh.attribute(PACKED) else {
+            panic!("not packed");
+        };
+        assert_eq!(packed.len(), faces.vertices.len());
+        for (index, words) in packed.iter().enumerate() {
+            let (position, normal, uv, tile, light) = unpack_vertex(*words);
+            let original = Vec3::from(faces.vertices[index]);
+            assert!((position - original).abs().max_element() <= 0.5 / POSITION_STEPS);
+            assert!(
+                aabb.min().cmple(position.into()).all() && aabb.max().cmpge(position.into()).all()
+            );
+            let n = faces.normals[index];
+            let n = Vec3::new(n[0] as f32, n[1] as f32, n[2] as f32).normalize();
+            assert!(normal.dot(n) > 0.9998, "{normal} for {n}");
+            if n.abs().max_element() == 1. {
+                assert_eq!(normal, n);
+            }
+            assert_eq!(tile, faces.tiles[index]);
+            assert_eq!(light, faces.lights[index]);
+            // A whole number of blocks off, as the texture repeats
+            let shift = Vec2::from(faces.uvs[index]) - uv;
+            assert!(
+                (shift - shift.round()).abs().max_element() <= 0.5 / UV_STEPS,
+                "{shift}"
+            );
+            assert!(uv.cmpge(Vec2::ZERO).all() && uv.cmplt(Vec2::splat(16.)).all());
+        }
+        // The vertices of a triangle are shifted alike
+        for triangle in faces.indices.chunks_exact(3) {
+            let shift = |index: u32| {
+                Vec2::from(faces.uvs[index as usize]) - unpack_vertex(packed[index as usize]).2
+            };
+            let first = shift(triangle[0]).round();
+            assert!(triangle.iter().all(|index| shift(*index).round() == first));
+        }
+        // Lit at every light of the sky and the blocks, in every corner
+        for (sky, block, occlusion) in
+            (0..=255).flat_map(|sky| (0..=255).map(move |b| (sky, b, sky % 4)))
+        {
+            let light = [
+                sky,
+                block,
+                occlusion * 85,
+                u8::MAX,
+            ];
+            let words = pack_vertex([0.; 3], [0, 127, 0, 0], [0.5; 2], [511, u16::MAX], light);
+            let (_, normal, _, tile, unpacked) = unpack_vertex(words);
+            assert_eq!((unpacked, tile, normal), (light, [511, u16::MAX], Vec3::Y));
+        }
     }
 
     #[test]

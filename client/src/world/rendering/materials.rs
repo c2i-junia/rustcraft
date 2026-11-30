@@ -3,7 +3,7 @@ use crate::constants::{BASE_ROUGHNESS, BASE_SPECULAR_HIGHLIGHT, GRASS_COLOR};
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::state::PreLoadingCompletion;
 use crate::state::TexturePath;
-use crate::world::meshing::BlockLooks;
+use crate::world::meshing::{BlockLooks, PACKED};
 use crate::world::overcast::new_weather_buffer;
 use crate::world::precipitation::occlusion::OcclusionMap;
 use crate::world::voxel::FaceColor;
@@ -14,11 +14,14 @@ use crate::world::{
 use bevy::asset::{embedded_path, load_embedded_asset, RenderAssetUsages};
 use bevy::ecs::system::SystemParam;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat, TextureViewDescriptor,
-    TextureViewDimension,
+    AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
@@ -243,6 +246,44 @@ impl MaterialExtension for BlockLayers {
 
     fn prepass_fragment_shader() -> ShaderRef {
         embedded_shader(embedded_path!("chunk.wgsl"))
+    }
+
+    /// A packed solid face of a group (`meshing::PACKED`) is read as one attribute, which
+    /// `chunk.wgsl` unpacks (`PACKED_VERTEX`) into what the standard attributes would give, in
+    /// every pipeline: the main pass, the prepass and the shadows. The liquids and the blocks
+    /// lying as items keep the standard attributes.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if !layout.0.contains(PACKED) {
+            return Ok(());
+        }
+        descriptor.vertex.buffers = vec![layout.0.get_layout(&[PACKED.at_shader_location(0)])?];
+        let defs = &descriptor.vertex.shader_defs;
+        let has = |name: &str| defs.contains(&name.into());
+        // As Bevy defines them from the standard attributes: the prepass reads the normals only
+        // when it writes them
+        let normals = !has("PREPASS_PIPELINE") || has("NORMAL_PREPASS_OR_DEFERRED_PREPASS");
+        let mut added = vec![
+            "PACKED_VERTEX",
+            "VERTEX_UVS",
+            "VERTEX_UVS_A",
+            "VERTEX_UVS_B",
+            "VERTEX_COLORS",
+        ];
+        if normals {
+            added.push("VERTEX_NORMALS");
+        }
+        for def in added {
+            descriptor.vertex.shader_defs.push(def.into());
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader_defs.push(def.into());
+            }
+        }
+        Ok(())
     }
 }
 

@@ -1241,7 +1241,13 @@ mod tests {
         let has = |layers: &RenderLayers, layer| layers.intersects(&RenderLayers::layer(layer));
         let slots = [0, 1, 2];
         let first = camera_layers(1, OwnView::Deeper(1), slots);
-        for layer in [0, BODY_LAYER, PORTAL_CHUNKS_LAYER, TURNED_AWAY_LAYER, view_layer(1, 1)] {
+        for layer in [
+            0,
+            BODY_LAYER,
+            PORTAL_CHUNKS_LAYER,
+            TURNED_AWAY_LAYER,
+            view_layer(1, 1),
+        ] {
             assert!(has(&first, layer), "{layer}");
         }
         assert!(has(&first, stand_in_layer(0)) && has(&first, stand_in_layer(2)));

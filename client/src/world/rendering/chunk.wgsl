@@ -191,10 +191,80 @@ fn sway_offset_at(sway: u32, uv: vec2<f32>, at: vec3<f32>, time: f32) -> vec3<f3
     return vec3(wave.x, 0.0, wave.y) * reach * gust;
 }
 
+// What the vertex shader reads of a vertex: Bevy's attributes, or the packed vertex of the solid
+// faces of a group (`PACKED` in `meshing.rs`), unpacked into what they would be.
+struct ChunkVertex {
+    instance_index: u32,
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    uv: vec2<f32>,
+    uv_b: vec2<f32>,
+    color: vec4<f32>,
+}
+
+#ifdef PACKED_VERTEX
+struct PackedVertex {
+    @builtin(instance_index) instance_index: u32,
+    @location(0) packed: vec4<u32>,
+}
+
+// The normal packed in 14 bits, octahedral (`pack_normal` in `meshing.rs`).
+fn unpack_normal(code: u32) -> vec3<f32> {
+    let folded = (vec2<f32>(f32(code & 127u), f32((code >> 7u) & 127u)) - 63.0) / 63.0;
+    var n = vec3(folded, 1.0 - abs(folded.x) - abs(folded.y));
+    let t = max(-n.z, 0.0);
+    n.x += select(t, -t, n.x >= 0.0);
+    n.y += select(t, -t, n.y >= 0.0);
+    return normalize(n);
+}
+
+// The bits of `pack_vertex`.
+@vertex
+fn vertex(packed: PackedVertex) -> VertexOutput {
+    let w = packed.packed;
+    var vertex: ChunkVertex;
+    vertex.instance_index = packed.instance_index;
+    vertex.position = vec3(
+        f32(w.x & 0x3fffu), f32((w.x >> 14u) & 0x3fffu), f32(w.y & 0x3fffu),
+    ) / 256.0 - 16.0;
+    vertex.normal = unpack_normal(w.w);
+    vertex.uv = vec2(f32(w.z & 0x3fffu), f32((w.z >> 14u) & 0x3fffu)) / 1024.0;
+    let texture = (w.x >> 30u) | ((w.y >> 30u) << 2u) | ((w.z >> 28u) << 4u)
+        | (((w.w >> 30u) & 1u) << 8u);
+    vertex.uv_b = vec2(f32(texture), f32((w.w >> 14u) & 0xffffu)) / 65535.0;
+    vertex.color = vec4(
+        f32((w.y >> 14u) & 255u) / 255.0,
+        f32((w.y >> 22u) & 255u) / 255.0,
+        f32(((w.x >> 28u) & 3u) * 85u) / 255.0,
+        1.0,
+    );
+    return chunk_vertex(vertex);
+}
+#else
+@vertex
+fn vertex(in: Vertex) -> VertexOutput {
+    var vertex: ChunkVertex;
+    vertex.instance_index = in.instance_index;
+    vertex.position = in.position;
+#ifdef VERTEX_NORMALS
+    vertex.normal = in.normal;
+#endif
+#ifdef VERTEX_UVS_A
+    vertex.uv = in.uv;
+#endif
+#ifdef VERTEX_UVS_B
+    vertex.uv_b = in.uv_b;
+#endif
+#ifdef VERTEX_COLORS
+    vertex.color = in.color;
+#endif
+    return chunk_vertex(vertex);
+}
+#endif
+
 // What `bevy_pbr::mesh` and `bevy_pbr::prepass` do, for meshes that are neither skinned nor
 // morphed, with the plants swaying: the shadows sway with them.
-@vertex
-fn vertex(vertex: Vertex) -> VertexOutput {
+fn chunk_vertex(vertex: ChunkVertex) -> VertexOutput {
     var out: VertexOutput;
     let world_from_local = mesh_functions::get_world_from_local(vertex.instance_index);
     var world_position = mesh_functions::mesh_position_local_to_world(

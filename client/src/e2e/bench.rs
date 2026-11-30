@@ -406,7 +406,11 @@ fn scene_stats(h: &mut super::harness::Harness) -> serde_json::Value {
         .values()
         .filter(|liquids| liquids.entity.is_some())
         .count();
-    let entities = renders.clone().map(|r| r.solid_entities().count()).sum::<usize>() + liquid_entities;
+    let entities = renders
+        .clone()
+        .map(|r| r.solid_entities().count())
+        .sum::<usize>()
+        + liquid_entities;
     let triangles: usize = renders
         .map(|render| render.triangles.iter().sum::<usize>())
         .sum();

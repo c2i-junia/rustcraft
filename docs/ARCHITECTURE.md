@@ -1435,8 +1435,13 @@ the achievements. A player saved before they were has them all done.
    `ChunkReach::areas`), which would each mesh it again, so that a group is meshed once; a
    chunk that arrives wakes the groups waiting under it (`WaitingChunks::woken_by`); at most
    1024 groups are meshed at once, the nearest columns to the player first, and about 200 000
-   vertices are shown a frame. A vertex holds its normal and colour in bytes and its atlas
-   tile in a `u16` (`meshing.rs`), 32 bytes in all. The GPU culls the groups (`NoCpuCulling`): out of the frustum and, for the player's
+   vertices are shown a frame. A vertex of a liquid or a dropped block holds its normal and colour in bytes and its
+   atlas tile in a `u16` (`meshing.rs`), 32 bytes in all; a vertex of the solid faces of a group
+   is packed in 16 (`meshing::PACKED`, `pack_vertex`: position and UV in 14 bits a coordinate,
+   the UVs of each face shifted by whole blocks to start near 0, the light bytes as they are, an
+   octahedral normal), which `chunk.wgsl` unpacks under `PACKED_VERTEX` for the prepass, the
+   main pass and the shadows alike (`materials.rs`, `specialize`); its `Aabb` is computed with
+   the mesh (`NoAutoAabb`). The GPU culls the groups (`NoCpuCulling`): out of the frustum and, for the player's
    camera when it has a depth prepass (Medium and up), behind what the frame before drew in
    front of them (`OcclusionCulling`, `shaders.rs`; Bevy's two passes, the second testing what
    the first culled against this frame's depth, so that a turn drops nothing). A section has 16-bit indices

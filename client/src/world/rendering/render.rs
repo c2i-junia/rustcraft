@@ -8,7 +8,10 @@ use std::{
 
 use bevy::{
     asset::Assets,
-    camera::visibility::{CascadesVisibleEntities, NoCpuCulling, RenderLayers},
+    camera::{
+        primitives::Aabb,
+        visibility::{CascadesVisibleEntities, NoAutoAabb, NoCpuCulling, RenderLayers},
+    },
     light::NotShadowCaster,
     math::IVec3,
     prelude::*,
@@ -153,7 +156,7 @@ pub(super) fn update_chunk(
     for (bucket, mesh) in new_meshes.solid.into_iter().enumerate() {
         show_mesh(
             &mut chunk.entities[bucket],
-            mesh,
+            mesh.map(|(mesh, aabb)| (mesh, Some(aabb))),
             (world::GlobalMaterial::Blocks, shadow, view.layer(bucket)),
             origin,
             material_resource,
@@ -197,7 +200,7 @@ fn draw_stale_liquids(
         let portal_only = !columns_drawn_by_player(first, LIQUID_GROUP_WIDTH, reach);
         show_mesh(
             &mut drawn.entity,
-            mesh,
+            mesh.map(|mesh| (mesh, None)),
             (
                 world::GlobalMaterial::Liquids,
                 ShadowRole::None,
@@ -214,11 +217,12 @@ fn draw_stale_liquids(
     }
 }
 
-/// Shows `mesh` drawn with `material` on `entity`, spawning it or despawning it as needed. An
-/// entity spawned casts shadows as `shadow` says, and is on `layer`, if any, instead of layer 0.
+/// Shows `mesh` drawn with `material` on `entity`, spawning it or despawning it as needed, with
+/// the box that bounds it if given, for a mesh Bevy cannot bound itself (`PACKED`). An entity
+/// spawned casts shadows as `shadow` says, and is on `layer`, if any, instead of layer 0.
 pub(super) fn show_mesh(
     entity: &mut Option<Entity>,
-    mesh: Option<Mesh>,
+    mesh: Option<(Mesh, Option<Aabb>)>,
     (material, shadow, layer): (world::GlobalMaterial, ShadowRole, Option<usize>),
     origin: IVec3,
     material_resource: &MaterialResource,
@@ -226,10 +230,14 @@ pub(super) fn show_mesh(
     meshes: &mut Assets<Mesh>,
 ) {
     match (mesh, *entity) {
-        (Some(mesh), Some(entity)) => {
-            commands.entity(entity).insert(Mesh3d(meshes.add(mesh)));
+        (Some((mesh, aabb)), Some(entity)) => {
+            let mut entity = commands.entity(entity);
+            entity.insert(Mesh3d(meshes.add(mesh)));
+            if let Some(aabb) = aabb {
+                entity.insert(aabb);
+            }
         }
-        (Some(mesh), None) => {
+        (Some((mesh, aabb)), None) => {
             let Some(handle) = material_resource.chunk_materials.get(&material) else {
                 // The block textures and materials are created together: nothing is meshed
                 // before
@@ -244,6 +252,9 @@ pub(super) fn show_mesh(
             ));
             if let Some(layer) = layer {
                 new_entity.insert(RenderLayers::layer(layer));
+            }
+            if let Some(aabb) = aabb {
+                new_entity.insert((aabb, NoAutoAabb));
             }
             match shadow {
                 ShadowRole::None => {
@@ -1106,11 +1117,9 @@ fn set_shadow_role(entity: &mut EntityCommands, role: ShadowRole) {
                 .try_remove::<(NoCpuCulling, CastsForTwinsOnly)>();
         }
         ShadowRole::Own => {
-            entity.try_insert(CpuCulledForAFrame).try_remove::<(
-                NotShadowCaster,
-                NoCpuCulling,
-                CastsForTwinsOnly,
-            )>();
+            entity
+                .try_insert(CpuCulledForAFrame)
+                .try_remove::<(NotShadowCaster, NoCpuCulling, CastsForTwinsOnly)>();
         }
         ShadowRole::ForTwinsOnly => {
             entity
@@ -1472,7 +1481,8 @@ mod tests {
 
         // Its last block broken, a group clears the faces it shows
         let mut world = World::new();
-        map.render.get_mut(&group_of(empty)).unwrap().entities[ANY_BUCKET] = Some(world.spawn_empty().id());
+        map.render.get_mut(&group_of(empty)).unwrap().entities[ANY_BUCKET] =
+            Some(world.spawn_empty().id());
         assert!(needs_mesh(&map, group_of(empty)));
     }
 
@@ -1750,7 +1760,7 @@ mod tests {
             .solid
             .iter()
             .flatten()
-            .map(|mesh| bevy::camera::primitives::MeshAabb::compute_aabb(mesh).unwrap())
+            .map(|(_, aabb)| *aabb)
             .fold((Vec3::MAX, Vec3::MIN), |(min, max), aabb| {
                 (min.min(aabb.min().into()), max.max(aabb.max().into()))
             });
@@ -1771,9 +1781,9 @@ mod tests {
     }
 
     /// The solid buckets of a group with faces in `ANY_BUCKET` only.
-    fn any_bucket(mesh: Option<Mesh>) -> [Option<Mesh>; BUCKETS] {
-        let mut solid: [Option<Mesh>; BUCKETS] = Default::default();
-        solid[ANY_BUCKET] = mesh;
+    fn any_bucket(mesh: Option<Mesh>) -> [Option<(Mesh, Aabb)>; BUCKETS] {
+        let mut solid: [Option<(Mesh, Aabb)>; BUCKETS] = Default::default();
+        solid[ANY_BUCKET] = mesh.map(|mesh| (mesh, Aabb::from_min_max(Vec3::ZERO, Vec3::ONE)));
         solid
     }
 

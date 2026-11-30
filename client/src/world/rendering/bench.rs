@@ -57,6 +57,7 @@ use crate::world::{
     AtlasHandles, BiomeBlend, ChunkMaterial, GraphicsSettings, MaterialResource, RenderDistance,
     ShaderQuality,
 };
+use bevy::camera::primitives::Aabb;
 
 const SEED: u32 = 42;
 /// The chunk layers of every scene: heights 0 to 95, the ground and what grows on it.
@@ -191,12 +192,23 @@ struct MeshStats {
     vertices: usize,
     triangles: usize,
     bytes: usize,
+    /// The bytes of the solid meshes, with the standard attributes and packed.
+    solid_bytes: usize,
+    packed_solid_bytes: usize,
     /// Of the positions, normals, UVs, colours and indices, in order: equal for equal meshes.
     checksum: DefaultHasher,
 }
 
 impl MeshStats {
     fn add(&mut self, response: &ChunkMeshResponse) {
+        if let Some((mesh, _)) = &response.solid_packed {
+            self.packed_solid_bytes += mesh.get_vertex_buffer_size()
+                + mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len);
+        }
+        if let Some(mesh) = &response.solid_mesh {
+            self.solid_bytes += mesh.get_vertex_buffer_size()
+                + mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len);
+        }
         for mesh in [&response.solid_mesh, &response.liquid_mesh]
             .into_iter()
             .flatten()
@@ -238,6 +250,8 @@ impl MeshStats {
             "vertices": self.vertices,
             "triangles": self.triangles,
             "bytes": self.bytes,
+            "solid_bytes": self.solid_bytes,
+            "packed_solid_bytes": self.packed_solid_bytes,
             "checksum": format!("{:016x}", self.checksum.finish()),
         })
     }
@@ -655,7 +669,7 @@ impl Drawing {
                     use super::render::ShadowRole;
                     use crate::world::GlobalMaterial;
                     for (pos, response) in responses.drain(..) {
-                        let mut show = |mesh, role| {
+                        let mut show = |mesh: Option<(Mesh, Option<Aabb>)>, role| {
                             show_mesh(
                                 &mut None,
                                 mesh,
@@ -666,10 +680,18 @@ impl Drawing {
                                 &mut meshes,
                             )
                         };
+                        // Packed, as the game draws them, unless BENCH_UNPACKED is set: the
+                        // pictures of both are to be the same
                         let solid = (GlobalMaterial::Blocks, ShadowRole::Own, None);
-                        show(response.solid_mesh, solid);
+                        if std::env::var_os("BENCH_UNPACKED").is_some() {
+                            show(response.solid_mesh.map(|mesh| (mesh, None)), solid);
+                        } else {
+                            let packed =
+                                response.solid_packed.map(|(mesh, aabb)| (mesh, Some(aabb)));
+                            show(packed, solid);
+                        }
                         let liquid = (GlobalMaterial::Liquids, ShadowRole::None, None);
-                        show(response.liquid_mesh, liquid);
+                        show(response.liquid_mesh.map(|mesh| (mesh, None)), liquid);
                     }
                 },
             )
