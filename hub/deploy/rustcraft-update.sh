@@ -56,6 +56,8 @@ write_status() {
     local json="{\"state\":\"$1\""
     for field in id step started_at finished_at from to error; do
         [[ -s $run/$field ]] || continue
+        # the error of the step under way is written ahead, in case it fails
+        [[ $field == error && $1 != failed ]] && continue
         case $field in
             started_at | finished_at) json+=",\"$field\":$(<"$run/$field")" ;;
             *) json+=",\"$field\":$(json_string "$(<"$run/$field")")" ;;
