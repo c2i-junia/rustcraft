@@ -616,9 +616,11 @@ mod tests {
     fn the_content_has_one_entry_per_block_and_per_item() {
         let loaded = Content::load(&source_folder()).unwrap();
         assert_eq!(loaded.generation, 0);
-        assert_eq!(loaded.blocks.len(), BlockId::ENGINE.len());
-        assert_eq!(loaded.items.len(), ItemId::ENGINE.len());
-        assert_eq!(loaded.item_names.len(), ItemId::ENGINE.len());
+        // the engine's, then those the files add (the workstations of the villages, the eggs)
+        assert!(loaded.blocks.len() >= BlockId::ENGINE.len());
+        assert_eq!(loaded.blocks.len(), loaded.block_names.len());
+        assert!(loaded.items.len() >= ItemId::ENGINE.len());
+        assert_eq!(loaded.items.len(), loaded.item_names.len());
     }
 
     #[test]

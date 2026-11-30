@@ -1688,7 +1688,13 @@ mod tests {
                 | BlockId::Basalt
                 | BlockId::PolishedBasalt
                 | BlockId::Magma
-                | BlockId::Alembic => Some(0),
+                | BlockId::Alembic
+                | BlockId::PressurePlate
+                | BlockId::Ram
+                | BlockId::GrapplingRam
+                | BlockId::RamHead
+                | BlockId::GrapplingRamHead
+                | BlockId::Ejector => Some(0),
                 BlockId::IronOre
                 | BlockId::IronBlock
                 | BlockId::TinOre

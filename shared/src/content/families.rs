@@ -405,7 +405,7 @@ fn members(each: &BTreeMap<String, Vec<String>>) -> Result<Vec<Member<'_>>, Stri
 mod tests {
     use crate::content::files::tests::game_folder_with;
     use crate::content::{Content, ContentError};
-    use crate::world::{Form, Ingredient, ItemCategory, ItemId, ItemType};
+    use crate::world::{BlockId, Form, Ingredient, ItemCategory, ItemId, ItemType};
 
     fn load(text: &str) -> Result<Content, ContentError> {
         Content::load(game_folder_with(text).path())
@@ -666,15 +666,18 @@ mod tests {
         let game = Content::load(&crate::content::files::tests::game_folder()).unwrap();
         let content = Content::load(folder.path()).unwrap();
 
-        // every block and every item of the game keeps its number
-        assert_eq!(
-            content.block_names[..game.block_names.len()],
-            game.block_names[..]
-        );
-        assert_eq!(
-            content.item_names[..game.item_names.len()],
-            game.item_names[..]
-        );
+        // every block and every item of the engine keeps its number; those the files add are
+        // numbered by name, the woods' among them, and all are still there
+        let engine = BlockId::ENGINE.len();
+        assert_eq!(content.block_names[..engine], game.block_names[..engine]);
+        let items = ItemId::ENGINE.len();
+        assert_eq!(content.item_names[..items], game.item_names[..items]);
+        for name in &game.block_names {
+            assert!(content.block_names.contains(name), "{name}");
+        }
+        for name in &game.item_names {
+            assert!(content.item_names.contains(name), "{name}");
+        }
         let block = |name: &str| {
             let id = content
                 .block_named(name)

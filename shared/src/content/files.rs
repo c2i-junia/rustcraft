@@ -1338,6 +1338,15 @@ pub(super) mod tests {
     use super::*;
 
     /// The content files of the game, in the source tree.
+    /// The names numbered after the `engine` first ones of `game`, with `added`, by name: the
+    /// blocks or items the game's files add, beside those of the engine.
+    pub fn beyond_engine(game: &[String], engine: usize, added: &[&str]) -> Vec<String> {
+        let mut names: Vec<String> = game[engine..].to_vec();
+        names.extend(added.iter().map(|name| name.to_string()));
+        names.sort();
+        names
+    }
+
     pub fn game_folder() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft")
     }
@@ -1562,7 +1571,7 @@ pub(super) mod tests {
         assert_eq!(flagged(BlockFlags::HANGS), [BlockId::CaveVine]);
         assert_eq!(
             flagged(BlockFlags::CONTAINER),
-            [BlockId::Chest, BlockId::Barrel]
+            [BlockId::Chest, BlockId::Barrel, BlockId::Ejector]
         );
         let furnaces: Vec<_> = BlockId::ENGINE
             .into_iter()
@@ -1749,29 +1758,36 @@ pub(super) mod tests {
         let folder =
             game_folder_with(r#"(blocks: {"glow_moss": (light: 7, break: 3), "amber": ()})"#);
         let content = Content::load(folder.path()).unwrap();
+        let game = Content::load(&game_folder()).unwrap();
         let engine = BlockId::ENGINE.len();
-        let [amber, moss] = [engine, engine + 1].map(|index| BlockId::from_index(index as u16));
-        assert_eq!(content.blocks.len(), engine + 2);
+        // numbered after the engine, by name, among the blocks the game's files add
+        let blocks = beyond_engine(&game.block_names, engine, &["amber", "glow_moss"]);
+        assert_eq!(content.block_names[engine..], blocks[..]);
+        let [amber, moss] = ["amber", "glow_moss"].map(|name| {
+            let index = engine + blocks.iter().position(|n| n == name).unwrap();
+            BlockId::from_index(index as u16)
+        });
+        assert_eq!(content.blocks.len(), game.blocks.len() + 2);
         assert_eq!(content.block_named("amber"), Some(amber));
         assert_eq!(content.block_named("glow_moss"), Some(moss));
         assert_eq!(content.block_named("stone"), Some(BlockId::Stone));
         assert_eq!(content.block_idents[moss.index()], "GlowMoss");
+        let moss_block = moss;
         let moss = content.block(moss);
         assert_eq!((moss.light_emission, moss.break_time), (7, Some(3)));
         assert_eq!(moss.look.faces, ["GlowMoss"; 6].map(String::from));
         // each has its item, numbered after those of the engine, which places it
         let items = ItemId::ENGINE.len();
-        let moss_item = ItemId::from_index(items as u16 + 1);
-        assert_eq!(content.items.len(), items + 2);
-        assert_eq!(content.item_names[items..], ["amber", "glow_moss"]);
-        assert_eq!(content.item_idents[items + 1], "GlowMoss");
+        let names = beyond_engine(&game.item_names, items, &["amber", "glow_moss"]);
+        let moss_index = items + names.iter().position(|n| n == "glow_moss").unwrap();
+        let moss_item = ItemId::from_index(moss_index as u16);
+        assert_eq!(content.items.len(), game.items.len() + 2);
+        assert_eq!(content.item_names[items..], names[..]);
+        assert_eq!(content.item_idents[moss_index], "GlowMoss");
         assert_eq!(content.item_named("glow_moss"), Some(moss_item));
         assert_eq!(moss.drops, vec![(1, moss_item, 1)], "it drops its item");
         let item = content.item(moss_item);
-        assert_eq!(
-            item.default_type,
-            ItemType::Block(BlockId::from_index(engine as u16 + 1))
-        );
+        assert_eq!(item.default_type, ItemType::Block(moss_block));
         assert_eq!((item.max_stack, item.category), (64, ItemCategory::Blocks));
         assert!(!content.same_properties(&Content::load(&game_folder()).unwrap()));
         assert!(!content.draws_like(&Content::load(&game_folder()).unwrap()));
@@ -1789,11 +1805,16 @@ pub(super) mod tests {
             )"#,
         );
         let content = Content::load(folder.path()).unwrap();
+        let game = Content::load(&game_folder()).unwrap();
         let items = ItemId::ENGINE.len();
-        let [moss, spore] = [items, items + 1].map(|index| ItemId::from_index(index as u16));
-        assert_eq!(content.item_names[items..], ["glow_moss", "moss_spore"]);
+        let names = beyond_engine(&game.item_names, items, &["glow_moss", "moss_spore"]);
+        let [moss, spore] = ["glow_moss", "moss_spore"].map(|name| {
+            ItemId::from_index((items + names.iter().position(|n| n == name).unwrap()) as u16)
+        });
+        assert_eq!(content.item_names[items..], names[..]);
         // the entry of the item of a block changes it
         assert_eq!(content.item(moss).category, ItemCategory::Nature);
+        let spore_id = spore;
         let spore = content.item(spore);
         assert_eq!(
             (spore.max_stack, spore.category),
@@ -1801,10 +1822,7 @@ pub(super) mod tests {
         );
         let block = content.block_named("glow_moss").unwrap();
         assert_eq!(spore.default_type, ItemType::Block(block));
-        assert_eq!(
-            content.block(block).drops,
-            vec![(1, ItemId::from_index(items as u16 + 1), 2)]
-        );
+        assert_eq!(content.block(block).drops, vec![(1, spore_id, 2)]);
         // an engine block has no item but the engine's
         assert_eq!(content.item_named("water"), None);
         let error = load(&[("bad.ron", r#"(items: {"Spore": ()})"#)]).unwrap_err();
@@ -1828,14 +1846,19 @@ pub(super) mod tests {
         )
         .unwrap();
         let items = ItemId::ENGINE.len();
-        assert_eq!(after.item_names[items..], ["amber", "ruby", "opal"]);
+        // the items kept their numbers, the new one comes last
+        let mut names = before.item_names[items..].to_vec();
+        names.push("opal".to_string());
+        assert_eq!(after.item_names[items..], names[..]);
+        let index = |name: &str| after.item_names.iter().position(|n| n == name).unwrap();
+        assert_eq!(index("opal"), after.item_names.len() - 1);
         assert_eq!(
-            after.items[items],
+            after.items[index("amber")],
             ItemProps::PLACEHOLDER,
             "the block is gone"
         );
-        assert_eq!(after.items[items + 1].max_stack, 4);
-        assert_eq!(after.items[items + 2].default_type, ItemType::Generic);
+        assert_eq!(after.items[index("ruby")].max_stack, 4);
+        assert_eq!(after.items[index("opal")].default_type, ItemType::Generic);
         assert_eq!(after.flaw(), None);
     }
 
@@ -1851,19 +1874,27 @@ pub(super) mod tests {
         )
         .unwrap();
         let engine = BlockId::ENGINE.len();
-        assert_eq!(after.block_names[engine..], ["amber", "glow_moss", "zinc"]);
-        assert_eq!(after.blocks[engine + 1].light_emission, 3);
-        assert_eq!(after.blocks[engine + 2].break_time, Some(5));
+        let game = Content::load(&game_folder()).unwrap();
+        let mut names = beyond_engine(&game.block_names, engine, &["amber", "glow_moss"]);
+        names.push("zinc".to_string());
+        assert_eq!(after.block_names[engine..], names[..]);
+        let index = |name: &str| after.block_names.iter().position(|n| n == name).unwrap();
+        assert_eq!(after.blocks[index("glow_moss")].light_emission, 3);
+        assert_eq!(after.blocks[index("zinc")].break_time, Some(5));
         let debug = after.block(BlockId::Debug);
-        assert_eq!(after.blocks[engine], BlockProps::placeholder(debug));
-        assert_eq!(after.blocks[engine].look, debug.look);
-        assert_eq!(after.blocks[engine].drops, vec![]);
+        let amber = index("amber");
+        assert_eq!(after.blocks[amber], BlockProps::placeholder(debug));
+        assert_eq!(after.blocks[amber].look, debug.look);
+        assert_eq!(after.blocks[amber].drops, vec![]);
         // the same files numbered afresh
         let fresh = Content::load(
             game_folder_with(r#"(blocks: {"zinc": (break: 5), "glow_moss": (light: 3)})"#).path(),
         )
         .unwrap();
-        assert_eq!(fresh.block_names[engine..], ["glow_moss", "zinc"]);
+        assert_eq!(
+            fresh.block_names[engine..],
+            beyond_engine(&game.block_names, engine, &["glow_moss", "zinc"])[..]
+        );
     }
 
     #[test]
@@ -1893,7 +1924,12 @@ pub(super) mod tests {
             r#"(blocks: {"tourch": (light: 9), "glow_moss": ()}, items: {"stik": (stack: 2)})"#,
         );
         let (content, new, _) = Content::load_telling(folder.path(), None).unwrap();
-        let told: Vec<String> = new.iter().map(ToString::to_string).collect();
+        // the blocks and items the game's own files add are told too: only those of extra.ron
+        let told: Vec<String> = new
+            .iter()
+            .map(ToString::to_string)
+            .filter(|line| line.contains("extra.ron"))
+            .collect();
         assert_eq!(
             told,
             [
