@@ -77,6 +77,7 @@ pub fn world_plugin(app: &mut App) {
             lightning::lightning_plugin,
             celestial::celestial_material_plugin,
             decor::decor_plugin,
+            surface_modes::surface_modes_plugin,
         ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()
@@ -92,7 +93,10 @@ pub fn world_plugin(app: &mut App) {
             (
                 update_climate_map_system,
                 (apply_graphics_settings_system, night_vision_system).chain(),
-                apply_vertical_sync_system.run_if(resource_changed::<GraphicsSettings>),
+                apply_vertical_sync_system.run_if(
+                    resource_changed::<GraphicsSettings>
+                        .or_else(resource_changed::<surface_modes::SupportedPresentModes>),
+                ),
                 reload_modified_textures_system.run_if(on_message::<AssetEvent<Image>>),
                 (
                     content::apply_received_content_system
