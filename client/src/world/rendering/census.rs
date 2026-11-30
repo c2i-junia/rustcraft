@@ -1,5 +1,5 @@
-//! Probe A of the terrain study (`perf/terrain`): where the triangles of a large render
-//! distance are. `cargo test` skips them;
+//! Probes A and B of the terrain study (`perf/terrain`): where the triangles of a large render
+//! distance are, and how many a coarser level of detail would leave. `cargo test` skips them;
 //! run them in release, one at a time, with no GPU work going on:
 //!
 //! ```sh
@@ -13,8 +13,8 @@
 //! They take the box of chunks the game holds at render distance `CENSUS_RD` (64) around the
 //! player of the save, mesh it as the game does (`chunk_faces` with `Merge::On`, smooth light,
 //! the light outside the box guessed from the seed's terrain) and class every face the meshes
-//! hold (`FaceObserver`). `census_rim` writes `<label>-census.json` into
-//! `BENCH_OUT`.
+//! hold (`FaceObserver`). `census_rim` writes `<label>-census.json` and `census_lod`
+//! `<label>-census-lod.json` into `BENCH_OUT`.
 //!
 //! The chunks are those of `CENSUS_DUMP` (`RUSTCRAFT_PERF_DUMP`), else those of the save, where
 //! a missing chunk is air. The save is not what the game holds: in the owner's world it has
@@ -43,8 +43,7 @@ use shared::CHUNK_SIZE;
 use super::bench::{tiles, write_results};
 use super::lighting::{LightVolume, TerrainPrior, TerrainSurfaces};
 use super::meshing::{
-    observed_chunk_faces, BlockLooks, FaceEvent, FaceObserver, Lighting, Merge, RectEvent,
-    Unmerged,
+    observed_chunk_faces, BlockLooks, FaceEvent, FaceObserver, Lighting, Merge, RectEvent, Unmerged,
 };
 use super::render::is_buried;
 use crate::world::group_of;
@@ -302,12 +301,12 @@ impl Surface {
                                         continue;
                                     }
                                     for ly in (0..size).rev() {
-                                        let opaque = chunk
-                                            .get(IVec3::new(lx, ly, lz))
-                                            .is_some_and(|block| {
+                                        let opaque = chunk.get(IVec3::new(lx, ly, lz)).is_some_and(
+                                            |block| {
                                                 block.id.get_visibility()
                                                     == BlockTransparency::Solid
-                                            });
+                                            },
+                                        );
                                         if opaque {
                                             part[cell] = cy * size + ly;
                                             break;
@@ -848,8 +847,7 @@ fn mesh_all(
                             let counts =
                                 observed_chunk_faces(map, *chunk, looks, lighting, *merge, &mut ());
                             if let Some(counts) = counts {
-                                census.variants.entry(name).or_default()[ring] +=
-                                    counts[0] as u64;
+                                census.variants.entry(name).or_default()[ring] += counts[0] as u64;
                             }
                         }
                     }
@@ -1321,7 +1319,12 @@ fn census_rim() {
     let (probe_tris, probe_verts) = probe_in_frustum(&census, bounds, view);
     let total_ok = (solid.0[0] as f64 / 78.7e6 - 1.).abs() <= 0.03;
     let frustum_ok = (probe_tris as f64 / 30.2e6 - 1.).abs() <= 0.05;
-    let variant = |name: &str| census.variants.get(name).map_or(0, |v| v.iter().sum::<u64>());
+    let variant = |name: &str| {
+        census
+            .variants
+            .get(name)
+            .map_or(0, |v| v.iter().sum::<u64>())
+    };
     let on = variant("on");
     let quads_on = on / 2;
     let kinds: serde_json::Map<String, Value> = KINDS
@@ -1411,8 +1414,336 @@ fn census_rim() {
         "groups": sections(&census, |c| { let g = group_of(c); IVec3::new(g.x, 0, g.y) }),
         "occlusion": views,
     });
-    println!("{}", serde_json::to_string_pretty(&results["calibration"]).unwrap());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&results["calibration"]).unwrap()
+    );
     write_results("census", results);
+}
+
+// ---------------------------------------------------------------- B: the level of detail
+
+#[derive(Clone, Copy, Debug)]
+enum Rule {
+    Majority,
+    TopVisible,
+    Conservative,
+}
+
+/// Whether a block fills its cell for the coarse levels: the whole blocks drawn as cubes.
+fn fills(block: &BlockData) -> bool {
+    matches!(
+        block.id.get_visibility(),
+        BlockTransparency::Solid | BlockTransparency::Transparent
+    )
+}
+
+/// The map of `map`'s box at `k` times coarser: coarse cell c holds the blocks k·c..k·c+k−1.
+fn downsample(map: &ChunkMap, bounds: ChunkBox, k: i32, rule: Rule) -> (ChunkMap, ChunkBox) {
+    let cmin = bounds.min.div_euclid(IVec3::splat(k));
+    let cmax = bounds.max.div_euclid(IVec3::splat(k));
+    let coarse_bounds = ChunkBox {
+        player: bounds.player.div_euclid(IVec3::splat(k)),
+        min: cmin,
+        max: cmax,
+    };
+    let positions = coarse_bounds.positions();
+    let next = AtomicUsize::new(0);
+    let chunks: Vec<(IVec3, Chunk)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads())
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(cpos) = positions.get(i) else {
+                            break out;
+                        };
+                        out.push((*cpos, coarse_chunk(map, *cpos, k, rule)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
+    let mut coarse = ChunkMap::default();
+    for (pos, chunk) in chunks {
+        coarse.insert_chunk(pos, chunk);
+    }
+    (coarse, coarse_bounds)
+}
+
+fn coarse_chunk(map: &ChunkMap, cpos: IVec3, k: i32, rule: Rule) -> Chunk {
+    let size = CHUNK_SIZE;
+    let mut out = Chunk::new();
+    let n = (k * k * k) as usize;
+    // the fine chunks under it: k³
+    let fine0 = cpos * k;
+    let all_uniform: Option<Option<BlockData>> = {
+        let mut first: Option<Option<BlockData>> = None;
+        let mut same = true;
+        'outer: for dx in 0..k {
+            for dy in 0..k {
+                for dz in 0..k {
+                    let u = map
+                        .chunk(fine0 + IVec3::new(dx, dy, dz))
+                        .map_or(Some(None), |c| c.uniform().map(|b| b.copied()));
+                    match (u, first) {
+                        (None, _) => {
+                            same = false;
+                            break 'outer;
+                        }
+                        (Some(b), None) => first = Some(b),
+                        (Some(b), Some(f)) if b != f => {
+                            same = false;
+                            break 'outer;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if same {
+            first
+        } else {
+            None
+        }
+    };
+    if let Some(uniform) = all_uniform {
+        let block =
+            uniform.filter(|b| fills(b) || b.id.get_visibility() == BlockTransparency::Liquid);
+        return match block {
+            Some(b) => Chunk::filled(BlockData::new(b.id, BlockDirection::Front)),
+            None => out,
+        };
+    }
+    let mut cells: Vec<BlockData> = Vec::with_capacity(n);
+    for cx in 0..size {
+        for cy in 0..size {
+            for cz in 0..size {
+                let base = (cpos * size + IVec3::new(cx, cy, cz)) * k;
+                cells.clear();
+                let mut filled = 0usize;
+                let mut top: Option<BlockId> = None;
+                let mut liquids: Vec<BlockId> = Vec::new();
+                for dy in (0..k).rev() {
+                    for dx in 0..k {
+                        for dz in 0..k {
+                            let pos = base + IVec3::new(dx, dy, dz);
+                            let Some(block) = map.get_block(pos) else {
+                                continue;
+                            };
+                            if fills(block) {
+                                filled += 1;
+                                cells.push(*block);
+                                if top.is_none() {
+                                    let above = map.get_block(pos + IVec3::Y);
+                                    if !above.is_some_and(fills) {
+                                        top = Some(block.id);
+                                    }
+                                }
+                            } else if block.id.get_visibility() == BlockTransparency::Liquid {
+                                liquids.push(block.id);
+                            }
+                        }
+                    }
+                }
+                let solid = match rule {
+                    Rule::Majority | Rule::TopVisible => filled * 2 >= n,
+                    Rule::Conservative => filled > 0,
+                };
+                let local = IVec3::new(cx, cy, cz);
+                if solid {
+                    let id = match (rule, top) {
+                        (Rule::TopVisible, Some(id)) => id,
+                        _ => most_common(cells.iter().map(|b| b.id)),
+                    };
+                    out.set(local, BlockData::new(id, BlockDirection::Front));
+                } else if liquids.len() * 2 >= n - filled && !liquids.is_empty() {
+                    let id = most_common(liquids.iter().copied());
+                    out.set(local, BlockData::new(id, BlockDirection::Front));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn most_common(ids: impl Iterator<Item = BlockId>) -> BlockId {
+    let mut counts: Vec<(BlockId, usize)> = Vec::new();
+    for id in ids {
+        match counts.iter_mut().find(|(i, _)| *i == id) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((id, 1)),
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map_or(BlockId::Stone, |(id, _)| id)
+}
+
+/// Counts the solid triangles by ring of fine chunks, and by shaft or plain.
+struct LodObserver<'a> {
+    rings: &'a mut [[u64; 2]; 4],
+    ring: usize,
+    shaft: bool,
+}
+
+impl FaceObserver for LodObserver<'_> {
+    fn face(&mut self, face: &FaceEvent) {
+        if face.unmerged.is_some() && !face.blended {
+            self.rings[self.ring][self.shaft as usize] += face.triangles as u64;
+        }
+    }
+    fn rect(&mut self, rect: &RectEvent) {
+        if !rect.liquid {
+            self.rings[self.ring][self.shaft as usize] += 2;
+        }
+    }
+}
+
+/// The solid triangles of `map` by ring (of the fine chunks, from the coarse chunk's centre)
+/// and by shaft or plain. With `only_ring`, each coarse chunk is meshed in a map of its own ring
+/// alone, the rest air: the seams.
+fn lod_triangles(
+    map: &ChunkMap,
+    bounds: ChunkBox,
+    k: i32,
+    fine: ChunkBox,
+    shaft: Vec2,
+    looks: &BlockLooks,
+    isolated: bool,
+) -> [[u64; 2]; 4] {
+    let ring_of = |c: IVec3| {
+        let centre = ((c * CHUNK_SIZE + CHUNK_SIZE / 2) * k).as_vec3();
+        let chunk = (centre / CHUNK_SIZE as f32).floor().as_ivec3();
+        (
+            fine.ring(chunk),
+            centre.xz().distance(shaft) <= SHAFT_RADIUS,
+        )
+    };
+    // one map per ring when isolated
+    let ring_maps: Vec<ChunkMap> = if isolated {
+        (0..4)
+            .map(|r| {
+                let mut m = ChunkMap::default();
+                for pos in map.chunk_positions() {
+                    if ring_of(pos).0 == r {
+                        m.insert_chunk(pos, map.chunk(pos).unwrap().clone());
+                    }
+                }
+                m
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    let groups = groups(bounds);
+    let next = AtomicUsize::new(0);
+    let total = Mutex::new([[0u64; 2]; 4]);
+    std::thread::scope(|scope| {
+        for _ in 0..threads() {
+            scope.spawn(|| {
+                let mut rings = [[0u64; 2]; 4];
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(group) = groups.get(i) else {
+                        break;
+                    };
+                    let chunks = chunks_to_mesh(map, bounds, *group);
+                    if chunks.is_empty() {
+                        continue;
+                    }
+                    let volume = LightVolume::of_chunks(map, &chunks, &mut prior());
+                    let lighting = Lighting {
+                        volume: &volume,
+                        smooth: true,
+                    };
+                    for chunk in chunks {
+                        let (ring, shaft) = ring_of(chunk);
+                        let m = if isolated { &ring_maps[ring] } else { map };
+                        let mut observer = LodObserver {
+                            rings: &mut rings,
+                            ring,
+                            shaft,
+                        };
+                        observed_chunk_faces(m, chunk, looks, lighting, Merge::On, &mut observer);
+                    }
+                }
+                let mut t = total.lock().unwrap();
+                for (a, b) in t.iter_mut().zip(rings) {
+                    a[0] += b[0];
+                    a[1] += b[1];
+                }
+            });
+        }
+    });
+    total.into_inner().unwrap()
+}
+
+#[test]
+#[ignore = "census: run it in release with --ignored, CENSUS_SAVE and CENSUS_VIEW set"]
+fn census_lod() {
+    let s = setup();
+    let bounds = s.world.bounds;
+    let start = Instant::now();
+    let base = lod_triangles(&s.world.map, bounds, 1, bounds, s.shaft, &s.looks, false);
+    println!(
+        "census_lod: LOD 0 in {:.1} s: {base:?}",
+        start.elapsed().as_secs_f64()
+    );
+    let mut levels = serde_json::Map::new();
+    for k in [2, 4] {
+        for rule in [Rule::Majority, Rule::TopVisible, Rule::Conservative] {
+            let start = Instant::now();
+            let (coarse, cb) = downsample(&s.world.map, bounds, k, rule);
+            let tris = lod_triangles(&coarse, cb, k, bounds, s.shaft, &s.looks, false);
+            let isolated = lod_triangles(&coarse, cb, k, bounds, s.shaft, &s.looks, true);
+            let ratio = |r: usize, c: Option<usize>| {
+                let (a, b) = match c {
+                    Some(c) => (base[r][c], tris[r][c]),
+                    None => (base[r][0] + base[r][1], tris[r][0] + tris[r][1]),
+                };
+                a as f64 / b.max(1) as f64
+            };
+            let rings: serde_json::Map<String, Value> = RINGS
+                .iter()
+                .enumerate()
+                .map(|(r, name)| {
+                    (
+                        name.to_string(),
+                        json!({
+                            "lod0": base[r][0] + base[r][1],
+                            "lod": tris[r][0] + tris[r][1],
+                            "ratio": ratio(r, None),
+                            "ratio_plain": ratio(r, Some(0)),
+                            "ratio_shaft": ratio(r, Some(1)),
+                            "isolated": isolated[r][0] + isolated[r][1],
+                            "seam_share": (isolated[r][0] + isolated[r][1]) as f64 / (tris[r][0] + tris[r][1]).max(1) as f64 - 1.,
+                        }),
+                    )
+                })
+                .collect();
+            println!(
+                "census_lod: k {k} {rule:?} in {:.1} s: {tris:?}",
+                start.elapsed().as_secs_f64()
+            );
+            levels.insert(format!("k{k}_{rule:?}"), Value::Object(rings));
+        }
+    }
+    write_results(
+        "census-lod",
+        json!({
+            "lod0": base,
+            "shaft_centre": s.shaft.to_array(),
+            "levels": levels,
+            "note": "triangles are solid ones; rings by Chebyshev distance in fine chunks from the player's column; [plain, shaft]",
+        }),
+    );
 }
 
 #[cfg(test)]
@@ -1453,13 +1784,19 @@ mod tests {
         for x in 0..CHUNK_SIZE {
             for z in 0..CHUNK_SIZE {
                 for y in 0..4 {
-                    chunk.set(IVec3::new(x, y, z), BlockData::new(BlockId::Stone, BlockDirection::Front));
+                    chunk.set(
+                        IVec3::new(x, y, z),
+                        BlockData::new(BlockId::Stone, BlockDirection::Front),
+                    );
                 }
             }
         }
         let block = |id| BlockData::new(id, BlockDirection::Front);
         chunk.set(IVec3::new(3, 4, 3), block(BlockId::Dirt));
-        chunk.set(IVec3::new(5, 4, 5), BlockData::new(BlockId::Furnace, BlockDirection::Left));
+        chunk.set(
+            IVec3::new(5, 4, 5),
+            BlockData::new(BlockId::Furnace, BlockDirection::Left),
+        );
         chunk.set(IVec3::new(7, 4, 7), block(BlockId::Grass));
         chunk.set(IVec3::new(9, 4, 9), block(BlockId::OakLeaves));
         chunk.set(IVec3::new(11, 4, 11), block(BlockId::Water));
@@ -1484,10 +1821,16 @@ mod tests {
                     .unwrap();
             let unobserved =
                 observed_chunk_faces(&map, IVec3::ZERO, &looks, lighting, merge, &mut ()).unwrap();
-            assert_eq!(counts, unobserved, "{merge:?}: the observer changes the mesh");
+            assert_eq!(
+                counts, unobserved,
+                "{merge:?}: the observer changes the mesh"
+            );
             assert_eq!(count.solid, counts[0], "{merge:?}: solid triangles");
             assert_eq!(count.liquid, counts[2], "{merge:?}: liquid triangles");
-            assert_eq!(count.merge_inputs, count.rect_faces, "{merge:?}: merged faces");
+            assert_eq!(
+                count.merge_inputs, count.rect_faces,
+                "{merge:?}: merged faces"
+            );
         }
     }
 }
