@@ -16,7 +16,7 @@ use bevy::{
     ui::InteractionDisabled,
 };
 use rustcraft_protocol::api::{
-    Me, Role, StartUpdateResponse, UpdateState, UpdateStatus, UpdateStep, WellKnown,
+    ErrorCode, Me, Role, StartUpdateResponse, UpdateState, UpdateStatus, UpdateStep, WellKnown,
 };
 use rustcraft_protocol::PROTOCOL_ID;
 
@@ -397,7 +397,20 @@ fn land_update_check(
     next.0 = Some(NextErrorCard::Error);
 }
 
-/// Follows the update the hub started, or asks again with its refusal.
+/// Whether the hub's refusal `error` says another update runs already, which the screen then
+/// follows instead of starting one.
+pub fn runs_already(error: &HubError) -> bool {
+    matches!(
+        error,
+        HubError::Api {
+            code: ErrorCode::UpdateRunning,
+            ..
+        }
+    )
+}
+
+/// Follows the update the hub started, or the one that runs already, or asks again with the
+/// hub's refusal.
 fn land_start_call(
     call: Option<Res<StartCall>>,
     mut next: ResMut<NextCard>,
@@ -415,6 +428,11 @@ fn land_start_call(
         Ok(started) => {
             info!("The hub starts its update {}", started.id);
             commands.insert_resource(UpdateRun::new(&call.hub, Some(started.id)));
+            menu.set(MenuState::HubUpdate);
+        }
+        Err(error) if runs_already(&error) => {
+            info!("An update of the hub runs already: following it");
+            commands.insert_resource(UpdateRun::new(&call.hub, None));
             menu.set(MenuState::HubUpdate);
         }
         Err(error) => {
@@ -1019,6 +1037,18 @@ mod tests {
             error: None,
             log: Vec::new(),
         }
+    }
+
+    #[test]
+    fn only_a_refusal_for_an_update_under_way_is_followed() {
+        let api = |code| HubError::Api {
+            code,
+            message: "no".into(),
+        };
+        assert!(runs_already(&api(ErrorCode::UpdateRunning)));
+        assert!(!runs_already(&api(ErrorCode::Forbidden)));
+        assert!(!runs_already(&api(ErrorCode::NotFound)));
+        assert!(!runs_already(&HubError::Unreachable("down".into())));
     }
 
     #[test]

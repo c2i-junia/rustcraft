@@ -688,7 +688,7 @@ fn an_admin_updates_a_hub_behind_the_game_from_the_error_card_then_joins() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_refused_update_stays_on_the_confirmation_and_a_failed_one_shows_its_log() {
+fn a_refused_update_stays_on_the_confirmation_and_one_running_already_is_followed() {
     use bevy::input::keyboard::KeyCode;
     use rustcraft_protocol::PROTOCOL_ID;
 
@@ -725,15 +725,8 @@ fn a_refused_update_stays_on_the_confirmation_and_a_failed_one_shows_its_log() {
             "POST",
             "/v1/update".into(),
             vec![
-                Canned::error(
-                    409,
-                    "update_running",
-                    "An update of the hub is running already.",
-                ),
-                Canned {
-                    status: 202,
-                    body: r#"{"id":"u2"}"#.into(),
-                },
+                Canned::error(403, "forbidden", "Only an admin of the hub can update it."),
+                Canned::error(409, "update_running", "The hub is updating already."),
             ],
         ),
     ]);
@@ -749,10 +742,11 @@ fn a_refused_update_stays_on_the_confirmation_and_a_failed_one_shows_its_log() {
 
     // refused: the confirmation says why, and stays
     h.wait_for(
-        &L::text("An update of the hub is running already.").within(confirm()),
+        &L::text("Only an admin of the hub can update it.").within(confirm()),
         SCREEN,
     );
     assert_eq!(h.menu_state(), MenuState::ConnectError);
+    // another admin's update runs already: the screen follows it, here to its failure
     h.click(&L::role(Role::Button, "Update now").within(confirm()));
     h.wait_for(&L::text("The update failed"), Duration::from_secs(10));
     // the cursor in a corner, so that it hovers nothing
