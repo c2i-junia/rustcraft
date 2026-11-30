@@ -1,6 +1,6 @@
 use crate::player::CurrentPlayerMarker;
 use std::iter;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
@@ -45,6 +45,7 @@ use crate::world::{
 use super::lighting::{
     chunks_lighting, stops_the_sky, LightVolume, TerrainPrior, TerrainSurfaces, MAX_LIGHT,
 };
+use super::lod;
 use super::meshing::{liquid_mesh, turned_away, BlockLooks, GroupMeshes, Lighting, LiquidFaces};
 
 /// The meshes of groups of the same columns, made by one task: lit by one light of them all.
@@ -763,18 +764,27 @@ pub fn world_render_system(
         .map(group_of)
         .collect();
     queued_meshes.request(ready.into_iter().collect());
-    let mut groups: Vec<(IVec3, Vec<IVec3>, Shading)> = Vec::new();
+    let mut groups: Vec<GroupToMesh> = Vec::new();
     for group in queued_meshes.take_nearest(group_of(player_chunk)) {
         if needs_mesh(&world_map, group) {
             let render = world_map.render.get_mut(&group).expect("a group to mesh");
             let distance = group_distance(group, &centres);
             let shading = Shading::of(distance, render.shading, night_vision);
             render.shading = Some(shading);
-            groups.push((group, chunks_to_mesh(&world_map, group).collect(), shading));
+            let chunks = if shading.coarseness() > 1 {
+                held_chunks(&world_map, group)
+            } else {
+                chunks_to_mesh(&world_map, group).collect()
+            };
+            groups.push((group, chunks, shading, 0));
         } else if let Some(render) = world_map.render.get_mut(&group) {
             // Nothing to show: what it holds is shown
             render.meshed = true;
         }
+    }
+    // Once the shading of every group of them is known
+    for (group, _, shading, sides) in &mut groups {
+        *sides = skirts(&world_map, *group, *shading, &centres, night_vision);
     }
     if !groups.is_empty() {
         // Kept for the world, whose terrain they are
@@ -927,6 +937,11 @@ pub enum Shading {
     /// (`Lighting::smooth` off), so that far more of them merge. Past `FAR_FLAT_LIGHT` a block
     /// is a pixel or two wide, too small for its corners to show.
     Far,
+    /// As `Far`, from the blocks downsampled 2 times along each axis (`lod`): past
+    /// `HALF_DETAIL_FROM` a block is about a pixel wide.
+    Half,
+    /// As `Half`, 4 times (`lod`), past `QUARTER_DETAIL_FROM`.
+    Quarter,
 }
 
 /// From how far, in chunks, the dark faces merge (`Shading::Dark`): 128 blocks, past the reach
@@ -935,6 +950,26 @@ pub const DARK_MERGE_FROM: i32 = 8;
 
 /// From how far, in chunks, the faces are lit flat (`Shading::Far`): 384 blocks.
 pub const FAR_FLAT_LIGHT: i32 = 24;
+
+/// From how far, in chunks, the groups are meshed from their blocks downsampled 2 times
+/// (`Shading::Half`): 512 blocks, where a block is 2 pixels wide on a window 2000 pixels wide.
+pub const HALF_DETAIL_FROM: i32 = 32;
+
+/// From how far, in chunks, the groups are meshed from their blocks downsampled 4 times
+/// (`Shading::Quarter`): 768 blocks.
+pub const QUARTER_DETAIL_FROM: i32 = 48;
+
+/// `HALF_DETAIL_FROM` and `QUARTER_DETAIL_FROM`, or the two distances of
+/// `RUSTCRAFT_PERF_LOD="HALF,QUARTER"` (`off`: none), a probe of the performance study. Read
+/// once.
+static DETAIL_FROM: LazyLock<[i32; 2]> = LazyLock::new(|| {
+    let Ok(value) = std::env::var("RUSTCRAFT_PERF_LOD") else {
+        return [HALF_DETAIL_FROM, QUARTER_DETAIL_FROM];
+    };
+    let mut distances = value.split(',').map(|d| d.trim().parse().unwrap_or(i32::MAX));
+    let half = distances.next().unwrap_or(i32::MAX);
+    [half, distances.next().unwrap_or(i32::MAX)]
+});
 
 /// How many chunks past the distance it starts from a group must be to take a farther shading:
 /// it takes a nearer one again as soon as it is nearer than that distance. A player who walks
@@ -946,9 +981,19 @@ const SHADING_REMESHES_PER_FRAME: usize = 8;
 
 impl Shading {
     /// Each shading, by its distance.
-    const ALL: [Shading; 3] = [Shading::Near, Shading::Dark, Shading::Far];
+    const ALL: [Shading; 5] = [
+        Shading::Near,
+        Shading::Dark,
+        Shading::Far,
+        Shading::Half,
+        Shading::Quarter,
+    ];
+
     /// The distance from which each shading of `ALL` but the first starts.
-    const FROM: [i32; 2] = [DARK_MERGE_FROM, FAR_FLAT_LIGHT];
+    fn from() -> [i32; 4] {
+        let [half, quarter] = *DETAIL_FROM;
+        [DARK_MERGE_FROM, FAR_FLAT_LIGHT, half, quarter]
+    }
 
     /// The shading of a group `distance` chunks away (`group_distance`), which had `was`
     /// (`None` for a group never meshed): a farther one from `SHADING_HYSTERESIS` past the
@@ -957,13 +1002,13 @@ impl Shading {
     pub fn of(distance: i32, was: Option<Shading>, night_vision: bool) -> Shading {
         let level = |shading: Shading| Self::ALL.iter().position(|s| *s == shading).unwrap_or(0);
         let mut at = 0;
-        for (threshold, from) in Self::FROM.iter().enumerate() {
+        for (threshold, from) in Self::from().iter().enumerate() {
             // Already past it, or first meshed: no margin
             let margin = match was {
                 Some(was) if level(was) <= threshold => SHADING_HYSTERESIS,
                 _ => 0,
             };
-            if distance >= from + margin {
+            if distance >= from.saturating_add(margin) {
                 at = threshold + 1;
             }
         }
@@ -978,10 +1023,77 @@ impl Shading {
     pub fn lighting(self, volume: &LightVolume, smooth: bool) -> Lighting<'_> {
         Lighting {
             volume,
-            smooth: smooth && self != Shading::Far,
+            smooth: smooth && matches!(self, Shading::Near | Shading::Dark),
             merge_dark: self == Shading::Dark,
         }
     }
+
+    /// How many blocks wide a cell of the group is drawn: 1, or 2 or 4 for the coarse levels
+    /// (`lod`).
+    pub fn coarseness(self) -> i32 {
+        match self {
+            Shading::Half => 2,
+            Shading::Quarter => 4,
+            _ => 1,
+        }
+    }
+}
+
+/// The step to the group across the side `side`, in the order of `meshing::bucket_side`: +x,
+/// -x, +y, -y, +z then -z.
+fn side_offset(side: usize) -> IVec3 {
+    let mut offset = IVec3::ZERO;
+    offset[side / 2] = if side.is_multiple_of(2) { 1 } else { -1 };
+    offset
+}
+
+/// The sides of the group `group`, of shading `shading`, across which the group is finer
+/// (`Shading::coarseness`), by bit (`side_offset`): its coarse cells are drawn against them as
+/// against air, a skirt that leaves no gap where its coarse ground is lower than their blocks.
+/// A group never meshed is taken as shaded by its distance to the chunks `centres`.
+fn skirts(
+    world_map: &ClientWorldMap,
+    group: IVec3,
+    shading: Shading,
+    centres: &[IVec3],
+    night_vision: bool,
+) -> u8 {
+    let coarseness = shading.coarseness();
+    if coarseness == 1 {
+        return 0;
+    }
+    (0..6).fold(0, |skirts, side| {
+        let neighbour = group + side_offset(side);
+        let theirs = world_map
+            .render
+            .get(&neighbour)
+            .and_then(|render| render.shading)
+            .unwrap_or_else(|| {
+                Shading::of(group_distance(neighbour, centres), None, night_vision)
+            });
+        if theirs.coarseness() < coarseness {
+            skirts | 1 << side
+        } else {
+            skirts
+        }
+    })
+}
+
+/// The loaded chunks of the group `group` that hold some block: a coarse level reads them all,
+/// those buried too, which fill their coarse cells.
+fn held_chunks(world_map: &ClientWorldMap, group: IVec3) -> Vec<IVec3> {
+    world_map
+        .render
+        .get(&group)
+        .into_iter()
+        .flat_map(|render| render.chunks.iter().copied())
+        .filter(|chunk_pos| {
+            world_map
+                .blocks
+                .chunk(*chunk_pos)
+                .is_some_and(|chunk| !chunk.is_empty())
+        })
+        .collect()
 }
 
 /// Of the groups of `world_map` that show a mesh, the nearest `SHADING_REMESHES_PER_FRAME`
@@ -992,10 +1104,11 @@ fn reshaded_groups(
     centres: &[IVec3],
     night_vision: bool,
 ) -> (Vec<IVec3>, bool) {
+    let shows = |render: &ChunkRender| render.has_solid() || render.liquid.is_some();
     let mut changed: Vec<(i32, IVec3, Shading)> = world_map
         .render
         .iter()
-        .filter(|(_, render)| render.has_solid() || render.liquid.is_some())
+        .filter(|(_, render)| shows(render))
         .filter_map(|(group, render)| {
             let distance = group_distance(*group, centres);
             let shading = Shading::of(distance, render.shading, night_vision);
@@ -1007,15 +1120,31 @@ fn reshaded_groups(
         changed.select_nth_unstable_by_key(SHADING_REMESHES_PER_FRAME - 1, |c| c.0);
         changed.truncate(SHADING_REMESHES_PER_FRAME);
     }
-    let groups = changed
-        .into_iter()
-        .map(|(_, group, shading)| {
-            if let Some(render) = world_map.render.get_mut(&group) {
-                render.shading = Some(shading);
+    let mut groups: Vec<IVec3> = Vec::with_capacity(changed.len());
+    let mut finer = Vec::new();
+    for (_, group, shading) in changed {
+        if let Some(render) = world_map.render.get_mut(&group) {
+            let was = render.shading.map_or(1, Shading::coarseness);
+            if shading.coarseness() < was {
+                finer.push((group, shading.coarseness()));
             }
-            group
-        })
-        .collect();
+            render.shading = Some(shading);
+        }
+        groups.push(group);
+    }
+    // The coarser groups around a group that became finer are drawn with a skirt against it
+    // (`skirts`): they are meshed again too
+    for (group, coarseness) in finer {
+        for side in 0..6 {
+            let neighbour = group + side_offset(side);
+            let coarser = world_map.render.get(&neighbour).is_some_and(|render| {
+                shows(render) && render.shading.map_or(1, Shading::coarseness) > coarseness
+            });
+            if coarser && !groups.contains(&neighbour) {
+                groups.push(neighbour);
+            }
+        }
+    }
     (groups, more)
 }
 
@@ -1222,6 +1351,10 @@ pub(crate) static MESHES_STARTED: std::sync::atomic::AtomicUsize =
 pub(crate) static MESHES_SHOWN: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
+/// A group to mesh (`spawn_meshing_tasks`): its position, its chunks to mesh, its shading, and
+/// the sides it is drawn with a skirt against (`skirts`).
+pub(super) type GroupToMesh = (IVec3, Vec<IVec3>, Shading, u8);
+
 /// Starts meshing each of `groups`, in this order: one mesh of the chunks given with each, lit
 /// by the light of the groups of its columns among them (`LightVolume`), a task for them all,
 /// where the terrain `surfaces` say what the chunks that are not loaded hold, and smoothly if
@@ -1234,12 +1367,12 @@ pub(super) fn spawn_meshing_tasks(
     blocks: &ChunkMap,
     portals: &Portals,
     looks: &Arc<BlockLooks>,
-    groups: Vec<(IVec3, Vec<IVec3>, Shading)>,
+    groups: Vec<GroupToMesh>,
     (surfaces, smooth, alone): (Option<Arc<TerrainSurfaces>>, bool, bool),
 ) -> Vec<MeshingTask> {
     let pool = AsyncComputeTaskPool::get();
     let mut nearby = ChunkMap::default();
-    let read = groups.iter().flat_map(|(_, chunks, _)| {
+    let read = groups.iter().flat_map(|(_, chunks, _, _)| {
         let around = chunks
             .iter()
             .flat_map(|chunk_pos| read_by_mesh().map(move |offset| *chunk_pos + offset));
@@ -1258,7 +1391,7 @@ pub(super) fn spawn_meshing_tasks(
 
     // The groups of the same columns are lit at once: the light of a group reads the chunks
     // around it and above it, which those above and below it share
-    let mut columns: Vec<Vec<(IVec3, Vec<IVec3>, Shading)>> = Vec::new();
+    let mut columns: Vec<Vec<GroupToMesh>> = Vec::new();
     for group in groups {
         match columns
             .iter_mut()
@@ -1276,17 +1409,26 @@ pub(super) fn spawn_meshing_tasks(
             let looks = Arc::clone(looks);
             let surfaces = surfaces.clone();
             MeshingTask {
-                groups: column.iter().map(|(group, _, _)| *group).collect(),
+                groups: column.iter().map(|(group, _, _, _)| *group).collect(),
                 mesh_request_ts: Instant::now(),
                 thread: pool.spawn(async move {
                     let mut prior = TerrainPrior::new(surfaces);
                     let every_chunk: Vec<IVec3> = column
                         .iter()
-                        .flat_map(|(_, chunks, _)| chunks.iter().copied())
+                        .flat_map(|(_, chunks, _, _)| chunks.iter().copied())
                         .collect();
                     let light = Arc::new(LightVolume::of_chunks(&blocks, &every_chunk, &mut prior));
                     let mut group_meshes = Vec::with_capacity(column.len());
-                    for (group, chunks, shading) in column {
+                    for (group, chunks, shading, skirts) in column {
+                        let coarseness = shading.coarseness();
+                        if coarseness > 1 {
+                            let coarse =
+                                lod::coarse_group(&blocks, &light, group, coarseness, skirts);
+                            group_meshes.push(world::meshing::coarse_group_mesh(
+                                &coarse, coarseness, &looks,
+                            ));
+                            continue;
+                        }
                         let mut meshed = Vec::with_capacity(chunks.len());
                         if alone {
                             // Side by side: a block broken is shown as soon as when each chunk
@@ -1656,7 +1798,7 @@ mod tests {
                 world,
                 portals,
                 &looks,
-                vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near)],
+                vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near, 0)],
                 (None, true, true),
             );
             block_on(tasks.into_iter().next().unwrap().thread)
@@ -1693,7 +1835,7 @@ mod tests {
             &world,
             world.portals(),
             &looks,
-            vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near)],
+            vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near, 0)],
             (None, true, true),
         );
 
@@ -1736,7 +1878,7 @@ mod tests {
             &world,
             world.portals(),
             &looks,
-            vec![(group, chunks.to_vec(), Shading::Near)],
+            vec![(group, chunks.to_vec(), Shading::Near, 0)],
             (None, true, true),
         );
         let meshes = block_on(tasks.into_iter().next().unwrap().thread).remove(0);
@@ -1897,12 +2039,85 @@ mod tests {
         assert_eq!(Shading::of(far - 1, Some(Far), false), Dark);
         // From far to near at once, as when the player goes through a portal
         assert_eq!(Shading::of(0, Some(Far), false), Near);
-        assert_eq!(Shading::of(far + 10, Some(Far), true), Far);
+        assert_eq!(Shading::of(far + 5, Some(Far), true), Far);
         // Flat past it, as the settings say before it
         let volume = LightVolume::open_sky();
         assert!(!Far.lighting(&volume, true).smooth);
         assert!(Dark.lighting(&volume, true).smooth);
         assert!(!Near.lighting(&volume, false).smooth);
+    }
+
+    #[test]
+    fn the_far_groups_are_drawn_coarser_by_rings_with_the_same_margin() {
+        use Shading::*;
+        let (half, quarter) = (HALF_DETAIL_FROM, QUARTER_DETAIL_FROM);
+        assert_eq!(Shading::of(half - 1, None, false), Far);
+        assert_eq!(Shading::of(half, None, false), Half);
+        assert_eq!(Shading::of(half + 1, Some(Far), false), Far);
+        assert_eq!(Shading::of(half + SHADING_HYSTERESIS, Some(Far), false), Half);
+        assert_eq!(Shading::of(half - 1, Some(Half), false), Far);
+        assert_eq!(Shading::of(quarter - 1, Some(Half), false), Half);
+        assert_eq!(Shading::of(quarter, None, false), Quarter);
+        assert_eq!(Shading::of(quarter + 1, Some(Half), false), Half);
+        assert_eq!(Shading::of(quarter + SHADING_HYSTERESIS, Some(Half), false), Quarter);
+        assert_eq!(Shading::of(0, Some(Quarter), false), Near);
+        assert_eq!(
+            [Near, Dark, Far, Half, Quarter].map(Shading::coarseness),
+            [1, 1, 1, 2, 4]
+        );
+        let volume = LightVolume::open_sky();
+        assert!(!Half.lighting(&volume, true).smooth && !Quarter.lighting(&volume, true).smooth);
+    }
+
+    #[test]
+    fn a_coarse_group_has_a_skirt_against_each_finer_neighbour_and_is_meshed_again_with_it() {
+        let mut world = World::new();
+        let mut map = ClientWorldMap::default();
+        let half = IVec3::new(20, 0, 0);
+        let shown = |shading, entity| ChunkRender {
+            entities: any_entity(entity),
+            shading: Some(shading),
+            ..ChunkRender::new()
+        };
+        map.render
+            .insert(half, shown(Shading::Half, world.spawn_empty().id()));
+        map.render.insert(
+            half - IVec3::X,
+            shown(Shading::Far, world.spawn_empty().id()),
+        );
+        map.render.insert(
+            half + IVec3::X,
+            shown(Shading::Quarter, world.spawn_empty().id()),
+        );
+        map.render.insert(
+            half + IVec3::Z,
+            shown(Shading::Half, world.spawn_empty().id()),
+        );
+        // A player at the origin: the group is 40 chunks away. Against the far group at -x
+        // only; the groups not held, above, below and at -z, are as far as it
+        let centres = [IVec3::ZERO];
+        assert_eq!(skirts(&map, half, Shading::Half, &centres, false), 1 << 1);
+        // The quarter group has one against it, and against the groups not held around it,
+        // 42 chunks away: half
+        assert_eq!(
+            skirts(&map, half + IVec3::X, Shading::Quarter, &centres, false),
+            0b11_1111
+        );
+        // A group of whole blocks has none
+        assert_eq!(skirts(&map, half - IVec3::X, Shading::Far, &centres, false), 0);
+        // A group not held is shaded by its distance: at +x, 29 chunks away, far; at -x, 33
+        // chunks away, half
+        let alone = IVec3::new(-16, 0, 0);
+        let sides = skirts(&map, alone, Shading::Half, &centres, false);
+        assert_eq!(sides & 0b11, 1);
+
+        // The player comes nearer: the half group turns far, and its coarser neighbours are
+        // meshed again with a skirt against it, not those as fine as it
+        let near = [IVec3::new(12, 0, 0)];
+        let (groups, _) = reshaded_groups(&mut map, &near, false);
+        assert!(groups.contains(&half) && groups.contains(&(half + IVec3::X)));
+        assert_eq!(map.render[&half].shading, Some(Shading::Far));
+        assert!(!groups.contains(&(half - IVec3::X)));
     }
 
     #[test]
@@ -2408,7 +2623,7 @@ mod tests {
         )])));
         let groups = taken
             .iter()
-            .map(|group| (*group, Vec::new(), Shading::Near))
+            .map(|group| (*group, Vec::new(), Shading::Near, 0))
             .collect();
         let tasks =
             spawn_meshing_tasks(&world, world.portals(), &looks, groups, (None, true, false));

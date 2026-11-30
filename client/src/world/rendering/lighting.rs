@@ -262,6 +262,50 @@ impl LightVolume {
         }
     }
 
+    /// The light of the coarse cells of the box from `min`, `size` wide, a cell `k` blocks wide
+    /// (`lod`): that of the brightest of its blocks in `fine` that let light through. A cell lets
+    /// light through as the block `block` gives for it.
+    pub fn coarse(
+        fine: &LightVolume,
+        (min, size): (IVec3, IVec3),
+        k: i32,
+        block: impl Fn(IVec3) -> Option<BlockData>,
+    ) -> Self {
+        let cells = (size.x * size.y * size.z) as usize;
+        let mut volume = Self {
+            min,
+            size,
+            opacity: vec![0; cells],
+            sky: vec![0; cells],
+            block: vec![0; cells],
+        };
+        for x in 0..size.x {
+            for z in 0..size.z {
+                for y in 0..size.y {
+                    let local = IVec3::new(x, y, z);
+                    let index = volume.index(local);
+                    let cell = min + local;
+                    volume.opacity[index] = opacity(block(cell).as_ref());
+                    let (mut sky, mut lit) = (0, 0);
+                    for dx in 0..k {
+                        for dy in 0..k {
+                            for dz in 0..k {
+                                let (light, opaque) = fine.cell(cell * k + IVec3::new(dx, dy, dz));
+                                if !opaque {
+                                    sky = sky.max(light.sky);
+                                    lit = lit.max(light.block);
+                                }
+                            }
+                        }
+                    }
+                    volume.sky[index] = sky;
+                    volume.block[index] = lit;
+                }
+            }
+        }
+        volume
+    }
+
     fn index(&self, local: IVec3) -> usize {
         ((local.x * self.size.z + local.z) * self.size.y + local.y) as usize
     }

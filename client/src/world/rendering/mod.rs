@@ -5,6 +5,7 @@ mod census;
 pub mod climate;
 pub mod graphics;
 pub mod lighting;
+mod lod;
 pub mod materials;
 pub mod meshing;
 pub mod overcast;

@@ -19,6 +19,7 @@ use shared::{
 use crate::world::GROUP_WIDTH;
 
 use super::lighting::{Light, LightVolume, MAX_LIGHT};
+use super::lod::CoarseGroup;
 use super::voxel::{BiomeTint, Face, FaceColor, FaceDirection, Sway, VoxelShape};
 
 /// The buffers of a chunk mesh while its faces are added one by one. The normals, the tiles
@@ -1063,6 +1064,7 @@ pub(crate) fn chunk_faces_at(
         lighting,
         Merge::On,
         &mut (),
+        WHOLE_CHUNK,
     );
     Some(ChunkFaces(solid, liquid))
 }
@@ -1081,7 +1083,14 @@ pub(super) fn observed_chunk_faces<O: FaceObserver>(
 ) -> Option<[usize; 4]> {
     let chunk = world_map.chunk(chunk_pos)?;
     let (solid, liquid) = chunk_faces(
-        world_map, chunk, &chunk_pos, looks, lighting, merge, observer,
+        world_map,
+        chunk,
+        &chunk_pos,
+        looks,
+        lighting,
+        merge,
+        observer,
+        WHOLE_CHUNK,
     );
     Some([
         solid.indices.len() / 3,
@@ -1220,6 +1229,40 @@ pub(crate) fn group_mesh(
     }
 }
 
+/// The meshes of a group drawn from its coarse cells `coarse` (`lod::coarse_group`), each
+/// `k` blocks wide: its faces as `group_mesh` makes them, the coarse cells lit flat, then placed
+/// `k` times larger. The texture of a face repeats on each coarse cell.
+pub(crate) fn coarse_group_mesh(coarse: &CoarseGroup, k: i32, looks: &BlockLooks) -> GroupMeshes {
+    let lighting = Lighting {
+        volume: &coarse.light,
+        smooth: false,
+        merge_dark: false,
+    };
+    let Some(chunk) = coarse.map.chunk(coarse.chunk) else {
+        return GroupMeshes::default();
+    };
+    let (mut solid, mut liquid) = chunk_faces(
+        &coarse.map,
+        chunk,
+        &coarse.chunk,
+        looks,
+        lighting,
+        Merge::On,
+        &mut (),
+        coarse.region,
+    );
+    let offset = coarse.offset.as_vec3();
+    for vertex in solid.vertices.iter_mut().chain(liquid.vertices.iter_mut()) {
+        *vertex = (Vec3::from(*vertex) * k as f32 + offset).into();
+    }
+    GroupMeshes {
+        solid: solid
+            .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN)
+            .map(MeshCreator::build_packed),
+        liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
+    }
+}
+
 /// How many blocks wide a group is.
 const GROUP_SIZE: f32 = (GROUP_WIDTH * CHUNK_SIZE) as f32;
 
@@ -1250,7 +1293,16 @@ fn mesh_chunk(
 ) -> ChunkMeshResponse {
     let start = std::time::Instant::now();
     let merge = if merge { Merge::On } else { Merge::Off };
-    let (solid, liquid) = chunk_faces(world_map, chunk, chunk_pos, looks, lighting, merge, &mut ());
+    let (solid, liquid) = chunk_faces(
+        world_map,
+        chunk,
+        chunk_pos,
+        looks,
+        lighting,
+        merge,
+        &mut (),
+        WHOLE_CHUNK,
+    );
     let response = ChunkMeshResponse {
         solid_packed: solid.clone().build_packed(),
         solid_mesh: solid.build(),
@@ -1260,8 +1312,14 @@ fn mesh_chunk(
     response
 }
 
-/// The solid and the liquid faces of `chunk` that `mesh_chunk` draws, lit by `lighting`, merged
-/// as `merge` says, each shown to `observer` (`()` in the game).
+/// Every block of a chunk, as a region of it (`chunk_faces`): from the first local position to
+/// past the last.
+const WHOLE_CHUNK: (IVec3, IVec3) = (IVec3::ZERO, IVec3::splat(CHUNK_SIZE));
+
+/// The solid and the liquid faces of the blocks of `chunk` in `region` (local, from the first to
+/// past the last) that `mesh_chunk` draws, lit by `lighting`, merged as `merge` says, each shown
+/// to `observer` (`()` in the game).
+#[allow(clippy::too_many_arguments)]
 fn chunk_faces<O: FaceObserver>(
     world_map: &ChunkMap,
     chunk: &Chunk,
@@ -1270,6 +1328,7 @@ fn chunk_faces<O: FaceObserver>(
     lighting: Lighting,
     merge: Merge,
     observer: &mut O,
+    (first, end): (IVec3, IVec3),
 ) -> (MeshCreator, MeshCreator) {
     // The game's own merge, with the dark faces merged as the lighting says
     let merge = match merge {
@@ -1285,6 +1344,9 @@ fn chunk_faces<O: FaceObserver>(
     let mut lights = Vec::new();
 
     for local_block_pos in chunk_positions() {
+        if local_block_pos.cmplt(first).any() || local_block_pos.cmpge(end).any() {
+            continue;
+        }
         let index = Neighbourhood::index(local_block_pos);
         let Some(kind) = blocks.cells[index] else {
             continue;

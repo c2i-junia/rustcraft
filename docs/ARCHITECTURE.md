@@ -1429,7 +1429,16 @@ the achievements. A player saved before they were has them all done.
    column, since no light goes 16 blocks), with a task per chunk whose faces are put together
    when one group alone is meshed. A block that lets the sky through otherwise remeshes the
    groups under it down to the first chunk of solid rock (`lit_from_above`), as does a chunk
-   that arrives or leaves above them. A chunk of air, or buried in stone, is not meshed. While
+   that arrives or leaves above them. A chunk of air, or buried in stone, is not meshed. A group
+   is meshed by how far it is from the player and the twins (`Shading`, in chunks along x or z,
+   2 chunks of margin outward, at most 8 groups meshed again a frame): its dark faces merge
+   across their ambient occlusion from 8 chunks, its faces are lit flat from 24, and from 32
+   and 48 it is meshed from its blocks downsampled 2 and 4 times along each axis (`lod.rs`: a
+   coarse cell is filled when half its blocks fill theirs, with the commonest block of its top
+   layer), by the same mesher, drawn 2 or 4 times larger: about 5 and 20 times fewer
+   triangles, the shape of a cliff or a shaft kept. A coarser group draws its faces against a
+   finer neighbour as against air (a skirt, `skirts`), so that no gap opens where its ground is
+   lower, and is meshed again when a neighbour turns finer. While
    chunks arrive, a group waits until its chunks and those of the columns along its sides are
    in, from the layer under it up (`WaitingChunks`; around the player and around each twin,
    `ChunkReach::areas`), which would each mesh it again, so that a group is meshed once; a

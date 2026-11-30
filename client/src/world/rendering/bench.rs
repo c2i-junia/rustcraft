@@ -46,7 +46,7 @@ use shared::world::{BlockData, BlockDirection, BlockId, Chunk, ChunkMap, ItemId,
 use shared::{GameFolderPaths, CHUNK_SIZE};
 
 use super::meshing::{generate_chunk_mesh, generate_lit_chunk_mesh, BlockLooks, ChunkMeshResponse};
-use super::render::{show_mesh, spawn_meshing_tasks, Shading};
+use super::render::{show_mesh, spawn_meshing_tasks, GroupToMesh, Shading};
 use super::shaders::shaders_plugin;
 use crate::camera::SKY_COLOR;
 use crate::constants::TEXTURE_PATH_BASE;
@@ -272,13 +272,13 @@ fn summary(mut samples: Vec<f64>) -> Value {
 }
 
 /// `positions` gathered by their group, as the game meshes them.
-fn by_group(positions: &[IVec3]) -> Vec<(IVec3, Vec<IVec3>, Shading)> {
-    let mut groups: Vec<(IVec3, Vec<IVec3>, Shading)> = Vec::new();
+fn by_group(positions: &[IVec3]) -> Vec<GroupToMesh> {
+    let mut groups: Vec<GroupToMesh> = Vec::new();
     for pos in positions {
         let group = group_of(*pos);
-        match groups.iter_mut().find(|(g, _, _)| *g == group) {
-            Some((_, chunks, _)) => chunks.push(*pos),
-            None => groups.push((group, vec![*pos], Shading::Near)),
+        match groups.iter_mut().find(|(g, _, _, _)| *g == group) {
+            Some((_, chunks, _, _)) => chunks.push(*pos),
+            None => groups.push((group, vec![*pos], Shading::Near, 0)),
         }
     }
     groups
@@ -375,7 +375,7 @@ fn bench_meshing() {
                 &looks,
                 by_group(&positions)
                     .into_iter()
-                    .filter(|(g, _, _)| *g == group)
+                    .filter(|(g, _, _, _)| *g == group)
                     .collect(),
                 (None, true, true),
             );
