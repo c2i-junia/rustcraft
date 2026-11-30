@@ -94,9 +94,7 @@ fn pack_normal(normal: [i8; 4]) -> u32 {
     } else {
         Vec2::new((1. - n.y.abs()) * sign(n.x), (1. - n.x.abs()) * sign(n.y))
     };
-    let [x, y] = folded
-        .to_array()
-        .map(|c| ((c * 63.).round() + 63.) as u32);
+    let [x, y] = folded.to_array().map(|c| ((c * 63.).round() + 63.) as u32);
     x | y << 7
 }
 
@@ -1949,12 +1947,7 @@ mod tests {
         for (sky, block, occlusion) in
             (0..=255).flat_map(|sky| (0..=255).map(move |b| (sky, b, sky % 4)))
         {
-            let light = [
-                sky,
-                block,
-                occlusion * 85,
-                u8::MAX,
-            ];
+            let light = [sky, block, occlusion * 85, u8::MAX];
             let words = pack_vertex([0.; 3], [0, 127, 0, 0], [0.5; 2], [511, u16::MAX], light);
             let (_, normal, _, tile, unpacked) = unpack_vertex(words);
             assert_eq!((unpacked, tile, normal), (light, [511, u16::MAX], Vec3::Y));
