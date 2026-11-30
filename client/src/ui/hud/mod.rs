@@ -74,6 +74,7 @@ pub fn hud_plugin(app: &mut App) {
         .insert_resource(DebugOptions::default())
         .init_resource::<DebugMode>()
         .init_resource::<FrameTimes>()
+        .init_resource::<FrameRate>()
         .init_resource::<CellGestures>()
         .init_resource::<GridGhost>()
         .init_resource::<OpenTrade>()
@@ -224,6 +225,7 @@ pub fn hud_plugin(app: &mut App) {
                 fps_text_update_system.run_if(fps_text_shown),
                 show_fps_counter,
                 (record_frame_time, draw_fps_graph).chain(),
+                average_frame_rate.before(fps_text_update_system),
                 // The texts of the overlay are written only while it is shown
                 (
                     write_performance.after(record_frame_time),

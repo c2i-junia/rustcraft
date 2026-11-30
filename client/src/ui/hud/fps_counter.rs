@@ -316,9 +316,10 @@ pub fn cycle_fps_counter_system(
     write_interface_settings(&settings, &paths);
 }
 
-/// Starts the frame times of a world from nothing.
+/// Starts the frame times and the frame rate of a world from nothing.
 pub fn reset_frame_times(mut commands: Commands) {
     commands.insert_resource(FrameTimes::default());
+    commands.insert_resource(super::debug::FrameRate::default());
 }
 
 /// Records the time of the last frame, in real time, which goes on in the pause menu.

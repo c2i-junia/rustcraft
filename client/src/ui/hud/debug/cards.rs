@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy_renet::RenetClient;
 use shared::players::{Player, ViewMode};
@@ -10,7 +9,7 @@ use shared::world::{block_to_chunk_coord, raycast, BlockData, FaceDirection, Ite
 use shared::CHUNK_SIZE;
 use shared::{DAY_DURATION_IN_TICKS, PROTOCOL_ID};
 
-use super::fps::fps_color;
+use super::fps::{fps_color, FrameRate};
 use super::setup::{
     graph_bar_height, BiomeSwatch, CompassNeedle, DayMarker, Field, GraphBar, RainFill, TargetIcon,
     GRAPH_BARS,
@@ -106,29 +105,36 @@ pub fn compass_point(yaw: f32) -> &'static str {
 }
 
 /// The frame time, the 1 % low and the graph of the last frames.
+/// The numbers change with the frame rate, once a second; the graph each time a bar ends.
 pub fn write_performance(
-    diagnostics: Res<DiagnosticsStore>,
     time: Res<Time<Real>>,
     frames: Res<FrameTimes>,
+    rate: Res<FrameRate>,
     mut drawn: Local<Option<u64>>,
+    mut written: Local<Option<u64>>,
     mut texts: Query<(&Field, &mut Text)>,
     mut bars: Query<(&GraphBar, &mut Node, &mut BackgroundColor)>,
 ) {
-    let ms = diagnostics
-        .get(&FrameTimeDiagnosticsPlugin::FRAME_TIME)
-        .and_then(|ms| ms.smoothed());
     let current = bucket_of(time.elapsed());
     let redraw = *drawn != Some(current);
-    let graph = redraw.then(|| frame_graph(&frames.0, current));
-    let low = graph
-        .as_ref()
-        .and_then(|graph| graph.stats.as_ref())
-        .map(|stats| format!("{:.0}", stats.one_percent_low_fps));
-    write(&mut texts, |field| match field {
-        Field::FrameMs => Some(ms.map_or("N/A".into(), |ms| format!("{ms:.1} ms"))),
-        Field::OnePercentLow if redraw => Some(low.clone().unwrap_or("N/A".into())),
-        _ => None,
-    });
+    let rewrite = *written != Some(rate.generation);
+    let graph = (redraw || rewrite).then(|| frame_graph(&frames.0, current));
+    if rewrite {
+        *written = Some(rate.generation);
+        let ms = rate.shown.map(|average| average.ms);
+        let low = graph
+            .as_ref()
+            .and_then(|graph| graph.stats.as_ref())
+            .map(|stats| format!("{:.0}", stats.one_percent_low_fps));
+        write(&mut texts, |field| match field {
+            Field::FrameMs => Some(ms.map_or("N/A".into(), |ms| format!("{ms:.1} ms"))),
+            Field::OnePercentLow => Some(low.clone().unwrap_or("N/A".into())),
+            _ => None,
+        });
+    }
+    if !redraw {
+        return;
+    }
     let Some(graph) = graph else {
         return;
     };

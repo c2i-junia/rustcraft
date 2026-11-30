@@ -1,5 +1,3 @@
-use bevy::diagnostic::DiagnosticsStore;
-use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
 
 use crate::ui::theme;
@@ -7,6 +5,48 @@ use crate::ui::theme;
 /// Marker to find the text entity so we can update it
 #[derive(Component)]
 pub struct FpsText;
+
+/// The frame rate the counters show: the average of the last whole second, so that it changes
+/// at most once a second and can be read.
+#[derive(Resource, Default, Debug)]
+pub struct FrameRate {
+    /// The average of the last second, once one has gone by.
+    pub shown: Option<AverageFrame>,
+    /// How many averages were shown: what is written from them is written again when it moves.
+    pub generation: u64,
+    /// The seconds and the frames of the second running.
+    seconds: f64,
+    frames: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AverageFrame {
+    pub fps: f64,
+    pub ms: f64,
+}
+
+impl FrameRate {
+    /// Counts a frame of `seconds`, and shows the average once a second has gone by.
+    pub fn add(&mut self, seconds: f64) {
+        self.seconds += seconds;
+        self.frames += 1;
+        if self.seconds < 1.0 {
+            return;
+        }
+        self.shown = Some(AverageFrame {
+            fps: self.frames as f64 / self.seconds,
+            ms: self.seconds * 1000.0 / self.frames as f64,
+        });
+        self.generation += 1;
+        self.seconds = 0.0;
+        self.frames = 0;
+    }
+}
+
+/// Counts the frame just made, in real time, which goes on in the pause menu.
+pub fn average_frame_rate(time: Res<Time<Real>>, mut rate: ResMut<FrameRate>) {
+    rate.add(time.delta_secs_f64());
+}
 
 /// The colour of the frame rate `fps`: `theme::danger()` at 30 and below, `theme::ok()` at 120 and
 /// above, and a blend of the two between.
@@ -29,34 +69,27 @@ pub fn fps_text_shown(
     })
 }
 
+/// Writes the average frame rate of the last second, in its colour, into each FPS span.
 pub fn fps_text_update_system(
-    diagnostics: Res<DiagnosticsStore>,
+    rate: Res<FrameRate>,
     mut query: Query<(&mut TextSpan, &mut TextColor), With<FpsText>>,
 ) {
+    // Room for 4 digits, right-aligned, so that the number keeps its place
+    let (text, colour) = match rate.shown {
+        Some(average) => (format!("{:>4.0}", average.fps), fps_color(average.fps)),
+        None => (" N/A".to_string(), theme::text()),
+    };
     for (mut span, mut color) in query.iter_mut() {
-        // Try to get a "smoothed" FPS value from Bevy
-        if let Some(value) = diagnostics
-            .get(&FrameTimeDiagnosticsPlugin::FPS)
-            .and_then(|fps| fps.smoothed())
-        {
-            // Format the number as to leave space for 4 digits, just in case,
-            // right-aligned and rounded. This helps readability when the
-            // number changes rapidly.
-            **span = format!("{value:>4.0}");
-
-            color.0 = fps_color(value);
-        } else {
-            // Display "N/A" if we can't get a FPS measurement
-            **span = " N/A".into();
-
-            color.0 = theme::text();
+        if span.0 != text {
+            span.0 = text.clone();
         }
+        color.set_if_neq(TextColor(colour));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fps_color, fps_text_shown, FpsText};
+    use super::{fps_color, fps_text_shown, FpsText, FrameRate};
     use crate::ui::theme;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
@@ -82,6 +115,34 @@ mod tests {
         assert!(world.run_system_once(fps_text_shown).unwrap());
         world.entity_mut(text).insert(InheritedVisibility::HIDDEN);
         assert!(!world.run_system_once(fps_text_shown).unwrap());
+    }
+
+    #[test]
+    fn the_frame_rate_is_the_average_of_each_whole_second() {
+        let mut rate = FrameRate::default();
+        // Nothing to show before a second has gone by
+        for _ in 0..59 {
+            rate.add(1.0 / 60.0);
+        }
+        assert_eq!(rate.shown, None);
+        rate.add(0.02);
+        let seconds = 59.0 / 60.0 + 0.02;
+        let first = rate.shown.unwrap();
+        assert!((first.fps - 60.0 / seconds).abs() < 1e-9);
+        assert!((first.ms - seconds * 1000.0 / 60.0).abs() < 1e-9);
+        assert_eq!(rate.generation, 1);
+        // Held through the next second, whatever its frames
+        for _ in 0..49 {
+            rate.add(0.02);
+        }
+        assert_eq!(rate.shown, Some(first));
+        // Then the average of that second
+        rate.add(0.05);
+        assert_eq!(rate.generation, 2);
+        let second = rate.shown.unwrap();
+        let seconds = 49.0 * 0.02 + 0.05;
+        assert!((second.fps - 50.0 / seconds).abs() < 1e-9);
+        assert!((second.ms - seconds * 1000.0 / 50.0).abs() < 1e-9);
     }
 
     #[test]
