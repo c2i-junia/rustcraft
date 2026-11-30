@@ -218,10 +218,24 @@ impl MeshCreator {
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
         mesh.insert_attribute(TILE, VertexAttributeValues::Unorm16x2(self.tiles));
         mesh.insert_attribute(LIGHT, VertexAttributeValues::Unorm8x4(self.lights));
+        if *PERF_PAD {
+            let pad = vec![[0f32; 4]; mesh.count_vertices()];
+            mesh.insert_attribute(PERF_PAD_ATTRIBUTE, pad);
+        }
         mesh.insert_indices(Indices::U32(self.indices));
         Some(mesh)
     }
 }
+
+/// `RUSTCRAFT_PERF_PAD` (any value) gives each terrain vertex 16 unused bytes, 48 instead of 32:
+/// a probe of the performance study, to tell whether the geometry passes are bound by the
+/// memory traffic of the vertices (they slow down with the stride) or by their setup (they do
+/// not). Read once; off, it costs nothing.
+static PERF_PAD: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("RUSTCRAFT_PERF_PAD").is_some());
+
+const PERF_PAD_ATTRIBUTE: MeshVertexAttribute =
+    MeshVertexAttribute::new("PerfPad", 0x5EED_0001, VertexFormat::Float32x4);
 
 /// The mesh of `block` shown as an item lying on the ground: the faces of a whole block, one
 /// block wide and centred on the origin, drawn with the chunk material. `None` for a block that
