@@ -32,6 +32,9 @@ pub struct Bobber {
     pub in_water: bool,
     /// Whether it is night where it floats, which brings the glowfin.
     pub night: bool,
+    /// The levels of lure and of luck of the rod that cast it (`Enchantment::Lure`, `Luck`).
+    pub lure: u32,
+    pub luck: u32,
 }
 
 /// What a catch is made of: mostly fish, now and then rubbish, rarely a treasure.
@@ -112,7 +115,16 @@ impl CatchKind {
 
 /// What a catch is made of, drawn from `rng`, each kind as often as its `percent`.
 pub fn catch_kind(rng: &mut impl Rng) -> CatchKind {
+    lucky_catch_kind(0, rng)
+}
+
+/// What a catch of a rod of `luck` is made of: each level turns `LUCK_PER_LEVEL` percent of the
+/// fish into treasures.
+pub fn lucky_catch_kind(luck: u32, rng: &mut impl Rng) -> CatchKind {
     let mut roll = rng.gen_range(0..100);
+    if roll < luck * crate::world::LUCK_PER_LEVEL {
+        return CatchKind::Treasure;
+    }
     for kind in CatchKind::ALL {
         if roll < kind.percent() {
             return kind;
@@ -141,9 +153,21 @@ pub fn fish(night: bool, rng: &mut impl Rng) -> ItemId {
     draw(&FISH, night, rng).item
 }
 
-/// What the line brings back when drawn in during a bite, and how many.
-pub fn catch(night: bool, rng: &mut impl Rng) -> (ItemId, u32) {
-    let line = draw(catch_kind(rng).pool(), night, rng);
+/// The shortest and the longest wait for a bite of a rod of `lure`: each level takes
+/// `LURE_SECONDS_PER_LEVEL` off both, the shortest never below a second.
+pub fn bite_wait(lure: u32) -> std::ops::Range<u32> {
+    let off = lure * crate::world::LURE_SECONDS_PER_LEVEL * TICKS_PER_SECOND as u32;
+    let start = BITE_WAIT_TICKS
+        .start
+        .saturating_sub(off)
+        .max(TICKS_PER_SECOND as u32);
+    let end = BITE_WAIT_TICKS.end.saturating_sub(off).max(start + 1);
+    start..end
+}
+
+/// What the line of a rod of `luck` brings back when drawn in during a bite, and how many.
+pub fn catch(night: bool, luck: u32, rng: &mut impl Rng) -> (ItemId, u32) {
+    let line = draw(lucky_catch_kind(luck, rng).pool(), night, rng);
     (line.item, line.count)
 }
 
@@ -151,6 +175,23 @@ pub fn catch(night: bool, rng: &mut impl Rng) -> (ItemId, u32) {
 mod tests {
     use super::*;
     use rand::{rngs::StdRng, SeedableRng};
+
+    #[test]
+    fn lure_shortens_the_wait_and_luck_brings_treasures() {
+        assert_eq!(bite_wait(0), BITE_WAIT_TICKS);
+        let lured = bite_wait(3);
+        assert_eq!(lured.start, TICKS_PER_SECOND as u32);
+        assert_eq!(
+            lured.end,
+            BITE_WAIT_TICKS.end - 12 * TICKS_PER_SECOND as u32
+        );
+        let mut rng = StdRng::seed_from_u64(9);
+        let treasures = (0..10_000)
+            .filter(|_| lucky_catch_kind(3, &mut rng) == CatchKind::Treasure)
+            .count();
+        // 12 % more than the 5 % without luck
+        assert!((1_500..1_900).contains(&treasures), "{treasures}");
+    }
 
     #[test]
     fn most_catches_are_fish_some_rubbish_and_a_few_treasures() {

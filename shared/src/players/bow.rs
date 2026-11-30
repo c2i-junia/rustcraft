@@ -49,6 +49,8 @@ pub struct BowShot {
     pub pierce: u8,
     /// The type of what flies: the modifiers of a splash potion (`alchemy::Brew`).
     pub ammo_type: ItemType,
+    /// The level of flame of the bow: the arrow burns (`Enchantment::Flame`).
+    pub flame: u32,
 }
 
 impl BowShot {
@@ -63,6 +65,7 @@ impl BowShot {
             ammo: ItemId::Arrow,
             pierce: 0,
             ammo_type: ItemType::Generic,
+            flame: bow.enchantment_level(crate::world::Enchantment::Flame),
         }
     }
 
@@ -75,6 +78,7 @@ impl BowShot {
             ammo: ItemId::Bolt,
             pierce: BOLT_PIERCE,
             ammo_type: ItemType::Generic,
+            flame: 0,
         }
     }
 
@@ -90,6 +94,7 @@ impl BowShot {
             ammo: ItemId::ThrowingAxe,
             pierce: 0,
             ammo_type: ItemType::Generic,
+            flame: 0,
         }
     }
 }
@@ -105,6 +110,7 @@ impl BowShot {
             ammo: potion.item_id,
             pierce: 0,
             ammo_type: potion.item_type,
+            flame: 0,
         }
     }
 }

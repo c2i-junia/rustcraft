@@ -144,6 +144,7 @@ fn eject(map: &mut ServerWorldMap, ejection: Ejection, rng: &mut impl Rng) {
             ammo: ejection.stack.item_id,
             pierce: 0,
             ammo_type: ejection.stack.item_type,
+            flame: 0,
         };
         let arrow: ServerMob = crate::mob::arrow::arrow(
             NO_SHOOTER,

@@ -18,7 +18,6 @@ use shared::world::trade::{offers, Goods};
 use shared::world::{
     fuel_ticks, recipes, repair_material, smelting_result, Biomes, BlockId, Enchantment,
     Ingredient, ItemCategory, ItemId, ItemType, LootCount, MobKind, ToolKind, COOK_TICKS,
-    MAX_ENCHANTMENT_LEVEL,
 };
 use shared::TICKS_PER_SECOND;
 
@@ -252,7 +251,8 @@ fn main() {
             json!({
                 "id": format!("{e:?}"),
                 "name": e.name(),
-                "levels": (1..=MAX_ENCHANTMENT_LEVEL).map(|l| e.effect(l)).collect::<Vec<_>>(),
+                "levels": (1..=e.max_level()).map(|l| e.effect(l)).collect::<Vec<_>>(),
+                "rare": e.is_rare(),
                 "items": ItemId::all().filter(|i| e.fits(*i)).map(|i| format!("{i:?}")).collect::<Vec<_>>(),
             })
         })

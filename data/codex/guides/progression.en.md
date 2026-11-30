@@ -83,7 +83,11 @@ Obsidian forms where water meets a lava source.
 
 {{recipe EngravingTable}}
 
-Enchantments cost experience levels: 3 for level I, 5 more for II, 8 more for III. See
+Enchantments cost experience levels: 3 for level I, 5 more for II, 8 more for III. A table
+alone reaches level I: [[Bookshelf|bookshelves]] two blocks away from it, on its level or the
+one above, with nothing solid between, raise it to level II from 5 and III from 12, and 20 make
+each level a level cheaper. The rare enchantments (life steal, reaping, flame, plunder) are
+taught by scrolls found only in the dungeons, a scroll per level. See
 [[page:enchanting|Enchanting]].
 
 ### 7. Alchemy

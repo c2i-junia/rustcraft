@@ -638,7 +638,13 @@ GrapplingRam,
 Ejector,
 // The rails: see `rails`
 Rail,
-PoweredRail,}
+PoweredRail,
+// The scrolls of the rare enchantments, found in the dungeons: see `Enchantment::scroll`
+LifeStealScroll,
+ReapingScroll,
+FlameScroll,
+PlunderScroll,
+}
 
 impl ItemId {
     /// The number of the item, where the table of the content holds its properties.

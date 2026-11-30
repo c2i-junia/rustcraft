@@ -17,7 +17,10 @@ pub mod status;
 /// engine. 71: the rails and the minecarts. 72: the villagers of the later professions, their
 /// levels in a trade, and `/orders`. 73: six new hostiles, the Frost Shard they throw, and
 /// `MobAction::Lurk`.
-pub const PROTOCOL_ID: u64 = 73;
+/// 74: ten more enchantments, four of them taught by scrolls,
+/// two levels more of them on a stack (`Enchantments`), and the refusals of a table short of
+/// bookshelves or of a scroll.
+pub const PROTOCOL_ID: u64 = 74;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

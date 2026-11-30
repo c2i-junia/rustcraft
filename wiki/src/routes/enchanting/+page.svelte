@@ -11,10 +11,25 @@
 		Durability: 'Anything that wears out',
 		Sharpness: 'Swords, axes and the spear',
 		Protection: 'Armour',
-		BowPower: 'The bow'
+		BowPower: 'The bow',
+		Lure: 'The fishing rod',
+		Luck: 'The fishing rod',
+		Respiration: 'Helmets',
+		Cushioning: 'Boots',
+		Knockback: 'Swords, the spear and the mace',
+		Thorns: 'Armour',
+		LifeSteal: 'Swords and the spear',
+		Plunder: 'Swords and the spear',
+		Flame: 'The bow',
+		Reaping: 'Hoes'
 	};
 	const NOTE: Record<string, string> = {
-		Protection: 'Per piece worn: four pieces at III absorb 12 % more.'
+		Protection: 'Per piece worn: four pieces at III absorb 12 % more.',
+		Thorns: 'Per piece worn; never kills the attacker.',
+		LifeSteal: 'Rare: needs its scroll, one per level.',
+		Plunder: 'Rare: needs its scroll, one per level.',
+		Flame: 'Rare: needs its scroll. Players hit burn for 2 s.',
+		Reaping: 'Rare: needs its scroll, one per level.'
 	};
 	// Levels to pay to reach each level, from the one below
 	const COST = [3, 5, 8];
@@ -34,6 +49,16 @@
 		Put a tool, a weapon, a piece of armour or a bow in the slot of an <ItemLink id="EngravingTable" />, then
 		raise one of the enchantments it takes, a level at a time, up to III. Its wear and its other
 		enchantments are kept.
+	</p>
+	<p>
+		A table alone reaches level I. Bookshelves raise it: those two blocks away from it, on its level or the
+		one above, with nothing solid between them and the table. 5 of them reach level II, 12 level III, and a
+		library of 20 makes each level a level cheaper.
+	</p>
+	<p>
+		The rare enchantments, Life Steal, Plunder, Flame and Reaping, are offered only to a player who carries
+		their scroll, and each level spends one. The scrolls are found in the chests of the crypts and the
+		sanctuaries, nowhere else.
 	</p>
 	{#if data.table}<div class="recipes"><Recipe recipe={data.table} /></div>{/if}
 	<table>

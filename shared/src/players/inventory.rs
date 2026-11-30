@@ -17,10 +17,9 @@ use crate::{
     },
     world::{
         copies_a_map, fuel_ticks, grid_slot, lacking_cells, match_recipe, plan_fill, recipes,
-        smelting_result, BlockId, ChunkMap, Container, CraftingGrid, Enchantment, FillPlan,
-        ForgeRefusal, Furnace, ItemId, ItemName, ItemStack, ItemType, RecipeView, CHEST_SLOTS,
-        signal::EJECTOR_SLOTS,
-        CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
+        signal::EJECTOR_SLOTS, smelting_result, BlockId, ChunkMap, Container, CraftingGrid,
+        Enchantment, FillPlan, ForgeRefusal, Furnace, ItemId, ItemName, ItemStack, ItemType,
+        RecipeView, CHEST_SLOTS, CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
     },
     HALF_BLOCK, HOTBAR_SLOTS, MAX_INVENTORY_ACTIONS_PER_INPUT, MAX_INVENTORY_SLOTS,
 };
@@ -213,6 +212,10 @@ pub enum InventoryRefusal {
     NoAnvil,
     /// The anvil has nothing to do with what its slots hold.
     CannotForge(ForgeRefusal),
+    /// A rare enchantment needs its scroll in the inventory.
+    NoScroll,
+    /// The engraving table needs this many bookshelves around it for the next level.
+    TooFewShelves(u32),
 }
 
 /// The slots of the cells of a grid of `size` by `size`, in its top left corner.
@@ -248,7 +251,9 @@ fn block_in_reach(world_map: &ChunkMap, position: Vec3, pos: IVec3, id: BlockId)
 
 /// Whether `pos` holds a chest or a barrel `in_reach`.
 fn container_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bool {
-    in_reach(pos, BlockId::Chest) || in_reach(pos, BlockId::Barrel) || in_reach(pos, BlockId::Ejector)
+    in_reach(pos, BlockId::Chest)
+        || in_reach(pos, BlockId::Barrel)
+        || in_reach(pos, BlockId::Ejector)
 }
 
 /// Whether `pos` holds a furnace, lit or out, or an alembic, `in_reach`: both open alike.
@@ -445,14 +450,20 @@ pub fn simulate_inventory_actions(
                 }
             }
             InventoryAction::Enchant(enchantment) => {
-                let table = player.inventory.open_engraver;
-                if !table.is_some_and(|pos| in_reach(pos, BlockId::EngravingTable)) {
-                    Err(InventoryRefusal::NoEngravingTable)
-                } else if matches!(caller_type, CallerType::Client) {
-                    // The next update of the player shows it
-                    player.enchanting_cost(enchantment).map(|_| None)
+                let table = player
+                    .inventory
+                    .open_engraver
+                    .filter(|&pos| in_reach(pos, BlockId::EngravingTable));
+                if let Some(table) = table {
+                    let shelves = super::enchanting::shelves_around(world_map, table);
+                    if matches!(caller_type, CallerType::Client) {
+                        // The next update of the player shows it
+                        player.enchanting_cost(enchantment, shelves).map(|_| None)
+                    } else {
+                        player.enchant(enchantment, shelves).map(|()| None)
+                    }
                 } else {
-                    player.enchant(enchantment).map(|()| None)
+                    Err(InventoryRefusal::NoEngravingTable)
                 }
             }
             _ => apply_inventory_action_dropping(

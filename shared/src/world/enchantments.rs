@@ -6,8 +6,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{ItemId, ItemName, ItemStack, ItemType, ToolKind};
+use crate::players::armour::ArmourPiece;
 
-/// The levels each enchantment has.
+/// The most levels an enchantment has (`Enchantment::max_level`).
 pub const MAX_ENCHANTMENT_LEVEL: u32 = 3;
 /// What efficiency adds to the speed of a tool at each level, in percent.
 const EFFICIENCY_PER_LEVEL: u32 = 50;
@@ -17,9 +18,29 @@ const DURABILITY_PER_LEVEL: u32 = 50;
 const DAMAGE_PER_LEVEL: u32 = 1;
 /// The percentage of a hit each level of protection of a piece worn absorbs.
 pub const PROTECTION_PER_LEVEL: u32 = 1;
+/// The seconds each level of lure takes off the wait for a bite.
+pub const LURE_SECONDS_PER_LEVEL: u32 = 4;
+/// The share of the catches each level of luck turns into treasures, in percent.
+pub const LUCK_PER_LEVEL: u32 = 4;
+/// What each level of respiration adds to the time the air lasts, in percent.
+const RESPIRATION_PER_LEVEL: u32 = 100;
+/// The share of the damage of a fall each level of cushioning takes off, in percent.
+pub const CUSHIONING_PER_LEVEL: u32 = 25;
+/// What each level of knockback adds to the push of a blow, in percent.
+pub const KNOCKBACK_PER_LEVEL: u32 = 60;
+/// The points of health each level of thorns of a piece worn takes from a mob that strikes.
+pub const THORNS_PER_LEVEL: u32 = 1;
+/// The share of the damage of a blow each level of life steal gives back to the striker, in
+/// percent.
+pub const LIFE_STEAL_PER_LEVEL: u32 = 15;
+/// The points of fire damage each level of flame adds to an arrow, and the seconds it sets a
+/// player burning.
+pub const FLAME_PER_LEVEL: u32 = 2;
+/// The chance each level of plunder gives a slain mob to drop its loot once more, in percent.
+pub const PLUNDER_PER_LEVEL: u32 = 33;
 
-/// Append only, at most 8: stacks and inputs store the position of the variant. Bump
-/// `PROTOCOL_ID` with any change.
+/// Append only, at most 16: stacks and inputs store the position of the variant, and
+/// `Enchantments` two bits of each. Bump `PROTOCOL_ID` with any change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Enchantment {
     Efficiency,
@@ -27,15 +48,46 @@ pub enum Enchantment {
     Sharpness,
     Protection,
     BowPower,
+    /// A fishing rod: the fish bite sooner.
+    Lure,
+    /// A fishing rod: more treasures, fewer fish.
+    Luck,
+    /// A helmet: the air lasts longer under water.
+    Respiration,
+    /// Boots: a fall hurts less.
+    Cushioning,
+    /// A sword, a spear or a mace: a blow throws the mob further.
+    Knockback,
+    /// Armour: a mob that strikes the player is hurt back.
+    Thorns,
+    /// Rare: a sword or a spear gives back health from its blows.
+    LifeSteal,
+    /// Rare: a hoe reaps the ripe crops around the one it breaks.
+    Reaping,
+    /// Rare: a bow shoots burning arrows.
+    Flame,
+    /// Rare: a sword or a spear makes the mobs it slays drop more.
+    Plunder,
 }
 
 impl Enchantment {
-    pub const ALL: [Enchantment; 5] = [
+    /// Every enchantment, in the order they are listed.
+    pub const ALL: [Enchantment; 15] = [
         Self::Efficiency,
         Self::Sharpness,
+        Self::Knockback,
         Self::BowPower,
+        Self::Lure,
+        Self::Luck,
         Self::Protection,
+        Self::Respiration,
+        Self::Cushioning,
+        Self::Thorns,
         Self::Durability,
+        Self::LifeSteal,
+        Self::Plunder,
+        Self::Flame,
+        Self::Reaping,
     ];
 
     pub fn name(self) -> &'static str {
@@ -45,6 +97,16 @@ impl Enchantment {
             Self::Sharpness => "Sharpness",
             Self::Protection => "Protection",
             Self::BowPower => "Bow Power",
+            Self::Lure => "Lure",
+            Self::Luck => "Angler's Luck",
+            Self::Respiration => "Respiration",
+            Self::Cushioning => "Cushioning",
+            Self::Knockback => "Knockback",
+            Self::Thorns => "Thorns",
+            Self::LifeSteal => "Life Steal",
+            Self::Reaping => "Reaping",
+            Self::Flame => "Flame",
+            Self::Plunder => "Plunder",
         }
     }
 
@@ -53,6 +115,39 @@ impl Enchantment {
         let numeral = ["", " I", " II", " III"];
         let numeral = numeral.get(level as usize).copied().unwrap_or_default();
         format!("{}{numeral}", self.name())
+    }
+
+    /// The most levels it has.
+    pub fn max_level(self) -> u32 {
+        match self {
+            Self::Flame => 1,
+            Self::LifeSteal | Self::Reaping => 2,
+            _ => MAX_ENCHANTMENT_LEVEL,
+        }
+    }
+
+    /// The scroll that teaches it, for a rare one: the engraving table offers it only to a
+    /// player who carries one, and each level spends one. The scrolls are found in the
+    /// containers of the dungeons only (`structure_loot`).
+    pub fn scroll(self) -> Option<ItemId> {
+        Some(match self {
+            Self::LifeSteal => ItemId::LifeStealScroll,
+            Self::Reaping => ItemId::ReapingScroll,
+            Self::Flame => ItemId::FlameScroll,
+            Self::Plunder => ItemId::PlunderScroll,
+            _ => return None,
+        })
+    }
+
+    pub fn is_rare(self) -> bool {
+        self.scroll().is_some()
+    }
+
+    /// The rare enchantment `item` teaches, if it is a scroll.
+    pub fn of_scroll(item: ItemId) -> Option<Enchantment> {
+        Self::ALL
+            .into_iter()
+            .find(|enchantment| enchantment.scroll() == Some(item))
     }
 
     /// The number its effect is measured by at `level`: percent of speed, of durability or
@@ -64,6 +159,16 @@ impl Enchantment {
                 Self::Durability => DURABILITY_PER_LEVEL,
                 Self::Sharpness | Self::BowPower => DAMAGE_PER_LEVEL,
                 Self::Protection => PROTECTION_PER_LEVEL,
+                Self::Lure => LURE_SECONDS_PER_LEVEL,
+                Self::Luck => LUCK_PER_LEVEL,
+                Self::Respiration => RESPIRATION_PER_LEVEL,
+                Self::Cushioning => CUSHIONING_PER_LEVEL,
+                Self::Knockback => KNOCKBACK_PER_LEVEL,
+                Self::Thorns => THORNS_PER_LEVEL,
+                Self::LifeSteal => LIFE_STEAL_PER_LEVEL,
+                Self::Reaping => 1,
+                Self::Flame => FLAME_PER_LEVEL,
+                Self::Plunder => PLUNDER_PER_LEVEL,
             }
     }
 
@@ -76,12 +181,24 @@ impl Enchantment {
             Self::Sharpness => format!("+{n} damage"),
             Self::Protection => format!("+{n} % absorbed"),
             Self::BowPower => format!("+{n} arrow damage"),
+            Self::Lure => format!("bites {n} s sooner"),
+            Self::Luck => format!("+{n} % treasures"),
+            Self::Respiration => format!("+{n} % air"),
+            Self::Cushioning => format!("-{n} % fall damage"),
+            Self::Knockback => format!("+{n} % knockback"),
+            Self::Thorns => format!("{n} damage to attackers"),
+            Self::LifeSteal => format!("{n} % of a blow healed"),
+            Self::Reaping => format!("reaps {n} blocks around"),
+            Self::Flame => format!("+{n} fire damage"),
+            Self::Plunder => format!("{n} % more loot"),
         }
     }
 
     /// Whether `item` may carry it.
     pub fn fits(self, item: ItemId) -> bool {
         let tool = item.tool().map(|tool| tool.kind);
+        let blade = item == ItemId::Spear || tool == Some(ToolKind::Sword);
+        let piece = item.armour().map(|armour| armour.piece);
         match self {
             Self::Efficiency => matches!(
                 tool,
@@ -91,8 +208,14 @@ impl Enchantment {
             Self::Sharpness => {
                 item == ItemId::Spear || matches!(tool, Some(ToolKind::Sword | ToolKind::Axe))
             }
-            Self::Protection => item.armour().is_some(),
-            Self::BowPower => item == ItemId::Bow,
+            Self::Protection | Self::Thorns => piece.is_some(),
+            Self::BowPower | Self::Flame => item == ItemId::Bow,
+            Self::Lure | Self::Luck => item == ItemId::FishingRod,
+            Self::Respiration => piece == Some(ArmourPiece::Helmet),
+            Self::Cushioning => piece == Some(ArmourPiece::Boots),
+            Self::Knockback => blade || item == ItemId::Mace,
+            Self::LifeSteal | Self::Plunder => blade,
+            Self::Reaping => tool == Some(ToolKind::Hoe),
         }
     }
 }
@@ -107,19 +230,20 @@ pub fn enchantment_cost(level: u32) -> u32 {
     }
 }
 
-/// The level of each enchantment of an item, 2 bits each.
+/// The level of each enchantment of an item, 2 bits each. Bincode writes it as a varint, so the
+/// stacks saved when it was a `u16` read the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct Enchantments(u16);
+pub struct Enchantments(u32);
 
 impl Enchantments {
     pub fn level(self, enchantment: Enchantment) -> u32 {
-        u32::from(self.0 >> (2 * enchantment as u16)) & MAX_ENCHANTMENT_LEVEL
+        (self.0 >> (2 * enchantment as u32)) & MAX_ENCHANTMENT_LEVEL
     }
 
     /// These, with `enchantment` at `level`.
     pub fn with(self, enchantment: Enchantment, level: u32) -> Self {
-        let shift = 2 * enchantment as u16;
-        let level = level.min(MAX_ENCHANTMENT_LEVEL) as u16;
+        let shift = 2 * enchantment as u32;
+        let level = level.min(enchantment.max_level());
         Self(self.0 & !(3 << shift) | level << shift)
     }
 }
@@ -247,7 +371,7 @@ impl ItemStack {
     /// take it, or no further.
     pub fn enchanted(&self, enchantment: Enchantment) -> Option<ItemStack> {
         let level = self.enchantment_level(enchantment) + 1;
-        if !enchantment.fits(self.item_id) || level > MAX_ENCHANTMENT_LEVEL {
+        if !enchantment.fits(self.item_id) || level > enchantment.max_level() {
             return None;
         }
         let kind = self.item_type;
@@ -291,6 +415,45 @@ impl ItemStack {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_enchantment_keeps_its_level_beside_the_others_and_stops_at_its_last() {
+        let mut all = Enchantments::default();
+        for enchantment in Enchantment::ALL {
+            all = all.with(enchantment, MAX_ENCHANTMENT_LEVEL);
+        }
+        for enchantment in Enchantment::ALL {
+            assert_eq!(
+                all.level(enchantment),
+                enchantment.max_level(),
+                "{enchantment:?}"
+            );
+            assert!(enchantment.max_level() <= MAX_ENCHANTMENT_LEVEL);
+            assert_eq!(enchantment.is_rare(), enchantment.scroll().is_some());
+            assert!(
+                ItemId::all().any(|item| enchantment.fits(item)),
+                "{enchantment:?}"
+            );
+        }
+        assert_eq!(Enchantment::ALL.len(), 15);
+        // The stacks saved with the levels in a u16 read the same
+        let old: u16 = 0b11_01;
+        let bytes = crate::game_message_to_payload(old);
+        let read = crate::payload_to_game_message::<Enchantments>(&bytes).unwrap();
+        assert_eq!(read.level(Enchantment::Efficiency), 1);
+        assert_eq!(read.level(Enchantment::Durability), 3);
+        // A sword takes five, a helmet four
+        assert_eq!(ItemId::IronSword.enchantments().count(), 5);
+        assert_eq!(ItemId::IronHelmet.enchantments().count(), 4);
+        let flame = ItemStack {
+            item_id: ItemId::Bow,
+            item_type: ItemType::Tool { wear: 0 },
+            nb: 1,
+        }
+        .enchanted(Enchantment::Flame)
+        .unwrap();
+        assert_eq!(flame.enchanted(Enchantment::Flame), None);
+    }
 
     #[test]
     fn an_enchantment_rises_to_its_last_level_on_what_takes_it_and_keeps_the_wear() {

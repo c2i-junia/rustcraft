@@ -7,14 +7,16 @@ use shared::{
     messages::{NetworkAction, PlayerFrameInput, PlayerId},
     players::{
         blocks::{aim, held_item},
+        game_mode::MAX_HEALTH,
         hunger::BLOW_EXHAUSTION,
         melee::{self, Recharge, Strike, WeaponClass},
         progress::Achievement,
         shield, Player, ViewMode,
     },
     world::{
-        aabb_ray_hit, depths::DepthTier, DroppedItem, FaceDirectionExt, ItemId, ItemStack, Leash,
-        MobAction, MobId, MobKind, MobTarget, ServerMob,
+        aabb_ray_hit, depths::DepthTier, DroppedItem, Enchantment, FaceDirectionExt, ItemId,
+        ItemStack, Leash, MobAction, MobId, MobKind, MobTarget, ServerMob, KNOCKBACK_PER_LEVEL,
+        LIFE_STEAL_PER_LEVEL, PLUNDER_PER_LEVEL,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -312,8 +314,23 @@ pub fn interact(
                 let sweeps = melee::sweeps(class, charge, player.on_ground);
                 let damage = melee::blow_damage(base, charge, critical);
                 // A hurried blow throws the mob back less far
-                let push = away * KNOCK_BACK_SPEED * (0.5 + 0.5 * charge) * class.knock_back();
+                let knockback = weapon.map_or(0, |weapon| {
+                    weapon.enchantment_level(Enchantment::Knockback) * KNOCKBACK_PER_LEVEL
+                });
+                let push = away
+                    * KNOCK_BACK_SPEED
+                    * (0.5 + 0.5 * charge)
+                    * class.knock_back()
+                    * (1.0 + knockback as f32 / 100.0);
+                let life_steal = weapon.map_or(0, |weapon| {
+                    weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
+                });
                 let dies = wound(mob, player.id, damage, push);
+                if life_steal > 0 && damage > 0 {
+                    // At least a point of health for a blow that hurt
+                    let healed = (damage * life_steal / 100).max(1);
+                    player.health = (player.health + healed).min(MAX_HEALTH);
+                }
                 mob.struck = if critical {
                     Some(Strike::Critical)
                 } else if sweeps {
@@ -411,6 +428,17 @@ fn defeat(
     };
     player.beat(mob.kind);
     drops.extend(loot(&mob, rng));
+    // Plunder: each level a chance of its loot once more
+    let plunder = player
+        .inventory
+        .inner
+        .get(&player.hotbar_slot)
+        .map_or(0, |weapon| weapon.enchantment_level(Enchantment::Plunder));
+    for _ in 0..plunder {
+        if rng.gen_ratio(PLUNDER_PER_LEVEL, 100) {
+            drops.extend(loot(&mob, rng));
+        }
+    }
     super::pack::drop_pack(world.items, &mob);
     world.items.drop_orb(mob.experience(), mob.position, rng);
     // The clients are told by the next broadcast, which no longer finds it

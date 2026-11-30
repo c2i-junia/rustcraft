@@ -60,7 +60,7 @@ La table de gravure demande un diamant et de l’[[Obsidian|obsidienne]], que se
 
 {{recipe EngravingTable}}
 
-Les enchantements coûtent des niveaux d’expérience : 3 pour le niveau I, 5 de plus pour le II, 8 de plus pour le III. Voir [[page:enchanting|Enchantement]].
+Les enchantements coûtent des niveaux d’expérience : 3 pour le niveau I, 5 de plus pour le II, 8 de plus pour le III. Seule, une table atteint le niveau I : des [[Bookshelf|bibliothèques]] à deux blocs d’elle, à sa hauteur ou un bloc au-dessus, sans rien de plein entre elles et la table, la montent au niveau II dès 5 et au III dès 12, et 20 rendent chaque niveau un niveau moins cher. Les enchantements rares (vol de vie, moisson, flamme, pillage) s’apprennent avec des parchemins qu’on ne trouve que dans les donjons, un parchemin par niveau. Voir [[page:enchanting|Enchantement]].
 
 ### 7. Alchimie
 

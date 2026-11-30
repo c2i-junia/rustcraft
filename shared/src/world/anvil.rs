@@ -204,7 +204,7 @@ pub fn forge(
                 } else {
                     mine.max(their)
                 }
-                .min(super::MAX_ENCHANTMENT_LEVEL);
+                .min(enchantment.max_level());
                 if their > 0 {
                     cost += level;
                 }

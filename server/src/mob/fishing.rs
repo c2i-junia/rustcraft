@@ -14,12 +14,12 @@ use shared::{
     players::{constants::EYE_HEIGHT, movement::is_terrain_loaded, Player},
     world::{
         fishing::{
-            catch, Bobber, BITE_DIP, BITE_TICKS, BITE_WAIT_TICKS, CAST_SPEED, CATCH_WEAR,
-            LINE_LENGTH, SNAG_WEAR,
+            bite_wait, catch, Bobber, BITE_DIP, BITE_TICKS, CAST_SPEED, CATCH_WEAR, LINE_LENGTH,
+            SNAG_WEAR,
         },
         hostiles::is_night,
-        BlockHitbox, BlockId, ChunkMap, DroppedItem, ItemId, ItemStack, MobAction, MobId, MobKind,
-        ServerMob,
+        BlockHitbox, BlockId, ChunkMap, DroppedItem, Enchantment, ItemId, ItemStack, MobAction,
+        MobId, MobKind, ServerMob,
     },
 };
 
@@ -94,6 +94,9 @@ pub fn use_rod(
     }
     let forward = input.camera.forward().as_vec3();
     let eyes = player.position + Vec3::Y * EYE_HEIGHT;
+    let rod = player.inventory.inner.get(&slot);
+    let level = |enchantment| rod.map_or(0, |rod| rod.enchantment_level(enchantment));
+    let (lure, luck) = (level(Enchantment::Lure), level(Enchantment::Luck));
     let float = ServerMob {
         velocity: forward * CAST_SPEED + Vec3::Y * 2.0,
         // The clients draw its line to the angler
@@ -103,6 +106,8 @@ pub fn use_rod(
             angler: player.id,
             in_water: false,
             night: false,
+            lure,
+            luck,
         }),
         ..ServerMob::new(MobKind::Bobber, eyes + forward * 0.6)
     };
@@ -122,7 +127,7 @@ fn draw_in(
         return 0;
     };
     if bobber.in_water && float.action == MobAction::Attack {
-        let (item_id, nb) = catch(bobber.night, rng);
+        let (item_id, nb) = catch(bobber.night, bobber.luck, rng);
         let stack = ItemStack {
             item_id,
             item_type: item_id.get_default_type(),
@@ -165,9 +170,9 @@ fn surface(chunks: &ChunkMap, cell: IVec3) -> f32 {
     top.y as f32 + 1.0 - FLOAT_DEPTH
 }
 
-/// A wait for a bite, drawn from `rng`.
-fn wait(rng: &mut impl Rng) -> u32 {
-    rng.gen_range(BITE_WAIT_TICKS)
+/// A wait for a bite of a rod of `lure`, drawn from `rng`.
+fn wait(lure: u32, rng: &mut impl Rng) -> u32 {
+    rng.gen_range(bite_wait(lure))
 }
 
 /// One step of every float: it flies, floats, waits for a bite and bites; one whose angler is
@@ -243,7 +248,7 @@ fn step(
                     float.position = next.with_y(surface(chunks, next_cell));
                     float.velocity = Vec3::ZERO;
                     float.action = MobAction::Idle;
-                    float.action_ticks = wait(rng);
+                    float.action_ticks = wait(bobber.lure, rng);
                     bobber.in_water = true;
                     return;
                 }
@@ -285,7 +290,7 @@ fn step(
             if float.action_ticks == 0 {
                 // The fish got away
                 float.action = MobAction::Idle;
-                float.action_ticks = wait(rng);
+                float.action_ticks = wait(bobber.lure, rng);
                 float.position.y += BITE_DIP;
             }
         }
@@ -314,6 +319,8 @@ mod tests {
             angler: 1,
             in_water: false,
             night: false,
+            lure: 0,
+            luck: 0,
         };
         let float = ServerMob {
             action: MobAction::Walk,
@@ -335,7 +342,7 @@ mod tests {
         assert_eq!(float.action, MobAction::Idle);
         assert!((float.position.y - (1.0 - FLOAT_DEPTH)).abs() < 1e-4);
         let mut bit = false;
-        for _ in 0..BITE_WAIT_TICKS.end + 1 {
+        for _ in 0..shared::world::fishing::BITE_WAIT_TICKS.end + 1 {
             step(&mut float, &mut bobber, &world, 0.05, &mut rng);
             bit |= float.action == MobAction::Attack;
             if bit && float.action == MobAction::Idle {

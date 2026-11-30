@@ -1,0 +1,14 @@
+// The scrolls of the rare enchantments (`shared/src/world/enchantments.rs`, `Enchantment::scroll`):
+// the engraving table offers a rare enchantment only to a player who carries its scroll, and
+// each level spends one. They are found in the containers of the crypts and the sanctuaries
+// (`shared/src/world/structure_loot.rs`), never crafted nor traded.
+//
+// Their textures are drawn by `scripts/generate_scrolls.py` from the paper of Pixel Perfection CE.
+(
+    items: {
+        "life_steal_scroll": (stack: 16, category: Materials),
+        "reaping_scroll": (stack: 16, category: Materials),
+        "flame_scroll": (stack: 16, category: Materials),
+        "plunder_scroll": (stack: 16, category: Materials),
+    },
+)

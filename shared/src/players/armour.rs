@@ -165,6 +165,28 @@ impl Inventory {
         absorbed.min(MAX_ABSORBED)
     }
 
+    /// The levels of `enchantment` the pieces worn carry, added up.
+    pub fn worn_level(&self, enchantment: Enchantment) -> u32 {
+        ArmourPiece::ALL
+            .iter()
+            .filter_map(|piece| self.inner.get(&piece.slot()))
+            .map(|stack| stack.enchantment_level(enchantment))
+            .sum()
+    }
+
+    /// The points of health the mob that strikes the wearer takes back from the thorns of the
+    /// pieces worn.
+    pub fn thorns_damage(&self) -> u32 {
+        self.worn_level(Enchantment::Thorns) * crate::world::THORNS_PER_LEVEL
+    }
+
+    /// The damage of a fall of `damage` points, less what the cushioning of the boots takes off:
+    /// at most three quarters, never a fall that hurts to none but a whole one.
+    pub fn cushioned_fall(&self, damage: u32) -> u32 {
+        let percent = self.worn_level(Enchantment::Cushioning) * crate::world::CUSHIONING_PER_LEVEL;
+        damage * (100 - percent.min(75)) / 100
+    }
+
     /// Adds `wear` to every piece worn: those worn out break.
     fn wear_armour(&mut self, wear: u32) {
         for piece in ArmourPiece::ALL {

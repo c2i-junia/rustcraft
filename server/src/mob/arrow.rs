@@ -182,6 +182,12 @@ fn is_picked_up(position: Vec3, ammo: ItemId, map: &mut ServerWorldMap) -> bool 
     taken
 }
 
+/// What a burning arrow of flame `level` adds: points of fire damage to a mob, seconds of burning
+/// to a player.
+fn flame_seconds(level: u32) -> u32 {
+    level * shared::world::FLAME_PER_LEVEL
+}
+
 /// One step of `arrow` along its curve, by `ARROW_STEP` at most. It hits the first player in
 /// survival or mob whose box it touches, but its shooter at first, and is gone, but a bolt that
 /// still pierces goes on through the mobs; it sticks in the first block whose hitbox it enters. A
@@ -247,6 +253,9 @@ fn fly(
                 .is_some();
             if !parried && player.hurt(flight.shot.damage, source) {
                 player.knock_back(push, push.length());
+                // A burning arrow sets the player burning, for longer at each level
+                let burning = flame_seconds(flight.shot.flame) * shared::TICKS_PER_SECOND as u32;
+                player.burning_ticks = player.burning_ticks.max(burning as _);
             }
             if parried || flight.shot.ammo == ItemId::ThrowingAxe {
                 fall_as_item(&flight, at - direction * 0.5, map);
@@ -261,7 +270,8 @@ fn fly(
                 // One still invulnerable is hit for nothing, as by a blow; a villager always
                 if mob.hurt_ticks == 0 && !mob.kind.is_villager() {
                     map.changed_mobs.insert(*id);
-                    if wound(mob, flight.shooter, flight.shot.damage, push) {
+                    let damage = flight.shot.damage + flame_seconds(flight.shot.flame);
+                    if wound(mob, flight.shooter, damage, push) {
                         if let Some(shooter) = map.players.get_mut(&flight.shooter) {
                             shooter.beat(mob.kind);
                         }
@@ -445,6 +455,7 @@ mod tests {
             ammo,
             pierce,
             ammo_type: shared::world::ItemType::Generic,
+            flame: 0,
         };
         let mut map = world.resource_mut::<ServerWorldMap>();
         map.mobs.insert(9, arrow(1, EYES, Vec3::X, shot));

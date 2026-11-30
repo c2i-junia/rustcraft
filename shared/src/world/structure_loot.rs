@@ -86,6 +86,10 @@ pub const CRYPT: &[LootEntry] = &[
     (ItemId::IronHorseArmour, 0.1, 1, 1),
     (ItemId::GoldHorseArmour, 0.06, 1, 1),
     (ItemId::Lead, 0.1, 1, 1),
+    // The scrolls of the rare enchantments, found nowhere but in the dungeons
+    (ItemId::PlunderScroll, 0.06, 1, 1),
+    (ItemId::ReapingScroll, 0.06, 1, 1),
+    (ItemId::FlameScroll, 0.04, 1, 1),
 ];
 
 /// A sanctuary, by the lava: the richest.
@@ -106,6 +110,10 @@ pub const SANCTUARY: &[LootEntry] = &[
     (ItemId::IronLeggings, 0.15, 1, 1),
     (ItemId::DiamondHelmet, 0.06, 1, 1),
     (ItemId::DiamondBoots, 0.06, 1, 1),
+    (ItemId::LifeStealScroll, 0.08, 1, 1),
+    (ItemId::FlameScroll, 0.08, 1, 1),
+    (ItemId::PlunderScroll, 0.08, 1, 1),
+    (ItemId::ReapingScroll, 0.05, 1, 1),
 ];
 
 /// The chest of a shipwreck, besides its treasure map.

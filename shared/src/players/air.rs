@@ -77,7 +77,16 @@ impl Player {
             return;
         }
         if self.air > 0 {
-            self.air -= 1;
+            // Respiration loses a tick of air in 1 + its level: the drowning counter, at 0
+            // whenever the air runs out, counts the ticks between
+            let respiration = self
+                .inventory
+                .worn_level(crate::world::Enchantment::Respiration);
+            self.drowning_ticks += 1;
+            if u32::from(self.drowning_ticks) > respiration {
+                self.drowning_ticks = 0;
+                self.air -= 1;
+            }
             return;
         }
         self.drowning_ticks += 1;
@@ -119,6 +128,30 @@ mod tests {
         breathe(&mut player, true, 99);
         assert_eq!(player.air, MAX_AIR - 100);
         assert_eq!(player.health, MAX_HEALTH);
+    }
+
+    #[test]
+    fn respiration_makes_the_air_last_a_time_longer_per_level() {
+        use crate::players::armour::ArmourPiece;
+        use crate::world::{Enchantment, ItemId, ItemStack};
+        let mut player = survivor();
+        let mut helmet = ItemStack {
+            item_id: ItemId::IronHelmet,
+            item_type: ItemId::IronHelmet.get_default_type(),
+            nb: 1,
+        };
+        helmet = helmet.enchanted(Enchantment::Respiration).unwrap();
+        helmet = helmet.enchanted(Enchantment::Respiration).unwrap();
+        let slot = ArmourPiece::Helmet.slot();
+        player.inventory.inner.insert(slot, helmet);
+        breathe(&mut player, true, 300);
+        assert_eq!(player.air, MAX_AIR - 100);
+        // It runs out three times as late, then drowns as without
+        breathe(&mut player, true, 3 * MAX_AIR as u32 - 300);
+        assert_eq!(player.air, 0);
+        assert_eq!(player.health, MAX_HEALTH);
+        breathe(&mut player, true, DROWNING_INTERVAL as u32);
+        assert_eq!(player.health, MAX_HEALTH - DROWNING_DAMAGE);
     }
 
     #[test]

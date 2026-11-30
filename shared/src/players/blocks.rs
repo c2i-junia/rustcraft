@@ -15,8 +15,9 @@ use crate::{
         rails, raycast,
         signal::{self, state},
         BannerPatterns, BlockData, BlockDirection, BlockHitbox, BlockId, BlockTransparency,
-        ChunkMap, Container, DecorKind, FaceDirectionExt, Form, Furnace, ItemId, ItemStack,
-        ItemType, MobKind, PortalColor, RaycastResponse, ServerMob, SignalKind, Tool, ToolKind,
+        ChunkMap, Container, DecorKind, Enchantment, FaceDirectionExt, Form, Furnace, ItemId,
+        ItemStack, ItemType, MobKind, PortalColor, RaycastResponse, ServerMob, SignalKind, Tool,
+        ToolKind,
     },
     HALF_BLOCK, MAX_INVENTORY_SLOTS,
 };
@@ -541,6 +542,40 @@ fn held_speed(player: &Player, action: &PlayerFrameInput, tool: Tool) -> u8 {
     stack.map_or(tool.speed, |stack| stack.mining_speed(tool.speed))
 }
 
+/// Whether the block is a crop ready to be reaped.
+fn is_ripe_crop(id: BlockId) -> bool {
+    matches!(
+        id,
+        BlockId::RipeRye | BlockId::RipeCarrots | BlockId::RipePotatoes
+    )
+}
+
+/// Breaks the ripe crops within `reach` of `centre` along x and z, on its level, but `centre`:
+/// the reaping of a hoe (`Enchantment::Reaping`).
+fn reap_around(world_map: &mut ChunkMap, centre: IVec3, reach: i32) -> Vec<BrokenBlock> {
+    let mut reaped = Vec::new();
+    for dx in -reach..=reach {
+        for dz in -reach..=reach {
+            let position = centre + IVec3::new(dx, 0, dz);
+            let Some(crop) = world_map.get_block(position).map(|block| block.id) else {
+                continue;
+            };
+            if position == centre || !is_ripe_crop(crop) {
+                continue;
+            }
+            world_map.remove_block(position);
+            reaped.push(BrokenBlock {
+                position,
+                block: crop,
+                contents: None,
+                furnace: None,
+                harvested: true,
+            });
+        }
+    }
+    reaped
+}
+
 /// `hits` hits on the aimed block: it breaks once it took as many hits as its break time, and is
 /// returned then. A held tool made for the block counts each hit as its speed, and wears out by
 /// breaking blocks. The hits left over by a broken block are lost, and never reach the block
@@ -620,6 +655,15 @@ fn break_block(
         furnace,
         harvested,
     }];
+    // A hoe of reaping reaps the ripe crops around a ripe crop it breaks
+    if is_ripe_crop(block.id) {
+        let reaping = player
+            .inventory
+            .inner
+            .get(&action.hotbar_slot)
+            .map_or(0, |hoe| hoe.enchantment_level(Enchantment::Reaping));
+        broken.extend(reap_around(world_map, position, reaping as i32));
+    }
     // The torches it held fall with it: the one on top of it and those on its sides
     for step in [IVec3::Y, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
         let next = position + step;
@@ -3250,5 +3294,29 @@ mod use_tests {
             click(&mut player, &mut world, NetworkAction::LeftClick);
         }
         assert_eq!((id(&world, AT), id(&world, top)), (None, None));
+    }
+
+    #[test]
+    fn reaping_breaks_the_ripe_crops_around_but_not_the_green_ones() {
+        let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        let centre = IVec3::new(5, 2, 5);
+        world.fill_box(
+            centre - IVec3::new(2, 0, 2),
+            centre + IVec3::new(2, 0, 2),
+            BlockId::RipeRye,
+        );
+        world.fill_box(centre + IVec3::X, centre + IVec3::X, BlockId::YoungRye);
+        world.fill_box(centre + IVec3::Y, centre + IVec3::Y, BlockId::RipeCarrots);
+        let reaped = reap_around(&mut world, centre, 1);
+        assert_eq!(reaped.len(), 7);
+        assert!(reaped
+            .iter()
+            .all(|broken| broken.harvested && broken.block == BlockId::RipeRye));
+        assert!(world.get_block(centre).is_some());
+        assert!(world.get_block(centre + IVec3::X).is_some());
+        assert!(world.get_block(centre + IVec3::new(2, 0, 0)).is_some());
+        assert!(world.get_block(centre + IVec3::Y).is_some());
+        assert!(world.get_block(centre + IVec3::new(1, 0, 1)).is_none());
+        assert!(reap_around(&mut world, centre, 0).is_empty());
     }
 }

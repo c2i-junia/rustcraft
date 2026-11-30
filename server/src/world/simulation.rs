@@ -571,7 +571,8 @@ pub fn handle_player_inputs_system(
         }
         player.exhaust(outcome.exhaustion);
         if let Some(fallen) = outcome.fallen {
-            player.hurt(fall_damage(fallen), DamageSource::Fall);
+            let damage = player.inventory.cushioned_fall(fall_damage(fallen));
+            player.hurt(damage, DamageSource::Fall);
         }
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);

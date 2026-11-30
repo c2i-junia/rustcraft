@@ -466,7 +466,7 @@ pub(super) fn face(mob: &mut ServerMob, target: Vec3) {
 /// away from itself; a Drowner's grab drags it down (`Player::drag`). A shield raised toward
 /// `mob` parries the blow, but a Roller's charge knocks it down. A blow that lands may leave its
 /// effect (`inflicted_effect`).
-fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Vec3) {
+fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Vec3) -> bool {
     let knocks_down = mob.kind == MobKind::Roller;
     if player
         .parry(mob.position, strike.damage, knocks_down)
@@ -476,7 +476,7 @@ fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Ve
         if strike.knock_back > 0.0 {
             player.knock_back(away, strike.knock_back * 0.3);
         }
-        return;
+        return false;
     }
     // A rider's steed takes half the blow, its armour sparing it a part (`companions`)
     let damage = match player.riding.filter(|riding| riding.kind.is_steed()) {
@@ -497,6 +497,16 @@ fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Ve
     if let (true, Some((kind, level, seconds))) = (landed, inflicted_effect(mob.kind)) {
         player.give_effect(kind, level, seconds);
     }
+    landed
+}
+
+/// A blow of `mob` landed on a wearer of thorns: it takes them back, but never its last point
+/// of health, which the thorns leave to a blow.
+fn prick(mob: &mut ServerMob, player: &Player) {
+    let thorns = player.inventory.thorns_damage();
+    if thorns > 0 && !mob.kind.is_boss() {
+        mob.damage = (mob.damage + thorns).min(mob.max_health().saturating_sub(1));
+    }
 }
 
 /// The effect the blow of a hostile of `kind` gives (`MobKind::inflicted_effect`).
@@ -509,7 +519,9 @@ pub fn inflicted_effect(kind: MobKind) -> Option<(EffectKind, u8, u32)> {
 pub(super) fn strike_in_reach(mob: &mut ServerMob, player: &mut Player, strike: &Strike) -> bool {
     if distance(mob, player) <= strike.reach && mob.attack_wait == 0 {
         let away = player.position - mob.position;
-        strike_player(mob, player, strike, away);
+        if strike_player(mob, player, strike, away) {
+            prick(mob, player);
+        }
         mob.attack_wait = strike.cooldown;
         mob.action = MobAction::Attack;
         mob.action_ticks = ATTACK_SHOW_TICKS;
