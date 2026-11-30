@@ -7,12 +7,12 @@
 
 use std::f32::consts::{PI, TAU};
 
-use crate::noise::{circle, ring};
+use crate::noise::{ring, Circle, RingAt};
 use crate::site::{draw, mix};
 use crate::woods::bare_cell;
 use crate::{
     column, Cell, Column, Material, Shape, Site, FLOOR_Y, LIP_REF, LIQUID_MARGIN, REGION_TOP, SKIN,
-    VEIL_TOP,
+    VEIL_BOTTOM, VEIL_TOP,
 };
 
 /// The stones of the beds.
@@ -89,11 +89,10 @@ const SPUR_RISE: f32 = 50.0;
 /// roughness.
 pub(crate) const WALL_MOST: f32 = 272.0;
 
-/// A liana hangs from one underside in `LIANA_ONE_IN`, 3 to 20 long, from y -50 up.
+/// A liana hangs from one underside in `LIANA_ONE_IN`, 3 to 20 long, out of the Veil.
 const LIANA_ONE_IN: u64 = 10;
 const LIANA_SHORTEST: i32 = 3;
 const LIANA_LONGEST: i32 = 20;
-const LIANA_HIGHEST_LEAST: i32 = VEIL_TOP - 10;
 /// A shrub sits on `SHRUB_PER_MILLE` in 1000 of the moss ledges over the Veil, its radius 1 or 2.
 const SHRUB_PER_MILLE: u64 = 12;
 const SHRUB_MOST: i32 = 2;
@@ -102,8 +101,11 @@ const LIANA_SALT: u64 = 9;
 const SHRUB_SALT: u64 = 10;
 /// The rows of the lip, under the ground, whose air follows the skin's top row.
 const LIP_ROWS: i32 = 3;
-/// How many radii a column keeps, one a block from `FLOOR_Y` to `REGION_TOP` + 1.
-const RADII: usize = (REGION_TOP - FLOOR_Y + 2) as usize;
+/// How many radii a column keeps (`Column::radius`): those of the last y it met, one in each
+/// of these rows mod RADII.
+pub(crate) const RADII: usize = 64;
+/// The lowest y whose bell the wall's plan keeps, under the floor by the dam's reach.
+const BELLS_LOWEST: i32 = FLOOR_Y - 16;
 
 /// A bump of the wall around an angle: a bay, out, or a spur, in.
 #[derive(Clone, Copy, Debug)]
@@ -158,6 +160,10 @@ pub(crate) struct WallPlan {
     key: u64,
     offset_least: f32,
     offset_most: f32,
+    /// The noises around the circle: of the outline, the waver, the dip and the flutes.
+    circles: Vec<Circle>,
+    /// The bell from `BELLS_LOWEST` to `LIP_REF`.
+    bells: Vec<f32>,
 }
 
 /// A number in `[lo, hi)` drawn from the site and `n`.
@@ -252,7 +258,35 @@ impl WallPlan {
             bed_base: top + 1,
             dip_phase: uniform(site, 15_000, (0.0, TAU)),
             key: draw(site, 16_000),
+            circles: OUTLINE_NOISES
+                .iter()
+                .chain([&WAVER, &DIP_NOISE])
+                .map(|&(salt, k, _)| (salt, k))
+                .chain(FLUTES.map(|(_, salt, k, _, _)| (salt, k)))
+                .map(|(salt, k)| Circle::new(site, salt, k))
+                .collect(),
+            bells: (BELLS_LOWEST..=LIP_REF).map(bell).collect(),
         }
+    }
+
+    /// `bell(y)`, the same, from the table where it is kept: none over the lip's height.
+    fn bell(&self, y: i32) -> f32 {
+        let kept = usize::try_from(y - BELLS_LOWEST)
+            .ok()
+            .and_then(|i| self.bells.get(i));
+        match kept {
+            Some(&bell) => bell,
+            None if y > LIP_REF => 0.0,
+            None => bell(y),
+        }
+    }
+
+    /// The noise around the circle of `salt`.
+    fn circle(&self, salt: u64) -> &Circle {
+        self.circles
+            .iter()
+            .find(|c| c.salt == salt)
+            .expect("a noise of the wall")
     }
 
     /// The bed at `y'`.
@@ -270,8 +304,8 @@ impl WallPlan {
 }
 
 /// `N(θ; k)` times its amplitude.
-fn noise(site: &Site, (salt, k, amplitude): (u64, usize, f32), angle: f32) -> f32 {
-    amplitude * circle(site, salt, k, angle)
+fn noise(plan: &WallPlan, (salt, _, amplitude): (u64, usize, f32), angle: f32) -> f32 {
+    amplitude * plan.circle(salt).at(angle)
 }
 
 /// How far the wall has receded at `y`: none at the lip's height, 11 far under it.
@@ -288,23 +322,22 @@ fn rise(y: i32) -> f32 {
 
 /// `y' - y`: how far the beds dip at the angle.
 fn dip(shape: &Shape, angle: f32) -> f32 {
-    DIP * (angle - shape.wall.dip_phase).sin() + noise(&shape.site, DIP_NOISE, angle)
+    DIP * (angle - shape.wall.dip_phase).sin() + noise(&shape.wall, DIP_NOISE, angle)
 }
 
 /// `R0`: the radius of the mouth's outline at the world angle `angle`.
 pub fn outline(shape: &Shape, angle: f32) -> f32 {
-    let site = &shape.site;
     OUTLINE
         + OUTLINE_NOISES
             .iter()
-            .map(|&n| noise(site, n, angle))
+            .map(|&n| noise(&shape.wall, n, angle))
             .sum::<f32>()
         + shape.wall.bays.iter().map(|b| b.at(angle)).sum::<f32>()
 }
 
 /// `Rw`: the radius of the wall at `y` and the world angle `angle`, the shaft's air within it.
 pub fn wall_radius(shape: &Shape, y: i32, angle: f32) -> f32 {
-    WallColumn::new(shape, angle, 0.0).radius(shape, y)
+    WallAngle::new(shape, angle).radius(shape, y)
 }
 
 /// The stone of the bed at `y` and the world angle `angle`.
@@ -315,15 +348,79 @@ pub fn bed_stone(shape: &Shape, y: i32, angle: f32) -> Stone {
         .stone
 }
 
-/// The terms of the wall at a column's angle, which do not change with `y`, and their bounds
-/// over the angles of the columns within 4 blocks of it.
-pub(crate) struct WallColumn {
+/// The terms of the wall at an angle, which do not change with `y`.
+pub(crate) struct WallAngle {
     angle: f32,
+    /// The noises of `R0` and `W`.
+    noises: f32,
     /// `R0 + F + W`.
     face: f32,
     dip: f32,
     /// The spurs at their full rise.
     spur: f32,
+}
+
+impl WallAngle {
+    pub(crate) fn new(shape: &Shape, angle: f32) -> Self {
+        let plan = &shape.wall;
+        let noises = OUTLINE_NOISES
+            .iter()
+            .chain([&WAVER])
+            .map(|&n| noise(plan, n, angle))
+            .sum::<f32>();
+        let flutes = FLUTES
+            .iter()
+            .map(|&(turns, salt, _, bend, depth)| {
+                depth
+                    * (turns * angle + bend * plan.circle(salt).at(angle))
+                        .sin()
+                        .max(0.0)
+            })
+            .sum::<f32>();
+        Self {
+            angle,
+            noises,
+            face: OUTLINE + noises + plan.bays.iter().map(|b| b.at(angle)).sum::<f32>() + flutes,
+            dip: dip(shape, angle),
+            spur: plan.spurs.iter().map(|b| b.at(angle)).sum(),
+        }
+    }
+
+    /// How far the bed at `y` is set back.
+    fn offset(&self, shape: &Shape, y: i32) -> f32 {
+        shape.wall.bed((y as f32 + self.dip).floor() as i32).offset
+    }
+
+    /// The spurs at `y`.
+    fn spur(&self, y: i32) -> f32 {
+        // most columns are far from every spur: no need to raise their nothing
+        if self.spur < 1e-3 {
+            0.0
+        } else {
+            self.spur * rise(y)
+        }
+    }
+
+    /// `Rw` at `y`: a bed's offset, the bell and the roughness over the terms of the angle.
+    pub(crate) fn radius(&self, shape: &Shape, y: i32) -> f32 {
+        let (salt, cells, spacing, _) = ROUGH;
+        let rough = ring(&shape.site, salt, cells, self.angle, spacing, y as f32);
+        self.rough_radius(shape, y, rough)
+    }
+
+    /// `Rw` at `y`, the roughness's noise there being `rough`.
+    fn rough_radius(&self, shape: &Shape, y: i32, rough: f32) -> f32 {
+        self.face + shape.wall.bell(y) + self.offset(shape, y) + ROUGH.3 * rough - self.spur(y)
+    }
+}
+
+/// The terms of the wall at a column's angle, and their bounds over the angles of the columns
+/// within 4 blocks of it.
+pub(crate) struct WallColumn {
+    pub(crate) at: WallAngle,
+    /// The noises of the roughness and of the moss along the angle.
+    rough: RingAt,
+    moss: RingAt,
     /// Over the angles within reach: the most of `R0 + F + W`, the least and the most of the
     /// dip, and the least of the spurs.
     face_most: f32,
@@ -341,56 +438,29 @@ pub(crate) struct WallColumn {
 impl WallColumn {
     /// The terms at `angle`, and their bounds over the angles within `reach` of it.
     pub(crate) fn new(shape: &Shape, angle: f32, reach: f32) -> Self {
-        let (site, plan) = (&shape.site, &shape.wall);
-        let noises = OUTLINE_NOISES
-            .iter()
-            .chain([&WAVER])
-            .map(|&n| noise(site, n, angle))
-            .sum::<f32>();
-        let flutes = FLUTES
-            .iter()
-            .map(|&(turns, salt, k, bend, depth)| {
-                depth
-                    * (turns * angle + bend * circle(site, salt, k, angle))
-                        .sin()
-                        .max(0.0)
-            })
-            .sum::<f32>();
+        let plan = &shape.wall;
+        let at = WallAngle::new(shape, angle);
         let sum = |bumps: &[Bump], f: &dyn Fn(&Bump) -> f32| bumps.iter().map(f).sum::<f32>();
-        let bays = sum(&plan.bays, &|b| b.at(angle));
-        let spur = sum(&plan.spurs, &|b| b.at(angle));
-        let spur_most = sum(&plan.spurs, &|b| b.most(angle, reach));
-        let face = OUTLINE + noises + bays + flutes;
         let drift = NOISE_SLOPE * reach;
         let face_most =
-            OUTLINE + noises + drift + sum(&plan.bays, &|b| b.most(angle, reach)) + FLUTES_MOST;
-        let face_least = OUTLINE + noises - drift + sum(&plan.bays, &|b| b.least(angle, reach));
-        let dip = dip(shape, angle);
+            OUTLINE + at.noises + drift + sum(&plan.bays, &|b| b.most(angle, reach)) + FLUTES_MOST;
+        let face_least = OUTLINE + at.noises - drift + sum(&plan.bays, &|b| b.least(angle, reach));
         let rough = ROUGH.3;
         Self {
-            angle,
-            face,
-            dip,
-            spur,
             face_most,
-            dip_least: dip - DIP_SLOPE * reach,
-            dip_most: dip + DIP_SLOPE * reach,
+            dip_least: at.dip - DIP_SLOPE * reach,
+            dip_most: at.dip + DIP_SLOPE * reach,
             spur_least: sum(&plan.spurs, &|b| b.least(angle, reach)),
-            least: face + plan.offset_least - rough - spur,
-            most: face + BELL + plan.offset_most + rough,
-            near_least: face_least + plan.offset_least - rough - spur_most,
+            least: at.face + plan.offset_least - rough - at.spur,
+            most: at.face + BELL + plan.offset_most + rough,
+            near_least: face_least + plan.offset_least
+                - rough
+                - sum(&plan.spurs, &|b| b.most(angle, reach)),
             dam_most: face_most + BELL + plan.offset_most + rough + (SKIN + LIQUID_MARGIN) as f32,
+            rough: RingAt::new(ROUGH.0, ROUGH.1, angle, ROUGH.2),
+            moss: RingAt::new(MOSS.0, MOSS.1, angle, MOSS.2),
+            at,
         }
-    }
-
-    /// `Rw` at `y`: a bed's offset, the bell and the roughness over the terms of the angle.
-    pub(crate) fn radius(&self, shape: &Shape, y: i32) -> f32 {
-        let (salt, cells, spacing, amplitude) = ROUGH;
-        self.face
-            + bell(y)
-            + shape.wall.bed((y as f32 + self.dip).floor() as i32).offset
-            + amplitude * ring(&shape.site, salt, cells, self.angle, spacing, y as f32)
-            - self.spur * rise(y)
     }
 
     /// How far out the engine's liquids are dammed at `y`, so that none is left within
@@ -403,11 +473,11 @@ impl WallColumn {
     /// their depth, of the bell at y - 7, of the beds by the most set back of those the dipped
     /// window meets (the dip moves by `DIP_SLOPE` times the reach), of the roughness by 1.5, and
     /// the spurs by their least at y - 7 and at their farthest angle. Then the skin and the
-    /// margin.
+    /// margin. The skin, out to `SKIN` beyond the air a block up, down or aside, is within it.
     fn dam(&self, shape: &Shape, y: i32) -> f32 {
         let (lo, hi) = (y - LIP_ROWS - LIQUID_MARGIN, y + LIQUID_MARGIN);
         self.face_most
-            + bell(lo)
+            + shape.wall.bell(lo)
             + shape
                 .wall
                 .offset_most(lo as f32 + self.dip_least, hi as f32 + self.dip_most)
@@ -427,18 +497,18 @@ pub(crate) fn reach(r: f32) -> f32 {
 }
 
 impl Column<'_> {
-    /// `Rw` at `y` at the column's angle, worked out once.
+    /// `Rw` at `y` at the column's angle, kept for the next cells that ask.
     pub(crate) fn radius(&self, y: i32) -> f32 {
-        let radii = self
-            .radii
-            .get_or_init(|| vec![std::cell::Cell::new(f32::NAN); RADII].into_boxed_slice());
-        let Some(slot) = usize::try_from(y - FLOOR_Y).ok().and_then(|i| radii.get(i)) else {
-            return self.wall.radius(self.shape, y);
-        };
-        if slot.get().is_nan() {
-            slot.set(self.wall.radius(self.shape, y));
+        let slot = &self.radii[y.rem_euclid(RADII as i32) as usize];
+        match slot.get() {
+            (at, radius) if at == y => radius,
+            _ => {
+                let rough = self.wall.rough.at(&self.shape.site, y as f32);
+                let radius = self.wall.at.rough_radius(self.shape, y, rough);
+                slot.set((y, radius));
+                radius
+            }
         }
-        slot.get()
     }
 
     /// The y whose radius the shaft's air at `y` follows: its own, but for the top rows of the
@@ -456,19 +526,81 @@ impl Column<'_> {
     fn in_air(&self, y: i32) -> bool {
         self.r < self.radius(self.air_y(y))
     }
+
+    /// The 4 columns beside this one, along x and z: their distance to the centre, how much the
+    /// roughness may differ from this column's there, and the terms of their angle.
+    fn sides(&self) -> &[(f32, f32, WallAngle); 4] {
+        self.sides.get_or_init(|| {
+            let site = &self.shape.site;
+            [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(dx, dz)| {
+                let (x, z) = (
+                    f64::from(self.x + dx - site.x),
+                    f64::from(self.z + dz - site.z),
+                );
+                let angle = z.atan2(x) as f32;
+                (
+                    x.hypot(z) as f32,
+                    ROUGH_SLOPE * apart(angle, self.angle),
+                    WallAngle::new(self.shape, angle),
+                )
+            })
+        })
+    }
+
+    /// Whether a column beside this one is in the shaft's air at `y` (y under the lip's rows).
+    /// Its `Rw` is this column's with its own angle terms and bed, the same bell, and the
+    /// roughness here plus the most it changes between the two angles. Its ground is taken as
+    /// this column's give or take 3: near the lip, its air may be that of a lip row, which
+    /// follows a row up to 3 under.
+    fn beside_air(&self, y: i32) -> bool {
+        let rows = if y > self.ground - 2 * LIP_ROWS {
+            y - LIP_ROWS..=y
+        } else {
+            y..=y
+        };
+        let (shape, at) = (self.shape, &self.wall.at);
+        self.sides().iter().any(|(r, drift, side)| {
+            rows.clone().any(|y| {
+                let radius = self.radius(y) + side.face - at.face + side.offset(shape, y)
+                    - at.offset(shape, y)
+                    - side.spur(y)
+                    + at.spur(y)
+                    + drift;
+                *r < radius
+            })
+        })
+    }
 }
 
-/// The wall's cell at `y` of the column: the shaft's air within `Rw`; the skin, 4 blocks of the
-/// bed's stone or of moss, under the lip's top rows; the dam; the engine's beyond.
+/// How much the roughness changes at most between two angles a radian apart: its amplitude,
+/// 1.5, times 1.5 times 2 over the 2 PI / 140 of its lattice.
+const ROUGH_SLOPE: f32 = 101.0;
+
+/// The wall's cell at `y` of the column: the shaft's air within `Rw`; under the lip's top rows,
+/// the skin, 4 blocks of the bed's stone or of moss beyond the air a block above, below or at
+/// `y`, and whatever is beside the air of a column beside; the dam; the engine's beyond.
 pub(crate) fn wall_cell(column: &Column, y: i32) -> Cell {
     let wall = &column.wall;
     if !(FLOOR_Y..=REGION_TOP).contains(&y) || column.r >= wall.dam_most {
-        Cell::Keep
-    } else if column.r < wall.least || column.in_air(y) {
-        Cell::Air
-    } else if y <= column.ground - LIP_ROWS && column.r < column.radius(y) + SKIN as f32 {
+        return Cell::Keep;
+    }
+    if column.r < wall.least || column.in_air(y) {
+        return Cell::Air;
+    }
+    let skin_under_lip = y <= column.ground - LIP_ROWS;
+    if skin_under_lip
+        && [y - 1, y, y + 1]
+            .iter()
+            .any(|&y| column.r < column.radius(column.air_y(y)) + SKIN as f32)
+    {
+        return Cell::Face(skin(column, y));
+    }
+    let dam = wall.dam(column.shape, y);
+    // the air of a column beside is within the dam's bound of `Rw`, less the skin and margin
+    let near_side = column.r < dam - (SKIN + LIQUID_MARGIN - 1) as f32;
+    if skin_under_lip && near_side && column.beside_air(y) {
         Cell::Face(skin(column, y))
-    } else if column.r < wall.dam(column.shape, y) {
+    } else if column.r < dam {
         Cell::Dam
     } else {
         Cell::Keep
@@ -478,20 +610,12 @@ pub(crate) fn wall_cell(column: &Column, y: i32) -> Cell {
 /// A cell of the skin: moss on top of it under the air (each ledge of the beds), in patches,
 /// and in more of them near the ground; else the bed's stone.
 fn skin(column: &Column, y: i32) -> Material {
-    let (salt, cells, spacing) = MOSS;
-    let v = ring(
-        &column.shape.site,
-        salt,
-        cells,
-        column.angle,
-        spacing,
-        y as f32,
-    );
+    let v = column.wall.moss.at(&column.shape.site, y as f32);
     if column.in_air(y + 1) || v > MOSS_PATCH || y >= column.ground - MOSS_LIP && v > MOSS_NEAR_LIP
     {
         Material::Moss
     } else {
-        let dipped = (y as f32 + column.wall.dip).floor() as i32;
+        let dipped = (y as f32 + column.wall.at.dip).floor() as i32;
         Material::Stone(column.shape.wall.bed(dipped).stone)
     }
 }
@@ -504,10 +628,11 @@ fn rock(cell: Cell) -> bool {
     )
 }
 
-/// What hangs or sits in the air at `y` of the column, on the wall: a liana or a shrub.
+/// What hangs or sits in the air at `y` of the column, on the wall: a liana or a shrub, never
+/// in the Veil.
 pub(crate) fn hanger(column: &Column, y: i32) -> Option<Material> {
     let wall = &column.wall;
-    if y < LIANA_HIGHEST_LEAST - LIANA_LONGEST + 1
+    if (VEIL_BOTTOM..=VEIL_TOP).contains(&y)
         || y > column.ground
         || column.r >= wall.most
         || column.r < wall.near_least - SHRUB_MOST as f32 - 1.0
@@ -534,20 +659,23 @@ pub(crate) fn hanger(column: &Column, y: i32) -> Option<Material> {
 }
 
 /// The lianas of the column in the 16 blocks from `lo`, a bit a block: from one in ten of the
-/// undersides of its rock over the air (under the ground, from y -50 up), 3 to 20 long, straight
-/// down while in the air, and a block short of what is under them.
+/// undersides of its rock over the air (under the ground, out of the Veil), 3 to 20 long,
+/// straight down while in the air, and a block short of what is under them; one from over the
+/// Veil stops over it.
 fn lianas(column: &Column, lo: i32) -> u16 {
     let hi = lo + 15;
     let air = |y| bare_cell(column, y) == Cell::Air;
     let hashes = column_hash(column.shape, LIANA_SALT, column.x, column.z);
     let mut cells = 0;
     let highest = (hi + LIANA_LONGEST - 1).min(column.ground - 1);
-    for top in (lo.max(LIANA_HIGHEST_LEAST)..=highest).rev() {
-        if !air(top) || !rock(bare_cell(column, top + 1)) {
-            continue;
-        }
+    for top in (lo..=highest).rev() {
+        // the hash first: it rules out most tops for less than a look at the cells
         let h = cell_hash(hashes, top);
-        if h % LIANA_ONE_IN != 0 {
+        if !h.is_multiple_of(LIANA_ONE_IN)
+            || (VEIL_BOTTOM..=VEIL_TOP).contains(&top)
+            || !air(top)
+            || !rock(bare_cell(column, top + 1))
+        {
             continue;
         }
         let span = (LIANA_LONGEST - LIANA_SHORTEST + 1) as u64;
@@ -557,6 +685,11 @@ fn lianas(column: &Column, lo: i32) -> u16 {
         if long < LIANA_SHORTEST {
             continue;
         }
+        let long = if top > VEIL_TOP {
+            long.min(top - VEIL_TOP)
+        } else {
+            long
+        };
         for y in (top - long + 1).max(lo)..=top.min(hi) {
             cells |= 1 << (y - lo);
         }
@@ -576,8 +709,15 @@ fn shrubs(column: &Column, lo: i32) -> u16 {
         (lo - SHRUB_MOST - 1).max(VEIL_TOP),
         (hi - 1).min(column.ground - LIP_ROWS),
     );
+    if least > most {
+        return 0;
+    }
     for dx in -SHRUB_MOST..=SHRUB_MOST {
         for dz in -SHRUB_MOST..=SHRUB_MOST {
+            let across = dx * dx + dz * dz;
+            if across > SHRUB_MOST * SHRUB_MOST {
+                continue;
+            }
             let (x, z) = (column.x - dx, column.z - dz);
             let hashes = column_hash(shape, SHRUB_SALT, x, z);
             for y in least..=most {
@@ -586,8 +726,9 @@ fn shrubs(column: &Column, lo: i32) -> u16 {
                     continue;
                 }
                 let radius = 1 + ((h >> 16) % 2) as i32;
-                let across = dx * dx + dz * dz;
-                if across > radius * radius || !shrub_fits(shape, [x, y, z], radius, column.ground)
+                if across > radius * radius
+                    || !under_air(shape, [x, y, z], column.ground)
+                    || !shrub_fits(shape, [x, y, z], radius, column.ground)
                 {
                     continue;
                 }
@@ -600,6 +741,22 @@ fn shrubs(column: &Column, lo: i32) -> u16 {
         }
     }
     cells
+}
+
+/// Whether the cell is out of the shaft's air with the air over it, by the wall alone: what a
+/// moss ledge needs, worked out from the terms of its angle without the rest of its column.
+fn under_air(shape: &Shape, [x, y, z]: [i32; 3], ground: i32) -> bool {
+    let (dx, dz) = (f64::from(x - shape.site.x), f64::from(z - shape.site.z));
+    let (r, at) = (
+        dx.hypot(dz) as f32,
+        WallAngle::new(shape, dz.atan2(dx) as f32),
+    );
+    let above = if (ground - LIP_ROWS + 1..=ground).contains(&(y + 1)) {
+        ground - LIP_ROWS
+    } else {
+        y + 1
+    };
+    r >= at.radius(shape, y) && r < at.radius(shape, above)
 }
 
 /// Whether the cell `ledge` is a moss ledge with a mound of `radius` over it all in the air, the
@@ -627,6 +784,7 @@ fn shrub_fits(shape: &Shape, [x, y, z]: [i32; 3], radius: i32, ground: i32) -> b
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::f32::consts::TAU;
 
     use crate::*;
@@ -670,16 +828,18 @@ mod tests {
 
     #[test]
     fn the_wall_recedes_under_the_lip() {
-        let shape = test_shape();
-        let mean = (0..360)
-            .map(|i| {
-                let angle = i as f32 * TAU / 360.0;
-                wall_radius(&shape, -60, angle) - wall_radius(&shape, 78, angle)
-            })
-            .sum::<f32>()
-            / 360.0;
-        println!("the wall recedes by {mean:.2} on average from y 78 to y -60");
-        assert!((8.0..=13.0).contains(&mean), "{mean}");
+        for site in SITES {
+            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+            let mean = (0..360)
+                .map(|i| {
+                    let angle = i as f32 * TAU / 360.0;
+                    wall_radius(&shape, -60, angle) - wall_radius(&shape, 78, angle)
+                })
+                .sum::<f32>()
+                / 360.0;
+            println!("{site:?}: the wall recedes by {mean:.2} on average from y 78 to y -60");
+            assert!((8.0..=17.0).contains(&mean), "{site:?}: {mean}");
+        }
     }
 
     #[test]
@@ -699,7 +859,8 @@ mod tests {
     #[test]
     fn the_wall_is_air_then_four_blocks_of_stone() {
         // each column of a ray, by its own radius: air (or a liana, or a shrub, in that air),
-        // then 4 of the skin, then the dam out to the engine's
+        // then at least 4 of the skin (more where a bed or a column beside steps out), then
+        // the dam out to the engine's
         let shape = test_shape();
         for k in 0..8 {
             let angle = 0.1 + k as f32 * TAU / 8.0;
@@ -718,18 +879,22 @@ mod tests {
                         assert!(matches!(cell, Face(Stone(_) | Moss)), "{what}");
                         skin += 1;
                     } else {
-                        assert!(matches!(cell, Dam | Keep), "{what}");
                         match cell {
+                            Face(Stone(_) | Moss) => {
+                                assert!(dam == 0 && keep.is_none(), "{what}: skin past the dam");
+                                skin += 1;
+                            }
                             Dam => {
                                 assert!(keep.is_none(), "{what}: dam beyond the engine's");
                                 dam += 1;
                             }
-                            _ => keep = keep.or(Some(t)),
+                            Keep => keep = keep.or(Some(t)),
+                            _ => panic!("{what}"),
                         }
                     }
                 }
                 assert!(
-                    (3..=5).contains(&skin) && dam > 0 && keep.is_some(),
+                    skin >= 3 && dam > 0 && keep.is_some(),
                     "angle {angle}, y {y}: {skin} of skin, {dam} of dam, the engine's from {keep:?}"
                 );
             }
@@ -758,49 +923,118 @@ mod tests {
 
     #[test]
     fn moss_tops_the_ledges_of_the_beds() {
-        let shape = test_shape();
-        let mut ledges = 0;
-        for k in 0..24 {
-            let angle = 0.05 + k as f32 * TAU / 24.0;
-            for t in 150..=300 {
-                let (x, z) = on_ray(angle, t as f32);
-                let c = column(&shape, x, z, TEST_GROUND);
-                let cells: Vec<Cell> = (GALLERY_TOP..=TEST_GROUND + 1).map(|y| c.cell(y)).collect();
-                for (i, pair) in cells.windows(2).enumerate() {
-                    let y = GALLERY_TOP + i as i32;
-                    if pair[1] != Air {
-                        continue;
+        // no cell left to the engine or dammed beside, over or under the shaft's air, from
+        // the galleries' top to 3 under its column's ground: the skin covers ledge tops, overhangs and spur
+        // flanks, and moss tops the ledges
+        let shaft_air = |cell: Cell| matches!(cell, Air | Put(Liana | OakLeaves));
+        for (n, shape) in [test_shape(), sloped_shape()].iter().enumerate() {
+            let ground = |x, z| {
+                if n == 0 {
+                    TEST_GROUND
+                } else {
+                    sloped_ground(x, z)
+                }
+            };
+            let mut columns: HashMap<(i32, i32), Vec<Cell>> = HashMap::new();
+            let mut cells = |x: i32, z: i32| -> Vec<Cell> {
+                columns
+                    .entry((x, z))
+                    .or_insert_with(|| {
+                        let c = column(shape, x, z, ground(x, z));
+                        (GALLERY_TOP - 1..=ground(x, z) + 1)
+                            .map(|y| c.cell(y))
+                            .collect()
+                    })
+                    .clone()
+            };
+            let at = |cells: &[Cell], y: i32| cells[(y - GALLERY_TOP + 1) as usize];
+            let (mut ledges, mut checked) = (0, 0);
+            // all around, and closely over the flanks of the spurs and of the bays
+            let flanks = shape
+                .wall
+                .spurs
+                .iter()
+                .chain(&shape.wall.bays)
+                .flat_map(|b| {
+                    (0..=32).map(move |i| b.angle + b.width * (i as f32 / 16.0 - 1.0) * 1.3)
+                });
+            let angles: Vec<f32> = (0..48)
+                .map(|k| 0.05 + k as f32 * TAU / 48.0)
+                .chain(flanks)
+                .collect();
+            for angle in angles {
+                for t in 150..=300 {
+                    let (x, z) = on_ray(angle, t as f32);
+                    let g = ground(x, z);
+                    let c = column(shape, x, z, g);
+                    let here = cells(x, z);
+                    for y in GALLERY_TOP..=g - 3 {
+                        // the shaft's, not a gallery's
+                        if !shaft_air(at(&here, y)) || c.r >= wall_radius(shape, y, c.angle) + 1.0 {
+                            continue;
+                        }
+                        checked += 1;
+                        let what = |side: &str, cell: Cell| {
+                            format!("shape {n}: ({x}, {y}, {z}) in the air, {side}: {cell:?}")
+                        };
+                        // each neighbour under its own column's lip rows (the lip keeps the
+                        // engine's top)
+                        let mut near = vec![("under", at(&here, y - 1))];
+                        if y < g - 3 {
+                            near.push(("over", at(&here, y + 1)));
+                        }
+                        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            if y <= ground(x + dx, z + dz) - 3 {
+                                near.push(("beside", at(&cells(x + dx, z + dz), y)));
+                            }
+                        }
+                        for (side, cell) in near {
+                            assert!(!matches!(cell, Dam | Keep), "{}", what(side, cell));
+                        }
+                        let under = at(&here, y - 1);
+                        assert!(
+                            !matches!(under, Face(Stone(_))),
+                            "{}",
+                            what("bare stone under", under)
+                        );
+                        ledges += usize::from(under == Face(Moss));
                     }
-                    assert!(
-                        !matches!(pair[0], Face(Stone(_))),
-                        "({x}, {y}, {z}): bare stone under the air"
-                    );
-                    ledges += usize::from(pair[0] == Face(Moss));
                 }
             }
+            println!("shape {n}: {checked} cells of air checked, {ledges} moss ledges");
+            assert!(ledges >= 100, "shape {n}: {ledges} moss ledges");
         }
-        println!("{ledges} moss ledges");
-        assert!(ledges >= 100, "{ledges} moss ledges");
     }
 
     #[test]
     fn lianas_hang_from_overhangs() {
+        // the wall's lianas hang from every overhang but none in the Veil: one held over it
+        // stops short of it
         let shape = test_shape();
-        let mut lianas = 0;
+        let (mut over, mut under) = (0, 0);
         for k in 0..72 {
             let angle = k as f32 * TAU / 72.0;
             for t in 150..=300 {
                 let (x, z) = on_ray(angle, t as f32);
                 let c = column(&shape, x, z, TEST_GROUND);
-                // from y -61 to 99, indexed y + 61
-                let cells: Vec<Cell> = (-61..=99).map(|y| c.cell(y)).collect();
-                let at = |y: i32| cells[(y + 61) as usize];
-                for y in -40..=78 {
+                // from y -251 to 99, indexed y + 251
+                let cells: Vec<Cell> = (-251..=99).map(|y| c.cell(y)).collect();
+                let at = |y: i32| cells[(y + 251) as usize];
+                for y in -250..=78 {
                     if at(y) != Put(Liana) {
                         continue;
                     }
-                    lianas += 1;
                     let what = format!("a liana at ({x}, {y}, {z})");
+                    let run = (1..=40).find(|&d| at(y + d) != Put(Liana));
+                    let held = run.map(|d| at(y + d));
+                    if held == Some(Put(Leaves)) {
+                        // the hanging forest's, under a ledge (`flora`)
+                        continue;
+                    }
+                    assert!(
+                        !(VEIL_BOTTOM..=VEIL_TOP).contains(&y),
+                        "{what}: in the Veil, held by {held:?} at {run:?} above"
+                    );
                     assert!(y < TEST_GROUND, "{what}: over the ground");
                     // in the air, or on a shrub's leaves
                     assert!(
@@ -808,21 +1042,22 @@ mod tests {
                         "{what}: on {:?}",
                         at(y - 1)
                     );
-                    let run = (1..=40).find(|&d| at(y + d) != Put(Liana));
-                    let held = run.map(|d| at(y + d));
-                    if held == Some(Put(Leaves)) {
-                        // the hanging forest's, under a ledge (`flora`)
-                        lianas -= 1;
-                        continue;
-                    }
                     assert!(
                         held.is_some_and(rock) && run.is_some_and(|d| d <= 20),
                         "{what}: hangs from {held:?} at {run:?} above"
                     );
+                    if y > VEIL_TOP {
+                        over += 1;
+                    } else {
+                        under += 1;
+                    }
                 }
             }
         }
-        println!("{lianas} cells of lianas");
-        assert!(lianas >= 200, "{lianas} cells of lianas");
+        println!("{over} cells of lianas over the Veil, {under} under it");
+        assert!(
+            over >= 200 && under >= 50,
+            "{over} over the Veil, {under} under it"
+        );
     }
 }

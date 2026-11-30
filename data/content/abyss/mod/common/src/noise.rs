@@ -34,6 +34,30 @@ pub fn circle(site: &Site, salt: u64, k: usize, angle: f32) -> f32 {
     a + (b - a) * ease(f)
 }
 
+/// `circle` of one salt, its lattice values drawn once.
+pub(crate) struct Circle {
+    pub(crate) salt: u64,
+    values: Box<[f32]>,
+}
+
+impl Circle {
+    pub(crate) fn new(site: &Site, salt: u64, k: usize) -> Self {
+        let values = (0..k as i64).map(|i| lattice(site, salt, i, 0)).collect();
+        Self { salt, values }
+    }
+
+    /// `circle(site, salt, k, angle)`, the same to the bit.
+    pub(crate) fn at(&self, angle: f32) -> f32 {
+        let k = self.values.len() as i64;
+        let (i, f) = split((angle / TAU).rem_euclid(1.0) * k as f32);
+        let (a, b) = (
+            self.values[i.rem_euclid(k) as usize],
+            self.values[(i + 1).rem_euclid(k) as usize],
+        );
+        a + (b - a) * ease(f)
+    }
+}
+
 /// The noise over the lattice, `u` and `v` in lattice cells; `u` wraps every `period` cells when
 /// there is a period.
 fn grid(site: &Site, salt: u64, u: f32, v: f32, period: Option<i64>) -> f32 {
@@ -61,6 +85,55 @@ pub(crate) fn ring(site: &Site, salt: u64, cells: i64, angle: f32, spacing: f32,
     grid(site, salt, u, v / spacing, Some(cells))
 }
 
+/// `ring` along one angle, for the many `v` of a column: its lattice cells around and how far
+/// into them worked out once, and the last rows of the lattice it met kept, 4 of them.
+pub(crate) struct RingAt {
+    salt: u64,
+    spacing: f32,
+    i0: i64,
+    i1: i64,
+    eased: f32,
+    rows: [std::cell::Cell<(i64, f32)>; 4],
+}
+
+impl RingAt {
+    /// `ring(site, salt, cells, angle, spacing, v)` for every `v`, the same to the bit.
+    pub(crate) fn new(salt: u64, cells: i64, angle: f32, spacing: f32) -> Self {
+        let (i, fu) = split((angle / TAU).rem_euclid(1.0) * cells as f32);
+        Self {
+            salt,
+            spacing,
+            i0: i.rem_euclid(cells),
+            i1: (i + 1).rem_euclid(cells),
+            eased: ease(fu),
+            rows: std::array::from_fn(|_| std::cell::Cell::new((i64::MIN, 0.0))),
+        }
+    }
+
+    /// The noise at `v`.
+    pub(crate) fn at(&self, site: &Site, v: f32) -> f32 {
+        let (j, fv) = split(v / self.spacing);
+        let (near, far) = (self.row(site, j), self.row(site, j + 1));
+        near + (far - near) * ease(fv)
+    }
+
+    fn row(&self, site: &Site, j: i64) -> f32 {
+        let slot = &self.rows[j.rem_euclid(4) as usize];
+        match slot.get() {
+            (at, value) if at == j => value,
+            _ => {
+                let (a, b) = (
+                    lattice(site, self.salt, self.i0, j),
+                    lattice(site, self.salt, self.i1, j),
+                );
+                let value = a + (b - a) * self.eased;
+                slot.set((j, value));
+                value
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +157,19 @@ mod tests {
             ring(&TEST_SITE, 5, 140, -std::f32::consts::PI + 1e-4, 9.0, 3.0),
         );
         assert!((a - b).abs() < 0.01, "{a} {b}");
+        // drawn once, the same to the bit
+        let drawn = Circle::new(&TEST_SITE, 3, 9);
+        for n in 0..2000 {
+            let a = n as f32 * 0.0137 - 7.0;
+            assert_eq!(drawn.at(a), circle(&TEST_SITE, 3, 9, a));
+        }
+        // along one angle, the same to the bit, in any order of `v`
+        for a in [-3.0, -0.5, 0.0, 1.234, 3.1] {
+            let at = RingAt::new(5, 140, a, 9.0);
+            for n in [0, 40, -300, 7, 8, 9, 10, 400, -1, 41, 3] {
+                let v = n as f32 * 0.5;
+                assert_eq!(at.at(&TEST_SITE, v), ring(&TEST_SITE, 5, 140, a, 9.0, v));
+            }
+        }
     }
 }

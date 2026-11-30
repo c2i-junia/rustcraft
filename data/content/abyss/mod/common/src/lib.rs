@@ -84,8 +84,11 @@ pub struct Column<'a> {
     pub(crate) ground: i32,
     /// The terms of the wall at the column's angle.
     pub(crate) wall: wall::WallColumn,
-    /// The wall's radius at each y (`Column::radius`), worked out at the first cell that asks.
-    pub(crate) radii: std::cell::OnceCell<Box<[std::cell::Cell<f32>]>>,
+    /// The wall's radius at the last y met in each row mod `wall::RADII` (`Column::radius`).
+    pub(crate) radii: [std::cell::Cell<(i32, f32)>; wall::RADII],
+    /// The columns beside it, along x and z (`Column::sides`), worked out at the first cell
+    /// that asks.
+    pub(crate) sides: std::cell::OnceCell<[(f32, f32, wall::WallAngle); 4]>,
     /// The lianas and shrubs of the 16 blocks of the last window asked (`wall::hanger`): its
     /// lowest y, and a bit a block of each.
     pub(crate) hangers: std::cell::Cell<Option<(i32, u16, u16)>>,
@@ -117,7 +120,8 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         r,
         angle,
         ground,
-        radii: std::cell::OnceCell::new(),
+        radii: std::array::from_fn(|_| std::cell::Cell::new((i32::MIN, 0.0))),
+        sides: std::cell::OnceCell::new(),
         hangers: std::cell::Cell::new(None),
         flora: std::cell::OnceCell::new(),
     }
@@ -302,7 +306,7 @@ mod tests {
             (test_shape(), |_, _| TEST_GROUND),
             (sloped_shape(), sloped_ground),
         ];
-        // a column's air, from FLOOR_Y - 4 to REGION_TOP + 4
+        // a column's air (lianas and shrubs hang in it), from FLOOR_Y - 4 to REGION_TOP + 4
         let below = FLOOR_Y - LIQUID_MARGIN;
         for (n, (shape, ground)) in shapes.iter().enumerate() {
             let mut airs: HashMap<(i32, i32), Vec<bool>> = HashMap::new();
@@ -312,8 +316,10 @@ mod tests {
                         let c = column(shape, x, z, ground(x, z));
                         (below..=REGION_TOP + LIQUID_MARGIN)
                             .map(|y| {
-                                c.cell(y) == Cell::Air
-                                    && (y > GALLERY_TOP || c.r < wall_radius(shape, y, c.angle))
+                                matches!(
+                                    c.cell(y),
+                                    Cell::Air | Cell::Put(Material::Liana | Material::OakLeaves)
+                                ) && (y > GALLERY_TOP || c.r < wall_radius(shape, y, c.angle))
                             })
                             .collect()
                     })

@@ -286,6 +286,15 @@ mod tests {
                     _ => {}
                 }
             }
+            // and an engine all air over the lip: only lianas and shrubs fill it
+            let mut cells = [0xFFFF; 4096];
+            fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
+            for (i, &now) in cells.iter().enumerate() {
+                assert!(
+                    [0xFFFF, PALETTE.liana, PALETTE.oak_leaves].contains(&now),
+                    "cell {i} of the air chunk {chunk:?}: {now}"
+                );
+            }
         }
         // and a chunk far from the abyss is left as it is
         let mut far = [42; 4096];
@@ -296,5 +305,43 @@ mod tests {
             &PALETTE,
             &sloped_ground
         ));
+    }
+
+    #[test]
+    #[ignore = "a timing, for a quiet machine: $NATIVE -- --ignored wall_chunks"]
+    fn filling_a_thousand_wall_chunks_takes_under_a_second() {
+        // the worst case: 1000 chunks each across the wall, from the lip down past the Veil,
+        // with their skin, moss, lianas and shrubs
+        use std::time::{Duration, Instant};
+        let shape = test_shape();
+        let mut chunks = Vec::new();
+        for k in 0..50 {
+            let angle = k as f32 * TAU / 50.0;
+            for cy in -15..5 {
+                let y = cy * 16 + 8;
+                let r = wall_radius(&shape, y.min(TEST_GROUND - 3), angle);
+                chunks.push(place((r * angle.cos()) as i32, y, (r * angle.sin()) as i32).1);
+            }
+        }
+        let (mut worst, start) = (Duration::ZERO, Instant::now());
+        for &chunk in &chunks {
+            let mut cells = [42; 4096];
+            let one = Instant::now();
+            fill_chunk(
+                &shape,
+                chunk,
+                std::hint::black_box(&mut cells),
+                &PALETTE,
+                &|_, _| TEST_GROUND,
+            );
+            worst = worst.max(one.elapsed());
+        }
+        let took = start.elapsed();
+        println!(
+            "{} wall chunks in {took:?} ({:?} a chunk, the slowest {worst:?})",
+            chunks.len(),
+            took / chunks.len() as u32
+        );
+        assert!(took < Duration::from_secs(1) && worst < Duration::from_millis(100));
     }
 }
