@@ -361,6 +361,9 @@ fn frame_end(
         // The bucket entities the player's camera sees from behind (`SolidView`), and those
         // of them in the frustum
         let (mut away, mut away_vis) = (0usize, 0usize);
+        // Each group with solid faces: x, y, z, whether its box is in the frustum, then the
+        // triangles of each bucket, for the study of the buckets (lot T7)
+        let mut buckets: Vec<Vec<i64>> = Vec::new();
         for (group, render) in &map.render {
             let origin = group_origin(*group).as_vec3();
             if !render.has_solid() {
@@ -387,6 +390,16 @@ fn frame_end(
                     casts = true;
                 }
             }
+            let in_frustum = camera.is_some_and(|(_, f, _)| {
+                f.intersects_obb_identity(&Aabb::from_min_max(origin, origin + Vec3::splat(32.)))
+            });
+            buckets.push(
+                [group.x, group.y, group.z, in_frustum as i32]
+                    .into_iter()
+                    .map(i64::from)
+                    .chain(render.bucket_triangles.iter().map(|t| i64::from(*t)))
+                    .collect(),
+            );
             if seen {
                 tri_vis[0] += render.triangles[0];
                 vert_vis[0] += render.vertices[0];
@@ -441,6 +454,7 @@ fn frame_end(
             "camera": [cam_pos.to_array(), cam_fwd.to_array()],
             "clip_from_world": clip_from_world,
             "frustum": frustum,
+            "group_buckets": buckets,
         });
     }
     let render_times: Vec<[f64; 3]> = std::mem::take(&mut *RENDER_TIMES.lock().unwrap());

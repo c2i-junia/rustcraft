@@ -1112,12 +1112,16 @@ impl GroupMeshes {
 
     /// The triangles of the solid meshes.
     pub fn solid_triangles(&self) -> usize {
-        let triangles = |mesh: &Mesh| mesh.indices().map_or(0, |indices| indices.len() / 3);
-        self.solid
-            .iter()
-            .flatten()
-            .map(|(mesh, _)| triangles(mesh))
-            .sum()
+        self.bucket_triangles().iter().map(|t| *t as usize).sum()
+    }
+
+    /// The triangles of the solid mesh of each bucket.
+    pub fn bucket_triangles(&self) -> [u32; BUCKETS] {
+        self.solid.each_ref().map(|mesh| {
+            mesh.as_ref().map_or(0, |(mesh, _)| {
+                mesh.indices().map_or(0, |indices| indices.len() as u32 / 3)
+            })
+        })
     }
 }
 

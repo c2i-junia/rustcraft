@@ -148,6 +148,7 @@ pub(super) fn update_chunk(
         new_meshes.solid_triangles(),
         liquid.as_ref().map_or(0, LiquidFaces::triangles),
     ];
+    chunk.bucket_triangles = new_meshes.bucket_triangles();
     chunk.vertices = [
         new_meshes.solid_vertices(),
         liquid.as_ref().map_or(0, LiquidFaces::vertices),
