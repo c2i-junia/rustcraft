@@ -227,7 +227,13 @@ impl MeshCreator {
             let pad = vec![[0f32; 4]; mesh.count_vertices()];
             mesh.insert_attribute(PERF_PAD_ATTRIBUTE, pad);
         }
-        mesh.insert_indices(Indices::U32(self.indices));
+        // Half the bytes for the GPU to read: a group never has more vertices than 16 bits
+        // count (about 35,000 at most in the rim world at a render distance of 64)
+        let indices = match u16::try_from(mesh.count_vertices() - 1) {
+            Ok(_) => Indices::U16(self.indices.into_iter().map(|i| i as u16).collect()),
+            Err(_) => Indices::U32(self.indices),
+        };
+        mesh.insert_indices(indices);
         Some(mesh)
     }
 }
@@ -1394,6 +1400,32 @@ mod tests {
     use super::*;
     use shared::world::VINE_GAP;
 
+    #[test]
+    fn a_mesh_has_16_bit_indices_while_they_reach_every_vertex_of_it() {
+        let built = |vertices: usize| {
+            MeshCreator {
+                vertices: vec![[0.; 3]; vertices],
+                indices: vec![0, 1, vertices as u32 - 1],
+                normals: vec![[0; 4]; vertices],
+                uvs: vec![[0.; 2]; vertices],
+                tiles: vec![[0; 2]; vertices],
+                lights: vec![[0; 4]; vertices],
+            }
+            .build()
+            .unwrap()
+        };
+        let small = built(1 << 16);
+        let Some(Indices::U16(indices)) = small.indices() else {
+            panic!("16-bit indices");
+        };
+        assert_eq!(indices, &[0, 1, u16::MAX]);
+        let large = built((1 << 16) + 1);
+        let Some(Indices::U32(indices)) = large.indices() else {
+            panic!("32-bit indices");
+        };
+        assert_eq!(indices, &[0, 1, 1 << 16]);
+    }
+
     fn cracked_stone_mesh(tiles: &HashMap<String, u32>, progress: u8) -> usize {
         let mut chunk = Chunk::new();
         let mut block = BlockData::new(BlockId::Stone, BlockDirection::Front);
@@ -1820,16 +1852,17 @@ mod tests {
         let Some(mesh) = mesh else {
             return cells;
         };
-        let (Some(Float32x3(positions)), Some(Float32x2(uvs)), Some(Indices::U32(indices))) = (
+        let (Some(Float32x3(positions)), Some(Float32x2(uvs)), Some(indices)) = (
             mesh.attribute(Mesh::ATTRIBUTE_POSITION),
             mesh.attribute(Mesh::ATTRIBUTE_UV_0),
             mesh.indices(),
         ) else {
             panic!("a chunk mesh has positions, UVs and indices");
         };
+        let indices: Vec<usize> = indices.iter().collect();
         let (normals, tiles, colors) = (normals_of(mesh), tiles_of(mesh), lights_of(mesh));
         for triangle in indices.chunks(3) {
-            let [a, b, c] = [0, 1, 2].map(|k| triangle[k] as usize);
+            let [a, b, c] = [0, 1, 2].map(|k| triangle[k]);
             let normal = normals[a];
             let across = normal.abs().max_position();
             if normal.abs().cmpgt(Vec3::ZERO).bitmask().count_ones() != 1 {
