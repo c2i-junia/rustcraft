@@ -1480,7 +1480,7 @@ nothing moves past bedrock, obsidian, a block that holds something by its positi
 furnace, an ejector, a sign, a frame...) or a ram that is out. A grappling ram pulls the block in
 front of its head back. An ejector throws the first stack of its nine slots: an arrow is shot, a
 bucket of water or lava poured, an empty bucket filled, any other item thrown. `power_at(world,
-pos)` is what any block at a position receives: what the powered rails and the logistics will read.
+pos)` is what any block at a position receives: what the powered rails and the logistics read.
 
 The server simulates it (`server/src/world/signal.rs`, after the flow of the liquids): a
 `SignalSim` keeps a queue of positions to evaluate and the actions to come by tick. Every block
@@ -1499,6 +1499,46 @@ never freezes the server. Everything runs in a fixed order (a queue, events by t
 changes sorted), so a machine behaves the same each time. The server then drops the items of what
 broke, throws what the ejectors threw, and lifts the players and the mobs standing where a ram
 pushed a block, which makes lifts.
+
+### The logistics
+
+`world/logistics.rs` (shared) holds the rules of what moves the items of a base, and
+`server/src/world/logistics.rs` runs them after the signal, every tick. The funnel, the conveyor
+and the harvester are blocks of the signal (`SignalKind::Funnel`, `Conveyor`, `Harvester`): the
+signal sets `state::LOCKED` on a funnel or a conveyor that receives power, which stops it, and has
+a harvester act as an ejector does, once each time the power comes on (`Action::Harvest`). Their
+state is in their block, and a funnel holds its items in a `Container` of which it uses the first
+`FUNNEL_SLOTS` (5), as an ejector its first nine (`container_slots`): all of it is saved with the
+world, and the client draws each block in its state (`voxel.rs`, `of_signal`).
+
+- A funnel points down, or, placed against the side of a block, into it (`funnel_output`). Once in
+  `FUNNEL_TICKS` (4) ticks, the funnels spread over them by position, each takes in the items lying
+  on it (whole stacks, as they fit), passes one item of its first stack the target takes on
+  (`insert`: a chest, a barrel, an ejector or a funnel in its slots, the two halves of a large chest
+  one after the other; a furnace what it smelts from above and its fuel from a side; an alembic its
+  ingredients from above, a fuel or an empty vial from a side), then takes one from the container
+  above it (`extract_one`: the first stack of a container, what a furnace made, a potion an alembic
+  is done with). The moves of a tick stop at `MAX_TRANSFERS` (512); the rest waits.
+- A conveyor carries, at `CONVEYOR_SPEED` (1.5 blocks/s) toward its direction (away from who laid
+  it), the items lying on it, drawn to the middle of the belt, and the mobs standing on it where
+  they have room (the server); a player standing on it is carried by the movement both sides
+  simulate (`conveyor_push`, in `apply_wished_direction`), so the client predicts it.
+- A harvester reaps the ripe crops of the three cells in front of it (`harvest`, `growth::reaped`)
+  and sets their sprout (a bush without its berries) in their place; the server rolls their drops,
+  keeps a seed for the sprout, and puts the rest in the container behind it, or drops it where the
+  crop stood (`signal.rs`, `gather`).
+- An ejector plants a seed or a sapling it throws on the soil in front of it (`planted`), and the
+  server feeds a food it throws to an animal in front of it that eats it (`breeding::feed`), which
+  then wants a mate or grows up sooner; an animal not tamed is never tamed so.
+
+The server notes where the funnels and the conveyors are (`Logistics`) from the chunks the signal
+takes as loaded and the blocks changed in the tick. Two chests side by side, each the first the
+other finds beside it, are a large chest (`container::large_chest`): they keep a container each,
+the player who opens either uses both, the first half in the slots of a chest and the second in
+`second_half_slots` (after those of the anvil), and the server sends the other half with the open
+chest (`PlayerUpdateEvent::open_chest_half`). The sort button of the panel
+(`InventoryAction::Sort`) gathers the stacks of the open chest, or of the backpack, into full
+stacks lined up by category and item; both sides simulate it.
 
 ### The progress of a player
 

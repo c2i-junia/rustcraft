@@ -19,6 +19,7 @@ pub mod home;
 mod legacy;
 pub mod load_from_file;
 pub mod locate;
+pub mod logistics;
 pub mod orders;
 mod pool;
 pub mod portals;

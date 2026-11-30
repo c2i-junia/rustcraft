@@ -6,6 +6,7 @@ use super::ghost::{ghost_icon, ghost_tint};
 use super::trade::spawn_trade_grid;
 use crate::constants::MAX_HOTBAR_SLOTS;
 use crate::i18n::{tr, trf};
+use crate::network::buffered_client::CurrentFrameInputs;
 use crate::state::GameState;
 use crate::ui::assets::load_font;
 use crate::ui::hud::hotbar::{Hotbar, HotbarItemName};
@@ -14,6 +15,7 @@ use crate::ui::hud::{
     InventoryCell, InventoryDialog, InventoryRoot, InventoryTitle, UiDialog,
 };
 use crate::ui::theme;
+use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::focus::ArrowNav;
 use crate::ui::widgets::slot::{
     slot, slot_count, slot_durability, slot_gem, slot_icon, slot_node, SLOT_SIZE,
@@ -22,15 +24,22 @@ use crate::ui::widgets::tooltip::Tooltip;
 use crate::world::{AtlasWrapper, MaterialResource};
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
-use shared::players::inventory::chest_slots;
+use bevy::ui_widgets::{observe, Activate};
+use shared::players::inventory::{chest_slots, second_half_slots, InventoryAction};
+use shared::players::Inventory;
 use shared::world::{grid_slot, CRAFTING_GRID_SIZE};
 use shared::MAX_INVENTORY_SLOTS;
 
 pub const INVENTORY_TITLE: &str = "inventory.title";
 pub const CRAFTING_TABLE_TITLE: &str = "inventory.crafting_table";
 pub const CHEST_TITLE: &str = "inventory.chest";
+/// The title of the dialog while a large chest, two chests side by side, is open.
+pub const LARGE_CHEST_TITLE: &str = "inventory.large_chest";
 /// The title of the dialog while the chest on the back of a donkey or a mule is open.
 pub const PACK_TITLE: &str = "inventory.pack";
+/// The label of the button that sorts the open chest or the backpack, and its hint.
+pub const SORT_LABEL: &str = "inventory.sort";
+pub const SORT_HINT: &str = "inventory.sort.hint";
 
 /// The height of the hotbar above the bottom of the window, in logical px.
 fn hotbar_bottom() -> f32 {
@@ -136,6 +145,7 @@ pub fn setup_inventory(
                                 InventoryTitle,
                                 panel_text(crate::i18n::tr(INVENTORY_TITLE), &font, theme::text()),
                             ));
+                            spawn_sort_button(inventory, &font);
                             spawn_crafting_row(inventory, atlas, &font, &asset_server);
                             spawn_chest_grid(inventory, atlas, &font);
                             spawn_furnace_row(inventory, atlas, &font, &asset_server);
@@ -170,6 +180,46 @@ pub fn setup_inventory(
     ));
 }
 
+/// The button that sorts the open chest, or the backpack: at the top right of the panel, over
+/// the line of the title.
+#[derive(Component)]
+pub struct SortButton;
+
+fn spawn_sort_button(parent: &mut ChildSpawnerCommands, font: &Handle<Font>) {
+    parent
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: px(0.),
+            right: px(0.),
+            ..default()
+        })
+        .with_children(|holder| {
+            holder.spawn((
+                SortButton,
+                button(tr(SORT_LABEL), ButtonVariant::Ghost, font.clone()),
+                Tooltip {
+                    title: tr(SORT_HINT).to_string(),
+                    ..default()
+                },
+                observe(sort_clicked),
+            ));
+        });
+}
+
+/// Sorts the open chest, else the backpack (`InventoryAction::Sort`).
+fn sort_clicked(
+    _: On<Activate>,
+    inventory: Res<Inventory>,
+    mut frame_inputs: ResMut<CurrentFrameInputs>,
+) {
+    frame_inputs
+        .0
+        .inventory_actions
+        .push(InventoryAction::Sort {
+            chest: inventory.has_chest_open(),
+        });
+}
+
 /// The 3x9 slots of the open chest, hidden until one is open.
 fn spawn_chest_grid(parent: &mut ChildSpawnerCommands, atlas: &AtlasWrapper, font: &Handle<Font>) {
     parent
@@ -184,13 +234,19 @@ fn spawn_chest_grid(parent: &mut ChildSpawnerCommands, atlas: &AtlasWrapper, fon
             },
         ))
         .with_children(|grid| {
-            for (index, id) in chest_slots().enumerate() {
+            // and those of the second half of a large chest, hidden until one is open
+            // (`display_ejector_slots_system`)
+            for (index, id) in chest_slots().chain(second_half_slots()).enumerate() {
                 let label = trf("inventory.slot.chest", &[("n", &(index + 1))]);
-                grid.spawn((
+                let mut cell = grid.spawn((
                     InventoryCell { id },
                     Tooltip::default(),
                     slot(&label, None, icon(atlas), font.clone()),
                 ));
+                if second_half_slots().contains(&id) {
+                    cell.entry::<Node>()
+                        .and_modify(|mut node| node.display = Display::None);
+                }
             }
         });
 }

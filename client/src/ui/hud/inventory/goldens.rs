@@ -119,6 +119,29 @@ fn an_open_chest_shows_its_slots_above_the_backpack() {
     assert_panel_matches("chest", inventory, world_map, true);
 }
 
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_large_chest_shows_its_two_halves_above_the_backpack() {
+    use shared::world::{ChunkMap, Container};
+
+    let (first, second) = (IVec3::new(1, 2, 3), IVec3::new(2, 2, 3));
+    let mut blocks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+    blocks.fill_box(first, second, shared::world::BlockId::Chest);
+    let mut contents = Container::default();
+    contents.slots[0] = Some(stack(ItemId::Cobblestone, 64));
+    blocks.insert_container(first, contents);
+    let mut contents = Container::default();
+    contents.slots[26] = Some(stack(ItemId::Stick, 3));
+    blocks.insert_container(second, contents);
+    let mut inventory = Inventory::new();
+    inventory.open_chest = Some(second);
+    let world_map = ClientWorldMap {
+        blocks,
+        ..default()
+    };
+    assert_panel_matches("large_chest", inventory, world_map, true);
+}
+
 /// An open furnace at (1, 2, 3) holding `furnace`, with stacks in the inventory to put in it.
 fn assert_furnace_matches(name: &str, block: shared::world::BlockId, furnace: Furnace) {
     use shared::world::ChunkMap;

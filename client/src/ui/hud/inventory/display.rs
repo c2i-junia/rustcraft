@@ -1,7 +1,7 @@
 use super::gestures::{planned_drag, CellGestures};
 use super::{
     ANVIL_TITLE, CHEST_TITLE, CRAFTING_TABLE_TITLE, ENGRAVING_TITLE, FURNACE_TITLE,
-    INVENTORY_TITLE, PACK_TITLE,
+    INVENTORY_TITLE, LARGE_CHEST_TITLE, PACK_TITLE,
 };
 use crate::constants::MAX_HOTBAR_SLOTS;
 use crate::i18n::{tr, trf};
@@ -32,8 +32,9 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 use shared::players::armour::ABSORBED_PER_POINT;
 use shared::players::inventory::{
-    chest_slots, craft_result, InventoryAction, CHEST_SLOT_START, ENGRAVING_SLOT,
-    FURNACE_FUEL_SLOT, FURNACE_INPUT_SLOT, FURNACE_OUTPUT_SLOT, INVENTORY_GRID_SIZE,
+    chest_slots, craft_result, second_half_slots, InventoryAction, CHEST_SLOT_START,
+    ENGRAVING_SLOT, FURNACE_FUEL_SLOT, FURNACE_INPUT_SLOT, FURNACE_OUTPUT_SLOT,
+    INVENTORY_GRID_SIZE, SECOND_HALF_START,
 };
 use shared::players::Inventory;
 use shared::world::{fuel_ticks, grid_slot, smelting_result, ItemStack, CRAFTING_GRID_SIZE};
@@ -450,23 +451,34 @@ pub fn display_inventory_system(
     }
 }
 
-/// Shows only the first nine slots of the chest grid while an ejector is open: it has no more.
+/// Shows only the slots of the chest grid the open container uses: the first nine of an ejector,
+/// the first five of a funnel (`logistics::container_slots`), and the second half of a large
+/// chest only while one is open (`container::large_chest`).
 pub fn display_ejector_slots_system(
     inventory: Res<Inventory>,
     world_map: Res<ClientWorldMap>,
     mut cells: Query<(&InventoryCell, &mut Node)>,
 ) {
-    let ejector = inventory.open_pack.is_none()
-        && inventory
-            .open_chest
-            .and_then(|pos| world_map.blocks.get_block(pos))
-            .is_some_and(|block| block.id == shared::world::BlockId::Ejector);
-    let last = CHEST_SLOT_START + shared::world::signal::EJECTOR_SLOTS as u32;
+    let open = inventory
+        .open_chest
+        .filter(|_| inventory.open_pack.is_none());
+    let used = open
+        .and_then(|pos| world_map.blocks.get_block(pos))
+        .map_or(chest_slots().len(), |block| {
+            shared::world::logistics::container_slots(block.id)
+        });
+    let large =
+        open.is_some_and(|pos| shared::world::large_chest(&world_map.blocks, pos).is_some());
+    let last = CHEST_SLOT_START + used as u32;
     for (cell, mut node) in &mut cells {
-        if !chest_slots().contains(&cell.id) || cell.id < last {
+        let shown = if chest_slots().contains(&cell.id) {
+            cell.id < last
+        } else if second_half_slots().contains(&cell.id) {
+            large
+        } else {
             continue;
-        }
-        let display = if ejector { Display::None } else { Display::Flex };
+        };
+        let display = if shown { Display::Flex } else { Display::None };
         if node.display != display {
             node.display = display;
         }
@@ -483,9 +495,19 @@ pub(crate) fn stack_in(
     if chest_slots().contains(&slot) {
         let chest = match inventory.open_pack {
             Some(pack) => world_map.blocks.packs.get(&pack)?,
-            None => world_map.blocks.container(inventory.open_chest?)?,
+            None => {
+                // the first half of a large chest
+                let open = inventory.open_chest?;
+                let first = shared::world::large_chest(&world_map.blocks, open)
+                    .map_or(open, |(first, _)| first);
+                world_map.blocks.container(first)?
+            }
         };
         return chest.slots[(slot - CHEST_SLOT_START) as usize];
+    }
+    if second_half_slots().contains(&slot) {
+        let (_, second) = shared::world::large_chest(&world_map.blocks, inventory.open_chest?)?;
+        return world_map.blocks.container(second)?.slots[(slot - SECOND_HALF_START) as usize];
     }
     let furnace = || world_map.blocks.furnace(inventory.open_furnace?);
     match slot {
@@ -610,6 +632,13 @@ pub fn display_crafting_system(
         inventory.open_table,
     ) {
         _ if inventory.open_pack.is_some() => crate::i18n::tr(PACK_TITLE),
+        (Some(at), _, _)
+            if world_map
+                .as_deref()
+                .is_some_and(|map| shared::world::large_chest(&map.blocks, at).is_some()) =>
+        {
+            crate::i18n::tr(LARGE_CHEST_TITLE)
+        }
         (Some(_), _, _) => crate::i18n::tr(CHEST_TITLE),
         (None, Some(at), _) if super::furnace::is_alembic(world_map.as_deref(), at) => {
             crate::i18n::tr(super::furnace::ALEMBIC_TITLE)
@@ -2275,10 +2304,18 @@ mod tests {
 
         let mut cells = world.query::<&InventoryCell>();
         // The slots of the inventory, then the 3x3 crafting grid, the slots of a chest, those of
-        // a furnace, those of the armour, that of an engraving table and the two of an anvil
+        // a furnace, those of the armour, that of an engraving table, the two of an anvil and the
+        // second half of a large chest
         assert_eq!(
             cells.iter(world).count() as u32,
-            MAX_INVENTORY_SLOTS + 9 + shared::world::CHEST_SLOTS + 3 + 4 + 1 + 2
+            MAX_INVENTORY_SLOTS
+                + 9
+                + shared::world::CHEST_SLOTS
+                + 3
+                + 4
+                + 1
+                + 2
+                + shared::world::CHEST_SLOTS
         );
 
         // What the cell of `slot` shows: its count, and the atlas index of its visible icon

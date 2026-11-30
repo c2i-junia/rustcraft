@@ -420,6 +420,7 @@ fn bench_player_updates() {
             inventory,
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: shared::players::game_mode::MAX_HEALTH,
             air: shared::players::air::MAX_AIR,
             food: shared::players::hunger::MAX_FOOD,

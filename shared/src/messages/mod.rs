@@ -339,6 +339,7 @@ mod tests {
             inventory: Default::default(),
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: 0,
             air: 0,
             food: 0,
@@ -542,6 +543,8 @@ mod tests {
                 InventoryAction::Forge(crate::world::ItemName::default()),
                 23,
             ),
+            (InventoryAction::OpenPack(0), 24),
+            (InventoryAction::Sort { chest: true }, 25),
         ] {
             assert_eq!(variant_index(&action), expected, "{ENCODING_WARNING}");
         }

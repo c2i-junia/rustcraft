@@ -76,6 +76,24 @@ impl DroppedItems {
         self.items.values().map(|item| item.position)
     }
 
+    /// The ids of the items, in order: what the logistics look at, in a fixed order.
+    pub fn ids(&self) -> Vec<DroppedItemId> {
+        let mut ids: Vec<_> = self.items.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    pub fn get(&self, id: DroppedItemId) -> Option<&DroppedItem> {
+        self.items.get(&id)
+    }
+
+    /// The item `id`, to change: it is sent again.
+    pub fn get_mut(&mut self, id: DroppedItemId) -> Option<&mut DroppedItem> {
+        let item = self.items.get_mut(&id)?;
+        self.changed.insert(id);
+        Some(item)
+    }
+
     pub fn spawn(&mut self, item: DroppedItem) -> DroppedItemId {
         let id = self.next_id;
         self.next_id += 1;
@@ -470,10 +488,6 @@ pub fn pickup_dropped_items_system(mut world_map: ResMut<ServerWorldMap>) {
 
 #[cfg(test)]
 impl DroppedItems {
-    fn get(&self, id: DroppedItemId) -> Option<&DroppedItem> {
-        self.items.get(&id)
-    }
-
     fn len(&self) -> usize {
         self.items.len()
     }

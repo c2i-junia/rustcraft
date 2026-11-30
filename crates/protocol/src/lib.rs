@@ -21,8 +21,9 @@ pub mod status;
 /// two levels more of them on a stack (`Enchantments`), and the refusals of a table short of
 /// bookshelves or of a scroll. 76: the Mother's Ember and the emberforged gear (`ItemId`), the
 /// work `ForgeWork::Temper` and the achievement `Emberforged`. 77: the guardians of the
-/// dungeons, three new `MobKind` variants before `Pack`.
-pub const PROTOCOL_ID: u64 = 77;
+/// dungeons, three new `MobKind` variants before `Pack`. 78: the logistics, the funnel, the
+/// conveyor and the harvester (`BlockId`, `ItemId`), and `InventoryAction::Sort`.
+pub const PROTOCOL_ID: u64 = 78;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

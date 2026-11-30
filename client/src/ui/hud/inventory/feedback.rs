@@ -47,6 +47,7 @@ pub fn refused_targets(action: InventoryAction) -> Vec<RefusedTarget> {
         | InventoryAction::DestroyFloating
         | InventoryAction::FillCraftingGrid { .. }
         | InventoryAction::CollectAll
+        | InventoryAction::Sort { .. }
         | InventoryAction::DropFloating { .. } => Vec::new(),
     }
 }

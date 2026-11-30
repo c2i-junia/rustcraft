@@ -9,7 +9,9 @@ use std::time::Duration;
 use bevy::input::mouse::MouseWheel;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use shared::players::inventory::{drag_plan, DragPlan, InventoryAction, OpenContents};
+use shared::players::inventory::{
+    drag_plan, opened_containers, DragPlan, InventoryAction, OpenContents,
+};
 use shared::players::Inventory;
 use shared::world::{ItemId, ItemStack};
 
@@ -194,27 +196,32 @@ pub(crate) fn planned_drag(
     one_each: bool,
 ) -> Option<DragPlan> {
     let mut chest = match inventory.open_pack {
-        Some(pack) => world_map.blocks.packs.get(&pack).cloned(),
+        Some(pack) => world_map
+            .blocks
+            .packs
+            .get(&pack)
+            .map(|contents| vec![(IVec3::ZERO, contents.clone())]),
         None => inventory
             .open_chest
-            .and_then(|pos| world_map.blocks.container(pos))
-            .cloned(),
+            .and_then(|pos| opened_containers(&world_map.blocks, pos)),
     };
     let mut furnace = inventory
         .open_furnace
         .and_then(|pos| world_map.blocks.furnace(pos))
         .cloned();
     let contents = match (&mut chest, &mut furnace) {
-        (Some(chest), _) => Some(match inventory.open_pack {
-            Some(_) => OpenContents::Chest(chest),
-            None => OpenContents::of_container(
+        (Some(chest), _) => match inventory.open_pack {
+            Some(_) => chest
+                .first_mut()
+                .map(|(_, chest)| OpenContents::Chest(chest)),
+            None => OpenContents::of_opened(
                 inventory
                     .open_chest
                     .and_then(|pos| world_map.blocks.get_block(pos))
                     .map(|block| block.id),
                 chest,
             ),
-        }),
+        },
         (None, Some(furnace)) => Some(OpenContents::of_furnace(
             inventory
                 .open_furnace

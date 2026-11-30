@@ -33,6 +33,18 @@ pub fn next_stage(id: BlockId) -> Option<BlockId> {
     })
 }
 
+/// What stands where a ripe crop is reaped and planted again: its sprout, or a bush without its
+/// berries. `None` for anything that is not ripe.
+pub fn reaped(id: BlockId) -> Option<BlockId> {
+    Some(match id {
+        BlockId::RipeRye => BlockId::RyeSprout,
+        BlockId::RipeCarrots => BlockId::CarrotSprout,
+        BlockId::RipePotatoes => BlockId::PotatoSprout,
+        BlockId::RipeBerryBush => BlockId::BerryBush,
+        _ => return None,
+    })
+}
+
 /// Whether the block is a sapling, which grows into a tree.
 pub fn is_sapling(id: BlockId) -> bool {
     matches!(

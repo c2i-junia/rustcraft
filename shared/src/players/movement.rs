@@ -539,8 +539,15 @@ fn apply_wished_direction(
     in_lava: bool,
     delta: f32,
 ) {
+    // A running conveyor carries a player standing on it (`logistics::conveyor_push`)
+    let carried = if player.on_ground && !player.is_flying && !in_liquid {
+        let feet = player.position - Vec3::Y * player.height / 2.0;
+        crate::world::logistics::conveyor_push(world_map, feet)
+    } else {
+        Vec3::ZERO
+    };
     let step = direction * (speed(player, in_liquid, in_lava) * delta)
-        + player.velocity.with_y(0.0) * delta;
+        + (player.velocity.with_y(0.0) + carried) * delta;
     let keeps_to_the_ground = player.is_sneaking && player.on_ground;
 
     for axis in [Vec3::X, Vec3::Z] {

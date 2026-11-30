@@ -16,8 +16,8 @@ use shared::{
         Player,
     },
     world::{
-        depths::DepthTier, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap, ChunkReach, ItemId,
-        ServerMob, WeatherKind, WorldSeed,
+        depths::DepthTier, large_chest, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap,
+        ChunkReach, ItemId, ServerMob, WeatherKind, WorldSeed,
     },
 };
 use std::collections::HashSet;
@@ -710,7 +710,7 @@ pub fn broadcast_player_updates_system(
     mut server: ResMut<RenetServer>,
 ) {
     for player in world_map.players.values() {
-        let update = |inventory, open_chest, open_furnace| {
+        let update = |inventory, open_chest, open_chest_half, open_furnace| {
             shared::messages::ServerToClientMessage::PlayerUpdate(PlayerUpdateEvent {
                 id: player.id,
                 movement: player.movement_state(),
@@ -718,6 +718,7 @@ pub fn broadcast_player_updates_system(
                 last_ack_time: player.last_input_processed,
                 inventory,
                 open_chest,
+                open_chest_half,
                 open_furnace,
                 health: player.health,
                 air: player.air,
@@ -745,10 +746,21 @@ pub fn broadcast_player_updates_system(
             .inventory
             .open_furnace
             .and_then(|furnace| world_map.chunks.furnace(furnace).cloned().map(Box::new));
-        server.broadcast_game_message_except(player.id, update(None, None, None));
+        // the other half of a large chest
+        let open_chest_half = player.inventory.open_chest.and_then(|chest| {
+            let (first, second) = large_chest(&world_map.chunks, chest)?;
+            let other = if first == chest { second } else { first };
+            world_map.chunks.container(other).cloned().map(Box::new)
+        });
+        server.broadcast_game_message_except(player.id, update(None, None, None, None));
         server.send_game_message(
             player.id,
-            update(Some(player.inventory.clone()), open_chest, open_furnace),
+            update(
+                Some(player.inventory.clone()),
+                open_chest,
+                open_chest_half,
+                open_furnace,
+            ),
         );
     }
 }

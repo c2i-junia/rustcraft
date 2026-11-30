@@ -216,6 +216,12 @@ pub fn update_players_system(
             world_map
                 .blocks
                 .insert_container(chest, (**contents).clone());
+            // and the other half of a large chest
+            let halves = shared::world::large_chest(&world_map.blocks, chest);
+            if let (Some((first, second)), Some(half)) = (halves, &event.open_chest_half) {
+                let other = if first == chest { second } else { first };
+                world_map.blocks.insert_container(other, (**half).clone());
+            }
         }
         // The chest on the back of a donkey comes the same way
         if let (Some(pack), Some(contents)) = (server_inventory.open_pack, &event.open_chest) {
@@ -276,7 +282,10 @@ fn reconcile_prediction(
         return;
     }
     // A passenger is carried by the server, which no prediction foresees
-    let carried = update.movement.riding.is_some_and(|riding| riding.is_carried());
+    let carried = update
+        .movement
+        .riding
+        .is_some_and(|riding| riding.is_carried());
     if let Some(predicted) = predicted.filter(|_| !carried) {
         warn!(
             "Player position mismatch: Client({predicted:?}) != Server({:?}) at t={acknowledged} (id={})",
@@ -382,6 +391,7 @@ mod tests {
                 inventory: None,
                 open_chest: None,
                 open_furnace: None,
+                open_chest_half: None,
                 health: shared::players::game_mode::MAX_HEALTH,
                 air: shared::players::air::MAX_AIR,
                 food: shared::players::hunger::MAX_FOOD,
@@ -435,6 +445,7 @@ mod tests {
             inventory: None,
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: server.health,
             air: server.air,
             food: server.food,
@@ -527,6 +538,7 @@ mod tests {
             inventory: None,
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: server.health,
             air: server.air,
             food: server.food,
@@ -599,6 +611,7 @@ mod tests {
             inventory: None,
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: server.health,
             air: server.air,
             food: 6,
@@ -635,6 +648,7 @@ mod tests {
             inventory: Some(Inventory::new()),
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: shared::players::game_mode::MAX_HEALTH,
             air: shared::players::air::MAX_AIR,
             food: shared::players::hunger::MAX_FOOD,
@@ -682,6 +696,7 @@ mod tests {
             inventory: Some(server_inventory),
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: shared::players::game_mode::MAX_HEALTH,
             air: shared::players::air::MAX_AIR,
             food: shared::players::hunger::MAX_FOOD,
@@ -725,6 +740,7 @@ mod tests {
             inventory: Some(Inventory::new()),
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: shared::players::game_mode::MAX_HEALTH,
             air: shared::players::air::MAX_AIR,
             food: shared::players::hunger::MAX_FOOD,
@@ -778,6 +794,7 @@ mod tests {
             inventory: Some(server_inventory),
             open_chest: Some(Box::new(server_chest)),
             open_furnace: None,
+            open_chest_half: None,
             health: shared::players::game_mode::MAX_HEALTH,
             air: shared::players::air::MAX_AIR,
             food: shared::players::hunger::MAX_FOOD,
@@ -842,6 +859,7 @@ mod tests {
             inventory: Some(server_inventory),
             open_chest: None,
             open_furnace: Some(Box::new(server_furnace)),
+            open_chest_half: None,
             health: shared::players::game_mode::MAX_HEALTH,
             air: shared::players::air::MAX_AIR,
             food: shared::players::hunger::MAX_FOOD,
@@ -1141,6 +1159,7 @@ mod tests {
             inventory: None,
             open_chest: None,
             open_furnace: None,
+            open_chest_half: None,
             health: shared::players::game_mode::MAX_HEALTH,
             air: shared::players::air::MAX_AIR,
             food: shared::players::hunger::MAX_FOOD,
@@ -1297,6 +1316,7 @@ mod tests {
                 inventory: Some(Inventory::new()),
                 open_chest: None,
                 open_furnace: None,
+                open_chest_half: None,
                 health: self.server_player.health,
                 air: self.server_player.air,
                 food: self.server_player.food,

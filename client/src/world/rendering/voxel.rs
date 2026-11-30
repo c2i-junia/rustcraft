@@ -409,10 +409,22 @@ impl VoxelShape {
             SignalKind::Lever => {
                 let wall = level & state::ON_WALL != 0;
                 let (base, handle) = match (wall, on) {
-                    (false, false) => (of([5., 0., 4.], [11., 2., 12.]), of([7., 2., 4.], [9., 10., 6.])),
-                    (false, true) => (of([5., 0., 4.], [11., 2., 12.]), of([7., 2., 10.], [9., 10., 12.])),
-                    (true, false) => (of([5., 4., 0.], [11., 12., 2.]), of([7., 4., 2.], [9., 6., 10.])),
-                    (true, true) => (of([5., 4., 0.], [11., 12., 2.]), of([7., 10., 2.], [9., 12., 10.])),
+                    (false, false) => (
+                        of([5., 0., 4.], [11., 2., 12.]),
+                        of([7., 2., 4.], [9., 10., 6.]),
+                    ),
+                    (false, true) => (
+                        of([5., 0., 4.], [11., 2., 12.]),
+                        of([7., 2., 10.], [9., 10., 12.]),
+                    ),
+                    (true, false) => (
+                        of([5., 4., 0.], [11., 12., 2.]),
+                        of([7., 4., 2.], [9., 6., 10.]),
+                    ),
+                    (true, true) => (
+                        of([5., 4., 0.], [11., 12., 2.]),
+                        of([7., 10., 2.], [9., 12., 10.]),
+                    ),
                 };
                 let mut faces = with("Cobblestone", &[base]);
                 faces.extend(with("Lever", &[handle]));
@@ -446,7 +458,10 @@ impl VoxelShape {
                 let pins = match kind {
                     SignalKind::Relay => {
                         let z = 6. + 2. * f32::from(level & state::DELAY);
-                        vec![of([7., 2., 2.], [9., 5., 4.]), of([7., 2., z], [9., 5., z + 2.])]
+                        vec![
+                            of([7., 2., 2.], [9., 5., 4.]),
+                            of([7., 2., z], [9., 5., z + 2.]),
+                        ]
                     }
                     SignalKind::Inverter => vec![of([7., 2., 7.], [9., 6., 9.])],
                     _ => {
@@ -469,9 +484,15 @@ impl VoxelShape {
                 };
                 // top, bottom, front, back, left, right
                 let textures: [&str; 6] = match vertical {
-                    state::UP => [&front, "RamBack", "RamSide", "RamSide", "RamSide", "RamSide"],
-                    state::DOWN => ["RamBack", &front, "RamSide", "RamSide", "RamSide", "RamSide"],
-                    _ => ["RamSide", "RamSide", &front, "RamBack", "RamSide", "RamSide"],
+                    state::UP => [
+                        &front, "RamBack", "RamSide", "RamSide", "RamSide", "RamSide",
+                    ],
+                    state::DOWN => [
+                        "RamBack", &front, "RamSide", "RamSide", "RamSide", "RamSide",
+                    ],
+                    _ => [
+                        "RamSide", "RamSide", &front, "RamBack", "RamSide", "RamSide",
+                    ],
                 };
                 for (face, texture) in shape.faces.iter_mut().zip(textures) {
                     face.texture = texture.into();
@@ -495,9 +516,21 @@ impl VoxelShape {
             SignalKind::RamHead { grappling } => {
                 let front = if grappling { "GrapplingRam" } else { "Ram" };
                 let (plate, rod, face) = match vertical {
-                    state::UP => (of([0., 12., 0.], [16., 16., 16.]), of([6., 0., 6.], [10., 12., 10.]), TOP),
-                    state::DOWN => (of([0., 0., 0.], [16., 4., 16.]), of([6., 4., 6.], [10., 16., 10.]), BOTTOM),
-                    _ => (of([0., 0., 0.], [16., 16., 4.]), of([6., 6., 4.], [10., 10., 16.]), 2),
+                    state::UP => (
+                        of([0., 12., 0.], [16., 16., 16.]),
+                        of([6., 0., 6.], [10., 12., 10.]),
+                        TOP,
+                    ),
+                    state::DOWN => (
+                        of([0., 0., 0.], [16., 4., 16.]),
+                        of([6., 4., 6.], [10., 16., 10.]),
+                        BOTTOM,
+                    ),
+                    _ => (
+                        of([0., 0., 0.], [16., 16., 4.]),
+                        of([6., 6., 4.], [10., 10., 16.]),
+                        2,
+                    ),
                 };
                 let mut faces = with("RamSide", &[plate]);
                 faces[face].texture = front.into();
@@ -507,9 +540,30 @@ impl VoxelShape {
             SignalKind::Ejector => {
                 let mut shape = Self::full_cube(block);
                 let textures: [&str; 6] = match vertical {
-                    state::UP => ["EjectorVertical", "FurnaceTop", "FurnaceSide", "FurnaceSide", "FurnaceSide", "FurnaceSide"],
-                    state::DOWN => ["FurnaceTop", "EjectorVertical", "FurnaceSide", "FurnaceSide", "FurnaceSide", "FurnaceSide"],
-                    _ => ["FurnaceTop", "FurnaceTop", "Ejector", "FurnaceSide", "FurnaceSide", "FurnaceSide"],
+                    state::UP => [
+                        "EjectorVertical",
+                        "FurnaceTop",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                    ],
+                    state::DOWN => [
+                        "FurnaceTop",
+                        "EjectorVertical",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                    ],
+                    _ => [
+                        "FurnaceTop",
+                        "FurnaceTop",
+                        "Ejector",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                        "FurnaceSide",
+                    ],
                 };
                 for (face, texture) in shape.faces.iter_mut().zip(textures) {
                     face.texture = texture.into();
@@ -517,6 +571,35 @@ impl VoxelShape {
                 shape
             }
             SignalKind::Rail { powered } => Self::rail(level, powered),
+            // A bowl over a narrower body, and a spout down or toward the front
+            SignalKind::Funnel => {
+                let mut faces = with("FunnelOutside", &[of([0., 10., 0.], [16., 16., 16.])]);
+                faces[TOP].texture = "FunnelTop".into();
+                faces.extend(with("FunnelInside", &[of([2., 10., 2.], [14., 11., 14.])]));
+                let spout = if vertical == state::DOWN {
+                    of([6., 0., 6.], [10., 4., 10.])
+                } else {
+                    of([6., 4., 0.], [10., 8., 4.])
+                };
+                faces.extend(with(
+                    "FunnelOutside",
+                    &[of([4., 4., 4.], [12., 10., 12.]), spout],
+                ));
+                VoxelShape { faces }
+            }
+            // A belt two pixels high whose ribs run toward the front, still once stopped
+            SignalKind::Conveyor => {
+                let mut shape = Self::boxes("ConveyorSide", &[of([0., 0., 0.], [16., 2., 16.])]);
+                shape.faces[TOP].texture = if level & state::LOCKED != 0 {
+                    "ConveyorStill".into()
+                } else {
+                    "Conveyor".into()
+                };
+                shape.faces[BOTTOM].texture = "OakPlanks".into();
+                shape
+            }
+            // a whole block with its blades in front, as its faces say
+            SignalKind::Harvester => return None,
         })
     }
 
@@ -1205,7 +1288,10 @@ mod tests {
     fn every_face_of_the_signal_in_every_state_and_every_icon_of_it_has_its_texture() {
         let textures =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
-        for id in BlockId::ENGINE.into_iter().filter(|id| id.signal().is_some()) {
+        for id in BlockId::ENGINE
+            .into_iter()
+            .filter(|id| id.signal().is_some())
+        {
             for level in 0..32 {
                 let block = BlockData {
                     level,

@@ -82,7 +82,9 @@ fn signal_sound(before: Option<BlockData>, after: Option<BlockData>) -> Option<O
             Some(Sound::SignalClick)
         }
         SignalKind::Ram { .. } if flipped(state::EXTENDED) => Some(Sound::RamMove),
-        SignalKind::Ejector if after.level & state::TRIGGERED != 0 && flipped(state::TRIGGERED) => {
+        SignalKind::Ejector | SignalKind::Harvester
+            if after.level & state::TRIGGERED != 0 && flipped(state::TRIGGERED) =>
+        {
             Some(Sound::EjectorFire)
         }
         // a sensor inverted, a relay's delay, a gauge's mode: a click too

@@ -61,6 +61,7 @@ fn show_frames(golden: &mut UiGolden) {
         golden.frames(1);
         golden.run_system(display_inventory_system);
         golden.run_system(display_crafting_system);
+        golden.run_system(crate::ui::hud::display_ejector_slots_system);
         golden.run_system(show_armour_outlines);
         golden.run_system(show_grid_ghost);
         golden.run_system(display_furnace_system);

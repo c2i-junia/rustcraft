@@ -58,6 +58,9 @@ pub struct PlayerUpdateEvent {
     /// `last_ack_time`: the client takes it with the inventory. Boxed, as it is larger than
     /// every other message. Sent to that player only, as the inventory.
     pub open_chest: Option<Box<Container>>,
+    /// What the other half of a large chest holds, when `inventory.open_chest` is one half of
+    /// it (`container::large_chest`), as `open_chest`.
+    pub open_chest_half: Option<Box<Container>>,
     /// What the furnace `inventory.open_furnace` holds once the server has simulated the input
     /// `last_ack_time`, as `open_chest`, and boxed for the same reason.
     pub open_furnace: Option<Box<Furnace>>,

@@ -87,6 +87,12 @@ pub enum SignalKind {
     Rail {
         powered: bool,
     },
+    /// A funnel (`crate::world::logistics`): the signal stops it.
+    Funnel,
+    /// A conveyor: the signal stops it.
+    Conveyor,
+    /// A harvester: it reaps the ripe crops in front of it as an ejector throws.
+    Harvester,
 }
 
 /// A block of the signal: its kind, the plain block it breaks and sounds like, and the item it
@@ -111,8 +117,10 @@ pub mod state {
     pub const DOWN: u8 = 2;
     /// A ram whose head is out.
     pub const EXTENDED: u8 = 4;
-    /// An ejector that has thrown for the power it receives.
+    /// An ejector or a harvester that has acted for the power it receives.
     pub const TRIGGERED: u8 = 4;
+    /// A funnel or a conveyor the signal stops.
+    pub const LOCKED: u8 = 4;
     /// A relay or an inverter that gives its power.
     pub const OUTPUT: u8 = 4;
     /// The delay of a relay, minus one.
@@ -171,7 +179,7 @@ impl SignalKind {
     pub fn faces_six_ways(self) -> bool {
         matches!(
             self,
-            Self::Ram { .. } | Self::RamHead { .. } | Self::Ejector
+            Self::Ram { .. } | Self::RamHead { .. } | Self::Ejector | Self::Funnel
         )
     }
 }
@@ -236,6 +244,9 @@ impl BlockId {
                 Self::GoldBlock,
                 Some(ItemId::PoweredRail),
             ),
+            Self::Funnel => (K::Funnel, Self::IronBlock, Some(ItemId::Funnel)),
+            Self::Conveyor => (K::Conveyor, Self::OakPlanks, Some(ItemId::Conveyor)),
+            Self::Harvester => (K::Harvester, Self::Cobblestone, Some(ItemId::Harvester)),
             _ => return None,
         };
         Some(SignalBlock { kind, base, item })
@@ -445,7 +456,8 @@ pub fn wire_power(world: &ChunkMap, pos: IVec3) -> u8 {
 pub fn wire_reaches(world: &ChunkMap, pos: IVec3, side: IVec3) -> bool {
     let beside = world.get_block(pos + side);
     if beside.is_some_and(|block| {
-        block.id.signal().is_some() && block.id.signal_kind() != Some(SignalKind::Rail { powered: false })
+        block.id.signal().is_some()
+            && block.id.signal_kind() != Some(SignalKind::Rail { powered: false })
     }) {
         return true;
     }
@@ -595,6 +607,21 @@ pub struct SignalEffects {
     /// The cells a ram pushed a block into, with the step it was pushed by: what stands there is
     /// carried along, as a player on a lift.
     pub pushed: Vec<(IVec3, IVec3)>,
+    /// The crops a harvester reaped: the server rolls their drops, keeps a seed for the sprout
+    /// already planted again, and puts the rest in the container behind the harvester.
+    pub harvested: Vec<Harvest>,
+}
+
+/// A crop a harvester reaped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Harvest {
+    /// Where the crop stood: its sprout, or a bush without its berries, stands there now.
+    pub at: IVec3,
+    /// The ripe crop that was there.
+    pub crop: BlockId,
+    pub harvester: IVec3,
+    /// The cell behind the harvester, where a container takes what it reaped.
+    pub behind: IVec3,
 }
 
 /// What the world around the signal is at a tick: where the players, the mobs and the items
@@ -615,6 +642,7 @@ enum Action {
     Extend,
     Retract,
     Eject,
+    Harvest,
 }
 
 /// The simulation of the signal, which the server keeps: the blocks to evaluate, in order, and
@@ -986,6 +1014,22 @@ impl SignalSim {
                     self.set(world, pos, with_level(block.level & !state::TRIGGERED));
                 }
             }
+            SignalKind::Funnel | SignalKind::Conveyor => {
+                let powered = power_at(world, pos) > 0;
+                if powered != (block.level & state::LOCKED != 0) {
+                    self.set(world, pos, with_level(block.level ^ state::LOCKED));
+                }
+            }
+            SignalKind::Harvester => {
+                let powered = power_at(world, pos) > 0;
+                let triggered = block.level & state::TRIGGERED != 0;
+                if powered && !triggered {
+                    self.set(world, pos, with_level(block.level | state::TRIGGERED));
+                    self.schedule(pos, SIGNAL_TICK, Action::Harvest);
+                } else if !powered && triggered {
+                    self.set(world, pos, with_level(block.level & !state::TRIGGERED));
+                }
+            }
             SignalKind::Rail { powered: false } => {}
             SignalKind::Rail { powered: true } => {
                 let level = super::rails::powered_level(world, pos, &block);
@@ -1087,6 +1131,20 @@ impl SignalSim {
                 self.enqueue(pos);
             }
             (SignalKind::Ejector, Action::Eject) => self.eject(world, pos, block, effects),
+            (SignalKind::Harvester, Action::Harvest) => {
+                let reaped = super::logistics::harvest(world, pos, &block);
+                for &(at, _) in &reaped {
+                    self.notify(world, at);
+                }
+                effects
+                    .harvested
+                    .extend(reaped.into_iter().map(|(at, crop)| Harvest {
+                        at,
+                        crop,
+                        harvester: pos,
+                        behind: pos - facing(&block),
+                    }));
+            }
             _ => {}
         }
     }
@@ -1221,7 +1279,10 @@ impl SignalSim {
                 nb: 1,
             })
         };
+        // A seed or a sapling is planted on the soil in front, if it takes it
+        let planted = super::logistics::planted(world, front, stack.item_id);
         let (left, placed) = match stack.item_id {
+            _ if planted.is_some() => (one_less(stack), planted),
             ItemId::WaterBucket | ItemId::LavaBucket if free => {
                 let liquid = if stack.item_id == ItemId::WaterBucket {
                     BlockId::Water
@@ -1248,8 +1309,8 @@ impl SignalSim {
                 (one_less(stack), None)
             }
         };
-        if let Some(liquid) = placed {
-            self.set(world, front, BlockData::new(liquid, BlockDirection::Front));
+        if let Some(placed) = placed {
+            self.set(world, front, BlockData::new(placed, BlockDirection::Front));
         }
         if let Some(container) = world.container_mut(pos) {
             container.slots[slot] = left;
@@ -1289,6 +1350,7 @@ mod tests {
             all.broken.extend(effects.broken);
             all.ejected.extend(effects.ejected);
             all.pushed.extend(effects.pushed);
+            all.harvested.extend(effects.harvested);
         }
         all
     }
@@ -1732,6 +1794,100 @@ mod tests {
     }
 
     #[test]
+    fn a_harvester_reaps_at_the_signal_and_a_funnel_or_a_conveyor_stops() {
+        let (mut world, mut sim) = floor();
+        world.fill_box(
+            IVec3::new(1, 0, -1),
+            IVec3::new(1, 0, 1),
+            BlockId::TilledSoil,
+        );
+        put(
+            &mut world,
+            &mut sim,
+            IVec3::new(1, 1, 0),
+            block(BlockId::RipeRye, FRONT, 0),
+        );
+        put(
+            &mut world,
+            &mut sim,
+            IVec3::new(1, 1, 1),
+            block(BlockId::RipePotatoes, FRONT, 0),
+        );
+        let harvester = IVec3::new(0, 1, 0);
+        put(
+            &mut world,
+            &mut sim,
+            harvester,
+            block(BlockId::Harvester, EAST, 0),
+        );
+        put(
+            &mut world,
+            &mut sim,
+            IVec3::new(-1, 1, 0),
+            block(BlockId::Lever, FRONT, 1),
+        );
+        let effects = run(&mut world, &mut sim, 4 * SIGNAL_TICK as u32);
+        let mut reaped: Vec<_> = effects.harvested.iter().map(|h| (h.at, h.crop)).collect();
+        reaped.sort_by_key(|(at, _)| at.z);
+        assert_eq!(
+            reaped,
+            vec![
+                (IVec3::new(1, 1, 0), BlockId::RipeRye),
+                (IVec3::new(1, 1, 1), BlockId::RipePotatoes)
+            ]
+        );
+        assert!(effects
+            .harvested
+            .iter()
+            .all(|h| h.behind == IVec3::new(-1, 1, 0)));
+        assert_eq!(id(&world, IVec3::new(1, 1, 0)), Some(BlockId::RyeSprout));
+        assert_eq!(id(&world, IVec3::new(1, 1, 1)), Some(BlockId::PotatoSprout));
+        // once per signal
+        assert!(run(&mut world, &mut sim, 4 * SIGNAL_TICK as u32)
+            .harvested
+            .is_empty());
+
+        for stopped in [BlockId::Funnel, BlockId::Conveyor] {
+            put(&mut world, &mut sim, harvester, block(stopped, EAST, 0));
+            run(&mut world, &mut sim, 2);
+            assert_eq!(
+                level(&world, harvester) & state::LOCKED,
+                state::LOCKED,
+                "{stopped:?}"
+            );
+        }
+        pull(&mut world, &mut sim, false);
+        assert_eq!(level(&world, harvester) & state::LOCKED, 0);
+    }
+
+    #[test]
+    fn an_ejector_plants_its_seeds_on_the_tilled_soil_in_front_of_it() {
+        let (mut world, mut sim) = floor();
+        world.fill_box(
+            IVec3::new(1, 0, 0),
+            IVec3::new(1, 0, 0),
+            BlockId::TilledSoil,
+        );
+        let ejector = IVec3::new(0, 1, 0);
+        world.set_block(ejector, block(BlockId::Ejector, EAST, 0));
+        let mut contents = super::super::Container::default();
+        contents.slots[0] = Some(ItemStack {
+            item_id: ItemId::Rye,
+            item_type: ItemId::Rye.get_default_type(),
+            nb: 2,
+        });
+        world.insert_container(ejector, contents);
+        sim.notify(&world, ejector);
+        let effects = {
+            pull(&mut world, &mut sim, true);
+            run(&mut world, &mut sim, 2 * SIGNAL_TICK as u32)
+        };
+        assert!(effects.ejected.is_empty());
+        assert_eq!(id(&world, IVec3::new(1, 1, 0)), Some(BlockId::RyeSprout));
+        assert_eq!(world.container(ejector).unwrap().slots[0].unwrap().nb, 1);
+    }
+
+    #[test]
     fn every_block_of_the_signal_drops_its_item_and_is_placed_by_it() {
         let mut items = 0;
         for id in BlockId::ENGINE {
@@ -1751,7 +1907,7 @@ mod tests {
                 None => assert!(id.get_drop_table().is_empty()),
             }
         }
-        // each item of the signal places a block of its own
-        assert_eq!(items, 15);
+        // each item of the signal places a block of its own, those of the logistics included
+        assert_eq!(items, 18);
     }
 }

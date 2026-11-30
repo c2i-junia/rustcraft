@@ -524,6 +524,14 @@ engine_blocks! {
     Rail,
     /// A rail that speeds a minecart up while it receives the signal, and brakes it without.
     PoweredRail,
+    // The logistics: see `logistics`
+    /// Takes in the items lying on it and those of the container above it, and passes them on
+    /// to the container it points to, down or to a side; the signal stops it.
+    Funnel,
+    /// A belt that carries what lies or stands on it toward its direction; the signal stops it.
+    Conveyor,
+    /// Reaps the ripe crops in front of it at each signal.
+    Harvester,
 }
 
 impl BlockId {
@@ -1092,7 +1100,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 419] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 422] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 3] = [BlockId::Bedrock, BlockId::Water, BlockId::Lava];
@@ -1694,7 +1702,9 @@ mod tests {
                 | BlockId::GrapplingRam
                 | BlockId::RamHead
                 | BlockId::GrapplingRamHead
-                | BlockId::Ejector => Some(0),
+                | BlockId::Ejector
+                | BlockId::Funnel
+                | BlockId::Harvester => Some(0),
                 BlockId::IronOre
                 | BlockId::IronBlock
                 | BlockId::TinOre

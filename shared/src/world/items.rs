@@ -657,6 +657,10 @@ EmberforgedHelmet,
 EmberforgedChestplate,
 EmberforgedLeggings,
 EmberforgedBoots,
+// The logistics: see `logistics`
+Funnel,
+Conveyor,
+Harvester,
 }
 
 impl ItemId {

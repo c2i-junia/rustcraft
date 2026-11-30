@@ -1571,7 +1571,12 @@ pub(super) mod tests {
         assert_eq!(flagged(BlockFlags::HANGS), [BlockId::CaveVine]);
         assert_eq!(
             flagged(BlockFlags::CONTAINER),
-            [BlockId::Chest, BlockId::Barrel, BlockId::Ejector]
+            [
+                BlockId::Chest,
+                BlockId::Barrel,
+                BlockId::Ejector,
+                BlockId::Funnel
+            ]
         );
         let furnaces: Vec<_> = BlockId::ENGINE
             .into_iter()

@@ -51,6 +51,7 @@ pub fn inventory_sound(outcome: &InventoryActionOutcome) -> Option<Sound> {
         | InventoryAction::DestroyFloating
         | InventoryAction::DropSlot { .. }
         | InventoryAction::DropFloating { .. } => None,
+        InventoryAction::Sort { .. } => Some(Sound::ItemPlace),
     }
 }
 

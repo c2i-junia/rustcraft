@@ -16,10 +16,11 @@ use crate::{
         Inventory, Player,
     },
     world::{
-        copies_a_map, fuel_ticks, grid_slot, lacking_cells, match_recipe, plan_fill, recipes,
-        signal::EJECTOR_SLOTS, smelting_result, BlockId, ChunkMap, Container, CraftingGrid,
-        Enchantment, FillPlan, ForgeRefusal, Furnace, ItemId, ItemName, ItemStack, ItemType,
-        RecipeView, CHEST_SLOTS, CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
+        copies_a_map, fuel_ticks, grid_slot, lacking_cells, large_chest,
+        logistics::container_slots, match_recipe, plan_fill, recipes, smelting_result, BlockId,
+        ChunkMap, Container, CraftingGrid, Enchantment, FillPlan, ForgeRefusal, Furnace,
+        ItemCategory, ItemId, ItemName, ItemStack, ItemType, RecipeView, CHEST_SLOTS,
+        CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
     },
     HALF_BLOCK, HOTBAR_SLOTS, MAX_INVENTORY_ACTIONS_PER_INPUT, MAX_INVENTORY_SLOTS,
 };
@@ -70,6 +71,32 @@ pub const ANVIL_RIGHT_SLOT: u32 = ANVIL_LEFT_SLOT + 1;
 /// The slots of the anvil, in the numbering of the inventory actions.
 pub fn anvil_slots() -> Range<u32> {
     ANVIL_LEFT_SLOT..ANVIL_RIGHT_SLOT + 1
+}
+
+/// The slots of the second half of an open large chest (`container::large_chest`) follow those
+/// of the anvil: the first half has those of a chest.
+pub const SECOND_HALF_START: u32 = ANVIL_RIGHT_SLOT + 1;
+
+/// The slots of the second half of an open large chest, in the numbering of the inventory
+/// actions.
+pub fn second_half_slots() -> Range<u32> {
+    SECOND_HALF_START..SECOND_HALF_START + CHEST_SLOTS
+}
+
+/// Whether `slot` is one of an open chest, either half of a large one included.
+pub fn is_chest_slot(slot: u32) -> bool {
+    chest_slots().contains(&slot) || second_half_slots().contains(&slot)
+}
+
+/// What the player who opened the chest at `pos` uses, from `world_map`: both halves of a large
+/// chest, the first first, when the map holds both, else its own container.
+pub fn opened_containers(world_map: &ChunkMap, pos: IVec3) -> Option<Vec<(IVec3, Container)>> {
+    if let Some((first, second)) = large_chest(world_map, pos) {
+        if let (Some(a), Some(b)) = (world_map.container(first), world_map.container(second)) {
+            return Some(vec![(first, a.clone()), (second, b.clone())]);
+        }
+    }
+    Some(vec![(pos, world_map.container(pos)?.clone())])
 }
 
 /// Append only, like `NetworkAction`: the position of the variant is what an input carries on
@@ -166,6 +193,11 @@ pub enum InventoryAction {
     /// can be used while it stays within reach, which the server tells by lending its contents
     /// (`ChunkMap::packs`).
     OpenPack(crate::world::MobId),
+    /// The button of the panel: the stacks of the open chest (`chest`), or of the backpack,
+    /// gather into full stacks and line up by category and by item.
+    Sort {
+        chest: bool,
+    },
 }
 
 /// Why an inventory action changed nothing.
@@ -249,11 +281,12 @@ fn block_in_reach(world_map: &ChunkMap, position: Vec3, pos: IVec3, id: BlockId)
         && (pos.as_vec3() + HALF_BLOCK).distance(position) <= INTERACTION_DISTANCE
 }
 
-/// Whether `pos` holds a chest or a barrel `in_reach`.
+/// Whether `pos` holds a chest, a barrel, an ejector or a funnel `in_reach`.
 fn container_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bool {
     in_reach(pos, BlockId::Chest)
         || in_reach(pos, BlockId::Barrel)
         || in_reach(pos, BlockId::Ejector)
+        || in_reach(pos, BlockId::Funnel)
 }
 
 /// Whether `pos` holds a furnace, lit or out, or an alembic, `in_reach`: both open alike.
@@ -264,12 +297,21 @@ fn furnace_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bo
 }
 
 impl<'a> OpenContents<'a> {
-    /// The contents of the container of the block `id`: an ejector's, or a chest's.
+    /// The contents `opened_containers` gave for the block `id`: a large chest, or one container.
+    pub fn of_opened(id: Option<BlockId>, opened: &'a mut [(IVec3, Container)]) -> Option<Self> {
+        match opened {
+            [(_, first), (_, second)] => Some(Self::LargeChest(first, second)),
+            [(_, contents)] => Some(Self::of_container(id, contents)),
+            _ => None,
+        }
+    }
+
+    /// The contents of the container of the block `id`: an ejector's or a funnel's, which use
+    /// their first slots only, or a chest's.
     pub fn of_container(id: Option<BlockId>, contents: &'a mut Container) -> Self {
-        if id == Some(BlockId::Ejector) {
-            Self::Ejector(contents)
-        } else {
-            Self::Chest(contents)
+        match id.map(container_slots) {
+            Some(slots) if slots < CHEST_SLOTS as usize => Self::Slots(contents, slots),
+            _ => Self::Chest(contents),
         }
     }
 }
@@ -277,8 +319,11 @@ impl<'a> OpenContents<'a> {
 /// What the block a player has open holds, lent to its inventory while an action applies.
 pub enum OpenContents<'a> {
     Chest(&'a mut Container),
-    /// The container of an ejector, of which only the first `EJECTOR_SLOTS` are used.
-    Ejector(&'a mut Container),
+    /// The two halves of a large chest, in the slots of a chest then in `second_half_slots`.
+    LargeChest(&'a mut Container, &'a mut Container),
+    /// The container of an ejector or a funnel, of which only the first slots are used, this
+    /// many (`logistics::container_slots`).
+    Slots(&'a mut Container, usize),
     Furnace(&'a mut Furnace),
     /// The `Furnace` of an alembic: its output is the vial, which takes what goes in a vial.
     Alembic(&'a mut Furnace),
@@ -301,6 +346,8 @@ enum Lent {
     Nothing,
     /// A chest of this many slots, the first ones: an ejector has nine.
     Chest(u32),
+    /// The two halves of a large chest.
+    LargeChest,
     Furnace,
     Alembic,
 }
@@ -308,6 +355,15 @@ enum Lent {
 /// The slots of an open chest of `slots` slots.
 fn lent_chest(slots: u32) -> Range<u32> {
     CHEST_SLOT_START..CHEST_SLOT_START + slots
+}
+
+/// The slots of the chest `lent`, in order: none but for a chest.
+fn chest_ranges(lent: Lent) -> Vec<Range<u32>> {
+    match lent {
+        Lent::Chest(slots) => vec![lent_chest(slots)],
+        Lent::LargeChest => vec![chest_slots(), second_half_slots()],
+        _ => Vec::new(),
+    }
 }
 
 /// What one inventory action of an input did: the client's feedback.
@@ -402,7 +458,7 @@ pub fn simulate_inventory_actions(
         let inventory = &player.inventory;
         let mut chest = inventory
             .open_chest
-            .and_then(|pos| Some((pos, world_map.container(pos)?.clone())));
+            .and_then(|pos| Some((pos, opened_containers(world_map, pos)?)));
         let mut pack = inventory
             .open_pack
             .and_then(|id| Some((id, world_map.packs.get(&id)?.clone())));
@@ -414,10 +470,9 @@ pub fn simulate_inventory_actions(
         };
         let output_before = output(&furnace);
         let contents = match (&mut chest, &mut furnace, &mut pack) {
-            (Some((pos, contents)), _, _) => Some(OpenContents::of_container(
-                world_map.get_block(*pos).map(|block| block.id),
-                contents,
-            )),
+            (Some((pos, opened)), _, _) => {
+                OpenContents::of_opened(world_map.get_block(*pos).map(|block| block.id), opened)
+            }
             (None, Some((pos, furnace)), _) => Some(OpenContents::of_furnace(
                 world_map.get_block(*pos).map(|block| block.id),
                 furnace,
@@ -480,7 +535,7 @@ pub fn simulate_inventory_actions(
             let left = output(&furnace).map_or(0, |stack| stack.nb);
             (left < before.nb).then(|| (before.item_id, before.nb - left))
         });
-        if let Some((pos, contents)) = chest {
+        for (pos, contents) in chest.into_iter().flat_map(|(_, opened)| opened) {
             if world_map.container(pos) != Some(&contents) {
                 if let Some(stored) = world_map.container_mut(pos) {
                     *stored = contents;
@@ -606,9 +661,18 @@ fn with_lent<T>(
                 apply(inventory, Lent::Chest(CHEST_SLOTS))
             })
         }
-        Some(OpenContents::Ejector(chest)) if inventory.has_chest_open() => {
-            let slots = EJECTOR_SLOTS as u32;
-            let stacks: Vec<_> = chest.slots.iter_mut().take(EJECTOR_SLOTS).collect();
+        Some(OpenContents::LargeChest(first, second)) if inventory.has_chest_open() => {
+            let stacks: Vec<_> = first.slots.iter_mut().collect();
+            lend(inventory, stacks, chest_slots(), |inventory| {
+                let stacks: Vec<_> = second.slots.iter_mut().collect();
+                lend(inventory, stacks, second_half_slots(), |inventory| {
+                    apply(inventory, Lent::LargeChest)
+                })
+            })
+        }
+        Some(OpenContents::Slots(chest, used)) if inventory.has_chest_open() => {
+            let slots = used as u32;
+            let stacks: Vec<_> = chest.slots.iter_mut().take(used).collect();
             lend(inventory, stacks, lent_chest(slots), |inventory| {
                 apply(inventory, Lent::Chest(slots))
             })
@@ -786,6 +850,17 @@ fn apply_action(
             })
         }
         InventoryAction::CraftAll => craft_all(inventory, size),
+        InventoryAction::Sort { chest: true } => match chest_ranges(lent) {
+            ranges if !ranges.is_empty() => {
+                sort_slots(inventory, ranges.into_iter().flatten().collect());
+                Ok(())
+            }
+            _ => Err(InventoryRefusal::NoChest(IVec3::ZERO)),
+        },
+        InventoryAction::Sort { chest: false } => {
+            sort_slots(inventory, (HOTBAR_SLOTS..MAX_INVENTORY_SLOTS).collect());
+            Ok(())
+        }
         InventoryAction::CraftToHotbar(hotbar) => craft_to_hotbar(inventory, hotbar, size),
         InventoryAction::CollectAll => collect_all(inventory, &mut floating, lent),
         InventoryAction::MoveAllOfType { slot, item } => {
@@ -1026,48 +1101,58 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
         nb: stack.nb - left,
         ..stack
     };
-    let range = if chest_slots().contains(&slot) || furnace_slots().contains(&slot) {
-        Some(0..MAX_INVENTORY_SLOTS)
+    // where it goes, in order: what finds no room in one range goes on to the next
+    let ranges: Option<Vec<Range<u32>>> = if is_chest_slot(slot) || furnace_slots().contains(&slot)
+    {
+        Some(vec![0..MAX_INVENTORY_SLOTS])
     } else if slot >= MAX_INVENTORY_SLOTS {
         None
     } else {
         match lent {
-            Lent::Chest(slots) => Some(lent_chest(slots)),
+            Lent::Chest(_) | Lent::LargeChest => Some(chest_ranges(lent)),
             Lent::Furnace if smelting_result(stack.item_id).is_some() => {
-                Some(FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT)
+                Some(vec![FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT])
             }
             Lent::Furnace if fuel_ticks(stack.item_id).is_some() => {
-                Some(FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT)
+                Some(vec![FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT])
             }
             // Neither smelts nor burns: it stays
-            Lent::Furnace => Some(slot..slot),
+            Lent::Furnace => Some(vec![slot..slot]),
             Lent::Alembic if stack.item_id.is_vial() => {
-                Some(FURNACE_OUTPUT_SLOT..FURNACE_OUTPUT_SLOT + 1)
+                Some(vec![FURNACE_OUTPUT_SLOT..FURNACE_OUTPUT_SLOT + 1])
             }
             Lent::Alembic if crate::world::alchemy::is_ingredient(stack.item_id) => {
-                Some(FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT)
+                Some(vec![FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT])
             }
             Lent::Alembic if fuel_ticks(stack.item_id).is_some() => {
-                Some(FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT)
+                Some(vec![FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT])
             }
-            Lent::Alembic => Some(slot..slot),
+            Lent::Alembic => Some(vec![slot..slot]),
             Lent::Nothing
                 if inventory.open_engraver.is_some() && stack.item_id.is_enchantable() =>
             {
-                Some(ENGRAVING_SLOT..ENGRAVING_SLOT + 1)
+                Some(vec![ENGRAVING_SLOT..ENGRAVING_SLOT + 1])
             }
-            Lent::Nothing if inventory.open_anvil.is_some() => anvil_slot_for(inventory, &stack),
+            Lent::Nothing if inventory.open_anvil.is_some() => {
+                anvil_slot_for(inventory, &stack).map(|range| vec![range])
+            }
             // A piece of armour is put on, if none is worn in its slot
             Lent::Nothing => stack
                 .item_id
                 .armour()
                 .map(|armour| armour.piece.slot())
                 .filter(|worn| !inventory.inner.contains_key(worn))
-                .map(|worn| worn..worn + 1),
+                .map(|worn| vec![worn..worn + 1]),
         }
     };
-    let kept = if let Some(range) = range {
-        inventory.add_item_to_range(stack, range)
+    let kept = if let Some(ranges) = ranges {
+        ranges.into_iter().fold(stack.nb, |kept, range| {
+            if kept == 0 {
+                0
+            } else {
+                inventory.add_item_to_range(ItemStack { nb: kept, ..stack }, range)
+            }
+        })
     } else if slot < HOTBAR_SLOTS {
         inventory.add_item_to_range(stack, HOTBAR_SLOTS..MAX_INVENTORY_SLOTS)
     } else if slot < MAX_INVENTORY_SLOTS {
@@ -1121,10 +1206,7 @@ fn collect_all(
     if held.nb >= max_stack {
         return Err(InventoryRefusal::CursorFull);
     }
-    let chest = match lent {
-        Lent::Chest(slots) => lent_chest(slots),
-        _ => 0..0,
-    };
+    let chest = chest_ranges(lent).into_iter().flatten();
     let mut sources: Vec<(u32, u32)> = (0..MAX_INVENTORY_SLOTS)
         .chain(chest)
         .filter_map(|slot| {
@@ -1149,8 +1231,8 @@ fn zone_of(slot: u32, lent: Lent) -> Vec<u32> {
     let grid: Vec<u32> = grid_slots(CRAFTING_GRID_SIZE).collect();
     if grid.contains(&slot) {
         grid
-    } else if chest_slots().contains(&slot) {
-        chest_slots().collect()
+    } else if is_chest_slot(slot) {
+        chest_ranges(lent).into_iter().flatten().collect()
     } else if furnace_slots().contains(&slot) {
         furnace_slots().collect()
     } else if armour_slots().contains(&slot) {
@@ -1386,8 +1468,49 @@ fn take_one_from_each_cell(inventory: &mut Inventory) {
 fn is_lent(slot: u32, lent: Lent) -> bool {
     match lent {
         Lent::Nothing => false,
-        Lent::Chest(slots) => lent_chest(slots).contains(&slot),
+        Lent::Chest(_) | Lent::LargeChest => {
+            chest_ranges(lent).iter().any(|range| range.contains(&slot))
+        }
         Lent::Furnace | Lent::Alembic => furnace_slots().contains(&slot),
+    }
+}
+
+/// Gathers the stacks of `slots` into full stacks, and lines them up from the first slot: by
+/// category of the item browser, then by item, the fullest stack first.
+fn sort_slots(inventory: &mut Inventory, slots: Vec<u32>) {
+    let mut gathered: Vec<ItemStack> = Vec::new();
+    for &slot in &slots {
+        let Some(stack) = inventory.inner.remove(&slot) else {
+            continue;
+        };
+        let mut left = stack.nb;
+        for held in gathered
+            .iter_mut()
+            .filter(|held| held.item_id == stack.item_id && held.item_type == stack.item_type)
+        {
+            let put = left.min(held.item_id.get_max_stack().saturating_sub(held.nb));
+            held.nb += put;
+            left -= put;
+        }
+        if left > 0 {
+            gathered.push(ItemStack { nb: left, ..stack });
+        }
+    }
+    let category = |item: ItemId| {
+        ItemCategory::ALL
+            .iter()
+            .position(|category| *category == item.category())
+    };
+    // stable: two kinds of one item keep the order they had
+    gathered.sort_by_key(|stack| {
+        (
+            category(stack.item_id),
+            stack.item_id.index(),
+            std::cmp::Reverse(stack.nb),
+        )
+    });
+    for (slot, stack) in slots.into_iter().zip(gathered) {
+        inventory.inner.insert(slot, stack);
     }
 }
 
@@ -1583,7 +1706,9 @@ fn right_click_slot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{grid_slot, BlockId, ChunkMap, Furnace, RecipeView};
+    use crate::world::{
+        grid_slot, BlockData, BlockDirection, BlockId, ChunkMap, Furnace, RecipeView,
+    };
     use bevy::math::{IVec3, Vec3};
     use bevy::prelude::Transform;
 
@@ -3792,6 +3917,124 @@ mod tests {
                 assert_eq!(inventory, before);
             }
         }
+    }
+
+    #[test]
+    fn two_chests_side_by_side_open_as_one_large_chest_of_54_slots() {
+        let (mut player, mut world) = by_an_open_chest(Container::default());
+        assert_eq!(world.get_block(CHEST).unwrap().id, BlockId::Chest);
+        let other = CHEST + IVec3::X;
+        world.set_block(other, BlockData::new(BlockId::Chest, BlockDirection::Front));
+        world.insert_container(other, holding(0, stack(ItemId::Cobblestone, 5)));
+        // the first half fills up, then the second
+        let mut full = Container::default();
+        for slot in 0..CHEST_SLOTS as usize - 1 {
+            full.slots[slot] = Some(stack(ItemId::Dirt, 64));
+        }
+        world.insert_container(CHEST, full);
+        player.inventory.inner.insert(3, stack(ItemId::Stone, 64));
+        player.inventory.inner.insert(4, stack(ItemId::Stone, 10));
+        act(
+            &mut player,
+            &mut world,
+            vec![
+                InventoryAction::QuickMoveSlot(3),
+                InventoryAction::QuickMoveSlot(4),
+            ],
+        );
+        assert_eq!(
+            world.container(CHEST).unwrap().slots[26],
+            Some(stack(ItemId::Stone, 64))
+        );
+        assert_eq!(
+            world.container(other).unwrap().slots[1],
+            Some(stack(ItemId::Stone, 10))
+        );
+        // the slots of the second half are those of the panel's last three rows
+        act(
+            &mut player,
+            &mut world,
+            vec![InventoryAction::LeftClickSlot(SECOND_HALF_START)],
+        );
+        assert_eq!(
+            player.inventory.floating,
+            Some(stack(ItemId::Cobblestone, 5))
+        );
+        assert_eq!(world.container(other).unwrap().slots[0], None);
+        // opened from the other half, it is the same chest, the first half first
+        player.inventory.floating = None;
+        act(
+            &mut player,
+            &mut world,
+            vec![InventoryAction::OpenChest(other)],
+        );
+        let opened = opened_containers(&world, other).unwrap();
+        assert_eq!(
+            opened.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(),
+            vec![CHEST, other]
+        );
+        // the second half fits in the numbering of a drag
+        assert!(second_half_slots().end <= u128::BITS);
+    }
+
+    #[test]
+    fn the_sort_button_gathers_and_lines_up_the_backpack_or_the_open_chest() {
+        let mut inventory = Inventory::new();
+        for (slot, item, nb) in [
+            (0, ItemId::Dirt, 5),
+            (12, ItemId::Dirt, 40),
+            (20, ItemId::IronPickaxe, 1),
+            (25, ItemId::Dirt, 40),
+            (30, ItemId::Cobblestone, 3),
+        ] {
+            inventory.inner.insert(slot, stack(item, nb));
+        }
+        apply(&mut inventory, InventoryAction::Sort { chest: false });
+        // the hotbar is left as it is
+        assert_eq!(inventory.inner[&0], stack(ItemId::Dirt, 5));
+        let backpack: Vec<_> = (HOTBAR_SLOTS..MAX_INVENTORY_SLOTS)
+            .filter_map(|slot| inventory.inner.get(&slot).map(|s| (slot, s.item_id, s.nb)))
+            .collect();
+        let category = |item: ItemId| ItemCategory::ALL.iter().position(|c| *c == item.category());
+        assert_eq!(backpack.len(), 4);
+        assert_eq!(
+            backpack.iter().map(|s| s.0).collect::<Vec<_>>(),
+            vec![9, 10, 11, 12]
+        );
+        assert_eq!(
+            backpack
+                .iter()
+                .filter(|s| s.1 == ItemId::Dirt)
+                .map(|s| s.2)
+                .collect::<Vec<_>>(),
+            vec![64, 16]
+        );
+        assert!(backpack
+            .windows(2)
+            .all(|w| category(w[0].1) <= category(w[1].1)));
+
+        // a chest: only with one open
+        assert!(apply_inventory_action(
+            &mut inventory,
+            InventoryAction::Sort { chest: true },
+            |_, _| false,
+            None,
+            false
+        )
+        .is_err());
+        let mut contents = holding(26, stack(ItemId::Dirt, 3));
+        contents.slots[4] = Some(stack(ItemId::Dirt, 2));
+        let (mut player, world) = by_an_open_chest(contents.clone());
+        apply_inventory_action(
+            &mut player.inventory,
+            InventoryAction::Sort { chest: true },
+            |pos, id| block_in_reach(&world, NEAR, pos, id),
+            Some(OpenContents::Chest(&mut contents)),
+            false,
+        )
+        .unwrap();
+        assert_eq!(contents.slots[0], Some(stack(ItemId::Dirt, 5)));
+        assert_eq!(contents.stacks().count(), 1);
     }
 
     #[test]

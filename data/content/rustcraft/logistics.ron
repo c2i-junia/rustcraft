@@ -1,0 +1,22 @@
+// The logistics: the funnel, the conveyor and the harvester. Their behaviour is the engine's
+// (`shared/src/world/logistics.rs`, simulated by `server/src/world/logistics.rs`), which also
+// draws each in its state: the faces below are those of their icons and of a block the engine
+// does not draw. All three are blocks of the signal, which stops a funnel or a conveyor and has
+// a harvester reap.
+(
+    blocks: {
+        "funnel": (look: Decoration, break: 12, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, container: true, faces: (all: "FunnelOutside", top: "FunnelTop")),
+        "conveyor": (look: Decoration, break: 6, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 0.125, 1))), faces: (all: "ConveyorSide", top: "Conveyor")),
+        "harvester": (break: 12, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), faces: (all: "FurnaceSide", top: "FurnaceTop", bottom: "FurnaceTop", front: "Harvester")),
+    },
+    items: {
+        "funnel": (category: Stations),
+        "conveyor": (category: Stations),
+        "harvester": (category: Stations),
+    },
+    recipes: [
+        (out: "funnel", pattern: ["I I", "IBI", " I "], key: {'I': "iron_ingot", 'B': "barrel"}),
+        (out: "conveyor", count: 6, pattern: ["LLL", "IWI"], key: {'L': "leather", 'I': "iron_ingot", 'W': "copper_wire"}),
+        (out: "harvester", pattern: ["CCC", "CHC", "CWC"], key: {'C': "#cobble", 'H': "iron_hoe", 'W': "copper_wire"}),
+    ],
+)

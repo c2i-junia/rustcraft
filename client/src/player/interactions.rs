@@ -66,8 +66,7 @@ pub fn handle_block_interactions(
     // A right click, sneaking, on a donkey or a mule of the player opens the chest on its back;
     // on a minecart with a chest, it opens its chest
     let sneaking = is_action_pressed(GameAction::FlyDown, &keyboard_input, &key_map);
-    if mouse_input.just_pressed(MouseButton::Right)
-        && !pressed_in_ui.contains(&MouseButton::Right)
+    if mouse_input.just_pressed(MouseButton::Right) && !pressed_in_ui.contains(&MouseButton::Right)
     {
         let eye = match *view_mode {
             ViewMode::FirstPerson => camera_transform.translation,
@@ -271,7 +270,7 @@ fn opened(
         Some(BlockId::CraftingTable) => Some(InventoryAction::OpenCraftingTable(position)),
         Some(BlockId::EngravingTable) => Some(InventoryAction::OpenEngravingTable(position)),
         Some(BlockId::Anvil) => Some(InventoryAction::OpenAnvil(position)),
-        Some(BlockId::Chest | BlockId::Barrel | BlockId::Ejector) => {
+        Some(BlockId::Chest | BlockId::Barrel | BlockId::Ejector | BlockId::Funnel) => {
             Some(InventoryAction::OpenChest(position))
         }
         Some(BlockId::Furnace | BlockId::LitFurnace | BlockId::Alembic) => {

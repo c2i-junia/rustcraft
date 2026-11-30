@@ -75,6 +75,7 @@ pub fn setup_resources_and_events(app: &mut App) {
         .init_resource::<world::ticks::BlockTicks>()
         .init_resource::<world::cracks::Cracks>()
         .init_resource::<world::signal::Signal>()
+        .init_resource::<world::logistics::Logistics>()
         .init_resource::<Locator>()
         // a dedicated server replaces them with those of its files (`init::run`)
         .init_resource::<Permissions>()
@@ -189,10 +190,12 @@ pub fn register_systems(app: &mut App) {
             // fires away and fills what they burnt
             // and the mods get the random ticks of their blocks, and their timers
             (world::ticks::block_ticks_system, crate::mods::tick_system).chain(),
-            // the signal after every other change of the blocks of the tick, which wakes it
+            // the signal after every other change of the blocks of the tick, which wakes it, then
+            // the funnels and the conveyors
             (
                 world::flow::liquid_flow_system,
                 world::signal::signal_system,
+                world::logistics::logistics_system,
             )
                 .chain(),
             world::weather::weather_system,

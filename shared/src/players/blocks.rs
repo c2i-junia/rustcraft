@@ -1082,7 +1082,13 @@ fn place_block(
             Some(toward) => toward,
             None => return refused(Refusal::NotASide),
         },
-        // A relay, an inverter or a gauge gives its power away from the player
+        // A funnel placed against the side of a block passes its items on into it
+        BlockId::Funnel => BlockDirection::toward(-face).unwrap_or(BlockDirection::Front),
+        // A relay, an inverter or a gauge gives its power away from the player, a conveyor
+        // carries away from it
+        BlockId::Conveyor => signal::opposite(facing(&action.camera)),
+        // A harvester faces the player, as an ejector
+        BlockId::Harvester => facing(&action.camera),
         _ if signal.is_some_and(SignalKind::is_diode) => signal::opposite(facing(&action.camera)),
         // A ram or an ejector faces the player, up or down too
         _ if signal.is_some_and(SignalKind::faces_six_ways) => facing(&action.camera),
@@ -1090,6 +1096,13 @@ fn place_block(
     };
     let level = if on_wall {
         state::ON_WALL
+    } else if block_id == BlockId::Funnel {
+        // down, unless placed against a side
+        if face.y == 0 {
+            0
+        } else {
+            state::DOWN
+        }
     } else if signal.is_some_and(SignalKind::faces_six_ways) {
         let look = action.camera.forward();
         if look.y < -0.7 {
@@ -2050,6 +2063,37 @@ mod tests {
                 "{side}"
             );
         }
+    }
+
+    #[test]
+    fn a_funnel_points_into_the_block_it_is_placed_against_and_a_conveyor_away_from_the_player() {
+        let stone = IVec3::new(0, 0, -3);
+        for (side, toward_the_stone) in [
+            (IVec3::Z, BlockDirection::Front),
+            (IVec3::X, BlockDirection::Left),
+        ] {
+            let (world, _) = place_against(ItemId::Funnel, stone, side);
+            let funnel = *world.get_block(stone + side).unwrap();
+            assert_eq!(
+                (funnel.id, funnel.direction, funnel.level),
+                (BlockId::Funnel, toward_the_stone, 0)
+            );
+            assert_eq!(signal::facing(&funnel), -side);
+            // as a furnace faces the player, a harvester does, and a conveyor carries away
+            let (world, _) = place_against(ItemId::Harvester, stone, side);
+            assert_eq!(
+                world.get_block(stone + side).unwrap().direction,
+                signal::opposite(toward_the_stone)
+            );
+            let (world, _) = place_against(ItemId::Conveyor, stone, side);
+            assert_eq!(
+                world.get_block(stone + side).unwrap().direction,
+                toward_the_stone
+            );
+        }
+        let (world, _) = place_against(ItemId::Funnel, stone, IVec3::Y);
+        let funnel = *world.get_block(stone + IVec3::Y).unwrap();
+        assert_eq!(signal::facing(&funnel), IVec3::NEG_Y);
     }
 
     #[test]
