@@ -956,8 +956,10 @@ pub const FAR_FLAT_LIGHT: i32 = 24;
 pub const HALF_DETAIL_FROM: i32 = 32;
 
 /// From how far, in chunks, the groups are meshed from their blocks downsampled 4 times
-/// (`Shading::Quarter`): 768 blocks.
-pub const QUARTER_DETAIL_FROM: i32 = 48;
+/// (`Shading::Quarter`): 1024 blocks, past a render distance of 64. From 48 chunks it saved
+/// only 0.1 to 0.3 ms of GPU at RD 64 (lot T8), and its cells of 4 blocks showed on the far
+/// mountains: it is kept for larger render distances.
+pub const QUARTER_DETAIL_FROM: i32 = 64;
 
 /// `HALF_DETAIL_FROM` and `QUARTER_DETAIL_FROM`, or the two distances of
 /// `RUSTCRAFT_PERF_LOD="HALF,QUARTER"` (`off`: none), a probe of the performance study. Read
@@ -966,7 +968,9 @@ static DETAIL_FROM: LazyLock<[i32; 2]> = LazyLock::new(|| {
     let Ok(value) = std::env::var("RUSTCRAFT_PERF_LOD") else {
         return [HALF_DETAIL_FROM, QUARTER_DETAIL_FROM];
     };
-    let mut distances = value.split(',').map(|d| d.trim().parse().unwrap_or(i32::MAX));
+    let mut distances = value
+        .split(',')
+        .map(|d| d.trim().parse().unwrap_or(i32::MAX));
     let half = distances.next().unwrap_or(i32::MAX);
     [half, distances.next().unwrap_or(i32::MAX)]
 });
@@ -1068,9 +1072,7 @@ fn skirts(
             .render
             .get(&neighbour)
             .and_then(|render| render.shading)
-            .unwrap_or_else(|| {
-                Shading::of(group_distance(neighbour, centres), None, night_vision)
-            });
+            .unwrap_or_else(|| Shading::of(group_distance(neighbour, centres), None, night_vision));
         if theirs.coarseness() < coarseness {
             skirts | 1 << side
         } else {
@@ -2054,12 +2056,18 @@ mod tests {
         assert_eq!(Shading::of(half - 1, None, false), Far);
         assert_eq!(Shading::of(half, None, false), Half);
         assert_eq!(Shading::of(half + 1, Some(Far), false), Far);
-        assert_eq!(Shading::of(half + SHADING_HYSTERESIS, Some(Far), false), Half);
+        assert_eq!(
+            Shading::of(half + SHADING_HYSTERESIS, Some(Far), false),
+            Half
+        );
         assert_eq!(Shading::of(half - 1, Some(Half), false), Far);
         assert_eq!(Shading::of(quarter - 1, Some(Half), false), Half);
         assert_eq!(Shading::of(quarter, None, false), Quarter);
         assert_eq!(Shading::of(quarter + 1, Some(Half), false), Half);
-        assert_eq!(Shading::of(quarter + SHADING_HYSTERESIS, Some(Half), false), Quarter);
+        assert_eq!(
+            Shading::of(quarter + SHADING_HYSTERESIS, Some(Half), false),
+            Quarter
+        );
         assert_eq!(Shading::of(0, Some(Quarter), false), Near);
         assert_eq!(
             [Near, Dark, Far, Half, Quarter].map(Shading::coarseness),
@@ -2104,7 +2112,10 @@ mod tests {
             0b11_1111
         );
         // A group of whole blocks has none
-        assert_eq!(skirts(&map, half - IVec3::X, Shading::Far, &centres, false), 0);
+        assert_eq!(
+            skirts(&map, half - IVec3::X, Shading::Far, &centres, false),
+            0
+        );
         // A group not held is shaded by its distance: at +x, 29 chunks away, far; at -x, 33
         // chunks away, half
         let alone = IVec3::new(-16, 0, 0);

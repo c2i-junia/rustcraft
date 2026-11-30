@@ -135,7 +135,7 @@ pub(crate) fn coarse_group(
             for z in low.z..high.z {
                 let cell = IVec3::new(x, y, z);
                 let chunk_pos = cell.div_euclid(size);
-                let chunk = chunks.entry(chunk_pos).or_insert_with(Chunk::new);
+                let chunk = chunks.entry(chunk_pos).or_default();
                 let skirted = (0..3).any(|axis| {
                     let side = if cell[axis] < first[axis] {
                         axis * 2 + 1
@@ -212,15 +212,33 @@ mod tests {
             _ => None,
         });
         // y 4 and 5: half stone half grass, grass on top
-        assert_eq!(coarse_cell(&map, IVec3::new(0, 2, 0), 2), Some(block(BlockId::Grass)));
-        assert_eq!(coarse_cell(&map, IVec3::new(0, 1, 0), 2), Some(block(BlockId::Stone)));
+        assert_eq!(
+            coarse_cell(&map, IVec3::new(0, 2, 0), 2),
+            Some(block(BlockId::Grass))
+        );
+        assert_eq!(
+            coarse_cell(&map, IVec3::new(0, 1, 0), 2),
+            Some(block(BlockId::Stone))
+        );
         // y 4 to 7: half filled, the grass on top
-        assert_eq!(coarse_cell(&map, IVec3::new(0, 1, 0), 4), Some(block(BlockId::Grass)));
+        assert_eq!(
+            coarse_cell(&map, IVec3::new(0, 1, 0), 4),
+            Some(block(BlockId::Grass))
+        );
         // y 6 and 7, y 8 and 9: water
-        assert_eq!(coarse_cell(&map, IVec3::new(1, 3, 1), 2), Some(block(BlockId::Water)));
-        assert_eq!(coarse_cell(&map, IVec3::new(1, 4, 1), 2), Some(block(BlockId::Water)));
+        assert_eq!(
+            coarse_cell(&map, IVec3::new(1, 3, 1), 2),
+            Some(block(BlockId::Water))
+        );
+        assert_eq!(
+            coarse_cell(&map, IVec3::new(1, 4, 1), 2),
+            Some(block(BlockId::Water))
+        );
         // y 8 to 11: half water, half air
-        assert_eq!(coarse_cell(&map, IVec3::new(0, 2, 0), 4), Some(block(BlockId::Water)));
+        assert_eq!(
+            coarse_cell(&map, IVec3::new(0, 2, 0), 4),
+            Some(block(BlockId::Water))
+        );
         // y 10 and 11: air
         assert_eq!(coarse_cell(&map, IVec3::new(0, 5, 0), 2), None);
         // Not loaded: air
@@ -234,9 +252,9 @@ mod tests {
             for y in -1..=1 {
                 for z in -3..=4 {
                     let mut chunk = Chunk::new();
-                    for local in (0..CHUNK_SIZE.pow(3)).map(|i| {
-                        IVec3::new(i / 256, i / 16 % 16, i % 16)
-                    }) {
+                    for local in
+                        (0..CHUNK_SIZE.pow(3)).map(|i| IVec3::new(i / 256, i / 16 % 16, i % 16))
+                    {
                         if y * CHUNK_SIZE + local.y < 10 {
                             chunk.set(local, block(BlockId::Stone));
                         }
@@ -275,13 +293,19 @@ mod tests {
         // y 8 and 9 fill the cells of 2: the top stays at 10, one rectangle over the group
         let (triangles, min, max) = coarse_mesh(&fine, IVec3::ZERO, 2, 0);
         assert_eq!(triangles, 2);
-        assert_eq!((min, max), (Vec3::new(0., 10., 0.), Vec3::new(32., 10., 32.)));
+        assert_eq!(
+            (min, max),
+            (Vec3::new(0., 10., 0.), Vec3::new(32., 10., 32.))
+        );
         // y 8 to 11 half fill the cells of 4: the top rises to 12. A group in the second half
         // of its coarse chunk is meshed alone, in its own place
         for group in [IVec3::ZERO, IVec3::new(1, 0, 1), IVec3::new(-1, 0, 0)] {
             let (triangles, min, max) = coarse_mesh(&fine, group, 4, 0);
             assert_eq!(triangles, 2, "{group}");
-            assert_eq!((min, max), (Vec3::new(0., 12., 0.), Vec3::new(32., 12., 32.)));
+            assert_eq!(
+                (min, max),
+                (Vec3::new(0., 12., 0.), Vec3::new(32., 12., 32.))
+            );
         }
     }
 
@@ -291,12 +315,18 @@ mod tests {
         // Against +x, the cells from 0 to 10 high are drawn as against air
         let (triangles, min, max) = coarse_mesh(&fine, IVec3::ZERO, 2, 1);
         assert_eq!(triangles, 4);
-        assert_eq!((min, max), (Vec3::new(0., 0., 0.), Vec3::new(32., 10., 32.)));
+        assert_eq!(
+            (min, max),
+            (Vec3::new(0., 0., 0.), Vec3::new(32., 10., 32.))
+        );
         // Against -z too, at coarseness 4: 12 high, each side in two rectangles, the top cells
         // lit by the sky over the stone of the finer group, those under them dark
         let (triangles, min, max) = coarse_mesh(&fine, IVec3::ZERO, 4, 1 | 1 << 5);
         assert_eq!(triangles, 10);
-        assert_eq!((min, max), (Vec3::new(0., 0., 0.), Vec3::new(32., 12., 32.)));
+        assert_eq!(
+            (min, max),
+            (Vec3::new(0., 0., 0.), Vec3::new(32., 12., 32.))
+        );
     }
 
     #[test]
@@ -306,7 +336,10 @@ mod tests {
         assert_eq!(coarse_cell(&map, IVec3::ZERO, 2), None);
         // A floor of one block: half of a cell of 2
         let map = map_of(|pos| (pos.y == 0).then_some(BlockId::Stone));
-        assert_eq!(coarse_cell(&map, IVec3::ZERO, 2), Some(block(BlockId::Stone)));
+        assert_eq!(
+            coarse_cell(&map, IVec3::ZERO, 2),
+            Some(block(BlockId::Stone))
+        );
         assert_eq!(coarse_cell(&map, IVec3::ZERO, 4), None);
         // Tall grass is no block
         let map = map_of(|pos| (pos.y < 2).then_some(BlockId::TallGrass));

@@ -1433,7 +1433,7 @@ the achievements. A player saved before they were has them all done.
    is meshed by how far it is from the player and the twins (`Shading`, in chunks along x or z,
    2 chunks of margin outward, at most 8 groups meshed again a frame): its dark faces merge
    across their ambient occlusion from 8 chunks, its faces are lit flat from 24, and from 32
-   and 48 it is meshed from its blocks downsampled 2 and 4 times along each axis (`lod.rs`: a
+   and 64 it is meshed from its blocks downsampled 2 and 4 times along each axis (`lod.rs`: a
    coarse cell is filled when half its blocks fill theirs, with the commonest block of its top
    layer), by the same mesher, drawn 2 or 4 times larger: about 5 and 20 times fewer
    triangles, the shape of a cliff or a shaft kept. A coarser group draws its faces against a
