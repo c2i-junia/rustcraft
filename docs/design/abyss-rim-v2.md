@@ -1,0 +1,203 @@
+# The Abyss, first layer v2: the precipice
+
+Spec of the redesign of the Abyss's first layer (the Rim, la Margelle). It replaces the Rim of
+`docs/design/abyss-act1.md` and moves the Hanging Woods under a cloud sea. Checked against
+`main` 10bf0cd5. The plan is `docs/plans/abyss-rim-v2.md`; the vision the owner approved is the
+artifact https://claude.ai/artifact/5vKGFa1pzYqV4NdSMM5bKL (renders of a voxel prototype, its
+scripts in `scripts/abyss_concept/`).
+
+## Intent
+
+The Act I Rim is an amphitheatre of regular tiers around a hole whose middle shows the sky: it
+reads as a stadium. The first layer must instead be majestic and a little mysterious, so that a
+player who reaches the edge wants to go down. The owner chose "the precipice": a sheer drop,
+with no easy walk down from the edge, as long as it serves the whole.
+
+## Goals
+
+- From the lip, a single drop of about 120 blocks to a white cloud sea, the Veil, out of which
+  rise leaning rock needles crowned with trees; across, 400 blocks away, a banded cliff with
+  curtains of water falling into the clouds.
+- Scale is readable: trees on far needles, waterfalls 120 blocks tall, a colossal broken arch,
+  a path cut in the cliff, menhirs at the edge, birds circling over the void.
+- No regularity anywhere: no fixed angle, no fixed spacing, no flat surface over 20 blocks in the
+  void, no sky at the bottom of the hole.
+- The engine gains only generic pieces: a cloud layer a worldgen declares over its sky wells, a
+  white-out inside it, decorative flocks, looping sounds of blocks, a decorative falling-water
+  block (pack data only).
+- Everything shown in the vision artifact, in the game, proved by the same views taken with
+  `e2e::places`.
+
+## Non-goals
+
+The bands under the Veil beyond what Act I has (the Hanging Woods stay, moved down); seals,
+Rappel, creatures; a far-volume LOD of the wall (the owner's fourth decision, kept for later:
+the wall needs a render distance of 25 chunks or more to be seen across). Diving pools are
+decoration: the engine's water already breaks falls. The Veil does not breathe over the day in
+this slice, and has no openings (both are noted as follow-ups).
+
+## Decisions taken with the owner
+
+| Question | Answer |
+|---|---|
+| Precipice or gentle cirque | Precipice |
+| Height of the Veil | Top at y -40 (118 blocks under a lip at 78: within the 128-block vertical view) |
+| The great needle above the lip | Yes: le Doigt, top at y 104 |
+| The Hanging Woods | Kept, under the Veil |
+| A wall LOD so it is never missed | Yes, but last and outside this slice |
+
+## The shape
+
+All heights are absolute; `r` and `θ` are measured from the site's centre column, `θ = atan2(dz,
+dx)`. Every random number is a hash of the site (`draw`), never of a clock. The engine's ground
+of a column, `g = terrain::surface_height(x, z)`, is an input of the shape (cached per chunk
+column by the worldgen).
+
+### Angular noise
+
+`N(θ; k)` is a periodic value noise on the circle: `k` lattice values drawn from the site, eased
+(smoothstep) in between, in [-1, 1]. `V(u, v; s)` is a 2D value noise with lattice spacing `s`.
+
+### The mouth's outline
+
+`R0(θ) = 196 + 16 N(θ; 9) + 6 N(θ; 31) + Σ bays`, a bay being `d · exp(-(Δθ / w)²)` with 4 bays
+drawn from the site, 50 degrees apart at least, `w` in [0.12, 0.24] rad, `d` in [14, 30].
+
+### The wall
+
+`Rw(θ, y) = R0(θ) + bell(y) + bed_offset(y') + F(θ) + W(θ) + 1.5 V(200 θ, y; 9) - spurs(θ, y)`
+
+| Term | Value |
+|---|---|
+| bell | `11 (1 - exp(-max(0, 78 - y) / 45))`: the wall recedes under the lip, which overhangs |
+| beds | from y 160 down to -300, each 5 to 15 thick, set back by `o` in [-3.5, 4]; `y' = y + 5 sin(θ - φ) + 2 N(θ; 7)` (beds dip) |
+| bed stones | `limestone` ×3, `white_terracotta` ×2, `light_gray_terracotta` ×2, `orange_terracotta`, `brown_terracotta`, `slate` (weights; picked by looking at the textures in Task 2) |
+| flutes `F` | `2.2 max(0, sin(193 θ + 3 N(θ; 23))) + 1.5 max(0, sin(74 θ + 2 N(θ; 13)))`: vertical grooves |
+| `W` | `2.5 N(θ; 47)` |
+| spurs | 3, the largest the Belvédère: `d exp(-(Δθ/w)²) clamp((y - 20) / 50, 0, 1)^0.7`, `w` in [0.05, 0.07], `d` 46, then two in [18, 30] |
+
+A column of the wall is: air for `r < Rw`; the skin, 4 blocks of the bed's stone, for `Rw <= r <
+Rw + 4` and `y <= g - 3` (the engine's top 3 blocks of the lip stay grass and dirt); then the dam
+(engine liquids become limestone) out to the widest `Rw` within 4 blocks up and down, plus the
+skin, the margin and an angular drift bound; `Keep` beyond.
+
+Moss (`moss`): the skin's top cell under air (every ledge of the beds), the skin within 14 of the
+ground where `V > 0.15`, and patches where `V > 0.55`. Lianas (`abyss_liana`): from one in ten
+cells under an overhang (rock above, air here), 3 to 20 long, straight down while in air.
+Shrubs (`oak_leaves` mounds of radius 1 to 2) on 1.2 % of the moss ledges above the Veil.
+
+### The Veil (no blocks)
+
+`VEIL_TOP = -40`, `VEIL_BOTTOM = -90`: a band the worldgen declares to the engine (below). The
+worldgen puts nothing there.
+
+### The needles
+
+11, drawn from the site by rejection: centre at `r` in [40, 175], `rb + 14` from the wall at
+least, `rb_i + rb_j + 18` apart at least.
+
+| | Top | Base radius `rb` | Pool | Tree |
+|---|---|---|---|---|
+| le Doigt | 104 | 26 | yes | giant (trunk 3×3, 14 high, canopy radius 9.5) |
+| two others | [40, 82] | [14, 17] | yes | one giant (9 high, radius 6), one small trees |
+| eight others | [-6, 82] | [7, 15] | no | small trees when the top is over the Veil |
+
+Axis `c(y) = c0 + lean (top - y) / 100`, lean in [-9, 9]². Radius `rb (0.34 + 0.66 f^0.55) +
+skirt`, `f = clamp((top - y) / (top + 80))`, `skirt = 0.9 rb clamp((VEIL_TOP + 10 - y) / 60)²`
+(widening into the Veil), times `1 + 0.16 V + 0.22 V'` (lumps), plus `0.4 o` (the beds) and
+`1.4 max(0, sin(k α + φ))` flutes; the top 5 blocks rounded. Never nearer than 6 to the wall
+(the skirt is clipped). Down to the floor. Stone of the bed at `y`, so the strata run through
+the needles; grass on top, dirt under it; moss within 18 of the top; lianas under its lumps.
+
+A pool: water 2 deep within `rad - 3` of the axis; on its side toward the centre of the shaft,
+a notch 5 wide where it spills into a cascade sheet that hugs the needle down to the lake.
+
+### The rivers and the cascades
+
+3 rivers, at the 3 deepest bays: 8 to 14 wide, meandering out from the lip for 60 to 90 blocks
+(`θc(r) = a + 0.10 sin(r / 37 + 3a) + 0.05 sin(r / 13)`). Water level `L` = the lowest ground
+on the centre line, minus 1; water from `L - 2` to `L` on a `limestone` bed, banks faced in
+limestone, the gorge above carved to air.
+
+At the lip the river falls as a curtain of `abyss_cascade`: a decorative block, transparent,
+with no collision and no flow, its texture streaming down (pack data, below). The curtain is 2
+thick, as wide as the river, hanging straight at `rs = min over y of Rw(θ, y) - 1.5` along its
+ray, from `L` down to the lake (`LAKE_TOP`). Every cell between the river's water and the void
+at the lip is cascade, so no water touches air.
+
+### The traces
+
+- **Les Bornes.** 9 menhirs (`basalt`), at `2πi/9 + φ`, 9 blocks outside the outline, 2 by 2,
+  7, 9 or 11 high on the ground, an `abyss_glyph` (light 10) 2 under the top. None on a river.
+- **La Vire.** A path cut in the wall, from the lip at `θv` (clear of bays, spurs and rivers by
+  0.2 rad), going clockwise down at 1 in 5 (arc at radius 200) to `VEIL_BOTTOM`. Its floor
+  (`hewn_stone`) juts 2 into the void and runs 3 into the wall, with 4 of headroom carved; a
+  post (`polished_basalt`, 2 high) on its outer edge every 9 blocks, a `lantern` on every third.
+  It passes behind the curtains and through the spurs.
+- **L'Arche rompue.** From the wall at `θd ± [0.15, 0.3]` (12 into the rock) to the Doigt's
+  axis, deck at y 50, 13 wide, `hewn_stone` with `polished_basalt` edges and parapets every 6;
+  underside `50 - 4 - 26 (1 - sin(π t))^1.5`; broken for `t` in [0.42, 0.62] with a jagged edge.
+  From both broken ends hang 8 chains (`abyss_chain`), 30 to 80 long.
+
+### Under the Veil: the Hanging Woods
+
+The Act I ledges, bridges, galleries and hanging forest stay, on the new wall: `LEDGE_TOPS =
+[-104, -144, -184, -224]` (the two upper levels, now in or above the Veil, go), a gallery behind
+every ledge, tips 40 to 60 from the wall, bridges at the tips' mean radius plus 2. The Act I
+waterfalls and their basins go (the rivers' curtains replace them). Bottom unchanged: rootstone
+at -256, a lake from -255 to -252.
+
+### Regions and bands
+
+One box: `x, z ± 340`, y -256..=255 (outline, bays, rivers, bornes and their margins). Site:
+`DRY_REACH 300`, `KEEP_OUT 350`. Bands: the Rim for y >= `VEIL_BOTTOM` within 330 of the
+centre; the Hanging Woods under it. `/locate abyss` answers the centre at y 80.
+
+## Engine pieces
+
+Generic, none naming the Abyss.
+
+### Veils (mod API 0.3.0, protocol 80)
+
+A worldgen may export `veil() -> option<veil>`, `record veil { top: s32, bottom: s32, flock:
+u16 }`; the SDK defaults to none. The server keeps it with the mod's sky well
+(`SkyWell::veil: Option<Veil>`), sent in the join answer as today. The client draws, for each
+well with a veil, a cloud sea: cells of 4 blocks over the well cells whose surface is under
+`bottom`, a heightfield whose tops step around `top` (`± 6`, by 2), sides where a neighbour is
+lower, a flat underside at `bottom`, with the clouds' material (`CloudMaterial`, `clouds.wgsl`)
+nearly opaque, its own fade at the render distance. A camera inside it (in a well cell, between
+bottom and top) gets a white `DistanceFog` of 0.5 to 10 blocks, as under water.
+
+### Flocks (client only)
+
+A veil with `flock > 0` gets that many birds: small dark V meshes flying a boids-like loop in the
+well cells, 20 to 110 blocks over the veil's top, never under it; despawned out of 256 blocks.
+
+### Block ambience (content)
+
+A block may declare `ambience: "<sound>"` (looping, `sounds/<sound>.ogg`). The client counts
+such blocks per meshed chunk and their centre; up to 4 loops play at the nearest centres within
+64 blocks, the volume by distance and by count. `abyss_cascade` declares `waterfall`; a new
+`waterfall.ogg` loop is made by `scripts/` (filtered noise), as the game's other sounds.
+
+## New pack content (`abyss.ron`)
+
+| Block | Like | Notes |
+|---|---|---|
+| `abyss_cascade` | — | `look: Transparent`, `collision: None`, `outline: None`, animated texture streaming down, `ambience: "waterfall"`, no drop |
+| `abyss_glyph` | `basalt` | light 10, amber glyph on chiseled slate |
+| `abyss_chain` | `cave_vine` | `shape: Flora`, Pixel Perfection's `chain` texture |
+
+Removed from the worldgen's use: the tiers' turf and the Rim's limestone faces (the blocks stay).
+
+## Compatibility
+
+`PROTOCOL_ID` 79 -> 80. Mod API 0.2.0 -> 0.3.0 (the probe and shaft fixtures rebuild).
+`FORMAT_VERSION` unchanged. A world generated with the Act I Abyss keeps its generated chunks;
+new chunks follow the new shape (a seam): accepted, as for any worldgen change before release.
+
+## Left to the builder
+
+The exact stones of the beds (by looking), the textures of the three new blocks, the flock's
+flight, the sound. Each shape rule is pinned by a native test and looked at with the preview
+tool before the game runs.

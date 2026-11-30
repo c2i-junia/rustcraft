@@ -1,0 +1,312 @@
+<title>L'Abîme, deuxième vision</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a world's first view, shown to its owner; calm, hushed, a little mysterious
+   IDEA a plate from an explorer's atlas of the Abyss: engraved titles, renders as plates, numbered map marks
+   PICTURE the hero render full-bleed (first sight from the lip), then an annotated plan and a section
+   COLOUR mist white ground, deep moss-black ink, limestone and moss as working colours, amber for the mysteries
+   TYPE IM Fell English (old printed atlas lettering) + Work Sans
+   LAYOUT laptop: title band, full-width plate, then text beside pictures; phone: stacked, plates full width */
+:root{color-scheme:light dark;--bg:light-dark(#eef1ee,#0c1211);--panel:light-dark(#e2e7e2,#141c1a);--ink:light-dark(#14201b,#e4ebe6);--soft:light-dark(#4a5a52,#a6b5ad);--line:light-dark(#c9d2cb,#26332f);--moss:light-dark(#3f6b2c,#8cc06a);--stone:light-dark(#9a8458,#cdb98c);--amber:light-dark(#a86c00,#f2b84a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:400 16.5px/1.6 "Work Sans",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(36px,5vw,72px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin-inline:auto}
+h1,h2,h3{font-family:"IM Fell English",Georgia,serif;font-weight:400;letter-spacing:-.01em;line-height:1.05;margin:0}
+h1{font-size:clamp(44px,6.4vw,84px)}
+h2{font-size:clamp(32px,4vw,48px);margin-bottom:18px}
+h3{font-size:25px;margin:0 0 6px}
+p{margin:0 0 1em;max-width:68ch}
+a{color:var(--moss)}
+strong{font-weight:600}
+.top{padding-bottom:22px}
+.top .in{display:grid;gap:14px 48px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.top .in{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:end}}
+.lede{font:italic 400 clamp(21px,2.2vw,27px)/1.3 "IM Fell English",Georgia,serif;color:var(--soft);margin:12px 0 0}
+.note{font-size:14.5px;color:var(--soft);border-left:2px solid var(--amber);padding:2px 0 2px 14px;margin:0}
+.note b{color:var(--ink);font-weight:600}
+.plate{margin:0}
+.plate img{display:block;width:100%;height:auto}
+.plate figcaption{font-size:14px;color:var(--soft);padding:10px max(5vw,16px) 0;max-width:1340px;margin-inline:auto}
+.hero img{max-height:86svh;object-fit:cover}
+.two{display:grid;grid-template-columns:minmax(0,1fr);gap:28px 44px}
+@media(min-width:900px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two.wide-l{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+.two figure{margin:0}
+.two figure img{display:block;width:100%;border-radius:3px}
+.two figcaption{font-size:14px;color:var(--soft);padding-top:8px}
+.tag{display:inline-block;font-size:13px;font-weight:600;color:var(--bg);background:var(--soft);border-radius:3px;padding:1px 8px;margin-bottom:8px}
+.tag.new{background:var(--moss)}
+ol.fix{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:0}
+ol.fix li{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px 10px;padding:12px 0;border-top:1px solid var(--line)}
+ol.fix li>b{font:400 26px/1 "IM Fell English",serif;color:var(--amber)}
+ol.fix li span{display:block;color:var(--soft);font-size:15px}
+.rules{display:grid;grid-template-columns:minmax(0,1fr);gap:0 44px;margin-top:10px}
+@media(min-width:760px){.rules{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rules div{padding:18px 0;border-top:1px solid var(--line)}
+.rules p{font-size:15.5px;margin:0;color:var(--soft)}
+.rules h3{color:var(--ink)}
+.seq{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin-top:8px}
+@media(min-width:760px){.seq{grid-template-columns:repeat(4,minmax(0,1fr));gap:0 22px}}
+.seq div{border-top:3px solid var(--stone);padding-top:12px;margin-bottom:18px}
+.seq .d{font:400 30px/1 "IM Fell English",serif;color:var(--stone);display:block;margin-bottom:6px}
+.seq p{font-size:15px;color:var(--soft);margin:0}
+.map{position:relative}
+.map img{display:block;width:100%;border-radius:3px;image-rendering:pixelated}
+.map svg{position:absolute;inset:0;width:100%;height:100%}
+.map svg text{font:600 13px "Work Sans",sans-serif;fill:#fff;paint-order:stroke;stroke:#14201b;stroke-width:4px}
+.map svg circle{fill:var(--amber);stroke:#14201b;stroke-width:2}
+.legend{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.legend li{display:grid;grid-template-columns:1.9em minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.legend li b{display:inline-grid;place-items:center;width:1.6em;height:1.6em;border-radius:50%;background:var(--amber);color:#14201b;font-size:13px}
+.legend li span{color:var(--soft)}
+.legend li strong{color:var(--ink)}
+.sec{width:100%;height:auto;display:block}
+.sec text{font:500 13px "Work Sans",sans-serif;fill:var(--ink)}
+.sec .s{fill:var(--soft);font-weight:400}
+.gal{display:grid;grid-template-columns:minmax(0,1fr);gap:30px}
+@media(min-width:900px){.gal{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gal figure{margin:0}
+.gal img{display:block;width:100%;border-radius:3px}
+.gal figcaption{font-size:14.5px;color:var(--soft);padding-top:8px}
+.gal figcaption b{color:var(--ink);font-family:"IM Fell English",serif;font-size:20px;font-weight:400;display:block}
+.scroll{overflow-x:auto;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:14px;color:var(--soft)}
+td:first-child{font-weight:600;min-width:9em}
+td .m{color:var(--soft);display:block;font-size:14px}
+.size{white-space:nowrap;font-weight:600;color:var(--stone)}
+.dark{background:#0d1513;color:#e4ebe6}
+.dark p,.dark .soft{color:#a6b5ad}
+.dark h2,.dark h3{color:#eef3ef}
+.myst{display:grid;grid-template-columns:minmax(0,1fr);gap:0 40px}
+@media(min-width:900px){.myst{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.myst div{padding:16px 0;border-top:1px solid #26332f}
+.myst h3{color:#f2b84a}
+.myst p{margin:0;font-size:15.5px}
+.lots{counter-reset:l;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:0 40px}
+@media(min-width:900px){.lots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lots li{counter-increment:l;padding:14px 0 14px 3em;border-top:1px solid var(--line);position:relative;font-size:15px;color:var(--soft)}
+.lots li::before{content:counter(l);position:absolute;left:0;top:10px;font:400 30px/1 "IM Fell English",serif;color:var(--moss)}
+.lots li b{color:var(--ink);display:block;font-size:16px}
+.ask{list-style:none;padding:0;margin:0;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.ask{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ask li{background:var(--panel);border-radius:4px;padding:16px 18px;font-size:15px}
+.ask li b{display:block;font-size:16.5px;margin-bottom:4px}
+.ask li span{color:var(--soft)}
+.ask li em{font-style:normal;color:var(--moss);font-weight:600}
+footer{font-size:14px;color:var(--soft)}
+</style>
+
+<header class="band top"><div class="in">
+  <div>
+    <h1>L'Abîme, deuxième vision</h1>
+    <p class="lede">Un précipice, une mer de nuages qui cache le fond, et les traces de ceux qui sont descendus avant.</p>
+  </div>
+  <p class="note"><b>Vision, rien n'est encore dans le jeu.</b> Les images sont des rendus d'un prototype voxel de la nouvelle forme (1 cube = 1 bloc, 660 × 660 × 214 blocs, généré par un script Python), éclairé dans Blender. La géométrie est exactement celle que le jeu pourrait générer. La lumière, la brume et les couleurs sont une cible, pas encore une capture : les textures sont des aplats, et le Voile est un volume Blender. Branche <code>feat/abyss-rim-v2</code>, à partir de <code>main</code> 6f44d657.</p>
+</div></header>
+
+<figure class="plate hero"><img src="shots/hero.jpg" alt="Rendu : du bord sud, le précipice plonge dans une mer de nuages. Des aiguilles rocheuses couvertes d'arbres en sortent, des cascades tombent de la paroi d'en face, une arche rompue relie la paroi à la plus haute aiguille."><figcaption>Le premier regard, depuis la lèvre sud, à y 80. La paroi d'en face est à 400 blocs. Le Voile commence 120 blocs plus bas. Le Doigt, la grande aiguille, monte jusqu'à y 104, au-dessus du bord. À gauche du Doigt, l'Arche rompue part de la paroi nord-ouest, avec ses chaînes qui pendent dans les nuages.</figcaption></figure>
+
+<section class="band"><div class="in two wide-l">
+  <div>
+    <h2>Pourquoi l'Abîme actuel ne fait pas rêver</h2>
+    <p>Sur <code>main</code>, la Margelle est un amphithéâtre de 12 gradins de 6 × 4 blocs sur tout le tour, entaillé de 8 rampes, avec des consoles plates en dessous. Chaque choix servait la marche, et l'ensemble donne un stade. La nouvelle forme garde l'emplacement, la taille (environ 400 blocs de large) et le moteur déjà écrit. Elle change ce qu'on voit.</p>
+    <ol class="fix">
+      <li><b>1</b><div>Des gradins réguliers, un cercle parfait<span>Un relief entièrement régulier se lit comme construit, donc comme petit. Désormais, le contour a des baies, des éperons et des corniches de strates, sans rien de répété.</span></div></li>
+      <li><b>2</b><div>Un trou bleu au milieu<span>On ne voit qu'à 128 blocs en vertical, donc le centre montre le ciel à travers le vide, comme un bug. Désormais, le Voile, une mer de nuages à y −40, cache le fond. C'est voulu et c'est beau, et ça tient dans la vue actuelle.</span></div></li>
+      <li><b>3</b><div>Des plateaux posés en cercle<span>Les consoles plates à espacement fixe font penser à des tables. Désormais, des aiguilles de pierre de tailles très différentes sortent du Voile, inclinées, coiffées de forêt.</span></div></li>
+      <li><b>4</b><div>Une paroi muette<span>Une seule couleur, aucun relief. Désormais, des strates horizontales et des cannelures verticales creusées par la pluie, avec de la mousse sur chaque corniche et des lianes sous chaque surplomb.</span></div></li>
+      <li><b>5</b><div>Rien pour donner l'échelle<span>Désormais, on a des arbres connus posés sur des aiguilles lointaines, des cascades de 120 blocs, des oiseaux qui tournent dans le vide, une arche faite de main d'homme et un sentier taillé dans la roche.</span></div></li>
+    </ol>
+  </div>
+  <div style="display:grid;gap:22px;align-content:start">
+    <figure><span class="tag">main, aujourd'hui</span><img src="shots/avant.jpg" alt="Capture du jeu actuel : gradins réguliers en amphithéâtre autour d'un trou dont le centre montre le ciel bleu."><figcaption>Ta capture, à (−259, 78, 1066).</figcaption></figure>
+    <figure><span class="tag new">la vision</span><img src="shots/apres.jpg" alt="Rendu de la nouvelle forme vue d'un angle comparable : falaises à pic, aiguilles, mer de nuages."><figcaption>Même hauteur (y 82), focale très large, quelques blocs derrière la lèvre sud.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="in">
+  <h2>Sept règles pour la première couche</h2>
+  <p>Elles valent pour chaque décision à venir, de la forme au son. Si un ajout n'en sert aucune, il n'entre pas.</p>
+  <div class="rules">
+    <div><h3>1. Une seule chute</h3><p>Du bord, la paroi tombe d'un coup jusqu'aux nuages. La lèvre déborde un peu (la paroi s'évase de 11 blocs en descendant) : penché au bord, on ne voit pas son propre mur, seulement le vide. On descend par des chemins, pas par un escalier géant.</p></div>
+    <div><h3>2. Le fond ne se montre jamais</h3><p>Le Voile, à y −40, est le plancher visible de la première couche. Ce qu'il y a dessous (les Pendants, puis tout le reste) se mérite. Le Voile respire : il monte le matin, descend l'après-midi et s'ouvre parfois en trouées.</p></div>
+    <div><h3>3. L'échelle par les repères</h3><p>Un arbre de 6 blocs sur une aiguille à 300 blocs, c'est ce qui rend la distance lisible. On place exprès des choses de taille connue à toutes les distances : arbres, menhirs, arche, oiseaux.</p></div>
+    <div><h3>4. La paroi raconte</h3><p>Des strates de cinq tons (crème, beige, ocre, gris, sombre) qui plongent doucement, des cannelures verticales, de la mousse sur les replats, des lianes sous les surplombs. De loin, on doit lire une falaise, pas un mur de cubes.</p></div>
+    <div><h3>5. L'eau tombe et disparaît</h3><p>Trois rivières de la plaine arrivent au bord et tombent en rideaux de 8 à 14 blocs de large, sur 120 blocs, jusque dans le Voile. Des bassins au sommet de certaines aiguilles débordent à leur tour. Le bruit des chutes guide vers le bord avant qu'on le voie.</p></div>
+    <div><h3>6. Quelqu'un est passé par là</h3><p>Des menhirs à glyphe au bord, un sentier taillé qui descend en lacets dans la paroi, une arche colossale rompue en son milieu, des chaînes qui pendent dans les nuages. Tout invite à descendre, sans rien expliquer.</p></div>
+    <div><h3>7. La lumière change tout</h3><p>À midi, l'or des parois. Le soir, le côté ouest s'éteint pendant que l'est brûle. La nuit, le Voile luit faiblement par-dessous et les glyphes des menhirs s'allument. Chaque retour au bord doit donner une image différente.</p></div>
+    <div><h3>Et ce qu'on s'interdit</h3><p>Aucune répétition visible (ni angle fixe, ni espacement fixe), aucune surface plate de plus de 20 blocs dans le vide, aucun bleu de ciel au fond du trou. On ne copie pas non plus Made in Abyss : ni l'Orth, ni les reliques, ni la Malédiction. On ne lui emprunte que le ressenti.</p></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>L'arrivée, pensée comme une scène</h2>
+  <p>On trouve l'Abîme à 800 à 1 100 blocs de l'origine. Avant de le voir, le joueur doit avoir compris que quelque chose d'énorme l'attend.</p>
+  <div class="seq">
+    <div><span class="d">1 km</span><p>Dans le ciel, un anneau de nuages s'est ouvert au-dessus d'un vide : les nuages voxel du moteur s'écartent sur 330 blocs de rayon. Le Doigt dépasse de l'horizon, coiffé de son grand arbre.</p></div>
+    <div><span class="d">300 blocs</span><p>Les rivières de la plaine convergent toutes vers le même point. On entend un grondement, et des martinets tournent au-dessus de rien.</p></div>
+    <div><span class="d">60 blocs</span><p>Le terrain monte doucement vers la lèvre, de 5 blocs environ, et cache encore le trou. On passe entre deux Bornes, des menhirs de 7 à 11 blocs dont le glyphe d'ambre regarde vers le bord.</p></div>
+    <div><span class="d">Le bord</span><p>Le sol s'arrête net. Dessous, 120 blocs de vide, puis une mer blanche d'où sortent des aiguilles boisées. En face, 400 blocs plus loin, des cascades plongent dans les nuages.</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="in two">
+  <div>
+    <h2>Anatomie</h2>
+    <div class="map"><img src="shots/plan.png" alt="Plan du prototype vu de dessus : contour irrégulier, onze aiguilles, trois rivières, l'arche et la Vire.">
+      <svg viewBox="0 0 660 660" preserveAspectRatio="none" aria-hidden="true" id="marks"></svg></div>
+  </div>
+  <div>
+    <ul class="legend" id="legend"></ul>
+    <p style="margin-top:14px;font-size:15px;color:var(--soft)">Le plan couvre 660 × 660 blocs, nord en haut. Les positions sont celles du prototype et seront tirées de la graine dans le vrai worldgen, avec les mêmes règles.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>La coupe</h2>
+  <p>Des hauteurs absolues, à l'échelle verticale. La première couche, ce qu'on voit du bord, s'arrête au Voile. Dessous, les Pendants de l'Act I existent toujours, mais ils deviennent la récompense de la traversée des nuages au lieu d'être le décor du premier regard.</p>
+  <div class="scroll" style="border:0"><svg class="sec" viewBox="0 0 1200 520" role="img" aria-label="Coupe du puits : lèvre à y 78, paroi en surplomb, aiguilles, Voile de y −40 à −90, Pendants jusqu'à y −256."><g id="section"></g></svg></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="in">
+  <h2>D'autres points de vue</h2>
+  <div class="gal" id="gal"></div>
+</div></section>
+
+<section class="band"><div class="in two">
+  <div>
+    <h2>Descendre</h2>
+    <p>Tu as accepté de sacrifier la descente facile depuis le bord. La descente devient donc un itinéraire qu'on découvre, et non plus une rampe.</p>
+    <ol class="fix">
+      <li><b>1</b><div>La Vire<span>Un sentier de 3 blocs de large taillé dans la paroi. Il part de la lèvre est-sud-est et descend à une pente de 1 pour 5, sur plus de la moitié du tour, de y 76 jusque dans le Voile, avec des bornes de pierre tous les 9 blocs et une lanterne d'ambre toutes les 27. C'est le chemin sûr, long et lent, d'où l'on voit tout.</span></div></li>
+      <li><b>2</b><div>Les passerelles<span>Depuis la Vire, des ponts de corde et de racines rejoignent les aiguilles proches de la paroi. Ce sont des raccourcis, avec du vertige.</span></div></li>
+      <li><b>3</b><div>Les plongeoirs<span>Les bassins au sommet des aiguilles (trois sur onze) amortissent les chutes, comme toute eau dans le moteur. Sauter d'une aiguille haute dans le bassin d'une plus basse, c'est descendre de 40 blocs en une seconde, et ça ne sert pas à remonter.</span></div></li>
+      <li><b>4</b><div>La traversée du Voile<span>Entre y −40 et −90, c'est un blanc presque total où l'on ne voit qu'à 6 blocs. On en sort sous un plafond lumineux, dans la lumière verte et diffuse des Pendants. Avant de passer, le joueur doit comprendre qu'il entre ailleurs.</span></div></li>
+    </ol>
+  </div>
+  <figure style="margin:0;align-self:start"><img src="shots/vire.jpg" alt="Rendu depuis la Vire, à mi-paroi : la paroi courbe, une lanterne, les aiguilles et le Voile en contrebas." style="display:block;width:100%;border-radius:3px"><figcaption style="font-size:14px;color:var(--soft);padding-top:8px">Sur la Vire, à y 43, 35 blocs sous le bord. La paroi s'incurve vers l'est, une lanterne d'ambre marque le sentier, et le Voile est juste en dessous.</figcaption></figure>
+</div></section>
+
+<section class="band dark"><div class="in">
+  <h2>Le mystère, en cinq indices</h2>
+  <p>Rien n'est expliqué. Chaque indice pose une question à laquelle on ne peut répondre qu'en descendant. Ils reprennent les Sondeurs, ces prédécesseurs jamais montrés de la première proposition.</p>
+  <div class="myst">
+    <div><h3>Les Bornes</h3><p>Neuf menhirs autour de la lèvre, chacun avec un glyphe d'ambre. La nuit, les glyphes s'allument l'un après l'autre, dans le sens de la descente de la Vire, et le dernier pointe vers le Doigt.</p></div>
+    <div><h3>L'Arche rompue</h3><p>Un pont de pierre taillée, de 13 blocs de large, part de la paroi nord-ouest vers le Doigt, à y 50. Son milieu manque. Des deux moignons pendent des chaînes qui s'enfoncent dans le Voile : qu'est-ce qu'elles retenaient ?</p></div>
+    <div><h3>Le Doigt</h3><p>La plus haute aiguille dépasse le bord de 25 blocs. C'est le repère qu'on voit de loin. Son sommet porte un arbre plus grand que tous ceux de la plaine, et un bassin qui ne se vide jamais.</p></div>
+    <div><h3>Le Voile qui respire</h3><p>Le matin, il monte jusqu'à y 10, et seules les aiguilles en sortent, comme des îles. Certains après-midi, il s'ouvre en trouées : on aperçoit un instant du vert sombre, et des points d'ambre qui bougent.</p></div>
+    <div><h3>La lueur d'en bas</h3><p>La nuit, le Voile s'éclaire faiblement par-dessous, d'une lumière qui n'est pas celle de la lune. C'est l'ambre des Pendants, qu'on ne nomme pas encore.</p></div>
+    <div><h3>Ce qu'on entend</h3><p>Le vent, les chutes qui grondent plus ou moins selon qu'on s'en approche, les cris des martinets. Parfois, très loin dessous, un son grave et long, une seule fois par nuit.</p></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Ce que ça demande au moteur</h2>
+  <p>Le partage de l'Act I ne change pas : le pack génère la forme en wasm, et le moteur n'ajoute que des pièces génériques. Bonne nouvelle : la vue verticale actuelle suffit (du bord à y 78 jusqu'au Voile à y −40, il y a 118 blocs, sous les 128 de la portée verticale).</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Pièce</th><th>Ce qu'il faut</th><th>Ce qui existe</th><th>Taille</th></tr></thead>
+    <tbody>
+      <tr><td>Le Voile</td><td>Une couche de nuages volumétriques dans le puits, dont la hauteur varie avec l'heure et avec des trouées. Une région de pack la déclare.<span class="m">Le joueur qui y entre est dans le blanc : brouillard de région à courte portée.</span></td><td>Nuages voxel (<code>client/src/world/clouds</code>), brume volumétrique Bevy (<code>volumetric_fog.rs</code>, celle des rayons de soleil)</td><td class="size">M</td></tr>
+      <tr><td>Cascades</td><td>Un rendu d'eau qui tombe : texture qui défile vers le bas sur les faces verticales d'eau, gerbes de particules au pied, son par distance.</td><td>Eau et écoulement (<code>flow.rs</code>), sources figées de l'Act I</td><td class="size">M</td></tr>
+      <tr><td>La paroi lointaine</td><td>Voir la paroi d'en face à 400 blocs : une distance de rendu d'au moins 25 chunks, ou un pas de LOD qui garde la paroi.</td><td>LOD 2× et 4× au-delà de 32 et 64 chunks (perf T8)</td><td class="size">S</td></tr>
+      <tr><td>Martinets</td><td>Des nuées décoratives côté client (boids), qui tournent dans le vide de la région.</td><td>Particules de climat, mobs</td><td class="size">S</td></tr>
+      <tr><td>Nouveaux blocs</td><td>Cinq pierres de strate à grain vertical, la mousse de paroi, la pierre taillée et sa variante sombre, la chaîne, le menhir et son glyphe d'ambre.</td><td>Calcaire, lianes et ambre de l'Act I ; textures Pixel Perfection d'abord</td><td class="size">S</td></tr>
+      <tr><td>Ambiance de région</td><td>Son de vent et de chutes, titre « La Margelle », brume légère et dorée.</td><td>Titres de l'Act I, météo et sons</td><td class="size">S</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="in two">
+  <div>
+    <h2>Par rapport à l'Act I</h2>
+    <div class="scroll"><table>
+      <thead><tr><th></th><th>Act I sur main</th><th>Deuxième vision</th></tr></thead>
+      <tbody>
+        <tr><td>Gardé</td><td colspan="2">Le choix du site, les régions, le plancher du monde, les puits de ciel (<code>SkyWell</code>), l'API 0.2.0, <code>/locate abyss</code>, les titres, le fond provisoire à y −256.</td></tr>
+        <tr><td>Bord</td><td>12 gradins et 8 rampes</td><td>Une lèvre en surplomb, des baies et 3 éperons</td></tr>
+        <tr><td>Paroi</td><td>Rayon lissé et ondulé, pierre de racine</td><td>Strates qui plongent, cannelures, mousse, lianes</td></tr>
+        <tr><td>Vide</td><td>Vide garanti jusqu'au rayon 90, puis bleu</td><td>11 aiguilles, l'Arche et le Voile</td></tr>
+        <tr><td>Consoles</td><td>18 dalles sur 6 niveaux</td><td>Elles passent sous le Voile, aussi irrégulières que les aiguilles</td></tr>
+        <tr><td>Eau</td><td>4 filets d'un bloc</td><td>3 rivières en rideaux et des bassins perchés</td></tr>
+        <tr><td>Descente</td><td>Rampes</td><td>Vire, passerelles, plongeoirs</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div>
+    <h2>Lots</h2>
+    <ol class="lots">
+      <li><b>La forme</b>Lèvre, baies, éperons, strates, cannelures et aiguilles dans <code>common</code>, avec des tests natifs et les images de l'outil natif comparées à ces rendus.</li>
+      <li><b>L'eau</b>Les rivières dirigées vers le bord, les rideaux, les bassins perchés.</li>
+      <li><b>Le Voile</b>La couche volumétrique de région, la hauteur selon l'heure, la traversée.</li>
+      <li><b>Les traces</b>Les Bornes, la Vire, l'Arche rompue et ses chaînes, les lanternes.</li>
+      <li><b>La vie</b>Les martinets, le son des chutes et du vent, la lueur de nuit.</li>
+      <li><b>La preuve</b>Les mêmes cinq vues prises dans le vrai jeu (<code>e2e::places</code>), à côté de ces rendus.</li>
+    </ol>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>À toi de trancher</h2>
+  <ul class="ask">
+    <li><b>La hauteur du Voile</b><span>À y −40, il tient dans la vue verticale actuelle, avec 118 blocs de chute visibles. Plus bas, à y −100 par exemple, le vertige est plus fort, mais il faut d'abord les lots de portée verticale du plan « plancher ». </span><em>Je propose −40 maintenant, puis plus bas quand la portée suivra.</em></li>
+    <li><b>Le Doigt au-dessus du bord</b><span>Une aiguille qui dépasse la lèvre se voit de très loin : c'est un repère, mais elle casse le « on ne voit rien avant le bord ».</span><em>Je propose de la garder : c'est le premier appel.</em></li>
+    <li><b>Les Pendants sous le Voile</b><span>Les consoles et les forêts pendues de l'Act I restent, mais sous les nuages, et donc invisibles depuis le bord.</span><em>Je propose oui.</em></li>
+    <li><b>Une distance de rendu minimale</b><span>Sous 25 chunks, la paroi d'en face disparaît dans le brouillard. On peut le dire au joueur, ou forcer un LOD de paroi.</span><em>Je propose un LOD de paroi, pour que personne ne rate le premier regard.</em></li>
+  </ul>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="in">Prototype : <code>gen.py</code> (forme voxel), <code>build.py</code> et <code>shot.py</code> (scène et rendus Blender 5.3 Cycles), dans le dossier de session. La première proposition (sept bandes, trois actes) reste la référence pour tout ce qui est sous le Voile.</div></footer>
+
+<script>
+{
+const marks=[
+ [1,-60,95,"Le Doigt","La grande aiguille, sommet à y 104, 25 blocs au-dessus de la lèvre. Un arbre géant et un bassin qui déborde."],
+ [2,-125,122,"L'Arche rompue","Pierre taillée, tablier à y 50, 13 blocs de large, partant de la paroi nord-ouest. Une brèche au milieu, d'où pendent des chaînes."],
+ [3,172,-112,"La Vire","Le sentier taillé part de la lèvre est-sud-est et descend dans le sens horaire jusqu'au Voile."],
+ [4,-170,0,"Le Belvédère","Éperon de 46 blocs qui avance au-dessus du vide, creusé par-dessous."],
+ [5,250,165,"Les rivières","Trois rivières, de 8 à 14 blocs de large, tombent en rideaux jusqu'au Voile."],
+ [6,-30,-120,"Les aiguilles","Onze aiguilles, du sommet à y −6 jusqu'à y 104, inclinées et cannelées, dont trois ont un bassin."],
+ [7,214,-100,"Les Bornes","Neuf menhirs à glyphe d'ambre, à 9 blocs du bord."],
+];
+const S=document.getElementById('marks'),L=document.getElementById('legend');
+S.innerHTML=marks.map(([n,x,y,t])=>{const px=x+330,py=330-y;return `<circle cx="${px}" cy="${py}" r="11"/><text x="${px}" y="${py+4.5}" text-anchor="middle" style="stroke-width:0;fill:#14201b">${n}</text>`}).join('');
+L.innerHTML=marks.map(([n,,,t,d])=>`<li><b>${n}</b><div><strong>${t}</strong><br><span>${d}</span></div></li>`).join('');
+
+const gal=[
+ ["belvedere.jpg","Du Belvédère","Au bout de l'éperon ouest, vers l'est et le soleil du matin. Les strates plongent doucement vers le nord ; à droite, le sentier de la Vire raye la paroi."],
+ ["matin.jpg","Le Voile au matin","Les nuages montent jusqu'à y 10. Seules les aiguilles les plus hautes en sortent, comme des îles."],
+ ["soir.jpg","Fin d'après-midi","Depuis la lèvre nord-ouest, soleil bas dans le dos. Au premier plan, le Doigt et la culée de l'Arche ; en face, la paroi sud-est prend la dernière lumière."],
+ ["dessus.jpg","D'en haut","À y 185, juste sous l'anneau de nuages. Le contour irrégulier, deux rideaux d'eau, les aiguilles dans le blanc, une Borne au premier plan."],
+];
+document.getElementById('gal').innerHTML=gal.map(([f,t,d])=>`<figure><img src="shots/${f}" alt="${t}" loading="lazy"><figcaption><b>${t}</b>${d}</figcaption></figure>`).join('');
+
+// section: x = horizontal distance across the shaft (blocks), y = height
+const g=document.getElementById('section'),W=1200,H=520,ml=70,mr=20,mt=20,mb=30;
+const x0=-300,x1=300,y0=-270,y1=120;
+const X=v=>ml+(v-x0)/(x1-x0)*(W-ml-mr), Y=v=>mt+(y1-v)/(y1-y0)*(H-mt-mb);
+const wall=(side)=>{const pts=[];for(let y=110;y>=-270;y-=4){let r=196+11*(1-Math.exp(-Math.max(0,78-y)/45))+3*Math.sin(y/9)+(y<-40?-((y+40)/230)*40:0);if(y>78)r=196+(y-78)*3;pts.push([side*r,y])}return pts};
+const poly=(side)=>{const w=wall(side);const outer=side*300;return `M${X(outer)},${Y(110)} `+w.map(([x,y])=>`L${X(x)},${Y(y)}`).join(' ')+` L${X(outer)},${Y(-270)} Z`};
+let s='';
+s+=`<rect x="${X(-300)}" y="${Y(-40)}" width="${X(300)-X(-300)}" height="${Y(-90)-Y(-40)}" fill="#dfe7ea" opacity=".95"/>`;
+s+=`<rect x="${X(-300)}" y="${Y(-90)}" width="${X(300)-X(-300)}" height="${Y(-270)-Y(-90)}" fill="#24382b" opacity=".55"/>`;
+s+=`<path d="${poly(-1)}" fill="#b9a57c"/><path d="${poly(1)}" fill="#b9a57c"/>`;
+const needles=[[-60,104,26],[-118,66,17],[70,46,13],[120,58,15],[0,-6,7],[25,28,11]];
+for(const [x,top,rb] of needles){const p=[];for(let y=top;y>=-90;y-=6){const f=Math.min(1,(top-y)/(top+80));const r=rb*(0.34+0.66*Math.pow(f,0.55))*0.55;p.push([x-r,y]);}const q=[];for(let y=-90;y<=top;y+=6){const f=Math.min(1,(top-y)/(top+80));const r=rb*(0.34+0.66*Math.pow(f,0.55))*0.55;q.push([x+r,y]);}
+ s+=`<path d="M${p.concat(q).map(([a,b])=>X(a)+','+Y(b)).join(' L')}Z" fill="#a8956c"/><circle cx="${X(x)}" cy="${Y(top+3)}" r="${top>90?9:4}" fill="#4f7a35"/>`;}
+s+=`<path d="M${X(-196)},${Y(50)} L${X(-95)},${Y(50)} M${X(-75)},${Y(50)} L${X(-62)},${Y(50)}" stroke="#6b6458" stroke-width="6"/>`;
+s+=`<path d="M${X(-95)},${Y(50)} L${X(-95)},${Y(-40)} M${X(-75)},${Y(50)} L${X(-75)},${Y(-40)}" stroke="#3a3a40" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+s+=`<path d="M${X(205)},${Y(76)} L${X(210)},${Y(-40)}" stroke="#cfe6f7" stroke-width="4"/>`;
+const ticks=[104,78,50,0,-40,-90,-256];
+s+=ticks.map(t=>`<line x1="${ml-8}" x2="${ml}" y1="${Y(t)}" y2="${Y(t)}" stroke="currentColor"/><text x="${ml-12}" y="${Y(t)+4}" text-anchor="end" class="s">y ${t}</text>`).join('');
+const lab=(x,y,t,a='start')=>`<text x="${X(x)}" y="${Y(y)}" text-anchor="${a}">${t}</text>`;
+s+=lab(-290,92,'la plaine');s+=lab(0,-62,'le Voile','middle');s+=lab(0,-175,'les Pendants (Act I), sous les nuages','middle');s+=lab(-290,-262,'fond provisoire');
+s+=lab(-60,118,'le Doigt','middle');s+=lab(-150,58,'l’Arche rompue','middle');s+=lab(218,20,'rideau');s+=lab(-205,84,'lèvre en surplomb','end');
+g.innerHTML=s;
+}
+</script>
