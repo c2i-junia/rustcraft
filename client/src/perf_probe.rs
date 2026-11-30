@@ -275,7 +275,7 @@ fn frame_end(
         if probe.menu_frames == 30 {
             if let Some(adapter) = &adapter {
                 let line = json!({"adapter": format!("{:?}", adapter.0)});
-                writeln!(probe.out, "{line}").unwrap();
+                writeln!(probe.out, "{}", line.to_string()).unwrap();
             }
             let name = std::env::var("RUSTCRAFT_PERF_WORLD").unwrap_or("Abyss test".into());
             let mut c = commands.reborrow();
@@ -288,7 +288,7 @@ fn frame_end(
             );
             probe.phase = Phase::Loading;
             let line = json!({"join_started_at": probe.started.elapsed().as_secs_f64()});
-            writeln!(probe.out, "{line}").unwrap();
+            writeln!(probe.out, "{}", line.to_string()).unwrap();
         }
     }
     if *game.get() == GameState::Game && probe.in_game_at.is_none() {
@@ -514,7 +514,7 @@ fn frame_end(
         "server_bytes_sent_per_s": server.bytes_sent_per_second,
         "client_mobs": probe.client_mobs,
     });
-    writeln!(probe.out, "{line}").unwrap();
+    writeln!(probe.out, "{}", line.to_string()).unwrap();
 
     // phases
     if deadline.is_some_and(|d| t >= d)
@@ -533,7 +533,7 @@ fn frame_end(
         "server_awake_mobs": server.awake_mobs,
             "rss_mib": rss,
         });
-        writeln!(probe.out, "{line}").unwrap();
+        writeln!(probe.out, "{}", line.to_string()).unwrap();
         probe.phase = Phase::Done(t);
     } else if let (Some(settle), Some(in_game), Phase::Loading) =
         (settle, probe.in_game_at, probe.phase)
@@ -543,7 +543,7 @@ fn frame_end(
             probe.measure_start_meshes = (started, shown);
             probe.measure_start_chunks = chunks;
             let line = json!({"settled_at": t, "in_game_at": in_game});
-            writeln!(probe.out, "{line}").unwrap();
+            writeln!(probe.out, "{}", line.to_string()).unwrap();
         }
     } else if settle.is_none() && *game.get() == GameState::Game && probe.phase == Phase::Loading {
         let key = (chunks, shown);
@@ -555,7 +555,7 @@ fn frame_end(
                     probe.measure_start_chunks = chunks;
                     let in_game = probe.in_game_at.unwrap_or(0.);
                     let line = json!({"settled_at": t - stable_secs(), "in_game_at": in_game});
-                    writeln!(probe.out, "{line}").unwrap();
+                    writeln!(probe.out, "{}", line.to_string()).unwrap();
                 }
             }
             _ => probe.last_change = Some((chunks, shown, now)),
@@ -607,7 +607,7 @@ fn frame_end(
                     "rss_mib": rss,
                     "group_blocks": map.as_ref().and_then(|m| group_blocks(m)),
                 });
-            writeln!(probe.out, "{line}").unwrap();
+            writeln!(probe.out, "{}", line.to_string()).unwrap();
             if let (Some(map), Some(path)) = (&map, std::env::var_os("RUSTCRAFT_PERF_DUMP")) {
                 dump_chunks(map, std::path::Path::new(&path));
             }
@@ -997,5 +997,5 @@ fn archetypes(world: &mut World, mut last: Local<Option<Instant>>) {
     list.truncate(25);
     let t = world.resource::<Probe>().started.elapsed().as_secs_f64();
     let line = json!({"archetypes_at": t, "top": list});
-    writeln!(world.resource_mut::<Probe>().out, "{line}").unwrap();
+    writeln!(world.resource_mut::<Probe>().out, "{}", line.to_string()).unwrap();
 }
