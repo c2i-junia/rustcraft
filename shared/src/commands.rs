@@ -61,6 +61,8 @@ pub enum Arg {
     Item,
     /// A whole number above 0.
     Count,
+    /// The number of a thing in a list, from 1: an order of `/orders`.
+    Number,
     /// The key of a biome, such as `jungle` or `rustcraft:jungle`. The biomes of the base game
     /// are suggested; those the mods of the server add are only known to it.
     Biome,
@@ -83,6 +85,7 @@ impl Arg {
             Arg::Word(words) | Arg::Place(words) => format!("<{}>", words.join("|")),
             Arg::Item => "<item>".into(),
             Arg::Count => "<count>".into(),
+            Arg::Number => "<number>".into(),
             Arg::Biome => "<biome>".into(),
             Arg::Coordinate(axis) => format!("<{axis}>"),
             Arg::Player => "<player>".into(),
@@ -100,7 +103,9 @@ impl Arg {
                 .chain(mods.places.iter().cloned())
                 .collect(),
             Arg::Item => ItemId::all().map(|item| item.name()).collect(),
-            Arg::Count | Arg::Coordinate(_) | Arg::Player | Arg::Reason => Vec::new(),
+            Arg::Count | Arg::Number | Arg::Coordinate(_) | Arg::Player | Arg::Reason => {
+                Vec::new()
+            }
             Arg::Biome => Biomes::vanilla()
                 .defs()
                 .iter()
@@ -122,7 +127,7 @@ impl Arg {
                 words.contains(&word) || mods.places.iter().any(|place| place == word)
             }
             Arg::Item => ItemId::from_name(word).is_some(),
-            Arg::Count => word.parse::<u32>().is_ok_and(|count| count > 0),
+            Arg::Count | Arg::Number => word.parse::<u32>().is_ok_and(|count| count > 0),
             Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
             // a biome of a mod is checked by the server
             Arg::Biome | Arg::Player | Arg::Reason => true,
@@ -158,6 +163,7 @@ impl CommandSyntax {
             Arg::Word(_) | Arg::Place(_) => format!("Usage: {}", self.usage()),
             Arg::Item => format!("Unknown item: {word}"),
             Arg::Count => format!("Invalid count: {word}"),
+            Arg::Number => format!("Invalid number: {word}"),
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Player | Arg::Reason => format!("Usage: {}", self.usage()),
@@ -165,7 +171,7 @@ impl CommandSyntax {
     }
 }
 
-/// Every command, by name. On a dedicated server, every one but `/list` is an operator's
+/// Every command, by name. On a dedicated server, every one but `/list` and `/orders` is an operator's
 /// (`server::network::commands::refusal`).
 pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
@@ -217,6 +223,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "op",
         args: &[Arg::Player],
+    },
+    CommandSyntax {
+        name: "orders",
+        args: &[Arg::Word(&["list", "take", "drop"]), Arg::Number],
     },
     CommandSyntax {
         name: "pardon",

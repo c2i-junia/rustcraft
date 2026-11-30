@@ -1,4 +1,5 @@
-"""Builds the villagers, data/models/animated/{Farmer,Smith,Cartographer}.glb, voxel by voxel in
+"""Builds the villagers, data/models/animated/{Farmer,Smith,Cartographer,Fisher,Shepherd,
+Librarian,Healer,Mason}.glb, voxel by voxel in
 Blender, with the voxels, the palettes and the exporter of generate_hostiles.py: short round people,
 all of one build, told apart by what they wear. Their clips are Idle and Walk.
 
@@ -211,6 +212,149 @@ def cartographer():
     return parts, pivots, pose
 
 
+def fisher():
+    """A yellow oilskin coat buttoned to the chin, a sou'wester with a wide back brim, tall boots
+    and a rod slung across the back with a fish hanging from the belt."""
+    parts, pivots, pose = person(
+        ["#e3b08c", "#d39a77", "#dc947c"], ["#e7c23a", "#dcb531"], ["#3d4c5c", "#364453"],
+        ["#2a2f36", "#23282e"], ["#6b4a2e", "#5f4128"], "#1b2633", 9)
+    body, head = parts["body"], parts["head"]
+    rng = random.Random(4)
+    for k in range(10, 17):  # the buttons
+        if k % 2 == 0:
+            body[(-1, -4, k)] = "#8a6a1a"
+    for (i, j, k) in list(body):
+        if k == 9:
+            body[(i, j, k)] = "#5a4126"
+    for k in range(2, 21):  # the rod, across the back
+        i = -5 + (k - 2) * 10 // 18
+        body[(i, 3, k)] = "#8a6440" if k < 20 else "#c9c2b6"
+    box(body, range(5, 6), range(-2, 1), range(5, 9), lambda *_: rng.choice(["#9fb0bd", "#8b9ba8"]))
+    body[(5, -1, 9)] = "#5a4126"
+    for leg in ("leg_L", "leg_R"):
+        for c in list(parts[leg]):
+            if c[2] < 5:
+                parts[leg][c] = rng.choice(["#2a2f36", "#23282e"])
+    yellow = ["#e7c23a", "#d6b02e"]
+    for (i, j, k) in list(head):
+        if k >= 23:
+            head[(i, j, k)] = rng.choice(yellow)
+    rounded(head, range(-6, 6), range(-6, 8), range(22, 23), lambda *_: rng.choice(yellow), cut=2, caps=False)
+    for i in range(-5, 5):
+        for k in (20, 21):
+            head[(i, 6, k)] = yellow[1]
+    for i in (-1, 0):
+        head[(i, -4, 18)] = "#a85a48"
+    return parts, pivots, pose
+
+
+def shepherd():
+    """A fleece vest over a green shirt, a felt hood, a crook on the back and a horn at the belt."""
+    parts, pivots, pose = person(
+        ["#d7a07c", "#c78d6a", "#d08a70"], ["#5f8a3a", "#557d34"], ["#6b5038", "#614832"],
+        ["#3f2c1c", "#38271a"], ["#c9a25a", "#b8924e"], "#2a2014", 12)
+    body, head = parts["body"], parts["head"]
+    rng = random.Random(5)
+    fleece = ["#f1ede2", "#e4ded0", "#d9d2c2"]
+    for (i, j, k) in list(body):
+        if k >= 10 and not (j == -3 and -2 <= i <= 1):
+            body[(i, j, k)] = rng.choice(fleece)
+    box(body, range(-5, 5), range(-4, 4), range(16, 17), lambda *_: rng.choice(fleece))
+    for (i, j, k) in list(body):
+        if k == 9:
+            body[(i, j, k)] = "#4a3424"
+    for k in range(4, 24):  # the crook
+        body[(3, 4, k)] = "#8a6440"
+    for i, k in ((2, 24), (1, 24), (0, 23), (0, 22)):
+        body[(i, 4, k)] = "#8a6440"
+    box(body, range(-6, -5), range(-1, 1), range(7, 9), "#e2d6b0")  # the horn
+    green = ["#4f7a30", "#46702b"]
+    for (i, j, k) in list(head):
+        if k >= 22 or (k >= 19 and j >= 2) or (k >= 19 and i in (-5, 4) and j >= -1):
+            head[(i, j, k)] = rng.choice(green)
+    for i in (-1, 0):
+        head[(i, -4, 18)] = "#a85a48"
+    return parts, pivots, pose
+
+
+def librarian():
+    """A long plum robe with a gold-trimmed collar, round spectacles, a book held at the chest and
+    grey hair tied in a bun."""
+    parts, pivots, pose = person(
+        ["#edc6a6", "#ddb090", "#e4a48e"], ["#5a2f5f", "#512a56"], ["#4a2750", "#42234a"],
+        ["#2b1c18", "#33221d"], ["#b7b2a8", "#a8a398"], "#2a1c30", 7)
+    body, head = parts["body"], parts["head"]
+    rng = random.Random(6)
+    plum = ["#5a2f5f", "#512a56", "#633566"]
+    for leg in ("leg_L", "leg_R"):  # the robe falls to the ankles
+        for c in list(parts[leg]):
+            if c[2] >= 2:
+                parts[leg][c] = rng.choice(plum)
+    for i in range(-5, 5):
+        body[(i, -4, 16)] = "#d8b24a"
+    box(body, range(-3, 2), range(-5, -4), range(10, 14), "#7a2e2a")  # the book
+    box(body, range(-3, 2), range(-5, -4), range(11, 13), "#efe6cd")
+    body[(-1, -5, 13)] = "#d8b24a"
+    for i in (-3, -1, 0, 2):  # the rims of the spectacles, round the eyes
+        head[(i, -5, 20)] = head[(i, -5, 21)] = "#d8b24a"
+    box(head, range(-2, 2), range(1, 4), range(25, 27), lambda *_: rng.choice(["#b7b2a8", "#a8a398"]))
+    for i in (-1, 0):
+        head[(i, -4, 18)] = "#a85a4c"
+    return parts, pivots, pose
+
+
+def healer():
+    """A white smock with a red band, a red headscarf, a satchel of herbs at the hip."""
+    parts, pivots, pose = person(
+        ["#c98d63", "#b87d55", "#c27a62"], ["#f0ede6", "#e6e2d8"], ["#d9d2c4", "#cfc8ba"],
+        ["#5b4028", "#513822"], ["#2a1c14", "#33221a"], "#1c1410", 10)
+    body, head = parts["body"], parts["head"]
+    rng = random.Random(8)
+    red = ["#c8343a", "#b52e34"]
+    for i in range(-5, 5):
+        body[(i, -4, 12)] = red[0]
+    box(body, range(-2, 2), range(-4, -3), range(13, 15), red[1])
+    box(body, range(-1, 1), range(-4, -3), range(12, 16), red[1])
+    box(body, range(5, 7), range(-2, 2), range(6, 10), "#7a5a3a")  # the satchel
+    body[(6, -2, 10)] = body[(6, 1, 10)] = "#4f8f3a"
+    body[(6, -1, 11)] = "#6aa84f"
+    for (i, j, k) in list(head):
+        if k >= 22 or (k >= 20 and j >= 2):
+            head[(i, j, k)] = rng.choice(red)
+    for k in (18, 19):  # the knot behind
+        head[(0, 5, k)] = red[1]
+    for i in (-1, 0):
+        head[(i, -4, 18)] = "#8f4a3c"
+    return parts, pivots, pose
+
+
+def mason():
+    """Dusty grey work clothes, a leather apron with a chisel and a mallet, a flat cap and a
+    pencil behind the ear."""
+    parts, pivots, pose = person(
+        ["#dba585", "#cb9373", "#d48f78"], ["#8f8a82", "#857f77"], ["#5f5a54", "#57524c"],
+        ["#3a2a1e", "#33251a"], ["#4a3424", "#402d1f"], "#1c1612", 12)
+    body, head = parts["body"], parts["head"]
+    rng = random.Random(9)
+    for (i, j, k) in list(body):  # the dust
+        if rng.random() < 0.12:
+            body[(i, j, k)] = "#b9b4ab"
+    leather = ["#6b4a2e", "#5f4128"]
+    box(body, range(-4, 4), range(-4, -3), range(5, 13), lambda *_: rng.choice(leather))
+    box(body, range(-3, -2), range(-5, -4), range(9, 13), "#9a9a94")  # the chisel
+    box(body, range(1, 3), range(-5, -4), range(10, 12), "#8a6440")  # the mallet
+    body[(2, -5, 12)] = "#8a6440"
+    cap = ["#6a6560", "#5f5a55"]
+    for (i, j, k) in list(head):
+        if k >= 23:
+            head[(i, j, k)] = rng.choice(cap)
+    box(head, range(-5, 5), range(-7, -4), range(23, 24), cap[1])  # the peak
+    head[(4, 0, 21)] = head[(5, 0, 22)] = "#d8b24a"  # the pencil
+    for i in (-1, 0):
+        head[(i, -4, 18)] = "#a85a48"
+    return parts, pivots, pose
+
+
 def clips():
     walk = {"leg_L": swing(26), "leg_R": swing(26, phase=PI), "arm_L": swing(20, phase=PI),
             "arm_R": swing(20), "body": bob(0.3, period=12), "head": bob(0.3, period=12)}
@@ -219,7 +363,8 @@ def clips():
     return {"Idle": idle, "Walk": walk}
 
 
-VILLAGERS = {"Farmer": farmer, "Smith": smith, "Cartographer": cartographer}
+VILLAGERS = {"Farmer": farmer, "Smith": smith, "Cartographer": cartographer, "Fisher": fisher,
+             "Shepherd": shepherd, "Librarian": librarian, "Healer": healer, "Mason": mason}
 gh.MOBS.update({name: (name, builder, clips) for name, builder in VILLAGERS.items()})
 
 
@@ -228,14 +373,15 @@ def preview(out):
     for view, turn in (("front", 0.35), ("back", 3.5)):
         scene = gh.set_scene()
         scene.cycles.samples = 24
-        for name, x in (("Farmer", -1.4), ("Smith", 0), ("Cartographer", 1.4)):
+        for n, name in enumerate(VILLAGERS):
+            x = (n - (len(VILLAGERS) - 1) / 2) * 1.2
             root, _ = gh.build(name, scene.collection, posed=True)
             root.location.x = x
             root.rotation_euler.z = turn
         gh.ground(scene.collection)
         gh.lights(scene.collection, warm=True)
-        gh.camera(scene, scene.collection, (0, 0, 0.95), 5.4, 1.7, angle=0)
-        gh.render(scene, out / f"villagers_{view}.png", 1100, 700)
+        gh.camera(scene, scene.collection, (0, 0, 0.95), 14.0, 1.7, angle=0)
+        gh.render(scene, out / f"villagers_{view}.png", 1600, 600)
 
 
 if __name__ == "__main__":

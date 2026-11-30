@@ -93,7 +93,14 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::Bobber
         | MobKind::ThrownPotion => 0.0,
         // Never struck
-        MobKind::Farmer | MobKind::Smith | MobKind::Cartographer => 3.0,
+        MobKind::Farmer
+        | MobKind::Smith
+        | MobKind::Cartographer
+        | MobKind::Fisher
+        | MobKind::Shepherd
+        | MobKind::Librarian
+        | MobKind::Healer
+        | MobKind::Mason => 3.0,
         MobKind::Horse => 6.0,
         MobKind::Donkey | MobKind::Mule => 5.0,
         MobKind::Fox | MobKind::Wolf | MobKind::Cat | MobKind::Rabbit => 4.0,

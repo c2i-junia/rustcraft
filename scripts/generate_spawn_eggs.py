@@ -38,6 +38,11 @@ EGGS = {
     "Slagcrawler": ("#2e2a28", "#e8611c"),
     "Donkey": ("#8a7d6e", "#4a4038"),
     "Mule": ("#6b4a32", "#3a2a20"),
+    "Fisher": ("#3f6f8f", "#e8c26a"),
+    "Shepherd": ("#e8e2d2", "#6b8a3a"),
+    "Librarian": ("#5a2f5f", "#e9dcb0"),
+    "Healer": ("#f0ede6", "#c8343a"),
+    "Mason": ("#8f8a82", "#4a3a2c"),
 }
 CENTRE_X, CENTRE_Y = 7.5, 8.5
 

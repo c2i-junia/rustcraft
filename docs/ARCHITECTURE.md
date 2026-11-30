@@ -1053,6 +1053,24 @@ changes, holds the villagers trading, and ends the trade of a player farther tha
 directions a cartographer sells are searched on the generation pool
 (`Locator::start_directions`) and come in the chat; a world without dungeons sells none.
 
+### Villages that live
+
+Eight professions (`trade::PROFESSIONS`), each a `MobKind` tied to a workstation the content
+files define (`villages.ron`): the houses of a new village are built with the workstation of
+their villager (`Role::Workstation`), and an order board stands by the well. A villager gains
+experience with each trade (`Villager::experience`, `trade_experience`); its level
+(`level_of`, 1 to 5) unlocks the offers of that level (`Offer::level`), and `TradeView` carries
+it to the client. `mob::village::village_growth_system` has two villagers near each other, by
+day, give birth to a grown child by a bed of their village that no villager lives by, once in
+`BREED_DAYS` (`Villager::bred`); the child takes the profession of a workstation lacking a
+villager. The order board is `Scripted`: `world::orders::order_board_system` takes its clicks
+out of `mod_uses` before the mods get them, hands in the orders fulfilled and lists those the
+board posts, drawn from the board, the day and the tier of the reputation
+(`shared::world::orders::posted`), so that nothing but what the player took is kept: its
+`Player::village` (`Standing`: reputation, orders, those taken today), saved with it. `/orders`
+takes and drops them; `Player::beat` counts the hunts, and `order_progress_system` the places
+reached. Every answer is an English line of the chat, translated by the client (`server.order_*`).
+
 ### The ember
 
 An ember is a mob kind (`MobKind::Ember`, `is_projectile`) that the server moves itself

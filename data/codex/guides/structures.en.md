@@ -42,7 +42,7 @@ Each pen holds 2 to 4 animals, picked from those of the village's style:
 
 ### Villagers
 
-Every house, small or big, has one villager. Their trades follow the order the houses were built: [[mob:Farmer]], [[mob:Smith]], [[mob:Cartographer]], then again. They wander round their home by day and go in at night. Nothing can hurt them and hostiles ignore them. The cartographer sells directions to the nearest dungeon. See [[guide:trading|trading]].
+Every house, small or big, has one villager. Their trades follow the order the houses were built: [[mob:Farmer]], [[mob:Smith]], [[mob:Cartographer]], [[mob:Fisher]], [[mob:Shepherd]], [[mob:Librarian]], [[mob:Healer]], [[mob:Mason]], then again, each house with the workstation of its villager. An order board stands by the well. They wander round their home by day and go in at night. Nothing can hurt them and hostiles ignore them. The cartographer sells directions to the nearest dungeon. See [[guide:trading|trading]].
 
 ### Village loot: forge
 

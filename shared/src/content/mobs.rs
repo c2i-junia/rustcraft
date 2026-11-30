@@ -580,10 +580,11 @@ mod tests {
         let (content, ..) = Content::load_packs(&base, None).unwrap();
         let kind = content.mob_named("probe_moth").expect("the pack's kind");
         assert_eq!(kind, MobKind::Pack(0));
-        assert_eq!(kind.index(), 33);
-        assert_eq!(content.mob_kind(33), Some(kind));
-        assert_eq!(content.mob_kind(34), None);
-        assert_eq!(content.mob_names[33], "probe_moth");
+        let first = MobKind::ALL.len();
+        assert_eq!(kind.index(), first);
+        assert_eq!(content.mob_kind(first), Some(kind));
+        assert_eq!(content.mob_kind(first + 1), None);
+        assert_eq!(content.mob_names[first], "probe_moth");
         let props = content.mob(kind);
         assert!(props.flies);
         assert_eq!(props.health, 4);

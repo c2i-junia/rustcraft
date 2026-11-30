@@ -289,6 +289,10 @@ pub struct Player {
     /// from before them have none.
     #[serde(default)]
     pub waypoints: Waypoints,
+    /// Its reputation with the villages and the orders it took (`orders`). The server's only;
+    /// saves from before them have none.
+    #[serde(default)]
+    pub village: crate::world::orders::Standing,
     pub inventory: Inventory,
     pub height: f32,
     pub width: f32,
@@ -601,6 +605,7 @@ impl Player {
             depths_reached: Vec::new(),
             progress: Progress::default(),
             waypoints: Waypoints::default(),
+            village: Default::default(),
             inventory: Inventory::new(),
             height: PLAYER_HEIGHT,
             width: PLAYER_WIDTH,

@@ -107,6 +107,14 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    the geodes, the crystal shard and the treasure map are our own, drawn by
    scripts/generate_caverns_textures.py; the fish, the Mossback, the Shardling and the Slagcrawler
    are built by scripts/generate_caverns.py, and their voices by scripts/generate_feature_sounds.py.
+-> The workstations of the villagers, made by scripts/generate_village_textures.py: the compost bin
+   (blocks/CompostBin*.png, the pack's composter_*, its top filled with its compost), the smithing
+   bench (blocks/SmithingBench*.png, its smithing_table_*), the chart table (blocks/ChartTable*.png,
+   its cartography_table_*), the fish smoker (blocks/FishSmoker*.png, its smoker_*), the weaving loom
+   (blocks/WeavingLoom*.png, its loom_*), the reading desk (blocks/ReadingDesk*.png, its lectern_*),
+   the stone saw (blocks/StoneSaw*.png, its stonecutter_*, the stone of the side grown to a whole
+   block) and the sides of the remedy table (blocks/RemedyTable.png, its smithing_table_bottom). The
+   order board (blocks/OrderBoard.png) and the top of the remedy table are our own, drawn by it.
 -> The spawn eggs (items/*SpawnEgg.png) are our own,
    drawn by scripts/generate_spawn_eggs.py.
 -> The coin (items/Coin.png) and the directions (hud/directions.png) are our own,

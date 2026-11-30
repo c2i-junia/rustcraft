@@ -6,7 +6,7 @@ use bevy::math::IVec3;
 use serde::{Deserialize, Serialize};
 
 use crate::players::Inventory;
-use crate::world::{ItemId, ItemStack, MobId, MobKind};
+use crate::world::{BlockId, ItemId, ItemStack, MobId, MobKind};
 use crate::{DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS};
 
 /// A trade ends once the player is farther than this from the villager, in blocks, between
@@ -28,6 +28,8 @@ pub struct Offer {
     pub goods: Goods,
     /// How many times a day a villager makes it.
     pub stock: u8,
+    /// The level a villager makes it from (`Villager::level`).
+    pub level: u8,
 }
 
 /// Why a trade is not made.
@@ -36,51 +38,97 @@ pub enum TradeRefusal {
     SoldOut,
     CannotPay,
     NoRoom,
+    /// The villager has not reached the level of the offer.
+    Locked,
 }
 
-const fn buys(item: ItemId, nb: u32, coins: u32, stock: u8) -> Offer {
+const fn buys(item: ItemId, nb: u32, coins: u32, stock: u8, level: u8) -> Offer {
     Offer {
         cost: (item, nb),
         goods: Goods::Items(ItemId::Coin, coins),
         stock,
+        level,
     }
 }
 
-const fn sells(item: ItemId, nb: u32, coins: u32, stock: u8) -> Offer {
+const fn sells(item: ItemId, nb: u32, coins: u32, stock: u8, level: u8) -> Offer {
     Offer {
         cost: (ItemId::Coin, coins),
         goods: Goods::Items(item, nb),
         stock,
+        level,
     }
 }
 
+// The offers of each profession, by the level they come at
 const FARMER: [Offer; 6] = [
-    buys(ItemId::Rye, 12, 1, 8),
-    buys(ItemId::Carrot, 10, 1, 8),
-    buys(ItemId::Potato, 10, 1, 8),
-    sells(ItemId::RyeBread, 3, 1, 8),
-    sells(ItemId::BakedPotato, 4, 1, 8),
-    sells(ItemId::RoastBeef, 3, 2, 4),
+    buys(ItemId::Rye, 12, 1, 8, 1),
+    sells(ItemId::RyeBread, 3, 1, 8, 1),
+    buys(ItemId::Carrot, 10, 1, 8, 2),
+    buys(ItemId::Potato, 10, 1, 8, 3),
+    sells(ItemId::RoastBeef, 3, 2, 4, 4),
+    sells(ItemId::ApplePie, 2, 3, 4, 5),
 ];
 const SMITH: [Offer; 6] = [
-    buys(ItemId::Coal, 8, 1, 8),
-    buys(ItemId::IronIngot, 3, 2, 6),
-    sells(ItemId::IronPickaxe, 1, 6, 2),
-    sells(ItemId::IronSword, 1, 5, 2),
-    sells(ItemId::BronzeHelmet, 1, 6, 1),
-    sells(ItemId::IronChestplate, 1, 14, 1),
+    buys(ItemId::Coal, 8, 1, 8, 1),
+    sells(ItemId::IronSword, 1, 5, 2, 1),
+    buys(ItemId::IronIngot, 3, 2, 6, 2),
+    sells(ItemId::IronPickaxe, 1, 6, 2, 3),
+    sells(ItemId::IronChestplate, 1, 14, 1, 4),
+    sells(ItemId::DiamondPickaxe, 1, 30, 1, 5),
 ];
 const CARTOGRAPHER: [Offer; 6] = [
-    buys(ItemId::Fiber, 12, 1, 6),
-    buys(ItemId::Feather, 4, 1, 6),
-    buys(ItemId::Leather, 3, 1, 6),
-    sells(ItemId::Torch, 8, 1, 6),
-    sells(ItemId::LeatherBoots, 1, 3, 1),
+    buys(ItemId::Fiber, 12, 1, 6, 1),
+    sells(ItemId::Torch, 8, 1, 6, 1),
     Offer {
         cost: (ItemId::Coin, 5),
         goods: Goods::Directions,
         stock: 2,
+        level: 2,
     },
+    buys(ItemId::Feather, 4, 1, 6, 3),
+    sells(ItemId::EmptyMap, 1, 3, 2, 4),
+    sells(ItemId::Compass, 1, 6, 1, 5),
+];
+const FISHER: [Offer; 6] = [
+    buys(ItemId::RawRoach, 6, 1, 8, 1),
+    sells(ItemId::FishingRod, 1, 3, 2, 1),
+    buys(ItemId::RawPerch, 5, 1, 8, 2),
+    sells(ItemId::FishChowder, 1, 2, 4, 3),
+    buys(ItemId::RawEel, 3, 1, 6, 4),
+    sells(ItemId::Boat, 1, 4, 1, 5),
+];
+const SHEPHERD: [Offer; 6] = [
+    buys(ItemId::Wool, 8, 1, 8, 1),
+    sells(ItemId::Bedroll, 1, 2, 4, 1),
+    buys(ItemId::Leather, 3, 1, 6, 2),
+    sells(ItemId::BlueWool, 2, 1, 6, 3),
+    sells(ItemId::WhiteBanner, 1, 3, 2, 4),
+    sells(ItemId::Saddle, 1, 8, 1, 5),
+];
+const LIBRARIAN: [Offer; 6] = [
+    buys(ItemId::Paper, 12, 1, 8, 1),
+    sells(ItemId::Book, 1, 2, 4, 1),
+    buys(ItemId::Leather, 4, 1, 6, 2),
+    sells(ItemId::Bookshelf, 1, 4, 2, 3),
+    sells(ItemId::Lantern, 2, 1, 4, 4),
+    sells(ItemId::Glowcrystal, 4, 6, 2, 5),
+];
+const HEALER: [Offer; 6] = [
+    buys(ItemId::Berries, 16, 1, 8, 1),
+    sells(ItemId::HealingPotion, 1, 3, 2, 1),
+    buys(ItemId::Mushroom, 8, 1, 8, 2),
+    sells(ItemId::RegenerationPotion, 1, 6, 2, 3),
+    buys(ItemId::GnawerFang, 2, 1, 6, 4),
+    sells(ItemId::FireResistancePotion, 1, 8, 1, 5),
+];
+const MASON: [Offer; 6] = [
+    buys(ItemId::Clay, 10, 1, 8, 1),
+    sells(ItemId::BrickWall, 8, 1, 6, 1),
+    buys(ItemId::Cobblestone, 32, 1, 8, 2),
+    sells(ItemId::PolishedStone, 8, 1, 6, 3),
+    sells(ItemId::WhiteConcrete, 8, 2, 4, 4),
+    sells(ItemId::Obsidian, 2, 6, 2, 5),
 ];
 
 /// The most offers a profession has.
@@ -92,8 +140,60 @@ pub fn offers(kind: MobKind) -> &'static [Offer] {
         MobKind::Farmer => &FARMER,
         MobKind::Smith => &SMITH,
         MobKind::Cartographer => &CARTOGRAPHER,
+        MobKind::Fisher => &FISHER,
+        MobKind::Shepherd => &SHEPHERD,
+        MobKind::Librarian => &LIBRARIAN,
+        MobKind::Healer => &HEALER,
+        MobKind::Mason => &MASON,
         _ => &[],
     }
+}
+
+/// The professions, each with the name of its workstation in the content files: a villager
+/// born in a village takes the profession of a workstation no villager of it works at, and the
+/// houses of a new village are built with the workstation of their villager.
+pub const PROFESSIONS: [(MobKind, &str); 8] = [
+    (MobKind::Farmer, "compost_bin"),
+    (MobKind::Smith, "smithing_bench"),
+    (MobKind::Cartographer, "chart_table"),
+    (MobKind::Fisher, "fish_smoker"),
+    (MobKind::Shepherd, "weaving_loom"),
+    (MobKind::Librarian, "reading_desk"),
+    (MobKind::Healer, "remedy_table"),
+    (MobKind::Mason, "stone_saw"),
+];
+
+/// The workstation of the villagers of `kind`, if the content defines it.
+pub fn workstation(kind: MobKind) -> Option<BlockId> {
+    let (_, name) = PROFESSIONS.iter().find(|(k, _)| *k == kind)?;
+    BlockId::from_name(name)
+}
+
+/// The profession whose workstation is `block`.
+pub fn profession_at(block: BlockId) -> Option<MobKind> {
+    PROFESSIONS
+        .iter()
+        .find(|(_, name)| BlockId::from_name(name) == Some(block))
+        .map(|(kind, _)| *kind)
+}
+
+/// The highest level of a villager.
+pub const MAX_LEVEL: u8 = 5;
+
+/// The experience a villager has at each level, from the first.
+pub const LEVEL_EXPERIENCE: [u32; MAX_LEVEL as usize] = [0, 10, 35, 80, 150];
+
+/// The level of a villager of `experience`, from 1 to `MAX_LEVEL`.
+pub fn level_of(experience: u32) -> u8 {
+    LEVEL_EXPERIENCE
+        .iter()
+        .filter(|&&needed| experience >= needed)
+        .count() as u8
+}
+
+/// The experience a villager gains by making `offer`: more for the offers of its higher levels.
+pub fn trade_experience(offer: &Offer) -> u32 {
+    1 + 2 * u32::from(offer.level)
 }
 
 /// How many of `item` the slots of `inventory` hold.
@@ -153,6 +253,13 @@ pub struct Villager {
     /// The day it last restocked (`market_day`).
     #[serde(default)]
     day: u64,
+    /// The experience it gained by trading, which raises its level (`level_of`). Saves from
+    /// before the levels have none.
+    #[serde(default)]
+    pub experience: u32,
+    /// The day it last had a child (`market_day`), plus one: 0 for never.
+    #[serde(default)]
+    pub bred: u64,
     /// Whether it trades, and stands still meanwhile. Neither saved nor sent.
     #[serde(skip)]
     pub trading: bool,
@@ -178,6 +285,11 @@ impl Villager {
         }
     }
 
+    /// Its level, from 1 to `MAX_LEVEL`.
+    pub fn level(&self) -> u8 {
+        level_of(self.experience)
+    }
+
     /// How many times it makes each offer of `kind` before it restocks, on the day `day`.
     pub fn left(&self, kind: MobKind, day: u64) -> Vec<u8> {
         let sold = |offer: usize| match self.day == day {
@@ -200,10 +312,14 @@ impl Villager {
         inventory: &mut Inventory,
     ) -> Result<Goods, TradeRefusal> {
         let offer = offers(kind).get(index).ok_or(TradeRefusal::SoldOut)?;
+        if offer.level > self.level() {
+            return Err(TradeRefusal::Locked);
+        }
         if self.left(kind, day)[index] == 0 {
             return Err(TradeRefusal::SoldOut);
         }
         *inventory = offer.applied_to(inventory)?;
+        self.experience += trade_experience(offer);
         if self.day != day {
             self.day = day;
             self.sold.clear();
@@ -221,6 +337,10 @@ pub struct TradeView {
     pub kind: MobKind,
     /// How many times the villager still makes each of its offers today.
     pub left: Vec<u8>,
+    /// Its level (`Villager::level`), which unlocks the offers of that level and below.
+    pub level: u8,
+    /// Its experience (`Villager::experience`).
+    pub experience: u32,
     /// Whether the trade starts: an update of one the player has just closed opens nothing.
     pub opening: bool,
 }
@@ -272,13 +392,65 @@ mod tests {
         inventory.inner.insert(0, stack(ItemId::Coin, 2));
         let before = inventory.clone();
         assert_eq!(
-            villager.trade(farmer, 3, 4, &mut inventory),
+            villager.trade(farmer, 1, 4, &mut inventory),
             Err(TradeRefusal::NoRoom)
         );
         assert_eq!(inventory, before);
         // The stock is saved, the rest of what it does is not
         let saved: Villager = ron::from_str(&ron::to_string(&villager).unwrap()).unwrap();
         assert_eq!(saved, villager);
+    }
+
+    #[test]
+    fn trading_raises_the_level_which_unlocks_the_next_offers() {
+        let mut villager = Villager::default();
+        let smith = MobKind::Smith;
+        assert_eq!(villager.level(), 1);
+        let mut inventory = Inventory::new();
+        inventory.inner.insert(0, stack(ItemId::Coal, 64));
+        inventory.inner.insert(1, stack(ItemId::IronIngot, 64));
+        // The iron is bought from the second level
+        assert_eq!(
+            villager.trade(smith, 2, 0, &mut inventory),
+            Err(TradeRefusal::Locked)
+        );
+        let mut day = 0;
+        while villager.level() < 2 {
+            if villager.trade(smith, 0, day, &mut inventory).is_err() {
+                day += 1;
+            }
+        }
+        assert_eq!(villager.experience, LEVEL_EXPERIENCE[1].next_multiple_of(3));
+        assert!(villager.trade(smith, 2, day, &mut inventory).is_ok());
+        assert_eq!(
+            villager.trade(smith, 3, day, &mut inventory),
+            Err(TradeRefusal::Locked)
+        );
+        // The experience is saved
+        let saved: Villager = ron::from_str(&ron::to_string(&villager).unwrap()).unwrap();
+        assert_eq!(saved.level(), villager.level());
+        assert_eq!(saved.experience, villager.experience);
+        // A save from before the levels starts at the first
+        let old: Villager = ron::from_str("(home: None, sold: [], day: 3)").unwrap();
+        assert_eq!(old.level(), 1);
+        assert_eq!(level_of(u32::MAX), MAX_LEVEL);
+    }
+
+    #[test]
+    fn every_level_brings_an_offer_and_every_profession_has_a_workstation() {
+        for kind in MobKind::ALL.into_iter().filter(|kind| kind.is_villager()) {
+            for level in 1..=MAX_LEVEL {
+                assert!(
+                    offers(kind).iter().any(|offer| offer.level == level),
+                    "{kind:?} {level}"
+                );
+            }
+            assert!(offers(kind).windows(2).all(|w| w[0].level <= w[1].level));
+            assert!(PROFESSIONS.iter().any(|(k, _)| *k == kind), "{kind:?}");
+            let station = workstation(kind).expect("a workstation in the content");
+            assert_eq!(profession_at(station), Some(kind));
+        }
+        assert_eq!(profession_at(BlockId::Stone), None);
     }
 
     #[test]

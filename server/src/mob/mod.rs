@@ -19,6 +19,7 @@ pub mod scripted;
 pub mod sleep;
 pub mod spawning;
 mod swim;
+pub mod village;
 pub mod villager;
 pub mod wildlife;
 

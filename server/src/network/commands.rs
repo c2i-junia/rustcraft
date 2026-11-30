@@ -13,6 +13,7 @@ use crate::init::ServerTime;
 use crate::network::permissions::{Admin, WhitelistAction};
 use crate::world::generation::caverns::CaveBiome;
 use crate::world::generation::dungeon::DungeonKind;
+use crate::world::orders::OrdersAction;
 use crate::world::weather::ServerWeather;
 
 /// The author of the answers to a command.
@@ -33,10 +34,11 @@ const WHITELIST_USAGE: &str = "Usage: /whitelist <on|off|add|remove|list> <playe
 const LIST_USAGE: &str = "Usage: /list";
 const RELOAD_USAGE: &str = "Usage: /reload";
 const TP_USAGE: &str = "Usage: /tp <x> <y> <z>";
+const ORDERS_USAGE: &str = "Usage: /orders <list|take|drop> <number>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
-pub const OPEN_COMMANDS: &[&str] = &["list", "sign"];
+pub const OPEN_COMMANDS: &[&str] = &["list", "sign", "orders"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TimeOfDay {
@@ -69,6 +71,9 @@ pub enum Command {
     Reload,
     /// `/tp <x> <y> <z>`: the author of the command is taken there, its feet at `y`.
     Teleport([Coordinate; 3]),
+    /// `/orders [list]`, `/orders take <n>`, `/orders drop <n>`: the orders of the villages
+    /// (`world::orders`), a command of every player.
+    Orders(OrdersAction),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -228,6 +233,19 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             ]))
         }
         ["tp", ..] => Err(TP_USAGE.to_string()),
+        ["orders"] | ["orders", "list"] => Ok(Command::Orders(OrdersAction::List)),
+        ["orders", action @ ("take" | "drop"), number] => {
+            let number = number
+                .parse::<usize>()
+                .ok()
+                .filter(|&number| number > 0)
+                .ok_or_else(|| format!("Invalid number: {number}"))?;
+            Ok(Command::Orders(match action {
+                "take" => OrdersAction::Take(number),
+                _ => OrdersAction::Drop(number),
+            }))
+        }
+        ["orders", ..] => Err(ORDERS_USAGE.to_string()),
         ["reload"] => Ok(Command::Reload),
         ["reload", ..] => Err(RELOAD_USAGE.to_string()),
         ["op", ..] => only_player(after_words(line, 1))
@@ -344,7 +362,7 @@ pub fn run_command(
             format!("Teleported to {:.1} {:.1} {:.1}", to.x, to.y, to.z)
         }
         // run by the handler
-        Command::List | Command::Admin(_) | Command::Reload => String::new(),
+        Command::List | Command::Admin(_) | Command::Reload | Command::Orders(_) => String::new(),
     }
 }
 
@@ -446,7 +464,8 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 15);
+        assert_eq!(shared::commands::COMMANDS.len(), 16);
+        assert_eq!(ORDERS_USAGE, usage("orders"));
         assert_eq!(OP_USAGE, usage("op"));
         assert_eq!(DEOP_USAGE, usage("deop"));
         assert_eq!(KICK_USAGE, usage("kick"));
@@ -701,12 +720,12 @@ mod tests {
     }
 
     #[test]
-    fn every_command_but_list_is_an_operators() {
+    fn every_command_but_list_and_orders_is_an_operators() {
         for command in shared::commands::COMMANDS {
             let refused = refusal(command.name, true, false);
             assert_eq!(
                 refused.is_some(),
-                command.name != "list",
+                !matches!(command.name, "list" | "orders"),
                 "{}",
                 command.name
             );

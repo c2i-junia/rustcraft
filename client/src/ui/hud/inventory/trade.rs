@@ -11,7 +11,7 @@ use bevy::ui_widgets::{observe, Activate, Button as UiButton};
 use bevy_renet::RenetClient;
 use shared::messages::ClientToServerMessage;
 use shared::players::Inventory;
-use shared::world::trade::{offers, Goods, TradeRefusal, MAX_OFFERS};
+use shared::world::trade::{offers, Goods, TradeRefusal, LEVEL_EXPERIENCE, MAX_LEVEL, MAX_OFFERS};
 use shared::world::{ItemId, MobId, TradeView};
 
 use super::setup::icon;
@@ -215,6 +215,30 @@ pub fn follow_trade(
     }
 }
 
+/// The name of the level `level` of a villager: Novice, Apprentice...
+pub fn level_name(level: u8) -> String {
+    tr(&format!("trade.level.{}", level.clamp(1, MAX_LEVEL))).to_string()
+}
+
+/// The title of the panel of `trade`: the profession and the level of the villager, and the
+/// experience it lacks for the next.
+pub fn trade_title(trade: &TradeView) -> String {
+    let name = crate::i18n::mob_name(trade.kind);
+    let level = level_name(trade.level);
+    match LEVEL_EXPERIENCE.get(usize::from(trade.level)) {
+        Some(&next) => trf(
+            "trade.title",
+            &[
+                ("name", &name),
+                ("level", &level),
+                ("experience", &trade.experience),
+                ("next", &next),
+            ],
+        ),
+        None => trf("trade.title_master", &[("name", &name), ("level", &level)]),
+    }
+}
+
 fn counted((item, nb): (ItemId, u32)) -> String {
     format!("{nb} {}", item_name(item))
 }
@@ -254,7 +278,10 @@ pub fn display_trade(
             continue;
         };
         tab.set_if_neq(TabIndex(0));
-        let refusal = if left == 0 {
+        let level = trade.0.as_ref().map_or(1, |trade| trade.level);
+        let refusal = if offer.level > level {
+            Some(TradeRefusal::Locked)
+        } else if left == 0 {
             Some(TradeRefusal::SoldOut)
         } else {
             offer.applied_to(&inventory).err()
@@ -286,11 +313,15 @@ pub fn display_trade(
                 Some(TradeRefusal::SoldOut) => tr("trade.sold_out_sunrise").to_string(),
                 Some(TradeRefusal::CannotPay) => tr("trade.cannot_pay").to_string(),
                 Some(TradeRefusal::NoRoom) => tr("trade.full").to_string(),
+                Some(TradeRefusal::Locked) => {
+                    trf("trade.locked", &[("level", &level_name(offer.level))])
+                }
             },
         });
         for child in children.iter() {
             if let Ok(mut text) = lefts.get_mut(child) {
                 let shown = match left {
+                    _ if offer.level > level => level_name(offer.level),
                     0 => tr("trade.sold_out").to_string(),
                     left => trf("trade.left", &[("left", &left)]),
                 };

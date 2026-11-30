@@ -42,7 +42,7 @@ Chaque enclos contient 2 à 4 animaux, choisis parmi ceux du style du village :
 
 ### Villageois
 
-Chaque maison, petite ou grande, a un villageois. Leurs métiers suivent l’ordre dans lequel les maisons ont été construites : [[mob:Farmer|Fermier]], [[mob:Smith|Forgeron]], [[mob:Cartographer|Cartographe]], puis on recommence. Ils se promènent autour de chez eux le jour et rentrent la nuit. Rien ne peut leur faire de mal et les hostiles les ignorent. Le cartographe vend la direction du donjon le plus proche. Voir [[guide:trading|le commerce]].
+Chaque maison, petite ou grande, a un villageois. Leurs métiers suivent l’ordre dans lequel les maisons ont été construites : [[mob:Farmer|Fermier]], [[mob:Smith|Forgeron]], [[mob:Cartographer|Cartographe]], [[mob:Fisher|Pêcheur]], [[mob:Shepherd|Berger]], [[mob:Librarian|Bibliothécaire]], [[mob:Healer|Guérisseur]], [[mob:Mason|Maçon]], puis on recommence, chaque maison avec le poste de travail de son villageois. Un tableau des commandes se dresse près du puits. Ils se promènent autour de chez eux le jour et rentrent la nuit. Rien ne peut leur faire de mal et les hostiles les ignorent. Le cartographe vend la direction du donjon le plus proche. Voir [[guide:trading|le commerce]].
 
 ### Butin des villages : forge
 

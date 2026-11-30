@@ -593,7 +593,7 @@ fn a_villager_buys_what_a_player_sells() {
         h.frames(10);
     }
     h.wait_until("the trade screen", SERVER, shown);
-    h.wait_for(&L::text("Farmer"), SERVER);
+    h.wait_for(&L::text("Farmer, Novice (0/10)"), SERVER);
     let sell = L::role(Role::Button, "1 Coin for 12 Rye");
     h.click(&sell);
     h.wait_until("twelve rye sold for a coin", SERVER, |w| {

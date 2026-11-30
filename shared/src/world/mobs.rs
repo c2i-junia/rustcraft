@@ -77,13 +77,20 @@ pub enum MobKind {
     Minecart,
     ChestMinecart,
     FurnaceMinecart,
+    /// The villagers of the later professions (`is_villager`), each tied to its workstation
+    /// (`trade::Profession`).
+    Fisher,
+    Shepherd,
+    Librarian,
+    Healer,
+    Mason,
     /// A kind a pack's content files define (`Content::mob_names`), by its place among the
-    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 36 and its number.
+    /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 41 and its number.
     Pack(u16),
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 36] = [
+    pub const ALL: [MobKind; 41] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -120,6 +127,11 @@ impl MobKind {
         MobKind::Minecart,
         MobKind::ChestMinecart,
         MobKind::FurnaceMinecart,
+        MobKind::Fisher,
+        MobKind::Shepherd,
+        MobKind::Librarian,
+        MobKind::Healer,
+        MobKind::Mason,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -164,6 +176,11 @@ impl MobKind {
             MobKind::Minecart => 33,
             MobKind::ChestMinecart => 34,
             MobKind::FurnaceMinecart => 35,
+            MobKind::Fisher => 36,
+            MobKind::Shepherd => 37,
+            MobKind::Librarian => 38,
+            MobKind::Healer => 39,
+            MobKind::Mason => 40,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -251,7 +268,14 @@ impl MobKind {
     pub fn is_villager(self) -> bool {
         matches!(
             self,
-            MobKind::Farmer | MobKind::Smith | MobKind::Cartographer
+            MobKind::Farmer
+                | MobKind::Smith
+                | MobKind::Cartographer
+                | MobKind::Fisher
+                | MobKind::Shepherd
+                | MobKind::Librarian
+                | MobKind::Healer
+                | MobKind::Mason
         )
     }
 
@@ -393,6 +417,11 @@ impl MobKind {
             MobKind::Minecart => "Minecart",
             MobKind::ChestMinecart => "Minecart with Chest",
             MobKind::FurnaceMinecart => "Minecart with Furnace",
+            MobKind::Fisher => "Fisher",
+            MobKind::Shepherd => "Shepherd",
+            MobKind::Librarian => "Librarian",
+            MobKind::Healer => "Healer",
+            MobKind::Mason => "Mason",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {

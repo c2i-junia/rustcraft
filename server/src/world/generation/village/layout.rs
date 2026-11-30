@@ -7,8 +7,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
+use shared::world::orders::ORDER_BOARD;
+use shared::world::trade::{workstation, PROFESSIONS};
 use shared::world::{
-    BlockData, BlockDirection, ColumnShape, Container, MobKind, ServerMob, TerrainNoises,
+    BlockData, BlockDirection, BlockId, ColumnShape, Container, MobKind, ServerMob, TerrainNoises,
     VillageStyle, Villager,
 };
 
@@ -189,6 +191,12 @@ impl Builder<'_> {
         }
         let floor = self.site.height;
         self.build(&WELL, centre - IVec2::new(0, 2), 0, floor);
+        // The order board of the village, at a corner of the well, facing the front
+        let board = centre + IVec2::new(3, -3);
+        if let Some(id) = BlockId::from_name(ORDER_BOARD).filter(|_| self.land.dry(board)) {
+            let at = IVec3::new(board.x, self.land.height(board) + 1, board.y);
+            self.block(at, Some(BlockData::new(id, BlockDirection::Front)));
+        }
     }
 
     /// The streets: from two to four sides of the square, each wandering out, turning, and
@@ -422,6 +430,7 @@ impl Builder<'_> {
         let style = self.site.style;
         let (width, depth, height) = piece.size();
         let columns = Self::columns_of(piece, anchor, turns);
+        let profession = piece.home.map(|_| self.next_profession());
         let foundation = material(style, Role::Foundation);
         for &cell in &columns {
             self.taken.insert(cell);
@@ -444,7 +453,12 @@ impl Builder<'_> {
             };
             let column = anchor + rotate(IVec2::new(x - piece.door, z), turns);
             let pos = IVec3::new(column.x, floor + y, column.y);
-            let id = material(style, role);
+            let id = match (role, profession) {
+                (Role::Workstation, Some(kind)) => {
+                    workstation(kind).unwrap_or_else(|| material(style, role))
+                }
+                _ => material(style, role),
+            };
             self.block(
                 pos,
                 Some(BlockData::new(id, rotate_direction(direction, turns))),
@@ -455,7 +469,9 @@ impl Builder<'_> {
             }
         }
         self.pen_animals(piece, anchor, turns, floor, style);
-        self.villager(piece, anchor, turns, floor);
+        if let Some(kind) = profession {
+            self.villager(piece, anchor, turns, floor, kind);
+        }
         let min = columns.iter().copied().reduce(IVec2::min).unwrap();
         let max = columns.iter().copied().reduce(IVec2::max).unwrap();
         debug_assert_eq!(
@@ -516,15 +532,17 @@ impl Builder<'_> {
         }
     }
 
-    /// The villager of a house, born in it: each profession in turn, in the order the houses
-    /// were built.
-    fn villager(&mut self, piece: &Piece, anchor: IVec2, turns: usize, floor: i32) {
+    /// The profession of the next villager: each in turn, in the order the houses are built.
+    fn next_profession(&self) -> MobKind {
+        let living = self.animals.iter().filter(|mob| mob.kind.is_villager());
+        PROFESSIONS[living.count() % PROFESSIONS.len()].0
+    }
+
+    /// The villager of a house, of the profession `kind`, born in it.
+    fn villager(&mut self, piece: &Piece, anchor: IVec2, turns: usize, floor: i32, kind: MobKind) {
         let Some(cell) = piece.home else {
             return;
         };
-        let professions = [MobKind::Farmer, MobKind::Smith, MobKind::Cartographer];
-        let living = self.animals.iter().filter(|mob| mob.kind.is_villager());
-        let kind = professions[living.count() % professions.len()];
         let column = anchor + rotate(cell - IVec2::new(piece.door, 0), turns);
         let home = IVec3::new(column.x, floor + 1, column.y);
         let feet = home.as_vec3() + Vec3::new(0.5, 0.0, 0.5);

@@ -188,7 +188,9 @@ fn an_open_trade_shows_the_offers_above_the_backpack() {
         .insert_resource(OpenTrade(Some(TradeView {
             mob: 1,
             kind: MobKind::Cartographer,
-            left: vec![6, 5, 6, 6, 0, 2],
+            left: vec![6, 5, 2, 6, 0, 2],
+            level: 3,
+            experience: 52,
             opening: true,
         })));
     show_open_inventory(&mut golden, true);

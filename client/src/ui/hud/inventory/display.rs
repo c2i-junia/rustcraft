@@ -622,10 +622,10 @@ pub fn display_crafting_system(
     };
     let customer_of = trade.as_ref().and_then(|trade| trade.0.as_ref());
     let trade_open = customer_of.is_some();
-    let name = customer_of.map_or(name, |trade| crate::i18n::mob_name(trade.kind));
+    let name = customer_of.map_or_else(|| name.to_string(), super::trade_title);
     if let Ok(mut title) = title.single_mut() {
         if title.0 != name {
-            title.0 = name.to_string();
+            title.0 = name;
         }
     }
     let chest_open = inventory.has_chest_open();

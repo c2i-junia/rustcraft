@@ -25,6 +25,7 @@ pub mod lava;
 pub mod liquid;
 pub mod loot;
 pub mod mobs;
+pub mod orders;
 pub mod ores;
 pub mod palette;
 pub mod portal;

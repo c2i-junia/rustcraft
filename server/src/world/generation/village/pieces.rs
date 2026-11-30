@@ -46,6 +46,9 @@ pub enum Role {
     Fence,
     /// A fixed block, whatever the style.
     Fixed(BlockId),
+    /// The workstation of the villager of the house (`trade::workstation`); a crafting table
+    /// when the content has none.
+    Workstation,
 }
 
 /// The blocks of a style for each role.
@@ -76,6 +79,7 @@ pub fn material(style: VillageStyle, role: Role) -> BlockId {
         (Role::Door, _) => BlockId::Door,
         (Role::DoorTop, _) => BlockId::DoorTop,
         (Role::Fence, _) => BlockId::Fence,
+        (Role::Workstation, _) => BlockId::CraftingTable,
     }
 }
 
@@ -104,6 +108,7 @@ pub fn cell(c: char) -> Cell {
         'D' => block(Role::Door),
         'd' => block(Role::DoorTop),
         'E' => block(Role::Fence),
+        'J' => block(Role::Workstation),
         'h' => fixed(BlockId::HewnStone),
         'f' => fixed(BlockId::OakSlab),
         'w' => fixed(BlockId::Water),
@@ -131,7 +136,8 @@ pub struct Piece {
     pub layers: &'static [&'static [&'static str]],
     /// The column of the front row the street leads to: the door.
     pub door: i32,
-    /// The cell of the floor, across and from the front, where the villager of a house lives.
+    /// The cell of the floor, across and from the front, where the villager of a house lives; a
+    /// house holds the workstation of its villager (`J`).
     pub home: Option<IVec2>,
     /// The chance of the piece among those along the streets, and how many a village holds at
     /// most.
@@ -207,7 +213,7 @@ pub const PIECES: [Piece; 6] = [
         kind: PieceKind::SmallHouse,
         layers: &[
             &["SSSSS", "SFFFS", "SFFFS", "SFFFS", "SSSSS"],
-            &["PWDWP", "W...W", "W...W", "WB.KW", "PWWWP"],
+            &["PWDWP", "W..JW", "W...W", "WB.KW", "PWWWP"],
             &["PWdWP", "W...W", "G...G", "W...W", "PWGWP"],
             &["PWWWP", "W...W", "W.H.W", "W...W", "PWWWP"],
             &["RRRRR", "RRRRR", "RRRRR", "RRRRR", "RRRRR"],
@@ -227,7 +233,7 @@ pub const PIECES: [Piece; 6] = [
                 "SFFFFFS", "SSSSSSS",
             ],
             &[
-                "PWWDWWP", "W.....W", "G.....G", "W.....W", "WK...AW", "W.....W", "G.....G",
+                "PWWDWWP", "W.....W", "G....JG", "W.....W", "WK...AW", "W.....W", "G.....G",
                 "WC...XW", "PWWWWWP",
             ],
             &[

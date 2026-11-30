@@ -1,0 +1,80 @@
+// The villages that live: the workstation of each profession of the villagers, and the order
+// board of a village. Each house of a new village is built with the workstation of its
+// villager, and a villager born in a village takes the profession of a workstation no villager
+// works at (`shared/src/world/trade.rs`, `PROFESSIONS`, which names them). The order board posts
+// the orders of the village; a right click on it hands in those fulfilled and reads the others
+// (`shared/src/world/orders.rs`).
+//
+// The faces are Pixel Perfection's, made by `scripts/generate_village_textures.py`, but the
+// order board and the top of the remedy table, drawn by it.
+(
+    blocks: {
+        "compost_bin": (
+            break: 12, tools: [Axe],
+            faces: (sides: "CompostBin", top: "CompostBinTop", bottom: "CompostBinBottom"),
+        ),
+        "smithing_bench": (
+            break: 20, tools: [Axe],
+            faces: (sides: "SmithingBench", front: "SmithingBenchFront", top: "SmithingBenchTop", bottom: "SmithingBenchBottom"),
+        ),
+        "chart_table": (
+            break: 20, tools: [Axe],
+            faces: (sides: "ChartTable", front: "ChartTableFront", back: "ChartTableBack", top: "ChartTableTop", bottom: "SmithingBenchBottom"),
+        ),
+        "fish_smoker": (
+            break: 30, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
+            faces: (sides: "FishSmoker", front: "FishSmokerFront", top: "FishSmokerTop", bottom: "FishSmokerBottom"),
+        ),
+        "weaving_loom": (
+            break: 20, tools: [Axe],
+            faces: (sides: "WeavingLoom", front: "WeavingLoomFront", top: "WeavingLoomTop", bottom: "WeavingLoomBottom"),
+        ),
+        "reading_desk": (
+            break: 20, tools: [Axe],
+            faces: (sides: "ReadingDesk", front: "ReadingDeskFront", top: "ReadingDeskTop", bottom: "ReadingDeskBottom"),
+        ),
+        "remedy_table": (
+            break: 20, tools: [Axe],
+            faces: (sides: "RemedyTable", top: "RemedyTableTop", bottom: "RemedyTable"),
+        ),
+        "stone_saw": (
+            break: 30, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
+            faces: (sides: "StoneSaw", top: "StoneSawTop", bottom: "StoneSawBottom"),
+        ),
+        // A right click on it is the game's (`server/src/world/orders.rs`), as on a block of a mod
+        "order_board": (
+            break: 20, tools: [Axe], behaviour: Scripted,
+            faces: (all: "OakPlanks", front: "OrderBoard"),
+        ),
+    },
+    items: {
+        "compost_bin": (category: Stations),
+        "smithing_bench": (category: Stations),
+        "chart_table": (category: Stations),
+        "fish_smoker": (category: Stations),
+        "weaving_loom": (category: Stations),
+        "reading_desk": (category: Stations),
+        "remedy_table": (category: Stations),
+        "stone_saw": (category: Stations),
+        "order_board": (category: Stations),
+    },
+    recipes: [
+        (out: "compost_bin", pattern: ["P P", "PCP", "PPP"], key: {'P': "#planks", 'C': "compost"}),
+        (out: "smithing_bench", pattern: ["II", "PP", "PP"], key: {'I': "iron_ingot", 'P': "#planks"}),
+        (out: "chart_table", pattern: ["MM", "PP", "PP"], key: {'M': "paper", 'P': "#planks"}),
+        (out: "fish_smoker", pattern: [" L ", "LFL", " L "], key: {'L': "oak_log", 'F': "furnace"}),
+        (out: "weaving_loom", pattern: ["RR", "PP"], key: {'R': "rope", 'P': "#planks"}),
+        (out: "reading_desk", pattern: ["PPP", " B ", " P "], key: {'P': "#planks", 'B': "book"}),
+        (out: "remedy_table", pattern: ["VV", "PP"], key: {'V': "glass_vial", 'P': "#planks"}),
+        (out: "stone_saw", pattern: [" I ", "SSS"], key: {'I': "iron_ingot", 'S': "stone"}),
+        (out: "order_board", pattern: ["PPP", "PMP", "PPP"], key: {'P': "#planks", 'M': "paper"}),
+    ],
+    fuel: {
+        "compost_bin": 300,
+        "chart_table": 300,
+        "weaving_loom": 300,
+        "reading_desk": 300,
+        "remedy_table": 300,
+        "order_board": 300,
+    },
+)

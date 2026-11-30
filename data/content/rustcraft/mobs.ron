@@ -42,6 +42,11 @@
         "slagcrawler_spawn_egg": (spawned_mob: Slagcrawler, category: Mobs),
         "donkey_spawn_egg": (spawned_mob: Donkey, category: Mobs),
         "mule_spawn_egg": (spawned_mob: Mule, category: Mobs),
+        "fisher_spawn_egg": (spawned_mob: Fisher, category: Mobs),
+        "shepherd_spawn_egg": (spawned_mob: Shepherd, category: Mobs),
+        "librarian_spawn_egg": (spawned_mob: Librarian, category: Mobs),
+        "healer_spawn_egg": (spawned_mob: Healer, category: Mobs),
+        "mason_spawn_egg": (spawned_mob: Mason, category: Mobs),
     },
     mobs: {
         "fox": (
@@ -327,6 +332,51 @@
             model: "models/animated/Cartographer.glb",
             clips: [Idle, Walk],
             sounds: "cartographer",
+        ),
+        "fisher": (
+            health: 20,
+            size: (0.7, 1.6, 0.7),
+            walk_speed: 1.5,
+            model: "models/animated/Fisher.glb",
+            clips: [Idle, Walk],
+            // The voice of the cartographer
+            sounds: "cartographer",
+        ),
+        "shepherd": (
+            health: 20,
+            size: (0.7, 1.6, 0.7),
+            walk_speed: 1.5,
+            model: "models/animated/Shepherd.glb",
+            clips: [Idle, Walk],
+            // The voice of the farmer
+            sounds: "farmer",
+        ),
+        "librarian": (
+            health: 20,
+            size: (0.7, 1.6, 0.7),
+            walk_speed: 1.5,
+            model: "models/animated/Librarian.glb",
+            clips: [Idle, Walk],
+            // The voice of the cartographer
+            sounds: "cartographer",
+        ),
+        "healer": (
+            health: 20,
+            size: (0.7, 1.6, 0.7),
+            walk_speed: 1.5,
+            model: "models/animated/Healer.glb",
+            clips: [Idle, Walk],
+            // The voice of the farmer
+            sounds: "farmer",
+        ),
+        "mason": (
+            health: 20,
+            size: (0.7, 1.6, 0.7),
+            walk_speed: 1.5,
+            model: "models/animated/Mason.glb",
+            clips: [Idle, Walk],
+            // The voice of the smith
+            sounds: "smith",
         ),
         "ember_mother": (
             // Alone against her; more with the players (`ServerMob::extra_health`)

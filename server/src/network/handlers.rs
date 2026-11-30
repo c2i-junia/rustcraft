@@ -334,6 +334,22 @@ pub(super) fn chat_message(
             Ok(Command::List) => {
                 list_players(lobby.players.values().map(|p| p.name.as_str()).collect())
             }
+            // every line but the last is sent at once, the last as the answer
+            Ok(Command::Orders(action)) => {
+                let day = shared::world::trade::market_day(time.0);
+                let mut lines =
+                    crate::world::orders::orders_command(world_map, client_id, action, day);
+                let last = lines.pop().unwrap_or_default();
+                for content in lines {
+                    let line = FullChatMessage {
+                        author: SERVER_AUTHOR.to_string(),
+                        content,
+                        timestamp: unix_time_ms(),
+                    };
+                    server.send_game_message(client_id, ServerToClientMessage::ChatMessage(line));
+                }
+                last
+            }
             // the outcome is told once the files are read, an error to the operators alone
             Ok(Command::Reload) => match content_files {
                 Some(files) => {

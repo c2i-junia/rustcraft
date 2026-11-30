@@ -19,6 +19,13 @@ Chaque offre a un stock : combien de fois par jour un villageois la fait. Une f
 
 ## Les offres
 
+### Niveaux
+
+Un villageois gagne de l’expérience à chaque échange, davantage pour les offres de ses niveaux
+élevés, et passe de **Novice** à Apprenti, Compagnon, Expert et **Maître**. Chaque niveau débloque
+les offres de ce niveau : la fenêtre d’échange montre le niveau du villageois, son expérience et
+les offres encore verrouillées.
+
 {{table trading.offers | Tu donnes | Tu reçois | Par jour | Le chemin du donjon le plus proche}}
 
 ### Le chemin vers un donjon
@@ -35,3 +42,29 @@ Dans un monde sans donjons, la réponse est *« Aucun donjon n’est connu dans
 ### Métiers
 
 Chaque petite ou grande maison d’un village reçoit un villageois, né à l’intérieur. Les métiers se suivent dans l’ordre où les maisons sont bâties : fermier, forgeron, cartographe, puis de nouveau fermier. Un village de trois maisons ou plus a les trois. Les autres bâtiments, comme la forge, le grenier ou les champs, n’ont pas de villageois.
+
+## Huit métiers, des villages qui grandissent
+
+Les villageois ont huit métiers : fermier, forgeron, cartographe, pêcheur, berger, bibliothécaire,
+guérisseur et maçon. Chacun a son poste de travail : le bac à compost, l’établi de forge, la table
+des cartes, le fumoir à poisson, le métier à tisser, le pupitre de lecture, la table à remèdes et
+la scie à pierre. Chaque maison d’un nouveau village est construite avec celui de son villageois.
+
+Le jour, deux villageois proches ont un enfant quand un lit du village n’a pas de villageois qui
+vit à côté, au plus une fois tous les deux jours chacun. L’enfant naît adulte, près du lit libre,
+et prend le métier d’un poste de travail du village qui manque de villageois, sinon celui d’un
+parent. Construis des lits et des postes de travail dans un village, et il grandit.
+
+## Le tableau des commandes
+
+Près du puits de chaque village se trouve un tableau des commandes. Utilise-le (clic droit) pour
+lire les trois commandes qu’il affiche aujourd’hui, rendre celles que tu as remplies et voir ta
+réputation. Prends une commande avec `/orders take <numéro>` près du tableau ; `/orders` liste les
+tiennes et `/orders drop <numéro>` en abandonne une. Tu en tiens trois au plus.
+
+- **Livrer** : apporte les marchandises au tableau, qui les prend.
+- **Vaincre** : vaincs des créatures d’une espèce une fois la commande prise.
+- **Explorer** : va jusqu’à un lieu, puis reviens. Le chat te dit quand tu y es.
+
+Une commande rapporte des pièces et de la **réputation**. À 15 de réputation, puis 40, les tableaux
+affichent de plus grosses commandes, mieux payées.

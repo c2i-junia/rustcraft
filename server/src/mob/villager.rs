@@ -225,7 +225,7 @@ fn is_free(chunks: &ChunkMap, cell: IVec3) -> bool {
 
 /// Whether a villager stands with its feet in `cell`: room for it, on a block that is neither
 /// tilled nor a hazard.
-fn can_stand(chunks: &ChunkMap, cell: IVec3) -> bool {
+pub(super) fn can_stand(chunks: &ChunkMap, cell: IVec3) -> bool {
     is_free(chunks, cell)
         && is_free(chunks, cell + IVec3::Y)
         && chunks.get_block(cell - IVec3::Y).is_some_and(|ground| {
@@ -449,11 +449,15 @@ fn tell_trades(world_map: &mut ServerWorldMap, day: u64) -> Vec<(PlayerId, Optio
         let told = trades.told.get(&player);
         let left = villager.left(mob.kind, day);
         let opening = told.is_none_or(|told| told.mob != *id);
-        if opening || told.is_some_and(|told| told.left != left) {
+        let (level, experience) = (villager.level(), villager.experience);
+        let changed = |told: &TradeView| told.left != left || told.experience != experience;
+        if opening || told.is_some_and(changed) {
             let view = TradeView {
                 mob: *id,
                 kind: mob.kind,
                 left,
+                level,
+                experience,
                 opening,
             };
             updates.push((player, Some(view.clone())));

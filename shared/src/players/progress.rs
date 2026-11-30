@@ -292,6 +292,7 @@ impl Player {
 
     /// The player beat a creature of `kind`.
     pub fn beat(&mut self, kind: MobKind) {
+        self.village.beat(kind);
         if self.game_mode.takes_damage() {
             self.progress.stats.creatures_beaten += 1;
         }

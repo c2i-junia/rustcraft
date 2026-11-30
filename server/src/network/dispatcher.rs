@@ -143,7 +143,13 @@ pub fn register_systems(app: &mut App) {
         (
             tick_damage_timers_system,
             // The clicks on the `Scripted` blocks go to the mods at once
-            (handle_player_inputs_system, crate::mods::use_system).chain(),
+            // but those on the order boards, which the game answers
+            (
+                handle_player_inputs_system,
+                world::orders::order_board_system,
+                crate::mods::use_system,
+            )
+                .chain(),
             // The minecarts roll, pushed by their riders, then the mounts go where their
             // riders took them, and the minecarts carry theirs
             (
@@ -158,7 +164,12 @@ pub fn register_systems(app: &mut App) {
             status_effects_system,
             world::furnaces::tick_furnaces_system,
             metabolism_system,
-            crate::mob::villager::trade_system,
+            (
+                crate::mob::villager::trade_system,
+                crate::mob::village::village_growth_system,
+                world::orders::order_progress_system,
+            )
+                .chain(),
             // After every source of damage of the tick, the mobs' included
             drop_on_death_system,
             pickup_dropped_items_system,

@@ -599,11 +599,13 @@ mod tests {
             32,
             "{ENCODING_WARNING}"
         );
-        // a pack kind: variant 36, then its number
+        assert_eq!(variant_index(&MobKind::Fisher), 36, "{ENCODING_WARNING}");
+        assert_eq!(variant_index(&MobKind::Mason), 40, "{ENCODING_WARNING}");
+        // a pack kind: variant 41, then its number
         use bincode::Options;
         assert_eq!(
             bincode::options().serialize(&MobKind::Pack(7)).unwrap(),
-            [36, 7],
+            [41, 7],
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");
