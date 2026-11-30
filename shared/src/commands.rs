@@ -627,7 +627,7 @@ mod tests {
                 "seagrass",
                 "shardling_spawn_egg",
                 "sheep_spawn_egg",
-                "shield"
+                "shepherd_spawn_egg"
             ]
         );
         // `stone` is a value, the stone tools start with it, and `cobblestone` contains it
@@ -640,6 +640,7 @@ mod tests {
                 "stone_hoe",
                 "stone_low_wall",
                 "stone_pickaxe",
+                "stone_saw",
                 "stone_shovel",
                 "stone_slab",
                 "stone_stairs",
@@ -660,21 +661,23 @@ mod tests {
                 "limestone_slab",
                 "limestone_stairs",
                 "polished_limestone",
-                "polished_stone"
+                "polished_stone",
+                "wardstone"
             ]
         );
         assert_eq!(
             complete("/give", &ModNames::default()).unwrap().suggestions,
             []
         );
-        // the items of the engine, and those of the packs, however many the packs declare
+        // the items of the base content (the engine's and those its files add), and those of the
+        // packs, however many the packs declare
         let of_packs = crate::content::content().item_names.len() - base.item_names.len();
         assert_eq!(
             complete("/give ", &ModNames::default())
                 .unwrap()
                 .suggestions
                 .len(),
-            ItemId::ENGINE.len() + of_packs
+            base.item_names.len() + of_packs
         );
     }
 

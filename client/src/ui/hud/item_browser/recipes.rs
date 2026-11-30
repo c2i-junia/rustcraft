@@ -506,14 +506,17 @@ mod tests {
         assert_eq!(cards(ItemId::Chest, RecipeTab::Recipes).len(), 1);
         assert_eq!(cards(ItemId::Stick, RecipeTab::Recipes).len(), 1);
         // The uses of any planks are the recipes of planks, then those of the species (its
-        // slab, stairs, door, trapdoor and fence gate), then its table and its chair and the
-        // bookshelf of any planks, then its burning
+        // slab, stairs, door, trapdoor and fence gate), then its table and its chair, then the
+        // other recipes of any planks (the bookshelf, the button, the ram, the workstations of
+        // the villages), then its burning
+        let oak = cards(ItemId::OakPlanks, RecipeTab::Uses);
         for species in ItemTag::Planks.members() {
             let uses = cards(*species, RecipeTab::Uses);
-            assert_eq!(uses.len(), 14 + 5 + 3 + 1, "{species:?}");
-            assert_eq!(uses[..14], cards(ItemId::OakPlanks, RecipeTab::Uses)[..14]);
+            assert_eq!(uses.len(), 14 + 5 + 2 + 10 + 1, "{species:?}");
+            assert_eq!(uses[..14], oak[..14]);
+            assert_eq!(uses[21..31], oak[21..31]);
             assert_eq!(
-                uses[22],
+                uses[31],
                 BrowserCard::Fuel {
                     item: *species,
                     ticks: 300
@@ -547,13 +550,18 @@ mod tests {
             matches!(ingot[0], BrowserCard::Crafting(recipe) if recipe.cells == [Some(Ingredient::Item(ItemId::IronBlock))])
         );
         assert_eq!(ingot[1..], [smelting(ItemId::IronOre, ItemId::IronIngot)]);
-        // An oak log makes planks, smelts into charcoal, and burns
+        // An oak log makes planks, a campfire and the fish smoker of the villages, smelts into
+        // charcoal, and burns
         let log = cards(ItemId::OakLog, RecipeTab::Uses);
         assert!(
             matches!(log[0], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::OakPlanks)
         );
+        let smoker = ItemId::from_name("fish_smoker").unwrap();
+        assert!(
+            matches!(log[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == smoker)
+        );
         assert_eq!(
-            log[2..],
+            log[3..],
             [
                 smelting(ItemId::OakLog, ItemId::Charcoal),
                 BrowserCard::Fuel {
@@ -612,7 +620,7 @@ mod tests {
         // Its uses count its smelting and its burning
         assert_eq!(
             empty_view_message(view(ItemId::Cobblestone, RecipeTab::Recipes)),
-            "Cobblestone is gathered, not crafted. It goes into 11 recipes: see Uses."
+            "Cobblestone is gathered, not crafted. It goes into 15 recipes: see Uses."
         );
         assert_eq!(
             empty_view_message(view(ItemId::IronOre, RecipeTab::Recipes)),

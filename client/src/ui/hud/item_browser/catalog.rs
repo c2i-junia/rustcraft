@@ -110,7 +110,9 @@ mod tests {
         };
         assert!(items.is_sorted_by_key(rank));
         assert_eq!(items.first(), Some(&ItemId::Dirt));
-        assert_eq!(items.last(), Some(&ItemId::MuleSpawnEgg));
+        // the last of the eggs, one the game's files add
+        let snatchling = ItemId::from_name("snatchling_spawn_egg").unwrap();
+        assert_eq!(items.last(), Some(&snatchling));
         assert_eq!(
             found("", Some(Wood)),
             [
@@ -175,7 +177,8 @@ mod tests {
                 ItemId::GoldOre,
                 ItemId::DiamondOre,
                 ItemId::CopperOre,
-                ItemId::TinOre
+                ItemId::TinOre,
+                ItemId::from_name("gloomborer_spawn_egg").unwrap()
             ]
         );
         assert_eq!(found("", None).len(), ItemId::all().count());
@@ -185,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_hash_word_matches_the_category() {
-        assert_eq!(found("#tools", None).len(), 73);
+        assert_eq!(found("#tools", None).len(), 88);
         assert!(found("#tools", None)
             .iter()
             .all(|item| item.category() == Tools));

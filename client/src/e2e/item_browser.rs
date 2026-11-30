@@ -501,7 +501,7 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
     );
     h.click(&button("Craftable"));
     h.frames(1);
-    assert_eq!(h.item_count(), of_every_item(7));
+    assert_eq!(h.item_count(), of_every_item(8));
     let shown = h.shown_items();
     for item in [ItemId::OakPlanks, ItemId::Stick, ItemId::CraftingTable] {
         assert!(shown.contains(&item), "{item:?} not in {shown:?}");
@@ -528,12 +528,12 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
     let stick = h.first_card_slot("Stick");
     h.click_entity(stick, MouseButton::Left);
     h.wait_for(&button("<- Wooden Pickaxe"), SCREEN);
-    assert!(h.is_visible(&button("Uses 84")));
+    assert!(h.is_visible(&button("Uses 87")));
     let planks = h.first_card_slot("Any Planks");
     h.click_entity(planks, MouseButton::Right);
     h.wait_for(&button("<- Stick"), SCREEN);
     assert!(h.is_visible(&L::text("Uses")));
-    assert!(h.is_visible(&button("Uses 23")));
+    assert!(h.is_visible(&button("Uses 32")));
     // scrolled down, its cards are left at the top of the next view
     let first = h.first_card_slot("Any Planks");
     h.hover_entity(first);
@@ -570,10 +570,10 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
     // A right click shows the uses; an item without recipe says where it comes from
     h.reveal(&catalog_slot("Cobblestone"));
     h.right_click(&catalog_slot("Cobblestone"));
-    h.wait_for(&button("Uses 11"), SCREEN);
+    h.wait_for(&button("Uses 15"), SCREEN);
     h.click(&button("Recipes 0"));
     h.wait_for(
-        &L::text("Cobblestone is gathered, not crafted. It goes into 11 recipes: see Uses."),
+        &L::text("Cobblestone is gathered, not crafted. It goes into 15 recipes: see Uses."),
         SCREEN,
     );
 
@@ -628,14 +628,14 @@ fn r_and_u_work_over_any_slot_in_both_modes_and_open_the_drawer() {
     h.wait_for(&button("Recipes 1"), SCREEN);
     assert!(h.is_visible(&L::text("Oak Planks").within(L::marker::<RecipePanel>())));
     h.press(KeyCode::KeyU);
-    h.wait_for(&button("Uses 23"), SCREEN);
+    h.wait_for(&button("Uses 32"), SCREEN);
     assert!(h.is_visible(&button("<- Oak Planks")));
 
     // R over a slot of a card, and over one of the catalog
     let stick = h.first_card_slot("Stick");
     h.hover_entity(stick);
     h.press(KeyCode::KeyR);
-    h.wait_for(&button("Uses 84"), SCREEN);
+    h.wait_for(&button("Uses 87"), SCREEN);
     h.press(KeyCode::Escape);
     h.press(KeyCode::Escape);
     h.press(KeyCode::Escape);
@@ -654,7 +654,7 @@ fn r_and_u_work_over_any_slot_in_both_modes_and_open_the_drawer() {
     assert!(!h.is_visible(&L::marker::<ItemBrowser>()));
     h.hover(&L::cell(0));
     h.press(KeyCode::KeyU);
-    h.wait_for(&button("Uses 23"), SCREEN);
+    h.wait_for(&button("Uses 32"), SCREEN);
     assert!(h.is_visible(&L::marker::<ItemBrowser>()));
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(&every_item()), SCREEN);
