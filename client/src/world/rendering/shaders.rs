@@ -237,7 +237,8 @@ pub fn shaders_plugin(app: &mut App) {
     if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
         render_app.add_systems(
             bevy::render::Render,
-            forget_the_sky_tables_while_off.in_set(bevy::render::RenderSystems::PrepareAssets),
+            (forget_the_sky_tables_while_off, forget_the_sky_while_off)
+                .in_set(bevy::render::RenderSystems::PrepareAssets),
         );
     }
 }
@@ -686,6 +687,30 @@ fn forget_the_sky_tables_while_off(
     let stale: Vec<Entity> = query.iter(world).collect();
     for entity in stale {
         world.entity_mut(entity).remove_by_id(probe_textures);
+    }
+}
+
+/// Bevy 0.19.1: in the render world, takes from the cameras whose atmosphere is gone, the sky
+/// off, the offset of their atmosphere's transforms (`AtmosphereTransformsOffset`), which Bevy
+/// puts again every frame on those that have one (`prepare_atmosphere_transforms`). It kept
+/// it, with the rest of what its passes of the sky draw with (`render_sky`,
+/// `atmosphere_luts`), so the sky was still drawn, its pipeline made for a screen of 16-bit
+/// floats (`Hdr`), into the 8-bit screen of the camera without shaders: wgpu refused the frame
+/// and the game quit. Both passes need this offset, so without it neither draws.
+fn forget_the_sky_while_off(
+    cameras: Query<
+        Entity,
+        (
+            With<bevy::pbr::resources::AtmosphereTransformsOffset>,
+            Without<bevy::pbr::ExtractedAtmosphere>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for camera in &cameras {
+        commands
+            .entity(camera)
+            .remove::<bevy::pbr::resources::AtmosphereTransformsOffset>();
     }
 }
 
