@@ -356,6 +356,10 @@ fn frame_end(
         let (cam_pos, cam_fwd) = camera.map_or((Vec3::ZERO, Vec3::ZERO), |(g, _, _)| {
             (g.translation(), *g.forward())
         });
+        // the view the census (world/rendering/census.rs) culls against, column-major
+        let clip_from_world =
+            camera.map(|(g, _, c)| (c.clip_from_view() * g.to_matrix().inverse()).to_cols_array());
+        let frustum = camera.map(|(_, f, _)| f.0.half_spaces.map(|h| h.normal_d().to_array()));
         scene = json!({
             "chunks": chunks,
             "groups": map.render.len(),
@@ -373,6 +377,8 @@ fn frame_end(
             "all_entities": entities.iter().count(),
             "cascades": lights.iter().map(|c| c.bounds.len()).collect::<Vec<_>>(),
             "camera": [cam_pos.to_array(), cam_fwd.to_array()],
+            "clip_from_world": clip_from_world,
+            "frustum": frustum,
         });
     }
     let render_times: Vec<[f64; 3]> = std::mem::take(&mut *RENDER_TIMES.lock().unwrap());

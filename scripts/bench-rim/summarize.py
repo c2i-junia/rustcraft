@@ -19,6 +19,13 @@ COLUMNS = [
     ("fps", "FPS", 1),
     ("main_mean", "main thread", 2),
     ("gpu_frame", "GPU frame", 2),
+    ("prepass_gpu", "prepass (early+late)", 2),
+    ("opaque_gpu", "opaque pass", 2),
+    ("prepass_mprims", "prepass Mprims", 2),
+    ("opaque_mprims", "opaque Mprims", 2),
+    ("prepass_mverts", "prepass Mvert inv", 2),
+    ("opaque_mverts", "opaque Mvert inv", 2),
+    ("vram_mib", "VRAM MiB (GPU max)", 0),
     ("server_ms_per_tick", "server ms/tick", 1),
     ("server_tick_p95", "tick run p95", 1),
     ("server_ticks_per_s", "ticks/s", 1),
@@ -66,6 +73,12 @@ def run_row(path):
                 row["saved_mobs"] = int(fields["mobs"])
                 row["world_ron_kib"] = int(fields["world_ron"]) / 1024
                 row["save_mib"] = int(fields["save"]) / 2**20
+    # the whole GPU's memory, every second of the run (nvidia-smi): its peak
+    gpu = os.path.join(path, "gpu.csv")
+    if os.path.exists(gpu):
+        used = [int(m) for m in re.findall(r",\s*(\d+) MiB,", open(gpu).read())]
+        if used:
+            row["vram_mib"] = max(used)
     if summary is None:
         row["completed"] = 0
         return row
@@ -87,6 +100,23 @@ def run_row(path):
         main_mean=summary["main_ms"]["mean"], main_p95=summary["main_ms"]["p95"],
         gpu_frame=(summary.get("gpu_frame_ms") or {}).get("mean"),
     )
+    # the geometry passes (RenderDiagnosticsPlugin): GPU time, primitives out of the clipper and
+    # vertex shader invocations, per frame; the late prepass runs only with occlusion culling
+    passes = summary.get("passes") or {}
+
+    def pass_sum(names, stat):
+        values = [passes.get(f"render/{n}/{stat}") for n in names]
+        values = [v for v in values if v is not None]
+        return sum(values) if values else None
+
+    prepass, opaque = ["early prepass", "late prepass"], ["main_opaque_pass_3d"]
+    row["prepass_gpu"] = pass_sum(prepass, "elapsed_gpu")
+    row["opaque_gpu"] = pass_sum(opaque, "elapsed_gpu")
+    for key, names in (("prepass", prepass), ("opaque", opaque)):
+        prims = pass_sum(names, "clipper_primitives_out")
+        verts = pass_sum(names, "vertex_shader_invocations")
+        row[f"{key}_mprims"] = prims / 1e6 if prims is not None else None
+        row[f"{key}_mverts"] = verts / 1e6 if verts is not None else None
     server = summary.get("server")
     if server:
         row.update(
@@ -135,7 +165,7 @@ def main():
     )
     rows = [run_row(r) for r in runs]
     groups = aggregate(rows)
-    order = ["W64", "W64w", "H64r", "M64r", "M48", "M32", "J64", "N64"]
+    order = ["W64", "W64w", "H64r", "M64r", "M48", "M32", "J64", "N64", "G64r", "G64w", "G64s", "G64d"]
     groups.sort(key=lambda g: (order.index(g["scenario"]) if g["scenario"] in order else 99, g["label"]))
     with open(os.path.join(folder, "summary.json"), "w") as f:
         json.dump({"runs": rows, "aggregates": groups}, f, indent=1)

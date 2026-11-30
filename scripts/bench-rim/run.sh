@@ -22,6 +22,12 @@
 #   W64   a new world (base_new/game: the owner's seed and world type, no chunk yet, the abyss
 #         pack of data/) joined directly at RD 64; measured 90 s after joining, while it is made
 #   W64w  W64 with the player taken 16 blocks east every 2 s, 20 times, from 5 s in (320 blocks)
+# The terrain views, all in the world without mobs at RD 64 (base_nomobs), like N64:
+#   G64r  N64 at 2000x1045: the rim, the GPU headline
+#   G64w  facing away from the hole, a wall in front (look 44.3,0): what occlusion culling saves
+#   G64s  looking up at the sky (look -135.7,-60): the cost of the draws that show nothing
+#   G64d  looking down the shaft (look -135.7,50): the Abyss walls
+# RUN_ENV="VAR=VALUE ..." adds variables to the game's environment (bench.sh -e).
 # Each run also writes save.txt: the size of world.ron, of the whole save and the mobs it holds,
 # after the game quit (and saved).
 set -u
@@ -31,7 +37,7 @@ scenario=$1; bin=$(realpath "$2"); out=$3
 : "${BENCH_DIR:?set BENCH_DIR to the folder holding base/game and base_nomobs/game}"
 
 base=base; rd=64; join_rd=; w=1280; h=720; settle=30; measure=20; deadline=; secs=150
-mob_view=; mob_batch=; walk=; world=
+mob_view=; mob_batch=; walk=; world=; look=-135.7,13
 case $scenario in
   M64r) join_rd=12 ;;
   H64r) join_rd=12; w=2000; h=1045 ;;
@@ -43,6 +49,10 @@ case $scenario in
   F64u) deadline=150; secs=170; mob_view=64; mob_batch=0 ;;
   W64) base=base_new; world=W64; settle=90; deadline=200; secs=230 ;;
   W64w) base=base_new; world=W64; settle=90; deadline=200; secs=230; walk=20,16,2 ;;
+  G64r) base=base_nomobs; w=2000; h=1045 ;;
+  G64w) base=base_nomobs; look=44.3,0 ;;
+  G64s) base=base_nomobs; look=-135.7,-60 ;;
+  G64d) base=base_nomobs; look=-135.7,50 ;;
   *) echo "unknown scenario $scenario" >&2; exit 2 ;;
 esac
 
@@ -61,11 +71,12 @@ cd "$WT"
 # it, it logs a missing font 60 times a second, which costs about 5 ms a frame.
 setsid gamescope --backend headless -W $w -H $h -w $w -h $h -r 1000 -- env -u WAYLAND_DISPLAY \
   RUSTCRAFT_SILENT=1 CARGO_MANIFEST_DIR="$WT/client" \
-  RUSTCRAFT_PERF="$out/probe.jsonl" RUSTCRAFT_WINDOW=${w}x${h} RUSTCRAFT_PERF_LOOK=-135.7,13 \
+  RUSTCRAFT_PERF="$out/probe.jsonl" RUSTCRAFT_WINDOW=${w}x${h} RUSTCRAFT_PERF_LOOK=$look \
   RUSTCRAFT_PERF_RD=$rd RUSTCRAFT_PERF_SETTLE=$settle RUSTCRAFT_PERF_MEASURE=$measure \
   ${deadline:+RUSTCRAFT_PERF_DEADLINE=$deadline} \
   ${walk:+RUSTCRAFT_PERF_WALK=$walk} ${world:+RUSTCRAFT_PERF_WORLD=$world} \
   ${mob_view:+RUSTCRAFT_BENCH_MOB_VIEW=$mob_view} ${mob_batch:+RUSTCRAFT_BENCH_MOB_BATCH=$mob_batch} \
+  ${RUN_ENV:-} \
   taskset -c 0-15 "$bin" --game-folder-path "$out/game" --assets-folder-path "$WT/data" \
   > "$out/log.txt" 2>&1 &
 leader=$!

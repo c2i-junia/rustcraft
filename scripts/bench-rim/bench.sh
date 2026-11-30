@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bench.sh [-n RUNS] [-s "SCENARIOS"] NAME LABEL=BIN [LABEL=BIN ...]
+# bench.sh [-n RUNS] [-s "SCENARIOS"] [-e LABEL:VAR=VALUE ...] NAME LABEL=BIN [LABEL=BIN ...]
 #
 # The rim bench (`just bench-rim`): RUNS rounds (3 by default) of every scenario (run.sh; by
 # default "M64r M48 M32 J64 N64 H64r") with every binary, the scenarios interleaved and the order
@@ -10,13 +10,18 @@
 # A binary is a release client built with the probe: `just bench-build PATH`. For example:
 #   just bench-build $BENCH_DIR/bin/client-lot1
 #   just bench-rim -n 3 -s "M64r J64 N64" lot1 A=$BENCH_DIR/bin/client-baseline B=$BENCH_DIR/bin/client-lot1
+# -e LABEL:VAR=VALUE sets VAR in the game's environment for LABEL's runs (run.sh's RUN_ENV), so
+# one binary can be measured with and without a switch:
+#   bench.sh -s "N64" -e pad:RUSTCRAFT_PERF_PAD=16 pad nopad=$BIN pad=$BIN
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 runs=3; scenarios="M64r M48 M32 J64 N64 H64r"
-while getopts n:s: opt; do
+declare -A label_env=()
+while getopts n:s:e: opt; do
   case $opt in
     n) runs=$OPTARG ;;
     s) scenarios=$OPTARG ;;
+    e) label_env[${OPTARG%%:*}]="${label_env[${OPTARG%%:*}]:-} ${OPTARG#*:}" ;;
     *) exit 2 ;;
   esac
 done
@@ -36,7 +41,7 @@ for round in $(seq 1 "$runs"); do
     for k in $(seq 0 $((count - 1))); do
       # round 1: A B, round 2: B A, ...
       i=$(( round % 2 == 1 ? k : count - 1 - k ))
-      "$here/run.sh" "$scenario" "${bins[$i]}" "$dir/${scenario}_${labels[$i]}_$round"
+      RUN_ENV="${label_env[${labels[$i]}]:-}" "$here/run.sh" "$scenario" "${bins[$i]}" "$dir/${scenario}_${labels[$i]}_$round"
     done
   done
 done
