@@ -1,42 +1,41 @@
-//! Pictures of the abyss, drawn natively to look at its shape without the game: top-down slices
-//! and vertical sections through the centre, one pixel per block, and the Rim seen from above
-//! on ramp 0 and on waterfall 0, four pixels per block, written as PNG files to
+//! Pictures of the abyss, drawn natively to look at its shape without the game, one pixel per
+//! block: top-down slices, vertical sections through the centre, and the wall unrolled (the
+//! angle across, at a block a pixel at the outline, y down), written as PNG files to
 //! `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`). It asserts nothing.
 
+use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
-use common::{column, fall_angle, ramp_angle, Cell, Material, Site};
+use common::{column, outline, Cell, Material, Shape, Site, Stone};
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
-const ENGINE_SURFACE: i32 = 76;
+const GROUND: i32 = 76;
 const SITE: Site = Site {
     x: 0,
     z: 0,
     phases: [1.0, 2.0],
     turn: 0.3,
 };
-/// The tops of the ledges are at -24, -64, ...; a gallery's air at -101 and -141, a bridge's
-/// Root under its level's top; the foliage under the ledges of the first level at -34, their
-/// lianas at -50; the amber of the domes of the third level's chambers about -96.
-const SLICES: [i32; 16] = [
-    71, 36, 0, -24, -27, -34, -50, -64, -96, -101, -105, -141, -150, -160, -224, -254,
-];
-/// Through the centre, from `turn`: 112.5 down fall 1 to its basin, 120 along a ledge.
-const SECTIONS: [f32; 5] = [0.0, 22.5, 60.0, 112.5, 120.0];
-const WIDTH: usize = 660;
-const SECTION_TOP: i32 = 80;
-const SECTION_BOTTOM: i32 = -259;
-/// The views from above: blocks across, pixels a block, and how far out on the ray they centre.
-const ZOOM_BLOCKS: i32 = 96;
-const ZOOM: usize = 4;
-const ZOOM_RADIUS: f32 = 180.0;
+/// The lip, the wall above the Veil, its top and bottom, the Hanging Woods under it, and the
+/// lake.
+const SLICES: [i32; 10] = [78, 60, 30, 0, -30, -60, -100, -150, -224, -254];
+/// Through the centre, in degrees from +x.
+const SECTIONS: [f32; 5] = [0.0, 36.0, 72.0, 108.0, 144.0];
+const WIDTH: usize = 680;
+const TOP: i32 = 90;
+const BOTTOM: i32 = -259;
+/// The wall unrolled: pixels across (a block a pixel at radius 200), and how far in and out of
+/// the outline its face is looked for.
+const UNROLLED: usize = 1257;
+const FACE_IN: f32 = 50.0;
+const FACE_OUT: f32 = 40.0;
 
 fn colour(cell: Cell, y: i32) -> [u8; 3] {
     match cell {
         Cell::Put(m) => material(m),
         Cell::Air => [235, 240, 248],
         // over the engine's ground there is only its air, which a face leaves alone
-        _ if y > ENGINE_SURFACE => [170, 205, 240],
+        _ if y > GROUND => [170, 205, 240],
         Cell::Keep => [96, 92, 88],
         Cell::Dam => [150, 105, 85],
         Cell::Face(m) => material(m),
@@ -46,11 +45,22 @@ fn colour(cell: Cell, y: i32) -> [u8; 3] {
 fn material(material: Material) -> [u8; 3] {
     match material {
         Material::Limestone => [214, 206, 180],
-        Material::Turf => [92, 160, 64],
+        Material::Stone(stone) => match stone {
+            Stone::Limestone => [222, 214, 186],
+            Stone::WhiteTerracotta => [206, 178, 160],
+            Stone::LightGrayTerracotta => [140, 112, 102],
+            Stone::OrangeTerracotta => [162, 84, 38],
+            Stone::BrownTerracotta => [78, 52, 36],
+            Stone::Slate => [62, 64, 72],
+        },
+        Material::Moss => [90, 120, 46],
+        Material::Grass => [92, 160, 64],
+        Material::Dirt => [134, 96, 67],
+        Material::OakLeaves => [50, 130, 40],
         Material::Rootstone => [110, 72, 48],
         Material::Root => [150, 100, 60],
         Material::Leaves => [40, 110, 50],
-        Material::Liana => [70, 140, 90],
+        Material::Liana => [20, 200, 120],
         Material::HangingRoots => [170, 140, 100],
         Material::Amber => [240, 170, 40],
         Material::Water => [50, 90, 210],
@@ -62,36 +72,40 @@ fn main() {
         std::env::var("ABYSS_PREVIEW").unwrap_or_else(|_| "target/mods/abyss/preview/".into()),
     );
     std::fs::create_dir_all(&folder).expect("create the preview folder");
+    let shape = Shape::new(SITE, &|_, _| GROUND);
     let half = WIDTH as i32 / 2;
-    for y in SLICES {
-        let mut pixels = Vec::with_capacity(WIDTH * WIDTH * 3);
-        // north (-z) at the top
-        for z in -half..half {
-            for x in -half..half {
-                pixels.extend(colour(column(&SITE, SITE.x + x, SITE.z + z).cell(y), y));
+    // the slices, each column worked out once for all of them; north (-z) at the top
+    let mut slices = vec![Vec::with_capacity(WIDTH * WIDTH * 3); SLICES.len()];
+    for z in -half..half {
+        for x in -half..half {
+            let column = column(&shape, SITE.x + x, SITE.z + z, GROUND);
+            for (pixels, &y) in slices.iter_mut().zip(&SLICES) {
+                pixels.extend(colour(column.cell(y), y));
             }
         }
+    }
+    for (pixels, y) in slices.iter().zip(SLICES) {
         write(
             &folder.join(format!("slice_y{y}.png")),
             WIDTH,
             WIDTH,
-            &pixels,
+            pixels,
         );
     }
-    let height = (SECTION_TOP - SECTION_BOTTOM + 1) as usize;
+    let height = (TOP - BOTTOM + 1) as usize;
     for degrees in SECTIONS {
-        let angle = SITE.turn + degrees.to_radians();
+        let angle = degrees.to_radians();
         let columns: Vec<_> = (-half..half)
             .map(|t| {
                 let (x, z) = (
-                    (t as f32 * angle.cos()).round(),
-                    (t as f32 * angle.sin()).round(),
+                    (t as f32 * angle.cos()).round() as i32,
+                    (t as f32 * angle.sin()).round() as i32,
                 );
-                column(&SITE, SITE.x + x as i32, SITE.z + z as i32)
+                column(&shape, SITE.x + x, SITE.z + z, GROUND)
             })
             .collect();
         let mut pixels = Vec::with_capacity(WIDTH * height * 3);
-        for y in (SECTION_BOTTOM..=SECTION_TOP).rev() {
+        for y in (BOTTOM..=TOP).rev() {
             for column in &columns {
                 pixels.extend(colour(column.cell(y), y));
             }
@@ -103,57 +117,47 @@ fn main() {
             &pixels,
         );
     }
-    for (name, angle) in [
-        ("zoom_ramp_0", ramp_angle(&SITE, 0)),
-        ("zoom_fall_0", fall_angle(&SITE, 0)),
-    ] {
-        let (cx, cz) = (
-            SITE.x + (ZOOM_RADIUS * angle.cos()).round() as i32,
-            SITE.z + (ZOOM_RADIUS * angle.sin()).round() as i32,
-        );
-        let side = ZOOM_BLOCKS as usize * ZOOM;
-        let mut pixels = Vec::with_capacity(side * side * 3);
-        for z in cz - ZOOM_BLOCKS / 2..cz + ZOOM_BLOCKS / 2 {
-            let row: Vec<_> = (cx - ZOOM_BLOCKS / 2..cx + ZOOM_BLOCKS / 2)
-                .map(|x| from_above(x, z))
-                .collect();
-            for _ in 0..ZOOM {
-                for rgb in &row {
-                    for _ in 0..ZOOM {
-                        pixels.extend(rgb);
-                    }
-                }
-            }
-        }
-        write(&folder.join(format!("{name}.png")), side, side, &pixels);
-    }
+    unrolled(&shape, &folder.join("wall_unrolled.png"));
     println!("preview: written to {}", folder.display());
 }
 
-/// The top cell of the column at or under the engine's ground, seen from above: its colour,
-/// darker the lower it is (from the ground down to the lip), and darker still on the edge of a
-/// drop so that each tread and each step stands out.
-fn from_above(x: i32, z: i32) -> [u8; 3] {
-    let top = |x, z| {
-        let column = column(&SITE, x, z);
-        (SECTION_BOTTOM..=ENGINE_SURFACE)
-            .rev()
-            .map(|y| (y, column.cell(y)))
-            .find(|&(_, cell)| cell != Cell::Air)
-            .unwrap_or((SECTION_BOTTOM, Cell::Air))
-    };
-    let (y, cell) = top(x, z);
-    let light = (0.45
-        + 0.55 * (y + 1).clamp(0, ENGINE_SURFACE + 1) as f32 / (ENGINE_SURFACE + 1) as f32)
-        * if [(1, 0), (-1, 0), (0, 1), (0, -1)]
-            .iter()
-            .any(|&(dx, dz)| top(x + dx, z + dz).0 < y)
-        {
-            0.75
-        } else {
-            1.0
-        };
-    colour(cell, y).map(|c| (f32::from(c) * light) as u8)
+/// The wall unrolled, seen from the middle of the shaft: at each angle (from +x, turning to +z)
+/// and y, the first cell that is not air going out from 50 in of the outline, darker the
+/// farther out it is from the outline + 2; the sky over the ground, black where there is none
+/// within 40 out of the outline.
+fn unrolled(shape: &Shape, path: &Path) {
+    let height = (TOP - BOTTOM + 1) as usize;
+    let mut pixels = vec![0u8; UNROLLED * height * 3];
+    for i in 0..UNROLLED {
+        let angle = i as f32 * TAU / UNROLLED as f32;
+        let reference = outline(shape, angle) + 2.0;
+        let mut ray: Vec<(f32, common::Column)> = Vec::new();
+        let mut t = reference - 2.0 - FACE_IN;
+        while t < reference + FACE_OUT {
+            let (x, z) = (
+                SITE.x + (t * angle.cos()).round() as i32,
+                SITE.z + (t * angle.sin()).round() as i32,
+            );
+            ray.push((t, column(shape, x, z, GROUND)));
+            t += 0.5;
+        }
+        for (row, y) in (BOTTOM..=TOP).rev().enumerate() {
+            let rgb = if y > GROUND {
+                [170, 205, 240]
+            } else {
+                ray.iter()
+                    .map(|(t, c)| (t, c.cell(y)))
+                    .find(|(_, cell)| *cell != Cell::Air)
+                    .map_or([0, 0, 0], |(t, cell)| {
+                        let light = (1.0 - (t - reference) / 24.0).clamp(0.35, 1.25);
+                        colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+                    })
+            };
+            let at = (row * UNROLLED + i) * 3;
+            pixels[at..at + 3].copy_from_slice(&rgb);
+        }
+    }
+    write(path, UNROLLED, height, &pixels);
 }
 
 /// Writes an 8-bit RGB PNG, its image data in stored (uncompressed) deflate blocks.

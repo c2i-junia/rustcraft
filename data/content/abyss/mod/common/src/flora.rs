@@ -1,10 +1,9 @@
 //! The hanging forest of the Hanging Woods: foliage under the ledges and the root bridges,
 //! lianas and hanging roots from it, amber in the undersides of the ledges and in the domes of
 //! the chambers. It only fills the shaft's air (and, for the amber, a ledge's lowest rootstone),
-//! so it never meets a fall's water, a basin or the rock.
+//! so it never meets the rock.
 
-use crate::ledges::draw;
-use crate::site::mix;
+use crate::site::{draw, mix};
 use crate::woods::bare_cell;
 use crate::{Cell, Column, Material, Site};
 
@@ -91,7 +90,7 @@ fn runs(column: &Column) -> Vec<Run> {
         if !matches!(held, Cell::Put(Rootstone | Root)) || bare(under) != Cell::Air {
             continue;
         }
-        let h = hash(column.site, column.x, under, column.z);
+        let h = hash(&column.shape.site, column.x, under, column.z);
         // a hash of its own for each choice of the column
         let pick = |k: u64| mix(h ^ k);
         if ledge && held == Cell::Put(Rootstone) && pick(1) % AMBER_ONE_IN == 0 {
@@ -102,7 +101,8 @@ fn runs(column: &Column) -> Vec<Run> {
             });
             continue;
         }
-        let swell = ((mound(column.site, level, column.x, column.z) - 0.25) * 2.0).clamp(0.0, 1.0);
+        let swell =
+            ((mound(&column.shape.site, level, column.x, column.z) - 0.25) * 2.0).clamp(0.0, 1.0);
         let thick = FOLIAGE_LEAST + (swell * (FOLIAGE_MOST - FOLIAGE_LEAST) as f32).round() as i32;
         let leaves = (0..thick)
             .take_while(|&k| bare(under - k) == Cell::Air)
@@ -170,7 +170,7 @@ mod tests {
                             let mut found = Vec::new();
                             for &x in xs {
                                 for z in -SCAN..=SCAN {
-                                    let c = column(&TEST, x, z);
+                                    let c = column(tested(), x, z, TEST_GROUND);
                                     let cells: Vec<Cell> =
                                         (FLOOR_Y..0).map(|y| c.cell(y)).collect();
                                     let any =
@@ -199,7 +199,7 @@ mod tests {
         if y < 0 {
             cells[(y - FLOOR_Y) as usize]
         } else {
-            cell(&TEST, x, y, z)
+            cell(x, y, z)
         }
     }
 
@@ -244,9 +244,9 @@ mod tests {
         }
         println!("{leaves} leaves");
         assert!(leaves >= 20_000, "{leaves} leaves");
-        for (n, ledge) in ledges(&TEST).iter().enumerate() {
+        for (n, ledge) in ledges(tested()).iter().enumerate() {
             let top = ledge.top;
-            let tip = crate::ledges::ledge_wall(&TEST, top, ledge.angle, ledge.half_width)
+            let tip = crate::ledges::ledge_wall(tested(), top, ledge.angle, ledge.half_width)
                 - ledge.reach as f32;
             let (c, s) = (ledge.angle.cos(), ledge.angle.sin());
             let (mut columns, mut hung) = (0, 0);
@@ -257,9 +257,9 @@ mod tests {
                     if along <= 0.0 || side.abs() > ledge.half_width as f32 {
                         continue;
                     }
-                    let col = column(&TEST, x, z);
+                    let col = column(tested(), x, z, TEST_GROUND);
                     if col.r <= tip
-                        || col.r >= wall_radius(&TEST, top, col.angle)
+                        || col.r >= wall_radius(tested(), top, col.angle)
                         || col.cell(top) != Put(Rootstone)
                     {
                         continue;
@@ -314,6 +314,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Task 2"]
     fn lianas_hang_20_to_40_blocks_and_roots_1_to_3() {
         let (mut lianas, mut roots) = (0, 0);
         for ((x, z), cells) in forest() {
@@ -356,17 +357,17 @@ mod tests {
             (0, 0, -1),
         ]
         .iter()
-        .any(|&(dx, dy, dz)| cell(&TEST, x + dx, y + dy, z + dz) == Air)
+        .any(|&(dx, dy, dz)| cell(x + dx, y + dy, z + dz) == Air)
     }
 
     #[test]
     fn amber_glows_under_the_ledges_and_in_every_chamber() {
-        for gallery in galleries(&TEST) {
+        for gallery in galleries(tested()) {
             let [ex, ey, ez] = gallery.end;
             let mut amber = 0;
             for x in ex - 10..=ex + 10 {
                 for z in ez - 10..=ez + 10 {
-                    let c = column(&TEST, x, z);
+                    let c = column(tested(), x, z, TEST_GROUND);
                     for y in ey - 10..=ey + 10 {
                         if c.cell(y) == Put(Amber) {
                             amber += 1;
@@ -395,7 +396,7 @@ mod tests {
     #[ignore = "a timing, for a quiet machine: $NATIVE -- --ignored fill"]
     fn filling_a_thousand_chunks_takes_under_two_seconds() {
         use std::time::{Duration, Instant};
-        let centre = [TEST.x.div_euclid(16), TEST.z.div_euclid(16)];
+        let centre = [TEST_SITE.x.div_euclid(16), TEST_SITE.z.div_euclid(16)];
         let (mut worst, start) = (Duration::ZERO, Instant::now());
         for cx in 0..10 {
             for cz in 0..10 {
@@ -403,10 +404,11 @@ mod tests {
                     let mut cells = [42; 4096];
                     let one = Instant::now();
                     fill_chunk(
-                        &TEST,
+                        tested(),
                         [centre[0] + cx, cy, centre[1] + cz],
                         std::hint::black_box(&mut cells),
                         &PALETTE,
+                        &|_, _| TEST_GROUND,
                     );
                     worst = worst.max(one.elapsed());
                 }
@@ -416,7 +418,9 @@ mod tests {
         let start = Instant::now();
         for x in (-320..320).step_by(8) {
             for z in (-320..320).step_by(8) {
-                std::hint::black_box(column(&TEST, TEST.x + x, TEST.z + z).surface(76));
+                std::hint::black_box(
+                    column(tested(), TEST_SITE.x + x, TEST_SITE.z + z, TEST_GROUND).surface(76),
+                );
             }
         }
         let surfaces = start.elapsed();

@@ -1,32 +1,37 @@
-//! The shape of the Abyss, a pure function of the seed.
+//! The shape of the Abyss, a pure function of the seed and of the engine's ground.
 
 mod chunk;
 mod flora;
 mod galleries;
 mod ledges;
-mod rim;
+mod noise;
+mod shape;
 mod site;
+mod wall;
 mod woods;
 
 pub use chunk::*;
 pub use galleries::*;
 pub use ledges::*;
-pub use rim::*;
+pub use noise::{circle, plane};
+pub use shape::*;
 pub use site::*;
-pub use woods::*;
+pub use wall::{bed_stone, outline, wall_radius, Stone};
 
-/// The world above and below the lip: radii compared on whole blocks, `dx² + dz² < R²`.
-pub const TIER_HEIGHT: i32 = 6;
-pub const TIER_WIDTH: i32 = 4;
-pub const LIP_RADIUS: i32 = 152;
-pub const MOUTH_MAX: i32 = 232;
+/// The height the lip is drawn from: the wall recedes under it (`wall::bell`).
+pub const LIP_REF: i32 = 78;
+/// The cloud sea the worldgen declares to the engine: nothing of the shape is put there.
+pub const VEIL_TOP: i32 = -40;
+pub const VEIL_BOTTOM: i32 = -90;
 pub const VOID_RADIUS: i32 = 90;
-pub const REACH: i32 = 320;
+/// How far from the centre column, along x and z, the abyss changes the world.
+pub const REACH: i32 = 340;
 pub const FLOOR_Y: i32 = -256;
 pub const LAKE_TOP: i32 = -252;
 pub const GALLERY_TOP: i32 = -72;
 pub const REGION_TOP: i32 = 255;
-pub const WAVER: f32 = 12.0;
+/// How thick the wall's skin of stone is.
+pub const SKIN: i32 = 4;
 /// No engine liquid is left within this many blocks of the shaft's air: a generated chunk
 /// schedules no flow, so a lake cut open would stand still until touched.
 pub const LIQUID_MARGIN: i32 = 4;
@@ -37,7 +42,11 @@ pub const BRIDGE_RADIUS: i32 = 108;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Material {
     Limestone,
-    Turf,
+    Stone(Stone),
+    Moss,
+    Grass,
+    Dirt,
+    OakLeaves,
     Rootstone,
     Root,
     Leaves,
@@ -61,31 +70,26 @@ pub enum Cell {
     Put(Material),
 }
 
-/// A column of the world seen from the site: what every cell of it needs, worked out once.
+/// A column of the world seen from the shape: what every cell of it needs, worked out once.
 pub struct Column<'a> {
-    pub(crate) site: &'a Site,
+    pub(crate) shape: &'a Shape,
     /// The world column.
     pub(crate) x: i32,
     pub(crate) z: i32,
-    /// The squared distance to the centre column, in whole blocks.
-    pub(crate) r2: i64,
     /// The distance to the centre column.
     pub(crate) r: f32,
     /// The world angle `atan2(dz, dx)`.
     pub(crate) angle: f32,
-    /// How far along the arc, at this radius, the column is from the ray of the nearest ramp,
-    /// signed (positive turning with the angle).
-    pub(crate) ramp_arc: f32,
-    /// Whether the column is on the ray of a waterfall: the square of the column meets the ray.
-    pub(crate) on_fall: bool,
-    /// On a waterfall's ray near the wall, the narrowest the wall is from the lip down to each
-    /// level (`woods::fall_walls`), worked out at the first cell under the lip that asks.
-    pub(crate) fall_walls: std::cell::OnceCell<Option<[f32; woods::FALL_LEVELS]>>,
-    /// On a waterfall's ray, the y its water stops over: its basin's, or the lake's top.
-    pub(crate) fall_end: i32,
-    /// How far the column is from the ray of the nearest fall.
-    pub(crate) fall_side: f32,
-    /// The ledges, bridges and basins whose plan holds the column.
+    /// The engine's ground: the height of the column's top block.
+    pub(crate) ground: i32,
+    /// The terms of the wall at the column's angle.
+    pub(crate) wall: wall::WallColumn,
+    /// The wall's radius at each y (`Column::radius`), worked out at the first cell that asks.
+    pub(crate) radii: std::cell::OnceCell<Box<[std::cell::Cell<f32>]>>,
+    /// The lianas and shrubs of the 16 blocks of the last window asked (`wall::hanger`): its
+    /// lowest y, and a bit a block of each.
+    pub(crate) hangers: std::cell::Cell<Option<(i32, u16, u16)>>,
+    /// The ledges and bridges whose plan holds the column.
     pub(crate) ledges: ledges::LedgeHits,
     /// The galleries whose plan holds the column.
     pub(crate) galleries: Vec<galleries::GalleryHit>,
@@ -94,62 +98,61 @@ pub struct Column<'a> {
     pub(crate) flora: std::cell::OnceCell<Vec<flora::Run>>,
 }
 
-pub fn column(site: &Site, x: i32, z: i32) -> Column<'_> {
+/// The column `(x, z)` of the shape, over the engine's ground `ground`.
+pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
+    let site = &shape.site;
     let (dx, dz) = (
         i64::from(x) - i64::from(site.x),
         i64::from(z) - i64::from(site.z),
     );
-    let r2 = dx * dx + dz * dz;
-    let r = (r2 as f64).sqrt() as f32;
+    let r = ((dx * dx + dz * dz) as f64).sqrt() as f32;
     let angle = (dz as f32).atan2(dx as f32);
-    let on_fall = rim::on_fall(site, r, angle);
-    let plan = ledges::plan(site);
-    let fall_ray = rim::nearest_fall(site, angle);
-    let fall = ((fall_ray - rim::fall_angle(site, 0)) / (std::f32::consts::TAU / 4.0))
-        .round()
-        .rem_euclid(4.0) as usize;
     Column {
-        fall_end: plan.fall_ends[fall],
-        fall_side: (r * (angle - fall_ray).sin()).abs(),
-        ledges: ledges::ledge_hits(&plan, dx as f32, dz as f32, r, angle),
-        galleries: galleries::gallery_hits(&plan.galleries, x, z),
-        site,
+        ledges: ledges::ledge_hits(&shape.plan, dx as f32, dz as f32, r, angle),
+        galleries: galleries::gallery_hits(&shape.plan.galleries, x, z),
+        wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
+        shape,
         x,
         z,
-        r2,
         r,
         angle,
-        ramp_arc: rim::ramp_arc(site, r, angle),
-        on_fall,
-        fall_walls: std::cell::OnceCell::new(),
+        ground,
+        radii: std::cell::OnceCell::new(),
+        hangers: std::cell::Cell::new(None),
         flora: std::cell::OnceCell::new(),
     }
 }
 
 impl Column<'_> {
-    /// Whether the column is nearer the centre than `radius`, on whole blocks.
-    pub(crate) fn within(&self, radius: i32) -> bool {
-        self.r2 < i64::from(radius) * i64::from(radius)
-    }
-
+    /// The cell at `y`: the wall's, with the Hanging Woods under y 0, and what hangs in the air.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
-            Cell::Keep
-        } else if y >= 0 {
-            rim::rim_cell(self, y)
-        } else {
-            woods::woods_cell(self, y)
+            return Cell::Keep;
         }
+        let bare = woods::bare_cell(self, y);
+        if y < 0 {
+            if let Some(cell) = flora::flora_cell(self, y, bare) {
+                return cell;
+            }
+        }
+        if bare == Cell::Air {
+            if let Some(material) = wall::hanger(self, y) {
+                return Cell::Put(material);
+            }
+        }
+        bare
     }
 
     /// The highest cell at or under `engine_surface` that hides the sky (not `Air`, and no
-    /// `Water`, `Leaves`, `Liana` or `HangingRoots`, faced or put), when it is lower than
-    /// `engine_surface`.
+    /// `Water`, `Leaves`, `OakLeaves`, `Liana` or `HangingRoots`, faced or put), when it is
+    /// lower than `engine_surface`.
     pub fn surface(&self, engine_surface: i32) -> Option<i32> {
         use Material::*;
         let hides = |cell: Cell| match cell {
             Cell::Air => false,
-            Cell::Face(m) | Cell::Put(m) => !matches!(m, Water | Leaves | Liana | HangingRoots),
+            Cell::Face(m) | Cell::Put(m) => {
+                !matches!(m, Water | Leaves | OakLeaves | Liana | HangingRoots)
+            }
             Cell::Keep | Cell::Dam => true,
         };
         // under the floor every cell is `Keep`, so the search ends there at the latest
@@ -160,26 +163,87 @@ impl Column<'_> {
     }
 }
 
-pub fn cell(site: &Site, x: i32, y: i32, z: i32) -> Cell {
-    column(site, x, z).cell(y)
-}
-
 #[cfg(test)]
-/// Centred on the origin, its +x axis 62.5 degrees from ramp 0: clear of every ramp (45 k),
-/// waterfall (22.5 + 90 k) and ledge (40 m) by 17.5 degrees or more.
-pub const TEST: Site = Site {
+/// Centred on the origin.
+pub const TEST_SITE: Site = Site {
     x: 0,
     z: 0,
     phases: [0.0, 0.0],
     turn: -1.0908,
 };
+/// The engine's ground of `test_shape`, flat.
+#[cfg(test)]
+pub(crate) const TEST_GROUND: i32 = 76;
+#[cfg(test)]
+pub(crate) fn test_shape() -> Shape {
+    Shape::new(TEST_SITE, &|_, _| TEST_GROUND)
+}
+/// The engine's ground of `sloped_shape`: 64 at x -340, 90 at x 340.
+#[cfg(test)]
+pub(crate) fn sloped_ground(x: i32, _z: i32) -> i32 {
+    64 + (x + 340) * 26 / 680
+}
+#[cfg(test)]
+pub(crate) fn sloped_shape() -> Shape {
+    Shape::new(TEST_SITE, &sloped_ground)
+}
+/// `test_shape`, made once for the tests that look at many cells.
+#[cfg(test)]
+pub(crate) fn tested() -> &'static Shape {
+    static SHAPE: std::sync::OnceLock<Shape> = std::sync::OnceLock::new();
+    SHAPE.get_or_init(test_shape)
+}
+/// The cell `(x, y, z)` of `test_shape`.
+#[cfg(test)]
+pub(crate) fn cell(x: i32, y: i32, z: i32) -> Cell {
+    column(tested(), x, z, TEST_GROUND).cell(y)
+}
+/// Sites of assorted phases and turns, centred on the origin.
+#[cfg(test)]
+pub(crate) const SITES: [Site; 6] = [
+    TEST_SITE,
+    Site {
+        x: 0,
+        z: 0,
+        phases: [1.0, 2.0],
+        turn: 0.3,
+    },
+    Site {
+        x: 0,
+        z: 0,
+        phases: [0.84, 5.33],
+        turn: 0.85,
+    },
+    Site {
+        x: 0,
+        z: 0,
+        phases: [4.4, 1.2],
+        turn: 2.6,
+    },
+    Site {
+        x: 0,
+        z: 0,
+        phases: [2.9, 3.7],
+        turn: 4.1,
+    },
+    Site {
+        x: 0,
+        z: 0,
+        phases: [6.0, 0.4],
+        turn: 5.5,
+    },
+];
 #[cfg(test)]
 pub const PALETTE: Palette = Palette {
     air: 0xFFFF,
     water: 1,
     lava: 2,
     limestone: 3,
-    turf: 4,
+    stones: [11, 12, 13, 14, 15, 16],
+    moss: 17,
+    grass: 18,
+    dirt: 19,
+    oak_leaves: 20,
     rootstone: 5,
     root: 6,
     leaves: 7,
@@ -189,35 +253,37 @@ pub const PALETTE: Palette = Palette {
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
 };
-#[cfg(test)]
-fn at(dx: i32, y: i32) -> Cell {
-    cell(&TEST, dx, y, 0)
-}
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[test]
     fn the_surface_of_a_column_is_where_the_sky_stops() {
-        let s = |dx, engine| column(&TEST, dx, 0).surface(engine);
-        assert_eq!(
-            [s(0, 70), s(199, 76), s(204, 70), s(240, 70)],
-            [Some(-256), Some(65), None, None]
-        );
+        let shape = test_shape();
+        let s = |x: i32, z: i32| column(&shape, x, z, TEST_GROUND).surface(TEST_GROUND);
+        assert_eq!([s(0, 0), s(300, 0), s(0, -300)], [Some(-256), None, None]);
+        // inside the lip, the sky reaches down to the wall, or to the lake's floor
+        for k in 0..12 {
+            let angle = k as f32 * std::f32::consts::TAU / 12.0;
+            let t = wall_radius(&shape, TEST_GROUND - 3, angle) - 3.0;
+            let (x, z) = (
+                (t * angle.cos()).round() as i32,
+                (t * angle.sin()).round() as i32,
+            );
+            let surface = s(x, z).expect("a surface");
+            assert!(surface < TEST_GROUND - 3, "({x}, {z}): {surface}");
+        }
     }
 
     #[test]
     fn no_cell_left_to_the_engine_is_within_four_blocks_of_the_air() {
         // from 24 columns around, every cell `Keep` has no air within 4 along x, y or z, nor
-        // along the diagonals of the planes through y: the engine's liquids there stay still
-        // the galleries, under `GALLERY_TOP` where the engine's world is whole bedrock, are
-        // carved in the rock with no margin: only the shaft's own air counts
-        let air = |x: i32, y: i32, z: i32| {
-            let c = column(&TEST, x, z);
-            c.cell(y) == Cell::Air
-                && (y > GALLERY_TOP || c.r < wall_radius(&TEST, y.min(-1), c.angle))
-        };
+        // along the diagonals of the planes through y: the engine's liquids there stay still.
+        // The galleries, under `GALLERY_TOP` where the engine's world is whole bedrock, are
+        // carved in the rock with no margin: only the shaft's own air counts there
         let steps: Vec<(i32, i32, i32)> = (1..=LIQUID_MARGIN)
             .flat_map(|d| {
                 [
@@ -232,26 +298,52 @@ mod tests {
             })
             .flat_map(|(a, b, c)| [(a, b, c), (-a, -b, -c)])
             .collect();
-        for k in 0..24 {
-            let angle = k as f32 * std::f32::consts::TAU / 24.0;
-            for r in 140..=240 {
-                let (x, z) = (
-                    (r as f32 * angle.cos()).round() as i32,
-                    (r as f32 * angle.sin()).round() as i32,
-                );
-                let column = column(&TEST, x, z);
-                for y in FLOOR_Y..=REGION_TOP {
-                    if column.cell(y) != Cell::Keep {
-                        continue;
-                    }
-                    for &(dx, dy, dz) in &steps {
-                        assert!(
-                            !air(x + dx, y + dy, z + dz),
-                            "({x}, {y}, {z}) is kept, and ({}, {}, {}) is air",
-                            x + dx,
-                            y + dy,
-                            z + dz
-                        );
+        let shapes: [(Shape, fn(i32, i32) -> i32); 2] = [
+            (test_shape(), |_, _| TEST_GROUND),
+            (sloped_shape(), sloped_ground),
+        ];
+        // a column's air, from FLOOR_Y - 4 to REGION_TOP + 4
+        let below = FLOOR_Y - LIQUID_MARGIN;
+        for (n, (shape, ground)) in shapes.iter().enumerate() {
+            let mut airs: HashMap<(i32, i32), Vec<bool>> = HashMap::new();
+            let mut air_of = |x: i32, z: i32| -> Vec<bool> {
+                airs.entry((x, z))
+                    .or_insert_with(|| {
+                        let c = column(shape, x, z, ground(x, z));
+                        (below..=REGION_TOP + LIQUID_MARGIN)
+                            .map(|y| {
+                                c.cell(y) == Cell::Air
+                                    && (y > GALLERY_TOP || c.r < wall_radius(shape, y, c.angle))
+                            })
+                            .collect()
+                    })
+                    .clone()
+            };
+            for k in 0..24 {
+                let angle = k as f32 * std::f32::consts::TAU / 24.0;
+                for r in 150..=300 {
+                    let (x, z) = (
+                        (r as f32 * angle.cos()).round() as i32,
+                        (r as f32 * angle.sin()).round() as i32,
+                    );
+                    let c = column(shape, x, z, ground(x, z));
+                    let near: HashMap<(i32, i32), Vec<bool>> = steps
+                        .iter()
+                        .map(|&(dx, _, dz)| ((dx, dz), air_of(x + dx, z + dz)))
+                        .collect();
+                    for y in FLOOR_Y..=REGION_TOP {
+                        if c.cell(y) != Cell::Keep {
+                            continue;
+                        }
+                        for &(dx, dy, dz) in &steps {
+                            assert!(
+                                !near[&(dx, dz)][(y + dy - below) as usize],
+                                "shape {n}: ({x}, {y}, {z}) is kept, and ({}, {}, {}) is air",
+                                x + dx,
+                                y + dy,
+                                z + dz
+                            );
+                        }
                     }
                 }
             }

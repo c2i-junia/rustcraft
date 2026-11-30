@@ -1,6 +1,6 @@
 //! The abyss written into a chunk of block numbers.
 
-use crate::{column, regions, Box3, Cell, Material, Site};
+use crate::{column, regions, Box3, Cell, Material, Shape};
 
 /// A set of block numbers, one bit for each of the 65536.
 #[derive(Clone, Copy, PartialEq)]
@@ -37,7 +37,12 @@ pub struct Palette {
     pub water: u16,
     pub lava: u16,
     pub limestone: u16,
-    pub turf: u16,
+    /// The stones of the beds, in the order of `Stone`.
+    pub stones: [u16; 6],
+    pub moss: u16,
+    pub grass: u16,
+    pub dirt: u16,
+    pub oak_leaves: u16,
     pub rootstone: u16,
     pub root: u16,
     pub leaves: u16,
@@ -45,7 +50,7 @@ pub struct Palette {
     pub hanging_roots: u16,
     pub amber: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
-    /// they are, so that no turf, limestone or water hangs in a tree.
+    /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
     /// The engine's water plants (kelp, seagrass), which hold the water they stand in: the dam
     /// takes them for that water.
@@ -56,7 +61,11 @@ impl Palette {
     fn of(&self, material: Material) -> u16 {
         match material {
             Material::Limestone => self.limestone,
-            Material::Turf => self.turf,
+            Material::Stone(stone) => self.stones[stone as usize],
+            Material::Moss => self.moss,
+            Material::Grass => self.grass,
+            Material::Dirt => self.dirt,
+            Material::OakLeaves => self.oak_leaves,
             Material::Rootstone => self.rootstone,
             Material::Root => self.root,
             Material::Leaves => self.leaves,
@@ -68,24 +77,26 @@ impl Palette {
     }
 }
 
-/// Changes the 4096 cells of the chunk `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z`;
-/// returns whether any changed.
+/// Changes the 4096 cells of the chunk `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z`,
+/// over the engine's ground `ground(x, z)`; returns whether any changed.
 pub fn fill_chunk(
-    site: &Site,
+    shape: &Shape,
     chunk: [i32; 3],
     cells: &mut [u16; 4096],
     palette: &Palette,
+    ground: &dyn Fn(i32, i32) -> i32,
 ) -> bool {
     let min = chunk.map(|c| c * 16);
     let max = min.map(|m| m + 15);
     let meets = |(lo, hi): &Box3| (0..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]);
-    if !regions(site).iter().any(meets) {
+    if !regions(&shape.site).iter().any(meets) {
         return false;
     }
     let mut changed = false;
     for x in 0..16 {
         for z in 0..16 {
-            let column = column(site, min[0] + x as i32, min[2] + z as i32);
+            let (wx, wz) = (min[0] + x as i32, min[2] + z as i32);
+            let column = column(shape, wx, wz, ground(wx, wz));
             for y in 0..16 {
                 let index = (x * 16 + y) * 16 + z;
                 let engine = cells[index];
@@ -115,133 +126,175 @@ pub fn fill_chunk(
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::TAU;
+
     use crate::*;
+
+    /// The index of the cell `(x, y, z)` in its chunk, and its chunk.
+    fn place(x: i32, y: i32, z: i32) -> (usize, [i32; 3]) {
+        let [a, b, c] = [x, y, z].map(|v| v.rem_euclid(16) as usize);
+        ((a * 16 + b) * 16 + c, [x, y, z].map(|v| v.div_euclid(16)))
+    }
+
+    /// The cells of the chunk `chunk` of `test_shape`, by index, as `column(..).cell` sees them.
+    fn shaped(chunk: [i32; 3]) -> Vec<Cell> {
+        let mut out = vec![Cell::Keep; 4096];
+        for x in 0..16 {
+            for z in 0..16 {
+                let c = column(tested(), chunk[0] * 16 + x, chunk[2] * 16 + z, TEST_GROUND);
+                for y in 0..16 {
+                    out[((x * 16 + y) * 16 + z) as usize] = c.cell(chunk[1] * 16 + y);
+                }
+            }
+        }
+        out
+    }
+
+    /// The chunks of y 32..=47 on the ray of angle 0.3 through the wall, which hold its air,
+    /// skin and dam, and the engine's beyond.
+    fn wall_chunks() -> Vec<[i32; 3]> {
+        let mut chunks: Vec<[i32; 3]> = Vec::new();
+        for r in 170..290 {
+            let (x, z) = (
+                (r as f32 * 0.3f32.cos()) as i32,
+                (r as f32 * 0.3f32.sin()) as i32,
+            );
+            let chunk = place(x, 40, z).1;
+            if !chunks.contains(&chunk) {
+                chunks.push(chunk);
+            }
+        }
+        let cells: Vec<Cell> = chunks.iter().flat_map(|&c| shaped(c)).collect();
+        for kind in [Cell::Air, Cell::Dam, Cell::Keep] {
+            assert!(cells.contains(&kind), "no {kind:?} in {chunks:?}");
+        }
+        assert!(cells.iter().any(|c| matches!(c, Cell::Face(_))));
+        chunks
+    }
+
+    fn fill(chunk: [i32; 3], engine: u16, palette: &Palette) -> ([u16; 4096], bool) {
+        let mut c = [engine; 4096];
+        let changed = fill_chunk(tested(), chunk, &mut c, palette, &|_, _| TEST_GROUND);
+        (c, changed)
+    }
 
     #[test]
     fn a_chunk_is_carved_faced_and_dammed() {
-        // the chunk of x 192..=207, y 64..=79, z 0..=15
-        let fill = |engine: u16| {
-            let mut c = [engine; 4096];
-            let changed = fill_chunk(&TEST, [12, 4, 0], &mut c, &PALETTE);
-            (c, changed)
-        };
-        let i = |x: usize, y: usize| ((x - 192) * 16 + (y - 64)) * 16;
-        let (stone, changed) = fill(42);
-        assert!(changed);
-        assert_eq!(
-            [
-                stone[i(199, 70)],
-                stone[i(200, 70)],
-                stone[i(200, 71)],
-                stone[i(201, 70)],
-                stone[i(204, 70)]
-            ],
-            [0xFFFF, 3, 4, 42, 42]
-        );
-        for liquid in [PALETTE.water, PALETTE.lava] {
-            let (wet, _) = fill(liquid);
-            assert_eq!(
-                [wet[i(201, 70)], wet[i(207, 70)], wet[i(204, 64)]],
-                [3, 3, liquid]
-            );
+        for chunk in wall_chunks() {
+            carved_faced_and_dammed(chunk);
         }
+    }
+
+    fn carved_faced_and_dammed(chunk: [i32; 3]) {
+        let cells = shaped(chunk);
+        let (stone, changed) = fill(chunk, 42, &PALETTE);
+        // over stone, only the air, the skin and what is put change it
+        let carved = cells.iter().any(|c| !matches!(c, Cell::Keep | Cell::Dam));
+        assert_eq!(changed, carved, "{chunk:?}");
+        let (water, _) = fill(chunk, PALETTE.water, &PALETTE);
+        let (lava, _) = fill(chunk, PALETTE.lava, &PALETTE);
         // a water plant is dammed like its water
-        let palette = Palette {
+        let kelp = Palette {
             submerged: BlockSet::of([60]),
             ..PALETTE
         };
-        let mut wet = [60; 4096];
-        fill_chunk(&TEST, [12, 4, 0], &mut wet, &palette);
-        assert_eq!(
-            [wet[i(201, 70)], wet[i(207, 70)], wet[i(204, 64)]],
-            [3, 3, 60]
-        );
+        let (plant, _) = fill(chunk, 60, &kelp);
+        for (i, &cell) in cells.iter().enumerate() {
+            let expected = match cell {
+                Cell::Air => [0xFFFF; 4],
+                Cell::Keep => [42, PALETTE.water, PALETTE.lava, 60],
+                Cell::Dam => [42, 3, 3, 3],
+                Cell::Face(m) | Cell::Put(m) => [PALETTE.of(m); 4],
+            };
+            assert_eq!(
+                [stone[i], water[i], lava[i], plant[i]],
+                expected,
+                "{cell:?} at {i}"
+            );
+        }
     }
 
     #[test]
     fn a_face_leaves_the_leaves_the_logs_and_the_plants() {
-        // a canopy over the tread of y 70: the riser's limestone, the tread's turf and the
-        // dam leave it, the carved air does not
+        // a canopy through the wall: the skin and the dam leave it, the carved air does not
         let palette = Palette {
             soft: BlockSet::of([50]),
             ..PALETTE
         };
-        let mut c = [50; 4096];
-        assert!(fill_chunk(&TEST, [12, 4, 0], &mut c, &palette));
-        let i = |x: usize, y: usize| ((x - 192) * 16 + (y - 64)) * 16;
-        assert_eq!(
-            [c[i(199, 70)], c[i(200, 70)], c[i(200, 71)], c[i(203, 70)]],
-            [0xFFFF, 50, 50, 50]
-        );
-    }
-
-    #[test]
-    fn a_fall_leaves_the_leaves_and_the_logs_over_the_air() {
-        // a leaf on the ring of a fall's riser at y 70, a log on its groove at y 71, each over
-        // the engine's air: neither becomes water, and no water rests on air
-        let ray = around(fall_angle(&TEST, 0));
-        let ring = ray
-            .iter()
-            .find(|&&(x, z)| cell(&TEST, x, 70, z) == Cell::Face(Material::Water))
-            .map(|&(x, z)| (x, 70, z));
-        let groove = ray
-            .iter()
-            .find(|&&(x, z)| {
-                cell(&TEST, x, 71, z) == Cell::Face(Material::Water)
-                    && cell(&TEST, x, 70, z) == Cell::Face(Material::Limestone)
-            })
-            .map(|&(x, z)| (x, 71, z));
-        let palette = Palette {
-            soft: BlockSet::of([50, 51]),
-            ..PALETTE
-        };
-        for ((x, y, z), block) in [(ring.unwrap(), 50), (groove.unwrap(), 51)] {
-            let chunk = [x, y, z].map(|c| c.div_euclid(16));
-            let i = |x: i32, y: i32, z: i32| {
-                let [a, b, c] = [x, y, z].map(|c| c.rem_euclid(16) as usize);
-                (a * 16 + b) * 16 + c
-            };
-            let mut c = [0xFFFF; 4096];
-            c[i(x, y, z)] = block;
-            fill_chunk(&TEST, chunk, &mut c, &palette);
-            assert_eq!(c[i(x, y, z)], block, "({x}, {y}, {z})");
-            for (index, &b) in c.iter().enumerate() {
-                assert!(
-                    b != PALETTE.water || index % 256 >= 16 && c[index - 16] != 0xFFFF,
-                    "water over air at cell {index} of {chunk:?}"
-                );
+        for chunk in wall_chunks() {
+            let cells = shaped(chunk);
+            let (c, _) = fill(chunk, 50, &palette);
+            for (i, &cell) in cells.iter().enumerate() {
+                let expected = match cell {
+                    Cell::Air => 0xFFFF,
+                    Cell::Put(m) => PALETTE.of(m),
+                    _ => 50,
+                };
+                assert_eq!(c[i], expected, "{cell:?} at {i} of {chunk:?}");
             }
         }
-    }
-
-    /// The columns of the waterfall on the ray of `angle`, 150 to 240 blocks out.
-    fn around(angle: f32) -> Vec<(i32, i32)> {
-        let mut columns = Vec::new();
-        for x in -240..=240 {
-            for z in -240..=240 {
-                let c = column(&TEST, x, z);
-                if c.on_fall && (150.0..240.0).contains(&c.r) && (c.angle - angle).cos() > 0.9 {
-                    columns.push((x, z));
-                }
-            }
-        }
-        columns
     }
 
     #[test]
     fn a_face_never_fills_the_air() {
-        let mut c = [0xFFFF; 4096];
-        assert!(!fill_chunk(&TEST, [12, 4, 0], &mut c, &PALETTE));
-        assert!(!fill_chunk(&TEST, [100, 0, 100], &mut [42; 4096], &PALETTE));
-        // no water and no step over land lower than the tiers
-        for angle in [fall_angle(&TEST, 0), ramp_angle(&TEST, 0)] {
-            let (x, z) = (
-                (190.0 * angle.cos()).round() as i32,
-                (190.0 * angle.sin()).round() as i32,
-            );
-            let chunk = [x.div_euclid(16), 60 / 16, z.div_euclid(16)];
-            let mut c = [0xFFFF; 4096];
-            assert!(!fill_chunk(&TEST, chunk, &mut c, &PALETTE), "{chunk:?}");
+        // on a slope, the engine's ground (grass on 3 of dirt on stone) and its air over it: at
+        // the lip, all around, the air over the ground stays air, and the grass of the lip is
+        // carved or kept, never faced
+        const STONE: u16 = 42;
+        const DIRT: u16 = 43;
+        const GRASS: u16 = 44;
+        let shape = sloped_shape();
+        let mut chunks = Vec::new();
+        for k in 0..72 {
+            let angle = k as f32 * TAU / 72.0;
+            let r = outline(&shape, angle);
+            let (x, z) = ((r * angle.cos()) as i32, (r * angle.sin()) as i32);
+            let g = sloped_ground(x, z);
+            for y in [g - 16, g, g + 16] {
+                let chunk = place(x, y, z).1;
+                if !chunks.contains(&chunk) {
+                    chunks.push(chunk);
+                }
+            }
         }
+        for chunk in chunks {
+            let engine = |x: i32, y: i32, z: i32| {
+                let g = sloped_ground(chunk[0] * 16 + x, chunk[2] * 16 + z);
+                let y = chunk[1] * 16 + y;
+                match g - y {
+                    0 => GRASS,
+                    1..=3 => DIRT,
+                    d if d > 3 => STONE,
+                    _ => 0xFFFF,
+                }
+            };
+            let mut cells = [0; 4096];
+            for x in 0..16 {
+                for y in 0..16 {
+                    for z in 0..16 {
+                        cells[((x * 16 + y) * 16 + z) as usize] = engine(x, y, z);
+                    }
+                }
+            }
+            let before = cells;
+            fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
+            for (i, (&was, &now)) in before.iter().zip(&cells).enumerate() {
+                let what = format!("cell {i} of {chunk:?}: {was} then {now}");
+                match was {
+                    0xFFFF => assert_eq!(now, 0xFFFF, "{what}"),
+                    GRASS => assert!(now == GRASS || now == 0xFFFF, "{what}"),
+                    _ => {}
+                }
+            }
+        }
+        // and a chunk far from the abyss is left as it is
+        let mut far = [42; 4096];
+        assert!(!fill_chunk(
+            &shape,
+            [100, 0, 100],
+            &mut far,
+            &PALETTE,
+            &sloped_ground
+        ));
     }
 }

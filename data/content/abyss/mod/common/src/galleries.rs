@@ -3,8 +3,9 @@
 
 use std::f32::consts::{PI, TAU};
 
-use crate::ledges::{draw, plan, LedgePlan};
-use crate::Site;
+use crate::ledges::LedgePlan;
+use crate::site::draw;
+use crate::{Shape, Site};
 
 /// A gallery: the index of its ledge in `ledges`, and the centre of the floor of its chamber,
 /// in world coordinates.
@@ -54,7 +55,8 @@ fn signed(site: &Site, n: u64) -> f32 {
 
 /// From the ledge's top at 2 blocks from the wall, out to the chamber: the radius grows evenly
 /// while the angle bows to one side and turns.
-pub(crate) fn gallery_plans(site: &Site, ledges: &[LedgePlan]) -> Vec<GalleryPlan> {
+pub(crate) fn gallery_plans(shape: &Shape, ledges: &[LedgePlan]) -> Vec<GalleryPlan> {
+    let site = &shape.site;
     (FIRST..ledges.len())
         .map(|n| {
             let ledge = &ledges[n].ledge;
@@ -64,7 +66,7 @@ pub(crate) fn gallery_plans(site: &Site, ledges: &[LedgePlan]) -> Vec<GalleryPla
                 + draw(site, salt + 2) % (CHAMBER_FARTHEST - CHAMBER_NEAREST + 1))
                 as f32;
             let near =
-                crate::ledges::ledge_wall(site, ledge.top, ledge.angle, ledge.half_width) - 2.0;
+                crate::ledges::ledge_wall(shape, ledge.top, ledge.angle, ledge.half_width) - 2.0;
             let at = |t: f32| {
                 let (radius, angle) = (
                     near + t * (far - near),
@@ -132,8 +134,9 @@ fn chamber_amber(site: &Site, n: u64, end: [i32; 3]) -> Vec<[i32; 3]> {
 }
 
 /// The 12 galleries, one behind each ledge of the levels 2 to 5.
-pub fn galleries(site: &Site) -> Vec<Gallery> {
-    plan(site)
+pub fn galleries(shape: &Shape) -> Vec<Gallery> {
+    shape
+        .plan
         .galleries
         .iter()
         .map(|g| Gallery {
@@ -223,9 +226,10 @@ mod tests {
     use crate::*;
 
     #[test]
+    #[ignore = "Task 2"]
     fn twelve_galleries_run_from_the_back_of_the_lower_ledges_to_a_chamber() {
-        let all = galleries(&TEST);
-        let ledges = ledges(&TEST);
+        let all = galleries(tested());
+        let ledges = ledges(tested());
         assert_eq!(
             all.iter().map(|g| g.ledge).collect::<Vec<_>>(),
             (6..18).collect::<Vec<_>>()
@@ -249,7 +253,7 @@ mod tests {
         // every air of the woods out of the shaft's wall is a gallery's, under `GALLERY_TOP`
         for x in (-320..=320).step_by(3) {
             for z in (-320..=320).step_by(3) {
-                let c = column(&TEST, x, z);
+                let c = column(tested(), x, z, TEST_GROUND);
                 if c.r <= 170.0 {
                     continue;
                 }

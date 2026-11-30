@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use crate::{column, FLOOR_Y, GALLERY_TOP, LIQUID_MARGIN, MOUTH_MAX, REACH, REGION_TOP};
+use crate::{FLOOR_Y, REACH, REGION_TOP, VEIL_BOTTOM};
 
 /// The candidates drawn from the seed.
 pub const ATTEMPTS: u64 = 200;
@@ -10,14 +10,16 @@ pub const ATTEMPTS: u64 = 200;
 pub const NEAREST: u32 = 800;
 pub const FARTHEST: u32 = 1100;
 /// How far around a candidate its wetness is read.
-pub const DRY_REACH: i32 = 216;
+pub const DRY_REACH: i32 = 300;
 /// How near a reserved box a candidate may not be, in x and z to its nearest point.
-pub const KEEP_OUT: f64 = 264.0;
+pub const KEEP_OUT: f64 = 350.0;
+/// How far from the centre column the bands reach.
+pub const BAND_REACH: i32 = 330;
 /// The spacing of the grid the wetness is read on, 9 by 9.
 const WET_STEP: i32 = 54;
 
-/// The site of the abyss: its centre column, the phases of its wall's waver and the turn of its
-/// ramps, waterfalls and ledges, in radians.
+/// The site of the abyss: its centre column, and two phases and a turn, in radians, drawn from
+/// the seed: the hashes of the shape (`draw`) start from them, and the ledges turn by `turn`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Site {
     pub x: i32,
@@ -42,6 +44,12 @@ pub(crate) fn mix(value: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
+}
+
+/// A number drawn from the site's phases and turn and `n`.
+pub(crate) fn draw(site: &Site, n: u64) -> u64 {
+    let [p0, p1] = site.phases.map(|p| u64::from(p.to_bits()));
+    mix(p0 ^ mix(p1 ^ mix(u64::from(site.turn.to_bits()) ^ mix(n))))
 }
 
 /// The candidate `i` of `seed`, `NEAREST` to `FARTHEST` blocks from the origin.
@@ -124,28 +132,26 @@ pub fn site(
     }
 }
 
-/// The boxes the abyss may change: the shaft, which holds the liquid margin of the highest tiers,
-/// and the galleries.
-pub fn regions(site: &Site) -> [Box3; 2] {
-    let around = |reach: i32, bottom: i32, top: i32| {
-        (
-            [site.x - reach, bottom, site.z - reach],
-            [site.x + reach, top, site.z + reach],
-        )
-    };
-    [
-        around(MOUTH_MAX + LIQUID_MARGIN, FLOOR_Y, REGION_TOP),
-        around(REACH, FLOOR_Y, GALLERY_TOP),
-    ]
+/// The box the abyss may change: `REACH` around the centre column, from the floor to the top.
+pub fn regions(site: &Site) -> [Box3; 1] {
+    [(
+        [site.x - REACH, FLOOR_Y, site.z - REACH],
+        [site.x + REACH, REGION_TOP, site.z + REACH],
+    )]
 }
 
-/// The band the cell is in: the Rim within the mouth's widest reach over y 0, the Hanging Woods
-/// within `REACH` down to the floor.
+/// The band the cell is in, within `BAND_REACH` of the centre column: the Rim from the bottom
+/// of the Veil up, the Hanging Woods under it down to the floor.
 pub fn band(site: &Site, x: i32, y: i32, z: i32) -> Option<Band> {
-    let column = column(site, x, z);
-    if (0..=REGION_TOP).contains(&y) && column.within(MOUTH_MAX) {
+    let (dx, dz) = (
+        i64::from(x) - i64::from(site.x),
+        i64::from(z) - i64::from(site.z),
+    );
+    if dx * dx + dz * dz >= i64::from(BAND_REACH) * i64::from(BAND_REACH) {
+        None
+    } else if (VEIL_BOTTOM..=REGION_TOP).contains(&y) {
         Some(Band::Rim)
-    } else if (FLOOR_Y..0).contains(&y) && column.within(REACH) {
+    } else if (FLOOR_Y..VEIL_BOTTOM).contains(&y) {
         Some(Band::HangingWoods)
     } else {
         None
@@ -159,27 +165,42 @@ mod tests {
 
     #[test]
     fn the_bands_and_the_regions() {
-        let b = |x, y| band(&TEST, x, y, 0);
+        let b = |x, y| band(&TEST_SITE, x, y, 0);
         assert_eq!(
-            [b(0, 10), b(231, 10), b(233, 10), b(300, 10)],
-            [Some(Band::Rim), Some(Band::Rim), None, None]
-        );
-        assert_eq!(
-            [b(0, -1), b(300, -100), b(321, -100), b(0, -257)],
             [
-                Some(Band::HangingWoods),
-                Some(Band::HangingWoods),
+                b(0, 10),
+                b(329, 10),
+                b(330, 10),
+                b(0, -90),
+                b(0, 255),
+                b(0, 256)
+            ],
+            [
+                Some(Band::Rim),
+                Some(Band::Rim),
                 None,
+                Some(Band::Rim),
+                Some(Band::Rim),
                 None
             ]
         );
         assert_eq!(
-            regions(&TEST),
             [
-                ([-236, -256, -236], [236, 255, 236]),
-                ([-320, -256, -320], [320, -72, 320])
+                b(0, -91),
+                b(300, -200),
+                b(331, -100),
+                b(0, -256),
+                b(0, -257)
+            ],
+            [
+                Some(Band::HangingWoods),
+                Some(Band::HangingWoods),
+                None,
+                Some(Band::HangingWoods),
+                None
             ]
         );
+        assert_eq!(regions(&TEST_SITE), [([-340, -256, -340], [340, 255, 340])]);
     }
 
     #[test]
@@ -192,10 +213,10 @@ mod tests {
             assert!((799.0..=1101.0).contains(&d), "{seed}: {d}");
         }
         assert_eq!(site(7, flat, 62, &[]), site(7, flat, 62, &[]));
-        // a candidate with water within 216 blocks, or a reserved box within 264, is passed over
+        // a candidate with water within 300 blocks, or a reserved box within 350, is passed over
         let (x0, z0) = candidate(3, 0);
         let wet = |x: i32, z: i32| {
-            if (x - x0).abs() <= 216 && (z - z0).abs() <= 216 {
+            if (x - x0).abs() <= 300 && (z - z0).abs() <= 300 {
                 61
             } else {
                 70
@@ -203,7 +224,7 @@ mod tests {
         };
         let s = site(3, wet, 62, &[]);
         assert_ne!((s.x, s.z), (x0, z0));
-        let lair = ([x0 + 200, -66, z0 - 36], [x0 + 272, -36, z0 + 36]);
+        let lair = ([x0 + 280, -66, z0 - 36], [x0 + 352, -36, z0 + 36]);
         let s = site(3, flat, 62, &[lair]);
         assert_ne!((s.x, s.z), (x0, z0));
         // a surface at the sea level holds no water
