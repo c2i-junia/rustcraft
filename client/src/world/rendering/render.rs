@@ -657,11 +657,18 @@ pub enum Shading {
     /// their ambient occlusion (`Lighting::merge_dark`). `chunk.wgsl` draws them at 3 % of the
     /// light the sky would give: the shading of a dark cave shows up close, not so far away.
     Dark,
+    /// Flat: each face takes the light of the cell in front of it, without ambient occlusion
+    /// (`Lighting::smooth` off), so that far more of them merge. Past `FAR_FLAT_LIGHT` a block
+    /// is a pixel or two wide, too small for its corners to show.
+    Far,
 }
 
 /// From how far, in chunks, the dark faces merge (`Shading::Dark`): 128 blocks, past the reach
 /// of the light of a torch and of any cave a player looks into from inside it.
 pub const DARK_MERGE_FROM: i32 = 8;
+
+/// From how far, in chunks, the faces are lit flat (`Shading::Far`): 384 blocks.
+pub const FAR_FLAT_LIGHT: i32 = 24;
 
 /// How many chunks past the distance it starts from a group must be to take a farther shading:
 /// it takes a nearer one again as soon as it is nearer than that distance. A player who walks
@@ -673,9 +680,9 @@ const SHADING_REMESHES_PER_FRAME: usize = 8;
 
 impl Shading {
     /// Each shading, by its distance.
-    const ALL: [Shading; 2] = [Shading::Near, Shading::Dark];
+    const ALL: [Shading; 3] = [Shading::Near, Shading::Dark, Shading::Far];
     /// The distance from which each shading of `ALL` but the first starts.
-    const FROM: [i32; 1] = [DARK_MERGE_FROM];
+    const FROM: [i32; 2] = [DARK_MERGE_FROM, FAR_FLAT_LIGHT];
 
     /// The shading of a group `distance` chunks away (`group_distance`), which had `was`
     /// (`None` for a group never meshed): a farther one from `SHADING_HYSTERESIS` past the
@@ -705,7 +712,7 @@ impl Shading {
     pub fn lighting(self, volume: &LightVolume, smooth: bool) -> Lighting<'_> {
         Lighting {
             volume,
-            smooth,
+            smooth: smooth && self != Shading::Far,
             merge_dark: self == Shading::Dark,
         }
     }
@@ -1477,8 +1484,35 @@ mod tests {
         assert_eq!(Shading::of(from, Some(Dark), false), Dark);
         assert_eq!(Shading::of(from - 1, Some(Dark), false), Near);
         // Night vision lights the dark faces: their shading shows
-        assert_eq!(Shading::of(from + 20, Some(Dark), true), Near);
-        assert_eq!(Shading::of(from + 20, None, true), Near);
+        assert_eq!(Shading::of(from + 5, Some(Dark), true), Near);
+        assert_eq!(Shading::of(from + 5, None, true), Near);
+    }
+
+    #[test]
+    fn the_far_groups_are_lit_flat_and_the_night_vision_leaves_them_so() {
+        use Shading::*;
+        let far = FAR_FLAT_LIGHT;
+        assert_eq!(Shading::of(far - 1, None, false), Dark);
+        assert_eq!(Shading::of(far, None, false), Far);
+        assert_eq!(Shading::of(far + 1, Some(Dark), false), Dark);
+        assert_eq!(
+            Shading::of(far + SHADING_HYSTERESIS, Some(Dark), false),
+            Far
+        );
+        assert_eq!(
+            Shading::of(far + SHADING_HYSTERESIS, Some(Near), false),
+            Far
+        );
+        assert_eq!(Shading::of(far, Some(Far), false), Far);
+        assert_eq!(Shading::of(far - 1, Some(Far), false), Dark);
+        // From far to near at once, as when the player goes through a portal
+        assert_eq!(Shading::of(0, Some(Far), false), Near);
+        assert_eq!(Shading::of(far + 10, Some(Far), true), Far);
+        // Flat past it, as the settings say before it
+        let volume = LightVolume::open_sky();
+        assert!(!Far.lighting(&volume, true).smooth);
+        assert!(Dark.lighting(&volume, true).smooth);
+        assert!(!Near.lighting(&volume, false).smooth);
     }
 
     #[test]
@@ -1497,52 +1531,61 @@ mod tests {
     fn the_groups_whose_shading_changes_are_meshed_again_nearest_first_a_few_at_a_time() {
         let mut map = ClientWorldMap::default();
         let mut world = World::new();
-        // A row of groups along x, each shown, shaded for a player at the origin
-        let count = SHADING_REMESHES_PER_FRAME as i32 + 12;
-        for x in 0..count {
-            let group = IVec2::new(x, 0);
-            let distance = group_distance(group, &[IVec3::ZERO]);
-            map.render.insert(
-                group,
-                ChunkRender {
-                    entity: Some(world.spawn_empty().id()),
-                    shading: Some(Shading::of(distance, None, false)),
-                    ..ChunkRender::new()
-                },
-            );
+        // The groups around a player at the origin, near, dark and far, each shown
+        let distance = |group: IVec2| group_distance(group, &[IVec3::ZERO]);
+        for x in -8..8 {
+            for z in -8..8 {
+                let group = IVec2::new(x, z);
+                map.render.insert(
+                    group,
+                    ChunkRender {
+                        entity: Some(world.spawn_empty().id()),
+                        shading: Some(Shading::of(distance(group), None, false)),
+                        ..ChunkRender::new()
+                    },
+                );
+            }
         }
         // A group with nothing shown has nothing to mesh again
-        map.render.insert(IVec2::new(-9, 0), ChunkRender::new());
+        map.render.insert(IVec2::new(-20, 0), ChunkRender::new());
         let (groups, more) = reshaded_groups(&mut map, &[IVec3::ZERO], false);
         assert!(groups.is_empty() && !more);
 
-        // Under night vision, every dark group is meshed again, nearest first
-        let dark = (0..count)
-            .filter(|x| group_distance(IVec2::new(*x, 0), &[IVec3::ZERO]) >= DARK_MERGE_FROM)
-            .count();
-        assert!(dark > SHADING_REMESHES_PER_FRAME);
-        let (groups, more) = reshaded_groups(&mut map, &[IVec3::ZERO], true);
-        assert!(more);
-        assert_eq!(groups.len(), SHADING_REMESHES_PER_FRAME);
-        let first = DARK_MERGE_FROM / GROUP_WIDTH;
-        let mut xs: Vec<i32> = groups.iter().map(|g| g.x).collect();
-        xs.sort();
-        assert_eq!(xs, (first..first + xs.len() as i32).collect::<Vec<_>>());
-        assert!(groups
+        // Under night vision, every dark group is meshed again, nearest first, a few at a time
+        let dark: HashSet<IVec2> = map
+            .render
             .iter()
-            .all(|g| map.render[g].shading == Some(Shading::Near)));
-        // Then the others, in the next frames
-        let mut reshaded = groups.len();
+            .filter(|(_, render)| render.shading == Some(Shading::Dark))
+            .map(|(group, _)| *group)
+            .collect();
+        assert!(dark.len() > SHADING_REMESHES_PER_FRAME);
+        let mut reshaded = Vec::new();
         loop {
-            let (rest, more) = reshaded_groups(&mut map, &[IVec3::ZERO], true);
-            assert!(rest.len() <= SHADING_REMESHES_PER_FRAME);
-            reshaded += rest.len();
+            let (groups, more) = reshaded_groups(&mut map, &[IVec3::ZERO], true);
+            assert!(groups.len() <= SHADING_REMESHES_PER_FRAME);
+            assert!(groups
+                .iter()
+                .all(|g| map.render[g].shading == Some(Shading::Near)));
+            let mut nearest: Vec<i32> = groups.iter().map(|g| distance(*g)).collect();
+            nearest.sort();
+            reshaded.push(nearest);
             if !more {
                 break;
             }
+            assert_eq!(groups.len(), SHADING_REMESHES_PER_FRAME);
         }
-        assert_eq!(reshaded, dark);
+        // Each frame takes groups no farther than those of the next
+        for pair in reshaded.windows(2) {
+            assert!(pair[0].last() <= pair[1].first());
+        }
+        assert_eq!(reshaded.iter().map(Vec::len).sum::<usize>(), dark.len());
         assert!(reshaded_groups(&mut map, &[IVec3::ZERO], true).0.is_empty());
+        // The far groups stay flat
+        assert!(map
+            .render
+            .iter()
+            .filter(|(g, render)| render.entity.is_some() && distance(**g) >= FAR_FLAT_LIGHT)
+            .all(|(_, render)| render.shading == Some(Shading::Far)));
     }
 
     #[test]
