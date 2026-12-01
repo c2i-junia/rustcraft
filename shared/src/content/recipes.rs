@@ -227,7 +227,7 @@ impl Crafting {
                         format!("tag \"{name}\": a name is words in lowercase joined by _"),
                     ));
                 }
-                if !tag_names.contains(name) {
+                if !tag_names.contains(name) && !others.contains(name) {
                     others.push(name.clone());
                 }
             }
@@ -645,6 +645,33 @@ mod tests {
         assert!(members.contains(&ruby));
         let oak = content.item_named("oak_planks").unwrap();
         assert_eq!(members.iter().filter(|&&item| item == oak).count(), 1);
+    }
+
+    #[test]
+    fn a_pack_tag_defined_in_two_files_is_one_tag_holding_the_members_of_both() {
+        let (_content, base) = super::super::files::tests::content_with_packs(&[
+            (
+                "zeta",
+                "a.ron",
+                r#"(items: {"ruby": ()}, tags: {"gems": ["ruby"]})"#,
+            ),
+            (
+                "zeta",
+                "b.ron",
+                r#"(items: {"opal": ()}, tags: {"gems": ["opal"]})"#,
+            ),
+        ]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        let gems: Vec<_> = content
+            .crafting
+            .tags
+            .iter()
+            .filter(|tag| tag.name == "gems")
+            .collect();
+        assert_eq!(gems.len(), 1, "one tag, not a ghost beside it");
+        let ruby = content.item_named("ruby").unwrap();
+        let opal = content.item_named("opal").unwrap();
+        assert_eq!(gems[0].members, [ruby, opal]);
     }
 
     #[test]
