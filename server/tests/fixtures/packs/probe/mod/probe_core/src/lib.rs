@@ -230,6 +230,22 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 client::play_sound("ui/depth", at, 1.0);
                 Ok("ok".to_owned())
             }
+            // The side panel of the caller: the title `title` over `lines` lines `line <i>`, the
+            // last one `long` of 60 characters; `sidebar - 0` takes it away. 20 lines are cut to 15
+            ["sidebar", title, lines] => {
+                let count = number::<usize>(lines)?;
+                let mut lines: Vec<String> = (1..=count).map(|i| format!("line {i}")).collect();
+                if let Some(last) = lines.last_mut() {
+                    *last = "y".repeat(60);
+                }
+                client::set_sidebar(player, title, &lines);
+                Ok("ok".to_owned())
+            }
+            // `text` over the hotbar of the caller; `actionbar` alone takes it away
+            ["actionbar", ref words @ ..] => {
+                client::action_bar(player, &words.join(" "));
+                Ok("ok".to_owned())
+            }
             ["spawn"] => {
                 let at = players::position(player).ok_or("no such player")?;
                 let feet = Vec3 {

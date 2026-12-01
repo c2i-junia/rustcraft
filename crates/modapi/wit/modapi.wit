@@ -188,6 +188,13 @@ interface client {
   /// Shows `title` in the upper part of the screen of `player`, and `subtitle` under it, for a
   /// few seconds. A text that is a key of the language files is translated.
   show-title: func(player: player-id, title: string, subtitle: string);
+  /// Shows the side panel of `player`, on the right of its screen: `title` over `lines`, at
+  /// most 15 lines of at most 40 characters (the title too), cut past them. It stays until it
+  /// is set again; no lines take it away. Sent only when it changed.
+  set-sidebar: func(player: player-id, title: string, lines: list<string>);
+  /// Shows `text` over the hotbar of `player`, at most 80 characters, for a few seconds; an
+  /// empty text takes it away. A text that is a key of the language files is translated.
+  action-bar: func(player: player-id, text: string);
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,

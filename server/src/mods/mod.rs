@@ -171,6 +171,9 @@ pub struct Mods {
     rules: WorldRules,
     /// The players whose death the mods were told of, until they respawn or leave.
     dead: std::collections::HashSet<PlayerId>,
+    /// The side panel each player was last sent (`set-sidebar`), its title and lines: one the
+    /// same is not sent again. Forgotten when the player leaves.
+    sidebars: HashMap<PlayerId, (String, Vec<String>)>,
 }
 
 impl Mods {
@@ -232,6 +235,7 @@ impl Mods {
             sky_wells: Vec::new(),
             rules: WorldRules::default(),
             dead: Default::default(),
+            sidebars: HashMap::new(),
         };
         for (name, dir) in mods.folders() {
             if dir.join("gameplay.wasm").is_file() {
@@ -976,6 +980,32 @@ pub fn flush_system(
                     );
                 }
             }
+            Outgoing::Sidebar {
+                player,
+                title,
+                lines,
+            } => {
+                if !lobby.players.contains_key(&player) {
+                    continue;
+                }
+                let changed = if lines.is_empty() {
+                    mods.sidebars.remove(&player).is_some()
+                } else {
+                    let sidebar = (title.clone(), lines.clone());
+                    mods.sidebars.insert(player, sidebar.clone()) != Some(sidebar)
+                };
+                if changed {
+                    server.send_game_message(
+                        player,
+                        ServerToClientMessage::ModSidebar { title, lines },
+                    );
+                }
+            }
+            Outgoing::ActionBar { player, text } => {
+                if lobby.players.contains_key(&player) {
+                    server.send_game_message(player, ServerToClientMessage::ModActionBar { text });
+                }
+            }
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {
@@ -990,6 +1020,9 @@ pub fn flush_system(
             }
         }
     }
+    // the panels of the players who left: sent again if they come back
+    mods.sidebars
+        .retain(|player, _| lobby.players.contains_key(player));
     let names = mods.names();
     if names != mods.told_names {
         send_to_players(

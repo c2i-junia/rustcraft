@@ -313,6 +313,8 @@ fn spawn_hotbar(parent: &mut ChildSpawnerCommands, atlas: &AtlasWrapper, font: &
                 Visibility::Hidden,
                 Pickable::IGNORE,
             ));
+            // Over the name, the line of a mod (`action_bar`)
+            bar.spawn(crate::ui::hud::action_bar::action_bar_line(font.clone()));
             for id in 0..MAX_HOTBAR_SLOTS {
                 let label = trf("inventory.slot.hotbar", &[("n", &(id + 1))]);
                 bar.spawn((

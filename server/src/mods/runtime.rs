@@ -94,6 +94,14 @@ pub(crate) enum Outgoing {
         title: String,
         subtitle: String,
     },
+    /// The side panel of a player, sent only when it changed (`super::Mods::sidebars`).
+    Sidebar {
+        player: PlayerId,
+        title: String,
+        lines: Vec<String>,
+    },
+    /// A line over the hotbar of a player; empty, none.
+    ActionBar { player: PlayerId, text: String },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.
@@ -1019,6 +1027,7 @@ mod tests {
             Outgoing::Tell { text, .. } => text.len() <= TEXT_BYTES,
             Outgoing::Title { title, .. } => title.len() <= 256,
             Outgoing::Sound { volume, .. } => *volume == 0.0,
+            Outgoing::Sidebar { .. } | Outgoing::ActionBar { .. } => false,
         }));
         assert!(
             world_map.dropped_items.to_saved().is_empty(),

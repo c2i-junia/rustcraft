@@ -42,7 +42,8 @@ pub const WORLD_EXTENT: i32 = 30_000_000;
 
 /// What a pack may push out of its sandbox in one tick. Past a quota, the rest of the tick's is
 /// dropped, and the operators are warned, once a minute at most (`Pack::end_tick`). The
-/// messages are those to the players: `tell`, `show-title` and `play-sound`.
+/// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar` and
+/// `action-bar`.
 pub const MESSAGES_PER_TICK: u32 = 128;
 pub const SPAWNS_PER_TICK: u32 = 64;
 /// The stacks `drop-item` drops, and those `give-item` has no room for.
@@ -54,6 +55,11 @@ pub const LOG_LINES_PER_TICK: u32 = 100;
 pub const TEXT_BYTES: usize = 512;
 pub const TITLE_BYTES: usize = 256;
 pub const SOUND_NAME_BYTES: usize = 64;
+/// The side panel of `set-sidebar`: its lines at most, and the characters of a line or of its
+/// title. The line of `action-bar`, in characters.
+pub const SIDEBAR_LINES: usize = 15;
+pub const SIDEBAR_CHARS: usize = 40;
+pub const ACTION_BAR_CHARS: usize = 80;
 pub const LOG_LINE_BYTES: usize = 1024;
 
 /// A quota of what a pack may push out of its sandbox in one tick.
@@ -113,6 +119,14 @@ impl Spent {
             .collect();
         (!over.is_empty()).then(|| over.join(", "))
     }
+}
+
+/// `text` cut to `max` characters at most.
+pub(crate) fn cut_chars(mut text: String, max: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(max) {
+        text.truncate(end);
+    }
+    text
 }
 
 /// `text` cut to `max` bytes at most, on a character's boundary.
@@ -777,6 +791,29 @@ impl client::Host for HostState {
                 player,
                 title: cut(title, TITLE_BYTES),
                 subtitle: cut(subtitle, TITLE_BYTES),
+            });
+        }
+    }
+
+    fn set_sidebar(&mut self, player: PlayerId, title: String, lines: Vec<String>) {
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::Sidebar {
+                player,
+                title: cut_chars(title, SIDEBAR_CHARS),
+                lines: lines
+                    .into_iter()
+                    .take(SIDEBAR_LINES)
+                    .map(|line| cut_chars(line, SIDEBAR_CHARS))
+                    .collect(),
+            });
+        }
+    }
+
+    fn action_bar(&mut self, player: PlayerId, text: String) {
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::ActionBar {
+                player,
+                text: cut_chars(text, ACTION_BAR_CHARS),
             });
         }
     }

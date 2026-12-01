@@ -507,6 +507,57 @@ fn probe_show_sends_a_title_to_the_player_and_a_sound_where_it_is() {
 }
 
 #[test]
+fn the_side_panel_is_sent_cut_and_only_when_it_changed_and_the_action_bar_each_time() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    let sidebars = |client: &mut TestClient| -> Vec<(String, Vec<String>)> {
+        let mut sent = Vec::new();
+        client.inbox.retain(|m| match m {
+            ServerToClientMessage::ModSidebar { title, lines } => {
+                sent.push((title.clone(), lines.clone()));
+                false
+            }
+            _ => true,
+        });
+        sent
+    };
+    let action_bar = |client: &mut TestClient| {
+        client.wait_for("the action bar", |m| match m {
+            ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+            _ => None,
+        })
+    };
+
+    // twice the same panel, then a line over the hotbar: the panel was sent once, before it
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe sidebar Probe 20"), "ok");
+    }
+    assert_eq!(client.ask("/probe actionbar time 0:42"), "ok");
+    assert_eq!(action_bar(&mut client), "time 0:42");
+    let sent = sidebars(&mut client);
+    assert_eq!(sent.len(), 1, "the same panel is not sent again");
+    let (title, lines) = &sent[0];
+    assert_eq!(title, "Probe");
+    assert_eq!(lines.len(), 15, "cut to 15 lines");
+    assert_eq!(lines[0], "line 1");
+    assert_eq!(lines[14], "line 15");
+
+    // another panel, whose last line is cut to 40 characters; then taken away, once
+    assert_eq!(client.ask("/probe sidebar Other 3"), "ok");
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe sidebar - 0"), "ok");
+    }
+    assert_eq!(client.ask("/probe actionbar"), "ok");
+    assert_eq!(action_bar(&mut client), "", "an empty line takes the bar away");
+    let sent = sidebars(&mut client);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[0].1, ["line 1", "line 2", &"y".repeat(40)]);
+    assert!(sent[1].1.is_empty(), "taken away");
+    client.exit(server);
+}
+
+#[test]
 fn the_players_are_told_the_commands_of_the_mods_when_a_pack_is_disabled() {
     let (_tmp, paths) = game_folder();
     let (addr, server) = start_server(&paths);

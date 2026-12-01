@@ -147,9 +147,10 @@ pub mod mobs {
     pub use crate::api::mobs::{count, remove, spawn};
 }
 
-/// What the players see and hear: sounds of the assets and titles.
+/// What the players see and hear: sounds of the assets, titles, the side panel and the action
+/// bar.
 pub mod client {
-    pub use crate::api::client::{play_sound, show_title};
+    pub use crate::api::client::{action_bar, play_sound, set_sidebar, show_title};
 }
 
 /// The ground of the world: pure functions of its seed.

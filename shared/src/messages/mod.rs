@@ -186,6 +186,18 @@ pub enum ServerToClientMessage {
     /// again (`None`, followed by the `TimeSet` it goes on from). Sent when it changes, and to a
     /// player who joins a world whose day stands still.
     DayFrozen(Option<u64>),
+    /// The side panel of a mod, on the right of the screen: a title over at most 15 lines of
+    /// at most 40 characters, cut by the server. No lines take it away. Sent to one player when
+    /// it changed.
+    ModSidebar {
+        title: String,
+        lines: Vec<String>,
+    },
+    /// A line of a mod over the hotbar, for a few seconds; an empty one takes it away. A text
+    /// that is a key of the language files is translated.
+    ModActionBar {
+        text: String,
+    },
 }
 
 impl ServerToClientMessage {
@@ -478,6 +490,19 @@ mod tests {
                 34,
             ),
             (ServerToClientMessage::DayFrozen(None), 35),
+            (
+                ServerToClientMessage::ModSidebar {
+                    title: String::new(),
+                    lines: vec![],
+                },
+                36,
+            ),
+            (
+                ServerToClientMessage::ModActionBar {
+                    text: String::new(),
+                },
+                37,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

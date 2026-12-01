@@ -47,6 +47,27 @@ fn the_hotbar() {
     assert_inventory_matches("hotbar", inventory, false);
 }
 
+/// The line of a mod over the hotbar, where the name of the selected item would be.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_action_bar_over_the_hotbar() {
+    use crate::ui::hud::action_bar::{fade_action_bar, show_action_bar, ModActionBar};
+
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(0, stack(ItemId::Dirt, 64));
+    let mut golden = UiGolden::new();
+    golden.world_mut().insert_resource(inventory);
+    golden.world_mut().insert_resource(ClientWorldMap::default());
+    golden
+        .world_mut()
+        .insert_resource(ModActionBar(Some("Checkpoint 3 of 8  -  1:07.4".into())));
+    show_open_inventory(&mut golden, false);
+    golden.run_system(show_action_bar);
+    golden.run_system(fade_action_bar);
+    golden.wait_for_fonts();
+    golden.assert_matches("action_bar");
+}
+
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_inventory_crafts_in_a_2x2_grid() {

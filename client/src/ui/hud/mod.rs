@@ -23,6 +23,7 @@ use crate::ui::menus::pause::pause_plugin;
 use crate::ui::theme;
 use bevy::ui::UiSystems;
 
+pub mod action_bar;
 pub mod air;
 pub mod armour;
 pub mod boss;
@@ -47,6 +48,7 @@ pub mod mount;
 pub mod progress;
 pub mod recharge;
 pub mod reticle;
+pub mod sidebar;
 pub mod sign;
 pub mod title;
 mod ui_mode;
@@ -297,6 +299,23 @@ pub fn hud_plugin(app: &mut App) {
             .chain()
             .run_if(in_state(GameState::Game)),
     );
+    app.init_resource::<sidebar::ModSidebar>()
+        .add_systems(SpawnHud, sidebar::spawn_sidebar)
+        .add_systems(
+            Update,
+            sidebar::draw_sidebar.run_if(in_state(GameState::Game)),
+        );
+    app.init_resource::<action_bar::ModActionBar>().add_systems(
+        Update,
+        (
+            action_bar::show_action_bar,
+            action_bar::fade_action_bar,
+            action_bar::raise_action_bar_over_the_item_name
+                .after(health::raise_item_name_over_the_hearts),
+        )
+            .chain()
+            .run_if(in_state(GameState::Game)),
+    );
     app.init_resource::<boss::NearBoss>()
         .add_systems(
             Update,
@@ -310,6 +329,8 @@ pub fn hud_plugin(app: &mut App) {
             boss::forget_boss,
             depths::forget_depth,
             title::forget_title,
+            sidebar::forget_sidebar,
+            action_bar::forget_action_bar,
             progress::forget_progress,
             crate::ui::credits::forget_credits,
         ),
