@@ -691,6 +691,7 @@ mod tests {
             ip: "127.0.0.1".to_string(),
             address: "127.0.0.1:8000".parse().unwrap(),
             realm: None,
+            network: None,
         };
         let solo = [BackToGame, Progress, Codex, Settings, SaveNow, SaveAndQuit];
         assert_eq!(pause_buttons(Some(&world)), solo);
@@ -1061,6 +1062,7 @@ mod tests {
             ip: "127.0.0.1".to_string(),
             address: "127.0.0.1:8000".parse().unwrap(),
             realm: None,
+            network: None,
         });
         app.update();
         assert!(!app.world().contains_resource::<AutosaveWatch>());

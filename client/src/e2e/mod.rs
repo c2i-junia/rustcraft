@@ -47,6 +47,7 @@ mod shaders;
 mod skins;
 mod solo;
 mod survival;
+mod transfer;
 mod vines;
 mod weather;
 mod widgets;

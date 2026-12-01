@@ -16,6 +16,7 @@ pub mod save;
 pub mod session;
 mod setup;
 pub mod status;
+pub mod transfer;
 mod world;
 
 pub use chat::*;
@@ -39,6 +40,7 @@ pub fn authenticated(target: Res<TargetServer>) -> bool {
 pub fn network_plugin(app: &mut App) {
     session::session_plugin(app);
     leave::leave_plugin(app);
+    transfer::transfer_plugin(app);
     app.init_resource::<CurrentPlayerProfile>()
         .init_resource::<DecodingChunkMessages>()
         .init_resource::<PlayerTickInputsBuffer>()

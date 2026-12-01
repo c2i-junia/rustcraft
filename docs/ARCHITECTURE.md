@@ -252,6 +252,20 @@ when trying again may succeed, Try again. Every writer of an end goes through `e
 which does nothing while the game state already changes in the frame: the first end of a
 session wins, whatever the order of the systems.
 
+A server sends a player to another server with `ServerToClientMessage::Transfer { address }`
+(`host:port`), on the authentication channel: `/transfer <player> <host:port>` (an operator's)
+or any system pushes into `PendingTransfers` (`server/src/network/transfer.rs`), sent at the end
+of the tick; the server does not disconnect the player itself. The client
+(`client/src/network/transfer.rs`) follows it only in a session of the official network,
+opened by `open_network_session` (`SessionOrigin::Server::network`: the host the hub announced,
+the lobby, and how the current server was reached, `Hop`), and only to a port of that host
+(Decision 3); anywhere else it logs and ignores it. Following leaves the game for the menus,
+which open no screen while a `PendingTransfer` waits and open the new session at once: its
+start waits for the status port as a hosted world's (`HostedStart::waiting`, `TransferTimeout`),
+the card says Changing servers, and the join signs the usual proof for the new address. A
+session that fails after a transfer goes back to its lobby once (`retry_the_lobby`, before the
+menus read the end), and a failure there shows the error card.
+
 While the connecting card shows (`GameState::PreGameLoading`), `ConnectWatch` holds the step of
 the session: Starting the world (the local server loads, then accepts the player) or Connecting
 (netcode, then the authentication), then Loading chunks `n / 27`, then Spawning (the textures

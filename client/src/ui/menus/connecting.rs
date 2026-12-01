@@ -70,6 +70,8 @@ const CHUNKS_ROW: usize = 2;
 pub const CLOSING_LAST_WORLD: &str = "connecting.closing";
 /// The label of the first step of a hosted world, while the hub starts it.
 pub const STARTING_HOSTED_WORLD: &str = "connecting.starting_hosted";
+/// The label of the first step of a session sent to another server of the official network.
+pub const TRANSFERRING: &str = "connecting.transferring";
 
 /// The title of the card: `Opening "Survie"` for a world, `Joining "Friends"` for a server.
 pub fn connecting_title(origin: &SessionOrigin) -> String {
@@ -88,7 +90,12 @@ pub fn step_labels(origin: &SessionOrigin) -> [&'static str; 4] {
     } else {
         tr("connecting.connecting")
     };
-    let wait = if origin.realm().is_some() {
+    let transferred = origin
+        .network()
+        .is_some_and(|network| network.hop != crate::network::session::Hop::Opened);
+    let wait = if transferred {
+        TRANSFERRING
+    } else if origin.realm().is_some() || origin.network().is_some() {
         STARTING_HOSTED_WORLD
     } else {
         CLOSING_LAST_WORLD

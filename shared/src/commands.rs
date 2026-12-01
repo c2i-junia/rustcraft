@@ -74,6 +74,8 @@ pub enum Arg {
     /// The rest of the line, which may be left out: the reason of a `/kick` or a `/ban`. It is
     /// the last argument of its command.
     Reason,
+    /// The address of a server, `host:port` (`rustcraft_protocol::normalize_address`).
+    Address,
 }
 
 impl Arg {
@@ -90,6 +92,7 @@ impl Arg {
             Arg::Coordinate(axis) => format!("<{axis}>"),
             Arg::Player => "<player>".into(),
             Arg::Reason => "[reason]".into(),
+            Arg::Address => "<host:port>".into(),
         }
     }
 
@@ -103,9 +106,12 @@ impl Arg {
                 .chain(mods.places.iter().cloned())
                 .collect(),
             Arg::Item => ItemId::all().map(|item| item.name()).collect(),
-            Arg::Count | Arg::Number | Arg::Coordinate(_) | Arg::Player | Arg::Reason => {
-                Vec::new()
-            }
+            Arg::Count
+            | Arg::Number
+            | Arg::Coordinate(_)
+            | Arg::Player
+            | Arg::Reason
+            | Arg::Address => Vec::new(),
             Arg::Biome => Biomes::vanilla()
                 .defs()
                 .iter()
@@ -129,6 +135,7 @@ impl Arg {
             Arg::Item => ItemId::from_name(word).is_some(),
             Arg::Count | Arg::Number => word.parse::<u32>().is_ok_and(|count| count > 0),
             Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
+            Arg::Address => rustcraft_protocol::normalize_address(word).is_some(),
             // a biome of a mod is checked by the server
             Arg::Biome | Arg::Player | Arg::Reason => true,
         }
@@ -166,6 +173,7 @@ impl CommandSyntax {
             Arg::Number => format!("Invalid number: {word}"),
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
+            Arg::Address => format!("Invalid address: {word}"),
             Arg::Player | Arg::Reason => format!("Usage: {}", self.usage()),
         }
     }
@@ -250,6 +258,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
             Arg::Coordinate("y"),
             Arg::Coordinate("z"),
         ],
+    },
+    CommandSyntax {
+        name: "transfer",
+        args: &[Arg::Player, Arg::Address],
     },
     CommandSyntax {
         name: "weather",
@@ -446,10 +458,12 @@ mod tests {
                 "list",
                 "locate",
                 "op",
+                "orders",
                 "pardon",
                 "reload",
                 "time",
                 "tp",
+                "transfer",
                 "weather",
                 "whitelist"
             ]

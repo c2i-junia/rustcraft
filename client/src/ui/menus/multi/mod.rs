@@ -851,6 +851,7 @@ pub fn join_server(
         ip: server.ip.clone(),
         address,
         realm: None,
+        network: None,
     });
     target.address = Some(address);
     target.state = TargetServerState::Initial;

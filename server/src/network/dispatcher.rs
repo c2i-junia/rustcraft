@@ -37,6 +37,7 @@ use super::join::{
 };
 use super::permissions::{disconnect_dismissed_system, Dismissals, Permissions};
 use super::profiles::{finish_lookups_system, ProfileLookups};
+use super::transfer::{send_transfers_system, PendingTransfers};
 
 /// bevy_renet reports connections as observer events: this buffers them as a message so that
 /// `handle_connection_events_system` still reads them in `Update`. The event is copied field by field
@@ -80,6 +81,7 @@ pub fn setup_resources_and_events(app: &mut App) {
         // a dedicated server replaces them with those of its files (`init::run`)
         .init_resource::<Permissions>()
         .init_resource::<Dismissals>()
+        .init_resource::<PendingTransfers>()
         .init_resource::<ProfileLookups>()
         .init_resource::<Challenges>()
         .init_resource::<AuthTimeout>()
@@ -217,6 +219,8 @@ pub fn register_systems(app: &mut App) {
                 broadcast_world_state,
                 world::portals::broadcast_portals_system,
             ),
+            // after every system of the tick that may send a player away
+            send_transfers_system,
         )
             .chain()
             .in_set(ServerSet::Broadcast),
@@ -362,7 +366,11 @@ fn handle_client_messages_system(
     ),
     (challenges, server_key): (Res<Challenges>, Res<ServerKey>),
     mut content_files: Option<ResMut<ContentFiles>>,
-    (mut commands, loaded): (Commands, Option<Res<LoadedGenerator>>),
+    (mut commands, loaded, mut transfers): (
+        Commands,
+        Option<Res<LoadedGenerator>>,
+        ResMut<PendingTransfers>,
+    ),
 ) {
     // the base game's, for the apps of the tests that set up no world
     let default_generation = WorldGeneration::default();
@@ -471,6 +479,7 @@ fn handle_client_messages_system(
                             lookups: &mut lookups,
                         },
                         content_files.as_deref_mut(),
+                        &mut transfers,
                     );
                 }
                 ClientToServerMessage::Exit => {

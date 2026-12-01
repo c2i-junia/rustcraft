@@ -308,6 +308,25 @@ fn act_on_error_card(
         SessionOrigin::World { name } => {
             start_world(name, &mut selected, &mut commands, &mut game, &mut menu);
         }
+        // the official network is joined again on its lobby
+        SessionOrigin::Server {
+            name,
+            network: Some(network),
+            ..
+        } => {
+            let opened = crate::network::transfer::open_network_session(
+                name,
+                &network.lobby,
+                (*seams.0, *seams.1),
+                &mut target,
+                &mut commands,
+                (&mut game, &mut menu),
+            );
+            if let Err(error) = opened {
+                warn!("Cannot join the official network again: {error}");
+                menu.set(list_of(&end.origin));
+            }
+        }
         SessionOrigin::Server { name, .. } if hosted.is_some() => {
             let (Some(realm), Some(file)) = (hosted, account) else {
                 return;
@@ -354,6 +373,7 @@ mod tests {
             ip: "127.0.0.1:9".into(),
             address: "127.0.0.1:9".parse().unwrap(),
             realm: None,
+            network: None,
         }
     }
 
@@ -569,6 +589,7 @@ mod tests {
             ip: String::new(),
             address: "0.0.0.0:0".parse().unwrap(),
             realm: Some(uuid::Uuid::from_u128(1)),
+            network: None,
         };
         says(
             ConnectError::HostedWorldFailed("The hub runs as many worlds as it can.".into()),

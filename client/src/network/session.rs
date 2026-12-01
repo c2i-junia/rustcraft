@@ -33,13 +33,42 @@ pub enum SessionOrigin {
     },
     /// `ip` as typed in the server list; `address` what the join resolved it to. A hosted
     /// world (`realm`) is a server whose `ip` and `address` are known once the hub started it:
-    /// until then `ip` is empty and `address` unspecified.
+    /// until then `ip` is empty and `address` unspecified. A server of the official network
+    /// (`network`) is one too, whose `ip` is that of the server the session is on now: the
+    /// lobby, or the one it was transferred to.
     Server {
         name: String,
         ip: String,
         address: SocketAddr,
         realm: Option<Uuid>,
+        network: Option<NetworkSession>,
     },
+}
+
+/// A session of the official network (Decision 3): the only one that follows a
+/// `ServerToClientMessage::Transfer`, and only to `host`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NetworkSession {
+    /// The host the hub announced, as `normalize_address` writes it: a transfer goes to a port
+    /// of this host only.
+    pub host: String,
+    /// The lobby, `host:port`, the session was opened on: a transfer that fails comes back to
+    /// it once.
+    pub lobby: String,
+    /// How the session reached the server it is on.
+    pub hop: Hop,
+}
+
+/// How a session of the official network reached the server it is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hop {
+    /// The session was opened on the lobby.
+    Opened,
+    /// A server sent the player there: a failure goes back to the lobby once.
+    Transferred,
+    /// A failure after a transfer brought the player back to the lobby: another one ends the
+    /// session with its error.
+    BackToLobby,
 }
 
 impl SessionOrigin {
@@ -59,6 +88,14 @@ impl SessionOrigin {
     pub fn realm(&self) -> Option<Uuid> {
         match self {
             SessionOrigin::Server { realm, .. } => *realm,
+            SessionOrigin::World { .. } => None,
+        }
+    }
+
+    /// The session of the official network this is, if it is one.
+    pub fn network(&self) -> Option<&NetworkSession> {
+        match self {
+            SessionOrigin::Server { network, .. } => network.as_ref(),
             SessionOrigin::World { .. } => None,
         }
     }
@@ -387,7 +424,9 @@ fn watch_connection(
 
 /// Ends the session the server dismissed, with the reason it gave (`ConnectError::Dismissed`):
 /// the reason came before the authentication (`Dismissal`), or after it on the authentication
-/// channel, which nothing else reads then. Stands down while the game is being left.
+/// channel, which nothing else reads then. Stands down while the game is being left. A transfer
+/// read on that channel is followed (`transfer::follow_transfer`) when nothing dismissed the
+/// player.
 #[allow(clippy::too_many_arguments)]
 fn end_dismissed_session(
     client: Option<ResMut<RenetClient>>,
@@ -399,14 +438,23 @@ fn end_dismissed_session(
     mut commands: Commands,
 ) {
     let mut reason = dismissal.map(|dismissal| dismissal.0.clone());
+    let mut transfer = None;
     if let Some(mut client) = client.filter(|_| authenticated(target)) {
         while let Some(Ok(message)) = client.receive_game_message_by_channel(STC_AUTH_CHANNEL) {
-            if let ServerToClientMessage::Dismissed(dismissed) = message {
-                reason = Some(dismissed);
+            match message {
+                ServerToClientMessage::Dismissed(dismissed) => reason = Some(dismissed),
+                ServerToClientMessage::Transfer { address } => transfer = Some(address),
+                _ => {}
             }
         }
     }
-    let (Some(reason), Some(origin)) = (reason, origin) else {
+    let Some(origin) = origin else {
+        return;
+    };
+    let Some(reason) = reason else {
+        if let Some(address) = transfer.filter(|_| leaving.is_none()) {
+            super::transfer::follow_transfer(&address, &origin, &mut commands, &mut game);
+        }
         return;
     };
     commands.remove_resource::<Dismissal>();
@@ -653,6 +701,7 @@ mod tests {
             ip: "127.0.0.1:8000".into(),
             address: "127.0.0.1:8000".parse().unwrap(),
             realm: None,
+            network: None,
         }
     }
 
@@ -894,6 +943,7 @@ mod tests {
                 ip: "127.0.0.1:9".into(),
                 address: "127.0.0.1:9".parse().unwrap(),
                 realm: None,
+                network: None,
             })
             .insert_resource(TargetServer {
                 address: None,

@@ -54,7 +54,11 @@ pub enum MenuState {
 
 pub fn menu_plugin(app: &mut App) {
     app.init_state::<MenuState>()
-        .add_systems(OnEnter(GameState::Menu), menu_setup)
+        // a session that failed after a transfer goes back to its lobby before a screen opens
+        .add_systems(
+            OnEnter(GameState::Menu),
+            (crate::network::transfer::retry_the_lobby, menu_setup).chain(),
+        )
         // Systems to handle the main menu screen
         .add_systems(
             OnEnter(MenuState::Main),
@@ -104,6 +108,7 @@ pub fn modal_open(
 /// Spawns the camera of the menus and opens their first screen.
 fn menu_setup(
     end: Option<Res<SessionEnd>>,
+    transfer: Option<Res<crate::network::transfer::PendingTransfer>>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut commands: Commands,
 ) {
@@ -113,6 +118,10 @@ fn menu_setup(
         PrimaryEguiContext,
         DespawnOnExit(GameState::Menu),
     ));
+    // the menus are only passed through on the way to another server
+    if transfer.is_some() {
+        return;
+    }
     menu_state.set(first_menu(end.as_deref()));
 }
 
@@ -332,6 +341,7 @@ mod tests {
             ip: "127.0.0.1:8000".into(),
             address: "127.0.0.1:8000".parse().unwrap(),
             realm: None,
+            network: None,
         };
         assert_eq!(first_menu(None), MenuState::Main);
         assert_eq!(first_menu(Some(&cancelled(world))), MenuState::Solo);
@@ -344,6 +354,7 @@ mod tests {
             ip: String::new(),
             address: "0.0.0.0:0".parse().unwrap(),
             realm: Some(uuid::Uuid::from_u128(1)),
+            network: None,
         };
         assert_eq!(first_menu(Some(&cancelled(hosted))), MenuState::Hosted);
         let failed = SessionEnd {

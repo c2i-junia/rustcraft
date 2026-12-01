@@ -275,6 +275,7 @@ fn join_starts_a_stopped_world_waits_for_it_then_joins_it() {
             ip: "127.0.0.1:25004".into(),
             address,
             realm: Some(castle().id),
+            network: None,
         }
     );
 

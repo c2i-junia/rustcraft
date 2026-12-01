@@ -30,6 +30,7 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::network::join::{check_proof, BAD_NAME};
 use crate::network::permissions::{same_name, Admin, Dismissals, Permissions, HOSTED_REFUSAL};
 use crate::network::profiles::ProfileLookups;
+use crate::network::transfer::PendingTransfers;
 use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGeneration;
 use crate::world::load_from_file::load_player_data;
@@ -300,6 +301,7 @@ pub(super) fn chat_message(
     (seed, generation, locator): (WorldSeed, &WorldGeneration, &Locator),
     access: Access,
     content_files: Option<&mut ContentFiles>,
+    transfers: &mut PendingTransfers,
 ) {
     let Clients { server, lobby } = clients;
     let Some(current_author) = lobby.players.get(&client_id) else {
@@ -358,6 +360,19 @@ pub(super) fn chat_message(
                 }
                 None => "This server reads no content files".to_string(),
             },
+            Ok(Command::Transfer { name, address }) => {
+                match lobby
+                    .players
+                    .iter()
+                    .find(|(_, p)| same_name(&p.name, &name))
+                {
+                    Some((&id, player)) => {
+                        transfers.push(id, address.clone());
+                        format!("Sending {} to {address}", player.name)
+                    }
+                    None => format!("{name} is not online"),
+                }
+            }
             Ok(Command::Admin(admin)) if access.permissions.refuses(&admin) => {
                 HOSTED_REFUSAL.to_string()
             }

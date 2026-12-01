@@ -35,6 +35,7 @@ const LIST_USAGE: &str = "Usage: /list";
 const RELOAD_USAGE: &str = "Usage: /reload";
 const TP_USAGE: &str = "Usage: /tp <x> <y> <z>";
 const ORDERS_USAGE: &str = "Usage: /orders <list|take|drop> <number>";
+const TRANSFER_USAGE: &str = "Usage: /transfer <player> <host:port>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
@@ -74,6 +75,9 @@ pub enum Command {
     /// `/orders [list]`, `/orders take <n>`, `/orders drop <n>`: the orders of the villages
     /// (`world::orders`), a command of every player.
     Orders(OrdersAction),
+    /// `/transfer <player> <host:port>`: the player is sent to the server at `address`
+    /// (`network::transfer`), written as `normalize_address` writes it.
+    Transfer { name: String, address: String },
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -246,6 +250,14 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             }))
         }
         ["orders", ..] => Err(ORDERS_USAGE.to_string()),
+        ["transfer", ..] => player_and_reason(after_words(line, 1))
+            .and_then(|(name, rest)| {
+                let rest = rest?;
+                (!rest.contains(char::is_whitespace)).then_some(())?;
+                let address = rustcraft_protocol::normalize_address(&rest)?;
+                Some(Command::Transfer { name, address })
+            })
+            .ok_or_else(|| TRANSFER_USAGE.to_string()),
         ["reload"] => Ok(Command::Reload),
         ["reload", ..] => Err(RELOAD_USAGE.to_string()),
         ["op", ..] => only_player(after_words(line, 1))
@@ -362,7 +374,11 @@ pub fn run_command(
             format!("Teleported to {:.1} {:.1} {:.1}", to.x, to.y, to.z)
         }
         // run by the handler
-        Command::List | Command::Admin(_) | Command::Reload | Command::Orders(_) => String::new(),
+        Command::List
+        | Command::Admin(_)
+        | Command::Reload
+        | Command::Orders(_)
+        | Command::Transfer { .. } => String::new(),
     }
 }
 
@@ -464,7 +480,8 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 16);
+        assert_eq!(shared::commands::COMMANDS.len(), 17);
+        assert_eq!(TRANSFER_USAGE, usage("transfer"));
         assert_eq!(ORDERS_USAGE, usage("orders"));
         assert_eq!(OP_USAGE, usage("op"));
         assert_eq!(DEOP_USAGE, usage("deop"));
@@ -756,6 +773,36 @@ mod tests {
         assert_eq!(parse_command("op"), Err(OP_USAGE.to_string()));
         assert_eq!(parse_command("deop a b"), Err(DEOP_USAGE.to_string()));
         assert_eq!(parse_command("pardon"), Err(PARDON_USAGE.to_string()));
+    }
+
+    #[test]
+    fn transfer_takes_a_player_and_an_address() {
+        assert_eq!(
+            parse_command("transfer steve Play.Example:25001"),
+            Ok(Command::Transfer {
+                name: "steve".into(),
+                address: "play.example:25001".into()
+            })
+        );
+        assert_eq!(
+            parse_command(r#"transfer "Bad Guy" 127.0.0.1"#),
+            Ok(Command::Transfer {
+                name: "Bad Guy".into(),
+                address: format!("127.0.0.1:{}", rustcraft_protocol::DEFAULT_PORT)
+            })
+        );
+        for line in [
+            "transfer",
+            "transfer steve",
+            "transfer steve a b",
+            "transfer steve bad/host",
+        ] {
+            assert_eq!(
+                parse_command(line),
+                Err(TRANSFER_USAGE.to_string()),
+                "{line}"
+            );
+        }
     }
 
     #[test]

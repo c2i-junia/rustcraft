@@ -26,7 +26,7 @@ pub mod status;
 /// great structures, their three guardians (`MobKind` variants before `Pack`), their
 /// `PlaceKind`s, and the regions of a world kept from them
 /// (`WorldGenSettings::great_structures`).
-pub const PROTOCOL_ID: u64 = 79;
+pub const PROTOCOL_ID: u64 = 80;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

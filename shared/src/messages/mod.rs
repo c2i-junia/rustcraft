@@ -174,6 +174,14 @@ pub enum ServerToClientMessage {
     MobStates(MobStates),
     /// Where the mobs that only moved are (unreliable, `STC_MOB_MOTION_CHANNEL`).
     MobMotions(MobMotions),
+    /// The player of this client goes to the server at `address` (`host:port`): the client
+    /// leaves this one and joins that one with its usual proof, bound to `address`. A client
+    /// follows it only in a session of the official network, and only to the host the hub
+    /// announced; elsewhere it ignores it. Sent on the authentication channel, read before the
+    /// game too.
+    Transfer {
+        address: String,
+    },
 }
 
 impl ServerToClientMessage {
@@ -458,6 +466,12 @@ mod tests {
             (
                 ServerToClientMessage::MobMotions(MobMotions::new(0, &[])),
                 33,
+            ),
+            (
+                ServerToClientMessage::Transfer {
+                    address: String::new(),
+                },
+                34,
             ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");

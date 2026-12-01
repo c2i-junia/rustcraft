@@ -108,6 +108,7 @@ impl ChannelResolvableExt for ServerToClientMessage {
             // read before the authentication too, when a player is refused
             ServerToClientMessage::AuthRegisterResponse(_)
             | ServerToClientMessage::Dismissed(_)
+            | ServerToClientMessage::Transfer { .. }
             | ServerToClientMessage::AuthChallenge { .. } => STC_AUTH_CHANNEL,
             ServerToClientMessage::MobMotions(_) => STC_MOB_MOTION_CHANNEL,
             _ => STC_STANDARD_CHANNEL,

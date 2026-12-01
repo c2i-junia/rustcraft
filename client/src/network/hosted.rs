@@ -42,7 +42,8 @@ pub struct HostedJoin {
 pub struct HostedStart {
     result: InFlight<Result<(String, SocketAddr), ConnectError>>,
     /// The account the world is joined with: logged out if the hub no longer knows its session.
-    account: Uuid,
+    /// None for a server of the official network, which the hub is not asked to start.
+    account: Option<Uuid>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -80,8 +81,22 @@ pub fn start_and_wait(
         host: started.host,
         port: started.port,
     };
-    let typed = typed_address(&address);
-    let not_found = || ConnectError::HostedWorldFailed(format!("Cannot find {}.", address.host));
+    wait_until_online(&typed_address(&address), (probe, resolver), timeout, cancel)
+}
+
+/// Resolves `typed` (`host:port`), then asks its status port every `POLL_EVERY` until it
+/// answers, for `timeout` at most. Gives up once `cancel` is set. Blocks: call it from a thread.
+pub fn wait_until_online(
+    typed: &str,
+    (probe, resolver): (StatusProbe, AddressResolver),
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> Result<(String, SocketAddr), ConnectError> {
+    let typed = typed.to_string();
+    let not_found = || {
+        let host = parse_server_address(&typed).map_or_else(|_| typed.clone(), |a| a.host);
+        ConnectError::HostedWorldFailed(format!("Cannot find {host}."))
+    };
     let parsed = parse_server_address(&typed).map_err(|_| not_found())?;
     let resolved = (resolver.0)(&parsed).map_err(|_| not_found())?;
     let deadline = Instant::now() + timeout;
@@ -148,7 +163,7 @@ pub fn join_hosted_world(
                 )
             },
         ),
-        account: file.account,
+        account: Some(file.account),
         cancel,
     });
     commands.insert_resource(SessionOrigin::Server {
@@ -156,6 +171,7 @@ pub fn join_hosted_world(
         ip: String::new(),
         address: SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
         realm: Some(join.realm),
+        network: None,
     });
     target.address = None;
     target.state = TargetServerState::Initial;
@@ -194,10 +210,29 @@ pub fn wait_for_hosted_world(
         }
         Err(error) => {
             warn!("The hosted world did not start: {error:?}");
-            if error == ConnectError::HubSessionEnded {
-                end_revoked_session(&mut commands, start.account);
+            if let (ConnectError::HubSessionEnded, Some(account)) = (&error, start.account) {
+                end_revoked_session(&mut commands, account);
             }
             end_session(&mut commands, &mut game, &origin, Some(error));
+        }
+    }
+}
+
+impl HostedStart {
+    /// The start of a server that runs already, or soon will, at `typed` (`host:port`): no hub
+    /// is asked, its status port is waited for (`wait_until_online`) for `timeout`.
+    pub fn waiting(typed: &str, seams: (StatusProbe, AddressResolver), timeout: Duration) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (typed, stop) = (typed.to_string(), Arc::clone(&cancel));
+        Self {
+            result: InFlight::spawn(
+                Err(ConnectError::NoConnection(
+                    "no thread to wait for the server on".into(),
+                )),
+                move || wait_until_online(&typed, seams, timeout, &stop),
+            ),
+            account: None,
+            cancel,
         }
     }
 }
@@ -208,7 +243,7 @@ impl HostedStart {
     pub(crate) fn ready(result: Result<(String, SocketAddr), ConnectError>) -> Self {
         Self {
             result: InFlight::ready(result),
-            account: Uuid::from_u128(1),
+            account: Some(Uuid::from_u128(1)),
             cancel: Arc::default(),
         }
     }
@@ -410,6 +445,7 @@ mod tests {
                 ip: String::new(),
                 address: SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
                 realm: Some(Uuid::from_u128(10)),
+                network: None,
             })
             .insert_resource(HostedStart::ready(result))
             .add_systems(

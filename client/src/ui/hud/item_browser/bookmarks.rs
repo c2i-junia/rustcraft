@@ -350,6 +350,7 @@ mod tests {
             ip: "play.example.org:8000".into(),
             address: "127.0.0.1:8000".parse().unwrap(),
             realm: None,
+            network: None,
         };
         assert_eq!(BookmarkKey::of(&solo), world("Survie"));
         assert_eq!(
