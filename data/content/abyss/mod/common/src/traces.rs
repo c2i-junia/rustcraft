@@ -18,27 +18,32 @@
 //!   path tunnels through them. Over its floor of hewn stone, 4 rows of air; a post of polished
 //!   basalt 2 high on its edge toward the void every 9 arc blocks, a lantern on every third. The
 //!   rock beside its air, under the lip's top rows, is a face of the bed's stone, and no engine
-//!   liquid is left within `LIQUID_MARGIN` of it. A river's cells win over it, so that it runs
-//!   behind the curtains, and `θv` is drawn clear of the bays, spurs and rivers, so that the path
-//!   passes 3 or more under a river's bed and clear of the arch's wall end.
+//!   liquid is left within `LIQUID_MARGIN` of it. Where a curtain hangs across its reach, the
+//!   reach starts at the curtain's back face, and a river's cells win over it, so that it runs
+//!   behind the curtains; `θv` is drawn clear of the bays, spurs and rivers, so that the path
+//!   passes 3 or more under a river's bed and clear of the arch's wall end. It turns less than
+//!   once.
 //! - The arch runs from 12 into the wall at `θd ± [0.15, 0.3]` (`θd` le Doigt's angle, the
 //!   wall's most recessed row of the arch's at that angle) to le Doigt's axis at its deck, y 50:
 //!   13 wide, hewn stone with edges of polished basalt and parapets every 6 blocks; its underside
 //!   `50 - 4 - 26 (1 - sin(πt))^1.5`; broken for `t` in [0.42, 0.62], its broken faces jagged
 //!   (they only widen the gap). It fills the wall's rock and the shaft's air, never a needle's
 //!   rock, a river's or the Vire's. From each broken end hang 4 chains, 30 to 80 long, straight
-//!   down while in the air, and over the Veil.
+//!   down while in the air, and over the Veil. Its wall end is drawn clear of the other needles
+//!   and of the rivers; where no draw is, the one out of the rivers that cuts least into the
+//!   needles' clearance.
 
 use std::cell::OnceCell;
 use std::f32::consts::{PI, TAU};
 
 use crate::noise::plane;
-use crate::rivers::{distance, reach_out, DEPTH};
+use crate::rivers::{distance, reach_out, River, DEPTH, SPILL};
 use crate::site::draw;
 use crate::wall::{apart, bays, column_stone, spurs, uniform, WallAngle, LIP_ROWS};
 use crate::woods::bare_cell;
 use crate::{
-    outline, wall_radius, Cell, Column, Material, Shape, LIQUID_MARGIN, VEIL_BOTTOM, VEIL_TOP,
+    outline, wall_radius, Cell, Column, Material, Shape, LAKE_TOP, LIQUID_MARGIN, VEIL_BOTTOM,
+    VEIL_TOP,
 };
 
 /// A Borne: the least corner of its 2 by 2 columns, and its height over the least ground of
@@ -250,9 +255,12 @@ fn floor_of(top: i32, k: usize) -> i32 {
     top - k as i32 / VIRE_RUN
 }
 
-/// How many arc blocks a Vire from `top` has: 5 of each floor down to the first under the Veil.
+/// How many arc blocks a Vire from `top` has: 5 of each floor down to the first under the Veil,
+/// but less than a turn, by the dam's window on either side, so that its ends never meet (from
+/// a ground over 157, it stops over the Veil).
 fn block_count(top: i32) -> usize {
-    ((top - VEIL_BOTTOM + 2).max(0) * VIRE_RUN) as usize
+    let turn = (TAU * VIRE_RADIUS) as usize - 2 * DAM_WINDOW as usize - 1;
+    (((top - VEIL_BOTTOM + 2).max(0) * VIRE_RUN) as usize).min(turn)
 }
 
 /// The world angle of the middle of the Vire's arc block `k`.
@@ -268,7 +276,9 @@ fn at(angle: f32, r: f32) -> (f32, f32) {
 impl VirePlan {
     /// The Vire, its start drawn by rejection: clear of the bays, the spurs and the rivers; its
     /// headroom 3 or more under the bed of every river it passes under; and clear of the arch's
-    /// wall end. When no start is all three, the first clear of the angles.
+    /// wall end. When no start is all three, the first of those under the rivers that misses
+    /// fewest of the other two; none where no start passes under the rivers, which the water's
+    /// rules need.
     fn new(shape: &Shape, ground: &dyn Fn(i32, i32) -> i32, arch: Option<&ArchPlan>) -> Self {
         let site = &shape.site;
         let angles: Vec<f32> = bays(shape)
@@ -281,23 +291,29 @@ impl VirePlan {
             let (x, z) = at(start, outline(shape, start) + 4.0);
             ground(site.x + x.round() as i32, site.z + z.round() as i32) - 1
         };
-        let mut first = None;
+        // the fewest missed, and the start and top that miss them
+        let mut best: Option<(u32, f32, i32)> = None;
         for i in 0..VIRE_ATTEMPTS {
             let start = uniform(site, VIRE_DRAWS + i, (0.0, TAU));
-            if angles.iter().any(|&a| apart(start, a) < VIRE_CLEAR) {
+            let near = u32::from(angles.iter().any(|&a| apart(start, a) < VIRE_CLEAR));
+            if best.is_some_and(|b| b.0 <= near) {
                 continue;
             }
             let top = top_at(start);
-            first.get_or_insert((start, top));
-            if under_the_rivers(shape, start, top) && clear_of_the_arch(arch, start, top) {
+            if !under_the_rivers(shape, start, top) {
+                continue;
+            }
+            let missed = near + u32::from(!clear_of_the_arch(arch, start, top));
+            if missed == 0 {
                 return Self::build(shape, start, top);
             }
+            if best.is_none_or(|b| missed < b.0) {
+                best = Some((missed, start, top));
+            }
         }
-        let (start, top) = first.unwrap_or_else(|| {
-            let start = uniform(site, VIRE_DRAWS, (0.0, TAU));
-            (start, top_at(start))
-        });
-        Self::build(shape, start, top)
+        best.map_or_else(Self::default, |(_, start, top)| {
+            Self::build(shape, start, top)
+        })
     }
 
     /// The Vire from `start`, its first floor `top`: its arc blocks' reach, and its posts.
@@ -325,9 +341,11 @@ impl VirePlan {
         let blocks: Vec<VireBlock> = (0..n)
             .map(|k| {
                 let near = &walls[k.saturating_sub(SMOOTH)..(k + SMOOTH + 1).min(n)];
+                let floor = floor_of(top, k);
+                let inner = near.iter().map(|w| w.0).fold(f32::INFINITY, f32::min) - JUT;
                 VireBlock {
-                    floor: floor_of(top, k),
-                    inner: near.iter().map(|w| w.0).fold(f32::INFINITY, f32::min) - JUT,
+                    floor,
+                    inner: behind_the_curtains(shape, start, k, floor, inner),
                     outer: near
                         .iter()
                         .map(|w| (w.0 + INTO).max(w.1 + HOLD))
@@ -374,6 +392,38 @@ impl VirePlan {
     }
 }
 
+/// Where the reach of the Vire's arc block `k`, its floor `floor`, starts from the centre: at
+/// `inner`, or at the back face of a curtain hanging across it in front of that, so that the
+/// curtain stays whole and the path runs behind it. Its columns are looked for at a third of an
+/// arc block and half a block apart, a block nearer the curtain than its own reach for the
+/// rounding.
+fn behind_the_curtains(shape: &Shape, start: f32, k: usize, floor: i32, inner: f32) -> f32 {
+    shape.rivers.plans.iter().fold(inner, |inner, p| {
+        let River { level, curtain, .. } = p.river;
+        if floor > level || floor + HEADROOM <= LAKE_TOP || inner >= curtain {
+            return inner;
+        }
+        let near = p.half + SPILL + 1.0;
+        let hangs = (0..=SAMPLES).any(|j| {
+            let angle = start + (k as f32 + j as f32 / SAMPLES as f32) / VIRE_RADIUS;
+            let mut r = inner - 1.0;
+            while r < curtain {
+                let (dx, dz) = at(angle, r);
+                if distance(&p.line, dx, dz, r, near) <= near {
+                    return true;
+                }
+                r += 0.5;
+            }
+            false
+        });
+        if hangs {
+            curtain
+        } else {
+            inner
+        }
+    })
+}
+
 /// Whether the Vire from `start` and `top` passes 3 or more under the bed of every river whose
 /// plan (its water, banks, cascade, gorge and dam) meets its reach across.
 pub(crate) fn under_the_rivers(shape: &Shape, start: f32, top: i32) -> bool {
@@ -416,14 +466,15 @@ pub(crate) fn clear_of_the_arch(arch: Option<&ArchPlan>, start: f32, top: i32) -
 
 impl ArchPlan {
     /// The arch from the wall to le Doigt (the first needle), its wall end drawn by rejection:
-    /// clear of the other needles and of the rivers, else the first drawn.
+    /// clear of the other needles and of the rivers; else, of those out of the rivers, the one
+    /// the needles cut least into; none where every one meets a river.
     fn new(shape: &Shape) -> Option<Self> {
         let site = &shape.site;
         let doigt = shape.needles.plans.first()?;
         let (bx, bz) = doigt.axis(DECK);
         let to = (bx - site.x as f32, bz - site.z as f32);
         let doigt_angle = to.1.atan2(to.0);
-        let mut first = None;
+        let mut best: Option<(f32, Self)> = None;
         for i in 0..ARCH_ATTEMPTS {
             let n = ARCH_DRAWS + 4 * i;
             let side = if draw(site, n) & 1 == 0 { 1.0 } else { -1.0 };
@@ -432,12 +483,13 @@ impl ArchPlan {
                 .map(|y| wall_radius(shape, y, angle))
                 .fold(f32::NEG_INFINITY, f32::max);
             let plan = Self::build(shape, at(angle, rock + INTO_ROCK), to, n);
-            if plan.clear(shape) {
-                return Some(plan);
+            match plan.clash(shape) {
+                Some(cut) if cut <= 0.0 => return Some(plan),
+                Some(cut) if best.as_ref().is_none_or(|b| cut < b.0) => best = Some((cut, plan)),
+                _ => {}
             }
-            first.get_or_insert(plan);
         }
-        first
+        best.map(|b| b.1)
     }
 
     /// The arch from `from` to `to` (from the centre), its chains drawn from `n`.
@@ -518,21 +570,29 @@ impl ArchPlan {
 
     /// Whether the arch keeps 2 blocks clear of the other needles from its underside's lowest to
     /// its parapets, and out of the plans of the rivers.
+    #[cfg(test)]
     fn clear(&self, shape: &Shape) -> bool {
+        self.clash(shape).is_some_and(|cut| cut <= 0.0)
+    }
+
+    /// How far into the 2 blocks around the other needles the arch cuts, from its underside's
+    /// lowest to its parapets (0 where it keeps clear of them); `None` where it meets the plan
+    /// of a river, which no arch may.
+    fn clash(&self, shape: &Shape) -> Option<f32> {
         let site = &shape.site;
         let to = (
             self.arch.to[0] - site.x as f32,
             self.arch.to[1] - site.z as f32,
         );
-        let needles = shape.needles.plans.iter().skip(1).all(|q| {
+        let cut = shape.needles.plans.iter().skip(1).fold(0f32, |cut, q| {
             (ARCH_LOW..=DECK + PARAPET_HIGH)
                 .step_by(4)
                 .filter(|&y| y <= q.top())
-                .all(|y| {
+                .fold(cut, |cut, y| {
                     let (qx, qz) = q.axis(y);
                     let centre = (qx - site.x as f32, qz - site.z as f32);
-                    crate::galleries::segment_distance(centre, self.from, to)
-                        >= q.most(y) + DECK_HALF + 2.0
+                    let apart = crate::galleries::segment_distance(centre, self.from, to);
+                    cut.max(q.most(y) + DECK_HALF + 2.0 - apart)
                 })
         });
         let rivers = shape.rivers.plans.iter().all(|p| {
@@ -545,7 +605,7 @@ impl ArchPlan {
                 })
             })
         });
-        needles && rivers
+        rivers.then_some(cut)
     }
 
     /// Where the column `(dx, dz)` from the centre is along the arch and across it, when it is
@@ -1265,6 +1325,57 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_vire_runs_behind_the_curtains() {
+        // on sites whose Vire passes under a curtain: along the ray of each arc block, nothing
+        // of the path (floor, post, lantern) in front of a cell of cascade of its rows, and a
+        // floor under 4 of air behind the curtain
+        let mut crossings = 0;
+        for s in [0, 6, 16, 26, 33] {
+            let shape = hashed_shape(s);
+            let v = vire(&shape);
+            let plan = &shape.traces.vire;
+            for (k, b) in plan.blocks.iter().enumerate() {
+                for j in 0..3 {
+                    let angle = v.start + (k as f32 + (j as f32 + 0.5) / 3.0) / 200.0;
+                    let mut ray = Vec::new();
+                    let mut t = b.inner - 4.0;
+                    while t < b.outer + 1.0 {
+                        let (x, z) = on_ray(angle, t);
+                        t += 0.5;
+                        let c = column(&shape, x, z, TEST_GROUND);
+                        let cells: Vec<Cell> =
+                            (b.floor..=b.floor + HEADROOM).map(|y| c.cell(y)).collect();
+                        ray.push(((x, z), on_the_vire(&c), cells));
+                    }
+                    let Some(last) = ray
+                        .iter()
+                        .rposition(|(_, _, cells)| cells.contains(&Put(Cascade)))
+                    else {
+                        continue;
+                    };
+                    crossings += 1;
+                    let what = format!("site {s}, arc block {k}.{j}");
+                    for (at, claim, cells) in &ray[..last] {
+                        let shelf = claim.is_some()
+                            && cells
+                                .iter()
+                                .any(|c| matches!(c, Put(HewnStone | PolishedBasalt | Lantern)));
+                        assert!(
+                            !shelf,
+                            "{what}: the path at {at:?} juts in front of the curtain: {cells:?}"
+                        );
+                    }
+                    let behind = ray[last + 1..].iter().any(|(_, claim, cells)| {
+                        claim.is_some() && cells == &[Put(HewnStone), Air, Air, Air, Air]
+                    });
+                    assert!(behind, "{what}: no path behind the curtain");
+                }
+            }
+        }
+        assert!(crossings > 0, "the Vire passes under no curtain");
+    }
+
+    #[test]
     fn the_traces_keep_clear_of_each_other_on_every_site() {
         // on many sites: the Vire starts clear of the bays, spurs and rivers, passes under the
         // rivers and clear of the arch, which keeps clear of the needles and rivers, and finds a
@@ -1295,6 +1406,59 @@ pub(crate) mod tests {
                 "site {s}: a post with no column"
             );
         }
+    }
+
+    #[test]
+    fn the_water_rules_hold_on_two_hundred_sites() {
+        // on 200 sites: a Vire, passing under the rivers, and an arch out of their plans, with
+        // no cascade in its deck; the rest, where no draw is clear, ranked rather than dropped
+        let check = |s: u64| {
+            let shape = hashed_shape(s);
+            let v = vire(&shape);
+            assert!(!shape.traces.vire.blocks.is_empty(), "site {s}: no Vire");
+            assert!(under_the_rivers(&shape, v.start, v.top), "site {s}: {v:?}");
+            let plan = shape.traces.arch.as_ref().expect("an arch");
+            assert!(
+                plan.clash(&shape).is_some(),
+                "site {s}: the arch meets a river"
+            );
+            let (lo, hi) = (plan.min, plan.max);
+            for dx in lo.0.floor() as i32..=hi.0.ceil() as i32 {
+                for dz in lo.1.floor() as i32..=hi.1.ceil() as i32 {
+                    if plan.hit(dx as f32, dz as f32).is_none() {
+                        continue;
+                    }
+                    let (x, z) = (dx as f32, dz as f32);
+                    let near = shape.rivers.plans.iter().any(|p| {
+                        let reach = reach_out(p.half);
+                        distance(&p.line, x, z, x.hypot(z), reach) <= reach
+                    });
+                    if !near {
+                        continue;
+                    }
+                    let c = column(&shape, dx, dz, TEST_GROUND);
+                    for y in ARCH_LOW..=DECK + PARAPET_HIGH {
+                        assert_ne!(c.cell(y), Put(Cascade), "site {s}: ({dx}, {y}, {dz})");
+                    }
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            for t in 0..8 {
+                scope.spawn(move || (t..200).step_by(8).for_each(check));
+            }
+        });
+    }
+
+    #[test]
+    fn the_vire_turns_less_than_once() {
+        // from however high a ground, its ends a dam's window apart either side
+        for top in [64, 158, 400, 10_000] {
+            let n = block_count(top);
+            let turn = (TAU * VIRE_RADIUS) as usize;
+            assert!(n + 2 * (DAM_WINDOW as usize) < turn, "{top}: {n}");
+        }
+        assert!(block_count(64) > 0 && floor_of(64, block_count(64) - 1) < VEIL_BOTTOM);
     }
 
     #[test]

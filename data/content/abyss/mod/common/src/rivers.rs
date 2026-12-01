@@ -50,7 +50,7 @@ const LIP_ROWS: i32 = 4;
 /// How far beyond the water the banks of put limestone reach, and the cascade at the lip: a
 /// block beside the water is never more than 1 farther from the centre line.
 pub(crate) const BANK: f32 = 2.0;
-const SPILL: f32 = 1.5;
+pub(crate) const SPILL: f32 = 1.5;
 /// The engine's top rows of the ground, which the gorge's sides keep (as the lip does).
 const TOP_ROWS: i32 = 3;
 /// How far inside the centre line's start the wall's least is looked for across the curtain's

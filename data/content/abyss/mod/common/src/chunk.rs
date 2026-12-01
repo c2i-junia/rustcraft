@@ -391,8 +391,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "a timing, for a quiet machine: $NATIVE -- --ignored filling_a_thousand"]
-    fn filling_a_thousand_chunks_takes_under_two_seconds() {
+    #[ignore = "a timing, for a quiet machine: $NATIVE -- --ignored filling_a_thousand_region"]
+    fn filling_a_thousand_region_chunks_takes_under_two_seconds() {
         // 1000 chunks spread evenly over the region of `test_shape`, 10 by 10 by 10 from corner
         // to corner: the engine's far out and under the floor, the shaft's air, the wall, the
         // woods, the needles, the rivers and the traces, as they come
