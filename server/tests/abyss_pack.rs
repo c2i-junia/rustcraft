@@ -403,6 +403,56 @@ fn hanging_leaves_hold_no_jungle_sapling() {
     );
 }
 
+/// The content of the game and of every pack, read from the files as a game reads them. No
+/// wasm is built or run: these tests check the pack's content files alone.
+fn pack_content() -> shared::content::Content {
+    shared::content::Content::load_packs(&source_content().join("rustcraft"), None)
+        .expect("the content files load")
+        .0
+}
+
+/// The bracket fungus takes a fall, the cliff beard is climbed like a ladder, and neither is
+/// the other.
+#[test]
+fn the_bracket_cushions_and_the_beard_is_climbed() {
+    use shared::content::BlockFlags;
+    let content = pack_content();
+    let flags = |name: &str| {
+        content
+            .block(
+                content
+                    .block_named(name)
+                    .unwrap_or_else(|| panic!("the block {name}")),
+            )
+            .flags
+    };
+    assert!(flags("abyss_bracket").contains(BlockFlags::CUSHION));
+    assert!(!flags("abyss_bracket").contains(BlockFlags::CLIMB));
+    assert!(flags("abyss_cliff_beard").contains(BlockFlags::CLIMB));
+    assert!(!flags("abyss_cliff_beard").contains(BlockFlags::CUSHION));
+}
+
+/// One leaning log is four leaning planks, on a grid of one cell.
+#[test]
+fn a_leaning_log_makes_four_planks() {
+    use shared::world::Ingredient;
+    let content = pack_content();
+    let log = content
+        .item_named("abyss_leaning_log")
+        .expect("the log's item");
+    let planks = content
+        .item_named("abyss_leaning_planks")
+        .expect("the planks' item");
+    let recipe = content
+        .crafting
+        .recipes
+        .iter()
+        .find(|recipe| recipe.output == planks)
+        .expect("a recipe for the planks");
+    assert_eq!(recipe.nb, 4);
+    assert_eq!(recipe.cells, vec![Some(Ingredient::Item(log))]);
+}
+
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
 /// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
 /// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).

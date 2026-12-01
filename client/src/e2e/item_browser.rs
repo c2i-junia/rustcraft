@@ -217,7 +217,7 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
     // A chip keeps one category
     h.click(&L::role(Role::Button, "Wood"));
     h.frames(1);
-    assert_eq!(h.item_count(), of_every_item(10));
+    assert_eq!(h.item_count(), of_every_item(12));
     let wood = h.get(&L::role(Role::Button, "Wood"));
     assert!(h.world().get::<Checked>(wood).is_some());
     h.click(&L::role(Role::Button, "All"));
@@ -437,7 +437,7 @@ fn the_keyboard_reaches_the_item_browser_and_typing_in_it_moves_nothing() {
     h.wait_for(&button("Recipes 1"), SCREEN);
     assert_eq!(focused(&h), Some(h.get(&button("<- Items"))));
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text(&of_every_item(5)), SCREEN);
+    h.wait_for(&L::text(&of_every_item(6)), SCREEN);
     assert_eq!(focused(&h), Some(oak_planks));
 
     // Tab walks the inventory and the browser, and stays among them

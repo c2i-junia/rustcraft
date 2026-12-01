@@ -654,7 +654,13 @@ mod tests {
                 "willow_log"
             ]
         );
-        assert_eq!(completion.suggestions[0].matched, 7..10);
+        // a pack's item may come first (the Abyss's `abyss_leaning_log`): the first of the base's
+        let first = completion
+            .suggestions
+            .iter()
+            .find(|suggestion| suggestion.text == "acacia_log")
+            .unwrap();
+        assert_eq!(first.matched, 7..10);
         let completion = complete("/give s", &ModNames::default()).unwrap();
         assert_eq!(
             of_base(&completion)[..6],

@@ -113,8 +113,13 @@ mod tests {
         // the last of the eggs, one the game's files add
         let snatchling = ItemId::from_name("snatchling_spawn_egg").unwrap();
         assert_eq!(items.last(), Some(&snatchling));
+        // the engine's woods: the packs add their own (`abyss_leaning_log`)
+        let engine_wood: Vec<ItemId> = found("", Some(Wood))
+            .into_iter()
+            .filter(|item| ItemId::ENGINE.contains(item))
+            .collect();
         assert_eq!(
-            found("", Some(Wood)),
+            engine_wood,
             [
                 ItemId::OakLog,
                 ItemId::OakPlanks,
@@ -159,8 +164,13 @@ mod tests {
                 ItemId::OakSapling
             ]
         );
+        // the engine's planks: the packs add their own (`abyss_leaning_planks`)
+        let engine_planks: Vec<ItemId> = found("PLANKS", None)
+            .into_iter()
+            .filter(|item| ItemId::ENGINE.contains(item))
+            .collect();
         assert_eq!(
-            found("PLANKS", None),
+            engine_planks,
             [
                 ItemId::OakPlanks,
                 ItemId::SprucePlanks,
