@@ -57,7 +57,9 @@ fn the_action_bar_over_the_hotbar() {
     inventory.inner.insert(0, stack(ItemId::Dirt, 64));
     let mut golden = UiGolden::new();
     golden.world_mut().insert_resource(inventory);
-    golden.world_mut().insert_resource(ClientWorldMap::default());
+    golden
+        .world_mut()
+        .insert_resource(ClientWorldMap::default());
     golden
         .world_mut()
         .insert_resource(ModActionBar(Some("Checkpoint 3 of 8  -  1:07.4".into())));

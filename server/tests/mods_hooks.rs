@@ -574,7 +574,11 @@ fn the_side_panel_is_sent_cut_and_only_when_it_changed_and_the_action_bar_each_t
         assert_eq!(client.ask("/probe sidebar - 0"), "ok");
     }
     assert_eq!(client.ask("/probe actionbar"), "ok");
-    assert_eq!(action_bar(&mut client), "", "an empty line takes the bar away");
+    assert_eq!(
+        action_bar(&mut client),
+        "",
+        "an empty line takes the bar away"
+    );
     let sent = sidebars(&mut client);
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[0].1, ["line 1", "line 2", &"y".repeat(40)]);
