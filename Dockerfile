@@ -36,8 +36,9 @@ ARG CARGO_BUILD_JOBS
 # Like `just generate-release-folder-server`, but with the features of the server alone: the
 # workspace unification of .cargo/config.toml would turn on the `dev` feature of the client, and
 # link Bevy as a shared library the image does not have. The mods of the packs are built too
-# (`scripts/build-mods.sh`), and the content goes to /content with them but without their
-# sources. The cache mounts keep the dependencies between builds.
+# (`scripts/build-mods.sh`, which builds those of the network packs of `data/network/` as well),
+# and the content goes to /content and the network packs to /network with them but without
+# their sources. The cache mounts keep the dependencies between builds.
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/root/.cargo/git \
     --mount=type=cache,target=/app/target \
@@ -46,7 +47,13 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     && cp target/release/server /rustcraft-server \
     && sh scripts/build-mods.sh \
     && cp -r data/content /content \
-    && rm -rf /content/*/mod
+    && rm -rf /content/*/mod \
+    && cp -r data/network /network \
+    && rm -rf /network/*/mod \
+    && for pack in /network/*/; do \
+        [ -f "$pack/gameplay.wasm" ] || [ -f "$pack/worldgen.wasm" ] \
+        || { echo "the network pack $pack has no mod built" >&2; exit 1; }; \
+    done
 
 
 FROM debian:bookworm-slim
@@ -64,6 +71,10 @@ COPY --from=builder /rustcraft-server /usr/local/bin/rustcraft-server
 # The content files, which define the blocks and items: the server cannot start without them.
 # The packs carry their built mods
 COPY --from=builder /content /usr/local/share/rustcraft/content
+# The packs of the official network (lobby, games), their mods built: `--network-pack <name>`
+# runs `network/<name>/` beside `content/` (`server/src/init.rs`, `network_folder`), as the realm
+# agent asks for a lobby or a game (`hub/realm-agent/src/spec.rs`)
+COPY --from=builder /network /usr/local/share/rustcraft/network
 
 USER rustcraft
 ENV HOME=/data

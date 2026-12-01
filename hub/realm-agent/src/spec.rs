@@ -368,8 +368,8 @@ mod tests {
 
         let spec = server_spec(&config, &network(RealmKind::Game, Some("floor"))).unwrap();
         let host = spec.host_config.unwrap();
-        assert_eq!(host.memory, Some(1024 << 20));
-        assert_eq!(host.memory_swap, Some(1024 << 20));
+        assert_eq!(host.memory, Some(512 << 20));
+        assert_eq!(host.memory_swap, Some(512 << 20));
         assert_eq!(host.binds, None);
         let tmpfs = host.tmpfs.unwrap();
         assert!(tmpfs["/data"].contains("size=64m"));

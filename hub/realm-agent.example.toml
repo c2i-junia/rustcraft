@@ -34,12 +34,22 @@ archive_days = 30
 # The realms of the official network (hub/README.md, "Official network"): a lobby, and the games
 # players join from it. They save nothing, so they have no volume. What a profile leaves out is
 # the value of a hosted world above.
+#
+# Measured on 2026-12-01 (the server's optimized dev build, `--ephemeral --world-type void` with
+# each pack, bots joining at render distance 8 and standing at the spawn): about 165 MB resident
+# idle, 175 MB with 16 players in a game, 195 MB at most with 40 in the lobby, and a fifth of a
+# core. The limits leave room for players who move about and fight: 512 MB and a core each, so
+# that the 4 realms of HUB_NETWORK_MAX_RUNNING take 2 GB at most beside the hosted worlds.
 [profiles.lobby]
-memory = "1024m"
+memory = "512m"
+cpus = 1.0
 max_render_distance = 8
+# HUB_NETWORK_LOBBY_PLAYERS in compose.yaml
 max_players = 40
 
 [profiles.game]
-memory = "1024m"
+memory = "512m"
+cpus = 1.0
 max_render_distance = 8
+# The largest max_players of the games of network.example.toml
 max_players = 16

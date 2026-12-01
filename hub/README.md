@@ -211,6 +211,119 @@ apart (`running` of `max_running`, `network_running` of `network_max_running`).
 Every server, of the network or not, takes 5 chat messages in 10 seconds from a player at most
 (commands are not counted, nor a solo world's player).
 
+### Deploying the official network
+
+The network needs nothing the hub of "Deploy" lacks but the realm agent's profiles: no new
+secret (the key of the authenticated transport is derived from each start's realm token), no new
+port (its realms take the slots, UDP 25000 to 25039, which step 9 opens), no new DNS record (its
+servers are at `play.rustcraft.dev`, as the hosted worlds). The server's image carries the
+network packs (`lobby`, `floor`, `course`, `arena`), their mods built from `data/network/` by
+`scripts/build-mods.sh`, in `/usr/local/share/rustcraft/network/`, where `--network-pack` finds
+them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (4: a lobby and 3 games) and
+`HUB_NETWORK_LOBBY_PLAYERS` (40), and gives the hub the catalogue of the games as
+`HUB_NETWORK_CONFIG`: `network.example.toml` as it is versioned, or another file of `hub/` that
+`HUB_NETWORK_FILE` names in `hub/.env`.
+
+The limits of the network's realms are those of `[profiles.lobby]` and `[profiles.game]` of
+`realm-agent.toml`, 512 MB and a core each (measured: 165 MB idle, 175 MB with 16 players in a
+game, 195 MB with 40 in the lobby, a fifth of a core; the comment of `realm-agent.example.toml`
+says how). With the hosted worlds' 3 × 1.5 GB, the worlds take 6.5 GB at most, and far less in
+practice; lower `HUB_NETWORK_MAX_RUNNING` or `HUB_MAX_RUNNING` if the machine runs other services
+that need more.
+
+On a machine that runs the hub already (steps 1 to 13 done, `/srv/rustcraft-hub` following
+`main`), as root, in this order: an agent older than the network refuses a configuration with
+profiles (it knows no `[profiles]`), so they are added after the update.
+
+1. The update, from the game (Update the Hub) or by hand, which builds the three images of the
+   new commit, the server's with its network packs, and restarts the hub (applying the
+   migrations of the network) and the agent:
+
+   ```sh
+   echo '{"id":"0000000000000000"}' > /var/lib/rustcraft-update/request/update
+   journalctl -fu rustcraft-update          # until it ends; the first build with 2 jobs is long
+   grep -o '"state":"[a-z_]*"' /var/lib/rustcraft-update/status.json   # "done"
+   docker run --rm --entrypoint ls rustcraft-server:hub /usr/local/share/rustcraft/network/lobby
+   ```
+
+   The `ls` lists `gameplay.wasm` and `worldgen.wasm`, without `mod`.
+
+2. The profiles, which a `realm-agent.toml` copied from an older example lacks (without them a
+   lobby would take the hosted worlds' limits, 10 players and 1.5 GB, while the hub sends it
+   40), then the agent restarted to read them (the worlds that run are not touched):
+
+   ```sh
+   cd /srv/rustcraft-hub/hub
+   grep -q '^\[profiles\.' realm-agent.toml || printf '%s\n' '' \
+       '# The realms of the official network (README.md, "Official network")' \
+       '[profiles.lobby]' 'memory = "512m"' 'cpus = 1.0' 'max_render_distance = 8' \
+       'max_players = 40' '' \
+       '[profiles.game]' 'memory = "512m"' 'cpus = 1.0' 'max_render_distance = 8' \
+       'max_players = 16' >> realm-agent.toml
+   grep -A5 '^\[profiles\.' realm-agent.toml
+   docker compose up -d --force-recreate realm-agent
+   docker compose logs --tail 5 realm-agent           # "the realm agent is up"
+   ```
+
+3. The games (optional): to change them, or their coins, without a commit,
+
+   ```sh
+   cd /srv/rustcraft-hub/hub
+   cp network.example.toml network.toml          # git-ignored; edit it
+   echo 'HUB_NETWORK_FILE=network.toml' >> .env  # read by Compose, git-ignored
+   docker compose up -d hub
+   ```
+
+   Otherwise the hub reads `network.example.toml`, the catalogue of the plan. Either way:
+
+   ```sh
+   docker compose config | grep -E 'HUB_NETWORK|network.*toml'
+   docker compose logs hub | grep -iE 'connect tokens|realm-host'
+   ```
+
+   The hub must log "the connect tokens of the official network name these addresses" with the
+   machine's addresses; "cannot resolve --realm-host" means the network runs without its
+   authenticated transport (`docker compose restart hub` once DNS answers).
+
+4. The check: `GET /v1/network` with the session of an account (logged in and out here; the
+   password is read from the terminal and goes to the hub only). The first call starts a lobby
+   and answers `{"lobby":"starting",…}`; a few seconds later, `{"lobby":{"host":
+   "play.rustcraft.dev","port":…,"connect_token":…},"games":[…]}`:
+
+   ```sh
+   hub=https://hub.rustcraft.dev
+   read -r -p 'username: ' u; read -rs -p 'password: ' p; echo
+   s=$(printf '{"username":"%s","password":"%s","device_name":"curl"}' "$u" "$p" \
+       | curl -fsS "$hub/v1/sessions" -H 'content-type: application/json' --data-binary @- \
+       | sed -n 's/.*"session":"\([^"]*\)".*/\1/p'); unset p
+   curl -sS "$hub/v1/network" -H "Authorization: Bearer $s"; echo
+   sleep 20; curl -sS "$hub/v1/network" -H "Authorization: Bearer $s"; echo
+   curl -fsS -X DELETE "$hub/v1/sessions/current" -H "Authorization: Bearer $s"; unset s
+   ```
+
+   (A password with `"` or `\` needs escaping in that JSON.) The lobby is a container
+   `rustcraft-realm-<uuid>` of 512 MB, whose status port answers as a hosted world's does:
+
+   ```sh
+   cd /srv/rustcraft-hub/hub
+   docker ps --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
+   docker stats --no-stream $(docker ps -q --filter name=rustcraft-realm-)
+   nsenter -n -t "$(docker inspect -f '{{.State.Pid}}' "$(docker compose ps -q hub)")" \
+       deploy/probe-status.sh 172.30.80.1 <the lobby's port + 1>
+   ```
+
+5. In the game: **Official server** on the main menu, with an account of this hub logged in (the
+   game's default hub, `https://hub.rustcraft.dev`: no setting), lands in the lobby; its portals
+   or `/play floor|course|arena` queue for a game. The web admin, `https://hub.rustcraft.dev/admin/`,
+   lists the running lobby and games on its **Network** page (kind, game, state, phase, players;
+   Stop stops one), with the reports and the mutes; the Worlds page keeps the hosted worlds only,
+   and the overview counts the network's slots apart (`network_running` of 4).
+
+An instance stops after 10 minutes without players, as a hosted world does (a game that ends
+empty, 30 s after its last player left), and the next player starts one again. Rolling back is that of the hub ("Update and roll back by hand"); before
+restarting an agent older than the network, remove the `[profiles.*]` tables from
+`realm-agent.toml`, which it would refuse. `network.toml` and `.env` can stay.
+
 ## Realm agent
 
 Hosted worlds run in Docker containers, which only the realm agent (`realm-agent/`, binary
@@ -442,7 +555,9 @@ only, while no world runs: `docker network rm rustcraft-realms`, then the comman
 image of step 3, the network of step 4 and one CPU per world. Three worlds run at once
 (`HUB_MAX_RUNNING`, in `compose.yaml`), each with 1.5 GiB of memory (no swap, so 4.5 GiB at most)
 and 1 CPU (3 of the 4), which leaves 3 GiB and a core for Postgres, the hub, Caddy and the
-machine. `public_host`, `base_port` and `slots` are already those of the hub's
+machine; the official network's realms, 4 at most of 512 MB and a core (its profiles, already
+in the example), come besides ("Official network"). `public_host`, `base_port` and `slots` are
+already those of the hub's
 `HUB_REALM_HOST` (`play.rustcraft.dev`), `--realm-base-port` and `--realm-slots`.
 
 ```sh

@@ -4,3 +4,8 @@ ip-secret
 secrets/
 # The realm agent of this machine (from realm-agent.example.toml)
 realm-agent.toml
+# The games of the official network of this machine (from network.example.toml), when
+# hub/.env sets HUB_NETWORK_FILE=network.toml
+network.toml
+# The Compose variables of this machine (HUB_PORT, HUB_NETWORK_FILE)
+.env

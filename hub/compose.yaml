@@ -1,5 +1,6 @@
 # The hub, its database and its realm agent. Secrets are files in secrets/ (see README.md and
-# secrets.example/); the agent reads realm-agent.toml (from realm-agent.example.toml). The
+# secrets.example/); the agent reads realm-agent.toml (from realm-agent.example.toml), the hub
+# the games of the official network from network.example.toml (or HUB_NETWORK_FILE). The
 # worlds' network, `rustcraft-realms`, is made by hand before the first start (README.md, "Deploy").
 #   docker compose up -d --build
 name: rustcraft-hub
@@ -57,11 +58,22 @@ services:
       HUB_REALM_HOST: play.rustcraft.dev
       HUB_REALM_PROBE_HOST: 172.30.80.1
       HUB_MAX_RUNNING: "3"
+      # The official network (README.md, "Official network"): its realms (lobbies and games)
+      # take slots on a budget of their own, besides HUB_MAX_RUNNING; a lobby takes the players
+      # of the agent's [profiles.lobby] max_players. Its games are the catalogue of the
+      # `network_games` config below. The key of its authenticated transport needs no secret:
+      # the hub derives it from each start's realm token.
+      HUB_NETWORK_MAX_RUNNING: "4"
+      HUB_NETWORK_LOBBY_PLAYERS: "40"
+      HUB_NETWORK_CONFIG: /etc/rustcraft/network.toml
       # The web admin, at https://hub.rustcraft.dev/admin/, built into the image
       HUB_ADMIN_DIR: /usr/share/rustcraft-hub/admin
       # The folder shared with the machine's updater (README.md, "Updates from the game"): the
       # hub reads its status and writes requests to request/, the only place it writes to
       HUB_UPDATE_DIR: /run/rustcraft-update
+    configs:
+      - source: network_games
+        target: /etc/rustcraft/network.toml
     secrets:
       - database_url
       - signing_key
@@ -121,6 +133,11 @@ volumes:
 configs:
   realm_agent:
     file: ./realm-agent.toml
+  # The games of the official network: network.example.toml, as it is versioned, unless
+  # HUB_NETWORK_FILE (in hub/.env) names a file of this folder made from it, such as the
+  # git-ignored network.toml.
+  network_games:
+    file: ./${HUB_NETWORK_FILE:-network.example.toml}
 
 secrets:
   db_password:

@@ -2367,7 +2367,10 @@ Three flows cross the hub:
   does when none runs or all are full; and the games being played. Their config is `public`:
   no whitelist, the hub's admins as operators. The agent runs them with the profile of their kind
   (`[profiles.lobby]`, `[profiles.game]`), `--network-pack <pack> --ephemeral --world-type void`
-  and a tmpfs for a game folder.
+  and a tmpfs for a game folder. The server's image (`Dockerfile`) carries the network packs,
+  their mods built and without their sources, in `/usr/local/share/rustcraft/network/`, beside
+  the `content/` of its `--assets-folder-path`, where `--network-pack` looks for them; the
+  deployment is `hub/README.md`, "Official network".
   Its servers call `/v1/network/{queue,lobby,phase,results}` with their realm token: the queue
   sends a player to the waiting game instance with the most players but full ones, or starts one;
   the results of a round, taken once per start of an instance, credit coins and records in
