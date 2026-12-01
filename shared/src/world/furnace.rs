@@ -279,6 +279,8 @@ mod tests {
     #[test]
     fn what_smelts_into_an_item_is_listed_in_the_order_of_the_items() {
         let inputs = |item| smelting_inputs(item).collect::<Vec<_>>();
+        // the Abyss pack's leaning log after the game's
+        let leaning = ItemId::from_name("abyss_leaning_log").unwrap();
         assert_eq!(
             inputs(ItemId::Charcoal),
             [
@@ -286,7 +288,8 @@ mod tests {
                 ItemId::SpruceLog,
                 ItemId::JungleLog,
                 ItemId::WillowLog,
-                ItemId::AcaciaLog
+                ItemId::AcaciaLog,
+                leaning
             ]
         );
         assert_eq!(inputs(ItemId::IronIngot), [ItemId::IronOre]);

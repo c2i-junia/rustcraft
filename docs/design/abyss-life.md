@@ -94,8 +94,8 @@ Names in English and French; textures from Pixel Perfection first (CLAUDE.md), e
 | `abyss_bracket` | block | Bracket fungus (fr "Amadouvier"): a full cube, `cushion: true`, light 5 (its gills), tools Axe, faces top (cap), bottom (glowing gills), sides (rim) |
 | `abyss_cliff_beard` | block | Cliff beard (fr "Barbe-de-falaise"): like `cave_vine` (`Flora`, `hangs`, `sway: Whole`, no collision), `climb: true`, grey-green |
 | `abyss_plume` | block | Windplume (fr "Aigrette"): like `tall_grass`, white plumes, `sway: Top` |
-| `abyss_leaning_log`, `abyss_leaning_leaves`, `abyss_leaning_planks` | blocks | The leaning tree (fr "Penchant"): pale silver bark, dark red-brown heart; leaves like `oak_leaves`, `tint: None`, silver-green; planks like `oak_planks`; recipe one log -> 4 planks |
-| `abyss_lantern_fruit_pod` | block | A lantern fruit hanging under a giant's crown: `Flora`, `hangs`, light 13, no collision, drops `abyss_lantern_fruit` |
+| `abyss_leaning_log`, `abyss_leaning_leaves`, `abyss_leaning_planks` | blocks | The leaning tree (fr "Penchant"): pale silver bark, dark red-brown heart; leaves like `oak_leaves`, `tint: None`, silver-green; planks like `oak_planks`; recipe one log -> 4 planks; the log smelts to charcoal and burns 300 ticks, like the game's logs |
+| `abyss_lantern_fruit_pod` | block | Lantern fruit pod (fr "Gousse de lampe-fruit"), a lantern fruit hanging under a giant's crown: `Flora`, `hangs`, light 13, no collision, drops `abyss_lantern_fruit` |
 | `abyss_lantern_fruit` | item | Lantern fruit (fr "Lampe-fruit"): food `(4, 6.0)` |
 | `abyss_nest` | block | Woven nest (fr "Nid tressé"): like `hay_block` if the content has one, else a solid of break 4, tools Axe |
 | `abyss_wyvern_egg` | block | Wyvern egg (fr "Œuf de vouivre"): `Box`-shaped if the shapes allow, else `Flora`, drops itself |
@@ -182,7 +182,9 @@ saved with the mod's state.
 60], at the wall's point. A colony keeps 7 swifts within 40 blocks while a player is within 96
 (spawned 3 blocks out from the wall, at most 2 a second). By day each swift flies loops in
 front of its colony: an ellipse along the wall 20 to 50 long, 6 to 20 out, ±12 in height, each
-swift at its own phase, the next point a quarter-second ahead with a jitter of 1.5. At night
+swift at its own phase, the next point a quarter-second ahead with a jitter of 1.5; where the
+wall above or below juts out, the loop comes in nearer it, within 39 blocks of the colony's
+point, so that the colony counts its swifts. At night
 they go to the colony's point and stand.
 
 ### Parasols

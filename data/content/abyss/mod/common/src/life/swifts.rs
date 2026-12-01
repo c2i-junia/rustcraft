@@ -4,7 +4,8 @@
 //! appear `OUT` from the wall, at most `SPAWNS` a call (once a second). By day each swift flies
 //! loops in front of its colony: an ellipse along the wall, `LENGTH` long, from `NEAR` to `FAR`
 //! out of it, `RISE` up and down, each swift at its own phase, the next point `AHEAD` ticks
-//! ahead with a jitter of `JITTER`. At night they go to the colony's point and stand.
+//! ahead with a jitter of `JITTER`, the loop drawn in within `REACH` of the colony's point where
+//! the wall juts out. At night they go to the colony's point and stand.
 //!
 //! A swift remembers its colony, the nearest when it was first seen, and its phase, drawn from
 //! its id. A colony's swifts past `KEEP` among those `think` sees are removed, the newest
@@ -44,6 +45,8 @@ const LOOP_SPEED: f32 = 8.0;
 /// How far ahead on its loop a swift flies to, in ticks, and how far that point is shaken.
 const AHEAD: u64 = 5;
 const JITTER: f32 = 1.5;
+/// How far from its colony's point a swift's loop goes, at most: inside `KEEP_RADIUS`.
+const REACH: f32 = KEEP_RADIUS - 1.0;
 /// How near its colony's point a swift is there.
 const ROOSTED: f32 = 2.0;
 /// The numbers drawn for the colonies, and the salts of a swift's draws.
@@ -180,6 +183,8 @@ fn nearest(colonies: &[Colony], at: P3) -> usize {
 /// Where the swift `swift`, of id `id`, flies to at `now` on the loop of its colony `colony`:
 /// `AHEAD` ticks ahead, shaken by `JITTER` along the wall, up and out of it. Its height shaken
 /// first, the wall's radius is taken there, so that the point stays out of the wall's beds.
+/// Where the wall above or below the colony juts out, the loop comes in nearer the wall, so
+/// that the swift stays within `KEEP_RADIUS` of its colony, where `spawns` counts it.
 fn on_loop(shape: &Shape, colony: &Colony, swift: Swift, id: u128, now: u64) -> P3 {
     let half = colony.length / 2.0;
     let (middle, width) = ((NEAR + FAR) / 2.0, (FAR - NEAR) / 2.0);
@@ -195,6 +200,14 @@ fn on_loop(shape: &Shape, colony: &Colony, swift: Swift, id: u128, now: u64) -> 
     let angle = colony.angle + (half * u.cos() + along) / colony.at_r;
     let y = colony.y + RISE * (u + 1.0).sin() + up;
     let r = wall_at(shape, y, angle) - (middle + width * u.sin() + out);
+    // the least radius at `angle` and `y` within `REACH` of the colony's point
+    let (turn, rise) = (angle - colony.angle, y - colony.y);
+    let across = REACH * REACH - rise * rise - (colony.at_r * turn.sin()).powi(2);
+    let r = if across > 0.0 {
+        r.max(colony.at_r * turn.cos() - across.sqrt())
+    } else {
+        r
+    };
     at_polar(shape, angle, r, y)
 }
 
@@ -297,7 +310,10 @@ mod tests {
                 let Order::FlyTo(to) = order else {
                     panic!("{now}: {id} told {order:?}");
                 };
-                assert!(distance(to, c.at) <= 60.0, "{now}: {to:?} from {c:?}");
+                assert!(
+                    distance(to, c.at) <= KEEP_RADIUS,
+                    "{now}: {to:?} from {c:?}"
+                );
                 let (angle, r) = polar(shape, to);
                 assert!(
                     r < wall_at(shape, to[1], angle),

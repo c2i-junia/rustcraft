@@ -336,14 +336,15 @@ fn decide(
     routine(shape, now, matriarch, &nest, w, view, doigt)
 }
 
-/// The tick a wrath that started at `since` ends: the next dusk.
+/// The tick a wrath that started at `since` ends: the next dusk, or, for one started during
+/// dusk, the end of that day's dusk rather than the next day's.
 fn wrath_end(since: u64) -> u64 {
     let start = since - clock::day_time(since);
     let dusk = start.saturating_add(clock::DUSK);
     if since < dusk {
         dusk
     } else {
-        dusk.saturating_add(clock::DAY)
+        start.saturating_add(clock::DAY)
     }
 }
 
@@ -879,6 +880,17 @@ mod tests {
             );
             assert!(!matches!(orders[0].1, Order::Attack(_)), "{orders:?}");
         }
+    }
+
+    #[test]
+    fn a_wrath_ends_at_dusk_or_with_the_dusk_it_started_in() {
+        let day = 6 * clock::DAY;
+        let dusk = day + clock::DUSK;
+        assert_eq!(wrath_end(day + 500), dusk);
+        assert_eq!(wrath_end(dusk - 1), dusk);
+        // an egg broken during dusk: the wrath lasts to the end of it, not to the next one
+        assert_eq!(wrath_end(dusk), day + clock::DAY);
+        assert_eq!(wrath_end(day + clock::DAY - 1), day + clock::DAY);
     }
 
     #[test]

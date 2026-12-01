@@ -505,6 +505,34 @@ fn a_leaning_log_makes_four_planks() {
     assert_eq!(recipe.cells, vec![Some(Ingredient::Item(log))]);
 }
 
+/// The leaning log smelts and burns as the game's logs, and its planks burn as theirs.
+#[test]
+fn the_leaning_wood_burns_and_smelts_as_the_game_s() {
+    let content = pack_content();
+    let item = |name: &str| content.item_named(name).expect(name);
+    let crafting = &content.crafting;
+    let smelts = |name: &str| {
+        crafting
+            .smelting
+            .iter()
+            .find(|(input, _)| *input == item(name))
+            .map(|&(_, output)| output)
+    };
+    let burns = |name: &str| {
+        crafting
+            .fuels
+            .iter()
+            .find(|(fuel, _)| *fuel == item(name))
+            .map(|&(_, ticks)| ticks)
+    };
+    assert_eq!(smelts("abyss_leaning_log"), Some(item("charcoal")));
+    assert_eq!(smelts("abyss_leaning_log"), smelts("oak_log"));
+    assert_eq!(burns("abyss_leaning_log"), burns("oak_log"));
+    assert!(burns("oak_log").is_some());
+    assert_eq!(burns("abyss_leaning_planks"), burns("oak_planks"));
+    assert!(burns("oak_planks").is_some());
+}
+
 /// The leaning planks are planks: every recipe that takes `#planks` takes them.
 #[test]
 fn the_leaning_planks_join_the_planks_tag() {

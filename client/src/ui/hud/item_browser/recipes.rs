@@ -534,7 +534,8 @@ mod tests {
     fn a_view_lists_the_crafting_then_the_smelting_then_the_burning() {
         let cards = |item, tab| cards_of(view(item, tab));
         let smelting = |input, output| BrowserCard::Smelting { input, output };
-        // One smelting per log
+        // One smelting per log, the Abyss pack's leaning log after the game's
+        let leaning = ItemId::from_name("abyss_leaning_log").unwrap();
         assert_eq!(
             cards(ItemId::Charcoal, RecipeTab::Recipes),
             [
@@ -543,6 +544,7 @@ mod tests {
                 smelting(ItemId::JungleLog, ItemId::Charcoal),
                 smelting(ItemId::WillowLog, ItemId::Charcoal),
                 smelting(ItemId::AcaciaLog, ItemId::Charcoal),
+                smelting(leaning, ItemId::Charcoal),
             ]
         );
         assert_eq!(

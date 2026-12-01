@@ -169,12 +169,21 @@ mod tests {
                     health: 2,
                 })
                 .collect();
-            let players: Vec<Seen> = (0..2)
+            let mut players: Vec<Seen> = (0..2)
                 .map(|_| Seen {
                     at: point(&mut draws),
                     prey: true,
                 })
                 .collect();
+            // no player at all, or one on the shaft's axis, where every angle is the same
+            match draws.next() % 4 {
+                0 => players.clear(),
+                1 => {
+                    let (cx, cz) = centre(shape);
+                    players[0].at = [cx, draws.range(-300.0, 400.0), cz];
+                }
+                _ => {}
+            }
             let mut swifts: Vec<(u128, swifts::Swift)> = views
                 .iter()
                 .map(|view| {
@@ -204,7 +213,7 @@ mod tests {
                 wyverns::State::Defend,
                 wyverns::State::Wrath,
             ];
-            let keys: Vec<u64> = (0..2).map(|_| draws.next() % 4).collect();
+            let keys: Vec<u64> = (0..players.len()).map(|_| draws.next() % 4).collect();
             let mut wyverns: Vec<(u128, wyverns::Wyvern)> = views
                 .iter()
                 .map(|view| {
@@ -220,7 +229,8 @@ mod tests {
                 .collect();
             let matriarch = draws.next().is_multiple_of(2);
             let at = point(&mut draws).map(|v| v as i32);
-            wyverns::egg_broken(shape, &mut wyverns.clone(), &mut wyverns, at, keys[0], now);
+            let breaker = draws.next() % 4;
+            wyverns::egg_broken(shape, &mut wyverns.clone(), &mut wyverns, at, breaker, now);
             let orders = swifts::think(shape, now, &mut swifts, &views)
                 .into_iter()
                 .chain(parasols::think(shape, now, &mut parasols, &views, &players))

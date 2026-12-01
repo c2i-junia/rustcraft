@@ -118,7 +118,7 @@
         ),
         // a fruit hanging under the crown of a giant
         "abyss_lantern_fruit_pod": (
-            name: (en: "Lantern Fruit", fr: "Lampe-fruit"),
+            name: (en: "Lantern Fruit Pod", fr: "Gousse de lampe-fruit"),
             like: "cave_vine",
             light: 13,
             outline: Aabb((min: (0.3, 0.1, 0.3), max: (0.7, 1, 0.7))),
@@ -200,4 +200,7 @@
     recipes: [
         (out: "abyss_leaning_planks", count: 4, pattern: ["L"], key: {'L': "abyss_leaning_log"}),
     ],
+    // it burns and smelts as the game's logs; its planks burn through the tag
+    smelting: [("abyss_leaning_log", "charcoal")],
+    fuel: {"abyss_leaning_log": 300},
 )
