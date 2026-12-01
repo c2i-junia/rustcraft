@@ -22,7 +22,7 @@ use bevy::prelude::*;
 use bevy_renet::renet::{ClientId, DisconnectReason, ServerEvent};
 use bevy_renet::{RenetReceive, RenetServer, RenetServerEvent};
 use shared::messages::{ChatConversation, ClientToServerMessage};
-use shared::world::WorldSeed;
+use shared::world::{WorldRules, WorldSeed};
 use shared::{
     GameFolderPaths, GameServerConfig, CTS_AUTH_CHANNEL, CTS_STANDARD_CHANNEL, MAX_INPUTS_PER_TICK,
     TICKS_PER_SECOND,
@@ -82,6 +82,8 @@ pub fn setup_resources_and_events(app: &mut App) {
         .init_resource::<Permissions>()
         .init_resource::<Dismissals>()
         .init_resource::<PendingTransfers>()
+        // the mods of the server and `/gamerule` set them
+        .init_resource::<WorldRules>()
         .init_resource::<ProfileLookups>()
         .init_resource::<Challenges>()
         .init_resource::<AuthTimeout>()
@@ -200,7 +202,10 @@ pub fn register_systems(app: &mut App) {
                 world::logistics::logistics_system,
             )
                 .chain(),
-            world::weather::weather_system,
+            (
+                world::weather::weather_system,
+                world::rules::daylight_system,
+            ),
             // The blocks no longer hit, once the hits of the tick are in
             world::cracks::mend_cracks_system,
             // After every block change of the tick
@@ -261,6 +266,8 @@ pub fn register_systems(app: &mut App) {
         FixedUpdate,
         (
             (
+                // the rules of the tick, set by the mods and the commands of the last one
+                world::rules::apply_rules_system,
                 crate::mob::sleep::wake_system,
                 crate::mods::think_system,
                 crate::mob::villager::villager_day_system,
@@ -366,10 +373,11 @@ fn handle_client_messages_system(
     ),
     (challenges, server_key): (Res<Challenges>, Res<ServerKey>),
     mut content_files: Option<ResMut<ContentFiles>>,
-    (mut commands, loaded, mut transfers): (
+    (mut commands, loaded, mut transfers, mut rules): (
         Commands,
         Option<Res<LoadedGenerator>>,
         ResMut<PendingTransfers>,
+        ResMut<WorldRules>,
     ),
 ) {
     // the base game's, for the apps of the tests that set up no world
@@ -480,6 +488,7 @@ fn handle_client_messages_system(
                         },
                         content_files.as_deref_mut(),
                         &mut transfers,
+                        &mut rules,
                     );
                 }
                 ClientToServerMessage::Exit => {

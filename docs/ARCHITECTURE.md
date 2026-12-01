@@ -143,6 +143,12 @@ and not committed: `gameplay.wasm` and `worldgen.wasm`. The contract is
 `crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.2.0`), the guest SDK `crates/modapi`. How
 to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
 
+- **Network packs** (`data/network/<pack>/`): the maps and games of the official network,
+  packs with a `mod/` and its `gameplay.wasm` and `worldgen.wasm` but no content (Decision 6).
+  They are never read but by `--network-pack <pack>` (repeatable, `init::ServerOptions`), whose
+  folders `Mods::start_with_network` adds to those of the content's packs, in the order of all
+  their names; a network pack named like a pack of the content stops the server. Nothing watches
+  them: `/reload` reloads them. `just build-mods` builds them with the others.
 - **The runtime** (`runtime.rs`): one `wasmtime::Engine` per server (no async, epoch
   interruption, canonical NaNs), with WASI linked over an empty context, and a thread that ticks
   its epoch every millisecond while it lives. `Mods` (`mod.rs`), a resource, owns one `Store`
@@ -2213,6 +2219,29 @@ older version has no pack kind.
 Format version 9 lists the chunks generated whose animals are not born yet (`WorldMeta::unborn`,
 `mob/birth.rs`): an older game would never bear them, so it refuses the world. A world of an
 older version has none: the animals of every chunk it saved are in its mobs.
+
+A server started with `--ephemeral` (`init::ServerOptions::ephemeral`, the official network's)
+has no folder: it neither reads a world saved under its name (`new_world_data`) nor writes one
+(`WorldWriter::discarding`, `ServerWorldMap::saved` none), keeps no player files
+(`ServerWorldMap::ephemeral`: a player who joins is a new one, with nothing), no states of the
+mods, and, in hub mode, a key of its own made at start. `--world-type void`
+(`WorldPreset::Void`) makes a world of empty chunks: no ground, cave, structure, lair nor animal
+of the engine, a spawn over the origin at `VOID_SPAWN_HEIGHT`, only what the worldgen mods add;
+the client's light prior takes every chunk it lacks for air.
+
+The rules of a world (`shared::world::WorldRules`, a resource of the server, not saved) are on by
+default, the game as it always was; the mods and `/gamerule <rule> [true|false]` set them.
+`hunger` off keeps the food full (`metabolism_system`), `natural_regen` off heals nothing,
+`fall_damage` off spares the falls, `mob_spawning` off stops the hostile spawns, the herds that
+come back and the animals born with the chunks (spawn eggs and mods still make mobs), `item_drops`
+off drops nothing broken or killed and lets the dead keep their inventory (`DroppedItems::off`,
+`world::rules::apply_rules_system`), `weather` off holds the weather, and `daylight_cycle` off
+holds the time of day: `ServerWorldMap::day_frozen_at`, which every reader of the time of day
+asks (`day_tick`), while `ServerTime` goes on; the clients are told by `DayFrozen` and stop
+their clock. `pvp` is read by the combat between players. A third game mode, `Adventure`, is
+survival that changes no block (`GameMode::may_build`): no breaking, placing, buckets, fire,
+portals, tilling nor planting, in the server and in the client's prediction alike; doors, the
+blocks of the signal and of the mods, and chairs are still used.
 
 The Singleplayer screen manages the folders (`client/src/ui/menus/worlds.rs`): it writes
 `world.ron` when a world is created, with the world type, the game mode and the difficulty

@@ -39,6 +39,7 @@ pub fn progress_system(
     }
     told.retain(|id, _| lobby.players.contains_key(id));
     if time.0.is_multiple_of(LOOK_INTERVAL_TICKS) {
+        let day = world_map.day_tick(time.0);
         let ServerWorldMap {
             chunks,
             players,
@@ -48,7 +49,7 @@ pub fn progress_system(
         } = &mut *world_map;
         // What a player had when it joined is told first: the rest is news
         for player in players.values_mut().filter(|p| told.contains_key(&p.id)) {
-            player.watch_the_night(time.0);
+            player.watch_the_night(day);
             if player.is_dead() {
                 continue;
             }

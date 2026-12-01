@@ -89,8 +89,10 @@ pub fn wildlife_system(
     mut world_map: ResMut<ServerWorldMap>,
     time: Res<ServerTime>,
     generator: Option<Res<LoadedGenerator>>,
+    rules: Option<Res<shared::world::WorldRules>>,
 ) {
-    if !time.0.is_multiple_of(RETURN_INTERVAL_TICKS) {
+    let spawning = crate::world::rules::rules_of(rules.as_deref()).mob_spawning;
+    if !spawning || !time.0.is_multiple_of(RETURN_INTERVAL_TICKS) {
         return;
     }
     let Some(generator) = generator else {

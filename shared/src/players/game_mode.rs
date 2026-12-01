@@ -12,17 +12,21 @@ pub enum GameMode {
     Survival,
     /// The player takes no damage and can fly.
     Creative,
+    /// As survival, but the player neither breaks nor places blocks: the maps of the official
+    /// network. It still uses doors, levers, buttons and the blocks of the mods.
+    Adventure,
 }
 
 impl GameMode {
     /// Every mode, in the order of the enum.
-    pub const ALL: [GameMode; 2] = [GameMode::Survival, GameMode::Creative];
+    pub const ALL: [GameMode; 3] = [GameMode::Survival, GameMode::Creative, GameMode::Adventure];
 
     /// The name the `/gamemode` command takes.
     pub fn name(self) -> &'static str {
         match self {
             GameMode::Survival => "survival",
             GameMode::Creative => "creative",
+            GameMode::Adventure => "adventure",
         }
     }
 
@@ -37,7 +41,14 @@ impl GameMode {
     }
 
     pub fn takes_damage(self) -> bool {
-        self == GameMode::Survival
+        self != GameMode::Creative
+    }
+
+    /// Whether the player changes the world: breaks and places blocks, pours and fills buckets,
+    /// lights fires, shoots portals, tills, plants. The client's prediction and the server
+    /// read it alike.
+    pub fn may_build(self) -> bool {
+        self != GameMode::Adventure
     }
 
     /// Whether items come out of the item browser's catalog.
@@ -201,8 +212,11 @@ mod tests {
             assert_eq!(GameMode::from_name(mode.name()), Some(mode));
         }
         assert_eq!(GameMode::from_name("CREATIVE"), Some(GameMode::Creative));
-        assert_eq!(GameMode::from_name("adventure"), None);
+        assert_eq!(GameMode::from_name("Adventure"), Some(GameMode::Adventure));
+        assert_eq!(GameMode::from_name("spectator"), None);
         assert!(GameMode::Creative.can_fly() && !GameMode::Survival.can_fly());
+        assert!(!GameMode::Adventure.can_fly() && GameMode::Adventure.takes_damage());
+        assert!(!GameMode::Adventure.may_build() && GameMode::Survival.may_build());
     }
 
     #[test]

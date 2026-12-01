@@ -196,7 +196,14 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "gamemode",
-        args: &[Arg::Word(&["creative", "survival"])],
+        args: &[Arg::Word(&["creative", "survival", "adventure"])],
+    },
+    CommandSyntax {
+        name: "gamerule",
+        args: &[
+            Arg::Word(&crate::world::WorldRules::NAMES),
+            Arg::Word(&["true", "false"]),
+        ],
     },
     CommandSyntax {
         name: "give",
@@ -453,6 +460,7 @@ mod tests {
                 "deop",
                 "difficulty",
                 "gamemode",
+                "gamerule",
                 "give",
                 "kick",
                 "list",
@@ -475,7 +483,11 @@ mod tests {
         assert_eq!(detail("ban"), "<player> [reason]");
         assert_eq!(detail("deop"), "<player>");
         assert_eq!(detail("difficulty"), "<peaceful|easy|normal|hard>");
-        assert_eq!(detail("gamemode"), "<creative|survival>");
+        assert_eq!(detail("gamemode"), "<creative|survival|adventure>");
+        assert_eq!(
+            detail("gamerule"),
+            "<pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather> <true|false>"
+        );
         assert_eq!(detail("give"), "<item> <count>");
         assert_eq!(detail("list"), "");
         assert_eq!(

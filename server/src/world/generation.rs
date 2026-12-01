@@ -896,6 +896,8 @@ pub struct WorldGenerator {
     seas: ocean::Seas,
     /// What the packs add to the chunks, after the engine made them.
     mods: Option<Arc<WorldgenMods>>,
+    /// Whether the world is a `WorldPreset::Void`: the engine makes nothing, only the mods do.
+    void: bool,
 }
 
 impl WorldGenerator {
@@ -908,19 +910,18 @@ impl WorldGenerator {
     pub fn with(seed: u32, settings: &WorldGenSettings, biomes: Arc<Biomes>) -> Self {
         let terrain = Arc::new(TerrainNoises::with(seed, settings, biomes));
         let underground = settings.underground();
+        let void = settings.preset == WorldPreset::Void;
         Self {
             seed,
-            lair: settings
-                .dungeons
-                .then(|| Lair::new(seed, &terrain, underground)),
+            lair: (settings.dungeons && !void).then(|| Lair::new(seed, &terrain, underground)),
             terrain,
             caves: Caves::new(seed, underground),
             underground,
             bed_patches: Noise3::new(seed, SALT_BED_PATCHES, BED_PATCH_WAVELENGTH, 1.0),
             columns: Mutex::default(),
-            villages: settings.villages,
+            villages: settings.villages && !void,
             plans: Mutex::default(),
-            dungeons: settings.dungeons,
+            dungeons: settings.dungeons && !void,
             dungeon_plans: Mutex::default(),
             kept_from_great: settings
                 .great_structures
@@ -929,6 +930,7 @@ impl WorldGenerator {
             caverns: caverns::Caverns::new(seed),
             seas: ocean::Seas::new(seed),
             mods: None,
+            void,
         }
     }
 
@@ -1126,6 +1128,9 @@ impl WorldGenerator {
 
     /// The chunk at `chunk_pos` as the engine makes it, before the mods.
     fn engine_chunk(&self, chunk_pos: IVec3) -> Chunk {
+        if self.void {
+            return Chunk::new();
+        }
         let chunk_origin = chunk_pos * CHUNK_SIZE;
         // Most chunks lie above everything or deep underground: they need no column noise
         if chunk_origin.y > (HIGHEST_SURFACE + STRUCTURE_HEIGHT).max(SEA_LEVEL) {
@@ -1164,6 +1169,9 @@ impl WorldGenerator {
 
     /// The animals the engine has born with the chunk at `chunk_pos`.
     fn engine_animals(&self, chunk_pos: IVec3) -> Vec<ServerMob> {
+        if self.void {
+            return Vec::new();
+        }
         let chunk_origin = chunk_pos * CHUNK_SIZE;
         // The creatures of the deep caves
         if chunk_origin.y + CHUNK_SIZE - 1 < LOWEST_SURFACE - CAVE_ROOF.max(4) {
@@ -1562,6 +1570,11 @@ pub fn spawn_position(seed: u32, generation: &WorldGeneration) -> Vec3 {
     generation.generator(seed).spawn_position()
 }
 
+/// The height of the block a new player stands on in a `WorldPreset::Void`, over the origin: a
+/// worldgen mod puts the ground of its spawn there, its gameplay mod moves the players
+/// elsewhere if it likes.
+pub const VOID_SPAWN_HEIGHT: i32 = 64;
+
 /// The position of a player standing on the surface of the column `(x, z)` at `height`: the
 /// middle of its body.
 fn standing_on(x: i32, height: i32, z: i32) -> Vec3 {
@@ -1577,6 +1590,10 @@ impl WorldGenerator {
     /// `SPAWN_SEARCH_STEP` blocks, that is dry, below the mountains, deep inside a biome of
     /// none of `NO_SPAWN_TAGS`, and free of anything growing on it or on the columns around it.
     pub fn spawn_position(&self) -> Vec3 {
+        // over the origin, where the maps of the mods put their spawn (`VOID_SPAWN_HEIGHT`)
+        if self.void {
+            return standing_on(0, VOID_SPAWN_HEIGHT, 0);
+        }
         // square rings around the origin, the nearest first
         for ring in 0..=SPAWN_SEARCH_RADIUS / SPAWN_SEARCH_STEP {
             for i in -ring..=ring {

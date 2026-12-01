@@ -59,7 +59,7 @@ pub fn is_door(block: BlockId) -> bool {
 
 /// Tells the awake villagers whether to go home.
 pub fn villager_day_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>) {
-    let night = is_night(time.0);
+    let night = is_night(world_map.day_tick(time.0));
     let ServerWorldMap {
         mobs, awake_mobs, ..
     } = world_map.as_mut();

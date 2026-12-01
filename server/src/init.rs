@@ -16,7 +16,7 @@ use crate::{
         data::{world_dir, ServerWorldMap},
         dropped_items::DroppedItems,
         generation::{spawn_position, WorldGeneration},
-        load_from_file::open_world,
+        load_from_file::{new_world_data, open_world},
         save::Autosave,
         simulation::{load_generator, LoadedGenerator},
         weather::ServerWeather,
@@ -37,6 +37,7 @@ use shared::{
     GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings, ServerAuth, TICKS_PER_SECOND,
 };
 use std::fmt::Debug;
+use std::path::PathBuf;
 use std::sync::{atomic::AtomicU32, Arc};
 use std::time::{Duration, SystemTime};
 use std::{
@@ -147,6 +148,57 @@ fn set_fixed_timestep(app: &mut App) {
     app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND as f64));
 }
 
+/// What a server runs beyond its config, for the official network: its network packs and
+/// whether it writes anything. A resource of the server.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerOptions {
+    /// The packs of `network/` of the data folder whose mods run beside those of the packs of
+    /// the content (`--network-pack`), by name and folder.
+    pub network_packs: Vec<(String, PathBuf)>,
+    /// Nothing is written (`--ephemeral`): neither the world, nor its players, nor the states of
+    /// the mods; a world saved under its name is not read, and a player joins with nothing.
+    pub ephemeral: bool,
+}
+
+/// The folder of the network packs of the data folder of `paths`: `network/` beside the
+/// `content/` the server reads (`content_folder`).
+pub fn network_folder(paths: &GameFolderPaths) -> Option<PathBuf> {
+    Some(content_folder(paths)?.parent()?.parent()?.join("network"))
+}
+
+impl ServerOptions {
+    /// The folders of the network packs `names` in the data folder of `paths`. Fails on a pack
+    /// that is not there, or has neither mod built.
+    pub fn network_packs(
+        paths: &GameFolderPaths,
+        names: &[String],
+    ) -> Result<Vec<(String, PathBuf)>, String> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let folder = network_folder(paths).ok_or("the data folder has no content/")?;
+        let mut packs = Vec::new();
+        for name in names {
+            let dir = folder.join(name);
+            if !dir.is_dir() {
+                return Err(format!(
+                    "There is no network pack {name}: {} is not a folder",
+                    dir.display()
+                ));
+            }
+            if !dir.join("gameplay.wasm").is_file() && !dir.join("worldgen.wasm").is_file() {
+                return Err(format!(
+                    "The network pack {name} is not built: run just build-mods {name}"
+                ));
+            }
+            if !packs.iter().any(|(known, _)| known == name) {
+                packs.push((name.clone(), dir));
+            }
+        }
+        Ok(packs)
+    }
+}
+
 /// Runs the server until it exits. Fails without starting when the saved world cannot be
 /// loaded: a fresh world generated over it would destroy the save.
 ///
@@ -182,6 +234,19 @@ pub fn init_hosted(
     run(socket, status, config, game_folder_paths, Some(realm))
 }
 
+/// Like `init_with_status` (`status` may be none), or `init_hosted` with a `realm`, with the
+/// `options` of the official network.
+pub fn init_with_options(
+    socket: UdpSocket,
+    status: Option<UdpSocket>,
+    config: GameServerConfig,
+    game_folder_paths: GameFolderPaths,
+    realm: Option<RealmWatch>,
+    options: ServerOptions,
+) -> Result<(), String> {
+    run_with(socket, status, config, game_folder_paths, realm, options)
+}
+
 fn run(
     socket: UdpSocket,
     status: Option<UdpSocket>,
@@ -189,6 +254,25 @@ fn run(
     game_folder_paths: GameFolderPaths,
     realm: Option<RealmWatch>,
 ) -> Result<(), String> {
+    run_with(
+        socket,
+        status,
+        config,
+        game_folder_paths,
+        realm,
+        ServerOptions::default(),
+    )
+}
+
+fn run_with(
+    socket: UdpSocket,
+    status: Option<UdpSocket>,
+    config: GameServerConfig,
+    game_folder_paths: GameFolderPaths,
+    realm: Option<RealmWatch>,
+    options: ServerOptions,
+) -> Result<(), String> {
+    let ephemeral = options.ephemeral;
     let mut app = App::new();
     app.add_plugins(MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(LOOP_PERIOD)));
     set_fixed_timestep(&mut app);
@@ -215,8 +299,9 @@ fn run(
 
     setup_resources_and_events(&mut app);
 
-    // Only the players of a hub sign it: an offline server keeps the random key it starts with
-    if matches!(config_auth, ServerAuth::Hub(_)) {
+    // Only the players of a hub sign it: an offline server keeps the random key it starts with,
+    // and so does a server that writes nothing
+    if matches!(config_auth, ServerAuth::Hub(_)) && !ephemeral {
         app.insert_resource(ServerKey::load_or_create(
             &game_folder_paths.game_folder_path,
         )?);
@@ -246,7 +331,7 @@ fn run(
     }
 
     let (world_map, seed, generation, time, weather) =
-        load_world(&world_name, &game_folder_paths, &new_world)?;
+        load_world(&world_name, &game_folder_paths, &new_world, ephemeral)?;
     app.insert_resource(world_map);
     app.insert_resource(seed);
     app.insert_resource(generation);
@@ -267,13 +352,22 @@ fn run(
         ModSource::Folder(dir) => Some(dir.clone()),
     };
     let settings = &app.world().resource::<WorldGeneration>().settings;
-    let mut mods = Mods::start_with(packs_dir.as_deref(), ModLimits::default(), seed.0, settings);
+    let mut mods = Mods::start_with_network(
+        packs_dir.as_deref(),
+        &options.network_packs,
+        ModLimits::default(),
+        seed.0,
+        settings,
+    )?;
     mods.set_now(time);
-    mods.load_states(
-        &world_dir,
-        &mut app.world_mut().resource_mut::<ServerWorldMap>(),
-    );
+    if !ephemeral {
+        mods.load_states(
+            &world_dir,
+            &mut app.world_mut().resource_mut::<ServerWorldMap>(),
+        );
+    }
     app.insert_resource(mods);
+    app.insert_resource(options);
 
     // Before the first player joins, who is sent the sky wells of the worldgen mods
     let generator = app
@@ -287,7 +381,9 @@ fn run(
 
     // Create save folder if does not already exist
     let players_dir = world_dir.join("players");
-    if let Err(err) = std::fs::create_dir_all(&players_dir) {
+    if ephemeral {
+        info!("The world {world_name} is ephemeral: nothing of it is written");
+    } else if let Err(err) = std::fs::create_dir_all(&players_dir) {
         return Err(format!(
             "Could not create the save directory {} for world {world_name}: {err}",
             players_dir.display()
@@ -295,8 +391,12 @@ fn run(
     }
 
     // The writer is dropped with the app, which waits for the last save to be written
-    let writer = WorldWriter::spawn(world_dir, saves)
-        .map_err(|err| format!("Could not start the world writer: {err}"))?;
+    let writer = if ephemeral {
+        WorldWriter::discarding()
+    } else {
+        WorldWriter::spawn(world_dir, saves)
+    }
+    .map_err(|err| format!("Could not start the world writer: {err}"))?;
     app.insert_resource(writer);
     app.insert_resource(Autosave {
         last_save_tick: time,
@@ -335,6 +435,7 @@ fn load_world(
     world_name: &str,
     game_folder_paths: &GameFolderPaths,
     new_world: &NewWorldSettings,
+    ephemeral: bool,
 ) -> Result<
     (
         ServerWorldMap,
@@ -346,8 +447,12 @@ fn load_world(
     String,
 > {
     // the cause alone, which names the file: the caller knows the world it asked for
-    let world_data =
-        open_world(world_name, game_folder_paths, new_world).map_err(|err| err.to_string())?;
+    let world_dir = world_dir(game_folder_paths, world_name)?;
+    let world_data = if ephemeral {
+        new_world_data(world_name, new_world)
+    } else {
+        open_world(world_name, game_folder_paths, new_world).map_err(|err| err.to_string())?
+    };
     let generation = WorldGeneration::new(world_data.generation.clone(), Biomes::vanilla())?;
 
     // A world converted from a single file still holds its chunks, and had no chests or
@@ -374,13 +479,19 @@ fn load_world(
         dirty_chunks: HashSet::new(),
         players_to_save: Vec::new(),
         accounts: HashMap::new(),
-        saved: Some(world_dir(game_folder_paths, world_name)?),
+        // an ephemeral world generates every chunk, and reads nothing
+        saved: (!ephemeral).then(|| world_dir.clone()),
+        ephemeral,
         numbers: Arc::new(SavedNumbers::open(
             world_data.block_names,
             world_data.item_names,
         )),
         spawn: spawn_position(world_data.seed.0, &generation),
-        places: crate::world::home::Places::load(&world_dir(game_folder_paths, world_name)?),
+        places: if ephemeral {
+            Default::default()
+        } else {
+            crate::world::home::Places::load(&world_dir)
+        },
         home: Default::default(),
         recharges: Default::default(),
         feed_waits: Default::default(),
@@ -394,6 +505,7 @@ fn load_world(
         fishing: Default::default(),
         mod_uses: Vec::new(),
         mod_ticks: Vec::new(),
+        day_frozen_at: None,
     };
     cleanup_all_players_from_world(&mut world_map);
 
@@ -437,6 +549,37 @@ mod tests {
         let runs = &app.world().resource::<FixedRuns>().0;
         assert_eq!(runs.len() as u64, TICKS_PER_SECOND);
         assert!(runs.iter().all(|delta| *delta == tick));
+    }
+
+    #[test]
+    fn the_network_packs_are_found_beside_the_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = GameFolderPaths {
+            game_folder_path: tmp.path().join("game"),
+            assets_folder_path: tmp.path().join("data"),
+        };
+        std::fs::create_dir_all(tmp.path().join("data/content/rustcraft")).unwrap();
+        let lobby = tmp.path().join("data/network/lobby");
+        std::fs::create_dir_all(&lobby).unwrap();
+        assert_eq!(
+            network_folder(&paths),
+            Some(tmp.path().join("data/network"))
+        );
+        assert_eq!(ServerOptions::network_packs(&paths, &[]), Ok(Vec::new()));
+
+        let names = ["lobby".to_string()];
+        let not_built = ServerOptions::network_packs(&paths, &names).unwrap_err();
+        assert!(not_built.contains("not built"), "{not_built}");
+        std::fs::write(lobby.join("worldgen.wasm"), b"").unwrap();
+        assert_eq!(
+            ServerOptions::network_packs(&paths, &names),
+            Ok(vec![("lobby".to_string(), lobby)])
+        );
+        let missing = ServerOptions::network_packs(&paths, &["floor".to_string()]).unwrap_err();
+        assert!(
+            missing.starts_with("There is no network pack floor"),
+            "{missing}"
+        );
     }
 
     #[test]

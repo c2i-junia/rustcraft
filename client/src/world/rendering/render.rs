@@ -793,7 +793,10 @@ pub fn world_render_system(
     }
     if !groups.is_empty() {
         // Kept for the world, whose terrain they are
-        let noises = biomes.map(|biomes| biomes.0.clone());
+        // a void world has no ground where its chunks are not loaded
+        let noises = biomes
+            .map(|biomes| biomes.0.clone())
+            .filter(|noises| !noises.is_void());
         let wells = wells.map(|wells| wells.0.clone());
         let same_world = match (surfaces.as_ref(), noises.as_ref()) {
             (Some(surfaces), Some(noises)) => {

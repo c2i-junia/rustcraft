@@ -26,9 +26,15 @@ cursor, a right click one item, and Shift + click a full stack into your invento
 dropped back on the catalog is destroyed. Switching from Creative to Survival while flying puts
 you back on your feet.
 
+### Adventure
+
+A third mode, Adventure, is Survival in which you neither break nor place blocks: no buckets,
+fire, tilling nor planting either. Doors, levers, buttons and chairs still work. It is the mode of
+the maps of the official network.
+
 ### Switching mode
 
-Type **/gamemode creative** or **/gamemode survival** in the chat (T). It changes your own mode
+Type **/gamemode creative**, **/gamemode survival** or **/gamemode adventure** in the chat (T). It changes your own mode
 only. In a single-player world you can always use it; on a server it needs operator rights. See
 [[guide:commands|Commands]].
 

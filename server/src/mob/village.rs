@@ -30,7 +30,7 @@ const BED_TAKEN: i32 = 2;
 
 /// Looks at the villages every `GROWTH_INTERVAL` ticks: a child is born where it may.
 pub fn village_growth_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>) {
-    if !time.0.is_multiple_of(GROWTH_INTERVAL) || is_night(time.0) {
+    if !time.0.is_multiple_of(GROWTH_INTERVAL) || is_night(world_map.day_tick(time.0)) {
         return;
     }
     let day = market_day(time.0);

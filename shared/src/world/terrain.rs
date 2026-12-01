@@ -223,19 +223,29 @@ pub enum WorldPreset {
     Archipelago,
     /// One biome everywhere, by its key.
     SingleBiome(String),
+    /// No terrain at all: the engine makes empty chunks, which the worldgen mods fill (the
+    /// maps of the official network). Neither villages, dungeons nor animals.
+    Void,
 }
 
 impl WorldPreset {
     /// The names a world type is typed as: `single_biome` is followed by `:<biome>`.
-    pub const NAMES: [&'static str; 4] = ["default", "large_biomes", "archipelago", "single_biome"];
+    pub const NAMES: [&'static str; 5] = [
+        "default",
+        "large_biomes",
+        "archipelago",
+        "single_biome",
+        "void",
+    ];
 
-    /// `default`, `large_biomes`, `archipelago` or `single_biome:<biome>`.
+    /// `default`, `large_biomes`, `archipelago`, `single_biome:<biome>` or `void`.
     pub fn name(&self) -> String {
         match self {
             WorldPreset::Default => "default".into(),
             WorldPreset::LargeBiomes => "large_biomes".into(),
             WorldPreset::Archipelago => "archipelago".into(),
             WorldPreset::SingleBiome(key) => format!("single_biome:{key}"),
+            WorldPreset::Void => "void".into(),
         }
     }
 
@@ -246,6 +256,7 @@ impl WorldPreset {
             "" | "default" => Some(WorldPreset::Default),
             "large_biomes" => Some(WorldPreset::LargeBiomes),
             "archipelago" => Some(WorldPreset::Archipelago),
+            "void" => Some(WorldPreset::Void),
             other => other
                 .strip_prefix("single_biome:")
                 .filter(|key| !key.is_empty())
@@ -494,6 +505,8 @@ pub struct TerrainNoises {
     /// The one biome of a single biome world.
     single: Option<BiomeId>,
     river: Option<BiomeId>,
+    /// Whether the world is a `WorldPreset::Void`: the engine makes no ground from the noises.
+    void: bool,
 }
 
 impl TerrainNoises {
@@ -574,7 +587,14 @@ impl TerrainNoises {
                 0.0
             },
             single,
+            void: settings.preset == WorldPreset::Void,
         }
+    }
+
+    /// Whether the world is a `WorldPreset::Void`: no ground is made from these noises, which
+    /// still give the biomes (the colours of the grass, the climate).
+    pub fn is_void(&self) -> bool {
+        self.void
     }
 
     /// The biomes of the world.
@@ -1186,6 +1206,7 @@ mod tests {
             WorldPreset::LargeBiomes,
             WorldPreset::Archipelago,
             WorldPreset::SingleBiome("rustcraft:jungle".into()),
+            WorldPreset::Void,
         ] {
             assert_eq!(WorldPreset::from_name(&preset.name()), Some(preset));
         }

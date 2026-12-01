@@ -219,6 +219,12 @@ pub fn update_world_from_network(
             ServerToClientMessage::TimeSet(tick) => {
                 client_time.0 = tick;
             }
+            ServerToClientMessage::DayFrozen(frozen) => {
+                if let Some(tick) = frozen {
+                    client_time.0 = tick;
+                }
+                commands.insert_resource(crate::world::time::DayStill(frozen.is_some()));
+            }
             ServerToClientMessage::TradeUpdate(update) => {
                 commands.write_message(TradeUpdated(update));
             }

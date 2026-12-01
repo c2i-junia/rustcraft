@@ -57,12 +57,24 @@ pub fn player_cap(tier: Option<DepthTier>) -> usize {
 /// ground by day (`burrow_at_dawn`) and, every `SPAWN_INTERVAL_TICKS`, despawns the hostiles
 /// far from every player and gives each player a spawn attempt, up to
 /// twice as many in the deep tiers.
-pub fn hostile_spawning_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>) {
+///
+/// Without `WorldRules::mob_spawning`, none spawns; a peaceful world still loses its hostiles.
+pub fn hostile_spawning_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    time: Res<ServerTime>,
+    rules: Option<Res<shared::world::WorldRules>>,
+) {
+    let spawning = crate::world::rules::rules_of(rules.as_deref()).mob_spawning;
+    if !spawning && world_map.difficulty.has_hostiles() {
+        return;
+    }
     spawning_tick(&mut world_map, time.0, &mut rand::thread_rng());
 }
 
 /// What `hostile_spawning_system` does at `tick`, drawing from `rng`.
 fn spawning_tick(world_map: &mut ServerWorldMap, tick: u64, rng: &mut impl Rng) {
+    // at the time of day of the world, which may stand still
+    let day = world_map.day_tick(tick);
     let ServerWorldMap {
         mobs,
         chunks,
@@ -81,12 +93,12 @@ fn spawning_tick(world_map: &mut ServerWorldMap, tick: u64, rng: &mut impl Rng) 
         });
         return;
     }
-    burrow_at_dawn(mobs, awake_mobs, changed_mobs, is_night(tick));
+    burrow_at_dawn(mobs, awake_mobs, changed_mobs, is_night(day));
     if !tick.is_multiple_of(SPAWN_INTERVAL_TICKS) {
         return;
     }
     despawn_far_hostiles(mobs, players);
-    let night = is_night(tick);
+    let night = is_night(day);
     let mut ids: Vec<PlayerId> = players.keys().copied().collect();
     // In a fixed order, so that a seeded `rng` gives the same world
     ids.sort_unstable();

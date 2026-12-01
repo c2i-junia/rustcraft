@@ -638,6 +638,8 @@ pub fn establish_authenticated_connection_to_server(
                 target.session_token = Some(message.session_token);
                 target.state = TargetServerState::ConnectionEstablished;
                 client_time.0 = message.tick;
+                // until the server says the day stands still
+                commands.insert_resource(crate::world::time::DayStill(false));
                 commands.insert_resource(ServerRenderDistanceLimit(message.max_render_distance));
                 let (noises, warning) =
                     world_noises(message.seed, &message.generation, message.biomes);

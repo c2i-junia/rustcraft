@@ -365,6 +365,11 @@ impl WorldWriter {
         })
     }
 
+    /// Starts a writer that writes nothing: the jobs of an ephemeral world are dropped.
+    pub fn discarding() -> std::io::Result<Self> {
+        Self::spawn_with(|_| Vec::new())
+    }
+
     /// Starts a writer that handles each job with `handle`, which returns the chunks it failed
     /// to write.
     pub(super) fn spawn_with(

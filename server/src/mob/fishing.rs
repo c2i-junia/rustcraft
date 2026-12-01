@@ -183,7 +183,7 @@ pub fn fishing_system(
     tick: Res<ServerTime>,
 ) {
     let map = world_map.bypass_change_detection();
-    let night = is_night(tick.0);
+    let night = is_night(map.day_tick(tick.0));
     let delta = time.delta_secs();
     let mut rng = rand::thread_rng();
     let ids: Vec<_> = map

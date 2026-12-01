@@ -12,7 +12,8 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 
 - */time set <day|night>*: jumps forward to the next noon or midnight.
 - */give <item> <count>*: gives you items.
-- */gamemode <creative|survival>*: changes your own game mode.
+- */gamemode <creative|survival|adventure>*: changes your own game mode.
+- */gamerule <rule> [true|false]*: turns a rule of the world on or off, or tells it.
 - */weather <clear|rain|thunder>*: sets the weather.
 - */difficulty <peaceful|easy|normal|hard>*: sets the difficulty of the world.
 - */locate <place>*: finds the nearest biome, village, dungeon, shipwreck or cave biome.
@@ -53,7 +54,20 @@ Every item is on the [[page:items|items page]].
 
 ## /gamemode
 
-*/gamemode creative* or */gamemode survival* changes your own game mode only; there is no adventure mode. Case does not matter. Leaving creative while flying lands you. See [[guide:game-modes|game modes]].
+*/gamemode creative*, */gamemode survival* or */gamemode adventure* changes your own game mode only. Case does not matter. Leaving creative while flying lands you. See [[guide:game-modes|game modes]].
+
+## /gamerule
+
+*/gamerule hunger false* turns a rule of the world off, *true* on again; */gamerule hunger* tells it. Every rule is on in a new world, and none is saved: a server starts with them all on.
+
+- *hunger*: food goes down. Off, it stays full.
+- *natural_regen*: health comes back on its own. Off, only potions heal.
+- *fall_damage*: falls hurt.
+- *mob_spawning*: creatures come by themselves. Off, only spawn eggs bring them.
+- *item_drops*: what is broken or killed drops its items, and the dead drop theirs. Off, nothing drops, and the dead keep their inventory.
+- *daylight_cycle*: the day goes by. Off, the time of day stands still.
+- *weather*: the weather changes on its own. Off, it stays as it is.
+- *pvp*: players may hurt each other.
 
 ## /difficulty
 

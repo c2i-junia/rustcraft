@@ -21,7 +21,8 @@ pub const SERVER_AUTHOR: &str = "Server";
 
 const TIME_USAGE: &str = "Usage: /time set <day|night>";
 const GIVE_USAGE: &str = "Usage: /give <item> <count>";
-const GAMEMODE_USAGE: &str = "Usage: /gamemode <creative|survival>";
+const GAMEMODE_USAGE: &str = "Usage: /gamemode <creative|survival|adventure>";
+const GAMERULE_USAGE: &str = "Usage: /gamerule <pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather> <true|false>";
 const WEATHER_USAGE: &str = "Usage: /weather <clear|rain|thunder>";
 const LOCATE_USAGE: &str = "Usage: /locate <biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>";
 const DIFFICULTY_USAGE: &str = "Usage: /difficulty <peaceful|easy|normal|hard>";
@@ -55,8 +56,10 @@ pub enum Command {
     SetTime(TimeOfDay),
     /// `/give <item> <count>`: to the author of the command.
     Give { item: ItemId, count: u32 },
-    /// `/gamemode <creative|survival>`: of the author of the command.
+    /// `/gamemode <creative|survival|adventure>`: of the author of the command.
     SetGameMode(GameMode),
+    /// `/gamerule <rule> [true|false]`: sets a rule of the world (`WorldRules`), or tells it.
+    GameRule { name: String, value: Option<bool> },
     /// `/weather <clear|rain|thunder>`: for as long as it would last on its own.
     SetWeather(WeatherKind),
     /// `/locate biome <biome>`, `/locate village` or `/locate` and a kind of dungeon: the nearest
@@ -206,6 +209,15 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             .map(Command::SetGameMode)
             .ok_or_else(|| GAMEMODE_USAGE.to_string()),
         ["gamemode", ..] => Err(GAMEMODE_USAGE.to_string()),
+        ["gamerule", name] | ["gamerule", name, "true" | "false"]
+            if shared::world::WorldRules::NAMES.contains(&name) =>
+        {
+            Ok(Command::GameRule {
+                name: name.to_string(),
+                value: words.get(2).map(|value| *value == "true"),
+            })
+        }
+        ["gamerule", ..] => Err(GAMERULE_USAGE.to_string()),
         ["weather", kind] => WeatherKind::from_name(kind)
             .map(Command::SetWeather)
             .ok_or_else(|| WEATHER_USAGE.to_string()),
@@ -378,6 +390,7 @@ pub fn run_command(
         | Command::Admin(_)
         | Command::Reload
         | Command::Orders(_)
+        | Command::GameRule { .. }
         | Command::Transfer { .. } => String::new(),
     }
 }
@@ -480,7 +493,8 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 17);
+        assert_eq!(shared::commands::COMMANDS.len(), 18);
+        assert_eq!(GAMERULE_USAGE, usage("gamerule"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
         assert_eq!(ORDERS_USAGE, usage("orders"));
         assert_eq!(OP_USAGE, usage("op"));
@@ -498,6 +512,35 @@ mod tests {
         assert_eq!(GIVE_USAGE, usage("give"));
         assert_eq!(GAMEMODE_USAGE, usage("gamemode"));
         assert_eq!(TP_USAGE, usage("tp"));
+    }
+
+    #[test]
+    fn gamerule_sets_or_tells_a_rule_of_the_world() {
+        assert_eq!(
+            parse_command("gamerule hunger false"),
+            Ok(Command::GameRule {
+                name: "hunger".into(),
+                value: Some(false)
+            })
+        );
+        assert_eq!(
+            parse_command("gamerule pvp"),
+            Ok(Command::GameRule {
+                name: "pvp".into(),
+                value: None
+            })
+        );
+        for wrong in [
+            "gamerule",
+            "gamerule keep_inventory true",
+            "gamerule pvp yes",
+        ] {
+            assert_eq!(
+                parse_command(wrong),
+                Err(GAMERULE_USAGE.to_string()),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]
@@ -555,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn gamemode_takes_creative_or_survival() {
+    fn gamemode_takes_creative_survival_or_adventure() {
         assert_eq!(
             parse_command("gamemode creative"),
             Ok(Command::SetGameMode(GameMode::Creative))
@@ -564,7 +607,11 @@ mod tests {
             parse_command("gamemode Survival"),
             Ok(Command::SetGameMode(GameMode::Survival))
         );
-        for wrong in ["gamemode", "gamemode adventure", "gamemode creative now"] {
+        assert_eq!(
+            parse_command("gamemode adventure"),
+            Ok(Command::SetGameMode(GameMode::Adventure))
+        );
+        for wrong in ["gamemode", "gamemode spectator", "gamemode creative now"] {
             assert_eq!(
                 parse_command(wrong),
                 Err(GAMEMODE_USAGE.to_string()),

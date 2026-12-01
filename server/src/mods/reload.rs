@@ -41,10 +41,7 @@ impl Mods {
     /// `reload_all` when `restart_disabled`, else `reload_saved`.
     fn reload(&mut self, world_map: &mut ServerWorldMap, restart_disabled: bool) {
         let folders: Vec<(String, PathBuf)> = self
-            .packs_dir
-            .as_deref()
-            .map(pack_folders)
-            .unwrap_or_default()
+            .folders()
             .into_iter()
             .filter(|(_, dir)| dir.join("gameplay.wasm").is_file())
             .collect();

@@ -135,9 +135,12 @@ pub fn weather_system(
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
     world_map: Res<ServerWorldMap>,
+    rules: Option<Res<shared::world::WorldRules>>,
 ) {
     let mut rng = rand::thread_rng();
-    if let Some(kind) = weather.tick(&mut rng) {
+    // without `WorldRules::weather`, it stays as it is, its lightning included
+    let changes = crate::world::rules::rules_of(rules.as_deref()).weather;
+    if let Some(kind) = changes.then(|| weather.tick(&mut rng)).flatten() {
         info!("The weather turns to {}", kind.name());
         send_to_players(&mut server, &lobby, ServerToClientMessage::WeatherSet(kind));
     }

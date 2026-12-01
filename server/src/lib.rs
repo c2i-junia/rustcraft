@@ -6,11 +6,13 @@ pub mod mods;
 mod network;
 pub mod perf;
 mod shutdown;
+#[doc(hidden)]
+pub mod testing;
 mod world;
 
 pub use init::{
     acquire_local_ephemeral_udp_socket, acquire_local_socket_pair, acquire_socket_by_port, init,
-    init_hosted, init_with_status,
+    init_hosted, init_with_options, init_with_status, network_folder, ServerOptions, ServerTime,
 };
 pub use network::join;
 pub use network::permissions::{Entry, Permissions, BANNED_FILE, OPS_FILE, WHITELIST_FILE};

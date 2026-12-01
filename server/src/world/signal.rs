@@ -87,7 +87,7 @@ pub fn signal_system(
     feet.extend(map.dropped_items.positions());
     let context = SignalContext {
         feet,
-        daylight: daylight(time.0),
+        daylight: daylight(map.day_frozen_at.unwrap_or(time.0)),
     };
     let effects = signal.sim.step(chunks, &context);
     apply_effects(map, effects);

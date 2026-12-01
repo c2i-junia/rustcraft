@@ -89,6 +89,8 @@ pub struct Mods {
     runtime: Option<Runtime>,
     /// The folder of the packs, read again on a reload.
     packs_dir: Option<PathBuf>,
+    /// The network packs the server runs beside them (`--network-pack`), by name and folder.
+    network: Vec<(String, PathBuf)>,
     /// The folder of the world, whose `mods/` holds the states of the packs, once they were
     /// read from it (`load_states`).
     world_dir: Option<PathBuf>,
@@ -128,9 +130,34 @@ impl Mods {
         seed: u32,
         settings: &WorldGenSettings,
     ) -> Self {
+        Self::start_with_network(packs_dir, &[], limits, seed, settings)
+            .expect("no network pack to clash with")
+    }
+
+    /// `start_with`, and the mods of the network packs `network`, by name and folder, among
+    /// those of the packs: a network pack is a pack like the others, but for where it is
+    /// (`data/network/`, never read but by `--network-pack`). Fails when one has the name of a
+    /// pack of the content.
+    pub fn start_with_network(
+        packs_dir: Option<&Path>,
+        network: &[(String, PathBuf)],
+        limits: ModLimits,
+        seed: u32,
+        settings: &WorldGenSettings,
+    ) -> Result<Self, String> {
+        let content_packs = packs_dir.map(pack_folders).unwrap_or_default();
+        if let Some((name, _)) = network
+            .iter()
+            .find(|(name, _)| content_packs.iter().any(|(pack, _)| pack == name))
+        {
+            return Err(format!(
+                "The network pack {name} has the name of a pack of the content"
+            ));
+        }
         let mut mods = Self {
             runtime: None,
             packs_dir: packs_dir.map(Path::to_path_buf),
+            network: network.to_vec(),
             world_dir: None,
             limits,
             packs: Vec::new(),
@@ -143,7 +170,7 @@ impl Mods {
             worldgen: None,
             sky_wells: Vec::new(),
         };
-        for (name, dir) in packs_dir.map(pack_folders).unwrap_or_default() {
+        for (name, dir) in mods.folders() {
             if dir.join("gameplay.wasm").is_file() {
                 match mods.load_pack(&name, &dir) {
                     Ok(()) => info!("Mod {name} loaded"),
@@ -160,7 +187,19 @@ impl Mods {
             }
         }
         mods.told_names = mods.names();
-        mods
+        Ok(mods)
+    }
+
+    /// The folder of each pack, of the content and of the network, in the order of their names.
+    fn folders(&self) -> Vec<(String, PathBuf)> {
+        let mut folders = self
+            .packs_dir
+            .as_deref()
+            .map(pack_folders)
+            .unwrap_or_default();
+        folders.extend(self.network.iter().cloned());
+        folders.sort();
+        folders
     }
 
     /// Loads the `gameplay.wasm` of the pack `name` in `dir` and runs its `init`, in place of
@@ -221,7 +260,9 @@ impl Mods {
     ) -> Option<Arc<WorldgenMods>> {
         self.worldgen = None;
         self.sky_wells = Vec::new();
-        self.packs_dir.as_ref()?;
+        if self.packs_dir.is_none() && self.network.is_empty() {
+            return None;
+        }
         let packs = self.worldgen_files();
         if self.runtime.is_none() {
             match Runtime::new() {
@@ -259,9 +300,7 @@ impl Mods {
 
     /// The `worldgen.wasm` of each pack of the folder of packs that has one, by pack.
     fn worldgen_files(&self) -> Vec<(String, PathBuf)> {
-        let folders = self.packs_dir.as_deref().map(pack_folders);
-        folders
-            .unwrap_or_default()
+        self.folders()
             .into_iter()
             .map(|(name, dir)| (name, dir.join("worldgen.wasm")))
             .filter(|(_, wasm)| wasm.is_file())
@@ -731,6 +770,68 @@ pub fn flush_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder of packs under `root`, each with the sources of a mod and nothing built.
+    fn unbuilt_packs(root: &Path, names: &[&str]) -> PathBuf {
+        for name in names {
+            let sources = root.join(name).join("mod");
+            std::fs::create_dir_all(&sources).unwrap();
+            std::fs::write(sources.join("Cargo.toml"), "").unwrap();
+        }
+        root.to_path_buf()
+    }
+
+    #[test]
+    fn the_network_packs_are_among_the_packs_only_when_asked_for() {
+        let tmp = tempfile::tempdir().unwrap();
+        let content = unbuilt_packs(&tmp.path().join("content"), &["abyss"]);
+        // the base game's, which has no mod
+        std::fs::create_dir_all(content.join("rustcraft")).unwrap();
+        let network = unbuilt_packs(&tmp.path().join("network"), &["lobby", "floor"]);
+        let limits = ModLimits::default;
+        let settings = WorldGenSettings::default();
+
+        let mut mods = Mods::start(Some(&content), limits());
+        assert_eq!(
+            mods.folders()
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>(),
+            ["abyss", "rustcraft"]
+        );
+        let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+        assert_eq!(told, ["Mod abyss is not built: run just build-mods"]);
+
+        let lobby = vec![("lobby".to_string(), network.join("lobby"))];
+        let mut mods =
+            Mods::start_with_network(Some(&content), &lobby, limits(), 0, &settings).unwrap();
+        assert_eq!(
+            mods.folders(),
+            [
+                ("abyss".to_string(), content.join("abyss")),
+                ("lobby".to_string(), network.join("lobby")),
+                ("rustcraft".to_string(), content.join("rustcraft")),
+            ]
+        );
+        let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+        assert_eq!(
+            told,
+            [
+                "Mod abyss is not built: run just build-mods",
+                "Mod lobby is not built: run just build-mods"
+            ]
+        );
+
+        // a network pack never takes the place of a pack of the content
+        let clash = vec![("abyss".to_string(), network.join("lobby"))];
+        let error = Mods::start_with_network(Some(&content), &clash, limits(), 0, &settings)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error,
+            "The network pack abyss has the name of a pack of the content"
+        );
+    }
 
     #[test]
     fn a_point_of_a_mod_that_is_not_finite_makes_the_mob_stand() {

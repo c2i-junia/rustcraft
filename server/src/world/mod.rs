@@ -24,6 +24,7 @@ pub mod orders;
 mod pool;
 pub mod portals;
 pub mod progress;
+pub mod rules;
 pub mod save;
 pub mod signal;
 pub mod simulation;

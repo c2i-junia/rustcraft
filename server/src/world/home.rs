@@ -214,7 +214,7 @@ pub fn home_system(
         let lines = sign_lines(&text);
         server.send_game_message(id, ServerToClientMessage::EditSign { at, lines });
     }
-    let night = is_night(time.0);
+    let night = is_night(world_map.day_tick(time.0));
     for (id, pos) in std::mem::take(&mut world_map.home.slept) {
         let Some(player) = world_map.players.get(&id) else {
             continue;
@@ -240,6 +240,8 @@ pub fn home_system(
     if !night {
         world_map.home.sleeping.clear();
     } else if !world_map.home.sleeping.is_empty()
+        // a night that stands still is not slept away
+        && world_map.day_frozen_at.is_none()
         && lobby
             .players
             .keys()

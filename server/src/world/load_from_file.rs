@@ -53,6 +53,20 @@ pub fn load_world_data(
     Ok(read_chunks_of(&dir, world)?)
 }
 
+/// A new world named `file_name`, made with the `new_world` settings that are set, and a
+/// random seed when it sets none.
+pub fn new_world_data(file_name: &str, new_world: &NewWorldSettings) -> WorldData {
+    WorldData {
+        name: file_name.to_string(),
+        seed: WorldSeed(new_world.seed.unwrap_or_else(rand::random)),
+        time: NEW_WORLD_TIME,
+        generation: new_world.generation.clone().unwrap_or_default(),
+        game_mode: new_world.game_mode.unwrap_or_default(),
+        difficulty: new_world.difficulty.unwrap_or_default(),
+        ..default()
+    }
+}
+
 /// Opens the world `file_name`: its metadata only, the chunks are read from their files when
 /// they are needed (`read_chunk`). A world saved in one of the two single-file formats is first
 /// converted to the current layout, and keeps the chunks it held in memory. A world that does
@@ -85,16 +99,7 @@ pub fn open_world(
             "World data file not found: {}. Generating default world and seed.",
             file_path.display()
         );
-        let seed = WorldSeed(new_world.seed.unwrap_or_else(rand::random));
-        return Ok(WorldData {
-            name: file_name.to_string(),
-            seed,
-            time: NEW_WORLD_TIME,
-            generation: new_world.generation.clone().unwrap_or_default(),
-            game_mode: new_world.game_mode.unwrap_or_default(),
-            difficulty: new_world.difficulty.unwrap_or_default(),
-            ..default()
-        });
+        return Ok(new_world_data(file_name, new_world));
     }
     if !new_world.is_empty() {
         warn!(

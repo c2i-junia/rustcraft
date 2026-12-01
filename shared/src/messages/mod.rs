@@ -182,6 +182,10 @@ pub enum ServerToClientMessage {
     Transfer {
         address: String,
     },
+    /// The time of day stands still at this tick (`WorldRules::daylight_cycle` off), or goes on
+    /// again (`None`, followed by the `TimeSet` it goes on from). Sent when it changes, and to a
+    /// player who joins a world whose day stands still.
+    DayFrozen(Option<u64>),
 }
 
 impl ServerToClientMessage {
@@ -473,6 +477,7 @@ mod tests {
                 },
                 34,
             ),
+            (ServerToClientMessage::DayFrozen(None), 35),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -562,7 +567,11 @@ mod tests {
         ] {
             assert_eq!(variant_index(&action), expected, "{ENCODING_WARNING}");
         }
-        for (mode, expected) in [(GameMode::Survival, 0), (GameMode::Creative, 1)] {
+        for (mode, expected) in [
+            (GameMode::Survival, 0),
+            (GameMode::Creative, 1),
+            (GameMode::Adventure, 2),
+        ] {
             assert_eq!(variant_index(&mode), expected, "{ENCODING_WARNING}");
         }
         for (cause, expected) in [

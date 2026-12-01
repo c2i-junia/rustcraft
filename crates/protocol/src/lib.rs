@@ -25,8 +25,10 @@ pub mod status;
 /// conveyor and the harvester (`BlockId`, `ItemId`), and `InventoryAction::Sort`. 79: the
 /// great structures, their three guardians (`MobKind` variants before `Pack`), their
 /// `PlaceKind`s, and the regions of a world kept from them
-/// (`WorldGenSettings::great_structures`).
-pub const PROTOCOL_ID: u64 = 80;
+/// (`WorldGenSettings::great_structures`). 80: `ServerToClientMessage::Transfer`. 81: the
+/// adventure mode (`GameMode::Adventure`), the void world (`WorldPreset::Void`) and the day
+/// that stands still (`ServerToClientMessage::DayFrozen`).
+pub const PROTOCOL_ID: u64 = 81;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

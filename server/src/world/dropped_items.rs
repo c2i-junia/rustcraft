@@ -51,6 +51,10 @@ pub struct DroppedItems {
     steps: u64,
     changed: HashSet<DroppedItemId>,
     removed: Vec<(DroppedItemId, ItemRemoval)>,
+    /// Whether nothing drops by itself (`WorldRules::item_drops` off): neither the items of a
+    /// broken block nor the loot of a mob, no orb of experience, and a dead player keeps its
+    /// inventory. What a player throws, or has no room for, still falls.
+    pub off: bool,
 }
 
 impl DroppedItems {
@@ -119,7 +123,7 @@ impl DroppedItems {
 
     /// Drops an orb worth `points` of experience, if any, at `position`.
     pub fn drop_orb(&mut self, points: u32, position: Vec3, rng: &mut impl Rng) {
-        if points > 0 {
+        if points > 0 && !self.off {
             self.spawn(DroppedItem::orb(points, position, pop_velocity(rng)));
         }
     }
@@ -148,6 +152,9 @@ impl DroppedItems {
     /// Drops the items of `broken` if it was harvested, and what it held if it was a chest or a
     /// furnace, at its centre, each thrown in a random direction.
     pub fn drop_block_items(&mut self, broken: &BrokenBlock, rng: &mut impl Rng) {
+        if self.off {
+            return;
+        }
         let centre = broken.position.as_vec3() + HALF_BLOCK;
         let nb_drops = u32::from(broken.harvested);
         let drops = broken
@@ -226,7 +233,7 @@ impl DroppedItems {
     /// experience, which it loses (`Experience::lose_at_death`). The inventory is closed. Returns how many
     /// stacks fell.
     pub fn drop_on_death(&mut self, player: &mut Player, rng: &mut impl Rng) -> usize {
-        if !player.is_dead() || !player.game_mode.takes_damage() {
+        if !player.is_dead() || !player.game_mode.takes_damage() || self.off {
             return 0;
         }
         let points = player.experience.lose_at_death();

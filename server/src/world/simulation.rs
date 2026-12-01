@@ -17,7 +17,7 @@ use shared::{
     },
     world::{
         depths::DepthTier, large_chest, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap,
-        ChunkReach, ItemId, ServerMob, WeatherKind, WorldSeed,
+        ChunkReach, ItemId, ServerMob, WeatherKind, WorldRules, WorldSeed,
     },
 };
 use std::collections::HashSet;
@@ -371,8 +371,13 @@ pub fn handle_player_inputs_system(
     generation: Option<Res<WorldGeneration>>,
     mut loader: Local<Option<ChunkLoader>>,
     mut loaded_around: Local<LoadedAround>,
-    (mods, loaded): (Option<ResMut<Mods>>, Option<Res<LoadedGenerator>>),
+    (mods, loaded, rules): (
+        Option<ResMut<Mods>>,
+        Option<Res<LoadedGenerator>>,
+        Option<Res<WorldRules>>,
+    ),
 ) {
+    let rules = super::rules::rules_of(rules.as_deref());
     let generator = generator_of(
         &mut commands,
         loaded.as_deref(),
@@ -535,7 +540,9 @@ pub fn handle_player_inputs_system(
             // A banner keeps its patterns
             if let Some(dropped) = super::decor::broken_banner(&mut world_map.places, block) {
                 world_map.home.decorations_changed = true;
-                dropped_items.spawn(dropped);
+                if !dropped_items.off {
+                    dropped_items.spawn(dropped);
+                }
                 continue;
             }
             dropped_items.drop_block_items(block, &mut rng);
@@ -570,8 +577,10 @@ pub fn handle_player_inputs_system(
                 shot,
             ));
         }
-        player.exhaust(outcome.exhaustion);
-        if let Some(fallen) = outcome.fallen {
+        if rules.hunger {
+            player.exhaust(outcome.exhaustion);
+        }
+        if let Some(fallen) = outcome.fallen.filter(|_| rules.fall_damage) {
             let damage = player.inventory.cushioned_fall(fall_damage(fallen));
             player.hurt(damage, DamageSource::Fall);
         }
@@ -596,7 +605,12 @@ pub fn handle_player_inputs_system(
         );
     }
 
+    // the animals of the chunks come after the mobs of the players, which always come
+    let hatched = born.len();
     birth::bear(world_map, loader.generator(), &mut born);
+    if !rules.mob_spawning {
+        born.truncate(hatched);
+    }
     for mob in born {
         crate::mob::add_mob(&mut world_map.mobs, &mut world_map.changed_mobs, mob);
     }
@@ -706,12 +720,25 @@ const CHARM_RENEW_TICKS: u32 = shared::TICKS_PER_SECOND as u32;
 
 /// Every `REGENERATION_TICKS`, each player's metabolism (`Player::metabolise`): a fed player
 /// gets a point of health back, a starving one loses one.
-pub fn metabolism_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>) {
+///
+/// Without hunger (`WorldRules::hunger`), the food of every player stays full; without
+/// `WorldRules::natural_regen`, nothing heals but starving still hurts.
+pub fn metabolism_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    time: Res<ServerTime>,
+    rules: Option<Res<WorldRules>>,
+) {
+    let rules = super::rules::rules_of(rules.as_deref());
+    if !rules.hunger {
+        for player in world_map.players.values_mut() {
+            player.feed_fully();
+        }
+    }
     if !time.0.is_multiple_of(REGENERATION_TICKS) {
         return;
     }
     for player in world_map.players.values_mut() {
-        player.metabolise();
+        player.metabolise_ruled(rules.natural_regen);
     }
 }
 

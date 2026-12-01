@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["hub", "crates/modapi", "data/content", "server/tests/fixtures"]
+exclude = ["hub", "crates/modapi", "data/content", "data/network", "server/tests/fixtures"]
 members = [
     "shared",
     "client",

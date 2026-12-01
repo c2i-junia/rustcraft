@@ -21,9 +21,13 @@ Il y a deux modes de jeu. La survie est le mode par défaut.
 
 En créatif, le catalogue du navigateur d’objets donne des objets : un clic met une pile pleine sur le curseur, un clic droit un seul objet, et Maj + clic une pile pleine dans ton inventaire. Une pile reposée sur le catalogue est détruite. Passer du créatif à la survie en volant te remet sur tes pieds.
 
+### Aventure
+
+Un troisième mode, Aventure, est la Survie où l’on ne casse ni ne pose de blocs : ni seaux, ni feu, ni labour, ni plantation. Portes, leviers, boutons et chaises fonctionnent. C’est le mode des cartes du serveur officiel.
+
 ### Changer de mode
 
-Tape **/gamemode creative** ou **/gamemode survival** dans le tchat (T). Cela ne change que ton propre mode. Dans un monde solo, tu peux toujours l’utiliser ; sur un serveur, il faut les droits d’opérateur. Voir [[guide:commands]].
+Tape **/gamemode creative**, **/gamemode survival** ou **/gamemode adventure** dans le tchat (T). Cela ne change que ton propre mode. Dans un monde solo, tu peux toujours l’utiliser ; sur un serveur, il faut les droits d’opérateur. Voir [[guide:commands]].
 
 Le mode de chaque joueur est enregistré avec lui. Le mode choisi pour le monde est celui dans lequel démarrent les nouveaux joueurs.
 

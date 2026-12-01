@@ -134,6 +134,30 @@ struct Args {
     /// may be given several times
     #[arg(long = "public-address", value_name = "HOST[:PORT]", value_parser = public_address)]
     public_addresses: Vec<String>,
+
+    /// Runs the mods of the pack `network/<NAME>/` of the data folder, its `gameplay.wasm` and
+    /// its `worldgen.wasm`, beside those of the packs of the content: a map or a game of the
+    /// official network. May be given several times
+    #[arg(long = "network-pack", value_name = "NAME", value_parser = network_pack)]
+    network_packs: Vec<String>,
+
+    /// Writes nothing: neither the world nor its players are saved, a world already saved
+    /// under this name is not read, and every player joins with an empty inventory
+    #[arg(long)]
+    ephemeral: bool,
+}
+
+/// A name of a network pack: one plain folder name.
+fn network_pack(name: &str) -> Result<String, String> {
+    let plain = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if plain {
+        Ok(name.to_string())
+    } else {
+        Err(format!("{name} is not the name of a pack"))
+    }
 }
 
 fn public_address(typed: &str) -> Result<String, String> {
@@ -195,9 +219,18 @@ impl Args {
         };
         Ok(NewWorldSettings {
             seed: self.seed,
-            generation: preset.map(|preset| WorldGenSettings {
-                preset,
-                ..Default::default()
+            generation: preset.map(|preset| match preset {
+                // nothing of the engine's: no village nor dungeon over the maps of the mods
+                WorldPreset::Void => WorldGenSettings {
+                    preset,
+                    villages: false,
+                    dungeons: false,
+                    ..Default::default()
+                },
+                preset => WorldGenSettings {
+                    preset,
+                    ..Default::default()
+                },
             }),
             game_mode: self.game_mode,
             difficulty: self.difficulty,
@@ -374,13 +407,19 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let result = match (realm, status) {
-        (Some(realm), status) => {
-            server::init_hosted(socket, status, config, game_folder_paths, realm)
-        }
-        (None, Some(status)) => server::init_with_status(socket, status, config, game_folder_paths),
-        (None, None) => server::init(socket, config, game_folder_paths),
-    };
+    let options =
+        match server::ServerOptions::network_packs(&game_folder_paths, &args.network_packs) {
+            Ok(network_packs) => server::ServerOptions {
+                network_packs,
+                ephemeral: args.ephemeral,
+            },
+            Err(err) => {
+                error!("{err}");
+                return ExitCode::FAILURE;
+            }
+        };
+    let result =
+        server::init_with_options(socket, status, config, game_folder_paths, realm, options);
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -514,15 +553,18 @@ mod tests {
 
     #[test]
     fn the_realm_agent_allows_the_world_settings_of_the_game() {
+        // neither a single biome, which needs a biome, nor a void, which only the network's
+        // realms are, on the agent's own command line
         let world_types: Vec<String> = WorldPreset::NAMES
             .into_iter()
-            .filter(|name| *name != "single_biome")
+            .filter(|name| !matches!(*name, "single_biome" | "void"))
             .map(|name| name.replace('_', "-"))
             .collect();
         assert_eq!(agent_allowlist::WORLD_TYPES.as_slice(), world_types);
+        // not adventure, the mode of the maps of the network, which their mods set
         assert_eq!(
-            agent_allowlist::GAME_MODES,
-            GameMode::ALL.map(GameMode::name)
+            agent_allowlist::GAME_MODES.as_slice(),
+            &GameMode::ALL.map(GameMode::name)[..2]
         );
         assert_eq!(
             agent_allowlist::DIFFICULTIES,
@@ -534,6 +576,42 @@ mod tests {
                 "{world_type}"
             );
         }
+    }
+
+    /// The flags the realm agent puts on the command line of a server of the official network
+    /// (`hub/realm-agent/src/spec.rs`).
+    #[test]
+    fn the_flags_of_the_network_are_taken() {
+        let args = Args::try_parse_from([
+            "server",
+            "--network-pack",
+            "lobby",
+            "--ephemeral",
+            "--world-type",
+            "void",
+        ])
+        .unwrap();
+        assert_eq!(args.network_packs, ["lobby"]);
+        assert!(args.ephemeral);
+        let generation = args.new_world().unwrap().generation.unwrap();
+        assert_eq!(generation.preset, WorldPreset::Void);
+        assert!(!generation.villages && !generation.dungeons);
+        let twice = Args::try_parse_from([
+            "server",
+            "--network-pack",
+            "lobby",
+            "--network-pack",
+            "floor",
+        ])
+        .unwrap();
+        assert_eq!(twice.network_packs, ["lobby", "floor"]);
+        for wrong in ["../content", "a/b", ""] {
+            assert!(
+                Args::try_parse_from(["server", "--network-pack", wrong]).is_err(),
+                "{wrong}"
+            );
+        }
+        assert!(!Args::try_parse_from(["server"]).unwrap().ephemeral);
     }
 
     #[test]

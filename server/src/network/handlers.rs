@@ -190,7 +190,17 @@ pub(super) fn auth_register_request(
 
     // a player file holding content that is gone gives it placeholders
     let generation_before = shared::content::content().generation;
-    if !world_map.players.contains_key(&client_id) {
+    if !world_map.players.contains_key(&client_id) && world_map.ephemeral {
+        // nothing of it is read: a new player at the spawn, with nothing
+        let mut player = Player::new(
+            client_id,
+            username.to_string(),
+            world_map.spawn,
+            Transform::default(),
+        );
+        player.game_mode = world_map.game_mode;
+        world_map.players.insert(client_id, player);
+    } else if !world_map.players.contains_key(&client_id) {
         let spawn = world_map.spawn;
         match load_player_data(
             &world_map.name,
@@ -302,6 +312,7 @@ pub(super) fn chat_message(
     access: Access,
     content_files: Option<&mut ContentFiles>,
     transfers: &mut PendingTransfers,
+    rules: &mut shared::world::WorldRules,
 ) {
     let Clients { server, lobby } = clients;
     let Some(current_author) = lobby.players.get(&client_id) else {
@@ -360,6 +371,21 @@ pub(super) fn chat_message(
                 }
                 None => "This server reads no content files".to_string(),
             },
+            Ok(Command::GameRule { name, value: None }) => match rules.get(&name) {
+                Some(value) => format!("{name} is {value}"),
+                None => format!("Unknown rule: {name}"),
+            },
+            Ok(Command::GameRule {
+                name,
+                value: Some(value),
+            }) => {
+                if rules.set(&name, value) {
+                    info!("{author} set the rule {name} to {value}");
+                    format!("{name} set to {value}")
+                } else {
+                    format!("Unknown rule: {name}")
+                }
+            }
             Ok(Command::Transfer { name, address }) => {
                 match lobby
                     .players
@@ -448,6 +474,10 @@ pub(super) fn chat_message(
             }
         }
         if time.0 != clock {
+            // a day that stands still stands at the time set
+            if world_map.day_frozen_at.is_some() {
+                world_map.day_frozen_at = Some(time.0);
+            }
             // A night cut short is not lived through
             for player in world_map.players.values_mut() {
                 player.progress.night = None;

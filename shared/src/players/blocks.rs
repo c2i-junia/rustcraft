@@ -87,6 +87,8 @@ enum Refusal {
     NoRoom,
     /// A fire is lit only in the air, on a whole block or by a block that burns.
     FireWouldNotStay,
+    /// The game mode of the player changes no block (`GameMode::may_build`).
+    MayNotBuild,
 }
 
 /// A refused interaction, and the block a client may have predicted a change at.
@@ -189,7 +191,7 @@ pub fn simulate_player_block_interactions(
     caller_type: CallerType,
 ) -> BlockInteractions {
     let shots = portal_shots(player, action);
-    if held_item(player, action) == Some(ItemId::PortalGun) {
+    if held_item(player, action) == Some(ItemId::PortalGun) && player.game_mode.may_build() {
         let mut fired = Vec::new();
         for color in shots {
             let (shot, refusal) = shoot_portal(player, world_map, action, color);
@@ -228,6 +230,13 @@ pub fn simulate_player_block_interactions(
     for network_action in &action.inputs {
         let (verb, outcome) = match network_action {
             NetworkAction::LeftClick if hits == 0 => continue,
+            NetworkAction::LeftClick if !player.game_mode.may_build() => (
+                "break a block",
+                Err(Refused {
+                    reason: Refusal::MayNotBuild,
+                    predicted_at: None,
+                }),
+            ),
             NetworkAction::LeftClick => (
                 "break a block",
                 break_block(player, world_map, action, hits).map(|block| broken.extend(block)),
@@ -253,6 +262,18 @@ pub fn simulate_player_block_interactions(
                 continue;
             }
             NetworkAction::RightClick => match held_item(player, action) {
+                // The rest of what a right click does changes the world, but eating, drinking
+                // and drawing a bow, a shield or a rod
+                Some(
+                    ItemId::Bucket
+                    | ItemId::WaterBucket
+                    | ItemId::LavaBucket
+                    | ItemId::FlintAndSteel
+                    | ItemId::PortalGun,
+                ) if !player.game_mode.may_build() => {
+                    player.place_wait_ms = UNTIL_RELEASED_MS;
+                    continue;
+                }
                 Some(ItemId::Bucket) => (
                     "fill a bucket",
                     fill_bucket(player, world_map, action).map(|left| {
@@ -311,6 +332,10 @@ pub fn simulate_player_block_interactions(
                     light_fire(player, world_map, action)
                         .map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
                 ),
+                _ if !player.game_mode.may_build() => {
+                    player.place_wait_ms = UNTIL_RELEASED_MS;
+                    continue;
+                }
                 held => {
                     let held_type = player
                         .inventory
@@ -749,7 +774,11 @@ fn use_block(
         return true;
     }
     // A canvas shows the next of its size, both halves of one of two blocks
-    if let Some((next, next_right)) = block.id.next_canvas() {
+    if let Some((next, next_right)) = block
+        .id
+        .next_canvas()
+        .filter(|_| player.game_mode.may_build())
+    {
         let right = painting_right(block.direction);
         let is_right = matches!(
             block.id.decor_kind(),
@@ -766,6 +795,12 @@ fn use_block(
     if block.id.behaviour() == Behaviour::Scripted {
         used.push(UsedBlock { pos, slot });
         return true;
+    }
+    // In adventure, the doors, the blocks of the signal and the blocks of the mods above, and
+    // the chairs: nothing that writes, decorates, grows or fills
+    if !player.game_mode.may_build() {
+        return block.id.decor_kind() == Some(DecorKind::Chair)
+            && sitting::sit(player, pos, block.direction);
     }
     match (block.id, held) {
         (BlockId::Sign, _) => signs.push(pos),

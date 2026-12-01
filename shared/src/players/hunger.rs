@@ -89,16 +89,33 @@ impl Player {
     /// no food starves by `STARVATION_DAMAGE`, to death. In creative the health comes back
     /// without food.
     pub fn metabolise(&mut self) {
+        self.metabolise_ruled(true);
+    }
+
+    /// `metabolise`, where the health comes back by itself only with `natural_regen`: without,
+    /// a starving player still loses it.
+    pub fn metabolise_ruled(&mut self, natural_regen: bool) {
         if self.is_dead() {
             return;
         }
         let hungry = self.game_mode.takes_damage();
-        if self.health < MAX_HEALTH && (!hungry || self.food >= REGENERATION_MIN_FOOD) {
+        if natural_regen
+            && self.health < MAX_HEALTH
+            && (!hungry || self.food >= REGENERATION_MIN_FOOD)
+        {
             self.health += 1;
             self.exhaust(REGENERATION_EXHAUSTION);
         } else if hungry && self.food == 0 {
             self.hurt(STARVATION_DAMAGE, DamageSource::Starvation);
         }
+    }
+
+    /// Keeps the player fed in full, in a world without hunger (`WorldRules::hunger`): all its
+    /// food and saturation, nothing tiring it.
+    pub fn feed_fully(&mut self) {
+        self.food = MAX_FOOD;
+        self.saturation = MAX_FOOD as f32;
+        self.exhaustion = 0.0;
     }
 
     /// Eats a food of `food` points and `saturation`: the food goes up to `MAX_FOOD`, the

@@ -91,6 +91,20 @@ pub struct ServerWorldMap {
     /// The cells of this tick's random ticks whose block a mod registered, with that block,
     /// until the mods get them (`mods::tick_system`).
     pub mod_ticks: Vec<(IVec3, BlockId)>,
+    /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
+    /// joins is a new one, whatever was saved of it.
+    pub ephemeral: bool,
+    /// The tick the time of day stands still at, while `WorldRules::daylight_cycle` is off
+    /// (`world::rules`); the clock of the server goes on (`ServerTime`).
+    pub day_frozen_at: Option<u64>,
+}
+
+impl ServerWorldMap {
+    /// The tick whose time of day the world is at, the server's clock being at `now`: `now`,
+    /// unless the day stands still.
+    pub fn day_tick(&self, now: u64) -> u64 {
+        self.day_frozen_at.unwrap_or(now)
+    }
 }
 
 /// What one client has received of the world.

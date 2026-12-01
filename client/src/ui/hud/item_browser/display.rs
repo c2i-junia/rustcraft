@@ -14,7 +14,7 @@ use bevy::{
     ui_widgets::{Activate, ScrollIntoView},
 };
 
-use shared::players::{game_mode::GameMode, Inventory, Player};
+use shared::players::{Inventory, Player};
 use shared::world::ItemId;
 
 use super::bookmarks::Bookmarks;
@@ -80,7 +80,7 @@ pub fn update_craftable_now(
 ) {
     let survival = player
         .single()
-        .map_or(true, |player| player.game_mode == GameMode::Survival);
+        .map_or(true, |player| !player.game_mode.is_creative());
     // the recipes come with the content
     let new_recipes = content.is_some_and(|content| content.is_changed());
     if !inventory.is_changed() && !new_recipes && survival == now.survival {

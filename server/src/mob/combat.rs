@@ -528,6 +528,9 @@ pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) ->
 
 /// Drops `drops` where a mob was.
 pub fn drop_loot(items: &mut DroppedItems, drops: Vec<(ItemId, u32)>, position: Vec3) {
+    if items.off {
+        return;
+    }
     for (item_id, nb) in drops {
         let stack = ItemStack {
             item_id,
