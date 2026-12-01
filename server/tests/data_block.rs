@@ -240,7 +240,13 @@ fn a_block_only_a_content_file_defines_is_placed_saved_and_loaded_back() {
         ron::de::from_str(&std::fs::read_to_string(world_dir.join("world.ron")).unwrap()).unwrap();
     let names = meta.block_names.expect("the world lists its blocks");
     assert_eq!(names[..LEGACY_BLOCK_NAMES.len()], LEGACY_BLOCK_NAMES);
-    assert_eq!(names[LEGACY_BLOCK_NAMES.len()..], ["glow_moss"]);
+    // after them, the moss, beside the blocks of the content files that the world generated
+    // around (the workstations of a village, by the seed)
+    assert!(
+        names[LEGACY_BLOCK_NAMES.len()..].contains(&"glow_moss".to_string()),
+        "{:?}",
+        &names[LEGACY_BLOCK_NAMES.len()..]
+    );
     let chunk_pos = global_block_to_chunk_pos(&at);
     let saved = server::read_chunk(&world_dir.join("chunks"), chunk_pos).unwrap();
     let saved = saved.get(to_local_pos(&at)).expect("the moss is saved").id;
