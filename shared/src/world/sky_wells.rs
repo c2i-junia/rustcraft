@@ -2,7 +2,7 @@
 //! `SKY_WELL_STEP` blocks. The server asks each pack at load (`WorldgenMods::sky_wells`) and
 //! sends them in the answer to a join; the client's light prior reads them before the noises,
 //! so that the sky lights a shaft whose upper chunks are not loaded, and the server keeps its
-//! animals out of them.
+//! animals out of them. A well may carry a veil, which the client draws as a sea of clouds.
 
 use bevy::math::IVec2;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,21 @@ pub struct SkyWell {
     /// The height of the surface block of each cell, by `cx * size.y + cz`; `KEEP` where the
     /// surface is the engine's.
     pub surfaces: Vec<i16>,
+    /// The veil the pack lays over the cells whose surface is under its bottom, if any.
+    pub veil: Option<Veil>,
+}
+
+/// A band of clouds a worldgen lays in its well (its `veil`): the client draws a sea of clouds
+/// from `bottom` up to about `top` over the cells whose surface is under `bottom`, and a white
+/// fog inside it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Veil {
+    /// The height of the top of the clouds, in blocks.
+    pub top: i16,
+    /// The height of their underside, in blocks, under `top`.
+    pub bottom: i16,
+    /// How many birds fly over it.
+    pub flock: u16,
 }
 
 impl SkyWell {
@@ -57,6 +72,7 @@ mod tests {
             min: IVec2::new(-16, 8),
             size: IVec2::new(2, 3),
             surfaces: vec![-256, SkyWell::KEEP, 65, -40, -41, -42],
+            veil: None,
         };
         assert_eq!(well.surface(-16, 8), Some(-256));
         assert_eq!(well.surface(-9, 15), Some(-256));

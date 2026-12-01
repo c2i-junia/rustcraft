@@ -433,7 +433,8 @@ pub const WELL: Region = Region {
 /// `probe_block`, or `probe_seal` in its second build (`VERSION` 2), so that a test sees which
 /// one made a chunk; the cells `(1..=n, 0, 0)` of the chunk hold it too, `n` the number of boxes
 /// `terrain::reserved` gave its `init`. It declares `WELL` too, whose chunks it leaves, and says
-/// their surface is at `WELL_SURFACE` (`surface`). A content without its block gets air.
+/// their surface is at `WELL_SURFACE` (`surface`), and lays `VEIL` over it. A content without
+/// its block gets air.
 pub struct Diagonal<const VERSION: u32> {
     block: BlockId,
     reserved: usize,
@@ -470,7 +471,18 @@ impl<const VERSION: u32> Worldgen for Diagonal<VERSION> {
     fn surface(&self, x: i32, z: i32) -> Option<i32> {
         ((0..16).contains(&x) && (0..16).contains(&z)).then_some(WELL_SURFACE)
     }
+
+    fn veil(&self) -> Option<Veil> {
+        Some(VEIL)
+    }
 }
+
+/// The veil the probe's worldgen lays in its well, over `WELL_SURFACE`.
+pub const VEIL: Veil = Veil {
+    top: -60,
+    bottom: -90,
+    flock: 3,
+};
 
 /// The cells of the chunk `WORLDGEN_CHUNK`, in blocks.
 pub fn worldgen_region() -> Region {

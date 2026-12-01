@@ -274,6 +274,11 @@ pub fn cloud_mesh_around(
     if quads.is_empty() {
         return None;
     }
+    Some(quads_mesh(&quads))
+}
+
+/// The mesh of `quads`, for `CloudMaterial`: each face with its shade and its densities.
+pub fn quads_mesh(quads: &[Quad]) -> Mesh {
     let positions: Vec<[f32; 3]> = quads
         .iter()
         .flat_map(|quad| quad.corners().map(<[f32; 3]>::from))
@@ -286,16 +291,14 @@ pub fn cloud_mesh_around(
     let indices: Vec<u32> = (0..quads.len() as u32)
         .flat_map(|quad| [0, 1, 2, 0, 2, 3].map(|corner| quad * 4 + corner))
         .collect();
-    Some(
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::RENDER_WORLD,
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(ATTRIBUTE_SHADE, shades)
-        .with_inserted_attribute(ATTRIBUTE_DENSITIES, densities)
-        .with_inserted_indices(Indices::U32(indices)),
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
     )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(ATTRIBUTE_SHADE, shades)
+    .with_inserted_attribute(ATTRIBUTE_DENSITIES, densities)
+    .with_inserted_indices(Indices::U32(indices))
 }
 
 #[cfg(test)]

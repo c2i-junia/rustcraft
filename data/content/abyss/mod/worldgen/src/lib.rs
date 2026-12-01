@@ -43,6 +43,9 @@ const SOFT: [&str; 30] = [
     "ripe_berry_bush",
 ];
 
+/// The birds that fly over the Veil.
+const FLOCK: u16 = 60;
+
 /// The chunk columns whose ground the cache holds at most: past them, it starts again empty.
 const CACHED_COLUMNS: usize = 4096;
 
@@ -183,6 +186,15 @@ impl Worldgen for Abyss {
         }
         let ground = self.grounds.at(x, z);
         common::column(&self.shape, x, z, ground).surface(ground)
+    }
+
+    /// The Veil: the sea of clouds the engine draws over the void, and the birds over it.
+    fn veil(&self) -> Option<Veil> {
+        Some(Veil {
+            top: common::VEIL_TOP,
+            bottom: common::VEIL_BOTTOM,
+            flock: FLOCK,
+        })
     }
 }
 

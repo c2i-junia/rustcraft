@@ -27,7 +27,7 @@ use shared::players::Player;
 use shared::world::depths::Underground;
 use shared::world::{
     lair, raycast, Biomes, BlockData, BlockDirection, BlockId, ChunkMap, FaceDirectionExt, ItemId,
-    RaycastResponse, TerrainNoises, WorldGenSettings, WorldRules,
+    RaycastResponse, TerrainNoises, Veil, WorldGenSettings, WorldRules,
 };
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
@@ -366,6 +366,31 @@ fn the_first_join_answer_carries_the_sky_wells() {
 
     assert_eq!(wells.len(), 1);
     assert_eq!(wells[0].surface(4, 12), Some(-100));
+    client.exit(server);
+}
+
+/// The probe's worldgen lays a veil from -90 up to -60 in its well, whose surface is at -100:
+/// the answer to a join carries it with the well, for the clients to draw.
+#[test]
+fn the_join_answer_carries_the_veil() {
+    let (_tmp, paths) = game_folder_with_worldgen();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+
+    let wells = client.wait_for("the answer to the join", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.sky_wells.clone()),
+        _ => None,
+    });
+
+    assert_eq!(wells.len(), 1);
+    assert_eq!(
+        wells[0].veil,
+        Some(Veil {
+            top: -60,
+            bottom: -90,
+            flock: 3
+        })
+    );
     client.exit(server);
 }
 

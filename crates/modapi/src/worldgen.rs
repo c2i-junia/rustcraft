@@ -3,7 +3,7 @@
 
 use std::{cell::RefCell, thread::LocalKey};
 
-use crate::{BlockId, BlockPos, Region};
+use crate::{BlockId, BlockPos, Region, Veil};
 
 /// The cells of a chunk: 16 by 16 by 16.
 pub const CHUNK_CELLS: usize = 4096;
@@ -39,6 +39,14 @@ pub trait Worldgen: Sized + 'static {
     /// regions, and sends what it gets to the clients, whose light of the sky reads it where the
     /// chunks above are not loaded. None, by default: the mod lowers no column.
     fn surface(&self, _x: i32, _z: i32) -> Option<i32> {
+        None
+    }
+
+    /// The band of clouds the mod lays in its well, if any: the server asks it once at load,
+    /// after `surface`, and the clients draw a sea of clouds from its `bottom` up to about its
+    /// `top` over the cells of the well whose surface is under its `bottom`, a white fog inside
+    /// it, and `flock` birds over it. None, by default.
+    fn veil(&self) -> Option<Veil> {
         None
     }
 }
@@ -79,6 +87,11 @@ pub fn surface<M: Worldgen>(slot: &'static Slot<M>, x: i32, z: i32) -> Option<i3
     slot.with_borrow(|value| value.as_ref().expect("init ran first").surface(x, z))
 }
 
+/// The export `veil`.
+pub fn veil<M: Worldgen>(slot: &'static Slot<M>) -> Option<Veil> {
+    slot.with_borrow(|value| value.as_ref().expect("init ran first").veil())
+}
+
 /// Exports the [`Worldgen`] `$mod` as the pack's worldgen component.
 #[macro_export]
 #[rustfmt::skip] // rustfmt would move the `export` line out of its block.
@@ -106,6 +119,10 @@ macro_rules! worldgen {
 
                 fn surface(x: i32, z: i32) -> ::core::option::Option<i32> {
                     $crate::__private::worldgen_surface(&MOD, x, z)
+                }
+
+                fn veil() -> ::core::option::Option<$crate::Veil> {
+                    $crate::__private::worldgen_veil(&MOD)
                 }
             }
 

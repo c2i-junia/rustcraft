@@ -19,10 +19,12 @@ use crate::world::{GraphicsSettings, MaterialResource, RenderDistance, ServerRen
 use field::{drift, threshold};
 use material::{cloud_material_plugin, CloudMaterial, CloudParams};
 use mesh::{cloud_mesh_around, CloudStyle};
+use veil::{veil_sea_plugin, VeilDrawing};
 
 pub mod field;
 pub mod material;
 pub mod mesh;
+pub mod veil;
 
 /// The width of a cell of the pattern along X and Z, in blocks.
 pub const CELL: i32 = 12;
@@ -88,7 +90,7 @@ pub struct Clouds {
 
 /// The clouds, drawn while in game.
 pub fn clouds_plugin(app: &mut App) {
-    app.add_plugins(cloud_material_plugin)
+    app.add_plugins((cloud_material_plugin, veil_sea_plugin))
         .add_systems(OnEnter(GameState::Game), spawn_clouds)
         .add_systems(
             Update,
@@ -262,7 +264,7 @@ pub(crate) fn cloud_uniforms_system(
     graphics: Option<Res<GraphicsSettings>>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
-    clouds: Query<&MeshMaterial3d<CloudMaterial>>,
+    clouds: Query<&MeshMaterial3d<CloudMaterial>, Without<VeilDrawing>>,
     mut materials: ResMut<Assets<CloudMaterial>>,
 ) {
     let overcast = Overcast::current(weather.as_deref());

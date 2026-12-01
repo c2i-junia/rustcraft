@@ -15,7 +15,7 @@ use std::time::Duration;
 use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use shared::content::content;
 use shared::world::{
-    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, SKY_WELL_STEP,
+    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, SKY_WELL_STEP,
 };
 use shared::CHUNK_SIZE;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
@@ -117,7 +117,8 @@ struct WorldgenPack {
     /// The boxes of blocks whose chunks it changes, `min` and `max` included; none is every
     /// chunk.
     regions: Vec<(IVec3, IVec3)>,
-    /// Where it lowered the surface, as its `surface` told at load; none where it lowered none.
+    /// Where it lowered the surface, as its `surface` told at load, with its `veil`; none where
+    /// it lowered none.
     well: Option<SkyWell>,
     /// Set by a trap or an overrun: it changes no chunk any more.
     disabled: AtomicBool,
@@ -415,6 +416,9 @@ impl WorldgenMods {
             })
             .collect();
         pack.well = self.sample_well(&pack.regions, &worldgen, &mut store)?;
+        if let Some(well) = pack.well.as_mut() {
+            well.veil = ask_veil(&worldgen, &mut store, self.limits.load_ms)?;
+        }
         Ok(pack)
     }
 
@@ -467,6 +471,7 @@ impl WorldgenMods {
                 min,
                 size,
                 surfaces,
+                veil: None,
             }))
     }
 
@@ -530,6 +535,31 @@ impl WorldgenMods {
         let notice = Notice::operators(text);
         self.notices.lock().expect("the notices").push(notice);
     }
+}
+
+/// The veil of a worldgen that has a sky well, under what is left of the deadline of its
+/// `surface` calls, `load_ms`: its heights brought into those of a well, its bottom under its
+/// top.
+fn ask_veil(
+    worldgen: &Worldgen,
+    store: &mut Store<WorldgenState>,
+    load_ms: u64,
+) -> Result<Option<Veil>, String> {
+    let veil = worldgen.call_veil(&mut *store).map_err(|err| {
+        match reason_of(&err, store.data_mut().last_error.take()) {
+            Some(reason) => format!("its worldgen veil failed: {reason}"),
+            None => format!("its worldgen veil ran over {load_ms} ms"),
+        }
+    })?;
+    Ok(veil.map(|veil| {
+        let height = |y: i32| y.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+        let (a, b) = (height(veil.top), height(veil.bottom));
+        Veil {
+            top: a.max(b),
+            bottom: a.min(b),
+            flock: veil.flock,
+        }
+    }))
 }
 
 /// The WASI of a worldgen instance, whose randomness and clocks are fixed, so that a mod stays

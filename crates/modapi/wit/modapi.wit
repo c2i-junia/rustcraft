@@ -282,6 +282,11 @@ world worldgen {
 
   use types.{block-pos, block-id, region};
 
+  /// A band of clouds the pack lays in its well, heights in blocks: the clients draw a sea of
+  /// clouds from `bottom` up to about `top` over the cells of the well whose surface is under
+  /// `bottom`, a white fog inside it, and `flock` birds over it.
+  record veil { top: s32, bottom: s32, flock: u16 }
+
   /// Called once per instance, first: the regions whose chunks the pack changes. An empty list
   /// is every chunk.
   export init: func() -> list<region>;
@@ -291,4 +296,6 @@ world worldgen {
   /// The height of the surface block of the column `(x, z)` once the pack changed its chunks;
   /// none where it is the engine's.
   export surface: func(x: s32, z: s32) -> option<s32>;
+  /// The veil the pack lays in its well, asked once at load after `surface`; none for none.
+  export veil: func() -> option<veil>;
 }

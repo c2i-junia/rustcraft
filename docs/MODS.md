@@ -375,6 +375,15 @@ The rules:
   joins: where the chunks above are not loaded, the client lights the column from the sky down
   to that surface instead of the seed's. No animal of the engine is born, nor comes back, in a
   column a well lowered. A `surface` that traps or overruns fails the load, like `init`.
+- **Veil.** A worldgen with a sky well may lay a band of clouds in it with `veil()`: `Some(Veil
+  { top, bottom, flock })`, heights in blocks, `None` (the default) for none. The server asks it
+  once at load, after `surface` and within the same 1000 ms, and sends it with the well. Each
+  client draws a sea of clouds over the cells of the well whose surface is under `bottom`:
+  cells of 4 blocks, their tops stepping by 2 within 6 blocks of `top`, a flat underside at
+  `bottom`, nearly opaque, faded out at the edge of the render distance. A camera inside it
+  sees a white fog of 0.5 to 10 blocks, as under water (which wins over it). `flock` is how many
+  birds fly over it. The veil holds no block: what the worldgen puts in the band is still drawn,
+  inside the clouds.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
   bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
   player falls out of the world 50 blocks under it, an item 64. The world remembers the lowest
@@ -523,7 +532,7 @@ impl Gameplay for ProbeV3 {
 | Average of a gameplay mod | 2 ms per tick over 200 ticks | a warning to the operators, at most one a minute |
 | `init`, `load`, `save` | 1000 ms each | the load or reload fails; a `save` that fails disables the mod |
 | `generate` | 100 ms per chunk | the pack's worldgen is disabled; the chunk stays as the engine made it |
-| The `surface` calls of a worldgen's sky well | 1000 ms in all, at load | the worldgen is not loaded |
+| The `surface` calls of a worldgen's sky well, and its `veil` | 1000 ms in all, at load | the worldgen is not loaded |
 | Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance | the allocation fails, and the mod traps |
 | State | 1 MiB | refused |
 

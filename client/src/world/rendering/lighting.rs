@@ -858,6 +858,7 @@ mod tests {
             min: IVec2::ZERO,
             size: IVec2::new(2, 2),
             surfaces: vec![-256; 4],
+            veil: None,
         };
         let surfaces = TerrainSurfaces::new(noises, Arc::from(vec![well]));
         let mut prior = TerrainPrior::new(Some(surfaces.clone()));

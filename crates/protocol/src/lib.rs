@@ -31,8 +31,8 @@ pub mod status;
 /// that stands still (`ServerToClientMessage::DayFrozen`). 82: the side panel and the action
 /// bar of the mods (`ServerToClientMessage::ModSidebar`, `ModActionBar`). 83: the connect token
 /// of a `ServerToClientMessage::Transfer`, for the authenticated transport of the official
-/// network.
-pub const PROTOCOL_ID: u64 = 83;
+/// network. 84: the veil of a sky well (`SkyWell::veil`).
+pub const PROTOCOL_ID: u64 = 84;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
