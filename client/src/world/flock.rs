@@ -417,10 +417,11 @@ fn birds_mesh(flock: &Flock) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-/// Where the birds of the veil of `well` fly, and how many there are: none without a veil or
-/// with a veil of no birds.
+/// Where the birds of the veil of `well` fly, and how many there are (at most
+/// `Veil::MOST_BIRDS`, as the server already cuts them): none without a veil or with a veil of
+/// no birds.
 fn flight_of(well: &SkyWell) -> Option<(Flight, usize)> {
-    let count = well.veil.as_ref()?.flock;
+    let count = well.veil.as_ref()?.flock.min(Veil::MOST_BIRDS);
     if count == 0 {
         return None;
     }
@@ -618,6 +619,16 @@ mod tests {
         };
         assert_eq!(fly(7), fly(7));
         assert_ne!(fly(7), fly(8));
+    }
+
+    #[test]
+    fn a_flock_has_at_most_the_most_birds_of_a_veil() {
+        let many = Veil {
+            flock: u16::MAX,
+            ..VEIL
+        };
+        let flock = Flock::of(&well(Some(many)), 1).unwrap();
+        assert_eq!(flock.birds.len(), usize::from(Veil::MOST_BIRDS));
     }
 
     #[test]

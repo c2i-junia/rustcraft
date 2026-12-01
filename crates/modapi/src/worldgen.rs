@@ -45,7 +45,8 @@ pub trait Worldgen: Sized + 'static {
     /// The band of clouds the mod lays in its well, if any: the server asks it once at load,
     /// after `surface`, and the clients draw a sea of clouds from its `bottom` up to about its
     /// `top` over the cells of the well whose surface is under its `bottom`, a white fog inside
-    /// it, and `flock` birds over it. None, by default.
+    /// it, and `flock` birds over it (at most 256: the server cuts more). A veil less than 7
+    /// deep is deepened by lowering its `bottom`. None, by default.
     fn veil(&self) -> Option<Veil> {
         None
     }

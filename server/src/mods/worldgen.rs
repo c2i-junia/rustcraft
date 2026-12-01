@@ -538,8 +538,7 @@ impl WorldgenMods {
 }
 
 /// The veil of a worldgen that has a sky well, under what is left of the deadline of its
-/// `surface` calls, `load_ms`: its heights brought into those of a well, its bottom under its
-/// top.
+/// `surface` calls, `load_ms`, made one the clients draw (`normalised`).
 fn ask_veil(
     worldgen: &Worldgen,
     store: &mut Store<WorldgenState>,
@@ -551,15 +550,21 @@ fn ask_veil(
             None => format!("its worldgen veil ran over {load_ms} ms"),
         }
     })?;
-    Ok(veil.map(|veil| {
-        let height = |y: i32| y.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-        let (a, b) = (height(veil.top), height(veil.bottom));
-        Veil {
-            top: a.max(b),
-            bottom: a.min(b),
-            flock: veil.flock,
-        }
-    }))
+    Ok(veil.map(|veil| normalised(veil.top, veil.bottom, veil.flock)))
+}
+
+/// The veil a worldgen asks for, from `top` and `bottom` in either order, with `flock` birds,
+/// made one the clients draw: its heights brought into those of a well, its top the higher, at
+/// least `Veil::LEAST_DEPTH` over its bottom (the bottom is lowered, so that no cloud rises
+/// over the top asked), and at most `Veil::MOST_BIRDS` birds.
+fn normalised(top: i32, bottom: i32, flock: u16) -> Veil {
+    let height = |y: i32| y.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+    let high = height(top.max(bottom)).max(i16::MIN + Veil::LEAST_DEPTH);
+    Veil {
+        top: high,
+        bottom: height(top.min(bottom)).min(high - Veil::LEAST_DEPTH),
+        flock: flock.min(Veil::MOST_BIRDS),
+    }
 }
 
 /// The WASI of a worldgen instance, whose randomness and clocks are fixed, so that a mod stays
@@ -632,4 +637,34 @@ fn write_back(chunk: &mut Chunk, cells: &[u16], answer: &[u16]) -> usize {
         }
     }
     unknown
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_veil_is_made_one_the_clients_draw() {
+        let veil = |top: i16, bottom: i16, flock: u16| Veil { top, bottom, flock };
+        // a sound veil is kept, its heights in either order
+        assert_eq!(normalised(-40, -90, 60), veil(-40, -90, 60));
+        assert_eq!(normalised(-90, -40, 0), veil(-40, -90, 0));
+        // its birds cut to the most
+        assert_eq!(normalised(-40, -90, 256), veil(-40, -90, 256));
+        assert_eq!(normalised(-40, -90, 257), veil(-40, -90, Veil::MOST_BIRDS));
+        assert_eq!(normalised(-40, -90, u16::MAX), veil(-40, -90, 256));
+        // a thin or flat veil deepened under its top
+        assert_eq!(normalised(-40, -47, 1), veil(-40, -47, 1));
+        assert_eq!(normalised(-40, -43, 1), veil(-40, -47, 1));
+        assert_eq!(normalised(10, 10, 1), veil(10, 3, 1));
+        // heights out of those of a well, at either end
+        assert_eq!(
+            normalised(i32::MAX, i32::MAX, 1),
+            veil(i16::MAX, i16::MAX - 7, 1)
+        );
+        assert_eq!(
+            normalised(i32::MIN, i32::MIN, 1),
+            veil(i16::MIN + 7, i16::MIN, 1)
+        );
+    }
 }

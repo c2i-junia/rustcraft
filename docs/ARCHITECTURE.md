@@ -1901,7 +1901,9 @@ between the bottom and that cell's top) gets from `underwater_fog_system` a fog 
 blocks of the colour of the sea's tops (`white_out_color`: `#e9eef2` under the noon sky, dark at
 night), and the sun and the moon are hidden; water and lava win over it, and the sky's fog
 comes back on leaving it, as the fog is made again each frame.
-A veil with a `flock` has that many birds (`world/flock.rs`): one entity per flock, its birds
+A veil with a `flock` has that many birds, at most `Veil::MOST_BIRDS` (256: the server cuts a
+mod's number in `ask_veil`, the client again in `flight_of`, as a step is quadratic in the
+birds) (`world/flock.rs`): one entity per flock, its birds
 dark V of two triangles drawn by one mesh whose positions are rewritten each frame. They fly as
 boids (apart, aligned, together): one ball, drawn toward its own middle and wheeling around it,
 one way then the other, while the ball roams in a slow loop over the covered cells

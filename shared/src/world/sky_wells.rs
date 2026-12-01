@@ -34,8 +34,17 @@ pub struct Veil {
     pub top: i16,
     /// The height of their underside, in blocks, under `top`.
     pub bottom: i16,
-    /// How many birds fly over it.
+    /// How many birds fly over it, at most `MOST_BIRDS`.
     pub flock: u16,
+}
+
+impl Veil {
+    /// The most birds a veil has: a flock flies in a time of the square of its birds, every
+    /// frame, so the server cuts a mod's `flock` to it, and the client too.
+    pub const MOST_BIRDS: u16 = 256;
+    /// The least depth of a veil, `top - bottom`, in blocks: its sea's tops step up to 6 blocks
+    /// under `top`, and stay a block over `bottom`.
+    pub const LEAST_DEPTH: i16 = 7;
 }
 
 impl SkyWell {
