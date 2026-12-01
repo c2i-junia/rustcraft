@@ -1008,9 +1008,10 @@ pub(crate) mod tests {
                     for y in g - 2..=g {
                         assert!(matches!(c.cell(y), Keep | Dam), "{what}: {y}");
                     }
+                    // the lip's band puts its skin
                     for y in g - 8..g - 2 {
                         assert!(
-                            matches!(c.cell(y), Keep | Dam | Face(_)),
+                            matches!(c.cell(y), Keep | Dam | Face(_) | Put(Stone(_) | Moss)),
                             "{what}: {y} {:?}",
                             c.cell(y)
                         );

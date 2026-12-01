@@ -312,7 +312,7 @@ pub(crate) mod tests {
         let column = column(tested(), x, z, TEST_GROUND);
         let solid = match column.cell(y) {
             Put(m) | Face(m) => m != Water,
-            Keep | Dam => true,
+            Keep | Dam | Pruned => true,
             Air => false,
         };
         solid && column.cell(y + 1) == Air && column.cell(y + 2) == Air
@@ -632,7 +632,10 @@ pub(crate) mod tests {
         let above = (y..)
             .find(|&y| c.cell(y) != Put(Liana))
             .expect("a liana's top");
-        matches!(c.cell(above), Face(Stone(_) | Moss) | Dam | Keep)
+        matches!(
+            c.cell(above),
+            Face(Stone(_) | Moss) | Put(Stone(_) | Moss) | Dam | Keep | Pruned
+        )
     }
 
     #[test]

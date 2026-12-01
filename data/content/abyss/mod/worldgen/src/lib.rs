@@ -43,6 +43,18 @@ const SOFT: [&str; 30] = [
     "ripe_berry_bush",
 ];
 
+/// The engine's leaves and the vines that hang from them, which the lip prunes from the kept
+/// columns near a carved one.
+const CANOPY: [&str; 7] = [
+    "oak_leaves",
+    "spruce_leaves",
+    "jungle_leaves",
+    "acacia_leaves",
+    "willow_leaves",
+    "apple_leaves",
+    "vine",
+];
+
 /// The birds that fly over the Veil.
 const FLOCK: u16 = 60;
 
@@ -155,6 +167,7 @@ impl Worldgen for Abyss {
             chain: block("abyss_chain"),
             soft: common::BlockSet::of(SOFT.map(block)),
             submerged: common::BlockSet::of(["kelp", "seagrass"].map(block)),
+            canopy: common::BlockSet::of(CANOPY.map(block)),
         };
         let abyss = Self {
             shape,

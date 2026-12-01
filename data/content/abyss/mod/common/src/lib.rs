@@ -88,6 +88,9 @@ pub enum Cell {
     Face(Material),
     /// Whatever the engine made.
     Put(Material),
+    /// What the engine made, limestone where it made a liquid (as `Dam`), and air where it made
+    /// leaves or what grows on them (`Palette::canopy`).
+    Pruned,
 }
 
 /// A column of the world seen from the shape: what every cell of it needs, worked out once.
@@ -112,6 +115,9 @@ pub struct Column<'a> {
     /// The lianas and shrubs of the 16 blocks of the last window asked (`wall::hanger`): its
     /// lowest y, and a bit a block of each.
     pub(crate) hangers: std::cell::Cell<Option<(i32, u16, u16)>>,
+    /// Whether a column near it is carved at the lip (`Column::near_carved`), worked out at the
+    /// first cell that asks.
+    pub(crate) near_carved: std::cell::OnceCell<bool>,
     /// The ledges and bridges whose plan holds the column.
     pub(crate) ledges: ledges::LedgeHits,
     /// The galleries whose plan holds the column.
@@ -153,6 +159,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         radii: std::array::from_fn(|_| std::cell::Cell::new((i32::MIN, 0.0))),
         sides: std::cell::OnceCell::new(),
         hangers: std::cell::Cell::new(None),
+        near_carved: std::cell::OnceCell::new(),
         flora: std::cell::OnceCell::new(),
     }
 }
@@ -196,7 +203,7 @@ impl Column<'_> {
                 m,
                 Water | Cascade | Leaves | OakLeaves | JungleLeaves | Liana | HangingRoots | Chain
             ),
-            Cell::Keep | Cell::Dam => true,
+            Cell::Keep | Cell::Dam | Cell::Pruned => true,
         };
         // under the floor every cell is `Keep`, so the search ends there at the latest
         let y = (FLOOR_Y - 1..=engine_surface)
@@ -305,6 +312,7 @@ pub const PALETTE: Palette = Palette {
     chain: 30,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
+    canopy: BlockSet::EMPTY,
 };
 
 #[cfg(test)]

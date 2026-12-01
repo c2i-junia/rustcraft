@@ -44,7 +44,7 @@ fn colour(cell: Cell, y: i32) -> [u8; 3] {
         // over the engine's ground there is only its air, which a face leaves alone
         _ if y > GROUND => [170, 205, 240],
         Cell::Keep => [96, 92, 88],
-        Cell::Dam => [150, 105, 85],
+        Cell::Dam | Cell::Pruned => [150, 105, 85],
         Cell::Face(m) => material(m),
     }
 }

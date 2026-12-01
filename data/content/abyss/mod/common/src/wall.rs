@@ -101,6 +101,13 @@ const LIANA_SALT: u64 = 9;
 const SHRUB_SALT: u64 = 10;
 /// The rows of the lip, under the ground, whose air follows the skin's top row.
 pub(crate) const LIP_ROWS: i32 = 3;
+
+/// The lip's band: its rows from the ground down to `LIP_BAND` under it, within the skin of the
+/// shaft, are put whatever the engine made there (its caves just under the ground are plugged).
+pub(crate) const LIP_BAND: i32 = 8;
+
+/// How near a carved column of the lip (in blocks) the leaves over a kept column are pruned.
+const PRUNE: i32 = 3;
 /// How many radii a column keeps (`Column::radius`): those of the last y it met, one in each
 /// of these rows mod RADII.
 pub(crate) const RADII: usize = 64;
@@ -598,6 +605,31 @@ impl Column<'_> {
         self.r < self.radius(self.air_y(y))
     }
 
+    /// Whether a column within `PRUNE` blocks of this one is carved at the lip (in the shaft's
+    /// air at the row `LIP_ROWS` under the ground), this column's ground taken as theirs. None is
+    /// when this one is farther out than any `Rw` within reach can be.
+    fn near_carved(&self) -> bool {
+        *self.near_carved.get_or_init(|| {
+            let most = self.wall.dam_most - (SKIN + LIQUID_MARGIN) as f32;
+            if self.r - PRUNE as f32 >= most {
+                return false;
+            }
+            let (site, lip) = (&self.shape.site, self.ground - LIP_ROWS);
+            (-PRUNE..=PRUNE).any(|dx| {
+                (-PRUNE..=PRUNE).any(|dz| {
+                    dx * dx + dz * dz <= PRUNE * PRUNE
+                        && in_shaft_air(
+                            self.shape,
+                            i64::from(self.x + dx - site.x),
+                            i64::from(self.z + dz - site.z),
+                            lip,
+                            self.ground,
+                        )
+                })
+            })
+        })
+    }
+
     /// The 4 columns beside this one, along x and z: their distance to the centre, how much the
     /// roughness may differ from this column's there, and the terms of their angle.
     fn sides(&self) -> &[(f32, f32, WallAngle); 4] {
@@ -618,9 +650,9 @@ impl Column<'_> {
         })
     }
 
-    /// Whether a column beside this one is in the shaft's air at `y` (y under the lip's rows).
-    /// Its `Rw` is this column's with its own angle terms and bed, the same bell, and the
-    /// roughness here plus the most it changes between the two angles. Its ground is taken as
+    /// Whether a column beside this one is in the shaft's air at `y` (y in the lip's band or
+    /// under it). Its `Rw` is this column's with its own angle terms and bed, the same bell, and
+    /// the roughness here plus the most it changes between the two angles. Its ground is taken as
     /// this column's give or take 3: near the lip, its air may be that of a lip row, which
     /// follows a row up to 3 under.
     fn beside_air(&self, y: i32) -> bool {
@@ -649,7 +681,10 @@ const ROUGH_SLOPE: f32 = 101.0;
 
 /// The wall's cell at `y` of the column: the shaft's air within `Rw`; under the lip's top rows,
 /// the skin, 4 blocks of the bed's stone or of moss beyond the air a block above, below or at
-/// `y`, and whatever is beside the air of a column beside; the dam; the engine's beyond.
+/// `y`, and whatever is beside the air of a column beside; the dam; the engine's beyond. In
+/// the lip's band (`LIP_BAND`) the skin and the top rows within it are put, grass on 2 of dirt
+/// on the skin, so that no cave of the engine opens there; over the ground, the leaves of a
+/// column near a carved one are pruned.
 pub(crate) fn wall_cell(column: &Column, y: i32) -> Cell {
     let wall = &column.wall;
     if !(FLOOR_Y..=REGION_TOP).contains(&y) || column.r >= wall.dam_most {
@@ -658,19 +693,37 @@ pub(crate) fn wall_cell(column: &Column, y: i32) -> Cell {
     if column.r < wall.least || column.in_air(y) {
         return Cell::Air;
     }
-    let skin_under_lip = y <= column.ground - LIP_ROWS;
-    if skin_under_lip
+    let ground = column.ground;
+    if y > ground {
+        return if column.near_carved() {
+            Cell::Pruned
+        } else if column.r < wall.dam(column.shape, y) {
+            Cell::Dam
+        } else {
+            Cell::Keep
+        };
+    }
+    let in_band = y >= ground - LIP_BAND;
+    let skin_under_lip = y <= ground - LIP_ROWS;
+    // the skin, faced; in the lip's band, put: grass on dirt on it
+    let skin_cell = || match ground - y {
+        _ if !in_band => Cell::Face(skin(column, y)),
+        0 => Cell::Put(Material::Grass),
+        d if d < LIP_ROWS => Cell::Put(Material::Dirt),
+        _ => Cell::Put(skin(column, y)),
+    };
+    if (skin_under_lip || in_band)
         && [y - 1, y, y + 1]
             .iter()
             .any(|&y| column.r < column.radius(column.air_y(y)) + SKIN as f32)
     {
-        return Cell::Face(skin(column, y));
+        return skin_cell();
     }
     let dam = wall.dam(column.shape, y);
     // the air of a column beside is within the dam's bound of `Rw`, less the skin and margin
     let near_side = column.r < dam - (SKIN + LIQUID_MARGIN - 1) as f32;
-    if skin_under_lip && near_side && column.beside_air(y) {
-        Cell::Face(skin(column, y))
+    if (skin_under_lip || in_band) && near_side && column.beside_air(y) {
+        skin_cell()
     } else if column.r < dam {
         Cell::Dam
     } else {
@@ -695,7 +748,11 @@ fn skin(column: &Column, y: i32) -> Material {
 fn rock(cell: Cell) -> bool {
     matches!(
         cell,
-        Cell::Face(Material::Stone(_) | Material::Moss) | Cell::Dam | Cell::Keep
+        Cell::Face(Material::Stone(_) | Material::Moss)
+            | Cell::Put(Material::Stone(_) | Material::Moss)
+            | Cell::Dam
+            | Cell::Keep
+            | Cell::Pruned
     )
 }
 
@@ -828,7 +885,10 @@ fn under_air(shape: &Shape, [x, y, z]: [i32; 3], ground: i32) -> bool {
 /// Whether the cell `ledge` is a moss ledge with a mound of `radius` over it all in the air, the
 /// columns' ground taken as `ground`.
 fn shrub_fits(shape: &Shape, [x, y, z]: [i32; 3], radius: i32, ground: i32) -> bool {
-    if bare_cell(&column(shape, x, z, ground), y) != Cell::Face(Material::Moss) {
+    if !matches!(
+        bare_cell(&column(shape, x, z, ground), y),
+        Cell::Face(Material::Moss) | Cell::Put(Material::Moss)
+    ) {
         return false;
     }
     for dx in -radius..=radius {
@@ -867,7 +927,10 @@ mod tests {
 
     /// Whether the cell is the rock of the wall, as a liana hangs from it.
     fn rock(cell: Cell) -> bool {
-        matches!(cell, Face(Stone(_) | Moss) | Dam | Keep)
+        matches!(
+            cell,
+            Face(Stone(_) | Moss) | Put(Stone(_) | Moss) | Dam | Keep | Pruned
+        )
     }
 
     #[test]
@@ -969,27 +1032,58 @@ mod tests {
     }
 
     #[test]
-    fn the_lip_keeps_the_engines_top() {
-        // but where a river cuts it
+    fn the_lips_top_is_grass_on_dirt() {
+        // put whatever the engine made there, but where a river or a trace cuts it
         let shape = test_shape();
         for k in 0..72 {
             let angle = k as f32 * TAU / 72.0;
             let (x, z) = (150..300)
                 .map(|t| on_ray(angle, t as f32))
-                .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).cell(75) != Air)
+                .find(|&(x, z)| wall_cell(&column(&shape, x, z, TEST_GROUND), 75) != Air)
                 .expect("the lip");
             let c = column(&shape, x, z, TEST_GROUND);
-            if crate::rivers::tests::in_band(&c) {
+            if crate::rivers::tests::in_band(&c) || crate::traces::tests::in_a_trace(&c) {
                 continue;
             }
-            for y in 74..=76 {
-                assert!(
-                    matches!(c.cell(y), Dam | Keep),
-                    "({x}, {y}, {z}): {:?}",
-                    c.cell(y)
-                );
+            let what = |y: i32| format!("({x}, {y}, {z}): {:?}", c.cell(y));
+            assert_eq!(c.cell(76), Put(Grass), "{}", what(76));
+            for y in 74..=75 {
+                assert_eq!(c.cell(y), Put(Dirt), "{}", what(y));
             }
         }
+    }
+
+    #[test]
+    fn the_leaves_near_a_carved_column_of_the_lip_are_pruned() {
+        // over the ground of a kept column: pruned within 3 blocks of a carved one, as the
+        // engine made it farther
+        let shape = test_shape();
+        let g = TEST_GROUND;
+        let carved = |x: i32, z: i32| wall_cell(&column(&shape, x, z, g), g - LIP_ROWS) == Air;
+        let (mut pruned, mut left) = (0, 0);
+        for k in 0..180 {
+            let angle = k as f32 * TAU / 180.0;
+            for t in 150..260 {
+                let (x, z) = on_ray(angle, t as f32);
+                if carved(x, z) {
+                    continue;
+                }
+                let near = (-3..=3_i32).any(|dx| {
+                    (-3..=3_i32).any(|dz| dx * dx + dz * dz <= 9 && carved(x + dx, z + dz))
+                });
+                let c = column(&shape, x, z, g);
+                for y in [g + 1, g + 6] {
+                    let cell = wall_cell(&c, y);
+                    assert_eq!(cell == Pruned, near, "({x}, {y}, {z}): {cell:?}");
+                }
+                if near {
+                    pruned += 1;
+                } else {
+                    left += 1;
+                }
+            }
+        }
+        assert!(pruned > 500 && left > 500, "{pruned} pruned, {left} left");
     }
 
     #[test]

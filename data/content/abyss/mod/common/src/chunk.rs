@@ -65,6 +65,8 @@ pub struct Palette {
     /// The engine's water plants (kelp, seagrass), which hold the water they stand in: the dam
     /// takes them for that water.
     pub submerged: BlockSet,
+    /// The engine's leaves and the vines on them, which a pruned cell clears.
+    pub canopy: BlockSet,
 }
 
 impl Palette {
@@ -130,6 +132,15 @@ pub fn fill_chunk(
                         palette.limestone
                     }
                     Cell::Dam => engine,
+                    Cell::Pruned if palette.canopy.contains(engine) => palette.air,
+                    Cell::Pruned
+                        if engine == palette.water
+                            || engine == palette.lava
+                            || palette.submerged.contains(engine) =>
+                    {
+                        palette.limestone
+                    }
+                    Cell::Pruned => engine,
                     Cell::Air => palette.air,
                     Cell::Face(_) if engine == palette.air || palette.soft.contains(engine) => {
                         engine
@@ -223,7 +234,7 @@ mod tests {
             let expected = match cell {
                 Cell::Air => [0xFFFF; 4],
                 Cell::Keep => [42, PALETTE.water, PALETTE.lava, 60],
-                Cell::Dam => [42, 3, 3, 3],
+                Cell::Dam | Cell::Pruned => [42, 3, 3, 3],
                 Cell::Face(m) | Cell::Put(m) => [PALETTE.of(m); 4],
             };
             assert_eq!(
@@ -232,6 +243,108 @@ mod tests {
                 "{cell:?} at {i}"
             );
         }
+    }
+
+    #[test]
+    fn a_cave_under_the_lip_is_plugged() {
+        // the engine's ground, grass on stone, with a cave right under it (its 6 rows under the
+        // grass all air): around the lip, out of the rivers and the traces, no
+        // cell the engine kept in the lip's band stands over air joined to the shaft's
+        use std::collections::{HashMap, HashSet};
+        const STONE: u16 = 42;
+        const GRASS: u16 = 44;
+        let g = TEST_GROUND;
+        let engine = |y: i32| match g - y {
+            0 => GRASS,
+            1..=6 => 0xFFFF,
+            d if d > 6 => STONE,
+            _ => 0xFFFF,
+        };
+        let mut looked = 0;
+        for k in 0..48 {
+            let angle = 0.05 + k as f32 * TAU / 48.0;
+            let at = |t: i32| {
+                (
+                    (t as f32 * angle.cos()).round() as i32,
+                    (t as f32 * angle.sin()).round() as i32,
+                )
+            };
+            let (lx, lz) = (150..300)
+                .map(at)
+                .find(|&(x, z)| {
+                    crate::wall::wall_cell(&column(tested(), x, z, g), g - 3) != Cell::Air
+                })
+                .expect("the lip");
+            let (xs, ys, zs) = (lx - 8..=lx + 8, g - 12..=g + 2, lz - 8..=lz + 8);
+            let columns: HashMap<(i32, i32), Column> = xs
+                .clone()
+                .flat_map(|x| zs.clone().map(move |z| (x, z)))
+                .map(|(x, z)| ((x, z), column(tested(), x, z, g)))
+                .collect();
+            if columns
+                .values()
+                .any(|c| crate::rivers::tests::in_band(c) || crate::traces::tests::in_a_trace(c))
+            {
+                continue;
+            }
+            looked += 1;
+            // the box written by the chunks that hold it
+            let mut chunks: HashMap<[i32; 3], [u16; 4096]> = HashMap::new();
+            for &(x, z) in columns.keys() {
+                for y in ys.clone() {
+                    let chunk = place(x, y, z).1;
+                    chunks.entry(chunk).or_insert_with(|| {
+                        let mut cells = [0; 4096];
+                        for (j, cell) in cells.iter_mut().enumerate() {
+                            *cell = engine(chunk[1] * 16 + (j / 16 % 16) as i32);
+                        }
+                        fill_chunk(tested(), chunk, &mut cells, &PALETTE, &|_, _| g);
+                        cells
+                    });
+                }
+            }
+            let block = |x: i32, y: i32, z: i32| {
+                let (i, chunk) = place(x, y, z);
+                chunks[&chunk][i]
+            };
+            let inside =
+                |x: i32, y: i32, z: i32| xs.contains(&x) && ys.contains(&y) && zs.contains(&z);
+            // the air joined to the shaft's, from its carved cells
+            let mut joined = HashSet::new();
+            let mut todo: Vec<(i32, i32, i32)> = Vec::new();
+            for (&(x, z), c) in &columns {
+                for y in ys.clone() {
+                    if c.cell(y) == Cell::Air {
+                        todo.push((x, y, z));
+                    }
+                }
+            }
+            while let Some((x, y, z)) = todo.pop() {
+                if !inside(x, y, z) || block(x, y, z) != 0xFFFF || !joined.insert((x, y, z)) {
+                    continue;
+                }
+                for (dx, dy, dz) in [
+                    (1, 0, 0),
+                    (-1, 0, 0),
+                    (0, 1, 0),
+                    (0, -1, 0),
+                    (0, 0, 1),
+                    (0, 0, -1),
+                ] {
+                    todo.push((x + dx, y + dy, z + dz));
+                }
+            }
+            for (&(x, z), c) in &columns {
+                for y in g - crate::wall::LIP_BAND..=g {
+                    let kept = matches!(c.cell(y), Cell::Keep | Cell::Dam | Cell::Pruned);
+                    assert!(
+                        !(kept && block(x, y, z) != 0xFFFF && joined.contains(&(x, y - 1, z))),
+                        "angle {angle}: ({x}, {y}, {z}) kept over the shaft's air"
+                    );
+                }
+            }
+        }
+        assert!(looked >= 12, "{looked} places looked at");
     }
 
     #[test]
@@ -316,27 +429,44 @@ mod tests {
                 PALETTE.glyph,
                 PALETTE.chain,
             ];
+            // whether the cell `i` of the chunk is in the lip's band, its top rows and the skin
+            // under them from the ground down to `LIP_BAND` under it, which plugs the engine's
+            // caves there: grass on dirt on the skin
+            let band = |i: usize| {
+                let (x, z) = (
+                    chunk[0] * 16 + (i / 256) as i32,
+                    chunk[2] * 16 + (i % 16) as i32,
+                );
+                let (y, g) = (chunk[1] * 16 + (i / 16 % 16) as i32, sloped_ground(x, z));
+                (g - crate::wall::LIP_BAND..=g).contains(&y)
+            };
+            let lip_put = [PALETTE.grass, PALETTE.dirt, PALETTE.moss];
+            let lip = |i: usize, now: u16| {
+                (lip_put.contains(&now) || PALETTE.stones.contains(&now)) && band(i)
+            };
             let before = cells;
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, (&was, &now)) in before.iter().zip(&cells).enumerate() {
                 let what = format!("cell {i} of {chunk:?}: {was} then {now}");
-                let put =
-                    river_put.contains(&now) && river(i) || trace_put.contains(&now) && trace(i);
+                let put = river_put.contains(&now) && river(i)
+                    || trace_put.contains(&now) && trace(i)
+                    || lip(i, now);
                 match was {
                     0xFFFF => assert!(now == 0xFFFF || put, "{what}"),
                     GRASS => assert!(now == GRASS || now == 0xFFFF || put, "{what}"),
                     _ => {}
                 }
             }
-            // and an engine all air over the lip: only lianas and shrubs fill it, the rivers and
-            // the traces
+            // and an engine all air over the lip: only lianas and shrubs fill it, the rivers, the
+            // traces, and the lip's band
             let mut cells = [0xFFFF; 4096];
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, &now) in cells.iter().enumerate() {
                 assert!(
                     [0xFFFF, PALETTE.liana, PALETTE.oak_leaves].contains(&now)
                         || river_put.contains(&now) && river(i)
-                        || trace_put.contains(&now) && trace(i),
+                        || trace_put.contains(&now) && trace(i)
+                        || lip(i, now),
                     "cell {i} of the air chunk {chunk:?}: {now}"
                 );
             }
