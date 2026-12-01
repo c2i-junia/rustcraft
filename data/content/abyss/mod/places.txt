@@ -1,9 +1,9 @@
 # The Abyss of seed 42, for the e2e `places` pictures (client/src/e2e/places.rs):
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
 # The shots are the vision's (docs/design/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
-# placed on the plan of seed 42 that the pack's example `plan` prints
-# (data/content/abyss/mod/common/examples/plan.rs says how). The shots are at noon, but for
-# the vision's `soir` and `matin`, which set the clock (`time`).
+# and two of the Hanging Woods under the Veil, placed on the plan of seed 42 that the pack's
+# example `plan` prints (data/content/abyss/mod/common/examples/plan.rs says how). The shots are
+# at noon, but for the vision's `soir` and `matin`, which set the clock (`time`).
 seed 42
 pack abyss
 # `/locate abyss` of seed 42
@@ -52,3 +52,12 @@ shot vire 139 48 -157 -60 32 -170
 stand -186 80 -87
 time 7
 shot matin -178 96 -81 -60 50 0
+
+# under the Veil, the Hanging Woods at the first level (top -104), from the shaft between the
+# wall and the root bridge (r 162) of ledges 2 (80.9 degrees, tip (26, 163)) and 0: the bridge
+# sweeping to ledge 2, the forest hanging under both; then, on ledge 2, the mouth of its
+# gallery (36, -102, 211) in the wall (the plan's ledges, bridges and galleries' mouths)
+time 12
+stand -140 -105 125
+shot woods_ledge -146 -98 122 0 -108 165
+shot woods_gallery 28 -99 178 36 -101 211

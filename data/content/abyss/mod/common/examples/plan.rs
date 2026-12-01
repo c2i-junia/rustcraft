@@ -1,8 +1,9 @@
 //! The key points of the abyss of a real world, printed, to place the cameras of `places.txt`
 //! and the points the server's tests look at: its rivers' curtains, the Vire's start and its
 //! floor at y 43, the Belvédère's tip, the south lip, le Doigt and the other needles, the arch,
-//! and which columns near the centre are open from the sky to the lake. The engine's ground
-//! comes from a file the server's ignored test `the_ground_around_the_abyss` writes:
+//! the ledges of the Hanging Woods with their bridges and their galleries' mouths, and which
+//! columns near the centre are open from the sky to the lake. The engine's ground comes from a
+//! file the server's ignored test `the_ground_around_the_abyss` writes:
 //!
 //! ```text
 //! just build-mods abyss
@@ -17,9 +18,12 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use common::{
-    arch, column, needles, outline, rivers, vire, vire_floor, wall_radius, Cell, Material, Shape,
-    DOIGT_TOP,
+    arch, column, galleries, ledges, needles, outline, rivers, vire, vire_floor, wall_radius, Cell,
+    Material, Shape, DOIGT_TOP,
 };
+
+/// How far into the wall a gallery's mouth is looked for, beside its ledge's ray.
+const WALL_SEARCH: i32 = 12;
 
 fn main() {
     let path = std::env::args().nth(1).expect("the ground file");
@@ -150,6 +154,56 @@ fn main() {
             a.to[1] - cz as f32,
             a.deck,
             a.gap
+        );
+    }
+
+    // the Hanging Woods: each ledge's tip on its ray, the root bridge of its level halfway to
+    // the next ledge around (the first root along that ray under the ledge's top), and the
+    // mouth of its gallery
+    for (i, l) in ledges(&shape).iter().enumerate() {
+        let wall = wall_radius(&shape, l.top, l.angle);
+        let tip = point(l.angle, wall - l.reach as f32);
+        let half = l.angle + 60f32.to_radians();
+        let bridge = (40..300).map(|r| point(half, r as f32)).find_map(|(x, z)| {
+            (l.top - 12..=l.top)
+                .find(|&y| cell(x, y, z) == Cell::Put(Material::Root))
+                .map(|y| (x, y, z))
+        });
+        // the air nearest the wall, 2 over the ledge's top, within 0.06 rad of its ray and 3
+        // to `WALL_SEARCH` blocks into the rock: the gallery behind it
+        let mouth = (-60..=60)
+            .flat_map(|k| {
+                let a = l.angle + k as f32 / 1000.0;
+                let wall = wall_radius(&shape, l.top + 2, a);
+                (3..WALL_SEARCH).map(move |d| (d, a, wall + d as f32))
+            })
+            .filter(|&(_, a, r)| {
+                let (x, z) = point(a, r);
+                cell(x, l.top + 2, z) == Cell::Air
+            })
+            .min_by_key(|&(d, ..)| d)
+            .map(|(_, a, r)| {
+                let (x, z) = point(a, r);
+                (x, l.top + 2, z)
+            });
+        println!(
+            "ledge {i}: level {}, top {}, {:.1} deg, wall {wall:.1}, reach {}, half width {}, tip \
+             {tip:?}, bridge at {:.1} deg {bridge:?}, gallery mouth {mouth:?}",
+            l.level,
+            l.top,
+            l.angle.to_degrees().rem_euclid(360.0),
+            l.reach,
+            l.half_width,
+            half.to_degrees().rem_euclid(360.0),
+        );
+    }
+    for g in galleries(&shape) {
+        println!(
+            "gallery of ledge {}: chamber ({}, {}, {})",
+            g.ledge,
+            g.end[0] - cx,
+            g.end[1],
+            g.end[2] - cz
         );
     }
 
