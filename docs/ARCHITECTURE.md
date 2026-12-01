@@ -140,7 +140,7 @@ the server with wasmtime (`server/src/mods/`). A pack, a folder of `content/` be
 `rustcraft/` (`data/content/abyss/`), holds its `.ron` files, read after the base game's
 (`Content::load_packs`), and up to two components, built from its `mod/` by `just build-mods`
 and not committed: `gameplay.wasm` and `worldgen.wasm`. The contract is
-`crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.2.0`), the guest SDK `crates/modapi`. How
+`crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.3.0`), the guest SDK `crates/modapi`. How
 to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
 
 - **Network packs** (`data/network/<pack>/`): the maps and games of the official network,

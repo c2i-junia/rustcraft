@@ -88,8 +88,12 @@ pub struct HomeEvents {
     sleeping: HashSet<PlayerId>,
 }
 
-/// Where `player` comes back to: its bedroll, while it is there, else the spawn of the world.
+/// Where `player` comes back to: where a mod asked (`ServerWorldMap::mod_spawns`), else its
+/// bedroll, while it is there, else the spawn of the world.
 pub fn respawn_position(world_map: &ServerWorldMap, player: &Player) -> Vec3 {
+    if let Some(&feet) = world_map.mod_spawns.get(&player.id) {
+        return feet + Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    }
     let Some(&pos) = world_map.places.bedrolls.get(&player.name) else {
         return world_map.spawn;
     };

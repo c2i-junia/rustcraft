@@ -47,7 +47,7 @@ use crate::{
 use super::broadcast_world::{self, active_chunks, active_chunks_of};
 use super::pool::generation_pool;
 use crate::mob::birth::{self, Unborn};
-use crate::mods::{floor_of, reserved_of, Mods};
+use crate::mods::{floor_of, reserved_of, ModEvent, Mods};
 
 #[derive(Message, Debug)]
 pub struct PlayerInputsEvent {
@@ -519,6 +519,23 @@ pub fn handle_player_inputs_system(
         world_map
             .mod_uses
             .extend(outcome.used.iter().map(|&used| (ev.client_id, used)));
+        let mod_events = &mut world_map.mod_events;
+        for broken in &outcome.broken {
+            mod_events.push(ModEvent::BlockBroken {
+                player: ev.client_id,
+                pos: broken.position,
+                block: broken.block,
+            });
+        }
+        for &pos in &outcome.placed_at {
+            if let Some(block) = chunks.get_block(pos) {
+                mod_events.push(ModEvent::BlockPlaced {
+                    player: ev.client_id,
+                    pos,
+                    block: block.id,
+                });
+            }
+        }
         // Compost grows a sapling at once one time in two
         for &pos in &outcome.fertilized {
             if rng.gen_bool(0.5) {

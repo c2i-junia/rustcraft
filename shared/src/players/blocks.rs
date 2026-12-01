@@ -175,6 +175,9 @@ pub struct BlockInteractions {
     pub fertilized: Vec<IVec3>,
     /// What the player placed, from its hand.
     pub placed: Vec<ItemId>,
+    /// The cells it placed a block in (the lower one of a door, the left one of a canvas), which
+    /// the server tells the mods of (`mods::ModEvents`).
+    pub placed_at: Vec<IVec3>,
     /// The shots of the portal gun, which the server tells the other players of.
     pub shots: Vec<PortalShot>,
     /// The `Scripted` blocks the player clicked, which the server hands to the mods.
@@ -219,6 +222,7 @@ pub fn simulate_player_block_interactions(
     let mut spawned = Vec::new();
     let mut dropped = Vec::new();
     let mut placed = Vec::new();
+    let mut placed_at = Vec::new();
     let (mut signs, mut bedrolls, mut fertilized) = (Vec::new(), Vec::new(), Vec::new());
     let (mut frames, mut drawn_maps) = (Vec::new(), Vec::new());
     let (mut displays, mut banners) = (Vec::new(), Vec::new());
@@ -348,6 +352,7 @@ pub fn simulate_player_block_interactions(
                             placed.extend(held);
                             spawned.extend(mob);
                             if let Some(at) = at {
+                                placed_at.push(at);
                                 // A sign just placed is written on at once
                                 if world_map
                                     .get_block(at)
@@ -396,6 +401,7 @@ pub fn simulate_player_block_interactions(
         drawn_maps,
         fertilized,
         placed,
+        placed_at,
         shots: Vec::new(),
         used,
     }

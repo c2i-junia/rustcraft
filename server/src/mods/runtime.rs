@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use shared::commands::COMMANDS;
 use shared::content::{content, Behaviour};
 use shared::world::{
-    lair, Biomes, BlockId as Block, MobKind as Kind, TerrainNoises, WorldGenSettings,
+    lair, Biomes, BlockId as Block, MobKind as Kind, TerrainNoises, WorldGenSettings, WorldRules,
 };
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
@@ -101,6 +101,12 @@ pub(crate) enum Outgoing {
 pub(super) struct Registrations {
     /// The commands, with their usage.
     pub(super) commands: Vec<(String, String)>,
+    /// Those of them for every player (`command-for-all`).
+    pub(super) open_commands: Vec<String>,
+    /// Whether it asked for the events of the players (`on-players`), and of the blocks
+    /// (`on-blocks`).
+    pub(super) players: bool,
+    pub(super) blocks: bool,
     /// The blocks of `on-use`, and of `on-random-tick`.
     pub(super) uses: Vec<u16>,
     pub(super) random_ticks: Vec<u16>,
@@ -240,6 +246,12 @@ pub(crate) struct HostState {
     pub(super) last_error: Option<String>,
     /// The last warning the mod logged during the call: why its `load-state` dropped a state.
     pub(super) last_warning: Option<String>,
+    /// The rules of the world as the mod reads them: the server's of the end of the last tick,
+    /// with the mod's own changes since.
+    pub(super) rules: WorldRules,
+    /// The changes of the rules the mod asked for since the end of the last tick, in order
+    /// (`Mods::sync_rules`).
+    pub(super) rule_sets: Vec<(&'static str, bool)>,
     limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -260,6 +272,8 @@ impl HostState {
             terrain,
             last_error: None,
             last_warning: None,
+            rules: WorldRules::default(),
+            rule_sets: Vec::new(),
             limits: StoreLimitsBuilder::new()
                 .memory_size(limits.gameplay_bytes)
                 .trap_on_grow_failure(true)
@@ -375,6 +389,12 @@ pub(crate) struct Pack {
     gameplay: Gameplay,
     /// The names of its commands.
     pub(super) commands: Vec<String>,
+    /// Those of them that every player may run, operators or not.
+    pub(super) open_commands: Vec<String>,
+    /// Whether it gets the events of the players (`on-players`) and of the blocks
+    /// (`on-blocks`).
+    pub(super) players: bool,
+    pub(super) blocks: bool,
     /// The `Scripted` blocks whose uses it gets, and the blocks whose random ticks it gets.
     pub(super) uses: HashSet<Block>,
     pub(super) random_ticks: HashSet<Block>,
@@ -499,11 +519,19 @@ impl Pack {
         if registered.every == Some(0) {
             return Err("every 0 ticks: it must be at least 1".to_string());
         }
+        let open_commands = registered
+            .open_commands
+            .into_iter()
+            .filter(|command| commands.contains(command))
+            .collect();
         Ok(Self {
             name: name.to_string(),
             store: SyncCell::new(store),
             gameplay,
             commands,
+            open_commands,
+            players: registered.players,
+            blocks: registered.blocks,
             uses,
             random_ticks,
             places,
@@ -687,6 +715,16 @@ impl Pack {
     pub(super) fn take_outbox(&mut self) -> Vec<Outgoing> {
         std::mem::take(&mut self.store.get().data_mut().outbox)
     }
+
+    /// The changes of the rules the mod asked for since the last call, in order.
+    pub(super) fn take_rule_sets(&mut self) -> Vec<(&'static str, bool)> {
+        std::mem::take(&mut self.store.get().data_mut().rule_sets)
+    }
+
+    /// Sets the rules the mod reads.
+    pub(super) fn set_rules(&mut self, rules: WorldRules) {
+        self.store.get().data_mut().rules = rules;
+    }
 }
 
 /// The block of the number `number`, which the registration `what` gave, and its name; why
@@ -801,7 +839,7 @@ mod tests {
     #[test]
     fn the_registry_is_closed_after_init() {
         let mut pack = load("gameplay.wasm").unwrap();
-        assert_eq!(pack.commands, ["probe"]);
+        assert_eq!(pack.commands, ["probe", "probe-open"]);
         let args = ["register".to_string()];
         let answer = pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
             gameplay.call_command(store, "probe", &args, 1)
@@ -813,7 +851,11 @@ mod tests {
             pack.notices[0].text,
             "Mod probe disabled: the registry is open during init only"
         );
-        assert_eq!(pack.commands, ["probe"], "nothing was registered");
+        assert_eq!(
+            pack.commands,
+            ["probe", "probe-open"],
+            "nothing was registered"
+        );
     }
 
     fn count(pack: &mut Pack) -> Option<Result<String, String>> {

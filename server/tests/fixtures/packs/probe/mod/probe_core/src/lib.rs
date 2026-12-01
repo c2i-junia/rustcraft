@@ -5,7 +5,11 @@
 //! `probe_moth` appear where the caller stands, and its `think` sends each moth to the top of the
 //! nearest `probe_block`, counting its calls (`/probe thinks`); `/probe ground` tells the seed
 //! and the reserved boxes its `init` read. The hooks of the blocks and of
-//! the moth are registered only when the content has them, which a test may leave out.
+//! the moth are registered only when the content has them, which a test may leave out. It gets
+//! the events of the players and of the blocks, which `/probe events` lists, and `/probe-open`,
+//! which every player may run, answers `open`. The words `account`, `tp`, `health`,
+//! `set-health`, `hunger`, `clear`, `mode`, `spawn-at` and `rule` call the imports of the
+//! players and of the rules.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -14,7 +18,9 @@ use rustcraft_modapi::prelude::*;
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
                      <dx1> <dy1> <dz1> <block>... | where | show | spawn | thinks | quiet | ticks | \
                      timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n> | \
-                     ground";
+                     ground | events | account | tp <x> <y> <z> | health | set-health <n> | \
+                     hunger <n> | clear | mode [<mode>] | spawn-at <x> <y> <z> | spawn-at none | \
+                     rule <name> [<value>]";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -54,11 +60,25 @@ pub struct Probe<const VERSION: u32> {
     /// which `/probe ground` answers.
     #[serde(skip)]
     ground: (u64, Vec<[i32; 6]>),
+    /// The events of the players and of the blocks, as `/probe events` lists them.
+    #[serde(skip)]
+    events: Vec<String>,
+}
+
+impl<const VERSION: u32> Probe<VERSION> {
+    fn block_event(&mut self, what: &str, event: BlockEvent) {
+        let BlockPos { x, y, z } = event.pos;
+        let line = format!("{what} {x} {y} {z} {} {}", event.block, event.player);
+        self.events.push(line);
+    }
 }
 
 impl<const VERSION: u32> Gameplay for Probe<VERSION> {
     fn init(reg: &mut Registry) -> Self {
         reg.command("probe", USAGE);
+        reg.command_for_all("probe-open", "/probe-open");
+        reg.on_players();
+        reg.on_blocks();
         if let Some(seal) = names::block("probe_seal") {
             reg.on_use(seal);
         }
@@ -122,11 +142,39 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             .collect()
     }
 
+    fn player_joined(&mut self, player: PlayerId) {
+        self.events.push(format!("joined {player}"));
+    }
+
+    fn player_left(&mut self, player: PlayerId) {
+        self.events.push(format!("left {player}"));
+    }
+
+    fn player_died(&mut self, player: PlayerId, killer: Option<PlayerId>) {
+        let killer = killer.map_or("none".to_string(), |killer| killer.to_string());
+        self.events.push(format!("died {player} by {killer}"));
+    }
+
+    fn player_respawned(&mut self, player: PlayerId) {
+        self.events.push(format!("respawned {player}"));
+    }
+
+    fn block_broken(&mut self, event: BlockEvent) {
+        self.block_event("broken", event);
+    }
+
+    fn block_placed(&mut self, event: BlockEvent) {
+        self.block_event("placed", event);
+    }
+
     fn locate(&mut self, place: &str, _from: BlockPos) -> Option<BlockPos> {
         (place == "probe").then_some(PROBE_PLACE)
     }
 
-    fn command(&mut self, _: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+    fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+        if name == "probe-open" {
+            return Ok("open".to_owned());
+        }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         if args[..] == ["version"] {
             return Ok(VERSION.to_string());
@@ -241,6 +289,60 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 }
                 Ok("y".repeat(2000))
             }
+            ["events"] => Ok(self.events.join(", ")),
+            ["account"] => Ok(players::account(player).unwrap_or_else(|| "none".to_owned())),
+            // The feet of the caller to `x y z`
+            ["tp", x, y, z] => {
+                let to = Vec3 {
+                    x: number(x)?,
+                    y: number(y)?,
+                    z: number(z)?,
+                };
+                if players::teleport(player, to) {
+                    Ok("ok".to_owned())
+                } else {
+                    Err("not teleported".to_owned())
+                }
+            }
+            ["health"] => Ok(players::health(player).ok_or("no such player")?.to_string()),
+            ["set-health", n] => {
+                players::set_health(player, number(n)?);
+                Ok("ok".to_owned())
+            }
+            ["hunger", n] => {
+                players::set_hunger(player, number(n)?);
+                Ok("ok".to_owned())
+            }
+            ["clear"] => {
+                players::clear_inventory(player);
+                Ok("ok".to_owned())
+            }
+            ["mode"] => Ok(mode_name(players::mode(player).ok_or("no such player")?).to_owned()),
+            ["mode", mode] => {
+                let mode = [GameMode::Survival, GameMode::Creative, GameMode::Adventure]
+                    .into_iter()
+                    .find(|known| mode_name(*known) == mode)
+                    .ok_or("no such mode")?;
+                players::set_game_mode(player, mode);
+                Ok("ok".to_owned())
+            }
+            ["spawn-at", "none"] => {
+                players::set_spawn(player, None);
+                Ok("ok".to_owned())
+            }
+            ["spawn-at", x, y, z] => {
+                let at = Vec3 {
+                    x: number(x)?,
+                    y: number(y)?,
+                    z: number(z)?,
+                };
+                players::set_spawn(player, Some(at));
+                Ok("ok".to_owned())
+            }
+            ["rule", name] => {
+                Ok(rules::get(name).map_or("none".to_owned(), |value| value.to_string()))
+            }
+            ["rule", name, value] => Ok(rules::set(name, number(value)?).to_string()),
             _ => Err(USAGE.to_owned()),
         }
     }
@@ -254,6 +356,15 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         if let Some(saved) = state::from_bytes(bytes) {
             *self = saved;
         }
+    }
+}
+
+/// The name of `mode`, as `/gamemode` writes it.
+fn mode_name(mode: GameMode) -> &'static str {
+    match mode {
+        GameMode::Survival => "survival",
+        GameMode::Creative => "creative",
+        GameMode::Adventure => "adventure",
     }
 }
 

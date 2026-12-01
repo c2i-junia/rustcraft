@@ -273,7 +273,7 @@ fn the_packs_of_a_folder_with_a_gameplay_wasm_are_loaded() {
         Some(Path::new(tmp.path())),
         server::mods::ModLimits::default(),
     );
-    assert_eq!(mods.command_names(), ["probe"]);
+    assert_eq!(mods.command_names(), ["probe", "probe-open"]);
 }
 
 /// The mods of the probe pack alone, and a world of 8 chunks with a player at (1.5, 2.2, 3.5).

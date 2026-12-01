@@ -366,6 +366,8 @@ fn run_with(
             &mut app.world_mut().resource_mut::<ServerWorldMap>(),
         );
     }
+    // the first player may join before the first tick
+    mods.mark_events(&mut app.world_mut().resource_mut::<ServerWorldMap>().mod_events);
     app.insert_resource(mods);
     app.insert_resource(options);
 
@@ -505,6 +507,8 @@ fn load_world(
         fishing: Default::default(),
         mod_uses: Vec::new(),
         mod_ticks: Vec::new(),
+        mod_events: Default::default(),
+        mod_spawns: HashMap::new(),
         day_frozen_at: None,
     };
     cleanup_all_players_from_world(&mut world_map);

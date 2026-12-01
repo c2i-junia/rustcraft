@@ -25,9 +25,9 @@ mod gameplay;
 pub mod state;
 mod worldgen;
 
-pub use bindings::{Intent, MobView, TickEvent, UseEvent};
+pub use bindings::{BlockEvent, Intent, MobView, TickEvent, UseEvent};
 pub use gameplay::{Gameplay, Registry};
-pub use types::{BlockId, BlockPos, ItemId, MobId, MobKind, PlayerId, Region, Vec3};
+pub use types::{BlockId, BlockPos, GameMode, ItemId, MobId, MobKind, PlayerId, Region, Vec3};
 pub use worldgen::{cell_index, Worldgen, CHUNK_CELLS};
 
 /// The number of air: what `world::get_block` reads where there is no block, and what
@@ -55,10 +55,10 @@ pub mod worldgen_bindings {
         pub_export_macro: true,
         export_macro_name: "__export_worldgen",
         with: {
-            "rustcraft:modapi/types@0.2.0": crate::bindings::rustcraft::modapi::types,
-            "rustcraft:modapi/log@0.2.0": crate::bindings::rustcraft::modapi::log,
-            "rustcraft:modapi/content@0.2.0": crate::bindings::rustcraft::modapi::content,
-            "rustcraft:modapi/terrain@0.2.0": crate::bindings::rustcraft::modapi::terrain,
+            "rustcraft:modapi/types@0.3.0": crate::bindings::rustcraft::modapi::types,
+            "rustcraft:modapi/log@0.3.0": crate::bindings::rustcraft::modapi::log,
+            "rustcraft:modapi/content@0.3.0": crate::bindings::rustcraft::modapi::content,
+            "rustcraft:modapi/terrain@0.3.0": crate::bindings::rustcraft::modapi::terrain,
         },
     });
 }
@@ -68,7 +68,8 @@ pub mod worldgen_bindings {
 pub mod __private {
     pub use crate::bindings::Guest;
     pub use crate::gameplay::{
-        command, init, load_state, locate, random_ticks, save_state, think, tick, use_block,
+        block_broken, block_placed, command, init, load_state, locate, player_died, player_joined,
+        player_left, player_respawned, random_ticks, save_state, think, tick, use_block,
     };
     pub use crate::worldgen::{
         generate as worldgen_generate, init as worldgen_init, surface as worldgen_surface,
@@ -130,8 +131,15 @@ pub mod world {
 /// The players of the server.
 pub mod players {
     pub use crate::api::players::{
-        all, count_item, give_item, name, nearest, position, take_item, tell,
+        account, all, clear_inventory, count_item, give_item, health, mode, name, nearest,
+        position, set_game_mode, set_health, set_hunger, set_spawn, take_item, teleport, tell,
     };
+}
+
+/// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
+/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle` and `weather`.
+pub mod rules {
+    pub use crate::api::rules::{get, set};
 }
 
 /// The mobs of the world.
@@ -153,9 +161,9 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        cell_index, client, log, mobs, players, state, terrain, world, BlockId, BlockPos, Gameplay,
-        Intent, ItemId, MobId, MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent,
-        Vec3, Worldgen, AIR, CHUNK_CELLS,
+        cell_index, client, log, mobs, players, rules, state, terrain, world, BlockEvent, BlockId,
+        BlockPos, GameMode, Gameplay, Intent, ItemId, MobId, MobKind, MobView, PlayerId, Region,
+        Registry, TickEvent, UseEvent, Vec3, Worldgen, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

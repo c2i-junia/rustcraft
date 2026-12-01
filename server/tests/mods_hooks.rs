@@ -14,7 +14,7 @@ use bevy::math::{IVec3, Vec3};
 use bevy::transform::components::Transform;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::{reserved_of, testing, Mods};
+use server::mods::{reserved_of, testing, ModEvent, Mods};
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
@@ -22,11 +22,12 @@ use shared::messages::{
     PlayerFrameInput, ServerToClientMessage,
 };
 use shared::players::blocks::UsedBlock;
+use shared::players::game_mode::{DamageSource, GameMode};
 use shared::players::Player;
 use shared::world::depths::Underground;
 use shared::world::{
     lair, raycast, Biomes, BlockData, BlockDirection, BlockId, ChunkMap, FaceDirectionExt, ItemId,
-    RaycastResponse, TerrainNoises, WorldGenSettings,
+    RaycastResponse, TerrainNoises, WorldGenSettings, WorldRules,
 };
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
@@ -604,4 +605,310 @@ fn the_timer_runs_every_twenty_ticks() {
         Some("4"),
         "at 20, 40, 60 and 80"
     );
+}
+
+/// What the probe heard of the players and of the blocks, as `/probe events` lists it.
+fn heard(mods: &mut Mods, world_map: &mut ServerWorldMap) -> String {
+    mods.run_command("probe events", 1, world_map)
+        .expect("the probe runs")
+}
+
+#[test]
+fn the_events_of_the_players_and_of_the_blocks_reach_the_mod_in_order() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let other = Player::new(
+        2,
+        "alex".into(),
+        Vec3::new(4.5, 2.2, 4.5),
+        Default::default(),
+    );
+    world_map.players.insert(2, other);
+    // what is queued once a mod asks for it, after a first look at the mods
+    mods.events(&mut world_map);
+    assert!(world_map.mod_events.players && world_map.mod_events.blocks);
+    let stone = BlockId::Stone;
+    let at = IVec3::new(1, 2, 3);
+    for event in [
+        ModEvent::Joined(2),
+        ModEvent::BlockBroken {
+            player: 2,
+            pos: at,
+            block: stone,
+        },
+        ModEvent::BlockPlaced {
+            player: 2,
+            pos: at,
+            block: stone,
+        },
+    ] {
+        world_map.mod_events.push(event);
+    }
+
+    mods.events(&mut world_map);
+
+    let number = stone.index();
+    assert_eq!(
+        heard(&mut mods, &mut world_map),
+        format!("joined 2, broken 1 2 3 {number} 2, placed 1 2 3 {number} 2")
+    );
+    assert!(world_map.mod_events.queue.is_empty());
+
+    // a death is found, told once, with the player whose arrow killed
+    let alex = world_map.players.get_mut(&2).unwrap();
+    alex.hurt(100, DamageSource::Arrow(1));
+    assert!(alex.is_dead());
+    mods.events(&mut world_map);
+    mods.events(&mut world_map);
+    // a death a mod is told of by whoever killed: never told twice
+    world_map.mod_events.push(ModEvent::Died {
+        player: 2,
+        killer: Some(1),
+    });
+    mods.events(&mut world_map);
+    world_map.players.get_mut(&2).unwrap().respawn(Vec3::ZERO);
+    world_map.mod_events.push(ModEvent::Respawned(2));
+    // dead and back before the mods looked: the death is told first
+    world_map.players.get_mut(&1).unwrap().health = 0;
+    world_map.players.get_mut(&1).unwrap().respawn(Vec3::ZERO);
+    world_map.mod_events.push(ModEvent::Respawned(1));
+    world_map.mod_events.push(ModEvent::Left(2));
+    mods.events(&mut world_map);
+
+    assert_eq!(
+        heard(&mut mods, &mut world_map),
+        format!(
+            "joined 2, broken 1 2 3 {number} 2, placed 1 2 3 {number} 2, died 2 by 1, \
+             respawned 2, died 1 by none, respawned 1, left 2"
+        )
+    );
+}
+
+#[test]
+fn no_event_is_queued_while_no_mod_asks_for_it() {
+    let (_tmp, _, mut world_map) = probe_and_world();
+    let mut mods = Mods::start(None, Default::default());
+    world_map.mod_events.players = true;
+    world_map.mod_events.blocks = true;
+
+    mods.events(&mut world_map);
+    world_map.mod_events.push(ModEvent::Joined(1));
+    world_map.mod_events.push(ModEvent::BlockPlaced {
+        player: 1,
+        pos: IVec3::ZERO,
+        block: BlockId::Stone,
+    });
+
+    assert!(world_map.mod_events.queue.is_empty());
+}
+
+#[test]
+fn a_mod_reads_and_changes_the_players() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let mut probe = |line: &str, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+
+    assert_eq!(probe("account", &mut world_map), "none", "not in hub mode");
+    let account = uuid::Uuid::from_u128(0x1234);
+    world_map.accounts.insert(1, account);
+    assert_eq!(probe("account", &mut world_map), account.to_string());
+
+    assert_eq!(probe("tp 10 20.5 -30", &mut world_map), "ok");
+    let steve = &world_map.players[&1];
+    let feet = steve.position - Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    assert!(feet.distance(Vec3::new(10.0, 20.5, -30.0)) < 1e-4, "{feet}");
+    assert_eq!(probe("tp 1e10 0 0", &mut world_map), "not teleported");
+
+    assert_eq!(probe("health", &mut world_map), "20");
+    assert_eq!(probe("set-health 7", &mut world_map), "ok");
+    assert_eq!(world_map.players[&1].health, 7);
+    probe("set-health 99", &mut world_map);
+    assert_eq!(probe("health", &mut world_map), "20", "at most 20");
+
+    world_map.players.get_mut(&1).unwrap().saturation = 5.0;
+    assert_eq!(probe("hunger 3", &mut world_map), "ok");
+    assert_eq!(world_map.players[&1].food, 3);
+    assert_eq!(world_map.players[&1].saturation, 3.0);
+    probe("hunger 300", &mut world_map);
+    assert_eq!(world_map.players[&1].food, 20);
+
+    world_map
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .add_item_to_inventory(shared::world::ItemStack {
+            item_id: ItemId::Stone,
+            item_type: ItemId::Stone.get_default_type(),
+            nb: 5,
+        });
+    assert_eq!(probe("clear", &mut world_map), "ok");
+    assert!(world_map.players[&1].inventory.inner.is_empty());
+
+    assert_eq!(probe("mode", &mut world_map), "survival");
+    assert_eq!(probe("mode adventure", &mut world_map), "ok");
+    assert_eq!(world_map.players[&1].game_mode, GameMode::Adventure);
+    assert_eq!(probe("mode", &mut world_map), "adventure");
+
+    assert_eq!(probe("spawn-at 5 6 7", &mut world_map), "ok");
+    assert_eq!(world_map.mod_spawns[&1], Vec3::new(5.0, 6.0, 7.0));
+    probe("spawn-at none", &mut world_map);
+    assert!(world_map.mod_spawns.is_empty());
+
+    // 0 kills, as the void does; a dead player is left dead
+    assert_eq!(probe("set-health 0", &mut world_map), "ok");
+    assert!(world_map.players[&1].is_dead());
+    probe("set-health 10", &mut world_map);
+    assert!(world_map.players[&1].is_dead());
+}
+
+#[test]
+fn a_mod_sets_the_rules_of_the_world_and_reads_those_of_the_operators() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let mut rules = WorldRules::default();
+
+    let mut probe = |line: &str, mods: &mut Mods| {
+        mods.run_command(&format!("probe {line}"), 1, &mut world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(probe("rule hunger", &mut mods), "true");
+    assert_eq!(probe("rule hunger false", &mut mods), "true");
+    assert_eq!(probe("rule hunger", &mut mods), "false", "read at once");
+    assert_eq!(
+        probe("rule flight false", &mut mods),
+        "false",
+        "no such rule"
+    );
+    assert_eq!(probe("rule flight", &mut mods), "none");
+    assert!(rules.hunger, "the server's, until the end of the tick");
+
+    mods.sync_rules(&mut rules);
+    assert!(!rules.hunger);
+    assert_eq!(rules.get("pvp"), Some(true));
+
+    // `/gamerule`
+    rules.pvp = false;
+    mods.sync_rules(&mut rules);
+    assert_eq!(probe("rule pvp", &mut mods), "false");
+    assert!(!rules.hunger, "a change is applied once");
+}
+
+#[test]
+fn a_command_for_all_is_open_to_every_player() {
+    let (_tmp, mods, _) = probe_and_world();
+    assert!(mods.is_open_command("probe-open"));
+    assert!(!mods.is_open_command("probe"));
+    assert!(!mods.is_open_command("list"));
+}
+
+/// The hooks of the players and of the blocks, through a server: the join, a block placed and
+/// broken, a death and the respawn where the mod said; and a rule the mod set, in force for the
+/// operators' `/gamerule`.
+#[test]
+fn a_server_tells_the_mods_what_its_players_do() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    assert_eq!(client.ask("/probe events"), "joined 7");
+
+    // a stone placed against the ground ahead, then broken
+    assert_eq!(client.ask("/give stone 2"), "Gave 2 Stone");
+    let landed = client.input((0..40).map(|_| PlayerFrameInput {
+        delta_ms: 100,
+        ..Default::default()
+    }));
+    let position = client.wait_for("the player on the ground", |m| match m {
+        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
+            Some(update.movement.position)
+        }
+        _ => None,
+    });
+    let camera = Transform::from_translation(position)
+        .looking_at(position + Vec3::new(0., -1.6, -2.), Vec3::Y);
+    let start = Instant::now();
+    let ground = loop {
+        if let Some(hit) = raycast::raycast(&client.world, &camera, &position, Default::default()) {
+            break hit;
+        }
+        assert!(start.elapsed() < WAIT_TIMEOUT, "the ground never arrived");
+        client.pump();
+    };
+    let placed = ground.position + ground.face.to_ivec3();
+    client.right_click(camera);
+    client.wait_for_world("the stone placed", |world| {
+        world.get_block(placed).map(|block| block.id) == Some(BlockId::Stone)
+    });
+    // by hand, the stone and maybe what is behind it
+    client.input((0..30).map(|_| PlayerFrameInput {
+        delta_ms: 100,
+        inputs: [NetworkAction::LeftClick].into(),
+        camera,
+        ..Default::default()
+    }));
+    client.wait_for_world("the stone broken", |world| {
+        world.get_block(placed).is_none()
+    });
+    let stone = BlockId::Stone.index();
+    let (x, y, z) = (placed.x, placed.y, placed.z);
+    let told = client.ask("/probe events");
+    let expected = format!("joined 7, placed {x} {y} {z} {stone} 7, broken {x} {y} {z} {stone} 7");
+    assert!(told.starts_with(&expected), "{told}");
+
+    // killed by the mod, back where it said
+    assert_eq!(client.ask("/probe spawn-at 0.5 90 0.5"), "ok");
+    assert_eq!(client.ask("/probe set-health 0"), "ok");
+    client.wait_for("the death", |m| match m {
+        ServerToClientMessage::PlayerUpdate(update) if update.health == 0 => Some(()),
+        _ => None,
+    });
+    // the updates from before the death
+    client.inbox.clear();
+    client.send(ClientToServerMessage::Respawn);
+    let back = client.wait_for("the respawn", |m| match m {
+        ServerToClientMessage::PlayerUpdate(update) if update.health > 0 => {
+            Some(update.movement.position)
+        }
+        _ => None,
+    });
+    let feet = back - Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    assert!(feet.distance(Vec3::new(0.5, 90.0, 0.5)) < 0.5, "{feet}");
+    let told = client.ask("/probe events");
+    assert!(told.ends_with("died 7 by none, respawned 7"), "{told}");
+
+    // a rule the mod set is the server's from the next tick
+    assert_eq!(client.ask("/probe rule hunger false"), "true");
+    assert_eq!(client.ask("/gamerule hunger"), "hunger is false");
+    client.exit(server);
+}
+
+/// A command of a mod is an operator's, but one it registered for all.
+#[test]
+fn a_player_who_is_no_operator_runs_the_commands_for_all_only() {
+    let (_tmp, paths) = game_folder();
+    let socket =
+        server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
+    let addr = socket.local_addr().unwrap();
+    let config = GameServerConfig {
+        world_name: "hooked".to_string(),
+        is_solo: false,
+        saves: None,
+        max_render_distance: 2,
+        max_players: shared::MAX_PLAYERS,
+        new_world: Default::default(),
+        auth: Default::default(),
+        content: ContentSource::Files,
+        mods: ModSource::Packs,
+    };
+    let server = thread::spawn(move || server::init(socket, config, paths).unwrap());
+    let mut client = TestClient::join(addr, "visitor");
+
+    assert_eq!(
+        client.ask("/probe count"),
+        "You must be an operator to use /probe"
+    );
+    assert_eq!(client.ask("/probe-open"), "open");
+    // a dedicated server does not stop when its last player leaves
+    drop(client);
+    drop(server);
 }

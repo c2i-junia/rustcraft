@@ -12,7 +12,10 @@
 //! What a mod registered in its `init` is handed to it: the right clicks on its `Scripted`
 //! blocks (`use_system`), the random ticks of its blocks and its timer (`tick_system`), the
 //! mobs of its kinds, which it tells what to do (`think_system`, carried out by
-//! `mob::scripted`), its commands and its places of `/locate` (`network::handlers`).
+//! `mob::scripted`), its commands and its places of `/locate` (`network::handlers`), the joins,
+//! leaves, deaths and respawns of the players and the blocks they break and place
+//! (`events_system`). The rules of the world it sets are the server's from the next tick
+//! (`Mods::sync_rules`, in `flush_system`).
 
 mod host;
 mod reload;
@@ -52,10 +55,12 @@ pub use host::{
 pub use reload::{check, reload_mods_system, STATES_DIR};
 pub use runtime::reserved_of;
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
-use runtime::{Intent, MobView, TickEvent, UseEvent};
+use runtime::{BlockEvent, Intent, MobView, TickEvent, UseEvent};
 pub use runtime::{ModLimits, Runtime};
 use runtime::{Outgoing, Pack, Terrain};
-use shared::world::{SkyWell, TerrainNoises, WorldGenSettings};
+use shared::players::game_mode::DeathCause;
+use shared::players::Player;
+use shared::world::{SkyWell, TerrainNoises, WorldGenSettings, WorldRules};
 pub use worldgen::WorldgenMods;
 
 /// The ticks between two calls of `think` (5 a second): on the ticks it divides.
@@ -78,6 +83,57 @@ impl Notice {
         Self {
             text,
             operators_only: true,
+        }
+    }
+}
+
+/// What the players did that the mods are told of (`registry.on-players`, `on-blocks`), queued
+/// in `ServerWorldMap::mod_events` where it happens and handed to them by `events_system`. The
+/// deaths need not be queued: `Mods::events` finds the players who died since its last call,
+/// and the killer of one shot by a player. A death queued names its killer (C1: a blow of a
+/// player), and is not told again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModEvent {
+    Joined(PlayerId),
+    Left(PlayerId),
+    Died {
+        player: PlayerId,
+        killer: Option<PlayerId>,
+    },
+    Respawned(PlayerId),
+    /// `block` is the block that was at `pos`.
+    BlockBroken {
+        player: PlayerId,
+        pos: IVec3,
+        block: BlockId,
+    },
+    /// `block` is the block placed at `pos`.
+    BlockPlaced {
+        player: PlayerId,
+        pos: IVec3,
+        block: BlockId,
+    },
+}
+
+/// The events of the tick for the mods, queued only while a mod that runs asks for their kind
+/// (as `Mods::events` last saw).
+#[derive(Default)]
+pub struct ModEvents {
+    pub queue: Vec<ModEvent>,
+    /// Whether a mod gets the events of the players, and of the blocks.
+    pub players: bool,
+    pub blocks: bool,
+}
+
+impl ModEvents {
+    /// Queues `event`, if a mod gets its kind.
+    pub fn push(&mut self, event: ModEvent) {
+        let wanted = match event {
+            ModEvent::BlockBroken { .. } | ModEvent::BlockPlaced { .. } => self.blocks,
+            _ => self.players,
+        };
+        if wanted {
+            self.queue.push(event);
         }
     }
 }
@@ -110,6 +166,11 @@ pub struct Mods {
     worldgen: Option<Arc<WorldgenMods>>,
     /// Their sky wells, as they were loaded or last reloaded, sent to the players who join.
     sky_wells: Vec<SkyWell>,
+    /// The rules of the world as the server last had them (`sync_rules`), which a new instance
+    /// reads.
+    rules: WorldRules,
+    /// The players whose death the mods were told of, until they respawn or leave.
+    dead: std::collections::HashSet<PlayerId>,
 }
 
 impl Mods {
@@ -169,6 +230,8 @@ impl Mods {
             told_names: ModNames::default(),
             worldgen: None,
             sky_wells: Vec::new(),
+            rules: WorldRules::default(),
+            dead: Default::default(),
         };
         for (name, dir) in mods.folders() {
             if dir.join("gameplay.wasm").is_file() {
@@ -226,6 +289,7 @@ impl Mods {
         let runtime = self.runtime.as_ref().expect("made above");
         let mut pack = Pack::load(runtime, name, dir, &self.limits, &taken, terrain)?;
         pack.set_now(self.now);
+        pack.set_rules(self.rules);
         Ok(pack)
     }
 
@@ -511,6 +575,162 @@ impl Mods {
         Some(found.flatten().and_then(host::in_world))
     }
 
+    /// Whether `name` is a command of a mod that runs that every player may run
+    /// (`command-for-all`).
+    pub fn is_open_command(&self, name: &str) -> bool {
+        self.packs
+            .iter()
+            .any(|pack| !pack.disabled && pack.open_commands.iter().any(|open| open == name))
+    }
+
+    /// Hands the events of `world_map.mod_events`, in the order they came, and the deaths since
+    /// the last call, to the packs that run and asked for them, then says which kinds of
+    /// events are to be queued from now on.
+    pub fn events(&mut self, world_map: &mut ServerWorldMap) {
+        let (players, _) = self.wanted_events();
+        let queue = std::mem::take(&mut world_map.mod_events.queue);
+        let mut events = Vec::with_capacity(queue.len());
+        for event in queue {
+            match event {
+                ModEvent::Joined(player) => {
+                    // a player saved dead is not told dying again
+                    if world_map.players.get(&player).is_some_and(Player::is_dead) {
+                        self.dead.insert(player);
+                    } else {
+                        self.dead.remove(&player);
+                    }
+                    events.push(event);
+                }
+                ModEvent::Left(player) => {
+                    self.dead.remove(&player);
+                    events.push(event);
+                }
+                ModEvent::Died { player, .. } => {
+                    if self.dead.insert(player) {
+                        events.push(event);
+                    }
+                }
+                ModEvent::Respawned(player) => {
+                    // dead and back within a tick
+                    if !self.dead.remove(&player) {
+                        events.push(ModEvent::Died {
+                            player,
+                            killer: None,
+                        });
+                    }
+                    events.push(event);
+                }
+                _ => events.push(event),
+            }
+        }
+        if players {
+            let mut died: Vec<ModEvent> = world_map
+                .players
+                .values()
+                .filter(|player| player.is_dead() && !self.dead.contains(&player.id))
+                .map(|player| ModEvent::Died {
+                    player: player.id,
+                    killer: killer_of(player),
+                })
+                .collect();
+            died.sort_by_key(|event| match event {
+                ModEvent::Died { player, .. } => *player,
+                _ => 0,
+            });
+            for event in &died {
+                if let ModEvent::Died { player, .. } = event {
+                    self.dead.insert(*player);
+                }
+            }
+            events.extend(died);
+        } else {
+            self.dead.clear();
+        }
+        for event in events {
+            self.deliver(event, world_map);
+        }
+        self.mark_events(&mut world_map.mod_events);
+    }
+
+    /// Whether a pack that runs gets the events of the players, and of the blocks.
+    fn wanted_events(&self) -> (bool, bool) {
+        let running = || self.packs.iter().filter(|pack| !pack.disabled);
+        (
+            running().any(|pack| pack.players),
+            running().any(|pack| pack.blocks),
+        )
+    }
+
+    /// Says in `events` which kinds of events are to be queued: those the packs that run get.
+    /// Called once the packs are loaded, before the first player joins, then by each `events`.
+    pub fn mark_events(&self, events: &mut ModEvents) {
+        (events.players, events.blocks) = self.wanted_events();
+    }
+
+    /// Hands `event` to each pack that runs and asked for its kind.
+    fn deliver(&mut self, event: ModEvent, world_map: &mut ServerWorldMap) {
+        let block_event = |player: PlayerId, pos: IVec3, block: BlockId| BlockEvent {
+            pos: block_pos(pos),
+            block: block.index() as u16,
+            player,
+        };
+        for pack in self.packs.iter_mut().filter(|pack| !pack.disabled) {
+            match event {
+                ModEvent::Joined(player) if pack.players => {
+                    pack.call(world_map, |gameplay, store| {
+                        gameplay.call_player_joined(store, player)
+                    });
+                }
+                ModEvent::Left(player) if pack.players => {
+                    pack.call(world_map, |gameplay, store| {
+                        gameplay.call_player_left(store, player)
+                    });
+                }
+                ModEvent::Died { player, killer } if pack.players => {
+                    pack.call(world_map, |gameplay, store| {
+                        gameplay.call_player_died(store, player, killer)
+                    });
+                }
+                ModEvent::Respawned(player) if pack.players => {
+                    pack.call(world_map, |gameplay, store| {
+                        gameplay.call_player_respawned(store, player)
+                    });
+                }
+                ModEvent::BlockBroken { player, pos, block } if pack.blocks => {
+                    let event = block_event(player, pos, block);
+                    pack.call(world_map, |gameplay, store| {
+                        gameplay.call_block_broken(store, event)
+                    });
+                }
+                ModEvent::BlockPlaced { player, pos, block } if pack.blocks => {
+                    let event = block_event(player, pos, block);
+                    pack.call(world_map, |gameplay, store| {
+                        gameplay.call_block_placed(store, event)
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Applies to `rules`, the server's, the changes the mods asked for since the last call, in
+    /// the order of the packs and of their calls; then the mods read `rules`, with the changes
+    /// of the operators (`/gamerule`) too.
+    pub fn sync_rules(&mut self, rules: &mut WorldRules) {
+        for pack in &mut self.packs {
+            for (name, value) in pack.take_rule_sets() {
+                if rules.get(name) != Some(value) {
+                    info!("Mod {} set the rule {name} to {value}", pack.name);
+                }
+                rules.set(name, value);
+            }
+        }
+        self.rules = *rules;
+        for pack in &mut self.packs {
+            pack.set_rules(*rules);
+        }
+    }
+
     /// The names of the commands of the mods that run, in alphabetical order.
     pub fn command_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self
@@ -587,6 +807,14 @@ impl Mods {
     }
 }
 
+/// The player who killed `player`, dead, if one did: the shooter of the arrow that killed it.
+fn killer_of(player: &Player) -> Option<PlayerId> {
+    match player.death_cause {
+        Some(DeathCause::Shot(shooter)) if shooter != player.id => Some(shooter),
+        _ => None,
+    }
+}
+
 /// The id of the mob `id` in the contract.
 fn wit_mob_id(id: shared::world::MobId) -> wit::MobId {
     wit::MobId {
@@ -621,6 +849,13 @@ fn block_pos(pos: IVec3) -> BlockPos {
         y: pos.y,
         z: pos.z,
     }
+}
+
+/// Hands the events of the tick to the mods (`Mods::events`): the joins, leaves, deaths and
+/// respawns of the players and the blocks they broke and placed. Runs at the end of
+/// `ServerSet::Simulate`, after every source of damage of the tick.
+pub fn events_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMap>) {
+    mods.events(&mut world_map);
 }
 
 /// Hands the clicks of the tick on `Scripted` blocks to the mods, in the order they came. Runs
@@ -690,7 +925,8 @@ fn pack_folders(dir: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Sends what the mods asked of the network during the tick: chat lines and titles to their
-/// player, sounds to the players within `SOUND_RADIUS` blocks; the commands of the mods to
+/// player, sounds to the players within `SOUND_RADIUS` blocks; puts the rules they set in force
+/// for the next tick (`Mods::sync_rules`); the commands of the mods to
 /// everyone when a reload or a disabled pack changed them; and what is to be told of the mods:
 /// to the operators once one is connected, for those of the start. Then closes the tick's
 /// budget. Runs once, at the start of `ServerSet::Broadcast`, after every call of the tick.
@@ -698,14 +934,26 @@ pub fn flush_system(
     mut mods: ResMut<Mods>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (permissions, config, time, world_map): (
+    (permissions, config, time, world_map, rules): (
         Res<Permissions>,
         Res<GameServerConfig>,
         Res<ServerTime>,
         Res<ServerWorldMap>,
+        Option<ResMut<WorldRules>>,
     ),
 ) {
     mods.end_tick();
+    // the rules the mods set, which the next tick follows
+    match rules {
+        Some(mut rules) => {
+            let mut changed = *rules;
+            mods.sync_rules(&mut changed);
+            if changed != *rules {
+                *rules = changed;
+            }
+        }
+        None => mods.sync_rules(&mut WorldRules::default()),
+    }
     // the calls of the next tick
     mods.set_now(time.0 + 1);
     let outbox: Vec<Outgoing> = mods.packs.iter_mut().flat_map(Pack::take_outbox).collect();

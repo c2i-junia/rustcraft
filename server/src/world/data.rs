@@ -91,6 +91,12 @@ pub struct ServerWorldMap {
     /// The cells of this tick's random ticks whose block a mod registered, with that block,
     /// until the mods get them (`mods::tick_system`).
     pub mod_ticks: Vec<(IVec3, BlockId)>,
+    /// The joins, leaves, deaths and respawns of the players, and the blocks they broke and
+    /// placed, until the mods get them (`mods::events_system`).
+    pub mod_events: crate::mods::ModEvents,
+    /// Where the mods asked each player to respawn, its feet there (`players.set-spawn`), in
+    /// place of its bedroll and of `spawn`. Not saved.
+    pub mod_spawns: HashMap<PlayerId, Vec3>,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,

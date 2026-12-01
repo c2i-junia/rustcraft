@@ -20,7 +20,7 @@ use shared::{GameFolderPaths, GameServerConfig, ServerAuth};
 
 use crate::content::ContentFiles;
 use crate::init::{LobbyPlayer, ServerLobby, ServerTime};
-use crate::mods::Mods;
+use crate::mods::{ModEvent, Mods};
 use crate::network::broadcast_chat::{record_chat_message, ChatRate, CHAT_MUTED, CHAT_TOO_FAST};
 use crate::network::cleanup::cleanup_player_from_world;
 use crate::network::commands::{
@@ -109,8 +109,11 @@ pub(super) fn client_disconnected(
     ev_save_request: &mut MessageWriter<SaveRequestEvent>,
 ) {
     info!("Player {} disconnected: {}", client_id, reason);
-    lobby.players.remove(client_id);
+    let joined = lobby.players.remove(client_id).is_some();
     cleanup_player_from_world(world_map, client_id, ev_save_request);
+    if joined {
+        world_map.mod_events.push(ModEvent::Left(*client_id));
+    }
 }
 
 /// Breaks when the client was refused: the rest of its messages of this frame are dropped.
@@ -284,6 +287,7 @@ pub(super) fn auth_register_request(
     if let Some(joiner) = joiner {
         server.broadcast_game_message(ServerToClientMessage::PlayerSpawn(joiner));
     }
+    world_map.mod_events.push(ModEvent::Joined(client_id));
     ControlFlow::Continue(())
 }
 
@@ -381,7 +385,7 @@ pub(super) fn chat_message(
         let is_operator = access
             .permissions
             .may_run(&author, author_account, access.is_solo);
-        let refused = refusal(name, known, is_operator);
+        let refused = refusal(name, known, is_operator || mods.is_open_command(name));
         let mut overflow = Vec::new();
         let answer = match parse_command(line) {
             _ if line.starts_with("sign ") => {
@@ -660,6 +664,7 @@ pub(super) fn respawn(client_id: ClientId, world_map: &mut ServerWorldMap) {
         .dropped_items
         .drop_on_death(player, &mut rand::thread_rng());
     player.respawn(spawn);
+    world_map.mod_events.push(ModEvent::Respawned(client_id));
 }
 
 pub(super) fn save_world_request(

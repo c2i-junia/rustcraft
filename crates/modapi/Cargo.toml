@@ -1,6 +1,6 @@
 [package]
 name = "rustcraft-modapi"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "The contract between Rustcraft and its wasm mods, and the SDK the mods are written with."
 

@@ -1,4 +1,4 @@
-package rustcraft:modapi@0.2.0;
+package rustcraft:modapi@0.3.0;
 
 /// The types the other interfaces share.
 interface types {
@@ -18,6 +18,8 @@ interface types {
   type item-id = u16;
   /// A kind of mob, as `MobKind::index` numbers it.
   type mob-kind = u16;
+  /// How a player plays: `adventure` is `survival` with neither breaking nor placing blocks.
+  enum game-mode { survival, creative, adventure }
 }
 
 /// The log of the server.
@@ -66,6 +68,8 @@ interface registry {
   /// Asks for `/name` to be sent to the mod's `command`; operators only. `usage` is shown to
   /// whoever writes it wrong.
   command: func(name: string, usage: string);
+  /// `command`, for every player, operators or not.
+  command-for-all: func(name: string, usage: string);
   /// Asks for the right clicks on `block` to be sent to the mod's `use-block`; the block must
   /// be `behaviour: Scripted`.
   on-use: func(block: block-id);
@@ -78,6 +82,12 @@ interface registry {
   every: func(ticks: u32);
   /// Asks for the mobs of `kind`, a kind of the pack, to be sent to the mod's `think`.
   think: func(kind: mob-kind);
+  /// Asks for the players who join, leave, die and respawn to be sent to the mod's
+  /// `player-joined`, `player-left`, `player-died` and `player-respawned`.
+  on-players: func();
+  /// Asks for the blocks the players break and place to be sent to the mod's `block-broken`
+  /// and `block-placed`.
+  on-blocks: func();
 }
 
 /// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
@@ -107,9 +117,10 @@ interface %world {
   drop-item: func(item: item-id, count: u32, at: vec3);
 }
 
-/// The players of the server.
+/// The players of the server. What a mod changes of a player is sent to its client with the
+/// next update of the player, at the end of the tick.
 interface players {
-  use types.{player-id, item-id, vec3};
+  use types.{player-id, item-id, vec3, game-mode};
 
   /// The players connected, in the order of their ids.
   all: func() -> list<player-id>;
@@ -129,6 +140,29 @@ interface players {
   give-item: func(player: player-id, item: item-id, count: u32);
   /// Writes `message` in the chat of `player`.
   tell: func(player: player-id, message: string);
+  /// The account of `player` on the hub, its uuid as `8-4-4-4-12` hexadecimal digits; none
+  /// when it is not connected, or on a server that does not ask the hub (`--auth hub`).
+  account: func(player: player-id) -> option<string>;
+  /// Moves `player`, still, so that its feet are at `to`; false when it is not connected, or
+  /// for a point that is not finite or past the edge of the world.
+  teleport: func(player: player-id, to: vec3) -> bool;
+  /// The health of `player`, from 0, dead, to 20, if it is connected.
+  health: func(player: player-id) -> option<u32>;
+  /// Sets the health of `player`, at most 20. A dead player is left as it is; 0 kills it, as a
+  /// fall out of the world does, unless its game mode takes no damage.
+  set-health: func(player: player-id, health: u32);
+  /// Sets the food of `player`, at most 20; its saturation is never above it.
+  set-hunger: func(player: player-id, food: u32);
+  /// Empties the inventory of `player`, its armour included.
+  clear-inventory: func(player: player-id);
+  /// The game mode of `player`, if it is connected.
+  mode: func(player: player-id) -> option<game-mode>;
+  /// Sets the game mode of `player`; one that may not fly lands it.
+  set-game-mode: func(player: player-id, mode: game-mode);
+  /// Sets where `player` comes back to when it respawns, its feet at `at`, in place of its
+  /// bedroll and of the spawn of the world; none gives them back. Kept until the player
+  /// leaves, never saved.
+  set-spawn: func(player: player-id, at: option<vec3>);
 }
 
 /// The mobs of the world.
@@ -156,6 +190,17 @@ interface client {
   show-title: func(player: player-id, title: string, subtitle: string);
 }
 
+/// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
+/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle` and `weather`. Every rule is on
+/// when the server starts; they are not saved.
+interface rules {
+  /// The value of the rule `name`; none for a name of no rule.
+  get: func(name: string) -> option<bool>;
+  /// Sets the rule `name` to `value`; false for a name of no rule. The mod reads it at once;
+  /// the world follows it from the next tick.
+  set: func(name: string, value: bool) -> bool;
+}
+
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
 /// what the mobs of its kinds do, and a state kept across reloads.
 world gameplay {
@@ -167,6 +212,7 @@ world gameplay {
   import players;
   import mobs;
   import client;
+  import rules;
 
   use types.{block-pos, block-id, item-id, player-id, mob-id, mob-kind, vec3};
 
@@ -174,6 +220,8 @@ world gameplay {
   record use-event { pos: block-pos, block: block-id, player: player-id, held: option<item-id> }
   /// A random tick of `block`, at `pos`.
   record tick-event { pos: block-pos, block: block-id }
+  /// A block broken or placed by `player`, at `pos`: the block it was, or the block it is.
+  record block-event { pos: block-pos, block: block-id, player: player-id }
   /// A mob as `think` sees it: its `position` is the centre of its body, `health` the points it
   /// has left.
   record mob-view { id: mob-id, position: vec3, health: u32, on-ground: bool }
@@ -204,6 +252,18 @@ world gameplay {
   export save-state: func() -> list<u8>;
   /// Called after `init` with what `save-state` returned, by this instance or an older one.
   export load-state: func(state: list<u8>);
+  /// Called when `player` joins, once it is in the world, if the mod registered `on-players`.
+  export player-joined: func(player: player-id);
+  /// Called when `player` has left: it is no longer connected.
+  export player-left: func(player: player-id);
+  /// Called when `player` dies; `killer` is the player who killed it, if one did.
+  export player-died: func(player: player-id, killer: option<player-id>);
+  /// Called when `player` comes back to life, where it respawned.
+  export player-respawned: func(player: player-id);
+  /// Called once a player broke a block, if the mod registered `on-blocks`.
+  export block-broken: func(event: block-event);
+  /// Called once a player placed a block.
+  export block-placed: func(event: block-event);
 }
 
 /// What a pack adds to the chunks the world generates: a pure function of the seed and of the

@@ -43,6 +43,8 @@ pub struct ActionsOutcome {
     pub fertilized: Vec<IVec3>,
     /// What the player placed, from its hand.
     pub placed: Vec<ItemId>,
+    /// The cells it placed a block in (`BlockInteractions::placed_at`).
+    pub placed_at: Vec<IVec3>,
     /// How many blocks the player fell, when it landed.
     pub fallen: Option<f32>,
     /// The shots of the portal gun.
@@ -91,6 +93,7 @@ pub fn simulate_player_actions(
         drawn_maps: interactions.drawn_maps,
         fertilized: interactions.fertilized,
         placed: interactions.placed,
+        placed_at: interactions.placed_at,
         thrown: inventory
             .iter()
             .filter_map(|outcome| outcome.thrown)

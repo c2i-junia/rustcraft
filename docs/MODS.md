@@ -214,12 +214,27 @@ hook but `init` runs.
 | `random_ticks(events)` | `reg.on_random_tick(block)`: any block, the game's included | once per tick, with every random tick of the tick of the blocks registered, when there are any; the game's own rule for the block still runs |
 | `tick(now)` | `reg.every(ticks)`, at least 1 | on the ticks `now` that `ticks` divides |
 | `think(kind, mobs)` | `reg.think(kind)`: a kind of a pack | every 4 ticks (5 a second), per kind, with the mobs of the kind whose ground is loaded, when there are any |
-| `command(name, args, player)` | `reg.command(name, usage)` | for `/name ...`, an operator's command; the text of `Ok` or `Err` is the answer |
+| `command(name, args, player)` | `reg.command(name, usage)`, or `reg.command_for_all(name, usage)` | for `/name ...`, an operator's command, or every player's with `command_for_all`; the text of `Ok` or `Err` is the answer |
 | `locate(place, from)` | `reg.locate_place(place)` | for `/locate place`; the answer is worded as the game's |
+| `player_joined(player)`, `player_left(player)` | `reg.on_players()` | once the player is in the world; once it has left, no longer connected |
+| `player_died(player, killer)`, `player_respawned(player)` | `reg.on_players()` | once per death, `killer` the player who killed it (an arrow's shooter; `None` for the rest); once it is back to life, where it respawned |
+| `block_broken(event)`, `block_placed(event)` | `reg.on_blocks()` | once a player broke a block, or placed one |
 | `save() -> Vec<u8>`, `load(bytes)` | | on a reload, at each save of the world and when the server starts (below) |
 
 A use event holds the cell, its block, the player and the item held (`held`, `None` for an
-empty hand). A tick event holds the cell and its block. A click while sneaking places a block
+empty hand). A tick event holds the cell and its block. A block event (`BlockEvent`) holds the
+cell, the block (the one broken, or the one placed: a lantern placed under a block is its
+hanging lantern) and the player.
+
+**The events of the players and of the blocks** come at the end of the simulation of the tick
+(`mods::events_system`), after every source of damage, in the order they happened: the joins,
+the leaves, the respawns and the blocks queued where they happen (`ServerWorldMap::mod_events`),
+then the deaths of the tick, which the host finds itself, in the order of the players' ids. A
+death is told once, and a player who died and respawned within a tick is told both, in order. A
+player who joins dead (saved so) is not told dying again. Only what the players do is told: a
+block a mod, a mob, fire or the flow changes is not. They are queued only while a mod that runs
+asked for their kind. A death of a player by a player's blow is the combat lot's (C1): it queues
+`ModEvent::Died { killer }` where the blow lands, which the host tells as it is. A click while sneaking places a block
 against a `Scripted` block instead of calling the hook, as on a chest.
 
 **The click is predicted neutral.** A mod runs on the server only. A `Scripted` block, as data
@@ -237,6 +252,7 @@ Registrations that fail the load, with these reasons:
 - `think names mob <n>, which the content does not have`; `think names <mob>, which is not a
   kind of a pack`;
 - `every 0 ticks: it must be at least 1`;
+- a command of `command_for_all` is checked as one of `command`.
 - a registration outside `init` disables the mod: `the registry is open during init only`.
 
 ## The API, by module
@@ -249,25 +265,39 @@ process; positions are in blocks.
 |---|---|---|
 | `content` | `block(name)`, `item(name)`, `mob(name)` | Panics with the name when the content has none. The numbers are stable while the process lives, not across runs |
 | `world` | `now()`, `is_loaded(pos)`, `get_block(pos)`, `set_block(pos, block)`, `find_nearest(from, radius, blocks)`, `find_in_box(region, blocks, limit)`, `flood_remove(start, blocks, limit)`, `drop_item(item, count, at)` | `get_block` reads `AIR` (`0xFFFF`) where the world is not loaded; `set_block` returns false there, or for a number that is no block. `find_nearest`: radius at most 24, loaded cells only. `find_in_box`: at most 262 144 cells and 1024 results, in the order of x, then y, then z. `flood_remove`: at most 4096 cells, 6-connected, through the listed blocks only. Arguments above a limit are clamped. A changed block is broadcast and saved like any other |
-| `players` | `all()`, `name(p)`, `position(p)`, `nearest(from, radius)`, `count_item(p, item)`, `take_item(p, item, count)`, `give_item(p, item, count)`, `tell(p, message)` | `position` is the centre of the body; its floor is the block the player is in. `take_item` returns how many it took. What `give_item` finds no room for falls at the player's feet. `tell` writes a chat line |
+| `players` | `all()`, `name(p)`, `position(p)`, `nearest(from, radius)`, `count_item(p, item)`, `take_item(p, item, count)`, `give_item(p, item, count)`, `tell(p, message)`, `account(p)`, `teleport(p, to)`, `health(p)`, `set_health(p, health)`, `set_hunger(p, food)`, `clear_inventory(p)`, `mode(p)`, `set_game_mode(p, mode)`, `set_spawn(p, at)` | `position` is the centre of the body; its floor is the block the player is in. `take_item` returns how many it took. What `give_item` finds no room for falls at the player's feet. `tell` writes a chat line. `account` is the player's uuid on the hub, as `8-4-4-4-12` hex digits, `None` on a server not in hub mode. `teleport` puts the feet at `to`, still (as `/tp`); false for a player not connected or a point out of the world. `health` is 0 (dead) to 20; `set_health` clamps to 20, leaves a dead player dead, and 0 kills as a fall out of the world (not in creative). `set_hunger` sets the food, clamped to 20, the saturation never above it. `clear_inventory` empties it, armour included. `GameMode` is `Survival`, `Creative` or `Adventure` (neither breaks nor places). `set_spawn(p, Some(feet))` is where the player respawns, in place of its bedroll and of the world's spawn, until it leaves; `None` gives them back. A change reaches the player's client with its next update, at the end of the tick |
 | `mobs` | `spawn(kind, at)`, `remove(mob)`, `count(kind, around, radius)` | `spawn` puts the feet at `at`; none where the world is not loaded, or for a projectile or the boss |
 | `client` | `play_sound(name, at, volume)`, `show_title(player, title, subtitle)` | A sound is a file of the assets (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`), heard by the players within 48 blocks; a name is `[a-z0-9_/]`, and a client logs an unknown one once. A title shows a few seconds in the upper part of the screen; a text that is a key of the language files is translated, any other shown as it is |
 | `terrain` | `seed()`, `surface_height(x, z)`, `sea_level()`, `bottom()`, `reserved()` | Pure functions of the seed and the settings of the world, the same in a gameplay mod, from its `init` on, as in its worldgen. `reserved()` is the boxes of what the engine builds once in the world (the lair of the Ember Mother, in a world with dungeons: 36 blocks across its centre, from 36 under its ground to 18 over it), both corners included; a worldgen keeps away from them |
+| `rules` | `get(name)`, `set(name, value)` | The rules of the world, `/gamerule`'s: `pvp`, `hunger`, `mob_spawning`, `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, all on when the server starts, never saved. `set` returns false for a name of no rule. The mod reads its change at once; the server takes it at the end of the tick, in the order of the packs, and the world follows it from the next. A change of an operator reaches the mods at the end of its tick. `init` may set them |
 | `log` | `info`, `warn`, `error` | Lines of the server's log, as `Mod <pack>: <message>`. A panic goes there too, with its place, before the call traps |
 | `state` | `to_bytes(value)`, `from_bytes(bytes)` | `postcard` over `serde`; see State |
 
 The types are those of the contract: `BlockPos`, `Vec3`, `Region` (both corners included),
-`MobId` (two halves, `hi` and `lo`), `PlayerId`, `BlockId`, `ItemId`, `MobKind`.
+`MobId` (two halves, `hi` and `lo`), `PlayerId`, `BlockId`, `ItemId`, `MobKind`, `GameMode`.
 
 **What a mod gives is checked.** A position past 30 000 000 blocks from the origin on an axis
 (`WORLD_EXTENT`) is out of the world: a cell there is not loaded, a box is cut at it, and
 `find-nearest`, `drop-item`, `spawn` and `play-sound` at such a point, or at a point that is not
-finite (a NaN), do nothing. `drop-item`, like `spawn`, needs loaded ground. A sound's volume is
+finite (a NaN), do nothing, as do `teleport` and `set_spawn`. `drop-item`, like `spawn`, needs loaded ground. A sound's volume is
 clamped to `0..=1`, a NaN to 0. A point of `walk-to` or `fly-to` farther than 128 blocks from
 its mob on an axis (`INTENT_REACH`) is brought back to 128 blocks; a `locate` answer out of the
 world is "No <place> was found". The contract
-itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.2.0`; a mod built for
+itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.3.0`; a mod built for
 another version fails to load (`built for another version of the mod API: rebuild it`).
+
+**Adding to the contract.** 0.3.0 (the events of the players and of the blocks, the new
+functions of `players`, `rules`, `command-for-all`) is the version of the official network's
+lots: those that follow it (the side panel and the action bar, the interface `network`, the
+teams of the combat between players) add to it without changing the version, while nothing of
+it is released. An import is a function of an interface (or a new interface, imported by the
+world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` and re-exported by a
+module of the SDK (`crates/modapi/src/lib.rs`). An export is a function of the world
+`gameplay`: it needs a default method of `Gameplay`, its glue in `crates/modapi/src/gameplay.rs`
+and its line in `gameplay!`, and the host calls it only for what the mod registered (a function
+of `registry`), so that a mod that does not use it pays nothing. Every addition is documented
+here and exercised by the probe pack (`server/tests/mods_hooks.rs`); every pack is then built
+again (`just build-mods`), since a component lists every export of its world.
 
 ## Worldgen
 
@@ -604,8 +634,9 @@ lit by amber) under it. The design, with its numbers, is `docs/design/abyss-act1
 ## What a mod cannot do
 
 - Run on the client, or have its effect predicted; draw UI, particles or shaders.
-- Change vanilla behaviour, or hook breaking, placing, deaths, pickups, damage or the use of an
-  item.
+- Change vanilla behaviour, or cancel a break, a place, a death or a hit; hook the pickups,
+  damage or the use of an item. It hears of the breaks, the places and the deaths only once
+  they happened.
 - Rely on a stable API: v0.x changes freely, and there is one version at a time, with no
   registry of mods and no signatures.
 - Bring its own assets, or send assets to the clients; its names are not namespaced.
@@ -618,7 +649,8 @@ lit by amber) under it. The design, with its numbers, is `docs/design/abyss-act1
 The server's tests that load mods need them built: run `just build-mods` first (`just test` and
 `just check` do). A test whose `.wasm` is missing fails with `run just build-mods`. The probe
 pack, `server/tests/fixtures/packs/probe/`, is the host's test mod: its `/probe` commands loop,
-panic, allocate and count, and its other builds (`gameplay_v2.wasm`, `gameplay_v3.wasm`,
+panic, allocate and count, call each import of `players` and `rules`, and list the events it
+heard (`/probe events`), and `/probe-open` is its command for all, and its other builds (`gameplay_v2.wasm`, `gameplay_v3.wasm`,
 `gameplay_old_api.wasm`...) are the files a test puts in place of `gameplay.wasm`
 (`server/tests/mods_*.rs`). The Abyss is tested in `server/tests/abyss_pack.rs`, and its `common`
 natively by `just check`.

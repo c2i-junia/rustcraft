@@ -13,9 +13,13 @@ use shared::MAX_INVENTORY_SLOTS;
 
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
 use super::runtime::rustcraft::modapi::{
-    client, content as wit_content, log, mobs, players, registry, terrain, types, world,
+    client, content as wit_content, log, mobs, players, registry, rules, terrain, types, world,
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
+use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
+use shared::players::hunger::MAX_FOOD;
+use shared::players::{MovementState, Player, PLAYER_HEIGHT};
+use shared::world::WorldRules;
 
 /// The number of air in the contract.
 pub(super) const AIR: u16 = 0xFFFF;
@@ -298,6 +302,25 @@ impl registry::Host for HostState {
         Ok(())
     }
 
+    fn command_for_all(&mut self, name: String, usage: String) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.open_commands.push(name.clone());
+        self.registered.commands.push((name, usage));
+        Ok(())
+    }
+
+    fn on_players(&mut self) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.players = true;
+        Ok(())
+    }
+
+    fn on_blocks(&mut self) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.blocks = true;
+        Ok(())
+    }
+
     fn on_use(&mut self, block: u16) -> wasmtime::Result<()> {
         self.registry_open()?;
         self.registered.uses.push(block);
@@ -566,6 +589,117 @@ impl players::Host for HostState {
                 text: cut(message, TEXT_BYTES),
             });
         }
+    }
+
+    fn account(&mut self, player: PlayerId) -> Option<String> {
+        self.world
+            .players
+            .contains_key(&player)
+            .then(|| self.world.accounts.get(&player))
+            .flatten()
+            .map(|account| account.hyphenated().to_string())
+    }
+
+    fn teleport(&mut self, player: PlayerId, to: WitVec3) -> bool {
+        let (Some(player), Some(feet)) = (self.world.players.get_mut(&player), point(to)) else {
+            return false;
+        };
+        teleport_feet(player, feet);
+        true
+    }
+
+    fn health(&mut self, player: PlayerId) -> Option<u32> {
+        self.world.players.get(&player).map(|player| player.health)
+    }
+
+    fn set_health(&mut self, player: PlayerId, health: u32) {
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return;
+        };
+        if player.is_dead() {
+            return;
+        }
+        if health == 0 {
+            player.hurt(player.health, DamageSource::Void);
+        } else {
+            player.health = health.min(MAX_HEALTH);
+        }
+    }
+
+    fn set_hunger(&mut self, player: PlayerId, food: u32) {
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return;
+        };
+        player.food = food.min(u32::from(MAX_FOOD)) as u8;
+        player.saturation = player.saturation.min(f32::from(player.food));
+    }
+
+    fn clear_inventory(&mut self, player: PlayerId) {
+        if let Some(player) = self.world.players.get_mut(&player) {
+            player.inventory.inner.clear();
+        }
+    }
+
+    fn mode(&mut self, player: PlayerId) -> Option<types::GameMode> {
+        self.world
+            .players
+            .get(&player)
+            .map(|player| match player.game_mode {
+                GameMode::Survival => types::GameMode::Survival,
+                GameMode::Creative => types::GameMode::Creative,
+                GameMode::Adventure => types::GameMode::Adventure,
+            })
+    }
+
+    fn set_game_mode(&mut self, player: PlayerId, mode: types::GameMode) {
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return;
+        };
+        // the simulation lands a player that may no longer fly, as after `/gamemode`
+        player.game_mode = match mode {
+            types::GameMode::Survival => GameMode::Survival,
+            types::GameMode::Creative => GameMode::Creative,
+            types::GameMode::Adventure => GameMode::Adventure,
+        };
+    }
+
+    fn set_spawn(&mut self, player: PlayerId, at: Option<WitVec3>) {
+        if !self.world.players.contains_key(&player) {
+            return;
+        }
+        match at.map(point) {
+            Some(Some(feet)) => {
+                self.world.mod_spawns.insert(player, feet);
+            }
+            Some(None) => {}
+            None => {
+                self.world.mod_spawns.remove(&player);
+            }
+        }
+    }
+}
+
+/// Moves `player` so that its feet are at `feet`, still, as `/tp` does.
+fn teleport_feet(player: &mut Player, feet: Vec3) {
+    player.set_movement_state(MovementState {
+        position: feet + Vec3::Y * PLAYER_HEIGHT / 2.0,
+        is_flying: player.is_flying,
+        ..Default::default()
+    });
+}
+
+impl rules::Host for HostState {
+    fn get(&mut self, name: String) -> Option<bool> {
+        self.rules.get(&name)
+    }
+
+    fn set(&mut self, name: String, value: bool) -> bool {
+        let Some(&name) = WorldRules::NAMES.iter().find(|known| **known == name) else {
+            return false;
+        };
+        self.rules.set(name, value);
+        self.rule_sets.push((name, value));
+        true
     }
 }
 

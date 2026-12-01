@@ -208,8 +208,13 @@ pub fn register_systems(app: &mut App) {
             ),
             // The blocks no longer hit, once the hits of the tick are in
             world::cracks::mend_cracks_system,
-            // After every block change of the tick
-            world::portals::remove_unfit_portals_system,
+            (
+                // After every block change of the tick
+                world::portals::remove_unfit_portals_system,
+                // after every source of damage and every block broken or placed of the tick
+                crate::mods::events_system,
+            )
+                .chain(),
         )
             .chain()
             .in_set(ServerSet::Simulate),

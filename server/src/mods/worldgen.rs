@@ -55,7 +55,7 @@ static LAST_ID: AtomicU64 = AtomicU64::new(0);
 const MOST_WELL_CELLS: i32 = 128;
 
 /// The version of the mod API, which every import of the contract names.
-const API_VERSION: &str = "0.2.0";
+const API_VERSION: &str = "0.3.0";
 
 thread_local! {
     /// The instances of the worldgen mods this thread made, by pack, with the id of their

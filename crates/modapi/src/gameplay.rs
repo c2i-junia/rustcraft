@@ -3,8 +3,8 @@
 use std::{cell::RefCell, panic, thread::LocalKey};
 
 use crate::{
-    api::registry, BlockId, BlockPos, Intent, MobId, MobKind, MobView, PlayerId, TickEvent,
-    UseEvent,
+    api::registry, BlockEvent, BlockId, BlockPos, Intent, MobId, MobKind, MobView, PlayerId,
+    TickEvent, UseEvent,
 };
 
 /// The behaviour of a pack. Every hook but [`init`](Gameplay::init) does nothing by default.
@@ -52,6 +52,39 @@ pub trait Gameplay: Sized + 'static {
         None
     }
 
+    /// `player` joined, and is in the world; with [`Registry::on_players`].
+    fn player_joined(&mut self, player: PlayerId) {
+        let _ = player;
+    }
+
+    /// `player` left: it is no longer connected; with [`Registry::on_players`].
+    fn player_left(&mut self, player: PlayerId) {
+        let _ = player;
+    }
+
+    /// `player` died, killed by `killer` if a player killed it; with
+    /// [`Registry::on_players`].
+    fn player_died(&mut self, player: PlayerId, killer: Option<PlayerId>) {
+        let _ = (player, killer);
+    }
+
+    /// `player` came back to life, where it respawned; with [`Registry::on_players`].
+    fn player_respawned(&mut self, player: PlayerId) {
+        let _ = player;
+    }
+
+    /// A player broke a block: `event.block` is the block it was; with
+    /// [`Registry::on_blocks`].
+    fn block_broken(&mut self, event: BlockEvent) {
+        let _ = event;
+    }
+
+    /// A player placed a block: `event.block` is the block placed; with
+    /// [`Registry::on_blocks`].
+    fn block_placed(&mut self, event: BlockEvent) {
+        let _ = event;
+    }
+
     /// The state handed to the next instance on a reload and kept with the world; see
     /// [`state::to_bytes`](crate::state::to_bytes).
     fn save(&self) -> Vec<u8> {
@@ -73,6 +106,24 @@ impl Registry {
     /// to whoever writes it wrong.
     pub fn command(&mut self, name: &str, usage: &str) {
         registry::command(name, usage);
+    }
+
+    /// [`command`](Registry::command), for every player, operators or not.
+    pub fn command_for_all(&mut self, name: &str, usage: &str) {
+        registry::command_for_all(name, usage);
+    }
+
+    /// Asks for the players who join, leave, die and respawn to be sent to
+    /// [`Gameplay::player_joined`], [`Gameplay::player_left`], [`Gameplay::player_died`] and
+    /// [`Gameplay::player_respawned`].
+    pub fn on_players(&mut self) {
+        registry::on_players();
+    }
+
+    /// Asks for the blocks the players break and place to be sent to
+    /// [`Gameplay::block_broken`] and [`Gameplay::block_placed`].
+    pub fn on_blocks(&mut self) {
+        registry::on_blocks();
     }
 
     /// Asks for the right clicks on `block`, which must be `behaviour: Scripted`, to be sent
@@ -183,6 +234,40 @@ pub fn load_state<M: Gameplay>(slot: &'static Slot<M>, state: Vec<u8>) {
     with(slot, |value| value.load(&state));
 }
 
+/// The export `player-joined`.
+pub fn player_joined<M: Gameplay>(slot: &'static Slot<M>, player: PlayerId) {
+    with(slot, |value| value.player_joined(player));
+}
+
+/// The export `player-left`.
+pub fn player_left<M: Gameplay>(slot: &'static Slot<M>, player: PlayerId) {
+    with(slot, |value| value.player_left(player));
+}
+
+/// The export `player-died`.
+pub fn player_died<M: Gameplay>(
+    slot: &'static Slot<M>,
+    player: PlayerId,
+    killer: Option<PlayerId>,
+) {
+    with(slot, |value| value.player_died(player, killer));
+}
+
+/// The export `player-respawned`.
+pub fn player_respawned<M: Gameplay>(slot: &'static Slot<M>, player: PlayerId) {
+    with(slot, |value| value.player_respawned(player));
+}
+
+/// The export `block-broken`.
+pub fn block_broken<M: Gameplay>(slot: &'static Slot<M>, event: BlockEvent) {
+    with(slot, |value| value.block_broken(event));
+}
+
+/// The export `block-placed`.
+pub fn block_placed<M: Gameplay>(slot: &'static Slot<M>, event: BlockEvent) {
+    with(slot, |value| value.block_placed(event));
+}
+
 /// Exports the [`Gameplay`] `$mod` as the pack's gameplay component.
 #[macro_export]
 #[rustfmt::skip] // rustfmt would move the `export` line out of its block.
@@ -241,6 +326,33 @@ macro_rules! gameplay {
 
                 fn load_state(state: ::std::vec::Vec<u8>) {
                     $crate::__private::load_state(&MOD, state);
+                }
+
+                fn player_joined(player: $crate::PlayerId) {
+                    $crate::__private::player_joined(&MOD, player);
+                }
+
+                fn player_left(player: $crate::PlayerId) {
+                    $crate::__private::player_left(&MOD, player);
+                }
+
+                fn player_died(
+                    player: $crate::PlayerId,
+                    killer: ::core::option::Option<$crate::PlayerId>,
+                ) {
+                    $crate::__private::player_died(&MOD, player, killer);
+                }
+
+                fn player_respawned(player: $crate::PlayerId) {
+                    $crate::__private::player_respawned(&MOD, player);
+                }
+
+                fn block_broken(event: $crate::BlockEvent) {
+                    $crate::__private::block_broken(&MOD, event);
+                }
+
+                fn block_placed(event: $crate::BlockEvent) {
+                    $crate::__private::block_placed(&MOD, event);
                 }
             }
 
