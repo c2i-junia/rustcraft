@@ -433,13 +433,13 @@ mod tests {
         );
     }
 
+    /// The engine blocks come first in its order, the blocks added to the engine since (the
+    /// signal, the rails, the logistics) after them.
     #[test]
     fn the_engine_blocks_are_numbered_as_the_legacy_names() {
-        for (place, id) in BlockId::ENGINE.into_iter().enumerate() {
-            assert_eq!(
-                LEGACY_BLOCK_NAMES[place],
-                crate::utils::snake_case(&format!("{id:?}"))
-            );
+        assert!(BlockId::ENGINE.len() >= LEGACY_BLOCK_NAMES.len());
+        for (id, name) in BlockId::ENGINE.into_iter().zip(LEGACY_BLOCK_NAMES) {
+            assert_eq!(name, crate::utils::snake_case(&format!("{id:?}")));
         }
     }
 }
