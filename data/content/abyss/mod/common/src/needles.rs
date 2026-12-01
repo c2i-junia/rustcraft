@@ -874,10 +874,6 @@ pub(crate) mod tests {
                     }
                 }
             }
-            println!(
-                "site {s}: tops {:?}",
-                all.iter().map(|n| n.top).collect::<Vec<_>>()
-            );
         }
     }
 
@@ -953,10 +949,6 @@ pub(crate) mod tests {
                     solid_radius(&shape, n, -100),
                     solid_radius(&shape, n, VEIL_TOP + 10),
                 );
-                println!(
-                    "needle {i}, rb {}: {high:.1} at y -30, {low:.1} at y -100",
-                    n.base
-                );
                 assert!(
                     low - high >= 0.5 * n.base,
                     "{site:?}, needle {i}: {high} at y -30, {low} at y -100"
@@ -1023,7 +1015,6 @@ pub(crate) mod tests {
                 // from the pool down to the lake, the cascade on the notch's ray: unbroken
                 // through the Veil; under it, where a neighbour's skirt meets the needle's
                 // side out past its widest, the cascade lands on it
-                let mut landed = 0;
                 for y in LAKE_TOP + 1..=n.top - 2 {
                     let cells = band(y);
                     let Some(&(x, z, _)) = cells.iter().find(|&&(_, _, cell)| cell == Put(Cascade))
@@ -1037,7 +1028,6 @@ pub(crate) mod tests {
                             y < VEIL_BOTTOM && edge.is_none_or(|e| e >= widest(n, y) - 3.0),
                             "{what}: no cascade at y {y}, the rock ending at {edge:?}: {cells:?}"
                         );
-                        landed += 1;
                         continue;
                     };
                     let hugs = (-2..=2).any(|dx| {
@@ -1048,7 +1038,6 @@ pub(crate) mod tests {
                         "{what}: the cascade at ({x}, {y}, {z}) is off the needle"
                     );
                 }
-                println!("{what}: the cascade lands on a neighbour on {landed} rows");
             }
         }
     }
@@ -1094,7 +1083,6 @@ pub(crate) mod tests {
                         }
                     }
                 }
-                println!("the pool of the needle at ({x0}, {z0}): {water} cells of water");
                 assert!(water >= 10, "{site:?}: {water} cells of water in {n:?}");
             }
         }
@@ -1170,7 +1158,6 @@ pub(crate) mod tests {
                     }
                 }
             }
-            println!("{site:?}: {stone} of stone and {falls} of cascade in the Veil");
             assert!(
                 stone > 1000 && falls > 10,
                 "{stone} of stone, {falls} of cascade"

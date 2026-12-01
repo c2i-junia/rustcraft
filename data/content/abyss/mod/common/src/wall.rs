@@ -972,10 +972,6 @@ mod tests {
             let differ = (0..3600)
                 .filter(|&i| (radii[(i + 100) % 3600] - radii[i]).abs() >= 0.3)
                 .count();
-            let (least, most) = radii
-                .iter()
-                .fold((f32::INFINITY, 0f32), |(l, m), &r| (l.min(r), m.max(r)));
-            println!("R0 in [{least:.1}, {most:.1}], {differ} of 3600 differ from 10 degrees on");
             assert!(differ * 10 >= 3600 * 9, "{site:?}: {differ} of 3600 differ");
         }
     }
@@ -991,7 +987,6 @@ mod tests {
                 })
                 .sum::<f32>()
                 / 360.0;
-            println!("{site:?}: the wall recedes by {mean:.2} on average from y 78 to y -60");
             assert!((8.0..=17.0).contains(&mean), "{site:?}: {mean}");
         }
     }
@@ -1005,7 +1000,6 @@ mod tests {
                 .collect()
         };
         let (here, there) = (changes(0.5), changes(1.5));
-        println!("changes of stone at {here:?}, 1 rad on at {there:?}");
         assert!(here.len() >= 12, "{} changes: {here:?}", here.len());
         assert_ne!(here, there);
     }
@@ -1168,7 +1162,7 @@ mod tests {
                     .clone()
             };
             let at = |cells: &[Cell], y: i32| cells[(y - GALLERY_TOP + 1) as usize];
-            let (mut ledges, mut checked) = (0, 0);
+            let mut ledges = 0;
             // all around, and closely over the flanks of the spurs and of the bays
             let flanks = shape
                 .wall
@@ -1193,7 +1187,6 @@ mod tests {
                         if !shaft_air(at(&here, y)) || c.r >= wall_radius(shape, y, c.angle) + 1.0 {
                             continue;
                         }
-                        checked += 1;
                         let what = |side: &str, cell: Cell| {
                             format!("shape {n}: ({x}, {y}, {z}) in the air, {side}: {cell:?}")
                         };
@@ -1221,7 +1214,6 @@ mod tests {
                     }
                 }
             }
-            println!("shape {n}: {checked} cells of air checked, {ledges} moss ledges");
             assert!(ledges >= 100, "shape {n}: {ledges} moss ledges");
         }
     }
@@ -1274,7 +1266,6 @@ mod tests {
                 }
             }
         }
-        println!("{over} cells of lianas over the Veil, {under} under it");
         assert!(
             over >= 200 && under >= 50,
             "{over} over the Veil, {under} under it"
