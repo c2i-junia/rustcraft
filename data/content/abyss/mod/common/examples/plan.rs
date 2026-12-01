@@ -1,7 +1,7 @@
 //! The key points of the abyss of a real world, printed, to place the cameras of `places.txt`
 //! and the points the server's tests look at: its rivers' curtains, the Vire's start and its
-//! floor at y 43, the Belvédère's tip, the south lip, le Doigt and the other needles, the arch,
-//! the ledges of the Hanging Woods with their bridges and their galleries' mouths, and which
+//! floor at y 43, the Belvédère's tip, the south lip, le Doigt and the other needles, the
+//! wyverns' nests, the arch, the bracket staircases, the ledges of the Hanging Woods with their bridges and their galleries' mouths, and which
 //! columns near the centre are open from the sky to the lake. The engine's ground comes from a
 //! file the server's ignored test `the_ground_around_the_abyss` writes:
 //!
@@ -18,8 +18,8 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use common::{
-    arch, column, galleries, ledges, needles, outline, rivers, vire, vire_floor, wall_radius, Cell,
-    Material, Shape, DOIGT_TOP,
+    arch, column, galleries, ledges, needles, nests, outline, rivers, staircases, vire, vire_floor,
+    wall_radius, Cell, Material, Shape, DOIGT_TOP,
 };
 
 /// How far into the wall a gallery's mouth is looked for, beside its ledge's ray.
@@ -145,6 +145,15 @@ fn main() {
             n.tree
         );
     }
+    for n in nests(&shape) {
+        println!(
+            "nest: floor ({}, {}, {}), matriarch {}",
+            n.x - cx,
+            n.y,
+            n.z - cz,
+            n.matriarch
+        );
+    }
     if let Some(a) = arch(&shape) {
         println!(
             "arch: from ({:.0}, {:.0}) to ({:.0}, {:.0}), deck {}, gap {:?}",
@@ -154,6 +163,22 @@ fn main() {
             a.to[1] - cz as f32,
             a.deck,
             a.gap
+        );
+    }
+
+    for (i, s) in staircases(&shape).iter().enumerate() {
+        let (first, last) = (s.shelves[0], s.shelves[s.shelves.len() - 1]);
+        println!(
+            "staircase {i}: {:.1} deg, {} shelves, the first at ({:.0}, {}, {:.0}), the last at \
+             ({:.0}, {}, {:.0})",
+            s.angle.to_degrees().rem_euclid(360.0),
+            s.shelves.len(),
+            first.x - cx as f32,
+            first.y,
+            first.z - cz as f32,
+            last.x - cx as f32,
+            last.y,
+            last.z - cz as f32,
         );
     }
 

@@ -4,15 +4,17 @@
 //! angle across, at a block a pixel at the outline, y down), each river from above and in a
 //! section along the ray it falls from; the traces: the lip from above with its Bornes and each
 //! Borne close up, the arch in a section along it through le Doigt and from above, and sections
-//! across the Vire down its length; a bracket staircase seen from the void; written as PNG files to `$ABYSS_PREVIEW` (default
-//! `target/mods/abyss/preview/`). It asserts nothing.
+//! across the Vire down its length; a bracket staircase seen from the void; le Doigt's top from
+//! above, its nest and the lantern fruits under its giant's crown; sections of leaning trees;
+//! written as PNG files to `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`). It asserts
+//! nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
 use common::{
-    arch, bornes, column, needles, outline, rivers, staircases, vire, vire_floor, wall_radius,
-    Cell, Material, Shape, Site, Stone, DOIGT_TOP, LAKE_TOP, VEIL_TOP,
+    arch, bornes, column, leaning_trees, needles, outline, rivers, staircases, vire, vire_floor,
+    wall_radius, Cell, Material, Shape, Site, Stone, DOIGT_TOP, LAKE_TOP, VEIL_TOP,
 };
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
@@ -84,6 +86,11 @@ fn material(material: Material) -> [u8; 3] {
         Material::Bracket => [200, 120, 60],
         Material::CliffBeard => [140, 160, 120],
         Material::Plume => [250, 250, 240],
+        Material::LeaningLog => [196, 196, 186],
+        Material::LeaningLeaves => [150, 180, 140],
+        Material::LanternFruit => [255, 240, 120],
+        Material::Nest => [180, 150, 70],
+        Material::WyvernEgg => [255, 60, 200],
     }
 }
 
@@ -152,6 +159,8 @@ fn main() {
     arch_views(&shape, &folder);
     vire_sections(&shape, &folder.join("traces_vire_sections.png"));
     staircase_view(&shape, &folder.join("brackets_staircase.png"));
+    doigt_top(&shape, &folder.join("doigt_top_plan.png"));
+    leaning_sections(&shape, &folder.join("leaning_sections.png"));
     println!("preview: written to {}", folder.display());
 }
 
@@ -558,6 +567,89 @@ fn staircase_view(shape: &Shape, path: &Path) {
                 });
             let at = (row * w + i) * 3;
             rgb[at..at + 3].copy_from_slice(&rgb_at);
+        }
+    }
+    write(path, w * SCALE, h * SCALE, &scaled(&rgb, w, SCALE));
+}
+
+/// Le Doigt's top, 48 blocks across, 8 pixels a block, three views side by side: from above as
+/// a flyer sees it (its giant's crown), from above under the crown (the pool, its bay and the
+/// nest, its eggs magenta), and from under the crown looking up (the lantern fruits, yellow,
+/// among the leaves); north (-z) at the top.
+fn doigt_top(shape: &Shape, path: &Path) {
+    const SCALE: usize = 8;
+    const ACROSS: i32 = 48;
+    let n = needles(shape)
+        .iter()
+        .find(|n| n.top == DOIGT_TOP)
+        .expect("le Doigt");
+    let (cx, cz) = (n.x.round() as i32, n.z.round() as i32);
+    let w = (ACROSS as usize + 1) * 3;
+    let mut rgb = vec![0u8; w * ACROSS as usize * 3];
+    for row in 0..ACROSS {
+        for col in 0..ACROSS {
+            let (x, z) = (cx - ACROSS / 2 + col, cz - ACROSS / 2 + row);
+            let c = column(shape, x, z, GROUND);
+            let up = (n.top + 3..n.top + 40)
+                .map(|y| (y, c.cell(y)))
+                .find(|&(_, cell)| cell != Cell::Air)
+                .map_or([0, 0, 0], |(y, cell)| colour(cell, y));
+            let views = [
+                from_above(&c, n.top + 40, n.top - 12),
+                from_above(&c, n.top + 4, n.top - 12),
+                up,
+            ];
+            for (i, p) in views.iter().enumerate() {
+                let at = (row as usize * w + i * (ACROSS as usize + 1) + col as usize) * 3;
+                rgb[at..at + 3].copy_from_slice(p);
+            }
+        }
+    }
+    write(
+        path,
+        w * SCALE,
+        ACROSS as usize * SCALE,
+        &scaled(&rgb, w, SCALE),
+    );
+}
+
+/// The first four leaning trees, each in a section along the ray it stands on (from 26 inside
+/// its root to 8 outside, from 6 under the ground to 22 over it, the shaft on the left) over
+/// the tree from above (34 by 34 around the middle of its trunk); 6 pixels a block.
+fn leaning_sections(shape: &Shape, path: &Path) {
+    const SCALE: usize = 6;
+    const ACROSS: i32 = 34;
+    const ROWS: i32 = 29;
+    let trees = &leaning_trees(shape)[..4.min(leaning_trees(shape).len())];
+    let w = (ACROSS as usize + 1) * trees.len();
+    let h = (ACROSS + 1 + ROWS) as usize;
+    let mut rgb = vec![0u8; w * h * 3];
+    for (i, t) in trees.iter().enumerate() {
+        let [rx, _, rz] = t.root;
+        let r = ((rx - SITE.x) as f32 + 0.5).hypot((rz - SITE.z) as f32 + 0.5);
+        let mut put = |row: i32, col: i32, p: [u8; 3]| {
+            let at = (row as usize * w + i * (ACROSS as usize + 1) + col as usize) * 3;
+            rgb[at..at + 3].copy_from_slice(&p);
+        };
+        let (mx, mz) = ((rx as f32 + t.tip[0]) / 2.0, (rz as f32 + t.tip[2]) / 2.0);
+        for row in 0..ACROSS {
+            for col in 0..ACROSS {
+                let (x, z) = (mx as i32 - ACROSS / 2 + col, mz as i32 - ACROSS / 2 + row);
+                let c = column(shape, x, z, GROUND);
+                put(row, col, from_above(&c, GROUND + 24, GROUND - 40));
+            }
+        }
+        for col in 0..ACROSS {
+            let d = r - 26.0 + col as f32;
+            let (x, z) = (
+                SITE.x + (d * t.angle.cos()).round() as i32,
+                SITE.z + (d * t.angle.sin()).round() as i32,
+            );
+            let c = column(shape, x, z, GROUND);
+            for row in 0..ROWS {
+                let y = GROUND + 22 - row;
+                put(ACROSS + 1 + row, col, colour(c.cell(y), y));
+            }
         }
     }
     write(path, w * SCALE, h * SCALE, &scaled(&rgb, w, SCALE));

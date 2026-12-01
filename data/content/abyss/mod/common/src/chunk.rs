@@ -62,6 +62,11 @@ pub struct Palette {
     pub bracket: u16,
     pub cliff_beard: u16,
     pub plume: u16,
+    pub leaning_log: u16,
+    pub leaning_leaves: u16,
+    pub lantern_fruit: u16,
+    pub nest: u16,
+    pub wyvern_egg: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -101,6 +106,11 @@ impl Palette {
             Material::Bracket => self.bracket,
             Material::CliffBeard => self.cliff_beard,
             Material::Plume => self.plume,
+            Material::LeaningLog => self.leaning_log,
+            Material::LeaningLeaves => self.leaning_leaves,
+            Material::LanternFruit => self.lantern_fruit,
+            Material::Nest => self.nest,
+            Material::WyvernEgg => self.wyvern_egg,
         }
     }
 }
@@ -565,15 +575,20 @@ mod tests {
                     && crate::wall::in_skin(&c, y)
                     && filled
             };
-            // whether `now` is a shelf, a beard or a plume the shape put or filled in the cell
-            // `i`: the staircases and the plumes fill the air
+            // whether `now` is a shelf, a beard, a plume or a leaning tree's log or leaf the
+            // shape put or filled in the cell `i`: the staircases, the plumes and the leaning
+            // trees fill the air
             let grown = |i: usize, now: u16| {
                 let y = chunk[1] * 16 + (i / 16 % 16) as i32;
                 match of(i).cell(y) {
                     Cell::Put(m) | Cell::Fill(m) => {
                         matches!(
                             m,
-                            Material::Bracket | Material::CliffBeard | Material::Plume
+                            Material::Bracket
+                                | Material::CliffBeard
+                                | Material::Plume
+                                | Material::LeaningLog
+                                | Material::LeaningLeaves
                         ) && now == PALETTE.of(m)
                     }
                     _ => false,
@@ -594,7 +609,7 @@ mod tests {
                 }
             }
             // and an engine all air over the lip: only lianas and shrubs fill it, the rivers, the
-            // traces, the lip's band, the staircases and the plumes
+            // traces, the lip's band, the staircases, the plumes and the leaning trees
             let mut cells = [0xFFFF; 4096];
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, &now) in cells.iter().enumerate() {

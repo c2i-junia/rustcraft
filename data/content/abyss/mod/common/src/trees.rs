@@ -1,9 +1,14 @@
-//! The trees of the needles' tops: small oaks on their grass, and a giant jungle tree on two.
+//! The trees of the needles' tops: small oaks on their grass, and a giant jungle tree on two,
+//! with lantern fruits hanging under its crown.
 //! A tree reaches over the columns around its trunk: a column finds the few whose cells may be
 //! in it (`small_trees`), so that each cell stays a pure function of the shape and `(x, y, z)`.
 
-use crate::needles::{cap, hash, Cap, NeedlePlan, Needles, CAP_DEPTH, LEAF_SALT, SMALL_TREE_SALT};
-use crate::{Material, Shape};
+use crate::needles::{
+    cap, hash, Cap, NeedlePlan, Needles, CAP_DEPTH, LEAF_SALT, POD_SALT, SMALL_TREE_SALT,
+};
+use crate::nests::clears;
+use crate::woods::bare_cell;
+use crate::{Cell, Column, Material, Shape};
 
 /// A small tree on one grass cell of a needle's top in `SMALL_ONE_IN`: a trunk of 3 to 5 oak
 /// logs, under leaves of radius 2 or 3.
@@ -14,6 +19,10 @@ const SMALL_LEAVES: (i32, i32) = (2, 3);
 const CROWN_FLAT: f32 = 0.55;
 /// The least a giant stands from the axis, when its drawn offset leaves its trunk off the top.
 const GIANT_NEAREST: f32 = 2.0;
+/// A lantern fruit hangs under one column of a giant's crown in `POD_ONE_IN`, its cell and the
+/// one under it more than `POD_OVER` over its column's cap (over a nest's ring or a plume).
+const POD_ONE_IN: u64 = 9;
+const POD_OVER: i32 = 2;
 
 /// A giant tree: the centre column of its 3 by 3 trunk of jungle logs, the y of its trunk's
 /// first log on the centre column, its trunk's height, and the radius of its crown of jungle
@@ -104,11 +113,41 @@ impl Giant {
             let surface = own().map_or(self.base - 1, |c| c.surface);
             return (y > surface).then_some(Material::JungleLog);
         }
+        self.leaf(shape, x, y, z).then_some(Material::JungleLeaves)
+    }
+
+    /// Whether the cell, out of the trunk, is a leaf of the crown.
+    fn leaf(&self, shape: &Shape, x: i32, y: i32, z: i32) -> bool {
+        let (dx, dy, dz) = (x - self.x, y - self.base - self.height, z - self.z);
         let across = (dx * dx + dz * dz) as f32 / (self.crown * self.crown);
         let up = (dy as f32 / (CROWN_FLAT * self.crown)).powi(2);
         let jitter = 0.25 * unit(hash(&shape.site, LEAF_SALT, x, y, z)) - 0.1;
-        (across + up < 1.0 + jitter).then_some(Material::JungleLeaves)
+        across + up < 1.0 + jitter
     }
+}
+
+/// The lantern fruit of the column under the giant's crown, its cap on the needle being `own`:
+/// in one column of the crown in `POD_ONE_IN` (by a hash of the column), out of the trunk's, the
+/// y of the air cell under its lowest leaf, where that cell and the one under it are the shaft's
+/// air, over the nest or the plume its cap may hold.
+pub(crate) fn pod(column: &Column, giant: &Giant, own: Option<Cap>) -> Option<i32> {
+    let (shape, x, z) = (column.shape, column.x, column.z);
+    let (dx, dz) = (x - giant.x, z - giant.z);
+    let wide = giant.crown.ceil() as i32 + 1;
+    if dx.abs() > wide
+        || dz.abs() > wide
+        || dx.abs() <= 1 && dz.abs() <= 1
+        || !hash(&shape.site, POD_SALT, x, 0, z).is_multiple_of(POD_ONE_IN)
+    {
+        return None;
+    }
+    let crown_y = giant.base + giant.height;
+    let tall = (CROWN_FLAT * giant.crown).ceil() as i32 + 1;
+    let lowest = (crown_y - tall..=crown_y + tall).find(|&y| giant.leaf(shape, x, y, z))?;
+    let y = lowest - 1;
+    let clear = own.is_none_or(|c| y - 1 > c.surface + POD_OVER);
+    let air = |y| bare_cell(column, y) == Cell::Air;
+    (clear && air(y) && air(y - 1)).then_some(y)
 }
 
 /// How far from the axis of the top the small trees of a needle reach.
@@ -125,7 +164,7 @@ pub(crate) fn near_top(plan: &NeedlePlan, x: i32, y: i32, z: i32) -> bool {
 }
 
 /// The small trees of the needle whose cells may be in the column `(x, z)`: those whose trunk
-/// stands on the grass of a cap within 3 columns, by a hash of their column.
+/// stands on the grass of a cap within 3 columns, by a hash of their column, but near a nest.
 pub(crate) fn small_trees(
     needles: &Needles,
     shape: &Shape,
@@ -138,7 +177,7 @@ pub(crate) fn small_trees(
     for tx in x - most..=x + most {
         for tz in z - most..=z + most {
             let h = hash(&shape.site, SMALL_TREE_SALT, tx, 0, tz);
-            if !h.is_multiple_of(SMALL_ONE_IN) {
+            if !h.is_multiple_of(SMALL_ONE_IN) || clears(shape, tx, tz) {
                 continue;
             }
             let leaves = SMALL_LEAVES.0 + ((h >> 16) % 2) as i32;
@@ -177,4 +216,44 @@ pub(crate) fn small_cell(trees: &[SmallTree], x: i32, y: i32, z: i32) -> Option<
             y >= crown - 1 && d <= t.leaves * t.leaves + 1
         })
         .then_some(Material::OakLeaves)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+    use {Cell::*, Material::*};
+
+    #[test]
+    fn the_doigt_has_lantern_fruits() {
+        // under each giant's crown, a pod hangs under the lowest leaf of a column, over the air
+        let shape = tested();
+        let giants = needles(shape)
+            .iter()
+            .filter(|n| matches!(n.tree, NeedleTree::Giant { .. }));
+        for n in giants {
+            let (cx, cz) = (n.x.round() as i32, n.z.round() as i32);
+            let mut pods = 0;
+            for x in cx - 20..=cx + 20 {
+                for z in cz - 20..=cz + 20 {
+                    let c = column(shape, x, z, TEST_GROUND);
+                    for y in n.top - 4..=n.top + 30 {
+                        if c.cell(y) != Put(LanternFruit) {
+                            continue;
+                        }
+                        let what = format!("({x}, {y}, {z})");
+                        assert_eq!(c.cell(y + 1), Put(JungleLeaves), "{what}");
+                        assert_eq!(c.cell(y - 1), Air, "{what}");
+                        // the lowest leaf of its column
+                        assert!(
+                            (n.top - 4..y).all(|y| c.cell(y) != Put(JungleLeaves)),
+                            "{what}"
+                        );
+                        pods += 1;
+                    }
+                }
+            }
+            let least = if n.top == DOIGT_TOP { 8 } else { 2 };
+            assert!(pods >= least, "{n:?}: {pods} pods");
+        }
+    }
 }

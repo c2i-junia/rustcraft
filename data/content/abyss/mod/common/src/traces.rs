@@ -1489,11 +1489,18 @@ pub(crate) mod tests {
                 }
             }
             assert_eq!(cells.len(), 2000);
-            // and the bracket staircases' shelves are in it
+            // and the bracket staircases' shelves, the leaning trees and the nests are in it
+            let deep = |at: [i32; 3]| (0..3).all(|k| (lo[k] + 8..=hi[k] - 8).contains(&at[k]));
             for shelf in staircases(shape).iter().flat_map(|s| &s.shelves) {
                 let at = [shelf.x.round() as i32, shelf.y, shelf.z.round() as i32];
-                let inside = (0..3).all(|k| (lo[k] + 8..=hi[k] - 8).contains(&at[k]));
-                assert!(inside, "shape {s}: {shelf:?}");
+                assert!(deep(at), "shape {s}: {shelf:?}");
+            }
+            for t in leaning_trees(shape) {
+                let tip = t.tip.map(|v| v.floor() as i32);
+                assert!(deep(t.root) && deep(tip), "shape {s}: {t:?}");
+            }
+            for n in nests(shape) {
+                assert!(deep([n.x, n.y, n.z]), "shape {s}: {n:?}");
             }
             for [x, y, z] in cells {
                 let inside = (0..3).all(|k| (lo[k]..=hi[k]).contains(&[x, y, z][k]));

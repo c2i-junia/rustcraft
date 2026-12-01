@@ -12,6 +12,7 @@
 use std::cell::OnceCell;
 use std::f32::consts::TAU;
 
+use crate::nests::{POOL_CLEAR, SEAT};
 use crate::noise::plane;
 use crate::site::{draw, mix};
 use crate::trees::{self, Giant, SmallTree};
@@ -89,7 +90,7 @@ const WOODS_GAP: f32 = 4.0;
 const POOL_DEPTH: i32 = 2;
 const POOL_RIM: f32 = 3.0;
 const POOL_LEAST: f32 = 2.0;
-const NOTCH_HALF: f32 = 2.5;
+pub(crate) const NOTCH_HALF: f32 = 2.5;
 const CHANNEL_HALF: f32 = 1.5;
 const CASCADE_HUG: i32 = 2;
 const CASCADE_OUT: f32 = 3.0;
@@ -118,6 +119,7 @@ pub(crate) const SMALL_TREE_SALT: u64 = 1;
 const LIANA_SALT: u64 = 2;
 pub(crate) const LEAF_SALT: u64 = 3;
 const PLUME_SALT: u64 = 4;
+pub(crate) const POD_SALT: u64 = 5;
 /// A plume stands on one in `PLUME_ONE_IN` of the cells of a top's grass.
 const PLUME_ONE_IN: u64 = 12;
 
@@ -131,7 +133,9 @@ pub(crate) struct Needles {
 }
 
 /// A needle and what its cells need: its flutes, its radius under the lumps at each y, the
-/// direction of its pool's notch, its giant tree, and how far its plan reaches from its axis.
+/// direction of its pool's notch, its giant tree, the nest its pool keeps clear of (the centre
+/// of its floor, and the height of the grass its seat is cut down to), and how far its plan
+/// reaches from its axis.
 pub(crate) struct NeedlePlan {
     pub(crate) needle: Needle,
     flutes: f32,
@@ -140,6 +144,7 @@ pub(crate) struct NeedlePlan {
     core: Vec<f32>,
     notch: (f32, f32),
     pub(crate) giant: Option<Giant>,
+    pub(crate) nest: Option<(i32, i32, i32)>,
     pub(crate) reach: f32,
 }
 
@@ -171,6 +176,7 @@ impl NeedlePlan {
             core,
             notch,
             giant: None,
+            nest: None,
             reach: 0.0,
         };
         plan.reach = plan.widest(FLOOR_Y + 1);
@@ -240,7 +246,7 @@ impl NeedlePlan {
     }
 
     /// Where the cell is from the axis at its `y`, along the notch and across it.
-    fn notch_at(&self, x: i32, y: i32, z: i32) -> (f32, f32) {
+    pub(crate) fn notch_at(&self, x: i32, y: i32, z: i32) -> (f32, f32) {
         let (_, dx, dz) = self.off_axis(x, y, z);
         let (nx, nz) = self.notch;
         (dx * nx + dz * nz, dz * nx - dx * nz)
@@ -251,6 +257,20 @@ impl NeedlePlan {
         self.giant
             .as_ref()
             .is_some_and(|g| (x - g.x).abs() <= 2 && (z - g.z).abs() <= 2)
+    }
+
+    /// Whether the column is within `POOL_CLEAR` of the nest's centre, where no water lies.
+    fn by_the_nest(&self, x: i32, z: i32) -> bool {
+        self.nest
+            .is_some_and(|(nx, nz, _)| (x - nx).pow(2) + (z - nz).pow(2) <= POOL_CLEAR * POOL_CLEAR)
+    }
+
+    /// Whether the cell is over the nest's seat: within `SEAT` of its centre, over the height
+    /// it is cut down to.
+    fn over_the_seat(&self, x: i32, y: i32, z: i32) -> bool {
+        self.nest.is_some_and(|(nx, nz, level)| {
+            y > level && (x - nx).pow(2) + (z - nz).pow(2) <= SEAT * SEAT
+        })
     }
 
     /// Whether the widest of `other` keeps clear of this pool's cascade, at every y from under
@@ -417,6 +437,8 @@ pub(crate) struct NeedleHit {
     n: usize,
     cap: OnceCell<Option<Cap>>,
     trees: OnceCell<Vec<SmallTree>>,
+    /// The y of the lantern fruit under the giant's crown in the column (`trees::pod`).
+    pod: OnceCell<Option<i32>>,
     /// The lianas of the 16 blocks of the last window asked (`lianas`): its lowest y, and a
     /// bit a block.
     lianas: std::cell::Cell<Option<(i32, u16)>>,
@@ -431,6 +453,7 @@ pub(crate) fn needle_hits(shape: &Shape, x: i32, z: i32) -> Vec<NeedleHit> {
             n,
             cap: OnceCell::new(),
             trees: OnceCell::new(),
+            pod: OnceCell::new(),
             lianas: std::cell::Cell::new(None),
         })
         .collect()
@@ -502,9 +525,12 @@ fn solid_by(
     d < p.least(y) || d < radius(shape, p, x, y, z, dx, dz).0
 }
 
-/// Whether the cell of the needle's rock is carved: a pool's top over its water, and the rim
-/// lowered by one across its notch.
+/// Whether the cell of the needle's rock is carved: a pool's top over its water, the rim
+/// lowered by one across its notch, and the rock over a nest's seat.
 fn carved(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i32) -> bool {
+    if p.over_the_seat(x, y, z) {
+        return true;
+    }
     if !p.needle.pool || y != p.top() {
         return false;
     }
@@ -518,8 +544,9 @@ fn standing(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z:
 }
 
 /// Whether the cell is of a pool's water: 2 deep under the top, within `rad - 3` of the axis
-/// (2 at least), and along the channel of its notch, out of the giant's trunk; only where every
-/// cell beside it is the needle's rock or its cascade, and the cell under it the rock.
+/// (2 at least), and along the channel of its notch, out of the giant's trunk and its nest; only
+/// where every cell beside it is the needle's rock or its cascade, and the cell under it the
+/// rock.
 pub(crate) fn water(
     needles: &Needles,
     shape: &Shape,
@@ -528,7 +555,11 @@ pub(crate) fn water(
     y: i32,
     z: i32,
 ) -> bool {
-    if !p.needle.pool || !(p.top() - POOL_DEPTH..p.top()).contains(&y) || p.by_the_trunk(x, z) {
+    if !p.needle.pool
+        || !(p.top() - POOL_DEPTH..p.top()).contains(&y)
+        || p.by_the_trunk(x, z)
+        || p.by_the_nest(x, z)
+    {
         return false;
     }
     let (along, across) = p.notch_at(x, y, z);
@@ -620,6 +651,34 @@ pub(crate) fn cap(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, z: i
     })
 }
 
+/// The surface the cap of the column `(x, z)` on the needle has where its pool keeps clear of
+/// it: its highest cell of rock within `CAP_DEPTH` of the top, but the rim lowered across the
+/// notch.
+pub(crate) fn dry_surface(
+    needles: &Needles,
+    shape: &Shape,
+    p: &NeedlePlan,
+    x: i32,
+    z: i32,
+) -> Option<i32> {
+    let top = p.top();
+    (top - CAP_DEPTH..=top).rev().find(|&y| {
+        let (along, across) = p.notch_at(x, y, z);
+        let notch = p.needle.pool && y == top && along >= 0.0 && across.abs() <= NOTCH_HALF;
+        !notch && solid(needles, shape, p, x, y, z)
+    })
+}
+
+/// Whether the column's cell under the pool's top is water that meets the cascade, where the
+/// pool spills.
+pub(crate) fn spills(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, z: i32) -> bool {
+    let y = p.top() - 1;
+    water(needles, shape, p, x, y, z)
+        && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .any(|&(dx, dz)| cascade(needles, shape, p, x + dx, y, z + dz))
+}
+
 /// The material of a cell of the needle's standing rock.
 fn material(column: &Column, hit: &NeedleHit, p: &NeedlePlan, y: i32) -> Material {
     let (shape, x, z) = (column.shape, column.x, column.z);
@@ -676,8 +735,9 @@ pub(crate) fn needle_cell(column: &Column, y: i32) -> Option<Cell> {
     falls.then_some(Cell::Put(Material::Cascade))
 }
 
-/// What grows or hangs on the needles at `y` of the column, in the air: their trees, the plumes
-/// on their tops' grass, and the lianas under their lumps.
+/// What grows or hangs on the needles at `y` of the column, in the air: their trees and the
+/// lantern fruits under the giants' crowns, the plumes on their tops' grass, and the lianas
+/// under their lumps.
 pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
     let (shape, x, z) = (column.shape, column.x, column.z);
     let needles = &shape.needles;
@@ -687,6 +747,9 @@ pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
         if let Some(giant) = &p.giant {
             if let Some(m) = giant.cell(shape, x, y, z, own) {
                 return Some(m);
+            }
+            if *hit.pod.get_or_init(|| trees::pod(column, giant, own())) == Some(y) {
+                return Some(Material::LanternFruit);
             }
         }
         if p.needle.tree == NeedleTree::Small && trees::near_top(p, x, y, z) {

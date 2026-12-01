@@ -4,8 +4,10 @@ mod brackets;
 mod chunk;
 mod flora;
 mod galleries;
+mod leaning;
 mod ledges;
 mod needles;
+mod nests;
 mod noise;
 mod rivers;
 mod shape;
@@ -18,8 +20,10 @@ mod woods;
 pub use brackets::{staircases, Shelf, Staircase};
 pub use chunk::*;
 pub use galleries::*;
+pub use leaning::{leaning_trees, LeaningTree};
 pub use ledges::*;
 pub use needles::{needles, Needle, NeedleTree, DOIGT_TOP};
+pub use nests::{nests, Nest};
 pub use noise::{circle, plane};
 pub use rivers::{rivers, River};
 pub use shape::*;
@@ -81,6 +85,13 @@ pub enum Material {
     Bracket,
     CliffBeard,
     Plume,
+    /// The leaning trees at the lip, the lantern fruits under the giants' crowns, and the
+    /// wyverns' nests on the needles' tops with their eggs.
+    LeaningLog,
+    LeaningLeaves,
+    LanternFruit,
+    Nest,
+    WyvernEgg,
 }
 
 /// What becomes of a cell the engine generated.
@@ -143,6 +154,9 @@ pub struct Column<'a> {
     pub(crate) traces: traces::TraceHits,
     /// What the bracket staircases put in the column (`brackets::hits`).
     pub(crate) brackets: &'a [brackets::Span],
+    /// What the leaning trees and the nests put in the column (`leaning::hits`, `nests::hits`).
+    pub(crate) leaning: &'a [leaning::Span],
+    pub(crate) nests: &'a [leaning::Span],
 }
 
 /// The column `(x, z)` of the shape, over the engine's ground `ground`.
@@ -161,6 +175,8 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         rivers: rivers::river_hits(shape, dx as f32, dz as f32),
         traces: traces::hits(shape, x, z, r, angle),
         brackets: brackets::hits(shape, x, z),
+        leaning: leaning::hits(shape, x, z),
+        nests: nests::hits(shape, x, z),
         wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
         shape,
         x,
@@ -178,9 +194,9 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
 
 impl Column<'_> {
     /// The cell at `y`: the wall's and the rivers', with the Hanging Woods under y 0, the
-    /// needles and the traces, the plumes on the lip's ground, and what hangs or grows in the
-    /// air, out of the rivers' gorges and the Vire's headroom: the bracket staircases first, then
-    /// the chains under the arch.
+    /// needles and the traces, the leaning trees, the nests, the plumes on the lip's ground, and
+    /// what hangs or grows in the air, out of the rivers' gorges and the Vire's headroom: the
+    /// bracket staircases first, then the chains under the arch.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
@@ -188,6 +204,16 @@ impl Column<'_> {
         let bare = woods::bare_cell(self, y);
         if y < 0 {
             if let Some(cell) = flora::flora_cell(self, y, bare) {
+                return cell;
+            }
+        }
+        if !self.leaning.is_empty() {
+            if let Some(cell) = leaning::leaning_cell(self, y, bare) {
+                return cell;
+            }
+        }
+        if bare == Cell::Air {
+            if let Some(cell) = nests::nest_cell(self, y) {
                 return cell;
             }
         }
@@ -215,7 +241,8 @@ impl Column<'_> {
 
     /// The highest cell at or under `engine_surface` that hides the sky (not `Air`, and no
     /// `Water`, `Cascade`, `Leaves`, `OakLeaves`, `JungleLeaves`, `Liana`, `HangingRoots`,
-    /// `Chain`, `CliffBeard` or `Plume`, faced or put), when it is lower than `engine_surface`.
+    /// `Chain`, `CliffBeard`, `Plume`, `LeaningLeaves`, `LanternFruit` or `WyvernEgg`, faced or
+    /// put), when it is lower than `engine_surface`.
     pub fn surface(&self, engine_surface: i32) -> Option<i32> {
         use Material::*;
         let hides = |cell: Cell| match cell {
@@ -232,6 +259,9 @@ impl Column<'_> {
                     | Chain
                     | CliffBeard
                     | Plume
+                    | LeaningLeaves
+                    | LanternFruit
+                    | WyvernEgg
             ),
             Cell::Keep | Cell::Dam | Cell::Pruned => true,
         };
@@ -343,6 +373,11 @@ pub const PALETTE: Palette = Palette {
     bracket: 31,
     cliff_beard: 32,
     plume: 33,
+    leaning_log: 34,
+    leaning_leaves: 35,
+    lantern_fruit: 36,
+    nest: 37,
+    wyvern_egg: 38,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
     canopy: BlockSet::EMPTY,
