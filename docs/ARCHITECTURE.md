@@ -1901,8 +1901,10 @@ night), and the sun and the moon are hidden; water and lava win over it, and the
 comes back on leaving it, as the fog is made again each frame.
 A veil with a `flock` has that many birds (`world/flock.rs`): one entity per flock, its birds
 dark V of two triangles drawn by one mesh whose positions are rewritten each frame. They fly as
-boids (apart, aligned, together), drawn toward their own middle and wheeling as one flock
-around the middle of the covered cells, turned from the edge ahead and never stepping out of a
+boids (apart, aligned, together): one ball, drawn toward its own middle and wheeling around it,
+one way then the other, while the ball roams in a slow loop over the covered cells
+(`Flight::roaming`). They steer clear of an uncovered column within 10 blocks (the wall, a
+needle), turn from the edge ahead, and slide along an edge rather than stepping out of a
 covered cell, 20 to 110 blocks over the veil's top (`Flock::step`, pure and seeded). A flock
 starts in the covered cell nearest a point at most 80 blocks from the camera toward that middle,
 is despawned while the camera is over 256 blocks from the box it flies in, and spawned again
@@ -1984,7 +1986,8 @@ counts such blocks per chunk and their centre where it reads the block ids (`Amb
 by a table of `BlockLooks`), and each group meshed replaces its sources in `AmbienceSources`,
 which drops those of an unloaded chunk (`audio/ambience.rs`). Up to 4 loops play, on the
 Effects volume, at the nearest sources within 64 blocks (`loops_to_play`), louder the nearer
-and the more blocks; a loop follows its sound to the next source rather than starting again,
+and the more blocks, the loops of one sound softened together so that their sum is no louder
+than the loudest of them (no clipping); a loop follows its sound to the next source rather than starting again,
 fades in and out, and is kept 2 blocks from the ears toward its source, as the thunder.
 
 The network is polled in `PreUpdate`, every frame, and the inputs are uploaded in

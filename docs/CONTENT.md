@@ -73,7 +73,7 @@ A field left out takes its default:
 | `behaviour` | `None`, `Furnace(lit: false)` or `Scripted` (a right click on it goes to the mod of its pack, `docs/design/wasm-mods.md`); any other behaviour is a Rust change | `None` |
 | `sapling`, `soil: [..]`, `toggled`, `top`, `hardens` | Block or item names for leaves, plants, doors and gates, concrete | none |
 | `palette: (form, base, item)` | A slab, stairs, door, trapdoor or gate of a base block (`Form`) | none |
-| `ambience: "sound"` | A loop the block is heard by, `data/sounds/<sound>.ogg` (`"waterfall"`): the client counts these blocks in each chunk it draws and plays the loop from their middle, from up to 4 of the nearest such chunks within 64 blocks, louder the nearer and the more blocks | none |
+| `ambience: "sound"` | A loop the block is heard by, `data/sounds/<sound>.ogg` (`"waterfall"`): the client counts these blocks in each chunk it draws and plays the loop from their middle, from up to 4 of the nearest such chunks within 64 blocks, louder the nearer and the more blocks; the loops of one sound together are no louder than the loudest of them | none |
 
 `like` is the way to make a variant:
 

@@ -2,8 +2,9 @@
 //! file): the meshing counts such blocks in each chunk it draws, and their centre
 //! (`AmbientBlocks`), which become the sources here. Up to `MAX_LOOPS` loops play at the
 //! nearest sources within `REACH` blocks, the louder the nearer and the more blocks, faded in
-//! and out. A loop that plays follows its source to the next one of its sound rather than
-//! starting again, so that nothing clicks.
+//! and out; the loops of one sound together are never louder than the loudest of them. A loop
+//! that plays follows its source to the next one of its sound rather than starting again, so
+//! that nothing clicks.
 //!
 //! As the thunder, a loop is no softer for its distance through Bevy's attenuation: its emitter
 //! is kept two blocks from the ears, toward its source (`emitter_position`), and only its
@@ -108,7 +109,8 @@ pub fn source_volume(distance: f32, count: u32) -> f32 {
 }
 
 /// The loops to play for ears at `ears`: those of the `MAX_LOOPS` sources nearest to them, nearer
-/// than `REACH`, nearest first.
+/// than `REACH`, nearest first. The loops of one sound are softened together so that their sum
+/// is no louder than the loudest of them, and never clips.
 pub fn loops_to_play<'a>(
     sources: impl IntoIterator<Item = &'a AmbienceSource>,
     ears: Vec3,
@@ -125,13 +127,38 @@ pub fn loops_to_play<'a>(
             .then_with(|| x.sound.cmp(&y.sound))
     });
     near.truncate(MAX_LOOPS);
-    near.into_iter()
+    let mut picks: Vec<Pick> = near
+        .into_iter()
         .map(|(distance, source)| Pick {
             sound: &source.sound,
             centre: source.centre,
             volume: source_volume(distance, source.count),
         })
-        .collect()
+        .collect();
+    // each sound's sum and loudest, before any is softened
+    let of_sound = |sound: &str| {
+        picks
+            .iter()
+            .filter(|pick| pick.sound == sound)
+            .fold((0f32, 0f32), |(sum, loudest), pick| {
+                (sum + pick.volume, loudest.max(pick.volume))
+            })
+    };
+    let scales: Vec<f32> = picks
+        .iter()
+        .map(|pick| {
+            let (sum, loudest) = of_sound(pick.sound);
+            if sum > loudest {
+                loudest / sum
+            } else {
+                1.
+            }
+        })
+        .collect();
+    for (pick, scale) in picks.iter_mut().zip(scales) {
+        pick.volume *= scale;
+    }
+    picks
 }
 
 /// Which of the loops `playing` (their sound and where they come from) plays each of `picks`:
@@ -335,6 +362,52 @@ mod tests {
         let mut reversed = sources.clone();
         reversed.reverse();
         assert_eq!(loops_to_play(&reversed, ears), picks);
+    }
+
+    #[test]
+    fn the_loops_of_one_sound_together_are_no_louder_than_the_loudest_of_them() {
+        let ears = Vec3::ZERO;
+        let mut wind = source(-12., 64);
+        wind.sound = "wind".to_string();
+        wind.chunk = IVec3::new(-1, 0, 0);
+        // four waterfalls as near as each other: alone, each would be this loud
+        let alone = source_volume(10., 64);
+        let around = [
+            Vec3::new(10., 0., 0.),
+            Vec3::new(-10., 0., 0.),
+            Vec3::new(0., 0., 10.),
+            Vec3::new(0., 0., -10.),
+        ]
+        .map(|centre| AmbienceSource {
+            chunk: centre.as_ivec3(),
+            centre,
+            ..source(0., 64)
+        });
+        let picks = loops_to_play(&around, ears);
+        assert_eq!(picks.len(), 4);
+        let sum: f32 = picks.iter().map(|pick| pick.volume).sum();
+        assert!((sum - alone).abs() < 1e-5, "{sum} for {alone} alone");
+        // a near loop and a far one: the far one softens both, their order kept
+        let near_and_far = [source(6., 64), source(50., 64)];
+        let picks = loops_to_play(&near_and_far, ears);
+        let sum: f32 = picks.iter().map(|pick| pick.volume).sum();
+        assert!(sum <= source_volume(6., 64) + 1e-6);
+        assert!(picks[0].volume > picks[1].volume && picks[1].volume > 0.);
+        // a loop alone, or the only one of its sound, keeps its volume
+        assert_eq!(
+            loops_to_play(&[source(20., 64)], ears)[0].volume,
+            source_volume(20., 64)
+        );
+        let sources = [source(10., 64), source(-10., 64), wind];
+        let mixed = loops_to_play(&sources, ears);
+        let wind = mixed.iter().find(|pick| pick.sound == "wind").unwrap();
+        assert_eq!(wind.volume, source_volume(12., 64));
+        let falls: f32 = mixed
+            .iter()
+            .filter(|pick| pick.sound == "waterfall")
+            .map(|pick| pick.volume)
+            .sum();
+        assert!((falls - source_volume(10., 64)).abs() < 1e-5);
     }
 
     #[test]

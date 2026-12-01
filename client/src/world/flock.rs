@@ -1,10 +1,11 @@
 //! The birds over the veils: a veil with a `flock` (`Veil::flock`) has that many birds flying a
 //! loop over its sea, in the cells of its well it covers, from `LOW` to `HIGH` blocks over its
-//! top. They fly as boids, each kept apart from, aligned with and drawn to its neighbours,
-//! wheeling around the middle of those cells, and turned back at their edges. A flock is one
-//! entity, its birds small dark V drawn by one mesh rebuilt each frame; it is despawned while
-//! the camera is farther than `SEEN` blocks from where it flies, and its flight is pure
-//! (`Flock::step`), deterministic from its seed.
+//! top. They fly as boids, each kept apart from, aligned with and drawn to its neighbours: one
+//! ball of birds that wheels around its own middle, one way then the other, while it roams in a
+//! slow loop over the flight, and that steers clear of the edges of those cells (the wall, the
+//! needles) before it meets them. A flock is one entity, its birds small dark V drawn by one
+//! mesh rebuilt each frame; it is despawned while the camera is farther than `SEEN` blocks from
+//! where it flies, and its flight is pure (`Flock::step`), deterministic from its seed.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -31,24 +32,40 @@ const SLOWEST: f32 = 6.;
 const FASTEST: f32 = 11.;
 
 /// How far a bird sees its neighbours, and how near it lets them come, in blocks.
-const SIGHT: f32 = 14.;
-const ROOM: f32 = 3.;
+const SIGHT: f32 = 20.;
+const ROOM: f32 = 5.;
 
-/// How strongly a bird keeps its room, flies as its neighbours do, goes to their middle and to
-/// the middle of the whole flock, flies the flock's way around the middle of the flight, keeps to
-/// the height it likes, and steadies its climb.
-const SEPARATION: f32 = 6.;
-const ALIGNMENT: f32 = 1.2;
-const COHESION: f32 = 0.25;
-const GATHER: f32 = 0.05;
-const WHEEL: f32 = 0.5;
+/// How strongly a bird keeps its room, flies as its neighbours do, goes to their middle, to the
+/// middle of the whole flock and to the point the flock roams around (at most `GATHER_MOST`
+/// blocks a second² for the last), wheels around the flock's middle, keeps to the height it
+/// likes, and steadies its climb.
+const SEPARATION: f32 = 10.;
+const ALIGNMENT: f32 = 1.;
+const COHESION: f32 = 0.35;
+const GATHER: f32 = 0.08;
+const ROAM_PULL: f32 = 0.06;
+const GATHER_MOST: f32 = 4.;
+const WHEEL: f32 = 0.35;
 const LEVEL: f32 = 0.08;
 const STEADY: f32 = 1.;
+
+/// How fast the point the flock roams around goes round the middle of the flight, in blocks a
+/// second, and how far from that middle, a share of the mean distance of the cells from it.
+const ROAM: f32 = 3.;
+const ROAM_RADIUS: f32 = 0.6;
+
+/// How long the flock wheels one way and then the other, in seconds.
+const WHEEL_PERIOD: f32 = 40.;
 
 /// How far ahead a bird looks for the edge of the flight, in seconds, and how hard it turns from
 /// it.
 const LOOK_AHEAD: f32 = 2.5;
 const EDGE_TURN: f32 = 5.;
+
+/// How far around it a bird keeps clear of the edge of the flight, in blocks, and how hard it
+/// steers away from an edge that near.
+const CLEARANCE: f32 = 10.;
+const AVOID: f32 = 3.;
 
 /// How far from its first bird the others start, in blocks.
 const START_SPREAD: f32 = 12.;
@@ -86,8 +103,10 @@ pub struct Flight {
     bottom: i32,
     pub low: f32,
     pub high: f32,
-    /// The middle of the cells it covers, which the birds wheel around.
+    /// The middle of the cells it covers, which the birds roam around.
     middle: Vec2,
+    /// How far from `middle` the point the flock gathers at roams.
+    roam: f32,
     /// The cells it covers, as columns of their middle.
     cells: Vec<Vec2>,
 }
@@ -108,6 +127,8 @@ impl Flight {
             return None;
         }
         let middle = cells.iter().sum::<Vec2>() / cells.len() as f32;
+        let spread =
+            cells.iter().map(|cell| cell.distance(middle)).sum::<f32>() / cells.len() as f32;
         let top = f32::from(veil.top);
         Some(Self {
             well: well.clone(),
@@ -115,6 +136,7 @@ impl Flight {
             low: top + LOW,
             high: top + HIGH,
             middle,
+            roam: spread * ROAM_RADIUS,
             cells,
         })
     }
@@ -145,6 +167,43 @@ impl Flight {
             .unwrap_or(-heading)
     }
 
+    /// The point the flock gathers at after `secs` seconds from `phase`: going round `middle`
+    /// at `ROAM` blocks a second, `roam` from it, or the middle of the cell covered nearest to
+    /// that, at the middle height.
+    fn roaming(&self, phase: f32, secs: f32) -> Vec3 {
+        let angle = phase + secs * ROAM / self.roam.max(1.);
+        let point = self.middle + Vec2::from_angle(angle) * self.roam;
+        let cell = if self.covers(point) {
+            point
+        } else {
+            *self
+                .cells
+                .iter()
+                .min_by(|a, b| {
+                    a.distance_squared(point)
+                        .total_cmp(&b.distance_squared(point))
+                })
+                .expect("a flight covers a cell")
+        };
+        Vec3::new(cell.x, (self.low + self.high) / 2., cell.y)
+    }
+
+    /// The push away from the edges of the flight within `CLEARANCE` of the column `at`: from
+    /// each of 8 directions where a column at half or all of it is not covered, harder nearer.
+    fn clearance(&self, at: Vec2) -> Vec2 {
+        let mut push = Vec2::ZERO;
+        for k in 0..8 {
+            let away = Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4);
+            for (reach, weight) in [(CLEARANCE / 2., 1.), (CLEARANCE, 0.5)] {
+                if !self.covers(at + away * reach) {
+                    push -= away * weight;
+                    break;
+                }
+            }
+        }
+        push
+    }
+
     /// How far `at` is from the box the flight lies in.
     fn distance(&self, at: Vec3) -> f32 {
         let min = self.well.min.as_vec2();
@@ -171,8 +230,11 @@ fn signed(rng: &mut u64) -> f32 {
 pub struct Flock {
     pub birds: Vec<Bird>,
     pub flight: Flight,
-    /// The seconds flown, which beat the wings.
+    /// The seconds flown, which beat the wings, move the point the flock roams around and turn
+    /// its wheeling.
     time: f32,
+    /// Where on its loop the roaming starts, and when the wheeling turns, in radians.
+    phase: f32,
 }
 
 impl Flock {
@@ -192,6 +254,7 @@ impl Flock {
             .expect("a flight covers a cell");
         let height = flight.low + (flight.high - flight.low) * (0.3 + 0.4 * unit(&mut rng));
         let first = Vec3::new(cell.x, height, cell.y);
+        let phase = unit(&mut rng) * std::f32::consts::TAU;
         let birds = (0..count)
             .map(|_| {
                 // within the spread, over a cell covered
@@ -212,6 +275,7 @@ impl Flock {
             birds,
             flight,
             time: 0.,
+            phase,
         }
     }
 
@@ -225,15 +289,15 @@ impl Flock {
     }
 
     /// Flies the birds for `secs` seconds, in steps of at most `MAX_STEP`. A bird never leaves
-    /// the flight: a step that would take it out of the cells covered is not taken, and it
-    /// turns back; it is kept between `low` and `high`.
+    /// the flight: a step that would take it out of the cells covered turns along the edge, or
+    /// is not taken and the bird turns back; it is kept between `low` and `high`.
     pub fn step(&mut self, secs: f32) {
         let steps = (secs / MAX_STEP).ceil().max(1.) as usize;
         let dt = secs / steps as f32;
         for _ in 0..steps {
             self.step_once(dt);
+            self.time += dt;
         }
-        self.time += secs;
     }
 
     fn step_once(&mut self, dt: f32) {
@@ -241,10 +305,9 @@ impl Flock {
         let before = self.birds.clone();
         let flock_middle = before.iter().map(|bird| bird.at).sum::<Vec3>() / before.len() as f32;
         let middle_height = (flight.low + flight.high) / 2.;
-        // the flock wheels as one around the middle of the flight, its way where it is
-        let from_middle = flock_middle.xz() - flight.middle;
-        let around = Vec2::new(-from_middle.y, from_middle.x).normalize_or_zero() * FASTEST;
-        let around = around.extend(0.).xzy();
+        let roaming = flight.roaming(self.phase, self.time);
+        // the flock wheels around its own middle, one way, then slowly the other
+        let wheel = (self.time * std::f32::consts::TAU / WHEEL_PERIOD + self.phase).sin();
         for (i, bird) in self.birds.iter_mut().enumerate() {
             let (mut apart, mut heading, mut centre, mut seen) =
                 (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 0);
@@ -267,12 +330,18 @@ impl Flock {
                 push += (heading / seen - bird.velocity) * ALIGNMENT;
                 push += (centre / seen - bird.at) * COHESION;
             }
-            // a bird that strayed comes back to the flock
+            // a bird that strayed comes back to the flock, and the flock to where it roams
             push += (flock_middle - bird.at) * GATHER;
-            // wheeling around the middle of the flight, as birds circling over a valley
-            push += (around - bird.velocity.with_y(0.)) * WHEEL;
+            push += ((roaming - bird.at) * ROAM_PULL).clamp_length_max(GATHER_MOST);
+            // wheeling around the flock's middle, as starlings over a reed bed
+            let out = bird.at.xz() - flock_middle.xz();
+            let around = Vec2::new(-out.y, out.x).normalize_or_zero() * FASTEST * wheel;
+            push += (around - bird.velocity.xz()).extend(0.).xzy() * WHEEL * wheel.abs();
             push.y += (middle_height - bird.at.y) * LEVEL - bird.velocity.y * STEADY;
-            // turning from the edge ahead
+            // steering clear of the edges around, and turning from the edge ahead
+            push += (flight.clearance(bird.at.xz()) * AVOID * FASTEST)
+                .extend(0.)
+                .xzy();
             if !flight.covers((bird.at + bird.velocity * LOOK_AHEAD).xz()) {
                 let open = flight.open_heading(bird.at.xz(), bird.velocity.xz());
                 push += (open * FASTEST - bird.velocity.xz()).extend(0.).xzy() * EDGE_TURN;
@@ -282,9 +351,21 @@ impl Flock {
             velocity = velocity.normalize_or(Vec3::X) * speed;
             let mut at = bird.at + velocity * dt;
             if !flight.covers(at.xz()) {
-                // back the way it came, which is over the flight
-                at = bird.at.with_y(at.y);
-                velocity = Vec3::new(-velocity.x, velocity.y, -velocity.z);
+                // along the edge, turning as little as it can, or back the way it came, which
+                // is over the flight: never held against the edge
+                let along = [1., -1., 2., -2., 3., -3.]
+                    .map(|turn| turn * std::f32::consts::FRAC_PI_4)
+                    .into_iter()
+                    .map(|angle| {
+                        let flat = Vec2::from_angle(angle).rotate(velocity.xz());
+                        Vec3::new(flat.x, velocity.y, flat.y)
+                    })
+                    .find(|turned| flight.covers((bird.at + *turned * dt).xz()));
+                velocity = along.unwrap_or(Vec3::new(-velocity.x, velocity.y, -velocity.z));
+                at = match along {
+                    Some(turned) => bird.at + turned * dt,
+                    None => bird.at.with_y(at.y),
+                };
             }
             if at.y < flight.low || at.y > flight.high {
                 at.y = at.y.clamp(flight.low, flight.high);
@@ -624,5 +705,89 @@ mod tests {
         app.update();
         app.update();
         assert!(flocks(&mut app).is_empty());
+    }
+
+    /// A shaft 49 cells wide lowered under the veil, but for six needles, of `flock` birds.
+    fn shaft(flock: u16) -> SkyWell {
+        let size = 52;
+        let needles = [
+            (5., 2., 3.2),
+            (-11., -1., 2.),
+            (1., -12., 2.),
+            (13., 9., 1.5),
+            (-8., 12., 1.8),
+            (14., -6., 1.4),
+        ];
+        let mut surfaces = vec![SkyWell::KEEP; (size * size) as usize];
+        for cx in 0..size {
+            for cz in 0..size {
+                let at = Vec2::new(cx as f32 - 25.5, cz as f32 - 25.5);
+                let clear = needles
+                    .iter()
+                    .all(|&(x, z, r)| at.distance(Vec2::new(x, z)) > r);
+                if at.length() < 24.5 && clear {
+                    surfaces[(cx * size + cz) as usize] = -250;
+                }
+            }
+        }
+        SkyWell {
+            min: IVec2::new(-208, -208),
+            size: IVec2::splat(size),
+            surfaces,
+            veil: Some(Veil { flock, ..VEIL }),
+        }
+    }
+
+    #[test]
+    fn a_flock_flies_as_one_ball_that_roams_and_is_never_held_at_an_edge() {
+        for seed in 0..2u64 {
+            let (flight, count) = flight_of(&shaft(60)).unwrap();
+            // met from the lip, as a player does
+            let mut flock = Flock::new(flight, count, splitmix64(seed), Vec2::new(0., 190.));
+            let mut rng = seed;
+            let mut before: Vec<Vec3> = flock.birds.iter().map(|bird| bird.at).collect();
+            let mut middles = Vec::new();
+            for window in 0..60 {
+                // 2 seconds of frames of every length
+                let mut flown = 0.;
+                while flown < 2. {
+                    let secs = 1. / 30. + 0.02 * unit(&mut rng);
+                    flock.step(secs);
+                    flown += secs;
+                }
+                let now: Vec<Vec3> = flock.birds.iter().map(|bird| bird.at).collect();
+                let middle = now.iter().sum::<Vec3>() / count as f32;
+                // no bird held in place against a needle or the wall, once out of the burst
+                // of the start
+                for (bird, (a, b)) in before.iter().zip(&now).enumerate() {
+                    assert!(
+                        window < 2 || a.xz().distance(b.xz()) > 3.,
+                        "seed {seed}, window {window}: bird {bird} held at {b}"
+                    );
+                }
+                // one ball, not a stream: the birds near their middle
+                if window >= 5 {
+                    let spread =
+                        now.iter().map(|at| at.distance(middle)).sum::<f32>() / count as f32;
+                    assert!(
+                        spread < 15.,
+                        "seed {seed}, window {window}: spread {spread}"
+                    );
+                }
+                middles.push(middle);
+                before = now;
+            }
+            // and it roams over the shaft, not on one spot
+            let far = middles
+                .iter()
+                .map(|a| {
+                    middles
+                        .iter()
+                        .map(|b| a.xz().distance(b.xz()))
+                        .fold(0., f32::max)
+                })
+                .fold(0., f32::max);
+            assert!(far > 100., "seed {seed}: it roams {far} blocks across");
+        }
     }
 }
