@@ -240,8 +240,13 @@ impl Abyss {
         ] {
             let in_shaft = mobs::count(kind, middle, REACH as f32);
             let shape = &self.shape;
-            for at in wyverns::spawns(shape, now, matriarch, &seen, known, in_shaft, days) {
-                mobs::spawn(kind, vec3(at));
+            let before = days.clone();
+            for (nest, at) in wyverns::spawns(shape, now, matriarch, &seen, known, in_shaft, days) {
+                // its chunk not loaded yet (a player just came): the nest calls again at the
+                // next look, not at the next dawn
+                if mobs::spawn(kind, vec3(at)).is_none() {
+                    days[nest] = before.get(nest).copied().flatten();
+                }
             }
         }
     }

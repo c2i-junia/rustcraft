@@ -238,15 +238,19 @@ mod tests {
             let spawns = swifts::spawns(shape, now, &players, |_, _| 0)
                 .into_iter()
                 .chain(parasols::spawns(shape, now, &players, |_, _| 0, |_| true))
-                .chain(wyverns::spawns(
-                    shape,
-                    now,
-                    matriarch,
-                    &players,
-                    &wyverns,
-                    (draws.next() % 4) as u32,
-                    &mut vec![Some(draws.next()); (draws.next() % 12) as usize],
-                ))
+                .chain(
+                    wyverns::spawns(
+                        shape,
+                        now,
+                        matriarch,
+                        &players,
+                        &wyverns,
+                        (draws.next() % 4) as u32,
+                        &mut vec![Some(draws.next()); (draws.next() % 12) as usize],
+                    )
+                    .into_iter()
+                    .map(|(_, at)| at),
+                )
                 .collect::<Vec<_>>();
             assert!(
                 spawns.iter().flatten().all(|v| v.is_finite()),

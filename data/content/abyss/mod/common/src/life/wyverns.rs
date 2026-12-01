@@ -455,11 +455,12 @@ fn ring(doigt: (f32, f32), id: u128, now: u64) -> P3 {
     ]
 }
 
-/// Where wyverns of a kind (la Vieille when `matriarch`) are to appear at `now`: `SPAWN_OVER`
-/// over the floor of each nest within `PLAYER_NEAR` of one of `players` whose `known` (those
-/// `think` remembers) are fewer than it keeps, the first time and then once a day from dawn to
-/// dawn (`days`, each nest's last such day, kept by the caller), never more than the nests
-/// ask for in all past `in_shaft`, those of the kind in the shaft.
+/// Where wyverns of a kind (la Vieille when `matriarch`) are to appear at `now`, each with the
+/// index of its nest: `SPAWN_OVER` over the floor of each nest within `PLAYER_NEAR` of one of
+/// `players` whose `known` (those `think` remembers) are fewer than it keeps, the first time
+/// and then once a day from dawn to dawn (`days`, each nest's last such day, kept by the
+/// caller, who puts back the day before of a nest whose wyverns could not appear), never more
+/// than the nests ask for in all past `in_shaft`, those of the kind in the shaft.
 pub fn spawns(
     shape: &Shape,
     now: u64,
@@ -468,7 +469,7 @@ pub fn spawns(
     known: &[(u128, Wyvern)],
     in_shaft: u32,
     days: &mut Vec<Option<u64>>,
-) -> Vec<P3> {
+) -> Vec<(usize, P3)> {
     let nests = nests(shape);
     days.resize(nests.len(), None);
     let asked: u32 = nests.iter().map(|n| keeps(n, matriarch)).sum();
@@ -491,7 +492,7 @@ pub fn spawns(
         days[i] = Some(today);
         room -= missing;
         for _ in 0..missing {
-            points.push([at[0], at[1] + SPAWN_OVER, at[2]]);
+            points.push((i, [at[0], at[1] + SPAWN_OVER, at[2]]));
         }
     }
     points
@@ -985,13 +986,16 @@ mod tests {
         assert_eq!(points.len() as u32, asked);
         for (i, nest) in nests.iter().enumerate() {
             let [x, y, z] = floor(nest);
-            let here = points.iter().filter(|p| **p == [x, y + 2.0, z]).count();
+            let here = points
+                .iter()
+                .filter(|p| **p == (i, [x, y + 2.0, z]))
+                .count();
             assert_eq!(here as u32, keeps(nest, false), "{i}");
         }
         let mut days = Vec::new();
         let points = spawns(shape, day, true, &near, &[], 0, &mut days);
         let [x, y, z] = floor(&nests[0]);
-        assert_eq!(points, [[x, y + 2.0, z]]);
+        assert_eq!(points, [(0, [x, y + 2.0, z])]);
         // never more than the nests ask for in the shaft
         assert!(spawns(shape, day, false, &near, &[], asked, &mut Vec::new()).is_empty());
         assert_eq!(
@@ -1034,7 +1038,7 @@ mod tests {
             &mut days,
         );
         let [x, y, z] = floor(&nests[1]);
-        assert_eq!(next, [[x, y + 2.0, z]]);
+        assert_eq!(next, [(1, [x, y + 2.0, z])]);
         // a wyvern with no memory is given to the nest that lacks one
         let mut memory = known.clone();
         let mut views: Vec<View> = known

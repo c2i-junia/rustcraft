@@ -827,6 +827,33 @@ fn a_player_near_le_doigt_meets_la_vieille_and_a_wyvern() {
     assert!(mods.take_notices().is_empty());
 }
 
+/// A nest whose wyverns could not appear, their chunk not loaded yet (a player who just came),
+/// calls for them again once it is, the same day: la Vieille comes as soon as the sky over le
+/// Doigt is loaded.
+#[test]
+fn a_nest_calls_again_for_the_wyverns_that_could_not_appear() {
+    let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_world();
+    // loaded up to y 80: le Doigt's nest, over its top at 104, is not
+    world_map.chunks = ChunkMap::with_loaded_region(
+        centre + IVec3::new(-240, -80, -240),
+        centre + IVec3::new(240, 80, 240),
+    );
+    put_creative(
+        &mut world_map,
+        1,
+        centre.as_vec3() + Vec3::new(0.5, 90.0, 0.5),
+    );
+    run(&mut mods, &mut world_map, DAY..DAY + 41);
+    assert_eq!(creatures(&world_map, "abyss_matriarch"), []);
+    world_map.chunks = ChunkMap::with_loaded_region(
+        centre + IVec3::new(-240, -80, -240),
+        centre + IVec3::new(240, 176, 240),
+    );
+    run(&mut mods, &mut world_map, DAY + 41..DAY + 62);
+    assert_eq!(creatures(&world_map, "abyss_matriarch").len(), 1);
+    assert!(mods.take_notices().is_empty());
+}
+
 /// A wyvern gone is replaced at the next dawn, not before: not after a reload of the mod either,
 /// which keeps the day each nest last called for its wyverns.
 #[test]
