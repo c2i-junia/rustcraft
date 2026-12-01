@@ -500,7 +500,9 @@ mod tests {
     #[test]
     fn the_legacy_numbers_are_those_of_the_process() {
         let saved = SavedBlocks::default();
-        let chunk = random_chunk(&mut StdRng::seed_from_u64(1), &BlockId::ENGINE, 40);
+        // the engine blocks of the legacy list: those named since come after it
+        let legacy = &BlockId::ENGINE[..LEGACY_BLOCK_NAMES.len()];
+        let chunk = random_chunk(&mut StdRng::seed_from_u64(1), legacy, 40);
         assert_eq!(saved.write(&chunk), chunk);
         assert_eq!(saved.read(chunk.clone()), chunk);
         assert_eq!(saved.names(), LEGACY_BLOCK_NAMES);
@@ -594,10 +596,11 @@ mod tests {
     #[test]
     fn the_legacy_numbers_of_the_items_are_those_of_the_process() {
         let saved = SavedNumbers::default();
+        // the engine items and blocks of the legacy lists: those named since come after them
         let contents = random_contents(
             &mut StdRng::seed_from_u64(2),
-            &ItemId::ENGINE,
-            &BlockId::ENGINE,
+            &ItemId::ENGINE[..LEGACY_ITEM_NAMES.len()],
+            &BlockId::ENGINE[..LEGACY_BLOCK_NAMES.len()],
         );
         assert_eq!(saved.write_contents(&contents), contents);
         assert_eq!(saved.read_contents(contents.clone()), contents);

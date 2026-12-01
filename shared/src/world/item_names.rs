@@ -552,8 +552,10 @@ mod tests {
 
     #[test]
     fn the_engine_items_are_numbered_as_the_legacy_names() {
-        for (place, id) in ItemId::ENGINE.into_iter().enumerate() {
-            assert_eq!(LEGACY_ITEM_NAMES[place], id.name());
+        // the items the engine named after the worlds had their own lists come after them
+        assert!(ItemId::ENGINE.len() >= LEGACY_ITEM_NAMES.len());
+        for (name, id) in LEGACY_ITEM_NAMES.iter().zip(ItemId::ENGINE) {
+            assert_eq!(*name, id.name());
         }
     }
 }
