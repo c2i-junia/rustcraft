@@ -533,7 +533,12 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
     h.click_entity(stick, MouseButton::Left);
     h.wait_for(&button("<- Wooden Pickaxe"), SCREEN);
     assert!(h.is_visible(&button("Uses 87")));
+    // the cell of a family shows its members in turn, a second each, and acts on the one shown:
+    // a click on the oak planks, the whole turn taking longer than SCREEN
     let planks = h.first_card_slot("Any Planks");
+    h.wait_until("the oak planks in the cell", Duration::from_secs(10), |w| {
+        w.get::<RecipeSlot>(planks).map(|slot| slot.item) == Some(ItemId::OakPlanks)
+    });
     h.click_entity(planks, MouseButton::Right);
     h.wait_for(&button("<- Stick"), SCREEN);
     assert!(h.is_visible(&L::text("Uses")));

@@ -181,11 +181,10 @@ fn snapshot_the_places_of_a_file() {
         );
         // the chunks that came last are meshed, and lit, a while after
         settle_frames(&mut h, 20.);
-        for shot in &stand.shots {
+        for (shot, hour) in stand.shots.iter().zip(hours_to_set(stand)) {
             settle_frames(&mut h, shot.wait.into());
-            match shot.hour {
-                Some(hour) if shot.hour != stand.hour => set_hour(&mut h, hour),
-                _ => {}
+            if let Some(hour) = hour {
+                set_hour(&mut h, hour);
             }
             shoot(
                 &mut h,
@@ -195,6 +194,21 @@ fn snapshot_the_places_of_a_file() {
             );
         }
     }
+}
+
+/// For each shot of `stand`, the hour to set the sky's clock at before it, if it is not at it
+/// already: the clock is the one the last `time` line set, or the stand's start.
+fn hours_to_set(stand: &Stand) -> Vec<Option<f32>> {
+    let mut sky = stand.hour;
+    stand
+        .shots
+        .iter()
+        .map(|shot| {
+            let changed = shot.hour != sky;
+            sky = shot.hour;
+            shot.hour.filter(|_| changed)
+        })
+        .collect()
 }
 
 #[test]
@@ -234,6 +248,16 @@ fn a_file_of_places_is_read_from_the_centre() {
     // a stand starts its world at the hour then
     let starts = |stand: usize| hours.stands[stand].hour;
     assert_eq!([starts(0), starts(1)], [None, Some(17.5)]);
+    // the sky's clock is set when the hour is not the one last set, back to the stand's too
+    let back = parse(
+        "seed 7\ncentre 0 0\ntime 17.5\nstand 0 0 0\nshot a 0 0 0 1 1 1\ntime 7\n\
+         shot b 0 0 0 1 1 1\nshot c 0 0 0 1 1 1\ntime 17.5\nshot d 0 0 0 1 1 1\n",
+    )
+    .unwrap();
+    assert_eq!(
+        hours_to_set(&back.stands[0]),
+        [None, Some(7.), None, Some(17.5)]
+    );
     // a wait is for the next shot only
     let waits = parse(
         "seed 7\ncentre 0 0\nstand 0 0 0\nwait 40\nshot a 0 0 0 1 1 1\nshot b 0 0 0 1 1 1\n\
