@@ -73,9 +73,10 @@ code stops naming `BlockId::Ladder` there. Default false.
 ### Flight attitude (client)
 
 A pack kind with `body: Flyer` is drawn pitched along its climb or dive and banked into its
-turns: from its smoothed velocity `v` and yaw rate `ω` (rad/s), pitch `atan2(v.y, |v.xz|)`
-and roll `-0.35 ω`, each clamped to ±0.6 rad and eased over about 0.25 s; still, both go back
-to 0. It turns the model, not the mob's box. The engine's own flyers are unchanged.
+turns: from its smoothed velocity `v` and yaw rate `ω` (rad/s), pitch `atan2(v.y, max(|v.xz|, 4))`
+(the floor of 4 b/s keeps a slow drifter, a parasol rising at 1 b/s, nearly level) and roll
+`-0.35 ω`, each clamped to ±0.6 rad and eased over about 0.25 s; still, both go back to 0. It
+turns the model, not the mob's box. The engine's own flyers are unchanged.
 
 ### Nothing else
 

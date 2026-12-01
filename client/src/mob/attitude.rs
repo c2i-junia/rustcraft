@@ -9,6 +9,9 @@ use super::{Mob, MobModel};
 
 /// The most a flyer pitches or rolls, in radians.
 const MAX_ANGLE: f32 = 0.6;
+/// The least horizontal speed the pitch is reckoned against, in blocks a second: a slow drifter,
+/// rising or sinking with little way on, stays nearly level instead of see-sawing at the limit.
+const LEVEL_SPEED: f32 = 4.0;
 /// How much a flyer rolls per radian a second it turns.
 const BANK: f32 = 0.35;
 /// The time constant of the easing of the velocity, the yaw rate and the attitude, in seconds.
@@ -17,7 +20,7 @@ const EASE_SECONDS: f32 = 0.25;
 /// The pitch and the roll, in radians, of a flyer of `velocity` (blocks a second) turning at
 /// `yaw_rate` (radians a second): nose up when it climbs, banked into a turn.
 pub(super) fn flight_attitude(velocity: Vec3, yaw_rate: f32) -> (f32, f32) {
-    let pitch = velocity.y.atan2(velocity.xz().length());
+    let pitch = velocity.y.atan2(velocity.xz().length().max(LEVEL_SPEED));
     let roll = -BANK * yaw_rate;
     (
         pitch.clamp(-MAX_ANGLE, MAX_ANGLE),
@@ -92,6 +95,15 @@ mod flight_attitude {
         assert!((gentle - 1.0_f32.atan2(4.0)).abs() < 1e-6);
         assert_eq!(flight_attitude(Vec3::new(0.0, -10.0, 1.0), 0.0).0, -0.6);
         assert_eq!(flight_attitude(Vec3::new(3.0, 0.0, 0.0), 0.0).0, 0.0);
+    }
+
+    #[test]
+    fn a_slow_drifter_stays_nearly_level() {
+        // A parasol rising at 1 b/s with 0.3 b/s of drift, then sinking: well within the limit
+        let rising = flight_attitude(Vec3::new(0.3, 1.0, 0.0), 0.0).0;
+        assert!((rising - 1.0_f32.atan2(4.0)).abs() < 1e-6);
+        let sinking = flight_attitude(Vec3::new(0.0, -1.0, 0.3), 0.0).0;
+        assert!((sinking + 1.0_f32.atan2(4.0)).abs() < 1e-6);
     }
 
     #[test]
