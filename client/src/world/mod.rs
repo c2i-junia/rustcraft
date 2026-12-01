@@ -75,6 +75,7 @@ pub fn world_plugin(app: &mut App) {
             clouds::clouds_plugin,
             shaders::shaders_plugin,
             overcast::overcast_plugin,
+            held_lights::held_lights_plugin,
             precipitation::precipitation_plugin,
             lightning::lightning_plugin,
             celestial::celestial_material_plugin,

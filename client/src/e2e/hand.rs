@@ -358,3 +358,59 @@ fn an_enchanted_item_glints_in_the_hand_on_the_model_and_on_the_ground() {
     h.frames(10);
     h.snapshot("enchanted_on_the_ground");
 }
+
+/// How bright the middle of the left half of `shot` is, on average: the ground the player looks
+/// at, away from the view model.
+fn ground_brightness(shot: &image::RgbImage) -> f32 {
+    let (width, height) = shot.dimensions();
+    let mut sum = 0.0;
+    let mut count = 0.0;
+    for y in height / 4..height * 3 / 4 {
+        for x in width / 8..width / 2 {
+            sum += shot.get_pixel(x, y).0.map(f32::from).iter().sum::<f32>() / 3.0;
+            count += 1.0;
+        }
+    }
+    sum / count
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_torch_in_the_hand_lights_the_ground_around_the_player_at_night() {
+    let folder = GameFolder::new().with_world("Torchlight").with_items(
+        "Torchlight",
+        "Tester",
+        &[(0, ItemId::Torch, 1), (1, ItemId::Stick, 1)],
+    );
+    let mut h = enter_world(folder, "Torchlight");
+    h.wait_until("the saved inventory", SERVER, |w| {
+        slot(w, 0) == Some((ItemId::Torch, 1))
+    });
+    h.wait_until("the player on the ground", SERVER, |w| player(w).on_ground);
+    h.set_time("night");
+    // Looking down at the ground at its feet
+    let w = h.world_mut();
+    w.query::<&mut CameraController>()
+        .single_mut(w)
+        .unwrap()
+        .angle_y = 1.2;
+
+    h.wait_until("the torch in the hand", SERVER, |w| {
+        holds(w, Some(ItemId::Torch))
+    });
+    h.frames(30);
+    h.snapshot("torch_at_night");
+    let lit = ground_brightness(&h.screenshot());
+
+    h.press(KeyCode::Digit2);
+    h.wait_until("the stick in the hand", SERVER, |w| {
+        holds(w, Some(ItemId::Stick))
+    });
+    h.frames(30);
+    h.snapshot("stick_at_night");
+    let dark = ground_brightness(&h.screenshot());
+    assert!(
+        lit > dark * 2.0 && lit > dark + 20.0,
+        "the torch does not light the ground: {lit} with it, {dark} without"
+    );
+}

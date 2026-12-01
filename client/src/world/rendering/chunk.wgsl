@@ -88,6 +88,15 @@ struct ChunkShading {
 // The height at which the rain stops in each column around the camera, wrapped around
 // (`occlusion.rs`)
 @group(#{MATERIAL_BIND_GROUP}) @binding(108) var occlusion_map: texture_2d<f32>;
+// Where the players holding a light, such as a torch, are in `xyz`, and its level in `w`: the
+// first `count` only (`HeldLightsShading` in `held_lights.rs`). Keep the length in sync with
+// `MAX_HELD_LIGHTS`. A field named `lights` would not do: naga_oil takes it for the lights of the
+// view.
+struct HeldLights {
+    sources: array<vec4<f32>, 8>,
+    count: u32,
+}
+@group(#{MATERIAL_BIND_GROUP}) @binding(109) var<storage, read> held_lights: HeldLights;
 
 // The values of `BiomeTint::index`
 const BIOME_TINT_GRASS: u32 = 1u;
@@ -452,6 +461,20 @@ fn level_brightness(level: f32) -> f32 {
     let dim = fraction / (4.0 - 3.0 * fraction);
     let bright = 1.0 - pow(1.0 - dim, 4.0);
     return 0.03 + 0.97 * mix(dim, bright, shading.brightness);
+}
+
+// The light level the lights the players hold give the face at `at` of normal `N`: as a placed
+// block would, a level less a block from the cell in front of the face to the light, but only
+// to a face turned toward it.
+fn held_light_level(at: vec3<f32>, N: vec3<f32>) -> f32 {
+    var level = 0.0;
+    for (var i = 0u; i < min(held_lights.count, 8u); i++) {
+        let light = held_lights.sources[i];
+        if dot(light.xyz - at, N) > 0.0 {
+            level = max(level, light.w - distance(light.xyz, at + 0.5 * N));
+        }
+    }
+    return level;
 }
 
 // The normal of the surface of the water at `at`: small waves that cross it in three
@@ -1022,7 +1045,12 @@ fn fragment(
     // blocks, an ambient light of its own, shines where it is brighter. Each corner is shaded
     // by the blocks around it.
     let sky = level_brightness(light.r * MAX_LIGHT);
-    let block = level_brightness(light.g * MAX_LIGHT) * select(1.0, 0.0, light.g == 0.0);
+    // The light of the blocks there, or that of a light a player holds where it is brighter
+    let block_level = max(
+        light.g * MAX_LIGHT,
+        held_light_level(in.world_position.xyz, pbr_input.world_normal),
+    );
+    let block = level_brightness(block_level) * select(1.0, 0.0, block_level <= 0.0);
     let occlusion = 0.55 + 0.15 * light.b * 3.0;
     let lit_by_blocks = pbr_input.material.base_color.rgb * block * BLOCK_LIGHT_COLOR
         * shading.block_light * BASE_EXPOSURE;

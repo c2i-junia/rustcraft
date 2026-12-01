@@ -3,6 +3,7 @@ use crate::constants::{BASE_ROUGHNESS, BASE_SPECULAR_HIGHLIGHT, GRASS_COLOR};
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::state::PreLoadingCompletion;
 use crate::state::TexturePath;
+use crate::world::held_lights::new_held_lights_buffer;
 use crate::world::meshing::{BlockLooks, PACKED};
 use crate::world::overcast::new_weather_buffer;
 use crate::world::precipitation::occlusion::OcclusionMap;
@@ -182,6 +183,10 @@ pub struct BlockLayers {
     /// Where the rain stops around the camera (`OcclusionMap`): what is under it stays dry.
     #[texture(108, sample_type = "float", filterable = false)]
     pub occlusion: Handle<Image>,
+    /// Where the players holding a light are (`HeldLightsShading`), written in place as they
+    /// move.
+    #[storage(109, read_only)]
+    pub held_lights: Handle<ShaderBuffer>,
 }
 
 /// The bits of `ChunkShading::effects`: the plants sway in the wind, and the water ripples and
@@ -314,6 +319,8 @@ pub struct MaterialResource {
     pub foliage_colors: Handle<Image>,
     /// What the shaders of the sky know of the weather (`WeatherShading`).
     pub weather: Handle<ShaderBuffer>,
+    /// Where the players holding a light are (`HeldLightsShading`).
+    pub held_lights: Handle<ShaderBuffer>,
 }
 
 #[derive(Resource)]
@@ -365,6 +372,9 @@ pub fn setup_materials(
     // Made once: the materials of the chunks, made once, keep it
     if !buffers.contains(&material_resource.weather) {
         material_resource.weather = buffers.add(new_weather_buffer());
+    }
+    if !buffers.contains(&material_resource.held_lights) {
+        material_resource.held_lights = buffers.add(new_held_lights_buffer());
     }
     let colormaps = textures_path.join("colormap");
     material_resource.grass_colors =
@@ -570,6 +580,7 @@ pub fn create_all_atlases(
                 foliage_colors: material_resource.foliage_colors.clone(),
                 shading: ChunkShading::new(&graphics, false),
                 weather: material_resource.weather.clone(),
+                held_lights: material_resource.held_lights.clone(),
                 occlusion: occlusion
                     .as_ref()
                     .map(|occlusion| occlusion.image.clone())

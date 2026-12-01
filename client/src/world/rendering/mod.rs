@@ -4,6 +4,7 @@ pub(crate) mod bench;
 mod census;
 pub mod climate;
 pub mod graphics;
+pub mod held_lights;
 pub mod lighting;
 mod lod;
 pub mod materials;
