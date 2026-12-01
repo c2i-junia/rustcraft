@@ -517,6 +517,8 @@
     "controls.slot.secondary": "{action}, touche secondaire",
     "controls.tweaks": "Raccourcis d’inventaire",
     "controls.tweaks_note": "Maj+glisser : piles  Molette : un objet",
+    "course.checkpoint": "Point de passage !",
+    "course.finished": "Arrivée !",
     "credits.Built upon": "Bâti sur",
     "credits.Fonts": "Polices",
     "credits.License": "Licence",

@@ -517,6 +517,8 @@
     "controls.slot.secondary": "{action}, secondary key",
     "controls.tweaks": "Inventory tweaks",
     "controls.tweaks_note": "Shift+drag: stacks  Wheel: one item",
+    "course.checkpoint": "Checkpoint!",
+    "course.finished": "Finished!",
     "credits.Built upon": "Built upon",
     "credits.Fonts": "Fonts",
     "credits.License": "License",

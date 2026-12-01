@@ -149,6 +149,29 @@ own ranking returns its `Standing { player, placement, won, score, time_ms }` li
 The texts the kit shows as titles are keys of `data/lang/*.ron` (`minigame.*`); its chat lines
 and its side panel are in English, as the server's other messages.
 
+## Parkour
+
+Parkour (`data/network/course/`, 1 to 16 players) is the second example, a race rather than a
+survival: nobody is out, and the game ranks its players itself.
+
+| Item | What it is |
+|---|---|
+| `common::Course` | the course, laid from `JUMPS` east of the waiting box: a gold start (5 by 5, y 64), 32 platforms in four sections (green, yellow, orange, red: gaps of 1 to 4 blocks, steps of one up or down, aside), three light blue checkpoints between them and a gold finish (5 by 5) |
+| `jump_reach`, `can_jump` | the physics of a sprinting jump (`shared::players::constants`): its native tests check every jump of the course against it, with room to spare |
+| `checkpoint_at(feet)`, `Platform::zone_holds` | the zone of a checkpoint: over its blocks (and the body over their edge), up to 3 blocks high |
+| `fall_y(checkpoint)`, `fallen` | 4 blocks under the lowest platform from the last checkpoint to the next: the player goes back to `respawn(checkpoint)` |
+| `ranking`, `sidebar`, `action_bar` | the live ranking (the farthest checkpoint, then the soonest reached; a finisher by its time), the side panel and the clock over the hotbar |
+
+The rules are off (no fight, hunger, mob, drops, fall damage), everyone plays in adventure, and a
+death eliminates no one (`on_death` does nothing: the player respawns at its last checkpoint, its
+spawn). A finisher stays free on the finish. The round ends when every player not out finished,
+or after `TIME_LIMIT_SECS` (5 minutes). Its standings give each finisher its time (`time_ms`),
+`won` to the best time, and `score` the checkpoints reached; a player who did not finish has no
+`time_ms`. The hub's catalogue (`hub/network.example.toml`) rewards them: `participation` 2,
+`finish` 5 (a `time_ms` given), `best_time` 10 (the shortest `time_ms` of the round).
+`server/tests/course_pack.rs` plays a round: a player teleported from checkpoint to checkpoint,
+its falls, the time limit, the results sent once and the way back to the lobby.
+
 ## The lobby
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gameplay is a plain
