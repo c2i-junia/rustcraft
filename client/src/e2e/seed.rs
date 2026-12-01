@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use crate::constants::{INTERFACE_SETTINGS_PATH, SAVE_PATH, SERVER_LIST_SAVE_NAME};
 use crate::network::status::ServerStatus;
 use crate::network::{hash_string_to_u64, TEST_PACKS_FOLDER};
-use crate::ui::menus::servers::ServerItem;
+use crate::ui::menus::servers::{ServerItem, OFFICIAL_OFFERED_PATH};
 
 /// The status of the server at `ip` without the network, as tests ask it: two servers online,
 /// one of another version, one offline, one host that does not resolve, one more online for a
@@ -185,7 +185,8 @@ impl GameFolder {
         self
     }
 
-    /// Saves the server list, as `(name, ip)` pairs.
+    /// Saves the server list, as `(name, ip)` pairs, with the official server already offered:
+    /// the list stays as it is.
     pub fn with_servers(self, servers: &[(&str, &str)]) -> Self {
         let list: Vec<ServerItem> = servers
             .iter()
@@ -196,6 +197,7 @@ impl GameFolder {
             .collect();
         let data = ron::ser::to_string(&list).expect("a serialised server list");
         fs::write(self.path().join(SERVER_LIST_SAVE_NAME), data).expect("a servers.ron");
+        fs::write(self.path().join(OFFICIAL_OFFERED_PATH), "").expect("a servers.official");
         self
     }
 

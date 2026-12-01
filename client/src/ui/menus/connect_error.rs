@@ -95,9 +95,7 @@ pub(super) fn card_hints(retry: bool) -> &'static [Hint] {
 pub fn back_label(origin: &SessionOrigin) -> &'static str {
     if origin.is_world() {
         tr("connect.back_worlds")
-    } else if origin.network().is_some() {
-        tr("connect.back_main")
-    } else if origin.realm().is_some() {
+    } else if origin.realm().is_some() && origin.network().is_none() {
         tr("connect.back_hosted")
     } else {
         tr("connect.back_servers")

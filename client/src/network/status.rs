@@ -34,6 +34,8 @@ pub enum ServerStatus {
     UnknownHost,
     /// Its address, as typed, is not one.
     BadAddress,
+    /// The official server: never asked, since the hub starts its lobby when a player joins.
+    Official,
 }
 
 /// How long a server has to answer before it is said offline.

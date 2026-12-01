@@ -10,13 +10,57 @@ use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::atomic_write::write_atomically;
+use crate::constants::SERVER_LIST_SAVE_NAME;
 use crate::network::address::{parse_server_address, ServerAddress};
+use crate::network::official::OFFICIAL_SERVER;
 
 /// A saved server: its name and its address as typed, trimmed.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ServerItem {
     pub name: String,
     pub ip: String,
+}
+
+impl ServerItem {
+    /// Whether this is the official server, whose sessions go through the hub.
+    pub fn is_official(&self) -> bool {
+        self.ip == OFFICIAL_ADDRESS
+    }
+}
+
+/// The address the official server is saved with: not one a player can type (its port is not a
+/// number), since its sessions go through the hub, which says where its lobby is.
+pub const OFFICIAL_ADDRESS: &str = "hub:official";
+
+/// Written in the game folder once the official server was put in the list: removed, it stays
+/// removed.
+pub const OFFICIAL_OFFERED_PATH: &str = "servers.official";
+
+/// The official server, which a missing list offers, and which is put once at the top of a list
+/// saved before it existed.
+pub fn official() -> ServerItem {
+    ServerItem {
+        name: crate::i18n::tr(OFFICIAL_SERVER).to_string(),
+        ip: OFFICIAL_ADDRESS.to_string(),
+    }
+}
+
+/// Puts the official server at the top of the list of `folder`, once: a list that has it, or
+/// had it before it was removed, is left as it is, and so is a list that cannot be read.
+pub fn offer_official_server(folder: &Path) -> io::Result<()> {
+    let marker = folder.join(OFFICIAL_OFFERED_PATH);
+    if marker.exists() {
+        return Ok(());
+    }
+    let path = folder.join(SERVER_LIST_SAVE_NAME);
+    if path.exists() {
+        let mut servers = read_servers(&path)?;
+        if !servers.iter().any(ServerItem::is_official) {
+            servers.insert(0, official());
+            write_servers(&path, &servers)?;
+        }
+    }
+    write_atomically(&marker, b"", false)
 }
 
 /// The server of this computer on the default port, which a missing list offers.
@@ -27,12 +71,14 @@ pub fn localhost() -> ServerItem {
     }
 }
 
-/// The saved servers in file order. Missing: `[localhost()]`, nothing written. Empty: `[]`.
+/// The saved servers in file order. Missing: `[official(), localhost()]`, nothing written. Empty: `[]`.
 /// Unreadable: `Err` of kind `InvalidData`.
 pub fn read_servers(path: &Path) -> io::Result<Vec<ServerItem>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(vec![localhost()]),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Ok(vec![official(), localhost()])
+        }
         Err(err) => return Err(err),
     };
     if text.trim().is_empty() {
@@ -141,7 +187,6 @@ pub fn free_server_name(others: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::constants::SERVER_LIST_SAVE_NAME;
     use crate::network::address::INVALID_ADDRESS;
 
     fn server(name: &str, ip: &str) -> ServerItem {
@@ -160,10 +205,15 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_list_offers_localhost_and_writes_nothing() {
+    fn a_missing_list_offers_the_official_server_and_localhost_and_writes_nothing() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(SERVER_LIST_SAVE_NAME);
-        assert_eq!(read_servers(&path).unwrap(), [localhost()]);
+        assert_eq!(read_servers(&path).unwrap(), [official(), localhost()]);
+        assert!(official().is_official() && !localhost().is_official());
+        assert!(
+            parse_server_address(OFFICIAL_ADDRESS).is_err(),
+            "never typed"
+        );
         assert_eq!(
             localhost(),
             server("localhost", "127.0.0.1:8000"),
@@ -253,11 +303,48 @@ mod tests {
     }
 
     #[test]
+    fn the_official_server_is_put_once_at_the_top_of_an_older_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(SERVER_LIST_SAVE_NAME);
+        write_servers(&path, &[server("Friends", "10.0.0.2")]).unwrap();
+        offer_official_server(folder.path()).unwrap();
+        let servers = read_servers(&path).unwrap();
+        assert_eq!(servers, [official(), server("Friends", "10.0.0.2")]);
+
+        // removed, it stays removed
+        remove_server(&path, &official().name).unwrap();
+        offer_official_server(folder.path()).unwrap();
+        assert_eq!(names(&read_servers(&path).unwrap()), ["Friends"]);
+    }
+
+    #[test]
+    fn the_official_server_is_not_offered_twice_nor_to_an_unreadable_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(SERVER_LIST_SAVE_NAME);
+        write_servers(&path, &[localhost(), official()]).unwrap();
+        offer_official_server(folder.path()).unwrap();
+        assert_eq!(read_servers(&path).unwrap(), [localhost(), official()]);
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(SERVER_LIST_SAVE_NAME);
+        fs::write(&path, "not ron").unwrap();
+        assert!(offer_official_server(folder.path()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "not ron");
+        assert!(!folder.path().join(OFFICIAL_OFFERED_PATH).exists());
+
+        // a missing list offers it already
+        let folder = tempfile::tempdir().unwrap();
+        offer_official_server(folder.path()).unwrap();
+        assert!(!folder.path().join(SERVER_LIST_SAVE_NAME).exists());
+        assert!(folder.path().join(OFFICIAL_OFFERED_PATH).exists());
+    }
+
+    #[test]
     fn a_removed_localhost_stays_removed() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(SERVER_LIST_SAVE_NAME);
         remove_server(&path, "localhost").unwrap();
-        assert_eq!(read_servers(&path).unwrap(), []);
+        assert_eq!(read_servers(&path).unwrap(), [official()]);
     }
 
     #[test]

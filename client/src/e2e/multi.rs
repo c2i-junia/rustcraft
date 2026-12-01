@@ -241,8 +241,23 @@ fn the_server_list_matches_its_golden() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_default_server_list_shows_the_official_server_first() {
+    let mut h = open_server_list_with(GameFolder::new(), StatusProbe(fixed_status));
+    h.wait_for(&card("localhost"), SCREEN);
+    wait_for_answers(&mut h);
+    assert_eq!(card_names(&mut h), ["Official server", "localhost"]);
+    // selected, it can be joined and removed, but has no address to edit
+    assert!(!is_disabled(&mut h, &pane_button("Join")));
+    assert!(is_disabled(&mut h, &pane_button("Edit")));
+    assert!(!is_disabled(&mut h, &pane_button("Remove")));
+    h.hover_at(Vec2::ZERO);
+    h.assert_screenshot("menu_multi_default");
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_empty_server_list_matches_its_golden() {
-    let folder = GameFolder::new().with_file(SERVER_LIST_SAVE_NAME, "[]");
+    let folder = GameFolder::new().with_servers(&[]);
     let mut h = open_server_list_with(folder, StatusProbe(fixed_status));
     h.wait_for(&L::text("No servers yet"), SCREEN);
     h.hover_at(Vec2::ZERO);
@@ -385,7 +400,8 @@ fn the_keyboard_alone_adds_a_server_sees_it_online_and_joins() {
     assert_eq!(h.focus_label().as_deref(), Some("Multiplayer"));
     h.press(KeyCode::Enter);
     h.wait_for(&L::text(SERVERS_TITLE), SCREEN);
-    assert_eq!(h.focus_label().as_deref(), Some("localhost"));
+    // listed first by default, the official server has the focus
+    assert_eq!(h.focus_label().as_deref(), Some("Official server"));
     // the Enter that opened the list did not join its first server
     h.frames(3);
     assert_eq!(h.game_state(), GameState::Menu);
@@ -398,7 +414,10 @@ fn the_keyboard_alone_adds_a_server_sees_it_online_and_joins() {
     h.press(KeyCode::Enter);
     h.frames(2);
     assert_eq!(h.focus_label().as_deref(), Some("Local test"));
-    assert_eq!(saved_names(&h), ["localhost", "Local test"]);
+    assert_eq!(
+        saved_names(&h),
+        ["Official server", "localhost", "Local test"]
+    );
     h.wait_for(
         &L::text("0 / 64").within(card("Local test")),
         Duration::from_secs(5),
@@ -642,11 +661,12 @@ fn a_failed_remove_keeps_the_server_and_says_why_in_the_pane() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_removed_localhost_stays_removed() {
+fn a_removed_localhost_and_official_server_stay_removed() {
     let mut h = open_server_list_with(GameFolder::new(), StatusProbe(fixed_status));
     h.wait_for(&card("localhost"), SCREEN);
-    assert_eq!(card_names(&mut h), ["localhost"]);
+    assert_eq!(card_names(&mut h), ["Official server", "localhost"]);
     remove_through_the_pane(&mut h, "localhost");
+    remove_through_the_pane(&mut h, "Official server");
     h.press(KeyCode::Escape);
     h.click_when_ready(&L::text("Multiplayer"));
     h.wait_for(&L::text("No servers yet"), SCREEN);
@@ -709,7 +729,7 @@ fn an_unreadable_server_list_is_said_and_never_overwritten() {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn an_empty_server_list_offers_no_refresh_until_a_server_is_added() {
-    let folder = GameFolder::new().with_file(SERVER_LIST_SAVE_NAME, "[]");
+    let folder = GameFolder::new().with_servers(&[]);
     let mut h = open_server_list_with(folder, StatusProbe(fixed_status));
     h.wait_for(&L::text("No servers yet"), SCREEN);
     let bar = || L::marker::<HintBar>();

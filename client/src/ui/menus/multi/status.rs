@@ -13,6 +13,7 @@ use crate::network::address::parse_server_address;
 use crate::network::status::{latency_bars, InFlight, ServerStatus, StatusProbe};
 use crate::ui::assets::FONT_PATH;
 use crate::ui::menus::modal_open;
+use crate::ui::menus::servers::OFFICIAL_ADDRESS;
 use crate::ui::theme;
 use crate::ui::widgets::text_field::text_field_focused;
 
@@ -48,6 +49,15 @@ fn status_key(ip: &str) -> String {
 impl StatusBoard {
     /// Starts asking `ip` with `probe`, replacing (and so abandoning) a probe in flight.
     pub fn ping(&mut self, ip: &str, probe: StatusProbe) {
+        if ip == OFFICIAL_ADDRESS {
+            let official = Probe {
+                status: ServerStatus::Official,
+                in_flight: None,
+                changed: true,
+            };
+            self.0.insert(ip.to_string(), official);
+            return;
+        }
         let typed = ip.to_string();
         let in_flight = InFlight::spawn(ServerStatus::Offline, move || (probe.0)(&typed));
         self.0.insert(
@@ -130,6 +140,7 @@ pub fn card_status(status: &ServerStatus) -> (String, Color) {
             tr("servers.status.bad_address").to_string(),
             theme::danger(),
         ),
+        ServerStatus::Official => (tr("servers.status.official").to_string(), theme::text()),
     }
 }
 
@@ -169,6 +180,11 @@ pub fn pane_status(status: &ServerStatus) -> (String, Color, String) {
             theme::danger(),
             tr("servers.status.bad_address.note"),
         ),
+        ServerStatus::Official => (
+            tr("servers.status.official_network"),
+            theme::ok(),
+            tr("servers.status.official.note"),
+        ),
     };
     (headline.to_string(), color, line.to_string())
 }
@@ -177,7 +193,7 @@ pub fn pane_status(status: &ServerStatus) -> (String, Color, String) {
 /// the server cannot be joined as it is.
 fn dot_color(status: &ServerStatus) -> Color {
     match status {
-        ServerStatus::Online { .. } => theme::ok(),
+        ServerStatus::Online { .. } | ServerStatus::Official => theme::ok(),
         ServerStatus::Pinging | ServerStatus::Offline => theme::muted(),
         ServerStatus::Incompatible | ServerStatus::UnknownHost | ServerStatus::BadAddress => {
             theme::danger()

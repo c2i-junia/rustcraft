@@ -1,14 +1,14 @@
-//! The Official server button of the main menu, against a stand-in for the hub: the Account
-//! dialog for a player not logged in, else the hub is asked where the lobby is until it started,
-//! and the session joins it as one of the official network; a refusal of the hub is said on the
-//! error card, which leads back to the main menu.
+//! The official server, listed by default on the Multiplayer screen, against a stand-in for the
+//! hub: Join opens the Account dialog for a player not logged in, else the hub is asked where the
+//! lobby is until it started, and the session joins it as one of the official network; a refusal
+//! of the hub is said on the error card, which leads back to the server list.
 
 use accesskit::Role;
 use bevy::prelude::*;
 
 use super::account::{client, logged_in_folder, logged_out_folder};
 use super::connecting::spawn_dedicated_server;
-use super::harness::{SCREEN, SERVER};
+use super::harness::{Harness, SCREEN, SERVER};
 use super::helpers::is_in;
 use super::locator::Locator as L;
 use crate::account::test_hub::{Canned, TestHub};
@@ -25,6 +25,12 @@ const ME: &str = r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Ste
 const STARTING: &str = r#"{"lobby":"starting","games":[]}"#;
 const OFFICIAL: &str = "Official server";
 
+/// Opens the Multiplayer screen, where the official server is listed by default, and joins it.
+fn join_official(h: &mut Harness) {
+    h.click_when_ready(&L::text("Multiplayer"));
+    h.join_server_card(OFFICIAL);
+}
+
 fn network_requests(hub: &TestHub) -> usize {
     hub.requests()
         .iter()
@@ -36,7 +42,11 @@ fn network_requests(hub: &TestHub) -> usize {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_logged_out_player_is_asked_to_log_in_first() {
     let mut h = client(logged_out_folder(), "http://127.0.0.1:1");
-    h.click(&L::role(Role::Button, OFFICIAL));
+    assert!(
+        !h.is_visible(&L::role(Role::Button, OFFICIAL)),
+        "not on the main menu"
+    );
+    join_official(&mut h);
     h.wait_for(&L::role(Role::Dialog, ACCOUNT_TITLE), SCREEN);
     assert!(h.is_visible(&L::text(tr("home.official_needs_account"))));
     assert_eq!(h.game_state(), GameState::Menu);
@@ -59,7 +69,7 @@ fn the_official_server_waits_for_the_lobby_then_joins_it() {
         ),
     ]);
     let mut h = client(logged_in_folder(&hub.url), &hub.url);
-    h.click(&L::role(Role::Button, OFFICIAL));
+    join_official(&mut h);
 
     h.wait_for(&L::text(tr(JOINING_NETWORK)), SCREEN);
     assert!(h.is_visible(&L::text("Joining \"Official server\"")));
@@ -87,7 +97,7 @@ fn the_official_server_waits_for_the_lobby_then_joins_it() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_full_network_is_said_on_the_error_card_which_leads_back_to_the_main_menu() {
+fn a_full_network_is_said_on_the_error_card_which_leads_back_to_the_server_list() {
     let hub = TestHub::routes(vec![
         ("GET", "/v1/me".into(), vec![Canned::ok(ME)]),
         (
@@ -97,7 +107,7 @@ fn a_full_network_is_said_on_the_error_card_which_leads_back_to_the_main_menu() 
         ),
     ]);
     let mut h = client(logged_in_folder(&hub.url), &hub.url);
-    h.click(&L::role(Role::Button, OFFICIAL));
+    join_official(&mut h);
 
     h.wait_for(&L::text(tr("connect.network_failed")), SCREEN);
     assert!(h.is_visible(&L::text(tr("connect.network.no_free_slot"))));
@@ -108,7 +118,7 @@ fn a_full_network_is_said_on_the_error_card_which_leads_back_to_the_main_menu() 
         network_requests(&hub) == 2
     });
     h.wait_for(&L::text(tr("connect.network_failed")), SCREEN);
-    h.click(&L::role(Role::Button, tr("connect.back_main")));
-    h.wait_for(&L::role(Role::Button, OFFICIAL), SCREEN);
-    assert_eq!(h.menu_state(), MenuState::Main);
+    h.click(&L::role(Role::Button, tr("connect.back_servers")));
+    h.wait_for(&L::role(Role::ListItem, OFFICIAL), SCREEN);
+    assert_eq!(h.menu_state(), MenuState::Multi);
 }

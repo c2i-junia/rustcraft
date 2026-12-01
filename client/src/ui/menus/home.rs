@@ -4,7 +4,6 @@
 
 use crate::i18n::tr;
 use bevy::{
-    ecs::system::SystemParam,
     input::keyboard::KeyboardInput,
     input_focus::{
         tab_navigation::TabGroup, AutoFocus, FocusCause, FocusedInput, InputFocus,
@@ -14,21 +13,15 @@ use bevy::{
     ui_widgets::{observe, Activate},
 };
 
-use super::account::{open_account_on_activate, NextDialog, Screen};
+use super::account::open_account_on_activate;
 use super::background::menu_background;
 use super::player_name::PlayerNameButton;
 use super::skins::{
     spawn_home_preview, HomePreview, HOME_PREVIEW_MAX_WIDTH, HOME_PREVIEW_WIDTH_VH, SKINS_TITLE,
 };
 use super::MenuState;
-use crate::account::Account;
-use crate::network::address::AddressResolver;
 use crate::network::leave::QuitRequested;
-use crate::network::official::{join_official_network, OFFICIAL_SERVER};
-use crate::network::status::StatusProbe;
 use crate::network::CurrentPlayerProfile;
-use crate::network::TargetServer;
-use crate::state::GameState;
 use crate::ui::assets::{load_font, load_title_image, MONO_FONT_PATH};
 use crate::ui::credits::{spawn_credits, Credits};
 use crate::ui::hud::progress::PlayerProgress;
@@ -37,15 +30,12 @@ use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::dialog::{spawn_dialog, Dialog, DialogClosed};
 use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
-use crate::ui::widgets::toast::{show_toast, ToastKind};
 
 /// The buttons of the main menu.
 #[derive(Component, Clone, Copy)]
 pub enum MainMenuButton {
     Singleplayer,
     Multiplayer,
-    /// The official network: its lobby, or the Account dialog for a player not logged in.
-    Official,
     Skin,
     Settings,
     Credits,
@@ -206,7 +196,6 @@ pub fn home_setup(
         tr("home.multiplayer"),
         MainMenuButton::Multiplayer,
     );
-    wide(&mut commands, tr(OFFICIAL_SERVER), MainMenuButton::Official);
     wide(
         &mut commands,
         crate::i18n::tr(CREDITS_LABEL),
@@ -299,15 +288,12 @@ pub fn home_setup(
 }
 
 /// Carries out the button of the main menu that was activated.
-#[allow(clippy::too_many_arguments)]
 pub fn activate_main_menu_button(
     event: On<Activate>,
     buttons: Query<&MainMenuButton>,
     mut menu_state: ResMut<NextState<MenuState>>,
     asset_server: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
-    account: Option<Res<Account>>,
-    mut official: OfficialJoin,
     mut commands: Commands,
 ) {
     let Ok(action) = buttons.get(event.entity) else {
@@ -316,25 +302,6 @@ pub fn activate_main_menu_button(
     match action {
         MainMenuButton::Singleplayer => menu_state.set(MenuState::Solo),
         MainMenuButton::Multiplayer => menu_state.set(MenuState::Multi),
-        MainMenuButton::Official => match account.as_deref() {
-            Some(Account::LoggedIn(file)) => join_official_network(
-                file,
-                (*official.probe, *official.resolver),
-                &mut official.target,
-                &mut commands,
-                (&mut official.game, &mut menu_state),
-            ),
-            // an account of the hub is needed: the Account dialog logs in or creates one
-            _ => {
-                show_toast(
-                    &mut commands,
-                    tr("home.official_needs_account"),
-                    ToastKind::Info,
-                    load_font(&asset_server),
-                );
-                official.next_dialog.0 = Some(Screen::Account);
-            }
-        },
         MainMenuButton::Skin => menu_state.set(MenuState::Skins),
         MainMenuButton::Settings => menu_state.set(MenuState::Settings),
         MainMenuButton::Credits => {
@@ -342,16 +309,6 @@ pub fn activate_main_menu_button(
         }
         MainMenuButton::Quit => open_quit_dialog(&mut commands, &asset_server, &focus),
     }
-}
-
-/// What the Official server button needs to open a session.
-#[derive(SystemParam)]
-pub struct OfficialJoin<'w> {
-    probe: Res<'w, StatusProbe>,
-    resolver: Res<'w, AddressResolver>,
-    target: ResMut<'w, TargetServer>,
-    game: ResMut<'w, NextState<GameState>>,
-    next_dialog: ResMut<'w, NextDialog>,
 }
 
 /// Opens the credits over the main menu. They hold the focus, so that no key reaches the buttons

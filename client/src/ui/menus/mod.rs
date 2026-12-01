@@ -143,9 +143,7 @@ pub fn first_menu(end: Option<&SessionEnd>) -> MenuState {
 pub fn list_of(origin: &SessionOrigin) -> MenuState {
     if origin.is_world() {
         MenuState::Solo
-    } else if origin.network().is_some() {
-        MenuState::Main
-    } else if origin.realm().is_some() {
+    } else if origin.realm().is_some() && origin.network().is_none() {
         MenuState::Hosted
     } else {
         MenuState::Multi
