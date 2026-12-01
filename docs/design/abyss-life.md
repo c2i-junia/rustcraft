@@ -224,3 +224,49 @@ fields travel to the client. A world generated before keeps its chunks; new chun
 flora (a seam, as for any worldgen change before release). The mod's state gains its
 creatures' memory: an older state does not decode and is dropped (the titles shown are shown
 again once).
+
+## What the views showed
+
+The views of `e2e::places` (`data/content/abyss/mod/places.txt`, its `life_*` shots: seed 42, on
+the real GPU, each stand in the shaft and waiting for its creatures with `wait`; dusk and night
+stands start their world at their hour, so that the server's clock is at it too) were taken and
+looked at against the vision's renders.
+
+What works:
+
+- By day, la Vieille soars high over le Doigt and the wyverns circle over their needles, banked
+  and pitched as they turn; seen from the south lip, the arch's deck and over the shaft, at
+  their distances they read as wyverns, neither specks nor giants. They show in the older `hero`
+  and `needles` views too.
+- At dusk the wyverns ring le Doigt at its crown's height; from over the lip it reads as a ring.
+- At night the parasols, pale blue with their amber rim, stand out against the dark wall, a dozen
+  or more in a view; the brackets' gills make each staircase a dotted line of light down the wall,
+  as the goal asks.
+- From the void side a staircase reads as a line of shelves down the wall with beard under each;
+  from over the lip its upper shelves step down below the edge. Plumes show as white tufts on the
+  ledges, lantern fruits hang under le Doigt's crown, la Vieille's nest holds its egg.
+- Swifts fly along the wall in front of their colonies.
+
+What the views made us fix:
+
+- No wyvern appeared: a nest marked its day when it asked for its wyverns, though the host
+  refused them while the chunks over the needles were not loaded yet, which is the case for a
+  player who just came; the nest now calls again at the next look (`wyverns::spawns` names each
+  point's nest, the gameplay puts its day back when the spawn is refused).
+- The leaning trees' trunks read as stacked stone: the bark is now the oak's grain turned silver.
+- `places` gained `wait` and stands that start at their hour.
+
+What is left for later slices:
+
+- Swifts, 0.9 across as the spec has them, are small dark birds at 30 blocks and specks from the
+  lip: right for swifts, but the loops are hard to see. The vision's flocks would carry better.
+- The ring's wyverns take their place on it from a hash of their id, not from their index, so two
+  may fly close together; the ring still reads as one.
+- The dusk sky of the game is a heavy brown haze (the game's, not the pack's), which flattens the
+  ring's view.
+- The flyers' tilt pivots about the bottom of their box (up to 0.4 block of drift at full pitch):
+  not visible at the distances wyverns are seen from; left as is.
+- From over the lip only the upper shelves of a staircase show, the wall bulging under them; the
+  caps, red-brown, read on the pale bands better than on the dark top one.
+- Not seen yet in a view: a wyvern guarding its nest against a player in survival, la Vieille's
+  wrath, a fall caught by a bracket or the beard (the server's tests cover them).

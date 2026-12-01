@@ -1,9 +1,11 @@
 # The Abyss of seed 42, for the e2e `places` pictures (client/src/e2e/places.rs):
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
 # The shots are the vision's (docs/design/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
-# and two of the Hanging Woods under the Veil, placed on the plan of seed 42 that the pack's
-# example `plan` prints (data/content/abyss/mod/common/examples/plan.rs says how). The shots are
-# at noon, but for the vision's `soir` and `matin`, which set the clock (`time`).
+# two of the Hanging Woods under the Veil, and those of the life of the precipice
+# (docs/design/abyss-life.md), placed on the plan of seed 42 that the pack's example `plan`
+# prints (data/content/abyss/mod/common/examples/plan.rs says how). The shots are at noon, but
+# for the vision's `soir` and `matin`, which set the clock (`time`), and the life's dusk and
+# night, whose stands start at their hour.
 seed 42
 pack abyss
 # `/locate abyss` of seed 42
@@ -61,3 +63,57 @@ time 12
 stand -140 -105 125
 shot woods_ledge -146 -98 122 0 -108 165
 shot woods_gallery 28 -99 178 36 -101 211
+
+# The life of the precipice. Its creatures appear only around a player: the wyverns over the
+# nests within 160 of one (the nests of seed 42: le Doigt's, la Vieille's, (11, 103, 36); the
+# needles' (-60, 28, 85), (63, 14, -18), (-11, -1, 101)), the swifts by the colonies within 96
+# (colony 3 (-127, 36, 175), colony 0 (-8, 39, 205)), the parasols at night 24 to 80 around a
+# player inside the shaft. So each stand is in the shaft, near what its shots look at, and
+# waits for them (`wait`) before its first shot.
+#
+# by day, a player south of le Doigt, within 160 of the four nests: le Doigt from the south lip,
+# la Vieille and the wyverns over the needles; then from the arch's deck, from high over the
+# south-west, la Vieille's nest and its eggs, and the lantern fruits under le Doigt's crown
+time 12
+stand 5 90 95
+wait 45
+shot life_doigt_lip -12 84 196 10 116 32
+shot life_doigt_deck 48 53 140 15 112 38
+shot life_doigt_high -40 150 150 15 105 40
+shot life_nest 3 111 46 11 103 36
+shot life_fruits 28 108 52 18 114 40
+
+# dusk (from 15.6 on the clock, the spec's t >= 21600): every wyvern rings le Doigt, 50 out and
+# 15 over its top; from high over the south lip, then from the arch's deck
+time 15.7
+stand 5 90 95
+wait 40
+shot life_ring -30 175 190 18 112 38
+wait 8
+shot life_ring_deck 48 53 140 18 118 38
+
+# staircase 1 (127.3 degrees, first shelf (-130, 62, 171), last (-133, -33, 178)), a player in
+# the shaft before it: from over the lip, looking down the wall; from the void side; and the
+# swifts of colony 3, which loop in front of it
+time 12
+stand -110 60 140
+wait 30
+shot life_stair_lip -96 95 159 -132 20 175
+shot life_stair_void -91 30 119 -132 15 175
+shot life_swifts -109 42 143 -127 36 175
+
+# the south lip: the leaning trees 1 (root (-3, 71, 207)) and 2 (root (-70, 69, 194)) over the
+# edge, the plumes on the ledges and the swifts of colony 0 under them
+stand -20 70 170
+wait 30
+shot life_leaning -35 75 160 -3 78 205
+shot life_leaning_b -45 72 178 -66 79 192
+shot life_swifts_lip -20 45 180 -8 39 205
+
+# night (1 o'clock): the parasols risen out of the Veil around a player in the shaft, and
+# staircase 1's gills, a dotted line of light down the wall
+time 1
+stand -100 40 120
+wait 100
+shot life_night -60 60 80 -130 15 175
+shot life_night_stair -60 30 110 -132 15 175

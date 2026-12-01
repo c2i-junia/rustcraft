@@ -1,7 +1,7 @@
 //! The key points of the abyss of a real world, printed, to place the cameras of `places.txt`
 //! and the points the server's tests look at: its rivers' curtains, the Vire's start and its
 //! floor at y 43, the Belvédère's tip, the south lip, le Doigt and the other needles, the
-//! wyverns' nests, the arch, the bracket staircases, the ledges of the Hanging Woods with their bridges and their galleries' mouths, and which
+//! wyverns' nests, the arch, the bracket staircases, the leaning trees, the swifts' colonies, the ledges of the Hanging Woods with their bridges and their galleries' mouths, and which
 //! columns near the centre are open from the sky to the lake. The engine's ground comes from a
 //! file the server's ignored test `the_ground_around_the_abyss` writes:
 //!
@@ -179,6 +179,27 @@ fn main() {
             last.x - cx as f32,
             last.y,
             last.z - cz as f32,
+        );
+    }
+
+    for (i, t) in common::leaning_trees(&shape).iter().enumerate() {
+        let [x, y, z] = t.root;
+        println!(
+            "leaning tree {i}: {:.1} deg, root ({}, {y}, {}), tip ({:.0}, {:.0}, {:.0})",
+            t.angle.to_degrees().rem_euclid(360.0),
+            x - cx,
+            z - cz,
+            t.tip[0] - cx as f32,
+            t.tip[1],
+            t.tip[2] - cz as f32,
+        );
+    }
+
+    for (i, [x, y, z]) in common::life::swifts::colonies(&shape).iter().enumerate() {
+        println!(
+            "swift colony {i}: ({:.0}, {y:.0}, {:.0})",
+            x - cx as f32,
+            z - cz as f32
         );
     }
 
