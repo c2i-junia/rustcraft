@@ -9,7 +9,8 @@
 //! the events of the players and of the blocks, which `/probe events` lists, and `/probe-open`,
 //! which every player may run, answers `open`. The words `account`, `tp`, `health`,
 //! `set-health`, `hunger`, `clear`, `mode`, `spawn-at` and `rule` call the imports of the
-//! players and of the rules.
+//! players and of the rules; `net`, `queue`, `lobby`, `phase`, `report`, `profile` and `games`
+//! those of the network, whose answers `/probe events` lists too.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -20,7 +21,8 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n> | \
                      ground | events | account | tp <x> <y> <z> | health | set-health <n> | \
                      hunger <n> | clear | mode [<mode>] | spawn-at <x> <y> <z> | spawn-at none | \
-                     rule <name> [<value>]";
+                     rule <name> [<value>] | net | queue <game> | lobby | \
+                     phase <phase> | report | profile | games";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -79,6 +81,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         reg.command_for_all("probe-open", "/probe-open");
         reg.on_players();
         reg.on_blocks();
+        reg.on_network();
         if let Some(seal) = names::block("probe_seal") {
             reg.on_use(seal);
         }
@@ -165,6 +168,53 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
 
     fn block_placed(&mut self, event: BlockEvent) {
         self.block_event("placed", event);
+    }
+
+    fn queue_result(&mut self, player: PlayerId, outcome: network::QueueOutcome) {
+        let outcome = match outcome {
+            network::QueueOutcome::Sent => "sent".to_owned(),
+            network::QueueOutcome::Starting => "starting".to_owned(),
+            network::QueueOutcome::Full => "full".to_owned(),
+            network::QueueOutcome::Failed(why) => format!("failed {why}"),
+        };
+        self.events.push(format!("queue-result {player} {outcome}"));
+    }
+
+    fn profile_result(
+        &mut self,
+        player: PlayerId,
+        profile: Result<network::NetworkProfile, String>,
+    ) {
+        let profile = match profile {
+            Ok(profile) => format!("{} coins {} wins", profile.coins, profile.wins),
+            Err(why) => format!("failed {why}"),
+        };
+        self.events
+            .push(format!("profile-result {player} {profile}"));
+    }
+
+    fn games_result(&mut self, games: Result<Vec<network::GameInfo>, String>) {
+        let games = match games {
+            Ok(games) => games
+                .iter()
+                .map(|game| game.id.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            Err(why) => format!("failed {why}"),
+        };
+        self.events.push(format!("games-result {games}"));
+    }
+
+    fn report_result(&mut self, credited: Result<Vec<network::Credit>, String>) {
+        let credited = match credited {
+            Ok(credited) => credited
+                .iter()
+                .map(|credit| format!("{}:{}", credit.account, credit.coins))
+                .collect::<Vec<_>>()
+                .join(" "),
+            Err(why) => format!("failed {why}"),
+        };
+        self.events.push(format!("report-result {credited}"));
     }
 
     fn locate(&mut self, place: &str, _from: BlockPos) -> Option<BlockPos> {
@@ -359,6 +409,36 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 Ok(rules::get(name).map_or("none".to_owned(), |value| value.to_string()))
             }
             ["rule", name, value] => Ok(rules::set(name, number(value)?).to_string()),
+            ["net"] => Ok(match network::instance() {
+                None => "none".to_owned(),
+                Some(network::InstanceKind::Lobby) => "lobby".to_owned(),
+                Some(network::InstanceKind::Game(game)) => format!("game {game}"),
+            }),
+            ["queue", game] => network::queue(player, game).map(|()| "ok".to_owned()),
+            ["lobby"] => network::to_lobby(player).map(|()| "ok".to_owned()),
+            ["phase", phase] => {
+                let phase = match phase {
+                    "waiting" => network::Phase::Waiting,
+                    "playing" => network::Phase::Playing,
+                    "ending" => network::Phase::Ending,
+                    _ => return Err(format!("no phase is named {phase}")),
+                };
+                network::set_phase(phase).map(|()| "ok".to_owned())
+            }
+            // the caller won, first, with a score of 7 in 1.234 s
+            ["report"] => {
+                let account = players::account(player).ok_or("no account")?;
+                let result = network::GameResult {
+                    account,
+                    placement: 1,
+                    won: true,
+                    score: 7,
+                    time_ms: Some(1234),
+                };
+                network::report(&[result]).map(|()| "ok".to_owned())
+            }
+            ["profile"] => network::profile(player).map(|()| "ok".to_owned()),
+            ["games"] => network::games().map(|()| "ok".to_owned()),
             _ => Err(USAGE.to_owned()),
         }
     }

@@ -69,8 +69,9 @@ pub mod worldgen_bindings {
 pub mod __private {
     pub use crate::bindings::Guest;
     pub use crate::gameplay::{
-        block_broken, block_placed, command, init, load_state, locate, player_died, player_joined,
-        player_left, player_respawned, random_ticks, save_state, think, tick, use_block,
+        block_broken, block_placed, command, games_result, init, load_state, locate, player_died,
+        player_joined, player_left, player_respawned, profile_result, queue_result, random_ticks,
+        report_result, save_state, think, tick, use_block,
     };
     pub use crate::worldgen::{
         generate as worldgen_generate, init as worldgen_init, surface as worldgen_surface,
@@ -155,6 +156,19 @@ pub mod client {
     pub use crate::api::client::{action_bar, play_sound, set_sidebar, show_title};
 }
 
+/// The official network, on a server the hub runs as its lobby or as an instance of a game.
+/// Nothing waits for the hub: a call that returns `Ok` sent a request, whose answer comes on a
+/// later tick to [`Gameplay::queue_result`], [`Gameplay::profile_result`],
+/// [`Gameplay::games_result`] or [`Gameplay::report_result`], with
+/// [`Registry::on_network`](crate::Registry::on_network). Off the network every call returns
+/// `Err("unavailable")`, and [`instance`] `None`.
+pub mod network {
+    pub use crate::api::network::{
+        games, instance, profile, queue, report, set_phase, to_lobby, Credit, GameInfo, GameResult,
+        GameStats, InstanceKind, NetworkProfile, Phase, QueueOutcome,
+    };
+}
+
 /// The ground of the world: pure functions of its seed.
 pub mod terrain {
     pub use crate::api::terrain::{bottom, reserved, sea_level, seed, surface_height};
@@ -164,9 +178,9 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        cell_index, client, log, mobs, players, rules, state, terrain, world, BlockEvent, BlockId,
-        BlockPos, GameMode, Gameplay, Intent, ItemId, MobId, MobKind, MobView, PlayerId, Region,
-        Registry, TickEvent, UseEvent, Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
+        cell_index, client, log, mobs, network, players, rules, state, terrain, world, BlockEvent,
+        BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, MobId, MobKind, MobView, PlayerId,
+        Region, Registry, TickEvent, UseEvent, Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

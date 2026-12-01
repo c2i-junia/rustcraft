@@ -2,6 +2,7 @@
 
 use std::{cell::RefCell, panic, thread::LocalKey};
 
+use crate::network::{Credit, GameInfo, NetworkProfile, QueueOutcome};
 use crate::{
     api::registry, BlockEvent, BlockId, BlockPos, Intent, MobId, MobKind, MobView, PlayerId,
     TickEvent, UseEvent,
@@ -85,6 +86,31 @@ pub trait Gameplay: Sized + 'static {
         let _ = event;
     }
 
+    /// How a [`network::queue`](crate::network::queue) or a
+    /// [`network::to_lobby`](crate::network::to_lobby) of `player` went: `Starting` first while an
+    /// instance starts, then once more; with [`Registry::on_network`].
+    fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
+        let _ = (player, outcome);
+    }
+
+    /// The profile [`network::profile`](crate::network::profile) asked for `player`, or why
+    /// the hub gave none; with [`Registry::on_network`].
+    fn profile_result(&mut self, player: PlayerId, profile: Result<NetworkProfile, String>) {
+        let _ = (player, profile);
+    }
+
+    /// The catalogue [`network::games`](crate::network::games) asked for, or why the hub gave
+    /// none; with [`Registry::on_network`].
+    fn games_result(&mut self, games: Result<Vec<GameInfo>, String>) {
+        let _ = games;
+    }
+
+    /// The coins the hub credited for the results of [`network::report`](crate::network::report),
+    /// or why it did not take them; with [`Registry::on_network`].
+    fn report_result(&mut self, credited: Result<Vec<Credit>, String>) {
+        let _ = credited;
+    }
+
     /// The state handed to the next instance on a reload and kept with the world; see
     /// [`state::to_bytes`](crate::state::to_bytes).
     fn save(&self) -> Vec<u8> {
@@ -124,6 +150,13 @@ impl Registry {
     /// [`Gameplay::block_broken`] and [`Gameplay::block_placed`].
     pub fn on_blocks(&mut self) {
         registry::on_blocks();
+    }
+
+    /// Asks for the answers of the official network to be sent to [`Gameplay::queue_result`],
+    /// [`Gameplay::profile_result`], [`Gameplay::games_result`] and
+    /// [`Gameplay::report_result`].
+    pub fn on_network(&mut self) {
+        registry::on_network();
     }
 
     /// Asks for the right clicks on `block`, which must be `behaviour: Scripted`, to be sent
@@ -268,6 +301,30 @@ pub fn block_placed<M: Gameplay>(slot: &'static Slot<M>, event: BlockEvent) {
     with(slot, |value| value.block_placed(event));
 }
 
+/// The export `queue-result`.
+pub fn queue_result<M: Gameplay>(slot: &'static Slot<M>, player: PlayerId, outcome: QueueOutcome) {
+    with(slot, |value| value.queue_result(player, outcome));
+}
+
+/// The export `profile-result`.
+pub fn profile_result<M: Gameplay>(
+    slot: &'static Slot<M>,
+    player: PlayerId,
+    profile: Result<NetworkProfile, String>,
+) {
+    with(slot, |value| value.profile_result(player, profile));
+}
+
+/// The export `games-result`.
+pub fn games_result<M: Gameplay>(slot: &'static Slot<M>, games: Result<Vec<GameInfo>, String>) {
+    with(slot, |value| value.games_result(games));
+}
+
+/// The export `report-result`.
+pub fn report_result<M: Gameplay>(slot: &'static Slot<M>, credited: Result<Vec<Credit>, String>) {
+    with(slot, |value| value.report_result(credited));
+}
+
 /// Exports the [`Gameplay`] `$mod` as the pack's gameplay component.
 #[macro_export]
 #[rustfmt::skip] // rustfmt would move the `export` line out of its block.
@@ -353,6 +410,41 @@ macro_rules! gameplay {
 
                 fn block_placed(event: $crate::BlockEvent) {
                     $crate::__private::block_placed(&MOD, event);
+                }
+
+                fn queue_result(
+                    player: $crate::PlayerId,
+                    outcome: $crate::network::QueueOutcome,
+                ) {
+                    $crate::__private::queue_result(&MOD, player, outcome);
+                }
+
+                fn profile_result(
+                    player: $crate::PlayerId,
+                    profile: ::core::result::Result<
+                        $crate::network::NetworkProfile,
+                        ::std::string::String,
+                    >,
+                ) {
+                    $crate::__private::profile_result(&MOD, player, profile);
+                }
+
+                fn games_result(
+                    games: ::core::result::Result<
+                        ::std::vec::Vec<$crate::network::GameInfo>,
+                        ::std::string::String,
+                    >,
+                ) {
+                    $crate::__private::games_result(&MOD, games);
+                }
+
+                fn report_result(
+                    credited: ::core::result::Result<
+                        ::std::vec::Vec<$crate::network::Credit>,
+                        ::std::string::String,
+                    >,
+                ) {
+                    $crate::__private::report_result(&MOD, credited);
                 }
             }
 

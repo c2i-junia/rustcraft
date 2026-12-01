@@ -14,7 +14,9 @@ use bevy::math::{IVec3, Vec3};
 use bevy::transform::components::Transform;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::{reserved_of, testing, ModEvent, Mods};
+use server::hub::RealmLink;
+use server::mods::{reserved_of, testing, ModEvent, Mods, NetworkHandle, NetworkInstance};
+use server::PendingTransfers;
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
@@ -991,4 +993,257 @@ fn a_player_who_is_no_operator_runs_the_commands_for_all_only() {
     // a dedicated server does not stop when its last player leaves
     drop(client);
     drop(server);
+}
+
+/// The hub's answer to a request of the network for the probe's tests: the first place asked
+/// is starting (202), then given, with a connect token; the results credit 10 coins.
+fn network_hub() -> testing::FakeHub {
+    let queued = std::sync::atomic::AtomicU32::new(0);
+    testing::FakeHub::start(move |route| {
+        match route {
+        "POST /v1/network/queue" => {
+            if queued.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                (202, r#"{"state":"starting"}"#.into())
+            } else {
+                let token = rustcraft_protocol::netcode::encode_token(&[1, 2, 3]);
+                (
+                    200,
+                    format!(r#"{{"host":"203.0.113.5","port":25002,"connect_token":"{token}"}}"#),
+                )
+            }
+        }
+        "POST /v1/network/lobby" => (503, r#"{"error":"full","message":"Full."}"#.into()),
+        "PUT /v1/network/phase" => (204, String::new()),
+        "POST /v1/network/results" => (
+            200,
+            format!(r#"{{"credited":[{{"account":"{STEVE}","coins":10}}]}}"#),
+        ),
+        "GET /v1/network/games" => (
+            200,
+            r#"[{"id":"floor","name":"Breaking Ground","min_players":2,"max_players":12,"players":0,"instances":0}]"#.into(),
+        ),
+        route if route.starts_with("GET /v1/network/profiles/") => (
+            200,
+            r#"{"coins":42,"played":3,"wins":1,"games":[]}"#.into(),
+        ),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    }
+    })
+}
+
+/// `request` without its blanks, whatever the layout of its JSON.
+fn compact(request: &str) -> String {
+    request.split_whitespace().collect()
+}
+
+/// The account of the player of `probe_and_world`.
+const STEVE: uuid::Uuid = uuid::Uuid::from_u128(0x5735);
+
+/// `probe_and_world`, on a server of the official network, `instance`, whose hub is `url`; the
+/// player has its account.
+fn probe_on_network(
+    url: &str,
+    instance: NetworkInstance,
+) -> (tempfile::TempDir, Mods, ServerWorldMap) {
+    let (tmp, _, mut world_map) = probe_and_world();
+    let content = tmp.path().join("assets").join("content");
+    let link = RealmLink::new(url, uuid::Uuid::nil(), "s3cret".into());
+    let handle = NetworkHandle::new(link, instance, Duration::from_millis(20));
+    let mods = Mods::start_on_network(
+        Some(&content),
+        &[],
+        Some(handle),
+        Default::default(),
+        0,
+        &WorldGenSettings::default(),
+    )
+    .unwrap();
+    world_map.accounts.insert(1, STEVE);
+    (tmp, mods, world_map)
+}
+
+/// Hands the answers of the hub to the mods until what the probe heard holds `what`.
+fn wait_heard(
+    mods: &mut Mods,
+    world_map: &mut ServerWorldMap,
+    transfers: &mut PendingTransfers,
+    what: &str,
+) -> String {
+    let start = Instant::now();
+    loop {
+        mods.network_answers(world_map, transfers);
+        let heard = heard(mods, world_map);
+        if heard.contains(what) {
+            return heard;
+        }
+        assert!(
+            start.elapsed() < WAIT_TIMEOUT,
+            "never heard {what}: {heard}"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_mod_of_the_network_queues_a_player_who_is_sent_and_reports_once() {
+    let hub = network_hub();
+    let (_tmp, mut mods, mut world_map) =
+        probe_on_network(&hub.url, NetworkInstance::Game("floor".into()));
+    let mut transfers = PendingTransfers::with_tokens();
+    let mut probe = |line: &str, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(probe("net", &mut world_map), "game floor");
+
+    // The instance starts: the host asks again by itself, then sends the player
+    assert_eq!(probe("queue floor", &mut world_map), "ok");
+    assert_eq!(
+        probe("queue floor", &mut world_map),
+        "a place was already asked for this player"
+    );
+    let heard = wait_heard(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "queue-result 1 sent",
+    );
+    assert!(
+        heard.contains("queue-result 1 starting, queue-result 1 sent"),
+        "{heard}"
+    );
+    let [transfer] = transfers.pending() else {
+        panic!("one transfer: {:?}", transfers.pending());
+    };
+    assert_eq!(
+        (transfer.client, transfer.address.as_str()),
+        (1, "203.0.113.5:25002")
+    );
+    assert_eq!(transfer.connect_token.as_deref(), Some(&[1u8, 2, 3][..]));
+    let queued: Vec<String> = hub
+        .requests("POST /v1/network/queue")
+        .iter()
+        .map(|r| compact(r))
+        .collect();
+    assert_eq!(queued.len(), 2, "{queued:?}");
+    assert!(queued[0]
+        .to_lowercase()
+        .contains("authorization:realms3cret"));
+    assert!(
+        queued[0].contains(&format!(r#""account":"{STEVE}""#)),
+        "{}",
+        queued[0]
+    );
+    assert!(queued[0].contains(r#""game":"floor""#), "{}", queued[0]);
+
+    // A full network is told as such, and the player may be queued again
+    let mut probe = |line: &str, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(probe("lobby", &mut world_map), "ok");
+    wait_heard(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "queue-result 1 full",
+    );
+
+    // The phase, the results once, the profile and the catalogue
+    let mut probe = |line: &str, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(probe("phase playing", &mut world_map), "ok");
+    assert_eq!(probe("report", &mut world_map), "ok");
+    assert_eq!(
+        probe("report", &mut world_map),
+        "the results of this round were already reported"
+    );
+    assert_eq!(probe("profile", &mut world_map), "ok");
+    assert_eq!(probe("games", &mut world_map), "ok");
+    wait_heard(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        &format!("report-result {STEVE}:10"),
+    );
+    wait_heard(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "profile-result 1 42 coins 1 wins",
+    );
+    wait_heard(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "games-result floor",
+    );
+    let results: Vec<String> = hub
+        .requests("POST /v1/network/results")
+        .iter()
+        .map(|r| compact(r))
+        .collect();
+    assert_eq!(results.len(), 1, "sent once: {results:?}");
+    assert!(results[0].contains(r#""placement":1"#), "{}", results[0]);
+    assert!(results[0].contains(r#""time_ms":1234"#), "{}", results[0]);
+    let phases: Vec<String> = hub
+        .requests("PUT /v1/network/phase")
+        .iter()
+        .map(|r| compact(r))
+        .collect();
+    assert_eq!(phases.len(), 1, "{phases:?}");
+    assert!(
+        phases[0].contains(r#"{"phase":"playing","players":1}"#),
+        "{}",
+        phases[0]
+    );
+}
+
+#[test]
+fn the_network_is_unavailable_off_it_and_a_lobby_has_no_phase() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    for (line, answer) in [
+        ("net", "none"),
+        ("queue floor", "unavailable"),
+        ("lobby", "unavailable"),
+        ("phase waiting", "unavailable"),
+        ("report", "no account"),
+        ("profile", "unavailable"),
+        ("games", "unavailable"),
+    ] {
+        assert_eq!(
+            mods.run_command(&format!("probe {line}"), 1, &mut world_map)
+                .as_deref(),
+            Some(answer),
+            "/probe {line}"
+        );
+    }
+
+    // nothing answers there: the requests are refused before they are sent
+    let (_tmp, mut mods, mut world_map) =
+        probe_on_network("http://127.0.0.1:1", NetworkInstance::Lobby);
+    let mut probe = |line: &str, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(probe("net", &mut world_map), "lobby");
+    assert_eq!(
+        probe("phase playing", &mut world_map),
+        "only a game instance has a phase"
+    );
+    assert_eq!(
+        probe("report", &mut world_map),
+        "only a game instance has results"
+    );
+    assert_eq!(
+        probe("queue Not-A-Game", &mut world_map),
+        "Not-A-Game is not the id of a game"
+    );
+    world_map.accounts.clear();
+    assert_eq!(
+        probe("queue floor", &mut world_map),
+        "the player 1 has no account of the hub"
+    );
 }

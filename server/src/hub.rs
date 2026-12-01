@@ -11,7 +11,11 @@ use std::time::Duration;
 
 use bevy::log::{info, warn};
 use ed25519_dalek::VerifyingKey;
-use rustcraft_protocol::api::{HubKey, Profile, RealmConfig, ReportRequest, Revoked, WellKnown};
+use rustcraft_protocol::api::{
+    Credit, ErrorBody, ErrorCode, HubKey, LobbyRequest, NetworkGameInfo, NetworkPhase,
+    NetworkPlace, NetworkProfile, PhaseRequest, Profile, QueueRequest, RealmAddress, RealmConfig,
+    ReportRequest, ResultsRequest, ResultsResponse, Revoked, WellKnown,
+};
 use rustcraft_protocol::identity::key_from_hex;
 use rustcraft_protocol::{hub_base, REALM_AUTH_SCHEME};
 use serde::{Deserialize, Serialize};
@@ -341,6 +345,162 @@ pub fn send_report(link: &RealmLink, report: &ReportRequest) -> ReportOutcome {
         Ok(_) => ReportOutcome::Sent,
         Err(ureq::Error::StatusCode(429)) => ReportOutcome::TooMany,
         Err(err) => ReportOutcome::Failed(err.to_string()),
+    }
+}
+
+/// How the hub answered a request for a place (`POST /v1/network/queue`, `/lobby`).
+#[derive(Debug, PartialEq)]
+pub enum PlaceAnswer {
+    /// Where the player goes, with its connect token.
+    Address(RealmAddress),
+    /// An instance starts: ask again in a few seconds.
+    Starting,
+    /// Every instance is playing or full, and no other can start.
+    Full,
+    Failed(String),
+}
+
+/// How the hub answered the results of a round (`POST /v1/network/results`).
+#[derive(Debug, PartialEq)]
+pub enum ResultsAnswer {
+    /// Taken: the coins credited. Results the hub already had (409 `already_reported`) are taken
+    /// too, with nothing credited this time.
+    Credited(Vec<Credit>),
+    /// The hub could not be reached, or failed: worth sending again.
+    Retry(String),
+    /// The hub refused them.
+    Refused(String),
+}
+
+/// An agent that hands over the answers of every status, for the calls of the network, whose
+/// errors have a body that tells them apart (`full` from `updating`).
+fn network_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+/// The status of a network call that went through, and its body; why not.
+fn network_call(
+    request: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<(u16, String), String> {
+    let mut response = request.map_err(|err| err.to_string())?;
+    let status = response.status().as_u16();
+    let body = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|err| err.to_string())?;
+    Ok((status, body))
+}
+
+/// The reason of an error of the hub: its message, or the status.
+fn error_text(status: u16, body: &str) -> (Option<ErrorCode>, String) {
+    match serde_json::from_str::<ErrorBody>(body) {
+        Ok(error) => (Some(error.error), error.message),
+        Err(_) => (None, format!("the hub answered {status}")),
+    }
+}
+
+fn realm_auth(link: &RealmLink) -> String {
+    format!("{REALM_AUTH_SCHEME} {}", link.token)
+}
+
+/// Asks the hub of the realm `link` for a place for an account: in an instance of `game`
+/// (`POST /v1/network/queue`), or in a lobby when `game` is none (`/lobby`). It blocks for as
+/// long as the call: never from a tick.
+pub fn request_place(link: &RealmLink, account: Uuid, game: Option<&str>) -> PlaceAnswer {
+    let agent = network_agent();
+    let request = match game {
+        Some(game) => agent
+            .post(format!("{}/v1/network/queue", link.url))
+            .header("Authorization", realm_auth(link))
+            .send_json(QueueRequest {
+                account,
+                game: game.to_string(),
+            }),
+        None => agent
+            .post(format!("{}/v1/network/lobby", link.url))
+            .header("Authorization", realm_auth(link))
+            .send_json(LobbyRequest { account }),
+    };
+    let (status, body) = match network_call(request) {
+        Ok(answer) => answer,
+        Err(err) => return PlaceAnswer::Failed(err),
+    };
+    match status {
+        200..=299 => match serde_json::from_str::<NetworkPlace>(&body) {
+            Ok(NetworkPlace::Address(address)) => PlaceAnswer::Address(address),
+            Ok(NetworkPlace::Pending { .. }) => PlaceAnswer::Starting,
+            Err(err) => PlaceAnswer::Failed(format!("the hub's answer is not a place: {err}")),
+        },
+        _ => match error_text(status, &body) {
+            (Some(ErrorCode::Full), _) => PlaceAnswer::Full,
+            (_, message) => PlaceAnswer::Failed(message),
+        },
+    }
+}
+
+/// Tells the hub the phase of the game instance `link` and its players (`PUT
+/// /v1/network/phase`). It blocks for as long as the call.
+pub fn send_phase(link: &RealmLink, phase: NetworkPhase, players: u32) -> Result<(), String> {
+    let request = network_agent()
+        .put(format!("{}/v1/network/phase", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(PhaseRequest { phase, players });
+    match network_call(request)? {
+        (200..=299, _) => Ok(()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// Sends the results of the round of the game instance `link` (`POST /v1/network/results`). It
+/// blocks for as long as the call.
+pub fn send_results(link: &RealmLink, results: &ResultsRequest) -> ResultsAnswer {
+    let request = network_agent()
+        .post(format!("{}/v1/network/results", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(results);
+    let (status, body) = match network_call(request) {
+        Ok(answer) => answer,
+        Err(err) => return ResultsAnswer::Retry(err),
+    };
+    match status {
+        200..=299 => match serde_json::from_str::<ResultsResponse>(&body) {
+            Ok(answer) => ResultsAnswer::Credited(answer.credited),
+            // taken all the same
+            Err(_) => ResultsAnswer::Credited(Vec::new()),
+        },
+        409 => ResultsAnswer::Credited(Vec::new()),
+        500..=599 => ResultsAnswer::Retry(error_text(status, &body).1),
+        _ => ResultsAnswer::Refused(error_text(status, &body).1),
+    }
+}
+
+/// The network profile of `account` (`GET /v1/network/profiles/{account}`). It blocks for as long
+/// as the call.
+pub fn network_profile(link: &RealmLink, account: Uuid) -> Result<NetworkProfile, String> {
+    let request = network_agent()
+        .get(format!("{}/v1/network/profiles/{account}", link.url))
+        .header("Authorization", realm_auth(link))
+        .call();
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// The games of the network's catalogue (`GET /v1/network/games`). It blocks for as long as the
+/// call.
+pub fn network_games(link: &RealmLink) -> Result<Vec<NetworkGameInfo>, String> {
+    let request = network_agent()
+        .get(format!("{}/v1/network/games", link.url))
+        .header("Authorization", realm_auth(link))
+        .call();
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
     }
 }
 

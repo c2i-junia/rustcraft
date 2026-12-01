@@ -173,7 +173,11 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   `handle_player_inputs_system` (the clicks on `Scripted` blocks that `use_block` queued in
   `ServerWorldMap::mod_uses`) and `mods::tick_system` right after `block_ticks_system` (the
   random ticks of the registered blocks, `ServerWorldMap::mod_ticks`, in one call, and the
-  timers); `mods::flush_system` first of Broadcast (the outbox, the commands, the notices, the
+  timers), and last `mods::events_system` then `mods::network_system` (the answers of the hub to
+  the requests of `network`, `network.rs`: a lobby's or a game's `Mods` hold a `NetworkHandle`
+  over the realm's link, whose threads call the hub and send the answers back through a
+  channel; a place found is pushed to `PendingTransfers` with its connect token, then the pack
+  that registered `on-network` is told); `mods::flush_system` first of Broadcast (the outbox, the commands, the notices, the
   budget of the tick); `save-state` in `save_world_system`. A block a mod changes is logged as
   any other, so the broadcast and the save of the tick carry it.
 - **Worldgen** (`worldgen.rs`): `WorldgenMods`, held by the `WorldGenerator`, keeps per pack an

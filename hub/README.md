@@ -187,6 +187,11 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
 - `GET /v1/network/games`: the catalogue, `[{"id", "name", "min_players", "max_players",
   "players", "instances"}]`; `GET /v1/network/profiles/{account}`: a player's profile.
 
+On the game's side these calls are made by the mods of the network's packs, through the
+interface `network` of the mod API (`docs/MODS.md`, "The official network"): the server calls
+the hub from threads, never from its tick, asks again by itself while an instance starts (every
+2 s, 30 times at most), and sends the player placed with its connect token.
+
 `GET /v1/network/profile`, on a session, answers the account's profile: `{"coins", "played",
 "wins", "games": [{"game", "played", "wins", "best_score", "best_time_ms"}]}`, all zero before
 the first round.

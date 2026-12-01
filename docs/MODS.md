@@ -219,6 +219,7 @@ hook but `init` runs.
 | `player_joined(player)`, `player_left(player)` | `reg.on_players()` | once the player is in the world; once it has left, no longer connected |
 | `player_died(player, killer)`, `player_respawned(player)` | `reg.on_players()` | once per death, `killer` the player who killed it (an arrow's shooter; `None` for the rest); once it is back to life, where it respawned |
 | `block_broken(event)`, `block_placed(event)` | `reg.on_blocks()` | once a player broke a block, or placed one |
+| `queue_result(player, outcome)`, `profile_result(player, profile)`, `games_result(games)`, `report_result(credited)` | `reg.on_network()` | on a later tick than the call of `network` they answer (below) |
 | `save() -> Vec<u8>`, `load(bytes)` | | on a reload, at each save of the world and when the server starts (below) |
 
 A use event holds the cell, its block, the player and the item held (`held`, `None` for an
@@ -270,6 +271,7 @@ process; positions are in blocks.
 | `client` | `play_sound(name, at, volume)`, `show_title(player, title, subtitle)`, `set_sidebar(player, title, lines)`, `action_bar(player, text)` | A sound is a file of the assets (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`), heard by the players within 48 blocks; a name is `[a-z0-9_/]`, and a client logs an unknown one once. A title shows a few seconds in the upper part of the screen; a text that is a key of the language files is translated, any other shown as it is. `set_sidebar` shows a panel on the right of the screen, halfway down: the title over the lines, at most 15 lines of at most 40 characters (the title too), cut past them, shown as they are; it stays until it is set again, and no lines take it away. The server sends a panel only when it differs from the one the player was last sent, so a mod may set it at every tick; it forgets it when the player leaves. `action_bar` shows a line of at most 80 characters over the hotbar for 3 seconds, translated as a title; an empty text takes it away, and a timer sends it again at least every 3 seconds. Each call is a message of the quota |
 | `terrain` | `seed()`, `surface_height(x, z)`, `sea_level()`, `bottom()`, `reserved()` | Pure functions of the seed and the settings of the world, the same in a gameplay mod, from its `init` on, as in its worldgen. `reserved()` is the boxes of what the engine builds once in the world (the lair of the Ember Mother, in a world with dungeons: 36 blocks across its centre, from 36 under its ground to 18 over it), both corners included; a worldgen keeps away from them |
 | `rules` | `get(name)`, `set(name, value)` | The rules of the world, `/gamerule`'s: `pvp`, `hunger`, `mob_spawning`, `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, all on when the server starts, never saved. `set` returns false for a name of no rule. The mod reads its change at once; the server takes it at the end of the tick, in the order of the packs, and the world follows it from the next. A change of an operator reaches the mods at the end of its tick. `init` may set them |
+| `network` | `instance()`, `queue(p, game)`, `to_lobby(p)`, `set_phase(phase)`, `report(results)`, `profile(p)`, `games()` | The official network, on a server the hub runs as its lobby or a game instance; below |
 | `log` | `info`, `warn`, `error` | Lines of the server's log, as `Mod <pack>: <message>`. A panic goes there too, with its place, before the call traps |
 | `state` | `to_bytes(value)`, `from_bytes(bytes)` | `postcard` over `serde`; see State |
 
@@ -286,10 +288,58 @@ world is "No <place> was found". The contract
 itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.3.0`; a mod built for
 another version fails to load (`built for another version of the mod API: rebuild it`).
 
+**The official network.** The interface `network` is bound on every server, and works on a
+server of the official network only: one the hub runs with `--realm` as its lobby or as an
+instance of a game (`RealmConfig::kind`). Elsewhere `instance()` is `None` and every other call
+returns `Err("unavailable")`. Nothing waits for the hub in a tick: a call checks what it can at
+once and returns `Err(why)` (the player is not connected or has no account, a place was already
+asked for it, the results were reported already, the phase or the results of a lobby, 64 requests
+already waiting), or `Ok(())` once the request left for a thread. Its answer comes on a later
+tick, at the end of the simulation (`mods::network_system`), to the export that registered
+`on_network` (without it, the answer is dropped, and a placed player is still sent):
+
+| Call | What it does | Answer |
+|---|---|---|
+| `instance()` | `Some(InstanceKind::Lobby)` or `Some(InstanceKind::Game(id))`; `None` off the network | at once |
+| `queue(p, game)` | asks the hub a place for `p` in an instance of `game` (`POST /v1/network/queue`) | `queue_result(p, outcome)` |
+| `to_lobby(p)` | asks a lobby for `p` (`POST /v1/network/lobby`), from a game or the lobby | `queue_result(p, outcome)` |
+| `set_phase(phase)` | tells the hub the phase of this game instance, `Waiting`, `Playing` or `Ending`, with the players connected at the call (`PUT /v1/network/phase`): the hub sends players only to an instance waiting and not full | none; a failure is logged |
+| `report(results)` | the results of the round (`GameResult { account, placement, won, score, time_ms }`, `account` as `players::account` writes it, which the mod keeps since a player may have left), once per start of the server (`POST /v1/network/results`) | `report_result(Ok(credits))`, the coins of each account (empty when the hub had them already), or `Err(why)` |
+| `profile(p)` | the coins, rounds and wins of `p` (`GET /v1/network/profiles/{account}`) | `profile_result(p, Ok(NetworkProfile))` or `Err(why)` |
+| `games()` | the network's catalogue, with the players and instances of each game (`GET /v1/network/games`) | `games_result(Ok(Vec<GameInfo>))` or `Err(why)` |
+
+`QueueOutcome` is `Sent`, `Starting`, `Full` or `Failed(why)`. When the hub gives a place, the
+host sends the player there itself (`PendingTransfers`, with the hub's connect token): the mod
+sees neither an address nor a token, and is told `Sent`. When the instance still starts (202),
+the host is told `Starting` once, and asks again by itself every 2 seconds, 30 times at most
+(`PLACE_TRIES`), while the player is connected; then `queue_result` comes once more, with how it
+ended (`Failed("no instance was ready in time")` past the tries). A place is asked once at a time
+per player: another `queue` waits for the last `queue_result`. A player who leaves is forgotten:
+its request stops, and nothing is told. The phases and the results go in order through one
+worker, sent again while the hub cannot be reached (3 and 5 times); a 409 `already_reported` is
+taken as sent. The calls carry the realm's token (`Authorization: Realm`), never shown to the
+mod. A reload keeps the requests running and the results sent.
+
+```rust
+fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+    network::queue(player, &args[0])?;
+    Ok("Looking for a game...".into())
+}
+
+fn queue_result(&mut self, player: PlayerId, outcome: network::QueueOutcome) {
+    match outcome {
+        network::QueueOutcome::Sent => {}
+        network::QueueOutcome::Starting => players::tell(player, "A game is starting..."),
+        network::QueueOutcome::Full => players::tell(player, "Every game is full"),
+        network::QueueOutcome::Failed(why) => players::tell(player, &why),
+    }
+}
+```
+
 **Adding to the contract.** 0.3.0 (the events of the players and of the blocks, the new
 functions of `players`, `rules`, `command-for-all`, then `client.set-sidebar` and
-`client.action-bar`, and the worldgen's `veil`) is the version of the official network's
-lots: those that follow it (the side panel and the action bar, the interface `network`, the
+`client.action-bar`, the worldgen's `veil`, then the interface `network` and `on-network`) is
+the version of the official network's lots: those that follow it (the side panel and the action bar, the interface `network`, the
 teams of the combat between players) add to it without changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
 world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` and re-exported by a
@@ -686,7 +736,8 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
 The server's tests that load mods need them built: run `just build-mods` first (`just test` and
 `just check` do). A test whose `.wasm` is missing fails with `run just build-mods`. The probe
 pack, `server/tests/fixtures/packs/probe/`, is the host's test mod: its `/probe` commands loop,
-panic, allocate and count, call each import of `players` and `rules`, and list the events it
+panic, allocate and count, call each import of `players`, `rules` and `network` (`net`, `queue`, `lobby`, `phase`,
+`report`, `profile`, `games`), and list the events and the answers of the network it
 heard (`/probe events`), and `/probe-open` is its command for all, and its other builds (`gameplay_v2.wasm`, `gameplay_v3.wasm`,
 `gameplay_old_api.wasm`...) are the files a test puts in place of `gameplay.wasm`
 (`server/tests/mods_*.rs`). The Abyss is tested in `server/tests/abyss_pack.rs`, and its `common`

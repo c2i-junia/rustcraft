@@ -18,6 +18,7 @@
 //! (`Mods::sync_rules`, in `flush_system`).
 
 mod host;
+mod network;
 mod reload;
 mod runtime;
 #[doc(hidden)]
@@ -39,10 +40,12 @@ use shared::world::{BlockId, MobIntent, MobKind};
 use shared::GameServerConfig;
 
 use crate::content::{operators, server_chat};
+use crate::hub::PlaceAnswer;
 use crate::init::ServerLobby;
 use crate::init::ServerTime;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::permissions::Permissions;
+use crate::network::transfer::{PendingTransfers, TransferRefused};
 use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGenerator;
 use crate::world::simulation::LoadedGenerator;
@@ -52,12 +55,22 @@ pub use host::{
     FLOOD_REMOVE_CELLS, LOG_LINES_PER_TICK, LOG_LINE_BYTES, MESSAGES_PER_TICK, SOUND_NAME_BYTES,
     SOUND_RADIUS, SPAWNS_PER_TICK, TEXT_BYTES, TITLE_BYTES, WORLD_EXTENT,
 };
+use network::AnswerKind;
+pub use network::{
+    NetworkHandle, NetworkInstance, PLACE_RETRY_EVERY, PLACE_TRIES, REQUESTS_IN_FLIGHT,
+};
 pub use reload::{check, reload_mods_system, STATES_DIR};
 pub use runtime::reserved_of;
+use runtime::rustcraft::modapi::network::{
+    Credit as WitCredit, GameInfo as WitGameInfo, GameStats as WitGameStats,
+    NetworkProfile as WitProfile, QueueOutcome,
+};
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
 use runtime::{BlockEvent, Intent, MobView, TickEvent, UseEvent};
 pub use runtime::{ModLimits, Runtime};
 use runtime::{Outgoing, Pack, Terrain};
+use rustcraft_protocol::api::{NetworkGameInfo, NetworkProfile, RealmAddress};
+use rustcraft_protocol::netcode::decode_token;
 use shared::players::game_mode::DeathCause;
 use shared::players::Player;
 use shared::world::{SkyWell, TerrainNoises, WorldGenSettings, WorldRules};
@@ -174,6 +187,9 @@ pub struct Mods {
     /// The side panel each player was last sent (`set-sidebar`), its title and lines: one the
     /// same is not sent again. Forgotten when the player leaves.
     sidebars: HashMap<PlayerId, (String, Vec<String>)>,
+    /// The link to the hub of a server of the official network, which the imports `network`
+    /// reach; none elsewhere, where they answer `unavailable`.
+    hub: Option<NetworkHandle>,
 }
 
 impl Mods {
@@ -209,6 +225,19 @@ impl Mods {
         seed: u32,
         settings: &WorldGenSettings,
     ) -> Result<Self, String> {
+        Self::start_on_network(packs_dir, network, None, limits, seed, settings)
+    }
+
+    /// `start_with_network`, on a server of the official network whose link to its hub is
+    /// `hub`: the mods reach it through `network`, from their `init` on.
+    pub fn start_on_network(
+        packs_dir: Option<&Path>,
+        network: &[(String, PathBuf)],
+        hub: Option<NetworkHandle>,
+        limits: ModLimits,
+        seed: u32,
+        settings: &WorldGenSettings,
+    ) -> Result<Self, String> {
         let content_packs = packs_dir.map(pack_folders).unwrap_or_default();
         if let Some((name, _)) = network
             .iter()
@@ -236,6 +265,7 @@ impl Mods {
             rules: WorldRules::default(),
             dead: Default::default(),
             sidebars: HashMap::new(),
+            hub,
         };
         for (name, dir) in mods.folders() {
             if dir.join("gameplay.wasm").is_file() {
@@ -291,7 +321,8 @@ impl Mods {
             .collect();
         let terrain = self.terrain();
         let runtime = self.runtime.as_ref().expect("made above");
-        let mut pack = Pack::load(runtime, name, dir, &self.limits, &taken, terrain)?;
+        let hub = self.hub.clone();
+        let mut pack = Pack::load(runtime, name, dir, &self.limits, &taken, terrain, hub)?;
         pack.set_now(self.now);
         pack.set_rules(self.rules);
         Ok(pack)
@@ -802,6 +833,85 @@ impl Mods {
         }
     }
 
+    /// Hands the answers of the hub come since the last call to the packs that asked: a place
+    /// found sends its player there (`transfers`), then the pack is told, if it registered
+    /// `on-network`. The places asked for the players gone are forgotten first.
+    pub fn network_answers(
+        &mut self,
+        world_map: &mut ServerWorldMap,
+        transfers: &mut PendingTransfers,
+    ) {
+        let Some(handle) = self.hub.clone() else {
+            return;
+        };
+        handle.forget_gone(|player| world_map.players.contains_key(&player));
+        for answer in handle.take_answers() {
+            let call = match answer.kind {
+                AnswerKind::Place {
+                    player,
+                    ticket,
+                    answer,
+                } => {
+                    let last = answer != PlaceAnswer::Starting;
+                    if !handle.awaited(player, ticket, last) {
+                        continue;
+                    }
+                    let outcome = match answer {
+                        PlaceAnswer::Address(address) => send_to(player, &address, transfers),
+                        PlaceAnswer::Starting => QueueOutcome::Starting,
+                        PlaceAnswer::Full => QueueOutcome::Full,
+                        PlaceAnswer::Failed(err) => {
+                            warn!("The hub gave no place to the player {player}: {err}");
+                            QueueOutcome::Failed(err)
+                        }
+                    };
+                    NetworkCall::Queue(player, outcome)
+                }
+                AnswerKind::Profile { player, profile } => {
+                    if !world_map.players.contains_key(&player) {
+                        continue;
+                    }
+                    NetworkCall::Profile(player, profile.map(wit_profile))
+                }
+                AnswerKind::Games(games) => {
+                    NetworkCall::Games(games.map(|games| games.into_iter().map(wit_game).collect()))
+                }
+                AnswerKind::Report(credited) => NetworkCall::Report(credited.map(|credited| {
+                    credited
+                        .into_iter()
+                        .map(|credit| WitCredit {
+                            account: credit.account.hyphenated().to_string(),
+                            coins: credit.coins,
+                        })
+                        .collect()
+                })),
+            };
+            let Some(pack) = self
+                .packs
+                .iter_mut()
+                .find(|pack| pack.name == answer.pack && pack.network && !pack.disabled)
+            else {
+                continue;
+            };
+            pack.call(world_map, |gameplay, store| match &call {
+                NetworkCall::Queue(player, outcome) => {
+                    gameplay.call_queue_result(store, *player, outcome)
+                }
+                NetworkCall::Profile(player, profile) => gameplay.call_profile_result(
+                    store,
+                    *player,
+                    profile.as_ref().map_err(String::as_str),
+                ),
+                NetworkCall::Games(games) => {
+                    gameplay.call_games_result(store, games.as_deref().map_err(String::as_str))
+                }
+                NetworkCall::Report(credited) => {
+                    gameplay.call_report_result(store, credited.as_deref().map_err(String::as_str))
+                }
+            });
+        }
+    }
+
     /// Closes the budget of the tick of every pack.
     fn end_tick(&mut self) {
         let now = Instant::now();
@@ -852,6 +962,83 @@ fn block_pos(pos: IVec3) -> BlockPos {
         x: pos.x,
         y: pos.y,
         z: pos.z,
+    }
+}
+
+/// A call of an export of `network`, made of an answer of the hub.
+enum NetworkCall {
+    Queue(PlayerId, QueueOutcome),
+    Profile(PlayerId, Result<WitProfile, String>),
+    Games(Result<Vec<WitGameInfo>, String>),
+    Report(Result<Vec<WitCredit>, String>),
+}
+
+/// Sends `player` to the place `address` the hub gave it, with its connect token: how it went.
+fn send_to(
+    player: PlayerId,
+    address: &RealmAddress,
+    transfers: &mut PendingTransfers,
+) -> QueueOutcome {
+    let token = match address.connect_token.as_deref().map(decode_token) {
+        None => None,
+        Some(Some(token)) => Some(token),
+        Some(None) => {
+            return QueueOutcome::Failed("the hub's connect token is not readable".to_string())
+        }
+    };
+    let host = if address.host.contains(':') && !address.host.starts_with('[') {
+        format!("[{}]", address.host)
+    } else {
+        address.host.clone()
+    };
+    match transfers.push(player, format!("{host}:{}", address.port), token) {
+        Ok(()) => QueueOutcome::Sent,
+        Err(TransferRefused::NoToken) => {
+            QueueOutcome::Failed("the hub gave no connect token".to_string())
+        }
+    }
+}
+
+fn wit_profile(profile: NetworkProfile) -> WitProfile {
+    WitProfile {
+        coins: profile.coins,
+        played: profile.played,
+        wins: profile.wins,
+        games: profile
+            .games
+            .into_iter()
+            .map(|stats| WitGameStats {
+                game: stats.game,
+                played: stats.played,
+                wins: stats.wins,
+                best_score: stats.best_score,
+                best_time_ms: stats.best_time_ms,
+            })
+            .collect(),
+    }
+}
+
+fn wit_game(game: NetworkGameInfo) -> WitGameInfo {
+    WitGameInfo {
+        id: game.id,
+        name: game.name,
+        min_players: game.min_players,
+        max_players: game.max_players,
+        players: game.players,
+        instances: game.instances,
+    }
+}
+
+/// Hands the answers of the hub to the mods of a server of the official network
+/// (`Mods::network_answers`), and sends the players placed. Runs at the end of
+/// `ServerSet::Simulate`, before the transfers are sent.
+pub fn network_system(
+    mut mods: ResMut<Mods>,
+    mut world_map: ResMut<ServerWorldMap>,
+    mut transfers: ResMut<PendingTransfers>,
+) {
+    if mods.hub.is_some() {
+        mods.network_answers(&mut world_map, &mut transfers);
     }
 }
 

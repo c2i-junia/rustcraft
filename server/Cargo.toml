@@ -26,6 +26,8 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 uuid = { version = "1", default-features = false, features = ["serde"] }
 # The Docker image has no CA bundle: the roots of webpki come with rustls
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+# The answers of the official network's calls, read whatever their status (`hub.rs`)
+serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }

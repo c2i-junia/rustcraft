@@ -21,6 +21,7 @@ use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::host::Spent;
+use super::network::NetworkHandle;
 use super::Notice;
 use crate::network::commands::{parse_command, OPEN_COMMANDS};
 use crate::world::data::ServerWorldMap;
@@ -115,6 +116,8 @@ pub(super) struct Registrations {
     /// (`on-blocks`).
     pub(super) players: bool,
     pub(super) blocks: bool,
+    /// Whether it asked for the answers of the official network (`on-network`).
+    pub(super) network: bool,
     /// The blocks of `on-use`, and of `on-random-tick`.
     pub(super) uses: Vec<u16>,
     pub(super) random_ticks: Vec<u16>,
@@ -260,6 +263,8 @@ pub(crate) struct HostState {
     /// The changes of the rules the mod asked for since the end of the last tick, in order
     /// (`Mods::sync_rules`).
     pub(super) rule_sets: Vec<(&'static str, bool)>,
+    /// The link to the hub of a server of the official network (`network`); none elsewhere.
+    pub(super) network: Option<NetworkHandle>,
     limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -282,6 +287,7 @@ impl HostState {
             last_warning: None,
             rules: WorldRules::default(),
             rule_sets: Vec::new(),
+            network: None,
             limits: StoreLimitsBuilder::new()
                 .memory_size(limits.gameplay_bytes)
                 .trap_on_grow_failure(true)
@@ -403,6 +409,8 @@ pub(crate) struct Pack {
     /// (`on-blocks`).
     pub(super) players: bool,
     pub(super) blocks: bool,
+    /// Whether it gets the answers of the official network (`on-network`).
+    pub(super) network: bool,
     /// The `Scripted` blocks whose uses it gets, and the blocks whose random ticks it gets.
     pub(super) uses: HashSet<Block>,
     pub(super) random_ticks: HashSet<Block>,
@@ -436,7 +444,8 @@ pub(crate) struct Pack {
 impl Pack {
     /// Loads the `gameplay.wasm` of the pack `name` in `dir` and runs its `init`, whose commands
     /// must be neither the game's nor one of `taken`, those of the other packs. Its imports read
-    /// the ground of `terrain`, `init` included.
+    /// the ground of `terrain`, `init` included, and reach the hub through `network` on a server
+    /// of the official network.
     pub(super) fn load(
         runtime: &Runtime,
         name: &str,
@@ -444,6 +453,7 @@ impl Pack {
         limits: &ModLimits,
         taken: &[String],
         terrain: Terrain,
+        network: Option<NetworkHandle>,
     ) -> Result<Self, String> {
         let file = dir.join("gameplay.wasm");
         let bytes =
@@ -451,7 +461,8 @@ impl Pack {
         let source = source_hash(&bytes);
         let component = Component::from_binary(&runtime.engine, &bytes)
             .map_err(|err| format!("{} is not a component: {err}", file.display()))?;
-        let state = HostState::new(name, limits, terrain);
+        let mut state = HostState::new(name, limits, terrain);
+        state.network = network;
         let mut store = Store::new(&runtime.engine, state);
         store.limiter(|state| &mut state.limits);
         store.set_epoch_deadline(limits.load_ms);
@@ -540,6 +551,7 @@ impl Pack {
             open_commands,
             players: registered.players,
             blocks: registered.blocks,
+            network: registered.network,
             uses,
             random_ticks,
             places,
@@ -803,6 +815,7 @@ mod tests {
             &ModLimits::default(),
             &[],
             Terrain::of_seed(0, &WorldGenSettings::default()),
+            None,
         )
     }
 
@@ -838,6 +851,7 @@ mod tests {
             &ModLimits::default(),
             &taken,
             Terrain::of_seed(0, &WorldGenSettings::default()),
+            None,
         )
         .err()
         .expect("the load fails");

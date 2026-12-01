@@ -156,12 +156,28 @@ impl TestServer {
         trust: HubTrust,
         initial: RealmConfig,
     ) -> (Self, std::sync::mpsc::Sender<RealmEvent>) {
+        // a hub that refuses every call: the reports are not sent
+        Self::start_hosted_in(
+            tempfile::tempdir().unwrap(),
+            trust,
+            initial,
+            "http://127.0.0.1:9",
+        )
+    }
+
+    /// `start_hosted`, in the game folder `tmp`, whose realm calls the hub at `url`.
+    fn start_hosted_in(
+        tmp: tempfile::TempDir,
+        trust: HubTrust,
+        initial: RealmConfig,
+        url: &str,
+    ) -> (Self, std::sync::mpsc::Sender<RealmEvent>) {
         server::set_profile_lookup(hub_profile);
         let socket =
             server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
         let (sender, events) = std::sync::mpsc::channel();
         let server = Self::start_on(
-            tempfile::tempdir().unwrap(),
+            tmp,
             WORLD_NAME,
             false,
             socket,
@@ -171,8 +187,7 @@ impl TestServer {
             Some(RealmWatch {
                 initial,
                 events,
-                // a hub that refuses every call: the reports are not sent
-                link: RealmLink::new("http://127.0.0.1:9", Uuid::nil(), "token".into()),
+                link: RealmLink::new(url, Uuid::nil(), "token".into()),
             }),
         );
         (server, sender)
@@ -4320,6 +4335,62 @@ fn a_server_of_the_network_lets_in_only_a_client_with_a_token_of_its_own_account
         .inbox
         .iter()
         .any(|m| matches!(m, ServerToClientMessage::Transfer { .. })));
+}
+
+#[test]
+fn a_mod_of_the_lobby_queues_a_player_whom_the_hub_places_and_the_server_sends() {
+    let token = rustcraft_protocol::netcode::encode_token(&[7, 8, 9]);
+    let hub_api = server::mods::testing::FakeHub::start(move |route| match route {
+        "POST /v1/network/queue" => (
+            200,
+            format!(r#"{{"host":"203.0.113.5","port":25002,"connect_token":"{token}"}}"#),
+        ),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    with_probe(&tmp);
+    let hub = TestHub::new();
+    // Alex runs the lobby, and so the probe's commands
+    let lobby = RealmConfig {
+        members: vec![RealmMember {
+            id: ALEX,
+            username: "Alex".into(),
+            role: MemberRole::Operator,
+        }],
+        ..lobby_config(false)
+    };
+    let (server, _hub_events) =
+        TestServer::start_hosted_in(tmp, hub.trust.clone(), lobby, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+
+    alex.send(chat_message("/probe net"));
+    command_answer(&mut alex, "lobby");
+    alex.send(chat_message("/probe queue floor"));
+    command_answer(&mut alex, "ok");
+    let (address, connect_token) = alex.wait_for("Transfer", |m| match m {
+        ServerToClientMessage::Transfer {
+            address,
+            connect_token,
+        } => Some((address.clone(), connect_token.clone())),
+        _ => None,
+    });
+    assert_eq!(address, "203.0.113.5:25002");
+    assert_eq!(connect_token.as_deref(), Some(&[7u8, 8, 9][..]));
+    let queued = hub_api.requests("POST /v1/network/queue");
+    assert_eq!(queued.len(), 1, "{queued:?}");
+    assert!(queued[0].contains(&ALEX.to_string()), "{}", queued[0]);
+
+    // the mod is told, and a lobby has no results
+    alex.send(chat_message("/probe events"));
+    let events = alex.wait_for("the events", |m| match m {
+        ServerToClientMessage::ChatMessage(c) if c.content.contains("joined") => {
+            Some(c.content.clone())
+        }
+        _ => None,
+    });
+    assert!(events.contains("queue-result"), "{events}");
+    alex.send(chat_message("/probe report"));
+    command_answer(&mut alex, "only a game instance has results");
 }
 
 impl TestHub {

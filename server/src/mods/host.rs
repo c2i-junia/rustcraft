@@ -11,11 +11,14 @@ use shared::world::{
 };
 use shared::MAX_INVENTORY_SLOTS;
 
+use super::network::{NetworkHandle, NetworkInstance};
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
 use super::runtime::rustcraft::modapi::{
-    client, content as wit_content, log, mobs, players, registry, rules, terrain, types, world,
+    client, content as wit_content, log, mobs, network, players, registry, rules, terrain, types,
+    world,
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
+use rustcraft_protocol::api::{is_game_id, GameResult, NetworkPhase};
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::hunger::MAX_FOOD;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
@@ -332,6 +335,12 @@ impl registry::Host for HostState {
     fn on_blocks(&mut self) -> wasmtime::Result<()> {
         self.registry_open()?;
         self.registered.blocks = true;
+        Ok(())
+    }
+
+    fn on_network(&mut self) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.network = true;
         Ok(())
     }
 
@@ -816,6 +825,92 @@ impl client::Host for HostState {
                 text: cut_chars(text, ACTION_BAR_CHARS),
             });
         }
+    }
+}
+
+/// What a call of `network` answers off the official network.
+const UNAVAILABLE: &str = "unavailable";
+
+impl HostState {
+    /// The link to the hub, or `unavailable`.
+    fn network(&self) -> Result<&NetworkHandle, String> {
+        self.network.as_ref().ok_or_else(|| UNAVAILABLE.to_string())
+    }
+
+    /// The account of the connected `player`, or why none.
+    fn account_of(&self, player: PlayerId) -> Result<uuid::Uuid, String> {
+        if !self.world.players.contains_key(&player) {
+            return Err(format!("no player {player} is connected"));
+        }
+        self.world
+            .accounts
+            .get(&player)
+            .copied()
+            .ok_or_else(|| format!("the player {player} has no account of the hub"))
+    }
+}
+
+impl network::Host for HostState {
+    fn instance(&mut self) -> Option<network::InstanceKind> {
+        Some(match self.network.as_ref()?.instance() {
+            NetworkInstance::Lobby => network::InstanceKind::Lobby,
+            NetworkInstance::Game(game) => network::InstanceKind::Game(game.clone()),
+        })
+    }
+
+    fn queue(&mut self, player: PlayerId, game: String) -> Result<(), String> {
+        let handle = self.network()?.clone();
+        if !is_game_id(&game) {
+            return Err(format!("{game} is not the id of a game"));
+        }
+        let account = self.account_of(player)?;
+        handle.place(&self.pack, player, account, Some(game))
+    }
+
+    fn to_lobby(&mut self, player: PlayerId) -> Result<(), String> {
+        let handle = self.network()?.clone();
+        let account = self.account_of(player)?;
+        handle.place(&self.pack, player, account, None)
+    }
+
+    fn set_phase(&mut self, phase: network::Phase) -> Result<(), String> {
+        let phase = match phase {
+            network::Phase::Waiting => NetworkPhase::Waiting,
+            network::Phase::Playing => NetworkPhase::Playing,
+            network::Phase::Ending => NetworkPhase::Ending,
+        };
+        let players = u32::try_from(self.world.players.len()).unwrap_or(u32::MAX);
+        self.network()?.set_phase(phase, players)
+    }
+
+    fn report(&mut self, results: Vec<network::GameResult>) -> Result<(), String> {
+        let handle = self.network()?.clone();
+        let results = results
+            .into_iter()
+            .map(|result| {
+                let account = uuid::Uuid::parse_str(&result.account)
+                    .map_err(|_| format!("{} is not the uuid of an account", result.account))?;
+                Ok(GameResult {
+                    account,
+                    placement: result.placement,
+                    won: result.won,
+                    score: result.score,
+                    time_ms: result.time_ms,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        handle.report(&self.pack, results)
+    }
+
+    fn profile(&mut self, player: PlayerId) -> Result<(), String> {
+        let handle = self.network()?.clone();
+        let account = self.account_of(player)?;
+        handle.profile(&self.pack, player, account)
+    }
+
+    fn games(&mut self) -> Result<(), String> {
+        let handle = self.network()?.clone();
+        handle.games(&self.pack)
     }
 }
 

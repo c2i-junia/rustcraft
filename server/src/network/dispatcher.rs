@@ -213,6 +213,8 @@ pub fn register_systems(app: &mut App) {
                 world::portals::remove_unfit_portals_system,
                 // after every source of damage and every block broken or placed of the tick
                 crate::mods::events_system,
+                // the answers of the hub to the mods, whose transfers are sent this tick
+                crate::mods::network_system,
             )
                 .chain(),
         )

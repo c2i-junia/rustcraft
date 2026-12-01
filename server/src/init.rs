@@ -1,7 +1,7 @@
 use crate::{
     content::{content_folder, ContentFiles},
     hub::RealmWatch,
-    mods::{ModLimits, Mods},
+    mods::{ModLimits, Mods, NetworkHandle, NetworkInstance, PLACE_RETRY_EVERY},
     network::{
         cleanup::cleanup_all_players_from_world,
         dispatcher::{self, setup_resources_and_events},
@@ -357,6 +357,12 @@ fn run_with(
         )?);
     }
 
+    // The mods of a lobby or of a game instance reach its hub (`network`)
+    let mods_network = realm.as_ref().and_then(|realm| {
+        NetworkInstance::of(&realm.initial)
+            .map(|instance| NetworkHandle::new(realm.link.clone(), instance, PLACE_RETRY_EVERY))
+    });
+
     // A hosted world has the members of its hub, and no list of its own
     if let Some(realm) = realm {
         app.insert_resource(Permissions::hosted(&realm.initial));
@@ -402,9 +408,10 @@ fn run_with(
         ModSource::Folder(dir) => Some(dir.clone()),
     };
     let settings = &app.world().resource::<WorldGeneration>().settings;
-    let mut mods = Mods::start_with_network(
+    let mut mods = Mods::start_on_network(
         packs_dir.as_deref(),
         &options.network_packs,
+        mods_network,
         ModLimits::default(),
         seed.0,
         settings,

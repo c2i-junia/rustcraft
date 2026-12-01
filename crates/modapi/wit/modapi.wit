@@ -88,6 +88,9 @@ interface registry {
   /// Asks for the blocks the players break and place to be sent to the mod's `block-broken`
   /// and `block-placed`.
   on-blocks: func();
+  /// Asks for the answers of the official network to be sent to the mod's `queue-result`,
+  /// `profile-result`, `games-result` and `report-result`.
+  on-network: func();
 }
 
 /// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
@@ -208,6 +211,95 @@ interface rules {
   set: func(name: string, value: bool) -> bool;
 }
 
+/// The official network, on a server the hub runs as its lobby or as an instance of a game
+/// (`--realm`): sending players to a game or to the lobby, and telling the hub the phase and the
+/// results of a round. Nothing here waits for the hub: a call that returns `ok` sent a request,
+/// whose answer comes on a later tick to an export (`registry.on-network`). Elsewhere every call
+/// returns `err("unavailable")`.
+interface network {
+  use types.{player-id};
+
+  /// What this server is on the network.
+  variant instance-kind {
+    /// The lobby, from which the players join the games.
+    lobby,
+    /// An instance of the game of this id (`floor`, `course`, `arena`).
+    game(string),
+  }
+  /// Where a round of a game is: the hub sends players only to an instance `waiting`.
+  enum phase { waiting, playing, ending }
+  /// How a request of `queue` or `to-lobby` ended.
+  variant queue-outcome {
+    /// The player was sent there: its client leaves this server.
+    sent,
+    /// An instance starts for it: the host asks again by itself, and tells again how it ended.
+    starting,
+    /// Every instance is playing or full, and no other can start.
+    full,
+    /// The hub could not be asked, refused, or no instance answered in time: why.
+    failed(string),
+  }
+  /// The result of one player in a round. `account` is its account on the hub
+  /// (`players.account`), kept by the mod since it may have left.
+  record game-result {
+    account: string,
+    /// 1 for the first.
+    placement: u32,
+    won: bool,
+    score: s64,
+    /// The time of a player who finished, in milliseconds.
+    time-ms: option<u64>,
+  }
+  /// The coins an account got for the round.
+  record credit { account: string, coins: u32 }
+  /// An account's record in one game.
+  record game-stats {
+    game: string,
+    played: u32,
+    wins: u32,
+    best-score: option<s64>,
+    best-time-ms: option<u64>,
+  }
+  /// An account's coins and wins on the network.
+  record network-profile {
+    coins: u64,
+    /// The rounds played, all games together.
+    played: u32,
+    wins: u32,
+    games: list<game-stats>,
+  }
+  /// A game of the network's catalogue, with its instances now.
+  record game-info {
+    id: string,
+    /// Its English name.
+    name: string,
+    min-players: u32,
+    max-players: u32,
+    /// The players of its instances starting or running.
+    players: u32,
+    instances: u32,
+  }
+
+  /// What this server is on the network; none elsewhere.
+  instance: func() -> option<instance-kind>;
+  /// Asks the hub for a place for `player` in an instance of `game`. On `ok`, the answer comes
+  /// to `queue-result`; once placed, the host sends the player there itself. An error when the
+  /// player is not connected, has no account, or was already asked for.
+  queue: func(player: player-id, game: string) -> result<_, string>;
+  /// Asks the hub for a lobby for `player`, as `queue` (its answer comes to `queue-result`).
+  to-lobby: func(player: player-id) -> result<_, string>;
+  /// Tells the hub the phase of this instance of a game, with its players connected now; an
+  /// error on the lobby.
+  set-phase: func(phase: phase) -> result<_, string>;
+  /// Sends the results of the round to the hub, which credits the players: once per start of the
+  /// server, an error after. The coins credited come to `report-result`.
+  report: func(results: list<game-result>) -> result<_, string>;
+  /// Asks the hub for the profile of `player`; it comes to `profile-result`.
+  profile: func(player: player-id) -> result<_, string>;
+  /// Asks the hub for its catalogue of games; it comes to `games-result`.
+  games: func() -> result<_, string>;
+}
+
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
 /// what the mobs of its kinds do, and a state kept across reloads.
 world gameplay {
@@ -220,7 +312,9 @@ world gameplay {
   import mobs;
   import client;
   import rules;
+  import network;
 
+  use network.{queue-outcome, credit, network-profile, game-info};
   use types.{block-pos, block-id, item-id, player-id, mob-id, mob-kind, vec3};
 
   /// A right click of `player` on `block`, at `pos`, holding `held`.
@@ -271,6 +365,16 @@ world gameplay {
   export block-broken: func(event: block-event);
   /// Called once a player placed a block.
   export block-placed: func(event: block-event);
+  /// Called with how a `network.queue` or `network.to-lobby` of `player` went, if the mod
+  /// registered `on-network`: `starting` first while an instance starts, then once more.
+  export queue-result: func(player: player-id, outcome: queue-outcome);
+  /// Called with the profile `network.profile` asked for `player`, or why the hub gave none.
+  export profile-result: func(player: player-id, profile: result<network-profile, string>);
+  /// Called with the catalogue `network.games` asked for, or why the hub gave none.
+  export games-result: func(games: result<list<game-info>, string>);
+  /// Called with the coins the hub credited for the results of `network.report`, or why it did
+  /// not take them.
+  export report-result: func(credited: result<list<credit>, string>);
 }
 
 /// What a pack adds to the chunks the world generates: a pure function of the seed and of the
