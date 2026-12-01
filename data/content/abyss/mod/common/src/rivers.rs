@@ -45,11 +45,11 @@ const INSIDE: f32 = 40.0;
 const CURTAIN_GAP: f32 = 1.5;
 const CURTAIN_THICK: f32 = 2.0;
 /// The rows of water under `L`, the bed under them, and the rows of cascade at the lip.
-const DEPTH: i32 = 3;
+pub(crate) const DEPTH: i32 = 3;
 const LIP_ROWS: i32 = 4;
 /// How far beyond the water the banks of put limestone reach, and the cascade at the lip: a
 /// block beside the water is never more than 1 farther from the centre line.
-const BANK: f32 = 2.0;
+pub(crate) const BANK: f32 = 2.0;
 const SPILL: f32 = 1.5;
 /// The engine's top rows of the ground, which the gorge's sides keep (as the lip does).
 const TOP_ROWS: i32 = 3;
@@ -109,7 +109,7 @@ pub(crate) fn distance(line: &[(f32, f32)], dx: f32, dz: f32, r: f32, reach: f32
 }
 
 /// How far out of a river's water its plan reaches: the skin of its gorge, the dam, a block.
-fn reach_out(half: f32) -> f32 {
+pub(crate) fn reach_out(half: f32) -> f32 {
     half + (SKIN + LIQUID_MARGIN + 1) as f32
 }
 
@@ -393,14 +393,13 @@ pub(crate) fn river_hits(shape: &Shape, dx: f32, dz: f32) -> Vec<RiverHit> {
         .collect()
 }
 
-/// The cell at `y` of the column, the rivers' over the wall's `wall`.
-pub(crate) fn river_cell(column: &Column, y: i32, wall: Cell) -> Cell {
+/// The rivers' cell at `y` of the column over the wall's `wall`, where they have one.
+pub(crate) fn river_cell(column: &Column, y: i32, wall: Cell) -> Option<Cell> {
     let plans = &column.shape.rivers.plans;
     column
         .rivers
         .iter()
         .find_map(|hit| plans[hit.n].cell(column, hit.d, y, wall))
-        .unwrap_or(wall)
 }
 
 /// Whether the cell at `y` of the column is over a river's water, in its gorge or in the shaft

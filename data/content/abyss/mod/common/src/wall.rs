@@ -100,7 +100,7 @@ const SHRUB_MOST: i32 = 2;
 const LIANA_SALT: u64 = 9;
 const SHRUB_SALT: u64 = 10;
 /// The rows of the lip, under the ground, whose air follows the skin's top row.
-const LIP_ROWS: i32 = 3;
+pub(crate) const LIP_ROWS: i32 = 3;
 /// How many radii a column keeps (`Column::radius`): those of the last y it met, one in each
 /// of these rows mod RADII.
 pub(crate) const RADII: usize = 64;
@@ -116,7 +116,7 @@ struct Bump {
 }
 
 /// How far apart two angles are, in [0, PI].
-fn apart(a: f32, b: f32) -> f32 {
+pub(crate) fn apart(a: f32, b: f32) -> f32 {
     let d = (a - b).rem_euclid(TAU);
     d.min(TAU - d)
 }
@@ -371,6 +371,17 @@ pub(crate) fn bays(shape: &Shape) -> Vec<(f32, f32)> {
     shape.wall.bays.iter().map(|b| (b.angle, b.depth)).collect()
 }
 
+/// The angles of the spurs.
+pub(crate) fn spurs(shape: &Shape) -> Vec<f32> {
+    shape.wall.spurs.iter().map(|b| b.angle).collect()
+}
+
+/// The stone of the bed at `y` of the column, as its skin has it.
+pub(crate) fn column_stone(column: &Column, y: i32) -> Material {
+    let dipped = (y as f32 + column.wall.at.dip).floor() as i32;
+    Material::Stone(column.shape.wall.bed(dipped).stone)
+}
+
 /// The least `Rw` at the world angle `angle` from y `lo` to `hi`. Going down, past the y where
 /// the bell alone lifts the least `Rw` can be (its terms at their least) over the least found,
 /// no lower y has a nearer wall.
@@ -464,6 +475,11 @@ impl WallAngle {
         let (salt, cells, spacing, _) = ROUGH;
         let rough = ring(&shape.site, salt, cells, self.angle, spacing, y as f32);
         self.rough_radius(shape, y, rough)
+    }
+
+    /// `Rw` at `y` with the spurs left out: the wall a spur stands out of.
+    pub(crate) fn unspurred(&self, shape: &Shape, y: i32) -> f32 {
+        self.radius(shape, y) + self.spur(y)
     }
 
     /// `Rw` at `y`, the roughness's noise there being `rough`.

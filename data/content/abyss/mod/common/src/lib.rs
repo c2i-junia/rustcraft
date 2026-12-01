@@ -9,6 +9,7 @@ mod noise;
 mod rivers;
 mod shape;
 mod site;
+mod traces;
 mod trees;
 mod wall;
 mod woods;
@@ -21,6 +22,7 @@ pub use noise::{circle, plane};
 pub use rivers::{rivers, River};
 pub use shape::*;
 pub use site::*;
+pub use traces::{arch, bornes, vire, vire_floor, Arch, Borne, Vire};
 pub use wall::{bed_stone, outline, wall_radius, Stone};
 
 /// The height the lip is drawn from: the wall recedes under it (`wall::bell`).
@@ -64,6 +66,14 @@ pub enum Material {
     OakLog,
     JungleLog,
     JungleLeaves,
+    /// The traces: the Vire's floor and the arch's deck, their posts, edges and parapets, the
+    /// Bornes, the glyphs on them, the Vire's lanterns and the chains under the arch.
+    HewnStone,
+    PolishedBasalt,
+    Basalt,
+    Lantern,
+    Glyph,
+    Chain,
 }
 
 /// What becomes of a cell the engine generated.
@@ -113,6 +123,9 @@ pub struct Column<'a> {
     pub(crate) needles: Vec<needles::NeedleHit>,
     /// The rivers whose plan holds the column (`rivers::river_hits`).
     pub(crate) rivers: Vec<rivers::RiverHit>,
+    /// The Bornes, the Vire, the arch and the chains whose plan holds the column
+    /// (`traces::hits`).
+    pub(crate) traces: traces::TraceHits,
 }
 
 /// The column `(x, z)` of the shape, over the engine's ground `ground`.
@@ -129,6 +142,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         galleries: galleries::gallery_hits(&shape.plan.galleries, x, z),
         needles: needles::needle_hits(shape, x, z),
         rivers: rivers::river_hits(shape, dx as f32, dz as f32),
+        traces: traces::hits(shape, x, z, r, angle),
         wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
         shape,
         x,
@@ -145,7 +159,8 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
 
 impl Column<'_> {
     /// The cell at `y`: the wall's and the rivers', with the Hanging Woods under y 0, the
-    /// needles, and what hangs or grows in the air, out of the rivers' gorges.
+    /// needles and the traces, and what hangs or grows in the air, out of the rivers' gorges and
+    /// the Vire's headroom: the chains under the arch first.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
@@ -156,7 +171,10 @@ impl Column<'_> {
                 return cell;
             }
         }
-        if bare == Cell::Air && !rivers::in_gorge(self, y) {
+        if bare == Cell::Air && !rivers::in_gorge(self, y) && !traces::in_headroom(self, y) {
+            if let Some(material) = traces::chain_cell(self, y) {
+                return Cell::Put(material);
+            }
             if let Some(material) = needles::needle_hanger(self, y) {
                 return Cell::Put(material);
             }
@@ -168,15 +186,15 @@ impl Column<'_> {
     }
 
     /// The highest cell at or under `engine_surface` that hides the sky (not `Air`, and no
-    /// `Water`, `Cascade`, `Leaves`, `OakLeaves`, `JungleLeaves`, `Liana` or `HangingRoots`,
-    /// faced or put), when it is lower than `engine_surface`.
+    /// `Water`, `Cascade`, `Leaves`, `OakLeaves`, `JungleLeaves`, `Liana`, `HangingRoots` or
+    /// `Chain`, faced or put), when it is lower than `engine_surface`.
     pub fn surface(&self, engine_surface: i32) -> Option<i32> {
         use Material::*;
         let hides = |cell: Cell| match cell {
             Cell::Air => false,
             Cell::Face(m) | Cell::Put(m) => !matches!(
                 m,
-                Water | Cascade | Leaves | OakLeaves | JungleLeaves | Liana | HangingRoots
+                Water | Cascade | Leaves | OakLeaves | JungleLeaves | Liana | HangingRoots | Chain
             ),
             Cell::Keep | Cell::Dam => true,
         };
@@ -279,6 +297,12 @@ pub const PALETTE: Palette = Palette {
     oak_log: 22,
     jungle_log: 23,
     jungle_leaves: 24,
+    hewn_stone: 25,
+    polished_basalt: 26,
+    basalt: 27,
+    lantern: 28,
+    glyph: 29,
+    chain: 30,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
 };
@@ -316,7 +340,8 @@ mod tests {
 
     #[test]
     fn no_cell_left_to_the_engine_is_within_four_blocks_of_the_air() {
-        // from 24 columns around, and across each river's gorge and curtain, every cell `Keep`
+        // from 24 columns around, across each river's gorge and curtain and across the Vire,
+        // every cell `Keep`
         // has no air within 4 along x, y or z, nor along the diagonals of the planes through y:
         // the engine's liquids there stay still.
         // The galleries, under `GALLERY_TOP` where the engine's world is whole bedrock, are
@@ -394,6 +419,20 @@ mod tests {
                         if !columns.contains(&column) {
                             columns.push(column);
                         }
+                    }
+                }
+            }
+            // across the Vire, every 3 arc blocks, from 6 inside its reach to 6 beyond it
+            let start = vire(shape).start;
+            for (k, b) in shape.traces.vire.blocks.iter().enumerate().step_by(3) {
+                let angle = start + (k as f32 + 0.5) / 200.0;
+                for t in (b.inner - 6.0) as i32..=(b.outer + 6.0) as i32 {
+                    let column = (
+                        (t as f32 * angle.cos()).round() as i32,
+                        (t as f32 * angle.sin()).round() as i32,
+                    );
+                    if !columns.contains(&column) {
+                        columns.push(column);
                     }
                 }
             }

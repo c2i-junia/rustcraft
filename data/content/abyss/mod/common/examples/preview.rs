@@ -1,15 +1,18 @@
 //! Pictures of the abyss, drawn natively to look at its shape without the game, one pixel per
 //! block: top-down slices, vertical sections through the centre and through le Doigt (the great
 //! needle) toward the centre, its top close up, the wall unrolled (the
-//! angle across, at a block a pixel at the outline, y down), and each river from above and in a
-//! section along the ray it falls from, written as PNG files to
-//! `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`). It asserts nothing.
+//! angle across, at a block a pixel at the outline, y down), each river from above and in a
+//! section along the ray it falls from; the traces: the lip from above with its Bornes and each
+//! Borne close up, the arch in a section along it through le Doigt and from above, and sections
+//! across the Vire down its length; written as PNG files to `$ABYSS_PREVIEW` (default
+//! `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
 use common::{
-    column, needles, outline, rivers, Cell, Material, Shape, Site, Stone, DOIGT_TOP, LAKE_TOP,
+    arch, bornes, column, needles, outline, rivers, vire, vire_floor, wall_radius, Cell, Material,
+    Shape, Site, Stone, DOIGT_TOP, LAKE_TOP,
 };
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
@@ -72,6 +75,12 @@ fn material(material: Material) -> [u8; 3] {
         Material::OakLog => [100, 75, 45],
         Material::JungleLog => [70, 50, 25],
         Material::JungleLeaves => [20, 90, 30],
+        Material::HewnStone => [196, 188, 168],
+        Material::PolishedBasalt => [72, 72, 82],
+        Material::Basalt => [52, 50, 58],
+        Material::Lantern => [255, 214, 90],
+        Material::Glyph => [255, 150, 20],
+        Material::Chain => [30, 30, 36],
     }
 }
 
@@ -135,6 +144,10 @@ fn main() {
         );
     }
     unrolled(&shape, &folder.join("wall_unrolled.png"));
+    lip_plan(&shape, &folder.join("traces_lip_plan.png"));
+    bornes_close(&shape, &folder.join("traces_bornes.png"));
+    arch_views(&shape, &folder);
+    vire_sections(&shape, &folder.join("traces_vire_sections.png"));
     println!("preview: written to {}", folder.display());
 }
 
@@ -308,6 +321,198 @@ fn unrolled(shape: &Shape, path: &Path) {
         }
     }
     write(path, UNROLLED, height, &pixels);
+}
+
+/// A cell seen from above: the first under `from` that is not air, darker the deeper it is
+/// under `GROUND`, down to `to` (black under it).
+fn from_above(c: &common::Column, from: i32, to: i32) -> [u8; 3] {
+    (to..=from)
+        .rev()
+        .map(|y| (y, c.cell(y)))
+        .find(|&(y, cell)| match cell {
+            Cell::Air => false,
+            Cell::Keep | Cell::Dam => y <= GROUND,
+            _ => true,
+        })
+        .map_or([0, 0, 0], |(y, cell)| {
+            let light = (1.0 - (GROUND - y) as f32 / 120.0).clamp(0.3, 1.15);
+            colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+        })
+}
+
+/// Scales an image of `w` by `h` pixels up by `scale`.
+fn scaled(rgb: &[u8], w: usize, scale: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rgb.len() * scale * scale);
+    for row in rgb.chunks(w * 3) {
+        let line: Vec<u8> = row.chunks(3).flat_map(|p| p.repeat(scale)).collect();
+        for _ in 0..scale {
+            out.extend(&line);
+        }
+    }
+    out
+}
+
+/// The lip from above, 2 pixels a block, out from 150 to the region's edge: its first 30 blocks
+/// under the ground (the shaft black under them), each Borne on it in a yellow ring of radius 8;
+/// north (-z) at the top.
+fn lip_plan(shape: &Shape, path: &Path) {
+    let half = WIDTH as i32 / 2;
+    let ringed = |x: i32, z: i32| {
+        bornes(shape).iter().any(|b| {
+            let (dx, dz) = (x as f32 - b.x as f32 - 0.5, z as f32 - b.z as f32 - 0.5);
+            (7.5..8.5).contains(&dx.hypot(dz))
+        })
+    };
+    let mut rgb = Vec::with_capacity(WIDTH * WIDTH * 3);
+    for z in -half..half {
+        for x in -half..half {
+            let (wx, wz) = (SITE.x + x, SITE.z + z);
+            let r = ((x * x + z * z) as f32).sqrt();
+            rgb.extend(if ringed(wx, wz) {
+                [255, 230, 0]
+            } else if r < 150.0 {
+                [0, 0, 0]
+            } else {
+                from_above(&column(shape, wx, wz, GROUND), GROUND + 14, GROUND - 30)
+            });
+        }
+    }
+    write(path, WIDTH * 2, WIDTH * 2, &scaled(&rgb, WIDTH, 2));
+}
+
+/// Each Borne close up, side by side: from above (32 blocks across) over a section through it
+/// across its ray (32 across, from 8 under the ground to 19 over it), 6 pixels a block.
+fn bornes_close(shape: &Shape, path: &Path) {
+    const SCALE: usize = 6;
+    const ACROSS: i32 = 32;
+    let (rows_plan, rows_side) = (ACROSS, 28);
+    let w = ACROSS as usize * bornes(shape).len();
+    let mut rgb = vec![0u8; w * (rows_plan + rows_side) as usize * 3];
+    for (i, b) in bornes(shape).iter().enumerate() {
+        let (cx, cz) = (b.x as f32 + 0.5, b.z as f32 + 0.5);
+        let angle = (cz - SITE.z as f32).atan2(cx - SITE.x as f32);
+        let (ax, az) = (-angle.sin(), angle.cos());
+        let mut put = |row: i32, col: i32, p: [u8; 3]| {
+            let at = (row as usize * w + i * ACROSS as usize + col as usize) * 3;
+            rgb[at..at + 3].copy_from_slice(&p);
+        };
+        for row in 0..rows_plan {
+            for col in 0..ACROSS {
+                let (x, z) = (b.x - ACROSS / 2 + col, b.z - ACROSS / 2 + row);
+                put(
+                    row,
+                    col,
+                    from_above(&column(shape, x, z, GROUND), GROUND + 16, GROUND - 30),
+                );
+            }
+        }
+        for col in 0..ACROSS {
+            let t = (col - ACROSS / 2) as f32;
+            let (x, z) = ((cx + t * ax).floor() as i32, (cz + t * az).floor() as i32);
+            let c = column(shape, x, z, GROUND);
+            for row in 0..rows_side {
+                let y = GROUND + 19 - row;
+                put(rows_plan + row, col, colour(c.cell(y), y));
+            }
+        }
+    }
+    let h = (rows_plan + rows_side) as usize;
+    write(path, w * SCALE, h * SCALE, &scaled(&rgb, w, SCALE));
+}
+
+/// The arch: two sections along it (from 30 behind its wall end to 40 beyond le Doigt's axis,
+/// from y -45 to 112, the wall on the left), through its middle and 1.5 to its left, through
+/// chains; and from above; 2 pixels a block.
+fn arch_views(shape: &Shape, folder: &Path) {
+    let Some(a) = arch(shape) else {
+        return;
+    };
+    let (fx, fz) = (a.from[0], a.from[1]);
+    let (dx, dz) = (a.to[0] - fx, a.to[1] - fz);
+    let len = dx.hypot(dz);
+    let (ux, uz) = (dx / len, dz / len);
+    let (top, bottom) = (112, -45);
+    let mut rgb = Vec::new();
+    let mut w = 0;
+    for lat in [0.0, 1.5] {
+        let along: Vec<_> = (-30..len as i32 + 40)
+            .map(|s| {
+                let (x, z) = (fx + s as f32 * ux - lat * uz, fz + s as f32 * uz + lat * ux);
+                column(shape, x.round() as i32, z.round() as i32, GROUND)
+            })
+            .collect();
+        for y in (bottom..=top).rev() {
+            for c in &along {
+                rgb.extend(colour(c.cell(y), y));
+            }
+        }
+        // a black row between the two
+        rgb.extend([0u8; 3].repeat(along.len()));
+        w = along.len();
+    }
+    write(
+        &folder.join("traces_arch_section.png"),
+        w * 2,
+        rgb.len() / 3 / w * 2,
+        &scaled(&rgb, w, 2),
+    );
+    // from above: the box of the arch and 40 around it
+    let (lo_x, hi_x) = (fx.min(a.to[0]) as i32 - 40, fx.max(a.to[0]) as i32 + 40);
+    let (lo_z, hi_z) = (fz.min(a.to[1]) as i32 - 40, fz.max(a.to[1]) as i32 + 40);
+    let mut rgb = Vec::new();
+    for z in lo_z..hi_z {
+        for x in lo_x..hi_x {
+            rgb.extend(from_above(&column(shape, x, z, GROUND), top, bottom));
+        }
+    }
+    let w = (hi_x - lo_x) as usize;
+    write(
+        &folder.join("traces_arch_plan.png"),
+        w * 2,
+        (hi_z - lo_z) as usize * 2,
+        &scaled(&rgb, w, 2),
+    );
+}
+
+/// Sections across the Vire at 10 arc blocks spread down its length, side by side, each along
+/// the ray from 14 inside the wall at its floor to 22 out of it, from 10 under its floor to 17
+/// over it (the shaft on the left), 5 pixels a block.
+fn vire_sections(shape: &Shape, path: &Path) {
+    const SCALE: usize = 5;
+    const ACROSS: i32 = 36;
+    const ROWS: i32 = 28;
+    let v = vire(shape);
+    let blocks = (0..)
+        .take_while(|&k| vire_floor(shape, v.start + (k as f32 + 0.5) / 200.0).is_some())
+        .count();
+    let count = 10;
+    let w = (ACROSS as usize + 1) * count;
+    let mut rgb = vec![0u8; w * ROWS as usize * 3];
+    for i in 0..count {
+        let k = (blocks - 1) * i / (count - 1);
+        let angle = v.start + (k as f32 + 0.5) / 200.0;
+        let floor = vire_floor(shape, angle).expect("on the path");
+        let face = wall_radius(shape, floor, angle);
+        for col in 0..ACROSS {
+            let t = face - 14.0 + col as f32;
+            let (x, z) = (
+                SITE.x + (t * angle.cos()).round() as i32,
+                SITE.z + (t * angle.sin()).round() as i32,
+            );
+            let c = column(shape, x, z, GROUND);
+            for row in 0..ROWS {
+                let y = floor + 17 - row;
+                let at = (row as usize * w + i * (ACROSS as usize + 1) + col as usize) * 3;
+                rgb[at..at + 3].copy_from_slice(&colour(c.cell(y), y));
+            }
+        }
+    }
+    write(
+        path,
+        w * SCALE,
+        ROWS as usize * SCALE,
+        &scaled(&rgb, w, SCALE),
+    );
 }
 
 /// Writes an 8-bit RGB PNG, its image data in stored (uncompressed) deflate blocks.

@@ -5,30 +5,41 @@ use crate::galleries::{gallery_air, gallery_amber, gallery_skin};
 use crate::ledges::ledge_cell;
 use crate::needles::needle_cell;
 use crate::rivers::river_cell;
+use crate::traces::{in_headroom, trace_cell, vire_cell};
 use crate::wall::wall_cell;
 use crate::{Cell, Column, Material, FLOOR_Y, LAKE_TOP};
 
-/// A cell of the shape without what hangs or grows in its air: `woods_cell`, and the needles in
-/// the shaft's air, in its lake and in the rivers' curtains (which never replace their rock).
+/// A cell of the shape without what hangs or grows in its air: `woods_cell`; the needles in the
+/// shaft's air, in its lake and in the rivers' curtains (which never replace their rock), but
+/// in the Vire's headroom; then the arch and the Bornes (`trace_cell`).
 pub(crate) fn bare_cell(column: &Column, y: i32) -> Cell {
     let cell = woods_cell(column, y);
-    if column.needles.is_empty()
+    let cell = if column.needles.is_empty()
         || !matches!(
             cell,
             Cell::Air | Cell::Put(Material::Water | Material::Cascade)
         )
+        || in_headroom(column, y)
     {
-        return cell;
-    }
-    needle_cell(column, y).unwrap_or(cell)
+        cell
+    } else {
+        needle_cell(column, y).unwrap_or(cell)
+    };
+    trace_cell(column, y, cell)
 }
 
-/// The wall's cell with the rivers' over it, and under y 0 the ledges and their bridges, put
+/// The wall's cell with the rivers' over it, or else the Vire's (a river's dam excepted, which
+/// the Vire may face or carve), and under y 0 the ledges and their bridges, put
 /// over the shaft's air (and the curtains) and into the wall's skin; then the amber of the
 /// chambers and the galleries' air, in the rock as in the shaft; the floor and the lake in the
 /// shaft's air; and the galleries' skin of rootstone in the rock.
 fn woods_cell(column: &Column, y: i32) -> Cell {
-    let wall = river_cell(column, y, wall_cell(column, y));
+    let wall = wall_cell(column, y);
+    let wall = match river_cell(column, y, wall) {
+        Some(Cell::Dam) => vire_cell(column, y, Cell::Dam),
+        Some(river) => river,
+        None => vire_cell(column, y, wall),
+    };
     if y >= 0 {
         return wall;
     }

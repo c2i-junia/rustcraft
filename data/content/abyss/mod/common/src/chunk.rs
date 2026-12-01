@@ -53,6 +53,12 @@ pub struct Palette {
     pub oak_log: u16,
     pub jungle_log: u16,
     pub jungle_leaves: u16,
+    pub hewn_stone: u16,
+    pub polished_basalt: u16,
+    pub basalt: u16,
+    pub lantern: u16,
+    pub glyph: u16,
+    pub chain: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -81,6 +87,12 @@ impl Palette {
             Material::OakLog => self.oak_log,
             Material::JungleLog => self.jungle_log,
             Material::JungleLeaves => self.jungle_leaves,
+            Material::HewnStone => self.hewn_stone,
+            Material::PolishedBasalt => self.polished_basalt,
+            Material::Basalt => self.basalt,
+            Material::Lantern => self.lantern,
+            Material::Glyph => self.glyph,
+            Material::Chain => self.chain,
         }
     }
 }
@@ -248,7 +260,7 @@ mod tests {
         // on a slope, the engine's ground (grass on 3 of dirt on stone) and its air over it: at
         // the lip, all around, the air over the ground stays air, and the grass of the lip is
         // carved or kept, never faced; but in a river's band, where its water, its cascade and
-        // the limestone that holds them are put
+        // the limestone that holds them are put, and in a trace's plan, where its stone is
         const STONE: u16 = 42;
         const DIRT: u16 = 43;
         const GRASS: u16 = 44;
@@ -285,33 +297,46 @@ mod tests {
                     }
                 }
             }
-            // whether the cell `i` of the chunk is in a river's band
-            let river = |i: usize| {
+            // whether the cell `i` of the chunk is in a river's band, or in a trace's plan
+            let of = |i: usize| {
                 let (x, z) = (
                     chunk[0] * 16 + (i / 256) as i32,
                     chunk[2] * 16 + (i % 16) as i32,
                 );
-                crate::rivers::tests::in_band(&column(&shape, x, z, sloped_ground(x, z)))
+                column(&shape, x, z, sloped_ground(x, z))
             };
+            let river = |i: usize| crate::rivers::tests::in_band(&of(i));
+            let trace = |i: usize| crate::traces::tests::in_a_trace(&of(i));
             let river_put = [PALETTE.water, PALETTE.cascade, PALETTE.limestone];
+            let trace_put = [
+                PALETTE.hewn_stone,
+                PALETTE.polished_basalt,
+                PALETTE.basalt,
+                PALETTE.lantern,
+                PALETTE.glyph,
+                PALETTE.chain,
+            ];
             let before = cells;
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, (&was, &now)) in before.iter().zip(&cells).enumerate() {
                 let what = format!("cell {i} of {chunk:?}: {was} then {now}");
-                let put = river_put.contains(&now) && river(i);
+                let put =
+                    river_put.contains(&now) && river(i) || trace_put.contains(&now) && trace(i);
                 match was {
                     0xFFFF => assert!(now == 0xFFFF || put, "{what}"),
                     GRASS => assert!(now == GRASS || now == 0xFFFF || put, "{what}"),
                     _ => {}
                 }
             }
-            // and an engine all air over the lip: only lianas and shrubs fill it, and the rivers
+            // and an engine all air over the lip: only lianas and shrubs fill it, the rivers and
+            // the traces
             let mut cells = [0xFFFF; 4096];
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, &now) in cells.iter().enumerate() {
                 assert!(
                     [0xFFFF, PALETTE.liana, PALETTE.oak_leaves].contains(&now)
-                        || river_put.contains(&now) && river(i),
+                        || river_put.contains(&now) && river(i)
+                        || trace_put.contains(&now) && trace(i),
                     "cell {i} of the air chunk {chunk:?}: {now}"
                 );
             }
@@ -363,5 +388,49 @@ mod tests {
             took / chunks.len() as u32
         );
         assert!(took < Duration::from_secs(1) && worst < Duration::from_millis(100));
+    }
+
+    #[test]
+    #[ignore = "a timing, for a quiet machine: $NATIVE -- --ignored filling_a_thousand"]
+    fn filling_a_thousand_chunks_takes_under_two_seconds() {
+        // 1000 chunks spread evenly over the region of `test_shape`, 10 by 10 by 10 from corner
+        // to corner: the engine's far out and under the floor, the shaft's air, the wall, the
+        // woods, the needles, the rivers and the traces, as they come
+        use std::time::{Duration, Instant};
+        let made = Instant::now();
+        let shape = test_shape();
+        let made = made.elapsed();
+        let [(lo, hi)] = regions(&shape.site);
+        let (lo, hi) = (lo.map(|v| v.div_euclid(16)), hi.map(|v| v.div_euclid(16)));
+        let spread = |k: usize, i: i32| lo[k] + (hi[k] - lo[k]) * i / 9;
+        let mut chunks = Vec::new();
+        for i in 0..10 {
+            for j in 0..10 {
+                for k in 0..10 {
+                    chunks.push([spread(0, i), spread(1, j), spread(2, k)]);
+                }
+            }
+        }
+        let (mut worst, mut changed, start) = (Duration::ZERO, 0, Instant::now());
+        for &chunk in &chunks {
+            let mut cells = [42; 4096];
+            let one = Instant::now();
+            changed += usize::from(fill_chunk(
+                &shape,
+                chunk,
+                std::hint::black_box(&mut cells),
+                &PALETTE,
+                &|_, _| TEST_GROUND,
+            ));
+            worst = worst.max(one.elapsed());
+        }
+        let took = start.elapsed();
+        println!(
+            "{} chunks over the region in {took:?} ({:?} a chunk, the slowest {worst:?}, {changed} \
+             changed); the shape made in {made:?}",
+            chunks.len(),
+            took / chunks.len() as u32
+        );
+        assert!(took < Duration::from_secs(2) && worst < Duration::from_millis(100));
     }
 }

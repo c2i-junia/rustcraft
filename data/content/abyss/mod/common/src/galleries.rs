@@ -278,12 +278,12 @@ mod tests {
             );
         }
         // no air of the woods out of the shaft's wall over `GALLERY_TOP`: the galleries' is
-        // all under it
+        // all under it (the Vire's headroom is cut in the wall there)
         for x in (-320..=320).step_by(3) {
             for z in (-320..=320).step_by(3) {
                 let c = column(tested(), x, z, TEST_GROUND);
                 for y in GALLERY_TOP + 1..0 {
-                    if c.r >= c.radius(y) {
+                    if c.r >= c.radius(y) && !crate::traces::in_headroom(&c, y) {
                         assert_ne!(c.cell(y), Cell::Air, "({x}, {y}, {z})");
                     }
                 }

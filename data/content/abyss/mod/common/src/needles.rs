@@ -1056,7 +1056,8 @@ pub(crate) mod tests {
     #[test]
     fn no_water_of_the_pack_touches_air() {
         // none of a pool's water, nor of a river's on the flat ground and on the slope, has
-        // air, a liana or leaves beside it or under it; at the lip, a river's meets the cascade
+        // air (the Vire's included), a liana or leaves beside it or under it; at the lip, a
+        // river's meets the cascade
         let near = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)];
         let open = |cell: Cell| {
             matches!(
@@ -1102,6 +1103,9 @@ pub(crate) mod tests {
             (test_shape(), |_, _| TEST_GROUND),
             (sloped_shape(), sloped_ground),
         ];
+        // and none rests over the Vire's air: where the path passes under a river, its
+        // headroom is 3 or more under the river's bed
+        let mut over_the_vire = 0;
         for (s, (shape, ground)) in shapes.iter().enumerate() {
             assert_eq!(rivers(shape).len(), 3, "shape {s}");
             for (n, river) in rivers(shape).iter().enumerate() {
@@ -1113,6 +1117,14 @@ pub(crate) mod tests {
                             continue;
                         }
                         water += 1;
+                        if let Some(floor) = crate::traces::tests::on_the_vire(&c) {
+                            over_the_vire += 1;
+                            assert!(
+                                floor + 4 <= river.level - 3 - 3,
+                                "shape {s}, river {n}: the water at ({x}, {y}, {z}) is over the \
+                                 Vire's floor at {floor}"
+                            );
+                        }
                         for (dx, dy, dz) in near {
                             let (nx, nz) = (x + dx, z + dz);
                             let cell = column(shape, nx, nz, ground(nx, nz)).cell(y + dy);
@@ -1132,6 +1144,7 @@ pub(crate) mod tests {
                 );
             }
         }
+        assert!(over_the_vire > 0, "the Vire passes under no river's water");
     }
 
     #[test]
