@@ -261,7 +261,9 @@ fn the_lip_has_a_cascade_and_the_vire_a_floor() {
         .filter(|&k| falls[k] && !falls[(k + rays - 1) % rays])
         .count();
     assert_eq!(runs, 3);
-    // the Vire's first floor, as the pack's example `plan` prints it for seed 7
+    // the Vire's first floor, as the pack's example `plan` prints it for seed 7: a change of the
+    // shape that moves the Vire moves it, and `data/content/abyss/mod/common/examples/plan.rs`
+    // says how to print it again (`ABYSS_SEED=7` for the ground file)
     let start = centre + IVec3::new(22, 79, 197);
     assert_eq!(chunks.block(start), Some(named("hewn_stone")));
     for y in 1..=4 {

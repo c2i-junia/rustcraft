@@ -383,9 +383,10 @@ The rules:
   `bottom`, nearly opaque, faded out at the edge of the render distance, tinted by the hour and
   the weather as the sky's clouds. A camera inside it sees a fog of 0.5 to 10 blocks of the
   colour of those clouds, near white (`#e9eef2`) by day and dark at night, as under water
-  (which wins over it). `flock` is how many
-  birds fly over it. The veil holds no block: what the worldgen puts in the band is still drawn,
-  inside the clouds.
+  (which wins over it). `flock` is how many birds fly over it: one flock, a wheeling ball that
+  roams over the cells the sea covers, 20 to 110 blocks over `top`, steering clear of what rises
+  out of it. The veil holds no block: what the worldgen puts in the band is still drawn, inside
+  the clouds.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
   bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
   player falls out of the world 50 blocks under it, an item 64. The world remembers the lowest
@@ -611,13 +612,17 @@ keys>, second seal: <...>; moths: <n>, dimmed: <n>`, and `/abyss moth` `A glass 
 ## The game's pack: the Abyss
 
 `data/content/abyss/` is the pack the game ships: a shaft 400 blocks across somewhere in each
-world, from the land down to a lake at y -256, its Rim (tiers of turf and limestone, ramps,
-waterfalls) in daylight and its Hanging Woods (ledges, root bridges, galleries, a hanging forest
-lit by amber) under it. The design, with its numbers, is `docs/design/abyss-act1.md`.
+world, from the land down to a lake at y -256. Its first layer is a precipice: an irregular lip
+over a sheer, banded wall, a sea of clouds (the Veil, a `veil` of y -40 to -90 with its flock)
+out of which leaning needles rise, three rivers falling into it as curtains, and the traces of
+those who went down before (the Bornes, the Vire cut in the wall, a broken arch). Its Hanging
+Woods (ledges, root bridges, galleries, a hanging forest lit by amber) lie under the Veil. The
+design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer and
+`docs/design/abyss-act1.md` for the rest.
 
 - **`common`** (`mod/common/`) is the whole shape, a plain library with no dependency: a pure
   function of the seed, `site` (where the shaft opens, from the surface heights, the sea level
-  and `terrain::reserved()`), `regions`, `column(site, x, z).cell(y)` and `fill_chunk`. Its
+  and `terrain::reserved()`), `regions`, `column(shape, x, z, ground).cell(y)` and `fill_chunk`. Its
   `worldgen` and `gameplay` are thin wrappers around it: the first fills the chunks and answers
   `surface`, the second answers `/locate abyss` and shows the titles of the bands.
 - **Native tests.** The shape is tested without the game or wasm, in seconds (`just check` runs
@@ -638,8 +643,13 @@ lit by amber) under it. The design, with its numbers, is `docs/design/abyss-act1
 - **`surface`.** Its worldgen answers `column(..).surface(terrain::surface_height(x, z))`: the
   highest cell of the column that hides the sky (its water and its hanging forest do not), so
   the sky well lights the shaft down to its lake and its ledges.
+- **The plan.** `--example plan`, with a file of the engine's ground that the server's ignored
+  test `the_ground_around_the_abyss` writes, prints the key points of a real world's abyss (the
+  curtains, the Vire, the Belvédère, the south lip, the needles, the arch) as `places.txt` and the
+  server's tests place them; `mod/common/examples/plan.rs` says how.
 - **In the game.** `mod/places.txt` lists the places of seed 42 to look at, for the client's
-  e2e test of places, whose `pack abyss` line has its solo server run the pack's built mods:
+  e2e test of places, whose `pack abyss` line has its solo server run the pack's built mods (and
+  `render 28` shows the far wall):
   `UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt
   cargo test -p client e2e::places -- --ignored` saves them in `target/ui-snapshots/`.
 

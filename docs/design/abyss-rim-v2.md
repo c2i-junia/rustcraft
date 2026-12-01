@@ -201,3 +201,29 @@ new chunks follow the new shape (a seam): accepted, as for any worldgen change b
 The exact stones of the beds (by looking), the textures of the three new blocks, the flock's
 flight, the sound. Each shape rule is pinned by a native test and looked at with the preview
 tool before the game runs.
+
+## As built
+
+The game follows this spec but for these deviations, accepted as the lots were reviewed:
+
+- **The lip.** Its top 3 rows, and all of the engine's over them (its trees, its plants), follow
+  `Rw` at the row under them, not at their own `y`: a column of the lip is carved or kept
+  whole, and no trunk is cut halfway or left hanging over the air carved under it. Left as
+  they are: the leaves of a tree whose trunk stood on a carved column, where they spread over
+  the kept columns beside it, and the engine's own caves just under its ground, which still
+  open in the lip's face (the skin faces the engine's rock, not its air).
+- **The curtains.** A curtain is the river's width plus 3 wide, and its `rs` is the least wall
+  radius across the river's width (not along its ray alone): the curtain never meets a flute or
+  a bed that juts out, and no water of the river's edge meets the void beside it.
+- **The Vire.** Its floor is 5 to 12 wide, not 2 + 3: its edges follow the least and the most
+  of the wall over its headroom rows, so that it stays a path where the flutes and the beds
+  wave.
+- **The Bornes.** One may be nudged by up to ±0.4 rad from its `2πi/9 + φ`, and placed up to 25
+  blocks outside the outline (not 9), to stand on ground clear of a river.
+- **The pools.** A needle with a pool has water on its axis too (its pool is a full disc).
+- **The centre.** The shaft's centre column can be rock under the Veil where the Doigt's skirt
+  covers it: the column open from the sky to the lake is near the centre, not at it.
+- **The rivers.** A river's band that meets the shaft again (a meander that comes back to the
+  lip) ends in a limestone bank there, rather than falling a second time.
+- **The white-out.** The camera's fog inside the Veil takes the sea's tint (its hour and its
+  weather), not a fixed white: a white flash at night broke the scene.
