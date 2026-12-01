@@ -402,7 +402,7 @@ pub(crate) fn least_wall_radius(shape: &Shape, angle: f32, lo: i32, hi: i32) -> 
 /// The y whose radius the shaft's air at `y` follows over the engine's ground `ground`
 /// (`Column::air_y`).
 fn air_y(ground: i32, y: i32) -> i32 {
-    if (ground - LIP_ROWS + 1..=ground).contains(&y) {
+    if y > ground - LIP_ROWS {
         ground - LIP_ROWS
     } else {
         y
@@ -586,8 +586,9 @@ impl Column<'_> {
     }
 
     /// The y whose radius the shaft's air at `y` follows: its own, but for the top rows of the
-    /// lip, the engine's grass and dirt, which follow the skin's top row under them so that the
-    /// lip keeps them whole.
+    /// lip, the engine's grass and dirt, and all over them (the engine's trees, its plants, any
+    /// of its blocks over the ground), which follow the skin's top row under them: the lip keeps
+    /// them whole, and nothing of the engine's is left hanging over the air carved under it.
     fn air_y(&self, y: i32) -> i32 {
         air_y(self.ground, y)
     }
@@ -821,12 +822,7 @@ fn under_air(shape: &Shape, [x, y, z]: [i32; 3], ground: i32) -> bool {
         dx.hypot(dz) as f32,
         WallAngle::new(shape, dz.atan2(dx) as f32),
     );
-    let above = if (ground - LIP_ROWS + 1..=ground).contains(&(y + 1)) {
-        ground - LIP_ROWS
-    } else {
-        y + 1
-    };
-    r >= at.radius(shape, y) && r < at.radius(shape, above)
+    r >= at.radius(shape, y) && r < at.radius(shape, air_y(ground, y + 1))
 }
 
 /// Whether the cell `ledge` is a moss ledge with a mound of `radius` over it all in the air, the
@@ -857,6 +853,7 @@ mod tests {
     use std::collections::HashMap;
     use std::f32::consts::TAU;
 
+    use super::{wall_cell, LIP_ROWS};
     use crate::*;
     use {Cell::*, Material::*};
 
@@ -993,6 +990,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn nothing_over_the_lip_hangs_over_the_air() {
+        // a column of the lip is carved whole, from under its top rows up to the sky, or kept
+        // whole: the engine's trees and plants over it never float over the air under them
+        let shape = sloped_shape();
+        let (mut carved, mut kept) = (0, 0);
+        for k in 0..720 {
+            let angle = k as f32 * TAU / 720.0;
+            for t in 170..260 {
+                let (x, z) = on_ray(angle, t as f32);
+                let ground = sloped_ground(x, z);
+                let c = column(&shape, x, z, ground);
+                let air = wall_cell(&c, ground - LIP_ROWS) == Air;
+                for y in ground - LIP_ROWS + 1..=ground + 30 {
+                    assert_eq!(
+                        wall_cell(&c, y) == Air,
+                        air,
+                        "({x}, {y}, {z}), ground {ground}: {:?}",
+                        wall_cell(&c, y)
+                    );
+                }
+                if air {
+                    carved += 1;
+                } else {
+                    kept += 1;
+                }
+            }
+        }
+        assert!(carved > 1000 && kept > 1000, "{carved} carved, {kept} kept");
     }
 
     #[test]
