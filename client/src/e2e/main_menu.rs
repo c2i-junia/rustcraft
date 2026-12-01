@@ -270,6 +270,7 @@ fn the_keyboard_alone_opens_a_screen() {
     // the arrows walk the column, then go across to the skin
     for (key, label) in [
         (KeyCode::ArrowDown, "Multiplayer"),
+        (KeyCode::ArrowDown, "Official server"),
         (KeyCode::ArrowDown, crate::i18n::tr(CREDITS_LABEL)),
         (KeyCode::ArrowDown, "Settings"),
         (KeyCode::ArrowRight, "Quit game"),

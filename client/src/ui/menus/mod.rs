@@ -138,10 +138,13 @@ pub fn first_menu(end: Option<&SessionEnd>) -> MenuState {
     }
 }
 
-/// The list a session was started from: the worlds, the servers or the hosted worlds.
+/// The list a session was started from: the worlds, the servers or the hosted worlds; the main
+/// menu for the official network, opened by its button.
 pub fn list_of(origin: &SessionOrigin) -> MenuState {
     if origin.is_world() {
         MenuState::Solo
+    } else if origin.network().is_some() {
+        MenuState::Main
     } else if origin.realm().is_some() {
         MenuState::Hosted
     } else {

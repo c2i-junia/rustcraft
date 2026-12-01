@@ -328,20 +328,29 @@ fn the_name_dialog_is_reached_from_the_account_dialog() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_logged_in_account_shows_its_hub_and_logs_out() {
-    let hub = TestHub::start(vec![
-        Canned::ok(ME),
-        Canned {
-            status: 204,
-            body: String::new(),
-        },
+fn a_logged_in_account_shows_its_hub_and_its_profile_and_logs_out() {
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ME)]),
+        (
+            "GET",
+            "/v1/network/profile".into(),
+            vec![Canned::ok(r#"{"coins":42,"played":9,"wins":3,"games":[]}"#)],
+        ),
+        (
+            "DELETE",
+            "/v1/sessions/current".into(),
+            vec![Canned::empty(204)],
+        ),
     ]);
     let mut h = client(logged_in_folder(&hub.url), &hub.url);
     assert!(h.is_visible(&L::role(Role::Button, "Steve")));
     open_account(&mut h, "Steve");
-    // the check of the session is the first request: the log-out is the second
-    wait_for_requests(&mut h, &hub, 1);
-    assert_eq!(hub.requests()[0].path, "/v1/me");
+    // the check of the session and the profile on the official network
+    wait_for_requests(&mut h, &hub, 2);
+    let mut paths: Vec<String> = hub.requests().into_iter().map(|r| r.path).collect();
+    paths.sort();
+    assert_eq!(paths, ["/v1/me", "/v1/network/profile"]);
+    h.wait_for(&L::text("Official server: 42 coins, 3 wins"), SCREEN);
     h.wait_for(
         &L::text("Certificate valid until 2100-01-01 00:00 UTC"),
         SCREEN,
@@ -359,11 +368,13 @@ fn a_logged_in_account_shows_its_hub_and_logs_out() {
     assert_eq!(account(&h), Account::LoggedOut);
     assert!(!h.folder().join(ACCOUNT_PATH).exists());
     h.wait_for(&L::text("Logged out."), SCREEN);
-    wait_for_requests(&mut h, &hub, 2);
+    wait_for_requests(&mut h, &hub, 3);
     let requests = hub.requests();
-    assert_eq!(requests[1].method, "DELETE");
-    assert_eq!(requests[1].path, "/v1/sessions/current");
-    assert_eq!(requests[1].header("authorization"), Some("Bearer tok"));
+    assert_eq!(requests[2].method, "DELETE");
+    assert_eq!(requests[2].path, "/v1/sessions/current");
+    for request in &requests {
+        assert_eq!(request.header("authorization"), Some("Bearer tok"));
+    }
 }
 
 #[test]
@@ -376,13 +387,19 @@ fn the_signed_in_dialog_matches_its_golden() {
         &L::text("Certificate valid until 2100-01-01 00:00 UTC"),
         SCREEN,
     );
+    // no hub answers there: the profile on the official network is not known
+    h.wait_for(&L::text("Official server: profile unavailable"), SCREEN);
     golden(&mut h, "account_signed_in");
 }
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_session_the_hub_no_longer_knows_logs_out() {
-    let hub = TestHub::start(vec![Canned::error(401, "unauthorized", "Log in again.")]);
+    let hub = TestHub::routes(vec![(
+        "GET",
+        "/v1/me".into(),
+        vec![Canned::error(401, "unauthorized", "Log in again.")],
+    )]);
     let mut h = client(logged_in_folder(&hub.url), &hub.url);
     h.click(&L::role(Role::Button, "Steve"));
 

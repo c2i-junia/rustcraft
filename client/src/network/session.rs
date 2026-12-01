@@ -162,6 +162,24 @@ pub enum ConnectError {
     /// The hub no longer knows the session of the account a hosted world was joined with: the
     /// account is logged out.
     HubSessionEnded,
+    /// The hub did not say where the lobby of the official network is, or the lobby did not
+    /// answer in time.
+    NetworkFailed(NetworkFailure),
+}
+
+/// Why the official network could not be joined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NetworkFailure {
+    /// The hub runs as many servers as it can (`no_free_slot`).
+    NoFreeSlot,
+    /// The hub is updating itself (`updating`).
+    Updating,
+    /// The hub at this host cannot be reached.
+    Unreachable(String),
+    /// No lobby answered in time.
+    NotStarted,
+    /// The hub refused, with its message.
+    Refused(String),
 }
 
 /// The reason the server gave for dismissing the player, received before the authentication

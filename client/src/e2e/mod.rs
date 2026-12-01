@@ -33,6 +33,7 @@ mod main_menu;
 mod minimap;
 mod mobs;
 mod multi;
+mod official;
 mod pause;
 mod places;
 mod player_model;

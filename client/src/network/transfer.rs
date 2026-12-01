@@ -46,7 +46,7 @@ pub struct PendingTransfer {
 }
 
 /// The host of `address`, `host:port` as `normalize_address` writes it.
-fn host_of(address: &str) -> &str {
+pub(crate) fn host_of(address: &str) -> &str {
     address.rsplit_once(':').map_or(address, |(host, _)| host)
 }
 

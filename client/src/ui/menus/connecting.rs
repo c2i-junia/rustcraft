@@ -72,6 +72,9 @@ pub const CLOSING_LAST_WORLD: &str = "connecting.closing";
 pub const STARTING_HOSTED_WORLD: &str = "connecting.starting_hosted";
 /// The label of the first step of a session sent to another server of the official network.
 pub const TRANSFERRING: &str = "connecting.transferring";
+/// The label of the first step of a session opened on the official network, while the hub finds
+/// its lobby and the lobby starts.
+pub const JOINING_NETWORK: &str = "connecting.joining_network";
 
 /// The title of the card: `Opening "Survie"` for a world, `Joining "Friends"` for a server.
 pub fn connecting_title(origin: &SessionOrigin) -> String {
@@ -95,7 +98,9 @@ pub fn step_labels(origin: &SessionOrigin) -> [&'static str; 4] {
         .is_some_and(|network| network.hop != crate::network::session::Hop::Opened);
     let wait = if transferred {
         TRANSFERRING
-    } else if origin.realm().is_some() || origin.network().is_some() {
+    } else if origin.network().is_some() {
+        JOINING_NETWORK
+    } else if origin.realm().is_some() {
         STARTING_HOSTED_WORLD
     } else {
         CLOSING_LAST_WORLD

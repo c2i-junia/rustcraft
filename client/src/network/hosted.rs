@@ -11,11 +11,13 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use rustcraft_protocol::api::RealmAddress;
+use rustcraft_protocol::normalize_address;
 use uuid::Uuid;
 
 use super::address::{parse_server_address, AddressResolver};
 use super::session::{end_session, ConnectError, SessionOrigin};
 use super::status::{InFlight, ServerStatus, StatusProbe};
+use super::transfer::host_of;
 use super::{TargetServer, TargetServerState};
 use crate::account::file::AccountFile;
 use crate::account::hub::{hub_message, HubClient};
@@ -201,7 +203,20 @@ pub fn wait_for_hosted_world(
     match result {
         Ok((typed, resolved)) => {
             info!("The hosted world answers at {typed}, joining it at {resolved}");
-            if let SessionOrigin::Server { ip, address, .. } = &mut *origin {
+            if let SessionOrigin::Server {
+                ip,
+                address,
+                network,
+                ..
+            } = &mut *origin
+            {
+                // a session of the official network learns its lobby, and the host its
+                // transfers may go to, from the hub
+                if let Some(network) = network.as_mut().filter(|n| n.lobby.is_empty()) {
+                    let lobby = normalize_address(&typed).unwrap_or_else(|| typed.clone());
+                    network.host = host_of(&lobby).to_string();
+                    network.lobby = lobby;
+                }
                 *ip = typed;
                 *address = resolved;
             }
@@ -219,6 +234,26 @@ pub fn wait_for_hosted_world(
 }
 
 impl HostedStart {
+    /// The start of a server found by `work` on a thread, which is told by its flag to give up
+    /// once the session is cancelled. `account` is logged out if the hub refuses its session.
+    pub(crate) fn on_thread(
+        account: Option<Uuid>,
+        work: impl FnOnce(&AtomicBool) -> Result<(String, SocketAddr), ConnectError> + Send + 'static,
+    ) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&cancel);
+        Self {
+            result: InFlight::spawn(
+                Err(ConnectError::NoConnection(
+                    "no thread to wait for the server on".into(),
+                )),
+                move || work(&stop),
+            ),
+            account,
+            cancel,
+        }
+    }
+
     /// The start of a server that runs already, or soon will, at `typed` (`host:port`): no hub
     /// is asked, its status port is waited for (`wait_until_online`) for `timeout`.
     pub fn waiting(typed: &str, seams: (StatusProbe, AddressResolver), timeout: Duration) -> Self {

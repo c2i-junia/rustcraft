@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use rustcraft_protocol::api::{
     CertificateRequest, CertificateResponse, CreateRealmRequest, ErrorBody, ErrorCode,
-    LoginRequest, Me, MemberRole, Realm, RealmList, RecoveryRequest, SessionResponse,
-    SessionWithRecovery, SetMemberRequest, SignUpRequest, StartRealmResponse, StartUpdateResponse,
-    UpdateStatus, WellKnown,
+    LoginRequest, Me, MemberRole, NetworkProfile, NetworkStatus, Realm, RealmList, RecoveryRequest,
+    SessionResponse, SessionWithRecovery, SetMemberRequest, SignUpRequest, StartRealmResponse,
+    StartUpdateResponse, UpdateStatus, WellKnown,
 };
 use rustcraft_protocol::identity::key_to_hex;
 use serde::de::DeserializeOwned;
@@ -255,6 +255,28 @@ impl HubClient {
             .header("Authorization", bearer(session))
             .call();
         self.check(response).map(|_| ())
+    }
+
+    /// `GET /v1/network`: where the lobby of the official network is, or that it starts (ask
+    /// again in a moment); the hub starts one when none runs.
+    pub fn network(&self, session: &str) -> Result<NetworkStatus, HubError> {
+        self.read(
+            self.agent
+                .get(self.url("/v1/network"))
+                .header("Authorization", bearer(session))
+                .call(),
+        )
+    }
+
+    /// `GET /v1/network/profile`: the coins and wins of the session's account on the official
+    /// network.
+    pub fn network_profile(&self, session: &str) -> Result<NetworkProfile, HubError> {
+        self.read(
+            self.agent
+                .get(self.url("/v1/network/profile"))
+                .header("Authorization", bearer(session))
+                .call(),
+        )
     }
 
     /// `GET /.well-known/rustcraft-hub`: the hub's name, keys, and the protocol of its build.
@@ -703,6 +725,46 @@ mod tests {
         );
         assert_eq!(requests[0].header("authorization"), Some("Bearer tok"));
         assert_eq!(requests[0].body, "");
+    }
+
+    #[test]
+    fn the_network_and_the_profile_are_asked_with_the_session() {
+        let hub = TestHub::start(vec![
+            Canned::ok(r#"{"lobby":"starting","games":[]}"#),
+            Canned::ok(
+                r#"{"lobby":{"host":"play.example","port":25000},"games":[{"id":"floor","players":3,"instances":1}]}"#,
+            ),
+            Canned::ok(
+                r#"{"coins":42,"played":7,"wins":3,"games":[{"game":"floor","played":7,"wins":3}]}"#,
+            ),
+        ]);
+        let client = HubClient::new(&hub.url);
+
+        let starting = client.network("tok").unwrap();
+        let ready = client.network("tok").unwrap();
+        let profile = client.network_profile("tok").unwrap();
+
+        use rustcraft_protocol::api::{LobbyPending, NetworkLobby, RealmAddress};
+        assert_eq!(
+            starting.lobby,
+            NetworkLobby::Pending(LobbyPending::Starting)
+        );
+        assert_eq!(
+            ready.lobby,
+            NetworkLobby::Address(RealmAddress {
+                host: "play.example".into(),
+                port: 25000
+            })
+        );
+        assert_eq!(ready.games[0].players, 3);
+        assert_eq!((profile.coins, profile.wins), (42, 3));
+        let requests = hub.requests();
+        assert_eq!(requests[0].path, "/v1/network");
+        assert_eq!(requests[2].path, "/v1/network/profile");
+        for request in &requests {
+            assert_eq!(request.method, "GET");
+            assert_eq!(request.header("authorization"), Some("Bearer tok"));
+        }
     }
 
     #[test]

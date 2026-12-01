@@ -16,7 +16,7 @@ use bevy::{
     ui::{InteractionDisabled, UiSystems},
     ui_widgets::Activate,
 };
-use rustcraft_protocol::api::Me;
+use rustcraft_protocol::api::{Me, NetworkProfile};
 use shared::GameFolderPaths;
 use uuid::Uuid;
 
@@ -136,6 +136,16 @@ struct ShownCode(String);
 #[derive(Component)]
 struct CertificateLine;
 
+/// The line of the signed-in dialog with the coins and wins of the account on the official
+/// network.
+#[derive(Component)]
+struct ProfileLine;
+
+/// The question to the hub of the coins and wins of the account, asked when the dialog of a
+/// logged-in account opens.
+#[derive(Resource, Default)]
+struct ProfileRequest(Option<InFlight<Result<NetworkProfile, HubError>>>);
+
 /// The input of a password: its overlay shows one bullet per character.
 #[derive(Component)]
 struct Masked {
@@ -171,6 +181,7 @@ pub fn account_screen_plugin(app: &mut App) {
     app.init_resource::<NextDialog>()
         .init_resource::<Call>()
         .init_resource::<SessionCheck>()
+        .init_resource::<ProfileRequest>()
         .add_observer(check_form)
         .add_observer(submit_form)
         .add_systems(
@@ -182,6 +193,7 @@ pub fn account_screen_plugin(app: &mut App) {
                 sync_forms,
                 end_unauthorized_session.run_if(resource_exists::<Account>),
                 show_certificate.run_if(resource_changed::<Account>),
+                show_profile,
                 show_name_on_button.run_if(resource_changed::<CurrentPlayerProfile>),
             )
                 .chain(),
@@ -224,6 +236,7 @@ fn host_of(url: &str) -> &str {
 fn open_next_dialog(
     mut next: ResMut<NextDialog>,
     mut session_check: ResMut<SessionCheck>,
+    mut profile_request: ResMut<ProfileRequest>,
     account: Res<Account>,
     profile: Res<CurrentPlayerProfile>,
     assets: Res<AssetServer>,
@@ -243,12 +256,17 @@ fn open_next_dialog(
                     file.session.clone(),
                     file.account,
                 );
+                let (profile_client, profile_session) = (client.clone(), session.clone());
                 session_check.0 = Some((
                     id,
                     InFlight::spawn(
                         Err(HubError::Unreachable("no thread to ask on".into())),
                         move || client.me(&session),
                     ),
+                ));
+                profile_request.0 = Some(InFlight::spawn(
+                    Err(HubError::Unreachable("no thread to ask on".into())),
+                    move || profile_client.network_profile(&profile_session),
                 ));
                 open_signed_in(&mut commands, file, font, &focus);
             }
@@ -904,9 +922,20 @@ fn open_signed_in(
                     &certificate_line(file),
                     theme::font_s(),
                     theme::muted(),
-                    font,
+                    font.clone(),
                 ),
                 CertificateLine,
+            ))
+            .id(),
+        commands
+            .spawn((
+                text_bundle(
+                    crate::i18n::tr("account.network_loading"),
+                    theme::font_m(),
+                    theme::text(),
+                    font,
+                ),
+                ProfileLine,
             ))
             .id(),
     ];
@@ -927,6 +956,36 @@ fn show_certificate(account: Res<Account>, mut lines: Query<&mut Text, With<Cert
         if text.0 != line {
             text.0.clone_from(&line);
         }
+    }
+}
+
+/// The line of the coins and wins of the account on the official network, or why they are not
+/// known.
+fn profile_line(profile: &Result<NetworkProfile, HubError>) -> String {
+    match profile {
+        Ok(profile) => crate::i18n::trf(
+            "account.network_profile",
+            &[("coins", &profile.coins), ("wins", &profile.wins)],
+        ),
+        Err(error) => {
+            warn!("Cannot read the profile of the account on the official network: {error}");
+            crate::i18n::tr("account.network_unavailable").to_string()
+        }
+    }
+}
+
+/// Shows the coins and wins of the account in the open dialog once the hub told them.
+fn show_profile(
+    mut request: ResMut<ProfileRequest>,
+    mut lines: Query<&mut Text, With<ProfileLine>>,
+) {
+    let Some(answer) = request.0.as_ref().and_then(InFlight::take) else {
+        return;
+    };
+    request.0 = None;
+    let line = profile_line(&answer);
+    for mut text in &mut lines {
+        text.0.clone_from(&line);
     }
 }
 

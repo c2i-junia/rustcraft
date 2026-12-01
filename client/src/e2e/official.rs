@@ -1,0 +1,114 @@
+//! The Official server button of the main menu, against a stand-in for the hub: the Account
+//! dialog for a player not logged in, else the hub is asked where the lobby is until it started,
+//! and the session joins it as one of the official network; a refusal of the hub is said on the
+//! error card, which leads back to the main menu.
+
+use accesskit::Role;
+use bevy::prelude::*;
+
+use super::account::{client, logged_in_folder, logged_out_folder};
+use super::connecting::spawn_dedicated_server;
+use super::harness::{SCREEN, SERVER};
+use super::helpers::is_in;
+use super::locator::Locator as L;
+use crate::account::test_hub::{Canned, TestHub};
+use crate::i18n::tr;
+use crate::network::session::{Hop, NetworkSession, SessionOrigin};
+use crate::network::TargetServer;
+use crate::state::GameState;
+use crate::ui::menus::account::ACCOUNT_TITLE;
+use crate::ui::menus::connect_error::TRY_AGAIN;
+use crate::ui::menus::connecting::JOINING_NETWORK;
+use crate::ui::menus::MenuState;
+
+const ME: &str = r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Steve","roles":[],"realm_quota":0,"created_at":1}"#;
+const STARTING: &str = r#"{"lobby":"starting","games":[]}"#;
+const OFFICIAL: &str = "Official server";
+
+fn network_requests(hub: &TestHub) -> usize {
+    hub.requests()
+        .iter()
+        .filter(|request| request.path == "/v1/network")
+        .count()
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_logged_out_player_is_asked_to_log_in_first() {
+    let mut h = client(logged_out_folder(), "http://127.0.0.1:1");
+    h.click(&L::role(Role::Button, OFFICIAL));
+    h.wait_for(&L::role(Role::Dialog, ACCOUNT_TITLE), SCREEN);
+    assert!(h.is_visible(&L::text(tr("home.official_needs_account"))));
+    assert_eq!(h.game_state(), GameState::Menu);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_official_server_waits_for_the_lobby_then_joins_it() {
+    let lobby = spawn_dedicated_server("lobby", &[]);
+    let ready = format!(
+        r#"{{"lobby":{{"host":"127.0.0.1","port":{}}},"games":[]}}"#,
+        lobby.port()
+    );
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ME)]),
+        (
+            "GET",
+            "/v1/network".into(),
+            vec![Canned::ok(STARTING), Canned::ok(&ready)],
+        ),
+    ]);
+    let mut h = client(logged_in_folder(&hub.url), &hub.url);
+    h.click(&L::role(Role::Button, OFFICIAL));
+
+    h.wait_for(&L::text(tr(JOINING_NETWORK)), SCREEN);
+    assert!(h.is_visible(&L::text("Joining \"Official server\"")));
+    h.wait_until("the lobby", SERVER, |world| {
+        is_in(world, GameState::Game)
+            && world.resource::<TargetServer>().address.map(|a| a.port()) == Some(lobby.port())
+    });
+    // asked again while the lobby started
+    assert_eq!(network_requests(&hub), 2);
+    for request in hub.requests() {
+        assert_eq!(request.header("authorization"), Some("Bearer tok"));
+    }
+    let origin = h.world().resource::<SessionOrigin>().clone();
+    assert_eq!(origin.name(), OFFICIAL);
+    assert_eq!(origin.realm(), None);
+    assert_eq!(
+        origin.network(),
+        Some(&NetworkSession {
+            host: "127.0.0.1".into(),
+            lobby: format!("127.0.0.1:{}", lobby.port()),
+            hop: Hop::Opened,
+        })
+    );
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_full_network_is_said_on_the_error_card_which_leads_back_to_the_main_menu() {
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ME)]),
+        (
+            "GET",
+            "/v1/network".into(),
+            vec![Canned::error(503, "no_free_slot", "No free slot.")],
+        ),
+    ]);
+    let mut h = client(logged_in_folder(&hub.url), &hub.url);
+    h.click(&L::role(Role::Button, OFFICIAL));
+
+    h.wait_for(&L::text(tr("connect.network_failed")), SCREEN);
+    assert!(h.is_visible(&L::text(tr("connect.network.no_free_slot"))));
+    assert_eq!(h.menu_state(), MenuState::ConnectError);
+    // Try again asks the hub again
+    h.click(&L::role(Role::Button, tr(TRY_AGAIN)));
+    h.wait_until("the hub asked again", SCREEN, |_| {
+        network_requests(&hub) == 2
+    });
+    h.wait_for(&L::text(tr("connect.network_failed")), SCREEN);
+    h.click(&L::role(Role::Button, tr("connect.back_main")));
+    h.wait_for(&L::role(Role::Button, OFFICIAL), SCREEN);
+    assert_eq!(h.menu_state(), MenuState::Main);
+}

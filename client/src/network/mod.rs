@@ -12,6 +12,7 @@ pub mod extensions;
 pub mod hosted;
 mod inputs;
 pub mod leave;
+pub mod official;
 pub mod save;
 pub mod session;
 mod setup;

@@ -24,7 +24,8 @@ use super::{list_of, MenuState};
 use crate::account::Account;
 use crate::network::address::AddressResolver;
 use crate::network::hosted::{join_hosted_world, HostedJoin};
-use crate::network::session::{ConnectError, SessionEnd, SessionOrigin};
+use crate::network::official::join_official_network;
+use crate::network::session::{ConnectError, NetworkFailure, SessionEnd, SessionOrigin};
 use crate::network::status::StatusProbe;
 use crate::network::TargetServer;
 use crate::state::GameState;
@@ -94,6 +95,8 @@ pub(super) fn card_hints(retry: bool) -> &'static [Hint] {
 pub fn back_label(origin: &SessionOrigin) -> &'static str {
     if origin.is_world() {
         tr("connect.back_worlds")
+    } else if origin.network().is_some() {
+        tr("connect.back_main")
     } else if origin.realm().is_some() {
         tr("connect.back_hosted")
     } else {
@@ -175,9 +178,25 @@ pub fn error_text(error: &ConnectError, origin: &SessionOrigin) -> (String, Stri
             trf("connect.hosted_failed", &[("name", &name)]),
             reason.clone(),
         ),
+        ConnectError::HubSessionEnded if origin.network().is_some() => (
+            tr("connect.network_failed").to_string(),
+            tr("connect.network.session_ended").to_string(),
+        ),
         ConnectError::HubSessionEnded => (
             trf("connect.hosted_failed", &[("name", &name)]),
             tr("connect.hub_session_ended").to_string(),
+        ),
+        ConnectError::NetworkFailed(failure) => (
+            tr("connect.network_failed").to_string(),
+            match failure {
+                NetworkFailure::NoFreeSlot => tr("connect.network.no_free_slot").to_string(),
+                NetworkFailure::Updating => tr("connect.network.updating").to_string(),
+                NetworkFailure::Unreachable(host) => {
+                    trf("connect.network.unreachable", &[("host", &host)])
+                }
+                NetworkFailure::NotStarted => tr("connect.network.not_started").to_string(),
+                NetworkFailure::Refused(message) => message.clone(),
+            },
         ),
         ConnectError::ConnectionLost => (
             trf("connect.lost", &[("name", &name)]),
@@ -289,12 +308,14 @@ fn act_on_error_card(
         return;
     };
     let hosted = end.origin.realm();
-    // a hosted world is joined with the account, which may have logged out since
+    // a hosted world, or the official network, is joined with the account, which may have
+    // logged out since
     let account = account.as_deref().and_then(|account| match account {
         Account::LoggedIn(file) => Some(file),
         Account::LoggedOut => None,
     });
-    if closed.action != Some(TRY_AGAIN_ACTION) || (hosted.is_some() && account.is_none()) {
+    let needs_account = hosted.is_some() || end.origin.network().is_some();
+    if closed.action != Some(TRY_AGAIN_ACTION) || (needs_account && account.is_none()) {
         menu.set(list_of(&end.origin));
         return;
     }
@@ -308,24 +329,21 @@ fn act_on_error_card(
         SessionOrigin::World { name } => {
             start_world(name, &mut selected, &mut commands, &mut game, &mut menu);
         }
-        // the official network is joined again on its lobby
+        // the hub is asked again where the lobby of the official network is: it may have
+        // moved, or started since
         SessionOrigin::Server {
-            name,
-            network: Some(network),
-            ..
+            network: Some(_), ..
         } => {
-            let opened = crate::network::transfer::open_network_session(
-                name,
-                &network.lobby,
+            let Some(file) = account else {
+                return;
+            };
+            join_official_network(
+                file,
                 (*seams.0, *seams.1),
                 &mut target,
                 &mut commands,
                 (&mut game, &mut menu),
             );
-            if let Err(error) = opened {
-                warn!("Cannot join the official network again: {error}");
-                menu.set(list_of(&end.origin));
-            }
         }
         SessionOrigin::Server { name, .. } if hosted.is_some() => {
             let (Some(realm), Some(file)) = (hosted, account) else {
