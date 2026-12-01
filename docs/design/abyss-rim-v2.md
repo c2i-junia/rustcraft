@@ -225,5 +225,9 @@ The game follows this spec but for these deviations, accepted as the lots were r
   covers it: the column open from the sky to the lake is near the centre, not at it.
 - **The rivers.** A river's band that meets the shaft again (a meander that comes back to the
   lip) ends in a limestone bank there, rather than falling a second time.
+- **The sea's coverage.** The sea covers the well cells within 6 cells (48 blocks) of a cell
+  lowered under the bottom, not those cells alone: one sample per 8-block cell missed the air
+  beside the wall and around the needles' skirts, where the sky showed between the sea and the
+  rock. Over the cells that are not lowered, it hides in their rock; `in_veil` follows it.
 - **The white-out.** The camera's fog inside the Veil takes the sea's tint (its hour and its
   weather), not a fixed white: a white flash at night broke the scene.

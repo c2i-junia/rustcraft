@@ -378,8 +378,9 @@ The rules:
 - **Veil.** A worldgen with a sky well may lay a band of clouds in it with `veil()`: `Some(Veil
   { top, bottom, flock })`, heights in blocks, `None` (the default) for none. The server asks it
   once at load, after `surface` and within the same 1000 ms, and sends it with the well. Each
-  client draws a sea of clouds over the cells of the well whose surface is under `bottom`:
-  cells of 4 blocks, their tops stepping by 2 within 6 blocks of `top`, a flat underside at
+  client draws a sea of clouds over the cells of the well whose surface is under `bottom` and
+  over the cells within 6 of them (48 blocks: where they rise out of it, it hides in their
+  rock, and it meets the walls and spires around it with no gap of sky): cells of 4 blocks, their tops stepping by 2 within 6 blocks of `top`, a flat underside at
   `bottom`, nearly opaque, faded out at the edge of the render distance, tinted by the hour and
   the weather as the sky's clouds. A camera inside it sees a fog of 0.5 to 10 blocks of the
   colour of those clouds, near white (`#e9eef2`) by day and dark at night, as under water

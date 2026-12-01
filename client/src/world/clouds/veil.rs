@@ -1,6 +1,7 @@
 //! The seas of clouds of the veils: a worldgen may lay a veil in its sky well (`SkyWell::veil`),
 //! a band of clouds the client draws over the cells of the well whose surface is under its
-//! bottom, as one mesh per well built when the wells change. A camera inside it sees a fog of
+//! bottom and over those within `SPREAD` cells of them, as one mesh per well built when the
+//! wells change. A camera inside it sees a fog of
 //! the colour of its clouds, white by day (`underwater_fog_system`, `white_out_color`).
 
 use bevy::{
@@ -33,6 +34,11 @@ pub const SEA_CELL: i32 = 4;
 /// in blocks, by steps of `SWELL_STEP`.
 pub const SWELL: i32 = 6;
 const SWELL_STEP: i32 = 2;
+
+/// How far the sea spreads from the cells of its well lowered under the veil's bottom, in cells
+/// of the well (8 blocks): one sample per cell misses the air beside a wall or a spire that
+/// rises out of the sea, and over the cells that are not lowered, the sea hides in their rock.
+pub const SPREAD: i32 = 6;
 
 /// The cells of the sea along a side of a swell of its tops.
 const SWELL_WIDTH: i32 = 3;
@@ -77,12 +83,35 @@ fn sea_cell(x: f32, z: f32) -> IVec2 {
     IVec2::new(x.floor() as i32, z.floor() as i32).div_euclid(IVec2::splat(SEA_CELL))
 }
 
-/// Whether the sea of `veil` covers the cell `cell`: the surface of its cell of `well` is under
-/// the veil's bottom.
-fn covers(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
-    let at = cell * SEA_CELL;
+/// The cell of `well` (from its first) that holds the cell `cell` of the sea.
+fn well_cell(well: &SkyWell, cell: IVec2) -> IVec2 {
+    (cell * SEA_CELL - well.min).div_euclid(IVec2::splat(SKY_WELL_STEP))
+}
+
+/// Whether the cell `cell` of `well` (from its first) is in the well and lowered under the
+/// bottom of `veil`.
+fn lowered(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
+    let at = well.min + cell * SKY_WELL_STEP;
     well.surface(at.x, at.y)
         .is_some_and(|surface| surface < i32::from(veil.bottom))
+}
+
+/// Whether the sea of `veil` covers the cell `cell` of `well` (from its first): a cell of the
+/// well lowered under the veil's bottom, or within `SPREAD` cells of one.
+fn covers_cell(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
+    if cell.cmplt(IVec2::ZERO).any() || cell.cmpge(well.size).any() {
+        return false;
+    }
+    (-SPREAD..=SPREAD).any(|dx| {
+        (-SPREAD..=SPREAD).any(|dz| {
+            dx * dx + dz * dz <= SPREAD * SPREAD && lowered(well, veil, cell + IVec2::new(dx, dz))
+        })
+    })
+}
+
+/// Whether the sea of `veil` covers the cell `cell` of the sea (`covers_cell`).
+fn covers(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
+    covers_cell(well, veil, well_cell(well, cell))
 }
 
 /// A number in `[0, 1)` for the point `at`, one series per `seed`.
@@ -115,14 +144,23 @@ pub fn sea_centre(well: &SkyWell, veil: &Veil) -> Vec3 {
 }
 
 /// The faces of the sea of `veil` over `well`, around `sea_centre`: the top of each cell it
-/// covers, sides down to the top of a lower neighbour or to the bottom where the neighbour is
+/// covers (`covers_cell`), sides down to the top of a lower neighbour or to the bottom where the neighbour is
 /// not covered, and an underside at the bottom.
 fn sea_quads(well: &SkyWell, veil: &Veil) -> Vec<Quad> {
     let per_well_cell = SKY_WELL_STEP / SEA_CELL;
     let first = well.min.div_euclid(IVec2::splat(SEA_CELL));
     let bottom = i32::from(veil.bottom);
     let centre = sea_centre(well, veil);
-    let height = |cell: IVec2| covers(well, veil, cell).then(|| top_of(veil, cell));
+    // `covers_cell` of each cell of the well, once
+    let covered: Vec<bool> = (0..well.size.x)
+        .flat_map(|cx| (0..well.size.y).map(move |cz| IVec2::new(cx, cz)))
+        .map(|cell| covers_cell(well, veil, cell))
+        .collect();
+    let height = |cell: IVec2| {
+        let at = well_cell(well, cell);
+        let inside = at.cmpge(IVec2::ZERO).all() && at.cmplt(well.size).all();
+        (inside && covered[(at.x * well.size.y + at.y) as usize]).then(|| top_of(veil, cell))
+    };
     let face = |min: Vec3, max: Vec3, normal: IVec3| Quad {
         min: min - centre,
         max: max - centre,
@@ -173,8 +211,8 @@ pub fn veil_sea_mesh(well: &SkyWell, veil: &Veil) -> Mesh {
     quads_mesh(&sea_quads(well, veil))
 }
 
-/// Whether `at` is inside the sea of a veil of `wells`: over a cell it covers, between the
-/// veil's bottom and the top of that cell.
+/// Whether `at` is inside the sea of a veil of `wells`: over a cell it covers (`covers_cell`, as
+/// its mesh), between the veil's bottom and the top of that cell.
 pub fn in_veil(wells: &WorldSkyWells, at: Vec3) -> bool {
     let cell = sea_cell(at.x, at.z);
     wells.0.iter().any(|well| {
@@ -334,20 +372,32 @@ mod tests {
         }
     }
 
-    /// The squares of columns of the lowered cells of `well`, min and max.
-    fn lowered() -> [(Vec2, Vec2); 2] {
-        let square = |cx: f32, cz: f32| {
-            let min = Vec2::new(-16. + 8. * cx, 8. + 8. * cz);
-            (min, min + 8.)
-        };
-        [square(1., 2.), square(3., 0.)]
+    /// A well of 16 by 3 cells from `(-16, 8)`, the cell `(1, 1)` lowered to -200 and `(2, 1)`
+    /// to -60 (over the bottom), with `VEIL`.
+    fn long_well() -> SkyWell {
+        let mut surfaces = vec![SkyWell::KEEP; 16 * 3];
+        surfaces[3 + 1] = -200;
+        surfaces[2 * 3 + 1] = -60;
+        SkyWell {
+            min: IVec2::new(-16, 8),
+            size: IVec2::new(16, 3),
+            surfaces,
+            veil: Some(VEIL),
+        }
+    }
+
+    /// The cells of `long_well` its sea covers: those within `SPREAD` (6) cells of `(1, 1)`,
+    /// up to `(7, 1)` on its row and `(6, 0)` and `(6, 2)` on the others.
+    fn long_well_covers(cell: IVec2) -> bool {
+        (0..3).contains(&cell.y) && cell.x >= 0 && cell.x <= if cell.y == 1 { 7 } else { 6 }
     }
 
     #[test]
-    fn veil_sea_mesh_covers_the_lowered_cells_only() {
-        let mesh = veil_sea_mesh(&well(Some(VEIL)), &VEIL);
+    fn veil_sea_mesh_covers_the_lowered_cells_and_those_within_its_spread() {
+        let well = long_well();
+        let mesh = veil_sea_mesh(&well, &VEIL);
         // in blocks of the world: the mesh is laid out around the centre of the sea
-        let centre = sea_centre(&well(Some(VEIL)), &VEIL);
+        let centre = sea_centre(&well, &VEIL);
         let positions: Vec<[f32; 3]> = mesh
             .attribute(Mesh::ATTRIBUTE_POSITION)
             .unwrap()
@@ -359,33 +409,40 @@ mod tests {
         assert!(!positions.is_empty());
         let (top, bottom) = (f32::from(VEIL.top), f32::from(VEIL.bottom));
         for p in &positions {
-            let inside = lowered().iter().any(|(min, max)| {
-                (min.x..=max.x).contains(&p[0]) && (min.y..=max.y).contains(&p[2])
-            });
-            assert!(inside, "{p:?} out of the lowered cells");
             assert!(
                 p[1] == bottom || (top - 6.0..=top + 6.0).contains(&p[1]),
                 "{p:?}"
             );
         }
-        // Each lowered cell is covered by tops and by undersides, which are flat at the bottom
+        // Tops and undersides, flat at the bottom, over the covered cells and none other
         let horizontal: Vec<_> = positions
             .chunks(4)
             .filter(|quad| quad.iter().all(|p| p[1] == quad[0][1]))
             .collect();
-        let area = |quad: &&[[f32; 3]]| {
-            let xs = quad.iter().map(|p| p[0]);
-            let zs = quad.iter().map(|p| p[2]);
-            let span = |v: Vec<f32>| {
-                v.iter().cloned().fold(f32::MIN, f32::max)
-                    - v.iter().cloned().fold(f32::MAX, f32::min)
-            };
-            span(xs.collect()) * span(zs.collect())
-        };
         let (undersides, tops): (Vec<_>, Vec<_>) =
             horizontal.iter().partition(|quad| quad[0][1] == bottom);
-        assert_eq!(undersides.iter().map(area).sum::<f32>(), 2. * 64.);
-        assert_eq!(tops.iter().map(area).sum::<f32>(), 2. * 64.);
+        let cells = |quads: &[&&[[f32; 3]]]| {
+            let mut cells = std::collections::BTreeMap::<[i32; 2], f32>::new();
+            for quad in quads {
+                let min = |i: usize| quad.iter().map(|p| p[i]).fold(f32::MAX, f32::min);
+                let max = |i: usize| quad.iter().map(|p| p[i]).fold(f32::MIN, f32::max);
+                let cell = (IVec2::new(min(0) as i32, min(2) as i32) - well.min)
+                    .div_euclid(IVec2::splat(SKY_WELL_STEP));
+                *cells.entry(cell.to_array()).or_default() += (max(0) - min(0)) * (max(2) - min(2));
+            }
+            cells
+        };
+        let expected: std::collections::BTreeMap<[i32; 2], f32> = (0..16)
+            .flat_map(|cx| (0..3).map(move |cz| IVec2::new(cx, cz)))
+            .filter(|cell| long_well_covers(*cell))
+            .map(|cell| (cell.to_array(), 64.))
+            .collect();
+        assert_eq!(expected.len(), 8 + 7 + 7);
+        assert_eq!(cells(&undersides), expected);
+        assert_eq!(cells(&tops), expected);
+        // the spread ends 6 cells from the lowered one: (7, 1) is covered, (8, 1) is not
+        assert!(covers_cell(&well, &VEIL, IVec2::new(7, 1)));
+        assert!(!covers_cell(&well, &VEIL, IVec2::new(8, 1)));
         // the tops step by 2 around the top
         assert!(tops.iter().all(|quad| (quad[0][1] - top) % 2. == 0.));
         let heights: std::collections::BTreeSet<i32> =
@@ -410,7 +467,8 @@ mod tests {
     /// top towards a covered one, and none towards a neighbour as high or higher.
     #[test]
     fn the_sides_close_the_sea_at_its_edges_and_step_down_to_a_lower_neighbour() {
-        // the cells (1, 2) and (2, 2) lowered side by side, (3, 0) on the well's edge
+        // the cells (1, 2) and (2, 2) lowered side by side, (3, 0) on the well's edge: the sea
+        // spreads over the whole well, and its edges are the well's
         let mut well = well(Some(VEIL));
         well.surfaces[2 * 4 + 2] = -200;
         let centre = sea_centre(&well, &VEIL);
@@ -457,31 +515,39 @@ mod tests {
             }
         }
         assert_eq!(found, expected);
-        // the edges are closed from the bottom: around a block of 4 by 2 sea cells and one of
-        // 2 by 2
+        // the edges are closed from the bottom: around the well's 8 by 8 sea cells
         let closing = expected.values().filter(|(low, _)| *low == bottom).count();
-        assert_eq!(closing, 2 * (4 + 2) + 2 * (2 + 2));
+        assert_eq!(closing, 2 * (8 + 8));
         // and inside, a side steps down to a lower neighbour's top
         assert!(expected.values().any(|(low, _)| *low > bottom));
     }
 
     #[test]
-    fn in_veil_is_true_between_bottom_and_top_over_a_lowered_cell() {
-        let wells = WorldSkyWells(Arc::from(vec![well(Some(VEIL))]));
-        // the middle of the lowered cell (1, 2)
-        let (x, z) = (-16. + 12., 8. + 20.);
+    fn in_veil_is_true_between_bottom_and_top_over_a_covered_cell() {
+        let wells = WorldSkyWells(Arc::from(vec![long_well()]));
+        // the middle of the lowered cell (1, 1)
+        let (x, z) = (-16. + 12., 8. + 12.);
         let at = |y: f32| Vec3::new(x, y, z);
         assert!(in_veil(&wells, at(-90.)));
         assert!(in_veil(&wells, at(-65.)));
         assert!(in_veil(&wells, at(-46.)));
         assert!(!in_veil(&wells, at(-90.5)));
         assert!(!in_veil(&wells, at(-33.5)));
-        // over a cell lowered less than the bottom, or not lowered, or out of the well
-        for (x, z) in [(-12., 12.), (-4., 12.), (-20., 28.)] {
-            assert!(!in_veil(&wells, Vec3::new(x, -65., z)), "{x} {z}");
+        // as its mesh: over a cell within the spread, lowered or not, and not over one 7 cells
+        // away, nor out of the well
+        for cx in 0..16 {
+            for cz in 0..3 {
+                let (x, z) = (-16. + 8. * cx as f32 + 4., 8. + 8. * cz as f32 + 4.);
+                let covered = long_well_covers(IVec2::new(cx, cz));
+                let y = top_of(&VEIL, sea_cell(x, z)) as f32 - 0.5;
+                assert_eq!(in_veil(&wells, Vec3::new(x, y, z)), covered, "{cx} {cz}");
+            }
         }
+        assert!(!in_veil(&wells, Vec3::new(-20., -65., 20.)));
         // a well without a veil
-        let bare = WorldSkyWells(Arc::from(vec![well(None)]));
+        let mut bare = long_well();
+        bare.veil = None;
+        let bare = WorldSkyWells(Arc::from(vec![bare]));
         assert!(!in_veil(&bare, at(-65.)));
     }
 
