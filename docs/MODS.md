@@ -40,6 +40,9 @@ out the same, with no `.ron`: it defines no block nor item. A server runs its mo
 `--network-pack <pack>` (with `--ephemeral --world-type void`, which the realm agent passes): a
 game or a solo world never loads it. `just build-mods [pack]` and `just mod-dev <pack>` build it
 as the others; its name must differ from those of the packs of the content.
+The games of the network are written with the kit of the mini-games, `crates/minigame-kit/`
+(phases, countdown, teams, spectators, side panel, results and the way back to the lobby):
+`docs/MINIGAMES.md`.
 
 `mod/` is excluded from the root workspace (`exclude = [..., "data/content", ...]` in the root
 `Cargo.toml`), so `cargo build`, `clippy` and `test` of the game never see it. The repository's

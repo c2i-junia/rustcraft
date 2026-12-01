@@ -1,0 +1,565 @@
+//! Each transition of the round, with a fake server.
+
+use std::collections::HashMap;
+
+use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome};
+use rustcraft_modapi::{GameMode, ItemId, PlayerId, Registry, Vec3};
+use serde::{Deserialize, Serialize};
+
+use crate::{Ctx, Game, Host, MiniGame, Phase, Role, Settings, Standing, LOBBY_RETRY_TICKS};
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+const WAITING: (f32, f32, f32) = (0.0, 64.0, 0.0);
+const SPECTATORS: (f32, f32, f32) = (0.0, 80.0, 0.0);
+const ARENA: (f32, f32, f32) = (10.0, 64.0, 0.0);
+
+/// A server that remembers what the kit asked of it.
+#[derive(Default)]
+struct FakeHost {
+    online: Vec<PlayerId>,
+    positions: HashMap<PlayerId, (f32, f32, f32)>,
+    spawns: HashMap<PlayerId, Option<(f32, f32, f32)>>,
+    modes: HashMap<PlayerId, GameMode>,
+    phases: Vec<NetworkPhase>,
+    reports: Vec<Vec<GameResult>>,
+    lobby: Vec<PlayerId>,
+    /// What `to_lobby` answers.
+    lobby_answer: Option<String>,
+    titles: Vec<(PlayerId, String, String)>,
+    told: Vec<(PlayerId, String)>,
+    sidebars: Vec<(PlayerId, String, Vec<String>)>,
+    cleared: Vec<PlayerId>,
+}
+
+impl FakeHost {
+    fn titles_of(&self, player: PlayerId) -> Vec<&str> {
+        self.titles
+            .iter()
+            .filter(|(id, _, _)| *id == player)
+            .map(|(_, title, _)| title.as_str())
+            .collect()
+    }
+
+    fn at(&self, player: PlayerId) -> (f32, f32, f32) {
+        self.positions[&player]
+    }
+
+    fn last_phase(&self) -> NetworkPhase {
+        *self.phases.last().expect("a phase was told")
+    }
+}
+
+impl Host for FakeHost {
+    fn connected(&self) -> Vec<PlayerId> {
+        self.online.clone()
+    }
+
+    fn name(&self, player: PlayerId) -> Option<String> {
+        Some(format!("P{player}"))
+    }
+
+    fn account(&self, player: PlayerId) -> Option<String> {
+        // player 99 plays without an account
+        (player != 99).then(|| format!("acc-{player}"))
+    }
+
+    fn position(&self, player: PlayerId) -> Option<Vec3> {
+        self.positions.get(&player).map(|&(x, y, z)| v(x, y, z))
+    }
+
+    fn teleport(&mut self, player: PlayerId, to: Vec3) -> bool {
+        self.positions.insert(player, (to.x, to.y, to.z));
+        true
+    }
+
+    fn set_health(&mut self, _: PlayerId, _: u32) {}
+
+    fn set_hunger(&mut self, _: PlayerId, _: u32) {}
+
+    fn clear_inventory(&mut self, player: PlayerId) {
+        self.cleared.push(player);
+    }
+
+    fn set_game_mode(&mut self, player: PlayerId, mode: GameMode) {
+        self.modes.insert(player, mode);
+    }
+
+    fn set_spawn(&mut self, player: PlayerId, at: Option<Vec3>) {
+        self.spawns.insert(player, at.map(|at| (at.x, at.y, at.z)));
+    }
+
+    fn give_item(&mut self, _: PlayerId, _: ItemId, _: u32) {}
+
+    fn tell(&mut self, player: PlayerId, message: &str) {
+        self.told.push((player, message.to_string()));
+    }
+
+    fn show_title(&mut self, player: PlayerId, title: &str, subtitle: &str) {
+        self.titles
+            .push((player, title.to_string(), subtitle.to_string()));
+    }
+
+    fn action_bar(&mut self, _: PlayerId, _: &str) {}
+
+    fn set_sidebar(&mut self, player: PlayerId, title: &str, lines: &[String]) {
+        self.sidebars
+            .push((player, title.to_string(), lines.to_vec()));
+    }
+
+    fn set_phase(&mut self, phase: NetworkPhase) -> Result<(), String> {
+        self.phases.push(phase);
+        Ok(())
+    }
+
+    fn report(&mut self, results: &[GameResult]) -> Result<(), String> {
+        self.reports.push(results.to_vec());
+        Ok(())
+    }
+
+    fn to_lobby(&mut self, player: PlayerId) -> Result<(), String> {
+        self.lobby.push(player);
+        match &self.lobby_answer {
+            Some(why) => Err(why.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn log(&mut self, _: &str) {}
+}
+
+/// The last one standing wins; with teams, the standings are fixed: red 3, blue 1.
+#[derive(Default, Serialize, Deserialize)]
+struct Last {
+    started: u32,
+    ticks: u64,
+    teams: bool,
+    deaths: Vec<(PlayerId, Option<PlayerId>)>,
+}
+
+impl Game for Last {
+    fn setup(_: &mut Registry) -> Self {
+        unreachable!("the tests make it themselves")
+    }
+
+    fn settings(&self) -> Settings {
+        let (x, y, z) = WAITING;
+        let mut settings = Settings::new("Last one standing", 2, 4, v(x, y, z));
+        let (x, y, z) = SPECTATORS;
+        settings.spectator_spawn = v(x, y, z);
+        if self.teams {
+            settings.teams = vec!["Red".to_string(), "Blue".to_string()];
+        }
+        settings
+    }
+
+    fn on_start(&mut self, ctx: &mut Ctx) {
+        self.started += 1;
+        let (x, y, z) = ARENA;
+        for player in ctx.alive() {
+            ctx.host.teleport(player, v(x, y, z));
+        }
+    }
+
+    fn on_tick(&mut self, _: &mut Ctx) {
+        self.ticks += 1;
+    }
+
+    fn on_death(&mut self, ctx: &mut Ctx, player: PlayerId, killer: Option<PlayerId>) {
+        self.deaths.push((player, killer));
+        ctx.eliminate(player);
+    }
+
+    fn is_over(&self, ctx: &Ctx) -> bool {
+        ctx.alive().len() <= 1
+    }
+
+    fn results(&self, ctx: &Ctx) -> Vec<Standing> {
+        if self.teams {
+            ctx.team_standings(&[3, 1])
+        } else {
+            ctx.survival_standings()
+        }
+    }
+}
+
+struct Round {
+    kit: MiniGame<Last>,
+    host: FakeHost,
+    now: u64,
+}
+
+impl Round {
+    fn new(game: Last) -> Self {
+        Self {
+            kit: MiniGame::new(game),
+            host: FakeHost::default(),
+            now: 1000,
+        }
+    }
+
+    fn join(&mut self, player: PlayerId) {
+        self.host.online.push(player);
+        self.kit.player_joined(&mut self.host, player);
+    }
+
+    fn leave(&mut self, player: PlayerId) {
+        self.host.online.retain(|&id| id != player);
+        self.kit.player_left(&mut self.host, player);
+    }
+
+    fn ticks(&mut self, count: u64) {
+        for _ in 0..count {
+            self.now += 1;
+            self.kit.tick(&mut self.host, self.now);
+        }
+    }
+
+    fn countdown(&self) -> Option<u64> {
+        match self.kit.phase() {
+            Phase::Waiting { countdown } => countdown,
+            phase => panic!("not waiting: {phase:?}"),
+        }
+    }
+
+    /// Joins `players` and runs the countdown out.
+    fn playing(players: &[PlayerId], game: Last) -> Self {
+        let mut round = Self::new(game);
+        for &player in players {
+            round.join(player);
+        }
+        round.ticks(20 * 20);
+        assert_eq!(round.kit.phase(), Phase::Playing);
+        round
+    }
+}
+
+#[test]
+fn a_lone_player_waits_without_a_countdown() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    assert_eq!(round.countdown(), None);
+    assert_eq!(round.host.last_phase(), NetworkPhase::Waiting);
+    assert_eq!(round.host.at(1), WAITING);
+    assert_eq!(round.host.spawns[&1], Some(WAITING));
+    assert_eq!(round.host.modes[&1], GameMode::Adventure);
+    round.ticks(1000);
+    assert_eq!(round.countdown(), None);
+}
+
+#[test]
+fn enough_players_start_the_countdown() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    assert_eq!(round.countdown(), Some(20 * 20));
+    // the hub was told each time the players changed
+    assert_eq!(round.host.phases.len(), 2);
+    round.ticks(20);
+    assert_eq!(round.countdown(), Some(19 * 20));
+}
+
+#[test]
+fn a_departure_during_the_countdown_stops_it() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.ticks(100);
+    round.leave(2);
+    assert_eq!(round.countdown(), None);
+    assert!(round.host.titles_of(1).contains(&"minigame.cancelled"));
+    assert_eq!(round.kit.state().roster.members.len(), 1);
+    assert_eq!(round.host.last_phase(), NetworkPhase::Waiting);
+    // it never starts alone
+    round.ticks(1000);
+    assert_eq!(round.countdown(), None);
+    // and a new arrival starts it from the beginning
+    round.join(3);
+    assert_eq!(round.countdown(), Some(20 * 20));
+}
+
+#[test]
+fn a_full_round_shortens_the_countdown() {
+    let mut round = Round::new(Last::default());
+    for player in 1..=4 {
+        round.join(player);
+    }
+    assert_eq!(round.countdown(), Some(5 * 20));
+}
+
+#[test]
+fn an_arrival_past_the_maximum_goes_back_to_the_lobby() {
+    let mut round = Round::new(Last::default());
+    for player in 1..=5 {
+        round.join(player);
+    }
+    assert_eq!(round.host.lobby, vec![5]);
+    assert_eq!(
+        round.kit.state().roster.get(5).unwrap().role,
+        Role::Spectator
+    );
+}
+
+#[test]
+fn the_countdown_counts_down_then_the_round_starts() {
+    let round = Round::playing(&[1, 2], Last::default());
+    assert_eq!(round.kit.game().started, 1);
+    assert_eq!(round.host.last_phase(), NetworkPhase::Playing);
+    let titles = round.host.titles_of(1);
+    for second in ["10", "5", "4", "3", "2", "1", "minigame.go"] {
+        assert!(titles.contains(&second), "{second} in {titles:?}");
+    }
+    assert!(!titles.contains(&"6"));
+    assert_eq!(round.host.at(1), ARENA);
+    assert_eq!(round.host.at(2), ARENA);
+}
+
+#[test]
+fn the_round_ticks_the_game() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.ticks(40);
+    assert_eq!(round.kit.game().ticks, 40);
+    assert_eq!(round.kit.state().roster.elapsed, 40);
+}
+
+#[test]
+fn a_late_arrival_watches() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.join(3);
+    let member = round.kit.state().roster.get(3).unwrap();
+    assert_eq!(member.role, Role::Spectator);
+    assert_eq!(round.host.at(3), SPECTATORS);
+    assert_eq!(round.host.spawns[&3], Some(SPECTATORS));
+    assert!(round.host.titles_of(3).contains(&"minigame.spectating"));
+    assert_eq!(round.kit.phase(), Phase::Playing);
+}
+
+#[test]
+fn a_death_puts_out_and_the_respawn_watches() {
+    let mut round = Round::playing(&[1, 2, 3], Last::default());
+    round.kit.player_died(&mut round.host, 1, Some(2));
+    assert_eq!(round.kit.game().deaths, vec![(1, Some(2))]);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert!(!round.kit.state().roster.get(1).unwrap().alive());
+    assert_eq!(round.host.spawns[&1], Some(SPECTATORS));
+    // dead, it is not moved before it respawns
+    assert_eq!(round.host.at(1), ARENA);
+    round.kit.player_respawned(&mut round.host, 1);
+    assert_eq!(round.host.at(1), SPECTATORS);
+    assert_eq!(round.host.modes[&1], GameMode::Adventure);
+}
+
+#[test]
+fn the_last_one_standing_wins_and_the_results_go_once() {
+    let mut round = Round::playing(&[1, 2, 3], Last::default());
+    round.ticks(40);
+    round.kit.player_died(&mut round.host, 1, None);
+    round.ticks(40);
+    round.kit.player_died(&mut round.host, 3, None);
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    assert_eq!(round.host.last_phase(), NetworkPhase::Ending);
+    assert_eq!(round.host.reports.len(), 1);
+    let report: Vec<_> = round.host.reports[0]
+        .iter()
+        .map(|result| (result.account.as_str(), result.placement, result.won))
+        .collect();
+    assert_eq!(
+        report,
+        vec![("acc-2", 1, true), ("acc-3", 2, false), ("acc-1", 3, false)]
+    );
+    assert!(round.host.titles_of(2).contains(&"minigame.victory"));
+    assert!(round.host.titles_of(1).contains(&"minigame.defeat"));
+    // deaths on the podium change nothing
+    round.kit.player_died(&mut round.host, 2, None);
+    round.ticks(5);
+    assert_eq!(round.host.reports.len(), 1);
+}
+
+#[test]
+fn the_podium_ends_in_the_lobby() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.join(3);
+    round.kit.player_died(&mut round.host, 1, None);
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    round.ticks(10 * 20 - 1);
+    assert!(round.host.lobby.is_empty());
+    round.ticks(1);
+    assert_eq!(round.kit.phase(), Phase::Closed);
+    assert_eq!(round.host.lobby, vec![1, 2, 3]);
+    // whoever comes now is sent back at once
+    round.join(4);
+    assert_eq!(round.host.lobby, vec![1, 2, 3, 4]);
+    assert_eq!(round.host.reports.len(), 1);
+}
+
+#[test]
+fn a_departure_during_the_round_puts_out() {
+    let mut round = Round::playing(&[1, 2, 3], Last::default());
+    round.ticks(20);
+    round.leave(2);
+    let member = round.kit.state().roster.get(2).unwrap();
+    assert!(!member.connected && !member.alive());
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    round.leave(3);
+    // the results keep those who left, by their account
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    let accounts: Vec<_> = round.host.reports[0]
+        .iter()
+        .map(|result| result.account.as_str())
+        .collect();
+    assert_eq!(accounts, vec!["acc-1", "acc-3", "acc-2"]);
+}
+
+#[test]
+fn a_round_whose_players_all_left_ends() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.leave(1);
+    // over at once for the game: one left
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    round.leave(2);
+    round.ticks(10 * 20);
+    assert_eq!(round.kit.phase(), Phase::Closed);
+    assert!(round.host.lobby.is_empty());
+}
+
+#[test]
+fn a_player_without_an_account_is_left_out_of_the_report() {
+    let mut round = Round::playing(&[1, 99], Last::default());
+    round.kit.player_died(&mut round.host, 1, None);
+    let accounts: Vec<_> = round.host.reports[0]
+        .iter()
+        .map(|result| result.account.as_str())
+        .collect();
+    assert_eq!(accounts, vec!["acc-1"]);
+    assert_eq!(round.kit.state().standings.len(), 2);
+}
+
+#[test]
+fn a_failed_way_back_is_asked_again() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.kit.player_died(&mut round.host, 1, None);
+    round.ticks(10 * 20);
+    assert_eq!(round.host.lobby, vec![1, 2]);
+    round.kit.queue_result(
+        &mut round.host,
+        1,
+        &QueueOutcome::Failed("no lobby".to_string()),
+    );
+    round
+        .kit
+        .queue_result(&mut round.host, 2, &QueueOutcome::Sent);
+    round.ticks(LOBBY_RETRY_TICKS - 1);
+    assert_eq!(round.host.lobby, vec![1, 2]);
+    round.ticks(1);
+    assert_eq!(round.host.lobby, vec![1, 2, 1]);
+    // an error at once is asked again too
+    round.host.lobby_answer = Some("busy".to_string());
+    round.kit.command(&mut round.host, "lobby", &[], 2).unwrap();
+    round.ticks(LOBBY_RETRY_TICKS);
+    assert_eq!(round.host.lobby, vec![1, 2, 1, 2, 2]);
+}
+
+#[test]
+fn off_the_network_the_way_back_is_not_asked_again() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.host.lobby_answer = Some("unavailable".to_string());
+    round.kit.player_died(&mut round.host, 1, None);
+    round.ticks(10 * 20 + LOBBY_RETRY_TICKS * 3);
+    assert_eq!(round.host.lobby, vec![1, 2]);
+    assert!(round.kit.state().lobby_retries.is_empty());
+}
+
+#[test]
+fn the_teams_are_dealt_in_turn_and_ranked_by_score() {
+    let game = Last {
+        teams: true,
+        ..Last::default()
+    };
+    let mut round = Round::playing(&[1, 2, 3, 4], game);
+    let teams: Vec<_> = (1..=4)
+        .map(|player| round.kit.state().roster.get(player).unwrap().team)
+        .collect();
+    assert_eq!(teams, vec![Some(0), Some(1), Some(0), Some(1)]);
+    for player in [1, 2, 3] {
+        round.kit.player_died(&mut round.host, player, None);
+    }
+    let report: Vec<_> = round.host.reports[0]
+        .iter()
+        .map(|result| {
+            (
+                result.account.as_str(),
+                result.placement,
+                result.won,
+                result.score,
+            )
+        })
+        .collect();
+    assert_eq!(
+        report,
+        vec![
+            ("acc-1", 1, true, 3),
+            ("acc-3", 1, true, 3),
+            ("acc-2", 2, false, 1),
+            ("acc-4", 2, false, 1)
+        ]
+    );
+}
+
+#[test]
+fn the_side_panel_follows_the_phases_and_is_sent_when_it_changes() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.ticks(1);
+    let (_, title, lines) = round.host.sidebars.last().unwrap().clone();
+    assert_eq!(title, "Last one standing");
+    assert_eq!(lines[0], "Players: 1/4");
+    round.ticks(50);
+    // nothing changed: sent once
+    assert_eq!(round.host.sidebars.len(), 1);
+    round.join(2);
+    round.ticks(1);
+    let lines = &round.host.sidebars.last().unwrap().2;
+    assert!(lines.contains(&"Starting in 20s".to_string()), "{lines:?}");
+    round.ticks(20 * 20);
+    let lines = &round.host.sidebars.last().unwrap().2;
+    assert!(lines[0].starts_with("Time: 0:0"), "{lines:?}");
+    assert_eq!(lines[1], "Alive: 2");
+    round.kit.player_died(&mut round.host, 1, None);
+    round.ticks(1);
+    let lines = &round.host.sidebars.last().unwrap().2;
+    assert_eq!(lines[0], "Game over");
+    assert_eq!(lines[2], "1. P2 (0)");
+    for (_, title, lines) in &round.host.sidebars {
+        assert!(title.chars().count() <= 40 && lines.len() <= 15);
+    }
+}
+
+#[test]
+fn the_state_survives_a_reload() {
+    let mut round = Round::playing(&[1, 2, 3], Last::default());
+    round.ticks(30);
+    round.kit.player_died(&mut round.host, 1, None);
+    let bytes = round.kit.save();
+    let mut reloaded = MiniGame::new(Last::default());
+    reloaded.load(&bytes);
+    assert_eq!(reloaded.state(), round.kit.state());
+    assert_eq!(reloaded.game().ticks, 30);
+    assert_eq!(reloaded.game().started, 1);
+    // and the round goes on
+    reloaded.player_died(&mut round.host, 2, None);
+    assert!(matches!(reloaded.phase(), Phase::Ending { .. }));
+}
+
+#[test]
+fn the_coins_are_told_to_their_players() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.kit.player_died(&mut round.host, 1, None);
+    let credits = vec![rustcraft_modapi::network::Credit {
+        account: "acc-2".to_string(),
+        coins: 12,
+    }];
+    round.kit.report_result(&mut round.host, Ok(credits));
+    assert!(round.host.told.contains(&(2, "+12 coins".to_string())));
+}

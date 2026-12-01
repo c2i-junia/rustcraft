@@ -58,12 +58,15 @@ cargo fmt --all -- --check
 # each in the target of its pack, as `build-mods.sh` does: the packs' crates of the same name and
 # path in their workspaces (`common`) have the same hash, and one would link against the other's.
 scripts/build-mods.sh
-for manifest in crates/modapi/Cargo.toml data/content/*/mod/Cargo.toml \
+for manifest in crates/modapi/Cargo.toml crates/minigame-kit/Cargo.toml \
+    data/content/*/mod/Cargo.toml data/network/*/mod/Cargo.toml \
     server/tests/fixtures/packs/*/mod/Cargo.toml; do
     [ -f "$manifest" ] || continue
     echo "check: fmt and clippy of $manifest"
     case "$manifest" in
         crates/modapi/*) target=target/mods/modapi ;;
+        crates/minigame-kit/*) target=target/mods/minigame-kit ;;
+        data/network/*) target="target/mods/network-$(basename "$(dirname "$(dirname "$manifest")")")" ;;
         *) target="target/mods/$(basename "$(dirname "$(dirname "$manifest")")")" ;;
     esac
     CARGO_TARGET_DIR="$target" cargo fmt --manifest-path "$manifest" --all -- --check
@@ -77,6 +80,9 @@ CARGO_TARGET_DIR=target/mods/shaft cargo test --manifest-path server/tests/fixtu
 # The shape of the Abyss, the plain library of its mods, tested natively in the same way
 CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The kit of the network's mini-games, its rounds played natively against a fake host
+CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
+    --target x86_64-unknown-linux-gnu --release
 cargo clippy --workspace --all-targets -- -D warnings
 run_tests just test
 

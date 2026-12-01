@@ -1,0 +1,14 @@
+[package]
+name = "rustcraft-minigame-kit"
+version = "0.1.0"
+edition = "2021"
+description = "The rounds of the official network's mini-games: phases, teams, spectators, side panel and results."
+
+# Not a member of the root workspace, as `crates/modapi`: a library of the mods of the network
+# packs, built for `wasm32-wasip2` by them, and tested natively with a fake host
+# (`cargo test --target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does).
+[workspace]
+
+[dependencies]
+rustcraft-modapi = { path = "../modapi" }
+serde = { version = "1", features = ["derive"] }

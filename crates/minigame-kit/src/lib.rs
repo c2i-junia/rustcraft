@@ -1,0 +1,111 @@
+//! The kit of the official network's mini-games: the round of a game, from the waiting room to
+//! the way back to the lobby. A game implements [`Game`] (its start, its ticks, its deaths, when
+//! it is over and its standings); the kit, [`MiniGame`], does the rest:
+//!
+//! - **Waiting**: the players gather at the waiting spawn; once `min_players` are there a
+//!   countdown runs, stopped if one leaves and they are no longer enough, shortened once the
+//!   round is full. The hub is told the phase each time the players change.
+//! - **Playing**: the teams are made, and the game plays. A player who comes now, or is out
+//!   ([`Ctx::eliminate`]), watches as a spectator. The round ends when [`Game::is_over`] says
+//!   so, or when no participant is left.
+//! - **Ending**: the standings ([`Game::results`]) go to the hub once (`network::report`), the
+//!   podium shows, then everyone is sent back to the lobby (`network::to_lobby`).
+//!
+//! The side panel of each player shows the phase. The server is reached through [`Host`], whose
+//! [`ModHost`] calls the mod API, so that a round is tested natively with a fake. How to write a
+//! game: `docs/MINIGAMES.md`.
+//!
+//! ```ignore
+//! use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing};
+//! use rustcraft_modapi::prelude::*;
+//!
+//! #[derive(Serialize, Deserialize)]
+//! struct Floor;
+//!
+//! impl Game for Floor {
+//!     fn setup(_: &mut Registry) -> Self { Floor }
+//!     fn settings(&self) -> Settings { Settings::new("Breaking Ground", 2, 12, SPAWN) }
+//!     fn on_start(&mut self, ctx: &mut Ctx) { /* teleport, give a shovel */ }
+//!     fn is_over(&self, ctx: &Ctx) -> bool { ctx.alive().len() <= 1 }
+//!     fn results(&self, ctx: &Ctx) -> Vec<Standing> { ctx.survival_standings() }
+//! }
+//! rustcraft_modapi::gameplay!(MiniGame<Floor>);
+//! ```
+
+mod game;
+mod host;
+mod kit;
+pub mod sidebar;
+
+#[cfg(test)]
+mod tests;
+
+pub use game::{Ctx, Game, Member, Phase, Role, Roster, Settings, Standing, TICKS_PER_SECOND};
+pub use host::{Host, ModHost};
+pub use kit::{KitState, MiniGame, LOBBY_RETRY_TICKS};
+
+use rustcraft_modapi::network::{Credit, GameInfo, NetworkProfile, QueueOutcome};
+use rustcraft_modapi::{BlockEvent, Gameplay, PlayerId, Registry};
+
+/// The round as the server's mod: `rustcraft_modapi::gameplay!(MiniGame<MyGame>)`.
+impl<G: Game> Gameplay for MiniGame<G> {
+    fn init(reg: &mut Registry) -> Self {
+        reg.on_players();
+        reg.on_network();
+        reg.every(1);
+        reg.command_for_all("lobby", "/lobby");
+        MiniGame::new(G::setup(reg))
+    }
+
+    fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+        MiniGame::command(self, &mut ModHost, name, args, player)
+    }
+
+    fn tick(&mut self, now: u64) {
+        MiniGame::tick(self, &mut ModHost, now);
+    }
+
+    fn player_joined(&mut self, player: PlayerId) {
+        MiniGame::player_joined(self, &mut ModHost, player);
+    }
+
+    fn player_left(&mut self, player: PlayerId) {
+        MiniGame::player_left(self, &mut ModHost, player);
+    }
+
+    fn player_died(&mut self, player: PlayerId, killer: Option<PlayerId>) {
+        MiniGame::player_died(self, &mut ModHost, player, killer);
+    }
+
+    fn player_respawned(&mut self, player: PlayerId) {
+        MiniGame::player_respawned(self, &mut ModHost, player);
+    }
+
+    fn block_broken(&mut self, event: BlockEvent) {
+        MiniGame::block_broken(self, &mut ModHost, event);
+    }
+
+    fn block_placed(&mut self, event: BlockEvent) {
+        MiniGame::block_placed(self, &mut ModHost, event);
+    }
+
+    fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
+        MiniGame::queue_result(self, &mut ModHost, player, &outcome);
+    }
+
+    fn profile_result(&mut self, _: PlayerId, _: Result<NetworkProfile, String>) {}
+
+    fn games_result(&mut self, _: Result<Vec<GameInfo>, String>) {}
+
+    fn report_result(&mut self, credited: Result<Vec<Credit>, String>) {
+        MiniGame::report_result(self, &mut ModHost, credited);
+    }
+
+    fn save(&self) -> Vec<u8> {
+        MiniGame::save(self)
+    }
+
+    fn load(&mut self, state: &[u8]) {
+        MiniGame::load(self, state);
+    }
+}
