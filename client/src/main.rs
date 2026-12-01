@@ -26,6 +26,7 @@ mod portal;
 mod shader_assets;
 mod state;
 mod ui;
+mod window_icon;
 mod world;
 
 use app::ClientSettings;
@@ -109,6 +110,7 @@ fn main() {
     if perf_probe::enabled() {
         let mut window = Window {
             title: "Rustcraft".to_string(),
+            name: Some(window_icon::APP_ID.to_string()),
             ..default()
         };
         perf_probe::window(&mut window);
@@ -119,6 +121,7 @@ fn main() {
         });
     }
     app.add_plugins(plugins);
+    app.add_plugins(window_icon::plugin);
 
     // Logging is set up by the engine plugins above, so these lines come after them
     info!("Using {texture_path} for textures");
@@ -217,6 +220,7 @@ fn engine_plugins() -> PluginGroupBuilder {
         .set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Rustcraft".to_string(),
+                name: Some(window_icon::APP_ID.to_string()),
                 present_mode: PresentMode::AutoVsync,
                 ..default()
             }),

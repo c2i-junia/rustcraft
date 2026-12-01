@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rustcraft
+Comment=Voxel survival game written in Rust with Bevy
+Exec=rustcraft
+Icon=rustcraft
+Terminal=false
+Categories=Game;
+StartupWMClass=rustcraft

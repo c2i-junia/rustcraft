@@ -179,6 +179,8 @@ Not run again to compare their output.
   items/WhiteStainedGlassPane, items/WillowDoor, items/WillowFenceGate, items/WillowSlab,
   items/WillowStairs, items/YellowStainedGlassPane
 - `scripts/generate_trade_icons.py` (2): items/Coin, hud/directions
+- `scripts/generate_app_icon.py` (after the audit, outside `data/graphics/`): the icon of the game,
+  `data/icons/hicolor/` (an SVG and 8 PNGs)
 - `scripts/generate_skins.py` (12): skins/Baker, skins/Courier, skins/Fisher, skins/Gardener,
   skins/Guard, skins/Healer, skins/Miner, skins/Ranger, skins/Sailor, skins/Scholar, skins/Smith,
   skins/Wanderer

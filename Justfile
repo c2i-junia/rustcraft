@@ -51,6 +51,9 @@ generate-release-folder: build-mods
     cp target/release/client release/bin/rustcraft
     cp target/release/server release/bin/rustcraft-server
 
+    # the launcher of the desktop, which names the icon in data/icons/hicolor
+    if [ "$(uname -s)" = Linux ]; then cp packaging/linux/rustcraft.desktop release/; fi
+
 generate-release-folder-server: build-mods
     cargo build --release --no-default-features --bin server
 
@@ -71,6 +74,20 @@ generate-release-folder-server: build-mods
 
     # copy paste binaries 
     cp target/release/server release/bin/rustcraft-server
+
+# Installs the icon and the launcher of the game for this user: on Wayland, GNOME and KDE show
+# the icon of a window only through the desktop file named after its app id (`rustcraft`). The
+# launcher runs `just play` in this checkout; EXEC replaces that command.
+desktop-entry exec=("just --justfile " + justfile() + " play"):
+    #!/usr/bin/env sh
+    set -e
+    share="${XDG_DATA_HOME:-$HOME/.local/share}"
+    mkdir -p "$share/icons" "$share/applications"
+    cp -r data/icons/hicolor "$share/icons/"
+    sed 's|^Exec=.*|Exec={{exec}}|' packaging/linux/rustcraft.desktop > "$share/applications/rustcraft.desktop"
+    gtk-update-icon-cache -q -t "$share/icons/hicolor" 2>/dev/null || true
+    update-desktop-database -q "$share/applications" 2>/dev/null || true
+    echo "Installed the icon and the launcher in $share"
 
 # Runs the client headless under gamescope for SECONDS with the Bevy Remote Protocol on
 # http://127.0.0.1:15702 (the `brp` feature), for an agent to drive it and take screenshots of it.

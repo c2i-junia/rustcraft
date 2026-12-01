@@ -21,5 +21,8 @@ package() {
     install -Dm755 "bin/$_pkgname" "bin/$_pkgname-server" -t "$pkgdir/opt/$_pkgname/bin"
     ln -s "/opt/$_pkgname/bin/$_pkgname" "$pkgdir/usr/bin/$_pkgname"
     ln -s "/opt/$_pkgname/bin/$_pkgname-server" "$pkgdir/usr/bin/$_pkgname-server"
+    install -d "$pkgdir/usr/share/icons"
+    cp -r --no-preserve=ownership data/icons/hicolor "$pkgdir/usr/share/icons/hicolor"
+    install -Dm644 rustcraft.desktop -t "$pkgdir/usr/share/applications"
     install -Dm644 LICENSE.txt ASSETS.md -t "$pkgdir/usr/share/licenses/$pkgname"
 }

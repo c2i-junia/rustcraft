@@ -2451,6 +2451,7 @@ dependencies = [
  "ureq",
  "uuid",
  "wgpu",
+ "winit",
 ]
 
 [[package]]
