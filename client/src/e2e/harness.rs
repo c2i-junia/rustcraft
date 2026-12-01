@@ -364,6 +364,12 @@ impl Harness {
             app.world_mut().resource_mut::<GraphicsSettings>().shaders = shaders;
         }
         app.finish();
+        // The texts of the game are spelt on the test's own thread, never by a thread of another
+        // test in another language (`i18n::in_language`); the benchmarks, run in release, keep
+        // the systems on every core
+        if cfg!(debug_assertions) {
+            crate::i18n::on_the_test_thread(&mut app);
+        }
         // `BENCH_GPU_TIMES` times every frame on the GPU (`GPU_FRAMES_MS`), and counts the views
         // the drops are drawn in (`VIEWS_DRAWN`)
         if gpu && std::env::var_os("BENCH_GPU_TIMES").is_some() {

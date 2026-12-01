@@ -121,6 +121,9 @@ impl UiGolden {
             assets_folder_path: data,
         });
         app.finish();
+        // The texts are spelt on the test's own thread, never by a thread of another test in
+        // another language (`i18n::in_language`)
+        crate::i18n::on_the_test_thread(&mut app);
         app.cleanup();
 
         let mut golden = Self {
