@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use bevy::transform::components::Transform;
-use server::mods::Mods;
+use server::mods::{ModEvent, Mods};
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::content;
 use shared::messages::{ClientToServerMessage, PlayerFrameInput, ServerToClientMessage};
@@ -748,6 +748,157 @@ fn the_creatures_are_remembered_across_a_reload() {
     // a parasol forgotten would count its 60 s from the reload
     run(&mut mods, &mut world_map, DAY + 1196..DAY + 1204);
     assert_eq!(creatures(&world_map, "abyss_parasol"), []);
+    assert!(mods.take_notices().is_empty());
+}
+
+/// `abyss_world`, loaded up to y 176: over le Doigt's top, its nest and la Vieille's flight.
+fn abyss_sky_world() -> (
+    tempfile::TempDir,
+    shared::GameFolderPaths,
+    Mods,
+    ServerWorldMap,
+    IVec3,
+) {
+    let (tmp, paths, mods, mut world_map, centre) = abyss_world();
+    world_map.chunks = ChunkMap::with_loaded_region(
+        centre + IVec3::new(-240, -80, -240),
+        centre + IVec3::new(240, 176, 240),
+    );
+    (tmp, paths, mods, world_map, centre)
+}
+
+/// Puts the player `id` at `at`, in creative: no wyvern dives at it.
+fn put_creative(world_map: &mut ServerWorldMap, id: u64, at: Vec3) {
+    put_in(world_map, id, at);
+    world_map.players.get_mut(&id).unwrap().game_mode = GameMode::Creative;
+}
+
+/// The top of le Doigt, the pack's `common::DOIGT_TOP`, and the height of the centre of la
+/// Vieille's body and of a wyvern's over the floor of their nest when they appear: 2 for their
+/// feet, half of their 1.8 and 1.4.
+const DOIGT_TOP: f32 = 104.0;
+const MATRIARCH_OVER: f32 = 2.0 + 0.9;
+const WYVERN_OVER: f32 = 2.0 + 0.7;
+
+/// The cell of the floor of the nest a creature appeared over, at `at`, `over` it.
+fn nest_floor(at: Vec3, over: f32) -> IVec3 {
+    IVec3::new(
+        at.x.floor() as i32,
+        (at.y - over).round() as i32,
+        at.z.floor() as i32,
+    )
+}
+
+/// A player over the centre of the shaft, 110 up, by day: la Vieille appears over her nest on
+/// le Doigt with its wyvern, and the other nests' wyverns over theirs, two a nest at most, all
+/// in the first second; la Vieille is told to soar 100 to 140 up.
+#[test]
+fn a_player_near_le_doigt_meets_la_vieille_and_a_wyvern() {
+    let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_sky_world();
+    put_creative(
+        &mut world_map,
+        1,
+        centre.as_vec3() + Vec3::new(0.5, 110.0, 0.5),
+    );
+    run(&mut mods, &mut world_map, DAY..DAY + 21);
+    let matriarchs = creatures(&world_map, "abyss_matriarch");
+    let [(old, intent)] = matriarchs[..] else {
+        panic!("{matriarchs:?}");
+    };
+    assert!(old.y > DOIGT_TOP, "{old}");
+    let MobIntent::FlyTo(to) = intent else {
+        panic!("{intent:?}");
+    };
+    assert!((100.0..=140.0).contains(&to.y), "told to {to}");
+    let wyverns = creatures(&world_map, "abyss_wyvern");
+    // le Doigt's wyvern appeared with her, over the same floor (its body 1.4 high)
+    let floor = nest_floor(old, MATRIARCH_OVER);
+    let beside = |at: Vec3| nest_floor(at, WYVERN_OVER) == floor;
+    assert_eq!(wyverns.iter().filter(|(at, _)| beside(*at)).count(), 1);
+    let mut nests: HashMap<IVec3, usize> = HashMap::new();
+    for (at, _) in &wyverns {
+        *nests.entry(nest_floor(*at, WYVERN_OVER)).or_default() += 1;
+    }
+    assert!(nests.len() >= 2, "{nests:?}");
+    assert!(nests.values().all(|&n| n <= 2), "{nests:?}");
+    run(&mut mods, &mut world_map, DAY + 21..DAY + 400);
+    assert_eq!(creatures(&world_map, "abyss_wyvern").len(), wyverns.len());
+    assert_eq!(creatures(&world_map, "abyss_matriarch").len(), 1);
+    assert!(mods.take_notices().is_empty());
+}
+
+/// A wyvern gone is replaced at the next dawn, not before: not after a reload of the mod either,
+/// which keeps the day each nest last called for its wyverns.
+#[test]
+fn no_more_wyverns_than_the_nests_ask_after_a_reload() {
+    let (_tmp, paths, mut mods, mut world_map, centre) = abyss_sky_world();
+    put_creative(
+        &mut world_map,
+        1,
+        centre.as_vec3() + Vec3::new(0.5, 110.0, 0.5),
+    );
+    run(&mut mods, &mut world_map, DAY..DAY + 200);
+    let wyverns = creatures(&world_map, "abyss_wyvern").len();
+    assert!(wyverns >= 3, "{wyverns}");
+    let kind = content().mob_named("abyss_wyvern").unwrap();
+    let gone = *world_map
+        .mobs
+        .iter()
+        .find(|(_, mob)| mob.kind == kind)
+        .unwrap()
+        .0;
+    world_map.mobs.remove(&gone);
+    run(&mut mods, &mut world_map, DAY + 200..DAY + 400);
+    assert_eq!(creatures(&world_map, "abyss_wyvern").len(), wyverns - 1);
+
+    reload_gameplay(&paths);
+    mods.reload_all(&mut world_map);
+    let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(told, ["Mod abyss reloaded"]);
+    run(&mut mods, &mut world_map, DAY + 400..DAY + 600);
+    assert_eq!(creatures(&world_map, "abyss_wyvern").len(), wyverns - 1);
+    assert_eq!(creatures(&world_map, "abyss_matriarch").len(), 1);
+    // the next dawn
+    let dawn = DAY + 24_000;
+    run(&mut mods, &mut world_map, dawn..dawn + 200);
+    assert_eq!(creatures(&world_map, "abyss_wyvern").len(), wyverns);
+    assert_eq!(creatures(&world_map, "abyss_matriarch").len(), 1);
+    assert!(mods.take_notices().is_empty());
+}
+
+/// At night, a player who breaks an egg of la Vieille's nest is attacked by her and by her
+/// nest's wyvern; the player beside it, in survival too, is not.
+#[test]
+fn breaking_an_egg_sends_la_vieille_at_the_breaker() {
+    let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_sky_world();
+    let over = centre.as_vec3() + Vec3::new(0.5, 110.0, 0.5);
+    put_in(&mut world_map, 1, over);
+    put_in(&mut world_map, 2, over + Vec3::X * 3.0);
+    run(&mut mods, &mut world_map, NIGHT..NIGHT + 21);
+    let [(old, intent)] = creatures(&world_map, "abyss_matriarch")[..] else {
+        panic!("la Vieille");
+    };
+    assert!(!matches!(intent, MobIntent::Attack(_)), "{intent:?}");
+    let floor = nest_floor(old, MATRIARCH_OVER);
+
+    mods.events(&mut world_map);
+    world_map.mod_events.push(ModEvent::BlockBroken {
+        player: 1,
+        pos: floor,
+        block: named("abyss_wyvern_egg"),
+    });
+    mods.events(&mut world_map);
+    run(&mut mods, &mut world_map, NIGHT + 21..NIGHT + 40);
+    let [(_, intent)] = creatures(&world_map, "abyss_matriarch")[..] else {
+        panic!("la Vieille");
+    };
+    assert_eq!(intent, MobIntent::Attack(1));
+    let wyverns = creatures(&world_map, "abyss_wyvern");
+    let beside = |at: Vec3| nest_floor(at, WYVERN_OVER) == floor;
+    let mine: Vec<_> = wyverns.iter().filter(|(at, _)| beside(*at)).collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].1, MobIntent::Attack(1));
+    assert!(wyverns.iter().all(|(_, i)| *i != MobIntent::Attack(2)));
     assert!(mods.take_notices().is_empty());
 }
 

@@ -9,6 +9,7 @@
 pub mod clock;
 pub mod parasols;
 pub mod swifts;
+pub mod wyverns;
 
 use crate::site::mix;
 use crate::{wall_radius, Shape, FLOOR_Y, REGION_TOP};
@@ -194,14 +195,58 @@ mod tests {
                     (view.id, parasol)
                 })
                 .collect();
+            let states = [
+                wyverns::State::Soar,
+                wyverns::State::Roost,
+                wyverns::State::Ring,
+                wyverns::State::Guard,
+                wyverns::State::Climb,
+                wyverns::State::Defend,
+                wyverns::State::Wrath,
+            ];
+            let keys: Vec<u64> = (0..2).map(|_| draws.next() % 4).collect();
+            let mut wyverns: Vec<(u128, wyverns::Wyvern)> = views
+                .iter()
+                .map(|view| {
+                    let wyvern = wyverns::Wyvern {
+                        nest: (draws.next() % 12) as u16,
+                        state: states[(draws.next() % 7) as usize],
+                        since: draws.next(),
+                        health: (draws.next() % 4) as u32,
+                        prey: Some(draws.next() % 4),
+                    };
+                    (view.id, wyvern)
+                })
+                .collect();
+            let matriarch = draws.next().is_multiple_of(2);
+            let at = point(&mut draws).map(|v| v as i32);
+            wyverns::egg_broken(shape, &mut wyverns.clone(), &mut wyverns, at, keys[0], now);
             let orders = swifts::think(shape, now, &mut swifts, &views)
                 .into_iter()
                 .chain(parasols::think(shape, now, &mut parasols, &views, &players))
+                .chain(wyverns::think(
+                    shape,
+                    now,
+                    matriarch,
+                    &mut wyverns,
+                    &views,
+                    &players,
+                    &keys,
+                ))
                 .collect::<Vec<_>>();
             assert!(orders.iter().all(|(_, o)| finite(o)), "{now}: {orders:?}");
             let spawns = swifts::spawns(shape, now, &players, |_, _| 0)
                 .into_iter()
                 .chain(parasols::spawns(shape, now, &players, |_, _| 0, |_| true))
+                .chain(wyverns::spawns(
+                    shape,
+                    now,
+                    matriarch,
+                    &players,
+                    &wyverns,
+                    (draws.next() % 4) as u32,
+                    &mut vec![Some(draws.next()); (draws.next() % 12) as usize],
+                ))
                 .collect::<Vec<_>>();
             assert!(
                 spawns.iter().flatten().all(|v| v.is_finite()),

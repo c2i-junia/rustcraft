@@ -1,12 +1,14 @@
 //! The Abyss's gameplay, as the pack's `gameplay.wasm`: `/locate abyss` finds the shaft, a
 //! player who enters a band of it is shown its title, once, and the life of the precipice lives
-//! there: the swifts along the wall and the parasols out of the Veil at night
-//! (`common::life`, whose orders this carries out).
+//! there: the swifts along the wall, the parasols out of the Veil at night, and the wyverns
+//! and la Vieille on their nests, after whoever breaks one of their eggs (`common::life`, whose
+//! orders this carries out).
 
 use common::life::parasols::{self, Parasol};
 use common::life::swifts::{self, Swift};
+use common::life::wyverns::{self, State, Wyvern};
 use common::life::{Order, Seen, View, P3};
-use common::{Band, Box3, Shape};
+use common::{Band, Box3, Shape, REACH};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::terrain;
 
@@ -15,6 +17,8 @@ use rustcraft_modapi::terrain;
 const LOOK_TICKS: u32 = 20;
 /// The height `/locate abyss` answers: just over the lip.
 const LOCATE_Y: i32 = 80;
+/// The height around which the wyverns of the shaft are counted, within `REACH`.
+const SHAFT_Y: f32 = 50.0;
 
 /// The Abyss's state: the bands each player was shown the title of, and what each creature
 /// remembers.
@@ -24,12 +28,22 @@ pub struct Abyss {
     /// The shape of the shaft, the worldgen's, worked out in `init`, which reads the world's
     /// ground. Not saved: it is a function of the seed.
     shape: Shape,
-    /// The kinds of the swift and the parasol, resolved in `init`.
+    /// The kinds of the swift, the parasol, the wyvern and la Vieille, and the wyvern's egg,
+    /// resolved in `init`.
     swift: MobKind,
     parasol: MobKind,
-    /// What each swift and each parasol that `think` was told of remembers, by id.
+    wyvern: MobKind,
+    matriarch: MobKind,
+    egg: BlockId,
+    /// What each swift, parasol, wyvern and matriarch that `think` was told of remembers, by id.
     swifts: Vec<(u128, Swift)>,
     parasols: Vec<(u128, Parasol)>,
+    wyverns: Vec<(u128, Wyvern)>,
+    matriarchs: Vec<(u128, Wyvern)>,
+    /// For each nest, the last day it called for wyverns, and for la Vieille
+    /// (`wyverns::spawns`).
+    wyvern_days: Vec<Option<u64>>,
+    matriarch_days: Vec<Option<u64>>,
 }
 
 /// The state as it is saved: `Abyss`'s memories, the contract's records as plain numbers.
@@ -38,6 +52,10 @@ struct Saved {
     shown: Vec<(PlayerId, u8)>,
     swifts: Vec<SavedSwift>,
     parasols: Vec<SavedParasol>,
+    wyverns: Vec<SavedWyvern>,
+    matriarchs: Vec<SavedWyvern>,
+    wyvern_days: Vec<Option<u64>>,
+    matriarch_days: Vec<Option<u64>>,
 }
 
 /// A swift of `Abyss::swifts` as it is saved: its id's two halves, then its `Swift`.
@@ -54,6 +72,58 @@ struct SavedParasol {
     id: (u64, u64),
     height: f32,
     day: Option<u64>,
+}
+
+/// A wyvern of `Abyss::wyverns` or `Abyss::matriarchs` as it is saved: its id's two halves,
+/// then its `Wyvern`, its state as its index in `STATES`.
+#[derive(Serialize, Deserialize)]
+struct SavedWyvern {
+    id: (u64, u64),
+    nest: u16,
+    state: u8,
+    since: u64,
+    health: u32,
+    prey: Option<u64>,
+}
+
+/// The states of a wyvern, in the order their indices are saved.
+const STATES: [State; 7] = [
+    State::Soar,
+    State::Roost,
+    State::Ring,
+    State::Guard,
+    State::Climb,
+    State::Defend,
+    State::Wrath,
+];
+
+impl SavedWyvern {
+    fn new(&(id, w): &(u128, Wyvern)) -> Self {
+        SavedWyvern {
+            id: halves(id),
+            nest: w.nest,
+            state: STATES.iter().position(|&s| s == w.state).unwrap_or(0) as u8,
+            since: w.since,
+            health: w.health,
+            prey: w.prey,
+        }
+    }
+
+    /// The wyvern saved; an unknown state is soaring.
+    fn wyvern(&self) -> (u128, Wyvern) {
+        let (hi, lo) = self.id;
+        let wyvern = Wyvern {
+            nest: self.nest,
+            state: STATES
+                .get(self.state as usize)
+                .copied()
+                .unwrap_or(State::Soar),
+            since: self.since,
+            health: self.health,
+            prey: self.prey,
+        };
+        (id_of(MobId { hi, lo }), wyvern)
+    }
 }
 
 /// The boxes the engine reserved, which the site keeps away from.
@@ -145,8 +215,8 @@ impl Abyss {
         }
     }
 
-    /// Makes the swifts and the parasols that the players around call for appear.
-    fn people(&self, now: u64) {
+    /// Makes the swifts, the parasols and the wyverns that the players around call for appear.
+    fn people(&mut self, now: u64) {
         let (_, seen) = players_seen();
         let (swift, parasol) = (self.swift, self.parasol);
         let count = |kind: MobKind| move |at: P3, radius: f32| mobs::count(kind, vec3(at), radius);
@@ -157,6 +227,23 @@ impl Abyss {
         for at in parasols::spawns(&self.shape, now, &seen, count(parasol), is_air) {
             mobs::spawn(parasol, vec3(at));
         }
+        let site = self.shape.site;
+        let middle = vec3([site.x as f32 + 0.5, SHAFT_Y, site.z as f32 + 0.5]);
+        for (kind, known, days, matriarch) in [
+            (self.wyvern, &self.wyverns, &mut self.wyvern_days, false),
+            (
+                self.matriarch,
+                &self.matriarchs,
+                &mut self.matriarch_days,
+                true,
+            ),
+        ] {
+            let in_shaft = mobs::count(kind, middle, REACH as f32);
+            let shape = &self.shape;
+            for at in wyverns::spawns(shape, now, matriarch, &seen, known, in_shaft, days) {
+                mobs::spawn(kind, vec3(at));
+            }
+        }
     }
 }
 
@@ -164,9 +251,12 @@ impl Gameplay for Abyss {
     fn init(reg: &mut Registry) -> Self {
         reg.locate_place("abyss");
         reg.every(LOOK_TICKS);
+        reg.on_blocks();
         let (swift, parasol) = (mob("abyss_swift"), mob("abyss_parasol"));
-        reg.think(swift);
-        reg.think(parasol);
+        let (wyvern, matriarch) = (mob("abyss_wyvern"), mob("abyss_matriarch"));
+        for kind in [swift, parasol, wyvern, matriarch] {
+            reg.think(kind);
+        }
         let site = common::site(
             terrain::seed(),
             terrain::surface_height,
@@ -178,8 +268,15 @@ impl Gameplay for Abyss {
             shape: Shape::new(site, &terrain::surface_height),
             swift,
             parasol,
+            wyvern,
+            matriarch,
+            egg: block("abyss_wyvern_egg"),
             swifts: Vec::new(),
             parasols: Vec::new(),
+            wyverns: Vec::new(),
+            matriarchs: Vec::new(),
+            wyvern_days: Vec::new(),
+            matriarch_days: Vec::new(),
         }
     }
 
@@ -189,8 +286,8 @@ impl Gameplay for Abyss {
         self.people(now);
     }
 
-    /// What the swifts or the parasols do (`common::life`): a creature told `Remove` leaves
-    /// the world.
+    /// What the swifts, the parasols, the wyverns or la Vieille do (`common::life`): a
+    /// creature told `Remove` leaves the world.
     fn think(&mut self, kind: MobKind, awake: &[MobView]) -> Vec<(MobId, Intent)> {
         let now = world::now();
         let views: Vec<View> = awake
@@ -206,6 +303,14 @@ impl Gameplay for Abyss {
             swifts::think(&self.shape, now, &mut self.swifts, &views)
         } else if kind == self.parasol {
             parasols::think(&self.shape, now, &mut self.parasols, &views, &seen)
+        } else if kind == self.wyvern || kind == self.matriarch {
+            let matriarch = kind == self.matriarch;
+            let memory = if matriarch {
+                &mut self.matriarchs
+            } else {
+                &mut self.wyverns
+            };
+            wyverns::think(&self.shape, now, matriarch, memory, &views, &seen, &players)
         } else {
             return Vec::new();
         };
@@ -225,6 +330,21 @@ impl Gameplay for Abyss {
                 Some((mob_id(id), intent))
             })
             .collect()
+    }
+
+    /// An egg a player broke sends la Vieille, and the wyverns of the nests around, after it.
+    fn block_broken(&mut self, event: BlockEvent) {
+        if event.block == self.egg {
+            let BlockPos { x, y, z } = event.pos;
+            wyverns::egg_broken(
+                &self.shape,
+                &mut self.wyverns,
+                &mut self.matriarchs,
+                [x, y, z],
+                event.player,
+                world::now(),
+            );
+        }
     }
 
     /// The centre of the shaft, just over the lip.
@@ -260,6 +380,10 @@ impl Gameplay for Abyss {
             shown: self.shown.clone(),
             swifts,
             parasols,
+            wyverns: self.wyverns.iter().map(SavedWyvern::new).collect(),
+            matriarchs: self.matriarchs.iter().map(SavedWyvern::new).collect(),
+            wyvern_days: self.wyvern_days.clone(),
+            matriarch_days: self.matriarch_days.clone(),
         })
     }
 
@@ -293,6 +417,10 @@ impl Gameplay for Abyss {
                 (id(p.id), parasol)
             })
             .collect();
+        self.wyverns = saved.wyverns.iter().map(SavedWyvern::wyvern).collect();
+        self.matriarchs = saved.matriarchs.iter().map(SavedWyvern::wyvern).collect();
+        self.wyvern_days = saved.wyvern_days;
+        self.matriarch_days = saved.matriarch_days;
     }
 }
 

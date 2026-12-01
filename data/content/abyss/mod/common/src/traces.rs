@@ -125,7 +125,7 @@ const RIVER_OUT: f32 = 34.0;
 /// gap and how much its broken faces widen it, how far from le Doigt's angle its wall end is and
 /// how far into the rock.
 const DECK: i32 = 50;
-const DECK_HALF: f32 = 6.5;
+pub(crate) const DECK_HALF: f32 = 6.5;
 const EDGE: f32 = 5.5;
 const PARAPET_EVERY: i32 = 6;
 const PARAPET_HIGH: i32 = 2;
