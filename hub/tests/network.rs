@@ -538,6 +538,64 @@ async fn the_queue_sends_players_to_a_waiting_game_or_starts_one() {
 }
 
 #[tokio::test]
+async fn an_empty_game_that_ends_stops_after_a_short_grace() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    let account = account_id(&hub, "Alex").await;
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 1).await;
+    let queue = json!({"account": account, "game": "floor"});
+    realm_call(&hub, "POST", "/v1/network/queue", lobby, Some(queue)).await;
+    let game = game_starts(&hub, "floor")[0];
+    answer(&hub, game, 2).await;
+    let slot = slot_of(&hub, game).await;
+    let timings = Timings::default();
+    let stopped = |hub: &TestHub| {
+        hub.agent
+            .requests()
+            .contains(&Request::Stop { realm: game })
+    };
+
+    // Its players gone back to the lobby: the time it is empty counts from the first probe
+    hub.probe.answer(slot as u16, Some(0));
+    let empty = OffsetDateTime::now_utc();
+    monitor::check_running(&hub.state, &timings, empty)
+        .await
+        .unwrap();
+
+    // Waiting or playing, an empty game waits for the idle timeout
+    for phase in ["waiting", "playing"] {
+        let body = json!({"phase": phase, "players": 0});
+        realm_call(&hub, "PUT", "/v1/network/phase", game, Some(body)).await;
+        let later = empty + time::Duration::minutes(1);
+        monitor::check_running(&hub.state, &timings, later)
+            .await
+            .unwrap();
+        assert!(!stopped(&hub), "{phase}");
+    }
+
+    // Ending, it stops once the grace is over, and frees its place
+    let ending = json!({"phase": "ending", "players": 0});
+    realm_call(&hub, "PUT", "/v1/network/phase", game, Some(ending)).await;
+    let soon = empty + timings.ending_grace - time::Duration::seconds(1);
+    monitor::check_running(&hub.state, &timings, soon)
+        .await
+        .unwrap();
+    assert!(!stopped(&hub), "within the grace");
+    monitor::check_running(&hub.state, &timings, empty + timings.ending_grace)
+        .await
+        .unwrap();
+    assert!(stopped(&hub), "after the grace");
+    let state: String = sqlx::query_scalar("SELECT state FROM realms WHERE id = $1")
+        .bind(game)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_ne!(state, "running");
+}
+
+#[tokio::test]
 async fn results_credit_coins_once_per_start_of_an_instance() {
     let hub = TestHub::start().await;
     let alex = new_account(&hub, "Alex").await;

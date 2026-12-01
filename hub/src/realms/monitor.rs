@@ -1,6 +1,7 @@
 //! Follows the worlds that have a container: a starting world is `running` once it answers on
 //! its status port, or `failed` after [`Timings::start_timeout`]; a running world stops after
-//! [`Timings::idle_timeout`] without a player, and ends `stopped` or `failed` when its server
+//! [`Timings::idle_timeout`] without a player (a network game that is `ending` after
+//! [`Timings::ending_grace`]), and ends `stopped` or `failed` when its server
 //! exits by itself. Each check takes the time it runs at, so that tests choose it.
 
 use std::time::Duration;
@@ -24,6 +25,10 @@ pub struct Timings {
     pub start_timeout: time::Duration,
     /// How long a running world may have no player.
     pub idle_timeout: time::Duration,
+    /// How long a network game in its `ending` phase may have no player: its round is over,
+    /// and it would hold a place of the network's budget until the idle timeout. The grace
+    /// lets the last transfers to the lobby go.
+    pub ending_grace: time::Duration,
 }
 
 impl Default for Timings {
@@ -33,6 +38,7 @@ impl Default for Timings {
             running_every: Duration::from_secs(30),
             start_timeout: time::Duration::seconds(60),
             idle_timeout: time::Duration::minutes(10),
+            ending_grace: time::Duration::seconds(30),
         }
     }
 }
@@ -44,11 +50,24 @@ struct Active {
     slot: i16,
     state_changed_at: OffsetDateTime,
     last_empty_at: Option<OffsetDateTime>,
+    kind: String,
+    phase: Option<String>,
+}
+
+impl Active {
+    /// How long the world may have no player before it stops.
+    fn idle_timeout(&self, timings: &Timings) -> time::Duration {
+        if self.kind == "game" && self.phase.as_deref() == Some("ending") {
+            timings.ending_grace.min(timings.idle_timeout)
+        } else {
+            timings.idle_timeout
+        }
+    }
 }
 
 async fn active(state: &AppState, states: &[&str]) -> Result<Vec<Active>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, state, slot, state_changed_at, last_empty_at FROM realms \
+        "SELECT id, state, slot, state_changed_at, last_empty_at, kind, phase FROM realms \
          WHERE state = ANY($1) AND slot IS NOT NULL ORDER BY slot",
     )
     .bind(states)
@@ -162,7 +181,8 @@ pub async fn check_starting(
 
 /// Looks at the running and stopping worlds: a world whose container is gone ends, a stopping
 /// one whose container runs is stopped again, and a running one stops once it has had no
-/// player for the idle timeout.
+/// player for the idle timeout, or for the ending grace when it is a network game whose round
+/// has ended.
 pub async fn check_running(
     state: &AppState,
     timings: &Timings,
@@ -189,7 +209,7 @@ pub async fn check_running(
         if count.unwrap_or(0) == 0
             && realm
                 .last_empty_at
-                .is_some_and(|since| now - since >= timings.idle_timeout)
+                .is_some_and(|since| now - since >= realm.idle_timeout(timings))
         {
             tracing::info!(id = %realm.id, "stopping a world without players");
             let _ = stop(state, realm.id, None).await;
