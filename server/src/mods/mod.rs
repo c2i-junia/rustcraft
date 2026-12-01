@@ -825,8 +825,9 @@ impl Mods {
         }
     }
 
-    /// Sets the server's tick, which the mods read.
-    pub(crate) fn set_now(&mut self, now: u64) {
+    /// Sets the server's tick, which the mods read: the server's, before the calls of each
+    /// tick, or a test's.
+    pub fn set_now(&mut self, now: u64) {
         self.now = now;
         for pack in &mut self.packs {
             pack.set_now(now);
@@ -912,8 +913,9 @@ impl Mods {
         }
     }
 
-    /// Closes the budget of the tick of every pack.
-    fn end_tick(&mut self) {
+    /// Closes the budget of the tick of every pack: the server's, after the calls of each tick,
+    /// or a test's.
+    pub fn end_tick(&mut self) {
         let now = Instant::now();
         for pack in &mut self.packs {
             pack.end_tick(now);

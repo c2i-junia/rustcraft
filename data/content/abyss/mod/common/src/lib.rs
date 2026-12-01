@@ -6,6 +6,7 @@ mod flora;
 mod galleries;
 mod leaning;
 mod ledges;
+pub mod life;
 mod needles;
 mod nests;
 mod noise;

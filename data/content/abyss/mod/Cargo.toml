@@ -1,8 +1,8 @@
 # The mods of the Abyss pack. `common` holds the shape of the abyss, a plain library tested
 # natively (`--target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does), with a
 # native picture tool (`--example preview`); `worldgen` carves it into the chunks as
-# `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) finds it for `/locate abyss` and shows the
-# titles of its bands.
+# `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) finds it for `/locate abyss`, shows the
+# titles of its bands, and carries out what its creatures do (`common::life`).
 [workspace]
 resolver = "2"
 members = ["common", "gameplay", "worldgen"]

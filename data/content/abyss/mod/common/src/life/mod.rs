@@ -1,0 +1,212 @@
+//! The life of the precipice: what its creatures do, as pure functions of the shape, of the
+//! world's clock (`now`, the server's tick, `clock`), of what each of them remembers, and of
+//! what the gameplay sees of them and of the players. Their randomness comes from hashes of the
+//! mob's id and of the clock, never from a clock of their own.
+//!
+//! The gameplay calls `think` every 4 ticks (`THINK_TICKS`) with the views of the awake mobs
+//! of a kind, and the `spawns` once a second; it carries out the orders.
+
+pub mod clock;
+pub mod parasols;
+pub mod swifts;
+
+use crate::site::mix;
+use crate::{wall_radius, Shape, FLOOR_Y, REGION_TOP};
+
+/// A point of the world, `[x, y, z]`, in blocks.
+pub type P3 = [f32; 3];
+
+/// What a mob is to do: as the mod API's intents, with `Attack` naming a player by its index in
+/// the players the call was given, and `Remove`, which takes the mob out of the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Order {
+    Keep,
+    Stand,
+    /// Fly to the point, where the centre of its body goes.
+    FlyTo(P3),
+    Attack(u32),
+    Remove,
+}
+
+/// A mob as `think` sees it: its id (the engine's `u128`, the mod API's `hi` and `lo` halves),
+/// the centre of its body and its health.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub id: u128,
+    pub at: P3,
+    pub health: u32,
+}
+
+/// A player as the creatures see it: where it is, and whether it can be hurt (in survival or
+/// adventure, and alive).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    pub at: P3,
+    pub prey: bool,
+}
+
+/// The ticks between two calls of `think`, and the seconds.
+pub const THINK_TICKS: u64 = 4;
+pub(crate) const THINK_SECONDS: f32 = THINK_TICKS as f32 / 20.0;
+
+/// A number drawn from the id `id`, the salt `salt` and `n`.
+pub(crate) fn hash(id: u128, salt: u64, n: u64) -> u64 {
+    mix(id as u64 ^ mix((id >> 64) as u64 ^ mix(salt ^ mix(n))))
+}
+
+/// `hash` as a number in [0, 1).
+pub(crate) fn unit(hash: u64) -> f32 {
+    (hash >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// The centre of the shaft's centre column, in x and z.
+pub(crate) fn centre(shape: &Shape) -> (f32, f32) {
+    (shape.site.x as f32 + 0.5, shape.site.z as f32 + 0.5)
+}
+
+/// The world angle and the distance to the centre column of `at`, in x and z.
+pub(crate) fn polar(shape: &Shape, at: P3) -> (f32, f32) {
+    let (cx, cz) = centre(shape);
+    let (dx, dz) = (at[0] - cx, at[2] - cz);
+    (dz.atan2(dx), dx.hypot(dz))
+}
+
+/// The point at the world angle `angle`, `r` from the centre column, at `y`.
+pub(crate) fn at_polar(shape: &Shape, angle: f32, r: f32, y: f32) -> P3 {
+    let (cx, cz) = centre(shape);
+    [cx + r * angle.cos(), y, cz + r * angle.sin()]
+}
+
+/// `Rw` at the height of `y`, kept within the shape's heights.
+pub(crate) fn wall_at(shape: &Shape, y: f32, angle: f32) -> f32 {
+    let y = (y.floor() as i32).clamp(FLOOR_Y, REGION_TOP);
+    wall_radius(shape, y, angle)
+}
+
+pub(crate) fn distance(a: P3, b: P3) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Where `memory` keeps what it remembers of each of `views`, in their order: a mob it does not
+/// remember, or remembers wrong (`sound` refuses it), is given `new(view)`; the mobs no longer
+/// among the views are forgotten.
+pub(crate) fn remember<T>(
+    memory: &mut Vec<(u128, T)>,
+    views: &[View],
+    sound: impl Fn(&T) -> bool,
+    new: impl Fn(&View) -> T,
+) -> Vec<usize> {
+    memory.retain(|(id, _)| views.iter().any(|view| view.id == *id));
+    views
+        .iter()
+        .map(
+            |view| match memory.iter().position(|(id, _)| *id == view.id) {
+                Some(at) => {
+                    if !sound(&memory[at].1) {
+                        memory[at].1 = new(view);
+                    }
+                    at
+                }
+                None => {
+                    memory.push((view.id, new(view)));
+                    memory.len() - 1
+                }
+            },
+        )
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::*;
+
+    /// A tiny generator of numbers for the tests: SplitMix64 over a counter.
+    pub(crate) struct Draws(pub u64);
+
+    impl Draws {
+        pub fn next(&mut self) -> u64 {
+            self.0 += 1;
+            mix(self.0)
+        }
+        /// A number in [lo, hi).
+        pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
+            lo + unit(self.next()) * (hi - lo)
+        }
+    }
+
+    fn finite(order: &Order) -> bool {
+        match order {
+            Order::FlyTo(p) => p.iter().all(|v| v.is_finite()),
+            _ => true,
+        }
+    }
+
+    /// The review's focus: whatever the clock, the positions and what the creatures remember,
+    /// even a memory that makes no sense, every point ordered or spawned at is finite.
+    #[test]
+    fn every_order_is_finite() {
+        let shape = tested();
+        let mut draws = Draws(17);
+        for _ in 0..10_000 {
+            let now = match draws.next() % 3 {
+                0 => draws.next(),
+                1 => draws.next() % 48_000,
+                _ => u64::MAX - draws.next() % 100,
+            };
+            let point = |draws: &mut Draws| {
+                [
+                    draws.range(-1000.0, 1000.0),
+                    draws.range(-300.0, 400.0),
+                    draws.range(-1000.0, 1000.0),
+                ]
+            };
+            let views: Vec<View> = (0..3)
+                .map(|_| View {
+                    id: (u128::from(draws.next()) << 64) | u128::from(draws.next()),
+                    at: point(&mut draws),
+                    health: 2,
+                })
+                .collect();
+            let players: Vec<Seen> = (0..2)
+                .map(|_| Seen {
+                    at: point(&mut draws),
+                    prey: true,
+                })
+                .collect();
+            let mut swifts: Vec<(u128, swifts::Swift)> = views
+                .iter()
+                .map(|view| {
+                    let swift = swifts::Swift {
+                        colony: draws.next() as u16,
+                        phase: f32::from_bits(draws.next() as u32),
+                    };
+                    (view.id, swift)
+                })
+                .collect();
+            let mut parasols: Vec<(u128, parasols::Parasol)> = views
+                .iter()
+                .map(|view| {
+                    let parasol = parasols::Parasol {
+                        height: f32::from_bits(draws.next() as u32),
+                        day: draws.next().is_multiple_of(2).then(|| draws.next()),
+                    };
+                    (view.id, parasol)
+                })
+                .collect();
+            let orders = swifts::think(shape, now, &mut swifts, &views)
+                .into_iter()
+                .chain(parasols::think(shape, now, &mut parasols, &views, &players))
+                .collect::<Vec<_>>();
+            assert!(orders.iter().all(|(_, o)| finite(o)), "{now}: {orders:?}");
+            let spawns = swifts::spawns(shape, now, &players, |_, _| 0)
+                .into_iter()
+                .chain(parasols::spawns(shape, now, &players, |_, _| 0, |_| true))
+                .collect::<Vec<_>>();
+            assert!(
+                spawns.iter().flatten().all(|v| v.is_finite()),
+                "{now}: {spawns:?}"
+            );
+        }
+    }
+}

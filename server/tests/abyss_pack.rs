@@ -7,9 +7,14 @@
 use std::collections::HashMap;
 
 use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
-use server::WorldGenerator;
+use bevy::transform::components::Transform;
+use server::mods::Mods;
+use server::{ServerWorldMap, WorldGenerator};
+use shared::content::content;
 use shared::messages::{ClientToServerMessage, PlayerFrameInput, ServerToClientMessage};
-use shared::world::{well_surface, BlockHitbox, BlockId, Chunk, Veil};
+use shared::players::game_mode::GameMode;
+use shared::players::Player;
+use shared::world::{well_surface, BlockHitbox, BlockId, Chunk, ChunkMap, MobIntent, Veil};
 
 mod pack_harness;
 use pack_harness::*;
@@ -574,6 +579,176 @@ fn the_pack_defines_its_four_creatures() {
             assert!(path.is_file(), "{}", path.display());
         }
     }
+}
+
+/// The Abyss's mod in a world of empty chunks (`pack_and_world`, on the ground of seed 0),
+/// loaded 240 around the centre of its shaft from y -80 to 96 (a mob thinks when the chunk
+/// under its own is loaded): its game folder, its mods, the world and the centre at y 0.
+fn abyss_world() -> (
+    tempfile::TempDir,
+    shared::GameFolderPaths,
+    Mods,
+    ServerWorldMap,
+    IVec3,
+) {
+    let (tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+    let (mut mods, mut world_map) = pack_and_world(&paths, IVec3::ZERO, IVec3::ZERO);
+    let centre = mods
+        .locate("abyss", IVec3::ZERO, &mut world_map)
+        .flatten()
+        .expect("the shaft")
+        .with_y(0);
+    world_map.chunks = ChunkMap::with_loaded_region(
+        centre + IVec3::new(-240, -80, -240),
+        centre + IVec3::new(240, 96, 240),
+    );
+    (tmp, paths, mods, world_map, centre)
+}
+
+/// Puts the player `id`, in survival, at `at` in `world_map`.
+fn put_in(world_map: &mut ServerWorldMap, id: u64, at: Vec3) {
+    let mut player = Player::new(id, format!("delver{id}"), at, Transform::default());
+    player.game_mode = GameMode::Survival;
+    world_map.players.insert(id, player);
+}
+
+/// Runs the server's ticks `ticks` for the mods, as the server does: the clock set, `tick` and
+/// `think` called, the tick's budget closed.
+fn run(mods: &mut Mods, world_map: &mut ServerWorldMap, ticks: std::ops::Range<u64>) {
+    for now in ticks {
+        mods.set_now(now);
+        mods.tick(now, world_map);
+        mods.think(now, world_map);
+        mods.end_tick();
+    }
+}
+
+/// The mobs of `world_map` named `name`: their positions (the centres of their bodies) and
+/// what they were told.
+fn creatures(world_map: &ServerWorldMap, name: &str) -> Vec<(Vec3, MobIntent)> {
+    let kind = content().mob_named(name).expect("the kind");
+    world_map
+        .mobs
+        .values()
+        .filter(|mob| mob.kind == kind)
+        .map(|mob| (mob.position, mob.intent))
+        .collect()
+}
+
+/// The top of the Veil, the pack's `common::VEIL_TOP`.
+const VEIL_TOP: f32 = -40.0;
+
+/// The first tick of the night of day 1, and of the day after it.
+const NIGHT: u64 = 24_000;
+const DAY: u64 = NIGHT + 12_000;
+
+/// No swift appears for a player in the middle of the shaft, far from the wall; for players
+/// near the wall, the 8 colonies fill up to 7 swifts each, 3 blocks out of the wall at y 10 to
+/// 60, at most 2 a second, and no more come. By day each is told to fly its loop, within 60 of
+/// where it appeared.
+#[test]
+fn swifts_appear_at_a_colony_near_a_player() {
+    let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_world();
+    let middle = centre.as_vec3() + Vec3::new(0.5, 35.0, 0.5);
+    put_in(&mut world_map, 1, middle);
+    run(&mut mods, &mut world_map, DAY..DAY + 200);
+    assert_eq!(creatures(&world_map, "abyss_swift"), []);
+
+    // twelve players around the shaft, 150 out: every colony has one within 96
+    for k in 0..12 {
+        let angle = k as f32 * std::f32::consts::TAU / 12.0;
+        let at = middle + 150.0 * Vec3::new(angle.cos(), 0.0, angle.sin());
+        put_in(&mut world_map, 2 + k, at);
+    }
+    run(&mut mods, &mut world_map, DAY + 200..DAY + 220);
+    assert_eq!(creatures(&world_map, "abyss_swift").len(), 2);
+    run(&mut mods, &mut world_map, DAY + 220..DAY + 900);
+    let swifts = creatures(&world_map, "abyss_swift");
+    assert_eq!(swifts.len(), 56);
+    // the swifts of a colony appeared on one column, one over the other
+    let mut colonies: HashMap<IVec2, Vec<Vec3>> = HashMap::new();
+    for &(at, intent) in &swifts {
+        colonies
+            .entry(at.xz().floor().as_ivec2())
+            .or_default()
+            .push(at);
+        let out = (at.xz() - middle.xz()).length();
+        assert!((150.0..240.0).contains(&out), "{at} is {out} out");
+        assert!((10.0..62.0).contains(&at.y), "{at}");
+        let MobIntent::FlyTo(to) = intent else {
+            panic!("{at}: {intent:?}");
+        };
+        assert!(to.distance(at) <= 60.0, "{at} told to {to}");
+    }
+    assert_eq!(colonies.len(), 8, "{:?}", colonies.keys());
+    assert!(colonies.values().all(|swifts| swifts.len() == 7));
+    run(&mut mods, &mut world_map, DAY + 900..DAY + 1100);
+    assert_eq!(creatures(&world_map, "abyss_swift").len(), 56);
+    assert!(mods.take_notices().is_empty());
+}
+
+/// At night, around a player in the shaft over the Veil, parasols appear on the Veil's top, one
+/// a second, up to 30 within 96 of the player, 24 to 80 from it, and are told to rise. By day,
+/// they are told to sink straight down, and are gone after 60 s of day.
+#[test]
+fn parasols_rise_at_night_around_a_player_in_the_shaft_and_go_by_day() {
+    let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_world();
+    let player = centre.as_vec3() + Vec3::new(40.5, -10.0, 0.5);
+    put_in(&mut world_map, 1, player);
+    // none by day
+    run(&mut mods, &mut world_map, DAY..DAY + 100);
+    assert_eq!(creatures(&world_map, "abyss_parasol"), []);
+    run(&mut mods, &mut world_map, NIGHT..NIGHT + 20);
+    assert_eq!(creatures(&world_map, "abyss_parasol").len(), 1);
+    run(&mut mods, &mut world_map, NIGHT + 20..NIGHT + 1000);
+    let parasols = creatures(&world_map, "abyss_parasol");
+    assert_eq!(parasols.len(), 30);
+    for &(at, intent) in &parasols {
+        // the centre of a body 1.2 high whose feet are on the Veil's top
+        assert_eq!(at.y, VEIL_TOP + 1.0 + 0.6, "{at}");
+        let aside = (at.xz() - player.xz()).length();
+        assert!((23.0..=81.0).contains(&aside), "{at} is {aside} aside");
+        let MobIntent::FlyTo(to) = intent else {
+            panic!("{at}: {intent:?}");
+        };
+        assert!(to.y > at.y, "{at} told to {to}");
+    }
+    run(&mut mods, &mut world_map, DAY..DAY + 20);
+    for (at, intent) in creatures(&world_map, "abyss_parasol") {
+        let MobIntent::FlyTo(to) = intent else {
+            panic!("{at}: {intent:?}");
+        };
+        assert!(to.y < at.y && to.xz() == at.xz(), "{at} told to {to}");
+    }
+    run(&mut mods, &mut world_map, DAY + 20..DAY + 1196);
+    assert_eq!(creatures(&world_map, "abyss_parasol").len(), 30);
+    run(&mut mods, &mut world_map, DAY + 1196..DAY + 1204);
+    assert_eq!(creatures(&world_map, "abyss_parasol"), []);
+    assert!(mods.take_notices().is_empty());
+}
+
+/// What the creatures remember is kept with the mod's state: the parasols told to sink at dawn
+/// are gone 60 s after it, though the mod was reloaded in between.
+#[test]
+fn the_creatures_are_remembered_across_a_reload() {
+    let (_tmp, paths, mut mods, mut world_map, centre) = abyss_world();
+    let player = centre.as_vec3() + Vec3::new(40.5, -10.0, 0.5);
+    put_in(&mut world_map, 1, player);
+    run(&mut mods, &mut world_map, NIGHT..NIGHT + 100);
+    assert_eq!(creatures(&world_map, "abyss_parasol").len(), 5);
+    run(&mut mods, &mut world_map, DAY..DAY + 1000);
+    assert_eq!(creatures(&world_map, "abyss_parasol").len(), 5);
+
+    reload_gameplay(&paths);
+    mods.reload_all(&mut world_map);
+    let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(told, ["Mod abyss reloaded"]);
+    run(&mut mods, &mut world_map, DAY + 1000..DAY + 1196);
+    assert_eq!(creatures(&world_map, "abyss_parasol").len(), 5);
+    // a parasol forgotten would count its 60 s from the reload
+    run(&mut mods, &mut world_map, DAY + 1196..DAY + 1204);
+    assert_eq!(creatures(&world_map, "abyss_parasol"), []);
+    assert!(mods.take_notices().is_empty());
 }
 
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by

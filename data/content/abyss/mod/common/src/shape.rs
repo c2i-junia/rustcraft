@@ -1,8 +1,11 @@
 //! The shape of the abyss in one world: every plan drawn from its site, worked out once.
 
+use std::sync::OnceLock;
+
 use crate::brackets::Brackets;
 use crate::leaning::Leaning;
 use crate::ledges::Plan;
+use crate::life::swifts::Colony;
 use crate::needles::Needles;
 use crate::nests::Nests;
 use crate::rivers::Rivers;
@@ -22,6 +25,9 @@ pub struct Shape {
     pub(crate) brackets: Brackets,
     pub(crate) leaning: Leaning,
     pub(crate) nests: Nests,
+    /// The swifts' colonies, drawn the first time they are asked for (`Shape::colonies`): the
+    /// worldgen never asks.
+    pub(crate) colonies: OnceLock<Vec<Colony>>,
 }
 
 impl Shape {
@@ -38,6 +44,7 @@ impl Shape {
             brackets: Brackets::default(),
             leaning: Leaning::default(),
             nests: Nests::default(),
+            colonies: OnceLock::new(),
         };
         // the ledges stand on the wall, and the needles keep clear of both
         shape.plan = Plan::new(&shape);
@@ -54,5 +61,11 @@ impl Shape {
         // the leaning trees at the lip, clear of all of them
         shape.leaning = Leaning::new(&shape, ground);
         shape
+    }
+
+    /// The swifts' colonies (`life::swifts`), drawn once.
+    pub(crate) fn colonies(&self) -> &[Colony] {
+        self.colonies
+            .get_or_init(|| crate::life::swifts::plan(self))
     }
 }
