@@ -353,7 +353,8 @@ impl Content {
 
     /// Whether the chunks are drawn alike with `other`: no block changes the properties the
     /// meshes are made from (`palette`, `visibility`, `light_opacity`, `light_emission`,
-    /// `flags`, `look`, and `hitbox`, which a `Shape::Box` is drawn from).
+    /// `flags`, `look`, `hitbox`, which a `Shape::Box` is drawn from, and `ambience`, whose
+    /// blocks the meshing counts).
     pub fn draws_like(&self, other: &Content) -> bool {
         if self.block_names != other.block_names {
             return false;
@@ -366,6 +367,7 @@ impl Content {
                 && a.flags == b.flags
                 && a.look == b.look
                 && a.hitbox == b.hitbox
+                && a.ambience == b.ambience
         })
     }
 }
@@ -775,6 +777,9 @@ pub(super) struct BlockDef {
     /// `None` (the default), `Whole` or `Top`.
     #[serde(default, deserialize_with = "present")]
     pub sway: Option<Sway>,
+    /// The loop the block is heard by, `sounds/<name>.ogg`. None by default.
+    #[serde(default, deserialize_with = "present")]
+    pub ambience: Option<String>,
 }
 
 /// The textures of the faces of a block, each by its name in the textures: `all` for every
@@ -881,6 +886,7 @@ impl BlockDef {
             overlay,
             tint,
             sway,
+            ambience,
         } = self;
         names.block("name", name)?;
         let own = pascal_case(name);
@@ -957,6 +963,7 @@ impl BlockDef {
                 tint: tint.unwrap_or_default(),
                 sway: sway.unwrap_or_default(),
             },
+            ambience,
         })
     }
 }
@@ -996,6 +1003,7 @@ impl Texts for BlockDef {
             overlay,
             tint: _,
             sway: _,
+            ambience,
         } = self;
         name.texts(each);
         like.texts(each);
@@ -1028,6 +1036,7 @@ impl Texts for BlockDef {
             }
         }
         overlay.texts(each);
+        ambience.texts(each);
     }
 }
 
@@ -1067,6 +1076,7 @@ impl BlockDef {
             overlay,
             tint,
             sway,
+            ambience,
         } = self;
         BlockDef {
             name,
@@ -1100,6 +1110,7 @@ impl BlockDef {
             overlay: overlay.or_else(|| base.overlay.clone()),
             tint: tint.or(base.tint),
             sway: sway.or(base.sway),
+            ambience: ambience.or_else(|| base.ambience.clone()),
         }
     }
 }
@@ -1796,6 +1807,33 @@ pub(super) mod tests {
         assert_eq!((item.max_stack, item.category), (64, ItemCategory::Blocks));
         assert!(!content.same_properties(&Content::load(&game_folder()).unwrap()));
         assert!(!content.draws_like(&Content::load(&game_folder()).unwrap()));
+    }
+
+    #[test]
+    fn a_block_declares_its_ambience() {
+        let folder = game_folder_with(
+            r#"(blocks: {
+                "falls": (look: Transparent, ambience: "waterfall"),
+                "spray": (like: "falls"),
+                "pool": (like: "falls", ambience: "abyss/pool"),
+            })"#,
+        );
+        let content = Content::load(folder.path()).unwrap();
+        let ambience = |name: &str| {
+            let block = content.block_named(name).unwrap();
+            content.block(block).ambience.clone()
+        };
+        assert_eq!(ambience("falls").as_deref(), Some("waterfall"));
+        // `like` takes it, and a block may give its own
+        assert_eq!(ambience("spray").as_deref(), Some("waterfall"));
+        assert_eq!(ambience("pool").as_deref(), Some("abyss/pool"));
+        // a block without it has none
+        assert_eq!(content.block(BlockId::Stone).ambience, None);
+        // the chunks are heard otherwise: they are meshed again
+        let game = Content::load(&game_folder()).unwrap();
+        let mut heard = game.clone();
+        heard.blocks[BlockId::Stone.index()].ambience = Some("waterfall".to_string());
+        assert!(!heard.draws_like(&game));
     }
 
     #[test]

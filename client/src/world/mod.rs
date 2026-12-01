@@ -15,6 +15,7 @@ pub mod clouds;
 pub mod content;
 pub mod data;
 pub mod decor;
+pub mod flock;
 pub mod lightning;
 pub mod precipitation;
 pub mod rendering;
@@ -79,6 +80,7 @@ pub fn world_plugin(app: &mut App) {
             celestial::celestial_material_plugin,
             decor::decor_plugin,
             surface_modes::surface_modes_plugin,
+            flock::flock_plugin,
         ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()

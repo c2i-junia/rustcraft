@@ -48,6 +48,7 @@
             collision: None,
             outline: None,
             drops: [],
+            ambience: "waterfall",
         ),
         // the glyph near the top of each Borne, the menhirs around the lip
         "abyss_glyph": (

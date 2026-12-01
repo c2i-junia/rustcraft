@@ -638,6 +638,9 @@ pub(crate) struct BlockLooks {
     states: HashMap<(BlockId, u8), BlockLook>,
     /// The block texture of the cracks of each breaking stage, `None` where the pack lacks it.
     cracks: [Option<u32>; MAX_BREAKING_LEVEL as usize + 1],
+    /// By `BlockId::index`: whether the block is heard by a loop (`BlockProps::ambience`), which
+    /// the meshing counts (`AmbientBlocks`).
+    ambient: Vec<bool>,
 }
 
 impl BlockLooks {
@@ -661,11 +664,21 @@ impl BlockLooks {
                 ((id, level), BlockLook::new(&block, tiles))
             })
             .collect();
+        let ambient = BlockId::all()
+            .map(|id| id.props().ambience.is_some())
+            .collect();
         Self {
             looks,
             states,
             cracks,
+            ambient,
         }
+    }
+
+    /// Whether `id` is heard by a loop: none for a block these looks were not made with.
+    #[inline]
+    fn is_ambient(&self, id: BlockId) -> bool {
+        self.ambient.get(id.index()).copied().unwrap_or(false)
     }
 
     /// The look of `id`, or that of `BlockId::Debug` for a block these looks were not made with:
@@ -1073,8 +1086,51 @@ pub(crate) fn generate_lit_chunk_mesh(
     mesh_chunk(world_map, chunk, chunk_pos, looks, lighting, true)
 }
 
-/// The faces of a chunk, solid and liquid, before they are drawn with those of its group.
-pub(crate) struct ChunkFaces(MeshCreator, MeshCreator);
+/// The faces of a chunk, solid and liquid, before they are drawn with those of its group, and
+/// its blocks heard by a loop.
+pub(crate) struct ChunkFaces(MeshCreator, MeshCreator, Vec<AmbientBlocks>);
+
+/// The blocks of one kind heard by a loop (`BlockProps::ambience`) in a chunk: how many, and
+/// their centre, in blocks of the world (the middle of their cells).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AmbientBlocks {
+    pub chunk: IVec3,
+    pub block: BlockId,
+    pub count: u32,
+    pub centre: Vec3,
+}
+
+/// The blocks heard by a loop of a chunk being meshed, by kind: how many, and the sum of their
+/// local positions. A chunk rarely holds any, and then one or two kinds.
+#[derive(Default)]
+struct AmbientCount(Vec<(BlockId, u32, IVec3)>);
+
+impl AmbientCount {
+    #[inline]
+    fn add(&mut self, block: BlockId, local: IVec3) {
+        match self.0.iter_mut().find(|(id, _, _)| *id == block) {
+            Some((_, count, sum)) => {
+                *count += 1;
+                *sum += local;
+            }
+            None => self.0.push((block, 1, local)),
+        }
+    }
+
+    /// The blocks counted in the chunk at `chunk_pos`, by kind.
+    fn of_chunk(self, chunk_pos: IVec3) -> Vec<AmbientBlocks> {
+        let origin = (chunk_pos * CHUNK_SIZE).as_vec3();
+        self.0
+            .into_iter()
+            .map(|(block, count, sum)| AmbientBlocks {
+                chunk: chunk_pos,
+                block,
+                count,
+                centre: origin + sum.as_vec3() / count as f32 + Vec3::splat(0.5),
+            })
+            .collect()
+    }
+}
 
 /// The faces of the chunk at `chunk_pos` that `generate_chunk_mesh` draws, lit by `lighting`,
 /// `None` when it is not loaded.
@@ -1085,7 +1141,7 @@ pub(crate) fn chunk_faces_at(
     lighting: Lighting,
 ) -> Option<ChunkFaces> {
     let chunk = world_map.chunk(chunk_pos)?;
-    let (solid, liquid) = chunk_faces(
+    let (solid, liquid, ambient) = chunk_faces(
         world_map,
         chunk,
         &chunk_pos,
@@ -1095,7 +1151,7 @@ pub(crate) fn chunk_faces_at(
         &mut (),
         WHOLE_CHUNK,
     );
-    Some(ChunkFaces(solid, liquid))
+    Some(ChunkFaces(solid, liquid, ambient.of_chunk(chunk_pos)))
 }
 
 /// The triangles and the vertices of the solid then the liquid faces of the chunk at
@@ -1111,7 +1167,7 @@ pub(super) fn observed_chunk_faces<O: FaceObserver>(
     observer: &mut O,
 ) -> Option<[usize; 4]> {
     let chunk = world_map.chunk(chunk_pos)?;
-    let (solid, liquid) = chunk_faces(
+    let (solid, liquid, _) = chunk_faces(
         world_map,
         chunk,
         &chunk_pos,
@@ -1136,6 +1192,8 @@ pub(crate) struct GroupMeshes {
     /// Packed (`MeshCreator::build_packed`), with the box that bounds each.
     pub solid: [Option<(Mesh, Aabb)>; BUCKETS],
     pub liquid: Option<LiquidFaces>,
+    /// The blocks heard by a loop of each of its chunks; none for a coarse group.
+    pub ambient: Vec<AmbientBlocks>,
 }
 
 impl GroupMeshes {
@@ -1249,12 +1307,13 @@ pub(crate) fn group_mesh(
     chunks: impl IntoIterator<Item = (IVec3, ChunkFaces)>,
     origin: IVec3,
 ) -> GroupMeshes {
-    let (solid, liquid) = group_faces(chunks, origin);
+    let (solid, liquid, ambient) = group_faces(chunks, origin);
     GroupMeshes {
         solid: solid
             .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN)
             .map(MeshCreator::build_packed),
         liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
+        ambient,
     }
 }
 
@@ -1270,7 +1329,7 @@ pub(crate) fn coarse_group_mesh(coarse: &CoarseGroup, k: i32, looks: &BlockLooks
     let Some(chunk) = coarse.map.chunk(coarse.chunk) else {
         return GroupMeshes::default();
     };
-    let (mut solid, mut liquid) = chunk_faces(
+    let (mut solid, mut liquid, _) = chunk_faces(
         &coarse.map,
         chunk,
         &coarse.chunk,
@@ -1289,25 +1348,29 @@ pub(crate) fn coarse_group_mesh(coarse: &CoarseGroup, k: i32, looks: &BlockLooks
             .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN)
             .map(MeshCreator::build_packed),
         liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
+        ambient: Vec::new(),
     }
 }
 
 /// How many blocks wide a group is.
 const GROUP_SIZE: f32 = (GROUP_WIDTH * CHUNK_SIZE) as f32;
 
-/// The solid and the liquid faces of `chunks`, placed from the block `origin` (`group_mesh`).
+/// The solid and the liquid faces of `chunks`, placed from the block `origin` (`group_mesh`),
+/// and their blocks heard by a loop.
 fn group_faces(
     chunks: impl IntoIterator<Item = (IVec3, ChunkFaces)>,
     origin: IVec3,
-) -> (MeshCreator, MeshCreator) {
+) -> (MeshCreator, MeshCreator, Vec<AmbientBlocks>) {
     let mut solid = MeshCreator::default();
     let mut liquid = MeshCreator::default();
-    for (chunk_pos, ChunkFaces(chunk_solid, chunk_liquid)) in chunks {
+    let mut ambient = Vec::new();
+    for (chunk_pos, ChunkFaces(chunk_solid, chunk_liquid, chunk_ambient)) in chunks {
         let offset = (chunk_pos * CHUNK_SIZE - origin).as_vec3();
         solid.append(chunk_solid, offset);
         liquid.append(chunk_liquid, offset);
+        ambient.extend(chunk_ambient);
     }
-    (solid, liquid)
+    (solid, liquid, ambient)
 }
 
 /// `generate_chunk_mesh`, lit by `lighting`, with the faces merged or not.
@@ -1322,7 +1385,7 @@ fn mesh_chunk(
 ) -> ChunkMeshResponse {
     let start = std::time::Instant::now();
     let merge = if merge { Merge::On } else { Merge::Off };
-    let (solid, liquid) = chunk_faces(
+    let (solid, liquid, _) = chunk_faces(
         world_map,
         chunk,
         chunk_pos,
@@ -1347,7 +1410,7 @@ const WHOLE_CHUNK: (IVec3, IVec3) = (IVec3::ZERO, IVec3::splat(CHUNK_SIZE));
 
 /// The solid and the liquid faces of the blocks of `chunk` in `region` (local, from the first to
 /// past the last) that `mesh_chunk` draws, lit by `lighting`, merged as `merge` says, each shown
-/// to `observer` (`()` in the game).
+/// to `observer` (`()` in the game), and its blocks heard by a loop, hidden or not.
 #[allow(clippy::too_many_arguments)]
 fn chunk_faces<O: FaceObserver>(
     world_map: &ChunkMap,
@@ -1358,7 +1421,7 @@ fn chunk_faces<O: FaceObserver>(
     merge: Merge,
     observer: &mut O,
     (first, end): (IVec3, IVec3),
-) -> (MeshCreator, MeshCreator) {
+) -> (MeshCreator, MeshCreator, AmbientCount) {
     // The game's own merge, with the dark faces merged as the lighting says
     let merge = match merge {
         Merge::On if lighting.merge_dark => Merge::DarkAlike,
@@ -1371,6 +1434,7 @@ fn chunk_faces<O: FaceObserver>(
     let mut liquid = MeshCreator::default();
     let mut layers = FaceLayers::new();
     let mut lights = Vec::new();
+    let mut ambient = AmbientCount::default();
 
     for local_block_pos in chunk_positions() {
         if local_block_pos.cmplt(first).any() || local_block_pos.cmpge(end).any() {
@@ -1380,6 +1444,9 @@ fn chunk_faces<O: FaceObserver>(
         let Some(kind) = blocks.cells[index] else {
             continue;
         };
+        if looks.is_ambient(kind.0) {
+            ambient.add(kind.0, local_block_pos);
+        }
         // A plant of the sea is seen through the water around it
         if !kind.0.is_submerged() && is_block_surrounded(&blocks, index, kind) {
             continue;
@@ -1525,7 +1592,7 @@ fn chunk_faces<O: FaceObserver>(
     }
 
     layers.merge_into(&mut solid, &mut liquid, *chunk_pos, observer);
-    (solid, liquid)
+    (solid, liquid, ambient)
 }
 
 /// The four corners of a square split in two triangles by `indices`, in the order they go
@@ -1824,6 +1891,81 @@ mod tests {
             panic!("32-bit indices");
         };
         assert_eq!(indices, &[0, 1, 1 << 16]);
+    }
+
+    /// The blocks heard by a loop are counted by kind with their centre, those hidden among
+    /// others too, and a chunk without any has none.
+    #[test]
+    fn a_chunk_counts_its_blocks_heard_by_a_loop_and_their_centre() {
+        let tiles: HashMap<String, u32> = BlockId::ENGINE
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .zip(0..)
+            .collect();
+        let mut looks = BlockLooks::new(&tiles);
+        // the content of the process gives no block an ambience: the glass and the ice stand in
+        looks.ambient[BlockId::Glass.index()] = true;
+        looks.ambient[BlockId::Ice.index()] = true;
+        let mut chunk = Chunk::new();
+        // a cube of 3 by 3 by 3 glass, its middle hidden, and one ice among stone
+        for x in 2..5 {
+            for y in 6..9 {
+                for z in 10..13 {
+                    chunk.set(
+                        IVec3::new(x, y, z),
+                        BlockData::new(BlockId::Glass, BlockDirection::Front),
+                    );
+                }
+            }
+        }
+        chunk.set(
+            IVec3::new(9, 9, 9),
+            BlockData::new(BlockId::Ice, BlockDirection::Front),
+        );
+        chunk.set(
+            IVec3::new(9, 10, 9),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        let chunk_pos = IVec3::new(1, -2, 0);
+        let mut world = ChunkMap::default();
+        world.insert_chunk(chunk_pos, chunk);
+        world.insert_chunk(IVec3::ZERO, Chunk::new());
+        let lighting = Lighting {
+            volume: &LightVolume::open_sky(),
+            smooth: false,
+            merge_dark: false,
+        };
+        let ChunkFaces(_, _, mut ambient) =
+            chunk_faces_at(&world, chunk_pos, &looks, lighting).unwrap();
+        ambient.sort_by_key(|blocks| blocks.block.index());
+        let origin = (chunk_pos * CHUNK_SIZE).as_vec3();
+        let mut expected = vec![
+            AmbientBlocks {
+                chunk: chunk_pos,
+                block: BlockId::Glass,
+                count: 27,
+                centre: origin + Vec3::new(3.5, 7.5, 11.5),
+            },
+            AmbientBlocks {
+                chunk: chunk_pos,
+                block: BlockId::Ice,
+                count: 1,
+                centre: origin + Vec3::splat(9.5),
+            },
+        ];
+        expected.sort_by_key(|blocks| blocks.block.index());
+        assert_eq!(ambient, expected);
+        let ChunkFaces(_, _, none) = chunk_faces_at(&world, IVec3::ZERO, &looks, lighting).unwrap();
+        assert!(none.is_empty());
+        // and a group's meshes carry those of its chunks
+        let group = group_mesh(
+            [(
+                chunk_pos,
+                chunk_faces_at(&world, chunk_pos, &looks, lighting).unwrap(),
+            )],
+            chunk_pos * CHUNK_SIZE,
+        );
+        assert_eq!(group.ambient.len(), 2);
     }
 
     fn cracked_stone_mesh(tiles: &HashMap<String, u32>, progress: u8) -> usize {

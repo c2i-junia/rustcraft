@@ -501,7 +501,7 @@ fn play_weather_loops(
 
 /// The gain of a playing loop: Bevy weighs a sound by the global volume when it starts it,
 /// but a sink's volume set afterwards replaces that, so the global volume is weighed again.
-fn sink_gain(volume: f32, channel: f32, global: GlobalVolume) -> f32 {
+pub(crate) fn sink_gain(volume: f32, channel: f32, global: GlobalVolume) -> f32 {
     volume * channel * global.volume.to_linear()
 }
 

@@ -47,6 +47,9 @@ pub struct BlockProps {
     pub hardens: Option<BlockId>,
     /// `BlockId::look`.
     pub look: Look,
+    /// The loop the block is heard by, as the sounds of the assets name it: `waterfall` is
+    /// `sounds/waterfall.ogg`. The client plays it from where such blocks are.
+    pub ambience: Option<String>,
 }
 
 impl BlockProps {

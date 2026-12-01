@@ -1,3 +1,4 @@
+use crate::audio::ambience::AmbienceSources;
 use crate::player::CurrentPlayerMarker;
 use std::iter;
 use std::sync::{Arc, LazyLock};
@@ -693,7 +694,7 @@ pub fn world_render_system(
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
     mut shaded_for: Local<Option<(IVec3, bool, Vec<IVec3>)>>,
     camera: Query<&Transform, With<CameraController>>,
-    backlog: Option<ResMut<MeshBacklog>>,
+    (backlog, mut ambience): (Option<ResMut<MeshBacklog>>, Option<ResMut<AmbienceSources>>),
 ) {
     let approach = approach
         .map(|approach| approach.clone())
@@ -850,9 +851,12 @@ pub fn world_render_system(
             // Keep the task until it is done
             return true;
         };
-        for (group, new_meshes) in task.groups.iter().zip(new_meshes) {
+        for (group, mut new_meshes) in task.groups.iter().zip(new_meshes) {
             if !wanted(render, group) {
                 continue;
+            }
+            if let Some(ambience) = ambience.as_mut() {
+                ambience.set_group(*group, std::mem::take(&mut new_meshes.ambient));
             }
             let chunk = render.get_mut(group).expect("a group wanted");
             chunk.last_mesh_ts = task.mesh_request_ts;
@@ -1942,6 +1946,7 @@ mod tests {
         GroupMeshes {
             solid: any_bucket(empty_mesh()),
             liquid: None,
+            ambient: Vec::new(),
         }
     }
 
@@ -2828,6 +2833,7 @@ mod tests {
             let response = GroupMeshes {
                 solid: any_bucket(empty_mesh()),
                 liquid: Some(LiquidFaces::square()),
+                ambient: Vec::new(),
             };
             let mut queue = CommandQueue::default();
             let mut commands = Commands::new(&mut queue, &world);

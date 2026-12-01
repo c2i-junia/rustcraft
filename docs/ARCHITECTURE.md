@@ -1899,6 +1899,14 @@ between the bottom and that cell's top) gets from `underwater_fog_system` a fog 
 blocks of the colour of the sea's tops (`white_out_color`: `#e9eef2` under the noon sky, dark at
 night), and the sun and the moon are hidden; water and lava win over it, and the sky's fog
 comes back on leaving it, as the fog is made again each frame.
+A veil with a `flock` has that many birds (`world/flock.rs`): one entity per flock, its birds
+dark V of two triangles drawn by one mesh whose positions are rewritten each frame. They fly as
+boids (apart, aligned, together), drawn toward their own middle and wheeling as one flock
+around the middle of the covered cells, turned from the edge ahead and never stepping out of a
+covered cell, 20 to 110 blocks over the veil's top (`Flock::step`, pure and seeded). A flock
+starts in the covered cell nearest a point at most 80 blocks from the camera toward that middle,
+is despawned while the camera is over 256 blocks from the box it flies in, and spawned again
+from its seed when it comes back.
 
 A day lasts 20 minutes; a new world starts 75 s after sunrise (`NEW_WORLD_TIME`). The sun and the moon go round on a path that leans 30° from the
 vertical, so they are never right overhead; `celestial.rs` draws them, and the stars, with
@@ -1970,6 +1978,14 @@ rumbles farther, and is not attenuated by Bevy's spatial sound, which would sile
 hand. Three loops, the rain in the open, the rain drumming on a roof and the wind, play all
 along, their volumes following the weather, the share of rain and snow around, and how open the
 player stands, found by rays read against the occlusion map; under water they are muffled.
+
+A block may be heard by a loop (`ambience: "waterfall"`, `sounds/waterfall.ogg`). The meshing
+counts such blocks per chunk and their centre where it reads the block ids (`AmbientBlocks`,
+by a table of `BlockLooks`), and each group meshed replaces its sources in `AmbienceSources`,
+which drops those of an unloaded chunk (`audio/ambience.rs`). Up to 4 loops play, on the
+Effects volume, at the nearest sources within 64 blocks (`loops_to_play`), louder the nearer
+and the more blocks; a loop follows its sound to the next source rather than starting again,
+fades in and out, and is kept 2 blocks from the ears toward its source, as the thunder.
 
 The network is polled in `PreUpdate`, every frame, and the inputs are uploaded in
 `FixedUpdate`. A message of chunks of 4 KiB or more is decoded on the compute pool, and the

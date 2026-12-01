@@ -12,6 +12,7 @@ use crate::state::{GameSet, GameState};
 use crate::ui::hud::{depths, progress};
 use shared::players::melee::Strike;
 
+pub mod ambience;
 mod blocks;
 mod creatures;
 mod cues;
@@ -37,7 +38,11 @@ pub fn audio_plugin(app: &mut App) {
         .add_message::<PlaySound>()
         .add_message::<PlayNamedSound>()
         .init_resource::<sounds::NamedSounds>()
-        .add_plugins((weather::weather_sound_plugin, music::music_plugin))
+        .add_plugins((
+            weather::weather_sound_plugin,
+            music::music_plugin,
+            ambience::ambience_plugin,
+        ))
         .add_observer(click_on_activate)
         .add_observer(cues::refused_click)
         .add_systems(Startup, sounds::load_sound_library)
