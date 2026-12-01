@@ -425,6 +425,25 @@ The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` s
   blocks/AbyssHangingRoots (`HangingRoots`, the pack's `block/hanging_roots`), blocks/AbyssAmber
   (`LivingAmber`, `block/shroomlight`).
 
+## Added after the audit, the life of the precipice (16)
+
+The blocks and items of the Abyss pack's precipice, `data/content/abyss/`, as `docs/ressources.txt`
+says, made by `scripts/abyss_textures.py` from Nova_Wostra's pack (fetched from its
+`assets/minecraft/textures/`), not compared with CE.
+
+- From Nova_Wostra's pack, as it is: as B, not cleared by a license, **unconfirmed** (4).
+  blocks/AbyssBracketBottom (`block/mushroom_block_inside`), blocks/AbyssNest and
+  blocks/AbyssNestTop (`block/hay_block_side` and `_top`), items/AbyssLanternFruit
+  (`item/glow_berries`).
+- Derived from that pack by the script, put together or recoloured: as C, **unconfirmed** (8).
+  blocks/AbyssBracket and blocks/AbyssBracketTop (`block/brown_mushroom_block`, `mushroom_stem`
+  and `mushroom_block_inside`), blocks/AbyssCliffBeard (`block/vine`), blocks/AbyssLeaningLog
+  (`block/oak_log`), blocks/AbyssLeaningLogTop (`block/birch_log_top`), blocks/AbyssLeaningPlanks
+  (`block/birch_planks`), blocks/AbyssLeaningLeaves (`block/birch_leaves`), items/AbyssParasolSilk
+  (`item/string`).
+- Drawn for Rustcraft by the script, MIT (4): blocks/AbyssLanternFruitPod (in the colours of the
+  pack's glow berries), blocks/AbyssPlume, blocks/AbyssWyvernEgg and items/AbyssWyvernScale.
+
 ## Added after the audit, the creatures of the precipice (16)
 
 The mobs of the Abyss pack's precipice, our own designs (MIT), after the vision's concept models
@@ -444,3 +463,4 @@ The mobs of the Abyss pack's precipice, our own designs (MIT), after the vision'
 4. Correct the fonts in `LICENSE.txt`, and ship the text of the Open Font License.
 5. CC BY-SA 4.0 asks for the changes to be told: section C does it.
 6. Confirm the licences of the 12 files of the shaft pack and the 2 of the Abyss pack copied from `feat/ombilic`.
+7. Settle the 12 files of the precipice's life taken or derived from Nova_Wostra's pack, with those of B and C.

@@ -251,10 +251,11 @@ fn near(chunks: &mut Chunks, at: IVec3, reach: i32, block: BlockId) -> bool {
     })
 }
 
-/// A staircase of bracket fungus goes down the wall: from under the lip to over the Veil, each
-/// shelf of the first one has its bracket within 3 blocks of its wall point. The shelves' places
-/// are as the pack's example `plan` prints them for seed 7 (first and last of staircase 0, from
-/// the centre), as `the_lip_has_a_cascade_and_the_vire_a_floor` takes the Vire's.
+/// A staircase of bracket fungus goes down the wall: from under the lip to over the Veil, the
+/// first and the last shelf of the first one have their bracket within 3 blocks of their wall
+/// point. The shelves' places are as the pack's example `plan` prints them for seed 7 (first and
+/// last of staircase 0, from the centre), as `the_lip_has_a_cascade_and_the_vire_a_floor` takes
+/// the Vire's.
 #[test]
 fn a_staircase_of_brackets_goes_down_the_wall() {
     let (_tmp, paths, centre) = abyss();
