@@ -566,6 +566,7 @@ fn load_world(
         mod_ticks: Vec::new(),
         mod_events: Default::default(),
         mod_spawns: HashMap::new(),
+        duels: Default::default(),
         day_frozen_at: None,
     };
     cleanup_all_players_from_world(&mut world_map);

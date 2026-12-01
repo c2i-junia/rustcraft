@@ -1,11 +1,12 @@
 //! A mob the server says was hurt flashes red for `HURT_FLASH_SECONDS`, and is heard
-//! (`MobHurt`, played by `audio`).
+//! (`MobHurt`, played by `audio`). So does a player whose health drops (`PlayerFlash`), struck by
+//! another one or by anything else.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use shared::players::melee::Strike;
+use shared::players::{melee::Strike, Player};
 use shared::world::MobKind;
 
 use super::Mob;
@@ -80,22 +81,92 @@ pub fn flash_hurt_mobs(
         let elapsed = elapsed + time.delta_secs();
         let flashing = elapsed < HURT_FLASH_SECONDS;
         mob.hurt_seconds = flashing.then_some(elapsed);
-        for child in children.iter_descendants(entity) {
-            let Ok((mut material, own)) = meshes.get_mut(child) else {
-                continue;
-            };
-            match (flashing, own) {
-                (true, None) => {
-                    let own = material.0.clone();
-                    material.0 = red.red(&own, &mut materials);
-                    commands.entity(child).insert(OwnMaterial(own));
-                }
-                (false, Some(OwnMaterial(own))) => {
-                    material.0 = own.clone();
-                    commands.entity(child).remove::<OwnMaterial>();
-                }
-                _ => {}
+        dress(
+            &mut commands,
+            entity,
+            flashing,
+            &children,
+            &mut meshes,
+            (&mut materials, &mut red),
+        );
+    }
+}
+
+/// What the flash of a player follows: its health when last seen, and the time since it
+/// dropped, while the flash lasts.
+#[derive(Component, Default, Debug)]
+pub struct PlayerFlash {
+    health: u32,
+    seconds: Option<f32>,
+}
+
+/// Dresses the model of each player whose health dropped in red for `HURT_FLASH_SECONDS`, as a
+/// hurt mob. A player first seen is not compared with anything.
+pub fn flash_hurt_players(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut players: Query<(Entity, &Player, Option<&mut PlayerFlash>)>,
+    children: Query<&Children>,
+    mut meshes: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&OwnMaterial>)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut red: ResMut<HurtMaterials>,
+) {
+    for (entity, player, flash) in &mut players {
+        let Some(mut flash) = flash else {
+            commands.entity(entity).insert(PlayerFlash {
+                health: player.health,
+                seconds: None,
+            });
+            continue;
+        };
+        let hurt = player.health < flash.health;
+        if flash.health != player.health {
+            flash.health = player.health;
+        }
+        let Some(elapsed) = (if hurt {
+            Some(0.0)
+        } else {
+            flash.seconds.map(|seconds| seconds + time.delta_secs())
+        }) else {
+            continue;
+        };
+        let flashing = elapsed < HURT_FLASH_SECONDS;
+        flash.seconds = flashing.then_some(elapsed);
+        dress(
+            &mut commands,
+            entity,
+            flashing,
+            &children,
+            &mut meshes,
+            (&mut materials, &mut red),
+        );
+    }
+}
+
+/// Dresses the meshes under `entity` in red while `flashing`, else in their own materials again.
+fn dress(
+    commands: &mut Commands,
+    entity: Entity,
+    flashing: bool,
+    children: &Query<&Children>,
+    meshes: &mut Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&OwnMaterial>)>,
+    (materials, red): (&mut Assets<StandardMaterial>, &mut HurtMaterials),
+) {
+    for child in children.iter_descendants(entity) {
+        let Ok((mut material, own)) = meshes.get_mut(child) else {
+            continue;
+        };
+        match (flashing, own) {
+            (true, None) => {
+                let own = material.0.clone();
+                material.0 = red.red(&own, materials);
+                commands.entity(child).insert(OwnMaterial(own));
             }
+            (false, Some(OwnMaterial(own))) => {
+                material.0 = own.clone();
+                commands.entity(child).remove::<OwnMaterial>();
+            }
+            _ => {}
         }
     }
 }
@@ -138,6 +209,35 @@ mod tests {
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(seconds));
         app.update();
+    }
+
+    #[test]
+    fn a_player_whose_health_drops_wears_red_for_a_while() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<HurtMaterials>()
+            .add_systems(Update, flash_hurt_players);
+        let white = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::from_color(Color::WHITE));
+        let mesh = app.world_mut().spawn(MeshMaterial3d(white.clone())).id();
+        let player = Player::new(2, "other".into(), Vec3::ZERO, Transform::default());
+        let player = app.world_mut().spawn(player).add_child(mesh).id();
+        // First seen, then hurt
+        advance(&mut app, 0.0);
+        assert_eq!(worn(&app, mesh), white);
+        app.world_mut().get_mut::<Player>(player).unwrap().health -= 3;
+        advance(&mut app, 0.0);
+        assert_ne!(worn(&app, mesh), white);
+        advance(&mut app, 0.2);
+        advance(&mut app, 0.2);
+        assert_eq!(worn(&app, mesh), white);
+        // Healed, it stays as it is
+        app.world_mut().get_mut::<Player>(player).unwrap().health += 1;
+        advance(&mut app, 0.0);
+        assert_eq!(worn(&app, mesh), white);
     }
 
     #[test]

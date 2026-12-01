@@ -99,6 +99,8 @@ pub enum DamageSource {
     Arrow(PlayerId),
     /// A poison runs in its blood (`effects::EffectKind::Poison`).
     Poison,
+    /// A blow of this player hit it (`server::mob::combat`, while `WorldRules::pvp`).
+    Player(PlayerId),
 }
 
 impl DamageSource {
@@ -116,7 +118,11 @@ impl DamageSource {
     pub fn is_absorbed_by_armour(self) -> bool {
         matches!(
             self,
-            DamageSource::Mob(_) | DamageSource::Arrow(_) | DamageSource::Fire | DamageSource::Lava
+            DamageSource::Mob(_)
+                | DamageSource::Arrow(_)
+                | DamageSource::Player(_)
+                | DamageSource::Fire
+                | DamageSource::Lava
         )
     }
 }
@@ -139,6 +145,8 @@ pub enum DeathCause {
     Shot(PlayerId),
     /// A poison, which in the game never kills by itself.
     Poison,
+    /// A blow of this player hit it last.
+    Slain(PlayerId),
 }
 
 impl DeathCause {
@@ -156,6 +164,7 @@ impl DeathCause {
             (DamageSource::Mob(kind), _) => DeathCause::Mob(kind),
             (DamageSource::Arrow(shooter), _) => DeathCause::Shot(shooter),
             (DamageSource::Poison, _) => DeathCause::Poison,
+            (DamageSource::Player(striker), _) => DeathCause::Slain(striker),
         }
     }
 
@@ -163,6 +172,7 @@ impl DeathCause {
     pub fn message_naming(self, shooter: Option<&str>) -> String {
         match (self, shooter) {
             (DeathCause::Shot(_), Some(name)) => format!("{name} shot you"),
+            (DeathCause::Slain(_), Some(name)) => format!("{name} slew you"),
             _ => self.message(),
         }
     }
@@ -178,6 +188,7 @@ impl DeathCause {
             DeathCause::Starvation => "You starved to death".into(),
             DeathCause::Shot(_) => "An arrow got you".into(),
             DeathCause::Poison => "The poison got you".into(),
+            DeathCause::Slain(_) => "Another player got you".into(),
             DeathCause::Mob(kind) => format!("A {} got you", kind.display_name()),
             DeathCause::ThrownOff(kind) => {
                 format!("A {} threw you off a ledge", kind.display_name())

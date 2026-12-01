@@ -612,6 +612,9 @@ mod tests {
             (DeathCause::Starvation, 5),
             (DeathCause::Mob(MobKind::Fox), 6),
             (DeathCause::ThrownOff(MobKind::Fox), 7),
+            (DeathCause::Shot(1), 8),
+            (DeathCause::Poison, 9),
+            (DeathCause::Slain(1), 10),
         ] {
             assert_eq!(variant_index(&cause), expected, "{ENCODING_WARNING}");
         }

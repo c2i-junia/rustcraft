@@ -17,7 +17,7 @@ use shared::players::blocks::{
 use shared::players::inventory::{
     simulate_inventory_actions, InventoryAction, InventoryActionOutcome,
 };
-use shared::players::{Inventory, Player, ViewMode};
+use shared::players::{melee, Inventory, Player, ViewMode};
 use shared::world::{aabb_ray_hit, BlockId, FaceDirection, FaceDirectionExt, ItemId, Portals};
 
 use super::CurrentPlayerMarker;
@@ -26,7 +26,9 @@ use super::CurrentPlayerMarker;
 /// breaking it or placing a block against it, and reports the blocks that changed. A right
 /// click on a crafting table, a chest or a furnace opens it instead, unless the player sneaks
 /// or holds the portal gun, whose shots it fires (`ShotFired`).
-/// Holding an empty bucket, the player aims at the water sources too.
+/// Holding an empty bucket, the player aims at the water sources too. A left click on a mob or
+/// another player in reach before the block is a blow on it, which the server judges: the block
+/// behind is not hit, in the prediction as in the server (`server::mob::combat`).
 pub fn handle_block_interactions(
     mut player_query: Query<(&mut Player, &Transform), With<CurrentPlayerMarker>>,
     camera_query: Query<&Transform, (With<CameraController>, Without<CurrentPlayerMarker>)>,
@@ -34,7 +36,10 @@ pub fn handle_block_interactions(
     mouse_input: Res<ButtonInput<MouseButton>>,
     mut pressed_in_ui: Local<Vec<MouseButton>>,
     (keyboard_input, key_map): (Res<ButtonInput<KeyCode>>, Res<KeyMap>),
-    mobs: Query<(&Mob, &Transform), (Without<CameraController>, Without<CurrentPlayerMarker>)>,
+    (mobs, others): (
+        Query<(&Mob, &Transform), (Without<CameraController>, Without<CurrentPlayerMarker>)>,
+        Query<&Player, Without<CurrentPlayerMarker>>,
+    ),
     mut inventory_root: Query<&mut Visibility, With<InventoryRoot>>,
     ui_mode: Res<UIMode>,
     view_mode: Res<ViewMode>,
@@ -182,10 +187,36 @@ pub fn handle_block_interactions(
     let touched = [target.position, target.position + target.face.to_ivec3()];
     let before = touched.map(|position| world_map.blocks.get_block(position).copied());
 
+    // A blow on what stands before the block is not for the block
+    let eye = match *view_mode {
+        ViewMode::FirstPerson => camera_transform.translation,
+        ViewMode::ThirdPerson => player_transform.translation,
+    };
+    let ray = Ray3d::new(eye, camera_transform.forward());
+    let reach = melee::reach(holding);
+    let riding = player.riding.as_ref().map(|riding| riding.mob);
+    let strikes = frame_inputs.0.is_pressed(NetworkAction::LeftClick)
+        && mobs
+            .iter()
+            .filter(|(mob, _)| !mob.kind.is_projectile() && Some(mob.id) != riding)
+            .map(|(mob, at)| (at.translation, mob.kind.size() * mob.scale))
+            .chain(others.iter().filter(|other| !other.is_dead()).map(|other| {
+                let size = Vec3::new(other.width, other.height, other.width);
+                (other.position, size)
+            }))
+            .any(|(centre, size)| is_struck(ray, centre, size, target.bbox, reach));
+    let mut spared;
+    let input = if strikes {
+        spared = frame_inputs.0.clone();
+        spared.inputs.remove(&NetworkAction::LeftClick);
+        &spared
+    } else {
+        &frame_inputs.0
+    };
     let fired = simulate_player_block_interactions(
         &mut player,
         &mut world_map.blocks,
-        &frame_inputs.0,
+        input,
         CallerType::Client,
     )
     .shots;
@@ -253,6 +284,18 @@ fn is_before(ray: Ray3d, centre: Vec3, size: Vec3, block: Aabb3d) -> bool {
     };
     distance(&Aabb3d::new(centre, size / 2.0))
         .is_some_and(|mob| distance(&block).is_none_or(|block| mob < block))
+}
+
+/// Whether `ray` meets the box of `size` centred on `centre` within `reach` and before `block`:
+/// a blow on what the box holds, not on the block.
+fn is_struck(ray: Ray3d, centre: Vec3, size: Vec3, block: Aabb3d, reach: f32) -> bool {
+    let direction = ray.direction.as_vec3();
+    let distance = |hitbox: &Aabb3d| {
+        aabb_ray_hit(hitbox, &ray.origin, &direction, &direction.recip())
+            .map(|(hit, _)| hit.distance(ray.origin))
+    };
+    distance(&Aabb3d::new(centre, size / 2.0))
+        .is_some_and(|hit| hit <= reach && distance(&block).is_none_or(|block| hit < block))
 }
 
 /// What a right click on `block`, at `position`, opens, the player holding `held`: a crafting

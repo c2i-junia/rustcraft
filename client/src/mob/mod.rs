@@ -40,6 +40,7 @@ pub fn mob_plugin(app: &mut App) {
                 scale_mob_models,
                 hearts::show_hearts,
                 hurt::flash_hurt_mobs,
+                hurt::flash_hurt_players,
                 smooth_mob_motion,
                 place_ridden_mount,
                 show_saddles,

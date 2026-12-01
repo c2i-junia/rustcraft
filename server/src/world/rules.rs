@@ -20,12 +20,17 @@ pub fn rules_of(rules: Option<&WorldRules>) -> WorldRules {
     rules.copied().unwrap_or_default()
 }
 
-/// Puts the rules that the world keeps in force: whether the items drop. Runs first in the
-/// tick, before the mobs die of anything.
+/// Puts the rules that the world keeps in force: whether the items drop, and whether the
+/// players may hurt each other (`ServerWorldMap::duels`). Runs first in the tick, before the
+/// mobs die of anything.
 pub fn apply_rules_system(mut world_map: ResMut<ServerWorldMap>, rules: Option<Res<WorldRules>>) {
-    let off = !rules_of(rules.as_deref()).item_drops;
+    let rules = rules_of(rules.as_deref());
+    let off = !rules.item_drops;
     if world_map.dropped_items.off != off {
         world_map.dropped_items.off = off;
+    }
+    if world_map.duels.pvp != rules.pvp {
+        world_map.duels.pvp = rules.pvp;
     }
 }
 

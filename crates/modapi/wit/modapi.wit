@@ -166,6 +166,12 @@ interface players {
   /// bedroll and of the spawn of the world; none gives them back. Kept until the player
   /// leaves, never saved.
   set-spawn: func(player: player-id, at: option<vec3>);
+  /// Puts `player` in `team`: the players of a team do not hurt each other, by their blows nor
+  /// their arrows. None, or an empty name, takes it out of its team. Kept until the player
+  /// leaves, never saved.
+  set-team: func(player: player-id, team: option<string>);
+  /// The team of `player`, if it is connected and in one.
+  team: func(player: player-id) -> option<string>;
 }
 
 /// The mobs of the world.

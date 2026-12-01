@@ -970,6 +970,21 @@ made the last blow special; `MobHurt` carries it, for the sparks (`mob/strikes.r
 for the gauge under the reticle (`ui/hud/recharge.rs`). The mace (`WeaponClass::Mace`, 1.4 s) is
 the slowest and throws back 2.2 times as far (`WeaponClass::knock_back`).
 
+A left click on another player within reach, before any mob and block, is a blow on that player
+(`combat::interact` into `PlayerBlow`, landed by `combat::land` once all the inputs of the tick
+are in): the same damage as on a mob (`blow_damage`, critical, weakness, sharpness), 10 ticks of
+invulnerability (`Player::hurt`, `INVULNERABILITY_TICKS`, during which a blow swings for nothing),
+the armour's share (`DamageSource::Player`), a raised shield that parries it (an axe knocks it
+down), a knock back of 5 blocks/s for a full blow away from the striker, and the weapon's wear,
+life steal and the striker's tiredness. It lands only while `ServerWorldMap::duels` lets it:
+`WorldRules::pvp`, kept there by `apply_rules_system`, and the teams of the mods
+(`players.set-team`), whose members never hurt each other; the arrows of the players follow the
+same rule (they pass through). A player killed so dies of `DeathCause::Slain(striker)`, which the
+death screen names, and its death is queued for the mods with its killer (`ModEvent::Died`). The
+client takes the click out of its block prediction when the ray of the eyes meets a mob or
+another player first, as the server does, and tints a player whose health drops red for 0.3 s as
+it does a hurt mob (`player/hurt.rs`).
+
 ### Shields, crossbows, throwing axes
 
 The shield (`shared/src/players/shield.rs`) is raised by holding the right button, from the

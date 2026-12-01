@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 /// off takes something away.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorldRules {
-    /// The players may hurt each other (the lot of the combat between players; nothing reads
-    /// it yet).
+    /// The players may hurt each other, by their blows and their arrows (`server::mob::combat`):
+    /// off, they pass through each other's.
     pub pvp: bool,
     /// The players get hungry: off, their food stays full and nothing tires them.
     pub hunger: bool,

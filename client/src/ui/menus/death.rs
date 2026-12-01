@@ -70,9 +70,10 @@ fn show_death_screen(
                 *inventory = Visibility::Hidden;
             }
             let cause = player.death_cause.map(|cause| {
-                let shooter = everyone
-                    .iter()
-                    .find(|other| cause == DeathCause::Shot(other.id) && other.id != player.id);
+                let shooter = everyone.iter().find(|other| {
+                    (cause == DeathCause::Shot(other.id) || cause == DeathCause::Slain(other.id))
+                        && other.id != player.id
+                });
                 crate::i18n::death_message(cause, shooter.map(|shooter| shooter.name.as_str()))
             });
             spawn_death_screen(&mut commands, &assets, cause.as_deref(), origin.as_deref());

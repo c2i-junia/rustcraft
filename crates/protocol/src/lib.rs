@@ -31,8 +31,9 @@ pub mod status;
 /// that stands still (`ServerToClientMessage::DayFrozen`). 82: the side panel and the action
 /// bar of the mods (`ServerToClientMessage::ModSidebar`, `ModActionBar`). 83: the connect token
 /// of a `ServerToClientMessage::Transfer`, for the authenticated transport of the official
-/// network. 84: the veil of a sky well (`SkyWell::veil`).
-pub const PROTOCOL_ID: u64 = 84;
+/// network. 84: the veil of a sky well (`SkyWell::veil`). 85: the death by another player's
+/// blow (`DeathCause::Slain`).
+pub const PROTOCOL_ID: u64 = 85;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

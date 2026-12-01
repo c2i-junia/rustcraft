@@ -8,7 +8,7 @@
 //! the moth are registered only when the content has them, which a test may leave out. It gets
 //! the events of the players and of the blocks, which `/probe events` lists, and `/probe-open`,
 //! which every player may run, answers `open`. The words `account`, `tp`, `health`,
-//! `set-health`, `hunger`, `clear`, `mode`, `spawn-at` and `rule` call the imports of the
+//! `set-health`, `hunger`, `clear`, `mode`, `spawn-at`, `team` and `rule` call the imports of the
 //! players and of the rules; `net`, `queue`, `lobby`, `phase`, `report`, `profile` and `games`
 //! those of the network, whose answers `/probe events` lists too.
 
@@ -21,7 +21,7 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n> | \
                      ground | events | account | tp <x> <y> <z> | health | set-health <n> | \
                      hunger <n> | clear | mode [<mode>] | spawn-at <x> <y> <z> | spawn-at none | \
-                     rule <name> [<value>] | net | queue <game> | lobby | \
+                     team [<name> | none] | rule <name> [<value>] | net | queue <game> | lobby | \
                      phase <phase> | report | profile | games";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
@@ -403,6 +403,15 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     z: number(z)?,
                 };
                 players::set_spawn(player, Some(at));
+                Ok("ok".to_owned())
+            }
+            ["team"] => Ok(players::team(player).unwrap_or_else(|| "none".to_owned())),
+            ["team", "none"] => {
+                players::set_team(player, None);
+                Ok("ok".to_owned())
+            }
+            ["team", team] => {
+                players::set_team(player, Some(team));
                 Ok("ok".to_owned())
             }
             ["rule", name] => {

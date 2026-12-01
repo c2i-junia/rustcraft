@@ -32,6 +32,7 @@ struct FakeHost {
     told: Vec<(PlayerId, String)>,
     sidebars: Vec<(PlayerId, String, Vec<String>)>,
     cleared: Vec<PlayerId>,
+    teams: HashMap<PlayerId, Option<String>>,
 }
 
 impl FakeHost {
@@ -89,6 +90,10 @@ impl Host for FakeHost {
 
     fn set_spawn(&mut self, player: PlayerId, at: Option<Vec3>) {
         self.spawns.insert(player, at.map(|at| (at.x, at.y, at.z)));
+    }
+
+    fn set_team(&mut self, player: PlayerId, team: Option<&str>) {
+        self.teams.insert(player, team.map(str::to_owned));
     }
 
     fn give_item(&mut self, _: PlayerId, _: ItemId, _: u32) {}
@@ -482,6 +487,12 @@ fn the_teams_are_dealt_in_turn_and_ranked_by_score() {
         .map(|player| round.kit.state().roster.get(player).unwrap().team)
         .collect();
     assert_eq!(teams, vec![Some(0), Some(1), Some(0), Some(1)]);
+    // told to the server, which keeps a team from hurting itself
+    let names = &round.kit.settings().teams;
+    for (player, team) in (1..=4).zip(teams) {
+        let name = team.map(|team| names[team].clone());
+        assert_eq!(round.host.teams[&player], name, "{player}");
+    }
     for player in [1, 2, 3] {
         round.kit.player_died(&mut round.host, player, None);
     }

@@ -56,6 +56,8 @@ pub const LOG_LINES_PER_TICK: u32 = 100;
 /// The longest texts a mod sends, in bytes; a longer one is cut. `TEXT_BYTES` is a line of
 /// `tell` or the answer of a command, `TITLE_BYTES` a title or the line under it.
 pub const TEXT_BYTES: usize = 512;
+/// The longest name of a team (`players.set-team`), in bytes; a longer one is cut.
+pub const TEAM_BYTES: usize = 64;
 pub const TITLE_BYTES: usize = 256;
 pub const SOUND_NAME_BYTES: usize = 64;
 /// The side panel of `set-sidebar`: its lines at most, and the characters of a line or of its
@@ -699,6 +701,16 @@ impl players::Host for HostState {
                 self.world.mod_spawns.remove(&player);
             }
         }
+    }
+    fn set_team(&mut self, player: PlayerId, team: Option<String>) {
+        if self.world.players.contains_key(&player) {
+            let team = team.map(|team| cut(team, TEAM_BYTES));
+            self.world.duels.set_team(player, team);
+        }
+    }
+
+    fn team(&mut self, player: PlayerId) -> Option<String> {
+        self.world.duels.team(player).map(str::to_owned)
     }
 }
 

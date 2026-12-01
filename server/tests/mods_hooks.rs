@@ -24,7 +24,7 @@ use shared::messages::{
     PlayerFrameInput, ServerToClientMessage,
 };
 use shared::players::blocks::UsedBlock;
-use shared::players::game_mode::{DamageSource, GameMode};
+use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
 use shared::players::Player;
 use shared::world::depths::Underground;
 use shared::world::{
@@ -765,6 +765,45 @@ fn the_events_of_the_players_and_of_the_blocks_reach_the_mod_in_order() {
     );
 }
 
+/// A player killed by another's blow is told with its killer: queued where the blow lands
+/// (`simulation`), or found by its death cause.
+#[test]
+fn a_death_by_a_blow_names_the_striker() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    for (id, name) in [(2, "alex"), (3, "sam")] {
+        let player = Player::new(
+            id,
+            name.into(),
+            Vec3::new(4.5, 2.2, 4.5),
+            Default::default(),
+        );
+        world_map.players.insert(id, player);
+    }
+    mods.events(&mut world_map);
+    let alex = world_map.players.get_mut(&2).unwrap();
+    alex.hurt(100, DamageSource::Player(1));
+    assert_eq!(alex.death_cause, Some(DeathCause::Slain(1)));
+    mods.events(&mut world_map);
+    // queued, and respawned within the tick
+    world_map
+        .players
+        .get_mut(&3)
+        .unwrap()
+        .hurt(100, DamageSource::Player(2));
+    world_map.mod_events.push(ModEvent::Died {
+        player: 3,
+        killer: Some(2),
+    });
+    world_map.players.get_mut(&3).unwrap().respawn(Vec3::ZERO);
+    world_map.mod_events.push(ModEvent::Respawned(3));
+    mods.events(&mut world_map);
+
+    assert_eq!(
+        heard(&mut mods, &mut world_map),
+        "died 2 by 1, died 3 by 2, respawned 3"
+    );
+}
+
 #[test]
 fn no_event_is_queued_while_no_mod_asks_for_it() {
     let (_tmp, _, mut world_map) = probe_and_world();
@@ -837,6 +876,24 @@ fn a_mod_reads_and_changes_the_players() {
     assert_eq!(world_map.mod_spawns[&1], Vec3::new(5.0, 6.0, 7.0));
     probe("spawn-at none", &mut world_map);
     assert!(world_map.mod_spawns.is_empty());
+
+    // a team keeps its players from hurting each other; none, or an empty name, is no team
+    world_map.players.insert(
+        2,
+        Player::new(2, "alex".into(), Vec3::ZERO, Default::default()),
+    );
+    assert_eq!(probe("team", &mut world_map), "none");
+    assert_eq!(probe("team red", &mut world_map), "ok");
+    assert_eq!(world_map.duels.team(1), Some("red"));
+    assert_eq!(probe("team", &mut world_map), "red");
+    assert!(world_map.duels.may_hurt(1, 2));
+    world_map.duels.set_team(2, Some("red".into()));
+    assert!(!world_map.duels.may_hurt(1, 2), "friendly fire");
+    assert!(!world_map.duels.may_hurt(2, 1));
+    probe("team none", &mut world_map);
+    assert_eq!(world_map.duels.team(1), None);
+    assert!(world_map.duels.may_hurt(1, 2));
+    world_map.players.remove(&2);
 
     // 0 kills, as the void does; a dead player is left dead
     assert_eq!(probe("set-health 0", &mut world_map), "ok");

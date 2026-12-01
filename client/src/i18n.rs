@@ -393,10 +393,11 @@ pub fn tag_name(tag: ItemTag) -> &'static str {
     tr_built(format!("tag.{tag:?}"))
 }
 
-/// The line of the death screen, naming the player who shot when it is known.
+/// The line of the death screen, naming the player who shot or struck when it is known.
 pub fn death_message(cause: DeathCause, shooter: Option<&str>) -> String {
     match (cause, shooter) {
         (DeathCause::Shot(_), Some(name)) => trf("death.shot_by", &[("name", &name)]),
+        (DeathCause::Slain(_), Some(name)) => trf("death.slain_by", &[("name", &name)]),
         // the kinds of the packs have a line for them all, which names them
         (DeathCause::Mob(kind) | DeathCause::ThrownOff(kind), _) if kind.is_scripted() => {
             trf("death.mob.other", &[("mob", &mob_name(kind))])
@@ -404,6 +405,7 @@ pub fn death_message(cause: DeathCause, shooter: Option<&str>) -> String {
         (DeathCause::Mob(kind), _) => tr_built(format!("death.mob.{kind:?}")).to_string(),
         (DeathCause::ThrownOff(kind), _) => tr_built(format!("death.thrown.{kind:?}")).to_string(),
         (DeathCause::Shot(_), None) => tr("death.Shot").to_string(),
+        (DeathCause::Slain(_), None) => tr("death.Slain").to_string(),
         (cause, _) => tr_built(format!("death.{cause:?}")).to_string(),
     }
 }

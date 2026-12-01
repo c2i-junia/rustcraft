@@ -97,6 +97,9 @@ pub struct ServerWorldMap {
     /// Where the mods asked each player to respawn, its feet there (`players.set-spawn`), in
     /// place of its bedroll and of `spawn`. Not saved.
     pub mod_spawns: HashMap<PlayerId, Vec3>,
+    /// Who may hurt whom among the players: `WorldRules::pvp`, kept here by
+    /// `world::rules::apply_rules_system`, and the teams of the mods (`players.set-team`).
+    pub duels: crate::mob::combat::Duels,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,

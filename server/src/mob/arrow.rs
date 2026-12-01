@@ -234,10 +234,12 @@ fn fly(
     for step in 1..=steps {
         let at = start + moved * (step as f32 / steps as f32);
         let body = Aabb3d::new(at, half);
+        let duels = &map.duels;
         let struck = map.players.values_mut().find(|player| {
             let half = Vec3::new(player.width, player.height, player.width) / 2.0;
             is_prey(player)
                 && !(safe && player.id == flight.shooter)
+                && duels.may_hurt(flight.shooter, player.id)
                 && body.intersects(&Aabb3d::new(player.position, half))
         });
         if flight.shot.ammo.is_splash_potion()
@@ -500,6 +502,22 @@ mod tests {
         dropped_items.pick_up(players);
         let held = players[&1].inventory.inner.values().next().unwrap();
         assert_eq!((held.item_id, held.nb), (ItemId::Arrow, 1));
+    }
+
+    #[test]
+    fn an_arrow_passes_through_a_player_while_pvp_is_off_or_of_the_shooters_team() {
+        for team in [false, true] {
+            let mut w = world(Some(player_at(2, 6.5)));
+            let mut state = w.resource_mut::<ServerWorldMap>();
+            if team {
+                state.duels.set_team(1, Some("red".into()));
+                state.duels.set_team(2, Some("red".into()));
+            } else {
+                state.duels.pvp = false;
+            }
+            shoot(&mut w, 10);
+            assert_eq!(map(&w).players[&2].health, MAX_HEALTH, "team {team}");
+        }
     }
 
     #[test]

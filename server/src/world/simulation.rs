@@ -456,7 +456,10 @@ pub fn handle_player_inputs_system(
         *complete = loader.ask(&reaches, behind, saved, chunks, asked);
     }
 
+    // The blows of the players on each other, landed once all the inputs are in
+    let mut blows = Vec::new();
     for ev in events.read() {
+        let foes = combat::foes(players.values(), ev.client_id, &ev.input);
         let Some(player) = players.get_mut(&ev.client_id) else {
             warn!("Ignoring inputs from unknown player {}", ev.client_id);
             continue;
@@ -470,6 +473,8 @@ pub fn handle_player_inputs_system(
             recharges: &mut world_map.recharges,
             feed_waits: &mut world_map.feed_waits,
             trades: &mut world_map.trades,
+            foes: &foes,
+            blows: &mut blows,
         };
         let rest = combat::interact(player, &ev.input, mob_world, &mut rng);
         let input = rest.as_ref().unwrap_or(&ev.input);
@@ -620,6 +625,19 @@ pub fn handle_player_inputs_system(
             saved,
             loader.generator(),
         );
+    }
+
+    for blow in &blows {
+        let [Some(striker), Some(target)] = players.get_disjoint_mut([&blow.striker, &blow.target])
+        else {
+            continue;
+        };
+        if combat::land(blow, striker, target, &world_map.duels) {
+            world_map.mod_events.push(ModEvent::Died {
+                player: blow.target,
+                killer: Some(blow.striker),
+            });
+        }
     }
 
     // the animals of the chunks come after the mobs of the players, which always come
@@ -826,10 +844,75 @@ pub fn broadcast_player_updates_system(
 mod tests {
     use super::*;
     use crate::world::broadcast_world::get_all_active_chunks;
+    use shared::messages::NetworkAction;
     use shared::players::game_mode::{DeathCause, GameMode, INVULNERABILITY_TICKS, MAX_HEALTH};
     use shared::players::{air::MAX_AIR, PLAYER_HEIGHT};
     use shared::world::BlockId;
     use shared::world::MobKind;
+
+    /// Two players a block and a half apart on a stone floor, the first looking at the second,
+    /// whose blows go through the inputs system.
+    fn duel_app(pvp: bool) -> App {
+        let mut world_map = ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15)),
+            ..Default::default()
+        };
+        world_map
+            .chunks
+            .fill_box(IVec3::new(-8, 0, -8), IVec3::new(8, 0, 8), BlockId::Stone);
+        world_map.duels.pvp = pvp;
+        world_map.mod_events.players = true;
+        for (id, z) in [(1, 0.5), (2, -1.0)] {
+            let position = Vec3::new(0.5, 1.0 + PLAYER_HEIGHT / 2.0, z);
+            let mut player = Player::new(id, format!("p{id}"), position, Transform::default());
+            player.on_ground = true;
+            world_map.players.insert(id, player);
+        }
+        let mut app = App::new();
+        app.insert_resource(world_map)
+            .insert_resource(WorldSeed(1))
+            .add_message::<PlayerInputsEvent>()
+            .add_systems(Update, handle_player_inputs_system);
+        app
+    }
+
+    /// A left click of the first player of `duel_app`, at the eyes of the second.
+    fn strike(app: &mut App) {
+        let eyes = Vec3::new(0.5, 1.0 + PLAYER_HEIGHT / 2.0 + EYE_HEIGHT, 0.5);
+        let input = PlayerFrameInput {
+            time_ms: 50,
+            delta_ms: 50,
+            inputs: [NetworkAction::LeftClick].into_iter().collect(),
+            camera: Transform::from_translation(eyes).looking_to(Vec3::NEG_Z, Vec3::Y),
+            ..Default::default()
+        };
+        app.world_mut().write_message(PlayerInputsEvent {
+            client_id: 1,
+            input,
+        });
+        app.update();
+    }
+
+    #[test]
+    fn a_blow_through_the_inputs_lands_on_the_player_aimed_at_while_pvp_is_on() {
+        for pvp in [true, false] {
+            let mut app = duel_app(pvp);
+            app.world_mut()
+                .resource_mut::<ServerWorldMap>()
+                .players
+                .get_mut(&2)
+                .unwrap()
+                .health = 1;
+            strike(&mut app);
+            let map = app.world().resource::<ServerWorldMap>();
+            assert_eq!(map.players[&2].is_dead(), pvp, "pvp {pvp}");
+            let told = map.mod_events.queue.contains(&ModEvent::Died {
+                player: 2,
+                killer: Some(1),
+            });
+            assert_eq!(told, pvp, "the mods are told who killed");
+        }
+    }
 
     #[test]
     fn the_damage_timers_count_down_every_tick() {

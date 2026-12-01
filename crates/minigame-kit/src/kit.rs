@@ -364,7 +364,8 @@ impl<G: Game> MiniGame<G> {
         let _ = host.set_phase(phase);
     }
 
-    /// The round starts: the teams are made and the game puts the players in place.
+    /// The round starts: the teams are made, and told to the server, whose players of a team
+    /// do not hurt each other, and the game puts the players in place.
     fn start(&mut self, host: &mut dyn Host) {
         let players = self.gathered();
         if players.len() < self.settings.min_players as usize {
@@ -377,6 +378,8 @@ impl<G: Game> MiniGame<G> {
                 member.team = (teams > 0).then_some(index % teams.max(1));
                 member.out = None;
                 member.survived = 0;
+                let team = member.team.map(|team| self.settings.teams[team].as_str());
+                host.set_team(player, team);
             }
             reset(host, &self.settings, player);
         }

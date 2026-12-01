@@ -95,6 +95,20 @@ impl WeaponClass {
     }
 }
 
+/// How far from its eyes a player reaches what it strikes, a mob or another player, in blocks.
+pub const REACH: f32 = 3.0;
+/// The reach of a player holding a spear.
+pub const SPEAR_REACH: f32 = 5.0;
+
+/// How far a player holding `held` reaches what it strikes.
+pub fn reach(held: Option<ItemId>) -> f32 {
+    if held == Some(ItemId::Spear) {
+        SPEAR_REACH
+    } else {
+        REACH
+    }
+}
+
 /// Below this recharge, a blow is a hurried one: neither critical nor sweeping.
 pub const FULL_BLOW: f32 = 0.9;
 /// What a critical blow multiplies the damage by.

@@ -27,6 +27,11 @@ pub trait Host {
     fn set_game_mode(&mut self, player: PlayerId, mode: GameMode);
     /// Sets where `player` respawns; none gives it back to the world's.
     fn set_spawn(&mut self, player: PlayerId, at: Option<Vec3>);
+    /// Puts `player` in the team named `team` on the server (`players::set_team`): the players
+    /// of a team do not hurt each other; none takes it out of its team. Nothing by default.
+    fn set_team(&mut self, player: PlayerId, team: Option<&str>) {
+        let _ = (player, team);
+    }
     /// Gives `count` of `item` to `player`.
     fn give_item(&mut self, player: PlayerId, item: ItemId, count: u32);
     /// Writes `message` in the chat of `player`.
@@ -90,6 +95,10 @@ impl Host for ModHost {
 
     fn set_spawn(&mut self, player: PlayerId, at: Option<Vec3>) {
         rustcraft_modapi::players::set_spawn(player, at);
+    }
+
+    fn set_team(&mut self, player: PlayerId, team: Option<&str>) {
+        rustcraft_modapi::players::set_team(player, team);
     }
 
     fn give_item(&mut self, player: PlayerId, item: ItemId, count: u32) {

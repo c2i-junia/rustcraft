@@ -1,5 +1,6 @@
 //! What the players do to the mobs they aim at: blows, taking the wool of a sheep, and feeding
-//! an animal its food (`breeding::feed`), and opening a trade with a villager.
+//! an animal its food (`breeding::feed`), and opening a trade with a villager. And the blows of
+//! the players on each other (`PlayerBlow`, `land`), while the world lets them fight (`Duels`).
 
 use bevy::prelude::*;
 use rand::Rng;
@@ -7,7 +8,7 @@ use shared::{
     messages::{NetworkAction, PlayerFrameInput, PlayerId},
     players::{
         blocks::{aim, held_item},
-        game_mode::MAX_HEALTH,
+        game_mode::{DamageSource, MAX_HEALTH},
         hunger::BLOW_EXHAUSTION,
         melee::{self, Recharge, Strike, WeaponClass},
         progress::Achievement,
@@ -27,11 +28,11 @@ use shared::world::{roll_loot, ChunkMap, LootState};
 use super::villager::Trades;
 use crate::world::dropped_items::DroppedItems;
 
-/// How far from its eyes a player reaches a mob, in blocks, and with a spear.
-const REACH: f32 = 3.0;
-const SPEAR_REACH: f32 = 5.0;
 /// Time between two meals given while the button is held.
 const FEED_MS: u64 = 500;
+/// How fast a full blow throws a player back, in blocks per second, before the weapon's
+/// multipliers (`Player::knock_back`).
+const PLAYER_KNOCK_BACK: f32 = 5.0;
 /// Upward speed of a mob that takes a blow.
 const KNOCK_SPEED: f32 = 4.0;
 /// Horizontal speed of a mob that takes a blow, away from the player, in blocks per second:
@@ -61,6 +62,213 @@ pub struct MobWorld<'a> {
     /// Time left before each player holding the right button feeds an animal again.
     pub feed_waits: &'a mut BlowWaits,
     pub trades: &'a mut Trades,
+    /// The other players the player may strike, alive (`foes`).
+    pub foes: &'a [Foe],
+    /// Where the blows on the other players go, to be landed once both are at hand (`land`).
+    pub blows: &'a mut Vec<PlayerBlow>,
+}
+
+/// A player another one may strike: its id and its box.
+#[derive(Clone, Copy, Debug)]
+pub struct Foe {
+    pub id: PlayerId,
+    pub hitbox: Aabb3d,
+}
+
+/// The players but `striker` that a blow may meet: those alive. Empty while the input of
+/// `striker` does not press the left button, which spares the work.
+pub fn foes<'a>(
+    players: impl IntoIterator<Item = &'a Player>,
+    striker: PlayerId,
+    input: &PlayerFrameInput,
+) -> Vec<Foe> {
+    if !input.is_pressed(NetworkAction::LeftClick) {
+        return Vec::new();
+    }
+    players
+        .into_iter()
+        .filter(|player| player.id != striker && !player.is_dead())
+        .map(|player| Foe {
+            id: player.id,
+            hitbox: Aabb3d::new(
+                player.position,
+                Vec3::new(player.width, player.height, player.width) / 2.0,
+            ),
+        })
+        .collect()
+}
+
+/// Who may hurt whom among the players: `WorldRules::pvp`, which `world::rules` keeps here, and
+/// the teams the mods put them in (`players.set-team`). Not saved.
+#[derive(Clone, Debug)]
+pub struct Duels {
+    pub pvp: bool,
+    teams: HashMap<PlayerId, String>,
+}
+
+impl Default for Duels {
+    /// The game as it always was: the players may hurt each other, and none is in a team.
+    fn default() -> Self {
+        Self {
+            pvp: true,
+            teams: HashMap::new(),
+        }
+    }
+}
+
+impl Duels {
+    /// Whether `striker` may hurt `target`: a player may hurt itself (its own arrow), and
+    /// another while the world lets them fight, unless they are in the same team.
+    pub fn may_hurt(&self, striker: PlayerId, target: PlayerId) -> bool {
+        if striker == target {
+            return true;
+        }
+        self.pvp
+            && match (self.teams.get(&striker), self.teams.get(&target)) {
+                (Some(a), Some(b)) => a != b,
+                _ => true,
+            }
+    }
+
+    /// Puts `player` in `team`; none, or an empty name, takes it out of its team.
+    pub fn set_team(&mut self, player: PlayerId, team: Option<String>) {
+        match team.filter(|team| !team.is_empty()) {
+            Some(team) => {
+                self.teams.insert(player, team);
+            }
+            None => {
+                self.teams.remove(&player);
+            }
+        }
+    }
+
+    /// The team of `player`, if it is in one.
+    pub fn team(&self, player: PlayerId) -> Option<&str> {
+        self.teams.get(&player).map(String::as_str)
+    }
+}
+
+/// A blow of a player on another, reckoned from the input of the striker (`interact`) and landed
+/// once both players are at hand (`land`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerBlow {
+    pub striker: PlayerId,
+    pub target: PlayerId,
+    pub damage: u32,
+    /// Where the striker looked, which throws the target when they stand in each other; else
+    /// it is thrown away from the striker. And how fast, in blocks per second.
+    pub away: Vec3,
+    pub strength: f32,
+    /// Whether it knocks down the shield that parries it: an axe's.
+    pub breaks_shields: bool,
+    /// The hotbar slot of the weapon, and the weapon, which a blow that lands wears.
+    pub slot: u32,
+    pub held: Option<ItemId>,
+    /// The share of the damage the weapon gives back as health, in percent.
+    pub life_steal: u32,
+}
+
+/// Lands `blow` of `striker` on `target`. Nothing happens unless the world lets them fight
+/// (`Duels::may_hurt`), or to a target dead, that takes no damage, or still invulnerable from a
+/// hit (`INVULNERABILITY_TICKS`, as for the mobs: the blow swings for nothing). A shield
+/// raised toward the striker parries it, and an axe knocks the shield down; else the target is
+/// hurt as by a mob (its armour takes its share, `Player::hurt`) and thrown back, and the
+/// weapon wears, gives back health, and the striker tires. Returns whether the blow killed the
+/// target.
+pub fn land(blow: &PlayerBlow, striker: &mut Player, target: &mut Player, duels: &Duels) -> bool {
+    if !duels.may_hurt(striker.id, target.id)
+        || striker.is_dead()
+        || target.is_dead()
+        || !target.game_mode.takes_damage()
+        || target.invulnerable_ticks > 0
+    {
+        return false;
+    }
+    // Away from the striker; straight ahead of it when they stand in each other
+    let away = (target.position - striker.position)
+        .with_y(0.0)
+        .try_normalize()
+        .unwrap_or(blow.away);
+    let wear = |striker: &mut Player| {
+        if let Some(item) = blow.held {
+            striker.inventory.wear_tool(blow.slot, item.blow_wear());
+        }
+    };
+    if target
+        .parry(striker.position, blow.damage, blow.breaks_shields)
+        .is_some()
+    {
+        // The shield takes the push, a little of it
+        target.knock_back(away, blow.strength * 0.3);
+        wear(striker);
+        return false;
+    }
+    if !target.hurt(blow.damage, DamageSource::Player(striker.id)) {
+        return false;
+    }
+    target.knock_back(away, blow.strength);
+    striker.exhaust(BLOW_EXHAUSTION);
+    wear(striker);
+    if blow.life_steal > 0 {
+        let healed = (blow.damage * blow.life_steal / 100).max(1);
+        striker.health = (striker.health + healed).min(MAX_HEALTH);
+    }
+    if blow.held.is_some_and(drinks_blood) {
+        striker.health = (striker.health + DRAINED_HEALTH).min(MAX_HEALTH);
+    }
+    target.is_dead()
+}
+
+/// The blow of `player` on the player `target` with the swing `swing`, if it made one, into
+/// `blows`; the click is taken out of the input, as on a mob.
+fn strike_foe(
+    player: &mut Player,
+    input: &PlayerFrameInput,
+    held: Option<ItemId>,
+    swing: Option<f32>,
+    target: PlayerId,
+    blows: &mut Vec<PlayerBlow>,
+) -> PlayerFrameInput {
+    let mut rest = input.clone();
+    rest.inputs.remove(&NetworkAction::LeftClick);
+    let Some(charge) = swing else {
+        return rest;
+    };
+    let class = WeaponClass::of(held);
+    let weapon = player
+        .inventory
+        .inner
+        .get(&input.hotbar_slot)
+        .filter(|_| held.is_some());
+    let base = held.map_or(1, |item| item.attack_damage())
+        + weapon.map_or(0, |weapon| weapon.bonus_blow_damage());
+    let base = player.effects.weakened(base);
+    let critical = melee::is_critical(
+        charge,
+        player.on_ground,
+        -player.velocity.y,
+        player.is_flying || player.is_swimming,
+    );
+    let knockback = weapon.map_or(0, |weapon| {
+        weapon.enchantment_level(Enchantment::Knockback) * KNOCKBACK_PER_LEVEL
+    });
+    blows.push(PlayerBlow {
+        striker: player.id,
+        target,
+        damage: melee::blow_damage(base, charge, critical),
+        away: input.camera.forward().as_vec3(),
+        strength: PLAYER_KNOCK_BACK
+            * (0.5 + 0.5 * charge)
+            * class.knock_back()
+            * (1.0 + knockback as f32 / 100.0),
+        breaks_shields: class.breaks_shields(),
+        slot: input.hotbar_slot,
+        held,
+        life_steal: weapon.map_or(0, |weapon| {
+            weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
+        }),
+    });
+    rest
 }
 
 /// Runs the clicks of `input` on the mob the player aims at, if any, and takes them out of the
@@ -91,7 +299,20 @@ pub fn interact(
         return None;
     }
     let held = held_item(player, input);
-    let id = aimed_mob(player, input, held, world.mobs, world.chunks)?;
+    let reach = Reach::of(player, input, held, world.chunks)?;
+    let aimed = aimed_mob(player, &reach, world.mobs);
+    // A player before the mob takes the blow
+    let foe = world
+        .foes
+        .iter()
+        .filter(|_| left)
+        .filter_map(|foe| Some((foe.id, reach.hit(&foe.hitbox)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .filter(|&(_, d)| aimed.is_none_or(|(_, mob)| d < mob));
+    if let Some((target, _)) = foe {
+        return Some(strike_foe(player, input, held, swing, target, world.blows));
+    }
+    let (id, _) = aimed?;
     let mob = world.mobs.get_mut(&id)?;
     // An animal held its food is fed, rather than the player eating it
     let feeds = right && held.is_some_and(|item| mob.kind.eats(item));
@@ -601,58 +822,86 @@ fn kind_loot(mob: &ServerMob, rng: &mut impl Rng) -> Vec<(ItemId, u32)> {
     roll_loot(mob.kind.loot(), state, rng)
 }
 
-/// The nearest mob the player aims at, within its reach and before any block.
+/// The ray of the eyes of a player, and how far along it the player reaches: its reach
+/// (`melee::reach`), and not past the first block.
+struct Reach {
+    origin: Vec3,
+    direction: Vec3,
+    inverse: Vec3,
+    reach: f32,
+    block: f32,
+}
+
+impl Reach {
+    /// The ray of `player` holding `held`, as its input says it looks; none for a camera too
+    /// far from the player, which came from the network.
+    fn of(
+        player: &Player,
+        input: &PlayerFrameInput,
+        held: Option<ItemId>,
+        chunks: &ChunkMap,
+    ) -> Option<Self> {
+        let origin = match input.view_mode {
+            ViewMode::FirstPerson => input.camera.translation,
+            ViewMode::ThirdPerson => player.position,
+        };
+        if !origin.is_finite() || origin.distance(player.position) > 3.0 {
+            return None;
+        }
+        let direction = input.camera.forward().as_vec3();
+        let mut reach = Self {
+            origin,
+            direction,
+            inverse: 1.0 / direction,
+            reach: melee::reach(held),
+            block: f32::INFINITY,
+        };
+        reach.block = aim(
+            chunks,
+            &input.camera,
+            &player.position,
+            input.view_mode,
+            None,
+        )
+        .and_then(|target| reach.distance(&target.bbox))
+        .unwrap_or(f32::INFINITY);
+        Some(reach)
+    }
+
+    fn distance(&self, hitbox: &Aabb3d) -> Option<f32> {
+        aabb_ray_hit(hitbox, &self.origin, &self.direction, &self.inverse)
+            .map(|(hit, _)| hit.distance(self.origin))
+    }
+
+    /// How far along the ray `hitbox` is met, if it is within reach and before the block.
+    fn hit(&self, hitbox: &Aabb3d) -> Option<f32> {
+        self.distance(hitbox)
+            .filter(|&d| d <= self.reach && d < self.block)
+    }
+}
+
+/// The nearest mob the player aims at, within its reach and before any block, and how far.
 fn aimed_mob(
     player: &Player,
-    input: &PlayerFrameInput,
-    held: Option<ItemId>,
+    reach: &Reach,
     mobs: &HashMap<MobId, ServerMob>,
-    chunks: &ChunkMap,
-) -> Option<MobId> {
-    let origin = match input.view_mode {
-        ViewMode::FirstPerson => input.camera.translation,
-        ViewMode::ThirdPerson => player.position,
-    };
-    // The camera comes from the network
-    if !origin.is_finite() || origin.distance(player.position) > 3.0 {
-        return None;
-    }
-    let direction = input.camera.forward().as_vec3();
-    let inverse = 1.0 / direction;
-    let distance = |hitbox: &Aabb3d| {
-        aabb_ray_hit(hitbox, &origin, &direction, &inverse).map(|(hit, _)| hit.distance(origin))
-    };
-    let reach = if held == Some(ItemId::Spear) {
-        SPEAR_REACH
-    } else {
-        REACH
-    };
-    let block = aim(
-        chunks,
-        &input.camera,
-        &player.position,
-        input.view_mode,
-        None,
-    )
-    .and_then(|target| distance(&target.bbox))
-    .unwrap_or(f32::INFINITY);
+) -> Option<(MobId, f32)> {
     mobs.iter()
         .filter(|(_, mob)| !mob.kind.is_projectile())
         // Not the mount it rides
         .filter(|(id, _)| player.riding.is_none_or(|riding| riding.mob != **id))
         .filter_map(|(id, mob)| {
             let half = Vec3::new(mob.width, mob.height, mob.depth) / 2.0;
-            Some((*id, distance(&Aabb3d::new(mob.position, half))?))
+            Some((*id, reach.hit(&Aabb3d::new(mob.position, half))?))
         })
-        .filter(|&(_, d)| d <= reach && d < block)
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(id, _)| id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rand::{rngs::StdRng, SeedableRng};
+    use shared::players::game_mode::{DeathCause, INVULNERABILITY_TICKS};
     use shared::world::ItemType;
 
     const AHEAD: Vec3 = Vec3::new(0.5, 0.5, -2.0);
@@ -681,6 +930,8 @@ mod tests {
         recharges: Recharges,
         feed_waits: BlowWaits,
         trades: Trades,
+        foes: Vec<Foe>,
+        blows: Vec<PlayerBlow>,
         rng: StdRng,
     }
 
@@ -694,6 +945,8 @@ mod tests {
                 recharges: Recharges::new(),
                 feed_waits: BlowWaits::new(),
                 trades: Trades::default(),
+                foes: Vec::new(),
+                blows: Vec::new(),
                 rng: StdRng::seed_from_u64(1),
             }
         }
@@ -715,6 +968,8 @@ mod tests {
                 recharges: &mut self.recharges,
                 feed_waits: &mut self.feed_waits,
                 trades: &mut self.trades,
+                foes: &self.foes,
+                blows: &mut self.blows,
             };
             interact(player, &input, world, &mut self.rng);
             for mob in self.mobs.values_mut() {
@@ -740,6 +995,136 @@ mod tests {
                 .map(|i| i.stack.item_id)
                 .collect()
         }
+    }
+
+    /// A player at the origin looking north (`fighter`), another two blocks ahead, and a cow
+    /// behind them, out of the way.
+    struct Duel {
+        arena: Arena,
+        striker: Player,
+        target: Player,
+        duels: Duels,
+    }
+
+    impl Duel {
+        fn new(held: Option<ItemId>) -> Self {
+            let mut target = Player::new(2, "target".into(), AHEAD, Transform::default());
+            target.on_ground = true;
+            Self {
+                arena: Arena::with(ServerMob::new(MobKind::Cow, Vec3::new(0.5, 0.5, 6.0))),
+                striker: fighter(1, held),
+                target,
+                duels: Duels::default(),
+            }
+        }
+
+        /// One tick of the striker, the left button pressed or not: its blows land on the
+        /// target, whose invulnerability then counts down. Returns whether the target died.
+        fn tick(&mut self, pressed: bool) -> bool {
+            let input = PlayerFrameInput {
+                inputs: [NetworkAction::LeftClick].into_iter().collect(),
+                ..Default::default()
+            };
+            self.arena.foes = foes([&self.target], self.striker.id, &input);
+            self.arena
+                .tick(&mut self.striker, &NetworkAction::LeftClick, pressed);
+            let mut died = false;
+            for blow in std::mem::take(&mut self.arena.blows) {
+                died |= land(&blow, &mut self.striker, &mut self.target, &self.duels);
+            }
+            self.target.tick_damage_timers();
+            died
+        }
+    }
+
+    #[test]
+    fn a_blow_on_a_player_hurts_it_and_throws_it_back_while_pvp_is_on() {
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        duel.tick(true);
+        let damage = ItemId::IronSword.attack_damage();
+        assert_eq!(duel.target.health, MAX_HEALTH - damage);
+        assert!(duel.target.velocity.z < 0.0, "thrown away from the striker");
+        assert_eq!(duel.striker.exhaustion, BLOW_EXHAUSTION);
+        assert_eq!(
+            duel.striker.inventory.inner[&0].item_type,
+            ItemType::Tool { wear: 1 }
+        );
+        // The player before it took the blow, not the cow behind
+        assert_eq!(duel.arena.mobs[&7].damage, 0);
+    }
+
+    #[test]
+    fn a_blow_on_a_player_does_nothing_while_pvp_is_off() {
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        duel.duels.pvp = false;
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH);
+        assert_eq!(duel.target.velocity, Vec3::ZERO);
+        assert_eq!(duel.striker.exhaustion, 0.0);
+    }
+
+    #[test]
+    fn the_players_of_a_team_do_not_hurt_each_other() {
+        let mut duel = Duel::new(None);
+        duel.duels.set_team(1, Some("red".into()));
+        duel.duels.set_team(2, Some("red".into()));
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH, "friendly fire");
+        assert_eq!(duel.duels.team(2), Some("red"));
+
+        // Of another team, or of none, it is a foe
+        duel.duels.set_team(2, Some("blue".into()));
+        for _ in 0..MOB_INVULNERABILITY_TICKS {
+            duel.tick(false);
+        }
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH - 1);
+        duel.duels.set_team(2, Some(String::new()));
+        assert_eq!(duel.duels.team(2), None, "an empty name is no team");
+        assert!(duel.duels.may_hurt(1, 2));
+        duel.duels.set_team(1, None);
+        assert_eq!(duel.duels.team(1), None);
+    }
+
+    #[test]
+    fn a_player_hit_ignores_blows_for_ten_ticks() {
+        let mut duel = Duel::new(None);
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH - 1);
+        // Another player's blow, the very next tick and in the ninth, lands nothing
+        duel.striker = fighter(3, None);
+        duel.tick(true);
+        for _ in 0..INVULNERABILITY_TICKS - 3 {
+            duel.tick(false);
+        }
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH - 1);
+        // Ten ticks after the first, a fourth player's lands
+        duel.striker = fighter(4, None);
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH - 2);
+    }
+
+    #[test]
+    fn a_player_slain_by_another_names_it_and_a_shield_parries_from_the_front() {
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        duel.target.health = 1;
+        assert!(duel.tick(true));
+        assert_eq!(duel.target.death_cause, Some(DeathCause::Slain(1)));
+
+        // A shield raised toward the striker takes the blow
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        let shield = ItemStack {
+            item_id: ItemId::Shield,
+            item_type: ItemId::Shield.get_default_type(),
+            nb: 1,
+        };
+        duel.target.inventory.inner.insert(0, shield);
+        duel.target.camera_transform = Transform::default().looking_to(Vec3::Z, Vec3::Y);
+        duel.target.shield_ms = shared::players::shield::RAISE_MS;
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH);
+        assert_eq!(duel.target.parries, 1);
     }
 
     #[test]

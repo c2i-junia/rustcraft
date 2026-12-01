@@ -103,8 +103,8 @@ impl Notice {
 /// What the players did that the mods are told of (`registry.on-players`, `on-blocks`), queued
 /// in `ServerWorldMap::mod_events` where it happens and handed to them by `events_system`. The
 /// deaths need not be queued: `Mods::events` finds the players who died since its last call,
-/// and the killer of one shot by a player. A death queued names its killer (C1: a blow of a
-/// player), and is not told again.
+/// and the killer of one shot or struck by a player. A death queued names its killer (a blow of
+/// a player, `simulation`), and is not told again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ModEvent {
     Joined(PlayerId),
@@ -921,10 +921,13 @@ impl Mods {
     }
 }
 
-/// The player who killed `player`, dead, if one did: the shooter of the arrow that killed it.
+/// The player who killed `player`, dead, if one did: the shooter of the arrow that killed it,
+/// or the striker of the blow.
 fn killer_of(player: &Player) -> Option<PlayerId> {
     match player.death_cause {
-        Some(DeathCause::Shot(shooter)) if shooter != player.id => Some(shooter),
+        Some(DeathCause::Shot(killer) | DeathCause::Slain(killer)) if killer != player.id => {
+            Some(killer)
+        }
         _ => None,
     }
 }
