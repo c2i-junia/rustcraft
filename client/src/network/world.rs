@@ -124,6 +124,7 @@ pub fn update_world_from_network(
     }
     messages.extend(decoding.receive(client));
     for msg in messages {
+        crate::perf_report::count_message(&msg);
         match msg {
             ServerToClientMessage::WorldUpdate(world_update) => {
                 trace!(

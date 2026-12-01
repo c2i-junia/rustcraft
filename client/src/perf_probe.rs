@@ -20,7 +20,6 @@
 //! showed another (what occlusion culling must not drop).
 
 use std::io::Write;
-use std::sync::Mutex;
 use std::time::Instant;
 
 use bevy::camera::primitives::{Aabb, Frustum};
@@ -29,21 +28,16 @@ use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
-use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{PresentMode, PrimaryWindow, WindowResolution};
 use serde_json::json;
 use shared::world::world_position_to_chunk_position;
 
+use crate::perf_report::timing::{GPU_FRAMES, RENDER_TIMES, RING_COUNTS};
 use crate::state::GameState;
 use crate::ui::menus::solo::SelectedWorld;
 use crate::ui::menus::MenuState;
 use crate::world::rendering::render::{MESHES_SHOWN, MESHES_STARTED};
 use crate::world::{group_origin, liquid_group_origin, ClientWorldMap, MaterialResource};
-
-/// The render thread's time stamps of a frame: its start, before the render graph, after it.
-static RENDER_TIMES: Mutex<Vec<[f64; 3]>> = Mutex::new(Vec::new());
-static RENDER_START: Mutex<Option<Instant>> = Mutex::new(None);
-static RENDER_GRAPH: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn enabled() -> bool {
     std::env::var_os("RUSTCRAFT_PERF").is_some()
@@ -109,7 +103,12 @@ enum Phase {
 pub fn plugin(app: &mut App) {
     let path = std::path::PathBuf::from(std::env::var("RUSTCRAFT_PERF").unwrap());
     let out = std::fs::File::create(&path).expect("the probe's file");
-    app.add_plugins((RenderDiagnosticsPlugin, GpuRingPlugin));
+    // the render thread's and the GPU's clocks are `perf_report::timing`'s, on with the measures
+    shared::perf::set_enabled(true);
+    // the performance report may have added them (`RUSTCRAFT_PERF_REPORT`)
+    if !app.is_plugin_added::<RenderDiagnosticsPlugin>() {
+        app.add_plugins(RenderDiagnosticsPlugin);
+    }
     app.insert_resource(Probe {
         out,
         path,
@@ -153,33 +152,6 @@ pub fn plugin(app: &mut App) {
     );
     app.add_systems(Last, archetypes.after(frame_end));
     app.add_systems(Last, (count_mobs, frame_end).chain());
-    if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-        render_app.add_systems(
-            Render,
-            (
-                (|| *RENDER_START.lock().unwrap() = Some(Instant::now()))
-                    .in_set(RenderSystems::ExtractCommands),
-                (|| *RENDER_GRAPH.lock().unwrap() = Some(Instant::now()))
-                    .after(RenderSystems::PrepareBindGroups)
-                    .before(RenderSystems::Render),
-                (|| {
-                    let now = Instant::now();
-                    let start = RENDER_START.lock().unwrap().take();
-                    let graph = RENDER_GRAPH.lock().unwrap().take();
-                    if let (Some(start), Some(graph)) = (start, graph) {
-                        let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1e3;
-                        RENDER_TIMES.lock().unwrap().push([
-                            ms(start, graph),
-                            ms(graph, now),
-                            ms(start, now),
-                        ]);
-                    }
-                })
-                .after(RenderSystems::Render)
-                .before(RenderSystems::Cleanup),
-            ),
-        );
-    }
 }
 
 fn frame_start(mut probe: ResMut<Probe>) {
@@ -732,174 +704,6 @@ fn look(probe: Res<Probe>, mut controllers: Query<&mut crate::camera::CameraCont
         c.angle_x = yaw.to_radians();
         c.angle_y = pitch.to_radians();
     }
-}
-
-/// The GPU time of whole frames, shadows and passes with no span of their own included: a
-/// timestamp at the start of the render graph and one after its submission, read back a few
-/// frames later without waiting (a ring of slots).
-pub static GPU_FRAMES: Mutex<Vec<f64>> = Mutex::new(Vec::new());
-
-const SLOTS: usize = 8;
-pub static RING_COUNTS: [std::sync::atomic::AtomicUsize; 4] =
-    [const { std::sync::atomic::AtomicUsize::new(0) }; 4];
-
-struct Slot {
-    readback: wgpu::Buffer,
-    /// Mapped and ready to read, once the map asked for completes.
-    ready: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-}
-
-#[derive(Resource)]
-struct GpuRing {
-    queries: wgpu::QuerySet,
-    resolved: wgpu::Buffer,
-    slots: Vec<Slot>,
-    frame: usize,
-    /// Whether the current frame stamped its start.
-    stamped: bool,
-    period_ns: f32,
-}
-
-struct GpuRingPlugin;
-
-impl Plugin for GpuRingPlugin {
-    fn build(&self, _app: &mut App) {}
-    fn finish(&self, app: &mut App) {
-        gpu_ring(app);
-    }
-}
-
-fn gpu_ring(app: &mut App) {
-    use bevy::render::renderer::{RenderDevice, RenderGraph, RenderGraphSystems, RenderQueue};
-    let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
-        return;
-    };
-    let world = render_app.world_mut();
-    let device = world.resource::<RenderDevice>().wgpu_device().clone();
-    let period_ns = world.resource::<RenderQueue>().get_timestamp_period();
-    let buffer = |label, usage| {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size: 256 * SLOTS as u64,
-            usage,
-            mapped_at_creation: false,
-        })
-    };
-    let ring = GpuRing {
-        queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-            label: Some("perf_ring"),
-            ty: wgpu::QueryType::Timestamp,
-            count: 2 * SLOTS as u32,
-        }),
-        resolved: buffer(
-            "perf_ring_resolved",
-            wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-        ),
-        slots: (0..SLOTS)
-            .map(|_| Slot {
-                readback: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("perf_ring_readback"),
-                    size: 16,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }),
-                ready: None,
-            })
-            .collect(),
-        frame: 0,
-        stamped: false,
-        period_ns,
-    };
-    world.insert_resource(ring);
-    render_app.add_systems(
-        RenderGraph,
-        (
-            ring_begin.in_set(RenderGraphSystems::Begin),
-            ring_end.after(RenderGraphSystems::Submit),
-        ),
-    );
-}
-
-fn stamp(queries: &wgpu::QuerySet, encoder: &mut wgpu::CommandEncoder, index: u32) {
-    encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-        label: Some("perf_ring"),
-        timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
-            query_set: queries,
-            beginning_of_pass_write_index: Some(index),
-            end_of_pass_write_index: None,
-        }),
-    });
-}
-
-fn ring_begin(
-    mut ring: ResMut<GpuRing>,
-    device: Res<bevy::render::renderer::RenderDevice>,
-    mut pending: ResMut<bevy::render::renderer::PendingCommandBuffers>,
-) {
-    RING_COUNTS[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let _ = device.wgpu_device().poll(wgpu::PollType::Poll);
-    ring.frame += 1;
-    let i = ring.frame % SLOTS;
-    let period = ring.period_ns as f64;
-    let slot = &mut ring.slots[i];
-    if let Some(ready) = &slot.ready {
-        if !ready.load(std::sync::atomic::Ordering::Acquire) {
-            ring.stamped = false;
-            RING_COUNTS[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return;
-        }
-        {
-            let range = slot.readback.slice(..).get_mapped_range();
-            let a = u64::from_le_bytes(range[0..8].try_into().unwrap());
-            let b = u64::from_le_bytes(range[8..16].try_into().unwrap());
-            GPU_FRAMES
-                .lock()
-                .unwrap()
-                .push(b.saturating_sub(a) as f64 * period / 1e6);
-        }
-        slot.readback.unmap();
-        slot.ready = None;
-    }
-    let mut encoder = device.wgpu_device().create_command_encoder(&default());
-    stamp(&ring.queries, &mut encoder, 2 * i as u32);
-    pending.push([encoder.finish()]);
-    ring.stamped = true;
-}
-
-fn ring_end(
-    mut ring: ResMut<GpuRing>,
-    device: Res<bevy::render::renderer::RenderDevice>,
-    queue: Res<bevy::render::renderer::RenderQueue>,
-) {
-    if !ring.stamped {
-        return;
-    }
-    let i = ring.frame % SLOTS;
-    let mut encoder = device.wgpu_device().create_command_encoder(&default());
-    stamp(&ring.queries, &mut encoder, 2 * i as u32 + 1);
-    let at = 2 * i as u32;
-    encoder.resolve_query_set(&ring.queries, at..at + 2, &ring.resolved, 256 * i as u64);
-    encoder.copy_buffer_to_buffer(
-        &ring.resolved,
-        256 * i as u64,
-        &ring.slots[i].readback,
-        0,
-        16,
-    );
-    queue.submit([encoder.finish()]);
-    RING_COUNTS[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flag = ready.clone();
-    ring.slots[i]
-        .readback
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |r| {
-            RING_COUNTS[3].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if r.is_ok() {
-                flag.store(true, std::sync::atomic::Ordering::Release);
-            }
-        });
-    ring.slots[i].ready = Some(ready);
 }
 
 /// `RUSTCRAFT_PERF_RD=N` sets the render distance to N two seconds into the game, as a player

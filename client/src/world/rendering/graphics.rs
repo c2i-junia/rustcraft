@@ -33,6 +33,9 @@ pub struct GraphicsSettings {
     pub shaders: ShaderQuality,
     /// How the frames are presented to the screen (`VerticalSync`).
     pub vsync: VerticalSync,
+    /// Whether the last minutes of the game's performance are recorded for a report
+    /// (`perf_report`).
+    pub perf_report: bool,
 }
 
 impl Default for GraphicsSettings {
@@ -44,6 +47,7 @@ impl Default for GraphicsSettings {
             effects: true,
             shaders: ShaderQuality::default(),
             vsync: VerticalSync::default(),
+            perf_report: false,
         }
     }
 }

@@ -21,6 +21,7 @@ mod input;
 mod mob;
 mod network;
 mod perf_probe;
+mod perf_report;
 mod player;
 mod portal;
 mod shader_assets;
@@ -166,6 +167,17 @@ fn main() {
     app.run();
 }
 
+/// The layers of the log: the lines the performance report keeps (`perf_report::log`), and
+/// with `hot` the systems a hot patch reached.
+fn log_layers(app: &mut App) -> Option<bevy::log::BoxedLayer> {
+    #[allow(unused_mut)]
+    let mut layers = vec![perf_report::log::layer()];
+    #[cfg(feature = "hot")]
+    layers.extend(hot::patched_systems_layer(app));
+    let _ = app;
+    Some(Box::new(layers))
+}
+
 /// The folder of the assets shipped with the game, relative to Bevy's base path: next to
 /// `bin/` in a release, at the root of the repository under `cargo run`.
 const DATA_FOLDER: &str = "../data";
@@ -212,9 +224,9 @@ fn engine_plugins() -> PluginGroupBuilder {
         .set(LogPlugin {
             // The warnings come from screens without tab groups, see the redesign lots
             filter: format!("{},bevy_input_focus::tab_navigation=error", DEFAULT_FILTER),
-            // the systems a hot patch reached, to warn of those it could not
-            #[cfg(feature = "hot")]
-            custom_layer: hot::patched_systems_layer,
+            // the lines the performance report keeps, and the systems a hot patch reached, to
+            // warn of those it could not
+            custom_layer: log_layers,
             ..default()
         })
         .set(WindowPlugin {

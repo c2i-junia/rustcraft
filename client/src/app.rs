@@ -114,5 +114,6 @@ pub fn add_client(app: &mut App, settings: ClientSettings) {
             quit_plugin,
             account_plugin,
             rebuild_plugin,
+            crate::perf_report::plugin,
         ));
 }

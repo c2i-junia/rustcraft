@@ -1,0 +1,356 @@
+//! What the performance report keeps of the last minutes: a ring of frames, one of seconds and
+//! one of events, each forgetting what is older than `WINDOW_SECS`. Plain data, filled by the
+//! systems of `perf_report` and read by `report` when a report is written.
+
+use std::collections::{HashMap, VecDeque};
+use std::time::Instant;
+
+use bevy::prelude::*;
+
+/// How far back the report sees.
+pub const WINDOW_SECS: f32 = 300.;
+/// The frames kept at most: 5 minutes at 333 FPS.
+const MAX_FRAMES: usize = 100_000;
+/// The seconds kept at most, should the clock stall.
+const MAX_SECONDS: usize = 400;
+/// The events kept at most.
+const MAX_EVENTS: usize = 2_000;
+
+/// The steps of a frame of the main schedule, in order (`timing::Phase`).
+pub const PHASES: usize = 5;
+pub const PHASE_NAMES: [&str; PHASES] = ["first", "fixed", "update", "post", "last"];
+
+/// A frame: when it started (s since the recording began), its time from start to start, the
+/// time of the main schedule in it, and the time of each step of that schedule (ms).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Frame {
+    pub t: f32,
+    pub frame: f32,
+    pub main: f32,
+    pub phases: [f32; PHASES],
+}
+
+/// Percentiles of some times (ms).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stats {
+    pub n: u32,
+    pub mean: f32,
+    pub p50: f32,
+    pub p95: f32,
+    pub p99: f32,
+    pub max: f32,
+}
+
+impl Stats {
+    /// The stats of `values`, none when there are none. Sorts them.
+    pub fn of(values: &mut [f32]) -> Option<Stats> {
+        if values.is_empty() {
+            return None;
+        }
+        values.sort_by(f32::total_cmp);
+        let at = |q: f32| values[((values.len() - 1) as f32 * q).round() as usize];
+        Some(Stats {
+            n: values.len() as u32,
+            mean: values.iter().sum::<f32>() / values.len() as f32,
+            p50: at(0.5),
+            p95: at(0.95),
+            p99: at(0.99),
+            max: at(1.),
+        })
+    }
+}
+
+/// The player during a second, at its end.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerSecond {
+    pub position: Vec3,
+    /// Degrees, 0 north and clockwise; pitch > 0 looks up.
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Blocks a second, over the second.
+    pub speed: f32,
+    pub flying: bool,
+}
+
+/// The integrated server during a second (`server::perf`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ServerSecond {
+    /// The runs of its loop, and the times of those that ticked.
+    pub runs: u32,
+    pub ticks: u32,
+    pub tick_runs: Option<Stats>,
+    /// The share of the second its loop worked.
+    pub busy: f32,
+    pub mobs: u32,
+    pub awake_mobs: u32,
+    pub clients: u32,
+    pub sent_kib_s: f32,
+    pub mob_messages: u32,
+}
+
+/// The connection to the server during a second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NetSecond {
+    pub rtt_ms: f32,
+    pub loss: f32,
+    pub sent_kib_s: f32,
+    pub received_kib_s: f32,
+}
+
+/// What happened during a second, sampled at its end. Names (passes, zones, messages) are
+/// indices into `Recorder::names`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Second {
+    /// The end of the second, since the recording began.
+    pub t: f32,
+    pub state: &'static str,
+    pub ui: &'static str,
+    pub frame: Option<Stats>,
+    pub main: Option<Stats>,
+    pub phases_mean: [f32; PHASES],
+    pub render_prepare: Option<Stats>,
+    pub render_graph: Option<Stats>,
+    pub render_total: Option<Stats>,
+    pub gpu: Option<Stats>,
+    /// Each render pass: its mean GPU and CPU time.
+    pub passes: Vec<(u16, f32, f32)>,
+    /// Each timed zone: its total time, runs and longest run.
+    pub scopes: Vec<(u16, f32, u32, f32)>,
+    pub hitches: u32,
+    pub chunks: u32,
+    pub groups: u32,
+    pub backlog: u32,
+    pub meshes_started: u32,
+    pub meshes_shown: u32,
+    pub chunks_received: u32,
+    pub entities: u32,
+    pub mobs: u32,
+    pub rss_mib: f32,
+    pub peak_mib: f32,
+    pub player: Option<PlayerSecond>,
+    pub day_tick: Option<u64>,
+    pub weather: Option<&'static str>,
+    pub render_distance: u32,
+    pub server: Option<ServerSecond>,
+    pub net: Option<NetSecond>,
+    /// The messages received from the server, by kind.
+    pub messages: Vec<(u16, u32)>,
+}
+
+/// Something that happened at a moment.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EventKind {
+    /// A frame much longer than those around it: its time, its main schedule's and its steps',
+    /// and the timed zones that took the most of it.
+    Hitch {
+        frame: f32,
+        main: f32,
+        phases: [f32; PHASES],
+        scopes: Vec<(&'static str, f32)>,
+    },
+    /// The player pressed the key that marks a lag.
+    Mark,
+    /// The game changed state, entered or left a world, opened a menu.
+    State(String),
+    /// A setting changed: `name: before -> after`.
+    Setting(String),
+    /// The window was resized, lost or got the focus.
+    Window(String),
+    /// A report was written (it may cost a frame).
+    Report(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub t: f32,
+    pub kind: EventKind,
+}
+
+/// The names of the passes, zones and messages, each stored once.
+#[derive(Clone, Debug, Default)]
+pub struct Names {
+    pub list: Vec<String>,
+    index: HashMap<String, u16>,
+}
+
+impl Names {
+    pub fn id(&mut self, name: &str) -> u16 {
+        if let Some(id) = self.index.get(name) {
+            return *id;
+        }
+        let id = self.list.len() as u16;
+        self.list.push(name.to_string());
+        self.index.insert(name.to_string(), id);
+        id
+    }
+}
+
+/// The recording, present while the report is on.
+#[derive(Resource)]
+pub struct Recorder {
+    pub origin: Instant,
+    pub started_at: chrono::DateTime<chrono::Local>,
+    pub frames: VecDeque<Frame>,
+    pub seconds: VecDeque<Second>,
+    pub events: VecDeque<Event>,
+    pub names: Names,
+    /// Whether frames of the game were recorded since the last report.
+    pub dirty: bool,
+    /// The p50 of the frames of the last second, which a hitch is measured against.
+    pub typical_frame: f32,
+    /// The frames of the current second, and their main schedule's times.
+    pub second_frames: Vec<f32>,
+    pub second_mains: Vec<f32>,
+    pub second_phases: [f32; PHASES],
+    pub second_hitches: u32,
+    pub second_started: Instant,
+    /// The frame under way: when it began, and once its main schedule ended, that schedule's
+    /// time and its steps'.
+    pub frame_start: Option<Instant>,
+    pub frame_main: Option<(f32, [f32; PHASES])>,
+}
+
+impl Recorder {
+    pub fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            origin: now,
+            started_at: chrono::Local::now(),
+            frames: VecDeque::new(),
+            seconds: VecDeque::new(),
+            events: VecDeque::new(),
+            names: Names::default(),
+            dirty: false,
+            typical_frame: 0.,
+            second_frames: Vec::new(),
+            second_mains: Vec::new(),
+            second_phases: [0.; PHASES],
+            second_hitches: 0,
+            second_started: now,
+            frame_start: None,
+            frame_main: None,
+        }
+    }
+
+    /// `at`, in seconds since the recording began.
+    pub fn t(&self, at: Instant) -> f32 {
+        at.saturating_duration_since(self.origin).as_secs_f32()
+    }
+
+    /// Adds a frame, and tells whether it is a hitch: longer than 3 times the typical frame of
+    /// the last second, and than 33 ms (two frames at 60 Hz).
+    pub fn push_frame(&mut self, frame: Frame) -> bool {
+        self.second_frames.push(frame.frame);
+        self.second_mains.push(frame.main);
+        for (sum, phase) in self.second_phases.iter_mut().zip(frame.phases) {
+            *sum += phase;
+        }
+        let hitch = is_hitch(frame.frame, self.typical_frame);
+        self.second_hitches += u32::from(hitch);
+        self.frames.push_back(frame);
+        if self.frames.len() > MAX_FRAMES {
+            self.frames.pop_front();
+        }
+        forget_before(&mut self.frames, frame.t - WINDOW_SECS, |f| f.t);
+        hitch
+    }
+
+    pub fn push_event(&mut self, t: f32, kind: EventKind) {
+        self.events.push_back(Event { t, kind });
+        if self.events.len() > MAX_EVENTS {
+            self.events.pop_front();
+        }
+        forget_before(&mut self.events, t - WINDOW_SECS, |e| e.t);
+    }
+
+    pub fn push_second(&mut self, second: Second) {
+        if let Some(frame) = second.frame {
+            self.typical_frame = frame.p50;
+        }
+        let t = second.t;
+        self.seconds.push_back(second);
+        if self.seconds.len() > MAX_SECONDS {
+            self.seconds.pop_front();
+        }
+        forget_before(&mut self.seconds, t - WINDOW_SECS, |s| s.t);
+    }
+}
+
+impl Default for Recorder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Whether a frame of `frame` ms is a hitch among frames of `typical` ms.
+pub fn is_hitch(frame: f32, typical: f32) -> bool {
+    frame > 33.3 && frame > 3. * typical
+}
+
+fn forget_before<T>(ring: &mut VecDeque<T>, before: f32, t: impl Fn(&T) -> f32) {
+    while ring.front().is_some_and(|item| t(item) < before) {
+        ring.pop_front();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(t: f32, ms: f32) -> Frame {
+        Frame {
+            t,
+            frame: ms,
+            main: ms / 2.,
+            phases: [0.; PHASES],
+        }
+    }
+
+    #[test]
+    fn the_rings_forget_what_is_older_than_five_minutes() {
+        let mut recorder = Recorder::new();
+        for i in 0..400 {
+            recorder.push_frame(frame(i as f32, 10.));
+            recorder.push_event(i as f32, EventKind::Mark);
+            recorder.push_second(Second {
+                t: i as f32,
+                ..default()
+            });
+        }
+        assert_eq!(recorder.frames.front().unwrap().t, 99.);
+        assert_eq!(recorder.events.front().unwrap().t, 99.);
+        assert_eq!(recorder.seconds.front().unwrap().t, 99.);
+        assert_eq!(recorder.seconds.len(), 301);
+    }
+
+    #[test]
+    fn a_hitch_is_a_frame_much_longer_than_the_last_second_s() {
+        let mut recorder = Recorder::new();
+        recorder.push_second(Second {
+            t: 1.,
+            frame: Stats::of(&mut [8., 9., 10.]),
+            ..default()
+        });
+        assert!(!recorder.push_frame(frame(1.1, 25.)), "under 33 ms");
+        assert!(recorder.push_frame(frame(1.2, 40.)));
+        recorder.push_second(Second {
+            t: 2.,
+            frame: Stats::of(&mut [16.7; 3]),
+            ..default()
+        });
+        assert!(!recorder.push_frame(frame(2.1, 40.)), "not 3 times 16.7 ms");
+        assert_eq!(recorder.second_hitches, 1);
+    }
+
+    #[test]
+    fn the_stats_are_percentiles_of_the_values() {
+        let mut values: Vec<f32> = (1..=100).map(|v| v as f32).collect();
+        let stats = Stats::of(&mut values).unwrap();
+        assert_eq!(
+            (stats.n, stats.p50, stats.p99, stats.max),
+            (100, 51., 99., 100.)
+        );
+        assert_eq!(stats.mean, 50.5);
+        assert_eq!(Stats::of(&mut []), None);
+    }
+}

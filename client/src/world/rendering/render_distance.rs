@@ -83,6 +83,7 @@ pub struct VideoSettings {
     pub effects: bool,
     pub shaders: ShaderQuality,
     pub vsync: VerticalSync,
+    pub perf_report: bool,
 }
 
 impl Default for VideoSettings {
@@ -98,6 +99,7 @@ impl Default for VideoSettings {
             effects: graphics.effects,
             shaders: graphics.shaders,
             vsync: graphics.vsync,
+            perf_report: graphics.perf_report,
         }
     }
 }
@@ -123,6 +125,7 @@ pub fn load_video_settings(
         effects: saved.effects,
         shaders: saved.shaders,
         vsync: saved.vsync,
+        perf_report: saved.perf_report,
         ..default()
     };
     graphics.set_brightness(saved.brightness);
@@ -149,6 +152,7 @@ pub fn write_video_settings(
         effects: graphics.effects,
         shaders: graphics.shaders,
         vsync: graphics.vsync,
+        perf_report: graphics.perf_report,
     };
     let serialized = match ron::ser::to_string_pretty(&settings, PrettyConfig::new()) {
         Ok(serialized) => serialized,
@@ -329,6 +333,7 @@ mod tests {
             effects: false,
             shaders: ShaderQuality::Ultra,
             vsync: VerticalSync::Off,
+            perf_report: true,
         };
         write_video_settings(
             &RenderDistance { distance: 5 },

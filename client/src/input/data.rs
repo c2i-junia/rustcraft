@@ -37,6 +37,8 @@ pub enum GameAction {
     Drop,
     /// Opens the Codex, the game's wiki.
     OpenCodex,
+    /// Marks the moment in the performance report: the player felt a lag (`perf_report`).
+    MarkLag,
 }
 
 /// The groups the actions are listed in on the Controls tab.
@@ -70,7 +72,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 26] = [
+    pub const LISTED: [GameAction; 27] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -97,6 +99,7 @@ impl GameAction {
         GameAction::ToggleBlockWireframeDebugMode,
         GameAction::ToggleRaycastDebugMode,
         GameAction::ReloadChunks,
+        GameAction::MarkLag,
     ];
 
     /// The name of the action for the player.
@@ -129,6 +132,7 @@ impl GameAction {
             GameAction::ToggleBlockWireframeDebugMode => tr("action.wireframe"),
             GameAction::ToggleRaycastDebugMode => tr("action.raycast"),
             GameAction::ReloadChunks => tr("action.reload_chunks"),
+            GameAction::MarkLag => tr("action.mark_lag"),
         }
     }
 
@@ -161,7 +165,8 @@ impl GameAction {
             | GameAction::ToggleChunkDebugMode
             | GameAction::ToggleBlockWireframeDebugMode
             | GameAction::ToggleRaycastDebugMode
-            | GameAction::ReloadChunks => ActionCategory::Debug,
+            | GameAction::ReloadChunks
+            | GameAction::MarkLag => ActionCategory::Debug,
         }
     }
 }
@@ -175,7 +180,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 26);
+        assert_eq!(distinct.len(), 27);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");

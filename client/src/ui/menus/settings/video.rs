@@ -402,6 +402,21 @@ pub fn spawn_video_tab(
         .entity(group)
         .insert(ChildOf(row))
         .observe(choose_vsync);
+
+    // What the game records of its performance, for a report
+    spawn_choice(
+        commands,
+        (graphics_column, &font),
+        (tr("video.perf_report"), &on_off(), !graphics.perf_report),
+    )
+    .observe(choose_perf_report);
+    commands.spawn((
+        Text::new(tr("video.perf_report.note")),
+        note_font(&font),
+        TextColor(theme::muted()),
+        note_node(),
+        ChildOf(graphics_column),
+    ));
 }
 
 /// Spawns a row of `parent` with the segmented control `label` of two `options`, the second
@@ -521,6 +536,23 @@ fn choose_vsync(
     ),
 ) {
     graphics.vsync = VerticalSync::ALL[change.index];
+    let (render_distance, clouds, biome_blend, paths) = video;
+    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+}
+
+/// Applies and saves whether the performance report records (`perf_report`): it starts or
+/// stops at once.
+fn choose_perf_report(
+    change: On<SegmentChange>,
+    mut graphics: ResMut<GraphicsSettings>,
+    video: (
+        Res<RenderDistance>,
+        Res<CloudStyle>,
+        Res<BiomeBlend>,
+        Res<GameFolderPaths>,
+    ),
+) {
+    graphics.perf_report = change.index == 0;
     let (render_distance, clouds, biome_blend, paths) = video;
     write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
 }

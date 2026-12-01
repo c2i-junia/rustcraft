@@ -107,13 +107,19 @@ fn rebuild_in_game_screens(world: &mut World) {
 fn respawn_pause_menu(
     menus: Query<Entity, With<PauseMenu>>,
     origin: Option<Res<SessionOrigin>>,
+    recorder: Option<Res<crate::perf_report::recorder::Recorder>>,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
     for menu in &menus {
         info!("rebuild: rebuilding the pause menu");
         commands.entity(menu).despawn();
-        spawn_pause_menu(&mut commands, &assets, origin.as_deref());
+        spawn_pause_menu(
+            &mut commands,
+            &assets,
+            origin.as_deref(),
+            recorder.is_some(),
+        );
     }
 }
 

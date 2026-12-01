@@ -94,6 +94,8 @@ pub enum PauseButton {
     Progress,
     Codex,
     Settings,
+    /// Writes the performance report, while it records (`perf_report`).
+    PerfReport,
     SaveNow,
     SaveAndQuit,
     Disconnect,
@@ -106,6 +108,7 @@ impl PauseButton {
             PauseButton::Progress => tr("progress.title"),
             PauseButton::Codex => tr("codex.title"),
             PauseButton::Settings => tr("settings.title"),
+            PauseButton::PerfReport => tr("pause.perf_report"),
             PauseButton::SaveNow => tr("pause.save_now"),
             PauseButton::SaveAndQuit => tr("pause.save_quit"),
             PauseButton::Disconnect => tr("pause.disconnect"),
@@ -261,6 +264,7 @@ pub(crate) fn toggle_pause_menu(
     settings: Query<(), Or<(With<SettingsRoot>, With<ProgressRoot>, With<CodexRoot>)>>,
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
     origin: Option<Res<SessionOrigin>>,
+    recorder: Option<Res<crate::perf_report::recorder::Recorder>>,
     assets: Res<AssetServer>,
     mut focus_visible: ResMut<InputFocusVisible>,
     mut commands: Commands,
@@ -274,7 +278,12 @@ pub(crate) fn toggle_pause_menu(
     if let Ok(menu) = menus.single() {
         commands.entity(menu).insert(ClosePause);
     } else if *ui_mode == UIMode::Closed {
-        spawn_pause_menu(&mut commands, &assets, origin.as_deref());
+        spawn_pause_menu(
+            &mut commands,
+            &assets,
+            origin.as_deref(),
+            recorder.is_some(),
+        );
         // opened from the keyboard: the ring shows where Enter goes
         focus_visible.0 = true;
     } else if let Ok(mut inventory) = inventory.single_mut() {
@@ -288,6 +297,7 @@ pub(crate) fn spawn_pause_menu(
     commands: &mut Commands,
     assets: &AssetServer,
     origin: Option<&SessionOrigin>,
+    recording: bool,
 ) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let root = commands
@@ -380,7 +390,13 @@ pub(crate) fn spawn_pause_menu(
         ))
         .id();
     let mut first = None;
-    for &action in pause_buttons(origin) {
+    // the performance report's button after Settings, while it records
+    let buttons = pause_buttons(origin).iter().flat_map(|&action| {
+        let report =
+            (recording && action == PauseButton::Settings).then_some(PauseButton::PerfReport);
+        std::iter::once(action).chain(report)
+    });
+    for action in buttons {
         let mut entity = commands.spawn((
             button(action.label(), ButtonVariant::Default, font.clone()),
             action,
@@ -464,6 +480,9 @@ pub(crate) fn act_on_pause_button(
                     .queue(set_label(tr(SAVING)))
                     .insert(InteractionDisabled);
             }
+        }
+        PauseButton::PerfReport => {
+            commands.trigger(crate::perf_report::WriteReport("asked from the game menu"));
         }
         PauseButton::SaveAndQuit => commands.trigger(LeaveGame),
         PauseButton::Disconnect => {

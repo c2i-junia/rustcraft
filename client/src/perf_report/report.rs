@@ -1,0 +1,1185 @@
+//! The text of a performance report, written for a person or an agent who will make the game
+//! faster: a verdict first, then the worst moments with what surrounded them, then the detail
+//! (where the time goes, the GPU, the server, the network, a line per second, the events and
+//! the log), and a glossary that says where each measure is taken in the code.
+
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::time::Instant;
+
+use super::log::LogSnapshot;
+use super::recorder::{Event, EventKind, Frame, Second, Stats, PHASES, PHASE_NAMES, WINDOW_SECS};
+
+/// What each step of main runs, in the order of `PHASE_NAMES`.
+const STEP_CONTENTS: [&str; PHASES] = [
+    "First, PreUpdate, StateTransition",
+    "the fixed-rate loop",
+    "Update, SpawnScene",
+    "PostUpdate: transforms, visibility, UI layout",
+    "Last",
+];
+
+/// What a report is written from.
+pub struct Recording {
+    pub written_at: chrono::DateTime<chrono::Local>,
+    pub started_at: chrono::DateTime<chrono::Local>,
+    pub origin: Instant,
+    /// Now, in seconds since the recording began.
+    pub now: f32,
+    /// Why it is written: "left the world", "asked from the pause menu", "the game quit".
+    pub reason: String,
+    /// The session's lines: build, system, GPU, window, settings, world.
+    pub header: Vec<(&'static str, String)>,
+    pub refresh_hz: Option<f32>,
+    pub gpu_timing: bool,
+    pub debug_build: bool,
+    pub frames: Vec<Frame>,
+    pub seconds: Vec<Second>,
+    pub events: Vec<Event>,
+    pub names: Vec<String>,
+    pub log: LogSnapshot,
+}
+
+/// Seconds of the game, not of the menus or of the loading.
+fn in_game(second: &Second) -> bool {
+    second.state == "Game"
+}
+
+/// What held the frames back during a second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Bound {
+    Gpu,
+    Main,
+    Render,
+    Vsync,
+    Mixed,
+}
+
+impl Bound {
+    fn name(self) -> &'static str {
+        match self {
+            Bound::Gpu => "GPU",
+            Bound::Main => "main thread",
+            Bound::Render => "render thread",
+            Bound::Vsync => "vsync (the screen's rate)",
+            Bound::Mixed => "nothing in particular",
+        }
+    }
+}
+
+/// What held a second's frames back: the GPU, the main thread or the render thread when one
+/// of them takes nearly the whole frame, the screen when frames come at its rate.
+pub fn bound(second: &Second, refresh_hz: Option<f32>) -> Option<Bound> {
+    let frame = second.frame?.p50;
+    let near = |part: Option<Stats>| part.is_some_and(|p| p.p50 >= 0.85 * frame);
+    Some(if near(second.gpu) {
+        Bound::Gpu
+    } else if near(second.main) {
+        Bound::Main
+    } else if near(second.render_total) {
+        Bound::Render
+    } else if refresh_hz.is_some_and(|hz| (frame - 1000. / hz).abs() < 0.08 * 1000. / hz) {
+        Bound::Vsync
+    } else {
+        Bound::Mixed
+    })
+}
+
+fn fps(ms: f32) -> f32 {
+    if ms > 0. {
+        1000. / ms
+    } else {
+        0.
+    }
+}
+
+fn stats_text(s: &Stats) -> String {
+    format!(
+        "p50 {:.1} ({:.0} FPS), p95 {:.1}, p99 {:.1}, max {:.1}, mean {:.1}",
+        s.p50,
+        fps(s.p50),
+        s.p95,
+        s.p99,
+        s.max,
+        s.mean
+    )
+}
+
+fn short_stats(s: Option<Stats>) -> String {
+    s.map_or("n/a".into(), |s| {
+        format!("p50 {:.1}, p99 {:.1}, max {:.1}", s.p50, s.p99, s.max)
+    })
+}
+
+fn second_at(seconds: &[Second], t: f32) -> Option<&Second> {
+    // a second is sampled at its end
+    seconds.iter().find(|s| s.t > t)
+}
+
+fn compass(yaw: f32) -> &'static str {
+    const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    POINTS[((yaw.rem_euclid(360.) + 22.5) / 45.) as usize % 8]
+}
+
+fn player_text(second: &Second) -> String {
+    second.player.map_or("no player".into(), |p| {
+        format!(
+            "at {:.0} {:.0} {:.0}, {}{:.1} blocks/s, looking {} (pitch {:.0}°)",
+            p.position.x,
+            p.position.y,
+            p.position.z,
+            if p.flying { "flying " } else { "" },
+            p.speed,
+            compass(p.yaw),
+            p.pitch
+        )
+    })
+}
+
+fn context_text(second: &Second) -> String {
+    let mut parts = vec![
+        format!("{} chunks received", second.chunks_received),
+        format!("{} meshes shown", second.meshes_shown),
+        format!("meshing backlog {}", second.backlog),
+    ];
+    if let Some(server) = second.server {
+        parts.push(format!(
+            "server tick max {}",
+            server
+                .tick_runs
+                .map_or("n/a".into(), |s| format!("{:.1}", s.max))
+        ));
+    }
+    if let Some(net) = second.net {
+        parts.push(format!("ping {:.0}", net.rtt_ms));
+    }
+    parts.push(format!("RSS {:.0} MiB", second.rss_mib));
+    parts.join(", ")
+}
+
+/// Up to `count` of the events `keep` takes within `within` s of `t`, the nearest, in order.
+fn nearest(
+    events: &[Event],
+    t: f32,
+    within: f32,
+    count: usize,
+    keep: impl Fn(&Event) -> bool,
+) -> Vec<&Event> {
+    let mut near: Vec<&Event> = events
+        .iter()
+        .filter(|e| keep(e) && (e.t - t).abs() <= within)
+        .collect();
+    near.sort_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()));
+    near.truncate(count);
+    near.sort_by(|a, b| a.t.total_cmp(&b.t));
+    near
+}
+
+/// The hitches, worst first, one per second at most.
+fn worst_hitches(events: &[Event], count: usize) -> Vec<&Event> {
+    let mut hitches: Vec<&Event> = events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Hitch { .. }))
+        .collect();
+    let frame_of = |e: &Event| match &e.kind {
+        EventKind::Hitch { frame, .. } => *frame,
+        _ => 0.,
+    };
+    hitches.sort_by(|a, b| frame_of(b).total_cmp(&frame_of(a)));
+    let mut kept: Vec<&Event> = Vec::new();
+    for hitch in hitches {
+        if kept.iter().all(|k| (k.t - hitch.t).abs() >= 1.) {
+            kept.push(hitch);
+        }
+        if kept.len() == count {
+            break;
+        }
+    }
+    kept
+}
+
+/// The suspects: what the hitches coincide with, and where the time goes.
+fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if rec.debug_build {
+        lines.push(
+            "This is a debug build: its times are not those of a release, judge with care.".into(),
+        );
+    }
+    let count = |pred: &dyn Fn(&Second) -> bool| {
+        hitches
+            .iter()
+            .filter(|h| {
+                // the second of the hitch, or the one before it
+                rec.seconds
+                    .iter()
+                    .filter(|s| s.t > h.t && s.t - h.t <= 2.)
+                    .take(2)
+                    .any(pred)
+            })
+            .count()
+    };
+    if !hitches.is_empty() {
+        let n = hitches.len();
+        for (what, hits) in [
+            (
+                "20 or more chunks arrived",
+                count(&|s: &Second| s.chunks_received >= 20),
+            ),
+            (
+                "20 or more meshes were shown",
+                count(&|s: &Second| s.meshes_shown >= 20),
+            ),
+            (
+                "a server tick took over 50 ms",
+                count(&|s: &Second| {
+                    s.server
+                        .and_then(|s| s.tick_runs)
+                        .is_some_and(|r| r.max > 50.)
+                }),
+            ),
+        ] {
+            if hits * 3 >= n && hits > 0 {
+                lines.push(format!(
+                    "{hits} of the {n} worst hitches came within 2 s of a second where {what}."
+                ));
+            }
+        }
+        // a zone explains a hitch when it took a quarter of its frame or more
+        let mut zones: BTreeMap<&str, (u32, f32)> = BTreeMap::new();
+        let mut steps = [(0u32, 0f32); PHASES];
+        for hitch in hitches {
+            if let EventKind::Hitch {
+                frame,
+                phases,
+                scopes,
+                ..
+            } = &hitch.kind
+            {
+                if let Some((name, ms)) = scopes.first().filter(|(_, ms)| *ms >= 0.25 * frame) {
+                    let zone = zones.entry(name).or_default();
+                    zone.0 += 1;
+                    zone.1 += ms;
+                }
+                if let Some((step, ms)) =
+                    phases.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))
+                {
+                    steps[step].0 += 1;
+                    steps[step].1 += ms;
+                }
+            }
+        }
+        if let Some((name, (hits, ms))) = zones.iter().max_by_key(|(_, (hits, _))| *hits) {
+            lines.push(format!(
+                "The timed zone {name} took a quarter or more of {hits} of the {n} worst \
+                 hitches ({:.1} ms in each on average).",
+                ms / *hits as f32
+            ));
+        }
+        if let Some((step, (hits, ms))) = steps
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, (hits, _))| *hits)
+            .filter(|(_, (hits, _))| *hits * 2 >= n as u32)
+        {
+            lines.push(format!(
+                "In {hits} of the {n} worst hitches the longest step of main was {} ({}), \
+                 {:.1} ms on average{}.",
+                PHASE_NAMES[step],
+                STEP_CONTENTS[step],
+                ms / *hits as f32,
+                if zones.is_empty() {
+                    "; no timed zone explains them: time that step's systems with perf_scope!"
+                } else {
+                    ""
+                }
+            ));
+        }
+    }
+    let mut bounds: BTreeMap<Bound, u32> = BTreeMap::new();
+    for second in game {
+        if let Some(bound) = bound(second, rec.refresh_hz) {
+            *bounds.entry(bound).or_default() += 1;
+        }
+    }
+    let worst = bounds.iter().max_by_key(|(_, n)| **n);
+    if let Some((&Bound::Gpu, n)) = worst {
+        let mut passes = pass_means(rec);
+        passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let heaviest: Vec<String> = passes
+            .iter()
+            .take(3)
+            .map(|(name, gpu, _)| format!("{name} {gpu:.2} ms"))
+            .collect();
+        lines.push(format!(
+            "The GPU holds the frames back in {n} of the {} seconds of play{}.",
+            game.len(),
+            if heaviest.is_empty() {
+                String::new()
+            } else {
+                format!("; heaviest passes: {}", heaviest.join(", "))
+            }
+        ));
+    }
+    if let Some((&Bound::Main, n)) = worst {
+        let mut steps = [0f32; PHASES];
+        for second in game {
+            for (sum, ms) in steps.iter_mut().zip(second.phases_mean) {
+                *sum += ms / game.len() as f32;
+            }
+        }
+        let (step, step_ms) = steps
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map_or((0, 0.), |(i, ms)| (i, *ms));
+        let zones = zone_totals(rec, true);
+        let heaviest: Vec<String> = zones
+            .iter()
+            .take(3)
+            .map(|z| format!("{} {:.2} ms/frame", z.name, z.per_frame))
+            .collect();
+        lines.push(format!(
+            "The main thread holds the frames back in {n} of the {} seconds of play; its \
+             heaviest step is {} ({}), {step_ms:.2} ms of the {:.2} ms of main per frame. \
+             Heaviest timed zones, on any thread (tasks and the server included): {}.",
+            game.len(),
+            PHASE_NAMES[step],
+            STEP_CONTENTS[step],
+            steps.iter().sum::<f32>(),
+            if heaviest.is_empty() {
+                "none timed".into()
+            } else {
+                heaviest.join(", ")
+            }
+        ));
+    }
+    let slow_server = game
+        .iter()
+        .filter(|s| {
+            s.server
+                .is_some_and(|s| s.busy > 0.8 || s.tick_runs.is_some_and(|r| r.p99 > 50.))
+        })
+        .count();
+    if slow_server > 0 {
+        lines.push(format!(
+            "The integrated server was overloaded (busy over 80 % or ticks over 50 ms) in \
+             {slow_server} seconds: the world lags behind, whatever the FPS."
+        ));
+    }
+    if let (Some(first), Some(last)) = (game.first(), game.last()) {
+        let grown = last.rss_mib - first.rss_mib;
+        if grown > 200. && grown > 0.1 * first.rss_mib {
+            lines.push(format!(
+                "Memory grew from {:.0} to {:.0} MiB in {:.0} s.",
+                first.rss_mib,
+                last.rss_mib,
+                last.t - first.t
+            ));
+        }
+    }
+    let problems: u32 = rec.log.problems.iter().map(|p| p.count).sum();
+    if problems > 0 {
+        lines.push(format!(
+            "The log has {problems} warnings or errors ({} distinct): see Log.",
+            rec.log.problems.len()
+        ));
+    }
+    if lines.is_empty() {
+        lines.push("Nothing stands out.".into());
+    }
+    lines
+}
+
+/// A timed zone over the window.
+struct ZoneTotal {
+    name: String,
+    per_frame: f32,
+    per_second: f32,
+    calls_per_second: f32,
+    longest: f32,
+    worst_second: f32,
+}
+
+fn zone_totals(rec: &Recording, game_only: bool) -> Vec<ZoneTotal> {
+    let seconds: Vec<&Second> = rec
+        .seconds
+        .iter()
+        .filter(|s| !game_only || in_game(s))
+        .collect();
+    let frames: u32 = seconds.iter().filter_map(|s| s.frame).map(|f| f.n).sum();
+    let mut zones: BTreeMap<u16, (f32, u32, f32, f32)> = BTreeMap::new();
+    for second in &seconds {
+        for &(id, total, calls, max) in &second.scopes {
+            let zone = zones.entry(id).or_default();
+            zone.0 += total;
+            zone.1 += calls;
+            zone.2 = zone.2.max(max);
+            zone.3 = zone.3.max(total);
+        }
+    }
+    let n = seconds.len().max(1) as f32;
+    let mut totals: Vec<ZoneTotal> = zones
+        .into_iter()
+        .map(|(id, (total, calls, longest, worst))| ZoneTotal {
+            name: rec.names[id as usize].clone(),
+            per_frame: total / frames.max(1) as f32,
+            per_second: total / n,
+            calls_per_second: calls as f32 / n,
+            longest,
+            worst_second: worst,
+        })
+        .collect();
+    totals.sort_by(|a, b| b.per_second.total_cmp(&a.per_second));
+    totals
+}
+
+/// Each render pass: its mean GPU and CPU time over the seconds of play.
+fn pass_means(rec: &Recording) -> Vec<(String, f32, f32)> {
+    let mut passes: BTreeMap<u16, (f32, f32, u32)> = BTreeMap::new();
+    for second in rec.seconds.iter().filter(|s| in_game(s)) {
+        for &(id, gpu, cpu) in &second.passes {
+            let pass = passes.entry(id).or_default();
+            pass.0 += gpu;
+            pass.1 += cpu;
+            pass.2 += 1;
+        }
+    }
+    passes
+        .into_iter()
+        .map(|(id, (gpu, cpu, n))| {
+            (
+                rec.names[id as usize].clone(),
+                gpu / n as f32,
+                cpu / n as f32,
+            )
+        })
+        .collect()
+}
+
+fn event_text(rec: &Recording, event: &Event) -> String {
+    match &event.kind {
+        EventKind::Hitch {
+            frame,
+            main,
+            scopes,
+            ..
+        } => {
+            let zones: Vec<String> = scopes
+                .iter()
+                .map(|(name, ms)| format!("{name} {ms:.1}"))
+                .collect();
+            format!(
+                "hitch: frame {frame:.1} ms, main {main:.1}{}",
+                if zones.is_empty() {
+                    String::new()
+                } else {
+                    format!(", zones {}", zones.join(", "))
+                }
+            )
+        }
+        EventKind::Mark => "PLAYER MARK: the player felt a lag here".into(),
+        EventKind::State(text) => format!("state: {text}"),
+        EventKind::Setting(text) => format!("setting: {text}"),
+        EventKind::Window(text) => format!("window: {text}"),
+        EventKind::Report(text) => {
+            let _ = rec;
+            format!("report: {text}")
+        }
+    }
+}
+
+/// The report's text.
+pub fn render(rec: &Recording) -> String {
+    let mut out = String::with_capacity(128 * 1024);
+    let from = (rec.now - WINDOW_SECS).max(0.);
+    let wall = |t: f32| {
+        (rec.started_at + chrono::Duration::milliseconds((t * 1000.) as i64))
+            .format("%H:%M:%S")
+            .to_string()
+    };
+    let game: Vec<&Second> = rec.seconds.iter().filter(|s| in_game(s)).collect();
+    // the frames of seconds of play: those of the first second sampled after them
+    let game_frames: Vec<f32> = rec
+        .frames
+        .iter()
+        .filter(|f| {
+            let i = rec.seconds.partition_point(|s| s.t <= f.t);
+            rec.seconds.get(i).is_some_and(in_game)
+        })
+        .map(|f| f.frame)
+        .collect();
+    let hitches: Vec<&Event> = rec
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Hitch { .. }))
+        .collect();
+    let marks: Vec<&Event> = rec
+        .events
+        .iter()
+        .filter(|e| e.kind == EventKind::Mark)
+        .collect();
+
+    let _ = writeln!(out, "# Rustcraft performance report\n");
+    let _ = writeln!(
+        out,
+        "Written {} ({}). It covers {} to {}: the last {:.0} s of a recording begun at {}.\n",
+        rec.written_at.format("%Y-%m-%d %H:%M:%S"),
+        rec.reason,
+        wall(from),
+        wall(rec.now),
+        rec.now - from,
+        rec.started_at.format("%Y-%m-%d %H:%M:%S"),
+    );
+    out += HOW_TO_READ;
+
+    let _ = writeln!(out, "\n## Session\n");
+    for (key, value) in &rec.header {
+        let _ = writeln!(out, "{key:<16} {value}");
+    }
+
+    // Verdict
+    let _ = writeln!(out, "\n## Verdict\n");
+    let mut all_frames: Vec<f32> = game_frames.clone();
+    match Stats::of(&mut all_frames) {
+        Some(stats) => {
+            let _ = writeln!(
+                out,
+                "In game: {} frames over {} s. Frame {}.",
+                stats.n,
+                game.len(),
+                stats_text(&stats)
+            );
+        }
+        None => {
+            let _ = writeln!(out, "No frame of play was recorded: only menus or loading.");
+        }
+    }
+    let worst = worst_hitches(&rec.events, 10);
+    let _ = writeln!(
+        out,
+        "Hitches: {}{}. Player marks: {}.",
+        hitches.len(),
+        worst
+            .first()
+            .map(|w| match &w.kind {
+                EventKind::Hitch { frame, .. } => format!(" (worst {frame:.1} ms at t={:.1})", w.t),
+                _ => String::new(),
+            })
+            .unwrap_or_default(),
+        marks.len()
+    );
+    let mut bounds: BTreeMap<Bound, u32> = BTreeMap::new();
+    for second in &game {
+        if let Some(bound) = bound(second, rec.refresh_hz) {
+            *bounds.entry(bound).or_default() += 1;
+        }
+    }
+    if !bounds.is_empty() {
+        let total: u32 = bounds.values().sum();
+        let mut list: Vec<(Bound, u32)> = bounds.into_iter().collect();
+        list.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        let parts: Vec<String> = list
+            .iter()
+            .map(|(b, n)| format!("{} {:.0} %", b.name(), 100. * *n as f32 / total as f32))
+            .collect();
+        let _ = writeln!(out, "Held back by (seconds of play): {}.", parts.join(", "));
+    }
+    if !game.is_empty() {
+        let mut phases = [0f32; PHASES];
+        for second in &game {
+            for (sum, phase) in phases.iter_mut().zip(second.phases_mean) {
+                *sum += phase;
+            }
+        }
+        let parts: Vec<String> = PHASE_NAMES
+            .iter()
+            .zip(phases)
+            .map(|(name, sum)| format!("{name} {:.2}", sum / game.len() as f32))
+            .collect();
+        let _ = writeln!(
+            out,
+            "Main schedule, mean ms per frame by step: {}.",
+            parts.join(", ")
+        );
+    }
+    let _ = writeln!(out, "\nSuspects:");
+    for line in suspects(rec, &game, &worst) {
+        let _ = writeln!(out, "- {line}");
+    }
+
+    // Player marks
+    let _ = writeln!(out, "\n## Player marks\n");
+    if marks.is_empty() {
+        let _ = writeln!(out, "None: the player marked no lag.");
+    }
+    for mark in &marks {
+        let _ = write!(out, "- t={:.1} ({})", mark.t, wall(mark.t));
+        if let Some(second) = second_at(&rec.seconds, mark.t) {
+            let _ = write!(
+                out,
+                ": frame {}; {}; player {}",
+                short_stats(second.frame),
+                context_text(second),
+                player_text(second)
+            );
+        }
+        let near: Vec<String> = nearest(&rec.events, mark.t, 3., 5, |e| {
+            matches!(e.kind, EventKind::Hitch { .. })
+        })
+        .into_iter()
+        .map(|h| format!("{} at {:+.1} s", event_text(rec, h), h.t - mark.t))
+        .collect();
+        if !near.is_empty() {
+            let _ = write!(out, "\n  hitches near it: {}", near.join("; "));
+        }
+        let _ = writeln!(out);
+    }
+
+    // Worst moments
+    let _ = writeln!(out, "\n## Worst moments\n");
+    if worst.is_empty() {
+        let _ = writeln!(out, "No hitch.");
+    }
+    for (i, hitch) in worst.iter().enumerate() {
+        let EventKind::Hitch {
+            frame,
+            main,
+            phases,
+            scopes,
+        } = &hitch.kind
+        else {
+            continue;
+        };
+        let steps: Vec<String> = PHASE_NAMES
+            .iter()
+            .zip(phases)
+            .map(|(n, ms)| format!("{n} {ms:.1}"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "#{} t={:.1} ({})  frame {frame:.1} ms  main {main:.1} [{}]",
+            i + 1,
+            hitch.t,
+            wall(hitch.t),
+            steps.join(", ")
+        );
+        if !scopes.is_empty() {
+            let zones: Vec<String> = scopes
+                .iter()
+                .map(|(name, ms)| format!("{name} {ms:.1}"))
+                .collect();
+            let _ = writeln!(
+                out,
+                "   zones in that frame (on all threads): {}",
+                zones.join(", ")
+            );
+        }
+        if let Some(second) = second_at(&rec.seconds, hitch.t) {
+            let _ = writeln!(
+                out,
+                "   that second: {} ({}), typical frame {}",
+                context_text(second),
+                second.state,
+                second
+                    .frame
+                    .map_or("n/a".into(), |f| format!("{:.1}", f.p50))
+            );
+            let _ = writeln!(out, "   player: {}", player_text(second));
+        }
+        let near: Vec<String> = nearest(&rec.events, hitch.t, 3., 8, |e| {
+            !matches!(e.kind, EventKind::Hitch { .. })
+        })
+        .into_iter()
+        .map(|e| format!("{} at {:+.1} s", event_text(rec, e), e.t - hitch.t))
+        .collect();
+        if !near.is_empty() {
+            let _ = writeln!(out, "   near: {}", near.join("; "));
+        }
+        let logs: Vec<String> = rec
+            .log
+            .problems
+            .iter()
+            .filter(|p| {
+                let t = p.last.saturating_duration_since(rec.origin).as_secs_f32();
+                (t - hitch.t).abs() <= 1.
+            })
+            .map(|p| format!("{} {}: {}", p.level, p.target, p.message))
+            .collect();
+        if !logs.is_empty() {
+            let _ = writeln!(out, "   log within 1 s: {}", logs.join(" | "));
+        }
+    }
+
+    // Where the main thread's time goes
+    let _ = writeln!(out, "\n## Timed zones (seconds of play)\n");
+    let zones = zone_totals(rec, true);
+    if zones.is_empty() {
+        let _ = writeln!(out, "No timed zone ran.");
+    } else {
+        let _ = writeln!(
+            out,
+            "Zones run on the main thread, in tasks or on the integrated server (server.*), so \
+             their sum may exceed a frame.\n"
+        );
+        let _ = writeln!(
+            out,
+            "{:<28} {:>9} {:>9} {:>9} {:>9} {:>11}",
+            "zone", "ms/frame", "ms/s", "calls/s", "longest", "worst s ms"
+        );
+        for zone in &zones {
+            let _ = writeln!(
+                out,
+                "{:<28} {:>9.3} {:>9.2} {:>9.1} {:>9.2} {:>11.1}",
+                zone.name,
+                zone.per_frame,
+                zone.per_second,
+                zone.calls_per_second,
+                zone.longest,
+                zone.worst_second
+            );
+        }
+    }
+
+    // GPU
+    let _ = writeln!(out, "\n## GPU\n");
+    if rec.gpu_timing {
+        let mut gpu: Vec<f32> = game.iter().filter_map(|s| s.gpu.map(|g| g.p50)).collect();
+        let _ = writeln!(
+            out,
+            "GPU time per frame, p50 of each second of play: {}",
+            Stats::of(&mut gpu).map_or("n/a".into(), |s| stats_text(&s))
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "Not measured: the adapter has no timestamp queries (TIMESTAMP_QUERY)."
+        );
+    }
+    let passes = pass_means(rec);
+    if passes.is_empty() {
+        let _ = writeln!(
+            out,
+            "No time per render pass: the report was not on when the game started \
+             (Bevy's RenderDiagnosticsPlugin is added only then)."
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "\n{:<44} {:>8} {:>8}",
+            "pass (mean of seconds of play)", "gpu ms", "cpu ms"
+        );
+        let mut passes = passes;
+        passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (name, gpu, cpu) in passes {
+            let _ = writeln!(out, "{name:<44} {gpu:>8.3} {cpu:>8.3}");
+        }
+    }
+
+    // Server
+    let _ = writeln!(out, "\n## Integrated server\n");
+    let servers: Vec<_> = game.iter().filter_map(|s| s.server).collect();
+    if servers.is_empty() {
+        let _ = writeln!(
+            out,
+            "Not measured: the world is played on a remote server, or none ran in this process."
+        );
+    } else {
+        let mut tick_p99: Vec<f32> = servers
+            .iter()
+            .filter_map(|s| s.tick_runs.map(|r| r.p99))
+            .collect();
+        let ticks: u32 = servers.iter().map(|s| s.ticks).sum();
+        let busy: f32 = servers.iter().map(|s| s.busy).sum::<f32>() / servers.len() as f32;
+        let last = servers.last().unwrap();
+        let _ = writeln!(
+            out,
+            "{:.1} ticks/s (20 expected), busy {:.0} % of the time, tick time p99 by second: {}",
+            ticks as f32 / servers.len() as f32,
+            busy * 100.,
+            short_stats(Stats::of(&mut tick_p99))
+        );
+        let _ = writeln!(
+            out,
+            "At the end: {} mobs ({} awake), {} clients, {:.1} KiB/s sent, {} mob messages in the last second.",
+            last.mobs, last.awake_mobs, last.clients, last.sent_kib_s, last.mob_messages
+        );
+    }
+
+    // Network
+    let _ = writeln!(out, "\n## Network\n");
+    let nets: Vec<_> = game.iter().filter_map(|s| s.net).collect();
+    if nets.is_empty() {
+        let _ = writeln!(out, "No connection measured.");
+    } else {
+        let mut rtt: Vec<f32> = nets.iter().map(|n| n.rtt_ms).collect();
+        let loss = nets.iter().map(|n| n.loss).fold(0f32, f32::max);
+        let recv = nets.iter().map(|n| n.received_kib_s).sum::<f32>() / nets.len() as f32;
+        let sent = nets.iter().map(|n| n.sent_kib_s).sum::<f32>() / nets.len() as f32;
+        let _ = writeln!(
+            out,
+            "Ping {}; worst packet loss {:.1} %; mean {:.1} KiB/s received, {:.1} KiB/s sent.",
+            short_stats(Stats::of(&mut rtt)),
+            loss * 100.,
+            recv,
+            sent
+        );
+    }
+    let mut messages: BTreeMap<u16, u32> = BTreeMap::new();
+    for second in &game {
+        for &(id, n) in &second.messages {
+            *messages.entry(id).or_default() += n;
+        }
+    }
+    if !messages.is_empty() {
+        let mut list: Vec<(u16, u32)> = messages.into_iter().collect();
+        list.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        let parts: Vec<String> = list
+            .iter()
+            .map(|(id, n)| {
+                format!(
+                    "{} {:.1}/s",
+                    rec.names[*id as usize],
+                    *n as f32 / game.len() as f32
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "Messages received by kind: {}.", parts.join(", "));
+    }
+
+    // Histogram
+    let _ = writeln!(out, "\n## Frame times in play\n");
+    if !game_frames.is_empty() {
+        let bounds = [8.33, 16.67, 33.3, 50., 100., f32::INFINITY];
+        let labels = [
+            "< 8.3 ms (120+ FPS)",
+            "8.3-16.7 (60-120)",
+            "16.7-33.3 (30-60)",
+            "33.3-50",
+            "50-100",
+            ">= 100",
+        ];
+        let mut counts = [0u32; 6];
+        for f in &game_frames {
+            let i = bounds.iter().position(|b| f < b).unwrap_or(5);
+            counts[i] += 1;
+        }
+        for (label, n) in labels.iter().zip(counts) {
+            let share = n as f32 / game_frames.len() as f32;
+            let _ = writeln!(
+                out,
+                "{label:<20} {n:>7} {:>6.2} % {}",
+                share * 100.,
+                "#".repeat((share * 50.).ceil() as usize)
+            );
+        }
+    }
+
+    // Timeline
+    let _ = writeln!(out, "\n## Timeline (one line per second)\n");
+    let _ = writeln!(
+        out,
+        "flags: H<n> hitches, M player mark, S state change, C setting change, W window event, R report\n"
+    );
+    let _ = writeln!(
+        out,
+        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6} {:<20} flags",
+        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "gpu50", "rnd50", "srv99", "chunks", "rcv", "mesh", "backl", "mobs", "rssMiB", "position"
+    );
+    let mut previous_t = f32::NEG_INFINITY;
+    for second in &rec.seconds {
+        // a second ends at the first frame past it, so it lasts a little over 1 s
+        let since = std::mem::replace(&mut previous_t, second.t);
+        let f = |s: Option<Stats>, pick: fn(&Stats) -> f32| {
+            s.map_or("-".into(), |s| format!("{:.1}", pick(&s)))
+        };
+        let mut flags = String::new();
+        if second.hitches > 0 {
+            let _ = write!(flags, "H{} ", second.hitches);
+        }
+        for event in rec
+            .events
+            .iter()
+            .filter(|e| e.t <= second.t && e.t > since.max(second.t - 2.))
+        {
+            let flag = match event.kind {
+                EventKind::Mark => "M ",
+                EventKind::State(_) => "S ",
+                EventKind::Setting(_) => "C ",
+                EventKind::Window(_) => "W ",
+                EventKind::Report(_) => "R ",
+                EventKind::Hitch { .. } => continue,
+            };
+            if !flags.contains(flag) {
+                flags += flag;
+            }
+        }
+        let state = match second.state {
+            "Game" if second.ui != "Closed" => "ui",
+            "Game" => "game",
+            "PreGameLoading" => "load",
+            "Menu" => "menu",
+            other => other,
+        };
+        let _ = writeln!(
+            out,
+            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>6.1} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6.0} {:<20} {}",
+            second.t,
+            state,
+            second.frame.map_or(0., |f| fps(f.mean)),
+            f(second.frame, |s| s.p50),
+            f(second.frame, |s| s.p99),
+            f(second.frame, |s| s.max),
+            f(second.main, |s| s.p50),
+            second.phases_mean[2],
+            f(second.gpu, |s| s.p50),
+            f(second.render_total, |s| s.p50),
+            f(second.server.and_then(|s| s.tick_runs), |s| s.p99),
+            second.chunks,
+            second.chunks_received,
+            second.meshes_shown,
+            second.backlog,
+            second.mobs,
+            second.rss_mib,
+            second.player.map_or("-".into(), |p| format!(
+                "{:.0},{:.0},{:.0}",
+                p.position.x, p.position.y, p.position.z
+            )),
+            flags.trim_end()
+        );
+    }
+
+    // Events
+    let _ = writeln!(out, "\n## Events\n");
+    let mut sorted: Vec<&Event> = rec.events.iter().collect();
+    // a hitch is dated by the start of its frame, told at its end
+    sorted.sort_by(|a, b| a.t.total_cmp(&b.t));
+    let listed: Vec<&Event> = sorted.iter().rev().take(400).copied().collect();
+    if listed.len() < rec.events.len() {
+        let _ = writeln!(out, "(the last 400 of {})", rec.events.len());
+    }
+    for event in listed.into_iter().rev() {
+        let _ = writeln!(out, "t={:>7.1} {}", event.t, event_text(rec, event));
+    }
+    if rec.events.is_empty() {
+        let _ = writeln!(out, "None.");
+    }
+
+    // Log
+    let _ = writeln!(out, "\n## Log\n");
+    if rec.log.problems.is_empty() {
+        let _ = writeln!(out, "No warning or error.");
+    }
+    let mut problems = rec.log.problems.clone();
+    problems.sort_by_key(|p| p.first);
+    let t_of = |at: Instant| at.saturating_duration_since(rec.origin).as_secs_f32();
+    for p in &problems {
+        let _ = writeln!(
+            out,
+            "{} x{} (t={:.1} to {:.1}) {}: {}",
+            p.level,
+            p.count,
+            t_of(p.first),
+            t_of(p.last),
+            p.target,
+            p.message
+        );
+    }
+    let infos: Vec<_> = rec.log.infos.iter().rev().take(60).collect();
+    if !infos.is_empty() {
+        let _ = writeln!(out, "\nThe last {} info lines:", infos.len());
+        for (at, target, message) in infos.into_iter().rev() {
+            let _ = writeln!(out, "t={:>7.1} {target}: {message}", t_of(*at));
+        }
+    }
+
+    out += GLOSSARY;
+    out
+}
+
+const HOW_TO_READ: &str = "\
+How to read this report:
+- Times are milliseconds unless marked. t is seconds since the recording began.
+- frame: from the start of a frame to the start of the next (FPS = 1000 / frame). main: the main
+  schedule inside it (game logic, Bevy's systems); the rest of the frame is the extract to the
+  render world and waiting, for the render thread or for the screen (vsync).
+- The steps of main: first (First, PreUpdate, StateTransition), fixed (the fixed-rate loop),
+  update (Update, SpawnScene), post (PostUpdate: transforms, visibility, UI layout), last (Last).
+- render: the render thread, which works on the previous frame in parallel: prepare (extract to
+  before the render graph) and graph (encoding and submitting the GPU's work). gpu: the GPU's own
+  time for a frame, from timestamps.
+- server: the integrated server of a solo world, which runs in this process at 20 ticks a second
+  (a tick over 50 ms makes the world lag behind).
+- A hitch is a frame over 33.3 ms and over 3 times the typical (p50) frame of the second before.
+- A player mark is a moment the player pressed the key that says \"this lags\": start there.
+- Timed zones are spans of code timed by `perf_scope!`; add more where this report points.
+- The Glossary at the end says where in the code each measure is taken.
+";
+
+const GLOSSARY: &str = "
+## Glossary: where each measure is taken
+
+- frame, main, steps (first..last): client/src/perf_report/timing.rs (FrameStart, PhaseMark,
+  FrameEnd schedules around Bevy's main schedule), recorded by client/src/perf_report/mod.rs.
+- render prepare / graph: client/src/perf_report/timing.rs (systems of the render sub-app).
+- gpu: client/src/perf_report/timing.rs (GpuRing: timestamp queries around the render graph).
+- render passes: Bevy's RenderDiagnosticsPlugin (paths render/<pass>/elapsed_gpu|elapsed_cpu).
+- timed zones: shared/src/perf.rs (perf_scope!); grep the zone's name to find its code.
+  report.*: the recording of this report itself (client/src/perf_report/mod.rs).
+- chunks: ClientWorldMap::blocks (client/src/world/data.rs); rcv: chunks received in
+  WorldUpdate messages (client/src/network/world.rs).
+- mesh / meshes shown, started, backlog: client/src/world/rendering/render.rs (MESHES_SHOWN,
+  MESHES_STARTED, MeshBacklog).
+- mobs: client mob roots (client/src/mob/); server mobs: server/src/perf.rs.
+- server tick, busy, ticks/s: server/src/perf.rs (each run of the server's main schedule).
+- network: renet's NetworkInfo of the client; messages by kind: client/src/network/world.rs.
+- rss: /proc/self/status (VmRSS, VmHWM).
+- log: client/src/perf_report/log.rs (a layer on Bevy's LogPlugin).
+- The bench probe (client/src/perf_probe.rs, RUSTCRAFT_PERF) and the rim bench
+  (scripts/bench-rim/) measure the same clocks in a reproducible run: use them to compare a fix.
+";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::perf_report::recorder::{PlayerSecond, ServerSecond};
+    use bevy::math::Vec3;
+
+    fn recording() -> Recording {
+        let origin = Instant::now();
+        let started = chrono::Local::now();
+        let mut seconds = Vec::new();
+        let mut frames = Vec::new();
+        for t in 1..=20 {
+            let mut values = vec![10.; 100];
+            if t == 12 {
+                values[50] = 120.;
+            }
+            for (i, v) in values.iter().enumerate() {
+                frames.push(Frame {
+                    t: t as f32 - 1. + i as f32 / 100.,
+                    frame: *v,
+                    main: v * 0.4,
+                    phases: [0.5, 0.5, 2., 0.8, 0.2],
+                });
+            }
+            seconds.push(Second {
+                t: t as f32,
+                state: if t < 3 { "Menu" } else { "Game" },
+                ui: "Closed",
+                frame: Stats::of(&mut values.clone()),
+                main: Stats::of(&mut values.iter().map(|v| v * 0.4).collect::<Vec<_>>()),
+                gpu: Stats::of(&mut vec![9.; 100]),
+                phases_mean: [0.5, 0.5, 2., 0.8, 0.2],
+                hitches: u32::from(t == 12),
+                chunks: 1000,
+                chunks_received: if t == 12 { 40 } else { 0 },
+                scopes: vec![(0, 50., 100, 3.)],
+                player: Some(PlayerSecond {
+                    position: Vec3::new(1., 70., -3.),
+                    yaw: 90.,
+                    pitch: -10.,
+                    speed: 4.3,
+                    flying: false,
+                }),
+                server: Some(ServerSecond {
+                    runs: 60,
+                    ticks: 20,
+                    tick_runs: Stats::of(&mut [3.; 20]),
+                    busy: 0.06,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        }
+        Recording {
+            written_at: started,
+            started_at: started,
+            origin,
+            now: 20.,
+            reason: "a test".into(),
+            header: vec![("build", "client test".into())],
+            refresh_hz: Some(60.),
+            gpu_timing: true,
+            debug_build: false,
+            frames,
+            seconds,
+            events: vec![
+                Event {
+                    t: 11.5,
+                    kind: EventKind::Hitch {
+                        frame: 120.,
+                        main: 110.,
+                        phases: [1., 1., 100., 6., 2.],
+                        scopes: vec![("chunks.receive", 90.)],
+                    },
+                },
+                Event {
+                    t: 11.9,
+                    kind: EventKind::Mark,
+                },
+            ],
+            names: vec!["chunks.receive".into()],
+            log: LogSnapshot::default(),
+        }
+    }
+
+    #[test]
+    fn the_report_leads_with_the_verdict_and_the_worst_moment() {
+        let text = render(&recording());
+        for section in [
+            "## Session",
+            "## Verdict",
+            "## Player marks",
+            "## Worst moments",
+            "## Timed zones",
+            "## GPU",
+            "## Integrated server",
+            "## Network",
+            "## Timeline",
+            "## Events",
+            "## Log",
+            "## Glossary",
+        ] {
+            assert!(text.contains(section), "{section} missing:\n{text}");
+        }
+        assert!(text.contains("In game: 1800 frames over 18 s"), "{text}");
+        assert!(text.contains("#1 t=11.5"), "{text}");
+        assert!(
+            text.contains("zones in that frame (on all threads): chunks.receive 90.0"),
+            "{text}"
+        );
+        assert!(text.contains("PLAYER MARK"), "{text}");
+        assert!(
+            text.contains("held back") || text.contains("Held back by"),
+            "{text}"
+        );
+        assert!(text.contains("1 of the 1 worst hitches came within 2 s of a second where 20 or more chunks arrived"), "{text}");
+        assert!(
+            text.contains("The timed zone chunks.receive took a quarter or more of 1 of the 1 worst hitches (90.0 ms"),
+            "{text}"
+        );
+        assert!(
+            text.contains("longest step of main was update (Update, SpawnScene), 100.0 ms"),
+            "{text}"
+        );
+        // the GPU takes 9 of 10 ms
+        assert!(text.contains("GPU 100 %"), "{text}");
+        assert!(text.len() < 100_000);
+    }
+
+    #[test]
+    fn a_second_is_held_back_by_what_takes_nearly_all_of_its_frame() {
+        let second = |frame: f32, main: f32, gpu: f32| Second {
+            frame: Stats::of(&mut [frame]),
+            main: Stats::of(&mut [main]),
+            gpu: Stats::of(&mut [gpu]),
+            ..Default::default()
+        };
+        assert_eq!(bound(&second(10., 2., 9.5), None), Some(Bound::Gpu));
+        assert_eq!(bound(&second(10., 9.5, 3.), None), Some(Bound::Main));
+        assert_eq!(bound(&second(16.7, 4., 5.), Some(60.)), Some(Bound::Vsync));
+        assert_eq!(bound(&second(10., 4., 5.), Some(60.)), Some(Bound::Mixed));
+        assert_eq!(bound(&Second::default(), None), None);
+    }
+}

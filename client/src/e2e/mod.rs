@@ -35,6 +35,7 @@ mod mobs;
 mod multi;
 mod official;
 mod pause;
+mod perf_report;
 mod places;
 mod player_model;
 mod portal_seam;
