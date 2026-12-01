@@ -4411,3 +4411,198 @@ impl TestHub {
         )
     }
 }
+
+impl TestServer {
+    /// A lobby of the official network as the realm agent runs it (`--network-pack lobby
+    /// --ephemeral --world-type void`), with the members of `initial`, whose realm calls the hub
+    /// at `url`. Its pack must be built (`just build-mods lobby`).
+    fn start_network_lobby(
+        trust: HubTrust,
+        initial: RealmConfig,
+        url: &str,
+    ) -> (Self, std::sync::mpsc::Sender<RealmEvent>) {
+        let lobby = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/lobby");
+        assert!(
+            lobby.join("gameplay.wasm").is_file() && lobby.join("worldgen.wasm").is_file(),
+            "the lobby pack is not built: run just build-mods lobby"
+        );
+        server::set_profile_lookup(hub_profile);
+        let tmp = tempfile::tempdir().unwrap();
+        let socket =
+            server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
+        let addr = socket.local_addr().unwrap();
+        let paths = GameFolderPaths {
+            game_folder_path: tmp.path().to_path_buf(),
+            assets_folder_path: tmp.path().join("assets"),
+        };
+        let config = GameServerConfig {
+            world_name: "lobby".to_string(),
+            is_solo: false,
+            saves: None,
+            max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
+            max_players: shared::MAX_PLAYERS,
+            new_world: shared::NewWorldSettings {
+                seed: Some(1),
+                generation: Some(shared::world::WorldGenSettings {
+                    preset: shared::world::WorldPreset::Void,
+                    villages: false,
+                    dungeons: false,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            auth: ServerAuth::Hub(trust),
+            content: Default::default(),
+            mods: ModSource::Off,
+        };
+        let (sender, events) = std::sync::mpsc::channel();
+        let realm = RealmWatch {
+            initial,
+            events,
+            link: RealmLink::new(url, Uuid::nil(), "token".into()),
+        };
+        let options = server::ServerOptions {
+            network_packs: vec![("lobby".to_string(), lobby)],
+            ephemeral: true,
+        };
+        let handle = thread::spawn(move || {
+            server::init_with_options(socket, None, config, paths, Some(realm), options).unwrap()
+        });
+        let server = Self {
+            tmp,
+            addr,
+            status_addr: None,
+            handle: Some(handle),
+        };
+        (server, sender)
+    }
+}
+
+/// The feet of the players of the lobby pack's spawn (`common::SPAWN`), and those of a player in
+/// the zone of its portal to `floor`, in the opening of its frame, 16 blocks north.
+const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 0.5);
+const LOBBY_FLOOR_PORTAL: &str = "0.5 65 -15.5";
+
+/// Waits until `client`'s own player is in adventure, standing where `feet` are.
+fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
+    let id = client.id;
+    let centre = feet + Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    client.wait_for("the player in adventure where it was put", |m| match m {
+        ServerToClientMessage::PlayerUpdate(u)
+            if u.id == id
+                && u.game_mode == GameMode::Adventure
+                && (u.movement.position - centre).length() < 0.3 =>
+        {
+            Some(())
+        }
+        _ => None,
+    })
+}
+
+/// The next side panel `client` is shown whose lines hold `text`.
+fn sidebar_with(client: &mut TestClient, text: &str) -> Vec<String> {
+    client.wait_for(text, |m| match m {
+        ServerToClientMessage::ModSidebar { lines, .. }
+            if lines.iter().any(|line| line.contains(text)) =>
+        {
+            Some(lines.clone())
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_or_plays() {
+    let token = rustcraft_protocol::netcode::encode_token(&[4, 5, 6]);
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hub_api = server::mods::testing::FakeHub::start(move |route| {
+        if route == "POST /v1/network/queue" {
+            // the first ask finds an instance starting, which the host asks again for
+            if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                return (202, r#"{"state":"starting"}"#.into());
+            }
+            return (
+                200,
+                format!(r#"{{"host":"203.0.113.5","port":25003,"connect_token":"{token}"}}"#),
+            );
+        }
+        if route.starts_with("GET /v1/network/profiles/") {
+            return (200, r#"{"coins":12,"played":5,"wins":3}"#.into());
+        }
+        if route == "GET /v1/network/games" {
+            return (
+                200,
+                r#"[{"id":"floor","name":"Breaking Ground","min_players":2,"max_players":12,"players":7,"instances":1}]"#
+                    .into(),
+            );
+        }
+        (404, r#"{"error":"not_found","message":"No."}"#.into())
+    });
+    let hub = TestHub::new();
+    // the two may /tp, to walk into a portal at once
+    let operator = |id, name: &str| RealmMember {
+        id,
+        username: name.into(),
+        role: MemberRole::Operator,
+    };
+    let lobby = RealmConfig {
+        members: vec![operator(ALEX, "Alex"), operator(BOB, "Bob")],
+        ..lobby_config(false)
+    };
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby, &hub_api.url);
+
+    // Alex arrives in adventure at the spawn, its profile and the games in its side panel
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    in_adventure_at(&mut alex, LOBBY_SPAWN);
+    // it stands on the island the worldgen laid over the void
+    let idle: &[NetworkAction] = &[];
+    let update = play(&mut alex, 1, &[idle; 10]);
+    let centre = LOBBY_SPAWN + Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    assert!(
+        (update.movement.position - centre).length() < 0.3,
+        "{} instead of {centre}",
+        update.movement.position
+    );
+    let lines = sidebar_with(&mut alex, "Coins: 12");
+    assert!(lines.contains(&"Wins: 3".to_string()), "{lines:?}");
+    sidebar_with(&mut alex, "Breaking Ground   7");
+
+    // /play: the instance starts, a second ask waits for the answer, then the hub places it
+    alex.send(chat_message("/play"));
+    command_answer(&mut alex, "Usage: /play <floor|course|arena>");
+    alex.send(chat_message("/play course"));
+    command_answer(&mut alex, "Looking for a game of Parkour...");
+    received_chat(&mut alex, "A game of Parkour is starting, please wait...");
+    alex.send(chat_message("/play arena"));
+    command_answer(
+        &mut alex,
+        "You are already looking for a game: wait for the answer",
+    );
+    let address = alex.wait_for("Transfer", |m| match m {
+        ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),
+        _ => None,
+    });
+    assert_eq!(address, "203.0.113.5:25003");
+    let queued = hub_api.requests("POST /v1/network/queue");
+    assert_eq!(queued.len(), 2, "{queued:?}");
+    assert!(
+        queued.iter().all(|q| q.contains(r#""course""#)),
+        "{queued:?}"
+    );
+
+    // Bob walks into the portal of Breaking Ground: the lobby asks the hub a place there
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+    in_adventure_at(&mut bob, LOBBY_SPAWN);
+    bob.send(chat_message(&format!("/tp {LOBBY_FLOOR_PORTAL}")));
+    let address = bob.wait_for("Transfer", |m| match m {
+        ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),
+        _ => None,
+    });
+    assert_eq!(address, "203.0.113.5:25003");
+    let queued = hub_api.requests("POST /v1/network/queue");
+    assert_eq!(queued.len(), 3, "{queued:?}");
+    assert!(queued[2].contains(r#""floor""#), "{}", queued[2]);
+    assert!(queued[2].contains(&BOB.to_string()), "{}", queued[2]);
+    received_chat(&mut bob, "Off to Breaking Ground!");
+}

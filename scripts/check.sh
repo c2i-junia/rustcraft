@@ -83,6 +83,9 @@ CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss
 # The map and the rules of play of Breaking Ground, the plain library of its mods, likewise
 CARGO_TARGET_DIR=target/mods/network-floor cargo test --manifest-path data/network/floor/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The map of the network's lobby, the plain library of its mods, tested natively in the same way
+CARGO_TARGET_DIR=target/mods/network-lobby cargo test --manifest-path data/network/lobby/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 # The kit of the network's mini-games, its rounds played natively against a fake host
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release

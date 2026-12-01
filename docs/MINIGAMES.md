@@ -140,6 +140,37 @@ own ranking returns its `Standing { player, placement, won, score, time_ms }` li
 The texts the kit shows as titles are keys of `data/lang/*.ron` (`minigame.*`); its chat lines
 and its side panel are in English, as the server's other messages.
 
+## The lobby
+
+The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gameplay is a plain
+`Gameplay`, without the kit. Its map is a floating island over the void, laid by its worldgen;
+`mod/common` holds it, and both mods read its constants, so the zones are where the frames stand:
+
+| Item of `common` | What it is |
+|---|---|
+| `SURFACE_Y` (64) | the island's top, the block a new player of a void world stands on |
+| `SPAWN` (`[0.5, 65.0, 0.5]`) | the feet of the arrivals, on the gold block at the centre of the plaza |
+| `PORTALS` | `floor` north (light blue), `course` east (lime), `arena` west (red), each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
+| `portal_at(feet)`, `Portal::zone_holds` | the zone of a portal: the 3 by 4 opening of its frame and the cells just before and after it |
+| `fallen(feet)`, `FALL_Y` | under the island's rock: the player goes back to `SPAWN` |
+| `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays and the native tests check |
+
+Every arrival is emptied, healed, fed, put in adventure at `SPAWN`, which it respawns at; the rules
+are off but `natural_regen` (no fight, hunger, mob, fall damage, drops, day cycle nor weather).
+Walking into a portal's zone, or `/play <game>` (a command for all), asks the hub a place
+(`network::queue`), once at a time: another ask while the hub has not answered is refused. Each
+`QueueOutcome` is told in the action bar (keys `lobby.queue.*` of `data/lang/*.ron`) and in the
+chat (in English, with the hub's reason for `Failed`); the name of a portal near shows in the
+action bar (`lobby.portal.<game>`). The side panel shows the player's coins, wins and rounds
+(`network::profile`, asked at the join) and the players of each game (`network::games`, every
+10 s). The lobby calls no `set_phase`, which the hub refuses for a lobby: it counts the players
+of a lobby itself. A new game gets a portal by a line of `PORTALS` and its lang keys.
+
+Its `common` is tested natively, as the Abyss's: `CARGO_TARGET_DIR=target/mods/network-lobby
+cargo test --manifest-path data/network/lobby/mod/Cargo.toml -p common --target
+x86_64-unknown-linux-gnu --release`; the pack in a real server by `server/tests/session.rs`
+(`the_lobby_pack_...`, after `just build-mods lobby`).
+
 ## State
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went) and the game's
