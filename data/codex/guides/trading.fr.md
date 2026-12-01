@@ -59,8 +59,8 @@ parent. Construis des lits et des postes de travail dans un village, et il grand
 
 Près du puits de chaque village se trouve un tableau des commandes. Utilise-le (clic droit) pour
 lire les trois commandes qu’il affiche aujourd’hui, rendre celles que tu as remplies et voir ta
-réputation. Prends une commande avec `/orders take <numéro>` près du tableau ; `/orders` liste les
-tiennes et `/orders drop <numéro>` en abandonne une. Tu en tiens trois au plus.
+réputation. Prends une commande avec **/orders take <numéro>** près du tableau ; **/orders** liste les
+tiennes et **/orders drop <numéro>** en abandonne une. Tu en tiens trois au plus.
 
 - **Livrer** : apporte les marchandises au tableau, qui les prend.
 - **Vaincre** : vaincs des créatures d’une espèce une fois la commande prise.

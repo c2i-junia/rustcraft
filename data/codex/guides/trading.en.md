@@ -73,7 +73,7 @@ parent. Build beds and workstations in a village, and it grows.
 
 By the well of every village stands an order board. Use it (right click) to read the three
 orders it posts today, hand in those you fulfilled, and see your reputation. Take an order with
-`/orders take <number>` by the board; `/orders` lists yours and `/orders drop <number>` gives one
+**/orders take <number>** by the board; **/orders** lists yours and **/orders drop <number>** gives one
 up. You hold three at most.
 
 - **Deliver**: bring the goods to the board, which takes them.
