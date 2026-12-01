@@ -18,15 +18,16 @@
 //!
 //! Positions are from the centre in x and z, absolute in y: `stand x y z`, then `shot name fx fy
 //! fz tx ty tz`, the camera at `f` looking at `t`. A line `render 28` shows that many chunks
-//! around the player instead of 16, for a place seen from farther away. Blank lines and lines
-//! starting with `#` are left out.
+//! around the player instead of 16, for a place seen from farther away. A line `time 17.5` sets
+//! the day's clock, in hours (12 noon, 0 midnight), for the shots after it; they are at noon
+//! before any. Blank lines and lines starting with `#` are left out.
 
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use shared::players::game_mode::GameMode;
-use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
+use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
 use super::game::enter_world;
 use super::harness::Harness;
@@ -35,13 +36,22 @@ use super::shaders::looking;
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::constants::SAVE_PATH;
 use crate::network::TEST_PACKS_FOLDER;
+use crate::world::time::ClientTime;
 use crate::world::ClientWorldMap;
 
-/// One place to stand, and the pictures taken from there: their name, where the camera is and
-/// where it looks, from the centre.
+/// A picture: its name, where the camera is and where it looks, from the centre, and the hour
+/// of the day's clock it is taken at, if not the world's.
+struct Shot {
+    name: String,
+    from: Vec3,
+    to: Vec3,
+    hour: Option<f32>,
+}
+
+/// One place to stand, and the pictures taken from there.
 struct Stand {
     at: Vec3,
-    shots: Vec<(String, Vec3, Vec3)>,
+    shots: Vec<Shot>,
 }
 
 /// What a file of places says.
@@ -59,6 +69,7 @@ fn parse(text: &str) -> Result<Places, String> {
     let (mut seed, mut centre, mut stands) = (None, None, Vec::<Stand>::new());
     let mut packs = Vec::new();
     let mut render = 16;
+    let mut hour = None;
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -92,6 +103,13 @@ fn parse(text: &str) -> Result<Places, String> {
                     .parse()
                     .map_err(|err| format!("line {}: {err}", number + 1))?;
             }
+            "time" => {
+                let at = numbers(1, 1)?[0];
+                if !(0.0..24.0).contains(&at) {
+                    return Err(format!("line {}: an hour from 0 to 24", number + 1));
+                }
+                hour = Some(at);
+            }
             "centre" => {
                 let at = numbers(1, 2)?;
                 centre = Some(Vec3::new(at[0] + 0.5, 0.0, at[1] + 0.5));
@@ -108,11 +126,12 @@ fn parse(text: &str) -> Result<Places, String> {
                 let stand = stands
                     .last_mut()
                     .ok_or(format!("line {}: a shot before any stand", number + 1))?;
-                stand.shots.push((
-                    words[1].to_string(),
-                    Vec3::new(at[0], at[1], at[2]),
-                    Vec3::new(at[3], at[4], at[5]),
-                ));
+                stand.shots.push(Shot {
+                    name: words[1].to_string(),
+                    from: Vec3::new(at[0], at[1], at[2]),
+                    to: Vec3::new(at[3], at[4], at[5]),
+                    hour,
+                });
             }
             other => return Err(format!("line {}: what is {other}?", number + 1)),
         }
@@ -144,8 +163,16 @@ fn snapshot_the_places_of_a_file() {
         );
         // the chunks that came last are meshed, and lit, a while after
         settle_frames(&mut h, 20.);
-        for (name, from, to) in &stand.shots {
-            shoot(&mut h, name, from_centre(*from), from_centre(*to));
+        for shot in &stand.shots {
+            if let Some(hour) = shot.hour {
+                set_hour(&mut h, hour);
+            }
+            shoot(
+                &mut h,
+                &shot.name,
+                from_centre(shot.from),
+                from_centre(shot.to),
+            );
         }
     }
 }
@@ -162,16 +189,58 @@ fn a_file_of_places_is_read_from_the_centre() {
     assert_eq!(places.render, 16);
     assert_eq!(places.centre, Vec3::new(10.5, 0.0, -19.5));
     assert_eq!(places.stands.len(), 2);
-    let (name, from, to) = &places.stands[0].shots[0];
+    let shot = &places.stands[0].shots[0];
     assert_eq!(
-        (name.as_str(), *from, *to),
-        ("a", Vec3::new(1., 2., 3.), Vec3::new(4., 5., 6.))
+        (shot.name.as_str(), shot.from, shot.to, shot.hour),
+        ("a", Vec3::new(1., 2., 3.), Vec3::new(4., 5., 6.), None)
     );
     assert!(places.stands[1].shots.is_empty());
     assert!(parse("seed 7\ncentre 0 0\nshot a 1 2 3 4 5 6").is_err());
     assert!(parse("centre 0 0").is_err());
     let far = parse("seed 7\ncentre 0 0\nrender 28\n").unwrap();
     assert_eq!(far.render, 28);
+    // the hour holds for the shots after it, from stand to stand
+    let hours = parse(
+        "seed 7\ncentre 0 0\nstand 0 0 0\nshot a 0 0 0 1 1 1\ntime 17.5\nshot b 0 0 0 1 1 1\n\
+         stand 0 0 0\nshot c 0 0 0 1 1 1\ntime 7\nshot d 0 0 0 1 1 1\n",
+    )
+    .unwrap();
+    let of = |stand: usize, shot: usize| hours.stands[stand].shots[shot].hour;
+    assert_eq!(
+        [of(0, 0), of(0, 1), of(1, 0), of(1, 1)],
+        [None, Some(17.5), Some(17.5), Some(7.)]
+    );
+    assert!(parse("seed 7\ncentre 0 0\ntime 24\n").is_err());
+}
+
+/// The tick of the day's clock at `hour` (12 noon, 0 midnight) of the day the clock is in.
+fn tick_at(hour: f32, now: u64) -> u64 {
+    let day = now - now % DAY_DURATION_IN_TICKS;
+    let after_midnight = (hour / 24. * DAY_DURATION_IN_TICKS as f32) as u64;
+    day + (MIDNIGHT_IN_DAY + after_midnight) % DAY_DURATION_IN_TICKS
+}
+
+#[test]
+fn the_hours_of_the_clock_are_those_of_the_day() {
+    let now = 10 * DAY_DURATION_IN_TICKS + 123;
+    assert_eq!(tick_at(12., now), 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY);
+    assert_eq!(
+        tick_at(0., now),
+        10 * DAY_DURATION_IN_TICKS + MIDNIGHT_IN_DAY
+    );
+    // the sun is highest at noon, low but up in the morning and the evening, down at night
+    use crate::world::celestial::sun_height;
+    let sun = |hour: f32| sun_height(tick_at(hour, now));
+    assert!(sun(12.) > sun(7.) && sun(12.) > sun(17.5));
+    assert!(sun(7.) > 0. && sun(17.5) > 0.);
+    assert!(sun(22.) < 0.);
+}
+
+/// Sets the day's clock at `hour`, and lets the sky and the clouds take it.
+fn set_hour(h: &mut Harness, hour: f32) {
+    let tick = tick_at(hour, h.world().resource::<ClientTime>().0);
+    h.world_mut().insert_resource(ClientTime(tick));
+    h.frames(10);
 }
 
 /// A client in a new world of `seed`, deep and with dungeons, at noon, running the built mods of

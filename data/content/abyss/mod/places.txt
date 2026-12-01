@@ -2,8 +2,8 @@
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
 # The shots are the vision's (docs/design/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
 # placed on the plan of seed 42 that the pack's example `plan` prints
-# (data/content/abyss/mod/common/examples/plan.rs says how). The harness has no hour: every
-# shot is at noon, so the vision's `soir` and `matin` have none.
+# (data/content/abyss/mod/common/examples/plan.rs says how). The shots are at noon, but for
+# the vision's `soir` and `matin`, which set the clock (`time`).
 seed 42
 pack abyss
 # `/locate abyss` of seed 42
@@ -19,6 +19,9 @@ render 28
 stand -200 89 52
 shot hero -193 100 52 60 5 30
 shot apres -205 92 55 40 -40 30
+# the lip's face from over the shaft, and its top from over the edge: no bit of the lip hangs
+shot lipface -165 84 48 -215 84 56
+shot lipface_b -185 95 30 -205 85 55
 
 # from high over the south-east lip, behind the Borne (99, 174) and the arch's abutment (67,
 # 210): the outline, the arch to le Doigt, the needles in the white
@@ -29,6 +32,10 @@ shot dessus 122 175 260 -20 -60 -30
 # chains, the needles in front, the north wall behind
 stand -30 82 205
 shot needles -30 90 197 22 45 40
+# the same at the end of the day
+time 16.8
+shot soir -30 90 197 22 45 40
+time 12
 
 # the tip of the Belvédère, the great spur (218.6 degrees, tip (-116, -92), ground 97), looking
 # east-north-east at the wall the Vire comes down
@@ -39,3 +46,9 @@ shot belvedere -113 102 -90 195 0 -91
 # back up the path: the wall on the right, its lanterns ahead, the shaft on the left
 stand 143 46 -162
 shot vire 139 48 -157 -60 32 -170
+
+# the morning from over the west-south-west lip (205 degrees, ground 78), the Belvédère
+# jutting out on the left: le Doigt ahead, the needle (-86, -7) on its right, the east wall
+stand -186 80 -87
+time 7
+shot matin -178 96 -81 -60 50 0
