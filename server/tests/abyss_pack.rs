@@ -237,6 +237,53 @@ fn the_pack_is_not_disabled_after_300_chunks() {
     );
 }
 
+/// Whether any of the cells within `reach` blocks of `at` (a cube) is `block`.
+fn near(chunks: &mut Chunks, at: IVec3, reach: i32, block: BlockId) -> bool {
+    (-reach..=reach).any(|dx| {
+        (-reach..=reach).any(|dy| {
+            (-reach..=reach).any(|dz| chunks.block(at + IVec3::new(dx, dy, dz)) == Some(block))
+        })
+    })
+}
+
+/// A staircase of bracket fungus goes down the wall: from under the lip to over the Veil, each
+/// shelf of the first one has its bracket within 3 blocks of its wall point. The shelves' places
+/// are as the pack's example `plan` prints them for seed 7 (first and last of staircase 0, from
+/// the centre), as `the_lip_has_a_cascade_and_the_vire_a_floor` takes the Vire's.
+#[test]
+fn a_staircase_of_brackets_goes_down_the_wall() {
+    let (_tmp, paths, centre) = abyss();
+    let generator = generator(&paths, SEED);
+    let mut chunks = Chunks::new(&generator);
+    let bracket = named("abyss_bracket");
+    for (dx, y, dz) in [(-81, 72, 171), (-81, -36, 184)] {
+        let shelf = centre + IVec3::new(dx, y, dz);
+        assert!(near(&mut chunks, shelf, 3, bracket), "a bracket by {shelf}");
+    }
+}
+
+/// La Vieille's nest on le Doigt, as `plan` prints it for seed 7: the woven nest around it, a
+/// wyvern egg on its floor, and a lantern fruit pod hanging under the giant's crown.
+#[test]
+fn le_doigt_has_its_nest_its_eggs_and_its_fruits() {
+    let (_tmp, paths, centre) = abyss();
+    let generator = generator(&paths, SEED);
+    let mut chunks = Chunks::new(&generator);
+    let floor = centre + IVec3::new(32, 103, 30);
+    assert!(near(&mut chunks, floor, 3, named("abyss_nest")), "the nest");
+    assert!(
+        near(&mut chunks, floor, 2, named("abyss_wyvern_egg")),
+        "an egg"
+    );
+    let pod = Some(named("abyss_lantern_fruit_pod"));
+    let pods = (-20..=20)
+        .flat_map(|dx| (-20..=20).map(move |dz| (dx, dz)))
+        .flat_map(|(dx, dz)| (-6..=30).map(move |dy| floor + IVec3::new(dx, dy, dz)))
+        .filter(|&at| chunks.block(at) == pod)
+        .count();
+    assert!(pods >= 8, "{pods} lantern fruit pods");
+}
+
 /// The three rivers fall from the lip as curtains of cascade, still falling at y 0, and the
 /// Vire, the path cut in the wall, starts from the lip on a floor of hewn stone.
 #[test]
