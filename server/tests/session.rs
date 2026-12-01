@@ -832,6 +832,14 @@ fn set_game_mode(client: &mut TestClient, mode: &str) {
     });
 }
 
+/// Walks the player a few blocks to its right, out of the way of another player who spawned on
+/// the same spot: a left click whose ray starts inside another player strikes that player
+/// (`combat::interact`) instead of reaching the block or the wall it aims at.
+fn step_aside(client: &mut TestClient) {
+    let right: &[NetworkAction] = &[NetworkAction::MoveRight];
+    play(client, 1, &[right; 10]);
+}
+
 /// Sends one input of 100 ms per action set of `frames`, from `first_time_ms` on, and returns
 /// the update that acknowledges the last one.
 fn play(
@@ -1298,6 +1306,7 @@ fn a_broken_block_reaches_every_client_as_updates_and_never_as_a_whole_chunk() {
     authenticate(&mut a, "miner");
     let mut b = TestClient::connect(server.addr, PLAYER_ID + 1);
     authenticate(&mut b, "watcher");
+    step_aside(&mut b);
 
     let (camera, target) = land_and_aim_down(&mut a);
     let target_chunk = shared::world::global_block_to_chunk_pos(&target);
@@ -1563,6 +1572,7 @@ fn water_flows_into_a_broken_block_next_to_it_for_every_client() {
     authenticate(&mut miner, "miner");
     let mut watcher = TestClient::connect(second.addr, PLAYER_ID + 1);
     authenticate(&mut watcher, "watcher");
+    step_aside(&mut watcher);
     let (camera, aimed) = land_and_aim_down(&mut miner);
     assert_eq!(aimed, target);
 
@@ -2875,6 +2885,7 @@ fn a_shot_reaches_every_other_player_before_its_portal() {
     let mut bob = TestClient::connect(server.addr, PLAYER_ID + 1);
     join(&mut bob, "bob");
     assert_eq!(portal_updates(&mut bob), []);
+    step_aside(&mut bob);
 
     let eye = position + Vec3::Y * 0.8;
     let camera = Transform::from_translation(eye)
