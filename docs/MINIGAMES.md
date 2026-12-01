@@ -37,12 +37,13 @@ sketch below is its core.
 
 A game of teams where a death is not the end is the Arena, `data/network/arena/`
 (`server/tests/arena_pack.rs`): its `on_death` scores the elimination for the killer's team
-instead of putting the player out, and sets its spawn to a room of its team; the server respawns
-a player only when its client asks (the death screen), so its `on_respawn` holds it there with
-nothing in hand until 5 s after its death, when `on_tick` sends it back to its base, armed again.
-Its standings are `team_standings` with its verdict: a draw is no one's victory. `give_item` puts
-armour in the inventory, not on the player: there is no import to wear it, the player
-shift-clicks it on.
+instead of putting the player out, and sets its spawn to a room of its team. A player who clicks
+Respawn (the death screen) at once waits there, its `on_respawn` holding it with nothing in hand;
+5 s after its death `on_tick` sends it back to its base, armed again, and brings back one still
+dead itself (`Host::respawn`, `players::respawn`), whose `on_respawn` then sends it to its base.
+Its armour is worn (`Host::equip`, `players::equip`); a host that cannot respawn or equip
+(the default methods of `Host` return false) leaves the respawn to the click and the armour in
+the inventory. Its standings are `team_standings` with its verdict: a draw is no one's victory.
 
 ```rust
 use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing};
@@ -135,7 +136,8 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 ### The context
 
 `Ctx` holds the server, `ctx.host` (the trait `Host`: teleport, health, hunger, inventory, game
-mode, spawn, items, chat, titles, action bar...), and the roster: `alive()`, `is_alive(p)`,
+mode, spawn, items, armour worn (`equip`), respawn of a dead player (`respawn`), chat, titles,
+action bar...), and the roster: `alive()`, `is_alive(p)`,
 `participants()`, `spectators()`, `connected()`, `team_of(p)`, `team(t)`, `name(p)`,
 `member(p)` (account, role, team, when it was out), `elapsed_ticks()`, `elapsed_ms()` (for a
 `time_ms`), `phase()`, `settings()`. `eliminate(p)` puts a participant out: a spectator at once,

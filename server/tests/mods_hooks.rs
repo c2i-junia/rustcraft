@@ -895,11 +895,44 @@ fn a_mod_reads_and_changes_the_players() {
     assert!(world_map.duels.may_hurt(1, 2));
     world_map.players.remove(&2);
 
+    // a piece of armour goes on in its slot, and the one it replaces into the inventory
+    let helmet = shared::players::armour::ArmourPiece::Helmet.slot();
+    assert_eq!(probe("equip iron_helmet", &mut world_map), "true");
+    assert_eq!(
+        world_map.players[&1].inventory.inner[&helmet].item_id,
+        ItemId::IronHelmet
+    );
+    assert_eq!(probe("equip leather_helmet", &mut world_map), "true");
+    let inventory = &world_map.players[&1].inventory.inner;
+    assert_eq!(inventory[&helmet].item_id, ItemId::LeatherHelmet);
+    assert_eq!(
+        inventory
+            .iter()
+            .filter(|(slot, stack)| **slot != helmet && stack.item_id == ItemId::IronHelmet)
+            .count(),
+        1
+    );
+    assert_eq!(probe("equip stone", &mut world_map), "false", "no armour");
+    assert_eq!(probe("respawn", &mut world_map), "false", "alive");
+
     // 0 kills, as the void does; a dead player is left dead
     assert_eq!(probe("set-health 0", &mut world_map), "ok");
     assert!(world_map.players[&1].is_dead());
     probe("set-health 10", &mut world_map);
     assert!(world_map.players[&1].is_dead());
+    assert_eq!(probe("equip iron_helmet", &mut world_map), "false", "dead");
+
+    // a dead player brought back where it respawns, as by its click on Respawn
+    probe("spawn-at 5 6 7", &mut world_map);
+    world_map.mod_events.queue.clear();
+    world_map.mod_events.players = true;
+    assert_eq!(probe("respawn", &mut world_map), "true");
+    let steve = &world_map.players[&1];
+    assert!(!steve.is_dead());
+    assert_eq!(steve.health, 20);
+    let feet = steve.position - Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    assert!(feet.distance(Vec3::new(5.0, 6.0, 7.0)) < 1e-4, "{feet}");
+    assert_eq!(world_map.mod_events.queue, vec![ModEvent::Respawned(1)]);
 }
 
 #[test]

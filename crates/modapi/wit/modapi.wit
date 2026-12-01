@@ -172,6 +172,15 @@ interface players {
   set-team: func(player: player-id, team: option<string>);
   /// The team of `player`, if it is connected and in one.
   team: func(player: player-id) -> option<string>;
+  /// Puts on `player` one `item`, a piece of armour, in the slot of its piece; the piece worn
+  /// there goes to its inventory, or falls at its feet when it has no room. False when it is
+  /// not connected or dead, or for an item that is no armour.
+  equip: func(player: player-id, item: item-id) -> bool;
+  /// Brings `player`, dead, back where it respawns (`set-spawn`, else its bedroll, else the
+  /// spawn of the world), as its click on Respawn does: its death screen closes, and the mods
+  /// that follow the players are told by `player-respawned`. False when it is not connected,
+  /// or alive.
+  respawn: func(player: player-id) -> bool;
 }
 
 /// The mobs of the world.

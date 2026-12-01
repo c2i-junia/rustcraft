@@ -92,6 +92,17 @@ fn block_at(world_map: &ServerWorldMap, pos: IVec3) -> Option<BlockId> {
     world_map.chunks.get_block(pos).map(|block| block.id)
 }
 
+/// Whether `player` wears `item`, a piece of armour, in the slot of its piece.
+fn wears(world_map: &ServerWorldMap, player: u64, item: &str) -> bool {
+    let item = ItemId::from_name(item).unwrap();
+    let slot = item.armour().unwrap().piece.slot();
+    world_map.players[&player]
+        .inventory
+        .inner
+        .get(&slot)
+        .is_some_and(|stack| stack.item_id == item)
+}
+
 fn holds(world_map: &ServerWorldMap, player: u64, item: &str) -> bool {
     let item = ItemId::from_name(item).unwrap();
     world_map.players[&player]
@@ -205,6 +216,8 @@ impl Arena {
         for _ in 0..ticks {
             self.now += 1;
             self.mods.tick(self.now, &mut self.world_map);
+            // the end of the server's tick: the events of the mods (`events_system`)
+            self.mods.events(&mut self.world_map);
         }
     }
 
@@ -237,14 +250,20 @@ impl Arena {
         assert!(holds(&self.world_map, 1, "iron_sword"), "the round started");
     }
 
-    /// `killer` kills `victim`, which comes back to life at once, in its team's room.
-    fn kill(&mut self, victim: u64, killer: u64) {
+    /// `killer` kills `victim`, which stays dead: its client does not ask to respawn.
+    fn slay(&mut self, victim: u64, killer: u64) {
         self.world_map
             .players
             .get_mut(&victim)
             .unwrap()
             .hurt(100, DamageSource::Player(killer));
         self.mods.events(&mut self.world_map);
+        assert!(self.mods.take_notices().is_empty(), "the pack still runs");
+    }
+
+    /// `killer` kills `victim`, which comes back to life at once, in its team's room.
+    fn kill(&mut self, victim: u64, killer: u64) {
+        self.slay(victim, killer);
         // what the server does with a request to respawn (`handlers::respawn`)
         let spawn = self.world_map.mod_spawns[&victim] + Vec3::Y * PLAYER_HEIGHT / 2.0;
         self.world_map
@@ -402,14 +421,16 @@ fn a_round_of_the_arena_to_twenty_eliminations() {
             "{id} in its base: {at}"
         );
         assert_eq!(arena.world_map.players[&id].game_mode, GameMode::Adventure);
-        for item in [
-            "iron_sword",
-            "bow",
-            "arrow",
+        for item in ["iron_sword", "bow", "arrow"] {
+            assert!(holds(&arena.world_map, id, item), "{id} holds {item}");
+        }
+        for piece in [
+            "iron_helmet",
             "iron_chestplate",
+            "iron_leggings",
             "iron_boots",
         ] {
-            assert!(holds(&arena.world_map, id, item), "{id} holds {item}");
+            assert!(wears(&arena.world_map, id, piece), "{id} wears {piece}");
         }
     }
 
@@ -437,13 +458,27 @@ fn a_round_of_the_arena_to_twenty_eliminations() {
     let at = feet(&arena.world_map, 2);
     assert!(at.y == 41.0 && at.x > 17.0, "back in his base: {at}");
     assert!(holds(&arena.world_map, 2, "iron_sword"));
-    assert!(holds(&arena.world_map, 2, "iron_helmet"));
+    assert!(wears(&arena.world_map, 2, "iron_helmet"));
 
     // A player killed by its teammate (as an arrow of a world without teams would) scores
     // nothing; Red reaches 20 with its twentieth elimination of a Blue
     arena.kill(3, 1);
     arena.tick(5 * 20);
-    for round in 1..19 {
+
+    // Cat kills Dan, who does not click Respawn: 5 s after his death the arena brings him back
+    // itself, in his base, armed and armoured
+    arena.slay(4, 3);
+    arena.tick(5 * 20 - 2);
+    assert!(arena.world_map.players[&4].is_dead(), "not yet");
+    arena.tick(2);
+    assert!(!arena.world_map.players[&4].is_dead(), "brought back");
+    let at = feet(&arena.world_map, 4);
+    assert!(at.y == 41.0 && at.x > 17.0, "back in his base: {at}");
+    assert!(holds(&arena.world_map, 4, "iron_sword"));
+    assert!(wears(&arena.world_map, 4, "iron_boots"));
+    assert!(arena.mods.take_notices().is_empty(), "the pack still runs");
+
+    for round in 2..19 {
         arena.kill(BLUE[round % 2], RED[round % 2]);
         arena.tick(5 * 20);
     }

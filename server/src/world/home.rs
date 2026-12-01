@@ -109,6 +109,31 @@ pub fn respawn_position(world_map: &ServerWorldMap, player: &Player) -> Vec3 {
     pos.as_vec3() + Vec3::new(0.5, 0.25 + player.height / 2.0, 0.5)
 }
 
+/// Brings the dead player `id` back where it respawns (`respawn_position`), as its click on
+/// Respawn does; the mods are told. False when it is not connected, or alive.
+pub fn respawn(world_map: &mut ServerWorldMap, id: PlayerId) -> bool {
+    let Some(player) = world_map.players.get(&id) else {
+        return false;
+    };
+    let spawn = respawn_position(world_map, player);
+    let Some(player) = world_map.players.get_mut(&id) else {
+        return false;
+    };
+    if !player.is_dead() {
+        return false;
+    }
+    info!("Player {} respawns at {spawn}", player.name);
+    // A death of this very tick, before the messages are read, left nothing behind yet
+    world_map
+        .dropped_items
+        .drop_on_death(player, &mut rand::thread_rng());
+    player.respawn(spawn);
+    world_map
+        .mod_events
+        .push(crate::mods::ModEvent::Respawned(id));
+    true
+}
+
 /// Writes `text` on the sign `player` looks at, and returns the answer for it.
 pub fn write_sign(world_map: &mut ServerWorldMap, id: PlayerId, text: &str) -> String {
     let Some(player) = world_map.players.get(&id) else {

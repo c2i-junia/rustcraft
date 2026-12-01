@@ -651,24 +651,9 @@ pub(super) fn set_render_distance(
 
 /// Brings the player of `client_id` back to the spawn, if it is dead.
 pub(super) fn respawn(client_id: ClientId, world_map: &mut ServerWorldMap) {
-    let Some(player) = world_map.players.get(&client_id) else {
-        return;
-    };
-    let spawn = crate::world::home::respawn_position(world_map, player);
-    let Some(player) = world_map.players.get_mut(&client_id) else {
-        return;
-    };
-    if !player.is_dead() {
-        debug!("Ignoring a respawn request from client {client_id}, whose player is alive");
-        return;
+    if !crate::world::home::respawn(world_map, client_id) {
+        debug!("Ignoring a respawn request from client {client_id}, not connected or alive");
     }
-    info!("Player {} respawns at {spawn}", player.name);
-    // A death of this very tick, before the messages are read, left nothing behind yet
-    world_map
-        .dropped_items
-        .drop_on_death(player, &mut rand::thread_rng());
-    player.respawn(spawn);
-    world_map.mod_events.push(ModEvent::Respawned(client_id));
 }
 
 pub(super) fn save_world_request(

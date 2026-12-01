@@ -34,6 +34,18 @@ pub trait Host {
     }
     /// Gives `count` of `item` to `player`.
     fn give_item(&mut self, player: PlayerId, item: ItemId, count: u32);
+    /// Puts `item`, a piece of armour, on `player` (`players::equip`); false when it could not,
+    /// and by default.
+    fn equip(&mut self, player: PlayerId, item: ItemId) -> bool {
+        let _ = (player, item);
+        false
+    }
+    /// Brings `player`, dead, back where it respawns (`players::respawn`); false when it could
+    /// not, and by default.
+    fn respawn(&mut self, player: PlayerId) -> bool {
+        let _ = player;
+        false
+    }
     /// Writes `message` in the chat of `player`.
     fn tell(&mut self, player: PlayerId, message: &str);
     /// Shows a title to `player`; a text that is a key of the language files is translated.
@@ -103,6 +115,14 @@ impl Host for ModHost {
 
     fn give_item(&mut self, player: PlayerId, item: ItemId, count: u32) {
         rustcraft_modapi::players::give_item(player, item, count);
+    }
+
+    fn equip(&mut self, player: PlayerId, item: ItemId) -> bool {
+        rustcraft_modapi::players::equip(player, item)
+    }
+
+    fn respawn(&mut self, player: PlayerId) -> bool {
+        rustcraft_modapi::players::respawn(player)
     }
 
     fn tell(&mut self, player: PlayerId, message: &str) {

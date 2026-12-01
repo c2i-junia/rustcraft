@@ -21,7 +21,7 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n> | \
                      ground | events | account | tp <x> <y> <z> | health | set-health <n> | \
                      hunger <n> | clear | mode [<mode>] | spawn-at <x> <y> <z> | spawn-at none | \
-                     team [<name> | none] | rule <name> [<value>] | net | queue <game> | lobby | \
+                     team [<name> | none] | equip <item> | respawn | rule <name> [<value>] | net | queue <game> | lobby | \
                      phase <phase> | report | profile | games";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
@@ -414,6 +414,12 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 players::set_team(player, Some(team));
                 Ok("ok".to_owned())
             }
+            // a piece of armour on the caller, by its content name
+            ["equip", name] => {
+                let item = names::item(name).ok_or("no such item")?;
+                Ok(players::equip(player, item).to_string())
+            }
+            ["respawn"] => Ok(players::respawn(player).to_string()),
             ["rule", name] => {
                 Ok(rules::get(name).map_or("none".to_owned(), |value| value.to_string()))
             }

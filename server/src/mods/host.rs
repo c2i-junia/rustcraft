@@ -712,6 +712,39 @@ impl players::Host for HostState {
     fn team(&mut self, player: PlayerId) -> Option<String> {
         self.world.duels.team(player).map(str::to_owned)
     }
+
+    fn equip(&mut self, player: PlayerId, item: u16) -> bool {
+        let (Some(player), Some(item)) = (self.world.players.get_mut(&player), item_of(item))
+        else {
+            return false;
+        };
+        let Some(armour) = item.armour() else {
+            return false;
+        };
+        if player.is_dead() {
+            return false;
+        }
+        let worn = player.inventory.inner.insert(
+            armour.piece.slot(),
+            ItemStack {
+                item_id: item,
+                item_type: item.get_default_type(),
+                nb: 1,
+            },
+        );
+        if let Some(worn) = worn {
+            let left = player.inventory.add_item_to_inventory(worn);
+            if left > 0 && self.spent.spend(Quota::DroppedStacks) {
+                let stack = ItemStack { nb: left, ..worn };
+                self.world.dropped_items.drop_from_player(stack, player);
+            }
+        }
+        true
+    }
+
+    fn respawn(&mut self, player: PlayerId) -> bool {
+        crate::world::home::respawn(&mut self.world, player)
+    }
 }
 
 /// Moves `player` so that its feet are at `feet`, still, as `/tp` does.

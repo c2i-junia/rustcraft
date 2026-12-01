@@ -1,8 +1,9 @@
 //! The Arena's gameplay, as the pack's `gameplay.wasm`: a round of the kit of the mini-games
 //! (`docs/MINIGAMES.md`) for two teams. Each player appears in its team's base with a sword, a
-//! bow, arrows and a suit of armour; a death is not the end: it scores an elimination for the
-//! team of the killer, and five seconds later the player is back in its base, armed again. The
-//! first team to 20 eliminations wins, or the best score after five minutes.
+//! bow, arrows and a suit of armour, worn; a death is not the end: it scores an elimination for
+//! the team of the killer, and five seconds later the player is back in its base, armed again,
+//! whether or not it clicked Respawn. The first team to 20 eliminations wins, or the best score
+//! after five minutes.
 
 use common::{Tally, Verdict, Viewer};
 use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
@@ -84,7 +85,10 @@ impl Arena {
         host.give_item(player, self.bow, 1);
         host.give_item(player, self.arrow, ARROWS);
         for piece in self.armour {
-            host.give_item(player, piece, 1);
+            // worn; a host that cannot puts it in the inventory, to be shift-clicked on
+            if !host.equip(player, piece) {
+                host.give_item(player, piece, 1);
+            }
         }
         host.teleport(player, vec3(common::base_spawn(team, slot)));
         host.set_spawn(player, Some(vec3(common::room_spawn(team))));
@@ -152,16 +156,26 @@ impl Game for Arena {
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
         let now = ctx.elapsed_ticks();
-        // the dead who waited long enough and came back to life go back to their base
+        // the dead who waited long enough and came back to life go back to their base; those
+        // still dead are brought back without waiting for their click on Respawn, and go there
+        // once the server tells they did (`on_respawn`). A host that cannot respawn them leaves
+        // it to the click.
         let mut ready = Vec::new();
+        let mut fallen = Vec::new();
         self.returning.retain(|&(player, at)| {
-            let dead = ctx.member(player).is_none_or(|member| member.dead);
-            if at <= now && !dead {
-                ready.push(player);
-                return false;
+            if at > now {
+                return true;
             }
-            true
+            if ctx.member(player).is_none_or(|member| member.dead) {
+                fallen.push(player);
+                return true;
+            }
+            ready.push(player);
+            false
         });
+        for player in fallen {
+            ctx.host.respawn(player);
+        }
         for player in ready {
             if ctx.is_alive(player) {
                 self.deploy(ctx, player);
