@@ -20,7 +20,11 @@
 //! fz tx ty tz`, the camera at `f` looking at `t`. A line `render 28` shows that many chunks
 //! around the player instead of 16, for a place seen from farther away. A line `time 17.5` sets
 //! the day's clock, in hours (12 noon, 0 midnight), for the shots after it; they are at noon
-//! before any. Blank lines and lines starting with `#` are left out.
+//! before any. A stand after it starts its world at that hour, so that the server's clock, by
+//! which the mods live, is at it too; a shot after it within a stand sets the sky's clock only.
+//! A line `wait 40` runs the game that many seconds before the next shot: the time for a mod's
+//! creatures to appear around the player and fly. Blank lines and lines starting with `#` are
+//! left out.
 
 use std::time::{Duration, Instant};
 
@@ -39,18 +43,21 @@ use crate::network::TEST_PACKS_FOLDER;
 use crate::world::time::ClientTime;
 use crate::world::ClientWorldMap;
 
-/// A picture: its name, where the camera is and where it looks, from the centre, and the hour
-/// of the day's clock it is taken at, if not the world's.
+/// A picture: its name, where the camera is and where it looks, from the centre, the hour of
+/// the day's clock it is taken at, if not noon, and the seconds the game runs before it.
 struct Shot {
     name: String,
     from: Vec3,
     to: Vec3,
     hour: Option<f32>,
+    wait: f32,
 }
 
-/// One place to stand, and the pictures taken from there.
+/// One place to stand, the hour its world starts at, if not noon, and the pictures taken from
+/// there.
 struct Stand {
     at: Vec3,
+    hour: Option<f32>,
     shots: Vec<Shot>,
 }
 
@@ -70,6 +77,7 @@ fn parse(text: &str) -> Result<Places, String> {
     let mut packs = Vec::new();
     let mut render = 16;
     let mut hour = None;
+    let mut wait = 0.0;
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -110,6 +118,12 @@ fn parse(text: &str) -> Result<Places, String> {
                 }
                 hour = Some(at);
             }
+            "wait" => {
+                wait = numbers(1, 1)?[0];
+                if wait < 0.0 {
+                    return Err(format!("line {}: seconds to wait, not less", number + 1));
+                }
+            }
             "centre" => {
                 let at = numbers(1, 2)?;
                 centre = Some(Vec3::new(at[0] + 0.5, 0.0, at[1] + 0.5));
@@ -118,6 +132,7 @@ fn parse(text: &str) -> Result<Places, String> {
                 let at = numbers(1, 3)?;
                 stands.push(Stand {
                     at: Vec3::new(at[0], at[1], at[2]),
+                    hour,
                     shots: Vec::new(),
                 });
             }
@@ -131,7 +146,9 @@ fn parse(text: &str) -> Result<Places, String> {
                     from: Vec3::new(at[0], at[1], at[2]),
                     to: Vec3::new(at[3], at[4], at[5]),
                     hour,
+                    wait,
                 });
+                wait = 0.0;
             }
             other => return Err(format!("line {}: what is {other}?", number + 1)),
         }
@@ -160,12 +177,15 @@ fn snapshot_the_places_of_a_file() {
             &places.packs,
             places.render,
             from_centre(stand.at),
+            stand.hour,
         );
         // the chunks that came last are meshed, and lit, a while after
         settle_frames(&mut h, 20.);
         for shot in &stand.shots {
-            if let Some(hour) = shot.hour {
-                set_hour(&mut h, hour);
+            settle_frames(&mut h, shot.wait.into());
+            match shot.hour {
+                Some(hour) if shot.hour != stand.hour => set_hour(&mut h, hour),
+                _ => {}
             }
             shoot(
                 &mut h,
@@ -191,8 +211,8 @@ fn a_file_of_places_is_read_from_the_centre() {
     assert_eq!(places.stands.len(), 2);
     let shot = &places.stands[0].shots[0];
     assert_eq!(
-        (shot.name.as_str(), shot.from, shot.to, shot.hour),
-        ("a", Vec3::new(1., 2., 3.), Vec3::new(4., 5., 6.), None)
+        (shot.name.as_str(), shot.from, shot.to, shot.hour, shot.wait),
+        ("a", Vec3::new(1., 2., 3.), Vec3::new(4., 5., 6.), None, 0.)
     );
     assert!(places.stands[1].shots.is_empty());
     assert!(parse("seed 7\ncentre 0 0\nshot a 1 2 3 4 5 6").is_err());
@@ -211,6 +231,19 @@ fn a_file_of_places_is_read_from_the_centre() {
         [None, Some(17.5), Some(17.5), Some(7.)]
     );
     assert!(parse("seed 7\ncentre 0 0\ntime 24\n").is_err());
+    // a stand starts its world at the hour then
+    let starts = |stand: usize| hours.stands[stand].hour;
+    assert_eq!([starts(0), starts(1)], [None, Some(17.5)]);
+    // a wait is for the next shot only
+    let waits = parse(
+        "seed 7\ncentre 0 0\nstand 0 0 0\nwait 40\nshot a 0 0 0 1 1 1\nshot b 0 0 0 1 1 1\n\
+         wait 2.5\nshot c 0 0 0 1 1 1\n",
+    )
+    .unwrap();
+    let shots = &waits.stands[0].shots;
+    assert_eq!([shots[0].wait, shots[1].wait, shots[2].wait], [40., 0., 2.5]);
+    assert!(parse("seed 7\ncentre 0 0\nwait -1\n").is_err());
+    assert!(parse("seed 7\ncentre 0 0\nwait\n").is_err());
 }
 
 /// The tick of the day's clock at `hour` (12 noon, 0 midnight) of the day the clock is in.
@@ -243,23 +276,31 @@ fn set_hour(h: &mut Harness, hour: f32) {
     h.frames(10);
 }
 
-/// A client in a new world of `seed`, deep and with dungeons, at noon, running the built mods of
-/// `packs`, showing `render` chunks around, its player flying in creative at `stand`, once the
-/// chunks around it are loaded.
-fn enter_at(name: &str, seed: u32, packs: &[String], render: u32, stand: Vec3) -> Harness {
+/// A client in a new world of `seed`, deep and with dungeons, at `hour` (noon if `None`),
+/// running the built mods of `packs`, showing `render` chunks around, its player flying in
+/// creative at `stand`, once the chunks around it are loaded.
+fn enter_at(
+    name: &str,
+    seed: u32,
+    packs: &[String],
+    render: u32,
+    stand: Vec3,
+    hour: Option<f32>,
+) -> Harness {
     let noon = 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
+    let start = hour.map_or(noon, |hour| tick_at(hour, noon));
     let folder = GameFolder::new();
     copy_mods(packs, &folder.path().join(TEST_PACKS_FOLDER));
     let folder = folder
         .with_file("video.ron", &format!("(render_distance: {render})"))
-        .with_seeded_world(name, seed, noon, Duration::ZERO)
+        .with_seeded_world(name, seed, start, Duration::ZERO)
         .with_player(name, "Tester", move |player| {
             player.position = stand;
             player.game_mode = GameMode::Creative;
             player.is_flying = true;
         });
     let meta = format!(
-        "(format_version: 5, name: {name:?}, seed: ({seed}), time: {noon}, mobs: {{}}, \
+        "(format_version: 5, name: {name:?}, seed: ({seed}), time: {start}, mobs: {{}}, \
          generation: (preset: Default, villages: true, dungeons: true, deep: true))"
     );
     let world = folder.path().join(SAVE_PATH).join(name);
