@@ -215,12 +215,14 @@ def cliff_beard():
 
 
 def leaning_tree():
-    """Pale silver bark with no black marks, a dark red-brown heart, silver-green leaves."""
+    """Pale silver bark with no black marks, a dark red-brown heart, silver-green leaves. The
+    bark is the oak's grain turned silver: the birch's, with its marks taken out, read as stone
+    from the lip."""
     def bark(l, x, y):
-        v = 150 + (max(l, 100) - 100) * 0.38
-        return (v - 3, v, v - 2)
+        v = 96 + l * 0.85
+        return (v - 4, v, v - 1)
 
-    log = remap(pp("block/birch_log.png"), bark)
+    log = remap(pp("block/oak_log.png"), bark)
     top = pp("block/birch_log_top.png")
     heart = top.copy()
     for y in range(SIZE):

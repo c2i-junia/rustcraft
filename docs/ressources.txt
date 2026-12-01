@@ -106,8 +106,8 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    AbyssBracketBottom), the pack's block/brown_mushroom_block, mushroom_stem and
    mushroom_block_inside; the cliff beard (blocks/AbyssCliffBeard), its block/vine greyed and
    greened; the leaning tree (blocks/AbyssLeaningLog, AbyssLeaningLogTop, AbyssLeaningPlanks,
-   AbyssLeaningLeaves), its block/birch_log, birch_log_top, birch_planks and birch_leaves
-   recoloured silver, with a dark red-brown heart; the nest (blocks/AbyssNest, AbyssNestTop), its
+   AbyssLeaningLeaves), its block/oak_log (the bark's grain), birch_log_top, birch_planks and
+   birch_leaves recoloured silver, with a dark red-brown heart; the nest (blocks/AbyssNest, AbyssNestTop), its
    block/hay_block_side and hay_block_top; the lantern fruit's icon (items/AbyssLanternFruit), its
    item/glow_berries, as it is; the parasol silk (items/AbyssParasolSilk), its item/string turned
    pale blue-white. The lantern fruit's pod (blocks/AbyssLanternFruitPod, in its colours), the
