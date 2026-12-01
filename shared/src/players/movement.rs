@@ -335,14 +335,14 @@ fn apply_vertical_velocity(player: &mut Player, action: &PlayerFrameInput, delta
     jumps
 }
 
-/// On a ladder, a player falls slowly, climbs by jumping or by walking against a block, and
-/// holds on by sneaking.
+/// On a ladder, or any block that `climb`s, a player falls slowly, climbs by jumping or by
+/// walking against a block, and holds on by sneaking.
 fn climb(player: &mut Player, world_map: &ChunkMap, action: &PlayerFrameInput, direction: Vec3) {
     let feet = player.position - Vec3::Y * (player.height / 2.0 - 0.1);
     let on_ladder = [feet, player.position].into_iter().any(|point| {
         world_map
             .get_block(point.floor().as_ivec3())
-            .is_some_and(|block| block.id == BlockId::Ladder)
+            .is_some_and(|block| block.id.is_climbable())
     });
     if player.is_flying || !on_ladder {
         return;
@@ -472,10 +472,33 @@ fn move_vertically(player: &mut Player, world_map: &ChunkMap, delta: f32) -> Opt
             return None;
         }
         let fallen = std::mem::take(&mut player.fall_distance);
+        let fallen = if lands_on_a_cushion(player, world_map) {
+            0.0
+        } else {
+            fallen
+        };
         return (!was_on_ground).then_some(fallen);
     }
     player.on_ground = false;
     None
+}
+
+/// Whether a block that cushions a fall (`BlockId::cushions`) is under the feet of `player`: in
+/// any of the cells its box rests on.
+fn lands_on_a_cushion(player: &Player, world_map: &ChunkMap) -> bool {
+    let below = (player.position.y - player.height / 2.0 - 0.05).floor() as i32;
+    let half_width = player.width / 2.0;
+    [-half_width, half_width]
+        .into_iter()
+        .flat_map(|dx| [-half_width, half_width].map(|dz| (dx, dz)))
+        .chain([(0.0, 0.0)])
+        .any(|(dx, dz)| {
+            let x = (player.position.x + dx).floor() as i32;
+            let z = (player.position.z + dz).floor() as i32;
+            world_map
+                .get_block(IVec3::new(x, below, z))
+                .is_some_and(|block| block.id.cushions())
+        })
 }
 
 /// Whether the centre of `player` goes, moving to `candidate`, into an open portal that lets it

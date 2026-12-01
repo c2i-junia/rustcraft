@@ -1061,6 +1061,18 @@ impl BlockId {
         self.has(BlockFlags::HANGS)
     }
 
+    /// Whether a player who lands on this block takes no fall damage.
+    #[inline]
+    pub fn cushions(&self) -> bool {
+        self.has(BlockFlags::CUSHION)
+    }
+
+    /// Whether this block is climbed as a ladder.
+    #[inline]
+    pub fn is_climbable(&self) -> bool {
+        self.has(BlockFlags::CLIMB)
+    }
+
     #[inline]
     pub fn get_visibility(&self) -> BlockTransparency {
         self.props().visibility

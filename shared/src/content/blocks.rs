@@ -31,7 +31,7 @@ pub struct BlockProps {
     /// `BlockId::get_ray_hitbox`.
     pub ray_hitbox: BlockHitbox,
     /// `BlockId::is_usable`, `is_replaceable`, `is_tall`, `is_glass`, `is_container`,
-    /// `is_submerged`, `hangs`.
+    /// `is_submerged`, `hangs`, `cushions`, `is_climbable`.
     pub flags: BlockFlags,
     /// `BlockId::behaviour`.
     pub behaviour: Behaviour,

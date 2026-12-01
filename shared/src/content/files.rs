@@ -743,6 +743,12 @@ pub(super) struct BlockDef {
     /// `hangs`: the block hangs from the one above it.
     #[serde(default, deserialize_with = "present")]
     pub hangs: Option<bool>,
+    /// `cushion`: a player who lands on the block takes no fall damage. False by default.
+    #[serde(default, deserialize_with = "present")]
+    pub cushion: Option<bool>,
+    /// `climb`: the block is climbed as a ladder. False by default.
+    #[serde(default, deserialize_with = "present")]
+    pub climb: Option<bool>,
     /// `behaviour`: `None` (the default) or `Furnace(lit: false)`.
     #[serde(default, deserialize_with = "present")]
     pub behaviour: Option<Behaviour>,
@@ -875,6 +881,8 @@ impl BlockDef {
             container,
             submerged,
             hangs,
+            cushion,
+            climb,
             behaviour,
             sapling,
             soil,
@@ -938,6 +946,8 @@ impl BlockDef {
                 (BlockFlags::CONTAINER, container),
                 (BlockFlags::SUBMERGED, submerged),
                 (BlockFlags::HANGS, hangs),
+                (BlockFlags::CUSHION, cushion),
+                (BlockFlags::CLIMB, climb),
             ]
             .into_iter()
             .fold(BlockFlags::default(), |mut flags, (flag, on)| {
@@ -992,6 +1002,8 @@ impl Texts for BlockDef {
             container: _,
             submerged: _,
             hangs: _,
+            cushion: _,
+            climb: _,
             behaviour: _,
             sapling,
             soil,
@@ -1065,6 +1077,8 @@ impl BlockDef {
             container,
             submerged,
             hangs,
+            cushion,
+            climb,
             behaviour,
             sapling,
             soil,
@@ -1099,6 +1113,8 @@ impl BlockDef {
             container: container.or(base.container),
             submerged: submerged.or(base.submerged),
             hangs: hangs.or(base.hangs),
+            cushion: cushion.or(base.cushion),
+            climb: climb.or(base.climb),
             behaviour: behaviour.or(base.behaviour),
             sapling: sapling.or_else(|| base.sapling.clone()),
             soil: soil.or_else(|| base.soil.clone()),
@@ -1580,6 +1596,8 @@ pub(super) mod tests {
             [BlockId::Kelp, BlockId::Seagrass]
         );
         assert_eq!(flagged(BlockFlags::HANGS), [BlockId::CaveVine]);
+        assert_eq!(flagged(BlockFlags::CLIMB), [BlockId::Ladder]);
+        assert!(flagged(BlockFlags::CUSHION).is_empty());
         assert_eq!(
             flagged(BlockFlags::CONTAINER),
             [

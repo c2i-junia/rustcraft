@@ -100,7 +100,7 @@ pub enum Behaviour {
 
 /// The yes-or-no properties of a block, a bit each.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BlockFlags(u8);
+pub struct BlockFlags(u16);
 
 impl BlockFlags {
     /// A right click on the block uses it, as a crafting table, instead of placing a block.
@@ -117,6 +117,10 @@ impl BlockFlags {
     pub const SUBMERGED: Self = Self(1 << 5);
     /// It hangs from the block above it, rather than standing on the one below.
     pub const HANGS: Self = Self(1 << 6);
+    /// A player who lands on it takes no fall damage, whatever the height.
+    pub const CUSHION: Self = Self(1 << 7);
+    /// It is climbed as a ladder is.
+    pub const CLIMB: Self = Self(1 << 8);
 
     /// Whether every flag of `other` is set.
     #[inline]
