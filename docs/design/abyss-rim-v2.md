@@ -196,6 +196,16 @@ Removed from the worldgen's use: the tiers' turf and the Rim's limestone faces (
 `FORMAT_VERSION` unchanged. A world generated with the Act I Abyss keeps its generated chunks;
 new chunks follow the new shape (a seam): accepted, as for any worldgen change before release.
 
+The site moves for some seeds. `DRY_REACH` (216 -> 300) and `KEEP_OUT` (264 -> 350) grow with
+the new shape, so `site()` rejects candidates it took before and picks another: seed 42's centre
+went from (-312, 783) to (-798, 137). In an Act I world of such a seed the old shaft stays half
+generated (its chunks already made keep it, the new ones around it are the engine's) and loses
+its sky well, which follows the new site; `/locate abyss` points to the new site; and the new
+shaft is carved only in the chunks still to be generated: where it overlaps land already
+explored, those chunks stay whole and the shaft meets them in a seam (engine ground standing in
+the void, or hanging over it). No legacy-site logic keeps the old place: the game is
+unreleased, and this is the same break as the seam above, larger. The owner decides at merge.
+
 ## Left to the builder
 
 The exact stones of the beds (by looking), the textures of the three new blocks, the flock's
@@ -236,3 +246,14 @@ The game follows this spec but for these deviations, accepted as the lots were r
   rock. Over the cells that are not lowered, it hides in their rock; `in_veil` follows it.
 - **The white-out.** The camera's fog inside the Veil takes the sea's tint (its hour and its
   weather), not a fixed white: a white flash at night broke the scene.
+- **Clouds and white-out in caves.** As the sea spreads 6 cells (48 blocks) from the lowered
+  ones, over cells whose rock it hides in, its cubes can show in an engine cave within 48 blocks
+  of the shaft, and its white-out (`in_veil` follows the sea) applies to a camera in an engine
+  cave or a player's tunnel there, between y -40 (the Veil's top) and -64 (the bottom of the
+  engine's world): accepted as rare.
+- **The site.** `DRY_REACH` 300 and `KEEP_OUT` 350 (Act I: 216 and 264) move the shaft of some
+  seeds (seed 42: from (-312, 783) to (-798, 137)); see Compatibility for an Act I world.
+- **The veil's bounds.** The server keeps at most 256 birds (`Veil::MOST_BIRDS`; a flock flies
+  in a time of the square of its birds, on every client, which clamps too) and a veil at least 7
+  deep (`Veil::LEAST_DEPTH`: under it, `bottom` is lowered to `top - 7`, so that no cloud rises
+  over the top asked).

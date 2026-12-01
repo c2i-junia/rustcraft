@@ -384,9 +384,13 @@ The rules:
   `bottom`, nearly opaque, faded out at the edge of the render distance, tinted by the hour and
   the weather as the sky's clouds. A camera inside it sees a fog of 0.5 to 10 blocks of the
   colour of those clouds, near white (`#e9eef2`) by day and dark at night, as under water
-  (which wins over it). `flock` is how many birds fly over it: one flock, a wheeling ball that
-  roams over the cells the sea covers, 20 to 110 blocks over `top`, steering clear of what rises
-  out of it. The veil holds no block: what the worldgen puts in the band is still drawn, inside
+  (which wins over it). `flock` is how many birds fly over it, at most 256 (the server cuts
+  more: a flock flies in a time of the square of its birds, on every client): one flock, a
+  wheeling ball that roams over the cells the sea covers, 20 to 110 blocks over `top`, steering
+  clear of what rises out of it. A veil is at least 7 blocks deep: where `top` is less than 7
+  over `bottom` (the two are taken in either order), the server lowers `bottom` to `top - 7`, so
+  that no cloud rises over the `top` asked. The veil holds no block: what the worldgen puts in
+  the band is still drawn, inside
   the clouds.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
   bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
@@ -537,6 +541,7 @@ impl Gameplay for ProbeV3 {
 | `init`, `load`, `save` | 1000 ms each | the load or reload fails; a `save` that fails disables the mod |
 | `generate` | 100 ms per chunk | the pack's worldgen is disabled; the chunk stays as the engine made it |
 | The `surface` calls of a worldgen's sky well, and its `veil` | 1000 ms in all, at load | the worldgen is not loaded |
+| The birds of a `veil` | 256 | cut to 256 |
 | Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance | the allocation fails, and the mod traps |
 | State | 1 MiB | refused |
 
@@ -634,9 +639,17 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
       -p common --target x86_64-unknown-linux-gnu --release
   ```
 
-  Add `-- --ignored fill` on a quiet machine for the gate of the pack's time (a thousand chunks
-  under two seconds, a margin of 5 under the engine's limits). The pack in the real server is
-  tested by `server/tests/abyss_pack.rs`.
+  Add `-- --ignored fill` on a quiet machine for the gates of the pack's time, five ignored
+  timings (a chunk is allowed 100 ms in the game, `generate_ms`):
+  `filling_a_thousand_region_chunks_takes_under_two_seconds` (1000 chunks spread over the
+  whole region under 2 s, none over 100 ms),
+  `filling_a_thousand_wall_chunks_takes_under_a_second_and_a_half` (1000 chunks across the
+  wall, the worst case, under 1.5 s, none over 100 ms),
+  `filling_a_thousand_chunks_takes_under_two_seconds` (1000 chunks of the woods under 2 s, and
+  6400 `surface` columns under 100 ms), `filling_the_needles_chunks_takes_under_a_second`
+  (none over 100 ms, le Doigt's canopy chunk included) and
+  `filling_the_rivers_chunks_takes_under_a_second` (none over 100 ms). The pack in the real
+  server is tested by `server/tests/abyss_pack.rs`.
 - **The picture tool.** `cargo run` with the same arguments and `--example preview` (in place of
   `test`) draws the shape of a test site to PNG, top-down slices and vertical sections, one pixel
   a block, in `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`): the shape is looked at
@@ -646,8 +659,9 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   the sky well lights the shaft down to its lake and its ledges.
 - **The plan.** `--example plan`, with a file of the engine's ground that the server's ignored
   test `the_ground_around_the_abyss` writes, prints the key points of a real world's abyss (the
-  curtains, the Vire, the Belvédère, the south lip, the needles, the arch) as `places.txt` and the
-  server's tests place them; `mod/common/examples/plan.rs` says how.
+  curtains, the Vire, the Belvédère, the south lip, the needles, the arch, the ledges with their
+  bridges and their galleries' mouths) as `places.txt` and the server's tests place them;
+  `mod/common/examples/plan.rs` says how.
 - **In the game.** `mod/places.txt` lists the places of seed 42 to look at, for the client's
   e2e test of places, whose `pack abyss` line has its solo server run the pack's built mods (and
   `render 28` shows the far wall):
