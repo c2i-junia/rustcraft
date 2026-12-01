@@ -1,5 +1,7 @@
 //! What a hosted world does with what its hub tells of its members: the lists follow them, the
-//! players removed are dismissed, and a world the hub no longer knows stops.
+//! players removed are dismissed, and a world the hub no longer knows stops. A public realm of
+//! the official network (a lobby or a game, `RealmConfig::public`) has no whitelist: only its
+//! operators, the hub's admins, follow the hub.
 
 use std::sync::mpsc::TryRecvError;
 use std::sync::Mutex;

@@ -532,7 +532,7 @@ mod tests {
                 ("Cy", rustcraft_protocol::api::MemberRole::Member)
             ]
         );
-        assert_eq!(watch.initial.owner.username, "Owner");
+        assert_eq!(watch.initial.owner.as_ref().unwrap().username, "Owner");
     }
 
     #[test]

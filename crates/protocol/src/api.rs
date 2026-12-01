@@ -351,11 +351,108 @@ pub struct SetMemberRequest {
     pub role: MemberRole,
 }
 
+/// What a realm is: a world hosted for its owner, or an instance of the official network,
+/// which has no owner and is open to every active account.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RealmKind {
+    #[default]
+    Hosted,
+    /// The common lobby of the official network, from which players join the games.
+    Lobby,
+    /// An instance of a mini-game of the official network.
+    Game,
+}
+
+impl RealmKind {
+    /// Its name in the database and on the wire.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hosted => "hosted",
+            Self::Lobby => "lobby",
+            Self::Game => "game",
+        }
+    }
+
+    /// The kind named `name`, as [`RealmKind::name`] writes it.
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Hosted, Self::Lobby, Self::Game]
+            .into_iter()
+            .find(|kind| kind.name() == name)
+    }
+
+    /// Whether realms of this kind are public: of the official network, open to every active
+    /// account, with no whitelist.
+    pub fn is_public(self) -> bool {
+        self != Self::Hosted
+    }
+}
+
+/// Whether `id` may name a game of the official network (and its pack, `data/network/<id>/`):
+/// 1 to 32 characters, a lowercase letter then lowercase letters, digits, `-` and `_`.
+pub fn is_game_id(id: &str) -> bool {
+    let mut bytes = id.bytes();
+    id.len() <= 32
+        && bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_".contains(&byte))
+}
+
 /// The answer to `GET /v1/realms/{id}/config`, read by the world's server.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// A hosted world has an owner and its members; a public realm (`public`, of the official
+/// network) has no owner, no whitelist, and the hub's admins as its operators, listed as
+/// members of role `operator`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RealmConfig {
     pub members: Vec<RealmMember>,
-    pub owner: AccountSummary,
+    /// The owner of a hosted world; none for a public realm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<AccountSummary>,
+    /// Whether every active account may join: the server then keeps no whitelist.
+    #[serde(default)]
+    pub public: bool,
+    #[serde(default)]
+    pub kind: RealmKind,
+    /// The game of a realm of kind `game`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+}
+
+/// Where the lobby of the official network is, in [`NetworkStatus`]: its address, or
+/// `"starting"` while no lobby answers yet (ask again in a few seconds).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NetworkLobby {
+    Address(RealmAddress),
+    Pending(LobbyPending),
+}
+
+/// A lobby that is not ready yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LobbyPending {
+    Starting,
+}
+
+/// A game of the official network that has instances running, with their players.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkGame {
+    /// Its id, as [`is_game_id`] takes it: `floor`, `course`, `arena`.
+    pub id: String,
+    /// The players of all its instances.
+    pub players: u32,
+    /// Its instances starting or running.
+    pub instances: u32,
+}
+
+/// The answer to `GET /v1/network`: where to join the official network.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkStatus {
+    pub lobby: NetworkLobby,
+    /// The games that have instances, by id.
+    #[serde(default)]
+    pub games: Vec<NetworkGame>,
 }
 
 /// The steps of an update of the hub, in their order.
@@ -673,10 +770,79 @@ mod tests {
     fn a_realm_config_has_members_and_owner() {
         let json = round_trip(&RealmConfig {
             members: Vec::new(),
-            owner: account(),
+            owner: Some(account()),
+            ..Default::default()
         });
         assert_eq!(json["members"], json!([]));
         assert_eq!(json["owner"]["username"], "Alex");
+        assert_eq!(json["public"], false);
+        assert_eq!(json["kind"], "hosted");
+        // as an older hub writes it
+        let old: RealmConfig =
+            serde_json::from_value(json!({"members": [], "owner": json["owner"]})).unwrap();
+        assert_eq!(
+            (old.public, old.kind, old.game),
+            (false, RealmKind::Hosted, None)
+        );
+        let public = round_trip(&RealmConfig {
+            public: true,
+            kind: RealmKind::Game,
+            game: Some("floor".into()),
+            ..Default::default()
+        });
+        assert_eq!(
+            public,
+            json!({"members": [], "public": true, "kind": "game", "game": "floor"})
+        );
+    }
+
+    #[test]
+    fn the_network_lobby_is_an_address_or_starting() {
+        let ready = round_trip(&NetworkStatus {
+            lobby: NetworkLobby::Address(RealmAddress {
+                host: "play.example".into(),
+                port: 25000,
+            }),
+            games: vec![NetworkGame {
+                id: "floor".into(),
+                players: 3,
+                instances: 1,
+            }],
+        });
+        assert_eq!(
+            ready["lobby"],
+            json!({"host": "play.example", "port": 25000})
+        );
+        assert_eq!(ready["games"][0]["id"], "floor");
+        let starting = round_trip(&NetworkStatus {
+            lobby: NetworkLobby::Pending(LobbyPending::Starting),
+            games: Vec::new(),
+        });
+        assert_eq!(starting, json!({"lobby": "starting", "games": []}));
+    }
+
+    #[test]
+    fn kinds_and_game_ids_have_their_names() {
+        for kind in [RealmKind::Hosted, RealmKind::Lobby, RealmKind::Game] {
+            assert_eq!(RealmKind::parse(kind.name()), Some(kind));
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.name());
+        }
+        assert!(!RealmKind::Hosted.is_public() && RealmKind::Lobby.is_public());
+        for id in ["floor", "course", "arena", "a", "ab-c_9"] {
+            assert!(is_game_id(id), "{id}");
+        }
+        for id in [
+            "",
+            "Floor",
+            "9a",
+            "-a",
+            "a b",
+            "a/b",
+            "--op",
+            &"a".repeat(33),
+        ] {
+            assert!(!is_game_id(id), "{id}");
+        }
     }
 
     #[test]

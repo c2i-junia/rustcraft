@@ -1,7 +1,8 @@
 //! Hosted worlds: what the hub knows of them, and their lifecycle, `stopped → starting →
 //! running → stopping → stopped`, `failed` when a start or a server goes wrong, `archived` once
 //! deleted. The agent runs their containers, the status probe counts their players, and
-//! [`monitor`] follows them.
+//! [`monitor`] follows them. The realms of the official network (`crate::network`) live the
+//! same life, on a budget of their own.
 
 pub mod agent;
 pub mod monitor;
@@ -14,9 +15,11 @@ use anyhow::bail;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::{rngs::OsRng, RngCore};
 use rustcraft_agent_protocol::Request;
-use rustcraft_protocol::api::{ErrorCode, RealmSettings, RealmState, StartRealmResponse};
+use rustcraft_protocol::api::{
+    ErrorCode, RealmKind, RealmSettings, RealmState, StartRealmResponse,
+};
 use sha2::{Digest, Sha256};
-use sqlx::{types::Json, PgPool};
+use sqlx::{types::Json, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -38,10 +41,21 @@ pub struct Hosting {
     pub host: String,
     pub base_port: u16,
     pub slots: u16,
-    /// The most worlds that have a container at once.
+    /// The most hosted worlds that have a container at once.
     pub max_running: u16,
+    /// The most realms of the official network (lobbies and games) that have a container at
+    /// once, besides the hosted worlds: `--network-max-running`.
+    pub network_max_running: u16,
+    /// The players a lobby takes, as the agent's `[profiles.lobby]` `max_players`: a lobby
+    /// that has as many sends the next players to another one.
+    pub lobby_players: u32,
     pub starts: RealmStartLimiter,
 }
+
+/// The default of `--network-max-running`: a lobby and three games.
+pub const NETWORK_MAX_RUNNING: u16 = 4;
+/// The default of `--network-lobby-players`, the `max_players` of the agent's example lobby.
+pub const LOBBY_PLAYERS: u32 = 40;
 
 impl Hosting {
     pub fn new(
@@ -65,6 +79,8 @@ impl Hosting {
             base_port,
             slots,
             max_running,
+            network_max_running: NETWORK_MAX_RUNNING,
+            lobby_players: LOBBY_PLAYERS,
             starts: Default::default(),
         })
     }
@@ -73,6 +89,10 @@ impl Hosting {
     pub fn game_port(&self, slot: i16) -> u16 {
         self.base_port + 2 * slot as u16
     }
+}
+
+pub(crate) fn parse_kind(name: &str) -> RealmKind {
+    RealmKind::parse(name).unwrap_or_default()
 }
 
 pub(crate) fn parse_state(name: &str) -> RealmState {
@@ -90,7 +110,7 @@ pub(crate) fn token_hash(token: &[u8]) -> [u8; 32] {
     Sha256::digest(token).into()
 }
 
-fn internal() -> AppError {
+pub(crate) fn internal() -> AppError {
     AppError::new(ErrorCode::Internal, "Something went wrong on the hub.")
 }
 
@@ -98,11 +118,103 @@ fn not_found() -> AppError {
     AppError::new(ErrorCode::NotFound, "There is no such world.")
 }
 
-fn no_free_slot() -> AppError {
+pub(crate) fn no_free_slot() -> AppError {
     AppError::new(
         ErrorCode::NoFreeSlot,
         "The hub runs as many worlds as it can. Try again later.",
     )
+}
+
+/// A slot taken for a realm, with its new token, for [`launch`] once the transaction that took
+/// it is committed.
+pub(crate) struct Claim {
+    pub id: Uuid,
+    pub slot: i16,
+    token: [u8; 32],
+    settings: RealmSettings,
+    kind: RealmKind,
+    game: Option<String>,
+}
+
+/// Takes the lowest free slot for the stopped or failed realm `id`, in `tx`, which holds
+/// [`SLOTS_LOCK`]: at most `max_running` hosted worlds, and `network_max_running` realms of the
+/// official network, have one at once. The realm is `starting`, with a new token, once `tx` is
+/// committed.
+pub(crate) async fn claim(
+    tx: &mut Transaction<'_, Postgres>,
+    hosting: &Hosting,
+    id: Uuid,
+    settings: RealmSettings,
+    kind: RealmKind,
+    game: Option<String>,
+) -> Result<Claim, AppError> {
+    let used: Vec<(i16, String)> =
+        sqlx::query_as("SELECT slot, kind FROM realms WHERE slot IS NOT NULL")
+            .fetch_all(&mut **tx)
+            .await?;
+    let (budget, taken) = if kind.is_public() {
+        let network = used
+            .iter()
+            .filter(|(_, other)| parse_kind(other).is_public());
+        (hosting.network_max_running, network.count())
+    } else {
+        let hosted = used
+            .iter()
+            .filter(|(_, other)| !parse_kind(other).is_public());
+        (hosting.max_running, hosted.count())
+    };
+    if taken >= usize::from(budget) {
+        return Err(no_free_slot());
+    }
+    let slot = (0..hosting.slots as i16)
+        .find(|slot| !used.iter().any(|(used, _)| used == slot))
+        .ok_or_else(no_free_slot)?;
+    hosting.starts.start(id, Instant::now())?;
+    let mut token = [0u8; 32];
+    OsRng.fill_bytes(&mut token);
+    sqlx::query(
+        "UPDATE realms SET state = 'starting', slot = $2, token_hash = $3, players = 0, \
+             state_changed_at = $4, last_empty_at = NULL, failed_reason = NULL, phase = NULL \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(slot)
+    .bind(&token_hash(&token)[..])
+    .bind(OffsetDateTime::now_utc())
+    .execute(&mut **tx)
+    .await?;
+    Ok(Claim {
+        id,
+        slot,
+        token,
+        settings,
+        kind,
+        game,
+    })
+}
+
+/// Asks the agent to start the realm of `claim`, once its slot is committed. A start the agent
+/// does not carry out stops the realm, `failed`.
+pub(crate) async fn launch(state: &AppState, claim: Claim) -> Result<(), AppError> {
+    let id = claim.id;
+    let request = Request::Start {
+        realm: id,
+        slot: claim.slot as u16,
+        token: URL_SAFE_NO_PAD.encode(claim.token),
+        settings: claim.settings,
+        kind: claim.kind,
+        game: claim.game,
+    };
+    if let Some(reason) = failure(&state.realms.agent.call(request).await) {
+        tracing::warn!(%id, reason, "a world did not start");
+        // The agent cleans up a start it refused, but one it did not answer may have a container
+        let _ = stop(state, id, Some("The world could not be started.")).await;
+        return Err(AppError::new(
+            ErrorCode::Internal,
+            "The world could not be started. Try again later.",
+        ));
+    }
+    Ok(())
 }
 
 /// Starts a stopped or failed world: takes the lowest free slot, issues a new realm token and
@@ -119,12 +231,19 @@ pub async fn start(state: &AppState, id: Uuid) -> Result<StartRealmResponse, App
         .bind(SLOTS_LOCK)
         .execute(&mut *tx)
         .await?;
-    let (current, slot, Json(settings)): (String, Option<i16>, Json<RealmSettings>) =
-        sqlx::query_as("SELECT state, slot, settings FROM realms WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(not_found)?;
+    let (current, slot, Json(settings), kind, game): (
+        String,
+        Option<i16>,
+        Json<RealmSettings>,
+        String,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT state, slot, settings, kind, game FROM realms WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(not_found)?;
     match parse_state(&current) {
         current @ (RealmState::Starting | RealmState::Running) => {
             return Ok(response(current, slot.ok_or_else(internal)?));
@@ -138,46 +257,10 @@ pub async fn start(state: &AppState, id: Uuid) -> Result<StartRealmResponse, App
         RealmState::Archived => return Err(not_found()),
         RealmState::Stopped | RealmState::Failed => {}
     }
-    let used: Vec<i16> = sqlx::query_scalar("SELECT slot FROM realms WHERE slot IS NOT NULL")
-        .fetch_all(&mut *tx)
-        .await?;
-    if used.len() >= usize::from(hosting.max_running) {
-        return Err(no_free_slot());
-    }
-    let slot = (0..hosting.slots as i16)
-        .find(|slot| !used.contains(slot))
-        .ok_or_else(no_free_slot)?;
-    hosting.starts.start(id, Instant::now())?;
-    let mut token = [0u8; 32];
-    OsRng.fill_bytes(&mut token);
-    sqlx::query(
-        "UPDATE realms SET state = 'starting', slot = $2, token_hash = $3, players = 0, \
-             state_changed_at = $4, last_empty_at = NULL, failed_reason = NULL \
-         WHERE id = $1",
-    )
-    .bind(id)
-    .bind(slot)
-    .bind(&token_hash(&token)[..])
-    .bind(OffsetDateTime::now_utc())
-    .execute(&mut *tx)
-    .await?;
+    let claim = claim(&mut tx, hosting, id, settings, parse_kind(&kind), game).await?;
+    let slot = claim.slot;
     tx.commit().await?;
-
-    let request = Request::Start {
-        realm: id,
-        slot: slot as u16,
-        token: URL_SAFE_NO_PAD.encode(token),
-        settings,
-    };
-    if let Some(reason) = failure(&hosting.agent.call(request).await) {
-        tracing::warn!(%id, reason, "a world did not start");
-        // The agent cleans up a start it refused, but one it did not answer may have a container
-        let _ = stop(state, id, Some("The world could not be started.")).await;
-        return Err(AppError::new(
-            ErrorCode::Internal,
-            "The world could not be started. Try again later.",
-        ));
-    }
+    launch(state, claim).await?;
     Ok(response(RealmState::Starting, slot))
 }
 

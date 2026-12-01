@@ -1,4 +1,4 @@
-//! The Rustcraft hub: accounts, device certificates and hosted worlds.
+//! The Rustcraft hub: accounts, device certificates, hosted worlds and the official network.
 
 pub mod accounts;
 pub mod admin;
@@ -8,6 +8,7 @@ pub mod certificates;
 pub mod config;
 pub mod error;
 pub mod maintenance;
+pub mod network;
 pub mod password;
 pub mod ratelimit;
 pub mod realms;

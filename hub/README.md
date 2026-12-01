@@ -120,6 +120,29 @@ themselves, reset their own password or end their own sessions there: the comman
 - The config of a world lists its active members only: a suspended member stays in the owner's
   list, to be removed, but not in the world's whitelist.
 
+## Official network
+
+The official network is a lobby that every account joins, and the instances of its games, which
+players reach from it (the plan: `docs/ARCHITECTURE.md`, "Hub"). Both are realms of their own
+kind (`realms.kind`: `hosted`, `lobby` or `game`, migration `0004_network.sql`), without an
+owner, with the `game` of a game instance and its `phase` (`waiting`, `playing`, `ending`). They
+live as hosted worlds do (the monitor, 10 minutes at 0 players stop them), but they are no one's:
+`/v1/realms` never lists them, and a stopped instance is started again rather than a new one
+made. Their code is in `src/network/`.
+
+- `GET /v1/network`, on a session of any active account, answers `{"lobby": {"host", "port"},
+  "games": [{"id", "players", "instances"}]}`: the running lobby with the fewest players, among
+  those with fewer than `--network-lobby-players`. When none runs, or all are full, it starts one
+  and answers `{"lobby": "starting", …}`, as it does while one starts: ask again in a few seconds.
+  Two players asking together start one lobby. When a new lobby is needed and the network's
+  budget is spent, 503 `no_free_slot`; while the hub updates, 503 `updating`.
+- The network's realms take slots (`--realm-slots`) on a budget of their own,
+  `--network-max-running`, which `--max-running` does not count, nor they it.
+- `GET /v1/realms/{id}/config` of a lobby or a game answers `{"public": true, "kind", "game",
+  "members"}` with no `owner`: the members are the hub's active admins, as operators. The server
+  then keeps no whitelist: every account of the hub may join, but the suspended, whose
+  certificates are revoked.
+
 ## Realm agent
 
 Hosted worlds run in Docker containers, which only the realm agent (`realm-agent/`, binary
@@ -136,7 +159,7 @@ The requests are newline-delimited JSON, a response per line in order (types in
 
 | Request | Does | Response |
 |---|---|---|
-| `{"request":"start","realm":…,"slot":n,"token":…,"settings":{…}}` | creates volume and container `rustcraft-realm-<uuid>` and starts it | `done`; `refused` if it runs |
+| `{"request":"start","realm":…,"slot":n,"token":…,"settings":{…},"kind":…,"game":…}` | creates volume and container `rustcraft-realm-<uuid>` and starts it | `done`; `refused` if it runs |
 | `{"request":"stop","realm":…}` | SIGTERM, `stop_grace_seconds` (30) to save, then removes the container; the volume stays | `done` |
 | `{"request":"status","realm":…}` | reads the state of the container | `status` with `absent`, `running` or `exited` and its code |
 | `{"request":"archive","realm":…}` | stops the world, moves its volume to `rustcraft-realm-<uuid>-archived-<yyyymmddHHMMSS>` (UTC) | `done` |
@@ -156,6 +179,14 @@ server listens on IPv4, and the game joins over IPv4): on a network without IPv6
 --auth hub --hub <hub_url> --public-address <public_host>:<game port> --realm <uuid>
 --max-render-distance 12 --max-players 10` and the settings, with the token in
 `RUSTCRAFT_REALM_TOKEN`.
+
+A start of `kind` `lobby` or `game` (`hosted`, the default, when it is left out) is a realm of
+the official network. It takes no settings, and a game names its `game` (`[a-z][a-z0-9_-]*`, 32
+characters at most, not `lobby`). Its container runs with the limits of `[profiles.lobby]` or
+`[profiles.game]` (`memory`, `cpus`, `pids`, `max_render_distance`, `max_players`, each falling
+back on the hosted worlds' value), has no volume but a tmpfs of 64 MB at `/data`, and its
+command ends with `--network-pack <pack> --ephemeral --world-type void`, the pack being `lobby`
+for a lobby and the game's id for a game.
 
 Docker cannot rename a volume, so `archive` copies it: it creates the archive volume, named
 after the UTC second of the archive, runs a throwaway container of the configured image (`cp
@@ -216,6 +247,8 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--realm-base-port` | `HUB_REALM_BASE_PORT` | `25000` (the agent's `base_port`) |
 | `--realm-slots` | `HUB_REALM_SLOTS` | `20` (the agent's `slots`) |
 | `--max-running` | `HUB_MAX_RUNNING` | `3` (hosted worlds running at once) |
+| `--network-max-running` | `HUB_NETWORK_MAX_RUNNING` | `4` (realms of the official network running at once, besides) |
+| `--network-lobby-players` | `HUB_NETWORK_LOBBY_PLAYERS` | `40` (the players of a lobby: the agent's `[profiles.lobby]` `max_players`) |
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
 | `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
 | `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |

@@ -357,13 +357,23 @@ async fn remove_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A world's token hash, kind, game and owner, for its config.
+type ConfigRow = (
+    Vec<u8>,
+    String,
+    Option<String>,
+    Option<Uuid>,
+    Option<String>,
+);
+
 /// `a == b`, in a time that does not depend on where they differ.
 fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
-/// The members of the world, for its server, which shows its realm token. A wrong token and a
-/// world that does not exist, or no longer runs, get the same 401.
+/// The members of the world, for its server, which shows its realm token; for a realm of the
+/// official network, `public` and the hub's admins as its operators. A wrong token and a world
+/// that does not exist, or no longer runs, get the same 401.
 async fn config(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -378,29 +388,42 @@ async fn config(
         .and_then(|value| value.strip_prefix(' '))
         .and_then(|token| URL_SAFE_NO_PAD.decode(token.trim()).ok())
         .ok_or_else(unauthorized)?;
-    let found: Option<(Vec<u8>, Uuid, String)> = sqlx::query_as(
-        "SELECT r.token_hash, o.id, o.username::text FROM realms r \
-         JOIN accounts o ON o.id = r.owner_id \
-         WHERE r.id = $1 AND r.state <> 'archived' AND r.token_hash IS NOT NULL",
+    let found: Option<ConfigRow> = sqlx::query_as(
+        "SELECT r.token_hash, r.kind, r.game, o.id, o.username::text FROM realms r \
+             LEFT JOIN accounts o ON o.id = r.owner_id \
+             WHERE r.id = $1 AND r.state <> 'archived' AND r.token_hash IS NOT NULL",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    let Some((hash, owner_id, owner_name)) = found else {
+    let Some((hash, kind, game, owner_id, owner_name)) = found else {
         return Err(unauthorized());
     };
     if !same_bytes(&hash, &token_hash(&token)) {
         return Err(unauthorized());
     }
+    let kind = super::parse_kind(&kind);
+    if kind.is_public() {
+        // a realm of the official network: open to every account, run by the hub's admins
+        return Ok(Json(RealmConfig {
+            members: crate::network::operators(&state.db).await?,
+            owner: None,
+            public: true,
+            kind,
+            game,
+        }));
+    }
+    let owner = owner_id.zip(owner_name).ok_or_else(super::internal)?;
     Ok(Json(RealmConfig {
         members: members(&state.db, &[id], true)
             .await?
             .remove(&id)
             .unwrap_or_default(),
-        owner: AccountSummary {
-            id: owner_id,
-            username: owner_name,
-        },
+        owner: Some(AccountSummary {
+            id: owner.0,
+            username: owner.1,
+        }),
+        ..Default::default()
     }))
 }
 

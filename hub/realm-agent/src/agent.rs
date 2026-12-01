@@ -12,7 +12,6 @@ use bollard::query_parameters::{
 use bollard::Docker;
 use futures::StreamExt;
 use rustcraft_agent_protocol::{RealmState, Request, Response};
-use rustcraft_protocol::api::RealmSettings;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -62,10 +61,22 @@ impl Agent {
                 slot,
                 token,
                 settings,
-            } => match spec::check_start(&self.config, slot, &token, &settings) {
-                Ok(()) => self.start(realm, slot, &token, &settings).await,
-                Err(reason) => return Response::Refused { reason },
-            },
+                kind,
+                game,
+            } => {
+                let start = spec::Start {
+                    realm,
+                    slot,
+                    token: &token,
+                    settings: &settings,
+                    kind,
+                    game: game.as_deref(),
+                };
+                match spec::check_start(&self.config, &start) {
+                    Ok(()) => self.start(&start).await,
+                    Err(reason) => return Response::Refused { reason },
+                }
+            }
             Request::Stop { realm } => self.stop(realm).await.map(|()| Response::Done),
             Request::Status { realm } => self
                 .status(realm)
@@ -83,13 +94,8 @@ impl Agent {
         locks.entry(realm).or_default().clone()
     }
 
-    async fn start(
-        &self,
-        realm: Uuid,
-        slot: u16,
-        token: &str,
-        settings: &RealmSettings,
-    ) -> Result<Response, Failure> {
+    async fn start(&self, start: &spec::Start<'_>) -> Result<Response, Failure> {
+        let (realm, slot) = (start.realm, start.slot);
         let name = realm_name(realm);
         match self.status(realm).await? {
             RealmState::Running => {
@@ -101,7 +107,8 @@ impl Agent {
             RealmState::Exited { .. } => self.remove_container(&name).await?,
             RealmState::Absent => {}
         }
-        let new_volume = !self.volume_exists(&name).await?;
+        // a realm of the official network saves nothing: its game folder is a tmpfs
+        let new_volume = spec::has_volume(start.kind) && !self.volume_exists(&name).await?;
         if new_volume {
             self.docker
                 .create_volume(VolumeCreateRequest {
@@ -112,8 +119,7 @@ impl Agent {
                 .await
                 .map_err(failed("create the volume"))?;
         }
-        let body = spec::server_spec(&self.config, realm, slot, token, settings)
-            .expect("checked by check_start");
+        let body = spec::server_spec(&self.config, start).expect("checked by check_start");
         let options = CreateContainerOptionsBuilder::default().name(&name).build();
         let started = match self.docker.create_container(Some(options), body).await {
             Ok(_) => self

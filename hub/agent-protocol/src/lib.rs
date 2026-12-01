@@ -7,7 +7,7 @@
 
 pub mod allowlist;
 
-use rustcraft_protocol::api::RealmSettings;
+use rustcraft_protocol::api::{is_game_id, RealmKind, RealmSettings};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -30,18 +30,48 @@ pub fn check_settings(settings: &RealmSettings) -> Result<(), String> {
     allowed(&settings.difficulty, &DIFFICULTIES, "the difficulty")
 }
 
+/// The pack of the lobby of the official network, `data/network/lobby/`.
+pub const LOBBY_PACK: &str = "lobby";
+
+/// Checks the kind and game of a start, and gives the network pack the server loads: none for
+/// a hosted world, [`LOBBY_PACK`] for a lobby, the game's for a game. A hosted world and a lobby
+/// have no game; a public realm takes no settings, its pack's world being `void`.
+pub fn network_pack<'a>(
+    kind: RealmKind,
+    game: Option<&'a str>,
+    settings: &RealmSettings,
+) -> Result<Option<&'a str>, String> {
+    if kind.is_public() && *settings != RealmSettings::default() {
+        return Err(format!("a realm of kind {} takes no settings", kind.name()));
+    }
+    match (kind, game) {
+        (RealmKind::Hosted, None) => Ok(None),
+        (RealmKind::Lobby, None) => Ok(Some(LOBBY_PACK)),
+        (RealmKind::Game, Some(game)) if is_game_id(game) && game != LOBBY_PACK => Ok(Some(game)),
+        (RealmKind::Game, Some(_)) => Err("the game is not a valid game id".into()),
+        (RealmKind::Game, None) => Err("a realm of kind game needs its game".into()),
+        (kind, Some(_)) => Err(format!("a realm of kind {} has no game", kind.name())),
+    }
+}
+
 /// A request to the agent, tagged by `request`: `{"request":"stop","realm":"<uuid>"}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "request", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     /// Starts the world in a new container, publishing the ports of `slot`, with `token` as its
-    /// realm token; `settings` apply when the world is created.
+    /// realm token; `settings` apply when the world is created. A realm of the official network
+    /// (`kind` lobby or game, `game` for a game) runs with the agent's profile of its kind, its
+    /// network pack, and nothing saved.
     Start {
         realm: Uuid,
         slot: u16,
         token: String,
         #[serde(default)]
         settings: RealmSettings,
+        #[serde(default)]
+        kind: RealmKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        game: Option<String>,
     },
     /// Stops the world, which saves it, and removes its container; its volume stays.
     Stop { realm: Uuid },
@@ -110,8 +140,23 @@ mod tests {
                     world_type: Some("archipelago".into()),
                     ..Default::default()
                 },
+                kind: RealmKind::Hosted,
+                game: None,
             }
         );
+        let game: Request = serde_json::from_value(json!({
+            "request": "start",
+            "realm": REALM,
+            "slot": 0,
+            "token": "abc",
+            "kind": "game",
+            "game": "floor",
+        }))
+        .unwrap();
+        assert!(matches!(
+            game,
+            Request::Start { kind: RealmKind::Game, game: Some(ref game), .. } if game == "floor"
+        ));
         assert_eq!(
             serde_json::to_value(Request::Purge).unwrap(),
             json!({"request": "purge"})
@@ -128,6 +173,39 @@ mod tests {
         assert!(parse(json!({"request": "stop", "realm": "nonsense"})).is_err());
         assert!(parse(json!({"request": "stop", "realm": REALM, "image": "evil"})).is_err());
         assert!(parse(json!({"request": "run", "realm": REALM})).is_err());
+    }
+
+    #[test]
+    fn a_network_realm_loads_the_pack_of_its_kind_and_game() {
+        let none = RealmSettings::default();
+        assert_eq!(network_pack(RealmKind::Hosted, None, &none), Ok(None));
+        assert_eq!(
+            network_pack(RealmKind::Lobby, None, &none),
+            Ok(Some("lobby"))
+        );
+        assert_eq!(
+            network_pack(RealmKind::Game, Some("floor"), &none),
+            Ok(Some("floor"))
+        );
+        for (kind, game) in [
+            (RealmKind::Hosted, Some("floor")),
+            (RealmKind::Lobby, Some("floor")),
+            (RealmKind::Game, None),
+            (RealmKind::Game, Some("lobby")),
+            (RealmKind::Game, Some("--op")),
+            (RealmKind::Game, Some("../x")),
+        ] {
+            assert!(
+                network_pack(kind, game, &none).is_err(),
+                "{kind:?} {game:?}"
+            );
+        }
+        let seeded = RealmSettings {
+            seed: Some(1),
+            ..Default::default()
+        };
+        assert!(network_pack(RealmKind::Hosted, None, &seeded).is_ok());
+        assert!(network_pack(RealmKind::Lobby, None, &seeded).is_err());
     }
 
     #[test]

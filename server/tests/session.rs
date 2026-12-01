@@ -4030,10 +4030,11 @@ fn realm_config(members: &[(Uuid, &str, MemberRole)]) -> RealmConfig {
                 role,
             })
             .collect(),
-        owner: AccountSummary {
+        owner: Some(AccountSummary {
             id: OWNER,
             username: "Olivia".into(),
-        },
+        }),
+        ..Default::default()
     }
 }
 

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context};
-use rustcraft_protocol::{check_hub_url, normalize_address};
+use rustcraft_protocol::{api::RealmKind, check_hub_url, normalize_address};
 use serde::Deserialize;
 
 /// The agent's settings, read from a TOML file (`realm-agent.example.toml`).
@@ -48,6 +48,42 @@ pub struct Config {
     /// How many days an archived world is kept before `purge` removes it.
     #[serde(default = "default_archive_days")]
     pub archive_days: u32,
+    /// The limits of the official network's realms, by kind; what a profile leaves out is the
+    /// hosted worlds' value above.
+    #[serde(default)]
+    pub profiles: Profiles,
+}
+
+/// The profiles of the official network's realms: `[profiles.lobby]` and `[profiles.game]`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profiles {
+    #[serde(default)]
+    pub lobby: Profile,
+    #[serde(default)]
+    pub game: Profile,
+}
+
+/// The limits of a kind of realm of the official network, each optional.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    #[serde(default, deserialize_with = "optional_memory_in_bytes")]
+    pub memory: Option<i64>,
+    pub cpus: Option<f64>,
+    pub pids: Option<i64>,
+    pub max_render_distance: Option<u32>,
+    pub max_players: Option<u32>,
+}
+
+/// The limits a realm's containers run with, from the configuration and the realm's kind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    pub memory: i64,
+    pub cpus: f64,
+    pub pids: i64,
+    pub max_render_distance: u32,
+    pub max_players: u32,
 }
 
 fn default_memory() -> i64 {
@@ -97,6 +133,12 @@ fn memory_in_bytes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
     })
 }
 
+fn optional_memory_in_bytes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<i64>, D::Error> {
+    memory_in_bytes(deserializer).map(Some)
+}
+
 /// Bytes, or `k`, `m` or `g` (powers of 1024) after a whole number, as Docker takes them.
 fn parse_memory(text: &str) -> Option<i64> {
     let text = text.trim().to_ascii_lowercase();
@@ -119,7 +161,37 @@ impl Config {
         Ok(config)
     }
 
+    /// The limits of a realm of `kind`: a hosted world's are those of the top of the file, a
+    /// lobby's and a game's those of its profile, falling back on them.
+    pub fn limits(&self, kind: RealmKind) -> Limits {
+        let profile = match kind {
+            RealmKind::Hosted => &Profile::default(),
+            RealmKind::Lobby => &self.profiles.lobby,
+            RealmKind::Game => &self.profiles.game,
+        };
+        Limits {
+            memory: profile.memory.unwrap_or(self.memory),
+            cpus: profile.cpus.unwrap_or(self.cpus),
+            pids: profile.pids.unwrap_or(self.pids),
+            max_render_distance: profile
+                .max_render_distance
+                .unwrap_or(self.max_render_distance),
+            max_players: profile.max_players.unwrap_or(self.max_players),
+        }
+    }
+
     fn check(&self) -> anyhow::Result<()> {
+        for kind in [RealmKind::Hosted, RealmKind::Lobby, RealmKind::Game] {
+            let limits = self.limits(kind);
+            let kind = kind.name();
+            if !limits.cpus.is_finite() || limits.cpus <= 0.0 || limits.pids <= 0 {
+                bail!("cpus and pids must be positive ({kind})");
+            }
+            // The server's own bounds of `--max-players`
+            if !(1..=64).contains(&limits.max_players) {
+                bail!("max_players must be 1 to 64 ({kind})");
+            }
+        }
         if self.slots == 0 {
             bail!("slots must be at least 1");
         }
@@ -128,13 +200,6 @@ impl Config {
         }
         if self.base_port == 0 {
             bail!("base_port must not be 0");
-        }
-        if !self.cpus.is_finite() || self.cpus <= 0.0 || self.pids <= 0 {
-            bail!("cpus and pids must be positive");
-        }
-        // The server's own bounds of `--max-players`
-        if !(1..=64).contains(&self.max_players) {
-            bail!("max_players must be 1 to 64");
         }
         // Docker's client gives up on a request after 120 s, a stop among them
         if self.stop_grace_seconds > 100 {
@@ -187,6 +252,27 @@ pub(crate) mod tests {
         assert_eq!(config.network, "bridge");
         assert_eq!(config.archive_days, 30);
         assert_eq!(config.game_port(19), 25038);
+        let lobby = config.limits(RealmKind::Lobby);
+        assert_eq!(lobby.memory, 1024 << 20);
+        assert_eq!((lobby.max_players, lobby.max_render_distance), (40, 8));
+        assert_eq!(lobby.cpus, 1.5);
+        let game = config.limits(RealmKind::Game);
+        assert_eq!((game.max_players, game.max_render_distance), (16, 8));
+        assert_eq!(config.limits(RealmKind::Hosted).max_players, 10);
+    }
+
+    #[test]
+    fn a_profile_left_out_takes_the_hosted_worlds_limits() {
+        let start = EXAMPLE.find("[profiles.lobby]").unwrap();
+        let config = parse(&EXAMPLE[..start]).unwrap();
+        assert_eq!(
+            config.limits(RealmKind::Game),
+            config.limits(RealmKind::Hosted)
+        );
+        let bad = format!("{}\n[profiles.game]\nmax_players = 65\n", &EXAMPLE[..start]);
+        assert!(parse(&bad).is_err());
+        let unknown = format!("{}\n[profiles.arena]\nmax_players = 8\n", &EXAMPLE[..start]);
+        assert!(parse(&unknown).is_err());
     }
 
     #[test]

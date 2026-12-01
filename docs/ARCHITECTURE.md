@@ -2213,7 +2213,7 @@ no game crate depends on it: a game talks to it over HTTPS and JSON.
 
 | Part | Files | Role |
 |------|-------|------|
-| The hub | `hub/src` (`accounts`, `sessions`, `certificates`, `admin`, `realms/`, `maintenance`) | axum over Postgres (`hub/migrations`, applied at start). Accounts with Argon2id passwords and recovery codes, bearer sessions, certificates of devices signed with the hub's Ed25519 key, the list of revoked ones, and the hosted worlds. |
+| The hub | `hub/src` (`accounts`, `sessions`, `certificates`, `admin`, `realms/`, `network/`, `maintenance`) | axum over Postgres (`hub/migrations`, applied at start). Accounts with Argon2id passwords and recovery codes, bearer sessions, certificates of devices signed with the hub's Ed25519 key, the list of revoked ones, the hosted worlds and the official network. |
 | The realm agent | `hub/realm-agent`, types in `hub/agent-protocol` | The only holder of `docker.sock`. It takes newline-delimited JSON requests (`start`, `stop`, `status`, `archive`, `purge`) on a Unix socket, checks them against the game's names (`allowlist.rs`) and runs one container per world. |
 | In the game | `client/src/account` (`hub.rs` calls, `file.rs` is `account.ron`), `client/src/network/hosted.rs`, `ui/menus/account.rs`, `ui/menus/multi/hosted*.rs`; `server/src/hub.rs` | The Account dialog and the Hosted worlds tab, and the server's side of `--auth hub` and `--realm`. |
 
@@ -2236,6 +2236,14 @@ Three flows cross the hub:
   `RUSTCRAFT_REALM_TOKEN`) reads `GET /v1/realms/{id}/config` at its start and every minute: the
   owner and the members decide its whitelist and its operators, so a world has no `ops.ron`.
   A refused token (the world was stopped or deleted) ends the server after it saves.
+- **The official network.** Its lobbies and game instances are realms of kind `lobby` and `game`
+  (`realms.kind`), without an owner, run by `hub/src/network/` on a budget of their own
+  (`--network-max-running`). `GET /v1/network`, on a session, answers the running lobby with the
+  fewest players (`{lobby: {host, port}}`), or `{lobby: "starting"}` while one starts, which it
+  does when none runs or all are full; and the games being played. Their config is `public`:
+  no whitelist, the hub's admins as operators. The agent runs them with the profile of their kind
+  (`[profiles.lobby]`, `[profiles.game]`), `--network-pack <pack> --ephemeral --world-type void`
+  and a tmpfs for a game folder.
 
 `maintenance` runs the hourly and daily chores (old sign-ups and sessions, names of deleted
 accounts, archiving and purging worlds). The deployment (`hub/compose.yaml`, `hub/deploy`): Compose

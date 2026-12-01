@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 
 use bollard::models::{ContainerCreateBody, HostConfig, HostConfigLogConfig, PortBinding};
-use rustcraft_agent_protocol::check_settings;
-use rustcraft_protocol::api::RealmSettings;
+use rustcraft_agent_protocol::{check_settings, network_pack};
+use rustcraft_protocol::api::{RealmKind, RealmSettings};
 use time::{Date, PrimitiveDateTime, Time};
 use uuid::Uuid;
 
-use crate::config::Config;
+use crate::config::{Config, Limits};
 
 const PREFIX: &str = "rustcraft-realm-";
 const ARCHIVED: &str = "-archived-";
@@ -20,6 +20,8 @@ const GAME_PORT: &str = "8000/udp";
 const STATUS_PORT: &str = "8001/udp";
 /// Where an archive's copy mounts the volume it copies.
 const COPY_SOURCE: &str = "/source";
+/// The tmpfs a realm of the official network has as its game folder: it saves nothing.
+const NETWORK_DATA: &str = "rw,nosuid,nodev,size=64m,mode=1777";
 /// The label of every container and volume of a world, whose value is the world's id.
 pub const REALM_LABEL: &str = "rustcraft.realm";
 
@@ -88,14 +90,28 @@ pub fn archive_step(
     }
 }
 
-/// Checks what a `start` request chooses: the slot, the token and the settings, which end up on
-/// a container's command line and in its environment.
-pub fn check_start(
-    config: &Config,
-    slot: u16,
-    token: &str,
-    settings: &RealmSettings,
-) -> Result<(), String> {
+/// What a `start` request chooses.
+#[derive(Clone, Copy, Debug)]
+pub struct Start<'a> {
+    pub realm: Uuid,
+    pub slot: u16,
+    pub token: &'a str,
+    pub settings: &'a RealmSettings,
+    pub kind: RealmKind,
+    pub game: Option<&'a str>,
+}
+
+/// Checks what a `start` request chooses: the slot, the token, the settings, the kind and the
+/// game, which end up on a container's command line and in its environment.
+pub fn check_start(config: &Config, start: &Start) -> Result<(), String> {
+    let Start {
+        slot,
+        token,
+        settings,
+        kind,
+        game,
+        ..
+    } = *start;
     if slot >= config.slots {
         return Err(format!("slot {slot} is not below {}", config.slots));
     }
@@ -103,18 +119,30 @@ pub fn check_start(
     if !(16..=128).contains(&token.len()) || !token.bytes().all(token_chars) {
         return Err("the token is not 16 to 128 characters of base64url".into());
     }
-    check_settings(settings)
+    check_settings(settings)?;
+    network_pack(kind, game, settings).map(|_| ())
 }
 
-/// The container of a world, once `check_start` has passed.
-pub fn server_spec(
-    config: &Config,
-    realm: Uuid,
-    slot: u16,
-    token: &str,
-    settings: &RealmSettings,
-) -> Result<ContainerCreateBody, String> {
-    check_start(config, slot, token, settings)?;
+/// Whether the realm keeps its world on a volume: a hosted world does, a realm of the official
+/// network saves nothing.
+pub fn has_volume(kind: RealmKind) -> bool {
+    !kind.is_public()
+}
+
+/// The container of a world, once `check_start` has passed: a hosted world on its volume, a
+/// realm of the official network with the profile of its kind, its network pack, nothing saved
+/// and a `void` world.
+pub fn server_spec(config: &Config, start: &Start) -> Result<ContainerCreateBody, String> {
+    check_start(config, start)?;
+    let Start {
+        realm,
+        slot,
+        token,
+        settings,
+        kind,
+        game,
+    } = *start;
+    let limits = config.limits(kind);
     let game_port = config.game_port(slot);
     let mut cmd: Vec<String> = [
         "--world",
@@ -130,9 +158,9 @@ pub fn server_spec(
         "--realm",
         &realm.to_string(),
         "--max-render-distance",
-        &config.max_render_distance.to_string(),
+        &limits.max_render_distance.to_string(),
         "--max-players",
-        &config.max_players.to_string(),
+        &limits.max_players.to_string(),
     ]
     .map(String::from)
     .into();
@@ -147,6 +175,26 @@ pub fn server_spec(
             cmd.extend([flag.to_string(), value]);
         }
     }
+    if let Some(pack) = network_pack(kind, game, settings)? {
+        cmd.extend(
+            [
+                "--network-pack",
+                pack,
+                "--ephemeral",
+                "--world-type",
+                "void",
+            ]
+            .map(String::from),
+        );
+    }
+    let mut tmpfs = HashMap::from([("/tmp".to_string(), "rw,nosuid,nodev".to_string())]);
+    let binds = if has_volume(kind) {
+        Some(vec![format!("{}:/data", realm_name(realm))])
+    } else {
+        // over the image's VOLUME, so that Docker makes no anonymous volume either
+        tmpfs.insert("/data".into(), NETWORK_DATA.into());
+        None
+    };
     let published = |port: u16| {
         Some(
             ["0.0.0.0", "::"]
@@ -167,8 +215,8 @@ pub fn server_spec(
         stop_signal: Some("SIGTERM".into()),
         stop_timeout: Some(config.stop_grace_seconds.into()),
         host_config: Some(HostConfig {
-            binds: Some(vec![format!("{}:/data", realm_name(realm))]),
-            tmpfs: Some(HashMap::from([("/tmp".into(), "rw,nosuid,nodev".into())])),
+            binds,
+            tmpfs: Some(tmpfs),
             port_bindings: Some(HashMap::from([
                 (GAME_PORT.into(), published(game_port)),
                 (STATUS_PORT.into(), published(game_port + 1)),
@@ -181,7 +229,7 @@ pub fn server_spec(
                     ("max-file".into(), "3".into()),
                 ])),
             }),
-            ..locked_down(config)
+            ..locked_down(&limits)
         }),
         ..Default::default()
     })
@@ -205,7 +253,7 @@ pub fn copy_spec(config: &Config, realm: Uuid, archive: &str) -> ContainerCreate
                 format!("{archive}:/data"),
             ]),
             network_mode: Some("none".into()),
-            ..locked_down(config)
+            ..locked_down(&config.limits(RealmKind::Hosted))
         }),
         ..Default::default()
     }
@@ -217,12 +265,12 @@ pub fn labels(realm: Uuid) -> HashMap<String, String> {
 }
 
 /// The options and limits every container of the agent runs with.
-fn locked_down(config: &Config) -> HostConfig {
+fn locked_down(limits: &Limits) -> HostConfig {
     HostConfig {
-        memory: Some(config.memory),
-        memory_swap: Some(config.memory),
-        nano_cpus: Some((config.cpus * 1e9) as i64),
-        pids_limit: Some(config.pids),
+        memory: Some(limits.memory),
+        memory_swap: Some(limits.memory),
+        nano_cpus: Some((limits.cpus * 1e9) as i64),
+        pids_limit: Some(limits.pids),
         readonly_rootfs: Some(true),
         cap_drop: Some(vec!["ALL".into()]),
         security_opt: Some(vec!["no-new-privileges".into()]),
@@ -240,6 +288,116 @@ mod tests {
 
     fn config() -> Config {
         toml::from_str(EXAMPLE).unwrap()
+    }
+
+    fn hosted<'a>(slot: u16, token: &'a str, settings: &'a RealmSettings) -> Start<'a> {
+        Start {
+            realm: REALM,
+            slot,
+            token,
+            settings,
+            kind: RealmKind::Hosted,
+            game: None,
+        }
+    }
+
+    fn network(kind: RealmKind, game: Option<&str>) -> Start<'_> {
+        static NONE: RealmSettings = RealmSettings {
+            seed: None,
+            world_type: None,
+            game_mode: None,
+            difficulty: None,
+        };
+        Start {
+            realm: REALM,
+            slot: 2,
+            token: TOKEN,
+            settings: &NONE,
+            kind,
+            game,
+        }
+    }
+
+    #[test]
+    fn a_network_realm_runs_its_pack_with_its_profile_and_no_volume() {
+        let config = config();
+        let command = |kind, game| {
+            server_spec(&config, &network(kind, game))
+                .unwrap()
+                .cmd
+                .unwrap()
+        };
+        let base = |players: &str| {
+            [
+                "--world",
+                "world",
+                "--port",
+                "8000",
+                "--auth",
+                "hub",
+                "--hub",
+                "https://hub.rustcraft.dev",
+                "--public-address",
+                "play.rustcraft.dev:25004",
+                "--realm",
+                "00000000-0000-0000-0000-00000000007a",
+                "--max-render-distance",
+                "8",
+                "--max-players",
+                players,
+            ]
+            .map(String::from)
+            .to_vec()
+        };
+        let network_flags = |pack: &str| {
+            [
+                "--network-pack",
+                pack,
+                "--ephemeral",
+                "--world-type",
+                "void",
+            ]
+            .map(String::from)
+        };
+        let mut lobby = base("40");
+        lobby.extend(network_flags("lobby"));
+        assert_eq!(command(RealmKind::Lobby, None), lobby);
+        let mut floor = base("16");
+        floor.extend(network_flags("floor"));
+        assert_eq!(command(RealmKind::Game, Some("floor")), floor);
+
+        let spec = server_spec(&config, &network(RealmKind::Game, Some("floor"))).unwrap();
+        let host = spec.host_config.unwrap();
+        assert_eq!(host.memory, Some(1024 << 20));
+        assert_eq!(host.memory_swap, Some(1024 << 20));
+        assert_eq!(host.binds, None);
+        let tmpfs = host.tmpfs.unwrap();
+        assert!(tmpfs["/data"].contains("size=64m"));
+        assert!(tmpfs.contains_key("/tmp"));
+        assert_eq!(host.readonly_rootfs, Some(true));
+        assert!(!has_volume(RealmKind::Lobby) && has_volume(RealmKind::Hosted));
+
+        for (kind, game) in [
+            (RealmKind::Game, None),
+            (RealmKind::Game, Some("lobby")),
+            (RealmKind::Game, Some("floor --op x")),
+            (RealmKind::Lobby, Some("floor")),
+            (RealmKind::Hosted, Some("floor")),
+        ] {
+            assert!(
+                server_spec(&config, &network(kind, game)).is_err(),
+                "{game:?}"
+            );
+        }
+        let seeded = RealmSettings {
+            seed: Some(1),
+            ..Default::default()
+        };
+        let start = Start {
+            settings: &seeded,
+            ..network(RealmKind::Lobby, None)
+        };
+        assert!(check_start(&config, &start).is_err());
     }
 
     fn at(day: u8, hour: u8, minute: u8, second: u8) -> PrimitiveDateTime {
@@ -338,8 +496,8 @@ mod tests {
     fn a_start_out_of_the_agent_s_bounds_is_refused() {
         let config = config();
         let settings = RealmSettings::default();
-        assert!(check_start(&config, 19, TOKEN, &settings).is_ok());
-        assert!(check_start(&config, 20, TOKEN, &settings).is_err());
+        assert!(check_start(&config, &hosted(19, TOKEN, &settings)).is_ok());
+        assert!(check_start(&config, &hosted(20, TOKEN, &settings)).is_err());
         for token in [
             "short",
             "has a space in it, see?",
@@ -347,11 +505,11 @@ mod tests {
             &"a".repeat(129),
         ] {
             assert!(
-                check_start(&config, 0, token, &settings).is_err(),
+                check_start(&config, &hosted(0, token, &settings)).is_err(),
                 "{token}"
             );
         }
-        let with = |settings: RealmSettings| check_start(&config, 0, TOKEN, &settings);
+        let with = |settings: RealmSettings| check_start(&config, &hosted(0, TOKEN, &settings));
         assert!(with(RealmSettings {
             seed: Some(u64::from(u32::MAX)),
             world_type: Some("large-biomes".into()),
@@ -400,7 +558,7 @@ mod tests {
             game_mode: None,
             difficulty: Some("easy".into()),
         };
-        let spec = server_spec(&config, REALM, 3, TOKEN, &settings).unwrap();
+        let spec = server_spec(&config, &hosted(3, TOKEN, &settings)).unwrap();
         assert_eq!(spec.image.as_deref(), Some(config.image.as_str()));
         assert_eq!(spec.user.as_deref(), Some("10001"));
         assert_eq!(
@@ -480,8 +638,8 @@ mod tests {
             game_mode: Some("creative; rm -rf /".into()),
             ..Default::default()
         };
-        assert!(server_spec(&config, REALM, 0, TOKEN, &settings).is_err());
-        assert!(server_spec(&config, REALM, 20, TOKEN, &Default::default()).is_err());
+        assert!(server_spec(&config, &hosted(0, TOKEN, &settings)).is_err());
+        assert!(server_spec(&config, &hosted(20, TOKEN, &Default::default())).is_err());
     }
 
     #[test]

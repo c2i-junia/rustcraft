@@ -167,6 +167,11 @@ impl TestHub {
     /// the router. The database is dropped when the `TestHub` is. The first one of a process
     /// also drops the databases that earlier, failed runs left.
     pub async fn start() -> Self {
+        Self::start_with(|_| {}).await
+    }
+
+    /// As [`TestHub::start`], with the hosting `configure` changes, such as the network's budget.
+    pub async fn start_with(configure: impl FnOnce(&mut Hosting)) -> Self {
         let url = std::env::var("HUB_TEST_DATABASE_URL")
             .expect("HUB_TEST_DATABASE_URL is not set: run hub/scripts/test-db.sh start");
         let admin_options: PgConnectOptions = url.parse().unwrap();
@@ -189,7 +194,7 @@ impl TestHub {
         migrate(&db).await.unwrap();
         let agent = Arc::new(FakeAgent::default());
         let probe = Arc::new(FakeProbe::default());
-        let realms = Hosting::new(
+        let mut realms = Hosting::new(
             agent.clone(),
             probe.clone(),
             REALM_HOST.into(),
@@ -198,6 +203,7 @@ impl TestHub {
             MAX_RUNNING,
         )
         .unwrap();
+        configure(&mut realms);
         let state = AppState {
             db,
             name: "Test hub".into(),

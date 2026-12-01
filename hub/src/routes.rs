@@ -13,7 +13,8 @@ use rustcraft_protocol::{
 use serde::de::DeserializeOwned;
 
 use crate::{
-    accounts, admin_web, certificates, error::AppError, realms, update, AppState, SIGNING_KEY_ID,
+    accounts, admin_web, certificates, error::AppError, network, realms, update, AppState,
+    SIGNING_KEY_ID,
 };
 
 pub fn router(state: AppState) -> Router {
@@ -24,6 +25,7 @@ pub fn router(state: AppState) -> Router {
         .merge(accounts::routes())
         .merge(certificates::routes())
         .merge(realms::routes())
+        .merge(network::routes())
         .merge(update::routes())
         .merge(admin_web::routes(&state))
         .with_state(state);

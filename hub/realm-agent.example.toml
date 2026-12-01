@@ -30,3 +30,16 @@ stop_grace_seconds = 30
 network = "bridge"
 # How many days `purge` keeps an archived world.
 archive_days = 30
+
+# The realms of the official network (hub/README.md, "Official network"): a lobby, and the games
+# players join from it. They save nothing, so they have no volume. What a profile leaves out is
+# the value of a hosted world above.
+[profiles.lobby]
+memory = "1024m"
+max_render_distance = 8
+max_players = 40
+
+[profiles.game]
+memory = "1024m"
+max_render_distance = 8
+max_players = 16

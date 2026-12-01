@@ -43,7 +43,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     let ip_secret = config::read_ip_secret(&args.ip_secret_file)?;
     let admin_ui = args.admin_dir.map(AdminUi::load).transpose()?;
     let db = connect(&args.database.database_url()?).await?;
-    let realms = Hosting::new(
+    let mut realms = Hosting::new(
         Arc::new(SocketAgent::new(args.agent_socket)),
         Arc::new(UdpProbe {
             host: args
@@ -56,6 +56,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         args.realm_slots,
         args.max_running,
     )?;
+    realms.network_max_running = args.network_max_running;
+    realms.lobby_players = args.network_lobby_players;
     let state = AppState {
         db,
         name: args.name.as_str().into(),

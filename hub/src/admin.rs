@@ -264,9 +264,9 @@ struct RealmRow {
 /// A table of the hosted worlds, oldest first, archived ones included.
 pub async fn realms(db: &PgPool) -> anyhow::Result<String> {
     let rows: Vec<RealmRow> = sqlx::query_as(
-        "SELECT r.id, r.name, a.username::text AS owner, r.state, r.slot, r.players, \
-             r.last_played_at \
-         FROM realms r JOIN accounts a ON a.id = r.owner_id ORDER BY r.created_at, r.id",
+        "SELECT r.id, r.name, COALESCE(a.username::text, '(' || r.kind || ')') AS owner, \
+             r.state, r.slot, r.players, r.last_played_at \
+         FROM realms r LEFT JOIN accounts a ON a.id = r.owner_id ORDER BY r.created_at, r.id",
     )
     .fetch_all(db)
     .await?;
@@ -630,7 +630,7 @@ fn no_such_world() -> AdminError {
 /// on its owner.
 pub async fn stop_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<(), AdminError> {
     let mut tx = state.db.begin().await?;
-    let (owner, name, current): (Uuid, String, String) = sqlx::query_as(
+    let (owner, name, current): (Option<Uuid>, String, String) = sqlx::query_as(
         "SELECT owner_id, name, state FROM realms WHERE id = $1 AND state <> 'archived' \
          FOR UPDATE",
     )
@@ -645,7 +645,7 @@ pub async fn stop_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<(),
         .record(
             &mut tx,
             "realm_stopped",
-            Some(owner),
+            owner,
             json!({"realm_id": id.to_string(), "name": name}),
         )
         .await?;
@@ -663,7 +663,7 @@ pub async fn stop_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<(),
 /// volume aside. Writes `realm_archived` on its owner.
 pub async fn archive_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<(), AdminError> {
     let mut tx = state.db.begin().await?;
-    let (owner, name): (Uuid, String) = sqlx::query_as(&format!(
+    let (owner, name): (Option<Uuid>, String) = sqlx::query_as(&format!(
         "{MARK_ARCHIVED} WHERE id = $1 AND state <> 'archived' RETURNING owner_id, name"
     ))
     .bind(id)
@@ -674,7 +674,7 @@ pub async fn archive_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<
         .record(
             &mut tx,
             "realm_archived",
-            Some(owner),
+            owner,
             json!({"realm_id": id.to_string(), "name": name}),
         )
         .await?;

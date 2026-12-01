@@ -1,0 +1,187 @@
+//! The official network: a lobby that every account of the hub joins, and the instances of its
+//! games, which players reach from the lobby. Both are realms (`realms.kind` `lobby` and
+//! `game`) without an owner, which the agent runs with the profile of their kind, their network
+//! pack and nothing saved, on a budget of their own (`--network-max-running`). They live the life
+//! of a hosted world (`crate::realms`): the monitor makes them `running`, and stops them after
+//! 10 minutes without a player. A stopped instance's row is started again rather than a new
+//! one made.
+
+mod routes;
+
+use rustcraft_protocol::api::{
+    is_game_id, LobbyPending, MemberRole, NetworkGame, NetworkLobby, RealmAddress, RealmKind,
+    RealmMember, RealmSettings, StartRealmResponse,
+};
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::{
+    error::AppError,
+    realms::{self, claim, launch, Claim, Hosting, SLOTS_LOCK},
+    update::Updates,
+    AppState,
+};
+
+pub use routes::routes;
+
+/// The hub's admins, active ones only: the operators of every realm of the network.
+pub(crate) async fn operators(db: &PgPool) -> Result<Vec<RealmMember>, sqlx::Error> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT a.id, a.username::text FROM accounts a \
+         JOIN account_roles r ON r.account_id = a.id AND r.role = 'admin' \
+         WHERE a.status = 'active' ORDER BY a.username",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, username)| RealmMember {
+            id,
+            username,
+            role: MemberRole::Operator,
+        })
+        .collect())
+}
+
+/// Takes the lock under which slots are taken, for the rest of `tx`.
+async fn lock_slots(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(SLOTS_LOCK)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Takes a slot for a new instance of `kind` (`game` for a game), in `tx`, which holds the
+/// slots' lock: a stopped or failed instance of the same kind and game is started again, or a
+/// new one is made.
+async fn claim_instance(
+    tx: &mut Transaction<'_, Postgres>,
+    hosting: &Hosting,
+    kind: RealmKind,
+    game: Option<&str>,
+) -> Result<Claim, AppError> {
+    debug_assert!(kind.is_public());
+    let stopped: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM realms \
+         WHERE kind = $1 AND game IS NOT DISTINCT FROM $2 AND state IN ('stopped', 'failed') \
+         ORDER BY created_at, id LIMIT 1 FOR UPDATE",
+    )
+    .bind(kind.name())
+    .bind(game)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let id = match stopped {
+        Some(id) => id,
+        None => {
+            let id = Uuid::new_v4();
+            let name = game.unwrap_or("Lobby");
+            sqlx::query("INSERT INTO realms (id, kind, game, name) VALUES ($1, $2, $3, $4)")
+                .bind(id)
+                .bind(kind.name())
+                .bind(game)
+                .bind(name)
+                .execute(&mut **tx)
+                .await?;
+            id
+        }
+    };
+    let game = game.map(str::to_owned);
+    claim(tx, hosting, id, RealmSettings::default(), kind, game).await
+}
+
+/// Starts an instance of `game` (a lobby when `None`), on the network's budget: 503
+/// `no_free_slot` when it is spent. The instance is `starting` at the address answered.
+pub async fn start_instance(
+    state: &AppState,
+    game: Option<&str>,
+) -> Result<(Uuid, StartRealmResponse), AppError> {
+    let kind = match game {
+        Some(game) if !is_game_id(game) => {
+            return Err(AppError::new(
+                rustcraft_protocol::api::ErrorCode::InvalidRequest,
+                "There is no such game.",
+            ))
+        }
+        Some(_) => RealmKind::Game,
+        None => RealmKind::Lobby,
+    };
+    if state.updates.as_deref().is_some_and(Updates::busy) {
+        return Err(crate::update::updating());
+    }
+    let mut tx = state.db.begin().await?;
+    lock_slots(&mut tx).await?;
+    let claim = claim_instance(&mut tx, &state.realms, kind, game).await?;
+    tx.commit().await?;
+    let (id, slot) = (claim.id, claim.slot);
+    launch(state, claim).await?;
+    Ok((
+        id,
+        StartRealmResponse {
+            state: rustcraft_protocol::api::RealmState::Starting,
+            host: state.realms.host.clone(),
+            port: state.realms.game_port(slot),
+        },
+    ))
+}
+
+/// Where a player joins the network: the running lobby with the fewest players but full ones,
+/// or `starting` while one starts. When none runs, or all the running ones are full, a new one
+/// starts; when the network's budget is spent then, 503 `no_free_slot`.
+pub async fn lobby(state: &AppState) -> Result<NetworkLobby, AppError> {
+    let hosting = &state.realms;
+    let mut tx = state.db.begin().await?;
+    // under the lock, so that two players arriving together start one lobby, not two
+    lock_slots(&mut tx).await?;
+    let lobbies: Vec<(String, i16, i32)> = sqlx::query_as(
+        "SELECT state, slot, players FROM realms \
+         WHERE kind = 'lobby' AND state IN ('starting', 'running') AND slot IS NOT NULL",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let roomiest = lobbies
+        .iter()
+        .filter(|(state, _, players)| {
+            state == "running" && u32::try_from(*players).unwrap_or(0) < hosting.lobby_players
+        })
+        .min_by_key(|(_, slot, players)| (*players, *slot));
+    if let Some((_, slot, _)) = roomiest {
+        return Ok(NetworkLobby::Address(RealmAddress {
+            host: hosting.host.clone(),
+            port: hosting.game_port(*slot),
+        }));
+    }
+    if lobbies.iter().any(|(state, _, _)| state == "starting") {
+        return Ok(NetworkLobby::Pending(LobbyPending::Starting));
+    }
+    if state.updates.as_deref().is_some_and(Updates::busy) {
+        return Err(crate::update::updating());
+    }
+    let claim = claim_instance(&mut tx, hosting, RealmKind::Lobby, None).await?;
+    tx.commit().await?;
+    let state = state.clone();
+    // the start runs to its end even if the player goes away
+    tokio::spawn(async move { launch(&state, claim).await })
+        .await
+        .map_err(|_| realms::internal())??;
+    Ok(NetworkLobby::Pending(LobbyPending::Starting))
+}
+
+/// The games that have instances starting or running, with their players, by id.
+pub async fn games(db: &PgPool) -> Result<Vec<NetworkGame>, sqlx::Error> {
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT game, count(*), COALESCE(sum(players), 0)::bigint FROM realms \
+         WHERE kind = 'game' AND state IN ('starting', 'running') \
+         GROUP BY game ORDER BY game",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, instances, players)| NetworkGame {
+            id,
+            players: u32::try_from(players).unwrap_or(u32::MAX),
+            instances: u32::try_from(instances).unwrap_or(u32::MAX),
+        })
+        .collect())
+}

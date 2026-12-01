@@ -355,10 +355,13 @@ impl Permissions {
         permissions
     }
 
-    /// Replaces the lists of a hosted world with the members of `config`.
+    /// Replaces the lists of a hosted world with the members of `config`. A public realm, of
+    /// the official network, has no whitelist: every account of the hub may join, and its
+    /// members are the hub's admins, its operators.
     pub fn follow(&mut self, config: &RealmConfig) {
         let entry = |id, name: &str| Entry::account(id, name);
-        self.ops = std::iter::once(entry(config.owner.id, &config.owner.username))
+        self.ops = (config.owner.iter())
+            .map(|owner| entry(owner.id, &owner.username))
             .chain(
                 config
                     .members
@@ -368,7 +371,7 @@ impl Permissions {
             )
             .collect();
         self.whitelist = Whitelist {
-            enabled: true,
+            enabled: !config.public,
             players: config
                 .members
                 .iter()
@@ -1062,10 +1065,11 @@ mod tests {
         };
         let config = |members| RealmConfig {
             members,
-            owner: AccountSummary {
+            owner: Some(AccountSummary {
                 id: Uuid::from_u128(9),
                 username: "Olivia".into(),
-            },
+            }),
+            ..Default::default()
         };
         let mut permissions = Permissions::hosted(&config(vec![
             member(1, "Alex", MemberRole::Member),
@@ -1093,5 +1097,34 @@ mod tests {
         assert!(permissions.admission("Robert", Some(bob)).is_ok());
         assert!(!permissions.is_operator("Bob", Some(bob)));
         assert!(permissions.admission("Alex", Some(alex)).is_err());
+    }
+
+    #[test]
+    fn a_public_realm_lets_everyone_in_and_makes_operators_of_the_admins() {
+        use rustcraft_protocol::api::{RealmKind, RealmMember};
+        let admin = Uuid::from_u128(1);
+        let mut permissions = Permissions::hosted(&RealmConfig {
+            members: vec![RealmMember {
+                id: admin,
+                username: "Ada".into(),
+                role: MemberRole::Operator,
+            }],
+            public: true,
+            kind: RealmKind::Lobby,
+            ..Default::default()
+        });
+        let eve = Uuid::from_u128(3);
+        assert!(permissions.admission("Eve", Some(eve)).is_ok());
+        assert!(!permissions.is_operator("Eve", Some(eve)));
+        assert!(permissions.is_operator("Ada", Some(admin)));
+        assert!(permissions.refuses(&Admin::Op("Eve".into())));
+        // an admin no longer one is no longer an operator, and still let in
+        permissions.follow(&RealmConfig {
+            public: true,
+            kind: RealmKind::Lobby,
+            ..Default::default()
+        });
+        assert!(!permissions.is_operator("Ada", Some(admin)));
+        assert!(permissions.admission("Ada", Some(admin)).is_ok());
     }
 }

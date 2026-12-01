@@ -149,6 +149,8 @@ async fn a_world_starts_stops_and_is_archived_then_purged() {
             difficulty: Some("hard".into()),
             ..Default::default()
         },
+        kind: Default::default(),
+        game: None,
     };
     assert!(matches!(
         client.request(start(2)).await,
@@ -196,6 +198,8 @@ async fn a_world_starts_stops_and_is_archived_then_purged() {
         slot: 1,
         token: TOKEN.into(),
         settings: RealmSettings::default(),
+        kind: Default::default(),
+        game: None,
     };
     assert!(matches!(
         client.request(taken).await,

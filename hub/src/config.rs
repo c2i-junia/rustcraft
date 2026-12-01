@@ -143,6 +143,13 @@ pub struct ServeArgs {
     /// The most hosted worlds that run at once.
     #[arg(long, env = "HUB_MAX_RUNNING", default_value_t = 3)]
     pub max_running: u16,
+    /// The most realms of the official network (lobbies and games) that run at once, besides
+    /// the hosted worlds.
+    #[arg(long, env = "HUB_NETWORK_MAX_RUNNING", default_value_t = crate::realms::NETWORK_MAX_RUNNING)]
+    pub network_max_running: u16,
+    /// The players a lobby of the network takes: the agent's `[profiles.lobby]` `max_players`.
+    #[arg(long, env = "HUB_NETWORK_LOBBY_PLAYERS", default_value_t = crate::realms::LOBBY_PLAYERS)]
+    pub network_lobby_players: u32,
     /// The Unix socket of the realm agent.
     #[arg(
         long,
