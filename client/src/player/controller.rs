@@ -107,6 +107,7 @@ pub fn player_movement_system(
     mut sprinting: Local<bool>,
     mut cameras: Query<&mut CameraController>,
 ) {
+    shared::perf_scope!("client.player.movement");
     if frame_inputs.0.delta_ms == 0 {
         return;
     }

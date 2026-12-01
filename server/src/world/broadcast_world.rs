@@ -35,6 +35,7 @@ pub fn broadcast_world_state(
     mut last_changed: Local<HashSet<MobId>>,
     mut broadcasts: Local<u64>,
 ) {
+    shared::perf_scope!("server.broadcast_world");
     // The mob messages are stamped with it, not the clock, which `/time set` moves back
     *broadcasts += 1;
     let ts = shared::utils::unix_time_ms();

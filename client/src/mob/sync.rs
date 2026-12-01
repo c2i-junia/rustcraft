@@ -252,6 +252,7 @@ pub fn apply_mob_updates(
     mut bites: MessageWriter<super::fishing::BobberBite>,
     mut bursts: MessageWriter<super::potions::PotionBurst>,
 ) {
+    shared::perf_scope!("client.mobs.apply_updates");
     use crate::audio::{PlaySound, Sound};
     for (id, gone) in std::mem::take(&mut client_mobs.removed) {
         if let Some(entity) = entities.0.remove(&id) {
@@ -411,6 +412,7 @@ pub fn scale_mob_models(
 
 /// Moves each mob drawn toward where the server last said it is.
 pub fn smooth_mob_motion(time: Res<Time>, mut mobs: Query<(&Mob, &mut Transform)>) {
+    shared::perf_scope!("client.mobs.smooth_motion");
     let catch_up = 1.0 - (-CATCH_UP_RATE * time.delta_secs()).exp();
     for (mob, mut transform) in &mut mobs {
         if transform.translation.distance(mob.position) > JUMP_DISTANCE {
@@ -480,6 +482,7 @@ pub fn play_mob_clips(
     )>,
     mobs: Query<&Mob>,
 ) {
+    shared::perf_scope!("client.mobs.clips");
     for (mut animator, mut player, mut transitions) in &mut animators {
         let Ok(mob) = mobs.get(animator.mob) else {
             continue;

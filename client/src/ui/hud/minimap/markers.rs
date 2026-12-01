@@ -435,6 +435,7 @@ pub fn place_minimap_dots(
     mut labels: Query<(&mut Text, &mut Node), (With<MinimapDotLabel>, Without<MinimapDot>)>,
     mut shown: Local<EntityHashMap<Shown>>,
 ) {
+    shared::perf_scope!("client.minimap.dots");
     let (Some(image), Ok(view), Ok(player)) = (image, view.single(), player.single()) else {
         return;
     };

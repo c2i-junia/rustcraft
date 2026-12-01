@@ -1069,6 +1069,7 @@ pub fn think_system(
     mut world_map: ResMut<ServerWorldMap>,
     time: Res<ServerTime>,
 ) {
+    shared::perf_scope!("server.mods.think");
     mods.think(time.0, &mut world_map);
 }
 

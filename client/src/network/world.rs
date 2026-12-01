@@ -90,6 +90,7 @@ impl DecodingChunkMessages {
 }
 
 fn decode(payload: &[u8]) -> Option<ServerToClientMessage> {
+    shared::perf_scope!("client.chunks.decode");
     payload_to_game_message(payload)
         .inspect_err(|err| warn!("Error deserializing message: {err:?}"))
         .ok()
@@ -113,6 +114,7 @@ pub fn update_world_from_network(
     decoding: &mut DecodingChunkMessages,
     ev_shots: &mut MessageWriter<ShotFired>,
 ) {
+    shared::perf_scope!("client.net.apply_messages");
     let mut messages = Vec::new();
     while let Some(Ok(msg)) = client.receive_game_message_by_channel(STC_STANDARD_CHANNEL) {
         messages.push(msg);

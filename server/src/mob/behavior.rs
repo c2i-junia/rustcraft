@@ -134,6 +134,7 @@ fn grazes(kind: MobKind) -> bool {
 }
 
 pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>>) {
+    shared::perf_scope!("server.mobs.behavior");
     let delta = time.delta_secs();
     let ServerWorldMap {
         mobs,

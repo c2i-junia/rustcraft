@@ -91,6 +91,7 @@ pub fn wildlife_system(
     generator: Option<Res<LoadedGenerator>>,
     rules: Option<Res<shared::world::WorldRules>>,
 ) {
+    shared::perf_scope!("server.mobs.wildlife");
     let spawning = crate::world::rules::rules_of(rules.as_deref()).mob_spawning;
     if !spawning || !time.0.is_multiple_of(RETURN_INTERVAL_TICKS) {
         return;

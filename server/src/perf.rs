@@ -1,9 +1,10 @@
-//! The server's side of the client's perf probe (`client/src/perf_probe.rs`), on only when
-//! `RUSTCRAFT_PERF` is set: the time of each run of the server's loop and the ticks it ran, the
-//! mobs held, and the mob messages sent. The probe of the client the server runs in drains them
-//! with `take` once a second. Off, nothing is added to the app and the counters are never touched.
+//! The server's side of the client's perf probe (`client/src/perf_probe.rs`) and performance
+//! report (`client/src/perf_report`), on while `shared::perf` is (`RUSTCRAFT_PERF` turns it on
+//! at the start): the time of each run of the server's loop and the ticks it ran, the mobs held,
+//! and the mob messages sent. The client the server runs in drains them with `take` once a
+//! second. Off, the counters are never touched.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -15,7 +16,6 @@ use shared::messages::ServerToClientMessage;
 
 use crate::world::data::ServerWorldMap;
 
-static ENABLED: AtomicBool = AtomicBool::new(false);
 static MOB_MESSAGES: AtomicU64 = AtomicU64::new(0);
 static MOB_BYTES: AtomicU64 = AtomicU64::new(0);
 static MOTION_MESSAGES: AtomicU64 = AtomicU64::new(0);
@@ -61,9 +61,9 @@ impl ServerPerf {
     }
 }
 
-/// Whether the measures are on (in a process with `RUSTCRAFT_PERF`, once a server started).
+/// Whether the measures are on (`shared::perf::enabled`).
 pub fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+    shared::perf::enabled()
 }
 
 /// What was measured since the last call.
@@ -117,13 +117,12 @@ struct Run {
     ticks: u32,
 }
 
-/// Times each run of the main schedule, from before `First` to after `Last`, when
-/// `RUSTCRAFT_PERF` is set.
+/// Times each run of the main schedule, from before `First` to after `Last`, while the measures
+/// are on: from the start when `RUSTCRAFT_PERF` is set.
 pub(crate) fn plugin(app: &mut App) {
-    if std::env::var_os("RUSTCRAFT_PERF").is_none() {
-        return;
+    if std::env::var_os("RUSTCRAFT_PERF").is_some() {
+        shared::perf::set_enabled(true);
     }
-    ENABLED.store(true, Ordering::Relaxed);
     app.insert_resource(Run {
         start: Instant::now(),
         ticks: 0,
@@ -132,6 +131,7 @@ pub(crate) fn plugin(app: &mut App) {
     let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
     order.insert_before(First, RunStart);
     order.insert_after(Last, RunEnd);
+    // always, so that a run measured right after the measures are turned on starts with it
     app.add_systems(RunStart, |mut run: ResMut<Run>| {
         run.start = Instant::now();
         run.ticks = 0;
@@ -139,7 +139,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(FixedFirst, |mut run: ResMut<Run>| run.ticks += 1);
     app.add_systems(
         RunEnd,
-        |run: Res<Run>, map: Res<ServerWorldMap>, server: Option<Res<RenetServer>>| {
+        (|run: Res<Run>, map: Res<ServerWorldMap>, server: Option<Res<RenetServer>>| {
             let ms = run.start.elapsed().as_secs_f64() * 1e3;
             let mut stats = STATS.lock().unwrap();
             if stats.runs.len() >= MAX_RUNS {
@@ -157,6 +157,7 @@ pub(crate) fn plugin(app: &mut App) {
                     .map(|info| info.bytes_sent_per_second)
                     .sum();
             }
-        },
+        })
+        .run_if(enabled),
     );
 }

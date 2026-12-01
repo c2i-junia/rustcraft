@@ -464,6 +464,7 @@ pub fn dropped_items_update(
 
 /// Draws the orbs to the players, and moves the dropped items, once per tick.
 pub fn dropped_items_physics_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>>) {
+    shared::perf_scope!("server.dropped_items");
     let world_map = world_map.as_mut();
     world_map.dropped_items.attract_orbs(&world_map.players);
     world_map

@@ -51,6 +51,7 @@ pub fn save_world_system(
     // none in the apps of the tests that set up no mods
     mods: Option<ResMut<Mods>>,
 ) {
+    shared::perf_scope!("server.save");
     // A chunk the writer could not write is dirty again, so that this save retries it
     for chunk_pos in writer.take_failed_chunks() {
         world_map.dirty_chunks.insert(chunk_pos);

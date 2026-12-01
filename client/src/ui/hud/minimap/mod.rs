@@ -576,6 +576,7 @@ fn draw_minimap(
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    shared::perf_scope!("client.minimap.draw");
     let (Some(mut image), Some(surface), Some(colors), Ok(player)) =
         (image, surface, colors, player.single())
     else {

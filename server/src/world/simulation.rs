@@ -784,6 +784,7 @@ pub fn broadcast_player_updates_system(
     world_map: Res<ServerWorldMap>,
     mut server: ResMut<RenetServer>,
 ) {
+    shared::perf_scope!("server.broadcast_players");
     for player in world_map.players.values() {
         let update = |inventory, open_chest, open_chest_half, open_furnace| {
             shared::messages::ServerToClientMessage::PlayerUpdate(PlayerUpdateEvent {

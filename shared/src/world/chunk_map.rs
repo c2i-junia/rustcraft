@@ -149,6 +149,11 @@ impl ChunkMap {
         &mut self.portals
     }
 
+    /// How many chunks are loaded.
+    pub fn chunk_count(&self) -> usize {
+        self.chunks.len()
+    }
+
     /// The positions of the loaded chunks, in no particular order.
     pub fn chunk_positions(&self) -> impl Iterator<Item = IVec3> + '_ {
         self.chunks.keys().copied()

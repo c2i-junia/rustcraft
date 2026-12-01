@@ -389,6 +389,7 @@ fn handle_client_messages_system(
         Option<Res<super::realm::RealmEvents>>,
     ),
 ) {
+    shared::perf_scope!("server.net.messages");
     // the base game's, for the apps of the tests that set up no world
     let default_generation = WorldGeneration::default();
     // The worldgen mods are loaded before a join is answered, which carries their sky wells:

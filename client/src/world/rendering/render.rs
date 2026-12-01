@@ -470,6 +470,7 @@ pub fn request_remesh_of_changed_blocks_system(
     mut block_changes: MessageReader<BlockChanged>,
     mut ev_render: MessageWriter<WorldRenderRequestUpdateEvent>,
 ) {
+    shared::perf_scope!("client.meshing.remesh_changed");
     // A position is left out only when every change told of it looks the same: a change
     // nobody told of is meshed
     let mut drawn_again = HashSet::new();
@@ -696,6 +697,7 @@ pub fn world_render_system(
     camera: Query<&Transform, With<CameraController>>,
     (backlog, mut ambience): (Option<ResMut<MeshBacklog>>, Option<ResMut<AmbienceSources>>),
 ) {
+    shared::perf_scope!("client.meshing.system");
     let approach = approach
         .map(|approach| approach.clone())
         .unwrap_or_default();
@@ -1221,6 +1223,7 @@ pub fn shadow_casters_system(
     mut last: Local<Option<(IVec3, Vec<IVec3>, i32)>>,
     mut commands: Commands,
 ) {
+    shared::perf_scope!("client.shadow_casters");
     let Ok(player) = player.single() else {
         return;
     };
@@ -1312,6 +1315,7 @@ pub fn portal_chunks_layers_system(
     mut last: Local<Option<(IVec3, i32, IVec3)>>,
     mut commands: Commands,
 ) {
+    shared::perf_scope!("client.portal_layers");
     let Ok(player) = player.single() else {
         return;
     };
@@ -1431,12 +1435,17 @@ pub(super) fn spawn_meshing_tasks(
                 groups: column.iter().map(|(group, _, _, _)| *group).collect(),
                 mesh_request_ts: Instant::now(),
                 thread: pool.spawn(async move {
+                    // with the waits for the chunk tasks it spawned
+                    shared::perf_scope!("client.meshing.task");
                     let mut prior = TerrainPrior::new(surfaces);
                     let every_chunk: Vec<IVec3> = column
                         .iter()
                         .flat_map(|(_, chunks, _, _)| chunks.iter().copied())
                         .collect();
-                    let light = Arc::new(LightVolume::of_chunks(&blocks, &every_chunk, &mut prior));
+                    let light = {
+                        shared::perf_scope!("client.meshing.light");
+                        Arc::new(LightVolume::of_chunks(&blocks, &every_chunk, &mut prior))
+                    };
                     let mut group_meshes = Vec::with_capacity(column.len());
                     for (group, chunks, shading, skirts) in column {
                         let coarseness = shading.coarseness();

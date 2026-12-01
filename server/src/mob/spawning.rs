@@ -64,6 +64,7 @@ pub fn hostile_spawning_system(
     time: Res<ServerTime>,
     rules: Option<Res<shared::world::WorldRules>>,
 ) {
+    shared::perf_scope!("server.mobs.spawning");
     let spawning = crate::world::rules::rules_of(rules.as_deref()).mob_spawning;
     if !spawning && world_map.difficulty.has_hostiles() {
         return;

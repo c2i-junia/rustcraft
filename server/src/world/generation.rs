@@ -1119,6 +1119,7 @@ impl WorldGenerator {
     /// a neighbouring column is cut at the chunk border the same way whichever chunk is
     /// generated first. The worldgen mods, pure functions too, then change it.
     pub fn generate_chunk(&self, chunk_pos: IVec3) -> Chunk {
+        shared::perf_scope!("server.worldgen.chunk");
         let mut chunk = self.engine_chunk(chunk_pos);
         if let Some(mods) = &self.mods {
             mods.apply(chunk_pos, &mut chunk);

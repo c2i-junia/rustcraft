@@ -30,6 +30,7 @@ pub fn unload_far_chunks_system(
     time: Res<ServerTime>,
     mut last_unload: Local<u64>,
 ) {
+    shared::perf_scope!("server.unload_chunks");
     if time.0.saturating_sub(*last_unload) < UNLOAD_INTERVAL_TICKS || !writer.is_idle() {
         return;
     }

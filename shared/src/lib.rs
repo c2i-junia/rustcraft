@@ -15,6 +15,7 @@ pub mod constants;
 pub mod content;
 pub mod messages;
 pub mod paths;
+pub mod perf;
 pub mod players;
 pub mod utils;
 pub mod world;
