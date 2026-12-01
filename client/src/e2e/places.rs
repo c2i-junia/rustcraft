@@ -17,8 +17,9 @@
 //! ```
 //!
 //! Positions are from the centre in x and z, absolute in y: `stand x y z`, then `shot name fx fy
-//! fz tx ty tz`, the camera at `f` looking at `t`. Blank lines and lines starting with `#` are
-//! left out.
+//! fz tx ty tz`, the camera at `f` looking at `t`. A line `render 28` shows that many chunks
+//! around the player instead of 16, for a place seen from farther away. Blank lines and lines
+//! starting with `#` are left out.
 
 use std::time::{Duration, Instant};
 
@@ -48,6 +49,8 @@ struct Places {
     seed: u32,
     packs: Vec<String>,
     centre: Vec3,
+    /// The render distance, in chunks.
+    render: u32,
     stands: Vec<Stand>,
 }
 
@@ -55,6 +58,7 @@ struct Places {
 fn parse(text: &str) -> Result<Places, String> {
     let (mut seed, mut centre, mut stands) = (None, None, Vec::<Stand>::new());
     let mut packs = Vec::new();
+    let mut render = 16;
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -83,6 +87,11 @@ fn parse(text: &str) -> Result<Places, String> {
                 );
             }
             "pack" if words.len() == 2 => packs.push(words[1].to_string()),
+            "render" if words.len() == 2 => {
+                render = words[1]
+                    .parse()
+                    .map_err(|err| format!("line {}: {err}", number + 1))?;
+            }
             "centre" => {
                 let at = numbers(1, 2)?;
                 centre = Some(Vec3::new(at[0] + 0.5, 0.0, at[1] + 0.5));
@@ -112,6 +121,7 @@ fn parse(text: &str) -> Result<Places, String> {
         seed: seed.ok_or("no seed")?,
         packs,
         centre: centre.ok_or("no centre")?,
+        render,
         stands,
     })
 }
@@ -129,6 +139,7 @@ fn snapshot_the_places_of_a_file() {
             &format!("Places{i}"),
             places.seed,
             &places.packs,
+            places.render,
             from_centre(stand.at),
         );
         // the chunks that came last are meshed, and lit, a while after
@@ -148,6 +159,7 @@ fn a_file_of_places_is_read_from_the_centre() {
     .unwrap();
     assert_eq!(places.seed, 7);
     assert_eq!(places.packs, ["abyss"]);
+    assert_eq!(places.render, 16);
     assert_eq!(places.centre, Vec3::new(10.5, 0.0, -19.5));
     assert_eq!(places.stands.len(), 2);
     let (name, from, to) = &places.stands[0].shots[0];
@@ -158,16 +170,19 @@ fn a_file_of_places_is_read_from_the_centre() {
     assert!(places.stands[1].shots.is_empty());
     assert!(parse("seed 7\ncentre 0 0\nshot a 1 2 3 4 5 6").is_err());
     assert!(parse("centre 0 0").is_err());
+    let far = parse("seed 7\ncentre 0 0\nrender 28\n").unwrap();
+    assert_eq!(far.render, 28);
 }
 
 /// A client in a new world of `seed`, deep and with dungeons, at noon, running the built mods of
-/// `packs`, its player flying in creative at `stand`, once the chunks around it are loaded.
-fn enter_at(name: &str, seed: u32, packs: &[String], stand: Vec3) -> Harness {
+/// `packs`, showing `render` chunks around, its player flying in creative at `stand`, once the
+/// chunks around it are loaded.
+fn enter_at(name: &str, seed: u32, packs: &[String], render: u32, stand: Vec3) -> Harness {
     let noon = 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
     let folder = GameFolder::new();
     copy_mods(packs, &folder.path().join(TEST_PACKS_FOLDER));
     let folder = folder
-        .with_file("video.ron", "(render_distance: 16)")
+        .with_file("video.ron", &format!("(render_distance: {render})"))
         .with_seeded_world(name, seed, noon, Duration::ZERO)
         .with_player(name, "Tester", move |player| {
             player.position = stand;

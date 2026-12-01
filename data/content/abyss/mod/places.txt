@@ -2,29 +2,40 @@
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
 # The shots are the vision's (docs/design/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
 # placed on the plan of seed 42 that the pack's example `plan` prints
-# (data/content/abyss/mod/common/examples/plan.rs says how).
+# (data/content/abyss/mod/common/examples/plan.rs says how). The harness has no hour: every
+# shot is at noon, so the vision's `soir` and `matin` have none.
 seed 42
 pack abyss
 # `/locate abyss` of seed 42
 centre -798 137
+# the far wall is 400 blocks away: 28 chunks show it (the spec's non-goals). The chunks shown
+# reach 128 blocks under the player only: each stand is at a player's height on the lip, so
+# that the wall shows down to the Veil, whatever the height of the cameras
+render 28
 
-# the south lip (its edge 204 out, ground 70): the first look across, the same a few blocks
-# back and lower, and from high over the plain behind it
-stand 0 82 210
-shot hero 0 80 210 0 0 -160
-shot apres 0 82 216 0 -30 -40
-shot dessus 0 185 330 0 -20 -20
+# the west lip (165 degrees, its edge 208 out, ground 87): the first look across, over the
+# edge (hero), and a few blocks back, looking down between the trees (apres). Le Doigt (18, 38)
+# in the middle, the arch to its right, the east wall behind with the third river's curtain
+stand -200 89 52
+shot hero -193 100 52 60 5 30
+shot apres -205 92 55 40 -40 30
 
-# the tip of the Belvédère, the great spur (218.6 degrees, ground 97), looking across to the
-# east-south-east
-stand -114 100 -90
-shot belvedere -114 100 -90 150 20 110
+# from high over the south-east lip, behind the Borne (99, 174) and the arch's abutment (67,
+# 210): the outline, the arch to le Doigt, the needles in the white
+stand 105 82 185
+shot dessus 122 175 260 -20 -60 -30
 
-# on the Vire at its floor of y 43 (311.5 degrees), along the wall as it curves away
-stand 144 45 -163
-shot vire 144 45 -163 -92 25 -178
+# on the south lip, beside the arch's abutment: le Doigt, the arch's broken ends and their
+# chains, the needles in front, the north wall behind
+stand -30 82 205
+shot needles -30 90 197 22 45 40
 
-# from the lip opposite the arch (235 degrees): le Doigt (18, 38), its arch behind it, the
-# needles in front
-stand -123 92 -176
-shot needles -123 92 -176 18 55 38
+# the tip of the Belvédère, the great spur (218.6 degrees, tip (-116, -92), ground 97), looking
+# east-north-east at the wall the Vire comes down
+stand -113 99 -90
+shot belvedere -113 102 -90 195 0 -91
+
+# on the Vire at its floor of y 43 (311.5 degrees), a few blocks out over the void, looking
+# back up the path: the wall on the right, its lanterns ahead, the shaft on the left
+stand 143 46 -162
+shot vire 139 48 -157 -60 32 -170
