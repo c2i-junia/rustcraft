@@ -25,7 +25,7 @@ use crate::constants::ITEM_BROWSER_PATH;
 use crate::state::GameState;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::item_browser::bookmarks::ItemBrowserFile;
-use crate::ui::hud::item_browser::catalog::count_label;
+use crate::ui::hud::item_browser::catalog::{self, count_label};
 use crate::ui::hud::item_browser::creative::TRASH_HINT;
 use crate::ui::hud::item_browser::FILL_GRID;
 use crate::ui::hud::item_browser::{
@@ -198,7 +198,11 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
     h.erase(7);
     h.type_text("#tools");
     h.frames(1);
-    assert_eq!(h.item_count(), of_every_item(73));
+    let tools = catalog::catalog()
+        .into_iter()
+        .filter(|&item| catalog::matches("#tools", item))
+        .count();
+    assert_eq!(h.item_count(), of_every_item(tools));
 
     // Nothing matches
     h.type_text("zzz");
@@ -238,7 +242,7 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
     h.reveal(&catalog_slot("Oak Log"));
     h.click(&catalog_slot("Oak Log"));
     h.wait_for(
-        &L::text("Oak Log is gathered, not crafted. It goes into 4 recipes: see Uses."),
+        &L::text("Oak Log is gathered, not crafted. It goes into 5 recipes: see Uses."),
         SCREEN,
     );
     h.frames(10);

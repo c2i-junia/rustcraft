@@ -63,7 +63,8 @@ fn an_achievement_earned_is_told_then_listed_with_the_others() {
     }
     h.click(&L::role(Role::Button, "Progress"));
     h.wait_for(&L::marker::<ProgressRoot>(), SCREEN);
-    h.wait_for(&L::text("3 of 21 earned"), SCREEN);
+    let earned = format!("3 of {} earned", Achievement::ALL.len());
+    h.wait_for(&L::text(&earned), SCREEN);
     h.assert_focus_rings();
     for (width, height) in SIZES {
         h.resize(width, height);
