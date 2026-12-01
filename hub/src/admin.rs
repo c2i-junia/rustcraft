@@ -68,6 +68,11 @@ impl Actor {
         }
     }
 
+    /// Its name in the audit log: `admin-cli` or `admin:<username>`.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Writes an `audit_log` row as this actor.
     pub(crate) async fn record(
         &self,

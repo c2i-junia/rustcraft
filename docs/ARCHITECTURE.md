@@ -2292,6 +2292,12 @@ Three flows cross the hub:
   the results of a round, taken once per start of an instance, credit coins and records in
   `network_profiles` and `network_stats`, which `GET /v1/network/profile` shows. The games and
   their coins are a catalogue, `hub/network.example.toml` (`--network-config`).
+  Moderation (`hub/src/network/moderation.rs`): the config of a public realm lists the accounts
+  muted (`network_mutes`), whose chat its server refuses (`Permissions::is_muted`, read again
+  every minute), and `/report <player> <reason>` goes to `POST /v1/network/reports` from a thread
+  (`network/realm.rs`), into `network_reports`; the web admin's Network page lists the instances,
+  the reports and the mutes. Every server takes 5 chat messages in 10 s from a player at most
+  (`ChatRate`, `server/src/network/broadcast_chat.rs`).
 
 `maintenance` runs the hourly and daily chores (old sign-ups and sessions, names of deleted
 accounts, archiving and purging worlds). The deployment (`hub/compose.yaml`, `hub/deploy`): Compose

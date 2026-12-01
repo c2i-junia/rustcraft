@@ -74,6 +74,9 @@ pub enum Arg {
     /// The rest of the line, which may be left out: the reason of a `/kick` or a `/ban`. It is
     /// the last argument of its command.
     Reason,
+    /// The rest of the line, which may not be left out: the reason of a `/report`. It is the
+    /// last argument of its command.
+    Why,
     /// The address of a server, `host:port` (`rustcraft_protocol::normalize_address`).
     Address,
 }
@@ -92,6 +95,7 @@ impl Arg {
             Arg::Coordinate(axis) => format!("<{axis}>"),
             Arg::Player => "<player>".into(),
             Arg::Reason => "[reason]".into(),
+            Arg::Why => "<reason>".into(),
             Arg::Address => "<host:port>".into(),
         }
     }
@@ -111,6 +115,7 @@ impl Arg {
             | Arg::Coordinate(_)
             | Arg::Player
             | Arg::Reason
+            | Arg::Why
             | Arg::Address => Vec::new(),
             Arg::Biome => Biomes::vanilla()
                 .defs()
@@ -137,7 +142,7 @@ impl Arg {
             Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
             Arg::Address => rustcraft_protocol::normalize_address(word).is_some(),
             // a biome of a mod is checked by the server
-            Arg::Biome | Arg::Player | Arg::Reason => true,
+            Arg::Biome | Arg::Player | Arg::Reason | Arg::Why => true,
         }
     }
 }
@@ -174,12 +179,12 @@ impl CommandSyntax {
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Address => format!("Invalid address: {word}"),
-            Arg::Player | Arg::Reason => format!("Usage: {}", self.usage()),
+            Arg::Player | Arg::Reason | Arg::Why => format!("Usage: {}", self.usage()),
         }
     }
 }
 
-/// Every command, by name. On a dedicated server, every one but `/list` and `/orders` is an operator's
+/// Every command, by name. On a dedicated server, every one but `/list`, `/orders` and `/report` is an operator's
 /// (`server::network::commands::refusal`).
 pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
@@ -253,6 +258,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "reload",
         args: &[],
+    },
+    CommandSyntax {
+        name: "report",
+        args: &[Arg::Player, Arg::Why],
     },
     CommandSyntax {
         name: "time",
@@ -378,7 +387,7 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     }
     // a reason takes every word left
     let index = match command.args.last() {
-        Some(Arg::Reason) => typed_args.len().min(command.args.len() - 1),
+        Some(Arg::Reason | Arg::Why) => typed_args.len().min(command.args.len() - 1),
         _ => typed_args.len(),
     };
     let Some(arg) = command.args.get(index) else {
@@ -469,6 +478,7 @@ mod tests {
                 "orders",
                 "pardon",
                 "reload",
+                "report",
                 "time",
                 "tp",
                 "transfer",
@@ -494,6 +504,7 @@ mod tests {
             detail("locate"),
             "<biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>"
         );
+        assert_eq!(detail("report"), "<player> <reason>");
         assert_eq!(detail("time"), "set <day|night>");
         assert_eq!(detail("tp"), "<x> <y> <z>");
         assert_eq!(detail("weather"), "<clear|rain|thunder>");

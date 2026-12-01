@@ -5,7 +5,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 ## Who can use them
 
 - **In singleplayer** you can run every command.
-- **On a server**, only */list* is open to everyone. Every other command, those added by mods included, is for **operators**; others get "You must be an operator to use /…". See [[guide:multiplayer|multiplayer]] to become one.
+- **On a server**, only */list* and */report* are open to everyone. Every other command, those added by mods included, is for **operators**; others get "You must be an operator to use /…". See [[guide:multiplayer|multiplayer]] to become one.
 - The answer to a command goes only to whoever typed it.
 
 ## All commands
@@ -19,6 +19,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 - */locate <place>*: finds the nearest biome, village, dungeon, shipwreck or cave biome.
 - */tp <x> <y> <z>*: takes you to these coordinates.
 - */list*: names the players online. Open to everyone.
+- */report <player> <reason>*: reports a player to the moderators of the official server. Open to everyone.
 - */op <player>*, */deop <player>*: makes a player an operator, or no longer one.
 - */kick <player> [reason]*: disconnects a player.
 - */ban <player> [reason]*, */pardon <player>*: bans a player, or lifts the ban.
@@ -106,6 +107,10 @@ Every item is on the [[page:items|items page]].
 ## /list
 
 */list* answers with the players online, in alphabetical order: "2 players online: Alex, Steve". Anyone can run it.
+
+## /report
+
+On the official server, */report Alex insults in the chat* sends a report about Alex, who must be online, to its moderators; the reason is required, up to 200 characters. Anyone can run it, a few times an hour. Elsewhere it answers that it is only available on the official server. On every server, the chat takes 5 messages in 10 seconds from a player at most.
 
 ## Operator commands
 

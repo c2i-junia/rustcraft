@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bevy::log::{info, warn};
 use ed25519_dalek::VerifyingKey;
-use rustcraft_protocol::api::{HubKey, Profile, RealmConfig, Revoked, WellKnown};
+use rustcraft_protocol::api::{HubKey, Profile, RealmConfig, ReportRequest, Revoked, WellKnown};
 use rustcraft_protocol::identity::key_from_hex;
 use rustcraft_protocol::{hub_base, REALM_AUTH_SCHEME};
 use serde::{Deserialize, Serialize};
@@ -246,6 +246,8 @@ pub enum RealmEvent {
 pub struct RealmWatch {
     pub initial: RealmConfig,
     pub events: Receiver<RealmEvent>,
+    /// The world's link to its hub, for the calls of a realm of the official network.
+    pub link: RealmLink,
 }
 
 /// Why the config of a hosted world could not be read: `Gone` when the hub refuses the token
@@ -290,6 +292,7 @@ pub fn watch_realm(link: RealmLink, every: Duration) -> Result<RealmWatch, Strin
         ),
     })?;
     let (sender, events) = channel();
+    let watched = link.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(every);
         let event = match fetch_realm_config(&link) {
@@ -308,7 +311,37 @@ pub fn watch_realm(link: RealmLink, every: Duration) -> Result<RealmWatch, Strin
             return;
         }
     });
-    Ok(RealmWatch { initial, events })
+    Ok(RealmWatch {
+        initial,
+        events,
+        link: watched,
+    })
+}
+
+/// How the hub answered a report.
+#[derive(Debug, PartialEq)]
+pub enum ReportOutcome {
+    Sent,
+    /// The reporter sent too many reports lately.
+    TooMany,
+    Failed(String),
+}
+
+/// Sends a player's report to the hub of the realm of the official network `link`
+/// (`POST /v1/network/reports`). It blocks for as long as the call: never from a tick.
+pub fn send_report(link: &RealmLink, report: &ReportRequest) -> ReportOutcome {
+    let answer = agent()
+        .post(format!("{}/v1/network/reports", link.url))
+        .header(
+            "Authorization",
+            format!("{REALM_AUTH_SCHEME} {}", link.token),
+        )
+        .send_json(report);
+    match answer {
+        Ok(_) => ReportOutcome::Sent,
+        Err(ureq::Error::StatusCode(429)) => ReportOutcome::TooMany,
+        Err(err) => ReportOutcome::Failed(err.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -499,6 +532,40 @@ mod tests {
 
     fn link(url: &str) -> RealmLink {
         RealmLink::new(&format!("{url}/"), REALM, "s3cret-token".into())
+    }
+
+    #[test]
+    fn a_report_is_posted_with_the_realm_token_and_too_many_told_apart() {
+        let (url, requests) = hub_recording(vec![
+            ("201 Created", String::new()),
+            (
+                "429 Too Many Requests",
+                r#"{"error":"rate_limited","message":"m"}"#.into(),
+            ),
+            ("500 Internal Server Error", String::new()),
+        ]);
+        let report = ReportRequest {
+            reporter: Uuid::from_u128(1),
+            reported: Uuid::from_u128(2),
+            reason: "spam".into(),
+        };
+        assert_eq!(send_report(&link(&url), &report), ReportOutcome::Sent);
+        let request = requests.recv().unwrap();
+        assert!(
+            request.starts_with("POST /v1/network/reports HTTP/1.1"),
+            "{request}"
+        );
+        assert!(
+            request
+                .to_lowercase()
+                .contains("authorization: realm s3cret-token\r\n"),
+            "{request}"
+        );
+        assert_eq!(send_report(&link(&url), &report), ReportOutcome::TooMany);
+        assert!(matches!(
+            send_report(&link(&url), &report),
+            ReportOutcome::Failed(_)
+        ));
     }
 
     #[test]

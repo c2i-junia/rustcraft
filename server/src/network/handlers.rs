@@ -1,6 +1,7 @@
 //! One handler per kind of client message, called by `handle_client_messages_system`.
 
 use std::ops::ControlFlow;
+use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy_renet::renet::{ClientId, DisconnectReason};
@@ -20,7 +21,7 @@ use shared::{GameFolderPaths, GameServerConfig, ServerAuth};
 use crate::content::ContentFiles;
 use crate::init::{LobbyPlayer, ServerLobby, ServerTime};
 use crate::mods::Mods;
-use crate::network::broadcast_chat::record_chat_message;
+use crate::network::broadcast_chat::{record_chat_message, ChatRate, CHAT_MUTED, CHAT_TOO_FAST};
 use crate::network::cleanup::cleanup_player_from_world;
 use crate::network::commands::{
     command_line, list_players, mod_place_answer, parse_command, refusal, run_command, Command,
@@ -30,6 +31,7 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::network::join::{check_proof, BAD_NAME};
 use crate::network::permissions::{same_name, Admin, Dismissals, Permissions, HOSTED_REFUSAL};
 use crate::network::profiles::ProfileLookups;
+use crate::network::realm::RealmEvents;
 use crate::network::transfer::PendingTransfers;
 use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGeneration;
@@ -299,6 +301,47 @@ fn spawn_event(id: ClientId, player: &Player) -> PlayerSpawnEvent {
     }
 }
 
+/// The longest reason of a `/report`, in `char`s: the hub's.
+const REPORT_REASON_LENGTH: usize = rustcraft_protocol::api::REPORT_REASON_LENGTH;
+
+/// `/report <player> <reason>` of the player `reporter`: on a realm of the official network
+/// (`realm`), the report goes to the hub from a thread, and the player is told how it went on a
+/// later tick (`realm::realm_system`); the immediate answer, empty then, is a refusal.
+fn report(
+    lobby: &ServerLobby,
+    (client_id, reporter): (ClientId, Option<Uuid>),
+    (name, reason): (String, String),
+    realm: Option<&RealmEvents>,
+) -> String {
+    let (Some(realm), Some(reporter)) = (realm, reporter) else {
+        return "/report is only available on the official server".to_string();
+    };
+    let Some((reported_name, reported)) = lobby
+        .players
+        .values()
+        .find(|player| same_name(&player.name, &name))
+        .and_then(|player| Some((player.name.clone(), player.account?)))
+    else {
+        return format!("No player named {name} is online");
+    };
+    if reported == reporter {
+        return "You cannot report yourself".to_string();
+    }
+    if reason.chars().count() > REPORT_REASON_LENGTH {
+        return format!("The reason has at most {REPORT_REASON_LENGTH} characters");
+    }
+    realm.report(
+        client_id,
+        reported_name,
+        rustcraft_protocol::api::ReportRequest {
+            reporter,
+            reported,
+            reason,
+        },
+    );
+    String::new()
+}
+
 pub(super) fn chat_message(
     clients: Clients,
     client_id: ClientId,
@@ -313,6 +356,7 @@ pub(super) fn chat_message(
     content_files: Option<&mut ContentFiles>,
     transfers: &mut PendingTransfers,
     rules: &mut shared::world::WorldRules,
+    (rate, realm): (&mut ChatRate, Option<&RealmEvents>),
 ) {
     let Clients { server, lobby } = clients;
     let Some(current_author) = lobby.players.get(&client_id) else {
@@ -399,6 +443,12 @@ pub(super) fn chat_message(
                     None => format!("{name} is not online"),
                 }
             }
+            Ok(Command::Report { name, reason }) => report(
+                lobby,
+                (client_id, author_account),
+                (name, reason),
+                realm.filter(|_| access.permissions.is_network()),
+            ),
             Ok(Command::Admin(admin)) if access.permissions.refuses(&admin) => {
                 HOSTED_REFUSAL.to_string()
             }
@@ -505,6 +555,23 @@ pub(super) fn chat_message(
         return;
     }
 
+    let refusal = if access.permissions.is_muted(author_account) {
+        Some(CHAT_MUTED)
+    } else if !access.is_solo && !rate.allow(&author, Instant::now()) {
+        // a solo world's only player bothers nobody
+        Some(CHAT_TOO_FAST)
+    } else {
+        None
+    };
+    if let Some(refusal) = refusal {
+        let answer = FullChatMessage {
+            author: SERVER_AUTHOR.to_string(),
+            content: refusal.to_string(),
+            timestamp: unix_time_ms(),
+        };
+        server.send_game_message(client_id, ServerToClientMessage::ChatMessage(answer));
+        return;
+    }
     let Some(message) =
         record_chat_message(chat_conversation, &author, chat_msg.content, unix_time_ms())
     else {

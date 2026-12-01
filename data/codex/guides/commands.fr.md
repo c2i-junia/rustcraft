@@ -5,7 +5,7 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 ## Qui peut les utiliser
 
 - **En solo**, tu peux lancer toutes les commandes.
-- **Sur un serveur**, seule */list* est ouverte à tous. Toutes les autres commandes, y compris celles ajoutées par des mods, sont réservées aux **opérateurs** ; les autres reçoivent « You must be an operator to use /… ». Voir [[guide:multiplayer|le multijoueur]] pour le devenir.
+- **Sur un serveur**, seules */list* et */report* sont ouvertes à tous. Toutes les autres commandes, y compris celles ajoutées par des mods, sont réservées aux **opérateurs** ; les autres reçoivent « You must be an operator to use /… ». Voir [[guide:multiplayer|le multijoueur]] pour le devenir.
 - La réponse à une commande n’est envoyée qu’à celui qui l’a tapée.
 
 ## Toutes les commandes
@@ -19,6 +19,7 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 - */locate <lieu>* : trouve le biome, village, donjon, naufrage ou biome de grotte le plus proche.
 - */tp <x> <y> <z>* : vous emmène à ces coordonnées.
 - */list* : nomme les joueurs en ligne. Ouverte à tous.
+- */report <joueur> <raison>* : signale un joueur aux modérateurs du serveur officiel. Ouverte à tous.
 - */op <joueur>*, */deop <joueur>* : fait d’un joueur un opérateur, ou lui retire ce rang.
 - */kick <joueur> [motif]* : déconnecte un joueur.
 - */ban <joueur> [motif]*, */pardon <joueur>* : bannit un joueur, ou lève le bannissement.
@@ -106,6 +107,10 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 ## /list
 
 */list* répond avec les joueurs en ligne, par ordre alphabétique : « 2 players online: Alex, Steve ». Tout le monde peut la lancer.
+
+## /report
+
+Sur le serveur officiel, */report Alex insultes dans le chat* envoie à ses modérateurs un signalement d’Alex, qui doit être en ligne ; la raison est obligatoire, 200 caractères au plus. Tout le monde peut la lancer, quelques fois par heure. Ailleurs, elle répond qu’elle n’est disponible que sur le serveur officiel. Sur tous les serveurs, le chat prend au plus 5 messages en 10 secondes d’un même joueur.
 
 ## Commandes d’opérateur
 

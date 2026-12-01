@@ -373,11 +373,13 @@ fn handle_client_messages_system(
     ),
     (challenges, server_key): (Res<Challenges>, Res<ServerKey>),
     mut content_files: Option<ResMut<ContentFiles>>,
-    (mut commands, loaded, mut transfers, mut rules): (
+    (mut commands, loaded, mut transfers, mut rules, mut chat_rate, realm): (
         Commands,
         Option<Res<LoadedGenerator>>,
         ResMut<PendingTransfers>,
         ResMut<WorldRules>,
+        ResMut<ChatRate>,
+        Option<Res<super::realm::RealmEvents>>,
     ),
 ) {
     // the base game's, for the apps of the tests that set up no world
@@ -489,6 +491,7 @@ fn handle_client_messages_system(
                         content_files.as_deref_mut(),
                         &mut transfers,
                         &mut rules,
+                        (&mut chat_rate, realm.as_deref()),
                     );
                 }
                 ClientToServerMessage::Exit => {

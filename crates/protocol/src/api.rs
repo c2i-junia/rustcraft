@@ -422,6 +422,10 @@ pub struct RealmConfig {
     /// The game of a realm of kind `game`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
+    /// The accounts muted on the official network, whose chat the server refuses: only a public
+    /// realm gets any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub muted: Vec<Uuid>,
 }
 
 /// Where the lobby of the official network is, in [`NetworkStatus`]: its address, or
@@ -510,6 +514,19 @@ pub struct PhaseRequest {
     pub phase: NetworkPhase,
     pub players: u32,
 }
+
+/// `POST /v1/network/reports`, by a server of the network: a player reports another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportRequest {
+    /// The hub accounts of the player who reports and of the one reported.
+    pub reporter: Uuid,
+    pub reported: Uuid,
+    /// Why, in the reporter's words: 1 to [`REPORT_REASON_LENGTH`] characters.
+    pub reason: String,
+}
+
+/// The longest reason of a report, in `char`s.
+pub const REPORT_REASON_LENGTH: usize = 200;
 
 /// The result of one player in a round of a game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -981,7 +998,10 @@ mod tests {
             }
         );
         let profile = round_trip(&NetworkProfile::default());
-        assert_eq!(profile, json!({"coins": 0, "played": 0, "wins": 0, "games": []}));
+        assert_eq!(
+            profile,
+            json!({"coins": 0, "played": 0, "wins": 0, "games": []})
+        );
         assert_eq!(
             serde_json::to_value(ErrorCode::AlreadyReported).unwrap(),
             "already_reported"

@@ -372,7 +372,7 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// The members of the world, for its server, which shows its realm token; for a realm of the
-/// official network, `public` and the hub's admins as its operators. A wrong token and a world
+/// official network, `public`, the hub's admins as its operators and the accounts muted. A wrong token and a world
 /// that does not exist, or no longer runs, get the same 401.
 async fn config(
     State(state): State<AppState>,
@@ -411,6 +411,7 @@ async fn config(
             public: true,
             kind,
             game,
+            muted: crate::network::moderation::muted(&state.db).await?,
         }));
     }
     let owner = owner_id.zip(owner_name).ok_or_else(super::internal)?;

@@ -37,10 +37,11 @@ const RELOAD_USAGE: &str = "Usage: /reload";
 const TP_USAGE: &str = "Usage: /tp <x> <y> <z>";
 const ORDERS_USAGE: &str = "Usage: /orders <list|take|drop> <number>";
 const TRANSFER_USAGE: &str = "Usage: /transfer <player> <host:port>";
+const REPORT_USAGE: &str = "Usage: /report <player> <reason>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
-pub const OPEN_COMMANDS: &[&str] = &["list", "sign", "orders"];
+pub const OPEN_COMMANDS: &[&str] = &["list", "sign", "orders", "report"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TimeOfDay {
@@ -81,6 +82,9 @@ pub enum Command {
     /// `/transfer <player> <host:port>`: the player is sent to the server at `address`
     /// (`network::transfer`), written as `normalize_address` writes it.
     Transfer { name: String, address: String },
+    /// `/report <player> <reason>`: on a server of the official network, the hub is told
+    /// (`network::moderation`), a command of every player.
+    Report { name: String, reason: String },
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -270,6 +274,14 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 Some(Command::Transfer { name, address })
             })
             .ok_or_else(|| TRANSFER_USAGE.to_string()),
+        ["report", ..] => player_and_reason(after_words(line, 1))
+            .and_then(|(name, reason)| {
+                Some(Command::Report {
+                    name,
+                    reason: reason?,
+                })
+            })
+            .ok_or_else(|| REPORT_USAGE.to_string()),
         ["reload"] => Ok(Command::Reload),
         ["reload", ..] => Err(RELOAD_USAGE.to_string()),
         ["op", ..] => only_player(after_words(line, 1))
@@ -391,7 +403,8 @@ pub fn run_command(
         | Command::Reload
         | Command::Orders(_)
         | Command::GameRule { .. }
-        | Command::Transfer { .. } => String::new(),
+        | Command::Transfer { .. }
+        | Command::Report { .. } => String::new(),
     }
 }
 
@@ -493,9 +506,10 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 18);
+        assert_eq!(shared::commands::COMMANDS.len(), 19);
         assert_eq!(GAMERULE_USAGE, usage("gamerule"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
+        assert_eq!(REPORT_USAGE, usage("report"));
         assert_eq!(ORDERS_USAGE, usage("orders"));
         assert_eq!(OP_USAGE, usage("op"));
         assert_eq!(DEOP_USAGE, usage("deop"));
@@ -784,12 +798,12 @@ mod tests {
     }
 
     #[test]
-    fn every_command_but_list_and_orders_is_an_operators() {
+    fn every_command_but_list_orders_and_report_is_an_operators() {
         for command in shared::commands::COMMANDS {
             let refused = refusal(command.name, true, false);
             assert_eq!(
                 refused.is_some(),
-                !matches!(command.name, "list" | "orders"),
+                !matches!(command.name, "list" | "orders" | "report"),
                 "{}",
                 command.name
             );
@@ -820,6 +834,20 @@ mod tests {
         assert_eq!(parse_command("op"), Err(OP_USAGE.to_string()));
         assert_eq!(parse_command("deop a b"), Err(DEOP_USAGE.to_string()));
         assert_eq!(parse_command("pardon"), Err(PARDON_USAGE.to_string()));
+    }
+
+    #[test]
+    fn report_takes_a_player_and_a_reason_that_cannot_be_left_out() {
+        assert_eq!(
+            parse_command(r#"report "Bad Guy" spams the chat"#),
+            Ok(Command::Report {
+                name: "Bad Guy".into(),
+                reason: "spams the chat".into()
+            })
+        );
+        assert_eq!(parse_command("report steve"), Err(REPORT_USAGE.to_string()));
+        assert_eq!(parse_command("report"), Err(REPORT_USAGE.to_string()));
+        assert_eq!(refusal("report", true, false), None);
     }
 
     #[test]

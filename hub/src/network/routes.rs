@@ -11,13 +11,13 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rustcraft_protocol::{
     api::{
         ErrorCode, LobbyRequest, NetworkGameInfo, NetworkPlace, NetworkProfile, NetworkStatus,
-        PhaseRequest, QueueRequest, RealmKind, ResultsRequest, ResultsResponse,
+        PhaseRequest, QueueRequest, RealmKind, ReportRequest, ResultsRequest, ResultsResponse,
     },
     REALM_AUTH_SCHEME,
 };
 use uuid::Uuid;
 
-use super::profiles;
+use super::{moderation, profiles};
 use crate::{
     error::AppError,
     realms::{parse_kind, token_hash},
@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/network/lobby", post(lobby))
         .route("/v1/network/phase", put(phase))
         .route("/v1/network/results", post(results))
+        .route("/v1/network/reports", post(report))
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -184,4 +185,14 @@ async fn results(
     Ok(Json(
         profiles::report(&state, caller.id, game, &caller.run, &request).await?,
     ))
+}
+
+/// A player of the calling server reports another: 201 once written.
+async fn report(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(request): ApiJson<ReportRequest>,
+) -> Result<StatusCode, AppError> {
+    moderation::report(&state.db, caller.id, &request).await?;
+    Ok(StatusCode::CREATED)
 }

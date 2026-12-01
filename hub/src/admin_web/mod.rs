@@ -37,6 +37,7 @@ use crate::{
     audit,
     config::RoleArg,
     error::AppError,
+    network::moderation,
     password::check_username,
     ratelimit::ClientIp,
     routes::ApiJson,
@@ -58,6 +59,8 @@ const DEFAULT_AUDIT: i64 = 50;
 const ACCOUNT_SESSIONS: i64 = 100;
 /// The audit rows of an account's detail.
 const ACCOUNT_AUDIT: i64 = 50;
+/// The most reports `GET /v1/admin/network/reports` lists.
+const MAX_REPORTS: i64 = 200;
 /// The longest search of accounts, and the longest action filter, in `char`s.
 const FILTER_LENGTH: usize = 64;
 /// The longest reason of a suspension, in `char`s.
@@ -84,6 +87,11 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/realms/{id}", delete(archive_realm))
         .route("/realms/{id}/stop", post(stop_realm))
         .route("/audit", get(audit_log))
+        .route("/network", get(network_instances))
+        .route("/network/reports", get(network_reports))
+        .route("/network/reports/{id}/resolve", post(resolve_report))
+        .route("/network/mutes", get(network_mutes))
+        .route("/network/mutes/{account}", put(mute).delete(unmute))
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
         .fallback(|| async { AppError::new(ErrorCode::NotFound, "There is no such endpoint.") })
@@ -403,10 +411,14 @@ struct Overview {
     sessions: SessionCounts,
     signups: SignupCounts,
     failed_logins_24h: i64,
+    /// The hosted worlds, by state.
     realms: RealmCounts,
-    /// The worlds that hold a slot, which `max_running` bounds.
+    /// The hosted worlds that hold a slot, which `max_running` bounds.
     running: i64,
     max_running: u16,
+    /// The realms of the official network that hold a slot, which `network_max_running` bounds.
+    network_running: i64,
+    network_max_running: u16,
 }
 
 async fn overview(
@@ -450,7 +462,7 @@ async fn overview(
     .fetch_one(db)
     .await?;
     let by_state: Vec<(String, i64)> =
-        sqlx::query_as("SELECT state, count(*) FROM realms GROUP BY state")
+        sqlx::query_as("SELECT state, count(*) FROM realms WHERE kind = 'hosted' GROUP BY state")
             .fetch_all(db)
             .await?;
     let mut realms = RealmCounts::default();
@@ -465,9 +477,12 @@ async fn overview(
             _ => {}
         }
     }
-    let running: i64 = sqlx::query_scalar("SELECT count(*) FROM realms WHERE slot IS NOT NULL")
-        .fetch_one(db)
-        .await?;
+    let (running, network_running): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE kind = 'hosted'), count(*) FILTER (WHERE kind <> 'hosted') \
+         FROM realms WHERE slot IS NOT NULL",
+    )
+    .fetch_one(db)
+    .await?;
     Ok(Json(Overview {
         accounts,
         admins,
@@ -478,6 +493,8 @@ async fn overview(
         realms,
         running,
         max_running: state.realms.max_running,
+        network_running,
+        network_max_running: state.realms.network_max_running,
     }))
 }
 
@@ -967,7 +984,8 @@ struct RealmPage {
     realms: Vec<RealmItem>,
 }
 
-/// The worlds in `state`, or all but the archived ones, oldest first.
+/// The hosted worlds in `state`, or all but the archived ones, oldest first. The realms of the
+/// official network, which have no owner, are on `GET /v1/admin/network`.
 async fn realms(
     State(state): State<AppState>,
     _session: AdminSession,
@@ -985,7 +1003,7 @@ async fn realms(
         ));
     }
     let rows = sqlx::query_as(&format!(
-        "{REALM_ROW} WHERE CASE WHEN $1::text IS NULL THEN r.state <> 'archived' \
+        "{REALM_ROW} WHERE r.kind = 'hosted' AND CASE WHEN $1::text IS NULL THEN r.state <> 'archived' \
              ELSE r.state = $1 END \
          ORDER BY r.created_at, r.id"
     ))
@@ -1012,6 +1030,124 @@ async fn archive_realm(
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
     admin::archive_realm(&state, &actor(&session), realm_id(&id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetworkQuery {
+    /// Also the stopped instances, or the resolved reports.
+    #[serde(default)]
+    all: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct NetworkPage {
+    instances: Vec<moderation::InstanceItem>,
+    /// The realms of the network that hold a slot, and how many may.
+    running: i64,
+    max_running: u16,
+}
+
+/// The lobbies and game instances of the official network: those not stopped, or all.
+async fn network_instances(
+    State(state): State<AppState>,
+    _session: AdminSession,
+    ApiQuery(query): ApiQuery<NetworkQuery>,
+) -> Result<Json<NetworkPage>, AppError> {
+    let hosting = &state.realms;
+    let instances =
+        moderation::instances(&state.db, |slot| hosting.game_port(slot), query.all).await?;
+    let running = instances.iter().filter(|item| item.slot.is_some()).count() as i64;
+    Ok(Json(NetworkPage {
+        instances,
+        running,
+        max_running: hosting.network_max_running,
+    }))
+}
+
+#[derive(Debug, Serialize)]
+struct ReportPage {
+    reports: Vec<moderation::ReportItem>,
+}
+
+/// The reports of the network's players, newest first: the open ones, or all.
+async fn network_reports(
+    State(state): State<AppState>,
+    _session: AdminSession,
+    ApiQuery(query): ApiQuery<NetworkQuery>,
+) -> Result<Json<ReportPage>, AppError> {
+    Ok(Json(ReportPage {
+        reports: moderation::reports(&state.db, query.all, MAX_REPORTS).await?,
+    }))
+}
+
+async fn resolve_report(
+    State(state): State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    let id: i64 = id
+        .parse()
+        .map_err(|_| AppError::new(ErrorCode::NotFound, "No open report has that id."))?;
+    moderation::resolve_report(&state.db, &actor(&session), id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize)]
+struct MutePage {
+    mutes: Vec<moderation::MuteItem>,
+}
+
+async fn network_mutes(
+    State(state): State<AppState>,
+    _session: AdminSession,
+) -> Result<Json<MutePage>, AppError> {
+    Ok(Json(MutePage {
+        mutes: moderation::mutes(&state.db).await?,
+    }))
+}
+
+/// `PUT /v1/admin/network/mutes/{account}`
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MuteRequest {
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// The account a path names, by id or by username.
+async fn path_account(db: &PgPool, given: &str) -> Result<Uuid, AppError> {
+    named_account(db, given)
+        .await?
+        .ok_or_else(|| AppError::new(ErrorCode::NotFound, "No account has that name or id."))
+}
+
+/// Mutes an account, named by id or username, on the official network.
+async fn mute(
+    State(state): State<AppState>,
+    session: AdminSession,
+    Path(account): Path<String>,
+    ApiJson(request): ApiJson<MuteRequest>,
+) -> Result<StatusCode, AppError> {
+    let account = path_account(&state.db, &account).await?;
+    moderation::mute(
+        &state.db,
+        &actor(&session),
+        account,
+        request.reason.as_deref(),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn unmute(
+    State(state): State<AppState>,
+    session: AdminSession,
+    Path(account): Path<String>,
+) -> Result<StatusCode, AppError> {
+    let account = path_account(&state.db, &account).await?;
+    moderation::unmute(&state.db, &actor(&session), account).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -32,6 +32,7 @@
 		{ href: resolve('/'), label: 'Overview', match: (id: string) => id === '/' },
 		{ href: resolve('/accounts'), label: 'Accounts', match: (id: string) => id.startsWith('/accounts') },
 		{ href: resolve('/worlds'), label: 'Worlds', match: (id: string) => id === '/worlds' },
+		{ href: resolve('/network'), label: 'Network', match: (id: string) => id === '/network' },
 		{ href: resolve('/audit'), label: 'Audit log', match: (id: string) => id === '/audit' }
 	];
 

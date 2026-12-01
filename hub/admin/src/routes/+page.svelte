@@ -100,6 +100,22 @@
 					{/each}
 				</ul>
 			</a>
+			<a class="card worlds link" href={resolve('/network')}>
+				<header><h2>Official network</h2></header>
+				<Meter
+					value={overview.network_running}
+					max={Math.max(overview.network_max_running, 1)}
+					format={{ style: 'decimal' }}
+				>
+					<div class="meter-head">
+						<MeterLabel>Lobbies and games running</MeterLabel>
+						<span class="meter-value"><MeterValue /> of {overview.network_max_running}</span>
+					</div>
+					<MeterTrack>
+						<MeterIndicator />
+					</MeterTrack>
+				</Meter>
+			</a>
 		</section>
 
 		<section class="card flush">

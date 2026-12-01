@@ -16,7 +16,7 @@
 //! A hosted world keeps no list: its members and its operators are those the hub tells, and
 //! only the hub changes them (`Permissions::hosted`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -294,6 +294,10 @@ pub struct Permissions {
     whitelist: Whitelist,
     /// Whether the lists are those of a hosted world: the hub's, and read only.
     hosted: bool,
+    /// Whether this is a realm of the official network (`RealmConfig::public`).
+    network: bool,
+    /// The accounts muted on the official network: their chat is refused.
+    muted: HashSet<Uuid>,
 }
 
 /// Whether `a` and `b` are the same name, whatever their case.
@@ -339,7 +343,7 @@ impl Permissions {
             ops: read_list(folder, OPS_FILE)?,
             banned: read_list::<BannedFile>(folder, BANNED_FILE)?.into(),
             whitelist: read_list(folder, WHITELIST_FILE)?,
-            hosted: false,
+            ..Self::default()
         })
     }
 
@@ -378,6 +382,18 @@ impl Permissions {
                 .map(|member| entry(member.id, &member.username))
                 .collect(),
         };
+        self.network = config.public;
+        self.muted = config.muted.iter().copied().collect();
+    }
+
+    /// Whether this server is a realm of the official network, a lobby or a game.
+    pub fn is_network(&self) -> bool {
+        self.network
+    }
+
+    /// Whether the account is muted on the official network: its chat is refused.
+    pub fn is_muted(&self, account: Option<Uuid>) -> bool {
+        account.is_some_and(|account| self.muted.contains(&account))
     }
 
     /// Whether a command that changes who may do what is refused: all of them on a hosted
@@ -1126,5 +1142,28 @@ mod tests {
         });
         assert!(!permissions.is_operator("Ada", Some(admin)));
         assert!(permissions.admission("Ada", Some(admin)).is_ok());
+    }
+
+    #[test]
+    fn the_muted_accounts_follow_the_config_of_a_public_realm() {
+        use rustcraft_protocol::api::RealmKind;
+        let eve = Uuid::from_u128(3);
+        let mut permissions = Permissions::hosted(&RealmConfig {
+            public: true,
+            kind: RealmKind::Lobby,
+            muted: vec![eve],
+            ..Default::default()
+        });
+        assert!(permissions.is_network());
+        assert!(permissions.is_muted(Some(eve)));
+        assert!(!permissions.is_muted(Some(Uuid::from_u128(4))));
+        assert!(!permissions.is_muted(None));
+        permissions.follow(&RealmConfig {
+            public: true,
+            kind: RealmKind::Lobby,
+            ..Default::default()
+        });
+        assert!(!permissions.is_muted(Some(eve)));
+        assert!(!Permissions::hosted(&RealmConfig::default()).is_network());
     }
 }

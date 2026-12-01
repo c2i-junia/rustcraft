@@ -1,11 +1,49 @@
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
+
 use bevy::prelude::*;
 use shared::messages::{ChatConversation, FullChatMessage, CHAT_MAX_MESSAGE_LENGTH};
 
 /// Number of messages kept by the server and replayed to newly authenticated clients.
 pub const CHAT_MAX_HISTORY: usize = 100;
 
+/// How many chat messages a player may send in `CHAT_RATE_WINDOW`.
+pub const CHAT_RATE_MESSAGES: usize = 5;
+pub const CHAT_RATE_WINDOW: Duration = Duration::from_secs(10);
+/// What a player who sends faster than that is told, for each message refused.
+pub const CHAT_TOO_FAST: &str = "You are sending messages too fast: wait a few seconds";
+/// What a player muted on the official network is told when it chats.
+pub const CHAT_MUTED: &str = "You are muted on the official server";
+
 pub fn setup_chat_resources(app: &mut App) {
-    app.insert_resource(ChatConversation { ..default() });
+    app.insert_resource(ChatConversation { ..default() })
+        .init_resource::<ChatRate>();
+}
+
+/// The times of the last chat messages of each player, by name in lowercase so that one who
+/// comes back at once is still counted: a player sends `CHAT_RATE_MESSAGES` in any
+/// `CHAT_RATE_WINDOW` at most. Commands are not counted.
+#[derive(Resource, Default, Debug)]
+pub struct ChatRate(HashMap<String, VecDeque<Instant>>);
+
+impl ChatRate {
+    /// Whether the player `name` may send a message at `now`, which is then counted.
+    pub fn allow(&mut self, name: &str, now: Instant) -> bool {
+        let recent = |at: &Instant| now.saturating_duration_since(*at) < CHAT_RATE_WINDOW;
+        let sent = self.0.entry(name.to_lowercase()).or_default();
+        while sent.front().is_some_and(|at| !recent(at)) {
+            sent.pop_front();
+        }
+        if sent.len() >= CHAT_RATE_MESSAGES {
+            return false;
+        }
+        sent.push_back(now);
+        // the players quiet for a while are forgotten
+        if self.0.len() > 64 {
+            self.0.retain(|_, sent| sent.back().is_some_and(recent));
+        }
+        true
+    }
 }
 
 /// Stores a message from `author` in `history` and returns it for broadcasting, or `None` when
@@ -37,6 +75,43 @@ mod tests {
 
     fn record(history: &mut ChatConversation, content: &str) -> Option<FullChatMessage> {
         record_chat_message(history, "steve", content.to_string(), 7)
+    }
+
+    #[test]
+    fn a_player_sends_five_messages_in_ten_seconds_at_most() {
+        let mut rate = ChatRate::default();
+        let start = Instant::now();
+        let at = |seconds: f32| start + Duration::from_secs_f32(seconds);
+        for n in 0..CHAT_RATE_MESSAGES {
+            assert!(rate.allow("Steve", at(n as f32)), "message {n}");
+        }
+        // the sixth is refused, and not counted
+        assert!(!rate.allow("steve", at(5.0)));
+        assert!(!rate.allow("STEVE", at(9.9)));
+        // another player is not held back
+        assert!(rate.allow("Alex", at(9.9)));
+        // ten seconds after the first, one more goes through, and only one
+        assert!(rate.allow("Steve", at(10.0)));
+        assert!(!rate.allow("Steve", at(10.5)));
+        // after a quiet while, five again
+        for n in 0..CHAT_RATE_MESSAGES {
+            assert!(
+                rate.allow("Steve", at(30.0 + n as f32 / 10.0)),
+                "message {n}"
+            );
+        }
+        assert!(!rate.allow("Steve", at(31.0)));
+    }
+
+    #[test]
+    fn the_quiet_players_are_forgotten() {
+        let mut rate = ChatRate::default();
+        let start = Instant::now();
+        for n in 0..=64 {
+            assert!(rate.allow(&format!("p{n}"), start));
+        }
+        assert!(rate.allow("late", start + CHAT_RATE_WINDOW));
+        assert_eq!(rate.0.len(), 1);
     }
 
     #[test]

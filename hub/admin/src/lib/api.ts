@@ -25,9 +25,57 @@ export interface Overview {
 	sessions: Record<SessionKind, number>;
 	signups: { last_24h: number; last_7d: number };
 	failed_logins_24h: number;
+	/** The hosted worlds, by state. */
 	realms: Record<RealmState, number>;
+	/** Hosted worlds holding a slot, of `max_running`. */
 	running: number;
 	max_running: number;
+	/** Realms of the official network holding a slot, of `network_max_running`. */
+	network_running: number;
+	network_max_running: number;
+}
+
+export type NetworkKind = 'lobby' | 'game';
+export type NetworkPhase = 'waiting' | 'playing' | 'ending';
+
+export interface InstanceItem {
+	id: string;
+	kind: NetworkKind;
+	/** The game of a game instance: floor, course, arena… */
+	game: string | null;
+	state: RealmState;
+	phase: NetworkPhase | null;
+	slot: number | null;
+	port: number | null;
+	players: number;
+	failed_reason: string | null;
+	state_changed_at: number;
+}
+
+export interface AccountRef {
+	id: string;
+	username: string;
+}
+
+export interface ReportItem {
+	id: number;
+	reporter: AccountRef;
+	reported: AccountRef;
+	reported_muted: boolean;
+	realm_id: string | null;
+	/** `lobby` or the game's id, while the realm exists. */
+	place: string | null;
+	reason: string;
+	created_at: number;
+	resolved_at: number | null;
+	resolved_by: string | null;
+}
+
+export interface MuteItem {
+	account: AccountRef;
+	reason: string | null;
+	muted_by: string;
+	created_at: number;
 }
 
 export interface AccountItem {
@@ -211,6 +259,26 @@ export const api = {
 	realms: (state?: string) => request<{ realms: RealmItem[] }>('GET', '/realms', undefined, { state }),
 	stopRealm: (id: string) => request<void>('POST', `/realms/${encodeURIComponent(id)}/stop`),
 	archiveRealm: (id: string) => request<void>('DELETE', `/realms/${encodeURIComponent(id)}`),
+
+	network: (all = false) =>
+		request<{ instances: InstanceItem[]; running: number; max_running: number }>(
+			'GET',
+			'/network',
+			undefined,
+			{ all: all ? 'true' : undefined }
+		),
+	reports: (all = false) =>
+		request<{ reports: ReportItem[] }>('GET', '/network/reports', undefined, {
+			all: all ? 'true' : undefined
+		}),
+	resolveReport: (id: number) => request<void>('POST', `/network/reports/${id}/resolve`),
+	mutes: () => request<{ mutes: MuteItem[] }>('GET', '/network/mutes'),
+	/** `account` is an id or a username. */
+	mute: (account: string, reason: string) =>
+		request<void>('PUT', `/network/mutes/${encodeURIComponent(account)}`, {
+			reason: reason || undefined
+		}),
+	unmute: (account: string) => request<void>('DELETE', `/network/mutes/${encodeURIComponent(account)}`),
 
 	audit: (query: { account?: string; action?: string; before?: number; limit?: number }) =>
 		request<{ entries: AuditItem[]; next_before: number | null }>('GET', '/audit', undefined, query)

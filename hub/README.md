@@ -139,9 +139,10 @@ made. Their code is in `src/network/`.
 - The network's realms take slots (`--realm-slots`) on a budget of their own,
   `--network-max-running`, which `--max-running` does not count, nor they it.
 - `GET /v1/realms/{id}/config` of a lobby or a game answers `{"public": true, "kind", "game",
-  "members"}` with no `owner`: the members are the hub's active admins, as operators. The server
-  then keeps no whitelist: every account of the hub may join, but the suspended, whose
-  certificates are revoked.
+  "members", "muted"}` with no `owner`: the members are the hub's active admins, as operators,
+  and `muted` the accounts muted on the network (left out when none is). The server then keeps
+  no whitelist: every account of the hub may join, but the suspended, whose certificates are
+  revoked; it reads the config again every minute, and refuses the chat of a muted account.
 
 The games are a catalogue, `network.example.toml` (built in) or the file of `--network-config`:
 each has an `id` (its network pack, `floor`, `course`, `arena`), a `name`, `min_players`,
@@ -168,12 +169,31 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
   "coins"}]}`. Unknown accounts are dropped; an account twice, a placement of 0 or more results
   than `max_players` are 400. Tables `network_rounds`, `network_results`, `network_profiles`
   and `network_stats` (migration `0005_network_profiles.sql`).
+- `POST /v1/network/reports {"reporter", "reported", "reason"}`: a player's `/report` of
+  another, by their hub accounts, 201 once written in `network_reports` with the realm that sent
+  it. The reason has 1 to 200 characters; reporting oneself is 400, an unknown account 404, and
+  an account sends 10 reports an hour at most (429 `rate_limited`).
 - `GET /v1/network/games`: the catalogue, `[{"id", "name", "min_players", "max_players",
   "players", "instances"}]`; `GET /v1/network/profiles/{account}`: a player's profile.
 
 `GET /v1/network/profile`, on a session, answers the account's profile: `{"coins", "played",
 "wins", "games": [{"game", "played", "wins", "best_score", "best_time_ms"}]}`, all zero before
 the first round.
+
+Moderation (migration `0006_moderation.sql`, `src/network/moderation.rs`): the web admin's
+Network page lists the network's instances (kind, game, state, phase, players; Stop stops one
+as `/v1/admin/realms/{id}/stop` does), the open reports (Resolve, or Mute the reported), and the
+accounts muted (`network_mutes`), which an admin mutes by name, with an optional reason, and
+unmutes. A ban is the suspension of the account. Its API, under `/v1/admin`: `GET /network`
+(`?all=true` for the stopped instances too), `GET /network/reports` (`?all=true` for the
+resolved ones), `POST /network/reports/{id}/resolve`, `GET /network/mutes`, `PUT` and `DELETE
+/network/mutes/{account}` (an id or a username; `PUT` takes `{"reason"}`), written in the audit
+log as `network_report_resolved`, `network_muted` and `network_unmuted`. The Worlds page and
+`/v1/admin/realms` list the hosted worlds only, and the overview counts the slots of each budget
+apart (`running` of `max_running`, `network_running` of `network_max_running`).
+
+Every server, of the network or not, takes 5 chat messages in 10 seconds from a player at most
+(commands are not counted, nor a solo world's player).
 
 ## Realm agent
 

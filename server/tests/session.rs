@@ -10,7 +10,7 @@ use rustcraft_protocol::api::{AccountSummary, MemberRole, Profile, RealmConfig, 
 use rustcraft_protocol::identity::{
     player_id, sign, sign_join, Certificate, CERTIFICATE_LIFETIME_SECS, CERTIFICATE_VERSION,
 };
-use server::hub::{RealmEvent, RealmWatch};
+use server::hub::{RealmEvent, RealmLink, RealmWatch};
 use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FullChatMessage, JoinProof,
@@ -168,7 +168,12 @@ impl TestServer {
             None,
             shared::MAX_PLAYERS,
             ServerAuth::Hub(trust),
-            Some(RealmWatch { initial, events }),
+            Some(RealmWatch {
+                initial,
+                events,
+                // a hub that refuses every call: the reports are not sent
+                link: RealmLink::new("http://127.0.0.1:9", Uuid::nil(), "token".into()),
+            }),
         );
         (server, sender)
     }
@@ -4131,6 +4136,86 @@ fn a_member_removed_from_a_hosted_world_is_dismissed_and_a_demoted_one_is_not_an
         "You are not on the whitelist of this server."
     );
     assert!(may_give(&mut alex));
+}
+
+/// A lobby of the official network, with Alex muted when `alex_muted`.
+fn lobby_config(alex_muted: bool) -> RealmConfig {
+    RealmConfig {
+        public: true,
+        kind: rustcraft_protocol::api::RealmKind::Lobby,
+        muted: if alex_muted { vec![ALEX] } else { Vec::new() },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_muted_player_cannot_chat_on_the_network_and_nobody_chats_too_fast() {
+    let hub = TestHub::new();
+    let (server, hub_events) = TestServer::start_hosted(hub.trust.clone(), lobby_config(true));
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+
+    alex.send(chat_message("hello"));
+    command_answer(&mut alex, "You are muted on the official server");
+    // commands are not chat: a muted player still reports
+    alex.send(chat_message("/report Bob spams"));
+    command_answer(&mut alex, "Your report could not be sent: try again later");
+    alex.send(chat_message("/report Alex me"));
+    command_answer(&mut alex, "You cannot report yourself");
+    alex.send(chat_message("/report Nobody why"));
+    command_answer(&mut alex, "No player named Nobody is online");
+
+    // five messages in ten seconds, then the server refuses
+    for n in 0..5 {
+        bob.send(chat_message(&format!("message {n}")));
+        received_chat(&mut bob, &format!("message {n}"));
+    }
+    bob.send(chat_message("one too many"));
+    command_answer(
+        &mut bob,
+        "You are sending messages too fast: wait a few seconds",
+    );
+    assert!(
+        !alex.inbox.iter().any(
+            |m| matches!(m, ServerToClientMessage::ChatMessage(c) if c.content == "one too many")
+        ),
+        "a message over the limit was relayed"
+    );
+
+    // unmuted by the hub, Alex chats again
+    hub_events
+        .send(RealmEvent::Config(lobby_config(false)))
+        .unwrap();
+    let start = Instant::now();
+    loop {
+        alex.send(chat_message("back"));
+        let answer = alex.wait_for("ChatMessage", |m| match m {
+            ServerToClientMessage::ChatMessage(c)
+                if c.content == "back" || c.content.contains("muted") =>
+            {
+                Some(c.clone())
+            }
+            _ => None,
+        });
+        if answer.content == "back" && answer.author == "Alex" {
+            break;
+        }
+        assert_eq!(answer.content, "You are muted on the official server");
+        assert!(start.elapsed() < WAIT_TIMEOUT, "Alex was not unmuted");
+    }
+}
+
+#[test]
+fn report_is_only_available_on_the_official_server() {
+    let hub = TestHub::new();
+    let (server, _hub_events) = TestServer::start_hosted(hub.trust.clone(), alex_and_bob());
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let _bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+    alex.send(chat_message("/report Bob spams"));
+    command_answer(
+        &mut alex,
+        "/report is only available on the official server",
+    );
 }
 
 #[test]

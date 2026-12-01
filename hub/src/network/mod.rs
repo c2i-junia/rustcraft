@@ -8,9 +8,11 @@
 //!
 //! The servers of the network ask the hub, with their realm token, for a place in a game
 //! ([`queue`]) or a lobby ([`to_lobby`]), tell it their phase, and report the results of their
-//! rounds ([`profiles`]), which credit the players' coins.
+//! rounds ([`profiles`]), which credit the players' coins. Its admins mute accounts and read
+//! the players' reports ([`moderation`]).
 
 mod catalogue;
+pub mod moderation;
 pub mod profiles;
 mod routes;
 
