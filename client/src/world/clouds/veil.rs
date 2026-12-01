@@ -197,11 +197,11 @@ fn veil_sea_system(
         let Some(veil) = &well.veil else {
             continue;
         };
-        let quads = sea_quads(well, veil);
-        if quads.is_empty() {
+        let mesh = veil_sea_mesh(well, veil);
+        if mesh.count_vertices() == 0 {
             continue;
         }
-        let mesh = meshes.add(quads_mesh(&quads));
+        let mesh = meshes.add(mesh);
         commands
             .spawn((
                 Name::new("Veil sea"),
