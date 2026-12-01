@@ -408,14 +408,17 @@ Not compared here with the packs nor with Minecraft. Licences **unconfirmed** un
   other sounds of that script.
 - The 8 textures came after the audit, whose 495 PNG files leave them out.
 
-## Added after the audit, the Abyss pack (7)
+## Added after the audit, the Abyss pack (10)
 
 The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` says.
 
-- From Nova_Wostra's pack, `block/`: as B, not cleared by a license, **unconfirmed** (5).
+- From Nova_Wostra's pack, `block/`: as B, not cleared by a license, **unconfirmed** (6).
   blocks/AbyssRootstone (`rooted_dirt`), blocks/AbyssRoot and blocks/AbyssRootTop
   (`mangrove_roots_side` and `_top`), blocks/AbyssHangingLeaves (`azalea_leaves`),
-  blocks/AbyssLiana (`cave_vines_plant`).
+  blocks/AbyssLiana (`cave_vines_plant`), blocks/AbyssChain (`iron_chain`).
+- Drawn for Rustcraft by `scripts/abyss_textures.py` (2): blocks/AbyssCascade (and its
+  animation, our own) and blocks/AbyssGlyph (over our blocks/ChiseledSlate, of
+  `scripts/generate_palette.py`).
 - Copied from `feat/ombilic`, as the shaft pack's above, **unconfirmed** (2).
   blocks/AbyssHangingRoots (`HangingRoots`, the pack's `block/hanging_roots`), blocks/AbyssAmber
   (`LivingAmber`, `block/shroomlight`).

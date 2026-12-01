@@ -1,6 +1,6 @@
 // The Abyss: a shaft 400 blocks across somewhere in each world, whose worldgen (`mod/worldgen`)
-// carves the Rim, tiers of turf and limestone in daylight, and the Hanging Woods under it, down
-// to a lake on rootstone at y -256. Its gameplay (`mod/gameplay`) finds it for `/locate abyss`
+// carves the Rim, a sheer banded wall over a cloud sea with needles of rock rising out of it,
+// and the Hanging Woods under it, down to a lake on rootstone at y -256. Its gameplay (`mod/gameplay`) finds it for `/locate abyss`
 // and shows the titles of its bands. A block's texture is the one of its name.
 (
     blocks: {
@@ -40,6 +40,30 @@
             like: "stone",
             light: 12,
             drops: [(1, "abyss_amber", 1)],
+        ),
+        // the rivers' curtains over the lip: water to the eye, nothing to the hand or the flow
+        "abyss_cascade": (
+            name: (en: "Cascade", fr: "Cascade"),
+            look: Transparent,
+            collision: None,
+            outline: None,
+            drops: [],
+        ),
+        // the glyph near the top of each Borne, the menhirs around the lip
+        "abyss_glyph": (
+            name: (en: "Glyph Stone", fr: "Pierre à glyphe"),
+            like: "basalt",
+            light: 10,
+            faces: (all: "AbyssGlyph"),
+            drops: [(1, "abyss_glyph", 1)],
+        ),
+        // the chains under the broken arch
+        "abyss_chain": (
+            name: (en: "Chain", fr: "Chaîne"),
+            like: "cave_vine",
+            tools: [Pickaxe],
+            sway: None,
+            drops: [(1, "abyss_chain", 1)],
         ),
     },
 )

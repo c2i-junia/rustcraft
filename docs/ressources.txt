@@ -96,6 +96,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    azalea_leaves; the liana (blocks/AbyssLiana.png), its cave_vines_plant. The hanging roots and
    the living amber (blocks/AbyssHangingRoots.png, AbyssAmber.png) are copies of the Ombilic's
    HangingRoots and LivingAmber (branch feat/ombilic), the pack's hanging_roots and shroomlight.
+   The chain under the broken arch (blocks/AbyssChain.png), its block/iron_chain.png (Minecraft's
+   chain, renamed). The falling water of the cascades (blocks/AbyssCascade.png and its
+   animation) is our own, and the glyph of the Bornes (blocks/AbyssGlyph.png) is our chiseled
+   slate with an amber sign, both drawn by scripts/abyss_textures.py.
 -> The fishing, the cooking and the farm, from Pixel Perfection CE (CC BY-SA 4.0), made by
    scripts/generate_farm_items.py: the fishing rod, the egg, the apple, the bowl and the soups
    (items/FishingRod.png, Egg.png, Apple.png, Bowl.png, MushroomSoup.png, Stew.png, BerrySalad.png,

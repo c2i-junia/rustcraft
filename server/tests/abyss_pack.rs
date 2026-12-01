@@ -23,6 +23,28 @@ fn abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
     (tmp, paths, centre)
 }
 
+/// A column of the shaft that no needle stands in, at y 0: the nearest to the centre, 30 to 60
+/// out, whose cells at y -128 and -251 are air. The needles stand down to the floor and widen
+/// under the Veil, le Doigt's over the centre column itself in most worlds. Its x and z are 4
+/// past a multiple of 8, where the sky well is sampled.
+fn open_column(generator: &WorldGenerator, centre: IVec3) -> IVec3 {
+    let mut columns: Vec<IVec2> = (-60..=60)
+        .flat_map(|x| (-60..=60).map(move |z| centre.xz() + IVec2::new(x, z)))
+        .filter(|at| at.x.rem_euclid(8) == 4 && at.y.rem_euclid(8) == 4)
+        .filter(|at| (30.0..=60.0).contains(&(*at - centre.xz()).as_vec2().length()))
+        .collect();
+    columns.sort_by_key(|at| ((*at - centre.xz()).length_squared(), at.x, at.y));
+    let column = columns
+        .into_iter()
+        .find(|at| {
+            [-128, -251]
+                .iter()
+                .all(|&y| block_at(generator, IVec3::new(at.x, y, at.y)).is_none())
+        })
+        .expect("a column of the shaft with no needle 30 to 60 from the centre");
+    IVec3::new(column.x, 0, column.y)
+}
+
 /// The chunks of a generator, each generated once.
 struct Chunks<'a> {
     generator: &'a WorldGenerator,
@@ -60,7 +82,7 @@ fn is_liquid(block: Option<BlockId>) -> bool {
 fn locate_abyss_points_at_a_mouth_800_to_1100_blocks_out() {
     let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
     let top = locate(&paths, SEED, "abyss");
-    assert_eq!(top.y, 72);
+    assert_eq!(top.y, 80);
     let d = top.xz().as_vec2().length();
     assert!((799.0..=1101.0).contains(&d), "{d}");
 }
@@ -69,7 +91,12 @@ fn locate_abyss_points_at_a_mouth_800_to_1100_blocks_out() {
 fn the_shaft_is_open_from_the_sky_to_a_lake_on_rootstone() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
-    let at = |d: IVec3| centre + d;
+    // over the Veil, the centre column is open; the needles widen under it
+    for y in [200, 60, 0] {
+        assert_eq!(block_at(&generator, centre.with_y(y)), None, "{y}");
+    }
+    let open = open_column(&generator, centre);
+    let at = |d: IVec3| open + d;
     for y in [200, 60, 0, -64, -128, -251] {
         assert_eq!(block_at(&generator, at(IVec3::new(0, y, 0))), None, "{y}");
     }
@@ -85,6 +112,7 @@ fn the_shaft_is_open_from_the_sky_to_a_lake_on_rootstone() {
         block_at(&generator, at(IVec3::new(0, -257, 0))),
         Some(BlockId::Bedrock)
     );
+    let at = |d: IVec3| centre + d;
     assert_eq!(
         block_at(&generator, at(IVec3::new(340, -100, 0))),
         Some(BlockId::Bedrock)
@@ -125,10 +153,15 @@ fn locate_abyss_points_at_the_middle_of_the_carved_shaft() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     let water = Some(named("water"));
+    // the lake reaches within 170 of the centre in the four directions, where no needle
+    // stands, and stops before 300, at the wall
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         let at = |r: i32| centre + IVec3::new(dx * r, -254, dz * r);
-        assert_eq!(block_at(&generator, at(125)), water, "{dx} {dz}");
-        assert_ne!(block_at(&generator, at(156)), water, "{dx} {dz}");
+        assert!(
+            (0..=170).any(|r| block_at(&generator, at(r)) == water),
+            "{dx} {dz}"
+        );
+        assert_ne!(block_at(&generator, at(300)), water, "{dx} {dz}");
     }
 }
 
@@ -137,11 +170,12 @@ fn no_liquid_of_the_engine_stands_within_four_blocks_of_the_air() {
     let (_tmp, paths, centre) = abyss();
     let (modded, plain) = (generator(&paths, SEED), WorldGenerator::new(SEED));
     let (mut pack, mut engine) = (Chunks::new(&modded), Chunks::new(&plain));
-    // the chunk columns that the 8 compass directions cross from r 140 to r 240
+    // the chunk columns that the 8 compass directions cross from r 140 to the edge of the
+    // region, 340 out: the wall and the lip, the rivers' gorges out to their ends
     let mut columns = Vec::new();
     for k in 0..8 {
         let direction = Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4);
-        for r in 140..=240 {
+        for r in 140..=340 {
             let at = centre.xz() + (direction * r as f32).round().as_ivec2();
             let column = at.div_euclid(IVec2::splat(16));
             if !columns.contains(&column) {
@@ -153,8 +187,9 @@ fn no_liquid_of_the_engine_stands_within_four_blocks_of_the_air() {
         pack.block(at).is_none() && engine.block(at).is_some()
     };
     let mut liquids = 0;
+    // from y -64 to 111, over the highest ground of the lip
     for column in &columns {
-        for cy in -4..=4 {
+        for cy in -4..=6 {
             for x in 0..16 {
                 for y in 0..16 {
                     for z in 0..16 {
@@ -202,6 +237,42 @@ fn the_pack_is_not_disabled_after_300_chunks() {
     );
 }
 
+/// The three rivers fall from the lip as curtains of cascade, still falling at y 0, and the
+/// Vire, the path cut in the wall, starts from the lip on a floor of hewn stone.
+#[test]
+fn the_lip_has_a_cascade_and_the_vire_a_floor() {
+    let (_tmp, paths, centre) = abyss();
+    let generator = generator(&paths, SEED);
+    let mut chunks = Chunks::new(&generator);
+    let cascade = Some(named("abyss_cascade"));
+    // the rays, a 1200th of a turn apart, with a cascade at y 0 from 170 to 280 out (the
+    // needles' pools spill nearer the centre): three runs of them, a river each
+    let rays = 1200;
+    let falls: Vec<bool> = (0..rays)
+        .map(|k| {
+            let direction = Vec2::from_angle(k as f32 * std::f32::consts::TAU / rays as f32);
+            (170..=280).any(|r| {
+                let at = centre.xz() + (direction * r as f32).round().as_ivec2();
+                chunks.block(IVec3::new(at.x, 0, at.y)) == cascade
+            })
+        })
+        .collect();
+    let runs = (0..rays)
+        .filter(|&k| falls[k] && !falls[(k + rays - 1) % rays])
+        .count();
+    assert_eq!(runs, 3);
+    // the Vire's first floor, as the pack's example `plan` prints it for seed 7
+    let start = centre + IVec3::new(22, 79, 197);
+    assert_eq!(chunks.block(start), Some(named("hewn_stone")));
+    for y in 1..=4 {
+        assert_eq!(
+            chunks.block(start + IVec3::Y * y),
+            None,
+            "{y} over the floor"
+        );
+    }
+}
+
 /// The centre of the shaft of seed 7, and a fresh game folder with the Abyss, whose world was
 /// never started.
 fn fresh_abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
@@ -224,21 +295,18 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     // the chat completes `/locate abyss`
     assert_eq!(names.places, ["abyss"]);
     assert_eq!(wells.len(), 1);
-    // 641 columns across, on the grid of 8
-    assert!(
-        (81..=82).contains(&wells[0].size.x) && (81..=82).contains(&wells[0].size.y),
-        "{}",
-        wells[0].size
-    );
-    assert_eq!(well_surface(&wells, centre.x, centre.z), Some(-256));
+    // 681 columns across, on the grid of 8
+    assert_eq!(wells[0].size, IVec2::splat(86));
+    let open = open_column(&generator(&paths, SEED), centre);
+    assert_eq!(well_surface(&wells, open.x, open.z), Some(-256));
     assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
 }
 
 #[test]
 fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
     let (_tmp, paths, centre) = fresh_abyss();
-    let (mut client, server) =
-        join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
+    let open = open_column(&generator(&paths, SEED), centre);
+    let (mut client, server) = join_at(&paths, SEED, open.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
     let last = 40;
     let frames = (1..=last)
         .map(|time_ms| PlayerFrameInput {
@@ -265,13 +333,13 @@ fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
 #[test]
 fn a_world_keeps_the_floor_of_the_abyss_when_started_without_its_worldgen() {
     let (_tmp, paths, centre) = fresh_abyss();
+    let open = open_column(&generator(&paths, SEED), centre);
     let (client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
     client.exit(server);
     let worldgen = paths.assets_folder_path.join("content/abyss/worldgen.wasm");
     std::fs::remove_file(worldgen).unwrap();
 
-    let (mut client, server) =
-        join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
+    let (mut client, server) = join_at(&paths, SEED, open.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
     let last = 40;
     let frames = (1..=last)
         .map(|time_ms| PlayerFrameInput {
@@ -293,13 +361,13 @@ fn a_world_keeps_the_floor_of_the_abyss_when_started_without_its_worldgen() {
 }
 
 #[test]
-fn the_site_keeps_264_blocks_from_the_lair() {
+fn the_site_keeps_350_blocks_from_the_lair() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     let lair = generator.lair().expect("the lair of seed 7").centre;
     let (dx, dz) = ((centre.x - lair.x).abs(), (centre.z - lair.z).abs());
     let gap = f64::from((dx - 36).max(0)).hypot(f64::from((dz - 36).max(0)));
-    assert!(gap >= 264.0, "{gap} from the lair at {lair}");
+    assert!(gap >= 350.0, "{gap} from the lair at {lair}");
 }
 
 /// A liana or hanging roots can hang across a gallery's mouth: a player walks through them.
@@ -322,4 +390,28 @@ fn hanging_leaves_hold_no_jungle_sapling() {
         named("abyss_hanging_leaves").sapling(),
         shared::world::ItemId::from_name("abyss_hanging_leaves")
     );
+}
+
+/// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
+/// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
+/// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).
+#[test]
+#[ignore = "writes the ground for the plan example: ABYSS_GROUND=<file> [ABYSS_SEED=<seed>]"]
+fn the_ground_around_the_abyss() {
+    let path = std::env::var("ABYSS_GROUND").expect("ABYSS_GROUND, the file to write");
+    let seed = std::env::var("ABYSS_SEED").map_or(SEED, |seed| seed.parse().unwrap());
+    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+    let centre = locate(&paths, seed, "abyss");
+    println!("/locate abyss of seed {seed}: {centre}");
+    let generator = WorldGenerator::new(seed);
+    let half = 360;
+    let mut words = vec![seed as i32, centre.x, centre.z, half];
+    for x in -half..=half {
+        for z in -half..=half {
+            let shape = generator.terrain().column_shape(centre.x + x, centre.z + z);
+            words.push(shape.height);
+        }
+    }
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    std::fs::write(path, bytes).unwrap();
 }

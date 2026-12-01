@@ -7,8 +7,8 @@ use rustcraft_modapi::terrain;
 
 /// The ticks between two looks at where the players are, for the titles of the bands.
 const TITLE_TICKS: u32 = 20;
-/// The height `/locate abyss` answers: the top of the mouth's tiers.
-const LOCATE_Y: i32 = 72;
+/// The height `/locate abyss` answers: just over the lip.
+const LOCATE_Y: i32 = 80;
 
 /// The Abyss's state: the bands each player was shown the title of.
 pub struct Abyss {
@@ -84,7 +84,7 @@ impl Gameplay for Abyss {
         }
     }
 
-    /// The centre of the shaft, at the top of the mouth's tiers.
+    /// The centre of the shaft, just over the lip.
     fn locate(&mut self, place: &str, _from: BlockPos) -> Option<BlockPos> {
         let site = self.site;
         (place == "abyss").then_some(BlockPos {
