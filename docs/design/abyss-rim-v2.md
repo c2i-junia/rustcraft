@@ -157,7 +157,7 @@ centre; the Hanging Woods under it. `/locate abyss` answers the centre at y 80.
 
 Generic, none naming the Abyss.
 
-### Veils (mod API 0.3.0, protocol 81)
+### Veils (mod API 0.3.0, protocol 82)
 
 A worldgen may export `veil() -> option<veil>`, `record veil { top: s32, bottom: s32, flock:
 u16 }`; the SDK defaults to none. The server keeps it with the mod's sky well
