@@ -61,6 +61,14 @@ pub(crate) fn host_of(address: &str) -> &str {
 /// for `START_TIMEOUT`, then the session joins it with the account's proof. Only this session
 /// follows the transfers of its servers, and only to the host of `lobby`. Stands down when the
 /// game already leaves the menus this frame. `Err` when `lobby` is not an address.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the e2e tests open a session on a lobby directly; the game joins the network by \
+                  `official::join_official_network`"
+    )
+)]
 pub fn open_network_session(
     name: &str,
     lobby: &str,
