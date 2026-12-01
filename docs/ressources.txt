@@ -217,6 +217,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> The logistics: blocks/FunnelOutside, FunnelTop, FunnelInside and items/Funnel, Pixel Perfection CE's block/hopper_outside, hopper_top, hopper_inside and item/hopper (XSSheep, kept up by Nova_Wostra, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, CC BY-SA 4.0). blocks/Conveyor (animated), ConveyorStill, ConveyorSide, Harvester and items/Conveyor: drawn for Rustcraft by scripts/generate_logistics.py, the harvester on the furnace's side.
 -> The guardians of the great structures: blocks/VaultDoor (iron_door_bottom) from XSSheep's and Nova_Wostra's Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as it is, and from the same pack blocks/VaultDoorTop (iron_door_top, its window closed), blocks/Wardstone (lodestone_side tinted ochre), items/Sunreaver (golden_axe turned to a sun), items/TidePearl (ender_pearl turned pale aqua) and items/CastellanSignet (iron_nugget and gold_nugget made a ring); models/animated/Dunecaller, IronCastellan and Tidecaller built for Rustcraft by scripts/generate_structure_guardians.py.
 -> The horse armours on the horses, the donkey and the mule with their saddles and chests (models/animated/{Donkey,Mule}.glb): built for Rustcraft by scripts/generate_animals.py.
+-> The creatures of the Abyss pack's precipice (models/animated/AbyssWyvern, AbyssMatriarch, AbyssSwift and AbyssParasol): built for Rustcraft by scripts/generate_abyss_creatures.py, after the vision's concept models (scripts/abyss_life/creatures.py).
 
 ---- SOUNDS AND MUSIC ----
 All the sounds and the music are original, synthesised by our own scripts (MIT, like the code):
@@ -231,6 +232,8 @@ the Brinefang, the Gloomborer and the Hushstalker, varied from the voices above)
 scripts/generate_guardian_sounds.py (the voices of the Thornwarden, the Hollow King, the
 Obsidian Sentinel, the Dunecaller, the Iron Castellan and the Tidecaller, varied from the voices
 above),
+scripts/generate_abyss_sounds.py (the voices of the Strata Wyvern, la Vieille, the Rock Swift and
+the Parasol of the Abyss pack),
 scripts/make_waterfall_sound.py (the waterfall's loop, sounds/waterfall.ogg) and
 scripts/generate_music.py (the eight pieces of music in data/music/).
 

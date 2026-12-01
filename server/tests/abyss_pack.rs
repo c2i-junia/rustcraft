@@ -516,6 +516,66 @@ fn the_leaning_planks_join_the_planks_tag() {
     assert!(tag.members.contains(&planks));
 }
 
+/// The four creatures of the precipice fly, with the healths, boxes, speeds, strikes and drops
+/// of the spec; each has its model, its three clips and its sounds.
+#[test]
+fn the_pack_defines_its_four_creatures() {
+    use shared::world::{hostiles::Strike, LootCount};
+    let content = pack_content();
+    let strike = |damage, reach, knock_back| Strike {
+        damage,
+        reach,
+        cooldown: 40,
+        knock_back,
+    };
+    let scale = content.item_named("abyss_wyvern_scale").expect("the scale");
+    let silk = content.item_named("abyss_parasol_silk").expect("the silk");
+    #[rustfmt::skip]
+    let kinds = [
+        ("abyss_wyvern", 30, [2.4, 1.4, 2.4], 8.0, Some(strike(2, 2.5, 1.6)), Some((scale, 1, 2)), "AbyssWyvern"),
+        ("abyss_matriarch", 90, [3.2, 1.8, 3.2], 7.0, Some(strike(4, 3.5, 2.2)), Some((scale, 4, 6)), "AbyssMatriarch"),
+        ("abyss_swift", 2, [0.5, 0.3, 0.5], 10.0, None, None, "AbyssSwift"),
+        ("abyss_parasol", 4, [1.2, 1.2, 1.2], 1.2, None, Some((silk, 1, 2)), "AbyssParasol"),
+    ];
+    for (name, health, size, speed, strike, drop, model) in kinds {
+        let kind = content
+            .mob_named(name)
+            .unwrap_or_else(|| panic!("the mob {name}"));
+        let props = content.mob(kind);
+        assert!(props.flies, "{name} flies");
+        assert_eq!(props.health, health, "{name}");
+        assert_eq!(props.size, size, "{name}");
+        assert_eq!(props.walk_speed, speed, "{name}");
+        assert_eq!(props.strike, strike, "{name}");
+        let drops: Vec<_> = props
+            .drops
+            .iter()
+            .map(|loot| (loot.item, loot.count))
+            .collect();
+        let wanted: Vec<_> = drop
+            .map(|(item, min, max)| (item, LootCount::Range(min, max)))
+            .into_iter()
+            .collect();
+        assert_eq!(drops, wanted, "{name}");
+        assert_eq!(props.model, format!("models/animated/{model}.glb"));
+        assert_eq!(
+            props.clips,
+            [
+                shared::content::MobClip::Attack,
+                shared::content::MobClip::Idle,
+                shared::content::MobClip::Walk
+            ]
+        );
+        assert_eq!(props.sounds, name);
+        let data = source_content().parent().expect("data").to_path_buf();
+        assert!(data.join(&props.model).is_file(), "{name}'s model");
+        for sound in ["cry1", "cry2", "hurt"] {
+            let path = data.join(format!("sounds/mob/{name}/{sound}.ogg"));
+            assert!(path.is_file(), "{}", path.display());
+        }
+    }
+}
+
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
 /// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
 /// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).

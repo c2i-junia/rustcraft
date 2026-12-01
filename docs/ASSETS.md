@@ -425,6 +425,17 @@ The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` s
   blocks/AbyssHangingRoots (`HangingRoots`, the pack's `block/hanging_roots`), blocks/AbyssAmber
   (`LivingAmber`, `block/shroomlight`).
 
+## Added after the audit, the creatures of the precipice (16)
+
+The mobs of the Abyss pack's precipice, our own designs (MIT), after the vision's concept models
+(`scripts/abyss_life/creatures.py`, of this repository).
+
+- Built by `scripts/generate_abyss_creatures.py` (4): models/animated/AbyssWyvern, AbyssMatriarch,
+  AbyssSwift and AbyssParasol.
+- Synthesised by `scripts/generate_abyss_sounds.py`, with the primitives of
+  `scripts/generate_sounds.py` (12): sounds/mob/abyss_wyvern, abyss_matriarch, abyss_swift and
+  abyss_parasol, each cry1.ogg, cry2.ogg and hurt.ogg.
+
 ## To do before the release
 
 1. Read XSSheep's page, and settle the 79 files of B and C with Nova_Wostra or with XSSheep's originals.

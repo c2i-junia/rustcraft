@@ -154,6 +154,41 @@
             category: Materials,
         ),
     },
+    // The creatures of the precipice, driven by the pack's gameplay. Their boxes are smaller
+    // than their models (a wyvern's wings span 13 blocks): each model's origin is the bottom of
+    // its box and its body is drawn centred on the box, so none needs a `lift`.
+    // Models by `scripts/generate_abyss_creatures.py`, sounds by `scripts/generate_abyss_sounds.py`.
+    mobs: {
+        "abyss_wyvern": (
+            name: (en: "Strata Wyvern", fr: "Vouivre des strates"),
+            health: 30, size: (2.4, 1.4, 2.4), walk_speed: 8.0, body: Flyer,
+            model: "models/animated/AbyssWyvern.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_wyvern",
+            strike: (damage: 2, reach: 2.5, cooldown: 40, knock_back: 1.6),
+            drops: [(item: "abyss_wyvern_scale", count: Range(1, 2))],
+        ),
+        "abyss_matriarch": (
+            name: (en: "The Old One", fr: "La Vieille"),
+            health: 90, size: (3.2, 1.8, 3.2), walk_speed: 7.0, body: Flyer,
+            model: "models/animated/AbyssMatriarch.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_matriarch",
+            strike: (damage: 4, reach: 3.5, cooldown: 40, knock_back: 2.2),
+            drops: [(item: "abyss_wyvern_scale", count: Range(4, 6))],
+        ),
+        "abyss_swift": (
+            name: (en: "Rock Swift", fr: "Pique-roc"),
+            health: 2, size: (0.5, 0.3, 0.5), walk_speed: 10.0, body: Flyer,
+            model: "models/animated/AbyssSwift.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_swift",
+        ),
+        "abyss_parasol": (
+            name: (en: "Parasol", fr: "Ombrelle"),
+            health: 4, size: (1.2, 1.2, 1.2), walk_speed: 1.2, body: Flyer,
+            model: "models/animated/AbyssParasol.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_parasol",
+            drops: [(item: "abyss_parasol_silk", count: Range(1, 2))],
+        ),
+    },
     // a wood of the game: what takes planks takes these
     tags: {"planks": ["abyss_leaning_planks"]},
     recipes: [
