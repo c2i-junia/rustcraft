@@ -30,6 +30,11 @@ meanwhile, but it holds a place of `--network-max-running` until then.
 
 ## A game
 
+The worked example is Breaking Ground, `data/network/floor/`: its `common` holds the map and the
+spawns (tested natively), its `worldgen` lays the map in a void world, its `gameplay` is the
+`Game`, and `server/tests/floor_pack.rs` plays a whole round of it with a hub of the tests. The
+sketch below is its core.
+
 ```rust
 use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing};
 use rustcraft_modapi::prelude::*;
@@ -149,5 +154,8 @@ The kit is tested natively, against a fake `Host`: `just check` runs
 `cargo test --manifest-path crates/minigame-kit/Cargo.toml --target x86_64-unknown-linux-gnu --release`
 (in `target/mods/minigame-kit`), as `src/tests.rs` does with each transition of a round. A game
 can do the same: put its `Game` in a `MiniGame::new(game)`, and call `player_joined`, `tick`,
-`player_died`... with a host of its own that records what it is asked. In the server, a network
-pack is tested in `server/tests/` with the built `.wasm` (`just build-mods <game>`).
+`player_died`... with a host of its own that records what it is asked. Only `ctx.host` is faked
+there: a hook that calls an import of the SDK itself (`world::set_block`, `rules::set`) cannot
+run natively, which is why Breaking Ground keeps its rules of play in `common` and is played
+whole in the server instead. In the server, a network pack is tested in `server/tests/` with the
+built `.wasm` (`just build-mods <game>`), as `floor_pack.rs` does.
