@@ -1,0 +1,11 @@
+[package]
+name = "worldgen"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+common.workspace = true
+rustcraft-modapi.workspace = true

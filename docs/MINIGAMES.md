@@ -35,6 +35,15 @@ spawns (tested natively), its `worldgen` lays the map in a void world, its `game
 `Game`, and `server/tests/floor_pack.rs` plays a whole round of it with a hub of the tests. The
 sketch below is its core.
 
+A game of teams where a death is not the end is the Arena, `data/network/arena/`
+(`server/tests/arena_pack.rs`): its `on_death` scores the elimination for the killer's team
+instead of putting the player out, and sets its spawn to a room of its team; the server respawns
+a player only when its client asks (the death screen), so its `on_respawn` holds it there with
+nothing in hand until 5 s after its death, when `on_tick` sends it back to its base, armed again.
+Its standings are `team_standings` with its verdict: a draw is no one's victory. `give_item` puts
+armour in the inventory, not on the player: there is no import to wear it, the player
+shift-clicks it on.
+
 ```rust
 use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing};
 use rustcraft_modapi::prelude::*;
