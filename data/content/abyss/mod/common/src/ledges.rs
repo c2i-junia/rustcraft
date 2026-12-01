@@ -311,7 +311,7 @@ pub(crate) mod tests {
     pub(crate) fn standable(x: i32, y: i32, z: i32) -> bool {
         let column = column(tested(), x, z, TEST_GROUND);
         let solid = match column.cell(y) {
-            Put(m) | Face(m) => m != Water,
+            Put(m) | Face(m) | Fill(m) => m != Water,
             Keep | Dam | Pruned => true,
             Air => false,
         };
@@ -634,7 +634,7 @@ pub(crate) mod tests {
             .expect("a liana's top");
         matches!(
             c.cell(above),
-            Face(Stone(_) | Moss) | Put(Stone(_) | Moss) | Dam | Keep | Pruned
+            Face(Stone(_) | Moss) | Fill(Stone(_) | Moss) | Dam | Keep | Pruned
         )
     }
 

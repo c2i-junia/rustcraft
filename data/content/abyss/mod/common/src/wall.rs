@@ -544,19 +544,27 @@ impl WallColumn {
         }
     }
 
-    /// How far out the engine's liquids are dammed at `y`, so that none is left within
-    /// `LIQUID_MARGIN` of the air of the wall. A cell within that margin is at most 4 blocks
-    /// along x or z from the air's column, at most 4 up or down, and the air of the lip's top
-    /// rows follows the row 3 under them, so the air it is near follows `Rw` at y - 7 to y + 4,
-    /// at an angle within `asin(4 / r)` of the cell's (`reach`). Over these the most of `Rw` is
-    /// bounded term by term: of the outline's noises and the waver by their steepest slope
-    /// times the reach (`NOISE_SLOPE`), of the bays at their nearest angle, of the flutes by
-    /// their depth, of the bell at y - 7, of the beds by the most set back of those the dipped
-    /// window meets (the dip moves by `DIP_SLOPE` times the reach), of the roughness by 1.5, and
-    /// the spurs by their least at y - 7 and at their farthest angle. Then the skin and the
-    /// margin. The skin, out to `SKIN` beyond the air a block up, down or aside, is within it.
-    fn dam(&self, shape: &Shape, y: i32) -> f32 {
-        let (lo, hi) = (y - LIP_ROWS - LIQUID_MARGIN, y + LIQUID_MARGIN);
+    /// How far out the engine's liquids are dammed at `y` of a column whose ground is `ground`,
+    /// so that none is left within `LIQUID_MARGIN` of the air of the wall. A cell within that
+    /// margin is at most 4 blocks along x or z from the air's column, at most 4 up or down: the
+    /// air at a row `y'` of `y - 4` to `y + 4`. The air of a column follows `Rw` at its own row
+    /// up to 3 under its ground `g'`, and at `g' - 3` over it, at any height (`air_y`). Taking
+    /// the ground of the columns within reach as this one's give or take 4 (as `beside_air`
+    /// takes it give or take 3), the air it is near follows `Rw` at `min(y, ground) - 7` to
+    /// `min(y + 4, ground + 1)`: the rows `y - 7` to `y + 4` under the lip's top rows, the lip's
+    /// rows over them. At an angle within `asin(4 / r)` of the cell's (`reach`), the most of `Rw`
+    /// over these is bounded term by term: of the outline's noises and the waver by their
+    /// steepest slope times the reach (`NOISE_SLOPE`), of the bays at their nearest angle, of
+    /// the flutes by their depth, of the bell at the lowest row, of the beds by the most set
+    /// back of those the dipped window meets (the dip moves by `DIP_SLOPE` times the reach), of
+    /// the roughness by 1.5, and the spurs by their least at the lowest row and at their
+    /// farthest angle. Then the skin and the margin. The skin, out to `SKIN` beyond the air a
+    /// block up, down or aside, is within it.
+    fn dam(&self, shape: &Shape, y: i32, ground: i32) -> f32 {
+        let (lo, hi) = (
+            y.min(ground) - LIP_ROWS - LIQUID_MARGIN,
+            (y + LIQUID_MARGIN).min(ground + LIQUID_MARGIN - LIP_ROWS),
+        );
         self.face_most
             + shape.wall.bell(lo)
             + shape
@@ -682,9 +690,10 @@ const ROUGH_SLOPE: f32 = 101.0;
 /// The wall's cell at `y` of the column: the shaft's air within `Rw`; under the lip's top rows,
 /// the skin, 4 blocks of the bed's stone or of moss beyond the air a block above, below or at
 /// `y`, and whatever is beside the air of a column beside; the dam; the engine's beyond. In
-/// the lip's band (`LIP_BAND`) the skin and the top rows within it are put, grass on 2 of dirt
-/// on the skin, so that no cave of the engine opens there; over the ground, the leaves of a
-/// column near a carved one are pruned.
+/// the lip's band (`LIP_BAND`) the skin and the top rows within it are filled where the engine
+/// left air or a liquid, grass on 2 of dirt on the skin, so that no cave of the engine opens
+/// there, and keep its solids; over the ground, the leaves of a column near a carved one are
+/// pruned.
 pub(crate) fn wall_cell(column: &Column, y: i32) -> Cell {
     let wall = &column.wall;
     if !(FLOOR_Y..=REGION_TOP).contains(&y) || column.r >= wall.dam_most {
@@ -697,38 +706,53 @@ pub(crate) fn wall_cell(column: &Column, y: i32) -> Cell {
     if y > ground {
         return if column.near_carved() {
             Cell::Pruned
-        } else if column.r < wall.dam(column.shape, y) {
+        } else if column.r < wall.dam(column.shape, y, ground) {
             Cell::Dam
         } else {
             Cell::Keep
         };
     }
-    let in_band = y >= ground - LIP_BAND;
-    let skin_under_lip = y <= ground - LIP_ROWS;
-    // the skin, faced; in the lip's band, put: grass on dirt on it
+    // the skin, faced; in the lip's band, filled where the engine left air: grass on 2 of dirt
+    // on it (dirt, not grass, under a block of the engine's: `fill_chunk`)
     let skin_cell = || match ground - y {
-        _ if !in_band => Cell::Face(skin(column, y)),
-        0 => Cell::Put(Material::Grass),
-        d if d < LIP_ROWS => Cell::Put(Material::Dirt),
-        _ => Cell::Put(skin(column, y)),
+        d if d > LIP_BAND => Cell::Face(skin(column, y)),
+        0 => Cell::Fill(Material::Grass),
+        d if d < LIP_ROWS => Cell::Fill(Material::Dirt),
+        _ => Cell::Fill(skin(column, y)),
     };
-    if (skin_under_lip || in_band)
-        && [y - 1, y, y + 1]
-            .iter()
-            .any(|&y| column.r < column.radius(column.air_y(y)) + SKIN as f32)
-    {
+    if near_air(column, y) {
         return skin_cell();
     }
-    let dam = wall.dam(column.shape, y);
-    // the air of a column beside is within the dam's bound of `Rw`, less the skin and margin
-    let near_side = column.r < dam - (SKIN + LIQUID_MARGIN - 1) as f32;
-    if (skin_under_lip || in_band) && near_side && column.beside_air(y) {
+    let dam = wall.dam(column.shape, y, ground);
+    if beside(column, y, dam) {
         skin_cell()
     } else if column.r < dam {
         Cell::Dam
     } else {
         Cell::Keep
     }
+}
+
+/// Whether the cell at `y` of the column (out of the shaft's air, at or under its ground) is
+/// within `SKIN` of the air a block above, below or at `y`: the skin.
+fn near_air(column: &Column, y: i32) -> bool {
+    [y - 1, y, y + 1]
+        .iter()
+        .any(|&y| column.r < column.radius(column.air_y(y)) + SKIN as f32)
+}
+
+/// Whether the cell at `y` of the column (out of the shaft's air, at or under its ground) is
+/// beside the air of a column beside, the dam at `y` being `dam`: the skin too. That air is
+/// within the dam's bound of `Rw`, less the skin and margin.
+fn beside(column: &Column, y: i32, dam: f32) -> bool {
+    column.r < dam - (SKIN + LIQUID_MARGIN - 1) as f32 && column.beside_air(y)
+}
+
+/// Whether the cell at `y` of the column, out of the shaft's air and at or under its ground,
+/// is the skin's (`near_air` or `beside`): in the lip's band, the cells that are filled.
+#[cfg(test)]
+pub(crate) fn in_skin(column: &Column, y: i32) -> bool {
+    near_air(column, y) || beside(column, y, column.wall.dam(column.shape, y, column.ground))
 }
 
 /// A cell of the skin: moss on top of it under the air (each ledge of the beds), in patches,
@@ -749,7 +773,7 @@ fn rock(cell: Cell) -> bool {
     matches!(
         cell,
         Cell::Face(Material::Stone(_) | Material::Moss)
-            | Cell::Put(Material::Stone(_) | Material::Moss)
+            | Cell::Fill(Material::Stone(_) | Material::Moss)
             | Cell::Dam
             | Cell::Keep
             | Cell::Pruned
@@ -887,7 +911,7 @@ fn under_air(shape: &Shape, [x, y, z]: [i32; 3], ground: i32) -> bool {
 fn shrub_fits(shape: &Shape, [x, y, z]: [i32; 3], radius: i32, ground: i32) -> bool {
     if !matches!(
         bare_cell(&column(shape, x, z, ground), y),
-        Cell::Face(Material::Moss) | Cell::Put(Material::Moss)
+        Cell::Face(Material::Moss) | Cell::Fill(Material::Moss)
     ) {
         return false;
     }
@@ -929,7 +953,7 @@ mod tests {
     fn rock(cell: Cell) -> bool {
         matches!(
             cell,
-            Face(Stone(_) | Moss) | Put(Stone(_) | Moss) | Dam | Keep | Pruned
+            Face(Stone(_) | Moss) | Fill(Stone(_) | Moss) | Dam | Keep | Pruned
         )
     }
 
@@ -1032,8 +1056,8 @@ mod tests {
     }
 
     #[test]
-    fn the_lips_top_is_grass_on_dirt() {
-        // put whatever the engine made there, but where a river or a trace cuts it
+    fn the_lips_top_is_filled_with_grass_on_dirt() {
+        // filled where the engine left air, but where a river or a trace cuts it
         let shape = test_shape();
         for k in 0..72 {
             let angle = k as f32 * TAU / 72.0;
@@ -1046,9 +1070,9 @@ mod tests {
                 continue;
             }
             let what = |y: i32| format!("({x}, {y}, {z}): {:?}", c.cell(y));
-            assert_eq!(c.cell(76), Put(Grass), "{}", what(76));
+            assert_eq!(c.cell(76), Fill(Grass), "{}", what(76));
             for y in 74..=75 {
-                assert_eq!(c.cell(y), Put(Dirt), "{}", what(y));
+                assert_eq!(c.cell(y), Fill(Dirt), "{}", what(y));
             }
         }
     }

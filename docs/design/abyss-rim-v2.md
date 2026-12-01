@@ -210,8 +210,11 @@ The game follows this spec but for these deviations, accepted as the lots were r
   `Rw` at the row under them, not at their own `y`: a column of the lip is carved or kept
   whole, and no trunk is cut halfway or left hanging over the air carved under it. Within
   the skin (and beside a column's air), from the ground down to 8 rows under it, the lip is
-  put whatever the engine made there, grass on 2 of dirt on the skin's stone or moss: the
-  engine's own caves just under its ground no longer open in the lip's face. Over the ground
+  filled where the engine left air or a liquid (`Cell::Fill`, the inverse of a face), with
+  grass on 2 of dirt on the skin's stone or moss, and keeps the engine's solids (its dirt, its
+  stone, its ores): its caves just under its ground no longer open in the lip's face. Where
+  its top stands over `ground` (an overhang), the filled ground is dirt, not grass, under the
+  engine's block: no stripe of grass lies in the face. Over the ground
   of a kept column within 3 blocks of a carved one, the engine's leaves and vines are pruned
   (`Cell::Pruned`): a tree whose trunk stood on a carved column leaves none hanging.
 - **The curtains.** A curtain is the river's width plus 3 wide, and its `rs` is the least wall

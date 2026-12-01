@@ -1011,7 +1011,7 @@ pub(crate) mod tests {
                     // the lip's band puts its skin
                     for y in g - 8..g - 2 {
                         assert!(
-                            matches!(c.cell(y), Keep | Dam | Face(_) | Put(Stone(_) | Moss)),
+                            matches!(c.cell(y), Keep | Dam | Face(_) | Fill(Stone(_) | Moss)),
                             "{what}: {y} {:?}",
                             c.cell(y)
                         );

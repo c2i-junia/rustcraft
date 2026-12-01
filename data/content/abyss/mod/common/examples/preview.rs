@@ -45,7 +45,7 @@ fn colour(cell: Cell, y: i32) -> [u8; 3] {
         _ if y > GROUND => [170, 205, 240],
         Cell::Keep => [96, 92, 88],
         Cell::Dam | Cell::Pruned => [150, 105, 85],
-        Cell::Face(m) => material(m),
+        Cell::Face(m) | Cell::Fill(m) => material(m),
     }
 }
 

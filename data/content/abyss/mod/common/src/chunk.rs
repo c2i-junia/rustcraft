@@ -115,6 +115,13 @@ pub fn fill_chunk(
         return false;
     }
     let mut changed = false;
+    // where the engine left air or a liquid (a fill writes there)
+    let open = |engine: u16| {
+        engine == palette.air
+            || engine == palette.water
+            || engine == palette.lava
+            || palette.submerged.contains(engine)
+    };
     for x in 0..16 {
         for z in 0..16 {
             let (wx, wz) = (min[0] + x as i32, min[2] + z as i32);
@@ -145,6 +152,18 @@ pub fn fill_chunk(
                     Cell::Face(_) if engine == palette.air || palette.soft.contains(engine) => {
                         engine
                     }
+                    // no grass under a block of the engine's ground (its top over `ground`): the
+                    // block over it, not yet written (none known over the chunk's top)
+                    Cell::Fill(Material::Grass)
+                        if open(engine)
+                            && y < 15
+                            && !open(cells[index + 16])
+                            && !palette.soft.contains(cells[index + 16]) =>
+                    {
+                        palette.dirt
+                    }
+                    Cell::Fill(material) if open(engine) => palette.of(material),
+                    Cell::Fill(_) => engine,
                     Cell::Face(material) | Cell::Put(material) => palette.of(material),
                 };
                 changed |= new != engine;
@@ -236,6 +255,7 @@ mod tests {
                 Cell::Keep => [42, PALETTE.water, PALETTE.lava, 60],
                 Cell::Dam | Cell::Pruned => [42, 3, 3, 3],
                 Cell::Face(m) | Cell::Put(m) => [PALETTE.of(m); 4],
+                Cell::Fill(m) => [42, PALETTE.of(m), PALETTE.of(m), PALETTE.of(m)],
             };
             assert_eq!(
                 [stone[i], water[i], lava[i], plant[i]],
@@ -334,17 +354,109 @@ mod tests {
                     todo.push((x + dx, y + dy, z + dz));
                 }
             }
+            // a block the engine made (kept, or left by the band's fill) over the engine's own
+            // air joined to the shaft's; over the shaft's carved air, it is the lip's overhang
             for (&(x, z), c) in &columns {
                 for y in g - crate::wall::LIP_BAND..=g {
-                    let kept = matches!(c.cell(y), Cell::Keep | Cell::Dam | Cell::Pruned);
+                    let kept = matches!(
+                        c.cell(y),
+                        Cell::Keep | Cell::Dam | Cell::Pruned | Cell::Fill(_)
+                    );
+                    let cave_under = c.cell(y - 1) != Cell::Air && joined.contains(&(x, y - 1, z));
                     assert!(
-                        !(kept && block(x, y, z) != 0xFFFF && joined.contains(&(x, y - 1, z))),
-                        "angle {angle}: ({x}, {y}, {z}) kept over the shaft's air"
+                        !(kept && block(x, y, z) != 0xFFFF && cave_under),
+                        "angle {angle}: ({x}, {y}, {z}) kept over a cave open to the shaft"
                     );
                 }
             }
         }
         assert!(looked >= 12, "{looked} places looked at");
+    }
+
+    /// The chunks across the lip, at its ground.
+    fn lip_chunks() -> Vec<[i32; 3]> {
+        let mut chunks: Vec<[i32; 3]> = Vec::new();
+        for k in 0..24 {
+            let angle = 0.1 + k as f32 * TAU / 24.0;
+            for r in 150..260 {
+                let (x, z) = (
+                    (r as f32 * angle.cos()) as i32,
+                    (r as f32 * angle.sin()) as i32,
+                );
+                let chunk = place(x, TEST_GROUND - 4, z).1;
+                if !chunks.contains(&chunk) {
+                    chunks.push(chunk);
+                }
+            }
+        }
+        chunks
+    }
+
+    #[test]
+    fn the_lips_band_fills_the_air_and_the_liquids_and_keeps_the_solids() {
+        // stone, ores and the engine's dirt stay; its air, water, lava and water plants are
+        // filled
+        let chunks = lip_chunks();
+        let kelp = Palette {
+            submerged: BlockSet::of([60]),
+            ..PALETTE
+        };
+        let mut filled = 0;
+        for chunk in chunks {
+            let cells = shaped(chunk);
+            let engines = [42, 43, 0xFFFF, PALETTE.water, PALETTE.lava, 60];
+            let after = engines.map(|engine| fill(chunk, engine, &kelp).0);
+            for (i, &cell) in cells.iter().enumerate() {
+                let Cell::Fill(m) = cell else {
+                    continue;
+                };
+                filled += 1;
+                let m = PALETTE.of(m);
+                assert_eq!(
+                    after.map(|c| c[i]),
+                    [42, 43, m, m, m, m],
+                    "{cell:?} at {i} of {chunk:?}"
+                );
+            }
+        }
+        assert!(filled > 1000, "{filled} filled cells");
+    }
+
+    #[test]
+    fn the_lips_grass_is_dirt_under_a_block_of_the_engine() {
+        // the engine's air with, or without, a block over the ground (its top over `ground`, an
+        // overhang): no grass under it, grass in the open
+        let palette = Palette {
+            soft: BlockSet::of([50]),
+            ..PALETTE
+        };
+        let mut grassed = 0;
+        for chunk in lip_chunks() {
+            let cells = shaped(chunk);
+            for over in [None, Some(42), Some(50)] {
+                let mut c = [0xFFFF; 4096];
+                if let Some(block) = over {
+                    for i in 0..4096 {
+                        if chunk[1] * 16 + (i / 16 % 16) as i32 == TEST_GROUND + 1 {
+                            c[i] = block;
+                        }
+                    }
+                }
+                fill_chunk(tested(), chunk, &mut c, &palette, &|_, _| TEST_GROUND);
+                for (i, &cell) in cells.iter().enumerate() {
+                    if cell != Cell::Fill(Material::Grass) {
+                        continue;
+                    }
+                    grassed += 1;
+                    let expected = match over {
+                        Some(42) => PALETTE.dirt,
+                        _ => PALETTE.grass,
+                    };
+                    assert_eq!(c[i], expected, "under {over:?} at {i} of {chunk:?}");
+                }
+            }
+        }
+        assert!(grassed > 300, "{grassed} grassed cells");
     }
 
     #[test]
@@ -429,20 +541,23 @@ mod tests {
                 PALETTE.glyph,
                 PALETTE.chain,
             ];
-            // whether the cell `i` of the chunk is in the lip's band, its top rows and the skin
-            // under them from the ground down to `LIP_BAND` under it, which plugs the engine's
-            // caves there: grass on dirt on the skin
-            let band = |i: usize| {
-                let (x, z) = (
-                    chunk[0] * 16 + (i / 256) as i32,
-                    chunk[2] * 16 + (i % 16) as i32,
-                );
-                let (y, g) = (chunk[1] * 16 + (i / 16 % 16) as i32, sloped_ground(x, z));
-                (g - crate::wall::LIP_BAND..=g).contains(&y)
-            };
-            let lip_put = [PALETTE.grass, PALETTE.dirt, PALETTE.moss];
+            // whether `now` fills the cell `i` of the chunk as the lip's band does, where the
+            // engine left air: in its rows (the ground and the `LIP_BAND` under it), out of the
+            // shaft's air and in its skin (near that air, or beside a column's), grass on the
+            // ground, dirt under it, the skin's stone or moss under them
             let lip = |i: usize, now: u16| {
-                (lip_put.contains(&now) || PALETTE.stones.contains(&now)) && band(i)
+                let (c, y) = (of(i), chunk[1] * 16 + (i / 16 % 16) as i32);
+                let site = &shape.site;
+                let (dx, dz) = (i64::from(c.x - site.x), i64::from(c.z - site.z));
+                let filled = match c.ground - y {
+                    0 => now == PALETTE.grass,
+                    d if d < crate::wall::LIP_ROWS => now == PALETTE.dirt,
+                    _ => now == PALETTE.moss || PALETTE.stones.contains(&now),
+                };
+                (0..=crate::wall::LIP_BAND).contains(&(c.ground - y))
+                    && !crate::wall::in_shaft_air(&shape, dx, dz, y, c.ground)
+                    && crate::wall::in_skin(&c, y)
+                    && filled
             };
             let before = cells;
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);

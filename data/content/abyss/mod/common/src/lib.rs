@@ -88,6 +88,8 @@ pub enum Cell {
     Face(Material),
     /// Whatever the engine made.
     Put(Material),
+    /// Where the engine made air or a liquid; what it made elsewhere (the inverse of `Face`).
+    Fill(Material),
     /// What the engine made, limestone where it made a liquid (as `Dam`), and air where it made
     /// leaves or what grows on them (`Palette::canopy`).
     Pruned,
@@ -199,7 +201,7 @@ impl Column<'_> {
         use Material::*;
         let hides = |cell: Cell| match cell {
             Cell::Air => false,
-            Cell::Face(m) | Cell::Put(m) => !matches!(
+            Cell::Face(m) | Cell::Put(m) | Cell::Fill(m) => !matches!(
                 m,
                 Water | Cascade | Leaves | OakLeaves | JungleLeaves | Liana | HangingRoots | Chain
             ),
