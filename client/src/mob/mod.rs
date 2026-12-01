@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 use crate::state::GameState;
 
+mod attitude;
 mod fishing;
 mod hearts;
 mod hurt;
@@ -42,6 +43,7 @@ pub fn mob_plugin(app: &mut App) {
                 hurt::flash_hurt_mobs,
                 hurt::flash_hurt_players,
                 smooth_mob_motion,
+                attitude::tilt_flyers,
                 place_ridden_mount,
                 show_saddles,
                 setup_mob_animators,
