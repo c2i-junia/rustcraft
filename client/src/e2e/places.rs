@@ -241,7 +241,10 @@ fn a_file_of_places_is_read_from_the_centre() {
     )
     .unwrap();
     let shots = &waits.stands[0].shots;
-    assert_eq!([shots[0].wait, shots[1].wait, shots[2].wait], [40., 0., 2.5]);
+    assert_eq!(
+        [shots[0].wait, shots[1].wait, shots[2].wait],
+        [40., 0., 2.5]
+    );
     assert!(parse("seed 7\ncentre 0 0\nwait -1\n").is_err());
     assert!(parse("seed 7\ncentre 0 0\nwait\n").is_err());
 }
