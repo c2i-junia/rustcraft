@@ -557,9 +557,7 @@ mod tests {
             matches!(log[0], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::OakPlanks)
         );
         let smoker = ItemId::from_name("fish_smoker").unwrap();
-        assert!(
-            matches!(log[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == smoker)
-        );
+        assert!(matches!(log[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == smoker));
         assert_eq!(
             log[3..],
             [

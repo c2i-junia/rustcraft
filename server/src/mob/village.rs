@@ -226,7 +226,7 @@ mod tests {
         assert!(birth(&chunks, &mut mobs, 6, &mut rng).is_none());
         // The bed is the child's once it lives there
         mobs.insert(3, child);
-        for (_, mob) in mobs.iter_mut() {
+        for mob in mobs.values_mut() {
             mob.villager.as_mut().unwrap().bred = 0;
         }
         assert!(birth(&chunks, &mut mobs, 9, &mut rng).is_none());

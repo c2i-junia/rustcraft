@@ -241,7 +241,9 @@ mod tests {
     #[test]
     fn a_chest_minecart_is_fitted_out_with_an_empty_chest() {
         let chest = cart(MobKind::ChestMinecart, 0.5, 0.0);
-        assert!(chest.pack.is_some_and(|pack| pack.stacks().next().is_none()));
+        assert!(chest
+            .pack
+            .is_some_and(|pack| pack.stacks().next().is_none()));
         assert!(cart(MobKind::Minecart, 0.5, 0.0).pack.is_none());
     }
 }

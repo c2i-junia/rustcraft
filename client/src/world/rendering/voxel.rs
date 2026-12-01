@@ -392,7 +392,7 @@ impl VoxelShape {
         Some(match kind {
             SignalKind::Wire => {
                 // brighter as it carries more
-                let texture = match (level + 4) / 5 {
+                let texture = match level.div_ceil(5) {
                     0 => "CopperWire".to_string(),
                     stage => format!("CopperWire{}", stage.min(3)),
                 };

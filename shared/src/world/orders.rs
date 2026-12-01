@@ -387,7 +387,7 @@ mod tests {
             .hand_in(BOARD + IVec3::X, &mut inventory)
             .is_empty());
         let handed = standing.hand_in(BOARD, &mut inventory);
-        assert_eq!(handed, [order.clone()]);
+        assert_eq!(handed, std::slice::from_ref(&order));
         assert_eq!(held_count(&inventory, item), 3);
         assert_eq!(standing.reputation, order.reputation);
         assert!(standing.orders.is_empty());

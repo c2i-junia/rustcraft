@@ -245,9 +245,10 @@ mod tests {
     use shared::world::{BlockData, BlockDirection, ChunkMap, Container, MobKind};
 
     fn world() -> ServerWorldMap {
-        let mut map = ServerWorldMap::default();
-        map.chunks = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
-        map
+        ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15)),
+            ..Default::default()
+        }
     }
 
     #[test]

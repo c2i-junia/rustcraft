@@ -1101,7 +1101,9 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
         nb: stack.nb - left,
         ..stack
     };
-    // where it goes, in order: what finds no room in one range goes on to the next
+    // where it goes, in order: what finds no room in one range goes on to the next (most places
+    // have a single range, a list of ranges on purpose)
+    #[allow(clippy::single_range_in_vec_init)]
     let ranges: Option<Vec<Range<u32>>> = if is_chest_slot(slot) || furnace_slots().contains(&slot)
     {
         Some(vec![0..MAX_INVENTORY_SLOTS])
@@ -3928,8 +3930,8 @@ mod tests {
         world.insert_container(other, holding(0, stack(ItemId::Cobblestone, 5)));
         // the first half fills up, then the second
         let mut full = Container::default();
-        for slot in 0..CHEST_SLOTS as usize - 1 {
-            full.slots[slot] = Some(stack(ItemId::Dirt, 64));
+        for slot in full.slots.iter_mut().take(CHEST_SLOTS as usize - 1) {
+            *slot = Some(stack(ItemId::Dirt, 64));
         }
         world.insert_container(CHEST, full);
         player.inventory.inner.insert(3, stack(ItemId::Stone, 64));

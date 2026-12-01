@@ -266,8 +266,10 @@ mod tests {
 
     #[test]
     fn a_player_takes_an_order_by_a_board_and_hands_it_in_with_a_click() {
-        let mut world = ServerWorldMap::default();
-        world.chunks = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        let mut world = ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15)),
+            ..Default::default()
+        };
         let board = IVec3::new(2, 1, 0);
         let id = board_block().expect("the order board in the content");
         world

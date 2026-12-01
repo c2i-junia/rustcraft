@@ -270,17 +270,16 @@ pub fn place_rail(world: &mut ChunkMap, pos: IVec3, id: BlockId, facing: IVec3) 
         let b = joins.iter().find(|j| j.0 == b).copied();
         a.zip(b)
     };
-    let chosen: Vec<(IVec3, IVec3, i32)> = if let Some((a, b)) =
-        pick(NORTH, SOUTH).or_else(|| pick(WEST, EAST))
-    {
-        vec![a, b]
-    } else if curves && joins.len() >= 2 {
-        joins[..2].to_vec()
-    } else if let Some(&first) = joins.first() {
-        vec![first]
-    } else {
-        Vec::new()
-    };
+    let chosen: Vec<(IVec3, IVec3, i32)> =
+        if let Some((a, b)) = pick(NORTH, SOUTH).or_else(|| pick(WEST, EAST)) {
+            vec![a, b]
+        } else if curves && joins.len() >= 2 {
+            joins[..2].to_vec()
+        } else if let Some(&first) = joins.first() {
+            vec![first]
+        } else {
+            Vec::new()
+        };
     let rise = chosen.iter().find(|j| j.2 > 0).map(|j| j.0);
     let own = match chosen.as_slice() {
         [a, b] => RailShape::joining(a.0, b.0, rise).expect("two sides"),
@@ -556,7 +555,9 @@ fn slide(
     let mut centre = foot + Vec3::Y * half.y;
     let mut velocity = velocity;
     velocity.y += GRAVITY * delta;
-    velocity.y = velocity.y.max(-crate::players::constants::TERMINAL_VELOCITY);
+    velocity.y = velocity
+        .y
+        .max(-crate::players::constants::TERMINAL_VELOCITY);
     let blocked = |centre: Vec3| world.check_collision_box(&Aabb3d::new(centre, half));
     let mut on_ground = false;
     // Down first
@@ -683,12 +684,22 @@ mod tests {
         assert_eq!(shape_at(&world, IVec3::new(3, 0, 0)), RailShape::SouthWest);
         assert_eq!(shape_at(&world, IVec3::new(3, 0, 1)), RailShape::NorthSouth);
         // a block and a rail on it, a block up to the west: the first rail climbs to it
-        world.set_block(IVec3::new(-1, 0, 0), BlockData::new(BlockId::Stone, BlockDirection::Front));
+        world.set_block(
+            IVec3::new(-1, 0, 0),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
         lay(&mut world, &[IVec3::new(-1, 1, 0)], BlockId::Rail);
-        assert_eq!(shape_at(&world, IVec3::new(0, 0, 0)), RailShape::AscendingWest);
+        assert_eq!(
+            shape_at(&world, IVec3::new(0, 0, 0)),
+            RailShape::AscendingWest
+        );
         assert_eq!(shape_at(&world, IVec3::new(-1, 1, 0)), RailShape::EastWest);
         assert_eq!(
-            next_rail(&world, IVec3::new(0, 0, 0), RailShape::AscendingWest.ends()[1]),
+            next_rail(
+                &world,
+                IVec3::new(0, 0, 0),
+                RailShape::AscendingWest.ends()[1]
+            ),
             Some(IVec3::new(-1, 1, 0))
         );
     }
@@ -696,7 +707,11 @@ mod tests {
     #[test]
     fn a_powered_rail_is_never_curved() {
         let mut world = world();
-        lay(&mut world, &[IVec3::ZERO, IVec3::new(1, 0, 1)], BlockId::Rail);
+        lay(
+            &mut world,
+            &[IVec3::ZERO, IVec3::new(1, 0, 1)],
+            BlockId::Rail,
+        );
         lay(&mut world, &[IVec3::new(1, 0, 0)], BlockId::PoweredRail);
         assert!(!shape_at(&world, IVec3::new(1, 0, 0)).is_curve());
     }
@@ -712,7 +727,14 @@ mod tests {
             on_ground: true,
         };
         for _ in 0..ticks {
-            rolled = roll(world, rolled.foot, half, rolled.velocity, Drive::default(), 0.05);
+            rolled = roll(
+                world,
+                rolled.foot,
+                half,
+                rolled.velocity,
+                Drive::default(),
+                0.05,
+            );
         }
         rolled
     }
@@ -743,7 +765,10 @@ mod tests {
         }
         let cells: Vec<IVec3> = (0..14).map(|x| IVec3::new(x, (4 - x).max(0), 0)).collect();
         lay(&mut world, &cells, BlockId::Rail);
-        assert_eq!(shape_at(&world, IVec3::new(1, 3, 0)), RailShape::AscendingWest);
+        assert_eq!(
+            shape_at(&world, IVec3::new(1, 3, 0)),
+            RailShape::AscendingWest
+        );
         let rolled = run(&world, IVec3::new(0, 4, 0), Vec3::X * 0.5, 60);
         assert!(rolled.foot.x > 6.0, "{:?}", rolled.foot);
         assert!(rolled.velocity.x > 2.0, "{:?}", rolled.velocity);
@@ -792,6 +817,9 @@ mod tests {
         );
         assert!(rail_powered(&world, IVec3::ZERO));
         assert!(rail_powered(&world, IVec3::new(POWER_REACH as i32, 0, 0)));
-        assert!(!rail_powered(&world, IVec3::new(POWER_REACH as i32 + 1, 0, 0)));
+        assert!(!rail_powered(
+            &world,
+            IVec3::new(POWER_REACH as i32 + 1, 0, 0)
+        ));
     }
 }

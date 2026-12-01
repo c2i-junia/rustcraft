@@ -235,9 +235,10 @@ mod tests {
     }
 
     fn world() -> ServerWorldMap {
-        let mut map = ServerWorldMap::default();
-        map.chunks =
-            ChunkMap::with_loaded_region(IVec3::new(-16, -16, -16), IVec3::new(16, 16, 16));
+        let mut map = ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::new(-16, -16, -16), IVec3::new(16, 16, 16)),
+            ..Default::default()
+        };
         map.chunks
             .fill_box(IVec3::new(-8, 0, -8), IVec3::new(8, 0, 8), BlockId::Stone);
         map
