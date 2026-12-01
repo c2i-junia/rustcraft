@@ -1409,8 +1409,14 @@ mod tests {
         assert_eq!(at(2500), ItemId::JunglePlanks);
         assert_eq!(at(3000), ItemId::WillowPlanks);
         assert_eq!(at(4000), ItemId::AcaciaPlanks);
-        assert_eq!(at(5000), ItemId::OakPlanks);
-        assert_eq!(at(11200), ItemId::SprucePlanks);
+        // then the planks the packs add to the tag, and round again
+        let members = ItemTag::Planks.members();
+        for second in 5..members.len() as u64 {
+            assert_eq!(at(second * 1000), members[second as usize]);
+        }
+        let round = members.len() as u64 * 1000;
+        assert_eq!(at(round), ItemId::OakPlanks);
+        assert_eq!(at(round + 1200), ItemId::SprucePlanks);
     }
 
     #[test]

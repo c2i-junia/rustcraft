@@ -154,6 +154,8 @@
             category: Materials,
         ),
     },
+    // a wood of the game: what takes planks takes these
+    tags: {"planks": ["abyss_leaning_planks"]},
     recipes: [
         (out: "abyss_leaning_planks", count: 4, pattern: ["L"], key: {'L': "abyss_leaning_log"}),
     ],

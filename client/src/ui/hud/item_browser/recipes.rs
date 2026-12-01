@@ -510,7 +510,12 @@ mod tests {
         // other recipes of any planks (the bookshelf, the button, the ram, the workstations of
         // the villages), then its burning
         let oak = cards(ItemId::OakPlanks, RecipeTab::Uses);
-        for species in ItemTag::Planks.members() {
+        // the species of the engine: a pack's planks have no slab or door of their own
+        for species in ItemTag::Planks
+            .members()
+            .iter()
+            .filter(|item| ItemId::ENGINE.contains(item))
+        {
             let uses = cards(*species, RecipeTab::Uses);
             assert_eq!(uses.len(), 14 + 5 + 2 + 10 + 1, "{species:?}");
             assert_eq!(uses[..14], oak[..14]);

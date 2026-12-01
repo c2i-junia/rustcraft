@@ -453,6 +453,22 @@ fn a_leaning_log_makes_four_planks() {
     assert_eq!(recipe.cells, vec![Some(Ingredient::Item(log))]);
 }
 
+/// The leaning planks are planks: every recipe that takes `#planks` takes them.
+#[test]
+fn the_leaning_planks_join_the_planks_tag() {
+    let content = pack_content();
+    let planks = content
+        .item_named("abyss_leaning_planks")
+        .expect("the planks' item");
+    let tag = content
+        .crafting
+        .tags
+        .iter()
+        .find(|tag| tag.name == "planks")
+        .expect("the planks tag");
+    assert!(tag.members.contains(&planks));
+}
+
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
 /// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
 /// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).
