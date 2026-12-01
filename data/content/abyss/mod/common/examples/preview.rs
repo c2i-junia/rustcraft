@@ -4,15 +4,15 @@
 //! angle across, at a block a pixel at the outline, y down), each river from above and in a
 //! section along the ray it falls from; the traces: the lip from above with its Bornes and each
 //! Borne close up, the arch in a section along it through le Doigt and from above, and sections
-//! across the Vire down its length; written as PNG files to `$ABYSS_PREVIEW` (default
+//! across the Vire down its length; a bracket staircase seen from the void; written as PNG files to `$ABYSS_PREVIEW` (default
 //! `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
 use common::{
-    arch, bornes, column, needles, outline, rivers, vire, vire_floor, wall_radius, Cell, Material,
-    Shape, Site, Stone, DOIGT_TOP, LAKE_TOP,
+    arch, bornes, column, needles, outline, rivers, staircases, vire, vire_floor, wall_radius,
+    Cell, Material, Shape, Site, Stone, DOIGT_TOP, LAKE_TOP, VEIL_TOP,
 };
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
@@ -81,6 +81,9 @@ fn material(material: Material) -> [u8; 3] {
         Material::Lantern => [255, 214, 90],
         Material::Glyph => [255, 150, 20],
         Material::Chain => [30, 30, 36],
+        Material::Bracket => [200, 120, 60],
+        Material::CliffBeard => [140, 160, 120],
+        Material::Plume => [250, 250, 240],
     }
 }
 
@@ -148,6 +151,7 @@ fn main() {
     bornes_close(&shape, &folder.join("traces_bornes.png"));
     arch_views(&shape, &folder);
     vire_sections(&shape, &folder.join("traces_vire_sections.png"));
+    staircase_view(&shape, &folder.join("brackets_staircase.png"));
     println!("preview: written to {}", folder.display());
 }
 
@@ -513,6 +517,50 @@ fn vire_sections(shape: &Shape, path: &Path) {
         ROWS as usize * SCALE,
         &scaled(&rgb, w, SCALE),
     );
+}
+
+/// The first bracket staircase seen from the void, the wall unrolled around its angle: 30 blocks
+/// of arc either side, from the ground down to under the Veil's top; at each angle and y the
+/// first cell that is not air going out from 30 in of the outline, darker the farther out; 4
+/// pixels a block.
+fn staircase_view(shape: &Shape, path: &Path) {
+    const SCALE: usize = 4;
+    const ARC: i32 = 30;
+    let Some(s) = staircases(shape).first() else {
+        return;
+    };
+    let radius = wall_radius(shape, s.shelves[0].y, s.angle);
+    let (top, bottom) = (GROUND, VEIL_TOP - 6);
+    let w = (2 * ARC + 1) as usize;
+    let h = (top - bottom + 1) as usize;
+    let mut rgb = vec![0u8; w * h * 3];
+    for (i, arc) in (-ARC..=ARC).enumerate() {
+        let angle = s.angle + arc as f32 / radius;
+        let reference = outline(shape, angle);
+        let ray: Vec<(f32, common::Column)> = (0..120)
+            .map(|k| {
+                let t = reference - 30.0 + k as f32 * 0.5;
+                let (x, z) = (
+                    SITE.x + (t * angle.cos()).round() as i32,
+                    SITE.z + (t * angle.sin()).round() as i32,
+                );
+                (t, column(shape, x, z, GROUND))
+            })
+            .collect();
+        for (row, y) in (bottom..=top).rev().enumerate() {
+            let rgb_at = ray
+                .iter()
+                .map(|(t, c)| (t, c.cell(y)))
+                .find(|(_, cell)| *cell != Cell::Air)
+                .map_or([0, 0, 0], |(t, cell)| {
+                    let light = (1.0 - (t - reference + 8.0) / 30.0).clamp(0.35, 1.25);
+                    colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+                });
+            let at = (row * w + i) * 3;
+            rgb[at..at + 3].copy_from_slice(&rgb_at);
+        }
+    }
+    write(path, w * SCALE, h * SCALE, &scaled(&rgb, w, SCALE));
 }
 
 /// Writes an 8-bit RGB PNG, its image data in stored (uncompressed) deflate blocks.

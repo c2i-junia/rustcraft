@@ -59,6 +59,9 @@ pub struct Palette {
     pub lantern: u16,
     pub glyph: u16,
     pub chain: u16,
+    pub bracket: u16,
+    pub cliff_beard: u16,
+    pub plume: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -95,6 +98,9 @@ impl Palette {
             Material::Lantern => self.lantern,
             Material::Glyph => self.glyph,
             Material::Chain => self.chain,
+            Material::Bracket => self.bracket,
+            Material::CliffBeard => self.cliff_beard,
+            Material::Plume => self.plume,
         }
     }
 }
@@ -559,13 +565,28 @@ mod tests {
                     && crate::wall::in_skin(&c, y)
                     && filled
             };
+            // whether `now` is a shelf, a beard or a plume the shape put or filled in the cell
+            // `i`: the staircases and the plumes fill the air
+            let grown = |i: usize, now: u16| {
+                let y = chunk[1] * 16 + (i / 16 % 16) as i32;
+                match of(i).cell(y) {
+                    Cell::Put(m) | Cell::Fill(m) => {
+                        matches!(
+                            m,
+                            Material::Bracket | Material::CliffBeard | Material::Plume
+                        ) && now == PALETTE.of(m)
+                    }
+                    _ => false,
+                }
+            };
             let before = cells;
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, (&was, &now)) in before.iter().zip(&cells).enumerate() {
                 let what = format!("cell {i} of {chunk:?}: {was} then {now}");
                 let put = river_put.contains(&now) && river(i)
                     || trace_put.contains(&now) && trace(i)
-                    || lip(i, now);
+                    || lip(i, now)
+                    || grown(i, now);
                 match was {
                     0xFFFF => assert!(now == 0xFFFF || put, "{what}"),
                     GRASS => assert!(now == GRASS || now == 0xFFFF || put, "{what}"),
@@ -573,7 +594,7 @@ mod tests {
                 }
             }
             // and an engine all air over the lip: only lianas and shrubs fill it, the rivers, the
-            // traces, and the lip's band
+            // traces, the lip's band, the staircases and the plumes
             let mut cells = [0xFFFF; 4096];
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, &now) in cells.iter().enumerate() {
@@ -581,7 +602,8 @@ mod tests {
                     [0xFFFF, PALETTE.liana, PALETTE.oak_leaves].contains(&now)
                         || river_put.contains(&now) && river(i)
                         || trace_put.contains(&now) && trace(i)
-                        || lip(i, now),
+                        || lip(i, now)
+                        || grown(i, now),
                     "cell {i} of the air chunk {chunk:?}: {now}"
                 );
             }

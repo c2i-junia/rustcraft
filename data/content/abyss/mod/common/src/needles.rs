@@ -117,6 +117,9 @@ const KEY: u64 = 0x4E45_4544_4C45_5321;
 pub(crate) const SMALL_TREE_SALT: u64 = 1;
 const LIANA_SALT: u64 = 2;
 pub(crate) const LEAF_SALT: u64 = 3;
+const PLUME_SALT: u64 = 4;
+/// A plume stands on one in `PLUME_ONE_IN` of the cells of a top's grass.
+const PLUME_ONE_IN: u64 = 12;
 
 /// The needles of a shape, and what their cells need.
 #[derive(Default)]
@@ -673,8 +676,8 @@ pub(crate) fn needle_cell(column: &Column, y: i32) -> Option<Cell> {
     falls.then_some(Cell::Put(Material::Cascade))
 }
 
-/// What grows or hangs on the needles at `y` of the column, in the air: their trees, and the
-/// lianas under their lumps.
+/// What grows or hangs on the needles at `y` of the column, in the air: their trees, the plumes
+/// on their tops' grass, and the lianas under their lumps.
 pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
     let (shape, x, z) = (column.shape, column.x, column.z);
     let needles = &shape.needles;
@@ -693,6 +696,18 @@ pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
             if let Some(m) = trees::small_cell(small, x, y, z) {
                 return Some(m);
             }
+        }
+    }
+    for hit in &column.needles {
+        let p = &needles.plans[hit.n];
+        if !(p.top() - CAP_DEPTH + 1..=p.top() + 1).contains(&y)
+            || !hash(&shape.site, PLUME_SALT, x, y, z).is_multiple_of(PLUME_ONE_IN)
+        {
+            continue;
+        }
+        let own = *hit.cap.get_or_init(|| cap(needles, shape, p, x, z));
+        if own.is_some_and(|cap| !cap.wet && cap.surface == y - 1) {
+            return Some(Material::Plume);
         }
     }
     for hit in &column.needles {

@@ -1,5 +1,6 @@
 //! The shape of the Abyss, a pure function of the seed and of the engine's ground.
 
+mod brackets;
 mod chunk;
 mod flora;
 mod galleries;
@@ -14,6 +15,7 @@ mod trees;
 mod wall;
 mod woods;
 
+pub use brackets::{staircases, Shelf, Staircase};
 pub use chunk::*;
 pub use galleries::*;
 pub use ledges::*;
@@ -74,6 +76,11 @@ pub enum Material {
     Lantern,
     Glyph,
     Chain,
+    /// The bracket staircases' shelves, the cliff beard under them, and the windplumes on the
+    /// moss and grass.
+    Bracket,
+    CliffBeard,
+    Plume,
 }
 
 /// What becomes of a cell the engine generated.
@@ -114,9 +121,9 @@ pub struct Column<'a> {
     /// The columns beside it, along x and z (`Column::sides`), worked out at the first cell
     /// that asks.
     pub(crate) sides: std::cell::OnceCell<[(f32, f32, wall::WallAngle); 4]>,
-    /// The lianas and shrubs of the 16 blocks of the last window asked (`wall::hanger`): its
-    /// lowest y, and a bit a block of each.
-    pub(crate) hangers: std::cell::Cell<Option<(i32, u16, u16)>>,
+    /// The lianas, shrubs and plumes of the 16 blocks of the last window asked
+    /// (`wall::hanger`): its lowest y, and a bit a block of each.
+    pub(crate) hangers: std::cell::Cell<Option<(i32, u16, u16, u16)>>,
     /// Whether a column near it is carved at the lip (`Column::near_carved`), worked out at the
     /// first cell that asks.
     pub(crate) near_carved: std::cell::OnceCell<bool>,
@@ -134,6 +141,8 @@ pub struct Column<'a> {
     /// The Bornes, the Vire, the arch and the chains whose plan holds the column
     /// (`traces::hits`).
     pub(crate) traces: traces::TraceHits,
+    /// What the bracket staircases put in the column (`brackets::hits`).
+    pub(crate) brackets: &'a [brackets::Span],
 }
 
 /// The column `(x, z)` of the shape, over the engine's ground `ground`.
@@ -151,6 +160,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         needles: needles::needle_hits(shape, x, z),
         rivers: rivers::river_hits(shape, dx as f32, dz as f32),
         traces: traces::hits(shape, x, z, r, angle),
+        brackets: brackets::hits(shape, x, z),
         wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
         shape,
         x,
@@ -168,8 +178,9 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
 
 impl Column<'_> {
     /// The cell at `y`: the wall's and the rivers', with the Hanging Woods under y 0, the
-    /// needles and the traces, and what hangs or grows in the air, out of the rivers' gorges and
-    /// the Vire's headroom: the chains under the arch first.
+    /// needles and the traces, the plumes on the lip's ground, and what hangs or grows in the
+    /// air, out of the rivers' gorges and the Vire's headroom: the bracket staircases first, then
+    /// the chains under the arch.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
@@ -180,7 +191,15 @@ impl Column<'_> {
                 return cell;
             }
         }
+        if y == self.ground + 1 {
+            if let Some(cell) = wall::lip_plume(self, y, bare) {
+                return cell;
+            }
+        }
         if bare == Cell::Air && !rivers::in_gorge(self, y) && !traces::in_headroom(self, y) {
+            if let Some(cell) = brackets::bracket_cell(self, y) {
+                return cell;
+            }
             if let Some(material) = traces::chain_cell(self, y) {
                 return Cell::Put(material);
             }
@@ -195,15 +214,24 @@ impl Column<'_> {
     }
 
     /// The highest cell at or under `engine_surface` that hides the sky (not `Air`, and no
-    /// `Water`, `Cascade`, `Leaves`, `OakLeaves`, `JungleLeaves`, `Liana`, `HangingRoots` or
-    /// `Chain`, faced or put), when it is lower than `engine_surface`.
+    /// `Water`, `Cascade`, `Leaves`, `OakLeaves`, `JungleLeaves`, `Liana`, `HangingRoots`,
+    /// `Chain`, `CliffBeard` or `Plume`, faced or put), when it is lower than `engine_surface`.
     pub fn surface(&self, engine_surface: i32) -> Option<i32> {
         use Material::*;
         let hides = |cell: Cell| match cell {
             Cell::Air => false,
             Cell::Face(m) | Cell::Put(m) | Cell::Fill(m) => !matches!(
                 m,
-                Water | Cascade | Leaves | OakLeaves | JungleLeaves | Liana | HangingRoots | Chain
+                Water
+                    | Cascade
+                    | Leaves
+                    | OakLeaves
+                    | JungleLeaves
+                    | Liana
+                    | HangingRoots
+                    | Chain
+                    | CliffBeard
+                    | Plume
             ),
             Cell::Keep | Cell::Dam | Cell::Pruned => true,
         };
@@ -312,6 +340,9 @@ pub const PALETTE: Palette = Palette {
     lantern: 28,
     glyph: 29,
     chain: 30,
+    bracket: 31,
+    cliff_beard: 32,
+    plume: 33,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
     canopy: BlockSet::EMPTY,

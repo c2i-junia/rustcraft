@@ -1489,6 +1489,12 @@ pub(crate) mod tests {
                 }
             }
             assert_eq!(cells.len(), 2000);
+            // and the bracket staircases' shelves are in it
+            for shelf in staircases(shape).iter().flat_map(|s| &s.shelves) {
+                let at = [shelf.x.round() as i32, shelf.y, shelf.z.round() as i32];
+                let inside = (0..3).all(|k| (lo[k] + 8..=hi[k] - 8).contains(&at[k]));
+                assert!(inside, "shape {s}: {shelf:?}");
+            }
             for [x, y, z] in cells {
                 let inside = (0..3).all(|k| (lo[k]..=hi[k]).contains(&[x, y, z][k]));
                 assert!(!inside, "({x}, {y}, {z})");

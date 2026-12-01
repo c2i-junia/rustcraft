@@ -7,6 +7,7 @@
 
 use std::f32::consts::{PI, TAU};
 
+use crate::brackets::taken;
 use crate::noise::{ring, Circle, RingAt};
 use crate::site::{draw, mix};
 use crate::woods::bare_cell;
@@ -96,9 +97,16 @@ const LIANA_LONGEST: i32 = 20;
 /// A shrub sits on `SHRUB_PER_MILLE` in 1000 of the moss ledges over the Veil, its radius 1 or 2.
 const SHRUB_PER_MILLE: u64 = 12;
 const SHRUB_MOST: i32 = 2;
-/// The salts of the hashes of the cells that hold a liana or a shrub.
+/// A plume stands on one in `PLUME_ONE_IN` of the moss ledges over the Veil, and on one column
+/// in `LIP_PLUME_ONE_IN` of the ground within `LIP_PLUME_OUT` of the outline.
+const PLUME_ONE_IN: u64 = 10;
+const LIP_PLUME_ONE_IN: u64 = 8;
+const LIP_PLUME_OUT: f32 = 6.0;
+/// The salts of the hashes of the cells that hold a liana, a shrub or a plume.
 const LIANA_SALT: u64 = 9;
 const SHRUB_SALT: u64 = 10;
+const PLUME_SALT: u64 = 11;
+const LIP_PLUME_SALT: u64 = 12;
 /// The rows of the lip, under the ground, whose air follows the skin's top row.
 pub(crate) const LIP_ROWS: i32 = 3;
 
@@ -780,8 +788,8 @@ fn rock(cell: Cell) -> bool {
     )
 }
 
-/// What hangs or sits in the air at `y` of the column, on the wall: a liana or a shrub, never
-/// in the Veil.
+/// What hangs or sits in the air at `y` of the column, on the wall: a liana, a shrub or a
+/// plume, never in the Veil.
 pub(crate) fn hanger(column: &Column, y: i32) -> Option<Material> {
     let wall = &column.wall;
     if (VEIL_BOTTOM..=VEIL_TOP).contains(&y)
@@ -792,12 +800,13 @@ pub(crate) fn hanger(column: &Column, y: i32) -> Option<Material> {
         return None;
     }
     let lo = y.div_euclid(16) * 16;
-    let (lianas, leaves) = match column.hangers.get() {
-        Some((at, lianas, leaves)) if at == lo => (lianas, leaves),
+    let (lianas, leaves, plumes) = match column.hangers.get() {
+        Some((at, lianas, leaves, plumes)) if at == lo => (lianas, leaves, plumes),
         _ => {
-            let (lianas, leaves) = (lianas(column, lo), shrubs(column, lo));
-            column.hangers.set(Some((lo, lianas, leaves)));
-            (lianas, leaves)
+            let (lianas, leaves, plumes) =
+                (lianas(column, lo), shrubs(column, lo), plumes(column, lo));
+            column.hangers.set(Some((lo, lianas, leaves, plumes)));
+            (lianas, leaves, plumes)
         }
     };
     let bit = 1 << (y - lo);
@@ -805,18 +814,60 @@ pub(crate) fn hanger(column: &Column, y: i32) -> Option<Material> {
         Some(Material::Liana)
     } else if leaves & bit != 0 {
         Some(Material::OakLeaves)
+    } else if plumes & bit != 0 {
+        Some(Material::Plume)
     } else {
         None
     }
 }
 
+/// The plumes of the column in the 16 blocks from `lo`, a bit a block: on one in ten of the
+/// moss ledges over the Veil (by a hash of the cell), in the air a staircase leaves.
+fn plumes(column: &Column, lo: i32) -> u16 {
+    let hashes = column_hash(column.shape, PLUME_SALT, column.x, column.z);
+    let mut cells = 0;
+    for y in lo.max(VEIL_TOP + 1)..=lo + 15 {
+        // the hash first: it rules out most cells for less than a look at them
+        if cell_hash(hashes, y).is_multiple_of(PLUME_ONE_IN)
+            && bare_cell(column, y) == Cell::Air
+            && !taken(column, y)
+            && bare_cell(column, y - 1) == Cell::Face(Material::Moss)
+        {
+            cells |= 1 << (y - lo);
+        }
+    }
+    cells
+}
+
+/// The plume over the engine's ground of the column, at `y` its ground + 1 where the shape is
+/// `bare`: on one column in eight within 6 of the outline out, where the lip keeps the ground
+/// (the engine's, or the lip's grass) and the cell over it.
+pub(crate) fn lip_plume(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
+    if !matches!(bare, Cell::Keep | Cell::Dam | Cell::Pruned)
+        || !column_hash(column.shape, LIP_PLUME_SALT, column.x, column.z)
+            .is_multiple_of(LIP_PLUME_ONE_IN)
+    {
+        return None;
+    }
+    let r0 = outline(column.shape, column.angle);
+    if !(r0..=r0 + LIP_PLUME_OUT).contains(&column.r)
+        || !matches!(
+            bare_cell(column, y - 1),
+            Cell::Keep | Cell::Dam | Cell::Fill(Material::Grass)
+        )
+    {
+        return None;
+    }
+    Some(Cell::Fill(Material::Plume))
+}
+
 /// The lianas of the column in the 16 blocks from `lo`, a bit a block: from one in ten of the
 /// undersides of its rock over the air (under the ground, out of the Veil), 3 to 20 long,
-/// straight down while in the air, and a block short of what is under them; one from over the
-/// Veil stops over it.
+/// straight down while in the air, and a block short of what is under them (a staircase's cells
+/// too); one from over the Veil stops over it.
 fn lianas(column: &Column, lo: i32) -> u16 {
     let hi = lo + 15;
-    let air = |y| bare_cell(column, y) == Cell::Air;
+    let air = |y| bare_cell(column, y) == Cell::Air && !taken(column, y);
     let hashes = column_hash(column.shape, LIANA_SALT, column.x, column.z);
     let mut cells = 0;
     let highest = (hi + LIANA_LONGEST - 1).min(column.ground - 1);
@@ -1248,9 +1299,9 @@ mod tests {
                         "{what}: in the Veil, held by {held:?} at {run:?} above"
                     );
                     assert!(y < TEST_GROUND, "{what}: over the ground");
-                    // in the air, or on a shrub's leaves
+                    // in the air, or on a shrub's leaves or a plume
                     assert!(
-                        matches!(at(y - 1), Air | Put(Liana | OakLeaves)),
+                        matches!(at(y - 1), Air | Put(Liana | OakLeaves | Plume)),
                         "{what}: on {:?}",
                         at(y - 1)
                     );

@@ -1,5 +1,6 @@
 //! The shape of the abyss in one world: every plan drawn from its site, worked out once.
 
+use crate::brackets::Brackets;
 use crate::ledges::Plan;
 use crate::needles::Needles;
 use crate::rivers::Rivers;
@@ -8,7 +9,7 @@ use crate::wall::WallPlan;
 use crate::Site;
 
 /// The abyss of a world: its site and the plans of its wall, ledges, bridges, galleries,
-/// needles and rivers, and the traces.
+/// needles and rivers, the traces, and the bracket staircases.
 pub struct Shape {
     pub site: Site,
     pub(crate) wall: WallPlan,
@@ -16,6 +17,7 @@ pub struct Shape {
     pub(crate) needles: Needles,
     pub(crate) rivers: Rivers,
     pub(crate) traces: Traces,
+    pub(crate) brackets: Brackets,
 }
 
 impl Shape {
@@ -29,6 +31,7 @@ impl Shape {
             needles: Needles::default(),
             rivers: Rivers::default(),
             traces: Traces::default(),
+            brackets: Brackets::default(),
         };
         // the ledges stand on the wall, and the needles keep clear of both
         shape.plan = Plan::new(&shape);
@@ -37,6 +40,8 @@ impl Shape {
         shape.rivers = Rivers::new(&shape, ground);
         // the arch to le Doigt, the Vire clear of it and under the rivers, the Bornes on the lip
         shape.traces = Traces::new(&shape, ground);
+        // the staircases down the wall, clear of the curtains and the Vire's start
+        shape.brackets = Brackets::new(&shape, ground);
         shape
     }
 }
