@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use server::WorldGenerator;
 use shared::messages::{ClientToServerMessage, PlayerFrameInput, ServerToClientMessage};
-use shared::world::{well_surface, BlockHitbox, BlockId, Chunk};
+use shared::world::{well_surface, BlockHitbox, BlockId, Chunk, Veil};
 
 mod pack_harness;
 use pack_harness::*;
@@ -299,6 +299,15 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     assert_eq!(wells.len(), 1);
     // 681 columns across, on the grid of 8
     assert_eq!(wells[0].size, IVec2::splat(86));
+    // the Veil, from y -40 down to -90, and its flock
+    assert_eq!(
+        wells[0].veil,
+        Some(Veil {
+            top: -40,
+            bottom: -90,
+            flock: 60
+        })
+    );
     let open = open_column(&generator(&paths, SEED), centre);
     assert_eq!(well_surface(&wells, open.x, open.z), Some(-256));
     assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
