@@ -3,7 +3,9 @@
 
 use bevy::prelude::*;
 use shared::players::Player;
-use shared::world::{BlockData, BlockDirection, BlockId, Chunk};
+use std::sync::Arc;
+
+use shared::world::{BlockData, BlockDirection, BlockId, Chunk, MobKind, ServerMob, TerrainNoises};
 use shared::CHUNK_SIZE;
 
 use super::colors::compute_minimap_colors;
@@ -12,14 +14,16 @@ use super::surface::MinimapSurface;
 use super::world_map::{
     draw_world_map, place_world_map, spawn_world_map, start_world_map, WorldMap,
 };
-use super::{draw_minimap, spawn_minimap, start_minimap_surface, write_minimap_coords};
+use super::{
+    draw_minimap, spawn_minimap, start_minimap_surface, write_minimap_context, write_minimap_coords,
+};
 use crate::camera::CameraController;
-use crate::mob::MobRoot;
+use crate::mob::{Mob, MobRoot};
 use crate::player::CurrentPlayerMarker;
 use crate::ui::golden::UiGolden;
 use crate::ui::hud::corner::spawn_top_right_column;
 use crate::ui::settings::InterfaceSettings;
-use crate::world::ClientWorldMap;
+use crate::world::{ClientWorldMap, WorldBiomes};
 
 /// A world of 8 × 8 columns of chunks around the origin: grassland with a lake and its beach,
 /// a stony hill, a few trees and a road.
@@ -88,12 +92,28 @@ fn golden_in_the_made_up_world() -> UiGolden {
     // looking north-east
     let camera = Transform::default().looking_to(Vec3::new(1.0, -0.3, -1.0), Vec3::Y);
     world.spawn((CameraController::default(), GlobalTransform::from(camera)));
-    // a player beyond the map, held at its edge, and a fox
+    // a player beyond the map, held at its edge, another on it, a fox and a gnawer
     world.spawn((
-        Player::default(),
+        Player {
+            name: "Lou".into(),
+            ..default()
+        },
         GlobalTransform::from_xyz(40.0, 70.0, -90.0),
     ));
+    world.spawn((
+        Player {
+            name: "Sam".into(),
+            ..default()
+        },
+        GlobalTransform::from_xyz(-30.0, 64.0, -24.0),
+    ));
     world.spawn((MobRoot, GlobalTransform::from_xyz(-12.0, 64.0, 14.0)));
+    world.spawn((
+        MobRoot,
+        Mob::of(0, &ServerMob::new(MobKind::Gnawer, Vec3::ZERO)),
+        GlobalTransform::from_xyz(22.0, 64.0, 30.0),
+    ));
+    world.insert_resource(WorldBiomes(Arc::new(TerrainNoises::new(42))));
 
     golden.run_system(compute_minimap_colors);
     golden.run_system(start_minimap_surface);
@@ -116,6 +136,7 @@ fn the_minimap() {
     golden.run_system(point_minimap_arrow);
     golden.run_system(place_minimap_dots);
     golden.run_system(write_minimap_coords);
+    golden.run_system(write_minimap_context);
     golden.assert_matches("minimap");
 }
 

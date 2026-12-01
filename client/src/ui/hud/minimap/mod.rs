@@ -1,5 +1,6 @@
 //! The minimap in the top-right corner of the game: the loaded world seen from above, north up,
-//! around an arrow that turns with the camera, with the coordinates of the player under it.
+//! in a ring that holds the points of the compass, around an arrow and its cone of view that
+//! turn with the camera; under it the coordinates of the player, its biome and the zoom.
 //! The Interface tab of the settings shows or hides it, and `=` and `-` zoom. `M` opens the
 //! world map, the same surface over the whole screen (`world_map`).
 
@@ -12,13 +13,15 @@ use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState, KeyMap};
+use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::codex::biome_name;
 use crate::ui::hud::corner::TopRightColumn;
 use crate::ui::hud::debug::debug_font;
 use crate::ui::hud::debug::in_gameplay;
 use crate::ui::settings::{InterfaceSettings, MinimapChoice};
 use crate::ui::theme;
 use crate::ui::widgets::raised_bevel;
-use crate::world::{BlockChanged, ChunkLoadEvent, ClientWorldMap};
+use crate::world::{BlockChanged, ChunkLoadEvent, ClientWorldMap, WorldBiomes};
 use shared::CHUNK_SIZE;
 
 pub mod cartography;
@@ -54,9 +57,39 @@ pub struct MinimapRoot;
 #[derive(Component)]
 pub struct MinimapView;
 
-/// The coordinates of the player, under the map.
+/// The coordinates of the player on one line, at the top of the world map.
 #[derive(Component)]
 pub struct MinimapCoords;
+
+/// One coordinate of the player under the minimap: 0 for X, 1 for Y, 2 for Z.
+#[derive(Component)]
+pub struct MinimapAxis(pub usize);
+
+/// The name of the biome the player stands in, under the minimap.
+#[derive(Component)]
+pub struct MinimapBiome;
+
+/// The square of the colour of that biome on the maps.
+#[derive(Component)]
+pub struct MinimapBiomeSwatch;
+
+/// The zoom of the minimap, as `×2`.
+#[derive(Component)]
+pub struct MinimapZoomLabel;
+
+/// The ring around the map, which holds the points of the compass.
+const BEZEL: f32 = 10.0;
+/// The size of the small texts of the minimap, a pixel of the font a logical px.
+const SMALL_FONT_SIZE: f32 = 10.0;
+/// The size of the coordinates.
+const COORDS_FONT_SIZE: f32 = 12.0;
+/// How far the shade of the edges of the map reaches into it, and how dark it is at the edge.
+const VIGNETTE_REACH: f32 = 14.0;
+const VIGNETTE_ALPHA: f32 = 0.5;
+
+/// The points of the compass around the map, by their names to translate, clockwise from the
+/// north.
+const COMPASS: [&str; 4] = ["map.north", "map.east", "map.south", "map.west"];
 
 /// The image of the map, and what it was last drawn of.
 #[derive(Resource)]
@@ -122,6 +155,7 @@ pub fn minimap_plugin(app: &mut App) {
             point_minimap_arrow,
             place_minimap_dots,
             write_minimap_coords,
+            write_minimap_context,
         )
             .chain()
             .after(GameSet::Camera)
@@ -161,16 +195,19 @@ pub fn spawn_minimap(
         drawn: None,
     });
 
-    let font = debug_font(&assets);
+    let mono = debug_font(&assets);
+    let font: Handle<Font> = assets.load(FONT_PATH);
+    let small = |font: &Handle<Font>, size: f32| TextFont {
+        font: font.clone().into(),
+        font_size: px(size).into(),
+        ..default()
+    };
     let root = commands
         .spawn((
             MinimapRoot,
             Name::new("Minimap"),
             Node {
                 flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(theme::space_xs()),
-                padding: UiRect::all(px(theme::space_xs())),
                 border: UiRect::all(px(theme::bevel_width())),
                 ..default()
             },
@@ -179,6 +216,75 @@ pub fn spawn_minimap(
             ChildOf(*column),
         ))
         .id();
+
+    // the ring around the map, with the points of the compass and a rivet in each corner
+    let bezel = commands
+        .spawn((
+            Node {
+                padding: UiRect::all(px(BEZEL)),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    for (point, key) in COMPASS.into_iter().enumerate() {
+        let north = point == 0;
+        let (middle, edge) = (Val::Percent(50.0), px(0));
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            width: px(BEZEL),
+            height: px(BEZEL),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        };
+        match point {
+            0 => (node.left, node.top) = (middle, edge),
+            1 => (node.right, node.top) = (edge, middle),
+            2 => (node.left, node.bottom) = (middle, edge),
+            _ => (node.left, node.top) = (edge, middle),
+        }
+        let centred = if point % 2 == 0 {
+            Val2::percent(-50., 0.)
+        } else {
+            Val2::percent(0., -50.)
+        };
+        commands.spawn((
+            node,
+            UiTransform::from_translation(centred),
+            BackgroundColor(if north { theme::accent() } else { Color::NONE }),
+            ChildOf(bezel),
+            children![(
+                Text::new(crate::i18n::tr(key)),
+                small(&font, SMALL_FONT_SIZE),
+                TextColor(if north {
+                    theme::panel()
+                } else {
+                    theme::muted()
+                }),
+            )],
+        ));
+    }
+    for (x, y) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)] {
+        let inset = |far: f32| if far == 0.0 { px(4) } else { Val::Auto };
+        let from_far = |far: f32| if far == 1.0 { px(4) } else { Val::Auto };
+        commands.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(2),
+                height: px(2),
+                left: inset(x),
+                top: inset(y),
+                right: from_far(x),
+                bottom: from_far(y),
+                ..default()
+            },
+            BackgroundColor(theme::raise()),
+            ChildOf(bezel),
+        ));
+    }
+
+    // the map, sunk into the ring, its edges shaded
     let view = commands
         .spawn((
             MinimapView,
@@ -189,30 +295,209 @@ pub fn spawn_minimap(
                 overflow: Overflow::clip(),
                 ..default()
             },
-            ChildOf(root),
+            Outline::new(px(1), Val::ZERO, theme::bevel_lo()),
+            ChildOf(bezel),
         ))
         .id();
     commands.spawn((
-        Text::new("N"),
-        font.clone(),
-        TextColor(theme::accent()),
+        ImageNode::new(images.add(vignette_image())),
         Node {
             position_type: PositionType::Absolute,
-            top: px(0),
-            left: Val::Percent(50.),
+            width: percent(100),
+            height: percent(100),
             ..default()
         },
-        UiTransform::from_translation(Val2::percent(-50., 0.)),
         ChildOf(view),
     ));
     spawn_arrow(&mut commands, &mut images, view);
+
+    // the coordinates, one column an axis
+    let coords = commands
+        .spawn((
+            Node {
+                display: Display::Grid,
+                grid_template_columns: RepeatedGridTrack::flex(3, 1.0),
+                padding: UiRect::new(px(4), px(4), px(5), px(4)),
+                border: UiRect::top(px(1)),
+                ..default()
+            },
+            BorderColor::all(theme::bevel_lo()),
+            ChildOf(root),
+        ))
+        .id();
+    for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
+        let middle = axis == 1;
+        commands.spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(1),
+                border: UiRect::horizontal(px(if middle { 1 } else { 0 })),
+                ..default()
+            },
+            BorderColor::all(theme::raise()),
+            ChildOf(coords),
+            children![
+                (
+                    Text::new(name),
+                    small(&font, SMALL_FONT_SIZE),
+                    TextColor(theme::muted()),
+                ),
+                (
+                    MinimapAxis(axis),
+                    Text::default(),
+                    TextFont {
+                        font_size: px(COORDS_FONT_SIZE).into(),
+                        ..mono.clone()
+                    },
+                    TextColor(theme::text()),
+                ),
+            ],
+        ));
+    }
+
+    // the biome the player stands in, and the zoom
     commands.spawn((
-        MinimapCoords,
-        Text::default(),
-        font,
-        TextColor(theme::text()),
+        Node {
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: px(6),
+            padding: UiRect::new(px(8), px(6), px(5), px(5)),
+            border: UiRect::top(px(1)),
+            ..default()
+        },
+        BorderColor::all(theme::bevel_lo()),
         ChildOf(root),
+        children![
+            (
+                Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(5),
+                    min_width: px(0),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                children![
+                    (
+                        MinimapBiomeSwatch,
+                        Node {
+                            width: px(6),
+                            height: px(6),
+                            flex_shrink: 0.0,
+                            ..default()
+                        },
+                        BackgroundColor(Color::NONE),
+                        Outline::new(px(1), Val::ZERO, theme::bevel_lo()),
+                    ),
+                    (
+                        MinimapBiome,
+                        Text::default(),
+                        small(&font, SMALL_FONT_SIZE),
+                        TextColor(theme::text()),
+                        TextLayout::default().with_no_wrap(),
+                    ),
+                ],
+            ),
+            (
+                Node {
+                    padding: UiRect::horizontal(px(3)),
+                    border: UiRect::all(px(1)),
+                    flex_shrink: 0.0,
+                    ..default()
+                },
+                BackgroundColor(theme::slot()),
+                BorderColor::all(theme::bevel_hi()),
+                children![(
+                    MinimapZoomLabel,
+                    Text::default(),
+                    TextFont {
+                        font_size: px(COORDS_FONT_SIZE).into(),
+                        ..mono.clone()
+                    },
+                    TextColor(theme::accent()),
+                )],
+            ),
+        ],
     ));
+}
+
+/// The shade over the edges of the map: dark at its rim, fading into it.
+fn vignette_image() -> Image {
+    let side = MAP_SIZE as usize;
+    let dark = theme::bevel_lo().to_srgba().to_u8_array();
+    let mut pixels = Vec::with_capacity(side * side * 4);
+    for y in 0..side {
+        for x in 0..side {
+            let edge = [x, y, side - 1 - x, side - 1 - y]
+                .into_iter()
+                .min()
+                .unwrap_or(0);
+            let depth = (1.0 - (edge as f32 + 0.5) / VIGNETTE_REACH).max(0.0);
+            let alpha = VIGNETTE_ALPHA * depth * depth;
+            pixels.extend([dark[0], dark[1], dark[2], (alpha * 255.0).round() as u8]);
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: MAP_SIZE,
+            height: MAP_SIZE,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    image
+}
+
+/// Writes the biome the player stands in, as the debug overlay names it, and the zoom of the
+/// map, when they change.
+#[allow(clippy::type_complexity)]
+fn write_minimap_context(
+    player: Query<&Transform, With<CurrentPlayerMarker>>,
+    biomes: Option<Res<WorldBiomes>>,
+    image: Option<Res<MinimapImage>>,
+    mut texts: ParamSet<(
+        Query<&mut Text, With<MinimapBiome>>,
+        Query<&mut Text, With<MinimapZoomLabel>>,
+    )>,
+    mut swatches: Query<&mut BackgroundColor, With<MinimapBiomeSwatch>>,
+    mut last: Local<Option<(IVec2, String)>>,
+) {
+    if let Some(image) = image {
+        let zoom = format!("×{}", image.blocks_per_pixel());
+        for mut text in &mut texts.p1() {
+            if text.0 != zoom {
+                text.0.clone_from(&zoom);
+            }
+        }
+    }
+    let (Ok(player), Some(biomes)) = (player.single(), biomes) else {
+        return;
+    };
+    let column = column_of(player.translation);
+    if last.as_ref().is_some_and(|(at, _)| *at == column) {
+        return;
+    }
+    let biome = biomes
+        .0
+        .biomes()
+        .get(biomes.0.column_shape(column.x, column.y).biome);
+    let name = biome_name(biome.key.trim_start_matches("rustcraft:"));
+    let [r, g, b] = biome.look.map_colour;
+    let changed = last.as_ref().is_none_or(|(_, last)| *last != name);
+    *last = Some((column, name.clone()));
+    if !changed {
+        return;
+    }
+    for mut text in &mut texts.p0() {
+        text.0.clone_from(&name);
+    }
+    for mut swatch in &mut swatches {
+        swatch.0 = Color::srgb_u8(r, g, b);
+    }
 }
 
 /// Shows the minimap as the settings ask. Hidden under the menus, by `hide_hud_under_menus`, it

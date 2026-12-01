@@ -352,9 +352,9 @@ fn sample_pixels(
 }
 
 /// Whether the pixel `(x, y)` is under the minimap, the hotbar or the crosshair. The minimap's
-/// panel widens with its coordinates: at z = 346 it starts at x = 755.
+/// panel, its coordinates and its biome line included, ends at about y = 220.
 fn on_the_hud(x: u32, y: u32) -> bool {
-    (x >= 720 && y <= 172)
+    (x >= 720 && y <= 228)
         || ((234..=726).contains(&x) && (450..=512).contains(&y))
         || ((466..=494).contains(&x) && (256..=284).contains(&y))
 }

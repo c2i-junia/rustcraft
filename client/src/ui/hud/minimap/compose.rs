@@ -11,8 +11,19 @@ use super::surface::{MinimapSurface, Surface, MAX_WATER_DEPTH};
 /// The width and the height of the map, in pixels, which are logical px on screen.
 pub const MAP_SIZE: u32 = 128;
 
-/// The colour of what is not loaded: `SLOT` of the theme.
+/// The colour of what is not loaded: `SLOT` of the theme, crossed by stripes of `HATCH`.
 pub const UNLOADED: [u8; 3] = [0x0C, 0x0E, 0x12];
+const HATCH: [u8; 3] = [0x16, 0x19, 0x20];
+
+/// The colour of the pixel `(x, y)` of an image where nothing is loaded: diagonal stripes, which
+/// tell it from dark ground.
+pub fn unloaded(x: u32, y: u32) -> [u8; 3] {
+    if ((x + y) / 2).is_multiple_of(3) {
+        HATCH
+    } else {
+        UNLOADED
+    }
+}
 
 /// A block higher than the one north of it is lighter by this factor, a lower one darker.
 const LIGHTER: f32 = 1.12;
@@ -68,7 +79,7 @@ pub fn compose(
                 here,
                 surface.get(at.x, at.y - zoom),
             ),
-            None => UNLOADED,
+            None => unloaded(index as u32 % MAP_SIZE, index as u32 / MAP_SIZE),
         };
         *pixel = [color[0], color[1], color[2], 255];
     }
@@ -86,7 +97,10 @@ pub fn compose_world(
 ) {
     let water = colors.get(BlockId::Water);
     let pixels = pixels.as_chunks_mut::<4>().0;
-    pixels.fill([UNLOADED[0], UNLOADED[1], UNLOADED[2], 255]);
+    for (index, pixel) in pixels.iter_mut().enumerate() {
+        let color = unloaded(index as u32 % width, index as u32 / width);
+        *pixel = [color[0], color[1], color[2], 255];
+    }
     // Tile by tile rather than pixel by pixel: a column's neighbours are mostly in its tile
     for (column, cells) in surface.tiles() {
         let north_tile = surface.tile(column - IVec2::Y);
@@ -165,15 +179,13 @@ mod tests {
         assert_eq!(pixel(&pixels, 0, 0), [1, 2, 3, 255]);
         assert_eq!(pixel(&pixels, 1, -1), [9, 8, 7, 255]);
         // the rest of the loaded chunk is air, and beyond it nothing is loaded
-        assert_eq!(
-            pixel(&pixels, -1, 0),
-            [UNLOADED[0], UNLOADED[1], UNLOADED[2], 255]
-        );
+        let [r, g, b] = unloaded(63, 64);
+        assert_eq!(pixel(&pixels, -1, 0), [r, g, b, 255]);
 
         // two blocks a pixel: the sand, one block east and one north, is not drawn
         compose(&surface, &colors, IVec2::new(4, 2), 2, &mut pixels);
         assert_eq!(pixel(&pixels, 0, 0), [1, 2, 3, 255]);
-        assert_eq!(pixel(&pixels, 1, -1)[..3], UNLOADED);
+        assert_eq!(pixel(&pixels, 1, -1)[..3], unloaded(65, 63));
     }
 
     #[test]

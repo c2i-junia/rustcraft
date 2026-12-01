@@ -1,5 +1,6 @@
-//! What the minimap draws over its image: the arrow of the player, turned by the camera, the
-//! dots of the other players and of the mobs, and the coordinates of the player under it.
+//! What the minimap draws over its image: the arrow of the player and its cone of view, turned
+//! by the camera, the marks of the other players and of the mobs, and the coordinates of the
+//! player under it.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::entity::EntityHashMap;
@@ -9,54 +10,128 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use shared::players::Player;
 
 use super::compose::MAP_SIZE;
-use super::{column_of, MinimapCoords, MinimapImage, MinimapView};
+use super::{column_of, MinimapAxis, MinimapCoords, MinimapImage, MinimapView};
 use crate::camera::CameraController;
-use crate::mob::MobRoot;
+use crate::mob::{Mob, MobRoot};
 use crate::player::CurrentPlayerMarker;
+use crate::ui::assets::FONT_PATH;
 use crate::ui::settings::{InterfaceSettings, MinimapChoice};
 use crate::ui::theme;
 
-/// The arrow of the player pointing north, from its top row: `#` its outline, `a` its fill.
-const ARROW: [&str; 9] = [
-    "...#...", "..#a#..", "..#a#..", ".#aaa#.", ".#aaa#.", "#aaaaa#", "#aa#aa#", "#a#.#a#",
-    "##...##",
+/// The arrow of the player pointing north, in logical px: its tip, its right wing, its notch and
+/// its left wing. Its box is `ARROW_SIZE`, whose centre is the point it turns around.
+const ARROW: [Vec2; 4] = [
+    Vec2::new(8.0, 1.0),
+    Vec2::new(15.0, 17.5),
+    Vec2::new(8.0, 13.1),
+    Vec2::new(1.0, 17.5),
 ];
-/// The arrow is drawn at twice the size of its pixels.
-const ARROW_SCALE: f32 = 2.0;
+const ARROW_SIZE: Vec2 = Vec2::new(16.0, 21.0);
+/// The half width of the dark outline of the arrow and of the chevrons, in logical px.
+const OUTLINE: f32 = 0.8;
+/// The pixels of the images drawn here, a logical px.
+const DENSITY: u32 = 2;
 
-/// The side of a dot, its outline included, in logical px.
+/// The chevron of a player held at the edge of the map, pointing north.
+const CHEVRON: [Vec2; 4] = [
+    Vec2::new(5.0, 0.8),
+    Vec2::new(9.2, 9.2),
+    Vec2::new(5.0, 6.9),
+    Vec2::new(0.8, 9.2),
+];
+
+/// The side of the cone of view, in logical px, its point at the centre.
+pub const CONE_SIZE: f32 = 100.0;
+/// The reach of the cone from the player, and its half angle.
+const CONE_REACH: f32 = 46.0;
+const CONE_HALF_ANGLE: f32 = 32.0;
+/// The opacity of the cone at the player, fading to nothing at its reach.
+const CONE_ALPHA: f32 = 0.55;
+
+/// The side of a dot of the world map, its outline included, in logical px.
 pub const DOT_SIZE: f32 = 5.0;
 
-/// The arrow of the player.
+/// The size of the labels of the players on the map.
+const LABEL_FONT_SIZE: f32 = 10.0;
+
+/// The arrow of the player, and its cone of view.
 #[derive(Component)]
 pub struct MinimapArrow;
 
-/// The dot of a player or of a mob.
+/// How the mark of a player or of a mob looks on the map.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MarkLook {
+    /// A mob that does not attack: a light round dot.
+    Passive,
+    /// A mob that attacks: a red diamond.
+    Hostile,
+    /// Another player on the map: a turquoise square, with its name.
+    Player,
+    /// Another player beyond the map: a chevron at its edge, toward the player, with its name and
+    /// its distance.
+    Held,
+}
+
+impl MarkLook {
+    /// The side of the mark, its outline included, in logical px.
+    pub fn size(self) -> f32 {
+        match self {
+            MarkLook::Passive => 5.0,
+            MarkLook::Hostile | MarkLook::Player => 6.0,
+            MarkLook::Held => 10.0,
+        }
+    }
+}
+
+/// The mark of a player or of a mob.
 #[derive(Component)]
 pub struct MinimapDot {
     pub target: Entity,
+    pub look: MarkLook,
 }
 
-fn srgba(color: Color) -> [u8; 4] {
-    color.to_srgba().to_u8_array()
-}
+/// The name of a player by its mark, and its distance when it is beyond the map.
+#[derive(Component)]
+pub struct MinimapDotLabel;
 
-/// The image of the arrow, pointing north, and its size on screen in logical px.
-pub fn arrow_image(images: &mut Assets<Image>) -> (Handle<Image>, Vec2) {
-    let width = ARROW[0].len();
-    let pixels: Vec<u8> = ARROW
-        .iter()
-        .flat_map(|row| row.chars())
-        .flat_map(|pixel| match pixel {
-            '#' => srgba(theme::bevel_lo()),
-            'a' => srgba(theme::accent()),
-            _ => [0; 4],
-        })
-        .collect();
+/// The chevron of a player held at the edge of the map.
+#[derive(Component)]
+pub struct MinimapChevron;
+
+/// An image of `size` logical px at `DENSITY`, of the colour of `paint` at each point.
+fn painted(size: Vec2, sampler: ImageSampler, paint: impl Fn(Vec2) -> Option<Color>) -> Image {
+    // 4 × 4 samples a pixel, which smooth the edges
+    const SAMPLES: u32 = 4;
+    let (width, height) = (
+        (size.x * DENSITY as f32) as u32,
+        (size.y * DENSITY as f32) as u32,
+    );
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = Vec3::ZERO;
+            let mut alpha = 0.0;
+            for i in 0..SAMPLES * SAMPLES {
+                let sub =
+                    (Vec2::new((i % SAMPLES) as f32, (i / SAMPLES) as f32) + 0.5) / SAMPLES as f32;
+                let at = (Vec2::new(x as f32, y as f32) + sub) / DENSITY as f32;
+                if let Some(color) = paint(at) {
+                    let color = color.to_srgba();
+                    sum += Vec3::new(color.red, color.green, color.blue) * color.alpha;
+                    alpha += color.alpha;
+                }
+            }
+            let rgb = if alpha > 0.0 { sum / alpha } else { Vec3::ZERO };
+            let alpha = alpha / (SAMPLES * SAMPLES) as f32;
+            pixels.extend(
+                [rgb.x, rgb.y, rgb.z, alpha].map(|channel| (channel * 255.0).round() as u8),
+            );
+        }
+    }
     let mut image = Image::new(
         Extent3d {
-            width: width as u32,
-            height: ARROW.len() as u32,
+            width,
+            height,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
@@ -64,13 +139,89 @@ pub fn arrow_image(images: &mut Assets<Image>) -> (Handle<Image>, Vec2) {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     );
-    image.sampler = ImageSampler::nearest();
-    let size = Vec2::new(width as f32, ARROW.len() as f32) * ARROW_SCALE;
-    (images.add(image), size)
+    image.sampler = sampler;
+    image
 }
 
-/// Spawns the arrow at the centre of `view`.
+/// The distance from `point` to the outline of `polygon`, and whether it is inside it.
+fn to_polygon(point: Vec2, polygon: &[Vec2]) -> (f32, bool) {
+    let mut distance = f32::MAX;
+    let mut inside = false;
+    for (i, &a) in polygon.iter().enumerate() {
+        let b = polygon[(i + 1) % polygon.len()];
+        let edge = b - a;
+        let along = ((point - a).dot(edge) / edge.length_squared()).clamp(0.0, 1.0);
+        distance = distance.min(point.distance(a + edge * along));
+        if (a.y > point.y) != (b.y > point.y)
+            && point.x < a.x + (point.y - a.y) / (b.y - a.y) * edge.x
+        {
+            inside = !inside;
+        }
+    }
+    (distance, inside)
+}
+
+/// A polygon of `fill`, outlined in the dark of the bevels.
+fn outlined(size: Vec2, polygon: &'static [Vec2], fill: Color) -> Image {
+    painted(size, ImageSampler::linear(), move |at| {
+        let (distance, inside) = to_polygon(at, polygon);
+        if distance < OUTLINE {
+            Some(theme::bevel_lo())
+        } else {
+            inside.then_some(fill)
+        }
+    })
+}
+
+/// The image of the arrow, pointing north, and its size on screen in logical px.
+pub fn arrow_image(images: &mut Assets<Image>) -> (Handle<Image>, Vec2) {
+    let image = outlined(ARROW_SIZE, &ARROW, theme::accent());
+    (images.add(image), ARROW_SIZE)
+}
+
+/// The image of the cone of view, pointing north from its centre.
+fn cone_image(images: &mut Assets<Image>) -> Handle<Image> {
+    let color = theme::accent_hi().to_srgba();
+    let image = painted(Vec2::splat(CONE_SIZE), ImageSampler::linear(), |at| {
+        let from = at - Vec2::splat(CONE_SIZE / 2.0);
+        let reach = 1.0 - from.length() / CONE_REACH;
+        // its sides softened over two degrees
+        let angle = from.x.atan2(-from.y).to_degrees().abs();
+        let side = ((CONE_HALF_ANGLE - angle) / 2.0).clamp(0.0, 1.0);
+        let alpha = CONE_ALPHA * reach.max(0.0) * side;
+        (alpha > 0.0).then(|| color.with_alpha(alpha).into())
+    });
+    images.add(image)
+}
+
+/// The image of the chevron of a player held at the edge, pointing north.
+fn chevron_image(images: &mut Assets<Image>) -> Handle<Image> {
+    let size = Vec2::splat(MarkLook::Held.size());
+    images.add(outlined(size, &CHEVRON, theme::experience()))
+}
+
+/// The images of the marks of the minimap, made once.
+#[derive(Resource, Clone)]
+pub struct MarkImages {
+    chevron: Handle<Image>,
+}
+
+/// Spawns the cone of view and the arrow at the centre of `view`, and makes the images of the
+/// marks.
 pub fn spawn_arrow(commands: &mut Commands, images: &mut Assets<Image>, view: Entity) {
+    commands.spawn((
+        MinimapArrow,
+        ImageNode::new(cone_image(images)),
+        Node {
+            position_type: PositionType::Absolute,
+            width: px(CONE_SIZE),
+            height: px(CONE_SIZE),
+            left: px((MAP_SIZE as f32 - CONE_SIZE) / 2.0),
+            top: px((MAP_SIZE as f32 - CONE_SIZE) / 2.0),
+            ..default()
+        },
+        ChildOf(view),
+    ));
     let (image, size) = arrow_image(images);
     commands.spawn((
         MinimapArrow,
@@ -85,6 +236,9 @@ pub fn spawn_arrow(commands: &mut Commands, images: &mut Assets<Image>, view: En
         },
         ChildOf(view),
     ));
+    commands.insert_resource(MarkImages {
+        chevron: chevron_image(images),
+    });
 }
 
 /// The angle of a view looking along `forward`, clockwise from the north (-Z), in radians.
@@ -115,11 +269,12 @@ pub fn map_offset(position: Vec3, center: IVec2, zoom: i32) -> Vec2 {
     Vec2::splat(half) + (position.xz() - center.as_vec2()) / zoom as f32
 }
 
-/// The top-left corner of a dot centred at `offset` on the map, or `None` when it falls beyond
-/// the map and is not `held`. A dot that is held stays at the edge, toward where it is.
-pub fn dot_corner(offset: Vec2, held: bool) -> Option<Vec2> {
-    let corner = offset - Vec2::splat(DOT_SIZE / 2.0);
-    let max = Vec2::splat(MAP_SIZE as f32 - DOT_SIZE);
+/// The top-left corner of a mark of side `size` centred at `offset` on the map, or `None` when
+/// it falls beyond the map and is not `held`. A mark that is held stays at the edge, toward
+/// where it is.
+pub fn dot_corner(offset: Vec2, size: f32, held: bool) -> Option<Vec2> {
+    let corner = offset - Vec2::splat(size / 2.0);
+    let max = Vec2::splat(MAP_SIZE as f32 - size);
     if held {
         Some(corner.clamp(Vec2::ZERO, max))
     } else {
@@ -127,20 +282,158 @@ pub fn dot_corner(offset: Vec2, held: bool) -> Option<Vec2> {
     }
 }
 
-/// Puts a dot on the map for every other player, held at its edge, and for every mob within it,
-/// and takes away the dots of those gone or beyond the map. Only what the map shows has a node,
+/// Where a mark goes, and what it says.
+pub struct Shown {
+    corner: Vec2,
+    look: MarkLook,
+    /// The angle of the chevron of a held player, clockwise from the north, in radians.
+    angle: f32,
+    label: String,
+}
+
+/// The mark of another player called `name` at `position`, seen from `from`: on the map, or
+/// held at its edge.
+fn player_mark(name: &str, position: Vec3, from: Vec3, center: IVec2, zoom: i32) -> Shown {
+    let offset = map_offset(position, center, zoom);
+    if let Some(corner) = dot_corner(offset, MarkLook::Player.size(), false) {
+        return Shown {
+            corner,
+            look: MarkLook::Player,
+            angle: 0.0,
+            label: name.to_owned(),
+        };
+    }
+    let toward = (position - from).xz();
+    let distance = toward.length().round() as i64;
+    let corner = dot_corner(offset, MarkLook::Held.size(), true).unwrap_or_default();
+    Shown {
+        corner,
+        look: MarkLook::Held,
+        angle: toward.x.atan2(-toward.y),
+        label: if name.is_empty() {
+            format!("{distance} m")
+        } else {
+            format!("{name} {distance} m")
+        },
+    }
+}
+
+/// The node of the label of a mark: above it at the right, or beside a chevron toward the middle
+/// of the map.
+fn label_node(look: MarkLook, corner: Vec2) -> Node {
+    let size = look.size();
+    let mut node = Node {
+        position_type: PositionType::Absolute,
+        padding: UiRect::horizontal(px(2)),
+        ..default()
+    };
+    if look == MarkLook::Held {
+        node.top = px(0);
+        if corner.x > MAP_SIZE as f32 / 2.0 {
+            node.right = px(size + 1.0);
+        } else {
+            node.left = px(size + 1.0);
+        }
+    } else {
+        node.left = px(size + 1.0);
+        node.top = px(-LABEL_FONT_SIZE - 1.0);
+    }
+    node
+}
+
+/// Spawns the mark of `target` as `shown` says, in `view`.
+fn spawn_mark(
+    commands: &mut Commands,
+    target: Entity,
+    shown: &Shown,
+    view: Entity,
+    font: &Handle<Font>,
+    chevron: Option<&Handle<Image>>,
+) {
+    let size = shown.look.size();
+    let mut node = Node {
+        position_type: PositionType::Absolute,
+        width: px(size),
+        height: px(size),
+        left: px(shown.corner.x),
+        top: px(shown.corner.y),
+        ..default()
+    };
+    let mark = commands
+        .spawn((
+            MinimapDot {
+                target,
+                look: shown.look,
+            },
+            ChildOf(view),
+        ))
+        .id();
+    let mut mark = commands.entity(mark);
+    match shown.look {
+        MarkLook::Passive | MarkLook::Hostile | MarkLook::Player => {
+            node.border = UiRect::all(px(1));
+            let color = match shown.look {
+                MarkLook::Passive => {
+                    node.border_radius = BorderRadius::MAX;
+                    theme::text()
+                }
+                MarkLook::Hostile => {
+                    mark.insert(UiTransform::from_rotation(Rot2::degrees(45.0)));
+                    theme::danger()
+                }
+                _ => theme::experience(),
+            };
+            mark.insert((BackgroundColor(color), BorderColor::all(theme::bevel_lo())));
+        }
+        MarkLook::Held => {
+            mark.with_child((
+                MinimapChevron,
+                ImageNode::new(chevron.cloned().unwrap_or_default()),
+                Node {
+                    width: px(size),
+                    height: px(size),
+                    ..default()
+                },
+                UiTransform::from_rotation(Rot2::radians(shown.angle)),
+            ));
+        }
+    }
+    mark.insert(node);
+    if !shown.label.is_empty() {
+        mark.with_child((
+            MinimapDotLabel,
+            Text::new(shown.label.clone()),
+            TextFont {
+                font: font.clone().into(),
+                font_size: px(LABEL_FONT_SIZE).into(),
+                ..default()
+            },
+            TextColor(theme::experience_hi()),
+            TextLayout::default().with_no_wrap(),
+            BackgroundColor(theme::bevel_lo().with_alpha(0.8)),
+            label_node(shown.look, shown.corner),
+        ));
+    }
+}
+
+/// Puts a mark on the map for every other player, held at its edge, and for every mob within it,
+/// and takes away the marks of those gone or beyond the map. Only what the map shows has a node,
 /// and none while the minimap is off.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn place_minimap_dots(
     mut commands: Commands,
     settings: Res<InterfaceSettings>,
     image: Option<Res<MinimapImage>>,
+    marks: Option<Res<MarkImages>>,
+    assets: Option<Res<AssetServer>>,
     view: Query<Entity, With<MinimapView>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
-    others: Query<(Entity, &GlobalTransform), (With<Player>, Without<CurrentPlayerMarker>)>,
-    mobs: Query<(Entity, &GlobalTransform), With<MobRoot>>,
-    mut dots: Query<(Entity, &MinimapDot, &mut Node)>,
-    mut shown: Local<EntityHashMap<(Vec2, bool)>>,
+    others: Query<(Entity, &GlobalTransform, &Player), Without<CurrentPlayerMarker>>,
+    mobs: Query<(Entity, &GlobalTransform, Option<&Mob>), With<MobRoot>>,
+    mut dots: Query<(Entity, &MinimapDot, &mut Node, Option<&Children>)>,
+    mut chevrons: Query<&mut UiTransform, With<MinimapChevron>>,
+    mut labels: Query<(&mut Text, &mut Node), (With<MinimapDotLabel>, Without<MinimapDot>)>,
+    mut shown: Local<EntityHashMap<Shown>>,
 ) {
     let (Some(image), Ok(view), Ok(player)) = (image, view.single(), player.single()) else {
         return;
@@ -153,63 +446,98 @@ pub fn place_minimap_dots(
     }
     let center = column_of(player.translation);
     let zoom = image.blocks_per_pixel();
-    // the corner of the dot of every target the map shows
+    // where the mark of every target the map shows goes
     shown.clear();
-    let targets = || {
-        let others = others
-            .iter()
-            .map(|(entity, transform)| (entity, transform, true));
-        others.chain(
-            mobs.iter()
-                .map(|(entity, transform)| (entity, transform, false)),
-        )
-    };
-    for (entity, transform, held) in targets() {
-        if let Some(corner) = dot_corner(map_offset(transform.translation(), center, zoom), held) {
-            shown.insert(entity, (corner, held));
+    for (entity, transform, other) in &others {
+        let mark = player_mark(
+            &other.name,
+            transform.translation(),
+            player.translation,
+            center,
+            zoom,
+        );
+        shown.insert(entity, mark);
+    }
+    for (entity, transform, mob) in &mobs {
+        let look = if mob.is_some_and(|mob| mob.kind.is_hostile()) {
+            MarkLook::Hostile
+        } else {
+            MarkLook::Passive
+        };
+        let offset = map_offset(transform.translation(), center, zoom);
+        if let Some(corner) = dot_corner(offset, look.size(), false) {
+            shown.insert(
+                entity,
+                Shown {
+                    corner,
+                    look,
+                    angle: 0.0,
+                    label: String::new(),
+                },
+            );
         }
     }
 
-    for (dot, MinimapDot { target }, mut node) in &mut dots {
-        // taken out, so that what is left has no dot yet, and a second dot of a target goes
-        let Some((corner, _)) = shown.remove(target) else {
+    for (dot, mark, mut node, children) in &mut dots {
+        // taken out, so that what is left has no mark yet; a mark that changes its look goes,
+        // and comes again
+        let Some(here) = shown.remove(&mark.target) else {
             commands.entity(dot).despawn();
             continue;
         };
+        if here.look != mark.look {
+            commands.entity(dot).despawn();
+            shown.insert(mark.target, here);
+            continue;
+        }
         // A write marks the node changed, which lays the UI out again: only on a move
-        if node.left != px(corner.x) || node.top != px(corner.y) {
-            node.left = px(corner.x);
-            node.top = px(corner.y);
+        if node.left != px(here.corner.x) || node.top != px(here.corner.y) {
+            node.left = px(here.corner.x);
+            node.top = px(here.corner.y);
+        }
+        for child in children.into_iter().flatten() {
+            if let Ok(mut chevron) = chevrons.get_mut(*child) {
+                let rotation = Rot2::radians(here.angle);
+                if chevron.rotation != rotation {
+                    chevron.rotation = rotation;
+                }
+            }
+            if let Ok((mut text, mut label)) = labels.get_mut(*child) {
+                if text.0 != here.label {
+                    text.0.clone_from(&here.label);
+                }
+                let wanted = label_node(here.look, here.corner);
+                if (label.left, label.right) != (wanted.left, wanted.right) {
+                    (label.left, label.right) = (wanted.left, wanted.right);
+                }
+            }
         }
     }
-    // in the order of the targets, as they are drawn over one another
-    for (target, ..) in targets() {
-        let Some((corner, held)) = shown.remove(&target) else {
-            continue;
-        };
-        let color = if held { theme::text() } else { theme::danger() };
-        commands.spawn((
-            MinimapDot { target },
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(DOT_SIZE),
-                height: px(DOT_SIZE),
-                left: px(corner.x),
-                top: px(corner.y),
-                border: UiRect::all(px(1)),
-                ..default()
-            },
-            BackgroundColor(color),
-            BorderColor::all(theme::bevel_lo()),
-            ChildOf(view),
-        ));
+    if shown.is_empty() {
+        return;
+    }
+    let font = assets
+        .map(|assets| assets.load(FONT_PATH))
+        .unwrap_or_default();
+    let chevron = marks.as_ref().map(|marks| &marks.chevron);
+    // in the order of the targets, players over mobs, as they are drawn over one another
+    let targets = mobs
+        .iter()
+        .map(|(entity, ..)| entity)
+        .chain(others.iter().map(|(entity, ..)| entity));
+    for target in targets {
+        if let Some(here) = shown.remove(&target) {
+            spawn_mark(&mut commands, target, &here, view, &font, chevron);
+        }
     }
 }
 
-/// Writes the coordinates of the player under the map, in whole blocks.
+/// Writes the coordinates of the player in whole blocks: under the minimap, one by axis, and on
+/// one line on the world map.
 pub fn write_minimap_coords(
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     mut coords: Query<&mut Text, With<MinimapCoords>>,
+    mut axes: Query<(&MinimapAxis, &mut Text), Without<MinimapCoords>>,
 ) {
     let Ok(player) = player.single() else {
         return;
@@ -219,6 +547,12 @@ pub fn write_minimap_coords(
     for mut text in &mut coords {
         if text.0 != line {
             text.0.clone_from(&line);
+        }
+    }
+    for (MinimapAxis(axis), mut text) in &mut axes {
+        let value = block[*axis].to_string();
+        if text.0 != value {
+            text.0 = value;
         }
     }
 }
@@ -254,13 +588,14 @@ mod tests {
         );
 
         assert_eq!(
-            dot_corner(Vec2::splat(64.0), false),
+            dot_corner(Vec2::splat(64.0), 5.0, false),
             Some(Vec2::splat(61.5))
         );
         // beyond the map to the north-east: held at its corner, or not shown
         let beyond = Vec2::new(500.0, -30.0);
-        assert_eq!(dot_corner(beyond, true), Some(Vec2::new(123.0, 0.0)));
-        assert_eq!(dot_corner(beyond, false), None);
+        assert_eq!(dot_corner(beyond, 5.0, true), Some(Vec2::new(123.0, 0.0)));
+        assert_eq!(dot_corner(beyond, 10.0, true), Some(Vec2::new(118.0, 0.0)));
+        assert_eq!(dot_corner(beyond, 5.0, false), None);
     }
 
     /// A world with the minimap On, the player at the origin, and `mobs` at their positions.
@@ -359,6 +694,7 @@ mod tests {
             .1;
         let corner = dot_corner(
             map_offset(Vec3::new(30.0, 64.0, -30.0), IVec2::ZERO, 1),
+            MarkLook::Passive.size(),
             false,
         )
         .unwrap();
@@ -366,16 +702,75 @@ mod tests {
     }
 
     #[test]
-    fn another_player_beyond_the_map_keeps_a_dot_at_its_edge() {
+    fn another_player_beyond_the_map_keeps_a_chevron_at_its_edge_toward_it() {
         let (mut world, _) = world_with(&[Vec3::new(900.0, 64.0, 0.0)]);
         let other = world
             .spawn((
-                Player::default(),
-                GlobalTransform::from_xyz(900.0, 64.0, 0.0),
+                Player {
+                    name: "Lou".into(),
+                    ..default()
+                },
+                GlobalTransform::from_xyz(150.5, 64.0, 0.5),
             ))
             .id();
         place(&mut world);
-        assert_eq!(dotted(&mut world), vec![other]);
+        let marks: Vec<(Entity, MarkLook)> = world
+            .query::<&MinimapDot>()
+            .iter(&world)
+            .map(|dot| (dot.target, dot.look))
+            .collect();
+        assert_eq!(marks, vec![(other, MarkLook::Held)]);
+        let rotation = world
+            .query_filtered::<&UiTransform, With<MinimapChevron>>()
+            .single(&world)
+            .unwrap()
+            .rotation;
+        // due east, 150 blocks away
+        assert!((rotation.as_radians() - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        let label = world
+            .query_filtered::<&Text, With<MinimapDotLabel>>()
+            .single(&world)
+            .unwrap();
+        assert_eq!(label.0, "Lou 150 m");
+
+        // on the map, a square with the name alone
+        world
+            .entity_mut(other)
+            .insert(GlobalTransform::from_xyz(10.5, 64.0, 0.5));
+        place(&mut world);
+        world.flush();
+        let marks: Vec<MarkLook> = world
+            .query::<&MinimapDot>()
+            .iter(&world)
+            .map(|dot| dot.look)
+            .collect();
+        assert_eq!(marks, vec![MarkLook::Player]);
+        let label = world
+            .query_filtered::<&Text, With<MinimapDotLabel>>()
+            .single(&world)
+            .unwrap();
+        assert_eq!(label.0, "Lou");
+    }
+
+    #[test]
+    fn a_hostile_mob_is_marked_apart_from_a_passive_one() {
+        let (mut world, mobs) =
+            world_with(&[Vec3::new(5.0, 64.0, 5.0), Vec3::new(-8.0, 64.0, 1.0)]);
+        use shared::world::{MobKind, ServerMob};
+        let kind = |kind| Mob::of(0, &ServerMob::new(kind, Vec3::ZERO));
+        world.entity_mut(mobs[0]).insert(kind(MobKind::Pig));
+        world.entity_mut(mobs[1]).insert(kind(MobKind::Gnawer));
+        place(&mut world);
+        let look = |world: &mut World, mob| {
+            world
+                .query::<&MinimapDot>()
+                .iter(world)
+                .find(|dot| dot.target == mob)
+                .unwrap()
+                .look
+        };
+        assert_eq!(look(&mut world, mobs[0]), MarkLook::Passive);
+        assert_eq!(look(&mut world, mobs[1]), MarkLook::Hostile);
     }
 
     #[test]

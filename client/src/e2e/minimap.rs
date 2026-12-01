@@ -15,7 +15,7 @@ use crate::ui::hud::minimap::compose::{MAP_SIZE, UNLOADED};
 use crate::ui::hud::minimap::world_map::{
     WorldMap, WorldMapArrow, WorldMapRoot, WorldMapView, SCALES,
 };
-use crate::ui::hud::minimap::{column_of, MinimapCoords, MinimapImage, MinimapRoot};
+use crate::ui::hud::minimap::{column_of, MinimapAxis, MinimapImage, MinimapRoot};
 use crate::ui::menus::pause::PauseMenu;
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 
@@ -59,13 +59,19 @@ fn the_minimap_draws_the_world_top_right_and_its_key_opens_the_world_map() {
         .single(h.world())
         .unwrap()
         .translation;
-    let coords = h.text_of(&L::marker::<MinimapCoords>());
+    let coords: Vec<(usize, String)> = h
+        .world_mut()
+        .query::<(&MinimapAxis, &Text)>()
+        .iter(h.world())
+        .map(|(axis, text)| (axis.0, text.0.clone()))
+        .collect();
     let column = column_of(player);
-    assert!(
-        coords.starts_with(&format!("X {}  Y ", column.x))
-            && coords.ends_with(&format!("Z {}", column.y)),
-        "{coords} for {player}"
-    );
+    for (axis, expected) in [(0, column.x), (2, column.y)] {
+        assert!(
+            coords.contains(&(axis, expected.to_string())),
+            "{coords:?} for {player}"
+        );
+    }
 
     // the FPS counter goes under the map, and a toast under both
     h.press(KeyCode::F8);

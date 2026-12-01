@@ -1028,6 +1028,11 @@ fn difference(a: &RgbImage, b: &RgbImage) -> f32 {
     total as f32 / a.as_raw().len() as f32
 }
 
+/// Whether the pixel `(x, y)` of a shot of the window is under the minimap, at its top-right.
+fn under_the_minimap(x: f32, y: f32) -> bool {
+    x >= 1090.0 && y <= 240.0
+}
+
 /// The first column of `shot`, left of the minimap, that is brighter than the columns two pixels
 /// to either side of it, by more than 10 levels a pixel on average, both at the top of the screen
 /// and at the bottom, above the hotbar: a thin line from the sky down to the floor, which neither
@@ -1507,6 +1512,9 @@ fn the_view_through_a_portal_reaches_a_far_place() {
     let around_the_wall = |shot: &RgbImage, sky: Vec3| {
         for x in [80.0, 250.0, 950.0, 1200.0] {
             for y in [200.0, 280.0, 360.0, 440.0, 560.0, 600.0] {
+                if under_the_minimap(x, y) {
+                    continue;
+                }
                 let color = mean_color(shot, Vec2::new(x, y));
                 assert!(is_sky(color, sky), "not the sky at ({x}, {y}): {color}");
             }
@@ -2059,7 +2067,7 @@ fn the_body_is_not_drawn(h: &mut Harness, frame: u32) {
                 shown_again.get_pixel(x, y),
             );
             // Not the minimap, which goes on with the world around
-            let minimap = x >= 1090 && y <= 180;
+            let minimap = under_the_minimap(x as f32, y as f32);
             if !minimap && !apart(before, after) && apart(before, hidden) && apart(after, hidden) {
                 image::Rgb([255, 0, 255])
             } else {

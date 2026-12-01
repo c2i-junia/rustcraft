@@ -490,7 +490,7 @@ fn place_minimap_marks(
     let zoom = image.blocks_per_pixel();
     for ((_, mut node, mut visibility), mark) in marks.iter_mut().zip(&spawned.1) {
         let offset = map_offset(mark.at, center, zoom);
-        match dot_corner(offset, mark.held()) {
+        match dot_corner(offset, super::markers::DOT_SIZE, mark.held()) {
             Some(corner) => {
                 // the corner of a dot, and a mark is placed by its centre
                 let centre = corner + Vec2::splat(super::markers::DOT_SIZE / 2.0);
