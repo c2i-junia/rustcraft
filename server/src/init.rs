@@ -9,6 +9,7 @@ use crate::{
         permissions::Permissions,
         realm::RealmEvents,
         status::{publish_player_count, spawn_status_responder, StatusCounter},
+        transfer::PendingTransfers,
     },
     world::{
         block_numbers::SavedNumbers,
@@ -28,6 +29,7 @@ use bevy::prelude::*;
 use bevy_app::ScheduleRunnerPlugin;
 use bevy_renet::netcode::{NetcodeServerPlugin, ServerAuthentication, ServerConfig};
 use bevy_renet::{netcode::NetcodeServerTransport, RenetServer, RenetServerPlugin};
+use rustcraft_protocol::api::NetcodeConfig;
 use serde::{Deserialize, Serialize};
 use shared::{
     get_shared_renet_config,
@@ -114,7 +116,41 @@ pub fn acquire_local_socket_pair(ip: IpAddr) -> std::io::Result<(UdpSocket, UdpS
 /// trips: at the tick rate, each would wait up to a tick.
 const LOOP_PERIOD: Duration = Duration::from_millis(4);
 
-fn add_netcode_network(app: &mut App, socket: UdpSocket, max_clients: usize) -> Result<(), String> {
+/// The authenticated transport of a server of the official network, from the `netcode` of its
+/// realm's config: its private key, and the addresses the hub's connect tokens name beside the
+/// address of its socket. `None` for any other server.
+fn secure_transport(
+    netcode: Option<&NetcodeConfig>,
+    address: std::net::SocketAddr,
+) -> Result<Option<(ServerAuthentication, Vec<std::net::SocketAddr>)>, String> {
+    let Some(netcode) = netcode else {
+        return Ok(None);
+    };
+    let private_key = rustcraft_protocol::identity::key_from_hex(&netcode.private_key)
+        .ok_or("The hub gave a netcode key that is not 32 bytes of hex")?;
+    let mut addresses = vec![address];
+    for text in &netcode.addresses {
+        let public = text
+            .parse()
+            .map_err(|_| format!("The hub gave a netcode address that is not one: {text:?}"))?;
+        if !addresses.contains(&public) {
+            addresses.push(public);
+        }
+    }
+    // netcode answers at 32 addresses at most
+    addresses.truncate(32);
+    Ok(Some((
+        ServerAuthentication::Secure { private_key },
+        addresses,
+    )))
+}
+
+fn add_netcode_network(
+    app: &mut App,
+    socket: UdpSocket,
+    max_clients: usize,
+    netcode: Option<&NetcodeConfig>,
+) -> Result<(), String> {
     app.add_plugins(NetcodeServerPlugin);
 
     let address = socket
@@ -122,16 +158,27 @@ fn add_netcode_network(app: &mut App, socket: UdpSocket, max_clients: usize) -> 
         .map_err(|err| format!("The server socket has no local address: {err}"))?;
     info!("Starting server on {address}");
 
+    let (authentication, public_addresses) = match secure_transport(netcode, address)? {
+        Some((authentication, addresses)) => {
+            info!(
+                "Authenticated transport: only the connect tokens of the hub for {addresses:?} let a player in"
+            );
+            // its players leave only where the hub placed them, with their tokens
+            app.insert_resource(PendingTransfers::with_tokens());
+            (authentication, addresses)
+        }
+        // Nothing proves who a client is: it announces its own id. Fine among friends, not
+        // for a server open to anyone, which runs with `--auth hub`.
+        None => (ServerAuthentication::Unsecure, vec![address]),
+    };
     let server_config = ServerConfig {
         current_time: SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default(),
         max_clients,
         protocol_id: shared::PROTOCOL_ID,
-        public_addresses: vec![address],
-        // Nothing proves who a client is: it announces its own id. Fine among friends, not
-        // for a server open to anyone.
-        authentication: ServerAuthentication::Unsecure,
+        public_addresses,
+        authentication,
     };
     shared::enlarge_socket_buffers(&socket);
     let transport = NetcodeServerTransport::new(server_config, socket)
@@ -295,7 +342,10 @@ fn run_with(
 
     app.insert_resource(config);
 
-    add_netcode_network(&mut app, socket, max_players)?;
+    let netcode = realm
+        .as_ref()
+        .and_then(|realm| realm.initial.netcode.as_ref());
+    add_netcode_network(&mut app, socket, max_players, netcode)?;
 
     setup_resources_and_events(&mut app);
 

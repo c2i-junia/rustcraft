@@ -51,6 +51,10 @@ pub struct Hosting {
     pub lobby_players: u32,
     /// The games of the official network: `--network-config`.
     pub games: crate::network::Catalogue,
+    /// The addresses `host` names, which the connect tokens of the official network carry
+    /// (`network::netcode`): resolved once, as the hub starts. None, and the servers of the
+    /// network run without the authenticated transport.
+    pub ips: Vec<std::net::IpAddr>,
     pub starts: RealmStartLimiter,
 }
 
@@ -77,13 +81,14 @@ impl Hosting {
         Ok(Self {
             agent,
             probe,
-            host,
             base_port,
             slots,
             max_running,
             network_max_running: NETWORK_MAX_RUNNING,
             lobby_players: LOBBY_PLAYERS,
             games: Default::default(),
+            ips: crate::network::netcode::literal_ips(&host),
+            host,
             starts: Default::default(),
         })
     }

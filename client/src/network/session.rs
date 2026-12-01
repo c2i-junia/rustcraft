@@ -461,7 +461,10 @@ fn end_dismissed_session(
         while let Some(Ok(message)) = client.receive_game_message_by_channel(STC_AUTH_CHANNEL) {
             match message {
                 ServerToClientMessage::Dismissed(dismissed) => reason = Some(dismissed),
-                ServerToClientMessage::Transfer { address } => transfer = Some(address),
+                ServerToClientMessage::Transfer {
+                    address,
+                    connect_token,
+                } => transfer = Some((address, connect_token)),
                 _ => {}
             }
         }
@@ -470,8 +473,8 @@ fn end_dismissed_session(
         return;
     };
     let Some(reason) = reason else {
-        if let Some(address) = transfer.filter(|_| leaving.is_none()) {
-            super::transfer::follow_transfer(&address, &origin, &mut commands, &mut game);
+        if let Some((address, token)) = transfer.filter(|_| leaving.is_none()) {
+            super::transfer::follow_transfer((&address, token), &origin, &mut commands, &mut game);
         }
         return;
     };
@@ -909,6 +912,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::FullyReady,
+                connect_token: None,
             })
             .insert_resource(ConnectWatch::at(ConnectStep::StartingWorld))
             .init_resource::<ClientWorldMap>()
@@ -972,6 +976,7 @@ mod tests {
                 } else {
                     TargetServerState::Establishing
                 },
+                connect_token: None,
             })
             .insert_resource(RenetClient::new(get_shared_renet_config()))
             .insert_resource(CurrentPlayerProfile {
@@ -1101,6 +1106,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Establishing,
+                connect_token: None,
             })
             .insert_resource(client)
             .insert_resource(CurrentPlayerProfile {

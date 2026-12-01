@@ -996,6 +996,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Initial,
+                connect_token: None,
             });
         app
     }

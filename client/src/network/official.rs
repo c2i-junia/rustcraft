@@ -11,10 +11,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use rustcraft_protocol::api::{ErrorCode, NetworkLobby};
+use rustcraft_protocol::api::{ErrorCode, NetworkLobby, RealmAddress};
 
 use super::address::AddressResolver;
-use super::hosted::{typed_address, wait_until_online, HostedStart, START_TIMEOUT};
+use super::hosted::{typed_address, wait_until_online, HostedStart, TokenSlot, START_TIMEOUT};
 use super::session::{ConnectError, Hop, NetworkFailure, NetworkSession, SessionOrigin};
 use super::status::StatusProbe;
 use super::{TargetServer, TargetServerState};
@@ -50,15 +50,30 @@ fn failure_of(error: HubError, hub: &str) -> ConnectError {
     ConnectError::NetworkFailed(failure)
 }
 
+/// The connect token of a place the hub gave, in bytes: `None` when it gave none, for a lobby
+/// that runs without the authenticated transport.
+pub(crate) fn token_of(address: &RealmAddress) -> Result<Option<Vec<u8>>, ConnectError> {
+    let Some(text) = &address.connect_token else {
+        return Ok(None);
+    };
+    match rustcraft_protocol::netcode::decode_token(text) {
+        Some(bytes) => Ok(Some(bytes)),
+        None => Err(ConnectError::NetworkFailed(NetworkFailure::Refused(
+            "The hub sent a connect token that is not one.".into(),
+        ))),
+    }
+}
+
 /// Asks the hub where the lobby is, every `poll` while it starts, for `timeout` at most: the
-/// lobby as `host:port`. Gives up once `cancel` is set. Blocks: call it from a thread.
+/// lobby as `host:port`, and the connect token of the hub to join it, if any. Gives up once
+/// `cancel` is set. Blocks: call it from a thread.
 pub fn find_lobby(
     client: &HubClient,
     hub: &str,
     session: &str,
     (poll, timeout): (Duration, Duration),
     cancel: &AtomicBool,
-) -> Result<String, ConnectError> {
+) -> Result<(String, Option<Vec<u8>>), ConnectError> {
     let deadline = Instant::now() + timeout;
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -71,7 +86,9 @@ pub fn find_lobby(
             .network(session)
             .map_err(|error| failure_of(error, hub))?;
         match status.lobby {
-            NetworkLobby::Address(address) => return Ok(typed_address(&address)),
+            NetworkLobby::Address(address) => {
+                return Ok((typed_address(&address), token_of(&address)?))
+            }
             NetworkLobby::Pending(_) => {}
         }
         if Instant::now() + poll >= deadline {
@@ -81,18 +98,22 @@ pub fn find_lobby(
     }
 }
 
-/// Finds the lobby (`find_lobby`), then waits for its status port, for `timeout` in all.
+/// Finds the lobby (`find_lobby`), then waits for its status port, for `timeout` in all. The
+/// connect token of the hub is put in `token`.
 fn find_and_wait(
     client: &HubClient,
     hub: &str,
     session: &str,
     seams: (StatusProbe, AddressResolver),
     timeout: Duration,
-    cancel: &AtomicBool,
+    (cancel, token): (&AtomicBool, &TokenSlot),
 ) -> Result<(String, SocketAddr), ConnectError> {
     let started = Instant::now();
-    let lobby = find_lobby(client, hub, session, (LOBBY_POLL, timeout), cancel)?;
+    let (lobby, connect_token) = find_lobby(client, hub, session, (LOBBY_POLL, timeout), cancel)?;
     info!("The hub sends the player to the lobby {lobby}");
+    if let Ok(mut slot) = token.lock() {
+        *slot = connect_token;
+    }
     let left = timeout.saturating_sub(started.elapsed());
     wait_until_online(&lobby, seams, left, cancel).map_err(|error| match error {
         ConnectError::HostedWorldFailed(_) => {
@@ -100,6 +121,27 @@ fn find_and_wait(
         }
         error => error,
     })
+}
+
+/// The start of a session on a lobby of the official network with the account `file`: the hub
+/// is asked for one (`find_and_wait`), for `timeout`, and the session joins it with the connect
+/// token the hub gave.
+pub(crate) fn lobby_start(
+    file: &AccountFile,
+    seams: (StatusProbe, AddressResolver),
+    timeout: Duration,
+) -> HostedStart {
+    let (client, hub, session) = (
+        HubClient::new(&file.hub),
+        file.hub.clone(),
+        file.session.clone(),
+    );
+    let token = TokenSlot::default();
+    let slot = token.clone();
+    HostedStart::on_thread(Some(file.account), move |cancel| {
+        find_and_wait(&client, &hub, &session, seams, timeout, (cancel, &slot))
+    })
+    .with_token(token)
 }
 
 /// Opens a session of the official network with the account `file`: the connecting card shows
@@ -116,14 +158,7 @@ pub fn join_official_network(
         return;
     }
     info!("Joining the official network of {}", file.hub);
-    let (client, hub, session) = (
-        HubClient::new(&file.hub),
-        file.hub.clone(),
-        file.session.clone(),
-    );
-    commands.insert_resource(HostedStart::on_thread(Some(file.account), move |cancel| {
-        find_and_wait(&client, &hub, &session, seams, START_TIMEOUT, cancel)
-    }));
+    commands.insert_resource(lobby_start(file, seams, START_TIMEOUT));
     commands.insert_resource(SessionOrigin::Server {
         name: crate::i18n::tr(OFFICIAL_SERVER).to_string(),
         ip: String::new(),
@@ -151,6 +186,13 @@ mod tests {
     const READY: &str = r#"{"lobby":{"host":"play.example","port":25000},"games":[]}"#;
 
     fn ask(hub: &str, timeout: Duration) -> Result<String, ConnectError> {
+        ask_with_token(hub, timeout).map(|(lobby, _)| lobby)
+    }
+
+    fn ask_with_token(
+        hub: &str,
+        timeout: Duration,
+    ) -> Result<(String, Option<Vec<u8>>), ConnectError> {
         find_lobby(
             &HubClient::new(hub),
             hub,
@@ -158,6 +200,32 @@ mod tests {
             (Duration::from_millis(50), timeout),
             &AtomicBool::new(false),
         )
+    }
+
+    #[test]
+    fn the_connect_token_of_the_hub_comes_with_the_lobby() {
+        let hub = TestHub::start(vec![
+            Canned::ok(
+                r#"{"lobby":{"host":"play.example","port":25000,"connect_token":"AQID"},"games":[]}"#,
+            ),
+            Canned::ok(READY),
+            Canned::ok(
+                r##"{"lobby":{"host":"play.example","port":25000,"connect_token":"#!"},"games":[]}"##,
+            ),
+        ]);
+        let timeout = Duration::from_secs(5);
+        assert_eq!(
+            ask_with_token(&hub.url, timeout),
+            Ok(("play.example:25000".into(), Some(vec![1, 2, 3])))
+        );
+        assert_eq!(
+            ask_with_token(&hub.url, timeout),
+            Ok(("play.example:25000".into(), None))
+        );
+        assert!(matches!(
+            ask_with_token(&hub.url, timeout),
+            Err(ConnectError::NetworkFailed(NetworkFailure::Refused(_)))
+        ));
     }
 
     #[test]

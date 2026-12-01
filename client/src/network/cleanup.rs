@@ -656,6 +656,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Initial,
+                connect_token: None,
             })
             .add_systems(Update, launch_local_server_system);
         app.update();
@@ -823,6 +824,7 @@ mod tests {
                 username: Some("Tester".into()),
                 session_token: Some(16),
                 state: TargetServerState::FullyReady,
+                connect_token: None,
             });
 
         let start = Instant::now();
@@ -857,6 +859,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Initial,
+                connect_token: None,
             });
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
@@ -889,6 +892,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Initial,
+                connect_token: None,
             })
             .add_systems(Update, launch_local_server_system);
         app
@@ -998,6 +1002,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Initial,
+                connect_token: None,
             });
         let start = Instant::now();
         app.world_mut()
@@ -1041,6 +1046,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Initial,
+                connect_token: None,
             })
             .add_systems(Update, launch_local_server_system);
         app.update();

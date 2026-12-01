@@ -50,6 +50,8 @@ workspace = true
 
 [dev-dependencies]
 shared = { path = "../shared", features = ["test-helpers"] }
+# The hub's connect tokens, for the servers of the official network.
+rustcraft-protocol = { path = "../crates/protocol", features = ["netcode"] }
 tempfile = "3"
 
 [target.'cfg(unix)'.dev-dependencies]

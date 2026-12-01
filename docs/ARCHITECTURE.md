@@ -258,19 +258,42 @@ when trying again may succeed, Try again. Every writer of an end goes through `e
 which does nothing while the game state already changes in the frame: the first end of a
 session wins, whatever the order of the systems.
 
-A server sends a player to another server with `ServerToClientMessage::Transfer { address }`
-(`host:port`), on the authentication channel: `/transfer <player> <host:port>` (an operator's)
-or any system pushes into `PendingTransfers` (`server/src/network/transfer.rs`), sent at the end
-of the tick; the server does not disconnect the player itself. The client
+A server sends a player to another server with `ServerToClientMessage::Transfer { address,
+connect_token }` (`host:port`), on the authentication channel: `/transfer <player> <host:port>`
+(an operator's) or any system pushes into `PendingTransfers` (`server/src/network/transfer.rs`),
+sent at the end of the tick; the server does not disconnect the player itself. On a server of
+the official network a transfer needs the connect token the hub issued with the place it gave
+(see the authenticated transport below), and `/transfer`, which has none, is refused. The client
 (`client/src/network/transfer.rs`) follows it only in a session of the official network,
 opened by `open_network_session` (`SessionOrigin::Server::network`: the host the hub announced,
 the lobby, and how the current server was reached, `Hop`), and only to a port of that host
 (Decision 3); anywhere else it logs and ignores it. Following leaves the game for the menus,
 which open no screen while a `PendingTransfer` waits and open the new session at once: its
 start waits for the status port as a hosted world's (`HostedStart::waiting`, `TransferTimeout`),
-the card says Changing servers, and the join signs the usual proof for the new address. A
-session that fails after a transfer goes back to its lobby once (`retry_the_lobby`, before the
-menus read the end), and a failure there shows the error card.
+the card says Changing servers, and the join signs the usual proof for the new address, over a
+connection opened with the transfer's token when it has one. A session that fails after a
+transfer goes back to its lobby once (`retry_the_lobby`, before the menus read the end), and a
+failure there shows the error card; with an account the hub is asked for a lobby again
+(`official::lobby_start`), since the lobby's token was used.
+
+**The authenticated transport of the official network** (`rustcraft_protocol::netcode`). A
+lobby or a game runs netcode with `ServerAuthentication::Secure`: the `netcode` of its realm's
+config holds a private key, new at each start of the realm (the hub derives it from the hash of
+the realm token of that start, `hub/src/network/netcode.rs`, and stores nothing), and the
+addresses (`ip:port`) the hub's tokens name, which the server answers at beside its socket's
+(`init::secure_transport`). The hub issues a connect token (60 s, for the player id of one
+account and that server's addresses) with the lobby of `GET /v1/network` and with the places of
+`POST /v1/network/queue` and `/lobby` (`RealmAddress::connect_token`, URL-safe base64); the
+client connects with it (`setup::open_connection_with`, `TargetServer::connect_token`, used by
+one connection), and a server of the network hands the token of a place to its player in the
+`Transfer`. A client without a token, or with a token of another key, never completes the
+handshake; one with the token of another account connects as that account's id, which its proof
+does not match (`WRONG_ID`). The proof of identity stays: the token says the hub sent this
+account here, the proof that the player holds the account. The packets after the handshake are
+encrypted and authenticated with the keys of the token. A hub that cannot resolve
+`--realm-host` as it starts (`Hosting::ips`) gives no key and no token, and its servers run with
+the unauthenticated transport, which it warns about. Every other server (hosted worlds,
+dedicated, solo) is unchanged.
 
 While the connecting card shows (`GameState::PreGameLoading`), `ConnectWatch` holds the step of
 the session: Starting the world (the local server loads, then accepts the player) or Connecting
@@ -2292,6 +2315,8 @@ Three flows cross the hub:
   the results of a round, taken once per start of an instance, credit coins and records in
   `network_profiles` and `network_stats`, which `GET /v1/network/profile` shows. The games and
   their coins are a catalogue, `hub/network.example.toml` (`--network-config`).
+  The config of each of their starts holds a netcode private key, and each place the hub gives
+  a connect token for the account (the authenticated transport, "Network").
   Moderation (`hub/src/network/moderation.rs`): the config of a public realm lists the accounts
   muted (`network_mutes`), whose chat its server refuses (`Permissions::is_muted`, read again
   every minute), and `/report <player> <reason>` goes to `POST /v1/network/reports` from a thread
@@ -2318,15 +2343,17 @@ folder of its game folder (`GameFolder::with_probe`, or a `pack` line of the fil
 
 ## Known limits
 
-- The transport is not authenticated (`ServerAuthentication::Unsecure`): a client announces
-  its own id, which is the hash of its player name, and the save of a player is found by that
-  id. This is fine among friends, not for a server open to anyone: such a server runs with
-  `--auth hub`, where the id must be the one of the account the player proves. Even then only
-  the handshake is checked: the packets after it are not authenticated, so someone who can
-  forge the player's UDP address can speak for it, and since a client picks its own id,
-  someone who connects in a loop with a player's id keeps the player out (each attempt is
-  dismissed after 5 s, `AuthTimeout`). Netcode's secure connect tokens, issued by the hub, are
-  the fix; they are left for later.
+- Outside of the official network the transport is not authenticated
+  (`ServerAuthentication::Unsecure`): a client announces its own id, which is the hash of its
+  player name, and the save of a player is found by that id. This is fine among friends, not for
+  a server open to anyone: such a server runs with `--auth hub`, where the id must be the one of
+  the account the player proves. Even then only the handshake is checked: the packets after it
+  are not authenticated, so someone who can forge the player's UDP address can speak for it,
+  and since a client picks its own id, someone who connects in a loop with a player's id keeps
+  the player out (each attempt is dismissed after 5 s, `AuthTimeout`). The servers of the
+  official network run netcode's secure connect tokens, issued by the hub ("Network"); hosted
+  worlds and dedicated servers could take them the same way, from a hub that issues tokens for
+  them.
 - Block interactions are processed once per input, so once per rendered frame of the client:
   a client with a higher frame rate breaks blocks faster.
 - A rider is not saved on its mount: a player who joins again stands where it sat. The passenger of a

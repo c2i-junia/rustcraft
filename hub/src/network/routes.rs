@@ -115,9 +115,9 @@ fn place(place: NetworkPlace) -> (StatusCode, Json<NetworkPlace>) {
 /// Where the account joins the network, and the games being played: any active account may.
 async fn network(
     State(state): State<AppState>,
-    _session: Session,
+    session: Session,
 ) -> Result<Json<NetworkStatus>, AppError> {
-    let lobby = super::lobby(&state).await?;
+    let lobby = super::lobby(&state, session.account_id).await?;
     let games = super::games(&state.db).await?;
     Ok(Json(NetworkStatus { lobby, games }))
 }

@@ -17,7 +17,7 @@ pub use init::{
 pub use network::join;
 pub use network::permissions::{Entry, Permissions, BANNED_FILE, OPS_FILE, WHITELIST_FILE};
 pub use network::profiles::{set_profile_lookup, ProfileLookup};
-pub use network::transfer::PendingTransfers;
+pub use network::transfer::{PendingTransfers, Transfer, TransferRefused};
 pub use shutdown::request_shutdown;
 pub use world::chunk_files::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 pub use world::data::ServerWorldMap;

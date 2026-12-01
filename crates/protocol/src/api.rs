@@ -320,10 +320,15 @@ pub struct RealmMember {
 }
 
 /// Where to join a running world.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RealmAddress {
     pub host: String,
     pub port: u16,
+    /// For a server of the official network: the netcode connect token that lets the account it
+    /// was issued for in, for a short while (`netcode`, in its text form). A server whose config
+    /// has no `netcode` needs none, and a hosted world never gets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_token: Option<String>,
 }
 
 /// A hosted world, as `GET /v1/realms` and `POST /v1/realms` list it.
@@ -426,6 +431,21 @@ pub struct RealmConfig {
     /// realm gets any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub muted: Vec<Uuid>,
+    /// The authenticated transport of a realm of the official network: the server lets in only
+    /// the clients whose connect token the hub made with this key. None for a hosted world, and
+    /// on a hub that does not know the addresses of its realms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netcode: Option<NetcodeConfig>,
+}
+
+/// The netcode setup of a server of the official network, in its [`RealmConfig`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetcodeConfig {
+    /// Its private key, in hex (`identity::key_to_hex`): new at each start of the realm.
+    pub private_key: String,
+    /// The addresses (`ip:port`) the tokens name, which the server answers at: those its
+    /// players reach it at.
+    pub addresses: Vec<String>,
 }
 
 /// Where the lobby of the official network is, in [`NetworkStatus`]: its address, or
@@ -939,6 +959,19 @@ mod tests {
             public,
             json!({"members": [], "public": true, "kind": "game", "game": "floor"})
         );
+        let secure = round_trip(&RealmConfig {
+            public: true,
+            kind: RealmKind::Lobby,
+            netcode: Some(NetcodeConfig {
+                private_key: "ab".repeat(32),
+                addresses: vec!["203.0.113.5:25000".into()],
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            secure["netcode"],
+            json!({"private_key": "ab".repeat(32), "addresses": ["203.0.113.5:25000"]})
+        );
     }
 
     #[test]
@@ -947,6 +980,7 @@ mod tests {
             lobby: NetworkLobby::Address(RealmAddress {
                 host: "play.example".into(),
                 port: 25000,
+                connect_token: None,
             }),
             games: vec![NetworkGame {
                 id: "floor".into(),
@@ -975,8 +1009,18 @@ mod tests {
         let address = round_trip(&NetworkPlace::Address(RealmAddress {
             host: "play.example".into(),
             port: 25002,
+            connect_token: None,
         }));
         assert_eq!(address, json!({"host": "play.example", "port": 25002}));
+        let with_token = round_trip(&NetworkPlace::Address(RealmAddress {
+            host: "play.example".into(),
+            port: 25002,
+            connect_token: Some("dG9rZW4".into()),
+        }));
+        assert_eq!(
+            with_token,
+            json!({"host": "play.example", "port": 25002, "connect_token": "dG9rZW4"})
+        );
         let phase = round_trip(&PhaseRequest {
             phase: NetworkPhase::Playing,
             players: 4,

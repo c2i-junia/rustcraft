@@ -58,6 +58,7 @@ fn home() -> Realm {
         address: Some(RealmAddress {
             host: "play.example".into(),
             port: 25000,
+            connect_token: None,
         }),
         members: vec![member(2, "Alex", MemberRole::Operator)],
     }

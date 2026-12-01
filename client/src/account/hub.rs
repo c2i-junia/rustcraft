@@ -753,7 +753,8 @@ mod tests {
             ready.lobby,
             NetworkLobby::Address(RealmAddress {
                 host: "play.example".into(),
-                port: 25000
+                port: 25000,
+                connect_token: None,
             })
         );
         assert_eq!(ready.games[0].players, 3);

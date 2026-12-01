@@ -3,7 +3,10 @@
 //! and opens a new session on the other one at once, which the connecting card shows as
 //! "Changing servers...". The new session waits for the status port of the server as for a
 //! hosted world (`HostedStart::waiting`), then joins with the usual proof, bound to the address
-//! it was sent to. A transfer that fails goes back to the lobby once, then to the error card.
+//! it was sent to, and with the connect token of the hub the transfer carried: the servers of
+//! the official network let in only the players the hub placed there (`rustcraft_protocol::
+//! netcode`). A transfer that fails goes back to the lobby once, then to the error card; with
+//! an account, the hub is asked for a lobby again, and a token to join it.
 //!
 //! A session of the official network is opened by `open_network_session`; anywhere else, a
 //! transfer is ignored and logged.
@@ -19,6 +22,7 @@ use super::hosted::{HostedStart, START_TIMEOUT};
 use super::session::{Hop, NetworkSession, SessionEnd, SessionOrigin};
 use super::status::StatusProbe;
 use super::{TargetServer, TargetServerState};
+use crate::account::Account;
 use crate::state::GameState;
 use crate::ui::menus::MenuState;
 
@@ -43,6 +47,8 @@ pub struct PendingTransfer {
     pub name: String,
     pub address: String,
     pub network: NetworkSession,
+    /// The connect token of the hub to join the server at `address`, in bytes.
+    pub connect_token: Option<Vec<u8>>,
 }
 
 /// The host of `address`, `host:port` as `normalize_address` writes it.
@@ -73,23 +79,17 @@ pub fn open_network_session(
         name: name.to_string(),
         address: lobby,
         network,
+        connect_token: None,
     };
-    open_hop(
-        &transfer,
-        seams,
-        START_TIMEOUT,
-        target,
-        commands,
-        (game, menu),
-    );
+    let start = HostedStart::waiting(&transfer.address, seams, START_TIMEOUT, None);
+    open_hop(&transfer, start, target, commands, (game, menu));
     Ok(())
 }
 
-/// Opens the session of `hop`: waits for its server for `timeout`, then joins it.
+/// Opens the session of `hop`: waits for its server (`start`), then joins it.
 fn open_hop(
     hop: &PendingTransfer,
-    seams: (StatusProbe, AddressResolver),
-    timeout: Duration,
+    start: HostedStart,
     target: &mut TargetServer,
     commands: &mut Commands,
     (game, menu): (&mut NextState<GameState>, &mut NextState<MenuState>),
@@ -101,7 +101,7 @@ fn open_hop(
         "Joining {} of the official network at {} ({:?})",
         hop.name, hop.address, hop.network.hop
     );
-    commands.insert_resource(HostedStart::waiting(&hop.address, seams, timeout));
+    commands.insert_resource(start);
     commands.insert_resource(SessionOrigin::Server {
         name: hop.name.clone(),
         ip: String::new(),
@@ -115,9 +115,13 @@ fn open_hop(
     menu.set(MenuState::Disabled);
 }
 
-/// Where the session `origin` goes when its server sends it to `address`: the transfer to open,
-/// or why it is ignored (Decision 3).
-pub fn transfer_of(origin: &SessionOrigin, address: &str) -> Result<PendingTransfer, String> {
+/// Where the session `origin` goes when its server sends it to `address`, with the connect token
+/// `connect_token`: the transfer to open, or why it is ignored (Decision 3).
+pub fn transfer_of(
+    origin: &SessionOrigin,
+    address: &str,
+    connect_token: Option<Vec<u8>>,
+) -> Result<PendingTransfer, String> {
     let Some(network) = origin.network() else {
         return Err("the session is not one of the official network".into());
     };
@@ -132,6 +136,7 @@ pub fn transfer_of(origin: &SessionOrigin, address: &str) -> Result<PendingTrans
             hop: Hop::Transferred,
             ..network.clone()
         },
+        connect_token,
     })
 }
 
@@ -147,6 +152,8 @@ pub fn back_to_lobby(end: &SessionEnd) -> Option<PendingTransfer> {
             hop: Hop::BackToLobby,
             ..network.clone()
         },
+        // the token of the lobby was used: `start_pending_transfer` asks the hub for another
+        connect_token: None,
     })
 }
 
@@ -154,14 +161,14 @@ pub fn back_to_lobby(end: &SessionEnd) -> Option<PendingTransfer> {
 /// the loading) is left for the menus, which open no screen (`PendingTransfer`) and open the
 /// session on the other server at once. Stands down while the session already ends this frame.
 pub(crate) fn follow_transfer(
-    address: &str,
+    (address, connect_token): (&str, Option<Vec<u8>>),
     origin: &SessionOrigin,
     commands: &mut Commands,
     game: &mut NextState<GameState>,
 ) {
     // the address comes from a server: shown cut short
     let shown: String = address.chars().take(80).collect();
-    match transfer_of(origin, address) {
+    match transfer_of(origin, address, connect_token) {
         Ok(transfer) => {
             if !matches!(game, NextState::Unchanged) {
                 return;
@@ -189,11 +196,15 @@ pub fn retry_the_lobby(end: Option<Res<SessionEnd>>, mut commands: Commands) {
     commands.insert_resource(back);
 }
 
-/// Opens the session of the transfer the menus were entered for.
+/// Opens the session of the transfer the menus were entered for. Back to the lobby with an
+/// account, the hub is asked for a lobby, and a connect token to join it, as the Official
+/// server button does: the token of the first one was used.
+#[allow(clippy::too_many_arguments)]
 pub fn start_pending_transfer(
     transfer: Res<PendingTransfer>,
     seams: (Res<StatusProbe>, Res<AddressResolver>),
     timeout: Res<TransferTimeout>,
+    account: Option<Res<Account>>,
     mut target: ResMut<TargetServer>,
     mut game: ResMut<NextState<GameState>>,
     mut menu: ResMut<NextState<MenuState>>,
@@ -203,10 +214,23 @@ pub fn start_pending_transfer(
         return;
     }
     commands.remove_resource::<PendingTransfer>();
+    let seams = (*seams.0, *seams.1);
+    let start = match account.as_deref() {
+        Some(Account::LoggedIn(file))
+            if transfer.network.hop == Hop::BackToLobby && transfer.connect_token.is_none() =>
+        {
+            super::official::lobby_start(file, seams, START_TIMEOUT)
+        }
+        _ => HostedStart::waiting(
+            &transfer.address,
+            seams,
+            timeout.0,
+            transfer.connect_token.clone(),
+        ),
+    };
     open_hop(
         &transfer,
-        (*seams.0, *seams.1),
-        timeout.0,
+        start,
         &mut target,
         &mut commands,
         (&mut game, &mut menu),
@@ -244,15 +268,17 @@ mod tests {
 
     #[test]
     fn a_transfer_is_followed_in_the_official_network_to_its_host_only() {
-        let transfer = transfer_of(&network(Hop::Opened), "Play.Example:25003").unwrap();
+        let transfer =
+            transfer_of(&network(Hop::Opened), "Play.Example:25003", Some(vec![7])).unwrap();
         assert_eq!(transfer.address, "play.example:25003");
+        assert_eq!(transfer.connect_token, Some(vec![7]));
         assert_eq!(transfer.name, "Official server");
         assert_eq!(transfer.network.hop, Hop::Transferred);
         assert_eq!(transfer.network.lobby, "play.example:25000");
 
-        assert!(transfer_of(&network(Hop::Opened), "evil.example:25003").is_err());
-        assert!(transfer_of(&network(Hop::Opened), "play.example.evil:1").is_err());
-        assert!(transfer_of(&network(Hop::Opened), "not an address").is_err());
+        assert!(transfer_of(&network(Hop::Opened), "evil.example:25003", None).is_err());
+        assert!(transfer_of(&network(Hop::Opened), "play.example.evil:1", None).is_err());
+        assert!(transfer_of(&network(Hop::Opened), "not an address", None).is_err());
         let plain = SessionOrigin::Server {
             name: "Friends".into(),
             ip: "play.example:25000".into(),
@@ -260,11 +286,11 @@ mod tests {
             realm: None,
             network: None,
         };
-        assert!(transfer_of(&plain, "play.example:25003").is_err());
+        assert!(transfer_of(&plain, "play.example:25003", None).is_err());
         let world = SessionOrigin::World {
             name: "Survie".into(),
         };
-        assert!(transfer_of(&world, "play.example:25003").is_err());
+        assert!(transfer_of(&world, "play.example:25003", None).is_err());
     }
 
     #[test]

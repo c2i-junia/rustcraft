@@ -669,3 +669,104 @@ async fn results_credit_coins_once_per_start_of_an_instance() {
     let (status, _) = realm_call(&hub, "POST", "/v1/network/results", arena, Some(round)).await;
     assert_eq!(status, 200);
 }
+
+/// The connect token of a place the hub gave, read as bevy_renet reads it.
+fn read_token(place: &Value) -> renetcode::ConnectToken {
+    let text = place["connect_token"].as_str().expect("a connect token");
+    let bytes = rustcraft_protocol::netcode::decode_token(text).unwrap();
+    renetcode::ConnectToken::read(&mut &bytes[..]).unwrap()
+}
+
+#[tokio::test]
+async fn the_servers_of_the_network_get_a_key_and_their_players_tokens_of_their_own() {
+    use sha2::{Digest, Sha256};
+    let hub = TestHub::start_with(|hosting| {
+        hosting.ips = vec!["127.0.0.1".parse().unwrap()];
+        hosting.network_max_running = 2;
+    })
+    .await;
+    let alex = new_account(&hub, "Alex").await;
+    let account = account_id(&hub, "Alex").await;
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 0).await;
+
+    // The lobby's config holds the key of this start, and the address the tokens name
+    let path = format!("/v1/realms/{lobby}/config");
+    let config = body(
+        hub.get_with(&path, &format!("Realm {}", token_of(&hub, lobby)))
+            .await,
+    )
+    .await;
+    let realm_token = rustcraft_protocol::netcode::decode_token(&token_of(&hub, lobby)).unwrap();
+    let key = network::netcode::private_key(&Sha256::digest(&realm_token));
+    assert_eq!(
+        config["netcode"],
+        json!({
+            "private_key": rustcraft_protocol::identity::key_to_hex(&key),
+            "addresses": [format!("127.0.0.1:{BASE_PORT}")],
+        })
+    );
+
+    // A player is sent there with a token of its account for that address
+    let (status, answer_body) = network_status(&hub, &alex).await;
+    assert_eq!(status, 200);
+    assert_eq!(answer_body["lobby"]["port"], BASE_PORT);
+    let token = read_token(&answer_body["lobby"]);
+    assert_eq!(
+        token.client_id,
+        rustcraft_protocol::identity::player_id(&account)
+    );
+    assert_eq!(token.protocol_id, rustcraft_protocol::PROTOCOL_ID);
+    assert_eq!(
+        token.server_addresses[0],
+        Some(format!("127.0.0.1:{BASE_PORT}").parse().unwrap())
+    );
+    assert_eq!(token.server_addresses[1], None);
+    assert_eq!(
+        token.expire_timestamp - token.create_timestamp,
+        rustcraft_protocol::netcode::TOKEN_EXPIRE_SECS
+    );
+
+    // So is a player the lobby queues for a game, to the game's address
+    let (game, _) = network::start_instance(&hub.state, Some("floor"))
+        .await
+        .unwrap();
+    answer(&hub, game, 0).await;
+    let game_port = BASE_PORT + 2 * slot_of(&hub, game).await as u16;
+    let (status, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(json!({"account": account, "game": "floor"})),
+    )
+    .await;
+    assert_eq!(
+        (status, place["port"].as_u64()),
+        (200, Some(game_port.into()))
+    );
+    let token = read_token(&place);
+    assert_eq!(
+        token.client_id,
+        rustcraft_protocol::identity::player_id(&account)
+    );
+    assert_eq!(
+        token.server_addresses[0],
+        Some(format!("127.0.0.1:{game_port}").parse().unwrap())
+    );
+    // and back to the lobby
+    let (status, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/lobby",
+        game,
+        Some(json!({"account": account})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        read_token(&place).server_addresses[0],
+        Some(format!("127.0.0.1:{BASE_PORT}").parse().unwrap())
+    );
+}

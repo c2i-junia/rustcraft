@@ -459,6 +459,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: crate::network::TargetServerState::Initial,
+                connect_token: None,
             })
             .insert_resource(SessionEnd {
                 origin: server(),

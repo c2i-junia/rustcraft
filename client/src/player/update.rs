@@ -350,6 +350,7 @@ mod tests {
                 username: None,
                 session_token: Some(PLAYER_ID),
                 state: TargetServerState::FullyReady,
+                connect_token: None,
             })
             .add_systems(Update, update_players_system);
         let player = app
@@ -1233,6 +1234,7 @@ mod tests {
                     username: None,
                     session_token: Some(PLAYER_ID),
                     state: TargetServerState::FullyReady,
+                    connect_token: None,
                 })
                 .add_systems(
                     PreUpdate,

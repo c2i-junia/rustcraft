@@ -5,7 +5,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -47,7 +47,14 @@ pub struct HostedStart {
     /// None for a server of the official network, which the hub is not asked to start.
     account: Option<Uuid>,
     cancel: Arc<AtomicBool>,
+    /// The connect token of the hub for the server, a server of the official network, once
+    /// known: handed to the connection with its address.
+    connect_token: TokenSlot,
 }
+
+/// Where the connect token of the hub for the server of a start is put once known, in bytes
+/// (`rustcraft_protocol::netcode`): by the thread that asks the hub, or at once for a transfer.
+pub type TokenSlot = Arc<Mutex<Option<Vec<u8>>>>;
 
 impl Drop for HostedStart {
     fn drop(&mut self) {
@@ -82,6 +89,7 @@ pub fn start_and_wait(
     let address = RealmAddress {
         host: started.host,
         port: started.port,
+        connect_token: None,
     };
     wait_until_online(&typed_address(&address), (probe, resolver), timeout, cancel)
 }
@@ -167,6 +175,8 @@ pub fn join_hosted_world(
         ),
         account: Some(file.account),
         cancel,
+        // a hosted world takes no token
+        connect_token: TokenSlot::default(),
     });
     commands.insert_resource(SessionOrigin::Server {
         name: join.name.clone(),
@@ -222,6 +232,11 @@ pub fn wait_for_hosted_world(
             }
             target.address = Some(resolved);
             target.state = TargetServerState::Initial;
+            target.connect_token = start
+                .connect_token
+                .lock()
+                .ok()
+                .and_then(|mut token| token.take());
         }
         Err(error) => {
             warn!("The hosted world did not start: {error:?}");
@@ -251,12 +266,25 @@ impl HostedStart {
             ),
             account,
             cancel,
+            connect_token: TokenSlot::default(),
         }
     }
 
+    /// The same start, whose server is joined with the connect token put in `slot`.
+    pub(crate) fn with_token(mut self, slot: TokenSlot) -> Self {
+        self.connect_token = slot;
+        self
+    }
+
     /// The start of a server that runs already, or soon will, at `typed` (`host:port`): no hub
-    /// is asked, its status port is waited for (`wait_until_online`) for `timeout`.
-    pub fn waiting(typed: &str, seams: (StatusProbe, AddressResolver), timeout: Duration) -> Self {
+    /// is asked, its status port is waited for (`wait_until_online`) for `timeout`. It is
+    /// joined with `connect_token`, from the hub, when it has one.
+    pub fn waiting(
+        typed: &str,
+        seams: (StatusProbe, AddressResolver),
+        timeout: Duration,
+        connect_token: Option<Vec<u8>>,
+    ) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let (typed, stop) = (typed.to_string(), Arc::clone(&cancel));
         Self {
@@ -268,6 +296,7 @@ impl HostedStart {
             ),
             account: None,
             cancel,
+            connect_token: Arc::new(Mutex::new(connect_token)),
         }
     }
 }
@@ -280,6 +309,7 @@ impl HostedStart {
             result: InFlight::ready(result),
             account: Some(Uuid::from_u128(1)),
             cancel: Arc::default(),
+            connect_token: TokenSlot::default(),
         }
     }
 }
@@ -474,6 +504,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::Initial,
+                connect_token: None,
             })
             .insert_resource(SessionOrigin::Server {
                 name: "Home".into(),
@@ -507,6 +538,21 @@ mod tests {
             panic!("not a server");
         };
         assert_eq!((ip.as_str(), *at), ("play.example:25002", address));
+        assert_eq!(app.world().resource::<TargetServer>().connect_token, None);
+    }
+
+    #[test]
+    fn the_connect_token_of_the_hub_goes_to_the_connection() {
+        let address: SocketAddr = "127.0.0.1:25002".parse().unwrap();
+        let mut app = app_waiting(Ok(("play.example:25002".into(), address)));
+        let token = TokenSlot::default();
+        app.world_mut().resource_mut::<HostedStart>().connect_token = token.clone();
+        // the thread that asked the hub put it there
+        *token.lock().unwrap() = Some(vec![1, 2, 3]);
+        app.update();
+        let target = app.world().resource::<TargetServer>();
+        assert_eq!(target.address, Some(address));
+        assert_eq!(target.connect_token, Some(vec![1, 2, 3]));
     }
 
     #[test]

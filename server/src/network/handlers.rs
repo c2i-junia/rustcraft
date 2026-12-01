@@ -32,7 +32,7 @@ use crate::network::join::{check_proof, BAD_NAME};
 use crate::network::permissions::{same_name, Admin, Dismissals, Permissions, HOSTED_REFUSAL};
 use crate::network::profiles::ProfileLookups;
 use crate::network::realm::RealmEvents;
-use crate::network::transfer::PendingTransfers;
+use crate::network::transfer::{PendingTransfers, TransferRefused};
 use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGeneration;
 use crate::world::load_from_file::load_player_data;
@@ -440,10 +440,14 @@ pub(super) fn chat_message(
                     .iter()
                     .find(|(_, p)| same_name(&p.name, &name))
                 {
-                    Some((&id, player)) => {
-                        transfers.push(id, address.clone());
-                        format!("Sending {} to {address}", player.name)
-                    }
+                    // the hub places the players of the official network, with their tokens
+                    Some((&id, player)) => match transfers.push(id, address.clone(), None) {
+                        Ok(()) => format!("Sending {} to {address}", player.name),
+                        Err(TransferRefused::NoToken) => {
+                            "Only the hub sends players to another server of the official network"
+                                .to_string()
+                        }
+                    },
                     None => format!("{name} is not online"),
                 }
             }

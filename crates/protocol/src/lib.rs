@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod identity;
+pub mod netcode;
 pub mod status;
 
 /// Bump it whenever a network message or an enum sent in one (`BlockDirection`, `ItemType`, ...)
@@ -28,8 +29,10 @@ pub mod status;
 /// (`WorldGenSettings::great_structures`). 80: `ServerToClientMessage::Transfer`. 81: the
 /// adventure mode (`GameMode::Adventure`), the void world (`WorldPreset::Void`) and the day
 /// that stands still (`ServerToClientMessage::DayFrozen`). 82: the side panel and the action
-/// bar of the mods (`ServerToClientMessage::ModSidebar`, `ModActionBar`).
-pub const PROTOCOL_ID: u64 = 82;
+/// bar of the mods (`ServerToClientMessage::ModSidebar`, `ModActionBar`). 83: the connect token
+/// of a `ServerToClientMessage::Transfer`, for the authenticated transport of the official
+/// network.
+pub const PROTOCOL_ID: u64 = 83;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

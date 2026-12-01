@@ -292,6 +292,18 @@ impl TestClient {
             user_data: None,
             protocol_id: PROTOCOL_ID,
         };
+        Self::connect_with(authentication, client_id)
+    }
+
+    /// Connects with the netcode connect token `token` (in bytes), as the client of a session
+    /// of the official network does.
+    fn connect_with_token(token: &[u8]) -> Self {
+        let connect_token = bevy_renet::netcode::ConnectToken::read(&mut &token[..]).unwrap();
+        let client_id = connect_token.client_id;
+        Self::connect_with(ClientAuthentication::Secure { connect_token }, client_id)
+    }
+
+    fn connect_with(authentication: ClientAuthentication, client_id: u64) -> Self {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -4227,4 +4239,104 @@ fn a_hosted_world_stops_when_its_hub_no_longer_knows_it() {
     server.join_after_exit();
     // saved on the way out
     assert!(server.world_dir().join("players").is_dir());
+}
+
+/// A lobby of the official network on the authenticated transport, whose private key is `key`:
+/// the hub's tokens name `203.0.113.5:25000`, its public address, beside its socket's.
+fn secure_lobby_config(key: &[u8; 32]) -> RealmConfig {
+    RealmConfig {
+        netcode: Some(rustcraft_protocol::api::NetcodeConfig {
+            private_key: rustcraft_protocol::identity::key_to_hex(key),
+            addresses: vec!["203.0.113.5:25000".into()],
+        }),
+        // Alex runs it
+        members: vec![RealmMember {
+            id: ALEX,
+            username: "Alex".into(),
+            role: MemberRole::Operator,
+        }],
+        ..lobby_config(false)
+    }
+}
+
+/// A connect token of the hub for `account` to the server at `addr` whose key is `key`.
+fn hub_token(key: &[u8; 32], account: Uuid, addr: std::net::SocketAddr) -> Vec<u8> {
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    rustcraft_protocol::netcode::connect_token(key, &account, vec![addr], now).unwrap()
+}
+
+/// Pumps `client` for a while: it must not get in.
+fn stays_out(client: &mut TestClient) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(2) {
+        client.pump();
+        assert!(!client.client.is_connected(), "the client got in");
+    }
+}
+
+#[test]
+fn a_server_of_the_network_lets_in_only_a_client_with_a_token_of_its_own_account() {
+    let hub = TestHub::new();
+    let key = [0x5a; 32];
+    let (server, _hub_events) =
+        TestServer::start_hosted(hub.trust.clone(), secure_lobby_config(&key));
+    let alex = hub.certificate_of(ALEX, "Alex");
+
+    // Without a token, as every other server is joined, the handshake never ends
+    let mut bare = TestClient::connect(server.addr, player_id(&ALEX));
+    stays_out(&mut bare);
+    // nor with a token made with another key, of another start or another server
+    let mut forged = TestClient::connect_with_token(&hub_token(&[1; 32], ALEX, server.addr));
+    stays_out(&mut forged);
+
+    // With the token of another account, the connection is that account's: Alex's proof is refused
+    let mut borrowed = TestClient::connect_with_token(&hub_token(&key, BOB, server.addr));
+    let (nonce, server_key, _) = challenge(&mut borrowed);
+    borrowed.send(request_with(
+        "Alex",
+        Some(hub.proof_of(&alex, &nonce, &server_key)),
+    ));
+    assert!(dismissed(&mut borrowed).contains("does not match your account"));
+
+    // With a token of its own account, Alex is in
+    let mut client = TestClient::connect_with_token(&hub_token(&key, ALEX, server.addr));
+    let (nonce, server_key, _) = challenge(&mut client);
+    client.send(request_with(
+        "Alex",
+        Some(hub.proof_of(&alex, &nonce, &server_key)),
+    ));
+    assert_eq!(accepted_name(&mut client), "Alex");
+
+    // and its operators cannot send anyone where the hub did not place them: without a token
+    // of the hub, the server sent to would not let the player in
+    client.send(chat_message("/transfer Alex 203.0.113.5:25002"));
+    command_answer(
+        &mut client,
+        "Only the hub sends players to another server of the official network",
+    );
+    assert!(!client
+        .inbox
+        .iter()
+        .any(|m| matches!(m, ServerToClientMessage::Transfer { .. })));
+}
+
+impl TestHub {
+    /// The proof of `certificate` for this challenge, at `PUBLIC_ADDRESS`.
+    fn proof_of(
+        &self,
+        certificate: &Certificate,
+        nonce: &[u8; 32],
+        server_key: &[u8; 32],
+    ) -> JoinProof {
+        proof_of(
+            certificate,
+            &self.key,
+            &self.device,
+            nonce,
+            server_key,
+            PUBLIC_ADDRESS,
+        )
+    }
 }

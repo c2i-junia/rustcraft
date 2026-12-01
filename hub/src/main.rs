@@ -56,6 +56,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         args.realm_slots,
         args.max_running,
     )?;
+    realms.ips = network::netcode::resolve(&realms.host).await;
     realms.network_max_running = args.network_max_running;
     realms.lobby_players = args.network_lobby_players;
     if let Some(path) = &args.network_config {

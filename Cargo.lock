@@ -6162,6 +6162,7 @@ dependencies = [
  "hex",
  "postcard",
  "rand 0.8.5",
+ "renetcode",
  "serde",
  "serde_json",
  "uuid",

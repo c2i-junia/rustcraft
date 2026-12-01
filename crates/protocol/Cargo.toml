@@ -10,6 +10,12 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 uuid = { version = "1", default-features = false, features = ["serde", "v4"] }
 base64 = "0.22"
 hex = "0.4"
+# The connect tokens of netcode, which the hub issues (`netcode` feature): the version bevy_renet uses.
+renetcode = { version = "2.0", optional = true }
+
+[features]
+# Issuing connect tokens (`netcode::connect_token`): the hub, and the tests of the server.
+netcode = ["dep:renetcode"]
 
 [dev-dependencies]
 serde_json = "1"

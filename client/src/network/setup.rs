@@ -1,12 +1,13 @@
 use crate::player::compass::LairPlace;
 use bevy::prelude::*;
 use bevy::window::ExitSystems;
+use bevy_renet::netcode::ConnectToken;
+#[cfg(test)]
+use bevy_renet::netcode::NETCODE_KEY_BYTES;
 use bevy_renet::netcode::{
     ClientAuthentication, NetcodeClientPlugin, NetcodeClientTransport, NetcodeDisconnectReason,
     NetcodeErrorEvent,
 };
-#[cfg(test)]
-use bevy_renet::netcode::{ConnectToken, NETCODE_KEY_BYTES};
 use bevy_renet::{RenetClient, RenetClientPlugin};
 use rand::Rng;
 use shared::world::lair;
@@ -131,6 +132,10 @@ pub struct TargetServer {
     pub username: Option<String>,
     pub session_token: Option<u64>,
     pub state: TargetServerState,
+    /// The netcode connect token the hub issued to join the server of the session, a server of
+    /// the official network (`rustcraft_protocol::netcode`), in bytes: used, and dropped, by
+    /// the next connection.
+    pub connect_token: Option<Vec<u8>>,
 }
 
 pub fn add_base_netcode(app: &mut App) {
@@ -164,6 +169,7 @@ pub fn add_base_netcode(app: &mut App) {
         username: None,
         session_token: None,
         state: TargetServerState::Initial,
+        connect_token: None,
     });
 }
 
@@ -476,10 +482,34 @@ pub fn open_connection(
     addr: SocketAddr,
     client_id: u64,
 ) -> Result<(RenetClient, NetcodeClientTransport), String> {
+    open_connection_with(addr, client_id, None)
+}
+
+/// Same, with the connect token of the hub `connect_token` (in bytes) when the server is one of
+/// the official network: the token names the server and the client's id, which the server then
+/// takes instead of the client's word.
+pub fn open_connection_with(
+    addr: SocketAddr,
+    client_id: u64,
+    connect_token: Option<&[u8]>,
+) -> Result<(RenetClient, NetcodeClientTransport), String> {
     let current_time = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
-    let authentication = authentication(addr, client_id, current_time)?;
+    let authentication = match connect_token {
+        Some(bytes) => {
+            let connect_token = ConnectToken::read(&mut &bytes[..])
+                .map_err(|err| format!("the connect token of the hub is not one: {err}"))?;
+            if connect_token.client_id != client_id {
+                warn!(
+                    "The connect token of the hub is for the player {}, not {client_id}",
+                    connect_token.client_id
+                );
+            }
+            ClientAuthentication::Secure { connect_token }
+        }
+        None => authentication(addr, client_id, current_time)?,
+    };
     info!(
         "Attempting to connect to: {} with data {:?}",
         addr, authentication
@@ -498,7 +528,7 @@ pub fn open_connection(
 /// it connects once that world is launched, or answers.
 pub fn init_server_connection(
     mut commands: Commands,
-    target: Res<TargetServer>,
+    mut target: ResMut<TargetServer>,
     current_player_id: Res<CurrentPlayerProfile>,
     origin: Option<Res<SessionOrigin>>,
     (closing, hosted): (Option<Res<LastWorldClosing>>, Option<Res<HostedStart>>),
@@ -507,8 +537,14 @@ pub fn init_server_connection(
     if !matches!(*game_state, NextState::Unchanged) || closing.is_some() || hosted.is_some() {
         return;
     }
+    // a token opens one connection
+    let connect_token = target.connect_token.take();
     let connection = match target.address {
-        Some(addr) => open_connection(addr, current_player_id.id_in(origin.as_deref())),
+        Some(addr) => open_connection_with(
+            addr,
+            current_player_id.id_in(origin.as_deref()),
+            connect_token.as_deref(),
+        ),
         None => Err("no server to connect to".to_string()),
     };
     let (client, transport) = match connection {

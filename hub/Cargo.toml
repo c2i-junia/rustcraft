@@ -20,7 +20,7 @@ hmac = "0.12"
 ipnet = "2"
 rand = "0.8"
 rustcraft-agent-protocol = { path = "agent-protocol" }
-rustcraft-protocol = { path = "../crates/protocol" }
+rustcraft-protocol = { path = "../crates/protocol", features = ["netcode"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -39,6 +39,8 @@ zxcvbn = { version = "3", default-features = false }
 [dev-dependencies]
 futures = "0.3"
 http-body-util = "0.1"
+# To read the connect tokens the hub issues, as bevy_renet does.
+renetcode = "2.0"
 
 # Argon2 and zxcvbn are far too slow unoptimised: the tests hash many passwords.
 [profile.dev.package."*"]

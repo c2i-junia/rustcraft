@@ -134,6 +134,7 @@ mod tests {
             username: None,
             session_token: None,
             state: crate::network::TargetServerState::FullyReady,
+            connect_token: None,
         });
         world.insert_resource(LocalServerAddress(LOCAL));
         world.insert_resource(LocalServerHandle(Some(std::thread::spawn(|| Ok(())))));

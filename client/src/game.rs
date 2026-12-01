@@ -173,6 +173,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::FullyReady,
+                connect_token: None,
             })
             .insert_resource(ConnectWatch::at(ConnectStep::Spawning))
             .add_systems(
@@ -206,6 +207,7 @@ mod tests {
                 username: None,
                 session_token: None,
                 state: TargetServerState::FullyReady,
+                connect_token: None,
             })
             .init_resource::<UnacknowledgedInputs>()
             .init_resource::<PlayerTickInputsBuffer>()

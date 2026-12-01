@@ -178,9 +178,12 @@ pub enum ServerToClientMessage {
     /// leaves this one and joins that one with its usual proof, bound to `address`. A client
     /// follows it only in a session of the official network, and only to the host the hub
     /// announced; elsewhere it ignores it. Sent on the authentication channel, read before the
-    /// game too.
+    /// game too. `connect_token` is the netcode connect token the hub issued for the player to
+    /// join that server, which a server of the official network requires
+    /// (`rustcraft_protocol::netcode`): the client connects with it instead of its own.
     Transfer {
         address: String,
+        connect_token: Option<Vec<u8>>,
     },
     /// The time of day stands still at this tick (`WorldRules::daylight_cycle` off), or goes on
     /// again (`None`, followed by the `TimeSet` it goes on from). Sent when it changes, and to a
@@ -486,6 +489,7 @@ mod tests {
             (
                 ServerToClientMessage::Transfer {
                     address: String::new(),
+                    connect_token: None,
                 },
                 34,
             ),

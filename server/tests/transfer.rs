@@ -209,7 +209,7 @@ fn a_player_transferred_by_an_operator_joins_the_other_server_and_plays_there() 
     alice.say(&format!("/transfer alice {game}"));
     assert_eq!(alice.answer("Sending"), format!("Sending Alice to {game}"));
     let address = alice.wait_for("Transfer", |m| match m {
-        ServerToClientMessage::Transfer { address } => Some(address.clone()),
+        ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),
         _ => None,
     });
     assert_eq!(address, game.to_string());

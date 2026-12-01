@@ -143,6 +143,17 @@ made. Their code is in `src/network/`.
   and `muted` the accounts muted on the network (left out when none is). The server then keeps
   no whitelist: every account of the hub may join, but the suspended, whose certificates are
   revoked; it reads the config again every minute, and refuses the chat of a muted account.
+- The authenticated transport: that config also holds `"netcode": {"private_key", "addresses"}`,
+  a netcode private key of this start of the realm (derived from the hash of its realm token,
+  stored nowhere) and the `ip:port` its players reach it at; the server then lets in only the
+  clients with a connect token the hub made with that key. The hub hands one out, for the
+  account and that server, valid 60 s, with each address it gives: the lobby of
+  `GET /v1/network` and the 200 answers of the queue and of `/lobby` carry
+  `"connect_token"` (URL-safe base64), which the server of the network passes on to its player
+  with the transfer. The addresses are those of `--realm-host`, resolved once as the hub starts:
+  when it resolves to nothing (a warning says so), there is no key and no token, and the
+  network's servers take any client, as hosted worlds do. Restart the hub when the address of
+  `--realm-host` changes.
 
 The games are a catalogue, `network.example.toml` (built in) or the file of `--network-config`:
 each has an `id` (its network pack, `floor`, `course`, `arena`), a `name`, `min_players`,

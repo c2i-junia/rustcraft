@@ -141,6 +141,7 @@ async fn realms(state: &AppState, rows: Vec<RealmRow>) -> Result<RealmList, AppE
                 (RealmState::Starting | RealmState::Running, Some(slot)) => Some(RealmAddress {
                     host: state.realms.host.clone(),
                     port: state.realms.game_port(slot),
+                    connect_token: None,
                 }),
                 _ => None,
             };
@@ -357,13 +358,14 @@ async fn remove_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A world's token hash, kind, game and owner, for its config.
+/// A world's token hash, kind, game, owner and slot, for its config.
 type ConfigRow = (
     Vec<u8>,
     String,
     Option<String>,
     Option<Uuid>,
     Option<String>,
+    Option<i16>,
 );
 
 /// `a == b`, in a time that does not depend on where they differ.
@@ -372,7 +374,8 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// The members of the world, for its server, which shows its realm token; for a realm of the
-/// official network, `public`, the hub's admins as its operators and the accounts muted. A wrong token and a world
+/// official network, `public`, the hub's admins as its operators, the accounts muted and its
+/// netcode key (`network::netcode`). A wrong token and a world
 /// that does not exist, or no longer runs, get the same 401.
 async fn config(
     State(state): State<AppState>,
@@ -389,14 +392,14 @@ async fn config(
         .and_then(|token| URL_SAFE_NO_PAD.decode(token.trim()).ok())
         .ok_or_else(unauthorized)?;
     let found: Option<ConfigRow> = sqlx::query_as(
-        "SELECT r.token_hash, r.kind, r.game, o.id, o.username::text FROM realms r \
+        "SELECT r.token_hash, r.kind, r.game, o.id, o.username::text, r.slot FROM realms r \
              LEFT JOIN accounts o ON o.id = r.owner_id \
              WHERE r.id = $1 AND r.state <> 'archived' AND r.token_hash IS NOT NULL",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    let Some((hash, kind, game, owner_id, owner_name)) = found else {
+    let Some((hash, kind, game, owner_id, owner_name, slot)) = found else {
         return Err(unauthorized());
     };
     if !same_bytes(&hash, &token_hash(&token)) {
@@ -412,6 +415,9 @@ async fn config(
             kind,
             game,
             muted: crate::network::moderation::muted(&state.db).await?,
+            // its private key, of this start only, and the addresses the tokens name
+            netcode: slot
+                .and_then(|slot| crate::network::netcode::config(&state.realms, &hash, slot)),
         }));
     }
     let owner = owner_id.zip(owner_name).ok_or_else(super::internal)?;
