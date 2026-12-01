@@ -380,8 +380,10 @@ The rules:
   once at load, after `surface` and within the same 1000 ms, and sends it with the well. Each
   client draws a sea of clouds over the cells of the well whose surface is under `bottom`:
   cells of 4 blocks, their tops stepping by 2 within 6 blocks of `top`, a flat underside at
-  `bottom`, nearly opaque, faded out at the edge of the render distance. A camera inside it
-  sees a white fog of 0.5 to 10 blocks, as under water (which wins over it). `flock` is how many
+  `bottom`, nearly opaque, faded out at the edge of the render distance, tinted by the hour and
+  the weather as the sky's clouds. A camera inside it sees a fog of 0.5 to 10 blocks of the
+  colour of those clouds, near white (`#e9eef2`) by day and dark at night, as under water
+  (which wins over it). `flock` is how many
   birds fly over it. The veil holds no block: what the worldgen puts in the band is still drawn,
   inside the clouds.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's

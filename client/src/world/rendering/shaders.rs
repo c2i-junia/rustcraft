@@ -48,6 +48,7 @@ use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot, SkyLight};
 use crate::world::clouds::cloud_uniforms_system;
 use crate::world::clouds::material::CloudMaterial;
+use crate::world::clouds::veil::{veil_uniforms_system, VeilDrawing};
 use crate::world::lightning::{flash_ambient, flash_exposure, Lightning};
 use crate::world::overcast::Overcast;
 use crate::world::weather::ClientWeather;
@@ -223,7 +224,9 @@ pub fn shaders_plugin(app: &mut App) {
                 follow_camera_with_horizon,
                 apply_water_features,
                 sky_fog.after(underwater_fog_system),
-                brighten_clouds.after(cloud_uniforms_system),
+                brighten_clouds
+                    .after(cloud_uniforms_system)
+                    .after(veil_uniforms_system),
                 scale_sky_light
                     .after(celestial_light_system)
                     .after(daylight_ambient_system),
@@ -1004,19 +1007,32 @@ fn grade_colors(
     }
 }
 
-/// With the physical sky, the clouds are as bright as the sky around them.
-fn brighten_clouds(
+/// How much brighter the clouds are drawn than their tint with `graphics`: `CLOUD_BRIGHTNESS`
+/// with the physical sky, as bright as the sky around them, else as their tint.
+pub(crate) fn cloud_brightness(graphics: Option<&GraphicsSettings>) -> f32 {
+    if graphics.is_some_and(|graphics| features(graphics).sky) {
+        CLOUD_BRIGHTNESS
+    } else {
+        1.
+    }
+}
+
+/// With the physical sky, the clouds of the sky are as bright as the sky around them
+/// (`cloud_brightness`). The seas of the veils are brightened by their own uniforms
+/// (`veil_uniforms_system`, which runs first), so that the two never undo each other.
+pub(crate) fn brighten_clouds(
     graphics: Res<GraphicsSettings>,
-    clouds: Query<&MeshMaterial3d<CloudMaterial>>,
+    clouds: Query<&MeshMaterial3d<CloudMaterial>, Without<VeilDrawing>>,
     materials: Option<ResMut<Assets<CloudMaterial>>>,
 ) {
-    let (true, Some(mut materials)) = (features(&graphics).sky, materials) else {
+    let brightness = cloud_brightness(Some(&graphics));
+    let (true, Some(mut materials)) = (brightness != 1., materials) else {
         return;
     };
     for material in &clouds {
         if let Some(mut material) = materials.get_mut(material) {
             let tint = material.params.tint;
-            material.params.tint = (tint.truncate() * CLOUD_BRIGHTNESS).extend(tint.w);
+            material.params.tint = (tint.truncate() * brightness).extend(tint.w);
         }
     }
 }

@@ -201,7 +201,10 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   lighting.rs`), which says where the chunks that are not loaded are ground, reads a column's
   well before the noise, with no lower bound: a shaft whose upper chunks are far is lit by the
   sky down to its bottom. The generator reads them too (`WorldgenMods::surface_at`): no engine
-  animal is born, nor comes back, in a column a pack lowered.
+  animal is born, nor comes back, in a column a pack lowered. A well may carry the pack's veil
+  (`SkyWell::veil`, the worldgen's `veil` export, asked once after `surface`): a band of
+  clouds, `top` and `bottom`, which the client draws as a sea of clouds over the squares whose
+  surface is under `bottom` (`client/src/world/clouds/veil.rs`, below).
 - **The world floor** (`ChunkMap::floor`): the lowest height of the world, which the server
   sets with its generator, and again after a reload of the worldgen mods: the engine's bottom,
   or the lowest `min.y` of the packs' regions when it is lower. A player falls out of the world
@@ -1883,6 +1886,19 @@ opacity and fading out at the edge; a child entity first writes their depth alon
 only the nearest face of a cloud is coloured and its opacity is the same from below, above
 and inside. The player chooses Fancy, Fast (one flat layer) or Off in the Video tab
 (`CloudStyle`, saved in `video.ron` with the render distance).
+The seas of clouds of the veils (`world/clouds/veil.rs`) are drawn with the same material and
+its depth-first child, one mesh per well with a veil, built only when `WorldSkyWells` changes:
+cells of 4 blocks over the squares of the well lowered under the veil's bottom, tops stepping
+by 2 within 6 blocks of its top, sides down to a lower neighbour or to the bottom, a flat
+underside. The `Transform` of a sea is the middle of its well, its mesh laid out around it, so
+that culling and sorting see where it is. Its uniforms (`veil_uniforms_system`) take the tint of
+the sky clouds, brightened as `brighten_clouds` brightens theirs under the physical sky, at
+0.96 opacity, fading out over the last tenth of the render distance; the clouds of the sky
+leave them alone (`VeilDrawing`). A camera inside a sea (`in_veil`: over a covered cell,
+between the bottom and that cell's top) gets from `underwater_fog_system` a fog of 0.5 to 10
+blocks of the colour of the sea's tops (`white_out_color`: `#e9eef2` under the noon sky, dark at
+night), and the sun and the moon are hidden; water and lava win over it, and the sky's fog
+comes back on leaving it, as the fog is made again each frame.
 
 A day lasts 20 minutes; a new world starts 75 s after sunrise (`NEW_WORLD_TIME`). The sun and the moon go round on a path that leans 30° from the
 vertical, so they are never right overhead; `celestial.rs` draws them, and the stars, with
