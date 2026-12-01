@@ -345,8 +345,7 @@
             walk_speed: 1.5,
             model: "models/animated/Fisher.glb",
             clips: [Idle, Walk],
-            // The voice of the cartographer
-            sounds: "cartographer",
+            sounds: "fisher",
         ),
         "shepherd": (
             health: 20,
@@ -354,8 +353,7 @@
             walk_speed: 1.5,
             model: "models/animated/Shepherd.glb",
             clips: [Idle, Walk],
-            // The voice of the farmer
-            sounds: "farmer",
+            sounds: "shepherd",
         ),
         "librarian": (
             health: 20,
@@ -363,8 +361,7 @@
             walk_speed: 1.5,
             model: "models/animated/Librarian.glb",
             clips: [Idle, Walk],
-            // The voice of the cartographer
-            sounds: "cartographer",
+            sounds: "librarian",
         ),
         "healer": (
             health: 20,
@@ -372,8 +369,7 @@
             walk_speed: 1.5,
             model: "models/animated/Healer.glb",
             clips: [Idle, Walk],
-            // The voice of the farmer
-            sounds: "farmer",
+            sounds: "healer",
         ),
         "mason": (
             health: 20,
@@ -381,8 +377,7 @@
             walk_speed: 1.5,
             model: "models/animated/Mason.glb",
             clips: [Idle, Walk],
-            // The voice of the smith
-            sounds: "smith",
+            sounds: "mason",
         ),
         "ember_mother": (
             // Alone against her; more with the players (`ServerMob::extra_health`)

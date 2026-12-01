@@ -324,11 +324,18 @@ def build_trade_refused(rng):
 # --- villagers --------------------------------------------------------------
 
 # Pitch, vowels and breath of each trade's voice: the farmer warm, the smith gruff and low, the
-# cartographer quick and high. They speak no words, a hum and a vowel or two.
+# cartographer quick and high, the fisher husky, the shepherd soft and mid, the librarian thin and
+# precise, the healer gentle and airy, the mason deep and round. They speak no words, a hum and a
+# vowel or two.
 VILLAGERS = {
     "farmer": (150, [NASAL, VOWEL_O, VOWEL_A], 0.08),
     "smith": (100, [VOWEL_U, VOWEL_A, VOWEL_O], 0.2),
     "cartographer": (205, [VOWEL_E, VOWEL_I, NASAL], 0.06),
+    "fisher": (130, [VOWEL_O, VOWEL_E, VOWEL_U], 0.16),
+    "shepherd": (170, [VOWEL_A, NASAL, VOWEL_E], 0.1),
+    "librarian": (225, [VOWEL_I, VOWEL_E, VOWEL_O], 0.04),
+    "healer": (190, [VOWEL_A, VOWEL_O, NASAL], 0.14),
+    "mason": (115, [VOWEL_O, VOWEL_U, NASAL], 0.12),
 }
 
 

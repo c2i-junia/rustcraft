@@ -18,15 +18,15 @@ from generate_bestiary_sounds import CALLS, MOB, vary  # noqa: E402
 # guardian: (the voice it is made from, its pitch factor, its filter)
 VOICES = {
     # a creak of old stone and wood, deep and slow
-    "thornwarden": ("stumpling", 0.7, "lowpass=f=4000,aecho=0.6:0.4:50:0.2"),
+    "thornwarden": ("stumpling", 0.7, "lowpass=f=4000,aecho=0.6:0.4:50:0.2,volume=8dB"),
     # a dry whisper from a tomb, echoing
-    "hollow_king": ("hushstalker", 0.85, "highpass=f=250,aecho=0.8:0.7:180:0.4"),
+    "hollow_king": ("hushstalker", 0.85, "highpass=f=250,aecho=0.8:0.7:180:0.4,volume=8dB"),
     # a rumble of rock and fire
     "obsidian_sentinel": ("ember_mother", 0.75, "lowpass=f=3000"),
     # a slow rasp of sand, whispered in a stone hall
-    "dunecaller": ("dunelurker", 0.8, "highpass=f=200,aecho=0.8:0.6:140:0.35"),
+    "dunecaller": ("dunelurker", 0.8, "highpass=f=200,aecho=0.8:0.6:140:0.35,volume=6dB"),
     # a grinding of iron, deep and heavy
-    "iron_castellan": ("gloomborer", 0.65, "lowpass=f=2500,aecho=0.6:0.3:40:0.2"),
+    "iron_castellan": ("gloomborer", 0.65, "lowpass=f=2500,aecho=0.6:0.3:40:0.2,volume=10dB"),
     # a wet call rolling through water, echoing
     "tidecaller": ("drowner", 0.9, "lowpass=f=5000,aecho=0.8:0.7:220:0.4"),
 }

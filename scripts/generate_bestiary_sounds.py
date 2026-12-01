@@ -22,20 +22,22 @@ VOICES = {
     # a quick chitter
     "snatchling": ("gnawer", 1.35, "highpass=f=400"),
     # a low, cold huff
-    "rimeback": ("drowner", 0.8, "lowpass=f=5000,aecho=0.6:0.4:60:0.25"),
+    "rimeback": ("drowner", 0.8, "lowpass=f=5000,aecho=0.6:0.4:60:0.25,volume=10dB"),
     # wet, quick, hissing
     "brinefang": ("drowner", 1.25, "highpass=f=200"),
     # a deep grinding
     "gloomborer": ("roller", 0.75, "lowpass=f=3500"),
     # a hollow, far-away keen
-    "hushstalker": ("gust_owl", 0.7, "aecho=0.7:0.6:120:0.35,lowpass=f=4500"),
+    "hushstalker": ("gust_owl", 0.7, "aecho=0.7:0.6:120:0.35,lowpass=f=4500,volume=8dB"),
 }
 CALLS = ("cry1", "cry2", "approach", "attack", "hurt")
 
 
 def vary(source: Path, out: Path, factor: float, colour: str) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
-    chain = f"asetrate={round(RATE * factor)},aresample={RATE},{colour}"
+    # a voice slowed down or echoing would outlast 3 s: it fades out and stops at 2.9 s
+    chain = (f"asetrate={round(RATE * factor)},aresample={RATE},{colour},"
+             "afade=t=out:st=2.6:d=0.3,atrim=end=2.9")
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-af", chain,
          "-ac", "1", "-c:a", "libvorbis", "-q:a", "4", str(out)],
