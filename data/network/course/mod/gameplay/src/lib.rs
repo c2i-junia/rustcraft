@@ -128,7 +128,7 @@ impl Game for Parkour {
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
         let now = ctx.elapsed_ms();
-        let show = ctx.elapsed_ticks() % 2 == 0;
+        let show = ctx.elapsed_ticks().is_multiple_of(2);
         for player in ctx.alive() {
             let Some(centre) = ctx.host.position(player) else {
                 continue;
