@@ -49,6 +49,8 @@ pub struct Hosting {
     /// The players a lobby takes, as the agent's `[profiles.lobby]` `max_players`: a lobby
     /// that has as many sends the next players to another one.
     pub lobby_players: u32,
+    /// The games of the official network: `--network-config`.
+    pub games: crate::network::Catalogue,
     pub starts: RealmStartLimiter,
 }
 
@@ -81,6 +83,7 @@ impl Hosting {
             max_running,
             network_max_running: NETWORK_MAX_RUNNING,
             lobby_players: LOBBY_PLAYERS,
+            games: Default::default(),
             starts: Default::default(),
         })
     }

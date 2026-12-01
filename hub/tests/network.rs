@@ -303,3 +303,369 @@ async fn the_network_and_the_hosted_worlds_have_budgets_of_their_own() {
         assert_eq!(start.status(), 200, "world {n}");
     }
 }
+
+async fn account_id(hub: &TestHub, username: &str) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM accounts WHERE username = $1::citext")
+        .bind(username)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap()
+}
+
+/// A call of a network's server, with the realm token of `realm`.
+async fn realm_call(
+    hub: &TestHub,
+    method: &str,
+    path: &str,
+    realm: Uuid,
+    body: Option<Value>,
+) -> (u16, Value) {
+    let request = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", format!("Realm {}", token_of(hub, realm)));
+    let request = match body {
+        Some(body) => request
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string())),
+        None => request.body(Body::empty()),
+    }
+    .unwrap();
+    let response = tower::ServiceExt::oneshot(hub.app.clone(), request)
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// The game instances of `game` the agent was asked to start, without repeats, in order.
+fn game_starts(hub: &TestHub, game: &str) -> Vec<Uuid> {
+    let mut ids = Vec::new();
+    for (id, _, started) in starts(hub) {
+        if started.as_deref() == Some(game) && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+#[tokio::test]
+async fn the_queue_sends_players_to_a_waiting_game_or_starts_one() {
+    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 3).await;
+    let alex = new_account(&hub, "Alex").await;
+    let account = account_id(&hub, "Alex").await;
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 1).await;
+    let queue = |game: &str| json!({"account": account, "game": game});
+
+    // No instance: one starts, once, however many ask
+    let starting = json!({"state": "starting"});
+    let (status, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue("floor")),
+    )
+    .await;
+    assert_eq!((status, &place), (202, &starting));
+    assert_eq!(
+        realm_call(
+            &hub,
+            "POST",
+            "/v1/network/queue",
+            lobby,
+            Some(queue("floor"))
+        )
+        .await,
+        (202, starting.clone())
+    );
+    let first = game_starts(&hub, "floor");
+    assert_eq!(first.len(), 1);
+    let first = first[0];
+
+    // Once it runs, players are sent there, and counted at once
+    answer(&hub, first, 0).await;
+    let first_port = BASE_PORT + 2 * slot_of(&hub, first).await as u16;
+    let (status, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue("floor")),
+    )
+    .await;
+    assert_eq!(
+        (status, place),
+        (200, json!({"host": REALM_HOST, "port": first_port}))
+    );
+    let players: i32 = sqlx::query_scalar("SELECT players FROM realms WHERE id = $1")
+        .bind(first)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(players, 1);
+
+    // A game that plays takes no one: another instance starts
+    let playing = json!({"phase": "playing", "players": 2});
+    assert_eq!(
+        realm_call(&hub, "PUT", "/v1/network/phase", first, Some(playing))
+            .await
+            .0,
+        204
+    );
+    assert_eq!(
+        realm_call(
+            &hub,
+            "POST",
+            "/v1/network/queue",
+            lobby,
+            Some(queue("floor"))
+        )
+        .await,
+        (202, starting.clone())
+    );
+    let second = game_starts(&hub, "floor")[1];
+    answer(&hub, second, 0).await;
+    let second_port = BASE_PORT + 2 * slot_of(&hub, second).await as u16;
+
+    // Of the games waiting, the one with the most players but full ones
+    for (id, players) in [(first, 3), (second, 5)] {
+        let waiting = json!({"phase": "waiting", "players": players});
+        realm_call(&hub, "PUT", "/v1/network/phase", id, Some(waiting)).await;
+    }
+    let (_, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue("floor")),
+    )
+    .await;
+    assert_eq!(place["port"], second_port);
+    let full = json!({"phase": "waiting", "players": 12});
+    realm_call(&hub, "PUT", "/v1/network/phase", second, Some(full)).await;
+    let (_, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue("floor")),
+    )
+    .await;
+    assert_eq!(place["port"], first_port);
+
+    // All playing or full, and the budget spent: 503 full
+    let ending = json!({"phase": "ending", "players": 3});
+    realm_call(&hub, "PUT", "/v1/network/phase", first, Some(ending)).await;
+    let (status, refusal) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue("floor")),
+    )
+    .await;
+    assert_eq!((status, refusal["error"].as_str()), (503, Some("full")));
+
+    // Back to the lobby from a game
+    let (status, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/lobby",
+        first,
+        Some(json!({"account": account})),
+    )
+    .await;
+    assert_eq!(
+        (status, place),
+        (200, json!({"host": REALM_HOST, "port": BASE_PORT}))
+    );
+
+    // What the queue refuses
+    let (status, _) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue("chess")),
+    )
+    .await;
+    assert_eq!(status, 400);
+    let stranger = json!({"account": Uuid::new_v4(), "game": "floor"});
+    let (status, _) = realm_call(&hub, "POST", "/v1/network/queue", lobby, Some(stranger)).await;
+    assert_eq!(status, 404);
+    let waiting = json!({"phase": "waiting", "players": 0});
+    let (status, _) = realm_call(&hub, "PUT", "/v1/network/phase", lobby, Some(waiting)).await;
+    assert_eq!(status, 403, "a lobby has no phase");
+    let anonymous = hub
+        .send(
+            "POST",
+            "/v1/network/queue",
+            PEER,
+            None,
+            Some(queue("floor")),
+        )
+        .await;
+    assert_eq!(anonymous.status(), 401);
+    // a session is not a realm token
+    let session = hub
+        .send(
+            "POST",
+            "/v1/network/queue",
+            PEER,
+            Some(&alex),
+            Some(queue("floor")),
+        )
+        .await;
+    assert_eq!(session.status(), 401);
+
+    // The servers read the catalogue, with the instances now
+    let (status, games) = realm_call(&hub, "GET", "/v1/network/games", lobby, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        games[0],
+        json!({"id": "floor", "name": "Breaking Ground", "min_players": 2, "max_players": 12,
+               "players": 15, "instances": 2})
+    );
+    assert_eq!(games[1]["id"], "course");
+    assert_eq!(games[1]["instances"], 0);
+}
+
+#[tokio::test]
+async fn results_credit_coins_once_per_start_of_an_instance() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Bea").await;
+    let (alex_id, bea_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Bea").await,
+    );
+    let (zero, status) = {
+        let response = hub
+            .send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+            .await;
+        (response.status().as_u16(), body(response).await)
+    };
+    assert_eq!(
+        (zero, status),
+        (
+            200,
+            json!({"coins": 0, "played": 0, "wins": 0, "games": []})
+        )
+    );
+
+    let (course, _) = network::start_instance(&hub.state, Some("course"))
+        .await
+        .unwrap();
+    let round = json!({"results": [
+        {"account": alex_id, "placement": 1, "won": true, "score": 3, "time_ms": 7000},
+        {"account": bea_id, "placement": 2, "won": false, "score": 1, "time_ms": 9000},
+        {"account": Uuid::new_v4(), "placement": 3, "won": false},
+    ]});
+    let (status, credited) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/results",
+        course,
+        Some(round.clone()),
+    )
+    .await;
+    assert_eq!(status, 200);
+    // participation 2, finish 5, best time 10; an unknown account is dropped
+    assert_eq!(
+        credited,
+        json!({"credited": [{"account": alex_id, "coins": 17}, {"account": bea_id, "coins": 7}]})
+    );
+
+    // A start reports once
+    let (status, refusal) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/results",
+        course,
+        Some(round.clone()),
+    )
+    .await;
+    assert_eq!(
+        (status, refusal["error"].as_str()),
+        (409, Some("already_reported"))
+    );
+
+    let profile = hub
+        .send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+        .await;
+    assert_eq!(
+        body(profile).await,
+        json!({"coins": 17, "played": 1, "wins": 1, "games": [
+            {"game": "course", "played": 1, "wins": 1, "best_score": 3, "best_time_ms": 7000}
+        ]})
+    );
+
+    // A new start of the same instance reports its own round; the old token is gone
+    let old_token = token_of(&hub, course);
+    realms::stop(&hub.state, course, None).await.unwrap();
+    let (again, _) = network::start_instance(&hub.state, Some("course"))
+        .await
+        .unwrap();
+    assert_eq!(again, course);
+    assert_ne!(token_of(&hub, course), old_token);
+    let round = json!({"results": [
+        {"account": alex_id, "placement": 2, "won": false, "score": 1, "time_ms": 8000},
+        {"account": bea_id, "placement": 1, "won": true, "score": 4, "time_ms": 6000},
+    ]});
+    let (status, _) = realm_call(&hub, "POST", "/v1/network/results", course, Some(round)).await;
+    assert_eq!(status, 200);
+    // the floor's barème: participation 2, win 10
+    let (floor, _) = network::start_instance(&hub.state, Some("floor"))
+        .await
+        .unwrap();
+    let round = json!({"results": [{"account": alex_id, "placement": 1, "won": true}]});
+    let (_, credited) = realm_call(&hub, "POST", "/v1/network/results", floor, Some(round)).await;
+    assert_eq!(credited["credited"][0]["coins"], 12);
+
+    let lobby = network::start_instance(&hub.state, None).await.unwrap().0;
+    let (status, alex_profile) = realm_call(
+        &hub,
+        "GET",
+        &format!("/v1/network/profiles/{alex_id}"),
+        lobby,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        alex_profile,
+        json!({"coins": 17 + 7 + 12, "played": 3, "wins": 2, "games": [
+            {"game": "course", "played": 2, "wins": 1, "best_score": 3, "best_time_ms": 7000},
+            {"game": "floor", "played": 1, "wins": 1, "best_score": 0},
+        ]})
+    );
+
+    // Only a game reports, and with results that hold
+    let round = json!({"results": [{"account": alex_id, "placement": 1, "won": true}]});
+    let (status, _) = realm_call(&hub, "POST", "/v1/network/results", lobby, Some(round)).await;
+    assert_eq!(status, 403);
+    let (arena, _) = network::start_instance(&hub.state, Some("arena"))
+        .await
+        .unwrap();
+    for bad in [
+        json!({"results": [
+            {"account": alex_id, "placement": 1, "won": true},
+            {"account": alex_id, "placement": 2, "won": false},
+        ]}),
+        json!({"results": [{"account": alex_id, "placement": 0, "won": true}]}),
+    ] {
+        let (status, _) = realm_call(&hub, "POST", "/v1/network/results", arena, Some(bad)).await;
+        assert_eq!(status, 400);
+    }
+    // a refused report does not use the start's round up
+    let round = json!({"results": [{"account": bea_id, "placement": 1, "won": true}]});
+    let (status, _) = realm_call(&hub, "POST", "/v1/network/results", arena, Some(round)).await;
+    assert_eq!(status, 200);
+}

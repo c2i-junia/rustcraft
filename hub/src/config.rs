@@ -150,6 +150,9 @@ pub struct ServeArgs {
     /// The players a lobby of the network takes: the agent's `[profiles.lobby]` `max_players`.
     #[arg(long, env = "HUB_NETWORK_LOBBY_PLAYERS", default_value_t = crate::realms::LOBBY_PLAYERS)]
     pub network_lobby_players: u32,
+    /// The games of the official network (`network.example.toml`); the example's when not given.
+    #[arg(long, env = "HUB_NETWORK_CONFIG")]
+    pub network_config: Option<PathBuf>,
     /// The Unix socket of the realm agent.
     #[arg(
         long,

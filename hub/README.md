@@ -143,6 +143,38 @@ made. Their code is in `src/network/`.
   then keeps no whitelist: every account of the hub may join, but the suspended, whose
   certificates are revoked.
 
+The games are a catalogue, `network.example.toml` (built in) or the file of `--network-config`:
+each has an `id` (its network pack, `floor`, `course`, `arena`), a `name`, `min_players`,
+`max_players` and the coins of a round (`rewards`). The network's servers call the hub with
+their realm token (`Authorization: Realm <token>`, which names the realm; a hosted world's gets
+403):
+
+- `POST /v1/network/queue {"account", "game"}`: a place in an instance of the game for the hub
+  account. 200 `{"host", "port"}` sends the player to the running instance waiting for players
+  (`phase` `waiting`, or not told yet) with the most of them but full ones (`max_players`);
+  the hub counts the player there at once. 202 `{"state": "starting"}` while an instance
+  starts: ask again in a few seconds. When none waits or starts, one starts (202); when the
+  network's budget is spent then, 503 `full`. An instance `playing`, `ending` or full takes no
+  one. An unknown game is 400, an account that is not active 404.
+- `POST /v1/network/lobby {"account"}`: a lobby for a player back from a game, answered the
+  same way (200, 202, 503 `full`).
+- `PUT /v1/network/phase {"phase", "players"}`, by a game instance (a lobby gets 403): its
+  phase, `waiting`, `playing` or `ending`, and its players now. Each start begins with no phase.
+- `POST /v1/network/results {"results": [{"account", "placement", "won", "score", "time_ms"}]}`,
+  by a game instance, once per start of it (the start is that of its realm token): a second
+  report is 409 `already_reported`. `score` (0) and `time_ms` (none) may be left out. Each
+  player gets `participation`, plus `win` when `won`, `finish` when `time_ms` is given and
+  `best_time` for the round's shortest time; the answer lists them, `{"credited": [{"account",
+  "coins"}]}`. Unknown accounts are dropped; an account twice, a placement of 0 or more results
+  than `max_players` are 400. Tables `network_rounds`, `network_results`, `network_profiles`
+  and `network_stats` (migration `0005_network_profiles.sql`).
+- `GET /v1/network/games`: the catalogue, `[{"id", "name", "min_players", "max_players",
+  "players", "instances"}]`; `GET /v1/network/profiles/{account}`: a player's profile.
+
+`GET /v1/network/profile`, on a session, answers the account's profile: `{"coins", "played",
+"wins", "games": [{"game", "played", "wins", "best_score", "best_time_ms"}]}`, all zero before
+the first round.
+
 ## Realm agent
 
 Hosted worlds run in Docker containers, which only the realm agent (`realm-agent/`, binary
@@ -249,6 +281,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--max-running` | `HUB_MAX_RUNNING` | `3` (hosted worlds running at once) |
 | `--network-max-running` | `HUB_NETWORK_MAX_RUNNING` | `4` (realms of the official network running at once, besides) |
 | `--network-lobby-players` | `HUB_NETWORK_LOBBY_PLAYERS` | `40` (the players of a lobby: the agent's `[profiles.lobby]` `max_players`) |
+| `--network-config` | `HUB_NETWORK_CONFIG` | the games of the network; `network.example.toml`, built in, when not given |
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
 | `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
 | `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |

@@ -2258,6 +2258,11 @@ Three flows cross the hub:
   no whitelist, the hub's admins as operators. The agent runs them with the profile of their kind
   (`[profiles.lobby]`, `[profiles.game]`), `--network-pack <pack> --ephemeral --world-type void`
   and a tmpfs for a game folder.
+  Its servers call `/v1/network/{queue,lobby,phase,results}` with their realm token: the queue
+  sends a player to the waiting game instance with the most players but full ones, or starts one;
+  the results of a round, taken once per start of an instance, credit coins and records in
+  `network_profiles` and `network_stats`, which `GET /v1/network/profile` shows. The games and
+  their coins are a catalogue, `hub/network.example.toml` (`--network-config`).
 
 `maintenance` runs the hourly and daily chores (old sign-ups and sessions, names of deleted
 accounts, archiving and purging worlds). The deployment (`hub/compose.yaml`, `hub/deploy`): Compose

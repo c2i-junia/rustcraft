@@ -5,7 +5,7 @@ use rustcraft_hub::{
     admin,
     admin_web::files::AdminUi,
     config::{self, Cli, Command, ServeArgs},
-    connect, maintenance,
+    connect, maintenance, network,
     realms::{
         agent::SocketAgent,
         monitor::{self, Timings},
@@ -58,6 +58,9 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     )?;
     realms.network_max_running = args.network_max_running;
     realms.lobby_players = args.network_lobby_players;
+    if let Some(path) = &args.network_config {
+        realms.games = network::Catalogue::load(path)?;
+    }
     let state = AppState {
         db,
         name: args.name.as_str().into(),

@@ -40,14 +40,17 @@ impl AppError {
             | ErrorCode::InvalidPassword
             | ErrorCode::WeakPassword
             | ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
-            ErrorCode::UsernameTaken | ErrorCode::UpdateRunning => StatusCode::CONFLICT,
+            ErrorCode::UsernameTaken | ErrorCode::UpdateRunning | ErrorCode::AlreadyReported => {
+                StatusCode::CONFLICT
+            }
             ErrorCode::BadCredentials | ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
             ErrorCode::Forbidden | ErrorCode::QuotaReached => StatusCode::FORBIDDEN,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-            ErrorCode::SignupsClosed | ErrorCode::NoFreeSlot | ErrorCode::Updating => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            ErrorCode::SignupsClosed
+            | ErrorCode::NoFreeSlot
+            | ErrorCode::Updating
+            | ErrorCode::Full => StatusCode::SERVICE_UNAVAILABLE,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

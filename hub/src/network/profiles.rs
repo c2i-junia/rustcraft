@@ -1,0 +1,189 @@
+//! The rounds of the network's games: the phase an instance is in, the results it reports once
+//! per start, and the coins, wins and records they make in the players' profiles.
+
+use std::collections::HashSet;
+
+use rustcraft_protocol::api::{
+    Credit, ErrorCode, GameStats, NetworkPhase, NetworkProfile, ResultsRequest, ResultsResponse,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{error::AppError, AppState};
+
+/// Records the phase of the game instance `realm` and its players. The queue sends players to an
+/// instance only while it is `waiting` and not full.
+pub async fn set_phase(
+    db: &PgPool,
+    realm: Uuid,
+    phase: NetworkPhase,
+    players: u32,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE realms SET phase = $2, players = $3 WHERE id = $1 AND kind = 'game'")
+        .bind(realm)
+        .bind(phase.name())
+        .bind(i32::try_from(players).unwrap_or(i32::MAX))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+fn invalid(message: &str) -> AppError {
+    AppError::new(ErrorCode::InvalidRequest, message)
+}
+
+/// Takes the results of the round of the instance `realm` of `game`, started with the token
+/// whose hash is `run`, and credits the players: once per start, then 409 `already_reported`.
+/// Results of accounts the hub does not know are dropped, the others credited, suspended or not.
+pub async fn report(
+    state: &AppState,
+    realm: Uuid,
+    game: &str,
+    run: &[u8; 32],
+    request: &ResultsRequest,
+) -> Result<ResultsResponse, AppError> {
+    let catalogued = state.realms.games.game(game).ok_or_else(|| {
+        AppError::new(
+            ErrorCode::InvalidRequest,
+            "This game is not in the network's catalogue.",
+        )
+    })?;
+    let results = &request.results;
+    if results.len() > catalogued.max_players as usize {
+        return Err(invalid(
+            "There are more results than players a round takes.",
+        ));
+    }
+    let mut seen = HashSet::new();
+    for result in results {
+        if !seen.insert(result.account) {
+            return Err(invalid("An account has two results."));
+        }
+        if result.placement == 0 || result.placement > i32::MAX as u32 {
+            return Err(invalid("A placement is from 1."));
+        }
+        if result.time_ms.is_some_and(|time| time > i64::MAX as u64) {
+            return Err(invalid("A time is out of range."));
+        }
+    }
+    let coins = catalogued.coins(results);
+
+    let mut tx = state.db.begin().await?;
+    let new = sqlx::query(
+        "INSERT INTO network_rounds (run, realm_id, game) VALUES ($1, $2, $3) \
+         ON CONFLICT (run) DO NOTHING",
+    )
+    .bind(&run[..])
+    .bind(realm)
+    .bind(game)
+    .execute(&mut *tx)
+    .await?;
+    if new.rows_affected() == 0 {
+        return Err(AppError::new(
+            ErrorCode::AlreadyReported,
+            "The results of this round were reported already.",
+        ));
+    }
+    let accounts: Vec<Uuid> = results.iter().map(|result| result.account).collect();
+    let known: HashSet<Uuid> = sqlx::query_scalar("SELECT id FROM accounts WHERE id = ANY($1)")
+        .bind(&accounts)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
+    let mut credited = Vec::new();
+    for (result, coins) in results.iter().zip(coins) {
+        if !known.contains(&result.account) {
+            continue;
+        }
+        let time_ms = result.time_ms.map(|time| time as i64);
+        sqlx::query(
+            "INSERT INTO network_results \
+                 (run, account_id, placement, won, score, time_ms, coins) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(&run[..])
+        .bind(result.account)
+        .bind(result.placement as i32)
+        .bind(result.won)
+        .bind(result.score)
+        .bind(time_ms)
+        .bind(coins as i32)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO network_profiles (account_id, coins, played, wins) \
+             VALUES ($1, $2, 1, $3::int) \
+             ON CONFLICT (account_id) DO UPDATE SET \
+                 coins = network_profiles.coins + EXCLUDED.coins, \
+                 played = network_profiles.played + 1, \
+                 wins = network_profiles.wins + EXCLUDED.wins, \
+                 updated_at = now()",
+        )
+        .bind(result.account)
+        .bind(i64::from(coins))
+        .bind(result.won)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO network_stats (account_id, game, played, wins, best_score, best_time_ms) \
+             VALUES ($1, $2, 1, $3::int, $4, $5) \
+             ON CONFLICT (account_id, game) DO UPDATE SET \
+                 played = network_stats.played + 1, \
+                 wins = network_stats.wins + EXCLUDED.wins, \
+                 best_score = GREATEST(network_stats.best_score, EXCLUDED.best_score), \
+                 best_time_ms = LEAST(network_stats.best_time_ms, EXCLUDED.best_time_ms)",
+        )
+        .bind(result.account)
+        .bind(game)
+        .bind(result.won)
+        .bind(result.score)
+        .bind(time_ms)
+        .execute(&mut *tx)
+        .await?;
+        credited.push(Credit {
+            account: result.account,
+            coins,
+        });
+    }
+    tx.commit().await?;
+    Ok(ResultsResponse { credited })
+}
+
+/// A row of `network_stats`: game, played, wins, best score and best time.
+type StatsRow = (String, i32, i32, Option<i64>, Option<i64>);
+
+/// The coins, wins and records of `account`; all zero before its first round.
+pub async fn profile(db: &PgPool, account: Uuid) -> Result<NetworkProfile, sqlx::Error> {
+    let totals: Option<(i64, i32, i32)> =
+        sqlx::query_as("SELECT coins, played, wins FROM network_profiles WHERE account_id = $1")
+            .bind(account)
+            .fetch_optional(db)
+            .await?;
+    let Some((coins, played, wins)) = totals else {
+        return Ok(NetworkProfile::default());
+    };
+    let rows: Vec<StatsRow> = sqlx::query_as(
+        "SELECT game, played, wins, best_score, best_time_ms FROM network_stats \
+         WHERE account_id = $1 ORDER BY game",
+    )
+    .bind(account)
+    .fetch_all(db)
+    .await?;
+    let count = |n: i32| u32::try_from(n).unwrap_or(0);
+    Ok(NetworkProfile {
+        coins: u64::try_from(coins).unwrap_or(0),
+        played: count(played),
+        wins: count(wins),
+        games: rows
+            .into_iter()
+            .map(|(game, played, wins, best_score, best_time_ms)| GameStats {
+                game,
+                played: count(played),
+                wins: count(wins),
+                best_score,
+                best_time_ms: best_time_ms.and_then(|time| u64::try_from(time).ok()),
+            })
+            .collect(),
+    })
+}

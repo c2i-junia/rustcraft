@@ -5,12 +5,18 @@
 //! of a hosted world (`crate::realms`): the monitor makes them `running`, and stops them after
 //! 10 minutes without a player. A stopped instance's row is started again rather than a new
 //! one made.
+//!
+//! The servers of the network ask the hub, with their realm token, for a place in a game
+//! ([`queue`]) or a lobby ([`to_lobby`]), tell it their phase, and report the results of their
+//! rounds ([`profiles`]), which credit the players' coins.
 
+mod catalogue;
+pub mod profiles;
 mod routes;
 
 use rustcraft_protocol::api::{
-    is_game_id, LobbyPending, MemberRole, NetworkGame, NetworkLobby, RealmAddress, RealmKind,
-    RealmMember, RealmSettings, StartRealmResponse,
+    ErrorCode, LobbyPending, MemberRole, NetworkGame, NetworkGameInfo, NetworkLobby, NetworkPlace,
+    RealmAddress, RealmKind, RealmMember, RealmSettings, StartRealmResponse,
 };
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -22,6 +28,7 @@ use crate::{
     AppState,
 };
 
+pub use catalogue::{Catalogue, Game, Rewards};
 pub use routes::routes;
 
 /// The hub's admins, active ones only: the operators of every realm of the network.
@@ -97,12 +104,7 @@ pub async fn start_instance(
     game: Option<&str>,
 ) -> Result<(Uuid, StartRealmResponse), AppError> {
     let kind = match game {
-        Some(game) if !is_game_id(game) => {
-            return Err(AppError::new(
-                rustcraft_protocol::api::ErrorCode::InvalidRequest,
-                "There is no such game.",
-            ))
-        }
+        Some(game) if state.realms.games.game(game).is_none() => return Err(no_such_game()),
         Some(_) => RealmKind::Game,
         None => RealmKind::Lobby,
     };
@@ -182,6 +184,143 @@ pub async fn games(db: &PgPool) -> Result<Vec<NetworkGame>, sqlx::Error> {
             id,
             players: u32::try_from(players).unwrap_or(u32::MAX),
             instances: u32::try_from(instances).unwrap_or(u32::MAX),
+        })
+        .collect())
+}
+
+fn no_such_game() -> AppError {
+    AppError::new(ErrorCode::InvalidRequest, "There is no such game.")
+}
+
+/// The answer when the network cannot take a player: every instance is busy or full and the
+/// network's budget is spent.
+fn full() -> AppError {
+    AppError::new(
+        ErrorCode::Full,
+        "The official network is full. Try again in a moment.",
+    )
+}
+
+/// `no_free_slot` as `full`, for the servers of the network.
+fn full_when_no_slot(error: AppError) -> AppError {
+    match error.code {
+        ErrorCode::NoFreeSlot => full(),
+        _ => error,
+    }
+}
+
+/// Fails unless `account` is an active account of the hub.
+pub(crate) async fn check_account(db: &PgPool, account: Uuid) -> Result<(), AppError> {
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND status = 'active')",
+    )
+    .bind(account)
+    .fetch_one(db)
+    .await?;
+    if !active {
+        return Err(AppError::new(
+            ErrorCode::NotFound,
+            "No active account has that id.",
+        ));
+    }
+    Ok(())
+}
+
+/// A place for `account` in an instance of `game`: the running instance waiting for players
+/// with the most of them but full ones, which counts the player at once, so that the next one
+/// does not overfill it before the probe or the server tells; `starting` while one starts. When
+/// none waits or starts, one starts, and when the network's budget is spent then, 503 `full`.
+/// An instance `playing` or `ending`, or full, takes no one.
+pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<NetworkPlace, AppError> {
+    let max_players = state
+        .realms
+        .games
+        .game(game)
+        .ok_or_else(no_such_game)?
+        .max_players;
+    check_account(&state.db, account).await?;
+    let hosting = &state.realms;
+    let mut tx = state.db.begin().await?;
+    lock_slots(&mut tx).await?;
+    let instances: Vec<(Uuid, String, i16, i32, Option<String>)> = sqlx::query_as(
+        "SELECT id, state, slot, players, phase FROM realms \
+         WHERE kind = 'game' AND game = $1 AND state IN ('starting', 'running') \
+             AND slot IS NOT NULL",
+    )
+    .bind(game)
+    .fetch_all(&mut *tx)
+    .await?;
+    let waiting = |phase: &Option<String>| phase.as_deref().is_none_or(|phase| phase == "waiting");
+    let fullest = instances
+        .iter()
+        .filter(|(_, state, _, players, phase)| {
+            state == "running"
+                && waiting(phase)
+                && u32::try_from(*players).unwrap_or(u32::MAX) < max_players
+        })
+        .max_by_key(|(_, _, slot, players, _)| (*players, -slot));
+    if let Some((id, _, slot, _, _)) = fullest {
+        sqlx::query("UPDATE realms SET players = players + 1 WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Ok(NetworkPlace::Address(RealmAddress {
+            host: hosting.host.clone(),
+            port: hosting.game_port(*slot),
+        }));
+    }
+    let pending = NetworkPlace::Pending {
+        state: LobbyPending::Starting,
+    };
+    if instances
+        .iter()
+        .any(|(_, state, _, _, phase)| state == "starting" && waiting(phase))
+    {
+        return Ok(pending);
+    }
+    if state.updates.as_deref().is_some_and(Updates::busy) {
+        return Err(crate::update::updating());
+    }
+    let claim = claim_instance(&mut tx, hosting, RealmKind::Game, Some(game))
+        .await
+        .map_err(full_when_no_slot)?;
+    tx.commit().await?;
+    let state = state.clone();
+    // the start runs to its end even if the server that asked goes away
+    tokio::spawn(async move { launch(&state, claim).await })
+        .await
+        .map_err(|_| realms::internal())??;
+    Ok(pending)
+}
+
+/// A lobby for `account`, back from a game: as [`lobby`], with 503 `full` when none can start.
+pub async fn to_lobby(state: &AppState, account: Uuid) -> Result<NetworkPlace, AppError> {
+    check_account(&state.db, account).await?;
+    Ok(match lobby(state).await.map_err(full_when_no_slot)? {
+        NetworkLobby::Address(address) => NetworkPlace::Address(address),
+        NetworkLobby::Pending(state) => NetworkPlace::Pending { state },
+    })
+}
+
+/// The games of the catalogue, with their instances now.
+pub async fn catalogue(state: &AppState) -> Result<Vec<NetworkGameInfo>, sqlx::Error> {
+    let live = games(&state.db).await?;
+    Ok(state
+        .realms
+        .games
+        .games
+        .iter()
+        .map(|game| {
+            let now = live.iter().find(|live| live.id == game.id);
+            NetworkGameInfo {
+                id: game.id.clone(),
+                name: game.name.clone(),
+                min_players: game.min_players,
+                max_players: game.max_players,
+                players: now.map_or(0, |now| now.players),
+                instances: now.map_or(0, |now| now.instances),
+            }
         })
         .collect())
 }

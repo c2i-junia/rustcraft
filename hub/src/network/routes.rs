@@ -1,12 +1,114 @@
-//! The routes of the official network for the game client, on its session.
+//! The routes of the official network: for the game client, on its session; for the network's
+//! servers, on their realm token (`Authorization: Realm <token>`), which names the realm.
 
-use axum::{extract::State, routing::get, Json, Router};
-use rustcraft_protocol::api::NetworkStatus;
+use axum::{
+    extract::{DefaultBodyLimit, FromRequestParts, Path, State},
+    http::{header::AUTHORIZATION, request::Parts, StatusCode},
+    routing::{get, post, put},
+    Json, Router,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use rustcraft_protocol::{
+    api::{
+        ErrorCode, LobbyRequest, NetworkGameInfo, NetworkPlace, NetworkProfile, NetworkStatus,
+        PhaseRequest, QueueRequest, RealmKind, ResultsRequest, ResultsResponse,
+    },
+    REALM_AUTH_SCHEME,
+};
+use uuid::Uuid;
 
-use crate::{error::AppError, sessions::Session, AppState};
+use super::profiles;
+use crate::{
+    error::AppError,
+    realms::{parse_kind, token_hash},
+    routes::ApiJson,
+    sessions::Session,
+    AppState,
+};
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/v1/network", get(network))
+    Router::new()
+        .route("/v1/network", get(network))
+        .route("/v1/network/profile", get(own_profile))
+        .route("/v1/network/profiles/{account}", get(profile))
+        .route("/v1/network/games", get(games))
+        .route("/v1/network/queue", post(queue))
+        .route("/v1/network/lobby", post(lobby))
+        .route("/v1/network/phase", put(phase))
+        .route("/v1/network/results", post(results))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+}
+
+/// The realm of the official network whose server calls, found by its realm token: a hosted
+/// world's server gets 403, a token no running realm has 401.
+pub struct Caller {
+    pub id: Uuid,
+    pub kind: RealmKind,
+    pub game: Option<String>,
+    /// The hash of the token, which names the current start of the realm.
+    pub run: [u8; 32],
+}
+
+impl FromRequestParts<AppState> for Caller {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let unauthorized =
+            || AppError::new(ErrorCode::Unauthorized, "This is not a realm's token.");
+        let token = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix(REALM_AUTH_SCHEME))
+            .and_then(|value| value.strip_prefix(' '))
+            .and_then(|token| URL_SAFE_NO_PAD.decode(token.trim()).ok())
+            .ok_or_else(unauthorized)?;
+        let run = token_hash(&token);
+        // a lookup by the hash of a random 256-bit token tells nothing of the tokens
+        let found: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT id, kind, game FROM realms \
+             WHERE token_hash = $1 AND state IN ('starting', 'running')",
+        )
+        .bind(&run[..])
+        .fetch_optional(&state.db)
+        .await?;
+        let (id, kind, game) = found.ok_or_else(unauthorized)?;
+        let kind = parse_kind(&kind);
+        if !kind.is_public() {
+            return Err(AppError::new(
+                ErrorCode::Forbidden,
+                "Only the realms of the official network can do that.",
+            ));
+        }
+        Ok(Self {
+            id,
+            kind,
+            game,
+            run,
+        })
+    }
+}
+
+impl Caller {
+    /// The game of a game instance; 403 for a lobby.
+    fn game(&self) -> Result<&str, AppError> {
+        match (self.kind, &self.game) {
+            (RealmKind::Game, Some(game)) => Ok(game),
+            _ => Err(AppError::new(
+                ErrorCode::Forbidden,
+                "Only a game instance can do that.",
+            )),
+        }
+    }
+}
+
+/// 200 with an address, 202 while the instance starts.
+fn place(place: NetworkPlace) -> (StatusCode, Json<NetworkPlace>) {
+    let status = match place {
+        NetworkPlace::Address(_) => StatusCode::OK,
+        NetworkPlace::Pending { .. } => StatusCode::ACCEPTED,
+    };
+    (status, Json(place))
 }
 
 /// Where the account joins the network, and the games being played: any active account may.
@@ -17,4 +119,69 @@ async fn network(
     let lobby = super::lobby(&state).await?;
     let games = super::games(&state.db).await?;
     Ok(Json(NetworkStatus { lobby, games }))
+}
+
+async fn own_profile(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Json<NetworkProfile>, AppError> {
+    Ok(Json(
+        profiles::profile(&state.db, session.account_id).await?,
+    ))
+}
+
+async fn profile(
+    State(state): State<AppState>,
+    _caller: Caller,
+    Path(account): Path<String>,
+) -> Result<Json<NetworkProfile>, AppError> {
+    let account = Uuid::parse_str(&account)
+        .map_err(|_| AppError::new(ErrorCode::NotFound, "No account has that id."))?;
+    Ok(Json(profiles::profile(&state.db, account).await?))
+}
+
+async fn games(
+    State(state): State<AppState>,
+    _caller: Caller,
+) -> Result<Json<Vec<NetworkGameInfo>>, AppError> {
+    Ok(Json(super::catalogue(&state).await?))
+}
+
+async fn queue(
+    State(state): State<AppState>,
+    _caller: Caller,
+    ApiJson(request): ApiJson<QueueRequest>,
+) -> Result<(StatusCode, Json<NetworkPlace>), AppError> {
+    Ok(place(
+        super::queue(&state, request.account, &request.game).await?,
+    ))
+}
+
+async fn lobby(
+    State(state): State<AppState>,
+    _caller: Caller,
+    ApiJson(request): ApiJson<LobbyRequest>,
+) -> Result<(StatusCode, Json<NetworkPlace>), AppError> {
+    Ok(place(super::to_lobby(&state, request.account).await?))
+}
+
+async fn phase(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(request): ApiJson<PhaseRequest>,
+) -> Result<StatusCode, AppError> {
+    caller.game()?;
+    profiles::set_phase(&state.db, caller.id, request.phase, request.players).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn results(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(request): ApiJson<ResultsRequest>,
+) -> Result<Json<ResultsResponse>, AppError> {
+    let game = caller.game()?;
+    Ok(Json(
+        profiles::report(&state, caller.id, game, &caller.run, &request).await?,
+    ))
 }

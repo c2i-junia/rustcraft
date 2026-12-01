@@ -34,6 +34,11 @@ pub enum ErrorCode {
     /// An update of the hub is running already.
     UpdateRunning,
     InvalidRequest,
+    /// The official network cannot take the player now: every instance of the game is playing
+    /// or full and no other can start (`POST /v1/network/queue`).
+    Full,
+    /// The results of this start of a game instance were reported already.
+    AlreadyReported,
     Internal,
     #[serde(other)]
     Unknown,
@@ -455,6 +460,129 @@ pub struct NetworkStatus {
     pub games: Vec<NetworkGame>,
 }
 
+/// An answer of the official network that sends a player somewhere: the address of a running
+/// instance, or `{"state": "starting"}` while one starts (ask again in a few seconds).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NetworkPlace {
+    Address(RealmAddress),
+    Pending { state: LobbyPending },
+}
+
+/// `POST /v1/network/queue`, by a server of the network with its realm token: a place in an
+/// instance of `game` for the hub account `account`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueRequest {
+    pub account: Uuid,
+    pub game: String,
+}
+
+/// `POST /v1/network/lobby`, by a server of the network: a lobby for `account`, back from a game.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbyRequest {
+    pub account: Uuid,
+}
+
+/// Where a game instance is in its round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkPhase {
+    /// Waiting for players: the only phase in which the queue sends any.
+    Waiting,
+    Playing,
+    Ending,
+}
+
+impl NetworkPhase {
+    /// Its name in the database and on the wire.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Playing => "playing",
+            Self::Ending => "ending",
+        }
+    }
+}
+
+/// `PUT /v1/network/phase`, by a game instance: its phase and its players now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhaseRequest {
+    pub phase: NetworkPhase,
+    pub players: u32,
+}
+
+/// The result of one player in a round of a game.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameResult {
+    /// The player's hub account.
+    pub account: Uuid,
+    /// 1 for the first.
+    pub placement: u32,
+    pub won: bool,
+    #[serde(default)]
+    pub score: i64,
+    /// The time of a player who finished (the course), in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_ms: Option<u64>,
+}
+
+/// `POST /v1/network/results`, by a game instance, once per start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultsRequest {
+    pub results: Vec<GameResult>,
+}
+
+/// The coins one account got for a round.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Credit {
+    pub account: Uuid,
+    pub coins: u32,
+}
+
+/// The answer to `POST /v1/network/results`: the coins credited, to tell the players.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultsResponse {
+    pub credited: Vec<Credit>,
+}
+
+/// An account's record in one game of the network.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameStats {
+    pub game: String,
+    pub played: u32,
+    pub wins: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_score: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_time_ms: Option<u64>,
+}
+
+/// `GET /v1/network/profile` (the session's account) and `GET /v1/network/profiles/{account}`
+/// (a server of the network): an account's coins and wins on the official network.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkProfile {
+    pub coins: u64,
+    /// The rounds played, all games together.
+    pub played: u32,
+    pub wins: u32,
+    /// By game id, of the games played.
+    #[serde(default)]
+    pub games: Vec<GameStats>,
+}
+
+/// A game of the network's catalogue, with its instances now: `GET /v1/network/games`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkGameInfo {
+    pub id: String,
+    /// Its English name.
+    pub name: String,
+    pub min_players: u32,
+    pub max_players: u32,
+    /// The players of its instances starting or running.
+    pub players: u32,
+    pub instances: u32,
+}
+
 /// The steps of an update of the hub, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -819,6 +947,45 @@ mod tests {
             games: Vec::new(),
         });
         assert_eq!(starting, json!({"lobby": "starting", "games": []}));
+    }
+
+    #[test]
+    fn the_network_s_places_results_and_profiles_have_their_shape() {
+        let starting = round_trip(&NetworkPlace::Pending {
+            state: LobbyPending::Starting,
+        });
+        assert_eq!(starting, json!({"state": "starting"}));
+        let address = round_trip(&NetworkPlace::Address(RealmAddress {
+            host: "play.example".into(),
+            port: 25002,
+        }));
+        assert_eq!(address, json!({"host": "play.example", "port": 25002}));
+        let phase = round_trip(&PhaseRequest {
+            phase: NetworkPhase::Playing,
+            players: 4,
+        });
+        assert_eq!(phase, json!({"phase": "playing", "players": 4}));
+        let account = Uuid::nil();
+        let results: ResultsRequest = serde_json::from_value(json!({"results": [
+            {"account": account, "placement": 1, "won": true}
+        ]}))
+        .unwrap();
+        assert_eq!(
+            results.results[0],
+            GameResult {
+                account,
+                placement: 1,
+                won: true,
+                score: 0,
+                time_ms: None
+            }
+        );
+        let profile = round_trip(&NetworkProfile::default());
+        assert_eq!(profile, json!({"coins": 0, "played": 0, "wins": 0, "games": []}));
+        assert_eq!(
+            serde_json::to_value(ErrorCode::AlreadyReported).unwrap(),
+            "already_reported"
+        );
     }
 
     #[test]

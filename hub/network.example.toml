@@ -1,0 +1,32 @@
+# The games of the official network, for `--network-config` (HUB_NETWORK_CONFIG). Without it,
+# the hub uses this file as it is, built in. Each game is a network pack of the server,
+# `data/network/<id>/`, which an instance runs with `--network-pack <id>`.
+#
+# - `id`: the pack's name, a lowercase letter then up to 31 lowercase letters, digits, `-`, `_`.
+# - `name`: its English name, for the lists.
+# - `min_players`: the players a round needs to begin (the server counts down from there).
+# - `max_players`: the most an instance takes; the queue sends no more to a full one.
+# - `[games.rewards]`: the coins of each player of a round, added up:
+#     `participation` for every player reported, `win` for a winner (`won`), `finish` for a
+#     player who finished (`time_ms` given), `best_time` for the shortest `time_ms` of the round.
+
+[[games]]
+id = "floor"
+name = "Breaking Ground"
+min_players = 2
+max_players = 12
+rewards = { participation = 2, win = 10 }
+
+[[games]]
+id = "course"
+name = "Parkour"
+min_players = 1
+max_players = 16
+rewards = { participation = 2, finish = 5, best_time = 10 }
+
+[[games]]
+id = "arena"
+name = "Arena"
+min_players = 4
+max_players = 16
+rewards = { participation = 2, win = 10 }
