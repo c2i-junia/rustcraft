@@ -7,15 +7,16 @@
 //! along that ray, where the curtain hangs. Its water, from `L - 2` to `L`, `L` the lowest
 //! ground of the centre line's samples minus 1, lies on a bed of limestone between banks of
 //! limestone; the gorge over it is carved to the sky, its sides faced in limestone under the
-//! engine's top 3 rows, and dammed like the wall. At the lip, every cell of the shaft's air in
-//! the river's band, 4 rows from `L` down, is cascade out from the curtain, so that no water
-//! touches the air; the curtain, 2 thick, hangs straight at `rs` (the least `Rw` on the ray,
-//! across the curtain's width, from `L` down to the lake, minus 1.5) down to over the lake. It
-//! never replaces the rock of the woods or of a needle: it goes on under it.
+//! engine's top 3 rows, and dammed like the wall. At the lip, the shaft's air of the river's
+//! band joined to the curtain, 4 rows from `L` down, is cascade; where the band meets the shaft
+//! elsewhere, its water is closed off by limestone, so that no water touches the air. The
+//! curtain, 2 thick, hangs straight at `rs` (the least `Rw` on the ray, across the curtain's
+//! width, from `L` down to the lake, minus 1.5) down to over the lake. It never replaces the
+//! rock of the woods or of a needle: it goes on under it.
 
 use crate::galleries::segment_distance;
 use crate::site::draw;
-use crate::wall::{bays, in_shaft_air, least_wall_radius, uniform};
+use crate::wall::{bays, in_shaft_air, least_wall_radius, uniform, WALL_MOST};
 use crate::{outline, Cell, Column, Material, Shape, LAKE_TOP, LIQUID_MARGIN, REACH, SKIN};
 
 /// A river: the world angle of the ray it leaves the lip on, its width, its length from the lip
@@ -67,13 +68,15 @@ pub(crate) struct Rivers {
 }
 
 /// A river and what its cells need: half its width, its centre line from inside the lip out
-/// (from the centre of the shaft), how far in its cascade at the lip reaches, and the box that
-/// holds its band and dam.
+/// (from the centre of the shaft), the columns of its cascade at the lip in each of the rows
+/// `L - 3` to `L` and the cells of its water closed off from the shaft's air (`lip_zone`), both
+/// in order, and the box that holds its band and dam.
 pub(crate) struct RiverPlan {
     pub(crate) river: River,
     pub(crate) half: f32,
     pub(crate) line: Vec<(f32, f32)>,
-    pub(crate) lip: f32,
+    lip: [Vec<(i32, i32)>; LIP_ROWS as usize],
+    closed: Vec<(i32, i32, i32)>,
     pub(crate) min: (f32, f32),
     pub(crate) max: (f32, f32),
 }
@@ -200,7 +203,7 @@ impl RiverPlan {
                 )
             },
         );
-        let lip = lip(shape, ground, &line, half, curtain, level);
+        let (lip, closed) = lip_zone(shape, ground, &line, half, curtain, level);
         Self {
             river: River {
                 angle,
@@ -212,66 +215,130 @@ impl RiverPlan {
             half,
             line,
             lip,
+            closed,
             min,
             max,
         }
     }
 }
 
-/// How far in the cascade at the lip of a river reaches: in from the curtain, and a block and a
-/// half in from any of the river's water nearer (the line turns away from its ray at its
-/// start, and its band may meet the wall off the ray, where it is nearer), so that every cell
-/// of the shaft's air beside the water is cascade. Water is out of the shaft's air, and
-/// `half` at most in from the line's start, which is the outline less 2: only the columns from
-/// there out to the curtain are looked at, near the start (the samples `k` blocks out of it
-/// within `half` of them are at most `1.7 k` aside, the line turning by `r θc'`, under 1.65).
-fn lip(
+/// The lip's cascade, row by row, and the water closed off: see `lip_zone`.
+type LipZone = ([Vec<(i32, i32)>; LIP_ROWS as usize], Vec<(i32, i32, i32)>);
+
+/// A column of a river's band: where it is, how far out, and its air in each lip row.
+type BandColumn = ((i32, i32), f32, f32, [bool; LIP_ROWS as usize]);
+
+/// The cascade at the lip of a river and its water closed off from the shaft's air.
+///
+/// Over the columns of the river's band the wall can reach, in each of the rows `L - 3` to
+/// `L`: the cascade is the shaft's air of the band joined to the curtain (from its columns,
+/// across sides, out of its inside), so that it never hangs alone over the air where the band
+/// meets the shaft farther on; and a cell of water with the shaft's air out of that cascade
+/// beside it or under it is a bank of limestone instead, so that no water touches the air.
+/// The cells' air is worked out as their columns do (`in_shaft_air`): a cell beside water is
+/// within a block and a half of the water's band, in the band.
+fn lip_zone(
     shape: &Shape,
     ground: &dyn Fn(i32, i32) -> i32,
     line: &[(f32, f32)],
     half: f32,
     curtain: f32,
     level: i32,
-) -> f32 {
+) -> LipZone {
+    const ROWS: usize = LIP_ROWS as usize;
     let site = &shape.site;
-    let (x0, z0) = line[1];
-    let inner = x0.hypot(z0) - half - 1.0;
-    let mut lip = curtain - CURTAIN_THICK;
-    let span = 1.7 * (curtain - inner).max(0.0) + half + 2.0;
-    let (lo_x, hi_x) = ((x0 - span).floor() as i64, (x0 + span).ceil() as i64);
-    let (lo_z, hi_z) = ((z0 - span).floor() as i64, (z0 + span).ceil() as i64);
-    for dx in lo_x..=hi_x {
-        for dz in lo_z..=hi_z {
-            let r = ((dx * dx + dz * dz) as f64).sqrt() as f32;
-            if r < inner || r + SPILL >= lip || distance(line, dx as f32, dz as f32, r, half) > half
-            {
+    let (wide, reach) = (half + SPILL, reach_out(half));
+    let near: Vec<&(f32, f32)> = line
+        .iter()
+        .filter(|(x, z)| x.hypot(*z) < WALL_MOST + wide + 1.0)
+        .collect();
+    let lo = |f: fn(&(f32, f32)) -> f32| near.iter().map(|p| f(p)).fold(f32::INFINITY, f32::min);
+    let hi = |f: fn(&(f32, f32)) -> f32| -> f32 {
+        near.iter().map(|p| f(p)).fold(f32::NEG_INFINITY, f32::max)
+    };
+    let (x0, x1) = (lo(|p| p.0) - wide - 1.0, hi(|p| p.0) + wide + 1.0);
+    let (z0, z1) = (lo(|p| p.1) - wide - 1.0, hi(|p| p.1) + wide + 1.0);
+    // the band's columns, in order: where they are, how far out, and their air in each row
+    let mut band: Vec<BandColumn> = Vec::new();
+    for dx in x0.floor() as i32..=x1.ceil() as i32 {
+        for dz in z0.floor() as i32..=z1.ceil() as i32 {
+            let (wx, wz) = (dx as f32, dz as f32);
+            let r = ((i64::from(dx).pow(2) + i64::from(dz).pow(2)) as f64).sqrt() as f32;
+            let d = distance(line, wx, wz, wx.hypot(wz), reach);
+            if r >= WALL_MOST + 1.0 || d > wide {
                 continue;
             }
-            let g = ground(site.x + dx as i32, site.z + dz as i32);
-            if (level - DEPTH + 1..=level).any(|y| !in_shaft_air(shape, dx, dz, y, g)) {
-                lip = r - SPILL;
+            let g = ground(site.x + dx, site.z + dz);
+            let air = std::array::from_fn(|k| {
+                in_shaft_air(shape, dx.into(), dz.into(), level - DEPTH + k as i32, g)
+            });
+            band.push(((dx, dz), d, r, air));
+        }
+    }
+    let find = |c: (i32, i32)| band.binary_search_by_key(&c, |b| b.0).ok();
+    let sides = |(x, z): (i32, i32)| [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)];
+    // row by row, the air joined to the curtain
+    let zone: [Vec<(i32, i32)>; ROWS] = std::array::from_fn(|k| {
+        let mut joined = vec![false; band.len()];
+        let mut queue: Vec<usize> = (0..band.len())
+            .filter(|&i| band[i].3[k] && (curtain - CURTAIN_THICK..curtain).contains(&band[i].2))
+            .collect();
+        for &i in &queue {
+            joined[i] = true;
+        }
+        while let Some(i) = queue.pop() {
+            for c in sides(band[i].0) {
+                if let Some(j) = find(c) {
+                    if !joined[j] && band[j].3[k] && band[j].2 >= curtain - CURTAIN_THICK {
+                        joined[j] = true;
+                        queue.push(j);
+                    }
+                }
+            }
+        }
+        (0..band.len())
+            .filter(|&i| joined[i])
+            .map(|i| band[i].0)
+            .collect()
+    });
+    // the water with the air out of that cascade beside it or under it
+    let open = |c: (i32, i32), k: usize| {
+        find(c).is_some_and(|i| band[i].3[k]) && zone[k].binary_search(&c).is_err()
+    };
+    let mut closed = Vec::new();
+    for &(c, d, _, air) in &band {
+        if d > half {
+            continue;
+        }
+        for (k, &air) in air.iter().enumerate().skip(1) {
+            if !air && (open(c, k - 1) || sides(c).iter().any(|&s| open(s, k))) {
+                closed.push((c.0, c.1, level - DEPTH + k as i32));
             }
         }
     }
-    lip
+    (zone, closed)
 }
 
 impl RiverPlan {
-    /// The river's cell at `y` of a column `d` from its centre line, `r` from the centre, over
-    /// the engine's ground `ground`, where the wall's (and the shaft's air) is `wall`; `None`
-    /// where the wall's stays.
-    fn cell(&self, d: f32, r: f32, ground: i32, y: i32, wall: Cell) -> Option<Cell> {
+    /// The river's cell at `y` of the column, `d` from its centre line, where the wall's (and
+    /// the shaft's air) is `wall`; `None` where the wall's stays.
+    fn cell(&self, column: &Column, d: f32, y: i32, wall: Cell) -> Option<Cell> {
         use Material::{Cascade, Limestone, Water};
         let River { level, curtain, .. } = self.river;
-        let half = self.half;
+        let (half, r, ground) = (self.half, column.r, column.ground);
         if y <= LAKE_TOP {
             return None;
         }
+        let site = &column.shape.site;
+        let at = (column.x - site.x, column.z - site.z);
         if wall == Cell::Air {
-            // the shaft's air: the cascade at the lip, in front of the water, and the curtain
-            let lip = y > level - LIP_ROWS && r >= self.lip;
+            // the shaft's air: the cascade at the lip joined to the curtain, and the curtain
+            let row = usize::try_from(y - (level - DEPTH)).ok();
+            let lip = row
+                .and_then(|k| self.lip.get(k))
+                .is_some_and(|lip| lip.binary_search(&at).is_ok());
             let hangs = (curtain - CURTAIN_THICK..curtain).contains(&r);
-            let falls = d <= half + SPILL && y <= level && (lip || hangs);
+            let falls = lip || d <= half + SPILL && y <= level && hangs;
             return falls.then_some(Cell::Put(Cascade));
         }
         if d <= half {
@@ -279,7 +346,9 @@ impl RiverPlan {
                 return Some(Cell::Air);
             }
             if y > level - DEPTH {
-                return Some(Cell::Put(Water));
+                let closed =
+                    !self.closed.is_empty() && self.closed.binary_search(&(at.0, at.1, y)).is_ok();
+                return Some(Cell::Put(if closed { Limestone } else { Water }));
             }
             if y == level - DEPTH {
                 return Some(Cell::Put(Limestone));
@@ -330,7 +399,7 @@ pub(crate) fn river_cell(column: &Column, y: i32, wall: Cell) -> Cell {
     column
         .rivers
         .iter()
-        .find_map(|hit| plans[hit.n].cell(hit.d, column.r, column.ground, y, wall))
+        .find_map(|hit| plans[hit.n].cell(column, hit.d, y, wall))
         .unwrap_or(wall)
 }
 
@@ -340,7 +409,7 @@ pub(crate) fn in_gorge(column: &Column, y: i32) -> bool {
     let plans = &column.shape.rivers.plans;
     column.rivers.iter().any(|hit| {
         let p = &plans[hit.n];
-        hit.d <= p.half + SPILL && y > p.river.level && column.r >= p.lip
+        hit.d <= p.half + SPILL && y > p.river.level && column.r >= p.river.curtain - CURTAIN_THICK
     })
 }
 
@@ -356,21 +425,30 @@ pub(crate) mod tests {
     use crate::*;
     use {Cell::*, Material::*};
 
-    /// The columns of river `n` of `shape` within `out` of its water, out from its cascade at the
-    /// lip.
-    pub(crate) fn footprint(shape: &Shape, n: usize, out: f32) -> Vec<(i32, i32)> {
+    /// The columns of river `n` of `shape` within `out` of its water, `from` or more from the
+    /// centre.
+    pub(crate) fn footprint(shape: &Shape, n: usize, out: f32, from: f32) -> Vec<(i32, i32)> {
         let p = &shape.rivers.plans[n];
         let mut columns = Vec::new();
         for x in p.min.0.floor() as i32..=p.max.0.ceil() as i32 {
             for z in p.min.1.floor() as i32..=p.max.1.ceil() as i32 {
                 let (dx, dz) = (x as f32, z as f32);
                 let r = dx.hypot(dz);
-                if r >= p.lip && distance(&p.line, dx, dz, r, p.half + out) <= p.half + out {
+                if r >= from && distance(&p.line, dx, dz, r, p.half + out) <= p.half + out {
                     columns.push((shape.site.x + x, shape.site.z + z));
                 }
             }
         }
         columns
+    }
+
+    /// Whether the column is in a river's band: its water and the limestone and cascade that
+    /// hold it.
+    pub(crate) fn in_band(c: &Column) -> bool {
+        let plans = &c.shape.rivers.plans;
+        c.rivers
+            .iter()
+            .any(|hit| hit.d <= plans[hit.n].half + super::BANK)
     }
 
     /// How far apart two angles are, in [0, PI].
@@ -431,7 +509,7 @@ pub(crate) mod tests {
         let mut deepest = 0;
         for (n, river) in rivers(&shape).iter().enumerate() {
             let mut water = 0;
-            for (x, z) in footprint(&shape, n, 1.0) {
+            for (x, z) in footprint(&shape, n, 1.0, 0.0) {
                 let g = sloped_ground(x, z);
                 let c = column(&shape, x, z, g);
                 for y in river.level - 4..=river.level + 1 {
@@ -478,6 +556,98 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_cascade_at_the_lip_hangs_from_the_curtain() {
+        // on many sites, over flat, sloped and bumpy ground: in the row under a river's water,
+        // every cell of cascade is joined across sides to the curtain, or has something under
+        // it; and on some of them, no water has air, a liana or leaves beside it or under it
+        let bumpy = |x: i32, z: i32| {
+            (74.0 + 4.0 * (x as f32 / 9.0).sin() + 3.0 * (z as f32 / 11.0).cos()).round() as i32
+        };
+        type Ground<'a> = &'a dyn Fn(i32, i32) -> i32;
+        let grounds: [(&str, Ground); 3] = [
+            ("flat", &|_, _| TEST_GROUND),
+            ("sloped", &sloped_ground),
+            ("bumpy", &bumpy),
+        ];
+        let open = |cell: Cell| {
+            matches!(
+                cell,
+                Air | Put(Liana | OakLeaves | JungleLeaves | Leaves | HangingRoots)
+            )
+        };
+        let (mut sheets, mut closed) = (0, 0);
+        for s in 0..24 {
+            let site = hashed_shape(s).site;
+            for &(name, ground) in &grounds {
+                let shape = Shape::new(site, ground);
+                for (n, river) in rivers(&shape).iter().enumerate() {
+                    let what = format!("site {s}, {name}, river {n}");
+                    let y = river.level - 3;
+                    let mut cascade: Vec<((i32, i32), bool)> = Vec::new();
+                    let water = footprint(&shape, n, 0.0, 0.0);
+                    for (x, z) in footprint(&shape, n, 2.0, 0.0) {
+                        let c = column(&shape, x, z, ground(x, z));
+                        if c.cell(y) == Put(Cascade) {
+                            cascade.push(((x, z), c.cell(y - 1) == Put(Cascade)));
+                        }
+                        if s >= 4 {
+                            continue;
+                        }
+                        for y in river.level - 2..=river.level {
+                            match c.cell(y) {
+                                Put(Water) => {}
+                                Put(Limestone) => {
+                                    closed += usize::from(water.binary_search(&(x, z)).is_ok());
+                                    continue;
+                                }
+                                _ => continue,
+                            }
+                            for (dx, dy, dz) in
+                                [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)]
+                            {
+                                let (nx, nz) = (x + dx, z + dz);
+                                let cell = column(&shape, nx, nz, ground(nx, nz)).cell(y + dy);
+                                assert!(
+                                    !open(cell),
+                                    "{what}: the water at ({x}, {y}, {z}) meets {cell:?}"
+                                );
+                            }
+                        }
+                    }
+                    cascade.sort();
+                    // from the curtain's columns across the sides of the row's cascade
+                    let mut joined: Vec<bool> = cascade.iter().map(|&(_, hangs)| hangs).collect();
+                    let mut queue: Vec<usize> = (0..cascade.len()).filter(|&i| joined[i]).collect();
+                    assert!(!queue.is_empty(), "{what}: no curtain under the lip");
+                    while let Some(i) = queue.pop() {
+                        let (x, z) = cascade[i].0;
+                        for c in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
+                            if let Ok(j) = cascade.binary_search_by_key(&c, |&(c, _)| c) {
+                                if !joined[j] {
+                                    joined[j] = true;
+                                    queue.push(j);
+                                }
+                            }
+                        }
+                    }
+                    for (i, &((x, z), _)) in cascade.iter().enumerate() {
+                        let under = column(&shape, x, z, ground(x, z)).cell(y - 1);
+                        assert!(
+                            joined[i] || under != Air,
+                            "{what}: the cascade at ({x}, {y}, {z}) hangs alone over the air"
+                        );
+                    }
+                    sheets += cascade.len();
+                }
+            }
+        }
+        assert!(
+            sheets >= 10_000 && closed > 0,
+            "{sheets} cells of cascade, {closed} closed"
+        );
+    }
+
+    #[test]
     fn a_gorge_is_carved_and_faced() {
         // over the water, the gorge is air up over the ground, with nothing hanging or growing
         // in it; under the engine's top 3 rows, its sides are faced: a ground steeper than the
@@ -486,7 +656,8 @@ pub(crate) mod tests {
         let shape = Shape::new(TEST_SITE, &steep);
         let mut faced = 0;
         for (n, river) in rivers(&shape).iter().enumerate() {
-            for (x, z) in footprint(&shape, n, 0.0) {
+            // out of the shaft's inside, where a needle may stand in the band
+            for (x, z) in footprint(&shape, n, 0.0, river.curtain - 2.0) {
                 let g = steep(x, z);
                 let c = column(&shape, x, z, g);
                 for y in river.level + 1..=g.max(river.level) + 4 {

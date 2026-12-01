@@ -1106,7 +1106,7 @@ pub(crate) mod tests {
             assert_eq!(rivers(shape).len(), 3, "shape {s}");
             for (n, river) in rivers(shape).iter().enumerate() {
                 let (mut water, mut spills) = (0, 0);
-                for (x, z) in footprint(shape, n, 1.0) {
+                for (x, z) in footprint(shape, n, 1.0, 0.0) {
                     let c = column(shape, x, z, ground(x, z));
                     for y in river.level - 3..=river.level + 1 {
                         if c.cell(y) != Put(Water) {

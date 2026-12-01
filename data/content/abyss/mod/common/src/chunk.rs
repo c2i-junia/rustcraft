@@ -247,7 +247,7 @@ mod tests {
     fn a_face_never_fills_the_air() {
         // on a slope, the engine's ground (grass on 3 of dirt on stone) and its air over it: at
         // the lip, all around, the air over the ground stays air, and the grass of the lip is
-        // carved or kept, never faced; but in a river's plan, where its water, its cascade and
+        // carved or kept, never faced; but in a river's band, where its water, its cascade and
         // the limestone that holds them are put
         const STONE: u16 = 42;
         const DIRT: u16 = 43;
@@ -285,13 +285,13 @@ mod tests {
                     }
                 }
             }
-            // whether the cell `i` of the chunk is in a river's plan
+            // whether the cell `i` of the chunk is in a river's band
             let river = |i: usize| {
                 let (x, z) = (
                     chunk[0] * 16 + (i / 256) as i32,
                     chunk[2] * 16 + (i % 16) as i32,
                 );
-                !column(&shape, x, z, sloped_ground(x, z)).rivers.is_empty()
+                crate::rivers::tests::in_band(&column(&shape, x, z, sloped_ground(x, z)))
             };
             let river_put = [PALETTE.water, PALETTE.cascade, PALETTE.limestone];
             let before = cells;

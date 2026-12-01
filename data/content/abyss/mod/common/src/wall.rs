@@ -966,7 +966,7 @@ mod tests {
                 .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).cell(75) != Air)
                 .expect("the lip");
             let c = column(&shape, x, z, TEST_GROUND);
-            if !c.rivers.is_empty() {
+            if crate::rivers::tests::in_band(&c) {
                 continue;
             }
             for y in 74..=76 {
