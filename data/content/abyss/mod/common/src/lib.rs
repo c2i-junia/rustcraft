@@ -6,6 +6,7 @@ mod galleries;
 mod ledges;
 mod needles;
 mod noise;
+mod rivers;
 mod shape;
 mod site;
 mod trees;
@@ -17,6 +18,7 @@ pub use galleries::*;
 pub use ledges::*;
 pub use needles::{needles, Needle, NeedleTree, DOIGT_TOP};
 pub use noise::{circle, plane};
+pub use rivers::{rivers, River};
 pub use shape::*;
 pub use site::*;
 pub use wall::{bed_stone, outline, wall_radius, Stone};
@@ -109,6 +111,8 @@ pub struct Column<'a> {
     pub(crate) flora: std::cell::OnceCell<Vec<flora::Run>>,
     /// The needles whose plan holds the column (`needles::needle_hits`).
     pub(crate) needles: Vec<needles::NeedleHit>,
+    /// The rivers whose plan holds the column (`rivers::river_hits`).
+    pub(crate) rivers: Vec<rivers::RiverHit>,
 }
 
 /// The column `(x, z)` of the shape, over the engine's ground `ground`.
@@ -124,6 +128,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         ledges: ledges::ledge_hits(&shape.plan, dx as f32, dz as f32, r, angle),
         galleries: galleries::gallery_hits(&shape.plan.galleries, x, z),
         needles: needles::needle_hits(shape, x, z),
+        rivers: rivers::river_hits(shape, dx as f32, dz as f32),
         wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
         shape,
         x,
@@ -139,8 +144,8 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
 }
 
 impl Column<'_> {
-    /// The cell at `y`: the wall's, with the Hanging Woods under y 0, the needles, and what
-    /// hangs or grows in the air.
+    /// The cell at `y`: the wall's and the rivers', with the Hanging Woods under y 0, the
+    /// needles, and what hangs or grows in the air, out of the rivers' gorges.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
@@ -151,7 +156,7 @@ impl Column<'_> {
                 return cell;
             }
         }
-        if bare == Cell::Air {
+        if bare == Cell::Air && !rivers::in_gorge(self, y) {
             if let Some(material) = needles::needle_hanger(self, y) {
                 return Cell::Put(material);
             }
@@ -311,8 +316,9 @@ mod tests {
 
     #[test]
     fn no_cell_left_to_the_engine_is_within_four_blocks_of_the_air() {
-        // from 24 columns around, every cell `Keep` has no air within 4 along x, y or z, nor
-        // along the diagonals of the planes through y: the engine's liquids there stay still.
+        // from 24 columns around, and across each river's gorge and curtain, every cell `Keep`
+        // has no air within 4 along x, y or z, nor along the diagonals of the planes through y:
+        // the engine's liquids there stay still.
         // The galleries, under `GALLERY_TOP` where the engine's world is whole bedrock, are
         // carved in the rock with no margin: only the shaft's own air counts there
         let steps: Vec<(i32, i32, i32)> = (1..=LIQUID_MARGIN)
@@ -352,31 +358,63 @@ mod tests {
                     })
                     .clone()
             };
+            let mut columns: Vec<(i32, i32)> = Vec::new();
             for k in 0..24 {
                 let angle = k as f32 * std::f32::consts::TAU / 24.0;
                 for r in 150..=300 {
-                    let (x, z) = (
+                    columns.push((
                         (r as f32 * angle.cos()).round() as i32,
                         (r as f32 * angle.sin()).round() as i32,
-                    );
-                    let c = column(shape, x, z, ground(x, z));
-                    let near: HashMap<(i32, i32), Vec<bool>> = steps
-                        .iter()
-                        .map(|&(dx, _, dz)| ((dx, dz), air_of(x + dx, z + dz)))
-                        .collect();
-                    for y in FLOOR_Y..=REGION_TOP {
-                        if c.cell(y) != Cell::Keep {
-                            continue;
+                    ));
+                }
+            }
+            // across the rivers: from inside the curtain, then every 4 blocks of the centre
+            // line, out to 12 beyond the water on either side
+            for p in &shape.rivers.plans {
+                let (a, b) = (p.line[0], p.line[1]);
+                let inner = (a.0.hypot(a.1), b.0.hypot(b.1));
+                let lip = ((p.river.curtain - 4.0) as i32..inner.1 as i32)
+                    .step_by(2)
+                    .map(|r| {
+                        let t = (r as f32 - inner.0) / (inner.1 - inner.0);
+                        (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1))
+                    });
+                let points: Vec<(f32, f32)> = lip
+                    .chain(p.line.iter().skip(1).step_by(4).copied())
+                    .collect();
+                for (x, z) in points {
+                    let r = x.hypot(z);
+                    let (across_x, across_z) = (-z / r, x / r);
+                    let wide = (p.half + 12.0) as i32;
+                    for side in -wide..=wide {
+                        let column = (
+                            (x + side as f32 * across_x).round() as i32,
+                            (z + side as f32 * across_z).round() as i32,
+                        );
+                        if !columns.contains(&column) {
+                            columns.push(column);
                         }
-                        for &(dx, dy, dz) in &steps {
-                            assert!(
-                                !near[&(dx, dz)][(y + dy - below) as usize],
-                                "shape {n}: ({x}, {y}, {z}) is kept, and ({}, {}, {}) is air",
-                                x + dx,
-                                y + dy,
-                                z + dz
-                            );
-                        }
+                    }
+                }
+            }
+            for (x, z) in columns {
+                let c = column(shape, x, z, ground(x, z));
+                let near: HashMap<(i32, i32), Vec<bool>> = steps
+                    .iter()
+                    .map(|&(dx, _, dz)| ((dx, dz), air_of(x + dx, z + dz)))
+                    .collect();
+                for y in FLOOR_Y..=REGION_TOP {
+                    if c.cell(y) != Cell::Keep {
+                        continue;
+                    }
+                    for &(dx, dy, dz) in &steps {
+                        assert!(
+                            !near[&(dx, dz)][(y + dy - below) as usize],
+                            "shape {n}: ({x}, {y}, {z}) is kept, and ({}, {}, {}) is air",
+                            x + dx,
+                            y + dy,
+                            z + dz
+                        );
                     }
                 }
             }

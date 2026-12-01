@@ -4,25 +4,31 @@
 use crate::galleries::{gallery_air, gallery_amber, gallery_skin};
 use crate::ledges::ledge_cell;
 use crate::needles::needle_cell;
+use crate::rivers::river_cell;
 use crate::wall::wall_cell;
 use crate::{Cell, Column, Material, FLOOR_Y, LAKE_TOP};
 
 /// A cell of the shape without what hangs or grows in its air: `woods_cell`, and the needles in
-/// the shaft's air and in its lake.
+/// the shaft's air, in its lake and in the rivers' curtains (which never replace their rock).
 pub(crate) fn bare_cell(column: &Column, y: i32) -> Cell {
     let cell = woods_cell(column, y);
-    if column.needles.is_empty() || !matches!(cell, Cell::Air | Cell::Put(Material::Water)) {
+    if column.needles.is_empty()
+        || !matches!(
+            cell,
+            Cell::Air | Cell::Put(Material::Water | Material::Cascade)
+        )
+    {
         return cell;
     }
     needle_cell(column, y).unwrap_or(cell)
 }
 
-/// The wall's cell, and under y 0 the ledges and their bridges, put over the shaft's air and
-/// into the wall's skin; then the amber of the chambers and the galleries' air, in the rock as
-/// in the shaft; the floor and the lake in the shaft's air; and the galleries' skin of
-/// rootstone in the rock.
+/// The wall's cell with the rivers' over it, and under y 0 the ledges and their bridges, put
+/// over the shaft's air (and the curtains) and into the wall's skin; then the amber of the
+/// chambers and the galleries' air, in the rock as in the shaft; the floor and the lake in the
+/// shaft's air; and the galleries' skin of rootstone in the rock.
 fn woods_cell(column: &Column, y: i32) -> Cell {
-    let wall = wall_cell(column, y);
+    let wall = river_cell(column, y, wall_cell(column, y));
     if y >= 0 {
         return wall;
     }

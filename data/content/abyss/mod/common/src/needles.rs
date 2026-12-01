@@ -762,6 +762,7 @@ pub(crate) mod tests {
     use std::f32::consts::TAU;
 
     use crate::ledges::tests::{hashed_shape, in_plan};
+    use crate::rivers::tests::footprint;
     use crate::*;
     use {Cell::*, Material::*};
 
@@ -1054,7 +1055,9 @@ pub(crate) mod tests {
 
     #[test]
     fn no_water_of_the_pack_touches_air() {
-        // none of a pool's water has air, a liana or leaves beside it or under it
+        // none of a pool's water, nor of a river's on the flat ground and on the slope, has
+        // air, a liana or leaves beside it or under it; at the lip, a river's meets the cascade
+        let near = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)];
         let open = |cell: Cell| {
             matches!(
                 cell,
@@ -1076,7 +1079,6 @@ pub(crate) mod tests {
                                 continue;
                             }
                             water += 1;
-                            let near = [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)];
                             for (dx, dy, dz) in near {
                                 let cell = column(&shape, x + dx, z + dz, TEST_GROUND).cell(y + dy);
                                 assert!(
@@ -1093,6 +1095,41 @@ pub(crate) mod tests {
                 }
                 println!("the pool of the needle at ({x0}, {z0}): {water} cells of water");
                 assert!(water >= 10, "{site:?}: {water} cells of water in {n:?}");
+            }
+        }
+        type Ground = fn(i32, i32) -> i32;
+        let shapes: [(Shape, Ground); 2] = [
+            (test_shape(), |_, _| TEST_GROUND),
+            (sloped_shape(), sloped_ground),
+        ];
+        for (s, (shape, ground)) in shapes.iter().enumerate() {
+            assert_eq!(rivers(shape).len(), 3, "shape {s}");
+            for (n, river) in rivers(shape).iter().enumerate() {
+                let (mut water, mut spills) = (0, 0);
+                for (x, z) in footprint(shape, n, 1.0) {
+                    let c = column(shape, x, z, ground(x, z));
+                    for y in river.level - 3..=river.level + 1 {
+                        if c.cell(y) != Put(Water) {
+                            continue;
+                        }
+                        water += 1;
+                        for (dx, dy, dz) in near {
+                            let (nx, nz) = (x + dx, z + dz);
+                            let cell = column(shape, nx, nz, ground(nx, nz)).cell(y + dy);
+                            assert!(
+                                !open(cell),
+                                "shape {s}, river {n}: the water at ({x}, {y}, {z}) meets \
+                                 {cell:?} at ({nx}, {}, {nz})",
+                                y + dy
+                            );
+                            spills += usize::from(cell == Put(Cascade));
+                        }
+                    }
+                }
+                assert!(
+                    water >= 1000 && spills >= 4,
+                    "shape {s}, river {n}: {water} cells of water, {spills} meet the cascade"
+                );
             }
         }
     }

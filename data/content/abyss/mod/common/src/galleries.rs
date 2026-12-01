@@ -211,7 +211,8 @@ pub(crate) fn gallery_hits(plans: &[GalleryPlan], x: i32, z: i32) -> Vec<Gallery
     hits
 }
 
-fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+/// How far the point `p` is from the segment from `a` to `b`.
+pub(crate) fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (abx, abz) = (b.0 - a.0, b.1 - a.1);
     let t = (((p.0 - a.0) * abx + (p.1 - a.1) * abz) / (abx * abx + abz * abz)).clamp(0.0, 1.0);
     (p.0 - a.0 - t * abx).hypot(p.1 - a.1 - t * abz)

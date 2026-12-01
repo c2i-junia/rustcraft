@@ -1,13 +1,16 @@
 //! Pictures of the abyss, drawn natively to look at its shape without the game, one pixel per
 //! block: top-down slices, vertical sections through the centre and through le Doigt (the great
-//! needle) toward the centre, its top close up, and the wall unrolled (the
-//! angle across, at a block a pixel at the outline, y down), written as PNG files to
+//! needle) toward the centre, its top close up, the wall unrolled (the
+//! angle across, at a block a pixel at the outline, y down), and each river from above and in a
+//! section along the ray it falls from, written as PNG files to
 //! `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
-use common::{column, needles, outline, Cell, Material, Shape, Site, Stone, DOIGT_TOP};
+use common::{
+    column, needles, outline, rivers, Cell, Material, Shape, Site, Stone, DOIGT_TOP, LAKE_TOP,
+};
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
 const GROUND: i32 = 76;
@@ -123,6 +126,14 @@ fn main() {
         );
     }
     doigt(&shape, &folder);
+    for (i, river) in rivers(&shape).iter().enumerate() {
+        river_plan(&shape, river, &folder.join(format!("river_{i}_plan.png")));
+        river_section(
+            &shape,
+            river,
+            &folder.join(format!("river_{i}_section.png")),
+        );
+    }
     unrolled(&shape, &folder.join("wall_unrolled.png"));
     println!("preview: written to {}", folder.display());
 }
@@ -169,6 +180,89 @@ fn doigt(shape: &Shape, folder: &Path) {
         &folder.join("section_doigt_top.png"),
         across as usize * SCALE,
         rows as usize * SCALE,
+        &pixels,
+    );
+}
+
+/// A river from above, 3 pixels a block: in each column, the first cell under the sky that is
+/// not air, darker the deeper it is (the lake far down is dark blue), from 30 inside its curtain
+/// out past its end; north (-z) at the top.
+fn river_plan(shape: &Shape, river: &common::River, path: &Path) {
+    const SCALE: usize = 3;
+    let (cos, sin) = (river.angle.cos(), river.angle.sin());
+    let reach = (river.length + 70.0) as i32;
+    let (from, to) = (river.curtain - 30.0, river.curtain + reach as f32);
+    // the box of the river's reach around its ray, out as far as its meanders go
+    let corners = [from, to].map(|t| (t * cos, t * sin));
+    let side = 60.0;
+    let (lo_x, hi_x) = (
+        corners[0].0.min(corners[1].0) - side,
+        corners[0].0.max(corners[1].0) + side,
+    );
+    let (lo_z, hi_z) = (
+        corners[0].1.min(corners[1].1) - side,
+        corners[0].1.max(corners[1].1) + side,
+    );
+    let (w, h) = ((hi_x - lo_x) as usize, (hi_z - lo_z) as usize);
+    let mut rows = Vec::with_capacity(w * h * SCALE * SCALE * 3);
+    for j in 0..h {
+        let z = SITE.z + lo_z as i32 + j as i32;
+        let line: Vec<u8> = (0..w)
+            .flat_map(|i| {
+                let x = SITE.x + lo_x as i32 + i as i32;
+                let c = column(shape, x, z, GROUND);
+                let rgb = (BOTTOM..=GROUND + 4)
+                    .rev()
+                    .map(|y| (y, c.cell(y)))
+                    .find(|&(y, cell)| match cell {
+                        Cell::Air => false,
+                        Cell::Keep | Cell::Dam => y <= GROUND,
+                        _ => true,
+                    })
+                    .map_or([0, 0, 0], |(y, cell)| {
+                        let light = (1.0 - (GROUND - y) as f32 / 200.0).clamp(0.3, 1.0);
+                        colour(cell, y).map(|c| (f32::from(c) * light) as u8)
+                    });
+                rgb.repeat(SCALE)
+            })
+            .collect();
+        for _ in 0..SCALE {
+            rows.extend(&line);
+        }
+    }
+    write(path, w * SCALE, h * SCALE, &rows);
+}
+
+/// A river in a section along the ray it falls from, 2 pixels a block: from 30 inside its
+/// curtain out 70 blocks, from over the lip down to the lake; the shaft on the left.
+fn river_section(shape: &Shape, river: &common::River, path: &Path) {
+    const SCALE: usize = 2;
+    let (from, across) = (river.curtain - 30.0, 100);
+    let columns: Vec<_> = (0..across)
+        .map(|t| {
+            let t = from + t as f32;
+            let (x, z) = (
+                SITE.x + (t * river.angle.cos()).round() as i32,
+                SITE.z + (t * river.angle.sin()).round() as i32,
+            );
+            column(shape, x, z, GROUND)
+        })
+        .collect();
+    let (top, bottom) = (GROUND + 12, LAKE_TOP - 4);
+    let mut pixels = Vec::new();
+    for y in (bottom..=top).rev() {
+        let line: Vec<u8> = columns
+            .iter()
+            .flat_map(|c| colour(c.cell(y), y).repeat(SCALE))
+            .collect();
+        for _ in 0..SCALE {
+            pixels.extend(&line);
+        }
+    }
+    write(
+        path,
+        across * SCALE,
+        (top - bottom + 1) as usize * SCALE,
         &pixels,
     );
 }

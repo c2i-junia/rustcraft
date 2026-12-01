@@ -167,7 +167,7 @@ pub(crate) struct WallPlan {
 }
 
 /// A number in `[lo, hi)` drawn from the site and `n`.
-fn uniform(site: &Site, n: u64, (lo, hi): (f32, f32)) -> f32 {
+pub(crate) fn uniform(site: &Site, n: u64, (lo, hi): (f32, f32)) -> f32 {
     lo + (hi - lo) * ((draw(site, n) >> 40) as f32 / (1u64 << 24) as f32)
 }
 
@@ -366,6 +366,46 @@ pub(crate) fn least_radius(shape: &Shape) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
+/// The bays of the mouth's outline, each `(angle, depth)`.
+pub(crate) fn bays(shape: &Shape) -> Vec<(f32, f32)> {
+    shape.wall.bays.iter().map(|b| (b.angle, b.depth)).collect()
+}
+
+/// The least `Rw` at the world angle `angle` from y `lo` to `hi`. Going down, past the y where
+/// the bell alone lifts the least `Rw` can be (its terms at their least) over the least found,
+/// no lower y has a nearer wall.
+pub(crate) fn least_wall_radius(shape: &Shape, angle: f32, lo: i32, hi: i32) -> f32 {
+    let plan = &shape.wall;
+    let at = WallAngle::new(shape, angle);
+    let floor = at.face + plan.offset_least - ROUGH.3 - at.spur;
+    let mut least = f32::INFINITY;
+    for y in (lo..=hi).rev() {
+        if floor + plan.bell(y) >= least {
+            break;
+        }
+        least = least.min(at.radius(shape, y));
+    }
+    least
+}
+
+/// The y whose radius the shaft's air at `y` follows over the engine's ground `ground`
+/// (`Column::air_y`).
+fn air_y(ground: i32, y: i32) -> i32 {
+    if (ground - LIP_ROWS + 1..=ground).contains(&y) {
+        ground - LIP_ROWS
+    } else {
+        y
+    }
+}
+
+/// Whether the cell at `y` of the column `(dx, dz)` from the centre, over the engine's ground
+/// `ground`, is in the shaft's air: the wall's `Air`, worked out as its column does.
+pub(crate) fn in_shaft_air(shape: &Shape, dx: i64, dz: i64, y: i32, ground: i32) -> bool {
+    let r = ((dx * dx + dz * dz) as f64).sqrt() as f32;
+    let angle = (dz as f32).atan2(dx as f32);
+    r < WallAngle::new(shape, angle).radius(shape, air_y(ground, y))
+}
+
 /// The terms of the wall at an angle, which do not change with `y`.
 pub(crate) struct WallAngle {
     angle: f32,
@@ -533,11 +573,7 @@ impl Column<'_> {
     /// lip, the engine's grass and dirt, which follow the skin's top row under them so that the
     /// lip keeps them whole.
     fn air_y(&self, y: i32) -> i32 {
-        if (self.ground - LIP_ROWS + 1..=self.ground).contains(&y) {
-            self.ground - LIP_ROWS
-        } else {
-            y
-        }
+        air_y(self.ground, y)
     }
 
     /// Whether the cell at `y` is in the shaft's air.
@@ -921,6 +957,7 @@ mod tests {
 
     #[test]
     fn the_lip_keeps_the_engines_top() {
+        // but where a river cuts it
         let shape = test_shape();
         for k in 0..72 {
             let angle = k as f32 * TAU / 72.0;
@@ -929,6 +966,9 @@ mod tests {
                 .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).cell(75) != Air)
                 .expect("the lip");
             let c = column(&shape, x, z, TEST_GROUND);
+            if !c.rivers.is_empty() {
+                continue;
+            }
             for y in 74..=76 {
                 assert!(
                     matches!(c.cell(y), Dam | Keep),

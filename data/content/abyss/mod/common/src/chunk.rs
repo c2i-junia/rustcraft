@@ -247,7 +247,8 @@ mod tests {
     fn a_face_never_fills_the_air() {
         // on a slope, the engine's ground (grass on 3 of dirt on stone) and its air over it: at
         // the lip, all around, the air over the ground stays air, and the grass of the lip is
-        // carved or kept, never faced
+        // carved or kept, never faced; but in a river's plan, where its water, its cascade and
+        // the limestone that holds them are put
         const STONE: u16 = 42;
         const DIRT: u16 = 43;
         const GRASS: u16 = 44;
@@ -284,22 +285,33 @@ mod tests {
                     }
                 }
             }
+            // whether the cell `i` of the chunk is in a river's plan
+            let river = |i: usize| {
+                let (x, z) = (
+                    chunk[0] * 16 + (i / 256) as i32,
+                    chunk[2] * 16 + (i % 16) as i32,
+                );
+                !column(&shape, x, z, sloped_ground(x, z)).rivers.is_empty()
+            };
+            let river_put = [PALETTE.water, PALETTE.cascade, PALETTE.limestone];
             let before = cells;
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, (&was, &now)) in before.iter().zip(&cells).enumerate() {
                 let what = format!("cell {i} of {chunk:?}: {was} then {now}");
+                let put = river_put.contains(&now) && river(i);
                 match was {
-                    0xFFFF => assert_eq!(now, 0xFFFF, "{what}"),
-                    GRASS => assert!(now == GRASS || now == 0xFFFF, "{what}"),
+                    0xFFFF => assert!(now == 0xFFFF || put, "{what}"),
+                    GRASS => assert!(now == GRASS || now == 0xFFFF || put, "{what}"),
                     _ => {}
                 }
             }
-            // and an engine all air over the lip: only lianas and shrubs fill it
+            // and an engine all air over the lip: only lianas and shrubs fill it, and the rivers
             let mut cells = [0xFFFF; 4096];
             fill_chunk(&shape, chunk, &mut cells, &PALETTE, &sloped_ground);
             for (i, &now) in cells.iter().enumerate() {
                 assert!(
-                    [0xFFFF, PALETTE.liana, PALETTE.oak_leaves].contains(&now),
+                    [0xFFFF, PALETTE.liana, PALETTE.oak_leaves].contains(&now)
+                        || river_put.contains(&now) && river(i),
                     "cell {i} of the air chunk {chunk:?}: {now}"
                 );
             }
