@@ -288,7 +288,7 @@ another version fails to load (`built for another version of the mod API: rebuil
 
 **Adding to the contract.** 0.3.0 (the events of the players and of the blocks, the new
 functions of `players`, `rules`, `command-for-all`, then `client.set-sidebar` and
-`client.action-bar`) is the version of the official network's
+`client.action-bar`, and the worldgen's `veil`) is the version of the official network's
 lots: those that follow it (the side panel and the action bar, the interface `network`, the
 teams of the combat between players) add to it without changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
