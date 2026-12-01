@@ -1323,7 +1323,14 @@ mod tests {
             .into_iter()
             .filter(|item| item.name().ends_with("_planks"))
             .collect();
-        assert_eq!(ItemTag::Planks.members(), planks);
+        // the packs add their planks to the tag (`abyss_leaning_planks`): after the engine's
+        let in_tag: Vec<ItemId> = ItemTag::Planks
+            .members()
+            .iter()
+            .copied()
+            .filter(|item| ItemId::ENGINE.contains(item))
+            .collect();
+        assert_eq!(in_tag, planks);
         assert_eq!(
             planks,
             [

@@ -18,7 +18,7 @@
 //! recipes of every file are tried in the order of the files, then of each file; the first that
 //! matches the grid makes its output.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
@@ -216,15 +216,11 @@ impl Crafting {
         // the families first, which the rest refer to
         let mut tag_names: Vec<String> = ItemTag::ENGINE_NAMES.map(String::from).to_vec();
         let mut others: Vec<String> = Vec::new();
-        let mut defined: HashMap<&str, &Path> = HashMap::new();
+        // a tag may be defined in several files: its members are those of all of them
+        let mut defined: HashSet<&str> = HashSet::new();
         for (file, defs) in &files {
             for (name, _) in &defs.tags.0 {
-                if let Some(other) = defined.insert(name, file) {
-                    return Err(fail(
-                        file,
-                        format!("tag \"{name}\" is also defined in {}", other.display()),
-                    ));
-                }
+                defined.insert(name);
                 if !super::files::is_content_name(name) {
                     return Err(fail(
                         file,
@@ -238,7 +234,7 @@ impl Crafting {
         }
         if let Some(name) = tag_names
             .iter()
-            .find(|name| !defined.contains_key(name.as_str()))
+            .find(|name| !defined.contains(name.as_str()))
         {
             return Err(fail(
                 folder,
@@ -281,7 +277,13 @@ impl Crafting {
                     .map(|member| resolver.item("members", member))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(in_tag)?;
-                crafting.tags[resolver.tags[name].index()].members = members;
+                // after those of the files before, a member two files name kept once
+                let tag = &mut crafting.tags[resolver.tags[name].index()].members;
+                for member in members {
+                    if !tag.contains(&member) {
+                        tag.push(member);
+                    }
+                }
             }
         }
         // the members of an ingredient, an input or a fuel
@@ -618,10 +620,6 @@ mod tests {
                 "tag \"logs\": a tag holds at least one item",
             ),
             (
-                r#"(tags: {"planks": ["oak_planks"]})"#,
-                "tag \"planks\" is also defined in",
-            ),
-            (
                 r#"(tags: {"Logs": ["oak_log"]})"#,
                 "tag \"Logs\": a name is",
             ),
@@ -632,6 +630,21 @@ mod tests {
             assert!(error.to_string().contains("extra.ron"), "{text}: {error}");
             assert!(error.to_string().contains(key), "{text}: {error}");
         }
+    }
+
+    #[test]
+    fn a_tag_defined_in_two_files_holds_the_members_of_both() {
+        // `ruby` joins `planks`; `oak_planks`, which the game's file lists too, is kept once
+        let content = Content::load(
+            game_folder_with(r#"(items: {"ruby": ()}, tags: {"planks": ["oak_planks", "ruby"]})"#)
+                .path(),
+        )
+        .unwrap();
+        let ruby = content.item_named("ruby").unwrap();
+        let members = &content.crafting.tags[crate::world::ItemTag::Planks.index()].members;
+        assert!(members.contains(&ruby));
+        let oak = content.item_named("oak_planks").unwrap();
+        assert_eq!(members.iter().filter(|&&item| item == oak).count(), 1);
     }
 
     #[test]
