@@ -7,6 +7,9 @@ use bevy_renet::renet::{ChannelConfig, ConnectionConfig, SendType};
 use crate::messages::{ClientToServerMessage, ServerToClientMessage};
 
 const MAX_MEMORY: usize = 128 * 1024 * 1024;
+/// The memory of each channel: the bytes of the messages sent and not acknowledged yet, at
+/// most. What a channel has left (`channel_available_memory`) tells the bytes in flight.
+pub const CHANNEL_MAX_MEMORY: usize = MAX_MEMORY;
 const RESEND_TIME: Duration = Duration::from_millis(300);
 /// What one update of a connection may send, the server's loop turning every 4 ms: about
 /// 12 MB/s. A larger burst overflows the receive buffer of a client that reads it once a frame,

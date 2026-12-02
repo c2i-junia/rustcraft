@@ -22,8 +22,23 @@ use shared::{
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// Most chunks sent to one client by one broadcast.
-const MAX_CHUNKS_PER_BROADCAST: usize = 1024;
+/// Most chunks of varied cells sent to one client by one broadcast: 1280 a second, a steady
+/// stream that a client decodes and meshes as it comes. With 1024 a broadcast, a client was sent
+/// up to 19 000 chunks in a second, which took its threads for seconds, its frames waiting.
+const MAX_CHUNKS_PER_BROADCAST: usize = 64;
+/// Most chunks of one kind of cell (air, stone) sent to one client by one broadcast, on top of
+/// the others: a few bytes each, but each one a chunk the client inserts.
+const MAX_UNIFORM_CHUNKS_PER_BROADCAST: usize = 8 * MAX_CHUNKS_PER_BROADCAST;
+/// The bytes on the channel of the chunks that a client has not acknowledged yet beyond which
+/// no new chunk is sent to it: a client that falls behind (a slow link) is not buried under
+/// chunks it receives seconds later, behind the updates of its blocks.
+const MOST_CHUNK_BYTES_IN_FLIGHT: usize = 4 * 1024 * 1024;
+/// The chunks within its render distance a broadcast looks at for a client at most, nearest
+/// first, past those it holds all of (`SentChunks::progress`): those the server has not made yet
+/// are looked at again on each tick, and while it falls behind a player flying at a render
+/// distance of 31, they were tens of thousands, 3 to 12 ms a tick. The server makes the
+/// chunks nearest first too, so those it holds lie within the first ones.
+const MOST_LOOKED_AT_PER_BROADCAST: usize = 16 * 1024;
 /// Most of them that the chunks around the twins of the portals take (`ChunkReach`), the
 /// player's own taking the rest: neither starves while the other is being sent.
 const PORTAL_CHUNKS_PER_BROADCAST: usize = MAX_CHUNKS_PER_BROADCAST / 4;
@@ -103,8 +118,15 @@ pub fn broadcast_world_state(
 
         let chunks_scope = shared::perf::scope("server.broadcast.chunks");
         let sent_chunks = world_map.sent_chunks.entry(player.id).or_default();
+        let in_flight = shared::CHANNEL_MAX_MEMORY
+            .saturating_sub(server.channel_available_memory(client, STC_CHUNK_DATA_CHANNEL));
+        let most = if in_flight > MOST_CHUNK_BYTES_IN_FLIGHT {
+            0
+        } else {
+            MAX_CHUNKS_PER_BROADCAST
+        };
         let (unloads, block_updates, new_map) =
-            world_messages_around(chunks, &changed, &reach, sent_chunks);
+            world_messages_within(chunks, &changed, &reach, sent_chunks, most);
         drop(chunks_scope);
         // A client is told of the items in the chunks it has, those sent now included
         let items = dropped_items_update(
@@ -493,11 +515,25 @@ impl MobView {
 /// hundreds of thousands. Nothing is unloaded then, as nothing went out of reach. The same goes
 /// for the chunks around the twins (`SentChunks::portal_progress`), listed once per reach: the
 /// render distance of an approached twin is thousands.
+#[cfg(test)]
 pub(super) fn world_messages_around<'a>(
     chunks: &'a ChunkMap,
     changed: &[IVec3],
     reach: &ChunkReach,
     sent: &mut SentChunks,
+) -> (Vec<IVec3>, Vec<BlockUpdate>, HashMap<IVec3, &'a Chunk>) {
+    world_messages_within(chunks, changed, reach, sent, MAX_CHUNKS_PER_BROADCAST)
+}
+
+/// `world_messages_around`, with at most `most` new chunks of varied cells (and
+/// `MAX_UNIFORM_CHUNKS_PER_BROADCAST` of one kind), a quarter of them at most around the twins:
+/// none while the client is behind on the chunks already sent.
+fn world_messages_within<'a>(
+    chunks: &'a ChunkMap,
+    changed: &[IVec3],
+    reach: &ChunkReach,
+    sent: &mut SentChunks,
+    most: usize,
 ) -> (Vec<IVec3>, Vec<BlockUpdate>, HashMap<IVec3, &'a Chunk>) {
     let (unloads, held) = match &sent.progress {
         Some((then, held)) if then == reach => (Vec::new(), *held),
@@ -509,6 +545,7 @@ pub(super) fn world_messages_around<'a>(
     };
     let offsets = render_distance_offsets(reach.distance);
     let lacking = || offsets[held..].iter().map(|&offset| reach.center + offset);
+    let looked_at = || lacking().take(MOST_LOOKED_AT_PER_BROADCAST);
     let portal_lacking = || portal_chunks[portal_held..].iter().copied();
     let updates = block_updates(chunks, changed, &sent.chunks);
     let mut new_chunks = HashMap::new();
@@ -516,14 +553,14 @@ pub(super) fn world_messages_around<'a>(
         chunks,
         portal_lacking(),
         &mut sent.chunks,
-        PORTAL_CHUNKS_PER_BROADCAST,
+        most * PORTAL_CHUNKS_PER_BROADCAST / MAX_CHUNKS_PER_BROADCAST,
         &mut new_chunks,
     );
     add_chunks_to_send(
         chunks,
-        lacking(),
+        looked_at(),
         &mut sent.chunks,
-        MAX_CHUNKS_PER_BROADCAST - portal_varied,
+        most - portal_varied,
         &mut new_chunks,
     );
     let now_held = lacking()
@@ -569,8 +606,9 @@ fn block_updates(chunks: &ChunkMap, changed: &[IVec3], sent: &HashSet<IVec3>) ->
 
 /// Adds to `map` the chunks of `active_chunks`, in their order, that a client has not received
 /// yet, at most `most` of varied cells: a chunk of one kind of cell, such as air or stone,
-/// weighs a few bytes on the wire, so those among them do not count. They are recorded in
-/// `sent`. Says how many varied ones it added.
+/// weighs a few bytes on the wire, so those among them do not count, but for
+/// `MAX_UNIFORM_CHUNKS_PER_BROADCAST` of them at most; none at all when `most` is 0. They are
+/// recorded in `sent`. Says how many varied ones it added.
 fn add_chunks_to_send<'a>(
     chunks: &'a ChunkMap,
     active_chunks: impl IntoIterator<Item = IVec3>,
@@ -579,9 +617,10 @@ fn add_chunks_to_send<'a>(
     map: &mut HashMap<IVec3, &'a Chunk>,
 ) -> usize {
     let mut varied = 0;
+    let mut uniform = 0;
 
     for c in active_chunks {
-        if varied >= most {
+        if varied >= most || uniform >= MAX_UNIFORM_CHUNKS_PER_BROADCAST {
             break;
         }
 
@@ -592,6 +631,8 @@ fn add_chunks_to_send<'a>(
         if sent.insert(c) {
             if chunk.uniform().is_none() {
                 varied += 1;
+            } else {
+                uniform += 1;
             }
             map.insert(c, chunk);
         }
@@ -2119,6 +2160,20 @@ mod tests {
         assert_eq!(*held, list.len());
     }
 
+    /// Broadcasts to the client of `reach` until it is sent no new chunk, and returns the
+    /// chunks it was told to unload meanwhile.
+    fn settle(chunks: &ChunkMap, reach: &ChunkReach, sent: &mut SentChunks) -> Vec<IVec3> {
+        let mut unloaded = Vec::new();
+        for _ in 0..10_000 {
+            let (unloads, _, new_chunks) = world_messages_around(chunks, &[], reach, sent);
+            unloaded.extend(unloads);
+            if new_chunks.is_empty() {
+                return unloaded;
+            }
+        }
+        panic!("still sending chunks after 10 000 broadcasts");
+    }
+
     #[test]
     fn a_twin_beyond_the_approach_has_only_its_view_radius_sent() {
         let distance = 6;
@@ -2129,9 +2184,7 @@ mod tests {
         };
         let reach = ChunkReach::new(IVec3::ZERO, distance, chunks.portals());
         let mut sent = SentChunks::default();
-        for _ in 0..20 {
-            world_messages_around(&chunks, &[], &reach, &mut sent);
-        }
+        settle(&chunks, &reach, &mut sent);
         let far = sent.chunks.iter().filter(|c| c.x > distance).count();
         assert_eq!(far, 9 * 9 * 9);
     }
@@ -2148,9 +2201,7 @@ mod tests {
         let far_sent = |player: &Player| {
             let reach = ChunkReach::of_player(player, distance, chunks.portals());
             let mut sent = SentChunks::default();
-            for _ in 0..40 {
-                world_messages_around(&chunks, &[], &reach, &mut sent);
-            }
+            settle(&chunks, &reach, &mut sent);
             sent.chunks.iter().filter(|c| c.x > distance).count()
         };
         // On foot, 5 chunks from the portal: the view radius
@@ -2175,11 +2226,10 @@ mod tests {
         let mut sent = SentChunks::default();
         let far_unloaded = |player: &Player, sent: &mut SentChunks| {
             let reach = ChunkReach::of_player(player, distance, chunks.portals());
-            let mut unloaded = 0;
-            for _ in 0..40 {
-                let (unloads, _, _) = world_messages_around(&chunks, &[], &reach, sent);
-                unloaded += unloads.iter().filter(|c| c.x > distance).count();
-            }
+            let unloaded = settle(&chunks, &reach, sent)
+                .iter()
+                .filter(|c| c.x > distance)
+                .count();
             (
                 unloaded,
                 sent.chunks.iter().filter(|c| c.x > distance).count(),
@@ -2210,7 +2260,7 @@ mod tests {
         let mut sent = SentChunks::default();
         let walk = |x: i32, sent: &mut SentChunks| {
             let reach = ChunkReach::new(IVec3::new(x, 0, 0), distance, chunks.portals());
-            let (unloads, _, _) = world_messages_around(&chunks, &[], &reach, sent);
+            let unloads = settle(&chunks, &reach, sent);
             let far = |c: &&IVec3| c.x > 20;
             (
                 unloads.iter().filter(far).count(),
