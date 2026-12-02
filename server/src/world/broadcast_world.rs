@@ -11,9 +11,8 @@ use shared::messages::mob::{MobMotions, MobStates, MobUpdateEvent, MOTIONS_PER_M
 use shared::messages::{BlockUpdate, PlayerId, ServerToClientMessage, WorldUpdate};
 use shared::players::Player;
 use shared::world::{
-    global_block_to_chunk_pos, render_distance_offsets, vertical_render_distance,
-    world_position_to_chunk_position, Chunk, ChunkMap, ChunkReach, MobId, MobTarget, Portals,
-    ServerMob, TwinArea,
+    global_block_to_chunk_pos, vertical_render_distance, world_position_to_chunk_position, Chunk,
+    ChunkMap, ChunkReach, MobId, MobTarget, Portals, ServerMob, TwinArea,
 };
 use shared::{
     game_message_to_payload, CHUNK_SIZE, MOB_VIEW_DISTANCE, MOB_VIEW_MARGIN,
@@ -98,7 +97,8 @@ pub fn broadcast_world_state(
         };
 
         let render_distance = world_map.render_distances.get(player.id);
-        let reach = ChunkReach::of_player(player, render_distance, chunks.portals());
+        let reach = ChunkReach::of_player(player, render_distance, chunks.portals())
+            .heading(world_map.headings.of(player.id));
         let mobs_scope = shared::perf::scope("server.broadcast.mobs");
         let news = mob_news(
             &reach,
@@ -543,7 +543,7 @@ fn world_messages_within<'a>(
         Some((then, list, held)) if then == *reach => (list, held),
         _ => (Arc::from(reach.portal_chunks()), 0),
     };
-    let offsets = render_distance_offsets(reach.distance);
+    let offsets = reach.offsets();
     let lacking = || offsets[held..].iter().map(|&offset| reach.center + offset);
     let looked_at = || lacking().take(MOST_LOOKED_AT_PER_BROADCAST);
     let portal_lacking = || portal_chunks[portal_held..].iter().copied();
@@ -728,7 +728,7 @@ pub fn active_chunks_of(
     let behind = (0..behind_portals.len()).map(move |i| behind_portals[i]);
     let around: Vec<(IVec3, std::sync::Arc<[IVec3]>)> = reaches
         .iter()
-        .map(|reach| (reach.center, render_distance_offsets(reach.distance)))
+        .map(|reach| (reach.center, reach.offsets()))
         .collect();
     // A single player reaches each chunk once
     let mut seen = (around.len() > 1).then(HashSet::new);
@@ -743,6 +743,7 @@ pub fn active_chunks_of(
 mod tests {
     use super::*;
     use bevy_renet::renet::ClientId;
+    use shared::world::render_distance_offsets;
     use shared::world::{
         chunk_distance, BlockData, BlockDirection, BlockId, FaceDirection, MobAction, Portal,
         PortalColor, PORTAL_APPROACH_RADIUS, PORTAL_VIEW_RADIUS,

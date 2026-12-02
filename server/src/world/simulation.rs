@@ -473,13 +473,16 @@ pub fn handle_player_inputs_system(
     let mut born = Vec::new();
 
     let ask_scope = shared::perf::scope("server.chunks.ask");
+    let headings = &mut world_map.headings;
+    headings.update(players.values(), std::time::Instant::now());
     let mut around: Vec<_> = players
         .values()
         .map(|player| {
             let distance = render_distances.get(player.id);
             (
                 player.id,
-                ChunkReach::of_player(player, distance, chunks.portals()),
+                ChunkReach::of_player(player, distance, chunks.portals())
+                    .heading(headings.of(player.id)),
             )
         })
         .collect();

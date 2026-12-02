@@ -37,6 +37,8 @@ pub struct ServerWorldMap {
     /// For each connected client, what it has received of the world.
     pub sent_chunks: HashMap<PlayerId, SentChunks>,
     pub render_distances: RenderDistances,
+    /// Where each player travels, which orders the chunks it is loaded and sent first.
+    pub headings: super::heading::Headings,
     pub players: HashMap<PlayerId, Player>,
     pub mobs: HashMap<MobId, ServerMob>,
     /// The mobs awake in this tick, the others sleeping far from every player (`mob::sleep`).
@@ -130,11 +132,11 @@ impl ServerWorldMap {
 pub struct SentChunks {
     /// The chunks it has received.
     pub chunks: HashSet<IVec3>,
-    /// The reach of its player (its chunk, its render distance and the portals), with how many
-    /// of the chunks within its render distance, nearest first (`render_distance_offsets`), it
-    /// holds all of: until the reach changes, those are not looked at again. A client is sent
-    /// every chunk within reach that the server holds, so it lacks nothing once that is all of
-    /// them.
+    /// The reach of its player (its chunk, its render distance, its heading and the portals),
+    /// with how many of the chunks within its render distance, in the order they are sent
+    /// (`ChunkReach::offsets`), it holds all of: until the reach changes, those are not looked
+    /// at again. A client is sent every chunk within reach that the server holds, so it lacks
+    /// nothing once that is all of them.
     pub progress: Option<(ChunkReach, usize)>,
     /// The chunks around the twins of the portals it sees that it is sent
     /// (`ChunkReach::portal_chunks`), worked out once per reach, with how many of them, in order,

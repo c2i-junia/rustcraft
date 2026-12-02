@@ -148,6 +148,9 @@ struct Phase {
     frames: Vec<f64>,
     chunks_per_second: Vec<f64>,
     kib_per_second: Vec<f64>,
+    /// Each second, how many chunks ahead of the player along its path (east, at its height)
+    /// the client holds without a hole, from its own chunk.
+    ahead: Vec<f64>,
     cpu: f64,
     wall: f64,
 }
@@ -174,6 +177,10 @@ impl Phase {
             "  KiB received/s        mean {:.0}, max {:.0}",
             self.kib_per_second.iter().sum::<f64>() / self.kib_per_second.len().max(1) as f64,
             quantile(&self.kib_per_second, 1.)
+        );
+        println!(
+            "  chunks held ahead     {} (of the render distance, on the path, no hole)",
+            spread(&self.ahead)
         );
         println!("  main thread 8 ms work {}", spread(&self.frames));
         println!(
@@ -238,6 +245,8 @@ fn bench_flight() {
     let mut seen_threads = HashSet::new();
     let mut max_threads = 0;
     let mut position = at;
+    // the chunks the client holds
+    let mut held: HashSet<bevy::math::IVec3> = HashSet::new();
     while start.elapsed().as_secs() < total {
         let flying = start.elapsed().as_secs() >= join_seconds;
         let phase = &mut phases[flying as usize];
@@ -271,7 +280,13 @@ fn bench_flight() {
                     let message: ServerToClientMessage = payload_to_game_message(&payload).unwrap();
                     match message {
                         ServerToClientMessage::WorldUpdate(update) => {
-                            chunks += update.new_map.len()
+                            chunks += update.new_map.len();
+                            held.extend(update.new_map.keys());
+                        }
+                        ServerToClientMessage::ChunkUnloads(gone) => {
+                            for chunk in gone {
+                                held.remove(&chunk);
+                            }
                         }
                         ServerToClientMessage::PlayerUpdate(update) if update.id == CLIENT_ID => {
                             position = update.movement.position;
@@ -297,6 +312,11 @@ fn bench_flight() {
                     seen_threads.insert(comm.trim().to_string());
                 }
             }
+            let own = shared::world::world_position_to_chunk_position(position);
+            let ahead = (0..=distance as i32)
+                .take_while(|&dx| held.contains(&(own + bevy::math::IVec3::X * dx)))
+                .count()
+                .saturating_sub(1);
             let zones: Vec<String> = scopes
                 .iter()
                 .filter(|s| s.name.starts_with("server.") && s.total_ms > 5.)
@@ -310,10 +330,11 @@ fn bench_flight() {
                 })
                 .collect();
             println!(
-                "t {:3} {} x {:6.0}: tick max {:6.1}, gen {:4} max {:6.1}, rcv {:5} chunks {:5} KiB, frame max {:5.1}, rss {:5.0} MiB, server: {} loaded, {} dirty, {} in flight, {} dropped | {}",
+                "t {:3} {} x {:6.0}: ahead {:2}, tick max {:6.1}, gen {:4} max {:6.1}, rcv {:5} chunks {:5} KiB, frame max {:5.1}, rss {:5.0} MiB, server: {} loaded, {} dirty, {} in flight, {} dropped | {}",
                 start.elapsed().as_secs(),
                 if flying { "fly " } else { "join" },
                 position.x - centre.x as f32,
+                ahead,
                 quantile(&ticks, 1.),
                 worldgen.len(),
                 quantile(&worldgen, 1.),
@@ -332,6 +353,7 @@ fn bench_flight() {
             phase.frames.extend(frames);
             phase.chunks_per_second.push(chunks as f64);
             phase.kib_per_second.push(bytes as f64 / 1024.);
+            phase.ahead.push(ahead as f64);
             (chunks, bytes) = (0, 0);
             phase.wall = phase_start.0.elapsed().as_secs_f64();
             phase.cpu = cpu_seconds() - phase_start.1;

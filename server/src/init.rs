@@ -529,6 +529,7 @@ fn load_world(
         chunks,
         sent_chunks: HashMap::new(),
         render_distances: Default::default(),
+        headings: Default::default(),
         players: HashMap::new(),
         mobs: world_data.mobs,
         awake_mobs: Default::default(),

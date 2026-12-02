@@ -203,6 +203,9 @@ pub struct ChunkReach {
     views: Vec<View>,
     /// How near a portal is approached, in chunks (`approach_radius`).
     approach: i32,
+    /// Where the player travels (`heading_of`), which orders the chunks to load and to send
+    /// (`ChunkReach::offsets`); none at rest or at a walk.
+    pub heading: Option<u8>,
 }
 
 impl ChunkReach {
@@ -239,6 +242,7 @@ impl ChunkReach {
             distance,
             views,
             approach: PORTAL_APPROACH_RADIUS,
+            heading: None,
         }
     }
 
@@ -251,6 +255,19 @@ impl ChunkReach {
             portals,
         )
         .approaching(approach_radius(player))
+    }
+
+    /// This reach, for a player travelling along `heading` (`heading_of`).
+    pub fn heading(mut self, heading: Option<u8>) -> Self {
+        self.heading = heading;
+        self
+    }
+
+    /// The offsets from `center` of the chunks within the render distance, in the order they
+    /// are loaded and sent: nearest first, those ahead before those behind along the heading
+    /// (`heading_offsets`).
+    pub fn offsets(&self) -> Arc<[IVec3]> {
+        crate::world::heading_offsets(self.distance, self.heading)
     }
 
     /// This reach, with portals approached within `approach` chunks. With no portal within the
