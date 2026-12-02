@@ -15,6 +15,7 @@ mod connecting;
 mod death;
 mod doors;
 mod drop;
+mod duels;
 mod dungeons;
 mod experience;
 mod feedback;

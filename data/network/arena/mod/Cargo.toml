@@ -1,8 +1,9 @@
-# The mods of the Arena (`arena`), a game of the official network. `common` holds the map,
-# its spawns and its rules of play, a plain library tested natively (`--target
-# x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does); `worldgen` lays the map in the
-# chunks of a void world as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) plays the round
-# with the kit of the mini-games (`docs/MINIGAMES.md`).
+# The mods of The Cage (`arena`, the pack keeps the id of the Arena it was), a game of the official
+# network. `common` holds the map, the kits, the knock back, the capture of the centre and the
+# rules of a round, a plain library tested natively (`--target x86_64-unknown-linux-gnu --release`,
+# as `scripts/check.sh` does); `worldgen` lays the map in the chunks of a void world as
+# `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) plays the round with the kit of the mini-games
+# (`docs/MINIGAMES.md`).
 [workspace]
 resolver = "2"
 members = ["common", "gameplay", "worldgen"]

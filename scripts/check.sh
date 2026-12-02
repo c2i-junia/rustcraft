@@ -90,7 +90,7 @@ CARGO_TARGET_DIR=target/mods/network-course cargo test --manifest-path data/netw
 # The map of the network's lobby, the plain library of its mods, tested natively in the same way
 CARGO_TARGET_DIR=target/mods/network-lobby cargo test --manifest-path data/network/lobby/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
-# The map and the rules of play of the Arena, likewise
+# The map, the kits, the knock back and the rules of play of The Cage, likewise
 CARGO_TARGET_DIR=target/mods/network-arena cargo test --manifest-path data/network/arena/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
 # The plots, the models and the scoring of Replica, likewise

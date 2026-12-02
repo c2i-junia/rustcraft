@@ -1,124 +1,539 @@
-//! The Arena's gameplay, as the pack's `gameplay.wasm`: a round of the kit of the mini-games
-//! (`docs/MINIGAMES.md`) for two teams. Each player appears in its team's base with a sword, a
-//! bow, arrows and a suit of armour, worn; a death is not the end: it scores an elimination for
-//! the team of the killer, and five seconds later the player is back in its base, armed again,
-//! whether or not it clicked Respawn. The first team to 20 eliminations wins, or the best score
-//! after five minutes.
+//! The Cage's gameplay (the pack `arena`), as the pack's `gameplay.wasm`: a round of the kit of the
+//! mini-games (`docs/MINIGAMES.md`) in rounds of its own, on a floor over the void ringed by a low
+//! rim. Before each round every player chooses one of five kits by standing on its pedestal in its
+//! base (blade, bow, frost, ember, shield); then the fight: a player knocked off the cage, or
+//! killed, is out of the round, and the last side standing wins it, as does a side that holds the
+//! gold zone at the centre alone for 8 s. Each hit a player takes knocks it back farther than the
+//! last (`players::launch`): a few hits stay within the rim, many fly over it.
+//!
+//! The engine tells a mod no hit: the game reads each player's health each tick, and a fall of 2
+//! or more is a hit, by the nearest player of another side. Two players play the best of 7
+//! rounds; an even count from four, two teams to 3 rounds won; an odd count, each for itself.
+//!
+//! The frost's shard and the ember are the game's own: a right click with one (`reg.on_use_item`,
+//! which the kit does not pass on: the mod is a `Cage` around the `MiniGame<Cages>`) bursts or
+//! dashes.
 
-use common::{Tally, Verdict, Viewer};
+use common::{Capture, Kit, Mode, Outcome, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
+    rule, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing, COLOURS,
+    TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::network::{Credit, QueueOutcome};
+use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::prelude::*;
 
-/// The names of the teams on the bar, keys of the language files, in the order of
-/// `common::TEAMS`.
-const TEAM_KEYS: [&str; 2] = ["arena.team.red", "arena.team.blue"];
-/// The ticks left from which the clock of the bar shows red.
-const URGENT_TICKS: u64 = 30 * TICKS_PER_SECOND;
+/// Where the sounds of the whole map are played from: over the zone, heard in the gallery too.
+const MIDDLE: Vec3 = Vec3 {
+    x: 0.5,
+    y: (FLOOR_Y + 4) as f32,
+    z: 0.5,
+};
+/// How often the capture bar and the hints are shown again, in ticks.
+const SHOW_EVERY: u64 = 10;
+/// The scores the bar at the top shows at most (`hud::MAX_ENTRIES`).
+const HUD_ENTRIES: usize = 6;
 
-/// The arrows each player gets at each appearance.
-const ARROWS: u32 = 32;
-/// The pieces of armour each player gets, in the order of the armour slots.
-const ARMOUR: [&str; 4] = [
-    "iron_helmet",
-    "iron_chestplate",
-    "iron_leggings",
-    "iron_boots",
-];
+/// What the game is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Step {
+    /// The players choose their kits in their bases until the tick given.
+    Choose(u64),
+    /// The round is fought.
+    Fight,
+    /// A round is over; the next starts at the tick given.
+    Between(u64),
+    /// The game is decided: the round of the kit is over.
+    Over,
+}
 
-/// The state of the round: the equipment, the scores, and the dead who wait to go back.
+/// A player of the game.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Fighter {
+    player: PlayerId,
+    side: usize,
+    /// Its place among the players of its base, and how many they are.
+    index: usize,
+    of: usize,
+    kit: Kit,
+    /// The hits it took this round, the players it put out in the game, and whether it is out
+    /// of this round.
+    hits: u32,
+    outs: u32,
+    down: bool,
+    /// Its health last tick, and who hit it last this round.
+    health: u32,
+    hit_by: Option<PlayerId>,
+}
+
+/// The state of the game.
 #[derive(Serialize, Deserialize)]
-struct Arena {
-    sword: ItemId,
-    bow: ItemId,
-    arrow: ItemId,
-    armour: [ItemId; 4],
-    /// The eliminations of each team.
-    scores: [i64; 2],
-    /// The eliminations and deaths of each player who had one.
-    tallies: Vec<(PlayerId, u32, u32)>,
-    /// The players who died, with the tick of the round they go back to their base at.
-    returning: Vec<(PlayerId, u64)>,
-    /// The second of the round the action bars last showed.
-    shown_second: Option<u64>,
+struct Cages {
+    mode: Mode,
+    step: Step,
+    /// The round, 0 for the first, the rounds played, and the tick the fight began at.
+    round: u32,
+    played: u32,
+    fight_start: u64,
+    /// The rounds won by each side, and the centre's capture.
+    wins: Vec<u32>,
+    capture: Capture,
+    fighters: Vec<Fighter>,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3 { x, y, z }
 }
 
-impl Arena {
-    /// Counts an elimination (`kill`) or a death for `player`.
-    fn count(&mut self, player: PlayerId, kill: bool) {
-        let index = match self.tallies.iter().position(|(id, ..)| *id == player) {
-            Some(index) => index,
-            None => {
-                self.tallies.push((player, 0, 0));
-                self.tallies.len() - 1
-            }
-        };
-        let (_, kills, deaths) = &mut self.tallies[index];
-        *if kill { kills } else { deaths } += 1;
+impl Cages {
+    /// The feet of `player`, if it is connected.
+    fn feet(host: &dyn Host, player: PlayerId) -> Option<[f32; 3]> {
+        let at = host.position(player)?;
+        Some([at.x, at.y - common::PLAYER_HEIGHT / 2.0, at.z])
     }
 
-    fn tally_of(&self, player: PlayerId) -> Tally {
-        self.tallies
-            .iter()
-            .find(|(id, ..)| *id == player)
-            .map_or_else(Tally::default, |&(_, kills, deaths)| Tally {
-                kills,
-                deaths,
-            })
+    fn index_of(&self, player: PlayerId) -> Option<usize> {
+        self.fighters.iter().position(|f| f.player == player)
     }
 
-    /// Puts `player` in its base, healed, armed and armoured; it comes back to its team's room of
-    /// the dead when it dies.
-    fn deploy(&self, ctx: &mut Ctx, player: PlayerId) {
-        let Some(team) = ctx.team_of(player) else {
-            return;
-        };
-        let slot = ctx
-            .team(team)
-            .iter()
-            .position(|&other| other == player)
-            .unwrap_or(0);
-        let host = &mut *ctx.host;
-        host.clear_inventory(player);
-        host.set_health(player, 20);
-        host.set_hunger(player, 20);
-        // the round breaks and places nothing, and a sword and a bow work in Adventure
-        host.set_game_mode(player, GameMode::Adventure);
-        host.give_item(player, self.sword, 1);
-        host.give_item(player, self.bow, 1);
-        host.give_item(player, self.arrow, ARROWS);
-        for piece in self.armour {
-            // worn; a host that cannot puts it in the inventory, to be shift-clicked on
-            if !host.equip(player, piece) {
-                host.give_item(player, piece, 1);
+    fn sides(&self) -> usize {
+        self.wins.len()
+    }
+
+    /// The players of each side still in the round.
+    fn standing(&self, ctx: &Ctx) -> Vec<usize> {
+        let mut standing = vec![0; self.sides()];
+        for fighter in &self.fighters {
+            if ctx.is_alive(fighter.player) && !fighter.down {
+                standing[fighter.side] += 1;
             }
         }
-        host.teleport(player, vec3(common::base_spawn(team, slot)));
-        host.set_spawn(player, Some(vec3(common::room_spawn(team))));
+        standing
     }
 
-    /// The players of each team still in the round.
-    fn alive(ctx: &Ctx) -> [usize; 2] {
-        [0, 1].map(|team| {
-            ctx.team(team)
-                .into_iter()
-                .filter(|&player| ctx.is_alive(player))
-                .count()
-        })
+    /// How many sides still have a player in the game.
+    fn sides_present(&self, ctx: &Ctx) -> usize {
+        let mut present = vec![false; self.sides()];
+        for fighter in &self.fighters {
+            present[fighter.side] |= ctx.is_alive(fighter.player);
+        }
+        present.iter().filter(|&&here| here).count()
+    }
+
+    /// The colour of a side: Braise and Givre, or the kit's colours in a melee.
+    fn colour(&self, side: usize) -> u32 {
+        COLOURS[side % COLOURS.len()]
+    }
+
+    /// The fight's ticks left.
+    fn left(&self, now: u64) -> u64 {
+        match self.step {
+            Step::Fight => (common::ROUND_SECS * TICKS_PER_SECOND)
+                .saturating_sub(now.saturating_sub(self.fight_start)),
+            Step::Choose(until) => until.saturating_sub(now),
+            _ => 0,
+        }
+    }
+
+    /// Puts the player `index` at its place in its base, with nothing in hand, to choose its
+    /// kit.
+    fn to_base(&self, host: &mut dyn Host, index: usize) {
+        let fighter = &self.fighters[index];
+        let (feet, yaw) = common::start(common::base_of(fighter.side), fighter.index, fighter.of);
+        host.teleport_facing(fighter.player, vec3(feet), yaw, 0.0);
+        host.set_game_mode(fighter.player, GameMode::Adventure);
+        host.clear_inventory(fighter.player);
+        host.clear_effects(fighter.player);
+        host.set_health(fighter.player, 20);
+        host.set_hunger(fighter.player, 20);
+    }
+
+    /// Sends the player `index` out of the round, to the gallery, with nothing in hand.
+    fn to_gallery(&self, host: &mut dyn Host, index: usize) {
+        let player = self.fighters[index].player;
+        host.teleport(player, vec3(common::WAITING_SPAWN));
+        host.set_game_mode(player, GameMode::Adventure);
+        host.clear_inventory(player);
+        host.clear_effects(player);
+        host.set_health(player, 20);
+    }
+
+    /// Gives the player `index` its kit.
+    fn arm(&self, host: &mut dyn Host, index: usize) {
+        let fighter = &self.fighters[index];
+        let player = fighter.player;
+        host.clear_inventory(player);
+        for &(slot, name, count) in fighter.kit.items() {
+            host.set_slot(player, slot, item(name), count);
+        }
+        host.select_slot(player, 0);
+        match fighter.kit {
+            Kit::Blade => {
+                let ticks = (common::ROUND_SECS * TICKS_PER_SECOND) as u32;
+                host.add_effect(player, Effect::Swiftness, 1, ticks);
+            }
+            Kit::Shield if !host.equip(player, item("iron_chestplate")) => {
+                host.give_item(player, item("iron_chestplate"), 1);
+            }
+            _ => {}
+        }
+        host.set_health(player, 20);
+    }
+
+    /// A round begins: everyone in its base, to choose its kit.
+    fn begin_round(&mut self, ctx: &mut Ctx, round: u32) {
+        self.round = round;
+        self.capture = Capture::default();
+        let title = client::lang("arena.round", &[&(round + 1).to_string()]);
+        let sub = client::lang("arena.choose", &[]);
+        for index in 0..self.fighters.len() {
+            let player = self.fighters[index].player;
+            if !ctx.is_alive(player) {
+                continue;
+            }
+            let fighter = &mut self.fighters[index];
+            fighter.down = false;
+            fighter.hits = 0;
+            fighter.hit_by = None;
+            fighter.health = 20;
+            self.to_base(ctx.host, index);
+            ctx.host.show_title_lang(player, &title, &sub);
+        }
+        self.step = Step::Choose(ctx.now() + common::CHOOSE_SECS * TICKS_PER_SECOND);
+        client::play_sound("ui/enchant", MIDDLE, 1.0);
+    }
+
+    /// The choice: the kit of the pedestal a player stands on is its own; a player stays in its
+    /// base.
+    fn choose(&mut self, ctx: &mut Ctx) {
+        let now = ctx.now();
+        for index in 0..self.fighters.len() {
+            let (player, side, kit) = {
+                let f = &self.fighters[index];
+                (f.player, f.side, f.kit)
+            };
+            if !ctx.is_alive(player) {
+                continue;
+            }
+            let Some(feet) = Self::feet(ctx.host, player) else {
+                continue;
+            };
+            if !common::in_base(common::base_of(side), feet) || common::fallen(feet) {
+                self.to_base(ctx.host, index);
+                continue;
+            }
+            let chosen = common::kit_under(feet);
+            if let Some(new) = chosen.filter(|&new| new != kit) {
+                self.fighters[index].kit = new;
+                ctx.host.play_sound_for(player, "ui/click", 1.0, 1.2);
+            }
+            if chosen.is_some_and(|new| new != kit) || now.is_multiple_of(SHOW_EVERY * 2) {
+                let key = format!("arena.kit.{}.hint", self.fighters[index].kit.key());
+                ctx.host.action_bar_lang(player, &client::lang(&key, &[]));
+            }
+        }
+    }
+
+    /// The fight begins: each player armed with its kit, those of a melee around the zone.
+    fn fight(&mut self, ctx: &mut Ctx) {
+        self.step = Step::Fight;
+        self.fight_start = ctx.now();
+        let count = self.fighters.len();
+        for index in 0..count {
+            let player = self.fighters[index].player;
+            if !ctx.is_alive(player) {
+                continue;
+            }
+            if self.mode == Mode::Melee {
+                let (feet, yaw) = common::melee_start(index, count);
+                ctx.host.teleport_facing(player, vec3(feet), yaw, 0.0);
+            }
+            self.arm(ctx.host, index);
+            self.fighters[index].health = 20;
+            let kit = client::lang(
+                &format!("arena.kit.{}", self.fighters[index].kit.key()),
+                &[],
+            );
+            ctx.host
+                .show_title_lang(player, &client::lang("minigame.go", &[]), &kit);
+        }
+        client::play_sound("ui/boss_bar", MIDDLE, 1.0);
+    }
+
+    /// The nearest player of another side still in the round to `at`, within the reach of a
+    /// hit, and where it stands.
+    fn nearest_foe(&self, ctx: &Ctx, side: usize, at: Vec3) -> Option<(usize, Vec3)> {
+        self.fighters
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.side != side && !f.down && ctx.is_alive(f.player))
+            .filter_map(|(i, f)| Some((i, ctx.host.position(f.player)?)))
+            .map(|(i, p)| {
+                let d = (p.x - at.x).powi(2) + (p.y - at.y).powi(2) + (p.z - at.z).powi(2);
+                (i, p, d)
+            })
+            .filter(|&(_, _, d)| d <= common::HIT_REACH * common::HIT_REACH)
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(i, p, _)| (i, p))
+    }
+
+    /// The hits of the tick: each player whose health fell by a blow is knocked back, farther at
+    /// each hit, away from the one who hit it.
+    fn hits(&mut self, ctx: &mut Ctx) {
+        for index in 0..self.fighters.len() {
+            let (player, side, before, down) = {
+                let f = &self.fighters[index];
+                (f.player, f.side, f.health, f.down)
+            };
+            if down || !ctx.is_alive(player) {
+                continue;
+            }
+            let Some(health) = players::health(player) else {
+                continue;
+            };
+            self.fighters[index].health = health;
+            if health == 0 || health + common::HIT_DAMAGE > before {
+                continue;
+            }
+            let Some(at) = ctx.host.position(player) else {
+                continue;
+            };
+            let foe = self.nearest_foe(ctx, side, at);
+            let weight = foe.map_or(1, |(i, _)| self.fighters[i].kit.weight());
+            let by = foe.map(|(i, _)| self.fighters[i].player);
+            let fighter = &mut self.fighters[index];
+            fighter.hits += weight;
+            fighter.hit_by = by;
+            let hits = fighter.hits;
+            let from = foe.map(|(_, p)| [p.x, p.y, p.z]);
+            let [x, y, z] = common::knock(hits, [at.x, at.y, at.z], from);
+            ctx.host.launch(player, Vec3 { x, y, z });
+            let pitch = 0.8 + 0.05 * hits.min(16) as f32;
+            ctx.host
+                .play_sound_for(player, "combat/critical", 0.8, pitch);
+        }
+    }
+
+    /// The player `index` is out of the round: the one who hit it last, or killed it, put it out.
+    fn knock_out(&mut self, ctx: &mut Ctx, index: usize, by: Option<PlayerId>) {
+        let fighter = &mut self.fighters[index];
+        if fighter.down {
+            return;
+        }
+        fighter.down = true;
+        let (player, by) = (fighter.player, by.or(fighter.hit_by));
+        let name = ctx.name(player);
+        match by.and_then(|by| self.index_of(by)) {
+            Some(k) if self.fighters[k].side != self.fighters[index].side => {
+                self.fighters[k].outs += 1;
+                let by = self.fighters[k].player;
+                ctx.tell_all(&format!("{} knocked {name} out", ctx.name(by)));
+                ctx.host
+                    .action_bar_lang(by, &client::lang("arena.knocked", &[&name]));
+                ctx.host.play_sound_for(by, "bow/hit_player", 1.0, 1.0);
+            }
+            _ => ctx.tell_all(&format!("{name} is out")),
+        }
+        ctx.host.show_title_lang(
+            player,
+            &client::lang("arena.out", &[]),
+            &client::lang("arena.out.sub", &[]),
+        );
+    }
+
+    /// Falls and the centre: who fell off is out; whoever stands alone in the zone takes it.
+    fn watch(&mut self, ctx: &mut Ctx) -> Option<usize> {
+        let mut sides_in = Vec::new();
+        for index in 0..self.fighters.len() {
+            let (player, side, down) = {
+                let f = &self.fighters[index];
+                (f.player, f.side, f.down)
+            };
+            if down || !ctx.is_alive(player) {
+                continue;
+            }
+            let Some(feet) = Self::feet(ctx.host, player) else {
+                continue;
+            };
+            if common::fallen(feet) {
+                self.knock_out(ctx, index, None);
+                self.to_gallery(ctx.host, index);
+                continue;
+            }
+            if common::feet_in_zone(feet) {
+                sides_in.push(side);
+            }
+        }
+        let now = ctx.now();
+        let captured = self.capture.tick(&sides_in, now);
+        if now.is_multiple_of(SHOW_EVERY) && self.capture.ticks > 0 {
+            let tags: Vec<&str> = match self.mode {
+                Mode::Melee => vec!["{gold}", "{frost}", "{green}", "{white}", "{red}"],
+                _ => common::SIDE_TAGS.to_vec(),
+            };
+            let bar = client::lang("arena.capture", &[&self.capture.bar(&tags)]);
+            for player in ctx.connected() {
+                ctx.host.action_bar_lang(player, &bar);
+            }
+        }
+        captured
+    }
+
+    /// The round is over: its side wins it, and the next starts unless the game is decided.
+    fn end_round(&mut self, ctx: &mut Ctx, outcome: Outcome, captured: bool) {
+        self.played += 1;
+        let winner = match outcome {
+            Outcome::Won(side) => {
+                self.wins[side] += 1;
+                Some(side)
+            }
+            Outcome::Draw => None,
+        };
+        let how = client::lang(
+            if captured {
+                "arena.by_capture"
+            } else {
+                "arena.by_knockout"
+            },
+            &[],
+        );
+        for player in ctx.connected() {
+            let side = self.index_of(player).map(|i| self.fighters[i].side);
+            let (title, sound) = match winner {
+                None => ("arena.round_draw", "ui/click"),
+                Some(won) if side == Some(won) => ("arena.round_won", "ui/victory"),
+                Some(_) if side.is_none() => ("arena.round_over", "ui/click"),
+                Some(_) => ("arena.round_lost", "ui/refused"),
+            };
+            ctx.host
+                .show_title_lang(player, &client::lang(title, &[]), &how);
+            ctx.host.play_sound_for(player, sound, 1.0, 1.0);
+            ctx.host.clear_effects(player);
+        }
+        let round = self.round + 1;
+        let line = match (winner, self.mode) {
+            (Some(side), Mode::Melee) => {
+                let name = self
+                    .fighters
+                    .iter()
+                    .find(|f| f.side == side)
+                    .map(|f| ctx.name(f.player))
+                    .unwrap_or_default();
+                format!("Round {round}: {name} wins it")
+            }
+            (Some(side), _) => format!(
+                "Round {round}: {} wins it ({} - {})",
+                common::SIDE_NAMES[side],
+                self.wins[0],
+                self.wins[1]
+            ),
+            (None, _) => format!("Round {round}: a draw"),
+        };
+        ctx.tell_all(&line);
+        for fighter in &self.fighters {
+            if ctx.is_alive(fighter.player) && !fighter.down {
+                ctx.host.clear_inventory(fighter.player);
+            }
+        }
+        self.step = if common::decided(self.mode, self.played, &self.wins) {
+            Step::Over
+        } else {
+            Step::Between(ctx.now() + common::BETWEEN_SECS * TICKS_PER_SECOND)
+        };
+    }
+
+    /// A right click with the frost's shard: those of another side in front are slowed.
+    fn frost(&mut self, host: &mut dyn Host, index: usize) {
+        let fighter = &self.fighters[index];
+        let (Some(at), Some(look)) = (host.position(fighter.player), host.look(fighter.player))
+        else {
+            return;
+        };
+        for other in &self.fighters {
+            if other.side == fighter.side || other.down {
+                continue;
+            }
+            let Some(p) = host.position(other.player) else {
+                continue;
+            };
+            let d = [p.x - at.x, p.y - at.y, p.z - at.z];
+            let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            if length > common::FROST_REACH || length < 1e-3 {
+                continue;
+            }
+            let cos = (d[0] * look.x + d[1] * look.y + d[2] * look.z) / length;
+            if cos >= common::FROST_CONE {
+                host.add_effect(other.player, Effect::Slowness, 2, common::FROST_TICKS);
+                host.play_sound_for(other.player, "break/glass1", 1.0, 1.0);
+            }
+        }
+        host.set_cooldown(
+            fighter.player,
+            item(common::FROST_ITEM),
+            common::FROST_COOLDOWN,
+        );
+        client::play_sound("break/snow2", at, 1.0);
+    }
+
+    /// A right click with the ember: its player dashes ahead, burning those of another side near
+    /// where it starts.
+    fn ember(&mut self, host: &mut dyn Host, index: usize) {
+        let fighter = &self.fighters[index];
+        let (Some(at), Some(look)) = (host.position(fighter.player), host.look(fighter.player))
+        else {
+            return;
+        };
+        for other in &self.fighters {
+            if other.side == fighter.side || other.down {
+                continue;
+            }
+            let Some(p) = host.position(other.player) else {
+                continue;
+            };
+            let d = (p.x - at.x).powi(2) + (p.y - at.y).powi(2) + (p.z - at.z).powi(2);
+            if d <= common::EMBER_REACH * common::EMBER_REACH {
+                host.add_effect(other.player, Effect::Burn, 1, common::EMBER_TICKS);
+            }
+        }
+        let level = (look.x * look.x + look.z * look.z).sqrt().max(1e-3);
+        host.launch(
+            fighter.player,
+            Vec3 {
+                x: look.x / level * common::DASH,
+                y: common::DASH_UP,
+                z: look.z / level * common::DASH,
+            },
+        );
+        host.set_cooldown(
+            fighter.player,
+            item(common::EMBER_ITEM),
+            common::EMBER_COOLDOWN,
+        );
+        client::play_sound("combat/sweep", at, 1.0);
+    }
+
+    /// A right click of `player` with the item `used`, while the round is fought.
+    fn use_item(&mut self, host: &mut dyn Host, player: PlayerId, used: ItemId) {
+        if self.step != Step::Fight {
+            return;
+        }
+        let Some(index) = self.index_of(player).filter(|&i| !self.fighters[i].down) else {
+            return;
+        };
+        match self.fighters[index].kit {
+            Kit::Frost if used == item(common::FROST_ITEM) => self.frost(host, index),
+            Kit::Ember if used == item(common::EMBER_ITEM) => self.ember(host, index),
+            _ => {}
+        }
     }
 }
 
-impl Game for Arena {
+impl Game for Cages {
     fn setup(_: &mut Registry) -> Self {
-        // the players fight each other and nothing else: no hunger, no mob, nothing dropped (the
-        // equipment of the dead would pile up), no harm from a fall
+        // the players fight each other and nothing else: no hunger, no mob, nothing dropped, no
+        // harm from a fall: the void is the danger
         for (rule, value) in [
             ("pvp", true),
             ("hunger", false),
@@ -130,219 +545,318 @@ impl Game for Arena {
         ] {
             rules::set(rule, value);
         }
-        Arena {
-            sword: item("iron_sword"),
-            bow: item("bow"),
-            arrow: item("arrow"),
-            armour: ARMOUR.map(item),
-            scores: [0; 2],
-            tallies: Vec::new(),
-            returning: Vec::new(),
-            shown_second: None,
+        Cages {
+            mode: Mode::Duel,
+            step: Step::Over,
+            round: 0,
+            played: 0,
+            fight_start: 0,
+            wins: vec![0; 2],
+            capture: Capture::default(),
+            fighters: Vec::new(),
         }
     }
 
     fn settings(&self) -> Settings {
-        let mut settings = Settings::new("Arena", 4, 16, vec3(common::WAITING_SPAWN));
-        settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
-        settings.teams = common::TEAMS.iter().map(|team| team.to_string()).collect();
-        settings.display_name = "arena.name".to_string();
+        let mut settings = Settings::new("arena.name", 2, 8, vec3(common::WAITING_SPAWN));
         settings.intro_goal = "arena.intro.goal".to_string();
         settings.intro_rules = vec![
-            rule("iron_sword", "arena.intro.fight"),
-            rule("red_wool", "arena.intro.back"),
-            rule("bow", "arena.intro.time"),
+            rule(common::Kit::Frost.pedestal(), "arena.intro.kits"),
+            rule("iron_sword", "arena.intro.knock"),
+            rule(common::ZONE_BLOCK, "arena.intro.zone"),
         ];
         settings
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
-        self.scores = [0; 2];
-        self.tallies.clear();
-        self.returning.clear();
-        self.shown_second = None;
-        for player in ctx.alive() {
-            self.deploy(ctx, player);
+        let players = ctx.alive();
+        self.mode = Mode::of(players.len());
+        self.played = 0;
+        self.wins = vec![0; self.mode.sides(players.len())];
+        let sides: Vec<usize> = (0..players.len()).map(|i| self.mode.side_of(i)).collect();
+        let bases: Vec<usize> = sides.iter().map(|&s| common::base_of(s)).collect();
+        self.fighters = players
+            .iter()
+            .enumerate()
+            .map(|(i, &player)| Fighter {
+                player,
+                side: sides[i],
+                index: bases[..i].iter().filter(|&&b| b == bases[i]).count(),
+                of: bases.iter().filter(|&&b| b == bases[i]).count(),
+                kit: Kit::Blade,
+                hits: 0,
+                outs: 0,
+                down: false,
+                health: 20,
+                hit_by: None,
+            })
+            .collect();
+        for fighter in &self.fighters {
+            // a death watches the rest of the round from the gallery
+            ctx.host
+                .set_spawn(fighter.player, Some(vec3(common::WAITING_SPAWN)));
+            let team = (self.mode != Mode::Melee).then(|| common::SIDE_NAMES[fighter.side]);
+            ctx.host.set_team(fighter.player, team);
         }
-        ctx.tell_all(&format!(
-            "Red against Blue: the first team to {} eliminations wins, or the best after {}",
-            common::TARGET,
-            common::clock(common::TIME_LIMIT_TICKS)
-        ));
+        ctx.tell_all(match self.mode {
+            Mode::Duel => "Braise against Givre: choose a kit, knock the other off the cage or hold the centre. Best of 7",
+            Mode::Teams => "Braise against Givre: choose your kits, knock them off or hold the centre. First team to 3 rounds",
+            Mode::Melee => "Each for themselves: choose a kit, be the last one standing or hold the centre. First to 3 rounds",
+        });
+        self.begin_round(ctx, 0);
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
-        let now = ctx.elapsed_ticks();
-        // the dead who waited long enough and came back to life go back to their base; those
-        // still dead are brought back without waiting for their click on Respawn, and go there
-        // once the server tells they did (`on_respawn`). A host that cannot respawn them leaves
-        // it to the click.
-        let mut ready = Vec::new();
-        let mut fallen = Vec::new();
-        self.returning.retain(|&(player, at)| {
-            if at > now {
-                return true;
+        let now = ctx.now();
+        match self.step {
+            Step::Choose(until) => {
+                self.choose(ctx);
+                let to_go = until.saturating_sub(now);
+                if to_go > 0 && to_go <= 3 * TICKS_PER_SECOND && to_go.is_multiple_of(20) {
+                    client::play_sound("ui/click", MIDDLE, 1.0);
+                }
+                if now >= until {
+                    self.fight(ctx);
+                }
             }
-            if ctx.member(player).is_none_or(|member| member.dead) {
-                fallen.push(player);
-                return true;
+            Step::Fight => {
+                self.hits(ctx);
+                let captured = self.watch(ctx);
+                let up = self.left(now) == 0;
+                let standing = self.standing(ctx);
+                if let Some(outcome) = common::outcome(&standing, captured, up, &self.capture) {
+                    self.end_round(ctx, outcome, captured.is_some());
+                }
             }
-            ready.push(player);
-            false
-        });
-        for player in fallen {
-            ctx.host.respawn(player);
-        }
-        for player in ready {
-            if ctx.is_alive(player) {
-                self.deploy(ctx, player);
+            Step::Between(until) if now >= until && self.sides_present(ctx) >= 2 => {
+                self.begin_round(ctx, self.round + 1);
             }
-        }
-        // the time left, and the wait of the dead, once a second
-        let second = now / TICKS_PER_SECOND;
-        if self.shown_second != Some(second) {
-            self.shown_second = Some(second);
-            let left = common::clock(common::time_left(now));
-            for player in ctx.connected() {
-                let text = match self.returning.iter().find(|(id, _)| *id == player) {
-                    Some(&(_, at)) => format!(
-                        "Back in your base in {}s",
-                        at.saturating_sub(now).div_ceil(TICKS_PER_SECOND)
-                    ),
-                    None => format!("Time left: {left}"),
-                };
-                ctx.host.action_bar(player, &text);
-            }
+            _ => {}
         }
     }
 
+    /// A death is out of the round, put out by its killer: the player comes back at once, to
+    /// watch from the gallery.
     fn on_death(&mut self, ctx: &mut Ctx, player: PlayerId, killer: Option<PlayerId>) {
-        let victim_team = ctx.team_of(player);
-        let killer = killer.filter(|&killer| ctx.is_alive(killer));
-        let killer_team = killer.and_then(|killer| ctx.team_of(killer));
-        self.count(player, false);
-        let name = ctx.name(player);
-        match (common::scorer(victim_team, killer_team), killer) {
-            (Some(team), Some(killer)) => {
-                self.scores[team] += 1;
-                self.count(killer, true);
-                let by = ctx.name(killer);
-                let [red, blue] = self.scores;
-                ctx.tell_all(&format!("{by} eliminated {name} (Red {red} - {blue} Blue)"));
+        if let Some(index) = self.index_of(player) {
+            if self.step == Step::Fight {
+                self.knock_out(ctx, index, killer);
             }
-            _ => ctx.tell_all(&format!("{name} died")),
         }
-        // not out: it comes back in its team's room, and goes back to its base 5 s after its death
-        if let Some(team) = victim_team {
-            ctx.host
-                .set_spawn(player, Some(vec3(common::room_spawn(team))));
-        }
-        let at = ctx.elapsed_ticks() + common::RESPAWN_TICKS;
-        self.returning.retain(|(id, _)| *id != player);
-        self.returning.push((player, at));
+        ctx.host.respawn(player);
     }
 
     fn on_respawn(&mut self, ctx: &mut Ctx, player: PlayerId) {
-        let now = ctx.elapsed_ticks();
-        match self.returning.iter().position(|(id, _)| *id == player) {
-            Some(index) if self.returning[index].1 > now => {
-                // it waits in its room, with nothing in hand, until its 5 s are over (`on_tick`)
-                ctx.host.clear_inventory(player);
-                ctx.host.set_game_mode(player, GameMode::Adventure);
-            }
-            Some(index) => {
-                self.returning.remove(index);
-                self.deploy(ctx, player);
-            }
-            None => self.deploy(ctx, player),
+        let Some(index) = self.index_of(player) else {
+            return;
+        };
+        match self.step {
+            Step::Choose(_) => self.to_base(ctx.host, index),
+            _ => self.to_gallery(ctx.host, index),
         }
-    }
-
-    fn on_leave(&mut self, _: &mut Ctx, player: PlayerId) {
-        self.returning.retain(|(id, _)| *id != player);
     }
 
     fn is_over(&self, ctx: &Ctx) -> bool {
-        common::is_over(self.scores, ctx.elapsed_ticks(), Self::alive(ctx))
+        self.step == Step::Over || self.sides_present(ctx) < 2
     }
 
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {
-        let mut standings = ctx.team_standings(&self.scores);
-        // a team left alone wins whatever the scores, and a draw is no one's victory
-        let verdict = common::verdict(self.scores, Self::alive(ctx));
-        for standing in &mut standings {
-            let team = ctx.team_of(standing.player);
-            match verdict {
-                Verdict::Winner(winner) => {
-                    standing.won = team == Some(winner);
-                    standing.placement = if standing.won { 1 } else { 2 };
-                }
-                Verdict::Draw => {
-                    standing.won = false;
-                    standing.placement = 1;
-                }
-            }
+        // a side whose players all left ranks after the others
+        let mut present = vec![false; self.sides()];
+        for fighter in &self.fighters {
+            present[fighter.side] |= ctx.is_alive(fighter.player);
         }
+        let keys: Vec<u32> = (0..self.sides())
+            .map(|side| self.wins[side] + if present[side] { 10 } else { 0 })
+            .collect();
+        let places = common::placements(&keys);
+        let mut standings: Vec<Standing> = self
+            .fighters
+            .iter()
+            .map(|fighter| Standing {
+                player: fighter.player,
+                placement: places[fighter.side],
+                won: common::won(places[fighter.side], &places),
+                score: i64::from(self.wins[fighter.side]),
+                time_ms: None,
+            })
+            .collect();
         standings.sort_by_key(|standing| standing.placement);
         standings
     }
 
-    /// The players chose to play again: the scores go; the map never changes.
+    /// The players chose to play again: the game forgets its players and its scores; the map
+    /// never changes.
     fn reset(&mut self, _: &mut Ctx) {
-        self.scores = [0; 2];
-        self.tallies.clear();
-        self.returning.clear();
-        self.shown_second = None;
+        self.fighters.clear();
+        self.wins = vec![0; 2];
+        self.capture = Capture::default();
+        self.step = Step::Over;
     }
 
-    /// The time left and the score of each team.
+    /// The time left of the choice or of the fight, the rounds won of each side, and the knock
+    /// back of the players.
     fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
-        let left = common::time_left(ctx.elapsed_ticks());
-        let entries = (0..2)
-            .map(|team| HudEntry {
-                label: TEAM_KEYS[team].to_string(),
-                value: self.scores[team].to_string(),
-                color: COLOURS[team],
-                you: ctx.team_of(viewer) == Some(team),
-                out: false,
-            })
+        let mine = self.index_of(viewer).map(|i| self.fighters[i].side);
+        let mut entries = Vec::new();
+        if self.mode != Mode::Melee {
+            for side in 0..2 {
+                entries.push(HudEntry {
+                    label: common::SIDE_NAMES[side].to_string(),
+                    value: self.wins[side].to_string(),
+                    color: self.colour(side),
+                    you: mine == Some(side),
+                    out: false,
+                });
+            }
+        }
+        // the players, the viewer first, then by their knock back
+        let mut order: Vec<usize> = (0..self.fighters.len())
+            .filter(|&i| ctx.is_alive(self.fighters[i].player))
             .collect();
+        order.sort_by_key(|&i| {
+            let f = &self.fighters[i];
+            (f.player != viewer, std::cmp::Reverse(f.hits))
+        });
+        for i in order {
+            if entries.len() >= HUD_ENTRIES {
+                break;
+            }
+            let f = &self.fighters[i];
+            let value = match self.mode {
+                Mode::Melee => format!("{} · {}%", self.wins[f.side], common::percent(f.hits)),
+                _ => format!("{}%", common::percent(f.hits)),
+            };
+            entries.push(HudEntry {
+                label: ctx.name(f.player),
+                value,
+                color: self.colour(f.side),
+                you: f.player == viewer,
+                out: f.down,
+            });
+        }
+        let left = self.left(ctx.now());
+        let objective = match self.step {
+            Step::Choose(_) => "arena.hud.choose",
+            _ => "arena.hud.objective",
+        };
         Some(RoundHud {
             clock: clock(left),
-            urgent: left <= URGENT_TICKS,
+            urgent: self.step == Step::Fight && left <= 10 * TICKS_PER_SECOND,
             entries,
-            objective: "arena.hud.objective".to_string(),
+            objective: objective.to_string(),
         })
     }
 
-    /// The player's eliminations, for the trophies and the challenges of the hub.
+    /// The players the player put out and the rounds its side won, for the trophies and the
+    /// challenges of the hub.
     fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
-        let kills = self.tally_of(standing.player).kills;
-        vec![("kills".to_string(), i64::from(kills))]
+        let Some(fighter) = self.index_of(standing.player).map(|i| &self.fighters[i]) else {
+            return Vec::new();
+        };
+        vec![
+            ("kills".to_string(), i64::from(fighter.outs)),
+            ("rounds_won".to_string(), i64::from(self.wins[fighter.side])),
+        ]
     }
 
-    /// The player's own eliminations; its team's score made the placement.
+    /// The rounds won by the player's side.
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         ResultLine {
-            score: self.tally_of(standing.player).kills.to_string(),
-            stat: "arena.results.kills".to_string(),
+            score: standing.score.to_string(),
+            stat: "arena.results.rounds".to_string(),
         }
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
-        let mut best: Vec<(String, u32)> = self
-            .tallies
+        let rows: Vec<Row> = self
+            .fighters
             .iter()
-            .filter(|(_, kills, _)| *kills > 0)
-            .map(|&(player, kills, _)| (ctx.name(player), kills))
+            .map(|f| Row {
+                name: ctx.name(f.player),
+                side: f.side,
+                kit: f.kit,
+                hits: f.hits,
+                outs: f.outs,
+                down: f.down,
+            })
             .collect();
-        best.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        let viewer = match ctx.team_of(viewer).filter(|_| ctx.is_alive(viewer)) {
-            Some(team) => Viewer::Player(team, self.tally_of(viewer)),
-            None => Viewer::Spectating,
-        };
-        common::sidebar(ctx.elapsed_ticks(), self.scores, &best, viewer)
+        let names: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
+        let viewer = self.index_of(viewer).filter(|_| ctx.is_alive(viewer));
+        common::sidebar(self.mode, self.round, &self.wins, &names, &rows, viewer)
     }
 }
 
-rustcraft_modapi::gameplay!(MiniGame<Arena>);
+/// The mod: the kit's round of `Cages`, with the clicks of the frost and the ember handed to it.
+struct Cage {
+    kit: MiniGame<Cages>,
+    usable: [ItemId; 2],
+}
+
+impl Gameplay for Cage {
+    fn init(reg: &mut Registry) -> Self {
+        let kit = <MiniGame<Cages> as Gameplay>::init(reg);
+        let usable = [item(common::FROST_ITEM), item(common::EMBER_ITEM)];
+        for used in usable {
+            reg.on_use_item(used);
+        }
+        Cage { kit, usable }
+    }
+
+    fn use_item(&mut self, event: ItemUseEvent) {
+        let playing = self.kit.phase() == Phase::Playing
+            && self
+                .kit
+                .state()
+                .roster
+                .get(event.player)
+                .is_some_and(|member| member.alive());
+        if playing && self.usable.contains(&event.item) {
+            self.kit
+                .game_mut()
+                .use_item(&mut ModHost, event.player, event.item);
+        }
+    }
+
+    fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+        Gameplay::command(&mut self.kit, name, args, player)
+    }
+
+    fn tick(&mut self, now: u64) {
+        Gameplay::tick(&mut self.kit, now);
+    }
+
+    fn player_joined(&mut self, player: PlayerId) {
+        Gameplay::player_joined(&mut self.kit, player);
+    }
+
+    fn player_left(&mut self, player: PlayerId) {
+        Gameplay::player_left(&mut self.kit, player);
+    }
+
+    fn player_died(&mut self, player: PlayerId, killer: Option<PlayerId>) {
+        Gameplay::player_died(&mut self.kit, player, killer);
+    }
+
+    fn player_respawned(&mut self, player: PlayerId) {
+        Gameplay::player_respawned(&mut self.kit, player);
+    }
+
+    fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
+        Gameplay::queue_result(&mut self.kit, player, outcome);
+    }
+
+    fn report_result(&mut self, credited: Result<Vec<Credit>, String>) {
+        Gameplay::report_result(&mut self.kit, credited);
+    }
+
+    fn save(&self) -> Vec<u8> {
+        Gameplay::save(&self.kit)
+    }
+
+    fn load(&mut self, state: &[u8]) {
+        Gameplay::load(&mut self.kit, state);
+    }
+}
+
+rustcraft_modapi::gameplay!(Cage);

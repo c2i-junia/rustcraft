@@ -336,7 +336,7 @@ mod tests {
         texts
     }
 
-    /// The room of two friends in the Arena, one of them ready, the countdown running.
+    /// The room of two friends in The Cage, one of them ready, the countdown running.
     #[test]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
     fn the_golden_of_the_panel() {
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(
             shown(&mut app),
             [
-                "Arena",
+                "The Cage",
                 "1/2 ready",
                 "The game starts when everyone is ready",
                 "√ Alice",

@@ -758,7 +758,7 @@ fn the_ghosts_answers_reach_the_game_and_give_the_gap() {
     assert_eq!(crate::ghost::gap_at(&round.host, 8, at, 21_250), None);
 }
 
-/// Arena's numbers: two teams, four players to start the usual countdown.
+/// The numbers of a game of teams: two teams, four players to start the usual countdown.
 fn teams_of_four() -> Last {
     Last {
         teams: true,

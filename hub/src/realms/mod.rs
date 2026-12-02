@@ -59,7 +59,7 @@ pub struct Hosting {
 }
 
 /// The default of `--network-max-running`: a lobby and one instance of each game of the built-in
-/// catalogue (`network.example.toml`: Collapse, The Maze, Arena, Replica, The Wall, Firebrand,
+/// catalogue (`network.example.toml`: Collapse, The Maze, The Cage, Replica, The Wall, Firebrand,
 /// The Front, The Pass), so that each can be played at once.
 pub const NETWORK_MAX_RUNNING: u16 = 9;
 /// The default of `--network-lobby-players`, the `max_players` of the agent's example lobby.

@@ -141,7 +141,7 @@ const fn later(game: &'static str, name: &'static str, colour: u8, side: Side) -
 
 /// The islets, by their slot on the ring: the first north, then every 30 degrees towards the
 /// west, the south and the east. The modes on the network are on the side of Braise, and The
-/// Pass and Arena on that of Givre; Rail Rush, Trapline, The Descent and The Hearths will come.
+/// Pass and The Cage on that of Givre; Rail Rush, Trapline, The Descent and The Hearths will come.
 pub const ISLETS: [Islet; 12] = [
     open("replica", "Replica", YELLOW, "mason"),
     open("floor", "Collapse", LIGHT_BLUE, "farmer"),
@@ -155,7 +155,7 @@ pub const ISLETS: [Islet; 12] = [
     },
     Islet {
         side: Side::Givre,
-        ..open("arena", "Arena", RED, "healer")
+        ..open("arena", "The Cage", RED, "healer")
     },
     later("rail", "Rail Rush", BROWN, Side::Givre),
     later("trapline", "Trapline", GREEN, Side::Givre),
@@ -418,7 +418,7 @@ pub const NIGHT_HOST_KIND: &str = "librarian";
 const HALL: (i32, i32) = (-13, -11);
 const WORKSHOP: (i32, i32) = (19, 5);
 const TRIAL: (i32, i32) = (15, -15);
-/// The angle of the Fisher's Pontoon, between the piers of Arena and The Pass, and how far its
+/// The angle of the Fisher's Pontoon, between the piers of The Cage and The Pass, and how far its
 /// platform is from the centre.
 const FISHER_ANGLE: f32 = 75.0;
 const FISHER_END: f32 = 40.0;

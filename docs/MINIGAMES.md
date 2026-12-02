@@ -60,15 +60,12 @@ world, its `gameplay` is the `Game`, and `server/tests/floor_pack.rs` plays whol
 a hub of the tests. The sketch below is its first core, one round of crumbling floors; the game
 itself (below, "Collapse") plays three rounds, each with a hazard and a modifier.
 
-A game of teams where a death is not the end is the Arena, `data/network/arena/`
-(`server/tests/arena_pack.rs`): its `on_death` scores the elimination for the killer's team
-instead of putting the player out, and sets its spawn to a room of its team. A player who clicks
-Respawn (the death screen) at once waits there, its `on_respawn` holding it with nothing in hand;
-5 s after its death `on_tick` sends it back to its base, armed again, and brings back one still
-dead itself (`Host::respawn`, `players::respawn`), whose `on_respawn` then sends it to its base.
-Its armour is worn (`Host::equip`, `players::equip`); a host that cannot respawn or equip
-(the default methods of `Host` return false) leaves the respawn to the click and the armour in
-the inventory. Its standings are `team_standings` with its verdict: a draw is no one's victory.
+A game where a death only ends a round is The Cage, `data/network/arena/`
+(`server/tests/arena_pack.rs`): its `on_death` puts the player out of the round and brings it back
+at once where it respawns (`Host::respawn`, `players::respawn`), and its `on_respawn` sends it to
+the gallery with nothing in hand, to watch the end of the round. The shield's chestplate is worn
+(`Host::equip`, `players::equip`); a host that cannot respawn or equip (the default methods of
+`Host` return false) leaves the respawn to the click and the chestplate in the inventory.
 
 ```rust
 use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing};
@@ -459,6 +456,47 @@ next point from the bases, five goals, the results and the way back to the lobby
 two teams of two (a kill and its pen, the time limit and its draw, then played again on the
 corridor cleared).
 
+## The Cage
+
+The Cage (`data/network/arena/`, the pack keeps its id; La Cage in French, 2 to 8 players) is a
+fight of knock back on a floor over the void: each hit a player takes throws it farther than the
+last, a few within the rim, many over it.
+
+| Item of `common` | What it is |
+|---|---|
+| `cell`, `region()`, `surface` | a floor of 17 by 17 (`HALF` 8) of `polished_stone` at `FLOOR_Y` (64) over the void, ringed by a rim of `polished_basalt` one block high with posts 4 high every 3 cells and at the corners; at each end a base (`|x| >= BASE_U` 6) of its side's concrete (`orange_concrete` Braise west, `light_blue_concrete` Givre east) with the five pedestals of the kits along its edge; the gold centre, 3 by 3 (`ZONE` 1); the glass gallery south, near the origin, where the players wait and those out watch. The map mirrors itself across `x = 0`; the worldgen lays it and the game never changes it |
+| `Kit`, `KITS`, `pedestal_at`, `pedestal`, `kit_under` | the five kits and their pedestals: blade (`iron_block`: an `iron_sword`, swiftness for the round), bow (`oak_planks`: a `bow`, a `wooden_sword`, 16 `arrow`s), frost (`ice`: a `stone_sword`, a `snowball` whose right click slows those of another side in a cone 6 ahead for 3 s, every 6 s), ember (`copper_block`: a `stone_sword`, a `mother_ember` whose right click dashes its player 16 blocks a second ahead and 5 up and burns those of another side within 3 for 3 s, every 5 s), shield (`obsidian`: a `stone_sword`, a `shield`, an `iron_chestplate` worn, and blows that count two hits) |
+| `Mode`, `base_of`, `start`, `melee_start` | two players a duel, the best of 7 rounds (4 to win); an even count from four two teams, first to 3 rounds; an odd count each for itself (two teams would be unfair), first to 3 rounds. A side chooses in the base of its parity (`base_of`); a melee then starts on a ring 5 out from the centre (`melee_start`) |
+| `knock`, `percent`, `HIT_DAMAGE` | the knock back of a hit, away from the one who struck, level, and up: `4 + 2` blocks a second a hit taken this round (at most 30) and `5 + 0.8` up (at most 12); `percent`, 15 a hit, is what the bar shows. A hit is a fall of health of `HIT_DAMAGE` (2) or more in a tick |
+| `Capture`, `feet_in_zone`, `outcome`, `decided` | the centre: a side alone in it fills its bar a tick at a time (wearing down another's hold twice as fast first), several hold it, none lets it wane; full after `CAPTURE_SECS` (8 s) it takes the round. Else the last side standing wins it; at `ROUND_SECS` (90 s) the side with more standing, then the one holding more of the centre, else a draw |
+| `placements`, `won`, `sidebar` | the places by rounds won; the side panel with the round, the rounds won and each player's kit, knock back % and outs |
+
+A round starts with everyone in its base, in adventure and with nothing in hand, for `CHOOSE_SECS`
+(6 s): the kit of the pedestal a player stands on is its own (blade if none, kept from the last
+round), with its hint in the action bar (`arena.kit.<kit>.hint`), and a player leaving its base is
+put back. Then `minigame.go` with the kit's name: each player gets its kit, a melee's on the ring.
+The fight is on (`pvp`; the kit's teams, `Host::set_team`, keep a team from hurting itself, none
+in a melee), in adventure (no block broken or placed), hunger, mobs, drops and fall damage off.
+The engine tells a mod no hit: each tick the game reads each player's health
+(`players::health`), and a fall of 2 or more is a hit by the nearest player of another side
+within 24 blocks (an arrow's included): its hits grow by the striker's kit's weight and
+`players::launch` throws it by `knock`. The frost's and the ember's right clicks come through
+`reg.on_use_item`, which the kit does not pass on: the mod is a `Cage` around the
+`MiniGame<Cages>`, as The Front is. Feet under `FALL_Y` (58) or a death put the player out
+(`arena.out`), credited to the last one who hit it or its killer (`arena.knocked`), in the gallery.
+A round ends with a title to each (`arena.round_won`, `arena.round_lost`, `arena.round_draw`,
+`arena.round_over` to the spectators, over `arena.by_capture` or `arena.by_knockout`) and starts
+again `BETWEEN_SECS` (4 s) later, until a side has won enough or the rounds are all played. Its
+ceremony: the card's goal and rules (`arena.intro.*`), a bar of the time left of the choice or the
+fight, the rounds won by Braise and Givre and each player's knock back % (`arena.hud.choose`,
+`arena.hud.objective`), the centre's bar in the action bar (`arena.capture`), and in the results the
+rounds won by the player's side (`arena.results.rounds`). Its 7 native tests check the map and its
+symmetry, the pedestals, the starts, the knock back, the capture, the outcomes and the side panel;
+`server/tests/arena_pack.rs` plays a duel (the map, the choice of a kit and a player held in its
+base, hits that throw farther each time, a blow too weak to count, the frost's cone, the centre
+held 8 s and contested, falls, four rounds and the results, the way back to the lobby) and a melee
+of three (the bases of their parity, the ring, the ember's dash, a kill and a fall, three rounds).
+
 ## The hub: Le Brasier
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
@@ -474,7 +512,7 @@ where the frames stand:
 | `SPAWN` (`[0.5, 65.0, 10.5]`), `SPAWN_YAW` | the feet of the arrivals, on the gold block south of the forge, facing it (north) |
 | `BLUE_HOUR` (1150) | the time of day the lobby holds (`world::set_time_of_day` at its first tick, the day cycle off): the sun some 17 degrees under the horizon |
 | `VEIL_TOP`, `VEIL_BOTTOM`, `FALL_Y` | the sea of clouds under the islands (the worldgen's `veil`), and the height under which a player fell: back to `SPAWN` |
-| `ISLETS` | the twelve islets by their slot, every 30 degrees from the north through the west: `replica`, `floor`, `course` (The Maze), `wall`, `front`, `firebrand`, `pass`, `arena`, `rail`, `trapline`, `descent`, `hearths`. An open one has a frame of its colour's wool with its lanterns, a beacon of its colour, and a host (a villager); a closed one (a mode to come) a grey frame, dark, and no portal. The modes on the network (The Front and The Maze among them) are on the side of Braise (north and west, basalt and embers), The Pass and Arena with the later ones on the side of Givre (south and east, snow and ice), the last two on the amethyst |
+| `ISLETS` | the twelve islets by their slot, every 30 degrees from the north through the west: `replica`, `floor`, `course` (The Maze), `wall`, `front`, `firebrand`, `pass`, `arena` (The Cage), `rail`, `trapline`, `descent`, `hearths`. An open one has a frame of its colour's wool with its lanterns, a beacon of its colour, and a host (a villager); a closed one (a mode to come) a grey frame, dark, and no portal. The modes on the network (The Front and The Maze among them) are on the side of Braise (north and west, basalt and embers), The Pass and The Cage with the later ones on the side of Givre (south and east, snow and ice), the last two on the amethyst |
 | `Islet::zone_holds`, `portal_at(feet)`, `portal(game)` | the zone of an open portal: the 3 by 4 opening of its frame and the cells just before and after it |
 | `Islet::pad`, `pad_at(feet)`, `pad_launch(islet)`, `launch_velocity` | the jump pad of each islet (gold in a ring of wool), which throws a player to the landing of the next islet of the ring (`players::launch`), its flight clear of every block |
 | `Islet::host_feet`, `NIGHT_HOST` | where the hosts stand: one per open islet, and the host of Game Night by the forge |
@@ -617,7 +655,8 @@ its own (a first round, six different games played, levels 10 and 25, a duo chal
 rounds). They are data in the hub, keyed by game, so that a new game adds its three there; most
 read a stat of the round, which the game reports with `Game::stats` (`report-stats` of the mod
 API, `docs/MODS.md`): Replica's `perfect` copies, The Wall's `walls`, Firebrand's `flawless`
-win, Collapse's `rounds_won`, the Arena's `kills`; The Front's are its wins. The thresholds are a first guess, to tune.
+win, Collapse's `rounds_won`, The Cage's `kills` (the players it put out); The Front's are its
+wins. The thresholds are a first guess, to tune.
 
 **Challenges.** Each player has three of the day, drawn from a pool (play, win, play different
 games, play a drawn game, a stat of a game), the same all day (UTC), and two members of a group

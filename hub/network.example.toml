@@ -26,9 +26,9 @@ rewards = { participation = 2, finish = 5, best_time = 10 }
 
 [[games]]
 id = "arena"
-name = "Arena"
-min_players = 4
-max_players = 16
+name = "The Cage"
+min_players = 2
+max_players = 8
 rewards = { participation = 2, win = 10 }
 
 [[games]]

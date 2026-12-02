@@ -26,6 +26,11 @@ pub(super) fn spawn_floor_server() -> SocketAddr {
 /// A server of the network pack `name` (`data/network/<name>/`) in a void world, writing
 /// nothing, as the hub starts one, but off the network.
 pub(super) fn spawn_pack_server(name: &str) -> SocketAddr {
+    spawn_pack_server_with_ops(name, &[])
+}
+
+/// The same, the players named `ops` its operators.
+pub(super) fn spawn_pack_server_with_ops(name: &str, ops: &[&str]) -> SocketAddr {
     let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../data/network")
         .join(name);
@@ -35,6 +40,10 @@ pub(super) fn spawn_pack_server(name: &str) -> SocketAddr {
         pack.display()
     );
     let folder = GameFolder::new();
+    if !ops.is_empty() {
+        let ops: Vec<server::Entry> = ops.iter().map(|&name| server::Entry::named(name)).collect();
+        server::Permissions::add_operators(folder.path(), &ops).expect("the operators");
+    }
     let (socket, status) = server::acquire_local_socket_pair(IpAddr::V4(Ipv4Addr::LOCALHOST))
         .expect("the sockets of the server");
     let addr = socket.local_addr().unwrap();

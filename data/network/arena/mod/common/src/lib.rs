@@ -1,285 +1,582 @@
-//! The map of the Arena and its rules of play, shared by its worldgen and its gameplay: a closed
-//! hall over the void, symmetric, with a base at each end, one per team; over it the glass box
-//! the players wait in, and the two rooms the dead of each team wait in before they go back to
-//! their base. Who scores, when the round is over and who won.
+//! The map of The Cage and its rules, shared by its worldgen and its gameplay: a square floor
+//! over the void, ringed by a low rim and the posts of a cage, with a gold zone at its centre to
+//! capture; at the west and east edges the bases of Braise and Givre, each with a row of five
+//! pedestals, one per kit, where the players choose theirs before each round; south of it the
+//! glass gallery where the players wait and those out of the round watch.
+//!
+//! The rules of a round: the kits, the knock back that grows with each hit taken, the capture of
+//! the centre, who won the round and the game; and the side panel. The map is symmetric across
+//! the plane `x = 0.5`: the cell `(x, y, z)` mirrors `(-x, y, z)`.
 //!
 //! A plain library with no import of the game, tested natively.
 
-/// The names of the two teams, in the order of the kit's `Settings::teams`: the first one's base
-/// is on the side of -x, the second one's on the side of +x.
-pub const TEAMS: [&str; 2] = ["Red", "Blue"];
+use serde::{Deserialize, Serialize};
 
-/// The height of the floor of the hall.
-pub const FLOOR_Y: i32 = 40;
-/// The half sizes of the floor of the hall: it spans `-HALF_X..=HALF_X` on x and
-/// `-HALF_Z..=HALF_Z` on z, walled all around.
-pub const HALF_X: i32 = 24;
-pub const HALF_Z: i32 = 12;
-/// The height of the walls of the hall, over its floor; its roof of glass lies on them.
-pub const WALL_HEIGHT: i32 = 6;
-/// The height of the roof of glass.
-pub const ROOF_Y: i32 = FLOOR_Y + WALL_HEIGHT + 1;
-/// The column of the middle of the base of the second team, on x; the first team's is at
-/// `-BASE_X`.
-pub const BASE_X: i32 = 20;
-/// The half side of a base: its coloured floor spans `BASE_HALF` blocks around its middle.
-pub const BASE_HALF: i32 = 3;
-/// The height of the pillars the players take cover behind.
-pub const PILLAR_HEIGHT: i32 = 3;
-/// The columns of the pillars on the side of +x and +z; the map mirrors them on the other
-/// sides.
-pub const PILLARS: [(i32, i32); 3] = [(8, 6), (14, 6), (14, 0)];
+/// The height of the floor, the block the players stand on: the height a new player of a void
+/// world stands at (the server's `VOID_SPAWN_HEIGHT`).
+pub const FLOOR_Y: i32 = 64;
+/// The half side of the floor: it spans `-HALF..=HALF` on both axes.
+pub const HALF: i32 = 8;
+/// The rim around the floor, one block high, so that a walk never falls off: only a blow that
+/// lifts a player flies it over.
+pub const RIM: i32 = HALF + 1;
+/// The posts of the cage, on the rim, and their height over the floor.
+pub const POST_EVERY: i32 = 3;
+pub const POST_HEIGHT: i32 = 4;
+/// The zone to capture, at the centre: `-ZONE..=ZONE` on both axes.
+pub const ZONE: i32 = 1;
+/// The bases: the columns `BASE_U..=HALF` from the middle toward each side, and the column of the
+/// pedestals in them, at the edge.
+pub const BASE_U: i32 = 6;
+pub const PEDESTAL_U: i32 = HALF;
+/// The column where the players of a base start a round, in front of the pedestals.
+pub const START_U: i32 = 6;
 
-/// The height of the glass floors of the boxes over the hall: the block a new player of a void
-/// world stands on (the server's `VOID_SPAWN_HEIGHT`).
-pub const BOX_Y: i32 = 64;
-/// The half side of the box the players wait in, around the column `(0, 0)`.
-pub const BOX_HALF: i32 = 4;
-/// The column of the middle of the room the dead of the second team wait in, on x; the first
-/// team's is at `-ROOM_X`. Far enough from the box and from each other that no fist reaches.
-pub const ROOM_X: i32 = 12;
-/// The half side of a room of the dead.
-pub const ROOM_HALF: i32 = 2;
-/// The height of the walls of the boxes and rooms, over their floor: too high to jump over.
-pub const BOX_WALL: i32 = 2;
+/// The glass gallery, south of the floor: its floor's height, its centre on z and its half side;
+/// its walls are 2 high.
+pub const GALLERY_Y: i32 = FLOOR_Y + 8;
+pub const GALLERY_Z: i32 = 16;
+pub const GALLERY_HALF: i32 = 4;
+pub const GALLERY_WALL: i32 = 2;
+/// Where the players wait for the game, and those out of a round watch from: their feet, in the
+/// gallery, near the world's origin.
+pub const WAITING_SPAWN: [f32; 3] = [0.5, (GALLERY_Y + 1) as f32, GALLERY_Z as f32 + 0.5];
 
-/// Where the players wait for the round, their feet: on the floor of the box.
-pub const WAITING_SPAWN: [f32; 3] = [0.5, BOX_Y as f32 + 1.0, 0.5];
-/// Where the players who came late watch the round.
-pub const SPECTATOR_SPAWN: [f32; 3] = WAITING_SPAWN;
+/// Feet under this height fell off the cage: the player is out of the round.
+pub const FALL_Y: f32 = (FLOOR_Y - 6) as f32;
+/// The box of a player (`shared::players::PLAYER_HEIGHT`).
+pub const PLAYER_HEIGHT: f32 = 1.8;
 
-/// The eliminations a team needs to win.
-pub const TARGET: i64 = 20;
-/// The length of a round, in ticks: 5 minutes. The best score then wins.
-pub const TIME_LIMIT_TICKS: u64 = 5 * 60 * TICKS_PER_SECOND;
-/// The ticks a dead player waits before it goes back to its base: 5 seconds.
-pub const RESPAWN_TICKS: u64 = 5 * TICKS_PER_SECOND;
-/// The server's ticks in a second.
+/// The seconds of the choice of the kits before a round, of a round at most, and between two.
+pub const CHOOSE_SECS: u64 = 6;
+pub const ROUND_SECS: u64 = 90;
+pub const BETWEEN_SECS: u64 = 4;
+/// The seconds a side alone in the zone takes to capture it.
+pub const CAPTURE_SECS: u64 = 8;
 pub const TICKS_PER_SECOND: u64 = 20;
+
+/// The knock back of a hit, in blocks a second (`players::launch`): away from the one who hit,
+/// and up, each growing with the hits the player took this round, up to a cap.
+pub const KNOCK_BASE: f32 = 4.0;
+pub const KNOCK_PER_HIT: f32 = 2.0;
+pub const KNOCK_MAX: f32 = 30.0;
+pub const LIFT_BASE: f32 = 5.0;
+pub const LIFT_PER_HIT: f32 = 0.8;
+pub const LIFT_MAX: f32 = 12.0;
+/// The health a blow must take to count as a hit: a burn's tick does not.
+pub const HIT_DAMAGE: u32 = 2;
+/// How far the one who hit may stand, to be told apart: the nearest player of another side
+/// within it.
+pub const HIT_REACH: f32 = 24.0;
+
+/// The blocks of the map.
+pub const FLOOR_BLOCK: &str = "polished_stone";
+pub const BASE_BLOCKS: [&str; 2] = ["orange_concrete", "light_blue_concrete"];
+pub const ZONE_BLOCK: &str = "gold_block";
+pub const RIM_BLOCK: &str = "polished_basalt";
+pub const GLASS_BLOCK: &str = "glass";
+
+/// The colour tags of the sides in the side panel, and the names of Braise and Givre.
+pub const SIDE_TAGS: [&str; 2] = ["{ember}", "{frost}"];
+pub const SIDE_NAMES: [&str; 2] = ["Braise", "Givre"];
+
+/// The game, by its players at the start: two, a duel in the best of 7 rounds; an even count
+/// from four, two teams; an odd count from three, each for itself (two teams would be unfair).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    Duel,
+    Teams,
+    Melee,
+}
+
+impl Mode {
+    pub fn of(players: usize) -> Mode {
+        match players {
+            0..=2 => Mode::Duel,
+            n if n % 2 == 0 => Mode::Teams,
+            _ => Mode::Melee,
+        }
+    }
+
+    /// The rounds a side must win to take the game: 4 of a best of 7 in a duel, else 3.
+    pub fn wins_needed(self) -> u32 {
+        match self {
+            Mode::Duel => 4,
+            Mode::Teams | Mode::Melee => 3,
+        }
+    }
+
+    /// The rounds played at most: past them, the most rounds won take the game.
+    pub fn rounds(self) -> u32 {
+        2 * self.wins_needed() - 1
+    }
+
+    /// The side of the player `index` of `players`: Braise and Givre in turn, or its own in a
+    /// melee.
+    pub fn side_of(self, index: usize) -> usize {
+        match self {
+            Mode::Duel | Mode::Teams => index % 2,
+            Mode::Melee => index,
+        }
+    }
+
+    /// How many sides there are for `players`.
+    pub fn sides(self, players: usize) -> usize {
+        match self {
+            Mode::Duel | Mode::Teams => 2,
+            Mode::Melee => players,
+        }
+    }
+}
+
+/// The base of a side: west for even sides (Braise), east for odd ones (Givre). In a melee the
+/// players choose in the base of their side's parity, then start around the zone.
+pub fn base_of(side: usize) -> usize {
+    side % 2
+}
+
+/// The way from the centre to the base `base`, on x: -1 west, 1 east.
+pub fn toward(base: usize) -> i32 {
+    if base == 0 {
+        -1
+    } else {
+        1
+    }
+}
+
+/// The five kits, each chosen on its pedestal before a round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kit {
+    /// An iron sword and speed.
+    Blade,
+    /// A bow and arrows, a wooden sword.
+    Bow,
+    /// A stone sword and the frost shard, whose burst slows the players in front.
+    Frost,
+    /// A stone sword and the ember, whose dash throws its player ahead and burns those near.
+    Ember,
+    /// A shield and a stone sword, an iron chestplate worn; its blows count twice toward the
+    /// knock back of the hit.
+    Shield,
+}
+
+pub const KITS: [Kit; 5] = [Kit::Blade, Kit::Bow, Kit::Frost, Kit::Ember, Kit::Shield];
+
+impl Kit {
+    /// Its name in the language files (`arena.kit.<name>`, `arena.kit.<name>.hint`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Kit::Blade => "blade",
+            Kit::Bow => "bow",
+            Kit::Frost => "frost",
+            Kit::Ember => "ember",
+            Kit::Shield => "shield",
+        }
+    }
+
+    /// The block of its pedestal.
+    pub fn pedestal(self) -> &'static str {
+        match self {
+            Kit::Blade => "iron_block",
+            Kit::Bow => "oak_planks",
+            Kit::Frost => "ice",
+            Kit::Ember => "copper_block",
+            Kit::Shield => "obsidian",
+        }
+    }
+
+    /// What it gives, slot by slot: the slot, the item and the count.
+    pub fn items(self) -> &'static [(u8, &'static str, u32)] {
+        match self {
+            Kit::Blade => &[(0, "iron_sword", 1)],
+            Kit::Bow => &[(0, "bow", 1), (1, "wooden_sword", 1), (8, "arrow", 16)],
+            Kit::Frost => &[(0, "stone_sword", 1), (1, FROST_ITEM, 1)],
+            Kit::Ember => &[(0, "stone_sword", 1), (1, EMBER_ITEM, 1)],
+            Kit::Shield => &[(0, "stone_sword", 1), (1, "shield", 1)],
+        }
+    }
+
+    /// The hits a blow of this kit counts for, toward the knock back of the one it hits.
+    pub fn weight(self) -> u32 {
+        if self == Kit::Shield {
+            2
+        } else {
+            1
+        }
+    }
+}
+
+/// The items of the frost and the ember: a right click uses them (`players::set_cooldown`
+/// recharges them).
+pub const FROST_ITEM: &str = "snowball";
+pub const EMBER_ITEM: &str = "mother_ember";
+/// The frost's burst: the players of another side within `FROST_REACH` in front of its player
+/// (the cosine of the angle to its look at least `FROST_CONE`) are slowed, level 2, for
+/// `FROST_TICKS`; it recharges in `FROST_COOLDOWN` ticks.
+pub const FROST_REACH: f32 = 6.0;
+pub const FROST_CONE: f32 = 0.5;
+pub const FROST_TICKS: u32 = 60;
+pub const FROST_COOLDOWN: u32 = 120;
+/// The ember's dash: along the look, level, and up, in blocks a second; it burns the players of
+/// another side within `EMBER_REACH` of its start for `EMBER_TICKS`, and recharges in
+/// `EMBER_COOLDOWN` ticks.
+pub const DASH: f32 = 16.0;
+pub const DASH_UP: f32 = 5.0;
+pub const EMBER_REACH: f32 = 3.0;
+pub const EMBER_TICKS: u32 = 60;
+pub const EMBER_COOLDOWN: u32 = 100;
 
 /// What the map holds in a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cell {
-    /// Nothing: the map leaves the void as it is.
     Air,
-    /// The floor of the hall.
+    /// The floor.
     Floor,
-    /// Its walls.
-    Wall,
-    /// Its roof, and the boxes over it.
-    Glass,
-    /// The floor of a team's base: 0 for the first team, 1 for the second.
+    /// The floor of the base of Braise (0) or Givre (1).
     Base(usize),
-    /// A pillar to take cover behind.
-    Pillar,
+    /// A pedestal, of the kit given.
+    Pedestal(Kit),
+    /// The zone at the centre.
+    Zone,
+    /// The rim and the posts.
+    Rim,
+    /// The gallery.
+    Glass,
 }
 
-/// The box of blocks the map fills, corners included: the worldgen's region.
-pub const REGION: ([i32; 3], [i32; 3]) = (
-    [-HALF_X - 1, FLOOR_Y, -HALF_Z - 1],
-    [HALF_X + 1, BOX_Y + BOX_WALL, HALF_Z + 1],
-);
-
-/// The middle of the base of `team`, on x.
-pub fn base_x(team: usize) -> i32 {
-    if team == 0 {
-        -BASE_X
-    } else {
-        BASE_X
+/// The kit of the pedestal at `(u, z)` of a base, if one stands there: five along its edge, two
+/// blocks apart.
+pub fn pedestal_at(u: i32, z: i32) -> Option<Kit> {
+    if u != PEDESTAL_U || z % 2 != 0 || z.abs() > 4 {
+        return None;
     }
+    Some(KITS[((z + 4) / 2) as usize])
 }
 
-/// The middle of the room of the dead of `team`, on x.
-pub fn room_x(team: usize) -> i32 {
-    if team == 0 {
-        -ROOM_X
-    } else {
-        ROOM_X
-    }
+/// The cell of the pedestal of `kit` in `base`.
+pub fn pedestal(base: usize, kit: Kit) -> [i32; 3] {
+    let index = KITS.iter().position(|&k| k == kit).unwrap() as i32;
+    [PEDESTAL_U * toward(base), FLOOR_Y, index * 2 - 4]
 }
 
-/// Whether `(x, z)` is in the square of half side `half` around `(cx, 0)`, and whether it is on
-/// its edge.
-fn square(x: i32, z: i32, cx: i32, half: i32) -> Option<bool> {
-    let (dx, dz) = ((x - cx).abs(), z.abs());
-    (dx <= half && dz <= half).then_some(dx == half || dz == half)
-}
-
-/// A glass box of half side `half` around `(cx, BOX_Y, 0)`: its floor and its walls.
-fn glass_box(x: i32, y: i32, z: i32, cx: i32, half: i32) -> bool {
-    match square(x, z, cx, half) {
-        Some(_) if y == BOX_Y => true,
-        Some(true) => (BOX_Y + 1..=BOX_Y + BOX_WALL).contains(&y),
-        _ => false,
-    }
-}
-
-/// Whether a pillar stands on the column `(x, z)`: those of `PILLARS`, mirrored around the
-/// middle of the hall.
-fn pillar(x: i32, z: i32) -> bool {
-    PILLARS
-        .iter()
-        .any(|&(px, pz)| x.abs() == px && z.abs() == pz)
+/// Whether the column `(x, z)` is in the zone at the centre.
+pub fn in_zone(x: i32, z: i32) -> bool {
+    x.abs() <= ZONE && z.abs() <= ZONE
 }
 
 /// What the map holds at `(x, y, z)`.
 pub fn cell(x: i32, y: i32, z: i32) -> Cell {
-    if glass_box(x, y, z, 0, BOX_HALF)
-        || glass_box(x, y, z, -ROOM_X, ROOM_HALF)
-        || glass_box(x, y, z, ROOM_X, ROOM_HALF)
-    {
-        return Cell::Glass;
+    let (gx, gz) = (x.abs(), (z - GALLERY_Z).abs());
+    if gx <= GALLERY_HALF && gz <= GALLERY_HALF {
+        let wall = gx == GALLERY_HALF || gz == GALLERY_HALF;
+        if y == GALLERY_Y || (wall && y > GALLERY_Y && y <= GALLERY_Y + GALLERY_WALL) {
+            return Cell::Glass;
+        }
     }
     let (ax, az) = (x.abs(), z.abs());
-    if ax > HALF_X + 1 || az > HALF_Z + 1 || !(FLOOR_Y..=ROOF_Y).contains(&y) {
+    if ax.max(az) == RIM {
+        let post = (x % POST_EVERY == 0 && az == RIM) || (z % POST_EVERY == 0 && ax == RIM);
+        let height = if post || (ax == RIM && az == RIM) {
+            POST_HEIGHT
+        } else {
+            1
+        };
+        return if (FLOOR_Y..=FLOOR_Y + height).contains(&y) {
+            Cell::Rim
+        } else {
+            Cell::Air
+        };
+    }
+    if ax > HALF || az > HALF || y != FLOOR_Y {
         return Cell::Air;
     }
-    let edge = ax == HALF_X + 1 || az == HALF_Z + 1;
-    if y == ROOF_Y {
-        return Cell::Glass;
+    if in_zone(x, z) {
+        return Cell::Zone;
     }
-    if edge {
-        return Cell::Wall;
+    if ax >= BASE_U {
+        let base = usize::from(x > 0);
+        return match pedestal_at(ax, z) {
+            Some(kit) => Cell::Pedestal(kit),
+            None => Cell::Base(base),
+        };
     }
-    if y == FLOOR_Y {
-        for team in 0..TEAMS.len() {
-            if square(x, z, base_x(team), BASE_HALF).is_some() {
-                return Cell::Base(team);
-            }
-        }
-        return Cell::Floor;
-    }
-    if y <= FLOOR_Y + PILLAR_HEIGHT && pillar(x, z) {
-        return Cell::Pillar;
-    }
-    Cell::Air
+    Cell::Floor
+}
+
+/// The box of blocks the map fills, corners included: the worldgen's region.
+pub fn region() -> ([i32; 3], [i32; 3]) {
+    (
+        [-RIM, FLOOR_Y, -RIM],
+        [RIM, GALLERY_Y + GALLERY_WALL, GALLERY_Z + GALLERY_HALF],
+    )
 }
 
 /// The highest block of the column `(x, z)`, if the map puts one there.
 pub fn surface(x: i32, z: i32) -> Option<i32> {
-    for (cx, half) in [(0, BOX_HALF), (-ROOM_X, ROOM_HALF), (ROOM_X, ROOM_HALF)] {
-        if let Some(wall) = square(x, z, cx, half) {
-            return Some(if wall { BOX_Y + BOX_WALL } else { BOX_Y });
-        }
+    let ([_, y0, _], [_, y1, _]) = region();
+    (y0..=y1).rev().find(|&y| cell(x, y, z) != Cell::Air)
+}
+
+/// The kit of the pedestal under the feet `feet`, if they stand on one.
+pub fn kit_under(feet: [f32; 3]) -> Option<Kit> {
+    let (x, z) = (feet[0].floor() as i32, feet[2].floor() as i32);
+    if (feet[1] - (FLOOR_Y + 1) as f32).abs() > 0.5 {
+        return None;
     }
-    (x.abs() <= HALF_X + 1 && z.abs() <= HALF_Z + 1).then_some(ROOF_Y)
+    pedestal_at(x.abs(), z)
 }
 
-/// Where the `slot`-th player of `team` appears in its base, its feet: on a grid of nine places
-/// two blocks apart, the next ones on the same places again.
-pub fn base_spawn(team: usize, slot: usize) -> [f32; 3] {
-    let slot = slot % 9;
-    let dx = (slot % 3) as i32 * 2 - 2;
-    let dz = (slot / 3) as i32 * 2 - 2;
-    [
-        (base_x(team) + dx) as f32 + 0.5,
-        FLOOR_Y as f32 + 1.0,
-        dz as f32 + 0.5,
-    ]
+/// Whether the feet `feet` stand in the zone at the centre.
+pub fn feet_in_zone(feet: [f32; 3]) -> bool {
+    let (x, z) = (feet[0].floor() as i32, feet[2].floor() as i32);
+    in_zone(x, z) && (FLOOR_Y as f32 + 0.5..FLOOR_Y as f32 + 3.0).contains(&feet[1])
 }
 
-/// Where the dead of `team` come back to life and wait to go back to their base, their feet.
-pub fn room_spawn(team: usize) -> [f32; 3] {
-    [room_x(team) as f32 + 0.5, BOX_Y as f32 + 1.0, 0.5]
+/// Whether the feet `feet` fell off the cage.
+pub fn fallen(feet: [f32; 3]) -> bool {
+    feet[1] < FALL_Y
 }
 
-/// The team an elimination of a player of `victim` by a player of `killer` scores for: the
-/// killer's, unless they are the same team (or the killer has none).
-pub fn scorer(victim: Option<usize>, killer: Option<usize>) -> Option<usize> {
-    killer.filter(|&killer| Some(killer) != victim && killer < TEAMS.len())
+/// Whether the feet `feet` are in the base `base`, where the players wait while they choose.
+pub fn in_base(base: usize, feet: [f32; 3]) -> bool {
+    feet[0].floor() as i32 * toward(base) >= BASE_U - 1
 }
 
-/// The ticks of the round left at `elapsed`.
-pub fn time_left(elapsed: u64) -> u64 {
-    TIME_LIMIT_TICKS.saturating_sub(elapsed)
+/// Where player `index` of the `count` of a base chooses its kit and starts a duel's or a team's
+/// round: its feet in front of the pedestals, facing the centre (the yaw in degrees, 0 toward -z,
+/// 90 toward -x).
+pub fn start(base: usize, index: usize, count: usize) -> ([f32; 3], f32) {
+    let count = count.clamp(1, 4) as i32;
+    let index = (index % 4) as i32 % count;
+    let z = index * 2 - (count - 1);
+    let x = START_U * toward(base);
+    let yaw = if base == 0 { 270.0 } else { 90.0 };
+    ([x as f32 + 0.5, (FLOOR_Y + 1) as f32, z as f32 + 0.5], yaw)
 }
 
-/// Whether the round is over: a team reached `TARGET`, the time is up, or a team has no player
-/// left (`alive`, per team).
-pub fn is_over(scores: [i64; 2], elapsed: u64, alive: [usize; 2]) -> bool {
-    scores.iter().any(|&score| score >= TARGET) || elapsed >= TIME_LIMIT_TICKS || alive.contains(&0)
+/// Where the player `index` of the `count` of a melee starts its round: on a ring around the
+/// zone, facing it.
+pub fn melee_start(index: usize, count: usize) -> ([f32; 3], f32) {
+    let angle = std::f32::consts::TAU * index as f32 / count.max(1) as f32;
+    let (sin, cos) = angle.sin_cos();
+    let (x, z) = ((5.0 * cos).round() as i32, (5.0 * sin).round() as i32);
+    // the yaw that looks back at the centre: a yaw looks along (-sin, -cos) on x and z
+    let yaw = ((x as f32).atan2(z as f32).to_degrees() + 360.0) % 360.0;
+    ([x as f32 + 0.5, (FLOOR_Y + 1) as f32, z as f32 + 0.5], yaw)
 }
 
-/// How a round ended.
+/// The knock back of a hit on a player that took `hits` this round (this one counted), at `at`,
+/// from one at `from`: away from it, level, and up, in blocks a second.
+pub fn knock(hits: u32, at: [f32; 3], from: Option<[f32; 3]>) -> [f32; 3] {
+    let n = hits as f32;
+    let push = (KNOCK_BASE + KNOCK_PER_HIT * n).min(KNOCK_MAX);
+    let lift = (LIFT_BASE + LIFT_PER_HIT * n).min(LIFT_MAX);
+    let (dx, dz) = match from {
+        Some(from) => (at[0] - from[0], at[2] - from[2]),
+        None => (0.0, 0.0),
+    };
+    let length = (dx * dx + dz * dz).sqrt();
+    if length < 1e-3 {
+        return [0.0, lift, 0.0];
+    }
+    [dx / length * push, lift, dz / length * push]
+}
+
+/// The knock back percent shown for `hits`: 15 a hit, as a fighting game counts it.
+pub fn percent(hits: u32) -> u32 {
+    hits * 15
+}
+
+/// The centre's capture: the side that holds it and the ticks it held it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capture {
+    pub side: Option<usize>,
+    pub ticks: u64,
+}
+
+impl Capture {
+    /// A tick, with the sides whose players stand in the zone: a side alone takes it (from the
+    /// other's hold, which it first wears down twice as fast), several hold it as it is, and
+    /// none lets it wane slowly. The side that captured it, once it is full.
+    pub fn tick(&mut self, sides_in: &[usize], now: u64) -> Option<usize> {
+        let mut sides: Vec<usize> = sides_in.to_vec();
+        sides.sort_unstable();
+        sides.dedup();
+        match sides[..] {
+            [side] => match self.side {
+                Some(held) if held != side => {
+                    self.ticks = self.ticks.saturating_sub(2);
+                    if self.ticks == 0 {
+                        self.side = None;
+                    }
+                }
+                _ => {
+                    self.side = Some(side);
+                    self.ticks += 1;
+                }
+            },
+            [] if now.is_multiple_of(4) => {
+                self.ticks = self.ticks.saturating_sub(1);
+                if self.ticks == 0 {
+                    self.side = None;
+                }
+            }
+            _ => {}
+        }
+        (self.ticks >= CAPTURE_SECS * TICKS_PER_SECOND)
+            .then_some(self.side)
+            .flatten()
+    }
+
+    /// How full it is, in percent.
+    pub fn percent(&self) -> u32 {
+        (self.ticks * 100 / (CAPTURE_SECS * TICKS_PER_SECOND)).min(100) as u32
+    }
+
+    /// Its bar, for the action bar: ten squares, coloured with the side that holds it.
+    pub fn bar(&self, tags: &[&str]) -> String {
+        let full = (self.percent() / 10) as usize;
+        let tag = self.side.map_or("{grey}", |side| tags[side % tags.len()]);
+        format!(
+            "{tag}{}{{grey}}{} {}%",
+            "■".repeat(full),
+            "□".repeat(10 - full),
+            self.percent()
+        )
+    }
+}
+
+/// How a round ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    /// This team won.
-    Winner(usize),
-    /// The scores are equal at the end of the time: no one won, both teams share the first
-    /// place.
+pub enum Outcome {
+    /// The side given won it, by standing last or capturing the centre.
+    Won(usize),
+    /// No one won it.
     Draw,
 }
 
-/// Who won a round over, with `scores` and `alive` players per team: a team left alone wins,
-/// whatever the scores (the other gave up); else the best score; equal scores are a draw.
-pub fn verdict(scores: [i64; 2], alive: [usize; 2]) -> Verdict {
-    match alive {
-        [0, n] if n > 0 => return Verdict::Winner(1),
-        [n, 0] if n > 0 => return Verdict::Winner(0),
+/// The round's outcome when the sides still standing are `standing` (players per side), the
+/// centre `captured` by a side, or the time `up`: none while it goes on. At the time, the side
+/// with more players standing wins, else the side that holds more of the centre.
+pub fn outcome(
+    standing: &[usize],
+    captured: Option<usize>,
+    up: bool,
+    capture: &Capture,
+) -> Option<Outcome> {
+    if let Some(side) = captured {
+        return Some(Outcome::Won(side));
+    }
+    let left: Vec<usize> = (0..standing.len()).filter(|&s| standing[s] > 0).collect();
+    match left[..] {
+        [] => return Some(Outcome::Draw),
+        [side] => return Some(Outcome::Won(side)),
         _ => {}
     }
-    match scores[0].cmp(&scores[1]) {
-        std::cmp::Ordering::Greater => Verdict::Winner(0),
-        std::cmp::Ordering::Less => Verdict::Winner(1),
-        std::cmp::Ordering::Equal => Verdict::Draw,
+    if !up {
+        return None;
     }
+    let most = *standing.iter().max().unwrap_or(&0);
+    let ahead: Vec<usize> = (0..standing.len())
+        .filter(|&s| standing[s] == most)
+        .collect();
+    Some(match (&ahead[..], capture.side) {
+        (&[side], _) => Outcome::Won(side),
+        (_, Some(side)) if ahead.contains(&side) => Outcome::Won(side),
+        _ => Outcome::Draw,
+    })
 }
 
-/// `ticks` as `m:ss`, rounded up to the second.
-pub fn clock(ticks: u64) -> String {
-    let seconds = ticks.div_ceil(TICKS_PER_SECOND);
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+/// Whether the game of `mode` is over after `played` rounds, the rounds won by each side `wins`.
+pub fn decided(mode: Mode, played: u32, wins: &[u32]) -> bool {
+    played >= mode.rounds() || wins.iter().any(|&won| won >= mode.wins_needed())
 }
 
-/// The eliminations and deaths of a player of the round.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Tally {
-    pub kills: u32,
-    pub deaths: u32,
+/// The place of each side by its rounds won, 1 for the most, ties sharing it.
+pub fn placements(wins: &[u32]) -> Vec<u32> {
+    wins.iter()
+        .map(|&w| 1 + wins.iter().filter(|&&other| other > w).count() as u32)
+        .collect()
 }
 
-/// Who looks at a side panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Viewer {
-    /// A player of this team, with its tally.
-    Player(usize, Tally),
-    /// One who came late, or left its team.
-    Spectating,
+/// Whether the side of place `placement` among `places` won: first, and alone.
+pub fn won(placement: u32, places: &[u32]) -> bool {
+    placement == 1 && places.iter().filter(|&&p| p == 1).count() == 1
 }
 
-/// The side panel of the round: the time left, the score of each team, the best players
-/// (`best`: names and eliminations, the best first) and the viewer's team and tally.
+/// A player as the side panel lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub name: String,
+    pub side: usize,
+    pub kit: Kit,
+    /// The hits it took this round, and the players it put out in the game.
+    pub hits: u32,
+    pub outs: u32,
+    /// Whether it is out of this round.
+    pub down: bool,
+}
+
+/// The side panel: the round and the score, then the players with their kit, their knock back
+/// and their outs, and the viewer's side (`None` for a spectator).
 pub fn sidebar(
-    elapsed: u64,
-    scores: [i64; 2],
-    best: &[(String, u32)],
-    viewer: Viewer,
+    mode: Mode,
+    round: u32,
+    wins: &[u32],
+    names: &[String],
+    rows: &[Row],
+    viewer: Option<usize>,
 ) -> Vec<String> {
-    let mut lines = vec![
-        format!("Time left: {}", clock(time_left(elapsed))),
-        String::new(),
-    ];
-    for (team, name) in TEAMS.iter().enumerate() {
-        lines.push(format!("{name}: {}", scores[team]));
-    }
-    lines.push(format!("First to {TARGET} wins"));
-    if !best.is_empty() {
-        lines.push(String::new());
-        for (name, kills) in best.iter().take(3) {
-            lines.push(format!("{name}: {kills}"));
+    let mut lines = vec![format!(
+        "Round {}, first to {} wins",
+        round + 1,
+        mode.wins_needed()
+    )];
+    match mode {
+        Mode::Duel | Mode::Teams => lines.push(format!(
+            "{{ember}}{} {}{{/}} - {{frost}}{} {}",
+            SIDE_NAMES[0], wins[0], wins[1], SIDE_NAMES[1]
+        )),
+        Mode::Melee => {
+            // the three ahead
+            let mut order: Vec<usize> = (0..wins.len().min(names.len())).collect();
+            order.sort_by_key(|&side| std::cmp::Reverse(wins[side]));
+            let score: Vec<String> = order
+                .iter()
+                .take(3)
+                .map(|&side| {
+                    let name: String = names[side].chars().take(8).collect();
+                    format!("{name} {}", wins[side])
+                })
+                .collect();
+            lines.push(score.join(", "));
         }
     }
     lines.push(String::new());
-    match viewer {
-        Viewer::Player(team, tally) => {
-            lines.push(format!("Team: {}", TEAMS[team]));
-            lines.push(format!(
-                "Eliminations: {}  Deaths: {}",
-                tally.kills, tally.deaths
-            ));
-        }
-        Viewer::Spectating => lines.push("Spectating".to_string()),
+    // as wide as the panel: 27 columns
+    lines.push(format!(
+        "{:<10}{:<7}{:>5}{:>5}",
+        "Player", "Kit", "%", "Outs"
+    ));
+    for row in rows.iter().take(8) {
+        let name: String = row.name.chars().take(9).collect();
+        let tag = if row.down {
+            "{grey}"
+        } else {
+            SIDE_TAGS[row.side % 2]
+        };
+        lines.push(format!(
+            "{tag}{name:<10}{{/}}{:<7}{:>4}%{:>5}",
+            row.kit.key(),
+            percent(row.hits),
+            row.outs
+        ));
     }
+    lines.push(String::new());
+    lines.push(match viewer {
+        Some(index) => format!("Your kit: {}", rows[index].kit.key()),
+        None => "Spectating".to_string(),
+    });
     lines
 }
 
@@ -288,49 +585,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_closed_hall_with_a_base_at_each_end() {
-        assert_eq!(cell(0, FLOOR_Y, 0), Cell::Floor);
-        assert_eq!(cell(-BASE_X, FLOOR_Y, 0), Cell::Base(0));
-        assert_eq!(cell(BASE_X, FLOOR_Y, 0), Cell::Base(1));
-        assert_eq!(cell(BASE_X + BASE_HALF, FLOOR_Y, BASE_HALF), Cell::Base(1));
-        assert_eq!(cell(BASE_X - BASE_HALF - 1, FLOOR_Y, 0), Cell::Floor);
+    fn a_floor_over_the_void_ringed_by_a_cage_with_a_zone_and_two_bases() {
+        assert_eq!(cell(0, FLOOR_Y, 0), Cell::Zone);
+        assert_eq!(cell(1, FLOOR_Y, -1), Cell::Zone);
+        assert_eq!(cell(2, FLOOR_Y, 0), Cell::Floor);
+        assert_eq!(cell(-7, FLOOR_Y, 1), Cell::Base(0));
+        assert_eq!(cell(7, FLOOR_Y, 1), Cell::Base(1));
+        assert_eq!(cell(HALF, FLOOR_Y, 0), Cell::Pedestal(Kit::Frost));
+        assert_eq!(cell(-HALF, FLOOR_Y, -4), Cell::Pedestal(Kit::Blade));
+        assert_eq!(cell(-HALF, FLOOR_Y, 4), Cell::Pedestal(Kit::Shield));
         assert_eq!(cell(0, FLOOR_Y + 1, 0), Cell::Air);
-        // walled all around up to the roof, which covers the walls too
-        for y in FLOOR_Y + 1..ROOF_Y {
-            assert_eq!(cell(HALF_X + 1, y, 0), Cell::Wall, "{y}");
-            assert_eq!(cell(-HALF_X - 1, y, 5), Cell::Wall, "{y}");
-            assert_eq!(cell(3, y, HALF_Z + 1), Cell::Wall, "{y}");
-            assert_eq!(cell(3, y, -HALF_Z - 1), Cell::Wall, "{y}");
+        assert_eq!(cell(0, FLOOR_Y - 1, 0), Cell::Air, "the void");
+        // a rim one high all around, posts higher, the corners too
+        assert_eq!(cell(RIM, FLOOR_Y + 1, 1), Cell::Rim);
+        assert_eq!(cell(RIM, FLOOR_Y + 2, 1), Cell::Air);
+        assert_eq!(cell(RIM, FLOOR_Y + POST_HEIGHT, 3), Cell::Rim);
+        assert_eq!(cell(RIM, FLOOR_Y + POST_HEIGHT, RIM), Cell::Rim);
+        assert_eq!(cell(RIM + 1, FLOOR_Y, 0), Cell::Air);
+        // each kit has one pedestal in each base, at its edge
+        for base in 0..2 {
+            for kit in KITS {
+                let [x, y, z] = pedestal(base, kit);
+                assert_eq!(cell(x, y, z), Cell::Pedestal(kit));
+                let feet = [x as f32 + 0.5, (y + 1) as f32, z as f32 + 0.5];
+                assert_eq!(kit_under(feet), Some(kit));
+                assert!(in_base(base, feet));
+            }
         }
-        assert_eq!(cell(0, ROOF_Y, 0), Cell::Glass);
-        assert_eq!(cell(HALF_X + 1, ROOF_Y, HALF_Z + 1), Cell::Glass);
-        assert_eq!(cell(HALF_X + 2, FLOOR_Y + 1, 0), Cell::Air);
-        assert_eq!(cell(0, FLOOR_Y - 1, 0), Cell::Air, "the void below");
-        assert_eq!(cell(8, FLOOR_Y + 1, 6), Cell::Pillar);
-        assert_eq!(cell(8, FLOOR_Y + PILLAR_HEIGHT + 1, 6), Cell::Air);
-        const { assert!(ROOF_Y < BOX_Y - 2, "the boxes are over the roof") };
-    }
-
-    #[test]
-    fn the_hall_is_the_same_seen_from_either_base() {
-        let ([x0, y0, z0], [x1, y1, z1]) = REGION;
-        for x in x0..=x1 {
-            for y in y0..=y1 {
-                for z in z0..=z1 {
+        assert_eq!(kit_under([0.5, 65.0, 0.5]), None);
+        // the map mirrors itself
+        let ([x0, y0, z0], [x1, y1, z1]) = region();
+        for x in x0 - 2..=x1 + 2 {
+            for y in y0 - 2..=y1 + 2 {
+                for z in z0 - 2..=z1 + 2 {
                     let mirrored = match cell(-x, y, z) {
-                        Cell::Base(team) => Cell::Base(1 - team),
+                        Cell::Base(side) => Cell::Base(1 - side),
                         other => other,
                     };
                     assert_eq!(cell(x, y, z), mirrored, "({x}, {y}, {z})");
-                    assert_eq!(cell(x, y, z), cell(x, y, -z), "({x}, {y}, {z})");
                 }
             }
         }
+        let [x, y, z] = WAITING_SPAWN;
+        assert_eq!(cell(x as i32, y as i32 - 1, z as i32), Cell::Glass);
+        assert_eq!(cell(x as i32, y as i32, z as i32), Cell::Air);
+        assert!(GALLERY_Z - GALLERY_HALF > RIM + 2, "apart from the cage");
     }
 
     #[test]
     fn the_map_fits_its_region() {
-        let ([x0, y0, z0], [x1, y1, z1]) = REGION;
+        let ([x0, y0, z0], [x1, y1, z1]) = region();
         for x in x0 - 3..=x1 + 3 {
             for z in z0 - 3..=z1 + 3 {
                 for y in y0 - 3..=y1 + 3 {
@@ -342,90 +646,194 @@ mod tests {
                 }
             }
         }
-        assert_eq!(surface(0, 0), Some(BOX_Y));
-        assert_eq!(surface(ROOM_X + ROOM_HALF, 0), Some(BOX_Y + BOX_WALL));
-        assert_eq!(surface(20, 10), Some(ROOF_Y));
-        assert_eq!(surface(HALF_X + 2, 0), None);
+        assert_eq!(surface(0, 0), Some(FLOOR_Y));
+        assert_eq!(surface(RIM, 0), Some(FLOOR_Y + POST_HEIGHT));
+        assert_eq!(surface(RIM, 1), Some(FLOOR_Y + 1));
+        assert_eq!(surface(0, GALLERY_Z), Some(GALLERY_Y));
+        assert_eq!(surface(RIM + 1, 0), None);
     }
 
     #[test]
-    fn the_spawns_stand_on_the_map() {
-        let stands_on = |[x, y, z]: [f32; 3], under: Cell| {
-            let (bx, by, bz) = (x.floor() as i32, y as i32, z.floor() as i32);
-            assert_eq!(cell(bx, by - 1, bz), under, "({x}, {y}, {z})");
-            assert_eq!(cell(bx, by, bz), Cell::Air, "({x}, {y}, {z})");
-            assert_eq!(cell(bx, by + 1, bz), Cell::Air, "({x}, {y}, {z})");
-        };
-        stands_on(WAITING_SPAWN, Cell::Glass);
-        for team in 0..2 {
-            stands_on(room_spawn(team), Cell::Glass);
+    fn the_players_start_in_their_base_or_around_the_zone() {
+        for count in 1..=4 {
+            for base in 0..2 {
+                let mut places = Vec::new();
+                for index in 0..count {
+                    let (feet, yaw) = start(base, index, count);
+                    let [x, y, z] = feet.map(|c| c.floor() as i32);
+                    assert_eq!(cell(x, y - 1, z), Cell::Base(base));
+                    assert!(in_base(base, feet));
+                    assert!(!in_base(1 - base, feet));
+                    assert_eq!(kit_under(feet), None, "in front of the pedestals");
+                    assert_eq!(yaw, if base == 0 { 270.0 } else { 90.0 });
+                    places.push((x, z));
+                }
+                places.dedup();
+                assert_eq!(places.len(), count);
+            }
+        }
+        for count in [3, 5, 7] {
             let mut places = Vec::new();
-            for slot in 0..9 {
-                let at = base_spawn(team, slot);
-                stands_on(at, Cell::Base(team));
-                places.push((at[0] as i32, at[2] as i32));
+            for index in 0..count {
+                let (feet, _) = melee_start(index, count);
+                let [x, y, z] = feet.map(|c| c.floor() as i32);
+                assert!(matches!(cell(x, y - 1, z), Cell::Floor | Cell::Base(_)));
+                assert!(!in_zone(x, z));
+                places.push((x, z));
             }
             places.sort();
             places.dedup();
-            assert_eq!(places.len(), 9, "each its place");
-            assert_eq!(base_spawn(team, 9), base_spawn(team, 0));
+            assert_eq!(places.len(), count, "each its place");
         }
-        // no fist reaches from a room to the box or to the other room
-        let gap = ROOM_X - ROOM_HALF - BOX_HALF;
-        assert!(gap >= 5, "{gap}");
+        // the one of a melee in the east looks west, toward the centre
+        let (_, yaw) = melee_start(0, 3);
+        assert!((yaw - 90.0).abs() < 1.0, "{yaw}");
+        // and the one of the south looks north
+        let (feet, yaw) = melee_start(1, 4);
+        assert_eq!(feet[2], 5.5);
+        assert!(yaw.abs() < 1.0, "{yaw}");
     }
 
     #[test]
-    fn an_elimination_scores_for_the_other_team_only() {
-        assert_eq!(scorer(Some(0), Some(1)), Some(1));
-        assert_eq!(scorer(Some(1), Some(0)), Some(0));
-        assert_eq!(scorer(Some(0), Some(0)), None, "no friendly fire");
-        assert_eq!(scorer(Some(0), None), None, "no killer");
+    fn the_knock_back_grows_with_each_hit_up_to_a_cap() {
+        let at = [3.5, 65.0, 0.5];
+        let from = Some([1.5, 65.0, 0.5]);
+        let mut last = 0.0;
+        for hits in 1..=8 {
+            let [x, up, z] = knock(hits, at, from);
+            assert!(x > last, "{hits}: {x}");
+            assert!(z.abs() < 1e-4 && up > 0.0);
+            last = x;
+        }
+        // a few hits do not lift over the rim; many do
+        let lift = |hits| knock(hits, at, from)[1];
+        let height = |v: f32| v * v / (2.0 * 32.0);
+        assert!(height(lift(1)) < 1.0, "{}", lift(1));
+        assert!(height(lift(6)) > 1.0, "{}", lift(6));
+        assert_eq!(knock(50, at, from)[0], KNOCK_MAX);
+        assert_eq!(knock(50, at, from)[1], LIFT_MAX);
+        // with no one near, straight up
+        assert_eq!(knock(1, at, None), [0.0, LIFT_BASE + LIFT_PER_HIT, 0.0]);
+        assert_eq!(percent(3), 45);
+        assert_eq!(Kit::Shield.weight(), 2);
+        assert_eq!(Kit::Bow.weight(), 1);
     }
 
     #[test]
-    fn the_round_ends_at_twenty_or_at_the_time() {
-        assert!(!is_over([19, 12], 0, [2, 2]));
-        assert!(is_over([20, 12], 0, [2, 2]));
-        assert!(is_over([3, 20], 0, [2, 2]));
-        assert!(!is_over([3, 4], TIME_LIMIT_TICKS - 1, [2, 2]));
-        assert!(is_over([3, 4], TIME_LIMIT_TICKS, [2, 2]));
-        assert!(is_over([3, 4], 10, [0, 2]), "a team left");
-        assert_eq!(verdict([20, 12], [2, 2]), Verdict::Winner(0));
-        assert_eq!(verdict([3, 4], [2, 2]), Verdict::Winner(1));
-        assert_eq!(verdict([4, 4], [2, 2]), Verdict::Draw);
-        assert_eq!(verdict([9, 4], [0, 2]), Verdict::Winner(1), "gave up");
-        assert_eq!(time_left(TIME_LIMIT_TICKS + 5), 0);
-        assert_eq!(clock(TIME_LIMIT_TICKS), "5:00");
-        assert_eq!(clock(19), "0:01");
+    fn a_side_alone_in_the_zone_captures_it() {
+        let full = CAPTURE_SECS * TICKS_PER_SECOND;
+        let mut capture = Capture::default();
+        for now in 0..full - 1 {
+            assert_eq!(capture.tick(&[0], now), None);
+        }
+        assert_eq!(capture.percent(), 99);
+        assert!(capture
+            .bar(&SIDE_TAGS)
+            .starts_with("{ember}■■■■■■■■■{grey}□ 99%"));
+        // contested: it holds
+        capture.tick(&[0, 1], 0);
+        assert_eq!(capture.ticks, full - 1);
+        // the other side alone wears it down twice as fast, then takes it
+        for now in 0..(full - 1).div_ceil(2) {
+            capture.tick(&[1], now);
+        }
+        assert_eq!(capture.side, None);
+        capture.tick(&[1, 1], 1);
+        assert_eq!(capture.side, Some(1));
+        // empty, it wanes slowly
+        capture.tick(&[], 4);
+        assert_eq!(capture.side, None);
+        let mut capture = Capture::default();
+        let mut taken = None;
+        for now in 0..full {
+            taken = capture.tick(&[1], now);
+        }
+        assert_eq!(taken, Some(1));
+        assert!(feet_in_zone([0.5, 65.0, 0.5]));
+        assert!(feet_in_zone([-0.9, 65.4, 1.9]));
+        assert!(!feet_in_zone([2.5, 65.0, 0.5]));
+        assert!(!feet_in_zone([0.5, 70.0, 0.5]), "over it");
     }
 
     #[test]
-    fn the_side_panel_shows_the_scores() {
-        let best = vec![("ann".to_string(), 5), ("bob".to_string(), 3)];
-        let tally = Tally {
-            kills: 5,
-            deaths: 1,
+    fn rounds_and_games_are_won_as_their_modes_say() {
+        let none = Capture::default();
+        assert_eq!(outcome(&[1, 1], None, false, &none), None);
+        assert_eq!(outcome(&[1, 0], None, false, &none), Some(Outcome::Won(0)));
+        assert_eq!(outcome(&[0, 0], None, false, &none), Some(Outcome::Draw));
+        assert_eq!(
+            outcome(&[2, 2], Some(1), false, &none),
+            Some(Outcome::Won(1))
+        );
+        assert_eq!(outcome(&[2, 1], None, true, &none), Some(Outcome::Won(0)));
+        assert_eq!(outcome(&[1, 1], None, true, &none), Some(Outcome::Draw));
+        let held = Capture {
+            side: Some(1),
+            ticks: 30,
         };
-        let lines = sidebar(20 * 65, [7, 4], &best, Viewer::Player(0, tally));
+        assert_eq!(outcome(&[1, 1], None, true, &held), Some(Outcome::Won(1)));
+        assert_eq!(outcome(&[0, 1, 1], None, false, &none), None, "a melee");
+        assert_eq!(Mode::of(2), Mode::Duel);
+        assert_eq!(Mode::of(4), Mode::Teams);
+        assert_eq!(Mode::of(8), Mode::Teams);
+        assert_eq!(Mode::of(3), Mode::Melee);
+        assert_eq!(Mode::of(7), Mode::Melee);
+        assert_eq!(Mode::Duel.rounds(), 7);
+        assert!(!decided(Mode::Duel, 6, &[3, 3]));
+        assert!(decided(Mode::Duel, 4, &[4, 0]));
+        assert!(
+            decided(Mode::Duel, 7, &[3, 3]),
+            "draws: seven rounds at most"
+        );
+        assert!(decided(Mode::Melee, 3, &[3, 0, 0]));
+        assert_eq!(placements(&[4, 2]), [1, 2]);
+        assert_eq!(placements(&[1, 3, 1]), [2, 1, 2]);
+        assert!(won(1, &placements(&[4, 2])));
+        assert!(!won(1, &placements(&[3, 3])));
+        assert_eq!(Mode::Melee.side_of(4), 4);
+        assert_eq!(Mode::Teams.side_of(3), 1);
+    }
+
+    #[test]
+    fn the_side_panel_shows_the_score_the_kits_and_the_knock() {
+        let row = |name: &str, side, kit, hits, outs, down| Row {
+            name: name.into(),
+            side,
+            kit,
+            hits,
+            outs,
+            down,
+        };
+        let rows = [
+            row("Ann", 0, Kit::Frost, 3, 1, false),
+            row("Bob", 1, Kit::Shield, 0, 0, true),
+        ];
+        let lines = sidebar(Mode::Duel, 2, &[2, 0], &[], &rows, Some(0));
         assert_eq!(
             lines,
             [
-                "Time left: 3:55",
+                "Round 3, first to 4 wins",
+                "{ember}Braise 2{/} - {frost}0 Givre",
                 "",
-                "Red: 7",
-                "Blue: 4",
-                "First to 20 wins",
+                "Player    Kit        % Outs",
+                "{ember}Ann       {/}frost    45%    1",
+                "{grey}Bob       {/}shield    0%    0",
                 "",
-                "ann: 5",
-                "bob: 3",
-                "",
-                "Team: Red",
-                "Eliminations: 5  Deaths: 1",
+                "Your kit: frost",
             ]
         );
-        assert!(lines.len() <= 15 && lines.iter().all(|line| line.len() <= 40));
-        let lines = sidebar(0, [0, 0], &[], Viewer::Spectating);
-        assert_eq!(lines.last().unwrap(), "Spectating");
+        let names: Vec<String> = (0..7).map(|i| format!("player_{i}")).collect();
+        let many: Vec<Row> = (0..7)
+            .map(|i| row(&format!("a_long_name_{i}"), i, Kit::Blade, 20, 9, false))
+            .collect();
+        let lines = sidebar(Mode::Melee, 0, &[1; 7], &names, &many, None);
+        assert!(lines.len() <= 15, "{lines:?}");
+        for line in &lines {
+            let tags: usize = ["{ember}", "{frost}", "{grey}", "{/}"]
+                .iter()
+                .map(|tag| line.matches(tag).count() * tag.len())
+                .sum();
+            assert!(line.chars().count() - tags <= 40, "{line}");
+        }
     }
 }

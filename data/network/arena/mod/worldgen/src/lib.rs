@@ -1,21 +1,23 @@
-//! The Arena's worldgen, as the pack's `worldgen.wasm`: lays the map of `common` (the closed hall
-//! with a base per team, and the glass boxes over it) in the chunks of a void world.
+//! The Cage's worldgen, as the pack's `worldgen.wasm`: lays the map of `common` (the floor and its
+//! zone, the bases and their pedestals, the rim and the posts of the cage, and the gallery) in the
+//! chunks of a void world.
 
-use common::Cell;
+use common::{Cell, KITS};
 use rustcraft_modapi::prelude::*;
 
 /// The blocks of the map.
-struct Arena {
+struct Cage {
     floor: BlockId,
-    wall: BlockId,
-    glass: BlockId,
     bases: [BlockId; 2],
-    pillar: BlockId,
+    pedestals: [BlockId; 5],
+    zone: BlockId,
+    rim: BlockId,
+    glass: BlockId,
 }
 
-impl Worldgen for Arena {
+impl Worldgen for Cage {
     fn init() -> (Self, Vec<Region>) {
-        let ([x0, y0, z0], [x1, y1, z1]) = common::REGION;
+        let ([x0, y0, z0], [x1, y1, z1]) = common::region();
         let region = Region {
             min: BlockPos {
                 x: x0,
@@ -28,14 +30,15 @@ impl Worldgen for Arena {
                 z: z1,
             },
         };
-        let arena = Self {
-            floor: block("stone"),
-            wall: block("cobblestone"),
-            glass: block("glass"),
-            bases: [block("red_concrete"), block("blue_concrete")],
-            pillar: block("polished_basalt"),
+        let cage = Self {
+            floor: block(common::FLOOR_BLOCK),
+            bases: common::BASE_BLOCKS.map(block),
+            pedestals: KITS.map(|kit| block(kit.pedestal())),
+            zone: block(common::ZONE_BLOCK),
+            rim: block(common::RIM_BLOCK),
+            glass: block(common::GLASS_BLOCK),
         };
-        (arena, vec![region])
+        (cage, vec![region])
     }
 
     fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
@@ -47,10 +50,13 @@ impl Worldgen for Arena {
                     let id = match common::cell(x0 + x as i32, y0 + y as i32, z0 + z as i32) {
                         Cell::Air => continue,
                         Cell::Floor => self.floor,
-                        Cell::Wall => self.wall,
+                        Cell::Base(base) => self.bases[base],
+                        Cell::Pedestal(kit) => {
+                            self.pedestals[KITS.iter().position(|&k| k == kit).unwrap_or(0)]
+                        }
+                        Cell::Zone => self.zone,
+                        Cell::Rim => self.rim,
                         Cell::Glass => self.glass,
-                        Cell::Base(team) => self.bases[team],
-                        Cell::Pillar => self.pillar,
                     };
                     cells[cell_index(x, y, z)] = id;
                     changed = true;
@@ -65,4 +71,4 @@ impl Worldgen for Arena {
     }
 }
 
-rustcraft_modapi::worldgen!(Arena);
+rustcraft_modapi::worldgen!(Cage);
