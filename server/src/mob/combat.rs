@@ -843,7 +843,7 @@ impl Reach {
     ) -> Option<Self> {
         let origin = match input.view_mode {
             ViewMode::FirstPerson => input.camera.translation,
-            ViewMode::ThirdPerson => player.position,
+            ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => player.position,
         };
         if !origin.is_finite() || origin.distance(player.position) > 3.0 {
             return None;

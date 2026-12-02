@@ -70,7 +70,8 @@ but Esc can be changed in the settings, and each action can have two keys.
 - **Toggle flying** (F) only works in [[guide:game-modes|Creative]]. Space both jumps and flies
   up: the two actions share the key on purpose.
 - **Drop item** (Q) throws one item of what you hold; with Ctrl, the whole stack.
-- **Camera view** (F5) switches between first person and third person.
+- **Camera view** (F5) goes from first person to third person behind you, then in front of
+  you, then back to first person.
 - **Zoom** (C) zooms in while you hold it.
 - **Chat** (T) is also where commands are typed, after a /. While you type one, Tab takes the
   suggestion shown and the Up and Down arrows choose another. See [[guide:commands|Commands]].

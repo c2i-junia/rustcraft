@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use bevy::{
-    math::{IVec3, Vec3},
+    math::{IVec3, Quat, Vec3},
     prelude::{Component, Resource, Transform},
 };
 use bevy_platform::collections::HashMap;
@@ -654,19 +654,57 @@ impl Default for Player {
     }
 }
 
+/// Where the player's camera is: at its eyes, or in third person behind it or in front of it,
+/// looking back at it. Whatever the view, the player aims and walks the way it looks: the camera
+/// of the inputs is its look (`ViewMode::look`), not the camera drawn in front of it.
 #[derive(Debug, PartialEq, Clone, Copy, Resource, Serialize, Deserialize, Default)]
 pub enum ViewMode {
     #[default]
     FirstPerson,
+    /// Third person, from behind.
     ThirdPerson,
+    /// Third person, from the front, the camera facing the player.
+    ThirdPersonFront,
 }
 
 impl ViewMode {
-    pub fn toggle(&mut self) {
-        *self = match *self {
+    /// The next view of the view mode key, as in Minecraft: behind the player, in front of it,
+    /// then back at its eyes.
+    pub fn next(self) -> Self {
+        match self {
             ViewMode::FirstPerson => ViewMode::ThirdPerson,
-            ViewMode::ThirdPerson => ViewMode::FirstPerson,
-        };
+            ViewMode::ThirdPerson => ViewMode::ThirdPersonFront,
+            ViewMode::ThirdPersonFront => ViewMode::FirstPerson,
+        }
+    }
+
+    pub fn toggle(&mut self) {
+        *self = self.next();
+    }
+
+    pub fn is_first_person(self) -> bool {
+        self == ViewMode::FirstPerson
+    }
+
+    /// The way the player looks, from the direction its camera looks: the camera in front of
+    /// the player looks back at it.
+    pub fn look_direction(self, camera_forward: Vec3) -> Vec3 {
+        match self {
+            ViewMode::ThirdPersonFront => -camera_forward,
+            _ => camera_forward,
+        }
+    }
+
+    /// The look of the player, from its camera: the camera itself, but turned around its up
+    /// axis in front of the player, which keeps the up of the view and reverses where it looks.
+    pub fn look(self, camera: &Transform) -> Transform {
+        match self {
+            ViewMode::ThirdPersonFront => Transform {
+                rotation: camera.rotation * Quat::from_rotation_y(std::f32::consts::PI),
+                ..*camera
+            },
+            _ => *camera,
+        }
     }
 }
 
@@ -681,6 +719,42 @@ mod tests {
             item_id,
             item_type: item_id.get_default_type(),
             nb,
+        }
+    }
+
+    #[test]
+    fn the_view_mode_key_goes_behind_then_in_front_then_back_to_the_eyes() {
+        let mut view = ViewMode::FirstPerson;
+        let mut seen = vec![];
+        for _ in 0..4 {
+            view.toggle();
+            seen.push(view);
+        }
+        assert_eq!(
+            seen,
+            [
+                ViewMode::ThirdPerson,
+                ViewMode::ThirdPersonFront,
+                ViewMode::FirstPerson,
+                ViewMode::ThirdPerson
+            ]
+        );
+    }
+
+    #[test]
+    fn in_front_of_the_player_its_look_is_the_camera_turned_around() {
+        // A camera in front of the player, looking down at it from above
+        let camera = Transform::from_xyz(0.0, 2.0, -4.0).looking_at(Vec3::ZERO, Vec3::Y);
+        let look = ViewMode::ThirdPersonFront.look(&camera);
+        assert!(look.forward().distance(-*camera.forward()) < 1e-5);
+        assert!(look.up().distance(*camera.up()) < 1e-5);
+        assert_eq!(look.translation, camera.translation);
+        assert_eq!(
+            ViewMode::ThirdPersonFront.look_direction(*camera.forward()),
+            -*camera.forward()
+        );
+        for view in [ViewMode::FirstPerson, ViewMode::ThirdPerson] {
+            assert_eq!(view.look(&camera), camera);
         }
     }
 

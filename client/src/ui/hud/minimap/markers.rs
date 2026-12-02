@@ -7,7 +7,7 @@ use bevy::ecs::entity::EntityHashMap;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use shared::players::Player;
+use shared::players::{Player, ViewMode};
 
 use super::compose::MAP_SIZE;
 use super::{column_of, MinimapAxis, MinimapCoords, MinimapImage, MinimapView};
@@ -269,11 +269,14 @@ pub fn heading(forward: Vec3) -> f32 {
 pub fn point_minimap_arrow(
     camera: Query<&GlobalTransform, With<CameraController>>,
     mut arrows: Query<&mut UiTransform, With<MinimapArrow>>,
+    view_mode: Option<Res<ViewMode>>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
     };
-    let rotation = Rot2::radians(heading(camera.forward().into()));
+    // The way the player looks, which the camera in front of it does not
+    let view = view_mode.as_deref().copied().unwrap_or_default();
+    let rotation = Rot2::radians(heading(view.look_direction(camera.forward().into())));
     for mut transform in &mut arrows {
         if transform.rotation != rotation {
             transform.rotation = rotation;

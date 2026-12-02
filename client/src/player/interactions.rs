@@ -67,6 +67,8 @@ pub fn handle_block_interactions(
         return;
     };
     let world_map = world_map.into_inner();
+    // The player aims the way it looks, which the camera in front of it does not
+    let camera_transform = &view_mode.look(camera_transform);
 
     // A right click, sneaking, on a donkey or a mule of the player opens the chest on its back;
     // on a minecart with a chest, it opens its chest
@@ -75,7 +77,7 @@ pub fn handle_block_interactions(
     {
         let eye = match *view_mode {
             ViewMode::FirstPerson => camera_transform.translation,
-            ViewMode::ThirdPerson => player_transform.translation,
+            ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => player_transform.translation,
         };
         let ray = Ray3d::new(eye, camera_transform.forward());
         let block = aim(
@@ -166,7 +168,7 @@ pub fn handle_block_interactions(
         .filter(|_| {
             let eye = match *view_mode {
                 ViewMode::FirstPerson => camera_transform.translation,
-                ViewMode::ThirdPerson => player_transform.translation,
+                ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => player_transform.translation,
             };
             let ray = Ray3d::new(eye, camera_transform.forward());
             !mobs
@@ -190,7 +192,7 @@ pub fn handle_block_interactions(
     // A blow on what stands before the block is not for the block
     let eye = match *view_mode {
         ViewMode::FirstPerson => camera_transform.translation,
-        ViewMode::ThirdPerson => player_transform.translation,
+        ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => player_transform.translation,
     };
     let ray = Ray3d::new(eye, camera_transform.forward());
     let reach = melee::reach(holding);

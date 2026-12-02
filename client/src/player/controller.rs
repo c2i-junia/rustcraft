@@ -30,7 +30,8 @@ pub fn update_frame_inputs_system(
     let (Ok(camera), Ok(hotbar)) = (camera.single(), hotbar.single()) else {
         return;
     };
-    frame_inputs.0.camera = *camera;
+    // The player aims and walks the way it looks, which the camera in front of it does not
+    frame_inputs.0.camera = view_mode.look(camera);
     frame_inputs.0.hotbar_slot = hotbar.selected;
     frame_inputs.0.view_mode = *view_mode;
 }
@@ -158,7 +159,8 @@ pub fn player_movement_system(
     player_transform.translation = player.position;
 }
 
-/// Switches between first and third person with the view mode key. In first person the body of
+/// Cycles the views with the view mode key: behind the player, in front of it, then back at its
+/// eyes (`ViewMode::next`). In first person the body of
 /// the local player is drawn by the portal cameras only (`BODY_LAYER`): the player sees itself
 /// through a portal, but its camera, inside the body, does not draw it. In third person the
 /// player's camera draws it too.
@@ -179,9 +181,10 @@ pub fn first_and_third_person_view_system(
         view_mode.toggle();
     }
 
-    let layers = match *view_mode {
-        ViewMode::FirstPerson => RenderLayers::layer(BODY_LAYER),
-        ViewMode::ThirdPerson => RenderLayers::layer(0),
+    let layers = if view_mode.is_first_person() {
+        RenderLayers::layer(BODY_LAYER)
+    } else {
+        RenderLayers::layer(0)
     };
     for children in &players {
         // The body and every part of its model, which each draw a mesh
@@ -256,8 +259,10 @@ mod tests {
         let (layers, part) = body_in(ViewMode::ThirdPerson, false);
         assert_eq!(layers, Some(RenderLayers::layer(0)));
         assert_eq!(part, layers);
-        // Back to first person with the key
+        // The key goes in front of the player, who is still seen, then back to its eyes
         let (layers, _) = body_in(ViewMode::ThirdPerson, true);
+        assert_eq!(layers, Some(RenderLayers::layer(0)));
+        let (layers, _) = body_in(ViewMode::ThirdPersonFront, true);
         assert_eq!(layers, Some(RenderLayers::layer(BODY_LAYER)));
     }
 

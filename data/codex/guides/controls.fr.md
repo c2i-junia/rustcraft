@@ -65,7 +65,7 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 - **S’accroupir** (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise.
 - **Activer le vol** (F) ne marche qu’en [[guide:game-modes|créatif]]. Espace fait à la fois sauter et monter en vol : les deux actions partagent la touche exprès.
 - **Jeter l’objet** (Q) lance un objet de ce que tu tiens ; avec Ctrl, toute la pile.
-- **Vue de la caméra** (F5) alterne entre la première et la troisième personne.
+- **Vue de la caméra** (F5) passe de la première personne à la troisième personne de dos, puis de face, puis revient à la première personne.
 - **Zoom** (C) zoome tant que tu la maintiens.
 - **Tchat** (T) sert aussi à taper les commandes, après un /. Pendant que tu en tapes une, Tab prend la suggestion affichée et les flèches haut et bas en choisissent une autre. Voir [[guide:commands]].
 - **Pause** (Échap) ouvre le menu du jeu : paramètres, ta progression et tes succès, sauvegarde et sortie.

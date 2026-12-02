@@ -125,6 +125,8 @@ fn cast(
 
 /// The origin and the direction of the ray the player aims with. The ray follows the camera's
 /// direction; it starts at the camera in first person and at the player in third person.
+/// `camera_transform` is the player's look (`ViewMode::look`), which the camera drawn in front
+/// of the player is not.
 pub fn aim_ray(
     camera_transform: &Transform,
     player_position: &Vec3,
@@ -132,7 +134,7 @@ pub fn aim_ray(
 ) -> (Vec3, Vec3) {
     let origin = match view_mode {
         ViewMode::FirstPerson => camera_transform.translation,
-        ViewMode::ThirdPerson => *player_position,
+        ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => *player_position,
     };
     let direction = camera_transform.rotation.mul_vec3(Vec3::NEG_Z).normalize();
     (origin, direction)

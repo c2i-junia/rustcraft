@@ -31,7 +31,7 @@ pub fn raycast_debug_update_system(
 
     let maybe_block = raycast::raycast(
         &world_map.blocks,
-        camera_transform,
+        &view_mode.look(camera_transform),
         player_translation,
         *view_mode,
     );

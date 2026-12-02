@@ -54,7 +54,7 @@ fn unobstructed_distance(blocks: &ChunkMap, target: Vec3, direction: Vec3, dista
 }
 
 /// Turns the camera with the mouse and places it on the player (first person) or on a sphere
-/// around it (third person).
+/// around it (third person), behind it or in front of it.
 pub fn camera_control_system(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut mouse_motion_events: MessageReader<MouseMotion>,
@@ -112,13 +112,20 @@ pub fn camera_control_system(
                 camera_transform.rotation = Quat::from_rotation_y(controller.angle_x)
                     * Quat::from_rotation_x(-controller.angle_y);
             }
-            ViewMode::ThirdPerson => {
+            ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => {
                 controller.distance = THIRD_PERSON_DISTANCE;
-                let direction = Vec3::new(
+                // From the player toward the camera behind it, which looks the way the player
+                // does; the camera in front of the player is on the other side, looking back
+                let behind = Vec3::new(
                     controller.angle_y.cos() * controller.angle_x.sin(),
                     controller.angle_y.sin(),
                     controller.angle_y.cos() * controller.angle_x.cos(),
                 );
+                let direction = if *view_mode == ViewMode::ThirdPersonFront {
+                    -behind
+                } else {
+                    behind
+                };
                 let distance = unobstructed_distance(
                     &world_map.blocks,
                     player_position,

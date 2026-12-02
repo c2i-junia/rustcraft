@@ -158,6 +158,7 @@ pub fn write_position(
     mut texts: Query<(&Field, &mut Text)>,
     mut swatches: Query<&mut BackgroundColor, With<BiomeSwatch>>,
     mut needles: Query<&mut UiTransform, With<CompassNeedle>>,
+    view_mode: Option<Res<ViewMode>>,
 ) {
     let Ok(player) = player.single() else {
         return;
@@ -166,10 +167,12 @@ pub fn write_position(
     let block = position.floor().as_ivec3();
     let chunk = block.map(block_to_chunk_coord);
     let in_chunk = block.map(|c| c.rem_euclid(CHUNK_SIZE));
+    // The way the player looks, which the camera in front of it does not
+    let view = view_mode.as_deref().copied().unwrap_or_default();
     let facing = camera
         .single()
         .ok()
-        .map(|camera| heading(*camera.forward()));
+        .map(|camera| heading(view.look_direction(*camera.forward())));
     let biome = biomes.map(|biomes| {
         let biome = biomes.0.column_shape(block.x, block.z).biome;
         let def = biomes.0.biomes().get(biome);
@@ -288,8 +291,9 @@ pub fn write_target(
     let (Ok(camera), Ok(player)) = (camera.single(), player.single()) else {
         return;
     };
-    let aimed = raycast::raycast(&world_map.blocks, camera, &player.translation, *view_mode)
-        .filter(|res| {
+    let look = view_mode.look(camera);
+    let aimed =
+        raycast::raycast(&world_map.blocks, &look, &player.translation, *view_mode).filter(|res| {
             (res.position.as_vec3() - player.translation).length() < INTERACTION_DISTANCE
         });
     let words = aimed.as_ref().map(|res| {

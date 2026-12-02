@@ -6,6 +6,7 @@ use std::f32::consts::TAU;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use shared::players::ViewMode;
 use shared::world::ItemId;
 
 use crate::camera::CameraController;
@@ -63,10 +64,13 @@ pub fn turn_the_needle(
     time: Res<Time>,
     mut shown: ResMut<CompassNeedle>,
     (cartography, mut home_shown): (Option<Res<Cartography>>, ResMut<HomeNeedle>),
+    view_mode: Option<Res<ViewMode>>,
 ) {
     if let Ok(camera) = camera.single() {
         let up = camera.up().as_vec3();
-        let forward = camera.forward().as_vec3();
+        // The way the player looks, which the camera in front of it does not
+        let view = view_mode.as_deref().copied().unwrap_or_default();
+        let forward = view.look_direction(camera.forward().as_vec3());
         // Straight down, ahead is the top of the view
         let forward = if forward.y < -0.99 { up } else { forward };
         let turned = needle(lair.0, camera.translation(), forward, time.elapsed_secs());
