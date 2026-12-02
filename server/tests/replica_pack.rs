@@ -162,6 +162,16 @@ fn bodies(hub: &testing::FakeHub, route: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether the results of the game show: `/again` is taken then. Taken, it is taken back at
+/// once, so that the player chose nothing.
+fn ended(mods: &mut Mods, world_map: &mut ServerWorldMap) -> bool {
+    let taken = mods.run_command("again", 1, world_map).as_deref() == Some("");
+    if taken {
+        mods.run_command("again", 1, world_map);
+    }
+    taken
+}
+
 /// Hands the answers of the hub to the mods until `done`.
 fn wait_hub(
     mods: &mut Mods,
@@ -284,7 +294,8 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
         );
     }
 
-    // The countdown of 20 s, then the first round: each player on its plot, the model shown
+    // The countdown of 20 s, the intro of 5 s, then the first round: each player on its plot,
+    // the model shown
     let mut now = 0;
     let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
         for _ in 0..ticks {
@@ -292,7 +303,7 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
             mods.tick(now, world_map);
         }
     };
-    tick(20 * 20 + 1, &mut mods, &mut world_map);
+    tick((20 + 5) * 20 + 1, &mut mods, &mut world_map);
     assert!(mods.take_notices().is_empty(), "the round runs");
     assert_eq!(
         feet(&world_map, 1),
@@ -458,8 +469,8 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
         ]
     );
 
-    // The podium for 10 s, then everyone goes back to the lobby
-    tick(10 * 20, &mut mods, &mut world_map);
+    // The results for 15 s, then everyone goes back to the lobby
+    tick(15 * 20, &mut mods, &mut world_map);
     wait_hub(
         &mut mods,
         &mut world_map,
@@ -482,7 +493,8 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
     }
 }
 
-/// Alone, `/start` starts the game 3 s later: five rounds of practice, which win nothing.
+/// Alone, `/start` starts the game 3 s later, after the intro: five rounds of practice, which win
+/// nothing.
 #[test]
 fn alone_replica_starts_on_start_and_wins_nothing() {
     let content = content();
@@ -508,11 +520,11 @@ fn alone_replica_starts_on_start_and_wins_nothing() {
             mods.tick(now, world_map);
         }
     };
-    tick(3 * 20 + 1, &mut mods, &mut world_map);
+    tick((3 + 5) * 20 + 1, &mut mods, &mut world_map);
     assert_eq!(
         feet(&world_map, 1),
         Vec3::new(-5.5, 65.0, 23.5),
-        "on her plot at once"
+        "on her plot once the intro is over"
     );
     // Ann builds nothing: after the five rounds, her results go to the hub, no win
     let mut transfers = PendingTransfers::with_tokens();
@@ -530,5 +542,102 @@ fn alone_replica_starts_on_start_and_wins_nothing() {
     let result = &results["results"][0];
     assert_eq!(result["placement"], 1);
     assert_eq!(result["won"], false, "practice");
+    assert!(mods.take_notices().is_empty(), "the pack still runs");
+}
+
+/// Alone, Play again: the results end at once, every plot is cleared (the last model, and what
+/// was left on the copy), Ann waits again ready in the box, and her second game is reported as the
+/// round after the first.
+#[test]
+fn alone_replica_plays_again_on_cleared_plots_and_both_games_are_reported() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = replica_server(content.path(), &hub);
+    mods.events(&mut world_map);
+    let player = Player::new(
+        1,
+        "ann".into(),
+        Vec3::new(0.5, 66.0, 0.5),
+        Default::default(),
+    );
+    world_map.players.insert(1, player);
+    world_map.accounts.insert(1, account(1));
+    world_map.mod_events.push(ModEvent::Joined(1));
+    mods.events(&mut world_map);
+    let mut now = 0;
+    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
+        for _ in 0..ticks {
+            now += 1;
+            mods.tick(now, world_map);
+        }
+    };
+    let mut transfers = PendingTransfers::with_tokens();
+    for round in 0..2 {
+        // ready: 3 s, the intro, then the game (Play again made her ready)
+        if round == 0 {
+            let answer = mods.run_command("start", 1, &mut world_map);
+            assert_eq!(answer.as_deref(), Some(""), "Ann was told");
+        }
+        tick((3 + 5) * 20 + 1, &mut mods, &mut world_map);
+        assert_eq!(
+            feet(&world_map, 1),
+            Vec3::new(-5.5, 65.0, 23.5),
+            "{round}: on her plot"
+        );
+        assert!(!model(&world_map).is_empty(), "{round}: the model shows");
+        if round == 0 {
+            // the five rounds, each as long as its model: second by second until the results
+            // show, which Play again answers
+            let mut waited = 0;
+            while waited < 5 * (5 + 75 + 5) {
+                tick(20, &mut mods, &mut world_map);
+                waited += 1;
+                if !model(&world_map).is_empty() && ended(&mut mods, &mut world_map) {
+                    break;
+                }
+            }
+            wait_hub(
+                &mut mods,
+                &mut world_map,
+                &mut transfers,
+                "sent the results",
+                |_| hub.requests("POST /v1/network/results").len() == 1,
+            );
+            assert!(!model(&world_map).is_empty(), "the last model stays");
+            // a block left on her copy
+            let wool = model(&world_map)[0].1;
+            world_map
+                .chunks
+                .set_block(BUILD, BlockData::new(wool, BlockDirection::Front));
+            let chosen = mods.run_command("again", 1, &mut world_map);
+            assert_eq!(chosen.as_deref(), Some(""), "Ann chose to play again");
+            tick(1, &mut mods, &mut world_map);
+            assert!(model(&world_map).is_empty(), "the model went");
+            assert_eq!(block_at(&world_map, BUILD), None, "the copy went");
+            assert_eq!(world_map.players[&1].game_mode, GameMode::Adventure);
+            assert_eq!(
+                feet(&world_map, 1),
+                Vec3::new(0.5, 65.0, 0.5),
+                "back in the box"
+            );
+            assert!(transfers.pending().is_empty(), "Ann stayed");
+        } else {
+            tick(5 * (5 + 75 + 5) * 20, &mut mods, &mut world_map);
+            wait_hub(
+                &mut mods,
+                &mut world_map,
+                &mut transfers,
+                "sent the results",
+                |_| hub.requests("POST /v1/network/results").len() == 2,
+            );
+        }
+    }
+    let results: Vec<serde_json::Value> = bodies(&hub, "POST /v1/network/results")
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].get("round"), None, "the first as before");
+    assert_eq!(results[1]["round"], 1);
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }

@@ -13,9 +13,16 @@
 //! pad drops nothing: the game gives it back.
 
 use common::{Colour, Plot, Row, Stage, Tally, MODELS, ROUNDS};
-use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
+use rustcraft_minigame_kit::hud::MAX_ENTRIES;
+use rustcraft_minigame_kit::sidebar::clock;
+use rustcraft_minigame_kit::{
+    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
+};
+use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::prelude::*;
 
+/// The seconds left to build from which the clock of the bar shows red.
+const URGENT_SECS: u64 = 10;
 /// The ticks the feedback of a block stays in the action bar before the clock comes back.
 const FEEDBACK_TICKS: u64 = 30;
 /// Where the sounds of the round are played from: over the plots, heard by every player
@@ -373,6 +380,12 @@ impl Game for Replica {
             vec3(common::WAITING_SPAWN),
         );
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
+        settings.intro_goal = "replica.intro.goal".to_string();
+        settings.intro_rules = vec![
+            rule("orange_wool", "replica.intro.copy"),
+            rule("gold_ingot", "replica.intro.bonus"),
+            rule("gold_block", "replica.intro.rounds"),
+        ];
         settings
     }
 
@@ -477,6 +490,66 @@ impl Game for Replica {
                 time_ms: None,
             })
             .collect()
+    }
+
+    /// The players chose to play again: the copies and the models of every plot go, and the
+    /// builders with them.
+    fn reset(&mut self, _: &mut Ctx) {
+        for index in 0..common::PLOTS {
+            let plot = Plot(index);
+            for [x, y, z] in [plot.build_origin(), plot.model_origin()] {
+                let side = common::SIDE as i32 - 1;
+                let layers = common::BUILD_LAYERS as i32 - 1;
+                let region = Region {
+                    min: pos([x, y, z]),
+                    max: pos([x + side, y + layers, z + side]),
+                };
+                world::fill(region, AIR);
+            }
+        }
+        self.builders.clear();
+        self.round = 0;
+        self.step = Step::Look;
+        self.until = 0;
+    }
+
+    /// The time left to look or to build, and each builder's total, the best first.
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let left = self
+            .until
+            .saturating_sub(ctx.elapsed_ticks())
+            .div_ceil(TICKS_PER_SECOND);
+        let mut builders: Vec<&Builder> = self.builders.iter().collect();
+        builders.sort_by_key(|builder| std::cmp::Reverse(builder.total));
+        let entries = builders
+            .into_iter()
+            .take(MAX_ENTRIES)
+            .map(|builder| HudEntry {
+                label: ctx.name(builder.player),
+                value: builder.total.to_string(),
+                color: ctx.colour_of(builder.player),
+                you: builder.player == viewer,
+                out: !ctx.is_alive(builder.player),
+            })
+            .collect();
+        let clock = match self.step {
+            Step::Look | Step::Build => clock(left * TICKS_PER_SECOND),
+            Step::Scores | Step::Over => String::new(),
+        };
+        Some(RoundHud {
+            clock,
+            urgent: self.step == Step::Build && left <= URGENT_SECS,
+            entries,
+            objective: "replica.hud.objective".to_string(),
+        })
+    }
+
+    /// The points of the five models.
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        ResultLine {
+            score: standing.score.to_string(),
+            stat: "replica.results.points".to_string(),
+        }
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {

@@ -235,9 +235,15 @@ is out: a fall or a death takes back to the plot.
 The kit protects no block: the game takes away a block put anywhere but on its player's pad, while
 it builds, and gives it back; puts back a block broken elsewhere (the map, the models, the others'
 copies); and, the rule `item_drops` off, gives back the wool broken on the pad.
+
+Its ceremony: the card's goal and rules (`replica.intro.*`: the wool to copy, the bonus of a
+perfect copy, the five models), a bar of the time left to look or to build (red from 10 s) and of
+each player's total, the best first (`replica.hud.objective`), and its points in the results
+(`replica.results.points`). `Game::reset` clears the copies and the models of every plot
+(`world::fill`), so that a game played again starts on empty pads.
 `server/tests/replica_pack.rs` plays a game of two: a perfect copy, half a copy, a block on the
-other's pad and a broken model, the hurry, the scores, the next round and the results; and a game
-alone, started by `/start`.
+other's pad and a broken model, the hurry, the scores, the next round and the results; a game
+alone, started by `/start`; and a game alone played again, on its plots cleared.
 
 ## The Wall
 
@@ -263,9 +269,15 @@ warns in the action bar (`wall.incoming`, `wall.low`, `wall.high`, `wall.small`,
 `wall.trap.*`), each round counts down (`wall.round`, `wall.endless`) and ends with a title
 (`wall.round_won`, `wall.round_lost`, `wall.round_draw`). Its 9 native tests check, among others,
 that every wall of the first 40 waves of each round, for every count of players and 40 seeds, lets
-a player's box through at every step of its way; `server/tests/wall_pack.rs` plays a duel (one in
-the doorway goes through, the other is pushed off and loses the round, two rounds and the results)
-and a game alone.
+a player's box through at every step of its way. Its ceremony: the card's goal and rules
+(`wall.intro.*`: the hole, the step and the trench, the fall), a bar of the time on the platform
+this round and of each player's score in its mode (the walls passed, the rounds won of two, the
+time survived; `wall.hud.solo`, `duel`, `melee`), and in the results the walls passed, the rounds
+won (`wall.results.walls`, `rounds`) or the time survived. Its own countdown of each round
+(`READY_SECS`) follows the kit's intro. `Game::reset` takes the walls and the lane away and lays
+the platform again at its widest, as the worldgen did. `server/tests/wall_pack.rs` plays a duel
+(one in the doorway goes through, the other is pushed off and loses the round, two rounds and the
+results), a game alone, and a game alone played again on the platform laid again.
 
 ## The lobby
 

@@ -10,7 +10,11 @@
 //! and the step of a lane are laid and taken away block by block.
 
 use common::{Contact, Lane, Material, Mode, Row, Score, Wall, Wave, FLOOR_Y, HALF_LENGTH};
-use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
+use rustcraft_minigame_kit::hud::{survival_line, MAX_ENTRIES};
+use rustcraft_minigame_kit::{
+    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
+};
+use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::prelude::*;
 
 /// Where the sounds of the game are played from: over the platform, heard in the gallery too
@@ -439,7 +443,14 @@ impl Game for TheWall {
     }
 
     fn settings(&self) -> Settings {
-        Settings::new("wall.name", 1, 8, vec3(common::WAITING_SPAWN))
+        let mut settings = Settings::new("wall.name", 1, 8, vec3(common::WAITING_SPAWN));
+        settings.intro_goal = "wall.intro.goal".to_string();
+        settings.intro_rules = vec![
+            rule(Material::Braise.block(), "wall.intro.holes"),
+            rule(common::STEP_BLOCK, "wall.intro.lanes"),
+            rule("feather", "wall.intro.fall"),
+        ];
+        settings
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
@@ -555,6 +566,76 @@ impl Game for TheWall {
                 time_ms: None,
             })
             .collect()
+    }
+
+    /// Before each round of the kit, and once the players chose to play again: the walls and the
+    /// lane go, and the platform is laid whole again, at its widest, as the worldgen laid it.
+    fn reset(&mut self, ctx: &mut Ctx) {
+        self.clear(ctx);
+        self.laid.clear();
+        self.half = common::MAX_HALF_WIDTH;
+        self.lay_platform();
+        self.runners.clear();
+        self.step = Step::Over;
+    }
+
+    /// The time on the platform this round, and each runner's score in the game's mode: the walls
+    /// passed alone, the rounds won in a duel, the time survived in a melee.
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let live = match self.step {
+            Step::Running => ctx.elapsed_ticks().saturating_sub(self.round_start),
+            _ => 0,
+        };
+        let entries = self
+            .runners
+            .iter()
+            .take(MAX_ENTRIES)
+            .map(|runner| {
+                let out = runner.out || !ctx.is_alive(runner.player);
+                let score = runner.score;
+                let value = match self.mode {
+                    Mode::Solo => score.walls.to_string(),
+                    Mode::Duel => format!("{}/{}", score.wins, common::ROUNDS / 2 + 1),
+                    Mode::Melee => {
+                        let survived = score.survived_ticks + if out { 0 } else { live };
+                        common::clock(survived / TICKS_PER_SECOND)
+                    }
+                };
+                HudEntry {
+                    label: ctx.name(runner.player),
+                    value,
+                    color: ctx.colour_of(runner.player),
+                    you: runner.player == viewer,
+                    out,
+                }
+            })
+            .collect();
+        let objective = match self.mode {
+            Mode::Solo => "wall.hud.solo",
+            Mode::Duel => "wall.hud.duel",
+            Mode::Melee => "wall.hud.melee",
+        };
+        Some(RoundHud {
+            clock: common::clock(live / TICKS_PER_SECOND),
+            urgent: false,
+            entries,
+            objective: objective.to_string(),
+        })
+    }
+
+    /// The walls passed alone, the rounds won in a duel, the time survived in a melee.
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        match self.mode {
+            Mode::Solo => ResultLine {
+                score: standing.score.to_string(),
+                stat: "wall.results.walls".to_string(),
+            },
+            Mode::Duel => ResultLine {
+                score: standing.score.to_string(),
+                stat: "wall.results.rounds".to_string(),
+            },
+            Mode::Melee => survival_line(standing),
+        }
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {

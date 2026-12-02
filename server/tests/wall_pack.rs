@@ -210,13 +210,13 @@ impl Game {
         }
     }
 
-    /// Everyone says it is ready: the round starts 3 s later.
+    /// Everyone says it is ready: the round starts 3 s later, after the intro of 5 s.
     fn ready(&mut self, players: &[u64]) {
         for &id in players {
             let answer = self.mods.run_command("start", id, &mut self.world_map);
             assert_eq!(answer.as_deref(), Some(""), "everyone was told");
         }
-        self.tick(3 * 20 + 1);
+        self.tick((3 + 5) * 20 + 1);
         assert!(self.mods.take_notices().is_empty(), "the round runs");
     }
 
@@ -384,8 +384,8 @@ fn a_duel_on_the_wall_from_the_waiting_to_the_lobby() {
         ]
     );
 
-    // The podium for 10 s, then everyone goes back to the lobby
-    game.tick(10 * 20);
+    // The results for 15 s, then everyone goes back to the lobby
+    game.tick(15 * 20);
     let mut transfers = PendingTransfers::with_tokens();
     wait_hub(
         &mut game.mods,
@@ -409,7 +409,7 @@ fn a_duel_on_the_wall_from_the_waiting_to_the_lobby() {
     }
 }
 
-/// Alone, `/start` starts the game at once: an endless round, scored by the walls passed, that
+/// Alone, `/start` starts the game after the intro: an endless round, scored by the walls passed, that
 /// wins nothing.
 #[test]
 fn alone_the_wall_is_endless_practice() {
@@ -438,4 +438,57 @@ fn alone_the_wall_is_endless_practice() {
     stand(&mut game.world_map, 1, Vec3::new(0.5, 50.0, 0.5));
     let standings = game.results(&hub, 20);
     assert_eq!(standings, [(account(1).to_string(), 1, false, 2)]);
+}
+
+/// Alone, Play again: the results end at once, the platform is laid whole again (its widest,
+/// a hole the walls left filled), Ann waits again ready in the gallery, and her second game is
+/// reported as the round after the first.
+#[test]
+fn alone_the_wall_plays_again_on_the_platform_laid_again() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann")]);
+    let trim = BlockId::from_name("gray_concrete").unwrap();
+    let floor = BlockId::from_name("white_concrete").unwrap();
+    game.ready(&[1]);
+    assert_eq!(game.block(5, 64, 0), None, "9 wide alone");
+    // once the walls come, she falls
+    game.wall(5 * 20);
+    stand(&mut game.world_map, 1, Vec3::new(0.5, 50.0, 0.5));
+    game.results(&hub, 20);
+    // a hole in the floor
+    game.world_map.chunks.remove_block(IVec3::new(0, 64, 0));
+
+    let chosen = game.mods.run_command("again", 1, &mut game.world_map);
+    assert_eq!(chosen.as_deref(), Some(""), "Ann chose to play again");
+    game.tick(1);
+    assert_eq!(game.block(0, 64, 0), Some(floor), "the hole filled");
+    assert_eq!(game.block(8, 64, 0), Some(trim), "17 wide again");
+    assert!(!game.walls_shown());
+    assert_eq!(feet(&game.world_map, 1), GALLERY, "back in the gallery");
+    assert_eq!(game.world_map.players[&1].game_mode, GameMode::Adventure);
+
+    // ready already: 3 s, the intro, then the second game, on the platform for one
+    game.tick((3 + 5) * 20 + 1);
+    assert_eq!(feet(&game.world_map, 1).y, 65.0, "on the platform");
+    assert_eq!(game.block(5, 64, 0), None, "9 wide alone");
+    game.wall(5 * 20);
+    stand(&mut game.world_map, 1, Vec3::new(0.5, 50.0, 0.5));
+    game.tick(20);
+    let mut transfers = PendingTransfers::with_tokens();
+    wait_hub(
+        &mut game.mods,
+        &mut game.world_map,
+        &mut transfers,
+        "sent the second results",
+        |_| hub.requests("POST /v1/network/results").len() == 2,
+    );
+    let results: Vec<serde_json::Value> = bodies(&hub, "POST /v1/network/results")
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(results[0].get("round"), None, "the first as before");
+    assert_eq!(results[1]["round"], 1);
+    assert!(transfers.pending().is_empty(), "Ann stayed");
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }
