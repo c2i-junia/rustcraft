@@ -24,7 +24,7 @@ const HINT_TICKS: u64 = 50;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
 /// The usage of `/play`.
-const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall>";
+const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|firebrand>";
 
 /// What the lobby knows of a player.
 #[derive(Default, Serialize, Deserialize)]
@@ -101,7 +101,10 @@ impl Lobby {
         lines.push("Games (/play <game>):".to_string());
         for portal in PORTALS {
             let playing = self.players.get(portal.game).copied().unwrap_or(0);
-            lines.push(format!("{:<8}{:<16}{playing:>3}", portal.game, portal.name));
+            lines.push(format!(
+                "{:<10}{:<16}{playing:>3}",
+                portal.game, portal.name
+            ));
         }
         if let Some(game) = &visitor.queued {
             let name = common::portal(game).map_or(game.as_str(), |portal| portal.name);

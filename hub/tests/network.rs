@@ -530,7 +530,7 @@ async fn the_queue_sends_players_to_a_waiting_game_or_starts_one() {
     assert_eq!(status, 200);
     assert_eq!(
         games[0],
-        json!({"id": "floor", "name": "Breaking Ground", "min_players": 2, "max_players": 12,
+        json!({"id": "floor", "name": "Collapse", "min_players": 2, "max_players": 12,
                "players": 15, "instances": 2})
     );
     assert_eq!(games[1]["id"], "course");

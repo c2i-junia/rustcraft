@@ -1,4 +1,4 @@
-//! Breaking Ground's worldgen, as the pack's `worldgen.wasm`: lays the map of `common` (three
+//! Collapse's worldgen, as the pack's `worldgen.wasm`: lays the map of `common` (three
 //! floors of snow and the glass box over them) in the chunks of a void world.
 
 use common::Cell;

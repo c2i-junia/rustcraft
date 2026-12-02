@@ -39,7 +39,7 @@ archive_days = 30
 # each pack, bots joining at render distance 8 and standing at the spawn): about 165 MB resident
 # idle, 175 MB with 16 players in a game, 195 MB at most with 40 in the lobby, and a fifth of a
 # core. The limits leave room for players who move about and fight: 512 MB and a core each, so
-# that the 6 realms of HUB_NETWORK_MAX_RUNNING take 3 GB at most beside the hosted worlds.
+# that the 7 realms of HUB_NETWORK_MAX_RUNNING take 3.5 GB at most beside the hosted worlds.
 [profiles.lobby]
 memory = "512m"
 cpus = 1.0

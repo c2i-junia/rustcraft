@@ -1,8 +1,9 @@
-//! Breaking Ground (`data/network/floor/`), the network pack as a server of the official network
-//! runs it (`--network-pack floor --ephemeral --world-type void`): its worldgen lays the three
-//! floors of snow in a void world, and its gameplay plays a whole round with three players, from
-//! the waiting to the way back to the lobby, with a hub of the tests, and two rounds of two
-//! players who play again. Its mods are built by `just build-mods floor`.
+//! Collapse (`data/network/floor/`, once Breaking Ground), the network pack as a server of the
+//! official network runs it (`--network-pack floor --ephemeral --world-type void`): its worldgen
+//! lays the three floors of snow in a void world, and its gameplay plays a whole game of three
+//! rounds with three players, from the waiting to the way back to the lobby, and a duel, with a
+//! hub of the tests. The players stand where a client would have put them; a fall is a drop of
+//! their feet. Its mods are built by `just build-mods floor`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,7 +15,9 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
-use shared::players::game_mode::{DamageSource, GameMode};
+use shared::players::blocks::UsedItem;
+use shared::players::effects::EffectKind;
+use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
 
@@ -120,7 +123,7 @@ fn wait_hub(
     }
 }
 
-/// A server of Breaking Ground reporting to `hub`, the content in `content`, with the chunks of
+/// A server of Collapse reporting to `hub`, the content in `content`, with the chunks of
 /// its map.
 fn floor_server(content: &Path, hub: &testing::FakeHub) -> (Mods, ServerWorldMap) {
     let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
@@ -190,8 +193,83 @@ fn come(mods: &mut Mods, world_map: &mut ServerWorldMap, players: &[(u64, &str)]
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }
 
+/// The clock of a test: ticks the mods `ticks` times, their clock set as the server sets it.
+struct Clock(u64);
+
+impl Clock {
+    fn tick(&mut self, ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap) {
+        for _ in 0..ticks {
+            self.0 += 1;
+            mods.set_now(self.0);
+            mods.tick(self.0, world_map);
+        }
+    }
+
+    /// Ticks the mods `ticks` times, the players of 1 and 2 kept at `feet` and in full health
+    /// before each tick: they dodge every hazard.
+    fn dodge(
+        &mut self,
+        ticks: u64,
+        feet: &[Vec3; 2],
+        mods: &mut Mods,
+        world_map: &mut ServerWorldMap,
+    ) {
+        for _ in 0..ticks {
+            for (id, feet) in [(1, feet[0]), (2, feet[1])] {
+                stand(world_map, id, feet);
+                world_map.players.get_mut(&id).unwrap().health = MAX_HEALTH;
+            }
+            self.tick(1, mods, world_map);
+        }
+    }
+}
+
+/// Whether `player` holds a shovel of the game: diamond, or golden in a round of rocket shovels.
+fn has_shovel(world_map: &ServerWorldMap, player: u64) -> bool {
+    let shovels = ["diamond_shovel", "golden_shovel"].map(|name| ItemId::from_name(name).unwrap());
+    world_map.players[&player]
+        .inventory
+        .inner
+        .values()
+        .any(|stack| shovels.contains(&stack.item_id))
+}
+
+/// Puts the feet of `player` at `feet`, as its client would have moved it.
+fn stand(world_map: &mut ServerWorldMap, player: u64, feet: Vec3) {
+    world_map.players.get_mut(&player).unwrap().position = feet + Vec3::Y * PLAYER_HEIGHT / 2.0;
+}
+
+/// The results the hub got, once: (account, placement, won, score).
+fn results(
+    hub: &testing::FakeHub,
+    mods: &mut Mods,
+    world_map: &mut ServerWorldMap,
+    transfers: &mut PendingTransfers,
+) -> Vec<(String, u64, bool, i64)> {
+    wait_hub(mods, world_map, transfers, "sent the results", |_| {
+        !hub.requests("POST /v1/network/results").is_empty()
+    });
+    let [results] = &bodies(hub, "POST /v1/network/results")[..] else {
+        panic!("the results once");
+    };
+    let results: serde_json::Value = serde_json::from_str(results).unwrap();
+    results["results"]
+        .as_array()
+        .expect("a list of results")
+        .iter()
+        .map(|result| {
+            (
+                result["account"].as_str().unwrap().to_string(),
+                result["placement"].as_u64().unwrap(),
+                result["won"].as_bool().unwrap(),
+                result["score"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
 #[test]
-fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
+fn a_game_of_collapse_from_the_waiting_to_the_lobby() {
     let content = content();
     let hub = hub();
     let (mut mods, mut world_map) = floor_server(content.path(), &hub);
@@ -234,96 +312,82 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
         );
     }
 
-    // The countdown of 20 s and the intro of 5, then the round: each player on the top floor,
-    // with a shovel
-    let mut now = 0;
-    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
-        for _ in 0..ticks {
-            now += 1;
-            mods.tick(now, world_map);
+    // The countdown of 20 s and the intro of 5, then the round: each player at its place on the
+    // top floor, which is 23 wide for three; 3 s later the go, a shovel in hand
+    let mut clock = Clock(0);
+    clock.tick(25 * 20 - 1, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1).y, 65.0, "not yet");
+    clock.tick(2, &mut mods, &mut world_map);
+    assert_eq!(block_at(&world_map, IVec3::new(-11, 50, 0)), Some(snow));
+    assert_eq!(
+        block_at(&world_map, IVec3::new(-12, 50, 0)),
+        None,
+        "11 wide"
+    );
+    for round in 1..=3 {
+        let mut starts = Vec::new();
+        for id in 1..=3 {
+            let at = feet(&world_map, id);
+            assert_eq!(at.y, 51.0, "round {round}: {id} on the top floor");
+            assert_eq!(world_map.players[&id].game_mode, GameMode::Adventure);
+            let under = IVec3::new(at.x.floor() as i32, 50, at.z.floor() as i32);
+            assert_eq!(block_at(&world_map, under), Some(snow), "{id} on snow");
+            starts.push(under);
         }
-    };
-    tick(25 * 20 - 1, &mut mods, &mut world_map);
-    assert_eq!(
-        world_map.players[&1].game_mode,
-        GameMode::Adventure,
-        "not yet"
-    );
-    tick(2, &mut mods, &mut world_map);
-    let shovel = ItemId::from_name("diamond_shovel").unwrap();
-    let mut starts = Vec::new();
-    for id in 1..=3 {
-        let player = &world_map.players[&id];
-        assert_eq!(player.game_mode, GameMode::Survival, "{id}");
-        let at = feet(&world_map, id);
-        assert_eq!(at.y, 51.0, "{id} on the top floor");
-        let under = IVec3::new(at.x.floor() as i32, 50, at.z.floor() as i32);
-        assert_eq!(block_at(&world_map, under), Some(snow), "{id} on snow");
-        assert!(
-            player
-                .inventory
-                .inner
-                .values()
-                .any(|stack| stack.item_id == shovel),
-            "{id} has a shovel"
+        starts.dedup();
+        assert_eq!(starts.len(), 3, "each its own place: {starts:?}");
+        clock.tick(3 * 20, &mut mods, &mut world_map);
+        for id in 1..=3 {
+            assert_eq!(world_map.players[&id].game_mode, GameMode::Survival, "{id}");
+            assert!(has_shovel(&world_map, id), "{id} has a shovel");
+        }
+
+        // After the first seconds, the snow under a player's feet crumbles
+        clock.tick(4 * 20, &mut mods, &mut world_map);
+        assert_eq!(block_at(&world_map, starts[0]), Some(snow), "not yet");
+        clock.tick(2 * 20, &mut mods, &mut world_map);
+        for (id, under) in starts.iter().enumerate() {
+            assert_eq!(block_at(&world_map, *under), None, "under {}", id + 1);
+        }
+        assert_eq!(
+            block_at(&world_map, IVec3::new(0, 50, 0)),
+            Some(snow),
+            "only there"
         );
-        starts.push(under);
+
+        // Bob falls below the last floor: out, back in the box
+        world_map.players.get_mut(&2).unwrap().position.y = 10.0;
+        clock.tick(1, &mut mods, &mut world_map);
+        assert_eq!(world_map.players[&2].game_mode, GameMode::Adventure);
+        assert_eq!(feet(&world_map, 2), Vec3::new(0.5, 65.0, 0.5));
+        assert_eq!(world_map.players[&3].game_mode, GameMode::Survival);
+
+        // Cat dies (the void): out too, and Ann, the last one standing, wins the round
+        clock.tick(1, &mut mods, &mut world_map);
+        world_map
+            .players
+            .get_mut(&3)
+            .unwrap()
+            .hurt(100, DamageSource::Void);
+        mods.events(&mut world_map);
+        mods.events(&mut world_map);
+        clock.tick(1, &mut mods, &mut world_map);
+        assert!(mods.take_notices().is_empty(), "the pack still runs");
+        for id in 1..=3 {
+            assert_eq!(feet(&world_map, id), Vec3::new(0.5, 65.0, 0.5), "{id}");
+        }
+        assert_eq!(block_at(&world_map, IVec3::new(0, 50, 0)), None, "cleared");
+        if round < 3 {
+            // the next round, 5 s later
+            clock.tick(5 * 20, &mut mods, &mut world_map);
+        }
     }
-    starts.dedup();
-    assert_eq!(starts.len(), 3, "each its own place: {starts:?}");
-
-    // After the first seconds, the snow under a player's feet crumbles
-    tick(4 * 20, &mut mods, &mut world_map);
-    assert_eq!(block_at(&world_map, starts[0]), Some(snow), "not yet");
-    tick(2 * 20, &mut mods, &mut world_map);
-    for (id, under) in starts.iter().enumerate() {
-        assert_eq!(block_at(&world_map, *under), None, "under {}", id + 1);
-    }
-    assert_eq!(
-        block_at(&world_map, starts[0] + IVec3::X * 3),
-        Some(snow),
-        "only there"
-    );
-
-    // Bob falls below the last floor: out, back in the box
-    world_map.players.get_mut(&2).unwrap().position.y = 10.0;
-    tick(1, &mut mods, &mut world_map);
-    assert_eq!(world_map.players[&2].game_mode, GameMode::Adventure);
-    assert_eq!(feet(&world_map, 2), Vec3::new(0.5, 65.0, 0.5));
-    assert_eq!(world_map.players[&3].game_mode, GameMode::Survival);
-
-    // Cat dies (the void): out too, and Ann, the last one standing, wins
-    world_map
-        .players
-        .get_mut(&3)
-        .unwrap()
-        .hurt(100, DamageSource::Void);
-    mods.events(&mut world_map);
-    tick(1, &mut mods, &mut world_map);
     let mut transfers = PendingTransfers::with_tokens();
-    wait_hub(
-        &mut mods,
-        &mut world_map,
-        &mut transfers,
-        "sent the results",
-        |_| !hub.requests("POST /v1/network/results").is_empty(),
-    );
-    let [results] = &bodies(&hub, "POST /v1/network/results")[..] else {
-        panic!("the results once");
-    };
-    let results: serde_json::Value = serde_json::from_str(results).unwrap();
-    let standings: Vec<(String, u64, bool)> = results["results"]
-        .as_array()
-        .expect("a list of results")
-        .iter()
-        .map(|result| {
-            (
-                result["account"].as_str().unwrap().to_string(),
-                result["placement"].as_u64().unwrap(),
-                result["won"].as_bool().unwrap(),
-            )
-        })
-        .collect();
+    let standings: Vec<(String, u64, bool)> =
+        results(&hub, &mut mods, &mut world_map, &mut transfers)
+            .into_iter()
+            .map(|(account, placement, won, _)| (account, placement, won))
+            .collect();
     assert_eq!(
         standings,
         [
@@ -340,7 +404,7 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
     );
 
     // The results for 15 s, then everyone goes back to the lobby
-    tick(15 * 20, &mut mods, &mut world_map);
+    clock.tick(15 * 20, &mut mods, &mut world_map);
     wait_hub(
         &mut mods,
         &mut world_map,
@@ -379,137 +443,113 @@ fn two_players_ready_skip_the_countdown() {
     let hub = hub();
     let (mut mods, mut world_map) = floor_server(content.path(), &hub);
     come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
-    let mut now = 0;
-    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
-        for _ in 0..ticks {
-            now += 1;
-            mods.tick(now, world_map);
-        }
-    };
+    let mut clock = Clock(0);
     // the countdown of 20 s runs; a second later, both say they are ready
-    tick(20, &mut mods, &mut world_map);
+    clock.tick(20, &mut mods, &mut world_map);
     for id in [1, 2] {
         let answer = mods.run_command("start", id, &mut world_map);
         assert_eq!(answer.as_deref(), Some(""), "everyone was told");
     }
     // the round starts 3 s later and its intro of 5, not 19
-    tick(8 * 20 - 1, &mut mods, &mut world_map);
-    assert_eq!(
-        world_map.players[&1].game_mode,
-        GameMode::Adventure,
-        "not yet"
-    );
-    tick(2, &mut mods, &mut world_map);
+    clock.tick(8 * 20 - 1, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1).y, 65.0, "not yet");
+    clock.tick(2, &mut mods, &mut world_map);
     for id in [1, 2] {
-        assert_eq!(world_map.players[&id].game_mode, GameMode::Survival, "{id}");
         assert_eq!(feet(&world_map, id).y, 51.0, "{id} on the top floor");
     }
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }
 
+/// A duel of three rounds: a point a second up and 30 for the last one up, so that a narrow
+/// loss still counts; each round's modifier, low gravity or rocket shovels; the top floor that
+/// falls whole at 30 s, red 5 s before.
 #[test]
-fn two_players_play_again_on_the_snow_put_back_and_both_rounds_are_reported() {
+fn a_duel_of_collapse_counts_the_seconds_up() {
     let content = content();
     let hub = hub();
     let (mut mods, mut world_map) = floor_server(content.path(), &hub);
-    let snow = BlockId::from_name("snow").unwrap();
     come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
-    let mut now = 0;
-    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
-        for _ in 0..ticks {
-            now += 1;
-            mods.tick(now, world_map);
-        }
-    };
-    let mut transfers = PendingTransfers::with_tokens();
-    let mut played = Vec::new();
-    for round in 0..2 {
-        // both ready: 3 s, the intro, then the round
-        for id in [1, 2] {
-            let ready = round == 1 || mods.run_command("start", id, &mut world_map).is_some();
-            assert!(ready, "{id} ready");
-        }
-        tick(8 * 20 + 1, &mut mods, &mut world_map);
-        let mut under = Vec::new();
-        for id in [1, 2] {
-            assert_eq!(
-                world_map.players[&id].game_mode,
-                GameMode::Survival,
-                "{round}: {id}"
+    let mut clock = Clock(0);
+    for id in [1, 2] {
+        mods.run_command("start", id, &mut world_map);
+    }
+    // 3 s and the intro of 5
+    clock.tick(8 * 20 + 1, &mut mods, &mut world_map);
+    // floors of 17 for two
+    let snow = BlockId::from_name("snow").unwrap();
+    assert_eq!(block_at(&world_map, IVec3::new(-8, 38, 0)), Some(snow));
+    assert_eq!(block_at(&world_map, IVec3::new(-9, 38, 0)), None);
+    let golden = ItemId::from_name("golden_shovel").unwrap();
+    let mut rockets = 0;
+    // round by round, who falls and after how many seconds of the go
+    for (round, (faller, secs)) in [(2, 40), (1, 50), (2, 5)].into_iter().enumerate() {
+        clock.tick(3 * 20, &mut mods, &mut world_map);
+        let starts = [feet(&world_map, 1), feet(&world_map, 2)];
+        // the modifier: rocket shovels launch their holder, else low gravity
+        let rocket = world_map.players[&1]
+            .inventory
+            .inner
+            .values()
+            .any(|stack| stack.item_id == golden);
+        if rocket {
+            rockets += 1;
+            let used = UsedItem {
+                item: golden,
+                target: None,
+                against: None,
+            };
+            mods.use_item(1, used, &mut world_map);
+            assert!(world_map.players[&1].velocity.y > 5.0, "launched");
+            world_map.players.get_mut(&1).unwrap().velocity = Vec3::ZERO;
+            mods.use_item(1, used, &mut world_map);
+            assert_eq!(world_map.players[&1].velocity, Vec3::ZERO, "recharging");
+        } else {
+            assert!(
+                world_map.players[&1].effects.level(EffectKind::JumpBoost) > 0,
+                "round {round}: low gravity"
             );
-            let at = feet(&world_map, id);
-            assert_eq!(at.y, 51.0, "{round}: {id} on the top floor");
-            under.push(IVec3::new(at.x.floor() as i32, 50, at.z.floor() as i32));
         }
-        // the snow under them crumbles, and a dig makes a hole elsewhere
-        tick(7 * 20, &mut mods, &mut world_map);
-        for cell in &under {
-            assert_eq!(block_at(&world_map, *cell), None, "{round}: crumbled");
+        // the players dodge the hazards where they are, on a floor
+        let mut at = starts;
+        if secs > 25 {
+            clock.dodge(25 * 20 + 1, &at, &mut mods, &mut world_map);
+            let top = block_at(&world_map, IVec3::new(0, 50, 0));
+            assert_eq!(
+                top,
+                BlockId::from_name("red_concrete"),
+                "the top floor warns"
+            );
+            clock.dodge(5 * 20, &at, &mut mods, &mut world_map);
+            assert_eq!(
+                block_at(&world_map, IVec3::new(-8, 50, 0)),
+                None,
+                "it falls"
+            );
+            at = at.map(|feet| Vec3::new(feet.x, 39.0, feet.z));
+            clock.dodge((secs - 30) * 20 - 1, &at, &mut mods, &mut world_map);
+        } else {
+            clock.dodge(secs * 20, &at, &mut mods, &mut world_map);
         }
-        played.push(under);
-        // one of them falls: the other wins
-        let loser = 2 - round as u64;
-        world_map.players.get_mut(&loser).unwrap().position.y = 10.0;
-        tick(1, &mut mods, &mut world_map);
-        wait_hub(
-            &mut mods,
-            &mut world_map,
-            &mut transfers,
-            "sent the results",
-            |_| hub.requests("POST /v1/network/results").len() == round + 1,
-        );
-        tick(20, &mut mods, &mut world_map);
-        if round == 0 {
-            // both choose to play again: the results end at once, and no one leaves
-            for id in [1, 2] {
-                let chosen = mods.run_command("again", id, &mut world_map);
-                assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
-            }
-            tick(1, &mut mods, &mut world_map);
-            for id in [1, 2] {
-                assert_eq!(world_map.players[&id].game_mode, GameMode::Adventure);
-                assert_eq!(
-                    feet(&world_map, id),
-                    Vec3::new(0.5, 65.0, 0.5),
-                    "in the box"
-                );
-            }
-            // the snow came back on every floor
-            for y in [50, 38, 26] {
-                for x in -14..=14 {
-                    let cell = IVec3::new(x, y, 0);
-                    assert_eq!(block_at(&world_map, cell), Some(snow), "{cell}");
-                }
-            }
-            for cell in &played[0] {
-                assert_eq!(block_at(&world_map, *cell), Some(snow), "put back");
-            }
+        world_map.players.get_mut(&faller).unwrap().position.y = 10.0;
+        clock.tick(2, &mut mods, &mut world_map);
+        assert_eq!(feet(&world_map, 1), Vec3::new(0.5, 65.0, 0.5), "round over");
+        assert!(mods.take_notices().is_empty(), "the pack still runs");
+        if round < 2 {
+            clock.tick(5 * 20, &mut mods, &mut world_map);
         }
     }
-    // each round reported, the second with its number
-    let results: Vec<serde_json::Value> = bodies(&hub, "POST /v1/network/results")
-        .iter()
-        .map(|body| serde_json::from_str(body).unwrap())
-        .collect();
-    assert_eq!(results.len(), 2);
-    assert_eq!(results[0].get("round"), None, "the first as before");
-    assert_eq!(results[1]["round"], 1);
-    let winner = |results: &serde_json::Value| results["results"][0]["account"].clone();
-    assert_eq!(winner(&results[0]), account(1).to_string());
-    assert_eq!(winner(&results[1]), account(2).to_string());
-    // the hub was told the instance waits again, between the two rounds
-    let phases: Vec<String> = bodies(&hub, "PUT /v1/network/phase")
-        .iter()
-        .map(|body| {
-            let body: serde_json::Value = serde_json::from_str(body).unwrap();
-            body["phase"].as_str().unwrap().to_string()
-        })
-        .collect();
-    let back = phases
-        .windows(2)
-        .filter(|pair| pair[0] == "ending" && pair[1] == "waiting")
-        .count();
-    assert_eq!(back, 1, "{phases:?}");
-    assert!(transfers.pending().is_empty(), "no one went to the lobby");
-    assert!(mods.take_notices().is_empty(), "the pack still runs");
+    assert!(
+        (1..=2).contains(&rockets),
+        "never twice in a row: {rockets}"
+    );
+    // Ann: 40 + 30, 50, 5 + 30; Bob: 40, 50 + 30, 5
+    let mut transfers = PendingTransfers::with_tokens();
+    let standings = results(&hub, &mut mods, &mut world_map, &mut transfers);
+    assert_eq!(
+        standings,
+        [
+            (account(1).to_string(), 1, true, 155),
+            (account(2).to_string(), 2, false, 125),
+        ]
+    );
 }

@@ -46,15 +46,22 @@ pub struct Portal {
     pub colour: &'static str,
 }
 
-/// The portals: Breaking Ground north, Parkour east, Arena west, Replica and The Wall side by
-/// side south (Replica on the east).
-pub const PORTALS: [Portal; 5] = [
+/// The portals: Collapse and Firebrand side by side north (Firebrand on the east), Parkour east,
+/// Arena west, Replica and The Wall side by side south (Replica on the east).
+pub const PORTALS: [Portal; 6] = [
     Portal {
         game: "floor",
-        name: "Breaking Ground",
+        name: "Collapse",
         dir: (0, -1),
-        shift: 0,
+        shift: -4,
         colour: "light_blue",
+    },
+    Portal {
+        game: "firebrand",
+        name: "Firebrand",
+        dir: (0, -1),
+        shift: 4,
+        colour: "magenta",
     },
     Portal {
         game: "course",

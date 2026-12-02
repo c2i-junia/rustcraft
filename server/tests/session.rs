@@ -4529,9 +4529,9 @@ impl TestServer {
 }
 
 /// The feet of the players of the lobby pack's spawn (`common::SPAWN`), and those of a player in
-/// the zone of its portal to `floor`, in the opening of its frame, 16 blocks north.
+/// the zone of its portal to `floor`, in the opening of its frame, 16 blocks north and 4 west.
 const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 0.5);
-const LOBBY_FLOOR_PORTAL: &str = "0.5 65 -15.5";
+const LOBBY_FLOOR_PORTAL: &str = "-3.5 65 -15.5";
 
 /// Waits until `client`'s own player is in adventure, standing where `feet` are.
 fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
@@ -4616,11 +4616,14 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     );
     let lines = sidebar_with(&mut alex, "Shards: 12");
     assert!(lines.contains(&"Wins: 3".to_string()), "{lines:?}");
-    sidebar_with(&mut alex, "Breaking Ground   7");
+    sidebar_with(&mut alex, "floor     Collapse          7");
 
     // /play: the instance starts, a second ask waits for the answer, then the hub places it
     alex.send(chat_message("/play"));
-    command_answer(&mut alex, "Usage: /play <floor|course|arena|replica|wall>");
+    command_answer(
+        &mut alex,
+        "Usage: /play <floor|course|arena|replica|wall|firebrand>",
+    );
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, "Looking for a game of Parkour...");
     received_chat(&mut alex, "A game of Parkour is starting, please wait...");
@@ -4641,7 +4644,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         "{queued:?}"
     );
 
-    // Bob walks into the portal of Breaking Ground: the lobby asks the hub a place there
+    // Bob walks into the portal of Collapse: the lobby asks the hub a place there
     let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
     in_adventure_at(&mut bob, LOBBY_SPAWN);
     bob.send(chat_message(&format!("/tp {LOBBY_FLOOR_PORTAL}")));
@@ -4654,7 +4657,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     assert_eq!(queued.len(), 3, "{queued:?}");
     assert!(queued[2].contains(r#""floor""#), "{}", queued[2]);
     assert!(queued[2].contains(&BOB.to_string()), "{}", queued[2]);
-    received_chat(&mut bob, "Off to Breaking Ground!");
+    received_chat(&mut bob, "Off to Collapse!");
 }
 
 #[test]

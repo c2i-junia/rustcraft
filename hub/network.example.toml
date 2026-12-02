@@ -12,7 +12,7 @@
 
 [[games]]
 id = "floor"
-name = "Breaking Ground"
+name = "Collapse"
 min_players = 2
 max_players = 12
 rewards = { participation = 2, win = 10 }
@@ -43,4 +43,11 @@ id = "wall"
 name = "The Wall"
 min_players = 1
 max_players = 8
+rewards = { participation = 2, win = 10 }
+
+[[games]]
+id = "firebrand"
+name = "Firebrand"
+min_players = 2
+max_players = 4
 rewards = { participation = 2, win = 10 }

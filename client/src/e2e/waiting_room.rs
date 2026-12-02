@@ -1,4 +1,4 @@
-//! The waiting room of a mini-game of the official network, on a server running Breaking Ground
+//! The waiting room of a mini-game of the official network, on a server running Collapse
 //! (`data/network/floor/`, built by `just build-mods floor`) off the network: the panel shows in
 //! place of the side panel, the key G and a click on Ready (the chat open) say the player is
 //! ready, and once the other player is too, the round starts and the panel goes.
@@ -18,7 +18,7 @@ use super::seed::GameFolder;
 use crate::state::GameState;
 use crate::ui::hud::waiting_room::WaitingRoom;
 
-/// A server of Breaking Ground in a void world, writing nothing, as the hub starts one.
+/// A server of Collapse in a void world, writing nothing, as the hub starts one.
 pub(super) fn spawn_floor_server() -> SocketAddr {
     spawn_pack_server("floor")
 }
@@ -98,7 +98,7 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
             .is_some_and(|room| room.players.len() == 2)
     });
     h.wait_for(&L::text("[G] Ready"), SERVER);
-    assert!(h.is_visible(&L::text("Breaking Ground")));
+    assert!(h.is_visible(&L::text("Collapse")));
     assert!(h.is_visible(&L::text("0/2 ready")));
     assert!(h.is_visible(&L::text("Back to lobby")));
     assert!(

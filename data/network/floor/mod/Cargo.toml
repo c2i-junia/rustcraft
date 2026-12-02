@@ -1,7 +1,7 @@
-# The mods of Breaking Ground (`floor`), a game of the official network. `common` holds the map,
-# its spawns and its rules of play, a plain library tested natively (`--target
+# The mods of Collapse (`floor`, once Breaking Ground), a game of the official network. `common`
+# holds the map, its spawns and its rules of play, a plain library tested natively (`--target
 # x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does); `worldgen` lays the map in the
-# chunks of a void world as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) plays the round
+# chunks of a void world as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) plays the rounds
 # with the kit of the mini-games (`docs/MINIGAMES.md`).
 [workspace]
 resolver = "2"

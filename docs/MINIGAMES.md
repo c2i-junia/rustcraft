@@ -53,10 +53,11 @@ meanwhile, but it holds a place of `--network-max-running` until then.
 
 ## A game
 
-The worked example is Breaking Ground, `data/network/floor/`: its `common` holds the map and the
-spawns (tested natively), its `worldgen` lays the map in a void world, its `gameplay` is the
-`Game`, and `server/tests/floor_pack.rs` plays a whole round of it with a hub of the tests. The
-sketch below is its core.
+The worked example is Collapse (once Breaking Ground), `data/network/floor/`: its `common` holds
+the map, the spawns and the rules of play (tested natively), its `worldgen` lays the map in a void
+world, its `gameplay` is the `Game`, and `server/tests/floor_pack.rs` plays whole games of it with
+a hub of the tests. The sketch below is its first core, one round of crumbling floors; the game
+itself (below, "Collapse") plays three rounds, each with a hazard and a modifier.
 
 A game of teams where a death is not the end is the Arena, `data/network/arena/`
 (`server/tests/arena_pack.rs`): its `on_death` scores the elimination for the killer's team
@@ -89,7 +90,7 @@ impl Game for Floor {
     }
 
     fn settings(&self) -> Settings {
-        Settings::new("Breaking Ground", 2, 12, SPAWN)
+        Settings::new("Collapse", 2, 12, SPAWN)
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
@@ -279,6 +280,66 @@ the platform again at its widest, as the worldgen did. `server/tests/wall_pack.r
 (one in the doorway goes through, the other is pushed off and loses the round, two rounds and the
 results), a game alone, and a game alone played again on the platform laid again.
 
+## Collapse
+
+Collapse (`data/network/floor/`, the pack id `floor` it had as Breaking Ground, 2 to 12 players)
+is a game of standing: three floors of snow over the void, the snow under a player's feet
+crumbles a second after it steps on it, and the last one up wins the round. Three rounds, each
+with one of three hazards and a modifier.
+
+| Item of `common` | What it is |
+|---|---|
+| `FLOORS`, `radius_for`, `start_positions`, `cell`, `region()` | three disks of snow at y 50, 38 and 26 in a glass box (the worldgen lays them 29 wide; the game lays each round's, 17 wide for two, 23 for three to five, 29 for more), the players spread on a ring of the top floor |
+| `Mode`, `collapse_ticks` | two players, a duel of rounds of 90 s at most; more, a free-for-all of rounds of 120 s at most. Either way the top floor falls whole a third of the way in and the second two thirds in, red `COLLAPSE_WARN_SECS` (5 s) before |
+| `Hazard`, `hazards` | a hazard a round, the three in a random order: `Colours` (3 by 3 patches near a player turn yellow, orange, red and fall), `Walls` (walls of Braise orange or Givre cyan, 3 high, sweep a floor with a gap of 3 to find: the game pushes ahead whom they meet, `Sweep::push`) and `Embers` (magma falls onto a red mark near a player, burns 6 health and blows it away, and digs a hole), faster at 30 and 60 s |
+| `Modifier`, `modifier`, `rocket` | a modifier a round, never twice in a row: low gravity (jump boost 2) or rocket shovels (a golden shovel whose right click launches up and toward the block aimed at, `players::launch`, recharging 3 s). A fog was planned; the engine has no effect that blinds, so there is none |
+| `Score`, `placements`, `won`, `sidebar` | a point a second up and `WIN_BONUS` (30) to the last one up; ranked by the points then the time up. The side panel: the round and its time left, the hazard and the modifier in colour, who stands and each player's points and floor |
+
+A round puts every player at its place in adventure, titles the round with its modifier
+(`floor.round`, `floor.modifier.*`) and tells its hazard in the action bar (`floor.hazard.*`); 3 s
+later the go gives the shovel in survival, and the hazard starts once the snow does, 5 s after.
+A player who falls below the last floor is out, to the box (`floor.fell`, or `floor.burnt` for a
+death), with the time it held. The round ends at one up or
+none (a draw) or at its time, with a title (`floor.round_won`, `floor.round_lost`,
+`floor.round_draw`) and its points (`floor.points`); the floors are cleared and laid again for the
+next one, 5 s later (`Floor::lay_floors`, the one place a round is reset). The kit does not pass
+`use_item` on: the gameplay is a `Collapse` around the `MiniGame<Floor>`, which takes the rocket
+shovel's clicks and forwards every other hook. Its 12 native tests check the map, the duel's
+floors, the walls' gaps and pushes, the embers' falls, the modifiers and the scoring;
+`server/tests/floor_pack.rs` plays a game of three (falls and a death, three rounds, the
+results and the way back to the lobby), the vote of two that skips the countdown, and a duel of
+three rounds: the modifier of each, the top floor's collapse and the points of the time up.
+
+## Firebrand
+
+Firebrand (`data/network/firebrand/`, 2 to 4 players) is a duel of bows on a field split by a
+line of void nobody can cross: a bow each and no arrow, two arrows on a pad at the centre, and one
+hit is out.
+
+| Item of `common` | What it is |
+|---|---|
+| `Mode`, `field`, `cell`, `region()` | two players, Braise (orange) against Givre (cyan) on the two halves of a disk; four, the same two sides of two; three, every archer for themselves on three sectors. The lines between them are bands of void 3 wide (`BAND` either side), and the gold pad (`PAD_LOADED_BLOCK`) at the centre is everyone's. The worldgen lays the field of two at its widest and a glass gallery south of it, where the players wait and those out watch |
+| `keep_in_side`, `LINE_KEEP` | the game keeps a player on its side: feet past the line are put back on it (`firebrand.line`), so that two sides stay farther apart than a blow reaches (`PLAYER_HALF_WIDTH`, the server's reach) and only arrows hit |
+| `start`, `start_radius` | each player on its side's bisector, facing the centre, 3 apart for teams; the field 21 wide for two, 23 for three, 25 for four |
+| `radius_at`, `closing`, `in_ring` | after `GRACE_SECS` (15 s), the border closes in a ring every `SHRINK_EVERY_SECS` (8 s) down to `MIN_RADIUS` (5), the ring red `WARN_SECS` (3 s) before (`firebrand.border`) |
+| `missing_arrows`, `round_winner`, `decided`, `placements`, `sidebar` | the two arrows in play (on the pad, held, or flying and stuck); a round won by the last side standing; the game won by the first side to `WINS_NEEDED` (3), or the most after `MAX_ROUNDS` (5); the side panel with the score of Braise and Givre, the round, the arrows on the pad and held, the border and its warning |
+
+A round lays the field, puts each player at its start in adventure with a bow and 1 health
+(`natural_regen` off, so any arrow kills), titles it (`firebrand.round`, `firebrand.you_braise`,
+`firebrand.you_givre`, `firebrand.you_free`), and 3 s later loads the pad (`firebrand.arrows`). A
+player with no arrow who steps on the loaded pad takes one; an arrow that misses sticks where it
+lands and is picked up again by walking over it (the engine's arrows), and one lost for
+`REDROP_SECS` (4 s, in the void or past the border) comes back to the pad
+(`firebrand.arrow_back`). A hit is out (`firebrand.shot`, with the shooter's name; the shooter
+hears `bow/hit_player` and reads `firebrand.hit`), as is a fall (`firebrand.fell`); the last side
+standing wins the round (`firebrand.round_won`, `firebrand.round_lost`), and nobody hit after
+`ROUND_CAP_SECS` (120 s) is a draw (`firebrand.round_draw`). The field goes to air between rounds
+so that every arrow falls, and is laid again 5 s later (`Firebrand::lay_field`, the one place a
+round is reset). Its 8 native tests check the map, the line's sides, the reach across it, the
+starts, the border and the scoring; `server/tests/firebrand_pack.rs` plays a duel (the line, the
+pad, a shot that ends the round and the score that advances, three rounds and the results) and a
+round where the border closes and a lost arrow comes back.
+
 ## The lobby
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gameplay is a plain
@@ -289,7 +350,7 @@ The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gam
 |---|---|
 | `SURFACE_Y` (64) | the island's top, the block a new player of a void world stands on |
 | `SPAWN` (`[0.5, 65.0, 0.5]`) | the feet of the arrivals, on the gold block at the centre of the plaza |
-| `PORTALS` | `floor` north (light blue), `course` east (lime), `arena` west (red), `replica` (yellow) and `wall` (orange) side by side south, `shift` 4 blocks either side of the way; each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
+| `PORTALS` | `floor` (light blue) and `firebrand` (magenta, on the east) side by side north, `course` east (lime), `arena` west (red), `replica` (yellow, on the east) and `wall` (orange) side by side south, `shift` 4 blocks either side of the way; each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
 | `portal_at(feet)`, `Portal::zone_holds` | the zone of a portal: the 3 by 4 opening of its frame and the cells just before and after it |
 | `fallen(feet)`, `FALL_Y` | under the island's rock: the player goes back to `SPAWN` |
 | `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays and the native tests check |
@@ -367,6 +428,6 @@ The kit is tested natively, against a fake `Host`: `just check` runs
 can do the same: put its `Game` in a `MiniGame::new(game)`, and call `player_joined`, `tick`,
 `player_died`... with a host of its own that records what it is asked. Only `ctx.host` is faked
 there: a hook that calls an import of the SDK itself (`world::set_block`, `rules::set`) cannot
-run natively, which is why Breaking Ground keeps its rules of play in `common` and is played
+run natively, which is why Collapse keeps its rules of play in `common` and is played
 whole in the server instead. In the server, a network pack is tested in `server/tests/` with the
 built `.wasm` (`just build-mods <game>`), as `floor_pack.rs` does.
