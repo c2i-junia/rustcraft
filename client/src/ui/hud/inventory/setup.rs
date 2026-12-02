@@ -11,8 +11,8 @@ use crate::state::GameState;
 use crate::ui::assets::load_font;
 use crate::ui::hud::hotbar::{Hotbar, HotbarItemName};
 use crate::ui::hud::{
-    ChestGrid, CraftResultCell, CraftingGridCell, CraftingRow, FloatingStack, HudBottom,
-    InventoryCell, InventoryDialog, InventoryRoot, InventoryTitle, UiDialog,
+    BackpackHeading, ChestGrid, CraftResultCell, CraftingGridCell, CraftingRow, FloatingStack,
+    HudBottom, InventoryCell, InventoryDialog, InventoryRoot, InventoryTitle, UiDialog,
 };
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
@@ -158,6 +158,7 @@ pub fn setup_inventory(
                             spawn_engraving_row(inventory, atlas, &font);
                             spawn_anvil_row(inventory, atlas, &font);
                             spawn_trade_grid(inventory, atlas, &font, &asset_server);
+                            spawn_backpack_heading(inventory, &font);
                             spawn_backpack(inventory, atlas, &font);
                         });
                     spawn_hotbar(panel, atlas, &font);
@@ -254,6 +255,42 @@ fn spawn_chest_grid(parent: &mut ChildSpawnerCommands, atlas: &AtlasWrapper, fon
                         .and_modify(|mut node| node.display = Display::None);
                 }
             }
+        });
+}
+
+/// A groove across the panel, then the name of the player's inventory: what is under it is the
+/// player's, what is above it the open chest's (or furnace's, table's...). Hidden until one is
+/// open (`display_crafting_system`).
+fn spawn_backpack_heading(parent: &mut ChildSpawnerCommands, font: &Handle<Font>) {
+    parent
+        .spawn((
+            BackpackHeading,
+            Node {
+                display: Display::None,
+                flex_direction: FlexDirection::Column,
+                row_gap: px(theme::space_s()),
+                margin: UiRect::top(px(theme::space_xs())),
+                ..default()
+            },
+        ))
+        .with_children(|heading| {
+            // engraved in the panel: dark over light, as the bevels of the slots
+            heading.spawn((
+                Node {
+                    border: UiRect::vertical(px(theme::bevel_width() / 2.0)),
+                    ..default()
+                },
+                BorderColor {
+                    top: theme::bevel_lo(),
+                    bottom: theme::bevel_hi(),
+                    ..BorderColor::all(Color::NONE)
+                },
+            ));
+            heading.spawn(panel_text(
+                crate::i18n::tr(INVENTORY_TITLE),
+                font,
+                theme::text(),
+            ));
         });
 }
 

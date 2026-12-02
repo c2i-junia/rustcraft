@@ -93,6 +93,11 @@ pub struct TradeGrid;
 #[derive(Component)]
 pub struct ChestGrid;
 
+/// The name of the player's inventory over its 3x9 slots, under a groove that parts it from the
+/// slots of the open chest, furnace, table or trade above: shown while one is open (#200).
+#[derive(Component)]
+pub struct BackpackHeading;
+
 /// The slots, the flame and the arrow of the open furnace, above the backpack: shown while a
 /// furnace is open.
 #[derive(Component)]

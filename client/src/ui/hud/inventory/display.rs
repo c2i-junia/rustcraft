@@ -14,9 +14,9 @@ use crate::state::KeyMap;
 use crate::ui::hud::hotbar::{hotbar_key_index, Hotbar};
 use crate::ui::hud::item_browser::ItemBrowser;
 use crate::ui::hud::{
-    AnvilRow, ChestGrid, CraftResultCell, CraftingGridCell, CraftingRow, EngravingRow,
-    FloatingStack, FurnaceRow, HudBottom, InventoryCell, InventoryDialog, InventoryRoot,
-    InventoryTitle, OpenTrade, TradeGrid, UIMode,
+    AnvilRow, BackpackHeading, ChestGrid, CraftResultCell, CraftingGridCell, CraftingRow,
+    EngravingRow, FloatingStack, FurnaceRow, HudBottom, InventoryCell, InventoryDialog,
+    InventoryRoot, InventoryTitle, OpenTrade, TradeGrid, UIMode,
 };
 use crate::ui::theme;
 use crate::ui::widgets::slot::{
@@ -76,6 +76,7 @@ type DurabilityBars<'w, 's> = Query<
         Without<TradeGrid>,
         Without<EngravingRow>,
         Without<AnvilRow>,
+        Without<BackpackHeading>,
     ),
 >;
 
@@ -624,6 +625,7 @@ pub fn display_crafting_system(
             Has<EngravingRow>,
             Has<TradeGrid>,
             Has<AnvilRow>,
+            Has<BackpackHeading>,
         ),
         (
             Or<(
@@ -633,6 +635,7 @@ pub fn display_crafting_system(
                 With<EngravingRow>,
                 With<TradeGrid>,
                 With<AnvilRow>,
+                With<BackpackHeading>,
             )>,
             Without<CraftingGridCell>,
         ),
@@ -682,8 +685,18 @@ pub fn display_crafting_system(
     let anvil = is_anvil_shown(&inventory) && !chest_open && !furnace_open && !trade_open;
     let engraving =
         is_engraving_shown(&inventory) && !chest_open && !furnace_open && !trade_open && !anvil;
-    for (mut node, is_chest, is_furnace, is_engraving, is_trade, is_anvil) in &mut rows {
-        let shown = if is_trade {
+    // anything but the player's own inventory: the backpack is named under it (#200)
+    let station_open = chest_open
+        || furnace_open
+        || anvil
+        || engraving
+        || trade_open
+        || inventory.open_table.is_some();
+    for (mut node, is_chest, is_furnace, is_engraving, is_trade, is_anvil, is_heading) in &mut rows
+    {
+        let shown = if is_heading {
+            station_open
+        } else if is_trade {
             trade_open
         } else if is_anvil {
             anvil
@@ -1731,6 +1744,35 @@ mod tests {
         );
         assert_eq!(display(&hud, crafting), Display::Flex);
         assert_eq!(display(&hud, chest), Display::None);
+    }
+
+    #[test]
+    fn the_backpack_is_named_apart_from_an_open_chest_or_table_only() {
+        let mut hud = Hud::new(Visibility::Visible, &[]);
+        let heading = hud
+            .world
+            .spawn((
+                BackpackHeading,
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ))
+            .id();
+        let display = |hud: &Hud| hud.world.get::<Node>(heading).unwrap().display;
+
+        hud.show_crafting();
+        assert_eq!(display(&hud), Display::None, "the inventory alone");
+        open_chest(&mut hud, Default::default());
+        hud.show_crafting();
+        assert_eq!(display(&hud), Display::Flex, "a chest open (#200)");
+        hud.world.resource_mut::<Inventory>().open_chest = None;
+        hud.world.resource_mut::<Inventory>().open_table = Some(IVec3::ZERO);
+        hud.show_crafting();
+        assert_eq!(display(&hud), Display::Flex, "a crafting table open");
+        hud.world.resource_mut::<Inventory>().open_table = None;
+        hud.show_crafting();
+        assert_eq!(display(&hud), Display::None);
     }
 
     #[test]
