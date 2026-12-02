@@ -226,6 +226,14 @@ impl Traces {
             arch,
         }
     }
+
+    /// The arch of `shape` alone, as `new` plans it: no Vire, no Borne.
+    pub(crate) fn arch(shape: &Shape) -> Self {
+        Self {
+            arch: ArchPlan::new(shape),
+            ..Self::default()
+        }
+    }
 }
 
 /// The Bornes of the shape.

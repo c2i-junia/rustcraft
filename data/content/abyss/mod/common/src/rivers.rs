@@ -115,8 +115,10 @@ pub(crate) fn reach_out(half: f32) -> f32 {
 
 impl Rivers {
     /// The rivers of `shape`, whose wall is planned, over the engine's ground `ground`: one at
-    /// each of the three deepest bays, the deepest first.
-    pub(crate) fn new(shape: &Shape, ground: &dyn Fn(i32, i32) -> i32) -> Self {
+    /// each of the three deepest bays, the deepest first. Without `lips`, their cascades and
+    /// closed water (`lip_zone`, the ground of every column of their bands at the lip) are left
+    /// empty: only a column's cells look at them.
+    pub(crate) fn new(shape: &Shape, ground: &dyn Fn(i32, i32) -> i32, lips: bool) -> Self {
         let site = &shape.site;
         let mut deepest = bays(shape);
         deepest.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -129,7 +131,7 @@ impl Rivers {
                 let width = uniform(site, DRAWS + i, WIDTH);
                 let span = (LENGTH.1 - LENGTH.0 + 1) as u64;
                 let drawn = LENGTH.0 + (draw(site, DRAWS + 100 + i) % span) as i32;
-                RiverPlan::new(shape, ground, angle, width, drawn)
+                RiverPlan::new(shape, ground, angle, width, drawn, lips)
             })
             .collect();
         Self {
@@ -146,6 +148,7 @@ impl RiverPlan {
         angle: f32,
         width: f32,
         drawn: i32,
+        lips: bool,
     ) -> Self {
         let site = &shape.site;
         let half = width / 2.0;
@@ -203,7 +206,11 @@ impl RiverPlan {
                 )
             },
         );
-        let (lip, closed) = lip_zone(shape, ground, &line, half, curtain, level);
+        let (lip, closed) = if lips {
+            lip_zone(shape, ground, &line, half, curtain, level)
+        } else {
+            Default::default()
+        };
         Self {
             river: River {
                 angle,

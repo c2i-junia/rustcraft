@@ -687,7 +687,9 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   what the creatures of `common::life` do (pure functions of the shape, the clock `now` and what
   each creature remembers, which the mod keeps in its state): the wyverns nesting on the needles
   and la Vieille guarding le Doigt, the swifts along the wall, the parasols out of the Veil at
-  night.
+  night. The gameplay plans its shape with `Shape::for_life`, which leaves out what only the
+  cells look at (the rivers' lips, the Vire, the Bornes, the brackets, the leaning trees): its
+  `init` stays far under its 1000 ms on a loaded server.
 - **Native tests.** The shape is tested without the game or wasm, in seconds (`just check` runs
   them):
 
@@ -706,7 +708,9 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   6400 `surface` columns under 100 ms), `filling_the_needles_chunks_takes_under_a_second`
   (none over 100 ms, le Doigt's canopy chunk included) and
   `filling_the_rivers_chunks_takes_under_a_second` (none over 100 ms). The pack in the real
-  server is tested by `server/tests/abyss_pack.rs`.
+  server is tested by `server/tests/abyss_pack.rs`, whose ignored
+  `the_gameplay_init_takes_under_400_ms` (`-- --ignored init`) loads the gameplay on four seeds
+  with an `init` budget of 400 ms.
 - **The picture tool.** `cargo run` with the same arguments and `--example preview` (in place of
   `test`) draws the shape of a test site to PNG, top-down slices and vertical sections, one pixel
   a block, in `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`): the shape is looked at

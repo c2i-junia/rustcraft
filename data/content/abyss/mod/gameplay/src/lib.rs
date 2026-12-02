@@ -25,8 +25,9 @@ const SHAFT_Y: f32 = 50.0;
 pub struct Abyss {
     /// For each player, the bands it entered: a bit per band (`band_bit`).
     shown: Vec<(PlayerId, u8)>,
-    /// The shape of the shaft, the worldgen's, worked out in `init`, which reads the world's
-    /// ground. Not saved: it is a function of the seed.
+    /// The shape of the shaft as its creatures see it (`Shape::for_life`): the worldgen's
+    /// nests, colonies, thermals and deck, worked out in `init`, which reads the world's ground.
+    /// Not saved: it is a function of the seed.
     shape: Shape,
     /// The kinds of the swift, the parasol, the wyvern and la Vieille, and the wyvern's egg,
     /// resolved in `init`.
@@ -270,7 +271,7 @@ impl Gameplay for Abyss {
         );
         Self {
             shown: Vec::new(),
-            shape: Shape::new(site, &terrain::surface_height),
+            shape: Shape::for_life(site, &terrain::surface_height),
             swift,
             parasol,
             wyvern,

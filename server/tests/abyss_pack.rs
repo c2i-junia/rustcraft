@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use bevy::transform::components::Transform;
-use server::mods::{ModEvent, Mods};
+use server::mods::{ModEvent, ModLimits, Mods};
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::content;
 use shared::messages::{ClientToServerMessage, PlayerFrameInput, ServerToClientMessage};
@@ -240,6 +240,30 @@ fn the_pack_is_not_disabled_after_300_chunks() {
         }),
         "{notices:?}"
     );
+}
+
+#[test]
+#[ignore = "a timing, for a quiet machine: cargo test -p server --test abyss_pack -- --ignored init"]
+fn the_gameplay_init_takes_under_400_ms() {
+    // the engine's budget is 1000 ms (`ModLimits::load_ms`), which a loaded server can take
+    // several times as long to reach; in this test build, the init takes 40 to 85 ms on seeds 0
+    // to 4 and 7 (260 to 410 ms when it planned the whole shape and read every candidate site's
+    // ground whole), most of it reading the ground for the site
+    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+    let (_, mut world_map) = pack_and_world(&paths, IVec3::ZERO, IVec3::ZERO);
+    let content = paths.assets_folder_path.join("content");
+    let limits = ModLimits {
+        load_ms: 400,
+        ..ModLimits::default()
+    };
+    for seed in [0, 1, 4, 7] {
+        let settings = shared::world::WorldGenSettings::default();
+        let mut mods = Mods::start_with(Some(&content), limits, seed, &settings);
+        let notices = mods.take_notices();
+        assert!(notices.is_empty(), "seed {seed}: {notices:?}");
+        let shaft = mods.locate("abyss", IVec3::ZERO, &mut world_map).flatten();
+        assert!(shaft.is_some(), "seed {seed}: the shaft");
+    }
 }
 
 /// Whether any of the cells within `reach` blocks of `at` (a cube) is `block`.

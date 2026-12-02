@@ -34,6 +34,21 @@ impl Shape {
     /// The shape around `site`, over the engine's ground `ground(x, z)` (the height of the top
     /// block of a column).
     pub fn new(site: Site, ground: &dyn Fn(i32, i32) -> i32) -> Shape {
+        Self::planned(site, ground, true)
+    }
+
+    /// The shape around `site` as its creatures see it (`life`): its wall, ledges, needles,
+    /// nests, rivers and arch, each planned as `new` plans it, so that the nests, the swifts'
+    /// colonies, the thermals and the deck are the worldgen's. What only the cells of a column
+    /// look at is left out: the rivers' lips, the Vire, the Bornes, the bracket staircases and
+    /// the leaning trees, which read the most of the ground; `column` is not the world's there.
+    pub fn for_life(site: Site, ground: &dyn Fn(i32, i32) -> i32) -> Shape {
+        Self::planned(site, ground, false)
+    }
+
+    /// The shape around `site`, whole for the cells of the world (`new`) or for the creatures
+    /// alone (`for_life`).
+    fn planned(site: Site, ground: &dyn Fn(i32, i32) -> i32, whole: bool) -> Shape {
         let mut shape = Shape {
             site,
             wall: WallPlan::new(&site),
@@ -53,7 +68,11 @@ impl Shape {
         // looks at the tops
         crate::nests::plan(&mut shape);
         // the rivers run out of the bays, at the height of the ground they cross
-        shape.rivers = Rivers::new(&shape, ground);
+        shape.rivers = Rivers::new(&shape, ground, whole);
+        if !whole {
+            shape.traces = Traces::arch(&shape);
+            return shape;
+        }
         // the arch to le Doigt, the Vire clear of it and under the rivers, the Bornes on the lip
         shape.traces = Traces::new(&shape, ground);
         // the staircases down the wall, clear of the curtains and the Vire's start
@@ -67,5 +86,40 @@ impl Shape {
     pub(crate) fn colonies(&self) -> &[Colony] {
         self.colonies
             .get_or_init(|| crate::life::swifts::plan(self))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::life::swifts::colonies;
+    use crate::*;
+
+    /// What the creatures look at of a shape: its site, needles, nests, rivers, arch and the
+    /// swifts' colonies.
+    fn life_of(shape: &Shape) -> impl PartialEq + std::fmt::Debug + '_ {
+        (
+            shape.site,
+            needles(shape),
+            nests(shape),
+            rivers(shape),
+            arch(shape),
+            colonies(shape),
+        )
+    }
+
+    #[test]
+    fn the_creatures_see_the_worldgen_s_shape() {
+        type Ground = &'static dyn Fn(i32, i32) -> i32;
+        let grounds: [Ground; 2] = [&|_, _| TEST_GROUND, &sloped_ground];
+        for ground in grounds {
+            for site in SITES {
+                let (whole, life) = (Shape::new(site, ground), Shape::for_life(site, ground));
+                assert_eq!(life_of(&life), life_of(&whole), "{site:?}");
+                assert!(
+                    !nests(&life).is_empty() && arch(&life).is_some(),
+                    "{site:?}"
+                );
+            }
+        }
     }
 }
