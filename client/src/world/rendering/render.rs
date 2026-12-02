@@ -1547,7 +1547,7 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::ecs::world::CommandQueue;
     use bevy::mesh::PrimitiveTopology;
-    use shared::world::{BlockData, BlockDirection, BlockId, Chunk};
+    use shared::world::{BlockData, BlockDirection, BlockId, Chunk, BREAK_PROGRESS_FULL};
     use shared::CHUNK_SIZE;
 
     /// The chunks a remesh is asked for after the block at (5, 5, 5) goes from `before` to
@@ -1594,18 +1594,16 @@ mod tests {
             BlockId::OakLeaves,
         ];
         for id in mined {
-            let break_time = id.get_break_time().unwrap();
-            let hit = |progress| BlockData {
-                breaking_progress: progress,
+            let break_hits = id.break_hits(None, 1).unwrap();
+            let hit = |hits: u32| BlockData {
+                breaking_progress: (u32::from(BREAK_PROGRESS_FULL) * hits / break_hits) as u8,
                 ..BlockData::new(id, BlockDirection::Front)
             };
             // The last hit breaks the block, which always changes its chunk
-            hits += break_time as usize;
+            hits += break_hits as usize;
             meshes += 1
-                + (1..break_time)
-                    .filter(|&progress| {
-                        !drawn_the_same(Some(hit(progress - 1)), Some(hit(progress)))
-                    })
+                + (1..break_hits)
+                    .filter(|&n| !drawn_the_same(Some(hit(n - 1)), Some(hit(n))))
                     .count();
         }
         println!(

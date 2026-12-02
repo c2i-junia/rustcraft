@@ -5,7 +5,10 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use shared::{world::ChunkMap, TICKS_PER_SECOND};
+use shared::{
+    world::{ChunkMap, BREAK_PROGRESS_FULL},
+    TICKS_PER_SECOND,
+};
 
 use super::data::ServerWorldMap;
 
@@ -56,9 +59,9 @@ impl Cracks {
             let Some(mut block) = chunks.get_block(pos).copied() else {
                 return false;
             };
-            let Some(break_time) = block.id.get_break_time() else {
+            if block.id.get_hardness().is_none() {
                 return false;
-            };
+            }
             if block.breaking_progress == 0 {
                 return false;
             }
@@ -67,7 +70,7 @@ impl Cracks {
             }
             crack.idle_ticks += 1;
             if crack.idle_ticks > MEND_DELAY_TICKS {
-                let step = (break_time as u32).div_ceil(MEND_TICKS) as u8;
+                let step = u32::from(BREAK_PROGRESS_FULL).div_ceil(MEND_TICKS) as u8;
                 block.breaking_progress = block.breaking_progress.saturating_sub(step);
                 chunks.set_block(pos, block);
             }
@@ -109,7 +112,7 @@ mod tests {
 
     #[test]
     fn the_cracks_wait_then_mend_a_little_each_tick_until_none_are_left() {
-        let break_time = BlockId::Stone.get_break_time().unwrap();
+        let break_time = BREAK_PROGRESS_FULL;
         let mut chunks = cracked(break_time - 1);
         let mut cracks = Cracks::default();
 

@@ -17,7 +17,7 @@ use crate::{
         BannerPatterns, BlockData, BlockDirection, BlockHitbox, BlockId, BlockTransparency,
         ChunkMap, Container, DecorKind, Enchantment, FaceDirectionExt, Form, Furnace, ItemId,
         ItemStack, ItemType, MobKind, PortalColor, RaycastResponse, ServerMob, SignalKind, Tool,
-        ToolKind,
+        ToolKind, BREAK_PROGRESS_FULL,
     },
     HALF_BLOCK, MAX_INVENTORY_SLOTS,
 };
@@ -412,6 +412,8 @@ pub fn simulate_player_block_interactions(
 fn mining_hits(player: &mut Player, action: &PlayerFrameInput) -> u8 {
     if !action.is_pressed(NetworkAction::LeftClick) {
         player.mining_carry_ms = 0;
+        player.mining_at = None;
+        player.mining_carry_steps = 0;
         return 0;
     }
     player.mining_carry_ms += action.delta_ms.min(MAX_FRAME_DELTA_MS);
@@ -607,8 +609,9 @@ fn reap_around(world_map: &mut ChunkMap, centre: IVec3, reach: i32) -> Vec<Broke
     reaped
 }
 
-/// `hits` hits on the aimed block: it breaks once it took as many hits as its break time, and is
-/// returned then. A held tool made for the block counts each hit as its speed, and wears out by
+/// `hits` hits on the aimed block: it breaks once it took as many hits as its hardness and the
+/// held tool give it (`BlockId::break_hits`), and is returned then. Its `breaking_progress`
+/// counts the part of the break done, out of `BREAK_PROGRESS_FULL`. A held tool wears out by
 /// breaking blocks. The hits left over by a broken block are lost, and never reach the block
 /// behind it.
 fn break_block(
@@ -625,21 +628,28 @@ fn break_block(
     let Some(mut block) = world_map.get_block(position).copied() else {
         return Err(Refused::at(position, Refusal::NoTarget));
     };
-    let Some(break_time) = block.id.get_break_time() else {
+    let tool = held_tool(player, action);
+    let speed = tool.map_or(1, |tool| held_speed(player, action, tool));
+    let Some(break_hits) = block.id.break_hits(tool, speed) else {
         return Err(Refused::at(position, Refusal::Unbreakable(block.id)));
     };
 
-    let tool = held_tool(player, action);
-    let speed = tool
-        .filter(|tool| block.id.is_mined_faster_by(tool.kind))
-        .map_or(1, |tool| held_speed(player, action, tool));
-    block.breaking_progress = block
-        .breaking_progress
-        .saturating_add(hits.saturating_mul(speed));
-    if block.breaking_progress < break_time {
+    // The steps of progress the hits make, and the part of a step they leave for the next ones
+    // on the same block
+    if player.mining_at != Some(position) {
+        player.mining_at = Some(position);
+        player.mining_carry_steps = 0;
+    }
+    let work = u32::from(BREAK_PROGRESS_FULL) * u32::from(hits) + player.mining_carry_steps;
+    player.mining_carry_steps = work % break_hits;
+    let progress = u32::from(block.breaking_progress) + work / break_hits;
+    if progress < u32::from(BREAK_PROGRESS_FULL) {
+        block.breaking_progress = progress as u8;
         world_map.set_block(position, block);
         return Ok(Vec::new());
     }
+    player.mining_at = None;
+    player.mining_carry_steps = 0;
 
     let harvested = block.id.is_harvested_by(tool);
     // Like in Minecraft, the plants that break at once do not wear a tool out
@@ -1459,6 +1469,11 @@ mod tests {
 
     const TARGET: IVec3 = IVec3::new(0, 0, -3);
 
+    /// The hits a bare hand breaks `id` in.
+    fn hand_hits(id: BlockId) -> u32 {
+        id.break_hits(None, 1).unwrap()
+    }
+
     /// A player at the centre of block (0,0,0), looking down -Z at `TARGET`, left-clicking.
     fn left_click_on(id: BlockId) -> (Player, ChunkMap, PlayerFrameInput) {
         let position = Vec3::splat(0.5);
@@ -1478,7 +1493,7 @@ mod tests {
 
     #[test]
     fn breaking_takes_the_same_time_at_any_frame_rate() {
-        let break_ms = u64::from(BlockId::Stone.get_break_time().unwrap()) * HIT_MS;
+        let break_ms = u64::from(hand_hits(BlockId::Stone)) * HIT_MS;
         for delta_ms in [4, 7, 16, 33, 100] {
             let (mut player, mut world, mut input) = left_click_on(BlockId::Stone);
             input.delta_ms = delta_ms;
@@ -1520,9 +1535,8 @@ mod tests {
         let (mut player, mut world, mut input) = left_click_on(BlockId::Dandelion);
         let behind = TARGET + IVec3::NEG_Z;
         world.fill_box(behind, behind, BlockId::Stone);
-        assert_eq!(BlockId::Dandelion.get_break_time(), Some(2));
-        // One hit, then two in one long frame: the second one has no block left to hit
-        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        assert_eq!(hand_hits(BlockId::Dandelion), 1);
+        // Two hits in one long frame: the second one has no block left to hit
         input.delta_ms = 2 * HIT_MS;
         simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
         assert!(world.get_block(TARGET).is_none());
@@ -1531,8 +1545,8 @@ mod tests {
 
     #[test]
     fn breaking_a_regular_block_takes_its_break_time() {
-        let (mut player, mut world, input) = left_click_on(BlockId::Dandelion);
-        let steps = BlockId::Dandelion.get_break_time().unwrap();
+        let (mut player, mut world, input) = left_click_on(BlockId::Dirt);
+        let steps = hand_hits(BlockId::Dirt);
         for _ in 1..steps {
             let done = simulate_player_block_interactions(
                 &mut player,
@@ -1552,7 +1566,7 @@ mod tests {
             broken,
             vec![BrokenBlock {
                 position: TARGET,
-                block: BlockId::Dandelion,
+                block: BlockId::Dirt,
                 contents: None,
                 furnace: None,
                 harvested: true,
@@ -1565,9 +1579,12 @@ mod tests {
     #[test]
     fn each_hit_stores_the_breaking_progress_and_records_the_change() {
         let (mut player, mut world, input) = left_click_on(BlockId::Stone);
-        assert!(BlockId::Stone.get_break_time().unwrap() > 2);
-        for expected in 1..=2 {
+        let hits = hand_hits(BlockId::Stone);
+        assert!(hits > 2);
+        for done in 1..=2 {
             simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+            // The part of the break done, out of `BREAK_PROGRESS_FULL`
+            let expected = (u32::from(BREAK_PROGRESS_FULL) * done / hits) as u8;
             assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, expected);
             assert_eq!(world.take_changed_blocks(), vec![TARGET]);
         }
@@ -1800,7 +1817,7 @@ mod tests {
         world: &mut ChunkMap,
         input: &PlayerFrameInput,
     ) -> Vec<BrokenBlock> {
-        let steps = BlockId::Chest.get_break_time().unwrap();
+        let steps = hand_hits(BlockId::Chest);
         (0..steps)
             .flat_map(|_| {
                 simulate_player_block_interactions(player, world, input, CallerType::Server).broken
@@ -2056,7 +2073,7 @@ mod tests {
         world.set_block(west, torch(BlockId::WallTorch, BlockDirection::Right));
         world.set_block(elsewhere, torch(BlockId::WallTorch, BlockDirection::Front));
         let mut broken = Vec::new();
-        for _ in 0..BlockId::Dirt.get_break_time().unwrap() {
+        for _ in 0..hand_hits(BlockId::Dirt) {
             let done = simulate_player_block_interactions(
                 &mut player,
                 &mut world,
@@ -2186,7 +2203,7 @@ mod tests {
             };
             world.insert_furnace(TARGET, furnace.clone());
 
-            let broken: Vec<BrokenBlock> = (0..id.get_break_time().unwrap())
+            let broken: Vec<BrokenBlock> = (0..hand_hits(id))
                 .flat_map(|_| {
                     simulate_player_block_interactions(
                         &mut player,
@@ -2230,7 +2247,7 @@ mod tests {
         if let Some(held) = held {
             player.inventory.inner.insert(input.hotbar_slot, held);
         }
-        for hits in 1..=u32::from(id.get_break_time().unwrap()) {
+        for hits in 1..=hand_hits(id) {
             let mut done = simulate_player_block_interactions(
                 &mut player,
                 &mut world,
@@ -2259,13 +2276,14 @@ mod tests {
         ] {
             let (by_hand, ..) = break_holding(block, None);
             let (with_tool, ..) = break_holding(block, tool(item));
-            let speed = u32::from(item.tool().unwrap().speed);
-            assert_eq!(by_hand, u32::from(block.get_break_time().unwrap()));
+            let made_for = item.tool().unwrap();
+            assert_eq!(by_hand, hand_hits(block));
             assert_eq!(
-                with_tool,
-                by_hand.div_ceil(speed),
+                Some(with_tool),
+                block.break_hits(Some(made_for), made_for.speed),
                 "{block:?} with {item:?}"
             );
+            assert!(with_tool < by_hand, "{block:?} with {item:?}");
         }
     }
 
@@ -2306,13 +2324,14 @@ mod tests {
 
     #[test]
     fn a_better_tier_breaks_stone_faster() {
-        // Stone takes 20 hits by hand
+        // Stone, of hardness 1.5, takes 1.5 s × 20 ticks / the speed of the tier: 1.15 s with
+        // a wooden pickaxe, 0.6 with a stone one, as in Minecraft
         for (item, hits) in [
-            (ItemId::WoodenPickaxe, 10),
-            (ItemId::StonePickaxe, 5),
-            (ItemId::IronPickaxe, 4),
-            (ItemId::DiamondPickaxe, 3),
-            (ItemId::GoldenPickaxe, 2),
+            (ItemId::WoodenPickaxe, 23),
+            (ItemId::StonePickaxe, 12),
+            (ItemId::IronPickaxe, 8),
+            (ItemId::DiamondPickaxe, 6),
+            (ItemId::GoldenPickaxe, 4),
         ] {
             let (with_tool, ..) = break_holding(BlockId::Stone, tool(item));
             assert_eq!(with_tool, hits, "{item:?}");
@@ -2363,9 +2382,10 @@ mod tests {
         };
         let (hits, player, broken) = break_holding(BlockId::Stone, Some(worn));
         // The last block still gets the tool's speed and its drops
+        let pickaxe = ItemId::WoodenPickaxe.tool().unwrap();
         assert_eq!(
-            hits,
-            u32::from(BlockId::Stone.get_break_time().unwrap()) / 2
+            Some(hits),
+            BlockId::Stone.break_hits(Some(pickaxe), pickaxe.speed)
         );
         assert!(broken.harvested);
         assert!(player.inventory.inner.is_empty());
@@ -3375,7 +3395,7 @@ mod use_tests {
         assert_eq!(id(&world, top), Some(BlockId::OpenDoorTop));
         // An open door lies beside the aim: shut again, it is broken
         world.set_block(AT, BlockData::new(BlockId::Door, BlockDirection::Back));
-        for _ in 0..40 {
+        for _ in 0..BlockId::Door.break_hits(None, 1).unwrap() {
             click(&mut player, &mut world, NetworkAction::LeftClick);
         }
         assert_eq!((id(&world, AT), id(&world, top)), (None, None));

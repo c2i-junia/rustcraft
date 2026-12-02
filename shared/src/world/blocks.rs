@@ -786,6 +786,10 @@ pub struct BlockData {
 /// Last breaking stage: there are ten crack textures, `DestroyStage0` to `DestroyStage9`.
 pub const MAX_BREAKING_LEVEL: u8 = 9;
 
+/// The `breaking_progress` at which a block breaks: the progress is the part of its break done,
+/// out of this, whatever the block and the tool (`BlockId::break_hits`).
+pub const BREAK_PROGRESS_FULL: u8 = 250;
+
 impl BlockData {
     pub fn new(id: BlockId, direction: BlockDirection) -> Self {
         BlockData {
@@ -863,11 +867,11 @@ impl BlockData {
     }
 
     /// Breaking stage from 0 to `MAX_BREAKING_LEVEL` (9, the last crack texture); always 0 for
-    /// an unbreakable block. A progress at or beyond the break time, which a chunk file or a
-    /// server can carry, gives the last stage.
+    /// an unbreakable block. A progress at or beyond `BREAK_PROGRESS_FULL`, which a chunk file
+    /// or a server can carry, gives the last stage.
     pub fn get_breaking_level(&self) -> u8 {
-        match self.id.get_break_time() {
-            Some(break_time) => (((self.breaking_progress as u16 * 10) / break_time as u16) as u8)
+        match self.id.get_hardness() {
+            Some(_) => (((self.breaking_progress as u16 * 10) / BREAK_PROGRESS_FULL as u16) as u8)
                 .min(MAX_BREAKING_LEVEL),
             None => 0,
         }
@@ -962,11 +966,34 @@ impl BlockId {
         self.props().ray_hitbox
     }
 
-    /// Number of mining hits needed to break the block by hand, one every `HIT_MS` the button
-    /// is held: a block takes `steps / 10` seconds. `None` if it cannot be broken.
+    /// Its hardness, as Minecraft's: stone is 1.5, dirt 0.5, obsidian 50, a flower 0. `None` if
+    /// it cannot be broken. `break_hits` makes a break time of it.
     #[inline]
-    pub fn get_break_time(&self) -> Option<u8> {
-        self.props().break_time
+    pub fn get_hardness(&self) -> Option<f32> {
+        self.props()
+            .hardness
+            .map(|hundredths| f32::from(hundredths) / 100.0)
+    }
+
+    /// The mining hits, one every `HIT_MS` (a tick of Minecraft) the button is held, that break
+    /// the block holding `tool`, whose speed is `speed` (its tier's, enchantments included), or
+    /// a bare hand. As in Minecraft: hardness × 1.5 s when the block drops its items broken so
+    /// (`is_harvested_by`), hardness × 5 s otherwise, divided by the speed of a tool made for it
+    /// (`is_mined_faster_by`); a block of hardness 0 breaks at the first hit. `None` if it
+    /// cannot be broken.
+    pub fn break_hits(&self, tool: Option<Tool>, speed: u8) -> Option<u32> {
+        let hardness = u32::from(self.props().hardness?);
+        if hardness == 0 {
+            return Some(1);
+        }
+        // Ticks per unit of hardness: 1.5 s or 5 s of 20 ticks
+        let ticks = if self.is_harvested_by(tool) { 30 } else { 100 };
+        let speed = match tool {
+            Some(tool) if self.is_mined_faster_by(tool.kind) => u32::from(speed.max(1)),
+            _ => 1,
+        };
+        // The hardness is held in hundredths
+        Some((hardness * ticks).div_ceil(100 * speed).max(1))
     }
 
     /// Whether a tool of `kind` breaks this block faster than a hand, at its speed.
@@ -1124,26 +1151,70 @@ mod tests {
     }
 
     #[test]
-    fn get_break_time_of_regular_blocks() {
-        assert_eq!(BlockId::Dirt.get_break_time(), Some(10));
-        assert_eq!(BlockId::Stone.get_break_time(), Some(20));
-        assert_eq!(BlockId::Dandelion.get_break_time(), Some(2));
+    fn get_hardness_of_regular_blocks() {
+        assert_eq!(BlockId::Dirt.get_hardness(), Some(0.5));
+        assert_eq!(BlockId::Stone.get_hardness(), Some(1.5));
+        assert_eq!(BlockId::Dandelion.get_hardness(), Some(0.0));
         for id in regular_blocks() {
-            assert!(id.get_break_time().is_some_and(|t| t > 0), "{id:?}");
+            assert!(id.get_hardness().is_some_and(|h| h >= 0.0), "{id:?}");
+            assert!(id.break_hits(None, 1).is_some_and(|t| t > 0), "{id:?}");
         }
     }
 
+    /// The break times of Minecraft, in ticks: hardness × 30 when the block drops its items
+    /// broken so, × 100 otherwise, divided by the speed of a tool made for it.
     #[test]
-    fn get_break_time_does_not_panic_for_any_block() {
+    fn break_hits_follow_minecraft_s_hardness_and_tools() {
+        use crate::world::{Tool, ToolTier};
+        let tool = |kind, tier: ToolTier| Tool {
+            kind,
+            tier,
+            speed: tier.speed(),
+            durability: tier.durability(),
+            wear_per_block: 1,
+        };
+        let pickaxe = |tier: ToolTier| (Some(tool(ToolKind::Pickaxe, tier)), tier.speed());
+        let hits = |id: BlockId, (tool, speed): (Option<Tool>, u8)| id.break_hits(tool, speed);
+        let hand = (None, 1);
+        // Stone, 1.5: 7.5 s by hand, which harvests nothing, 1.15 s with a wooden pickaxe,
+        // 0.6 with a stone one, 0.4 with iron, 0.3 with diamond, 0.2 with gold
+        assert_eq!(hits(BlockId::Stone, hand), Some(150));
+        assert_eq!(hits(BlockId::Stone, pickaxe(ToolTier::Wood)), Some(23));
+        assert_eq!(hits(BlockId::Stone, pickaxe(ToolTier::Stone)), Some(12));
+        assert_eq!(hits(BlockId::Stone, pickaxe(ToolTier::Iron)), Some(8));
+        assert_eq!(hits(BlockId::Stone, pickaxe(ToolTier::Diamond)), Some(6));
+        assert_eq!(hits(BlockId::Stone, pickaxe(ToolTier::Gold)), Some(4));
+        // An axe is no faster on stone than a hand
+        let axe = Some(tool(ToolKind::Axe, ToolTier::Diamond));
+        assert_eq!(hits(BlockId::Stone, (axe, 8)), Some(150));
+        // Dirt, 0.5, needs no tool: 0.75 s by hand
+        assert_eq!(hits(BlockId::Dirt, hand), Some(15));
+        // Iron ore, 3, needs a stone pickaxe: a wooden one is faster than a hand, but harvests
+        // nothing and is held to the 5 s
+        assert_eq!(hits(BlockId::IronOre, pickaxe(ToolTier::Wood)), Some(150));
+        assert_eq!(hits(BlockId::IronOre, pickaxe(ToolTier::Stone)), Some(23));
+        // Obsidian, 50: 9.4 s with a diamond pickaxe
+        assert_eq!(
+            hits(BlockId::Obsidian, pickaxe(ToolTier::Diamond)),
+            Some(188)
+        );
+        // A flower and a torch, 0, break at the first hit
+        assert_eq!(hits(BlockId::Dandelion, hand), Some(1));
+        assert_eq!(hits(BlockId::Torch, hand), Some(1));
+        assert_eq!(hits(BlockId::Bedrock, hand), None);
+    }
+
+    #[test]
+    fn get_hardness_does_not_panic_for_any_block() {
         for id in ALL_BLOCKS {
-            let _ = id.get_break_time();
+            let _ = id.get_hardness();
         }
     }
 
     #[test]
     fn bedrock_and_water_are_unbreakable() {
         for id in UNBREAKABLE_BLOCKS {
-            assert_eq!(id.get_break_time(), None, "{id:?}");
+            assert_eq!(id.get_hardness(), None, "{id:?}");
         }
     }
 
@@ -1196,15 +1267,15 @@ mod tests {
             panic!("a fire is aimed at");
         };
         assert!(ray.max.y < 0.5, "a small box at the bottom of the cell");
-        assert_eq!(fire.get_break_time(), Some(1));
+        assert_eq!(fire.break_hits(None, 1), Some(1));
         assert_eq!(fire.get_required_tool(), None);
         assert!(fire.get_drops(10).is_empty());
         assert!(fire.is_replaceable());
         assert_eq!(fire.get_visibility(), BlockTransparency::Decoration);
         assert_eq!(fire.light_emission(), 15);
-        // its last stage of breaking is reached at the first hit, without a division by zero
+        // its last stage of breaking is reached at the first hit
         let hit = BlockData {
-            breaking_progress: 1,
+            breaking_progress: BREAK_PROGRESS_FULL,
             ..BlockData::new(fire, BlockDirection::Front)
         };
         assert_eq!(hit.get_breaking_level(), MAX_BREAKING_LEVEL);
@@ -1216,7 +1287,7 @@ mod tests {
         assert_eq!(lava.get_visibility(), BlockTransparency::Liquid);
         assert!(matches!(lava.get_hitbox(), BlockHitbox::None));
         assert!(matches!(lava.get_ray_hitbox(), BlockHitbox::None));
-        assert_eq!(lava.get_break_time(), None);
+        assert_eq!(lava.get_hardness(), None);
         assert!(lava.is_replaceable());
         assert_eq!(lava.light_emission(), 15);
         assert!(lava.get_drops(5).is_empty());
@@ -1225,7 +1296,7 @@ mod tests {
     #[test]
     fn obsidian_takes_long_needs_a_diamond_pickaxe_and_drops_itself() {
         let obsidian = BlockId::Obsidian;
-        assert_eq!(obsidian.get_break_time(), Some(250));
+        assert_eq!(obsidian.get_hardness(), Some(50.0));
         assert!(obsidian.is_mined_faster_by(ToolKind::Pickaxe));
         assert_eq!(
             obsidian.get_required_tool(),
@@ -1275,7 +1346,7 @@ mod tests {
                 assert!(matches!(stage.get_hitbox(), BlockHitbox::None), "{stage:?}");
                 assert!(matches!(stage.get_ray_hitbox(), BlockHitbox::Aabb(_)));
                 assert_eq!(stage.get_visibility(), BlockTransparency::Decoration);
-                assert_eq!(stage.get_break_time(), Some(2));
+                assert_eq!(stage.break_hits(None, 1), Some(1));
             }
             for unripe in &stages[..3] {
                 assert_eq!(unripe.get_drop_table(), vec![(1, item, 1)], "{unripe:?}");
@@ -1325,7 +1396,7 @@ mod tests {
     #[test]
     fn the_lit_furnace_is_a_furnace_that_glows() {
         let (lit, out) = (BlockId::LitFurnace, BlockId::Furnace);
-        assert_eq!(lit.get_break_time(), out.get_break_time());
+        assert_eq!(lit.get_hardness(), out.get_hardness());
         assert_eq!(lit.get_required_tool(), out.get_required_tool());
         assert!(lit.get_required_tool().is_some());
         assert!(lit.is_mined_faster_by(ToolKind::Pickaxe));
@@ -1346,7 +1417,7 @@ mod tests {
             (BlockId::JunglePlanks, BlockId::OakPlanks),
             (BlockId::JungleLeaves, BlockId::OakLeaves),
         ] {
-            assert_eq!(jungle.get_break_time(), oak.get_break_time(), "{jungle:?}");
+            assert_eq!(jungle.get_hardness(), oak.get_hardness(), "{jungle:?}");
             assert_eq!(jungle.get_required_tool(), None, "{jungle:?}");
         }
         assert!(BlockId::JungleLog.is_mined_faster_by(ToolKind::Axe));
@@ -1403,7 +1474,7 @@ mod tests {
         let (fern, grass) = (BlockId::Fern, BlockId::TallGrass);
         assert!(matches!(fern.get_hitbox(), BlockHitbox::None));
         assert!(matches!(fern.get_ray_hitbox(), BlockHitbox::Aabb(_)));
-        assert_eq!(fern.get_break_time(), grass.get_break_time());
+        assert_eq!(fern.get_hardness(), grass.get_hardness());
         assert_eq!(fern.get_required_tool(), None);
         assert_eq!(fern.get_visibility(), BlockTransparency::Decoration);
         assert_eq!(fern.light_opacity(), grass.light_opacity());
@@ -1438,7 +1509,7 @@ mod tests {
         let vine = BlockId::Vine;
         assert!(matches!(vine.get_hitbox(), BlockHitbox::None));
         assert!(matches!(vine.get_ray_hitbox(), BlockHitbox::Aabb(_)));
-        assert_eq!(vine.get_break_time(), BlockId::TallGrass.get_break_time());
+        assert_eq!(vine.break_hits(None, 1), Some(6));
         assert_eq!(vine.get_required_tool(), None);
         assert_eq!(vine.get_visibility(), BlockTransparency::Decoration);
         assert_eq!(vine.get_drops(1), HashMap::from([(ItemId::Vine, 1)]));
@@ -1451,7 +1522,7 @@ mod tests {
     fn the_cocoa_is_a_pod_broken_in_two_steps_for_two_beans() {
         let cocoa = BlockId::Cocoa;
         assert_eq!(cocoa.get_visibility(), BlockTransparency::Decoration);
-        assert_eq!(cocoa.get_break_time(), Some(2 * 2));
+        assert_eq!(cocoa.get_hardness(), Some(0.2));
         assert_eq!(cocoa.get_required_tool(), None);
         assert!(cocoa.is_mined_faster_by(ToolKind::Axe));
         assert_eq!(cocoa.get_drops(1), HashMap::from([(ItemId::CocoaBeans, 2)]));
@@ -1538,8 +1609,8 @@ mod tests {
             (BlockId::GoldOre, ItemId::GoldOre),
         ] {
             assert_eq!(item.get_default_type(), ItemType::Block(block));
-            let stone = BlockId::Stone.get_break_time().unwrap();
-            assert!(block.get_break_time().unwrap() > stone, "{block:?}");
+            let stone = BlockId::Stone.get_hardness().unwrap();
+            assert!(block.get_hardness().unwrap() > stone, "{block:?}");
         }
     }
 
@@ -1583,8 +1654,7 @@ mod tests {
     #[test]
     fn get_breaking_level_stays_within_zero_to_nine() {
         for id in regular_blocks() {
-            let break_time = id.get_break_time().unwrap();
-            for progress in 0..=break_time {
+            for progress in 0..=u8::MAX {
                 let mut block = BlockData::new(id, BlockDirection::Front);
                 block.breaking_progress = progress;
                 assert!(
@@ -1599,9 +1669,9 @@ mod tests {
     fn get_breaking_level_of_untouched_and_fully_broken_block() {
         let mut block = BlockData::new(BlockId::Stone, BlockDirection::Front);
         assert_eq!(block.get_breaking_level(), 0);
-        block.breaking_progress = block.id.get_break_time().unwrap() / 2;
+        block.breaking_progress = BREAK_PROGRESS_FULL / 2;
         assert_eq!(block.get_breaking_level(), 5);
-        block.breaking_progress = block.id.get_break_time().unwrap();
+        block.breaking_progress = BREAK_PROGRESS_FULL;
         assert_eq!(block.get_breaking_level(), MAX_BREAKING_LEVEL);
         block.breaking_progress = u8::MAX;
         assert_eq!(block.get_breaking_level(), MAX_BREAKING_LEVEL);
@@ -1794,13 +1864,11 @@ mod tests {
     #[test]
     fn diamond_ore_and_the_storage_blocks_break_by_minecraft_s_hardness() {
         // Hardness 3, as the other ores, then 3 for gold and 5 for iron and diamond
-        assert_eq!(
-            BlockId::DiamondOre.get_break_time(),
-            BlockId::GoldOre.get_break_time()
-        );
-        assert_eq!(BlockId::GoldBlock.get_break_time(), Some(2 * 15));
-        assert_eq!(BlockId::IronBlock.get_break_time(), Some(2 * 25));
-        assert_eq!(BlockId::DiamondBlock.get_break_time(), Some(2 * 25));
+        assert_eq!(BlockId::DiamondOre.get_hardness(), Some(3.0));
+        assert_eq!(BlockId::GoldOre.get_hardness(), Some(3.0));
+        assert_eq!(BlockId::GoldBlock.get_hardness(), Some(3.0));
+        assert_eq!(BlockId::IronBlock.get_hardness(), Some(5.0));
+        assert_eq!(BlockId::DiamondBlock.get_hardness(), Some(5.0));
         for id in [
             BlockId::DiamondOre,
             BlockId::IronBlock,

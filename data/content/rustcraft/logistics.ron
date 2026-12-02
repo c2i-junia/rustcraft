@@ -5,9 +5,9 @@
 // a harvester reap.
 (
     blocks: {
-        "funnel": (look: Decoration, break: 12, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, container: true, faces: (all: "FunnelOutside", top: "FunnelTop")),
-        "conveyor": (look: Decoration, break: 6, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 0.125, 1))), faces: (all: "ConveyorSide", top: "Conveyor")),
-        "harvester": (break: 12, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), faces: (all: "FurnaceSide", top: "FurnaceTop", bottom: "FurnaceTop", front: "Harvester")),
+        "funnel": (look: Decoration, hardness: 3.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, container: true, faces: (all: "FunnelOutside", top: "FunnelTop")),
+        "conveyor": (look: Decoration, hardness: 1.0, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 0.125, 1))), faces: (all: "ConveyorSide", top: "Conveyor")),
+        "harvester": (hardness: 3.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), faces: (all: "FurnaceSide", top: "FurnaceTop", bottom: "FurnaceTop", front: "Harvester")),
     },
     items: {
         "funnel": (category: Stations),

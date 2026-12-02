@@ -16,24 +16,24 @@
 (
     blocks: {
         // older than the palette, and not as the others of their families are
-        "oak_slab": (palette: (form: Slab, base: "oak_planks", item: "oak_slab"), look: Decoration, break: 16, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "OakPlanks"), aliases: ["wooden_slab"]),
-        "oak_stairs": (palette: (form: Stairs, base: "oak_planks", item: "oak_stairs"), look: Decoration, break: 16, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), outline: FullBlock, faces: (all: "OakPlanks"), aliases: ["wooden_stairs"]),
-        "door": (palette: (form: Door(top: false, open: false), base: "oak_planks", item: "door"), look: Decoration, break: 16, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 1, 0.1875))), usable: true, top: "door_top", toggled: "open_door", aliases: ["oak_door"]),
-        "door_top": (palette: (form: Door(top: true, open: false), base: "oak_planks", item: "door"), look: Decoration, break: 16, tools: [Axe], drops: [(1, "door", 1)], collision: Aabb((min: (0, 0, 0), max: (1, 1, 0.1875))), usable: true, toggled: "open_door_top", aliases: ["oak_door_top"]),
-        "open_door": (palette: (form: Door(top: false, open: true), base: "oak_planks", item: "door"), look: Decoration, break: 16, tools: [Axe], drops: [(1, "door", 1)], collision: None, outline: Aabb((min: (0, 0, 0), max: (0.1875, 1, 1))), usable: true, faces: (all: "Door"), toggled: "door", aliases: ["open_oak_door"]),
-        "open_door_top": (palette: (form: Door(top: true, open: true), base: "oak_planks", item: "door"), look: Decoration, break: 16, tools: [Axe], drops: [(1, "door", 1)], collision: None, outline: Aabb((min: (0, 0, 0), max: (0.1875, 1, 1))), usable: true, faces: (all: "DoorTop"), toggled: "door_top", aliases: ["open_oak_door_top"]),
-        "hewn_stone_slab": (palette: (form: Slab, base: "hewn_stone", item: "hewn_stone_slab"), look: Decoration, break: 20, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "HewnStone")),
-        "hewn_stone_stairs": (palette: (form: Stairs, base: "hewn_stone", item: "hewn_stone_stairs"), look: Decoration, break: 16, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), outline: FullBlock, faces: (all: "HewnStone")),
-        "brick_slab": (palette: (form: Slab, base: "brick_wall", item: "brick_slab"), look: Decoration, break: 20, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "BrickWall")),
-        "brick_stairs": (palette: (form: Stairs, base: "brick_wall", item: "brick_stairs"), look: Decoration, break: 16, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), outline: FullBlock, faces: (all: "BrickWall")),
+        "oak_slab": (palette: (form: Slab, base: "oak_planks", item: "oak_slab"), look: Decoration, hardness: 2.0, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "OakPlanks"), aliases: ["wooden_slab"]),
+        "oak_stairs": (palette: (form: Stairs, base: "oak_planks", item: "oak_stairs"), look: Decoration, hardness: 2.0, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), outline: FullBlock, faces: (all: "OakPlanks"), aliases: ["wooden_stairs"]),
+        "door": (palette: (form: Door(top: false, open: false), base: "oak_planks", item: "door"), look: Decoration, hardness: 3.0, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 1, 0.1875))), usable: true, top: "door_top", toggled: "open_door", aliases: ["oak_door"]),
+        "door_top": (palette: (form: Door(top: true, open: false), base: "oak_planks", item: "door"), look: Decoration, hardness: 3.0, tools: [Axe], drops: [(1, "door", 1)], collision: Aabb((min: (0, 0, 0), max: (1, 1, 0.1875))), usable: true, toggled: "open_door_top", aliases: ["oak_door_top"]),
+        "open_door": (palette: (form: Door(top: false, open: true), base: "oak_planks", item: "door"), look: Decoration, hardness: 3.0, tools: [Axe], drops: [(1, "door", 1)], collision: None, outline: Aabb((min: (0, 0, 0), max: (0.1875, 1, 1))), usable: true, faces: (all: "Door"), toggled: "door", aliases: ["open_oak_door"]),
+        "open_door_top": (palette: (form: Door(top: true, open: true), base: "oak_planks", item: "door"), look: Decoration, hardness: 3.0, tools: [Axe], drops: [(1, "door", 1)], collision: None, outline: Aabb((min: (0, 0, 0), max: (0.1875, 1, 1))), usable: true, faces: (all: "DoorTop"), toggled: "door_top", aliases: ["open_oak_door_top"]),
+        "hewn_stone_slab": (palette: (form: Slab, base: "hewn_stone", item: "hewn_stone_slab"), look: Decoration, hardness: 2.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "HewnStone")),
+        "hewn_stone_stairs": (palette: (form: Stairs, base: "hewn_stone", item: "hewn_stone_stairs"), look: Decoration, hardness: 1.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), outline: FullBlock, faces: (all: "HewnStone")),
+        "brick_slab": (palette: (form: Slab, base: "brick_wall", item: "brick_slab"), look: Decoration, hardness: 2.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "BrickWall")),
+        "brick_stairs": (palette: (form: Stairs, base: "brick_wall", item: "brick_stairs"), look: Decoration, hardness: 2.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), outline: FullBlock, faces: (all: "BrickWall")),
     },
     families: [
         // the woods: what is made of the planks breaks as they do
         (
             each: {"w": ["oak", "spruce", "jungle", "willow", "acacia"]},
             blocks: {
-                "{w}_log": (break: 20, tools: [Axe], faces: (top: "{W}LogTop", bottom: "{W}LogTop")),
-                "{w}_planks": (break: 20, tools: [Axe]),
+                "{w}_log": (hardness: 2.0, tools: [Axe], faces: (top: "{W}LogTop", bottom: "{W}LogTop")),
+                "{w}_planks": (hardness: 2.0, tools: [Axe]),
                 "{w}_slab": (like: "{w}_planks", palette: (form: Slab, base: "{w}_planks", item: "{w}_slab"), look: Decoration, collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "{W}Planks")),
                 "{w}_stairs": (like: "{w}_planks", palette: (form: Stairs, base: "{w}_planks", item: "{w}_stairs"), look: Decoration, collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), outline: FullBlock, faces: (all: "{W}Planks")),
                 "{w}_door": (like: "{w}_planks", palette: (form: Door(top: false, open: false), base: "{w}_planks", item: "{w}_door"), look: Decoration, collision: Aabb((min: (0, 0, 0), max: (1, 1, 0.1875))), usable: true, top: "{w}_door_top", toggled: "open_{w}_door"),

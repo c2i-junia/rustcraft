@@ -124,7 +124,8 @@ fn main() {
                 .collect();
             json!({
                 "id": key,
-                "breakTime": id.get_break_time(),
+                "hardness": id.get_hardness(),
+                "breakTime": id.break_hits(None, 1),
                 "requiredTool": id.get_required_tool().map(|t| json!({ "kind": format!("{:?}", t.kind), "level": t.level })),
                 "fasterWith": TOOL_KINDS.iter().filter(|k| id.is_mined_faster_by(**k)).map(|k| format!("{k:?}")).collect::<Vec<_>>(),
                 "drops": drops,

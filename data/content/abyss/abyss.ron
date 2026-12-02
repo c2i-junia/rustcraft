@@ -17,7 +17,7 @@
         ),
         "abyss_root": (
             name: (en: "Abyss Root", fr: "Racine de l’abîme"),
-            break: 20,
+            hardness: 2.0,
             tools: [Axe],
             // its texture has holes: the faces behind are drawn
             look: Transparent,
@@ -76,7 +76,7 @@
         // a fungus shelf on the cliff: a landing on it takes no fall damage, its gills glow
         "abyss_bracket": (
             name: (en: "Bracket Fungus", fr: "Amadouvier"),
-            break: 12,
+            hardness: 0.5,
             tools: [Axe],
             light: 5,
             cushion: true,
@@ -99,7 +99,7 @@
         // the leaning tree: pale silver bark, a dark heart, silver-green leaves
         "abyss_leaning_log": (
             name: (en: "Leaning Log", fr: "Bûche de penchant"),
-            break: 20,
+            hardness: 2.0,
             tools: [Axe],
             faces: (top: "AbyssLeaningLogTop", bottom: "AbyssLeaningLogTop"),
             drops: [(1, "abyss_leaning_log", 1)],
@@ -127,7 +127,7 @@
         // no hay block in the content: a solid of its own
         "abyss_nest": (
             name: (en: "Woven Nest", fr: "Nid tressé"),
-            break: 4,
+            hardness: 0.5,
             tools: [Axe],
             faces: (all: "AbyssNest", top: "AbyssNestTop", bottom: "AbyssNestTop"),
             drops: [(1, "abyss_nest", 1)],
@@ -135,7 +135,7 @@
         "abyss_wyvern_egg": (
             name: (en: "Wyvern Egg", fr: "Œuf de vouivre"),
             look: Decoration,
-            break: 4,
+            hardness: 3.0,
             collision: Aabb((min: (0.1875, 0, 0.1875), max: (0.8125, 0.75, 0.8125))),
             shape: Box,
             drops: [(1, "abyss_wyvern_egg", 1)],

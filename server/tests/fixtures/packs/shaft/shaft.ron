@@ -34,7 +34,7 @@
         ),
         "abyss_moth_nest": (
             name: (en: "Moth Nest", fr: "Nid de phalènes"),
-            break: 10,
+            hardness: 0.5,
             tools: [Pickaxe],
             light: 3,
         ),

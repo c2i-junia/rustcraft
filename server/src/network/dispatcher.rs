@@ -764,7 +764,7 @@ mod tests {
         let mut app = server_app(tmp.path(), world_map, TICK);
 
         let camera = Transform::from_translation(player_position).looking_to(Vec3::NEG_Y, Vec3::Z);
-        let hits = leaves.id.get_break_time().unwrap();
+        let hits = leaves.id.break_hits(None, 1).unwrap();
         for time_ms in 1..=u64::from(hits) {
             app.world_mut().write_message(PlayerInputsEvent {
                 client_id: 1,

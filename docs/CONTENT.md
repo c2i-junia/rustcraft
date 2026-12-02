@@ -39,7 +39,7 @@ Unknown fields are errors (`lite: 9` fails and names `lite`), so a typo cannot p
         "amber": (
             name: (en: "Amber", fr: "Ambre"),
             look: Transparent,
-            break: 8,
+            hardness: 1.5,
             tools: [Pickaxe],
             light: 6,
             faces: (all: "Amber"),
@@ -62,7 +62,7 @@ A field left out takes its default:
 | `overlay: "Tex"` | Texture drawn over the sides (grass) | none |
 | `tint` | `None`, `Grass`, `Foliage`, `Green`, `Water` | `None` |
 | `sway` | `None`, `Whole`, `Top` (wind) | `None` |
-| `break: n` | Hits a hand breaks it in; without it, it cannot be broken | unbreakable |
+| `hardness: h` | Minecraft's hardness (dirt 0.5, stone 1.5, obsidian 50, a flower 0): it breaks in h × 1.5 s when it drops its items broken so (`needs_tool`), h × 5 s otherwise, divided by the speed of a tool made for it (`tools`: wood 2, stone 4, iron 6, diamond 8, gold 12); 0 breaks at once; without it, it cannot be broken | unbreakable |
 | `tools: [Pickaxe, Axe, Shovel, Hoe, Sword]` | Tools that mine it faster | none |
 | `needs_tool: (kind: Pickaxe, level: 1)` | Tool and mining level that harvest it | none |
 | `drops: [(chance, "item", count)]` | One entry is rolled, by relative `chance`; `drops: []` drops nothing | the item of the block's name |
@@ -81,7 +81,7 @@ A field left out takes its default:
 (
     blocks: {
         "amber_bricks": (like: "stone", faces: (all: "AmberBricks"), drops: [(1, "cobblestone", 1)]),
-        "amber_lamp": (like: "amber_bricks", light: 14, break: 4, faces: (all: "AmberLamp")),
+        "amber_lamp": (like: "amber_bricks", light: 14, hardness: 0.3, faces: (all: "AmberLamp")),
     },
 )
 ```

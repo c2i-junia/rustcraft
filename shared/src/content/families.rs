@@ -427,7 +427,7 @@ mod tests {
             r#"(families: [(
                 each: {"g": ["amber", "jade"], "o": ["sand", "gravel"]},
                 blocks: {
-                    "{g}_brick": (break: 4, tools: [Pickaxe], faces: (all: "{G}Brick")),
+                    "{g}_brick": (hardness: 4.0, tools: [Pickaxe], faces: (all: "{G}Brick")),
                     "{g}_tile": (like: "{g}_brick", drops: [(1, "{o}", 2)]),
                 },
                 items: {"{g}_brick": (category: Nature, name: (en: "{G} brick"))},
@@ -441,11 +441,11 @@ mod tests {
         let written = load(
             r#"(
                 blocks: {
-                    "amber_brick": (break: 4, tools: [Pickaxe], faces: (all: "AmberBrick")),
-                    "amber_tile": (break: 4, tools: [Pickaxe], faces: (all: "AmberBrick"),
+                    "amber_brick": (hardness: 4.0, tools: [Pickaxe], faces: (all: "AmberBrick")),
+                    "amber_tile": (hardness: 4.0, tools: [Pickaxe], faces: (all: "AmberBrick"),
                                    drops: [(1, "sand", 2)]),
-                    "jade_brick": (break: 4, tools: [Pickaxe], faces: (all: "JadeBrick")),
-                    "jade_tile": (break: 4, tools: [Pickaxe], faces: (all: "JadeBrick"),
+                    "jade_brick": (hardness: 4.0, tools: [Pickaxe], faces: (all: "JadeBrick")),
+                    "jade_tile": (hardness: 4.0, tools: [Pickaxe], faces: (all: "JadeBrick"),
                                   drops: [(1, "gravel", 2)]),
                 },
                 items: {
@@ -464,7 +464,7 @@ mod tests {
         .unwrap();
         assert!(family.same_properties(&written));
         let tile = family.block_named("jade_tile").unwrap();
-        assert_eq!(family.block(tile).break_time, Some(4));
+        assert_eq!(family.block(tile).hardness, Some(400));
         let brick = family.item_named("jade_brick").unwrap();
         assert_eq!(family.item(brick).category, ItemCategory::Nature);
         let tile = family.item_named("jade_tile").unwrap();
@@ -476,13 +476,13 @@ mod tests {
         let content = load(
             r#"(
                 blocks: {
-                    "jade_brick": (break: 9),
-                    "amber": (break: 2, aliases: ["amber_brick"]),
+                    "jade_brick": (hardness: 9.0),
+                    "amber": (hardness: 2.0, aliases: ["amber_brick"]),
                 },
                 families: [(
                     each: {"g": ["amber", "jade", "onyx"]},
                     except: ["onyx_brick"],
-                    blocks: {"{g}_brick": (break: 4)},
+                    blocks: {"{g}_brick": (hardness: 4.0)},
                     recipes: [(out: "{g}_brick", pattern: ["D"], key: {'D': "dirt"})],
                     fuel: {"{g}_brick": 50},
                 )],
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(content.item_named("onyx_brick"), None);
         // the jade's is the one written out, which the family's recipe makes
         let jade = content.block_named("jade_brick").unwrap();
-        assert_eq!(content.block(jade).break_time, Some(9));
+        assert_eq!(content.block(jade).hardness, Some(900));
         // the amber's is the amber, which the alias names, and which it makes too
         let amber = content.block_named("amber").unwrap();
         assert_eq!(content.block_named("amber_brick"), Some(amber));
@@ -527,13 +527,13 @@ mod tests {
         let folder = game_folder_with(
             r#"(
                 blocks: {
-                    "jade_brick": (break: 9),
-                    "amber": (break: 2, aliases: ["amber_brick"]),
+                    "jade_brick": (hardness: 9.0),
+                    "amber": (hardness: 2.0, aliases: ["amber_brick"]),
                 },
                 items: {"jade_tile": (category: Nature)},
                 families: [(
                     each: {"g": ["amber", "jade", "onyx"]},
-                    blocks: {"{g}_brick": (break: 4)},
+                    blocks: {"{g}_brick": (hardness: 4.0)},
                     items: {"{g}_tile": ()},
                 )],
             )"#,
@@ -687,7 +687,7 @@ mod tests {
         let item = |name: &str| content.item_named(name).unwrap_or_else(|| panic!("{name}"));
         // its log and planks, which break as the others
         let (planks, planks_props) = block("cherry_planks");
-        assert_eq!(planks_props.break_time, Some(20));
+        assert_eq!(planks_props.hardness, Some(200));
         assert_eq!(
             content.item(item("cherry_planks")).category,
             ItemCategory::Wood

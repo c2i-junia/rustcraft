@@ -6,9 +6,9 @@
 //! ```ron
 //! (
 //!     blocks: {
-//!         "stone": (break: 20, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
+//!         "stone": (hardness: 1.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
 //!                   drops: [(1, "cobblestone", 1)]),
-//!         "torch": (look: Decoration, light: 14, break: 2, collision: None),
+//!         "torch": (look: Decoration, light: 14, hardness: 0.0, collision: None),
 //!     },
 //!     items: { "apple": (food_value: (4, 2.4), category: Nature) },
 //! )
@@ -617,10 +617,6 @@ fn check_block(props: &BlockProps) -> Result<(), String> {
     {
         return Err("top: only the lower half of a shut door has a top".to_string());
     }
-    if props.break_time == Some(0) {
-        // the breaking stage divides by it
-        return Err("break 0: the quickest break is 1".to_string());
-    }
     for (field, hitbox) in [("collision", props.hitbox), ("outline", props.ray_hitbox)] {
         if let BlockHitbox::Aabb(Aabb3d { min, max }) = hitbox {
             let inside =
@@ -707,9 +703,10 @@ pub(super) struct BlockDef {
     /// and a glass take 0, and the other blocks 1.
     #[serde(default, deserialize_with = "present")]
     pub opacity: Option<u8>,
-    /// `break_time`: the hits a hand breaks the block in. A block without it cannot be broken.
-    #[serde(default, rename = "break", deserialize_with = "present")]
-    pub break_hits: Option<u8>,
+    /// `hardness`: Minecraft's, stone 1.5, which makes the break time with each tool
+    /// (`BlockId::break_hits`). A block without it cannot be broken.
+    #[serde(default, deserialize_with = "present")]
+    pub hardness: Option<f32>,
     /// `faster_tools`: the tools that mine the block faster. None by default.
     #[serde(default, deserialize_with = "present")]
     pub tools: Option<Vec<ToolKind>>,
@@ -849,6 +846,18 @@ fn default_opacity(visibility: BlockTransparency, glass: bool) -> Option<u8> {
 }
 
 /// What a block of `name` drops when its file does not say: the item of its name, if any.
+/// The hardness of a block in hundredths, as `BlockProps::hardness` holds it.
+fn hundredths(hardness: f32) -> Result<u16, String> {
+    let hundredths = (hardness * 100.0).round();
+    if !(0.0..=f32::from(u16::MAX)).contains(&hundredths) {
+        return Err(format!(
+            "hardness {hardness}: it goes from 0 (broken at once) to {}",
+            u16::MAX / 100
+        ));
+    }
+    Ok(hundredths as u16)
+}
+
 fn default_drops(name: &str, names: &Names) -> Vec<(u32, ItemId, u32)> {
     names
         .items
@@ -868,7 +877,7 @@ impl BlockDef {
             look,
             light,
             opacity,
-            break_hits,
+            hardness,
             tools,
             needs_tool,
             drops,
@@ -929,7 +938,7 @@ impl BlockDef {
             visibility,
             light_opacity: opacity.map_or_else(|| default_opacity(visibility, glass), Some),
             light_emission: light.unwrap_or(0),
-            break_time: break_hits,
+            hardness: hardness.map(hundredths).transpose()?,
             faster_tools: tools
                 .unwrap_or_default()
                 .into_iter()
@@ -989,7 +998,7 @@ impl Texts for BlockDef {
             look: _,
             light: _,
             opacity: _,
-            break_hits: _,
+            hardness: _,
             tools: _,
             needs_tool: _,
             drops,
@@ -1064,7 +1073,7 @@ impl BlockDef {
             look,
             light,
             opacity,
-            break_hits,
+            hardness,
             tools,
             needs_tool,
             drops,
@@ -1100,7 +1109,7 @@ impl BlockDef {
             look: look.or(base.look),
             light: light.or(base.light),
             opacity: opacity.or(base.opacity),
-            break_hits: break_hits.or(base.break_hits),
+            hardness: hardness.or(base.hardness),
             tools: tools.or_else(|| base.tools.clone()),
             needs_tool: needs_tool.or(base.needs_tool),
             drops: drops.or_else(|| base.drops.clone()),
@@ -1447,12 +1456,12 @@ pub(super) mod tests {
         let folder = edited_game_folder(&[
             (
                 "torch",
-                "(look: Decoration, light: 9, break: 2, collision: None, \
+                "(look: Decoration, light: 9, hardness: 0.0, collision: None, \
                  outline: Aabb((min: (0.35, 0, 0.35), max: (0.65, 0.6, 0.65))), shape: Torch)",
             ),
             (
                 "stone",
-                r#"(break: 20, tools: [Pickaxe, Shovel], drops: [(1, "gravel", 2)],
+                r#"(hardness: 20.0, tools: [Pickaxe, Shovel], drops: [(1, "gravel", 2)],
                     needs_tool: (kind: Shovel, level: 2), look: Decoration)"#,
             ),
             (
@@ -1473,7 +1482,7 @@ pub(super) mod tests {
             *game.block(BlockId::Torch)
         );
         let stone = content.block(BlockId::Stone);
-        assert_eq!(stone.break_time, Some(20));
+        assert_eq!(stone.hardness, Some(2000));
         assert_eq!(
             stone.faster_tools,
             tool_bit(ToolKind::Pickaxe) | tool_bit(ToolKind::Shovel)
@@ -1520,7 +1529,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_property_only_change_draws_like_before() {
-        let folder = edited_game_folder(&[("dirt", "(break: 50, tools: [Shovel])")]);
+        let folder = edited_game_folder(&[("dirt", "(hardness: 50.0, tools: [Shovel])")]);
         let content = Content::load(folder.path()).unwrap();
         assert!(content.draws_like(&Content::load(&game_folder()).unwrap()));
     }
@@ -1532,7 +1541,7 @@ pub(super) mod tests {
         let dirt = BlockDef::default().build("dirt", &names).unwrap();
         assert_eq!(dirt.visibility, BlockTransparency::Solid);
         assert_eq!(dirt.light_opacity, None);
-        assert_eq!(dirt.break_time, None);
+        assert_eq!(dirt.hardness, None);
         assert_eq!(dirt.drops, vec![(1, ItemId::Dirt, 1)]);
         assert_eq!(dirt.hitbox, BlockHitbox::FullBlock);
         assert_eq!(dirt.ray_hitbox, BlockHitbox::FullBlock);
@@ -1624,7 +1633,7 @@ pub(super) mod tests {
     fn a_new_collision_box_draws_otherwise() {
         let folder = edited_game_folder(&[(
             "lantern",
-            "(look: Decoration, light: 15, break: 8, tools: [Pickaxe], shape: Box, \
+            "(look: Decoration, light: 15, hardness: 8.0, tools: [Pickaxe], shape: Box, \
              collision: Aabb((min: (0.25, 0, 0.25), max: (0.75, 0.5, 0.75))))",
         )]);
         let content = Content::load(folder.path()).unwrap();
@@ -1633,7 +1642,8 @@ pub(super) mod tests {
 
     #[test]
     fn a_new_look_draws_otherwise() {
-        let folder = edited_game_folder(&[("dirt", "(break: 10, tools: [Shovel], tint: Grass)")]);
+        let folder =
+            edited_game_folder(&[("dirt", "(hardness: 10.0, tools: [Shovel], tint: Grass)")]);
         let content = Content::load(folder.path()).unwrap();
         assert!(!content.draws_like(&Content::load(&game_folder()).unwrap()));
     }
@@ -1655,7 +1665,10 @@ pub(super) mod tests {
                 r#"(blocks: {"tourch_2": (light: 9)})"#,
                 "block \"tourch_2\"",
             ),
-            (r#"(blocks: {"stone": (break: 0)})"#, "block \"stone\""),
+            (
+                r#"(blocks: {"stone": (hardness: -1.0)})"#,
+                "block \"stone\": hardness -1",
+            ),
             (
                 r#"(blocks: {"stone": (drops: [(1, "gravell", 1)])})"#,
                 "block \"stone\": drops: no item is named \"gravell\"",
@@ -1743,8 +1756,8 @@ pub(super) mod tests {
             "numbered after every base block"
         );
         assert_eq!(
-            content.block(rock).break_time,
-            game.block(BlockId::Stone).break_time
+            content.block(rock).hardness,
+            game.block(BlockId::Stone).hardness
         );
         // the base alone knows nothing of the pack
         let (alone, ..) = Content::load_telling(&base, None).unwrap();
@@ -1790,7 +1803,7 @@ pub(super) mod tests {
     #[test]
     fn a_block_only_the_files_define_is_numbered_after_the_engine_by_name() {
         let folder =
-            game_folder_with(r#"(blocks: {"glow_moss": (light: 7, break: 3), "amber": ()})"#);
+            game_folder_with(r#"(blocks: {"glow_moss": (light: 7, hardness: 3.0), "amber": ()})"#);
         let content = Content::load(folder.path()).unwrap();
         let game = Content::load(&game_folder()).unwrap();
         let engine = BlockId::ENGINE.len();
@@ -1808,7 +1821,7 @@ pub(super) mod tests {
         assert_eq!(content.block_idents[moss.index()], "GlowMoss");
         let moss_block = moss;
         let moss = content.block(moss);
-        assert_eq!((moss.light_emission, moss.break_time), (7, Some(3)));
+        assert_eq!((moss.light_emission, moss.hardness), (7, Some(300)));
         assert_eq!(moss.look.faces, ["GlowMoss"; 6].map(String::from));
         // each has its item, numbered after those of the engine, which places it
         let items = ItemId::ENGINE.len();
@@ -1930,7 +1943,8 @@ pub(super) mod tests {
         )
         .unwrap();
         let after = Content::reload(
-            game_folder_with(r#"(blocks: {"zinc": (break: 5), "glow_moss": (light: 3)})"#).path(),
+            game_folder_with(r#"(blocks: {"zinc": (hardness: 5.0), "glow_moss": (light: 3)})"#)
+                .path(),
             &before,
         )
         .unwrap();
@@ -1941,7 +1955,7 @@ pub(super) mod tests {
         assert_eq!(after.block_names[engine..], names[..]);
         let index = |name: &str| after.block_names.iter().position(|n| n == name).unwrap();
         assert_eq!(after.blocks[index("glow_moss")].light_emission, 3);
-        assert_eq!(after.blocks[index("zinc")].break_time, Some(5));
+        assert_eq!(after.blocks[index("zinc")].hardness, Some(500));
         let debug = after.block(BlockId::Debug);
         let amber = index("amber");
         assert_eq!(after.blocks[amber], BlockProps::placeholder(debug));
@@ -1949,7 +1963,8 @@ pub(super) mod tests {
         assert_eq!(after.blocks[amber].drops, vec![]);
         // the same files numbered afresh
         let fresh = Content::load(
-            game_folder_with(r#"(blocks: {"zinc": (break: 5), "glow_moss": (light: 3)})"#).path(),
+            game_folder_with(r#"(blocks: {"zinc": (hardness: 5.0), "glow_moss": (light: 3)})"#)
+                .path(),
         )
         .unwrap();
         assert_eq!(

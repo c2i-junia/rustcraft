@@ -228,7 +228,7 @@ fn a_block_added_to_the_files_of_a_running_server_is_given_and_placed_after_a_re
     // 1. A file of one line, and /reload: the block and its item reach the player
     std::fs::write(
         folder.join("amber.ron"),
-        r#"(blocks: {"amber": (break: 4)})"#,
+        r#"(blocks: {"amber": (hardness: 4.0)})"#,
     )
     .unwrap();
     client.chat("/reload");

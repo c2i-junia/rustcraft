@@ -28,7 +28,7 @@ use shared::world::{
     chunk_distance, global_block_to_chunk_pos, grid_slot, lair, raycast, to_local_pos,
     world_position_to_chunk_position, BlockData, BlockDirection, BlockId, ChunkMap, Enchantment,
     FaceDirection, FaceDirectionExt, ItemId, ItemStack, ItemType, MobId, MobKind, Portal,
-    PortalColor, ServerMob, TerrainNoises, WeatherKind,
+    PortalColor, ServerMob, TerrainNoises, WeatherKind, BREAK_PROGRESS_FULL,
 };
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
@@ -1260,14 +1260,17 @@ fn the_cracks_of_a_block_no_longer_hit_mend_a_stage_at_a_time() {
     authenticate(&mut a, "miner");
 
     let (camera, target) = land_and_aim_down(&mut a);
-    let break_time = a.world.get_block(target).unwrap().id.get_break_time();
-    assert!(break_time.expect("the target is breakable") > 3);
+    let break_hits = a.world.get_block(target).unwrap().id.break_hits(None, 1);
+    let break_hits = break_hits.expect("the target is breakable");
+    assert!(break_hits > 3);
+    // The part of the break 3 hits do, out of `BREAK_PROGRESS_FULL`
+    let cracked = (u32::from(BREAK_PROGRESS_FULL) * 3 / break_hits) as u8;
 
     a.inbox.clear();
     for time_ms in 1000..1003 {
         a.send(left_click_frame(time_ms, camera));
     }
-    // The button released, the progress climbs to 3, then falls back to nothing
+    // The button released, the progress climbs to `cracked`, then falls back to nothing
     let start = Instant::now();
     let mut progress = Vec::new();
     while progress.last() != Some(&0) {
@@ -1283,7 +1286,7 @@ fn the_cracks_of_a_block_no_longer_hit_mend_a_stage_at_a_time() {
         );
     }
     // The hits of one tick reach the client as one update
-    let top = progress.iter().position(|&p| p == 3).unwrap();
+    let top = progress.iter().position(|&p| p == cracked).unwrap();
     assert!(
         progress[..=top].windows(2).all(|w| w[1] > w[0]),
         "{progress:?}"
@@ -1319,7 +1322,10 @@ fn a_broken_block_reaches_every_client_as_updates_and_never_as_a_whole_chunk() {
         b.pump();
     }
     let block = *a.world.get_block(target).unwrap();
-    let break_time = block.id.get_break_time().expect("the target is breakable");
+    let break_hits = block
+        .id
+        .break_hits(None, 1)
+        .expect("the target is breakable");
 
     // One hit per message: each one holds the button for `HIT_MS`.
     a.inbox.clear();
@@ -1350,7 +1356,10 @@ fn a_broken_block_reaches_every_client_as_updates_and_never_as_a_whole_chunk() {
         .iter()
         .filter_map(|(block, _)| block.map(|b| b.breaking_progress))
         .collect();
-    assert_eq!(progress, (1..break_time).collect::<Vec<u8>>());
+    let expected: Vec<u8> = (1..break_hits)
+        .map(|hits| (u32::from(BREAK_PROGRESS_FULL) * hits / break_hits) as u8)
+        .collect();
+    assert_eq!(progress, expected);
     assert_eq!(sequence.last().unwrap().0, None);
     assert!(a.world.get_block(target).is_none());
 

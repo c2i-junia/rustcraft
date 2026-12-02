@@ -555,8 +555,7 @@ pub fn sensor_power(world: &ChunkMap, pos: IVec3, inverted: bool, daylight: u8) 
 /// stops a ram), and the blocks of the signal that lie on another.
 fn is_fragile(block: &BlockData) -> bool {
     matches!(block.get_hitbox(), BlockHitbox::None)
-        || (matches!(block.id.form(), Some(Form::Door { .. }))
-            && block.id.get_break_time().is_some())
+        || (matches!(block.id.form(), Some(Form::Door { .. })) && block.id.get_hardness().is_some())
         || block
             .id
             .signal_kind()
@@ -586,7 +585,7 @@ fn is_pushable(block: &BlockData) -> bool {
         Some(SignalKind::RamHead { .. }) => true,
         _ => false,
     };
-    id.get_break_time().is_some() && !held && !out
+    id.get_hardness().is_some() && !held && !out
 }
 
 /// What an ejector throws out: an item that flies, or an arrow that it shoots.
@@ -1896,7 +1895,7 @@ mod tests {
             let Some(signal) = id.signal() else {
                 continue;
             };
-            assert!(id.get_break_time().is_some(), "{id:?}");
+            assert!(id.get_hardness().is_some(), "{id:?}");
             match signal.item {
                 Some(item) => {
                     assert_eq!(id.get_drop_table(), vec![(1, item, 1)], "{id:?}");

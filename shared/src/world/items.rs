@@ -1021,7 +1021,7 @@ impl ToolKind {
 pub struct Tool {
     pub kind: ToolKind,
     pub tier: ToolTier,
-    /// Mining hits each hit counts for on a block of its kind.
+    /// How many times faster than a hand it breaks a block of its kind (`BlockId::break_hits`).
     pub speed: u8,
     /// The wear at which the tool breaks.
     pub durability: u32,

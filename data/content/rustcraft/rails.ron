@@ -4,7 +4,7 @@
 // are mobs (`mobs.ron`), put on a rail as a spawn egg is used.
 (
     blocks: {
-        "rail": (look: Decoration, break: 6, tools: [Pickaxe], collision: None, outline: Aabb((min: (0, 0, 0), max: (1, 0.125, 1)))),
+        "rail": (look: Decoration, hardness: 0.7, tools: [Pickaxe], collision: None, outline: Aabb((min: (0, 0, 0), max: (1, 0.125, 1)))),
         "powered_rail": (like: "rail", faces: (all: "PoweredRail")),
     },
     items: {

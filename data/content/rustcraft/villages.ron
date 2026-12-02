@@ -10,40 +10,40 @@
 (
     blocks: {
         "compost_bin": (
-            break: 12, tools: [Axe],
+            hardness: 0.6, tools: [Axe],
             faces: (sides: "CompostBin", top: "CompostBinTop", bottom: "CompostBinBottom"),
         ),
         "smithing_bench": (
-            break: 20, tools: [Axe],
+            hardness: 2.5, tools: [Axe],
             faces: (sides: "SmithingBench", front: "SmithingBenchFront", top: "SmithingBenchTop", bottom: "SmithingBenchBottom"),
         ),
         "chart_table": (
-            break: 20, tools: [Axe],
+            hardness: 2.5, tools: [Axe],
             faces: (sides: "ChartTable", front: "ChartTableFront", back: "ChartTableBack", top: "ChartTableTop", bottom: "SmithingBenchBottom"),
         ),
         "fish_smoker": (
-            break: 30, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
+            hardness: 3.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
             faces: (sides: "FishSmoker", front: "FishSmokerFront", top: "FishSmokerTop", bottom: "FishSmokerBottom"),
         ),
         "weaving_loom": (
-            break: 20, tools: [Axe],
+            hardness: 2.5, tools: [Axe],
             faces: (sides: "WeavingLoom", front: "WeavingLoomFront", top: "WeavingLoomTop", bottom: "WeavingLoomBottom"),
         ),
         "reading_desk": (
-            break: 20, tools: [Axe],
+            hardness: 2.5, tools: [Axe],
             faces: (sides: "ReadingDesk", front: "ReadingDeskFront", top: "ReadingDeskTop", bottom: "ReadingDeskBottom"),
         ),
         "remedy_table": (
-            break: 20, tools: [Axe],
+            hardness: 2.5, tools: [Axe],
             faces: (sides: "RemedyTable", top: "RemedyTableTop", bottom: "RemedyTable"),
         ),
         "stone_saw": (
-            break: 30, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
+            hardness: 3.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0),
             faces: (sides: "StoneSaw", top: "StoneSawTop", bottom: "StoneSawBottom"),
         ),
         // A right click on it is the game's (`server/src/world/orders.rs`), as on a block of a mod
         "order_board": (
-            break: 20, tools: [Axe], behaviour: Scripted,
+            hardness: 2.5, tools: [Axe], behaviour: Scripted,
             faces: (all: "OakPlanks", front: "OrderBoard"),
         ),
     },

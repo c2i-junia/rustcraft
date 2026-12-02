@@ -18,8 +18,8 @@ pub struct BlockProps {
     pub light_opacity: Option<u8>,
     /// `BlockId::light_emission`.
     pub light_emission: u8,
-    /// `BlockId::get_break_time`.
-    pub break_time: Option<u8>,
+    /// `BlockId::get_hardness`, in hundredths: stone's 1.5 is 150.
+    pub hardness: Option<u16>,
     /// `BlockId::is_mined_faster_by`: a bit per `ToolKind`, `1 << kind as u8`.
     pub faster_tools: u8,
     /// `BlockId::get_required_tool`.

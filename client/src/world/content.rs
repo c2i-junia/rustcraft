@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn content_that_changes_only_properties_meshes_nothing_again() {
         let mut harder = content().clone();
-        harder.blocks[BlockId::Dirt.index()].break_time = Some(99);
+        harder.blocks[BlockId::Dirt.index()].hardness = Some(9900);
         let mut world = client(harder);
 
         receive(&mut world);
@@ -251,7 +251,7 @@ mod tests {
             Ok(())
         }))));
         let mut harder = content().clone();
-        harder.blocks[BlockId::Dirt.index()].break_time = Some(99);
+        harder.blocks[BlockId::Dirt.index()].hardness = Some(9900);
         world.insert_resource(ReceivedContent(harder));
 
         world
@@ -260,7 +260,7 @@ mod tests {
 
         // kept, and the local server still reads the content it started with
         assert!(world.contains_resource::<ReceivedContent>());
-        assert_ne!(content().block(BlockId::Dirt).break_time, Some(99));
+        assert_ne!(content().block(BlockId::Dirt).hardness, Some(9900));
         assert_eq!(world.resource::<ContentGeneration>().0, u32::MAX);
 
         stop.send(()).unwrap();
@@ -271,7 +271,7 @@ mod tests {
             .unwrap();
 
         assert!(!world.contains_resource::<ReceivedContent>());
-        assert_eq!(content().block(BlockId::Dirt).break_time, Some(99));
+        assert_eq!(content().block(BlockId::Dirt).hardness, Some(9900));
         assert_eq!(
             world.resource::<ContentGeneration>().0,
             content().generation

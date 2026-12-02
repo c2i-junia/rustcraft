@@ -1032,7 +1032,7 @@ mod tests {
             let placed = decor.item.decor_block().expect("placed");
             assert_eq!(placed.decor().map(|d| d.item), Some(decor.item));
             assert_eq!(decor.item.get_default_type(), ItemType::Block(placed));
-            assert!(id.get_break_time().is_some(), "{id:?}");
+            assert!(id.get_hardness().is_some(), "{id:?}");
         }
         // every new block but the old bedroll's colours is one of them
         assert!(BlockId::ENGINE

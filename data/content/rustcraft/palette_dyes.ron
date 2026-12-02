@@ -10,8 +10,8 @@
 // before those of `recipes.ron`, the dyes' first, in the order the item browser numbers them.
 (
     blocks: {
-        "glass_pane": (palette: (form: Pane, base: "glass", item: "glass_pane"), look: Decoration, break: 6, drops: [], faces: (all: "Glass")),
-        "terracotta": (palette: (form: Cube, base: "stone", item: "terracotta"), break: 20, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
+        "glass_pane": (palette: (form: Pane, base: "glass", item: "glass_pane"), look: Decoration, hardness: 0.3, drops: [], faces: (all: "Glass")),
+        "terracotta": (palette: (form: Cube, base: "stone", item: "terracotta"), hardness: 1.25, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
     },
     recipes: [
         // the dyes, from plants and minerals, and mixed
@@ -38,13 +38,13 @@
         (
             each: {"c": ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"]},
             blocks: {
-                "{c}_wool": (palette: (form: Cube, base: "wool", item: "{c}_wool"), break: 8),
-                "{c}_stained_glass": (palette: (form: Cube, base: "glass", item: "{c}_stained_glass"), look: Transparent, break: 6, drops: [], glass: true),
-                "{c}_stained_glass_pane": (palette: (form: Pane, base: "glass", item: "{c}_stained_glass_pane"), look: Decoration, break: 6, drops: [], faces: (all: "{C}StainedGlass")),
-                "{c}_terracotta": (palette: (form: Cube, base: "stone", item: "{c}_terracotta"), break: 20, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
-                "{c}_concrete": (palette: (form: Cube, base: "stone", item: "{c}_concrete"), break: 20, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
+                "{c}_wool": (palette: (form: Cube, base: "wool", item: "{c}_wool"), hardness: 0.8),
+                "{c}_stained_glass": (palette: (form: Cube, base: "glass", item: "{c}_stained_glass"), look: Transparent, hardness: 0.3, drops: [], glass: true),
+                "{c}_stained_glass_pane": (palette: (form: Pane, base: "glass", item: "{c}_stained_glass_pane"), look: Decoration, hardness: 0.3, drops: [], faces: (all: "{C}StainedGlass")),
+                "{c}_terracotta": (palette: (form: Cube, base: "stone", item: "{c}_terracotta"), hardness: 1.25, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
+                "{c}_concrete": (palette: (form: Cube, base: "stone", item: "{c}_concrete"), hardness: 1.8, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
                 // where water touches it, it hardens into the concrete
-                "{c}_concrete_powder": (palette: (form: Cube, base: "sand", item: "{c}_concrete_powder"), break: 10, tools: [Shovel], hardens: "{c}_concrete"),
+                "{c}_concrete_powder": (palette: (form: Cube, base: "sand", item: "{c}_concrete_powder"), hardness: 0.5, tools: [Shovel], hardens: "{c}_concrete"),
             },
             tags: {"wool": ["{c}_wool"]},
             recipes: [

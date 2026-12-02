@@ -2224,12 +2224,13 @@ mod tests {
         tiles.insert("_Default".to_string(), 0);
         let plain = cracked_stone_mesh(&tiles, 0);
         // Mid-way, last hit and beyond the break time: the block is drawn without cracks
-        for progress in [30, 60, 200] {
+        let full = shared::world::BREAK_PROGRESS_FULL;
+        for progress in [full / 2, full - 1, u8::MAX] {
             assert_eq!(cracked_stone_mesh(&tiles, progress), plain, "{progress}");
         }
 
         tiles.insert("DestroyStage9".to_string(), 1);
-        assert!(cracked_stone_mesh(&tiles, 200) > plain);
+        assert!(cracked_stone_mesh(&tiles, u8::MAX) > plain);
     }
 
     fn mesh_of(blocks: &[(IVec3, BlockId)]) -> ChunkMeshResponse {

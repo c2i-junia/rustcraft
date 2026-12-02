@@ -166,7 +166,7 @@ fn write_content_files(folder: &Path) {
     }
     std::fs::write(
         folder.join("moss.ron"),
-        r#"(blocks: {"glow_moss": (light: 7, break: 3)})"#,
+        r#"(blocks: {"glow_moss": (light: 7, hardness: 3.0)})"#,
     )
     .unwrap();
 }

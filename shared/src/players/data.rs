@@ -300,6 +300,13 @@ pub struct Player {
     /// Time the left button was held that did not add up to a mining hit yet, in ms.
     #[serde(skip)]
     pub mining_carry_ms: u64,
+    /// The block the player's last mining hits went to, and the part of a step of its
+    /// `breaking_progress` they did beyond the steps it took, in hits: a block of `n` hits
+    /// takes `BREAK_PROGRESS_FULL` steps in `n` hits, whether `n` is above or below it.
+    #[serde(skip)]
+    pub mining_at: Option<IVec3>,
+    #[serde(skip)]
+    pub mining_carry_steps: u32,
     /// Time the right button must still be held before the next block is placed, in ms.
     #[serde(skip)]
     pub place_wait_ms: u64,
@@ -611,6 +618,8 @@ impl Player {
             width: PLAYER_WIDTH,
             last_input_processed: 0,
             mining_carry_ms: 0,
+            mining_at: None,
+            mining_carry_steps: 0,
             place_wait_ms: 0,
             portal_triggers_held: [false; 2],
             portal_rest: None,
