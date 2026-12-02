@@ -16,7 +16,7 @@ const UNLOAD_INTERVAL_TICKS: u64 = 5 * TICKS_PER_SECOND;
 /// its client keeps (`UNLOAD_MARGIN`), so that a chunk is forgotten once no client has it, and
 /// a player who turns back does not have the chunks read again at once. The widest a reach
 /// knows its portals for (`MAX_REACH_MARGIN`).
-const KEPT_MARGIN: i32 = MAX_REACH_MARGIN;
+pub(super) const KEPT_MARGIN: i32 = MAX_REACH_MARGIN;
 
 /// Every `UNLOAD_INTERVAL_TICKS`, forgets the chunks beyond the reach of every player. A chunk
 /// that changed since its last save stays until a save writes it; and none is forgotten while

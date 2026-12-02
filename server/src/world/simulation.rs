@@ -55,12 +55,22 @@ pub struct PlayerInputsEvent {
     pub input: PlayerFrameInput,
 }
 
-/// Chunks being loaded or generated in the background at most: a few ticks of work for the
-/// server pool, so that the chunks nearest to a player who moved do not wait behind many others.
-const CHUNKS_IN_FLIGHT: usize = 8192;
+/// Chunks being loaded or generated in the background at most, for each thread of the
+/// generation pool: a tick or two of work, which keeps the pool busy from a tick to the next
+/// (a chunk of the surface takes 1 to 3 ms, one of air microseconds), and no more, so that the
+/// chunks nearest to a player who moved are asked for at the next tick rather than behind
+/// thousands of others. The tasks already spawned cannot be taken back: with 8192 in flight, a
+/// player flying at 40 blocks/s at a render distance of 31 waited about 12 s for the chunks in
+/// front of it, which the pool made after those it had left behind.
+const CHUNKS_IN_FLIGHT_PER_THREAD: usize = 128;
 
 /// Chunks made on one task of the pool.
-const CHUNKS_PER_TASK: usize = 16;
+const CHUNKS_PER_TASK: usize = 8;
+
+/// Chunks being loaded or generated in the background at most (`CHUNKS_IN_FLIGHT_PER_THREAD`).
+fn chunks_in_flight() -> usize {
+    CHUNKS_IN_FLIGHT_PER_THREAD * super::pool::generation_threads()
+}
 
 /// A chunk that was not loaded, read from its file or generated, with whether animals are to
 /// be born in it (`mob::birth`) and what its chests hold.
@@ -173,7 +183,7 @@ impl ChunkLoader {
     /// The loader of the chunks `generator` makes.
     #[cfg(test)]
     pub fn with(generator: WorldGenerator) -> Self {
-        Self::with_most_in_flight(generator, CHUNKS_IN_FLIGHT)
+        Self::with_most_in_flight(generator, chunks_in_flight())
     }
 
     #[cfg(test)]
@@ -200,20 +210,42 @@ impl ChunkLoader {
     /// Inserts the chunks made since the last call, but those loaded meanwhile, by
     /// `generate_missing_chunks`: they may have changed since. The generated ones with animals
     /// are added to `unborn`.
+    #[cfg(test)]
     pub(super) fn insert_made(
         &mut self,
         chunks: &mut ChunkMap,
         dirty_chunks: &mut HashSet<IVec3>,
         unborn: &mut Unborn,
     ) {
+        self.insert_wanted(chunks, dirty_chunks, unborn, |_| true);
+    }
+
+    /// `insert_made`, but for the chunks `wanted` refuses, which no player needs any more: a
+    /// player flying away left them behind while they were made. They are dropped as if never
+    /// asked for: a chunk is made the same each time, and one read from its file is still there.
+    /// A generated one dropped was not inserted, so its animals are not to be born yet either.
+    pub(super) fn insert_wanted(
+        &mut self,
+        chunks: &mut ChunkMap,
+        dirty_chunks: &mut HashSet<IVec3>,
+        unborn: &mut Unborn,
+        wanted: impl Fn(IVec3) -> bool,
+    ) {
+        let mut dropped = 0;
         for made in self.receiver.try_iter() {
             for (c, made) in made {
                 self.in_flight.remove(&c);
-                if !chunks.is_chunk_loaded(c) {
+                if chunks.is_chunk_loaded(c) {
+                    continue;
+                }
+                if wanted(c) {
                     insert_made(chunks, dirty_chunks, unborn, c, made);
+                } else {
+                    dropped += 1;
                 }
             }
         }
+        crate::perf::count_chunks_dropped(dropped);
     }
 
     /// `ask`, for the reaches of `players` with the render distance `radius`, listed anew.
@@ -394,7 +426,7 @@ pub fn handle_player_inputs_system(
         .as_ref()
         .is_none_or(|l| !Arc::ptr_eq(&l.generator, &generator))
     {
-        *loader = Some(ChunkLoader::of(generator, CHUNKS_IN_FLIGHT));
+        *loader = Some(ChunkLoader::of(generator, chunks_in_flight()));
         *loaded_around = LoadedAround::default();
     }
     let loader = loader.as_mut().unwrap();
@@ -417,7 +449,6 @@ pub fn handle_player_inputs_system(
     let mut born = Vec::new();
 
     let ask_scope = shared::perf::scope("server.chunks.ask");
-    loader.insert_made(chunks, dirty_chunks, unborn);
     let mut around: Vec<_> = players
         .values()
         .map(|player| {
@@ -429,6 +460,15 @@ pub fn handle_player_inputs_system(
         })
         .collect();
     around.sort_by_key(|(id, _)| *id);
+    {
+        let kept: Vec<_> = around
+            .iter()
+            .map(|(_, reach)| reach.kept(super::unload::KEPT_MARGIN))
+            .collect();
+        loader.insert_wanted(chunks, dirty_chunks, unborn, |c| {
+            kept.iter().any(|kept| kept.contains(c))
+        });
+    }
     if loaded_around.around != around {
         *loaded_around = LoadedAround {
             around,
