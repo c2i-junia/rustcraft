@@ -58,3 +58,10 @@ name = "The Front"
 min_players = 2
 max_players = 8
 rewards = { participation = 2, win = 10 }
+
+[[games]]
+id = "pass"
+name = "The Pass"
+min_players = 2
+max_players = 8
+rewards = { participation = 2, win = 10 }

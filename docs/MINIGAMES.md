@@ -1,7 +1,7 @@
 # Writing a mini-game
 
-A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`)
-is a network pack: a
+A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`,
+`pass`) is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -420,6 +420,45 @@ paints 21 cells, the speed and the slowness, a knock back, a fall, two rounds wo
 the double, the results and the way back to the lobby) and a round of two teams of two on the
 map of four, then played again on the map of two laid again.
 
+## The Pass
+
+The Pass (`data/network/pass/`, La Passe in French, 2 to 8 players) is the duel of the bridges:
+Braise and Givre each hold a base across a corridor of void, with its goal at its back, and a side
+scores by building to the other base and dropping into its goal.
+
+| Item of `common` | What it is |
+|---|---|
+| `cell`, `region()`, `toward`, `u_of`, `x_of` | two bases of 11 by 9 (`BASE_NEAR` 12 to `BASE_FAR` 22 from the middle, 4 layers deep, the floor `orange_concrete` for Braise west, `light_blue_concrete` for Givre east, `polished_basalt` under it), their goal a hole of 3 by 3 at the back (`in_goal`) through every layer down to the void, ringed with `gold_block`; the gold keystone at the middle of the corridor; over each base the glass pen its players wait in; south of the corridor the glass gallery where the players wait and the spectators watch, near the origin. The map mirrors itself across `x = 0.5`: a base is laid in `u`, the distance from the keystone toward it. The worldgen lays all of it; the game never changes it but the corridor |
+| `corridor`, `build_zones`, `can_build` | the corridor, `-11..=11` on x, 11 wide, 4 under and over the floor (under the pens' floor, so that no tower reaches over their walls), where the players build: `players::set_build_zones` with six boxes, the keystone's cell left out. The bases, their goals and the pens take no block |
+| `start`, `pen` | the starts of a point at the front of a base (four places 2 apart, facing the corridor), and the places over them in the pen |
+| `check` | what the feet of a player mean: a block down into a goal's hole (which only its opening leads to, the shaft walled by the base) scores for its side when it is the other side's goal (`Scored`), and nothing when it is its own (`OwnGoal`); under `FALL_Y` it fell (`Fell`) |
+| `decided`, `placements`, `won`, `replay_from`, `sidebar` | the first side to `GOALS_TO_WIN` (5) wins, or the side with more after `TIME_LIMIT_SECS` (10 minutes), a tie being a draw; the replay plays the last `REPLAY_SECS` (3) of the point; the side panel with the goals of each side, the time left and each player's goals and kills |
+
+A point puts each player at its start in survival with an `iron_sword` (slot 0), a stack of its
+side's wool (`orange_wool`, `light_blue_wool`, slot 1, selected), a `bow` (slot 2) and 3 `arrow`s
+(slot 8), and records its way (`ghosts::record_start`). The fight is on (`pvp`, the kit's teams
+keep a side from hurting itself), hunger, mobs, drops and fall damage off. A fall into the void or
+a drop into one's own goal (`pass.fell`, `pass.own_goal`) puts the player in its pen for
+`RESPAWN_SECS` (2 s) with nothing in hand, in adventure, then back at its start armed again; a
+death does the same: `on_death` brings it back at once (`Host::respawn`) where it respawns, its
+place in the pen, and counts a kill for a killer of the other side. A drop into the other goal
+scores: everyone goes to its pen for `GOAL_SECS` (4 s), each sees the title `pass.goal` over
+`pass.goal.score` (the scorer, the goals of each side), its side hears `ui/victory` and the other
+`ui/refused`, and the last 3 s of the point play again to every player as a ghost of each player
+in its side's colour (`ghosts::record_stop`, `ghosts::play`), over the bridges still standing.
+Then the ghosts go, the corridor goes to air and its keystone is laid again (one `world::fill` of
+2 277 cells and one of one), and the next point starts from the bases with `minigame.go`. Its
+ceremony: the card's goal and rules (`pass.intro.*`: the wool in the corridor, the goals and the
+first to 5, the pen), a bar of the time left (red in the last minute) and of the goals of Braise
+and Givre (`pass.hud.objective`), and in the results the goals of the player's side
+(`pass.results.goals`). `Game::reset` clears the corridor. Its 7 native tests check the map and
+its symmetry, the goals and the falls, the corridor and its zones, the starts and the pens, the
+scoring and the side panel; `server/tests/pass_pack.rs` plays a duel (an own goal and a fall that
+only pen, a goal that pens both and plays a ghost of each to each, the bridge cleared and the
+next point from the bases, five goals, the results and the way back to the lobby) and a game of
+two teams of two (a kill and its pen, the time limit and its draw, then played again on the
+corridor cleared).
+
 ## The hub: Le Brasier
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
@@ -435,7 +474,7 @@ where the frames stand:
 | `SPAWN` (`[0.5, 65.0, 10.5]`), `SPAWN_YAW` | the feet of the arrivals, on the gold block south of the forge, facing it (north) |
 | `BLUE_HOUR` (1150) | the time of day the lobby holds (`world::set_time_of_day` at its first tick, the day cycle off): the sun some 17 degrees under the horizon |
 | `VEIL_TOP`, `VEIL_BOTTOM`, `FALL_Y` | the sea of clouds under the islands (the worldgen's `veil`), and the height under which a player fell: back to `SPAWN` |
-| `ISLETS` | the twelve islets by their slot, every 30 degrees from the north through the west: `replica`, `floor`, `course` (The Maze), `wall`, `front`, `firebrand`, `pass`, `arena`, `rail`, `trapline`, `descent`, `hearths`. An open one has a frame of its colour's wool with its lanterns, a beacon of its colour, and a host (a villager); a closed one (a mode to come) a grey frame, dark, and no portal. The modes on the network (The Front and The Maze among them) are on the side of Braise (north and west, basalt and embers), Arena with the later ones on the side of Givre (south and east, snow and ice), the last two on the amethyst |
+| `ISLETS` | the twelve islets by their slot, every 30 degrees from the north through the west: `replica`, `floor`, `course` (The Maze), `wall`, `front`, `firebrand`, `pass`, `arena`, `rail`, `trapline`, `descent`, `hearths`. An open one has a frame of its colour's wool with its lanterns, a beacon of its colour, and a host (a villager); a closed one (a mode to come) a grey frame, dark, and no portal. The modes on the network (The Front and The Maze among them) are on the side of Braise (north and west, basalt and embers), The Pass and Arena with the later ones on the side of Givre (south and east, snow and ice), the last two on the amethyst |
 | `Islet::zone_holds`, `portal_at(feet)`, `portal(game)` | the zone of an open portal: the 3 by 4 opening of its frame and the cells just before and after it |
 | `Islet::pad`, `pad_at(feet)`, `pad_launch(islet)`, `launch_velocity` | the jump pad of each islet (gold in a ring of wool), which throws a player to the landing of the next islet of the ring (`players::launch`), its flight clear of every block |
 | `Islet::host_feet`, `NIGHT_HOST` | where the hosts stand: one per open islet, and the host of Game Night by the forge |

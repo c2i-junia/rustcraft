@@ -44,7 +44,7 @@ const HOST_REACH: f32 = 6.0;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
 /// The usage of `/play`, and of `/forge`.
-const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|firebrand|front>";
+const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|firebrand|front|pass>";
 const FORGE_USAGE: &str = "/forge <0-4|auto>";
 
 /// What the card of a mode shows besides its name and its goal (`<game>.intro.goal`): the rule
@@ -57,6 +57,7 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "wall" => ("feather", "wall.intro.holes"),
         "firebrand" => ("bow", "firebrand.intro.pad"),
         "front" => ("snowball", "front.intro.paint"),
+        "pass" => ("orange_wool", "pass.intro.goal_hole"),
         _ => ("iron_sword", "arena.intro.fight"),
     }
 }

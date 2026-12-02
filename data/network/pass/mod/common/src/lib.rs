@@ -1,0 +1,638 @@
+//! The map of The Pass and its rules, shared by its worldgen and its gameplay: two bases face each
+//! other across the void, Braise (ember orange) on the west, Givre (frost cyan) on the east, each
+//! with its goal, a hole at its back; between them a corridor of void with a gold keystone at its
+//! middle, where the players build their bridges; over each base the glass pen its players wait in
+//! after a fall or a goal; and south of the corridor the glass gallery where the players wait for
+//! the game and the spectators watch.
+//!
+//! The map is symmetric across the plane `x = 0.5`, the middle of the keystone's cell: the cell
+//! `(x, y, z)` of one base mirrors `(-x, y, z)` of the other. A base is laid in the coordinate
+//! `u`, the distance from the keystone toward the base (`u = x` for Givre, `-x` for Braise).
+//!
+//! A plain library with no import of the game, tested natively: its tests check the map, the
+//! goals, the falls, the corridor and its zones, the starts and the scoring.
+
+use serde::{Deserialize, Serialize};
+
+/// The height of the bases' floor, the block the players stand on: the height a new player of a
+/// void world stands at (the server's `VOID_SPAWN_HEIGHT`).
+pub const FLOOR_Y: i32 = 64;
+/// The layers of a base, from its floor down: the depth of the shaft of its goal.
+pub const BASE_DEPTH: i32 = 4;
+/// The span of a base in `u`, from its front edge, over the corridor, to its back.
+pub const BASE_NEAR: i32 = 12;
+pub const BASE_FAR: i32 = 22;
+/// The half width of a base, on z.
+pub const BASE_HALF_Z: i32 = 4;
+/// The goal of a base: the hole of 3 by 3 at its back, from `GOAL_NEAR` to `GOAL_FAR` in `u`,
+/// `-GOAL_HALF..=GOAL_HALF` on z, open from its floor down to the void.
+pub const GOAL_NEAR: i32 = 18;
+pub const GOAL_FAR: i32 = 20;
+pub const GOAL_HALF: i32 = 1;
+/// The column where the players of a base start each point, in `u`, at its front: the goal is
+/// behind them, the corridor ahead.
+pub const START_U: i32 = 14;
+
+/// The pen over a base: a glass floor at `PEN_Y`, from `PEN_NEAR` to `PEN_FAR` in `u` and
+/// `-PEN_HALF_Z..=PEN_HALF_Z` on z, walled 2 high around.
+pub const PEN_Y: i32 = FLOOR_Y + 5;
+pub const PEN_NEAR: i32 = 12;
+pub const PEN_FAR: i32 = 16;
+pub const PEN_HALF_Z: i32 = 5;
+pub const PEN_WALL: i32 = 2;
+
+/// The corridor between the bases, where the players build: `-CORRIDOR_U..=CORRIDOR_U` on x,
+/// `-CORRIDOR_HALF_Z..=CORRIDOR_HALF_Z` on z, `CORRIDOR_DOWN` under the floor and `CORRIDOR_UP`
+/// over it. Its top is under the pens' floor, so that no tower reaches over their walls.
+pub const CORRIDOR_U: i32 = BASE_NEAR - 1;
+pub const CORRIDOR_HALF_Z: i32 = 5;
+pub const CORRIDOR_DOWN: i32 = 4;
+pub const CORRIDOR_UP: i32 = 4;
+/// The keystone, the one block of the corridor the map lays: at its middle, on the floor's
+/// height, nobody's, unbreakable.
+pub const KEYSTONE: [i32; 3] = [0, FLOOR_Y, 0];
+
+/// The glass gallery, south of the corridor: its floor's height, its centre on z and its half
+/// side; its walls are 2 high.
+pub const GALLERY_Y: i32 = FLOOR_Y + 8;
+pub const GALLERY_Z: i32 = 16;
+pub const GALLERY_HALF: i32 = 4;
+pub const GALLERY_WALL: i32 = 2;
+/// Where the players wait for the game, and the spectators watch from: their feet, in the
+/// gallery, near the world's origin.
+pub const WAITING_SPAWN: [f32; 3] = [0.5, (GALLERY_Y + 1) as f32, GALLERY_Z as f32 + 0.5];
+
+/// Feet under this height fell into the void: the player waits in its pen, then goes back to
+/// its base.
+pub const FALL_Y: f32 = (FLOOR_Y - 12) as f32;
+/// The box of a player (`shared::players::PLAYER_HEIGHT`).
+pub const PLAYER_HEIGHT: f32 = 1.8;
+
+/// The goals a side needs to win the game, and the time after which the side with more goals
+/// wins it anyway.
+pub const GOALS_TO_WIN: u32 = 5;
+pub const TIME_LIMIT_SECS: u64 = 600;
+/// The seconds a player waits in its pen after a fall or a death.
+pub const RESPAWN_SECS: u64 = 2;
+/// The seconds everyone waits in its pen after a goal, while its replay plays, and the seconds
+/// of the replay: the last of the point.
+pub const GOAL_SECS: u64 = 4;
+pub const REPLAY_SECS: u64 = 3;
+/// The seconds from which the clock of the bar shows red.
+pub const URGENT_SECS: u64 = 60;
+
+pub const TICKS_PER_SECOND: u64 = 20;
+
+/// The blocks of the map: the floor of each base, the layers under it, the gold rim of the goals
+/// and the keystone, and the glass of the pens and the gallery.
+pub const FLOOR_BLOCKS: [&str; 2] = ["orange_concrete", "light_blue_concrete"];
+pub const UNDER_BLOCK: &str = "polished_basalt";
+pub const GOLD_BLOCK: &str = "gold_block";
+pub const GLASS_BLOCK: &str = "glass";
+/// The blocks each side builds with, a stack a point.
+pub const WOOL_ITEMS: [&str; 2] = ["orange_wool", "light_blue_wool"];
+pub const WOOL_COUNT: u32 = 64;
+/// The arms of each player, given again at each point: a sword, a bow and a few arrows.
+pub const SWORD_ITEM: &str = "iron_sword";
+pub const BOW_ITEM: &str = "bow";
+pub const ARROW_ITEM: &str = "arrow";
+pub const ARROWS: u32 = 3;
+
+/// The colour tags of the sides in the side panel, and their names.
+pub const SIDE_TAGS: [&str; 2] = ["{ember}", "{frost}"];
+pub const SIDE_NAMES: [&str; 2] = ["Braise", "Givre"];
+
+/// The game, by its players at the start: two, a duel; more, two teams.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    Duel,
+    Teams,
+}
+
+impl Mode {
+    pub fn of(players: usize) -> Mode {
+        if players <= 2 {
+            Mode::Duel
+        } else {
+            Mode::Teams
+        }
+    }
+}
+
+/// What the map holds in a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    /// Nothing: the map leaves the void as it is.
+    Air,
+    /// The floor of the base of a side.
+    Floor(usize),
+    /// The layers under a base's floor.
+    Under,
+    /// The gold of the rim of a goal and of the keystone.
+    Gold,
+    /// The pens and the gallery.
+    Glass,
+}
+
+/// The way from the keystone to the base of `side`, on x: -1 for Braise, 1 for Givre.
+pub fn toward(side: usize) -> i32 {
+    if side == 0 {
+        -1
+    } else {
+        1
+    }
+}
+
+/// The column `x` in the frame of the base of `side`: how far it is from the keystone toward it.
+pub fn u_of(side: usize, x: i32) -> i32 {
+    x * toward(side)
+}
+
+/// The column of the frame of `side` that is `u` from the keystone, on x.
+pub fn x_of(side: usize, u: i32) -> i32 {
+    u * toward(side)
+}
+
+/// Whether the column `(u, z)` of a base is its goal's hole.
+pub fn in_goal(u: i32, z: i32) -> bool {
+    (GOAL_NEAR..=GOAL_FAR).contains(&u) && z.abs() <= GOAL_HALF
+}
+
+/// What a base holds at `(u, y, z)` in its frame.
+fn base(side: usize, u: i32, y: i32, z: i32) -> Cell {
+    if (BASE_NEAR..=BASE_FAR).contains(&u)
+        && z.abs() <= BASE_HALF_Z
+        && (FLOOR_Y - BASE_DEPTH + 1..=FLOOR_Y).contains(&y)
+    {
+        if in_goal(u, z) {
+            return Cell::Air;
+        }
+        if y < FLOOR_Y {
+            return Cell::Under;
+        }
+        let rim = (GOAL_NEAR - 1..=GOAL_FAR + 1).contains(&u) && z.abs() <= GOAL_HALF + 1;
+        return if rim { Cell::Gold } else { Cell::Floor(side) };
+    }
+    if (PEN_NEAR..=PEN_FAR).contains(&u) && z.abs() <= PEN_HALF_Z {
+        let wall = u == PEN_NEAR || u == PEN_FAR || z.abs() == PEN_HALF_Z;
+        if y == PEN_Y || (wall && (PEN_Y + 1..=PEN_Y + PEN_WALL).contains(&y)) {
+            return Cell::Glass;
+        }
+    }
+    Cell::Air
+}
+
+/// What the map holds at `(x, y, z)`.
+pub fn cell(x: i32, y: i32, z: i32) -> Cell {
+    if [x, y, z] == KEYSTONE {
+        return Cell::Gold;
+    }
+    let (gx, gz) = (x.abs(), (z - GALLERY_Z).abs());
+    if gx <= GALLERY_HALF && gz <= GALLERY_HALF {
+        let wall = gx == GALLERY_HALF || gz == GALLERY_HALF;
+        if y == GALLERY_Y || (wall && y > GALLERY_Y && y <= GALLERY_Y + GALLERY_WALL) {
+            return Cell::Glass;
+        }
+    }
+    let side = usize::from(x > 0);
+    base(side, u_of(side, x), y, z)
+}
+
+/// The box of blocks the map fills, corners included: the worldgen's region.
+pub fn region() -> ([i32; 3], [i32; 3]) {
+    (
+        [
+            -BASE_FAR,
+            FLOOR_Y - BASE_DEPTH + 1,
+            -BASE_HALF_Z.max(PEN_HALF_Z),
+        ],
+        [BASE_FAR, GALLERY_Y + GALLERY_WALL, GALLERY_Z + GALLERY_HALF],
+    )
+}
+
+/// The highest block of the column `(x, z)`, if the map puts one there.
+pub fn surface(x: i32, z: i32) -> Option<i32> {
+    let ([_, y0, _], [_, y1, _]) = region();
+    (y0..=y1).rev().find(|&y| cell(x, y, z) != Cell::Air)
+}
+
+/// A box of cells, both corners included.
+pub type Zone = ([i32; 3], [i32; 3]);
+
+/// The corridor, whole: what the game clears after each goal, the bridges and all, before it
+/// lays the keystone again.
+pub fn corridor() -> Zone {
+    (
+        [-CORRIDOR_U, FLOOR_Y - CORRIDOR_DOWN, -CORRIDOR_HALF_Z],
+        [CORRIDOR_U, FLOOR_Y + CORRIDOR_UP, CORRIDOR_HALF_Z],
+    )
+}
+
+/// Where the players build (`players::set_build_zones`): the corridor but the keystone's cell,
+/// in six boxes.
+pub fn build_zones() -> Vec<Zone> {
+    let ([x0, y0, z0], [x1, y1, z1]) = corridor();
+    let [kx, ky, kz] = KEYSTONE;
+    vec![
+        ([x0, y0, z0], [kx - 1, y1, z1]),
+        ([kx + 1, y0, z0], [x1, y1, z1]),
+        ([kx, y0, z0], [kx, y1, kz - 1]),
+        ([kx, y0, kz + 1], [kx, y1, z1]),
+        ([kx, ky + 1, kz], [kx, y1, kz]),
+        ([kx, y0, kz], [kx, ky - 1, kz]),
+    ]
+}
+
+/// Whether a player may build at `(x, y, z)`.
+pub fn can_build(x: i32, y: i32, z: i32) -> bool {
+    build_zones().iter().any(|&([x0, y0, z0], [x1, y1, z1])| {
+        (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z)
+    })
+}
+
+/// Where player `index` of the `count` of `side` starts a point: its feet, at the front of its
+/// base, and the yaw that looks across the corridor (degrees, 0 toward -z, 90 toward -x, as
+/// `players::teleport_facing` takes it).
+pub fn start(side: usize, index: usize, count: usize) -> ([f32; 3], f32) {
+    let (feet, yaw) = spot(side, index, count, FLOOR_Y + 1);
+    (feet, yaw)
+}
+
+/// Where player `index` of the `count` of `side` waits in its pen: over its start.
+pub fn pen(side: usize, index: usize, count: usize) -> ([f32; 3], f32) {
+    spot(side, index, count, PEN_Y + 1)
+}
+
+fn spot(side: usize, index: usize, count: usize, y: i32) -> ([f32; 3], f32) {
+    // four places across a base, two blocks apart; a fifth player of a side shares the first
+    let count = count.clamp(1, 4) as i32;
+    let index = (index % 4) as i32 % count;
+    let z = index * 2 - (count - 1);
+    let x = x_of(side, START_U);
+    let yaw = if side == 0 { 270.0 } else { 90.0 };
+    ([x as f32 + 0.5, y as f32, z as f32 + 0.5], yaw)
+}
+
+/// What the feet of a player of `side` at `feet` mean.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// Nothing: it plays on.
+    Playing,
+    /// It dropped into the other side's goal: a goal for its side.
+    Scored,
+    /// It dropped into its own goal, which scores nothing: it waits in its pen, as after a fall.
+    OwnGoal,
+    /// It fell into the void.
+    Fell,
+}
+
+/// What the feet `feet` of a player of `side` mean: dropped into a goal (a block down into its
+/// hole, which only its opening leads to), or fallen into the void.
+pub fn check(side: usize, feet: [f32; 3]) -> Check {
+    let (x, z) = (feet[0].floor() as i32, feet[2].floor() as i32);
+    if feet[1] < FLOOR_Y as f32 && feet[1] >= FALL_Y {
+        for goal in 0..2 {
+            if in_goal(u_of(goal, x), z) {
+                return if goal == side {
+                    Check::OwnGoal
+                } else {
+                    Check::Scored
+                };
+            }
+        }
+    }
+    if feet[1] < FALL_Y {
+        Check::Fell
+    } else {
+        Check::Playing
+    }
+}
+
+/// The ticks left of a game `elapsed` ticks in.
+pub fn left_ticks(elapsed: u64) -> u64 {
+    (TIME_LIMIT_SECS * TICKS_PER_SECOND).saturating_sub(elapsed)
+}
+
+/// Whether the game is over at the goals `goals`, `elapsed` ticks in: a side scored
+/// `GOALS_TO_WIN`, or the time is up.
+pub fn decided(goals: [u32; 2], elapsed: u64) -> bool {
+    goals.iter().any(|&g| g >= GOALS_TO_WIN) || left_ticks(elapsed) == 0
+}
+
+/// The places of the two sides by their keys (the goals), 1 for the more, a tie sharing it.
+pub fn placements(keys: [u32; 2]) -> [u32; 2] {
+    [
+        1 + u32::from(keys[1] > keys[0]),
+        1 + u32::from(keys[0] > keys[1]),
+    ]
+}
+
+/// Whether the side of place `placement` among `placements` won the game: first, and alone.
+pub fn won(placement: u32, placements: [u32; 2]) -> bool {
+    placement == 1 && placements.iter().filter(|&&p| p == 1).count() == 1
+}
+
+/// The replay of a goal: the tick of the players' ghosts it starts from, `point` ticks of
+/// recording long; none for a point recorded past what a ghost keeps (6000 ticks).
+pub fn replay_from(point: u64) -> Option<i32> {
+    let replay = REPLAY_SECS * TICKS_PER_SECOND;
+    (point < 6000).then(|| point.saturating_sub(replay) as i32)
+}
+
+/// A player as the side panel lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub name: String,
+    pub side: usize,
+    /// Its goals, and the players of the other side it killed, in the game.
+    pub goals: u32,
+    pub kills: u32,
+}
+
+/// `ticks` as `m:ss`.
+fn clock(ticks: u64) -> String {
+    let seconds = ticks.div_ceil(TICKS_PER_SECOND);
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// The side panel: the goals of each side, the time left, then the players and the viewer's side
+/// (`None` for a spectator). The kit cuts a line at 40 characters, its colour tags not counted:
+/// each line fits.
+pub fn sidebar(goals: [u32; 2], left: u64, rows: &[Row], viewer: Option<usize>) -> Vec<String> {
+    let mut lines = vec![
+        format!("First to {GOALS_TO_WIN} goals wins"),
+        format!(
+            "{{ember}}{} {}{{/}} - {{frost}}{} {}",
+            SIDE_NAMES[0], goals[0], goals[1], SIDE_NAMES[1],
+        ),
+        format!("Time left: {}", clock(left)),
+        String::new(),
+        format!("{:<16}{:>6}{:>6}", "Player", "Goals", "Kills"),
+    ];
+    for row in rows.iter().take(8) {
+        let name: String = row.name.chars().take(15).collect();
+        let tag = SIDE_TAGS[row.side % 2];
+        lines.push(format!(
+            "{tag}{name:<16}{{/}}{:>6}{:>6}",
+            row.goals, row.kills
+        ));
+    }
+    lines.push(String::new());
+    lines.push(match viewer {
+        Some(index) => {
+            let side = rows[index].side % 2;
+            format!("You: {}{}", SIDE_TAGS[side], SIDE_NAMES[side])
+        }
+        None => "Spectating".to_string(),
+    });
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_bases_face_each_other_across_the_void_each_with_its_goal() {
+        // Givre's base on the east, Braise's on the west
+        assert_eq!(cell(13, FLOOR_Y, 0), Cell::Floor(1));
+        assert_eq!(cell(-13, FLOOR_Y, 0), Cell::Floor(0));
+        assert_eq!(cell(13, FLOOR_Y - 1, 0), Cell::Under);
+        assert_eq!(cell(13, FLOOR_Y - BASE_DEPTH, 0), Cell::Air, "its bottom");
+        assert_eq!(cell(BASE_NEAR - 1, FLOOR_Y, 0), Cell::Air, "the corridor");
+        assert_eq!(cell(BASE_FAR + 1, FLOOR_Y, 0), Cell::Air, "behind");
+        assert_eq!(cell(13, FLOOR_Y, BASE_HALF_Z + 1), Cell::Air, "aside");
+        // the goal: a hole of 3 by 3 through every layer, ringed with gold
+        for y in FLOOR_Y - BASE_DEPTH + 1..=FLOOR_Y {
+            for u in GOAL_NEAR..=GOAL_FAR {
+                for z in -GOAL_HALF..=GOAL_HALF {
+                    assert_eq!(cell(u, y, z), Cell::Air);
+                    assert_eq!(cell(-u, y, z), Cell::Air);
+                }
+            }
+            // its walls all around, down its shaft
+            assert_ne!(cell(GOAL_NEAR - 1, y, 0), Cell::Air);
+            assert_ne!(cell(GOAL_FAR + 1, y, 0), Cell::Air);
+            assert_ne!(cell(19, y, GOAL_HALF + 1), Cell::Air);
+        }
+        assert_eq!(cell(GOAL_NEAR - 1, FLOOR_Y, 0), Cell::Gold);
+        assert_eq!(cell(-GOAL_FAR - 1, FLOOR_Y, 2), Cell::Gold);
+        // the keystone, the pens and the gallery
+        assert_eq!(cell(0, FLOOR_Y, 0), Cell::Gold);
+        assert_eq!(cell(0, FLOOR_Y, 1), Cell::Air);
+        assert_eq!(cell(14, PEN_Y, 0), Cell::Glass);
+        assert_eq!(cell(PEN_NEAR, PEN_Y + PEN_WALL, 0), Cell::Glass);
+        assert_eq!(cell(14, PEN_Y + 1, 0), Cell::Air);
+        assert_eq!(cell(0, GALLERY_Y, GALLERY_Z), Cell::Glass);
+        // the map mirrors itself across the middle of the keystone
+        let ([x0, y0, z0], [x1, y1, z1]) = region();
+        for x in x0 - 2..=x1 + 2 {
+            for y in y0 - 2..=y1 + 2 {
+                for z in z0 - 2..=z1 + 2 {
+                    let mirrored = match cell(-x, y, z) {
+                        Cell::Floor(side) => Cell::Floor(1 - side),
+                        other => other,
+                    };
+                    assert_eq!(cell(x, y, z), mirrored, "({x}, {y}, {z})");
+                }
+            }
+        }
+        // the gallery stands apart from the corridor, near the origin
+        assert!(GALLERY_Z - GALLERY_HALF > CORRIDOR_HALF_Z + 2);
+        let [x, y, z] = WAITING_SPAWN;
+        assert_eq!(cell(x as i32, y as i32 - 1, z as i32), Cell::Glass);
+        assert_eq!(cell(x as i32, y as i32, z as i32), Cell::Air);
+        assert!(x.abs() + z.abs() < 24.0, "near the origin");
+    }
+
+    #[test]
+    fn the_map_fits_its_region() {
+        let ([x0, y0, z0], [x1, y1, z1]) = region();
+        for x in x0 - 3..=x1 + 3 {
+            for z in z0 - 3..=z1 + 3 {
+                for y in y0 - 3..=y1 + 3 {
+                    let inside =
+                        (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z);
+                    if !inside {
+                        assert_eq!(cell(x, y, z), Cell::Air, "({x}, {y}, {z})");
+                    }
+                }
+            }
+        }
+        assert_eq!(surface(13, 0), Some(PEN_Y));
+        assert_eq!(surface(20, 3), Some(FLOOR_Y));
+        assert_eq!(surface(19, 0), None, "the goal");
+        assert_eq!(surface(0, 0), Some(FLOOR_Y), "the keystone");
+        assert_eq!(surface(5, 0), None, "the corridor");
+    }
+
+    #[test]
+    fn a_drop_into_the_other_goal_scores_and_into_ones_own_does_not() {
+        let deep = |x: f32, z: f32, y: f32| [x, y, z];
+        // standing on the rim, or over the hole on the floor's height, is not a goal yet
+        assert_eq!(check(0, deep(17.5, 0.5, 65.0)), Check::Playing);
+        assert_eq!(check(0, deep(19.5, 0.5, 64.0)), Check::Playing);
+        // a block down into Givre's goal: Braise scores; Givre's own does not count
+        assert_eq!(check(0, deep(19.5, 0.5, 63.9)), Check::Scored);
+        assert_eq!(check(0, deep(18.1, -0.9, 61.0)), Check::Scored);
+        assert_eq!(check(1, deep(19.5, 0.5, 63.0)), Check::OwnGoal);
+        // and the other way round, mirrored
+        assert_eq!(check(1, deep(-18.5, 0.5, 62.0)), Check::Scored);
+        assert_eq!(check(0, deep(-18.5, 0.5, 62.0)), Check::OwnGoal);
+        // every cell of each hole, and none around it
+        for side in 0..2 {
+            for u in GOAL_NEAR - 2..=GOAL_FAR + 2 {
+                for z in -3..=3 {
+                    let x = x_of(side, u);
+                    let feet = [x as f32 + 0.5, 62.5, z as f32 + 0.5];
+                    let expected = if in_goal(u, z) {
+                        Check::Scored
+                    } else {
+                        Check::Playing
+                    };
+                    assert_eq!(check(1 - side, feet), expected, "{side} ({u}, {z})");
+                }
+            }
+        }
+        // under a base, or off the bridge, it is a fall
+        assert_eq!(check(0, deep(5.5, 0.5, 60.0)), Check::Playing, "falling");
+        assert_eq!(check(0, deep(5.5, 0.5, FALL_Y - 0.1)), Check::Fell);
+        assert_eq!(
+            check(0, deep(19.5, 0.5, FALL_Y - 0.1)),
+            Check::Fell,
+            "too deep"
+        );
+    }
+
+    #[test]
+    fn the_players_build_in_the_corridor_only_and_never_on_the_keystone() {
+        let zones = build_zones();
+        assert!(zones.len() <= 32, "the engine's limit");
+        let ([x0, y0, z0], [x1, y1, z1]) = corridor();
+        assert_eq!((x0, x1), (-11, 11));
+        assert!(y1 < PEN_Y, "under the pens");
+        let mut cells = 0;
+        for x in x0 - 2..=x1 + 2 {
+            for y in y0 - 2..=y1 + 2 {
+                for z in z0 - 2..=z1 + 2 {
+                    let inside =
+                        (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z);
+                    let expected = inside && [x, y, z] != KEYSTONE;
+                    assert_eq!(can_build(x, y, z), expected, "({x}, {y}, {z})");
+                    if expected {
+                        cells += 1;
+                        assert_eq!(cell(x, y, z), Cell::Air, "the corridor is void");
+                    }
+                }
+            }
+        }
+        // the zones do not overlap: each cell of the corridor is in one only
+        let total: i32 = zones
+            .iter()
+            .map(|([a, b, c], [d, e, f])| (d - a + 1) * (e - b + 1) * (f - c + 1))
+            .sum();
+        assert_eq!(total, cells);
+        // the bases, their floors, rims, pens: never
+        assert!(!can_build(12, FLOOR_Y + 1, 0));
+        assert!(!can_build(-14, FLOOR_Y, 0));
+        assert!(!can_build(14, PEN_Y + 1, 0));
+        // the bridge reaches the edge of each base
+        assert!(can_build(11, FLOOR_Y, 0) && can_build(-11, FLOOR_Y, 0));
+        // clearing the corridor stays well within what a fill takes in a call
+        let volume = (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+        assert!(volume <= 32_768, "{volume}");
+    }
+
+    #[test]
+    fn the_players_start_at_the_front_of_their_base_facing_the_corridor() {
+        for count in 1..=4 {
+            for side in 0..2 {
+                let mut places = Vec::new();
+                for index in 0..count {
+                    let (feet, yaw) = start(side, index, count);
+                    let [x, y, z] = feet.map(|c| c.floor() as i32);
+                    assert_eq!(y, FLOOR_Y + 1);
+                    assert_eq!(cell(x, FLOOR_Y, z), Cell::Floor(side));
+                    assert_eq!(cell(x, y, z), Cell::Air);
+                    assert_eq!(cell(x, y + 1, z), Cell::Air);
+                    assert_eq!(yaw, if side == 0 { 270.0 } else { 90.0 });
+                    assert_eq!(check(side, feet), Check::Playing);
+                    // its place in the pen is over it, inside the walls
+                    let (above, _) = pen(side, index, count);
+                    let [px, py, pz] = above.map(|c| c.floor() as i32);
+                    assert_eq!((px, pz), (x, z));
+                    assert_eq!(cell(px, py - 1, pz), Cell::Glass);
+                    assert_eq!(cell(px, py, pz), Cell::Air);
+                    assert!(pz.abs() < PEN_HALF_Z);
+                    places.push((x, z));
+                }
+                places.dedup();
+                assert_eq!(places.len(), count, "each its place");
+            }
+        }
+        // the starts of both sides mirror each other
+        let (braise, _) = start(0, 0, 2);
+        let (givre, _) = start(1, 0, 2);
+        assert_eq!(braise[0] - 0.5, -(givre[0] - 0.5));
+        assert_eq!(braise[2], givre[2]);
+    }
+
+    #[test]
+    fn the_first_to_five_goals_wins_or_the_most_when_time_is_up() {
+        let second = TICKS_PER_SECOND;
+        assert!(!decided([4, 4], 0));
+        assert!(decided([5, 2], 0));
+        assert!(decided([0, 5], 0));
+        assert!(!decided([1, 1], TIME_LIMIT_SECS * second - 1));
+        assert!(decided([1, 1], TIME_LIMIT_SECS * second));
+        assert_eq!(placements([5, 3]), [1, 2]);
+        assert_eq!(placements([2, 2]), [1, 1]);
+        assert!(won(1, placements([5, 3])));
+        assert!(!won(1, placements([2, 2])), "a draw is no one's victory");
+        assert_eq!(Mode::of(2), Mode::Duel);
+        assert_eq!(Mode::of(3), Mode::Teams);
+        // the replay plays the last 3 s of the point, from its start when shorter
+        assert_eq!(replay_from(400), Some(340));
+        assert_eq!(replay_from(20), Some(0));
+        assert_eq!(replay_from(7000), None, "longer than a ghost keeps");
+    }
+
+    #[test]
+    fn the_side_panel_shows_the_goals_the_time_and_the_players() {
+        let row = |name: &str, side, goals, kills| Row {
+            name: name.into(),
+            side,
+            goals,
+            kills,
+        };
+        let rows = [row("Ann", 0, 3, 1), row("Bob", 1, 2, 0)];
+        let lines = sidebar([3, 2], 125 * TICKS_PER_SECOND, &rows, Some(1));
+        assert_eq!(
+            lines,
+            [
+                "First to 5 goals wins",
+                "{ember}Braise 3{/} - {frost}2 Givre",
+                "Time left: 2:05",
+                "",
+                "Player           Goals Kills",
+                "{ember}Ann             {/}     3     1",
+                "{frost}Bob             {/}     2     0",
+                "",
+                "You: {frost}Givre",
+            ]
+        );
+        let many: Vec<Row> = (0..8)
+            .map(|i| row(&format!("a_very_long_player_name_{i}"), i % 2, 99, 99))
+            .collect();
+        let lines = sidebar([0, 0], 0, &many, None);
+        assert!(lines.len() <= 15, "{lines:?}");
+        for line in &lines {
+            let tags = ["{ember}", "{frost}", "{/}"]
+                .iter()
+                .map(|tag| line.matches(tag).count() * tag.len())
+                .sum::<usize>();
+            assert!(line.chars().count() - tags <= 40, "{line}");
+        }
+        assert_eq!(lines.last().unwrap(), "Spectating");
+    }
+}

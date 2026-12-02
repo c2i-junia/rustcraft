@@ -140,8 +140,8 @@ const fn later(game: &'static str, name: &'static str, colour: u8, side: Side) -
 }
 
 /// The islets, by their slot on the ring: the first north, then every 30 degrees towards the
-/// west, the south and the east. The modes on the network are on the side of Braise, and Arena
-/// on that of Givre; The Pass, Rail Rush, Trapline, The Descent and The Hearths will come.
+/// west, the south and the east. The modes on the network are on the side of Braise, and The
+/// Pass and Arena on that of Givre; Rail Rush, Trapline, The Descent and The Hearths will come.
 pub const ISLETS: [Islet; 12] = [
     open("replica", "Replica", YELLOW, "mason"),
     open("floor", "Collapse", LIGHT_BLUE, "farmer"),
@@ -149,7 +149,10 @@ pub const ISLETS: [Islet; 12] = [
     open("wall", "The Wall", ORANGE, "shepherd"),
     open("front", "The Front", CYAN, "fisher"),
     open("firebrand", "Firebrand", MAGENTA, "smith"),
-    later("pass", "The Pass", PINK, Side::Givre),
+    Islet {
+        side: Side::Givre,
+        ..open("pass", "The Pass", PINK, "mason")
+    },
     Islet {
         side: Side::Givre,
         ..open("arena", "Arena", RED, "healer")
@@ -1343,11 +1346,13 @@ mod tests {
                 "wall",
                 "front",
                 "firebrand",
+                "pass",
                 "arena"
             ]
         );
         assert_eq!(portal("course").map(|islet| islet.name), Some("The Maze"));
-        assert_eq!(portal("pass"), None);
+        assert_eq!(portal("pass").map(|islet| islet.host), Some(Some("mason")));
+        assert_eq!(portal("rail"), None);
         assert_eq!(portal("nope"), None);
     }
 

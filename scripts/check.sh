@@ -106,6 +106,9 @@ CARGO_TARGET_DIR=target/mods/network-firebrand cargo test --manifest-path data/n
 # likewise
 CARGO_TARGET_DIR=target/mods/network-front cargo test --manifest-path data/network/front/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The map, the goals, the corridor and its zones, the starts and the scoring of The Pass, likewise
+CARGO_TARGET_DIR=target/mods/network-pass cargo test --manifest-path data/network/pass/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 # The kit of the network's mini-games, its rounds played natively against a fake host
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release

@@ -1,0 +1,489 @@
+//! The Pass (`data/network/pass/`), the network pack as a server of the official network runs it
+//! (`--network-pack pass --ephemeral --world-type void`): its worldgen lays the two bases, their
+//! goals, the keystone, the pens and the gallery in a void world, and its gameplay plays a duel of
+//! points with a hub of the tests. The players stand where a client would have put them, and put
+//! blocks as the simulation tells the mods. Its mods are built by `just build-mods pass`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy::math::{IVec3, Vec3};
+use server::hub::RealmLink;
+use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
+use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
+use shared::content::{install, Content};
+use shared::messages::ServerToClientMessage;
+use shared::players::game_mode::{DamageSource, GameMode};
+use shared::players::{Player, PLAYER_HEIGHT};
+use shared::world::{
+    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset,
+    WorldRules,
+};
+
+const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+const SEED: u32 = 7;
+
+/// The folder of the pack, its mods built.
+fn pass_pack() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/pass");
+    for file in ["gameplay.wasm", "worldgen.wasm"] {
+        assert!(
+            dir.join(file).is_file(),
+            "{} is not built: run just build-mods pass",
+            dir.join(file).display()
+        );
+    }
+    dir
+}
+
+/// A folder of packs holding the game's content, installed in the process.
+fn content() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("rustcraft");
+    std::fs::create_dir_all(&base).unwrap();
+    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    for entry in std::fs::read_dir(game).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();
+    }
+    let (loaded, ..) = Content::load_packs(&base, None).unwrap();
+    install(loaded);
+    tmp
+}
+
+fn void() -> WorldGenSettings {
+    WorldGenSettings {
+        preset: WorldPreset::Void,
+        villages: false,
+        dungeons: false,
+        ..Default::default()
+    }
+}
+
+/// The hub of the test: every phase taken, the results credited, a lobby for everyone.
+fn hub() -> testing::FakeHub {
+    testing::FakeHub::start(|route| match route {
+        "PUT /v1/network/phase" => (204, String::new()),
+        "POST /v1/network/results" => (200, r#"{"credited":[]}"#.into()),
+        "POST /v1/network/lobby" => {
+            let token = rustcraft_protocol::netcode::encode_token(&[4, 5, 6]);
+            (
+                200,
+                format!(r#"{{"host":"203.0.113.7","port":25000,"connect_token":"{token}"}}"#),
+            )
+        }
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    })
+}
+
+fn account(player: u64) -> uuid::Uuid {
+    uuid::Uuid::from_u128(0xf500 + u128::from(player))
+}
+
+/// The feet of `player`.
+fn feet(world_map: &ServerWorldMap, player: u64) -> Vec3 {
+    world_map.players[&player].position - Vec3::Y * PLAYER_HEIGHT / 2.0
+}
+
+fn block_at(world_map: &ServerWorldMap, pos: IVec3) -> Option<BlockId> {
+    world_map.chunks.get_block(pos).map(|block| block.id)
+}
+
+/// The bodies of the requests of `route` the hub got.
+fn bodies(hub: &testing::FakeHub, route: &str) -> Vec<String> {
+    hub.requests(route)
+        .iter()
+        .map(|request| {
+            let body = request
+                .split_once("\r\n\r\n")
+                .or_else(|| request.split_once("\n\n"))
+                .map_or("", |(_, body)| body);
+            body.to_string()
+        })
+        .collect()
+}
+
+/// Hands the answers of the hub to the mods until `done`.
+fn wait_hub(
+    mods: &mut Mods,
+    world_map: &mut ServerWorldMap,
+    transfers: &mut PendingTransfers,
+    what: &str,
+    done: impl Fn(&PendingTransfers) -> bool,
+) {
+    let start = Instant::now();
+    loop {
+        mods.network_answers(world_map, transfers);
+        if done(transfers) {
+            return;
+        }
+        assert!(start.elapsed() < WAIT_TIMEOUT, "never {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Puts the feet of `player` at `feet`, as its client would have moved it.
+fn stand(world_map: &mut ServerWorldMap, player: u64, feet: Vec3) {
+    world_map.players.get_mut(&player).unwrap().position = feet + Vec3::Y * PLAYER_HEIGHT / 2.0;
+}
+
+/// Where the gallery's floor has the players wait, and those out watch (`common::WAITING_SPAWN`).
+const GALLERY: Vec3 = Vec3::new(0.5, 73.0, 16.5);
+/// The starts of a duel, at the front of each base, and the places over them in the pens.
+const ANN_START: Vec3 = Vec3::new(-13.5, 65.0, 0.5);
+const BOB_START: Vec3 = Vec3::new(14.5, 65.0, 0.5);
+const ANN_PEN: Vec3 = Vec3::new(-13.5, 70.0, 0.5);
+const BOB_PEN: Vec3 = Vec3::new(14.5, 70.0, 0.5);
+/// A block down into the goal of Givre (east) and of Braise (west).
+const IN_GIVRE_GOAL: Vec3 = Vec3::new(19.5, 63.0, 0.5);
+const IN_BRAISE_GOAL: Vec3 = Vec3::new(-18.5, 63.0, 0.5);
+
+/// A server of The Pass reporting to `hub`, with the chunks of its map, and `players` come.
+struct Game {
+    mods: Mods,
+    world_map: ServerWorldMap,
+    now: u64,
+    /// The ghosts that started to show since the last look, to each player.
+    ghosts_started: usize,
+}
+
+impl Game {
+    fn start(content: &Path, hub: &testing::FakeHub, players: &[(u64, &str)]) -> Self {
+        let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
+        let handle = NetworkHandle::new(
+            link,
+            NetworkInstance::Game("pass".into()),
+            Duration::from_millis(20),
+        );
+        let mut mods = Mods::start_on_network(
+            Some(content),
+            &[("pass".to_string(), pass_pack())],
+            Some(handle),
+            // the budgets of a real server, wide: a test runs slower on a busy machine
+            ModLimits {
+                tick_ms: 2000,
+                load_ms: 20_000,
+                generate_ms: 2000,
+                ..Default::default()
+            },
+            SEED,
+            &void(),
+        )
+        .unwrap();
+        assert!(
+            mods.take_notices().is_empty(),
+            "the pack loads without a word"
+        );
+        let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+        let bottom = generator.underground().bottom();
+        let worldgen = mods
+            .worldgen(generator.terrain().clone(), SEED, bottom, Vec::new())
+            .expect("the worldgen of the pack");
+        let generator = Arc::new(generator.with_mods(worldgen));
+        let mut world_map = ServerWorldMap {
+            chunks: ChunkMap::default(),
+            ..Default::default()
+        };
+        for x in -2..=1 {
+            for y in 3..=4 {
+                for z in -1..=1 {
+                    let at = IVec3::new(x, y, z);
+                    world_map
+                        .chunks
+                        .insert_chunk(at, generator.generate_chunk(at));
+                }
+            }
+        }
+        mods.events(&mut world_map);
+        for &(id, name) in players {
+            let player = Player::new(
+                id,
+                name.into(),
+                Vec3::new(0.5, 74.0, 16.5),
+                Default::default(),
+            );
+            world_map.players.insert(id, player);
+            world_map.accounts.insert(id, account(id));
+            world_map.mod_events.push(ModEvent::Joined(id));
+        }
+        mods.events(&mut world_map);
+        assert!(mods.take_notices().is_empty(), "the pack still runs");
+        Game {
+            mods,
+            world_map,
+            now: 0,
+            ghosts_started: 0,
+        }
+    }
+
+    fn tick(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            self.now += 1;
+            self.mods.set_now(self.now);
+            self.mods.tick(self.now, &mut self.world_map);
+            // the end of the server's tick: the events of the mods (`events_system`)
+            self.mods.events(&mut self.world_map);
+            // the recordings and the playbacks of the ghosts, as `ghosts_system` takes them
+            let messages = self.world_map.ghosts.tick(&self.world_map.players);
+            self.ghosts_started += messages
+                .iter()
+                .filter(|(_, message)| matches!(message, ServerToClientMessage::GhostStart(_)))
+                .count();
+        }
+    }
+
+    /// Everyone says it is ready: the round starts 3 s later, after the intro of 5.
+    fn ready(&mut self, players: &[u64]) {
+        for &id in players {
+            let answer = self.mods.run_command("start", id, &mut self.world_map);
+            assert_eq!(answer.as_deref(), Some(""), "everyone was told");
+        }
+        self.tick(8 * 20 + 1);
+        assert!(self.mods.take_notices().is_empty(), "the round runs");
+    }
+
+    fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        block_at(&self.world_map, IVec3::new(x, y, z))
+    }
+
+    /// How many of `item` `player` has.
+    fn count(&self, player: u64, item: ItemId) -> u32 {
+        self.world_map.players[&player]
+            .inventory
+            .inner
+            .values()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.nb)
+            .sum()
+    }
+
+    /// `player` puts `block` at `pos`, as the simulation tells the mods: where it may build.
+    fn put(&mut self, player: u64, pos: IVec3, block: BlockId) {
+        assert!(self.world_map.players[&player].may_build_at(pos), "{pos}");
+        self.world_map
+            .chunks
+            .set_block(pos, BlockData::new(block, BlockDirection::Front));
+        self.world_map
+            .mod_events
+            .push(ModEvent::BlockPlaced { player, pos, block });
+    }
+
+    /// `player` drops into the goal at `at`: the next tick sees it.
+    fn drop_into(&mut self, player: u64, at: Vec3) {
+        stand(&mut self.world_map, player, at);
+        self.tick(1);
+    }
+
+    /// The results the hub got, once.
+    fn results(&mut self, hub: &testing::FakeHub, within: u64) -> Vec<(String, u64, bool, i64)> {
+        self.tick(within);
+        let mut transfers = PendingTransfers::with_tokens();
+        let start = Instant::now();
+        while hub.requests("POST /v1/network/results").is_empty() {
+            self.mods
+                .network_answers(&mut self.world_map, &mut transfers);
+            assert!(start.elapsed() < WAIT_TIMEOUT, "the game ends");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(self.mods.take_notices().is_empty(), "the pack still runs");
+        let [results] = &bodies(hub, "POST /v1/network/results")[..] else {
+            panic!("the results once");
+        };
+        let results: serde_json::Value = serde_json::from_str(results).unwrap();
+        results["results"]
+            .as_array()
+            .expect("a list of results")
+            .iter()
+            .map(|result| {
+                (
+                    result["account"].as_str().unwrap().to_string(),
+                    result["placement"].as_u64().unwrap(),
+                    result["won"].as_bool().unwrap(),
+                    result["score"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothing() {
+    let content = content();
+    let hub = hub();
+    let named = |name| BlockId::from_name(name);
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+
+    // The map: Braise's base west, Givre's east, their goals ringed with gold, the keystone, the
+    // pens and the gallery
+    assert_eq!(game.block(-13, 64, 0), named("orange_concrete"));
+    assert_eq!(game.block(13, 64, 0), named("light_blue_concrete"));
+    assert_eq!(game.block(17, 64, 0), named("gold_block"), "the rim");
+    assert_eq!(game.block(19, 64, 0), None, "the goal");
+    assert_eq!(game.block(19, 61, 0), None, "down to the void");
+    assert_eq!(game.block(0, 64, 0), named("gold_block"), "the keystone");
+    assert_eq!(game.block(5, 64, 0), None, "the corridor");
+    assert_eq!(game.block(14, 69, 0), named("glass"), "a pen");
+    assert_eq!(game.block(0, 72, 16), named("glass"), "the gallery");
+    let mut rules = WorldRules::default();
+    game.mods.sync_rules(&mut rules);
+    for (rule, value) in [("pvp", true), ("hunger", false), ("fall_damage", false)] {
+        assert_eq!(rules.get(rule), Some(value), "{rule}");
+    }
+    for id in 1..=2 {
+        assert_eq!(feet(&game.world_map, id), GALLERY, "{id} waits");
+    }
+
+    // Both ready: Ann Braise at the front of the west base, Bob Givre of the east, in survival,
+    // each with a sword, a bow, 3 arrows and a stack of its side's wool
+    game.ready(&[1, 2]);
+    assert_eq!(feet(&game.world_map, 1), ANN_START);
+    assert_eq!(feet(&game.world_map, 2), BOB_START);
+    for id in 1..=2 {
+        let player = &game.world_map.players[&id];
+        assert_eq!(player.game_mode, GameMode::Survival);
+        assert_eq!(game.count(id, ItemId::IronSword), 1);
+        assert_eq!(game.count(id, ItemId::Bow), 1);
+        assert_eq!(game.count(id, ItemId::Arrow), 3);
+        // they build in the corridor only: never on a base, nor on the keystone
+        assert!(player.may_build_at(IVec3::new(-11, 64, 0)));
+        assert!(player.may_build_at(IVec3::new(3, 66, -2)));
+        assert!(!player.may_build_at(IVec3::new(12, 65, 0)), "a base");
+        assert!(!player.may_build_at(IVec3::new(0, 64, 0)), "the keystone");
+        assert!(!player.may_build_at(IVec3::new(0, 64, 9)), "aside");
+    }
+    let orange = ItemId::from_name("orange_wool").unwrap();
+    let blue = ItemId::from_name("light_blue_wool").unwrap();
+    assert_eq!((game.count(1, orange), game.count(2, blue)), (64, 64));
+
+    // Ann builds out of her base; Bob drops into his own goal: it counts nothing, he waits 2 s
+    // in his pen with nothing in hand, then goes back to his start
+    for x in -11..=-8 {
+        game.put(1, IVec3::new(x, 64, 0), named("orange_wool").unwrap());
+    }
+    game.tick(1);
+    game.drop_into(2, IN_GIVRE_GOAL);
+    assert_eq!(feet(&game.world_map, 2), BOB_PEN, "in his pen");
+    assert_eq!(game.world_map.players[&2].game_mode, GameMode::Adventure);
+    assert_eq!(game.count(2, ItemId::IronSword), 0);
+    assert_eq!(
+        game.block(-9, 64, 0),
+        named("orange_wool"),
+        "no goal: the point goes on"
+    );
+    game.tick(2 * 20);
+    assert_eq!(feet(&game.world_map, 2), BOB_START, "back");
+    assert_eq!(game.count(2, ItemId::IronSword), 1);
+    // a fall into the void, the same
+    game.drop_into(2, Vec3::new(5.5, 40.0, 0.5));
+    assert_eq!(feet(&game.world_map, 2), BOB_PEN);
+    game.tick(2 * 20);
+    assert_eq!(feet(&game.world_map, 2), BOB_START);
+
+    // Ann drops into Givre's goal: a goal. Both go to their pens while the last seconds of the
+    // point play again, as a ghost of each, to each of them; the bridge stays for the replay
+    game.tick(3 * 20);
+    game.ghosts_started = 0;
+    game.drop_into(1, IN_GIVRE_GOAL);
+    assert_eq!(feet(&game.world_map, 1), ANN_PEN);
+    assert_eq!(feet(&game.world_map, 2), BOB_PEN);
+    game.tick(1);
+    assert_eq!(game.ghosts_started, 4, "two ghosts, to each player");
+    assert_eq!(game.block(-9, 64, 0), named("orange_wool"));
+    // 4 s later the bridge is gone, the keystone stays, and the next point starts from the bases,
+    // everyone armed again
+    game.tick(4 * 20);
+    assert_eq!(game.block(-9, 64, 0), None, "the corridor cleared");
+    assert_eq!(game.block(0, 64, 0), named("gold_block"));
+    assert_eq!(feet(&game.world_map, 1), ANN_START);
+    assert_eq!(feet(&game.world_map, 2), BOB_START);
+    assert_eq!((game.count(1, orange), game.count(2, blue)), (64, 64));
+
+    // Bob answers in Braise's goal, then Ann scores four more: five take the game
+    game.drop_into(2, IN_BRAISE_GOAL);
+    game.tick(4 * 20 + 1);
+    for _ in 0..3 {
+        game.drop_into(1, IN_GIVRE_GOAL);
+        game.tick(4 * 20 + 1);
+        assert_eq!(feet(&game.world_map, 1), ANN_START, "a point more");
+    }
+    game.drop_into(1, IN_GIVRE_GOAL);
+    let standings = game.results(&hub, 4 * 20 + 2);
+    assert_eq!(
+        standings,
+        [
+            (account(1).to_string(), 1, true, 5),
+            (account(2).to_string(), 2, false, 1),
+        ]
+    );
+
+    // The results for 15 s, then everyone goes back to the lobby
+    game.tick(15 * 20);
+    let mut transfers = PendingTransfers::with_tokens();
+    wait_hub(
+        &mut game.mods,
+        &mut game.world_map,
+        &mut transfers,
+        "sent everyone to the lobby",
+        |transfers| transfers.pending().len() == 2,
+    );
+}
+
+/// Two teams of two, then everyone plays again: the corridor is cleared, the bases kept.
+#[test]
+fn two_teams_of_two_then_played_again_on_a_clear_corridor() {
+    let content = content();
+    let hub = hub();
+    let named = |name| BlockId::from_name(name);
+    let players = [(1, "ann"), (2, "bob"), (3, "cid"), (4, "dan")];
+    let mut game = Game::start(content.path(), &hub, &players);
+    game.ready(&[1, 2, 3, 4]);
+    // Braise and Givre in turn: Ann and Cid west, Bob and Dan east, each its place
+    let places: Vec<Vec3> = (1..=4).map(|id| feet(&game.world_map, id)).collect();
+    assert!(places[0].x < 0.0 && places[2].x < 0.0);
+    assert!(places[1].x > 0.0 && places[3].x > 0.0);
+    assert_ne!(places[0], places[2]);
+    assert_ne!(places[1], places[3]);
+    // Dan builds, then leaves the game to Givre's other player; Cid's own goal counts nothing
+    game.put(4, IVec3::new(10, 64, 1), named("light_blue_wool").unwrap());
+    game.drop_into(3, IN_BRAISE_GOAL);
+    assert!(feet(&game.world_map, 3).y >= 70.0, "in the pen");
+    game.tick(2 * 20 + 1);
+    assert!((feet(&game.world_map, 3).y - 65.0).abs() < 1e-3);
+
+    // Ann kills Bob: he comes back at once in his pen, then 2 s later to his start
+    let bob = feet(&game.world_map, 2);
+    game.world_map
+        .players
+        .get_mut(&2)
+        .unwrap()
+        .hurt(100, DamageSource::Player(1));
+    game.tick(2);
+    assert!(!game.world_map.players[&2].is_dead(), "brought back");
+    assert!(feet(&game.world_map, 2).y >= 70.0, "in the pen");
+    game.tick(2 * 20);
+    assert_eq!(feet(&game.world_map, 2), bob);
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+
+    // Everyone plays again, after a game ended by the clock
+    game.tick(10 * 60 * 20);
+    let standings = game.results(&hub, 1);
+    assert!(
+        standings.iter().all(|s| s.1 == 1 && !s.2),
+        "a draw: {standings:?}"
+    );
+    game.tick(20);
+    for id in 1..=4 {
+        let chosen = game.mods.run_command("again", id, &mut game.world_map);
+        assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
+    }
+    game.tick(1);
+    assert_eq!(game.block(10, 64, 1), None, "the corridor cleared");
+    assert_eq!(game.block(0, 64, 0), named("gold_block"));
+    assert_eq!(game.block(13, 64, 0), named("light_blue_concrete"));
+    for id in 1..=4 {
+        assert_eq!(feet(&game.world_map, id), GALLERY, "{id} waits");
+    }
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+}
