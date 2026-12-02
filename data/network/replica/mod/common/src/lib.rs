@@ -61,6 +61,9 @@ pub const LOOK_SECS: u64 = 5;
 pub const SCORE_SECS: u64 = 5;
 /// The points of a perfect copy for each whole second left when it was finished.
 pub const BONUS_PER_SECOND: u32 = 2;
+/// The seconds the others have left at most once a copy is perfect: nobody waits long for a
+/// slow builder.
+pub const HURRY_SECS: u64 = 15;
 
 /// What the map holds in a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,14 +315,20 @@ impl Model {
         counts
     }
 
+    /// The key of its name in the language files: `replica.model.<name>`, in lowercase.
+    pub fn key(&self) -> String {
+        format!("replica.model.{}", self.name.to_lowercase())
+    }
+
     /// The seconds the players have to build it: 15, and a second and a half per block.
     pub fn build_secs(&self) -> u64 {
         15 + self.blocks().len() as u64 * 3 / 2
     }
 }
 
-/// The models, the easiest first; `ROUND_MODELS` deals them out.
-pub const MODELS: [Model; 10] = [
+/// The models: ten from the easiest to the hardest, then ten more likewise; `ROUND_MODELS`
+/// deals them out to the rounds.
+pub const MODELS: [Model; 20] = [
     Model {
         name: "Flower",
         layers: &[
@@ -406,10 +415,106 @@ pub const MODELS: [Model; 10] = [
             ["B.B.B", ".....", "B...B", ".....", "B.B.B"],
         ],
     },
+    Model {
+        name: "Candle",
+        layers: &[
+            [".....", ".....", "YYWYY", ".....", "....."],
+            [".....", ".....", "..W..", ".....", "....."],
+            [".....", ".....", "..W..", ".....", "....."],
+            [".....", ".....", "..O..", ".....", "....."],
+        ],
+    },
+    Model {
+        name: "Sign",
+        layers: &[
+            [".....", ".....", "..N..", ".....", "....."],
+            [".....", ".....", "..N..", ".....", "....."],
+            [".....", ".....", ".YYY.", ".....", "....."],
+            [".....", ".....", ".YYY.", ".....", "....."],
+        ],
+    },
+    Model {
+        name: "Cactus",
+        layers: &[
+            [".....", ".....", "..G..", ".....", "....."],
+            [".....", ".....", "GGGGG", ".....", "....."],
+            [".....", ".....", "G.G.G", ".....", "....."],
+            [".....", ".....", "..K..", ".....", "....."],
+        ],
+    },
+    Model {
+        name: "Snowman",
+        layers: &[
+            [".....", ".....", "..W..", ".....", "....."],
+            [".....", ".....", ".NWN.", ".....", "....."],
+            [".....", ".....", "..W..", "..O..", "....."],
+            [".....", ".....", "..X..", ".....", "....."],
+        ],
+    },
+    Model {
+        name: "Rocket",
+        layers: &[
+            [".....", ".....", ".RWR.", ".....", "....."],
+            [".....", "..A..", "..W..", "..A..", "....."],
+            [".....", ".....", ".RWR.", ".....", "....."],
+            [".....", ".....", "..R..", ".....", "....."],
+        ],
+    },
+    Model {
+        name: "Robot",
+        layers: &[
+            [".....", ".....", ".B.B.", ".....", "....."],
+            [".....", ".....", ".BBB.", ".....", "....."],
+            [".....", ".....", "ABBBA", ".....", "....."],
+            [".....", ".....", ".BYB.", ".....", "....."],
+        ],
+    },
+    Model {
+        name: "Well",
+        layers: &[
+            [".....", ".AAA.", ".A.A.", ".AAA.", "....."],
+            [".....", ".N.N.", ".....", ".N.N.", "....."],
+            [".....", ".RRR.", ".RRR.", ".RRR.", "....."],
+        ],
+    },
+    Model {
+        name: "Chair",
+        layers: &[
+            [".....", ".N.N.", ".....", ".N.N.", "....."],
+            [".....", ".NNN.", ".NNN.", ".NNN.", "....."],
+            [".....", ".NNN.", ".....", ".....", "....."],
+            [".....", ".NNN.", ".....", ".....", "....."],
+        ],
+    },
+    Model {
+        name: "Bridge",
+        layers: &[
+            [".....", "N...N", "N...N", "N...N", "....."],
+            [".....", "N...N", "N...N", "N...N", "....."],
+            [".....", "NNNNN", "NNNNN", "NNNNN", "....."],
+            [".....", "R.R.R", ".....", "R.R.R", "....."],
+        ],
+    },
+    Model {
+        name: "Ship",
+        layers: &[
+            [".....", ".NNN.", "NNNNN", ".NNN.", "....."],
+            [".....", "..N..", "R...R", ".....", "....."],
+            [".....", ".WNW.", ".....", ".....", "....."],
+            [".....", ".WNW.", ".....", ".....", "....."],
+        ],
+    },
 ];
 
-/// The models each round draws from, by their index in `MODELS`: harder at each round.
-pub const ROUND_MODELS: [[usize; 2]; ROUNDS] = [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9]];
+/// The models each round draws from, by their index in `MODELS`: harder at each round, four to
+/// a round, so that two games seldom show the same five.
+pub const ROUND_MODELS: [[usize; 4]; ROUNDS] = [
+    [0, 1, 10, 11],
+    [2, 3, 12, 13],
+    [4, 5, 14, 15],
+    [6, 7, 16, 17],
+    [8, 9, 18, 19],
+];
 
 /// The model of round `round` (0 for the first) of a game drawn with `seed`, by its index in
 /// `MODELS`.
@@ -789,6 +894,12 @@ mod tests {
             first.blocks().len() <= 9,
             "a first model of about 3 by 3 by 3"
         );
+        // each model is drawn by one round only: a game never shows the same twice
+        let mut dealt: Vec<usize> = ROUND_MODELS.iter().flatten().copied().collect();
+        dealt.sort();
+        dealt.dedup();
+        assert_eq!(dealt.len(), ROUND_MODELS.len() * ROUND_MODELS[0].len());
+        assert_eq!(MODELS[0].key(), "replica.model.flower");
         // each model is drawn by some round, and a game is the same for the same seed
         for index in 0..MODELS.len() {
             assert!(ROUND_MODELS.iter().any(|round| round.contains(&index)));

@@ -4,7 +4,7 @@
 //! of their plot with the wool they are given (what the model takes, and one more of each
 //! colour), in survival, until their time runs out. A copy is scored cell by cell (`common::compare`):
 //! its accuracy, and for a perfect one, which ends its player's round at once, a bonus for the
-//! time left. The plots are cleared and the next, harder model shows; after the fifth, the best
+//! time left; the others then have `HURRY_SECS` at most. The plots are cleared and the next, harder model shows; after the fifth, the best
 //! total wins.
 //!
 //! The kit has no protection of blocks: a block put anywhere but on its player's own pad, while
@@ -178,7 +178,7 @@ impl Replica {
             }
         }
         let what = format!("Round {}/{ROUNDS}: {}", round + 1, model.name);
-        ctx.title_all("replica.look", &what);
+        ctx.title_all("replica.look", &model.key());
         ctx.tell_all(&format!(
             "{what}, {} blocks: look closely!",
             model.blocks().len()
@@ -228,6 +228,25 @@ impl Replica {
         ctx.tell_all(&format!(
             "{who} copied the {name} perfectly with {secs_left} s left (+{points})"
         ));
+        // the others hurry: they have `HURRY_SECS` at most
+        let hurry = common::HURRY_SECS * TICKS_PER_SECOND;
+        let now = ctx.elapsed_ticks();
+        if self.until > now + hurry {
+            self.until = now + hurry;
+            let building: Vec<PlayerId> = self
+                .builders
+                .iter()
+                .filter(|b| b.finished.is_none() && ctx.is_alive(b.player))
+                .map(|b| b.player)
+                .collect();
+            for &other in &building {
+                ctx.host
+                    .show_title(other, "replica.hurry", &format!("{} s", common::HURRY_SECS));
+            }
+            if !building.is_empty() {
+                ctx.tell_all(&format!("{} s left for the others", common::HURRY_SECS));
+            }
+        }
     }
 
     /// The time is up, or every copy is perfect: the others are scored as they stand.
@@ -348,7 +367,7 @@ impl Game for Replica {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new(
-            "Replica",
+            "replica.name",
             1,
             common::PLOTS as u32,
             vec3(common::WAITING_SPAWN),
@@ -445,13 +464,15 @@ impl Game for Replica {
 
     fn results(&self, _: &Ctx) -> Vec<Standing> {
         let totals: Vec<u32> = self.builders.iter().map(|b| b.total).collect();
+        // alone, a game is practice: no win to earn
+        let alone = self.builders.len() < 2;
         self.builders
             .iter()
             .zip(common::placements(&totals))
             .map(|(builder, placement)| Standing {
                 player: builder.player,
                 placement,
-                won: placement == 1,
+                won: placement == 1 && !alone,
                 score: i64::from(builder.total),
                 time_ms: None,
             })

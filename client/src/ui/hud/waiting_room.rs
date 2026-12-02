@@ -1,7 +1,8 @@
 //! The waiting room of a mini-game of the official network, on the right of the screen in place
-//! of the side panel (`ServerToClientMessage::WaitingRoom`): the game, its players with a mark for
-//! those who are ready, how many are, the countdown once it runs, and two buttons, Ready (`/start`,
-//! also the key of `GameAction::ToggleReady`) and Back to lobby (`/lobby`). The buttons take a
+//! of the side panel (`ServerToClientMessage::WaitingRoom`): the game's name (translated when it
+//! is a key of the language files), its players with a mark for those who are ready, how many
+//! are, the countdown once it runs, and two buttons, Ready (`/start`, also the key of
+//! `GameAction::ToggleReady`) and Back to lobby (`/lobby`). The buttons take a
 //! click whenever the cursor is free; the pause menu has both too.
 
 use bevy::input_focus::tab_navigation::TabIndex;
@@ -159,7 +160,7 @@ pub fn draw_waiting_room(
         };
         centred(
             &mut commands,
-            text(&room.title, theme::font_m(), theme::accent()),
+            text(tr(&room.title), theme::font_m(), theme::accent()),
         );
         let ready = room.players.iter().filter(|player| player.ready).count();
         let count = trf(

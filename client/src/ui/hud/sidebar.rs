@@ -2,10 +2,12 @@
 //! halfway down: a title over at most 15 lines, which the server cut to 40 characters
 //! (`ServerToClientMessage::ModSidebar`). It stays until the server changes it or takes it away,
 //! hidden while the waiting room of a mini-game shows in its place (`super::waiting_room`). A
-//! line coloured with tags (`shared::markup`) is drawn in its parts.
+//! title that is a key of the language files, the name of a game, is translated. A line
+//! coloured with tags (`shared::markup`) is drawn in its parts.
 
 use bevy::prelude::*;
 
+use crate::i18n::tr;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::waiting_room::WaitingRoom;
@@ -111,6 +113,7 @@ pub fn draw_sidebar(
             }
         };
         if !title.is_empty() {
+            let title = tr(title);
             let entity = commands
                 .spawn((
                     Node {
@@ -245,6 +248,10 @@ mod tests {
         assert_eq!(shown(&mut app), ["Course", "c"]);
         send(&mut app, None);
         assert!(shown(&mut app).is_empty());
+        // a game's name, as a key: translated
+        send(&mut app, Some(("replica.name", &["d"])));
+        assert_eq!(shown(&mut app), [tr("replica.name"), "d"]);
+        assert_ne!(tr("replica.name"), "replica.name");
     }
 
     #[test]

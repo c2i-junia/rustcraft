@@ -136,7 +136,9 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
 | `command(ctx, name, args, player)` | a command registered in `setup` | an error |
 
-`Settings::new(title, min, max, spawn)` gives a countdown of 20 s (5 s once full, 3 s once
+`Settings::new(title, min, max, spawn)` (the title, the game's name, may be a key of the language
+files, as `replica.name`: the client translates the titles of the side panel and of the waiting
+room) gives a countdown of 20 s (5 s once full, 3 s once
 everyone is ready), a podium of 10 s, no teams, and waiting and watching at `spawn` in Adventure; its fields change the rest
 (`teams: vec!["Red".into(), "Blue".into()]`, `spectator_spawn`, `idle_mode`).
 
@@ -197,22 +199,24 @@ itself, so that two players make a duel: five rounds, each with a model of colou
 | Item of `common` | What it is |
 |---|---|
 | `Plot`, `cell`, `region()` | a row of plots over the void south of the waiting box, the first two either side of `x = 0`: a floor of 9 by 9 with a grey pad of 5 by 5 to build on, sunk a block so that a jump reaches the top layer, and north of it, over a gap, the pad its model stands on |
-| `MODELS`, `ROUND_MODELS`, `pick` | ten models of up to 5 by 5 by 4 blocks, from the Flower (7) to the Castle (39); each round draws one of its two, harder at each round, from the world's seed and the tick of the start. Their native tests check that each fits, shows every block and can be built from the pad up |
+| `MODELS`, `ROUND_MODELS`, `pick` | twenty models of up to 5 by 5 by 4 blocks, from the Flower (7) to the Castle (39), each named in the language files (`Model::key`, `replica.model.<name>`); each round draws one of its four, harder at each round, from the world's seed and the tick of the start, and no two rounds share one. Their native tests check that each fits, shows every block and can be built from the pad up |
 | `compare`, `Tally`, `points` | the copy against its model, cell by cell over 5 layers: the accuracy is its correct blocks over the blocks of the model and those it has too many; a perfect copy earns 2 points a second left |
 | `sidebar`, `action_bar`, `feedback` | the round and its model, the time, each player's accuracy and score; the clock over the hotbar, or what the last block did (`+1 correct`, `Wrong colour`...) |
 
-A round shows the model for 5 s (adventure, titles `replica.look`), then gives each player, in
-survival, the wool of the model and one more of each colour, for 15 s and 1.5 s a block
-(`replica.build`). A perfect copy ends its player's round at once (`replica.perfect`); the round
-ends when time is up or every copy is perfect, is scored for 5 s, and the plots are cleared for the
-next. The best total after the fifth wins (`won`, `score` the total). Nobody is out: a fall or a
-death takes back to the plot.
+A round shows the model for 5 s (adventure, title `replica.look` over the model's name), then
+gives each player, in survival, the wool of the model and one more of each colour, for 15 s and
+1.5 s a block (`replica.build`). A perfect copy ends its player's round at once (`replica.perfect`),
+and leaves the others `HURRY_SECS` (15 s) at most (`replica.hurry`); the round ends when time is up
+or every copy is perfect, is scored for 5 s, and the plots are cleared for the next. The best total
+after the fifth wins (`won`, `score` the total); alone, a game is practice and wins nothing. Nobody
+is out: a fall or a death takes back to the plot.
 
 The kit protects no block: the game takes away a block put anywhere but on its player's pad, while
 it builds, and gives it back; puts back a block broken elsewhere (the map, the models, the others'
 copies); and, the rule `item_drops` off, gives back the wool broken on the pad.
 `server/tests/replica_pack.rs` plays a game of two: a perfect copy, half a copy, a block on the
-other's pad and a broken model, the scores, the next round and the results.
+other's pad and a broken model, the hurry, the scores, the next round and the results; and a game
+alone, started by `/start`.
 
 ## The lobby
 

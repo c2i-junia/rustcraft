@@ -181,10 +181,9 @@ fn wait_hub(
     }
 }
 
-#[test]
-fn a_game_of_replica_from_the_waiting_to_the_lobby() {
-    let content = content();
-    let hub = hub();
+/// A server of Replica reporting to `hub`, the content in `content`, with the chunks of the box
+/// and of the first two plots.
+fn replica_server(content: &Path, hub: &testing::FakeHub) -> (Mods, ServerWorldMap) {
     let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
     let handle = NetworkHandle::new(
         link,
@@ -192,7 +191,7 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
         Duration::from_millis(20),
     );
     let mut mods = Mods::start_on_network(
-        Some(content.path()),
+        Some(content),
         &[("replica".to_string(), replica_pack())],
         Some(handle),
         // the budgets of a real server, wide: a test runs slower on a busy machine
@@ -211,7 +210,6 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
         "the pack loads without a word"
     );
 
-    // The map: the glass box, and the first two plots with their pads, in a void world
     let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
     let bottom = generator.underground().bottom();
     let worldgen = mods
@@ -232,6 +230,16 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
             }
         }
     }
+    (mods, world_map)
+}
+
+#[test]
+fn a_game_of_replica_from_the_waiting_to_the_lobby() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = replica_server(content.path(), &hub);
+
+    // The map: the glass box, and the first two plots with their pads, in a void world
     let glass = BlockId::from_name("glass").unwrap();
     let pad = BlockId::from_name("light_gray_concrete").unwrap();
     let floor = BlockId::from_name("white_concrete").unwrap();
@@ -299,8 +307,8 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
     let shown = model(&world_map);
     let blocks = shown.len();
     assert!(
-        [7, 9].contains(&blocks),
-        "a model of the first round, the Flower or the Arch: {shown:?}"
+        [7, 8, 9].contains(&blocks),
+        "a model of the first round, the Flower, the Arch, the Candle or the Sign: {shown:?}"
     );
     for (offset, id) in &shown {
         assert_eq!(
@@ -383,17 +391,18 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
         "still building"
     );
 
-    // Bob's time runs out (at most 75 s): the round is scored, then the next model shows on the
+    // Ann's perfect copy left Bob 15 s: the round is scored, then the next model shows on the
     // cleared plots
     let mut waited = 0;
     while world_map.players[&2].game_mode == GameMode::Survival {
         tick(20, &mut mods, &mut world_map);
         waited += 1;
-        assert!(waited <= 75, "the time of the round runs out");
+        assert!(waited <= 15, "Bob hurries");
     }
     tick(5 * 20 + 1, &mut mods, &mut world_map);
     let next = model(&world_map);
-    assert!(next.len() >= 11, "a model of the second round: {next:?}");
+    assert!(next.len() >= 7, "a model of the second round: {next:?}");
+    assert_ne!(next, shown, "another model");
     assert_eq!(
         block_at(&world_map, BUILD + shown[0].0),
         None,
@@ -471,4 +480,55 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
             "{phase}: {phases:?}"
         );
     }
+}
+
+/// Alone, `/start` starts the game 3 s later: five rounds of practice, which win nothing.
+#[test]
+fn alone_replica_starts_on_start_and_wins_nothing() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = replica_server(content.path(), &hub);
+    mods.events(&mut world_map);
+    let player = Player::new(
+        1,
+        "ann".into(),
+        Vec3::new(0.5, 66.0, 0.5),
+        Default::default(),
+    );
+    world_map.players.insert(1, player);
+    world_map.accounts.insert(1, account(1));
+    world_map.mod_events.push(ModEvent::Joined(1));
+    mods.events(&mut world_map);
+    let answer = mods.run_command("start", 1, &mut world_map);
+    assert_eq!(answer.as_deref(), Some(""), "Ann was told");
+    let mut now = 0;
+    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
+        for _ in 0..ticks {
+            now += 1;
+            mods.tick(now, world_map);
+        }
+    };
+    tick(3 * 20 + 1, &mut mods, &mut world_map);
+    assert_eq!(
+        feet(&world_map, 1),
+        Vec3::new(-5.5, 65.0, 23.5),
+        "on her plot at once"
+    );
+    // Ann builds nothing: after the five rounds, her results go to the hub, no win
+    let mut transfers = PendingTransfers::with_tokens();
+    tick(5 * (5 + 75 + 5) * 20, &mut mods, &mut world_map);
+    let start = Instant::now();
+    while hub.requests("POST /v1/network/results").is_empty() {
+        mods.network_answers(&mut world_map, &mut transfers);
+        assert!(start.elapsed() < WAIT_TIMEOUT, "the game ends");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let [results] = &bodies(&hub, "POST /v1/network/results")[..] else {
+        panic!("the results once");
+    };
+    let results: serde_json::Value = serde_json::from_str(results).unwrap();
+    let result = &results["results"][0];
+    assert_eq!(result["placement"], 1);
+    assert_eq!(result["won"], false, "practice");
+    assert!(mods.take_notices().is_empty(), "the pack still runs");
 }
