@@ -1027,12 +1027,14 @@ fn the_chunks_follow_the_render_distance_the_player_asks_for() {
         _ => None,
     });
     let center = world_position_to_chunk_position(spawn);
-    // Pumps until the client holds `count` chunks, and returns the farthest one's distance
+    // Pumps until the client holds `count` chunks, and returns the farthest one's distance. The
+    // 343 chunks at 3 are made and paced to the client in seconds, many more on a machine busy
+    // with other test runs: this waits three times as long as the other steps.
     let hold = |client: &mut TestClient, count: usize| {
         let start = Instant::now();
         while client.world.chunk_positions().count() != count {
             assert!(
-                start.elapsed() < WAIT_TIMEOUT,
+                start.elapsed() < 3 * WAIT_TIMEOUT,
                 "the client holds {} chunks, not {count}",
                 client.world.chunk_positions().count()
             );
