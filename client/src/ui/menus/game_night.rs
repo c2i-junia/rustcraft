@@ -584,7 +584,7 @@ pub(crate) mod tests {
                 "Vote for game 3, worth ×1.5",
                 "Replica (0)",
                 "The Wall (1)",
-                "Breaking Ground (0)",
+                "Collapse (0)",
                 "Next game in 25 s",
                 "Ready",
             ]
@@ -618,7 +618,7 @@ pub(crate) mod tests {
             "{texts:?}"
         );
         assert!(
-            texts.contains(&"Breaking Ground: Camille against Audran".to_string()),
+            texts.contains(&"Collapse: Camille against Audran".to_string()),
             "{texts:?}"
         );
         assert!(texts.contains(&"Finale in 15 s".to_string()), "{texts:?}");
