@@ -31,9 +31,9 @@ use bevy::{
 use shared::world::{
     global_block_to_chunk_pos, vertical_render_distance, within_render_distance,
     world_position_to_chunk_position, BlockData, BlockTransparency, ChunkMap, ChunkReach, Portals,
-    MAX_VERTICAL_RENDER_DISTANCE, SIX_OFFSETS,
+    HIGHEST_SURFACE, MAX_VERTICAL_RENDER_DISTANCE, SIX_OFFSETS,
 };
-use shared::UNLOAD_MARGIN;
+use shared::{CHUNK_SIZE, UNLOAD_MARGIN};
 
 use crate::{
     camera::CameraController,
@@ -735,9 +735,23 @@ impl WaitingChunks {
     }
 }
 
+/// Whether the chunk that arrived at `chunk_pos` lights the chunks under it as they were lit
+/// without it: it is air, higher than any surface, with no chunk loaded over it. Before it came,
+/// the sky came down from where it lies, open as the terrain prior says the air is up there
+/// (`sky_from_above`); through it, the sky comes down the same. Flying, the layer that comes at
+/// the top of the render distance is such air, and would mesh every column under it again.
+fn lets_the_sky_down_as_before(blocks: &ChunkMap, chunk_pos: IVec3) -> bool {
+    chunk_pos.y * CHUNK_SIZE > HIGHEST_SURFACE
+        && blocks
+            .chunk(chunk_pos)
+            .is_some_and(|chunk| chunk.uniform() == Some(None))
+        && !blocks.is_chunk_loaded(chunk_pos + IVec3::Y)
+}
+
 /// Asks for the chunks that the chunks coming or going (`loads`) change: as one arrives, those
 /// that wait around it (`WaitingChunks::woken_by`); as one goes, it, for the other chunks of its
-/// group are drawn without it; and those the sky comes down to through it, or no longer.
+/// group are drawn without it; and those the sky comes down to through it, or no longer, unless
+/// it comes down the same (`lets_the_sky_down_as_before`).
 pub(super) fn ask_for_loads<'a>(
     waiting: &mut WaitingChunks,
     requested: &mut fast::HashSet<IVec3>,
@@ -755,6 +769,9 @@ pub(super) fn ask_for_loads<'a>(
                     if woken.insert(group) {
                         requested.extend(waiting.chunks[&group].iter().copied());
                     }
+                }
+                if lets_the_sky_down_as_before(blocks, *chunk_pos) {
+                    continue;
                 }
                 chunk_pos
             }
@@ -2990,6 +3007,44 @@ mod tests {
         assert!(waiting
             .ready(&blocks, &[reach], iter::empty(), later)
             .is_empty());
+    }
+
+    #[test]
+    fn air_arriving_over_the_highest_surface_asks_for_no_chunk_under_it() {
+        let top = HIGHEST_SURFACE.div_euclid(CHUNK_SIZE) + 3;
+        let column = |blocks: &mut ChunkMap, x: i32, top: i32| {
+            for y in top - 4..=top {
+                blocks.insert_chunk(IVec3::new(x, y, 0), Chunk::new());
+            }
+        };
+        let asked = |blocks: &ChunkMap, arrived: IVec3| {
+            let mut requested = fast::HashSet::default();
+            let loads = [ChunkLoadEvent::Loaded(arrived)];
+            let mut waiting = WaitingChunks::default();
+            ask_for_loads(
+                &mut waiting,
+                &mut requested,
+                blocks,
+                loads.iter(),
+                Instant::now(),
+            );
+            requested
+        };
+        let mut blocks = ChunkMap::default();
+        column(&mut blocks, 0, top);
+        assert!(asked(&blocks, IVec3::new(0, top, 0)).is_empty());
+        // Under the highest surface, the prior may have taken it for ground
+        let low = HIGHEST_SURFACE.div_euclid(CHUNK_SIZE);
+        column(&mut blocks, 5, low);
+        assert!(asked(&blocks, IVec3::new(5, low, 0)).contains(&IVec3::new(5, low - 1, 0)));
+        // With a chunk over it, the sky came down to it through that chunk
+        assert!(!asked(&blocks, IVec3::new(0, top - 1, 0)).is_empty());
+        // A chunk that is not all air shades what is under it
+        blocks.set_block(
+            IVec3::new(0, top, 0) * CHUNK_SIZE,
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        assert!(!asked(&blocks, IVec3::new(0, top, 0)).is_empty());
     }
 
     #[test]

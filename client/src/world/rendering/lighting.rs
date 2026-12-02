@@ -857,6 +857,35 @@ mod tests {
     }
 
     #[test]
+    fn air_loaded_over_the_highest_surface_lights_the_chunks_under_it_the_same() {
+        let noises = Arc::new(TerrainNoises::new(42));
+        let surfaces = TerrainSurfaces::new(noises, Arc::from([]));
+        // Air chunks just over the highest surface, with a block in a corner to have faces
+        let high = IVec3::new(0, HIGHEST_SURFACE.div_euclid(CHUNK_SIZE) + 2, 0);
+        let mut world = ChunkMap::default();
+        for x in -1..=1 {
+            for y in -1..=1 {
+                for z in -1..=1 {
+                    world.insert_chunk(high + IVec3::new(x, y, z), Chunk::new());
+                }
+            }
+        }
+        world.set_block(high * CHUNK_SIZE, block(BlockId::Stone));
+        let lit = |world: &ChunkMap| {
+            let mut prior = TerrainPrior::new(Some(surfaces.clone()));
+            LightVolume::of_chunks(world, &[high], &mut prior).sky
+        };
+        let without = lit(&world);
+        // The layer over the box comes, all air
+        for x in -1..=1 {
+            for z in -1..=1 {
+                world.insert_chunk(high + IVec3::new(x, 2, z), Chunk::new());
+            }
+        }
+        assert_eq!(lit(&world), without);
+    }
+
+    #[test]
     fn a_sky_well_opens_the_prior_down_to_its_surface() {
         let noises = Arc::new(TerrainNoises::new(42));
         let well = SkyWell {
