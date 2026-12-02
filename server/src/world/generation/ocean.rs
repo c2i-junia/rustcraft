@@ -6,9 +6,8 @@
 //! decides its plants and its reef, a column of chunks its shoal, and a region of `WRECK_REGION`
 //! blocks its wreck and where its treasure lies.
 
-use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bevy::prelude::*;
 use shared::world::{
@@ -56,7 +55,7 @@ const TREASURE_DISTANCE: std::ops::Range<i32> = 24..72;
 pub struct Seas {
     seed: u32,
     reefs: Noise3,
-    wrecks: Mutex<HashMap<IVec2, Option<Arc<Wreck>>>>,
+    wrecks: super::OnceMap<IVec2, Option<Arc<Wreck>>>,
 }
 
 /// A wreck on the sea floor, and the treasure its map leads to.
@@ -77,7 +76,7 @@ impl Seas {
         Self {
             seed,
             reefs: Noise3::new(seed, SALT_REEFS, REEF_WAVELENGTH, REEF_WAVELENGTH),
-            wrecks: Mutex::default(),
+            wrecks: Default::default(),
         }
     }
 
@@ -203,12 +202,8 @@ impl Seas {
 
     /// The wreck of `region`, if it holds one, from the cache or laid out.
     pub fn wreck(&self, terrain: &TerrainNoises, region: IVec2) -> Option<Arc<Wreck>> {
-        if let Some(wreck) = self.wrecks.lock().unwrap().get(&region) {
-            return wreck.clone();
-        }
-        let wreck = layout(self.seed, terrain, region).map(Arc::new);
-        self.wrecks.lock().unwrap().insert(region, wreck.clone());
-        wreck
+        self.wrecks
+            .get_or_make(region, || layout(self.seed, terrain, region).map(Arc::new))
     }
 
     /// The wrecks whose blocks, or whose treasure, may fall in the column of chunks

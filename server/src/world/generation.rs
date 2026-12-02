@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bevy::prelude::*;
 use shared::{players::PLAYER_HEIGHT, world::*, CHUNK_SIZE};
@@ -825,12 +825,38 @@ impl ChunkColumns {
 /// the columns of a large render distance are too many to keep them all.
 const KEPT_CHUNK_COLUMNS: usize = 1024;
 
+/// Values laid out once each, by key: the first task to ask for a key lays its value out, and
+/// the others that ask for it meanwhile wait for that one rather than laying it out again. The
+/// generation pool's tasks reach the same village or dungeon together, each for a chunk of it:
+/// laying it out once per task multiplied the cost of a plan (tens to hundreds of milliseconds)
+/// by the threads, and each of those chunks waited for the whole of it anyway.
+pub(crate) struct OnceMap<K, V>(Mutex<HashMap<K, Arc<OnceLock<V>>>>);
+
+impl<K, V> Default for OnceMap<K, V> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+impl<K: std::hash::Hash + Eq, V: Clone> OnceMap<K, V> {
+    /// The value of `key`, laid out by `make` unless it was or is being laid out.
+    pub(crate) fn get_or_make(&self, key: K, make: impl FnOnce() -> V) -> V {
+        let cell = self.0.lock().unwrap().entry(key).or_default().clone();
+        cell.get_or_init(make).clone()
+    }
+}
+
 /// The `ChunkColumns` used last: those of `recent`, and of `older` before it filled up.
 #[derive(Default)]
 struct ColumnsCache {
-    recent: HashMap<IVec2, Arc<ChunkColumns>>,
-    older: HashMap<IVec2, Arc<ChunkColumns>>,
+    recent: HashMap<IVec2, ColumnsCell>,
+    older: HashMap<IVec2, ColumnsCell>,
 }
+
+/// The `ChunkColumns` of a column of chunks, computed by the first task that needs them, the
+/// others waiting for it: a column's chunks, one above the other, are made together on the
+/// threads of the generation pool.
+type ColumnsCell = Arc<OnceLock<Arc<ChunkColumns>>>;
 
 /// How the world being played is generated beyond its seed: its settings, saved with it, and
 /// its biomes, those of the base game and of the mods. It stays the same while the server runs.
@@ -878,11 +904,11 @@ pub struct WorldGenerator {
     /// Whether the world has villages (`WorldGenSettings::villages`).
     villages: bool,
     /// The village of each region laid out so far, or `None` for a region without one.
-    plans: Mutex<HashMap<IVec2, Option<Arc<VillagePlan>>>>,
+    plans: OnceMap<IVec2, Option<Arc<VillagePlan>>>,
     /// Whether the world has dungeons (`WorldGenSettings::dungeons`).
     dungeons: bool,
     /// The dungeons of each kind and region laid out so far, as `plans`.
-    dungeon_plans: Mutex<HashMap<(DungeonKind, IVec2), Option<Arc<DungeonPlan>>>>,
+    dungeon_plans: OnceMap<(DungeonKind, IVec2), Option<Arc<DungeonPlan>>>,
     /// The regions kept from the great structures (`WorldGenSettings::great_structures`), or
     /// `None` in a world that has none.
     kept_from_great: Option<HashSet<IVec2>>,
@@ -920,9 +946,9 @@ impl WorldGenerator {
             bed_patches: Noise3::new(seed, SALT_BED_PATCHES, BED_PATCH_WAVELENGTH, 1.0),
             columns: Mutex::default(),
             villages: settings.villages && !void,
-            plans: Mutex::default(),
+            plans: OnceMap::default(),
             dungeons: settings.dungeons && !void,
-            dungeon_plans: Mutex::default(),
+            dungeon_plans: OnceMap::default(),
             kept_from_great: settings
                 .great_structures
                 .as_ref()
@@ -967,15 +993,11 @@ impl WorldGenerator {
         if !self.villages {
             return None;
         }
-        if let Some(plan) = self.plans.lock().unwrap().get(&region) {
-            return plan.clone();
-        }
-        // laid out of the lock: two tasks may lay out the same, which is rare and harmless
-        shared::perf_scope!("server.worldgen.village_plan");
-        let plan = village::site(self.seed, &self.terrain, region)
-            .map(|site| Arc::new(village::layout(self.seed, &self.terrain, site)));
-        self.plans.lock().unwrap().insert(region, plan.clone());
-        plan
+        self.plans.get_or_make(region, || {
+            shared::perf_scope!("server.worldgen.village_plan");
+            village::site(self.seed, &self.terrain, region)
+                .map(|site| Arc::new(village::layout(self.seed, &self.terrain, site)))
+        })
     }
 
     /// The villages that change or keep clear a column within `margin` of the columns from
@@ -1004,20 +1026,12 @@ impl WorldGenerator {
         if !self.dungeons {
             return None;
         }
-        if let Some(plan) = self.dungeon_plans.lock().unwrap().get(&(kind, region)) {
-            return plan.clone();
-        }
-        // laid out of the lock, as a village
-        shared::perf_scope!("server.worldgen.dungeon_plan");
-        let world = self.dungeon_world();
-        let plan = self
-            .dungeon_site(kind, region)
-            .map(|site| Arc::new(dungeon::plan_at(&world, kind, site)));
-        self.dungeon_plans
-            .lock()
-            .unwrap()
-            .insert((kind, region), plan.clone());
-        plan
+        self.dungeon_plans.get_or_make((kind, region), || {
+            shared::perf_scope!("server.worldgen.dungeon_plan");
+            let world = self.dungeon_world();
+            self.dungeon_site(kind, region)
+                .map(|site| Arc::new(dungeon::plan_at(&world, kind, site)))
+        })
     }
 
     /// Where the dungeon of `kind` in `region` stands, without laying it out.
@@ -1221,24 +1235,25 @@ impl WorldGenerator {
 
     /// The `ChunkColumns` of the column of chunks `chunk_column`, from the cache or computed.
     fn chunk_columns(&self, chunk_column: IVec2) -> Arc<ChunkColumns> {
-        {
+        let cell = {
             let mut cache = self.columns.lock().unwrap();
-            if let Some(columns) = cache.recent.get(&chunk_column) {
-                return columns.clone();
+            if let Some(cell) = cache.recent.get(&chunk_column) {
+                cell.clone()
+            } else if let Some(cell) = cache.older.remove(&chunk_column) {
+                cache.recent.insert(chunk_column, cell.clone());
+                cell
+            } else {
+                if cache.recent.len() >= KEPT_CHUNK_COLUMNS {
+                    cache.older = std::mem::take(&mut cache.recent);
+                }
+                let cell = ColumnsCell::default();
+                cache.recent.insert(chunk_column, cell.clone());
+                cell
             }
-            if let Some(columns) = cache.older.remove(&chunk_column) {
-                cache.recent.insert(chunk_column, columns.clone());
-                return columns;
-            }
-        }
-        // computed out of the lock: two tasks may compute the same, which is rare and harmless
-        let columns = Arc::new(self.compute_chunk_columns(chunk_column));
-        let mut cache = self.columns.lock().unwrap();
-        if cache.recent.len() >= KEPT_CHUNK_COLUMNS {
-            cache.older = std::mem::take(&mut cache.recent);
-        }
-        cache.recent.insert(chunk_column, columns.clone());
-        columns
+        };
+        // computed out of the lock, once
+        cell.get_or_init(|| Arc::new(self.compute_chunk_columns(chunk_column)))
+            .clone()
     }
 
     fn compute_chunk_columns(&self, chunk_column: IVec2) -> ChunkColumns {
