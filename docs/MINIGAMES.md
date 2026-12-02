@@ -154,6 +154,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `result_line(ctx, standing)` | the results, per row: its score and stat | the time, else the score (`hud::default_result_line`); `hud::survival_line` gives the seconds survived |
 | `reset(ctx)` | before the intro of each round, and when the instance waits again after Play again: put back what a round changed (Collapse's floors, the scores) | nothing |
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
+| `on_ghost_saved(ctx, course, account, saved)`, `on_ghost_loaded(ctx, request, ghost)` | the hub's answer to `Host::save_ghost`, `Host::load_ghost` (below) | nothing |
 | `command(ctx, name, args, player)` | a command registered in `setup` | an error |
 
 `Settings::new(title, min, max, spawn)` (the title, the game's name, may be a key of the language
@@ -181,6 +182,16 @@ or when it respawns if it is dead. `tell_all` and `title_all` reach every connec
 `tell_lang`, `show_title_lang`, `action_bar_lang`. A game that hands out items of its own
 registers them in its `Gameplay::init` (`reg.on_use_item`) and gets their clicks in `use_item`:
 the kit does not pass them to `Game`.
+
+**Ghosts.** The ghosts of the races (`docs/MODS.md`, "Ghosts") are `Host` methods too, that do
+nothing on a host without them: `record_start(p)`, `record_stop(p)` (the ghost of the run),
+`play_ghost(viewers, ghost, start_tick, colour)` (`ctx.colour_of(owner)` tints it as its
+owner's place), `stop_ghost(playback)`, `forget_ghost(ghost)`, `ghost_time_near(ghost, at)`,
+and on the hub `save_ghost(ghost, course, account, time_ms)` and `load_ghost(course, account)`
+(`None` for the course's record), answered in `on_ghost_saved` and `on_ghost_loaded`.
+`ghost::gap(player_ms, ghost_ms)` words a gap to the tenth, "+1.2 s" behind, "-0.4 s" ahead;
+`gap_markup` colours it for the side panel or the action bar (red, green, white level), and
+`gap_at(host, ghost, at, player_ms)` is the gap of a player at `at` to the ghost's time there.
 
 Two rankings are ready: `survival_standings()` (those not out share the first place and win,
 then the last out first; the score is the seconds survived) and `team_standings(&scores)` (the
@@ -212,6 +223,14 @@ or after `TIME_LIMIT_SECS` (5 minutes). Its standings give each finisher its tim
 `finish` 5 (a `time_ms` given), `best_time` 10 (the shortest `time_ms` of the round).
 `server/tests/course_pack.rs` plays a round: a player teleported from checkpoint to checkpoint,
 its falls, the time limit, the results sent once and the way back to the lobby.
+
+Each run is a ghost. The round records every participant from its start; a finisher's run is kept
+when it is the player's best (the one before let go) and sent to the hub (course `main`), and a
+run not finished is let go at the end. At the start, a player with no best yet asks the hub for
+its own, for the next start. At each start, every participant races the fastest best of another
+participant, else its own, played to it alone from the round's first tick and tinted with its
+owner's colour, and reads at each checkpoint (and the finish) its gap to it in the chat line
+("Checkpoint 2/3 at 0:41.2 (+1.2 s)").
 
 ## Replica
 

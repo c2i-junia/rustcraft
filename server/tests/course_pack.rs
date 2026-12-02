@@ -3,8 +3,8 @@
 //! in a void world, and its gameplay plays a whole round with two players, from the waiting to the
 //! way back to the lobby, with a hub of the tests: one runs the course checkpoint by checkpoint
 //! (teleported from zone to zone), falls and comes back to its last checkpoint, and finishes; the
-//! other stops at the first checkpoint, and the round ends at its time limit. Its mods are built
-//! by `just build-mods course`.
+//! other stops at the first checkpoint, and the round ends at its time limit; the finisher's run
+//! goes to the hub as a ghost. Its mods are built by `just build-mods course`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,9 +60,13 @@ fn void() -> WorldGenSettings {
     }
 }
 
-/// The hub of the test: every phase taken, the results credited, a lobby for everyone.
+/// The hub of the test: every phase taken, the results credited, a lobby for everyone, every
+/// ghost kept and none to load.
 fn hub() -> testing::FakeHub {
     testing::FakeHub::start(|route| match route {
+        _ if route.starts_with("PUT /v1/network/ghosts/") => {
+            (200, r#"{"best":true,"record":true}"#.into())
+        }
         "PUT /v1/network/phase" => (204, String::new()),
         "POST /v1/network/results" => (200, r#"{"credited":[]}"#.into()),
         "POST /v1/network/lobby" => {
@@ -274,6 +278,8 @@ fn a_round_of_parkour_from_the_start_to_the_finish() {
         for _ in 0..ticks {
             clock.now += step;
             mods.tick(clock.now, world_map);
+            // the recordings of the ghosts, as `ghosts_system` takes them
+            world_map.ghosts.tick(&world_map.players);
         }
     };
     // the countdown of 20 s and the intro of 5
@@ -330,6 +336,47 @@ fn a_round_of_parkour_from_the_start_to_the_finish() {
     }
     let finish_ms = clock.elapsed * 50;
     assert!(mods.take_notices().is_empty(), "the pack still runs");
+    // her run goes to the hub as a ghost, from the start to the finish; Bob's is still recorded
+    let mut transfers = PendingTransfers::with_tokens();
+    let saved = format!("PUT /v1/network/ghosts/main/{}", account(1));
+    wait_hub(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "sent the ghost",
+        |_| !hub.requests(&saved).is_empty(),
+    );
+    let [upload] = &bodies(&hub, &saved)[..] else {
+        panic!("the ghost once");
+    };
+    let upload: rustcraft_protocol::api::GhostUpload = serde_json::from_str(upload).unwrap();
+    assert_eq!(upload.time_ms, finish_ms);
+    let bytes = rustcraft_protocol::api::ghost_bytes(&upload.data).unwrap();
+    let ghost = server::ghosts::decode(&bytes).unwrap();
+    assert_eq!(ghost.name, "ann");
+    assert_eq!(
+        ghost.samples.len() as u64,
+        clock.elapsed + 1,
+        "a sample a tick, from the start's to the finish's"
+    );
+    let path: Vec<Vec3> = ghost
+        .samples
+        .iter()
+        .map(|sample| sample.position())
+        .collect();
+    for feet_at in &CHECKPOINTS[1..] {
+        let centre = *feet_at + Vec3::Y * PLAYER_HEIGHT / 2.0;
+        assert!(
+            path.iter().any(|at| at.distance(centre) < 0.1),
+            "through {feet_at}"
+        );
+    }
+    assert!(world_map.ghosts.is_recording(2), "Bob runs on");
+    // both asked the hub for their best, for the next start
+    for id in 1..=2 {
+        let asked = format!("GET /v1/network/ghosts/main/{}", account(id));
+        assert_eq!(hub.requests(&asked).len(), 1, "{asked}");
+    }
     // finished, she stays free on the finish, and a fall takes her back there
     put(&mut world_map, 1, Vec3::new(140.5, 50.0, 3.5));
     play(&mut clock, 1, &mut mods, &mut world_map);
@@ -341,7 +388,6 @@ fn a_round_of_parkour_from_the_start_to_the_finish() {
     );
 
     // The time is up after 5 minutes: the round ends, its results sent once
-    let mut transfers = PendingTransfers::with_tokens();
     tick(&mut clock, 6000 / 200, 200, &mut mods, &mut world_map);
     wait_hub(
         &mut mods,
@@ -395,6 +441,7 @@ fn a_round_of_parkour_from_the_start_to_the_finish() {
         .collect();
     sent.sort();
     assert_eq!(sent, [1, 2]);
+    assert!(!world_map.ghosts.is_recording(2), "Bob's run let go");
     assert_eq!(hub.requests("POST /v1/network/results").len(), 1, "once");
     let phases: Vec<String> = bodies(&hub, "PUT /v1/network/phase")
         .iter()

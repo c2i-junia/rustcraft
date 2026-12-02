@@ -4,18 +4,25 @@
 //! Its time runs in its action bar, the live ranking (checkpoint, then time) in the side panel.
 //! A player who reaches the finish stays there, free; the round ends once everyone finished, or
 //! after `TIME_LIMIT_SECS`. The hub gets each finisher's time (`time_ms`), the best one winning.
+//!
+//! Each run is recorded as a ghost (`docs/MINIGAMES.md`, "Ghosts"): a player's best is kept, on
+//! the hub too, and at the next start each player races the best ghost of another player (its
+//! own when it is alone), and reads its gap to it at each checkpoint.
 
 use common::{Course, Run, FINISH, PLAYER_HEIGHT, TIME_LIMIT_SECS};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
+    ghost, rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::network::LoadedGhost;
 use rustcraft_modapi::prelude::*;
 
 /// The seconds left from which the clock of the bar shows red.
 const URGENT_SECS: u64 = 30;
+/// The course, as the hub keeps its ghosts.
+const COURSE: &str = "main";
 
 /// How far a player went, kept across ticks and reloads.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -41,13 +48,38 @@ impl Progress {
     }
 }
 
-/// The state of the round: each player's progress. The course itself is laid again from
-/// `common` after a reload.
+/// The best run of a player, kept as a ghost by the server.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Best {
+    player: PlayerId,
+    ghost: u64,
+    time_ms: u64,
+}
+
+/// A ghost played to a player during the round.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Race {
+    viewer: PlayerId,
+    ghost: u64,
+    playback: u64,
+}
+
+/// The state of the round: each player's progress, and the ghosts. The course itself is laid
+/// again from `common` after a reload.
 #[derive(Serialize, Deserialize)]
 struct Parkour {
     #[serde(skip)]
     course: Course,
     progress: Vec<Progress>,
+    /// Each player's best run, from this instance or the hub.
+    #[serde(default)]
+    bests: Vec<Best>,
+    /// The ghost each player races this round.
+    #[serde(default)]
+    races: Vec<Race>,
+    /// The bests asked of the hub, by the number of the request.
+    #[serde(default)]
+    loads: Vec<(u64, PlayerId)>,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
@@ -89,6 +121,84 @@ impl Parkour {
             .collect();
         common::ranking(&runs)
     }
+
+    fn best(&self, player: PlayerId) -> Option<&Best> {
+        self.bests.iter().find(|best| best.player == player)
+    }
+
+    /// Keeps `ghost` of `player`'s run of `time_ms` when it is its best, and tells the hub;
+    /// else lets it go.
+    fn keep(&mut self, ctx: &mut Ctx, player: PlayerId, ghost: u64, time_ms: u64) {
+        if self
+            .best(player)
+            .is_some_and(|best| best.time_ms <= time_ms)
+        {
+            ctx.host.forget_ghost(ghost);
+            return;
+        }
+        if let Some(account) = ctx.host.account(player) {
+            // the hub answers in `on_ghost_saved`; nothing to do with a refusal
+            let _ = ctx.host.save_ghost(ghost, COURSE, &account, time_ms);
+        }
+        self.set_best(ctx, player, ghost, time_ms);
+    }
+
+    fn set_best(&mut self, ctx: &mut Ctx, player: PlayerId, ghost: u64, time_ms: u64) {
+        if let Some(old) = self.bests.iter().position(|best| best.player == player) {
+            let old = self.bests.remove(old);
+            if !self.races.iter().any(|race| race.ghost == old.ghost) {
+                ctx.host.forget_ghost(old.ghost);
+            }
+        }
+        self.bests.push(Best {
+            player,
+            ghost,
+            time_ms,
+        });
+    }
+
+    /// Each participant races the fastest best of another one, else its own.
+    fn start_races(&mut self, ctx: &mut Ctx) {
+        let participants = ctx.participants();
+        for &viewer in &participants {
+            let fastest = |of_others: bool| {
+                self.bests
+                    .iter()
+                    .filter(|best| participants.contains(&best.player))
+                    .filter(|best| (best.player != viewer) == of_others)
+                    .min_by_key(|best| best.time_ms)
+                    .cloned()
+            };
+            let Some(best) = fastest(true).or_else(|| fastest(false)) else {
+                continue;
+            };
+            let colour = ctx.colour_of(best.player);
+            if let Some(playback) = ctx.host.play_ghost(&[viewer], best.ghost, 0, colour) {
+                self.races.push(Race {
+                    viewer,
+                    ghost: best.ghost,
+                    playback,
+                });
+            }
+        }
+    }
+
+    /// The round is over for `players`: their ghosts stop, and the runs they did not finish
+    /// are let go.
+    fn stop_ghosts(&mut self, ctx: &mut Ctx, players: &[PlayerId]) {
+        for &player in players {
+            if let Some(unfinished) = ctx.host.record_stop(player) {
+                ctx.host.forget_ghost(unfinished);
+            }
+        }
+        let (stopped, kept): (Vec<Race>, Vec<Race>) = std::mem::take(&mut self.races)
+            .into_iter()
+            .partition(|race| players.contains(&race.viewer));
+        self.races = kept;
+        for race in stopped {
+            ctx.host.stop_ghost(race.playback);
+        }
+    }
 }
 
 impl Game for Parkour {
@@ -109,6 +219,9 @@ impl Game for Parkour {
         Parkour {
             course: Course::new(),
             progress: Vec::new(),
+            bests: Vec::new(),
+            races: Vec::new(),
+            loads: Vec::new(),
         }
     }
 
@@ -137,7 +250,17 @@ impl Game for Parkour {
                 player,
                 ..Default::default()
             });
+            ctx.host.record_start(player);
+            // the best on the hub, for the next start
+            if self.best(player).is_none() {
+                if let Some(account) = ctx.host.account(player) {
+                    if let Ok(request) = ctx.host.load_ghost(COURSE, Some(&account)) {
+                        self.loads.push((request, player));
+                    }
+                }
+            }
         }
+        self.start_races(ctx);
         ctx.tell_all("Run to the gold at the end: a fall takes you back to your last checkpoint");
     }
 
@@ -161,17 +284,28 @@ impl Game for Parkour {
                     let respawn = vec3(self.course.respawn(index));
                     ctx.host.set_spawn(player, Some(respawn));
                     let name = ctx.name(player);
+                    // the gap to the ghost it races, where it stands
+                    let gap = self
+                        .races
+                        .iter()
+                        .find(|race| race.viewer == player)
+                        .and_then(|race| ctx.host.ghost_time_near(race.ghost, centre))
+                        .map(|ghost_ms| format!(" ({})", ghost::gap(now, u64::from(ghost_ms))))
+                        .unwrap_or_default();
                     if index == FINISH {
                         self.progress_mut(player).finished_ms = Some(now);
                         let time = common::clock(now);
                         ctx.host.show_title(player, "course.finished", &time);
-                        ctx.tell_all(&format!("{name} finished in {time}"));
+                        ctx.tell_all(&format!("{name} finished in {time}{gap}"));
+                        if let Some(run) = ctx.host.record_stop(player) {
+                            self.keep(ctx, player, run, now);
+                        }
                     } else {
                         let of = format!("{index}/{}", FINISH - 1);
                         ctx.host.show_title(player, "course.checkpoint", &of);
                         ctx.host.tell(
                             player,
-                            &format!("Checkpoint {of} at {}", common::clock(now)),
+                            &format!("Checkpoint {of} at {}{gap}", common::clock(now)),
                         );
                     }
                 }
@@ -187,11 +321,43 @@ impl Game for Parkour {
                 ctx.host.action_bar(player, &text);
             }
         }
+        if self.is_over(ctx) {
+            let participants = ctx.participants();
+            self.stop_ghosts(ctx, &participants);
+        }
     }
 
     /// Nobody is out: a player who dies (it should not, with no fall damage) respawns at its
     /// last checkpoint, its spawn.
     fn on_death(&mut self, _: &mut Ctx, _: PlayerId, _: Option<PlayerId>) {}
+
+    fn on_leave(&mut self, ctx: &mut Ctx, player: PlayerId) {
+        self.stop_ghosts(ctx, &[player]);
+    }
+
+    /// A best from the hub, for a player who has none here yet.
+    fn on_ghost_loaded(
+        &mut self,
+        ctx: &mut Ctx,
+        request: u64,
+        ghost: Result<Option<LoadedGhost>, String>,
+    ) {
+        let Some(index) = self.loads.iter().position(|(asked, _)| *asked == request) else {
+            return;
+        };
+        let (_, player) = self.loads.remove(index);
+        let Ok(Some(loaded)) = ghost else {
+            return;
+        };
+        if self
+            .best(player)
+            .is_some_and(|best| best.time_ms <= loaded.time_ms)
+        {
+            ctx.host.forget_ghost(loaded.ghost);
+        } else {
+            self.set_best(ctx, player, loaded.ghost, loaded.time_ms);
+        }
+    }
 
     fn is_over(&self, ctx: &Ctx) -> bool {
         ctx.elapsed_ticks() >= TIME_LIMIT_SECS * TICKS_PER_SECOND
@@ -214,8 +380,11 @@ impl Game for Parkour {
             .collect()
     }
 
-    /// The players chose to play again: their progress goes; the course itself never changes.
-    fn reset(&mut self, _: &mut Ctx) {
+    /// The players chose to play again: their progress goes, and the ghosts of the round stop;
+    /// the course itself never changes, and the bests stay for the next start.
+    fn reset(&mut self, ctx: &mut Ctx) {
+        let players: Vec<PlayerId> = self.progress.iter().map(|p| p.player).collect();
+        self.stop_ghosts(ctx, &players);
         self.progress.clear();
     }
 
