@@ -1,30 +1,65 @@
-//! The lobby's gameplay, as the pack's `gameplay.wasm`. Every arrival is put in adventure at the
-//! spawn of the island (`common::SPAWN`), healed, fed and emptied; the world's rules are those of
-//! a peaceful place. A player who walks into the zone of a portal, or types `/play <game>`, is
-//! queued for that game (`network::queue`), once at a time: the hub's answer (`queue_result`)
-//! tells it how it went, and a placed player is sent by the host. A player who falls off the
-//! island comes back to the spawn. The side panel shows each player its shards and wins
-//! (`network::profile`) and the games with their players (`network::games`).
+//! The lobby's gameplay, as the pack's `gameplay.wasm`: Le Brasier, the hub of the official
+//! network. Every arrival is put in adventure on the gold block of the Grand Foyer
+//! (`common::SPAWN`), facing the forge, healed, fed and emptied; the world's rules are those of a
+//! peaceful place, at the blue hour for good (`common::BLUE_HOUR`).
 //!
-//! The titles and the lines of the action bar are keys of `data/lang/*.ron` (`lobby.*`), which the
-//! clients translate; the chat lines and the side panel are in English, as the server's other
-//! messages.
+//! A player who walks into the frame of an islet's portal, or types `/play <game>`, is queued
+//! for that game (`network::queue`), once at a time: the hub's answer (`queue_result`) tells it
+//! how it went, and a placed player is sent by the host. The host of each islet, a villager,
+//! shows the card of its mode on a right click (`use_mob`); the host of Game Night, by the
+//! forge, starts one for the group of whoever talks to it (`network::start_night`). The jump pad
+//! of an islet launches whoever steps on it to the next islet. The twelve embers of La Voie du
+//! Vertige, the parkour round the cliffs of the Foyer, are kept per account while the lobby
+//! runs. The forge's flame grows with the rounds of the week, all games together, from the
+//! catalogue (`network::games`); `/forge <stage>` shows a stage, for an operator. A player who
+//! falls into the clouds comes back to the spawn. The side panel shows each player its shards,
+//! wins and embers, and the games with their players.
+//!
+//! The titles, the cards and the lines of the action bar are keys of `data/lang/*.ron`
+//! (`lobby.*`), which the clients translate; the chat lines and the side panel are in English,
+//! as the server's other messages.
 
 use std::collections::BTreeMap;
 
-use common::{Portal, PORTALS};
+use common::{Cell, Islet, EMBERS, ISLETS};
+use rustcraft_modapi::client::{lang, IntroRule, RoundIntro};
 use rustcraft_modapi::network::{self, QueueOutcome};
 use rustcraft_modapi::prelude::*;
 
-/// The ticks between two asks of the catalogue, for the players of each game (10 s).
+/// The ticks between two asks of the catalogue, for the players of each game and the rounds of
+/// the week (10 s).
 const GAMES_TICKS: u64 = 200;
-/// The ticks after which the name of the portal a player is near is shown again (the action bar
+/// The ticks after which the name of the place a player is near is shown again (the action bar
 /// fades after 3 s).
 const HINT_TICKS: u64 = 50;
+/// The ticks between two checks of the hosts, and of the flame where it could not be laid.
+const CARE_TICKS: u64 = 40;
+/// The ticks a card of a mode stays, and how far from its host a player may walk before it goes.
+const CARD_TICKS: u64 = 240;
+const CARD_REACH: f32 = 7.0;
+/// The ticks before a jump pad launches the same player again.
+const PAD_TICKS: u64 = 15;
+/// How far from where a host stands it may be and still be counted there.
+const HOST_REACH: f32 = 6.0;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
-/// The usage of `/play`.
+/// The usage of `/play`, and of `/forge`.
 const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|firebrand|front>";
+const FORGE_USAGE: &str = "/forge <0-4|auto>";
+
+/// What the card of a mode shows besides its name and its goal (`<game>.intro.goal`): the rule
+/// that says most of it, with its icon, from the mode's own intro.
+fn card_rule(game: &str) -> (&'static str, &'static str) {
+    match game {
+        "replica" => ("orange_wool", "replica.intro.copy"),
+        "floor" => ("snow", "floor.intro.crumble"),
+        "course" => ("light_blue_wool", "course.intro.checkpoints"),
+        "wall" => ("feather", "wall.intro.holes"),
+        "firebrand" => ("bow", "firebrand.intro.pad"),
+        "front" => ("snowball", "front.intro.paint"),
+        _ => ("iron_sword", "arena.intro.fight"),
+    }
+}
 
 /// What the lobby knows of a player.
 #[derive(Default, Serialize, Deserialize)]
@@ -35,10 +70,16 @@ struct Visitor {
     starting: bool,
     /// The game of the portal whose zone its feet were in at the last tick.
     inside: Option<String>,
-    /// The game of the portal it is near, and the tick its name was last shown at.
+    /// The key of the place it is near, and the tick its line was last shown at.
     hint: Option<(String, u64)>,
+    /// The game whose card it is shown, and the tick it was shown at.
+    card: Option<(String, u64)>,
+    /// The tick from which a jump pad launches it again.
+    pad_ready: u64,
     /// Its coins, wins and rounds, once the hub told them; `Err` when it could not.
     profile: Option<Result<Profile, ()>>,
+    /// Its best of each game, once the hub told it: a score or a time in milliseconds.
+    bests: BTreeMap<String, Best>,
     /// The side panel it was last given.
     shown: Vec<String>,
 }
@@ -50,17 +91,33 @@ struct Profile {
     played: u32,
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum Best {
+    Score(i64),
+    TimeMs(u64),
+}
+
 /// The lobby's state, kept across a reload of the mod.
 #[derive(Default, Serialize, Deserialize)]
 pub struct Lobby {
     visitors: BTreeMap<PlayerId, Visitor>,
     /// The players of each game now, by its id, from the last catalogue.
     players: BTreeMap<String, u32>,
+    /// The rounds of the week, all games together, from the last catalogue.
+    rounds_week: Option<u32>,
+    /// The stage of the flame `/forge` holds, over that of the rounds.
+    forced: Option<usize>,
+    /// The stage of the flame laid in the world, once it is.
+    laid: Option<usize>,
+    /// The embers found by each account (or `#<player>` for a player with none), a bit each.
+    embers: BTreeMap<String, u16>,
+    /// Whether the time of day was set, at the first tick.
+    #[serde(skip)]
+    timed: bool,
 }
 
-/// The spawn as the API takes it.
-fn spawn() -> Vec3 {
-    let [x, y, z] = common::SPAWN;
+/// A position as the API takes it.
+fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3 { x, y, z }
 }
 
@@ -70,24 +127,58 @@ fn feet(at: Vec3) -> [f32; 3] {
     [at.x, at.y - 0.9, at.z]
 }
 
+/// Sends `player` to the spawn, facing the forge.
+fn to_spawn(player: PlayerId) {
+    players::teleport_facing(player, vec3(common::SPAWN), common::SPAWN_YAW, 0.0);
+}
+
+/// The key the embers of `player` are kept under.
+fn ember_key(player: PlayerId) -> String {
+    players::account(player).unwrap_or_else(|| format!("#{player}"))
+}
+
+/// A best as the card's chat line shows it.
+fn show_best(best: Best) -> String {
+    match best {
+        Best::Score(score) => score.to_string(),
+        Best::TimeMs(ms) => format!("{}:{:02}.{}", ms / 60_000, ms / 1000 % 60, ms / 100 % 10),
+    }
+}
+
+/// The host of each kind of mob that has one: the islet of its mode, or none for the host of
+/// Game Night.
+fn hosts() -> Vec<(MobKind, Option<&'static Islet>, [f32; 3])> {
+    let mut hosts: Vec<_> = ISLETS
+        .iter()
+        .filter_map(|islet| Some((mob(islet.host?), Some(islet), islet.host_feet()?)))
+        .collect();
+    hosts.push((mob(common::NIGHT_HOST_KIND), None, common::NIGHT_HOST));
+    hosts
+}
+
 impl Lobby {
     /// Asks the hub a place in `game` for `player`; the error is said to it.
-    fn queue(&mut self, player: PlayerId, portal: &Portal) -> Result<(), String> {
+    fn queue(&mut self, player: PlayerId, islet: &Islet) -> Result<(), String> {
         let visitor = self.visitors.entry(player).or_default();
         if visitor.queued.is_some() {
             client::action_bar(player, "lobby.queue.waiting");
             return Err("You are already looking for a game: wait for the answer".into());
         }
-        network::queue(player, portal.game)
-            .map_err(|why| format!("No game of {} could be asked for: {why}", portal.name))?;
-        visitor.queued = Some(portal.game.to_string());
+        network::queue(player, islet.game)
+            .map_err(|why| format!("No game of {} could be asked for: {why}", islet.name))?;
+        visitor.queued = Some(islet.game.to_string());
         visitor.starting = false;
-        client::action_bar(player, &format!("lobby.queue.{}", portal.game));
+        client::action_bar(player, &format!("lobby.queue.{}", islet.game));
         Ok(())
     }
 
-    /// The lines of the side panel of `visitor`.
-    fn sidebar(&self, visitor: &Visitor) -> Vec<String> {
+    /// The embers `player` found, a bit each.
+    fn found(&self, player: PlayerId) -> u16 {
+        self.embers.get(&ember_key(player)).copied().unwrap_or(0)
+    }
+
+    /// The lines of the side panel of `player`.
+    fn sidebar(&self, player: PlayerId, visitor: &Visitor) -> Vec<String> {
         let mut lines = match visitor.profile {
             None => vec!["Shards: ...".to_string(), "Wins: ...".to_string()],
             Some(Err(())) => vec!["Profile unavailable".to_string()],
@@ -97,17 +188,16 @@ impl Lobby {
                 format!("Rounds: {}", profile.played),
             ],
         };
+        let found = self.found(player).count_ones();
+        lines.push(format!("Embers: {{ember}}{found}/{EMBERS}{{/}}"));
         lines.push(String::new());
         lines.push("Games (/play <game>):".to_string());
-        for portal in PORTALS {
-            let playing = self.players.get(portal.game).copied().unwrap_or(0);
-            lines.push(format!(
-                "{:<10}{:<16}{playing:>3}",
-                portal.game, portal.name
-            ));
+        for islet in ISLETS.iter().filter(|islet| islet.open) {
+            let playing = self.players.get(islet.game).copied().unwrap_or(0);
+            lines.push(format!("{:<10}{:<16}{playing:>3}", islet.game, islet.name));
         }
         if let Some(game) = &visitor.queued {
-            let name = common::portal(game).map_or(game.as_str(), |portal| portal.name);
+            let name = common::portal(game).map_or(game.as_str(), |islet| islet.name);
             lines.push(String::new());
             lines.push(if visitor.starting {
                 format!("Starting {name}...")
@@ -123,7 +213,7 @@ impl Lobby {
         let Some(visitor) = self.visitors.get(&player) else {
             return;
         };
-        let lines = self.sidebar(visitor);
+        let lines = self.sidebar(player, visitor);
         if lines != visitor.shown {
             client::set_sidebar(player, SIDEBAR_TITLE, &lines);
             if let Some(visitor) = self.visitors.get_mut(&player) {
@@ -132,10 +222,11 @@ impl Lobby {
         }
     }
 
-    /// What happens to `player`, at `feet`, this tick: a fall, a portal entered or neared.
+    /// What happens to `player`, at `feet`, this tick: a fall, a portal entered, a jump pad, an
+    /// ember, a place neared, a card walked away from.
     fn watch(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
         if common::fallen(feet) {
-            players::teleport(player, spawn());
+            to_spawn(player);
             client::action_bar(player, "lobby.fell");
             if let Some(visitor) = self.visitors.get_mut(&player) {
                 visitor.inside = None;
@@ -145,30 +236,176 @@ impl Lobby {
         let portal = common::portal_at(feet);
         let visitor = self.visitors.entry(player).or_default();
         let entered = match portal {
-            Some(portal) if visitor.inside.as_deref() != Some(portal.game) => Some(portal),
+            Some(islet) if visitor.inside.as_deref() != Some(islet.game) => Some(islet),
             _ => None,
         };
-        visitor.inside = portal.map(|portal| portal.game.to_string());
-        if let Some(portal) = entered {
-            if let Err(why) = self.queue(player, portal) {
+        visitor.inside = portal.map(|islet| islet.game.to_string());
+        if let Some(islet) = entered {
+            if let Err(why) = self.queue(player, islet) {
                 players::tell(player, &why);
             }
             self.refresh(player);
             return;
         }
-        let visitor = self.visitors.entry(player).or_default();
-        match common::portal_near(feet) {
-            Some(near) if visitor.queued.is_none() => {
-                let stale = match &visitor.hint {
-                    Some((game, at)) => game != near.game || now >= at + HINT_TICKS,
-                    None => true,
-                };
-                if stale {
-                    visitor.hint = Some((near.game.to_string(), now));
-                    client::action_bar(player, &format!("lobby.portal.{}", near.game));
-                }
+        if let Some(islet) = common::pad_at(feet) {
+            if now >= visitor.pad_ready {
+                visitor.pad_ready = now + PAD_TICKS;
+                players::launch(player, vec3(common::pad_launch(islet)));
+                client::play_sound("ui/enchant", vec3(feet), 0.6);
             }
-            _ => visitor.hint = None,
+        }
+        if let Some(number) = common::ember_at(feet) {
+            self.take_ember(player, number, feet);
+        }
+        self.hint(player, feet, now);
+        let visitor = self.visitors.entry(player).or_default();
+        if let Some((game, at)) = &visitor.card {
+            let host = hosts()
+                .into_iter()
+                .find(|(_, islet, _)| islet.is_some_and(|islet| islet.game == game))
+                .map(|(_, _, host)| host);
+            let far = host.is_none_or(|[x, _, z]| {
+                (feet[0] - x).powi(2) + (feet[2] - z).powi(2) > CARD_REACH * CARD_REACH
+            });
+            if far || now >= at + CARD_TICKS {
+                visitor.card = None;
+                client::set_round_intro(player, None);
+            }
+        }
+    }
+
+    /// Shows `player` the line of the islet or the place its feet are near, again after
+    /// `HINT_TICKS`.
+    fn hint(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
+        let visitor = self.visitors.entry(player).or_default();
+        let key = match (common::islet_near(feet), common::place_near(feet)) {
+            (Some(islet), _) if islet.open => format!("lobby.portal.{}", islet.game),
+            (Some(islet), _) => format!("lobby.soon.{}", islet.game),
+            (None, Some(place)) => place.key().to_string(),
+            (None, None) => {
+                visitor.hint = None;
+                return;
+            }
+        };
+        if visitor.queued.is_some() {
+            return;
+        }
+        let stale = match &visitor.hint {
+            Some((shown, at)) => *shown != key || now >= at + HINT_TICKS,
+            None => true,
+        };
+        if stale {
+            client::action_bar(player, &key);
+            visitor.hint = Some((key, now));
+        }
+    }
+
+    /// `player` reached the ember `number`, at `feet`: found, if it had not been.
+    fn take_ember(&mut self, player: PlayerId, number: usize, feet: [f32; 3]) {
+        let found = self.embers.entry(ember_key(player)).or_default();
+        if *found & (1 << number) != 0 {
+            return;
+        }
+        *found |= 1 << number;
+        let count = found.count_ones().to_string();
+        client::play_sound("player/orb2", vec3(feet), 0.8);
+        client::action_bar_lang(
+            player,
+            &lang("lobby.ember.found", &[&count, &EMBERS.to_string()]),
+        );
+        if found.count_ones() as usize == EMBERS {
+            client::play_sound_for(player, "ui/achievement", 1.0, 1.0);
+            client::show_title(player, "lobby.ember.all", "lobby.ember.all_hint");
+        }
+        self.refresh(player);
+    }
+
+    /// Spawns the hosts that are not standing where they should.
+    fn care_for_hosts(&mut self) {
+        for (kind, _, at) in hosts() {
+            if mobs::count(kind, vec3(at), HOST_REACH) == 0 {
+                // none where the world is not loaded: again at the next care
+                let _ = mobs::spawn(kind, vec3(at));
+            }
+        }
+    }
+
+    /// The stage of the flame now: that of `/forge`, else that of the rounds of the week.
+    fn wanted_flame(&self) -> usize {
+        self.forced
+            .unwrap_or_else(|| common::flame_stage(self.rounds_week.unwrap_or(0)))
+    }
+
+    /// Lays the stage of the flame wanted, if it is not and its cells are loaded.
+    fn lay_flame(&mut self) {
+        let stage = self.wanted_flame();
+        if self.laid == Some(stage) {
+            return;
+        }
+        let cells = common::flame_cells(stage);
+        let loaded = cells
+            .iter()
+            .all(|&([x, y, z], _)| world::is_loaded(BlockPos { x, y, z }));
+        if !loaded {
+            return;
+        }
+        let (lava, ember, flame) = (
+            block("lava"),
+            block("orange_stained_glass"),
+            block("yellow_stained_glass"),
+        );
+        // the glass first and the lava last, so that no lava is ever beside the air
+        let order = |cell: &Cell| match cell {
+            Cell::Keep => 0,
+            Cell::Lava => 2,
+            _ => 1,
+        };
+        let mut cells = cells;
+        cells.sort_by_key(|(_, cell)| order(cell));
+        for ([x, y, z], cell) in cells {
+            let id = match cell {
+                Cell::Lava => lava,
+                Cell::EmberGlass => ember,
+                Cell::FlameGlass => flame,
+                _ => AIR,
+            };
+            world::set_block(BlockPos { x, y, z }, id);
+        }
+        self.laid = Some(stage);
+    }
+
+    /// Shows `player` the card of the mode of `islet`, and its best in it in the chat.
+    fn show_card(&mut self, player: PlayerId, islet: &Islet, now: u64) {
+        let (icon, rule) = card_rule(islet.game);
+        let card = RoundIntro {
+            title: format!("{}.name", islet.game),
+            goal: format!("{}.intro.goal", islet.game),
+            rules: vec![
+                IntroRule {
+                    icon: icon.to_string(),
+                    text: rule.to_string(),
+                },
+                IntroRule {
+                    icon: "orange_wool".to_string(),
+                    text: format!("lobby.card.{}.two", islet.game),
+                },
+                IntroRule {
+                    icon: "light_blue_wool".to_string(),
+                    text: format!("lobby.card.{}.six", islet.game),
+                },
+            ],
+            countdown: None,
+        };
+        client::set_round_intro(player, Some(&card));
+        client::play_sound_for(player, "ui/trade_open", 0.8, 1.0);
+        let visitor = self.visitors.entry(player).or_default();
+        visitor.card = Some((islet.game.to_string(), now));
+        let name = format!("{}.name", islet.game);
+        match visitor.bests.get(islet.game) {
+            Some(&best) => {
+                players::tell_lang(player, &lang("lobby.card.best", &[&name, &show_best(best)]))
+            }
+            None => players::tell_lang(player, &lang("lobby.card.portal", &[&name])),
         }
     }
 }
@@ -179,6 +416,10 @@ impl Gameplay for Lobby {
         reg.on_network();
         reg.every(1);
         reg.command_for_all("play", PLAY_USAGE);
+        reg.command("forge", FORGE_USAGE);
+        for (kind, _, _) in hosts() {
+            reg.on_use_mob(kind);
+        }
         // a peaceful place: no fight, no hunger, no mob, no fall, nothing dropped, a fixed sky
         for (rule, value) in [
             ("pvp", false),
@@ -198,8 +439,8 @@ impl Gameplay for Lobby {
     fn player_joined(&mut self, player: PlayerId) {
         players::clear_inventory(player);
         players::set_game_mode(player, GameMode::Adventure);
-        players::set_spawn(player, Some(spawn()));
-        players::teleport(player, spawn());
+        players::set_spawn(player, Some(vec3(common::SPAWN)));
+        to_spawn(player);
         players::set_health(player, 20);
         players::set_hunger(player, 20);
         client::show_title(player, "lobby.welcome", "lobby.welcome_hint");
@@ -220,16 +461,25 @@ impl Gameplay for Lobby {
 
     fn player_left(&mut self, player: PlayerId) {
         self.visitors.remove(&player);
+        self.embers.remove(&format!("#{player}"));
     }
 
     fn player_respawned(&mut self, player: PlayerId) {
         players::set_game_mode(player, GameMode::Adventure);
-        players::teleport(player, spawn());
+        to_spawn(player);
     }
 
     fn tick(&mut self, now: u64) {
+        if !self.timed {
+            self.timed = true;
+            world::set_time_of_day(common::BLUE_HOUR);
+        }
         if now.is_multiple_of(GAMES_TICKS) {
             let _ = network::games();
+        }
+        if now.is_multiple_of(CARE_TICKS) {
+            self.care_for_hosts();
+            self.lay_flame();
         }
         for player in players::all() {
             // one there before a reload that lost the state is known from now on
@@ -241,21 +491,48 @@ impl Gameplay for Lobby {
         }
     }
 
-    fn command(
-        &mut self,
-        _name: &str,
-        args: &[String],
-        player: PlayerId,
-    ) -> Result<String, String> {
+    fn use_mob(&mut self, event: MobUseEvent) {
+        let Some((_, islet, _)) = hosts().into_iter().find(|(kind, _, _)| *kind == event.kind)
+        else {
+            return;
+        };
+        match islet {
+            Some(islet) => self.show_card(event.player, islet, world::now()),
+            None => match network::start_night(event.player) {
+                // the hub answers in the chat
+                Ok(()) => client::play_sound_for(event.player, "ui/trade_open", 0.8, 1.0),
+                Err(_) => client::action_bar(event.player, "lobby.night.offline"),
+            },
+        }
+    }
+
+    fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+        if name == "forge" {
+            let stage = match args.first().map(String::as_str) {
+                Some("auto") => None,
+                Some(stage) => match stage.parse::<usize>() {
+                    Ok(stage) if stage < common::FLAME_STAGES.len() => Some(stage),
+                    _ => return Err(format!("Usage: {FORGE_USAGE}")),
+                },
+                None => return Err(format!("Usage: {FORGE_USAGE}")),
+            };
+            self.forced = stage;
+            self.lay_flame();
+            return Ok(format!(
+                "The flame burns at stage {} ({} rounds this week)",
+                self.wanted_flame(),
+                self.rounds_week.unwrap_or(0)
+            ));
+        }
         let Some(game) = args.first() else {
             return Err(format!("Usage: {PLAY_USAGE}"));
         };
-        let Some(portal) = common::portal(game) else {
+        let Some(islet) = common::portal(game) else {
             return Err(format!("There is no game {game}. Usage: {PLAY_USAGE}"));
         };
-        self.queue(player, portal)?;
+        self.queue(player, islet)?;
         self.refresh(player);
-        Ok(format!("Looking for a game of {}...", portal.name))
+        Ok(format!("Looking for a game of {}...", islet.name))
     }
 
     fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
@@ -266,7 +543,7 @@ impl Gameplay for Lobby {
             .queued
             .as_deref()
             .and_then(common::portal)
-            .map_or("the game", |portal| portal.name);
+            .map_or("the game", |islet| islet.name);
         match outcome {
             QueueOutcome::Sent => {
                 visitor.queued = None;
@@ -307,6 +584,20 @@ impl Gameplay for Lobby {
         profile: Result<network::NetworkProfile, String>,
     ) {
         if let Some(visitor) = self.visitors.get_mut(&player) {
+            if let Ok(profile) = &profile {
+                visitor.bests = profile
+                    .games
+                    .iter()
+                    .filter_map(|stats| {
+                        let best = match (stats.best_score, stats.best_time_ms) {
+                            (_, Some(ms)) => Best::TimeMs(ms),
+                            (Some(score), None) => Best::Score(score),
+                            (None, None) => return None,
+                        };
+                        Some((stats.game.clone(), best))
+                    })
+                    .collect();
+            }
             visitor.profile = Some(
                 profile
                     .map(|profile| Profile {
@@ -322,10 +613,12 @@ impl Gameplay for Lobby {
 
     fn games_result(&mut self, games: Result<Vec<network::GameInfo>, String>) {
         if let Ok(games) = games {
+            self.rounds_week = Some(games.iter().map(|game| game.rounds_week).sum());
             self.players = games
                 .into_iter()
                 .map(|game| (game.id, game.players))
                 .collect();
+            self.lay_flame();
         }
     }
 

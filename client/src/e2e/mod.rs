@@ -27,6 +27,7 @@ mod hand;
 mod harness;
 mod helpers;
 mod hosted;
+mod hub;
 mod hud;
 mod input;
 mod inventory;

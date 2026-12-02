@@ -4531,10 +4531,14 @@ impl TestServer {
     }
 }
 
-/// The feet of the players of the lobby pack's spawn (`common::SPAWN`), and those of a player in
-/// the zone of its portal to `floor`, in the opening of its frame, 16 blocks north and 4 west.
-const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 0.5);
-const LOBBY_FLOOR_PORTAL: &str = "-3.5 65 -15.5";
+/// The feet of the players of the lobby pack's spawn (`common::SPAWN`), on the gold block south
+/// of the forge; those of a player in the zone of its portal to `floor`, in the opening of the
+/// frame on the islet north-west of the Grand Foyer; on the jump pad of that islet; and at the
+/// first ember of La Voie du Vertige (`common::embers`).
+const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 10.5);
+const LOBBY_FLOOR_PORTAL: &str = "-30.5 65 -56.5";
+const LOBBY_FLOOR_PAD: &str = "-34.5 65 -53.5";
+const LOBBY_FIRST_EMBER: &str = "-9.5 61 -31.5";
 
 /// Waits until `client`'s own player is in adventure, standing where `feet` are.
 fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
@@ -4647,9 +4651,27 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         "{queued:?}"
     );
 
-    // Bob walks into the portal of Collapse: the lobby asks the hub a place there
+    // Bob finds the first ember of La Voie du Vertige, steps on the jump pad of the islet of
+    // Collapse, which throws him up towards the next islet, then walks into its portal: the
+    // lobby asks the hub a place there
     let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
     in_adventure_at(&mut bob, LOBBY_SPAWN);
+    bob.send(chat_message(&format!("/tp {LOBBY_FIRST_EMBER}")));
+    let found = bob.wait_for("the first ember found", |m| match m {
+        ServerToClientMessage::ModLangActionBar(text) if text.key == "lobby.ember.found" => {
+            Some(text.args.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(found, ["1", "12"]);
+    sidebar_with(&mut bob, "Embers: {ember}1/12");
+    bob.send(chat_message(&format!("/tp {LOBBY_FLOOR_PAD}")));
+    in_adventure_at(&mut bob, Vec3::new(-34.5, 65.0, -53.5));
+    let risen = (0..20).any(|step| {
+        let update = play(&mut bob, 1 + step * 2, &[idle; 2]);
+        update.movement.position.y > 65.0 + 4.0
+    });
+    assert!(risen, "Bob was not launched by the jump pad");
     bob.send(chat_message(&format!("/tp {LOBBY_FLOOR_PORTAL}")));
     let address = bob.wait_for("Transfer", |m| match m {
         ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),

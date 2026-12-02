@@ -1,6 +1,6 @@
 # The mods of the lobby of the official network (`--network-pack lobby`). `common` holds the map,
 # a plain library tested natively (`--target x86_64-unknown-linux-gnu --release`, as
-# `scripts/check.sh` does): the island, its spawn and the zones of its portals, which `worldgen`
+# `scripts/check.sh` does): the archipelago of Le Brasier, its spawn and the zones of its portals, which `worldgen`
 # lays into the chunks as `worldgen.wasm` and `gameplay` (`gameplay.wasm`) tests the players
 # against.
 [workspace]

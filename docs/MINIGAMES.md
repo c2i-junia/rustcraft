@@ -420,36 +420,57 @@ paints 21 cells, the speed and the slowness, a knock back, a fall, two rounds wo
 the double, the results and the way back to the lobby) and a round of two teams of two on the
 map of four, then played again on the map of two laid again.
 
-## The lobby
+## The hub: Le Brasier
 
-The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gameplay is a plain
-`Gameplay`, without the kit. Its map is a floating island over the void, laid by its worldgen;
-`mod/common` holds it, and both mods read its constants, so the zones are where the frames stand:
+The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
+and not a game: its gameplay is a plain `Gameplay`, without the kit. Its map is an archipelago
+of basalt islands floating over a sea of clouds at the blue hour, laid by its worldgen over the
+void: the Grand Foyer at the centre, and a ring of twelve islets, one per mode, each at the end
+of a pier (Les Quais). `mod/common` holds it, and both mods read its constants, so the zones are
+where the frames stand:
 
 | Item of `common` | What it is |
 |---|---|
-| `SURFACE_Y` (64) | the island's top, the block a new player of a void world stands on |
-| `SPAWN` (`[0.5, 65.0, 0.5]`) | the feet of the arrivals, on the gold block at the centre of the plaza |
-| `PORTALS` | `floor` (light blue) and `firebrand` (magenta, on the east) side by side north, `course` (lime) and `front` (cyan, on the south) side by side east, `arena` west (red), `replica` (yellow, on the east) and `wall` (orange) side by side south, `shift` 4 blocks either side of the way; each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
-| `portal_at(feet)`, `Portal::zone_holds` | the zone of a portal: the 3 by 4 opening of its frame and the cells just before and after it |
-| `fallen(feet)`, `FALL_Y` | under the island's rock: the player goes back to `SPAWN` |
-| `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays and the native tests check |
+| `SURFACE_Y` (64) | the top of the islands and the piers, the block a new player of a void world stands on |
+| `SPAWN` (`[0.5, 65.0, 10.5]`), `SPAWN_YAW` | the feet of the arrivals, on the gold block south of the forge, facing it (north) |
+| `BLUE_HOUR` (1150) | the time of day the lobby holds (`world::set_time_of_day` at its first tick, the day cycle off): the sun some 17 degrees under the horizon |
+| `VEIL_TOP`, `VEIL_BOTTOM`, `FALL_Y` | the sea of clouds under the islands (the worldgen's `veil`), and the height under which a player fell: back to `SPAWN` |
+| `ISLETS` | the twelve islets by their slot, every 30 degrees from the north through the west: `replica`, `floor`, `course` (The Maze), `wall`, `front`, `firebrand`, `pass`, `arena`, `rail`, `trapline`, `descent`, `hearths`. An open one has a frame of its colour's wool with its lanterns, a beacon of its colour, and a host (a villager); a closed one (a mode to come) a grey frame, dark, and no portal. The modes on the network (The Front and The Maze among them) are on the side of Braise (north and west, basalt and embers), Arena with the later ones on the side of Givre (south and east, snow and ice), the last two on the amethyst |
+| `Islet::zone_holds`, `portal_at(feet)`, `portal(game)` | the zone of an open portal: the 3 by 4 opening of its frame and the cells just before and after it |
+| `Islet::pad`, `pad_at(feet)`, `pad_launch(islet)`, `launch_velocity` | the jump pad of each islet (gold in a ring of wool), which throws a player to the landing of the next islet of the ring (`players::launch`), its flight clear of every block |
+| `Islet::host_feet`, `NIGHT_HOST` | where the hosts stand: one per open islet, and the host of Game Night by the forge |
+| `flame_stage(rounds)`, `FLAME_STAGES`, `flame_cells(stage)` | the forge's flame: 5 stages from the rounds of the week (0, 1, 10, 30, 80), its lava closed in glass, laid again cell by cell when the stage changes |
+| `voie()`, `embers()`, `ember_at(feet)`, `EMBERS` | La Voie du Vertige: ledges along the cliffs of the Foyer from the north-west round the west to the south, down under the piers and back up, with 12 embers (orange lanterns) to find |
+| `place_near(feet)`, `Place` | the board of the daily challenges, the host of Game Night, the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge: built, their line shown near them (`lobby.place.*`), their content to come |
+| `Column::at(x, z).cell(y)`, `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays a column at a time and the native tests check |
 
 Every arrival is emptied, healed, fed, put in adventure at `SPAWN`, which it respawns at; the rules
 are off but `natural_regen` (no fight, hunger, mob, fall damage, drops, day cycle nor weather).
 Walking into a portal's zone, or `/play <game>` (a command for all), asks the hub a place
 (`network::queue`), once at a time: another ask while the hub has not answered is refused. Each
 `QueueOutcome` is told in the action bar (keys `lobby.queue.*` of `data/lang/*.ron`) and in the
-chat (in English, with the hub's reason for `Failed`); the name of a portal near shows in the
-action bar (`lobby.portal.<game>`). The side panel shows the player's shards (the hub's coins), wins and rounds
-(`network::profile`, asked at the join) and the players of each game (`network::games`, every
-10 s). The lobby calls no `set_phase`, which the hub refuses for a lobby: it counts the players
-of a lobby itself. A new game gets a portal by a line of `PORTALS` and its lang keys.
+chat (in English, with the hub's reason for `Failed`); the name of an islet near shows in the
+action bar (`lobby.portal.<game>`, or `lobby.soon.<game>` for a mode to come). A right click on
+the host of an islet (`Registry::on_use_mob` for its kind) shows the card of the mode (the intro
+card, `client::set_round_intro`: its goal, one of its rules, and what it is at 2 and at 6,
+`lobby.card.<game>.two`/`.six`) until the player walks away, and its best in the chat
+(`lobby.card.best`, from the profile); one on the host of Game Night starts one for the group
+(`network::start_night`, as `/night`). The hosts are spawned again when they are not where they
+stand. An ember is found by passing by it, once per account (`#<player>` for one with none),
+kept in the mod's state: since the lobby is ephemeral, the embers last until it stops. The side
+panel shows the player's shards (the hub's coins), wins, rounds and embers (`network::profile`,
+asked at the join) and the players of each game (`network::games`, every 10 s, whose
+`rounds_week` also sets the flame; `/forge <0-4|auto>`, for an operator, holds a stage). The lobby
+calls no `set_phase`, which the hub refuses for a lobby: it counts the players of a lobby itself.
+A new game opens its islet (`open: true` and a host in `ISLETS`) and gets its lang keys.
 
 Its `common` is tested natively, as the Abyss's: `CARGO_TARGET_DIR=target/mods/network-lobby
 cargo test --manifest-path data/network/lobby/mod/Cargo.toml -p common --target
-x86_64-unknown-linux-gnu --release`; the pack in a real server by `server/tests/session.rs`
-(`the_lobby_pack_...`, after `just build-mods lobby`).
+x86_64-unknown-linux-gnu --release` (the spawn, the flame, every portal and pad walked to from the
+spawn, the flights of the pads, the jumps of La Voie du Vertige, the region); the pack in a real
+server by `server/tests/session.rs` (`the_lobby_pack_...`, after `just build-mods lobby`: an
+ember, a pad, a portal); its pictures by `client/src/e2e/hub.rs` (ignored: `UI_SNAPSHOTS=1 cargo
+test -p client e2e::hub -- --ignored`).
 
 ## Groups
 
