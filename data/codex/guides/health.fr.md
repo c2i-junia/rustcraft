@@ -110,9 +110,9 @@ Le poison seul ne tue jamais : il s’arrête à 1 point de santé.
 
 Tu reviens avec la santé pleine, la nourriture pleine, 5 de saturation et l’air plein, sans brûler et sans aucun effet de statut.
 
-Tu réapparais à ton [[Bedroll|couchage]] si tu en as utilisé un, sinon au point d’apparition du monde. Utiliser un couchage, de jour comme de nuit, en fait ton point de réapparition (« Vous reviendrez ici »). Si le couchage a été cassé depuis, tu retournes au point d’apparition du monde.
+Tu réapparais à ton [[Bedroll|couchage]] si tu en as utilisé un, sinon au point d’apparition du monde. Un couchage est un lit de deux blocs de long, son oreiller loin de toi. L’utiliser, de jour comme de nuit, en fait ton point de réapparition. S’il a été cassé depuis, tu retournes au point d’apparition du monde, et on te le dit.
 
-La nuit, utiliser un couchage t’endort aussi. Quand tous les joueurs en ligne ont dormi cette nuit-là, le temps saute jusqu’au lever du soleil. Une nuit passée à dormir ne compte pas pour le succès « Toujours là à l’aube ».
+La nuit ou pendant un orage, utiliser un couchage t’endort aussi, sauf si un monstre est proche ou qu’un autre joueur y dort ; t’en éloigner te réveille. Quand tous les joueurs vivants en ligne dorment, le temps saute jusqu’au lever du soleil et l’orage cesse. Une nuit passée à dormir ne compte pas pour le succès « Toujours là à l’aube ».
 
 ## Conseils
 

@@ -598,6 +598,49 @@ impl BlockId {
     }
 }
 
+/// The bit of `BlockData::level` that marks the head of a bed: a bedroll placed is a bed of two
+/// blocks, its foot where it was placed and its head one block farther from the player, both
+/// turned toward the foot (`BlockData::direction`). A lone bedroll, as those of the villages and
+/// of older worlds, is a bed of one block, slept on all the same.
+pub const BED_HEAD: u8 = 1;
+
+/// The step from the foot of a bed turned to `direction` to its head.
+pub fn bed_head_step(direction: BlockDirection) -> IVec3 {
+    -direction.offset()
+}
+
+/// For a half of a bed at `pos`, `block`: where its other half is, as `block_at` finds it (the
+/// same bedroll, turned alike, the other half), if it is there.
+pub fn bed_other_half(
+    pos: IVec3,
+    block: &super::BlockData,
+    block_at: impl Fn(IVec3) -> Option<super::BlockData>,
+) -> Option<IVec3> {
+    if !block.id.is_bedroll() {
+        return None;
+    }
+    let head = block.level & BED_HEAD != 0;
+    let step = bed_head_step(block.direction);
+    let other = if head { pos - step } else { pos + step };
+    let half = block_at(other)?;
+    (half.id == block.id
+        && half.direction == block.direction
+        && (half.level & BED_HEAD != 0) != head)
+        .then_some(other)
+}
+
+/// The foot of the bed whose half `block` is at `pos`: itself, but for the head of a bed of two.
+pub fn bed_foot(
+    pos: IVec3,
+    block: &super::BlockData,
+    block_at: impl Fn(IVec3) -> Option<super::BlockData>,
+) -> IVec3 {
+    match bed_other_half(pos, block, block_at) {
+        Some(foot) if block.level & BED_HEAD != 0 => foot,
+        _ => pos,
+    }
+}
+
 /// The step to the right of a canvas hung on the side `direction` of its cell, as seen by who
 /// faces it: looking toward the wall.
 pub fn painting_right(direction: BlockDirection) -> IVec3 {

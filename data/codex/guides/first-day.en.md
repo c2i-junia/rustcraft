@@ -110,8 +110,8 @@ make 2 rope.
 {{recipe Rope}}
 {{recipe WhiteBedroll}}
 
-Place the bedroll and right-click it. That sets your respawn point there ("You will come back
-here") and earns *Somewhere to Come Back To*. If the bedroll is broken, you come back at the
+Place the bedroll and right-click it. That sets your respawn point there ("Respawn point
+set") and earns *Somewhere to Come Back To*. If the bedroll is broken, you come back at the
 world spawn instead. Wool of other colours makes bedrolls of those colours.
 
 At night, right-clicking it also puts you to sleep. When every player online is asleep, the

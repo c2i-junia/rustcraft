@@ -108,7 +108,7 @@ On a server started with --auth hub, the lists hold accounts rather than names: 
 - **The time and the weather** are the same for everyone. /time and /weather change them for the whole server.
 - **The difficulty** belongs to the world.
 - **The game mode** belongs to each player: /gamemode changes only your own. New players start in the world's game mode.
-- **Sleeping**: a night is skipped only once every player online has used a [[Bedroll]] that night. Each player has their own respawn point.
+- **Sleeping**: a night is skipped only once every living player online sleeps in a [[Bedroll]] at the same time; the chat counts the sleepers. Each player has their own respawn point.
 - **Inventory, position, experience and achievements** are each player's own, kept by the world under their name (or their account on a hub server).
 - **Fighting other players**: arrows, crossbow bolts and thrown axes hurt other players; melee blows only reach creatures.
 - **Chat**: press T, type, and press Enter. Every player online reads it; the answer to a command goes only to whoever typed it.

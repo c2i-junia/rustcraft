@@ -108,7 +108,7 @@ Sur un serveur lancé avec --auth hub, les listes contiennent des comptes plutô
 - **L’heure et la météo** sont les mêmes pour tous. /time et /weather les changent pour tout le serveur.
 - **La difficulté** appartient au monde.
 - **Le mode de jeu** appartient à chaque joueur : /gamemode ne change que le tien. Les nouveaux joueurs commencent dans le mode de jeu du monde.
-- **Dormir** : une nuit n’est passée que lorsque tous les joueurs en ligne ont utilisé un [[Bedroll|couchage]] cette nuit-là. Chaque joueur a son propre point de réapparition.
+- **Dormir** : une nuit n’est passée que lorsque tous les joueurs vivants en ligne dorment en même temps dans un [[Bedroll|couchage]], le chat comptant les dormeurs. Chaque joueur a son propre point de réapparition.
 - **L’inventaire, la position, l’expérience et les succès** sont propres à chaque joueur, gardés par le monde sous son nom (ou son compte sur un serveur de hub).
 - **Se battre contre d’autres joueurs** : les flèches, les carreaux d’arbalète et les haches lancées blessent les autres joueurs ; les coups de mêlée n’atteignent que les créatures.
 - **Discussion** : appuie sur T, écris, puis appuie sur Entrée. Tous les joueurs en ligne la lisent ; la réponse à une commande ne va qu’à celui qui l’a tapée.

@@ -923,7 +923,7 @@ cursor stack, each stack popping in a random direction as from a broken block, a
 table, chest or furnace; creative keeps everything. A dead player picks nothing up, so its
 items lie there for the usual 5 minutes (`LIFETIME_TICKS`). `Respawn` (`handlers::respawn`)
 brings it back at its bedroll while the bedroll stands (`home::respawn_position`), else at the
-spawn, in full health and fed (food 20, saturation 5), breathing, put out and no longer
+spawn (a home whose bed is gone is forgotten, and the player told), in full health and fed (food 20, saturation 5), breathing, put out and no longer
 dragged (`Player::respawn`).
 
 ### Armour
@@ -1527,8 +1527,16 @@ only within 2 blocks.
 plain block it breaks, sounds and burns like (`base`) and its item, as `palette` does for the
 builder's blocks; the hitboxes, the visibility, the drops and the shapes (`client/.../voxel.rs`,
 `of_decor`) follow the kind. The bedroll of older worlds is the red one of sixteen
-(`BlockId::is_bedroll`). A chair, a bedroll, a pot, a frame and a canvas are used by a right
-click; a frame, a canvas and a banner hang on the side of a cell, as a vine, toward the wall they
+(`BlockId::is_bedroll`). A bedroll placed is a bed of two blocks (`decor::BED_HEAD`, the bit of
+`level` that marks its head, one block beyond the foot away from the player, both turned toward the
+foot): the simulation refuses it when the head has no room and breaks both halves together, dropping
+one item; the client draws a mattress and, on the head, a pillow of white wool. A lone bedroll, of
+the villages or of older worlds, is a bed of one block. `server/src/world/home.rs` keeps the beds:
+a click on either half makes its foot the player's home at any time; at night or in a thunderstorm
+the player also sleeps, unless a monster is within 8 blocks (5 up or down) or another sleeps in it,
+until it walks away, dies or leaves; once every living player sleeps, the time goes to the next dawn
+and the storm clears, and each sleeper is told to all with the count. A chair, a bedroll, a pot, a
+frame and a canvas are used by a right click; a frame, a canvas and a banner hang on the side of a cell, as a vine, toward the wall they
 were placed against. A canvas is a block per picture, one of four of one block or one of three of
 two blocks (`SMALL_CANVASES`, `WIDE_CANVASES`): the simulation places the right half beside the left
 one, breaks both together like a door, and shows the next canvas at a click, so the client predicts

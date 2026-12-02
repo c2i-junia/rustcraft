@@ -10,7 +10,7 @@ use crate::{
         sitting, Player, ViewMode,
     },
     world::{
-        decor::painting_right,
+        decor::{bed_head_step, bed_other_half, painting_right, BED_HEAD},
         fire::fire_can_stay,
         fit_portal,
         furnace::smelting_result,
@@ -770,6 +770,10 @@ fn break_block(
             world_map.remove_block(position + step);
         }
     }
+    // The other half of a bed goes with it, and drops nothing: the bed drops once
+    if let Some(other) = bed_other_half(position, &block, |at| world_map.get_block(at).copied()) {
+        world_map.remove_block(other);
+    }
     // The other half of a door goes with it
     if let Some((_, step)) = block.id.door() {
         let other = position + step;
@@ -1304,6 +1308,24 @@ fn place_block(
             return refused(Refusal::Occupied);
         }
         world_map.set_block(right, right_block);
+    }
+    // A bed takes the cell beyond its foot, away from the player, for its head
+    if block_id.is_bedroll() {
+        let head = position + bed_head_step(direction);
+        let head_block = BlockData {
+            level: BED_HEAD,
+            ..BlockData::new(block_id, direction)
+        };
+        let free = world_map
+            .get_block(head)
+            .is_none_or(|block| block.id.is_replaceable());
+        if !free
+            || !world_map.is_chunk_loaded(global_block_to_chunk_pos(&head))
+            || block_overlaps_player(&head_block, head, player)
+        {
+            return refused(Refusal::Occupied);
+        }
+        world_map.set_block(head, head_block);
     }
     if let Some((above, top)) = door_top {
         world_map.set_block(above, top);
@@ -2241,6 +2263,80 @@ mod tests {
         let (placed, player, _) = place(Some(ItemId::Dirt));
         assert_eq!(placed, Some(BlockId::Dirt));
         assert_eq!(player.inventory.inner[&OFFHAND_SLOT].nb, 2);
+    }
+
+    /// A player south of a stone at the origin, right-clicking its top with `item`.
+    fn place_on_the_floor(item: ItemId, world: &mut ChunkMap) -> (Player, BlockInteractions) {
+        world.fill_box(IVec3::new(-2, 0, -4), IVec3::new(2, 0, 3), BlockId::Stone);
+        world.take_changed_blocks();
+        let position = Vec3::new(0.5, 1.9, 2.5);
+        let camera =
+            Transform::from_translation(position).looking_at(Vec3::new(0.5, 1.0, 0.5), Vec3::Y);
+        let mut player = Player::new(1, "sleeper".to_string(), position, camera);
+        player.inventory.inner.insert(0, stack(item, 1));
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::RightClick].into(),
+            camera,
+            ..Default::default()
+        };
+        let done =
+            simulate_player_block_interactions(&mut player, world, &input, CallerType::Server);
+        (player, done)
+    }
+
+    #[test]
+    fn a_bed_is_two_blocks_its_head_away_from_the_player_and_breaks_whole() {
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        let (player, _) = place_on_the_floor(ItemId::BlueBedroll, &mut world);
+        let (foot, head) = (IVec3::new(0, 1, 0), IVec3::new(0, 1, -1));
+        let foot_block = *world.get_block(foot).unwrap();
+        let head_block = *world.get_block(head).unwrap();
+        assert_eq!(foot_block.id, BlockId::BlueBedroll);
+        assert_eq!(head_block.id, BlockId::BlueBedroll);
+        // both turned toward the player, the head marked
+        assert_eq!(foot_block.direction, BlockDirection::Back);
+        assert_eq!(head_block.direction, BlockDirection::Back);
+        assert_eq!((foot_block.level, head_block.level), (0, BED_HEAD));
+        assert!(player.inventory.inner.is_empty());
+        let at = |pos| world.get_block(pos).copied();
+        assert_eq!(bed_other_half(foot, &foot_block, at), Some(head));
+        assert_eq!(bed_other_half(head, &head_block, at), Some(foot));
+        assert_eq!(crate::world::decor::bed_foot(head, &head_block, at), foot);
+
+        // broken by its head, the whole bed goes, and drops once
+        let mut breaker = Player::new(
+            2,
+            "breaker".into(),
+            Vec3::new(0.5, 2.0, -3.5),
+            Transform::default(),
+        );
+        breaker.game_mode = crate::players::game_mode::GameMode::Creative;
+        let camera = Transform::from_translation(Vec3::new(0.5, 2.0, -3.5))
+            .looking_at(head.as_vec3() + Vec3::new(0.5, 0.2, 0.9), Vec3::Y);
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::LeftClick].into(),
+            camera,
+            delta_ms: 200,
+            ..Default::default()
+        };
+        let done = simulate_player_block_interactions(
+            &mut breaker,
+            &mut world,
+            &input,
+            CallerType::Server,
+        );
+        assert_eq!(done.broken.len(), 1, "{:?}", done.broken);
+        assert_eq!(world.get_block(foot), None);
+        assert_eq!(world.get_block(head), None);
+    }
+
+    #[test]
+    fn a_bed_whose_head_has_no_room_is_refused_and_kept() {
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        world.fill_box(IVec3::new(0, 1, -1), IVec3::new(0, 1, -1), BlockId::Dirt);
+        let (player, _) = place_on_the_floor(ItemId::Bedroll, &mut world);
+        assert_eq!(world.get_block(IVec3::new(0, 1, 0)), None);
+        assert_eq!(player.inventory.inner[&0].nb, 1);
     }
 
     #[test]

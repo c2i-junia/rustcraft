@@ -84,7 +84,7 @@ Un couchage demande 3 laines et 2 cordes. La laine vient des moutons : tue-en
 {{recipe Rope}}
 {{recipe WhiteBedroll}}
 
-Pose le couchage et fais un clic droit dessus. Ton point de réapparition y est alors fixé (« Vous reviendrez ici ») et tu gagnes *Un endroit où revenir*. Si le couchage est cassé, tu reviens au point d’apparition du monde. La laine d’autres couleurs fait des couchages de ces couleurs.
+Pose le couchage et fais un clic droit dessus. Ton point de réapparition y est alors fixé et tu gagnes *Un endroit où revenir*. Si le couchage est cassé, tu reviens au point d’apparition du monde. La laine d’autres couleurs fait des couchages de ces couleurs.
 
 La nuit, un clic droit dessus te met aussi au lit. Quand tous les joueurs connectés dorment, la nuit est passée et le soleil se lève.
 

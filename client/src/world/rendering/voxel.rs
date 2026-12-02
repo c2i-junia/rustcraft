@@ -182,6 +182,10 @@ impl VoxelShape {
     /// Creates a VoxelShape based on the given BlockData, as its look says
     /// (`shared::content::Look`): the shape and the textures, then their tint and their sway.
     pub fn create_from_block(block: &BlockData) -> VoxelShape {
+        // A bedroll is a bed: its mattress, and a pillow on its head (`bed`)
+        if block.id.is_bedroll() {
+            return Self::bed(block);
+        }
         // The furniture is drawn as a family of its own, as its kind says (`of_decor`)
         if let Some(decor) = block.id.decor() {
             return Self::of_decor(block.id, decor);
@@ -320,6 +324,21 @@ impl VoxelShape {
                 Self::full_cube(&BlockData::new(id, shared::world::BlockDirection::Front))
             }
         }
+    }
+
+    /// A half of a bed (`decor::BED_HEAD`): the mattress, of the bedroll's texture, and on the
+    /// head a pillow of white wool, at the end away from the foot (+Z, the back of the cell).
+    fn bed(block: &BlockData) -> VoxelShape {
+        let own = format!("{:?}", block.id);
+        let mut shape = Self::boxes(&own, &[BEDROLL]);
+        if block.level & shared::world::decor::BED_HEAD != 0 {
+            let pillow = Aabb3d {
+                min: (Vec3::new(3., 6., 9.) / 16.).to_vec3a(),
+                max: (Vec3::new(13., 8., 15.) / 16.).to_vec3a(),
+            };
+            shape.faces.extend(Self::boxes("Wool", &[pillow]).faces);
+        }
+        shape
     }
 
     /// A block of the furniture: a bedroll, a carpet, a pot, a frame, a canvas, a banner or a
@@ -1023,6 +1042,27 @@ impl VoxelShape {
 mod tests {
     use super::*;
     use shared::world::{BlockDirection, VINE_GAP};
+
+    #[test]
+    fn the_head_of_a_bed_has_a_white_pillow_and_its_foot_none() {
+        let foot = BlockData::new(BlockId::GreenBedroll, BlockDirection::Front);
+        let head = BlockData {
+            level: shared::world::decor::BED_HEAD,
+            ..foot
+        };
+        let foot = VoxelShape::create_from_block(&foot);
+        let head = VoxelShape::create_from_block(&head);
+        assert_eq!(foot.faces.len(), 6);
+        assert_eq!(head.faces.len(), 12);
+        assert!(foot.faces.iter().all(|face| face.texture == "GreenBedroll"));
+        assert_eq!(
+            head.faces
+                .iter()
+                .filter(|face| face.texture == "Wool")
+                .count(),
+            6
+        );
+    }
 
     fn shape_of(id: BlockId) -> VoxelShape {
         VoxelShape::create_from_block(&BlockData::new(id, BlockDirection::Front))

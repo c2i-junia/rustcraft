@@ -780,7 +780,7 @@ mod tests {
         assert_eq!(player.air, MAX_AIR);
         assert!(!player.is_burning());
         assert_eq!(player.death_cause, None);
-        let on_bedroll = Vec3::new(20.5, 1.25 + player.height / 2.0, 0.5);
+        let on_bedroll = Vec3::new(20.5, 1.4 + player.height / 2.0, 0.5);
         assert!(
             player.position.distance(on_bedroll) < 1e-5,
             "{}",
