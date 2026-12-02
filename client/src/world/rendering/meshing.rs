@@ -1501,8 +1501,11 @@ fn chunk_faces<O: FaceObserver>(
             let blended =
                 blended && (!block.id.is_submerged() || VoxelShape::is_water_face(block.id, face));
             let mesh_creator = if blended { &mut liquid } else { &mut solid };
-            // An arm of a fence only reaches to what it connects to
+            // An arm of a fence only reaches to what it connects to. The arms are drawn turned
+            // with the block, as a pane of a building turned by the generation: the side the
+            // arm reaches to is turned likewise
             if let Some(step) = VoxelShape::arm_side(block.id, face_index) {
+                let step = turn(step, &block.direction);
                 let reaches = if block.id == BlockId::CopperWire {
                     shared::world::signal::wire_reaches(world_map, block_pos, step)
                 } else {
@@ -2231,6 +2234,57 @@ mod tests {
 
         tiles.insert("DestroyStage9".to_string(), 1);
         assert!(cracked_stone_mesh(&tiles, u8::MAX) > plain);
+    }
+
+    /// The corners of the faces of `mesh`, sorted: its geometry, whatever the order of its faces.
+    fn sorted_positions(mesh: &Option<Mesh>) -> Vec<[u32; 3]> {
+        let Some(VertexAttributeValues::Float32x3(positions)) = mesh
+            .as_ref()
+            .and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION))
+        else {
+            return Vec::new();
+        };
+        let mut positions: Vec<[u32; 3]> = positions
+            .iter()
+            .map(|position| position.map(f32::to_bits))
+            .collect();
+        positions.sort_unstable();
+        positions
+    }
+
+    /// A pane turned, as the villages turn their buildings, reaches to the same neighbours as
+    /// one that is not: its arms go to the glass beside it, not across.
+    #[test]
+    fn a_turned_pane_reaches_to_its_neighbours_as_an_unturned_one() {
+        let mesh = |direction| {
+            let mut chunk = Chunk::new();
+            for x in [4, 6] {
+                chunk.set(
+                    IVec3::new(x, 5, 5),
+                    BlockData::new(BlockId::Glass, BlockDirection::Front),
+                );
+            }
+            chunk.set(
+                IVec3::new(5, 5, 5),
+                BlockData::new(BlockId::GlassPane, direction),
+            );
+            let mut world = ChunkMap::default();
+            world.insert_chunk(IVec3::ZERO, chunk.clone());
+            let mut tiles = HashMap::new();
+            tiles.insert("_Default".to_string(), 0);
+            let response =
+                generate_chunk_mesh(&world, &chunk, &IVec3::ZERO, &BlockLooks::new(&tiles));
+            [response.solid_mesh, response.liquid_mesh].map(|mesh| sorted_positions(&mesh))
+        };
+        let front = mesh(BlockDirection::Front);
+        assert!(!front.iter().all(Vec::is_empty));
+        for direction in [
+            BlockDirection::Right,
+            BlockDirection::Back,
+            BlockDirection::Left,
+        ] {
+            assert_eq!(mesh(direction), front, "{direction:?}");
+        }
     }
 
     fn mesh_of(blocks: &[(IVec3, BlockId)]) -> ChunkMeshResponse {
