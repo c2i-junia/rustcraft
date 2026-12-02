@@ -120,6 +120,27 @@ test('hitches on a beat of the wall clock stack in one tenth of the second', () 
   assert.equal(A.phases(A.load(scattered)).steady, false);
 });
 
+test('a beat of the render thread shows under many more hitches of the game, and across two tenths', () => {
+  const beating = report();
+  // The game's own hitches, as many again as the stalls of the render, all over the second
+  const game = (t) => hitch(t, 60, 55, 1, [['client::world::rendering::render::world_render_system', 50, 'post']]);
+  for (let i = 0; i < 30; i++) beating.events.push(game(2.05 + i * 0.53));
+  beating.events.sort((a, b) => a.t - b.t);
+  let p = A.phases(A.load(beating));
+  assert.ok(p.bins[4].render === 18 && p.total === 50);
+  assert.equal(p.steady, true);
+  assert.equal(p.among, 'render');
+  assert.equal(p.peak, 4);
+  assert.deepEqual(p.span, [4, 4]);
+  // The stalls fall on either side of x.5
+  const edge = report();
+  let k = 0;
+  edge.events = edge.events.map((e) => (e.kind === 'hitch' && A.cause(e) === 'render' ? Object.assign({}, e, { t: e.t + ((k++ % 2) ? 0.09 : 0.11) }) : e));
+  p = A.phases(A.load(edge));
+  assert.equal(p.steady, true);
+  assert.deepEqual(p.span, [4, 5]);
+});
+
 test('the totals of the systems are per frame and per second over play, with their longest run', () => {
   const rec = A.load(report());
   const systems = A.totals(rec, 'systems', true);

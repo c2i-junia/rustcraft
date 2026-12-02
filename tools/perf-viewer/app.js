@@ -235,7 +235,9 @@
     const note = ph.total < 8
       ? 'Too few hitches to see a beat.'
       : ph.steady
-        ? '<b>' + ph.peakCount + ' of ' + ph.total + '</b> hitches fall at x.' + ph.peak + ' s of the clock: something runs at a steady beat, maybe outside the game (a timer, another program polling the GPU).'
+        ? '<b>' + ph.peakCount + ' of ' + ph.amongCount + '</b> ' + (ph.among === 'render' ? 'hitches waiting for the render thread' : 'hitches') +
+          ' fall at x.' + ph.span[0] + (ph.span[1] === ph.span[0] ? '' : '–x.' + ph.span[1]) +
+          ' s of the clock: something runs at a steady beat, maybe outside the game (a timer, another program polling the GPU).'
         : 'The hitches fall all over the second: no steady beat.';
     return '<div class="panel"><h2>When in the second</h2><p class="sub">Where each hitch fell in the wall clock’s second, in tenths. Blue: main waited for the render thread; orange: the game’s own work.</p>' +
       '<div style="display:flex;gap:6px">' + cols + '</div><div class="note" style="margin-top:12px">' + note + '</div></div>';

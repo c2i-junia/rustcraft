@@ -152,7 +152,10 @@
   }
 
   /// Where in the wall clock's second each hitch fell, in tenths, by cause: a steady beat
-  /// (a timer, another program) stacks them in one tenth.
+  /// (a timer, another program) stacks them in one tenth, or in two side by side when it falls
+  /// near their edge. The hitches where main waited for the render thread are also judged
+  /// alone: such a beat holds the render thread, and the game's own hitches, which fall
+  /// anywhere and may be many more, would hide it.
   function phases(rec) {
     const bins = Array.from({ length: 10 }, () => ({ render: 0, game: 0, tool: 0 }));
     for (const h of rec.hitchEvents) {
@@ -160,14 +163,35 @@
       const tenth = Math.floor((((ms % 1000) + 1000) % 1000) / 100);
       bins[tenth][cause(h)] += 1;
     }
-    const total = rec.hitchEvents.length;
-    let best = 0;
-    bins.forEach((b, i) => {
-      const n = b.render + b.game + b.tool;
-      if (n > bins[best].render + bins[best].game + bins[best].tool) best = i;
-    });
-    const top = bins[best].render + bins[best].game + bins[best].tool;
-    return { bins, total, peak: best, peakCount: top, steady: total >= 8 && top >= 0.6 * total };
+    const all = (b) => b.render + b.game + b.tool;
+    // The two tenths side by side holding the most of the hitches `count` counts
+    const beat = (count) => {
+      const total = bins.reduce((a, b) => a + count(b), 0);
+      let best = null;
+      for (let i = 0; i < 10; i++) {
+        const [a, b] = [count(bins[i]), count(bins[(i + 1) % 10])];
+        if (!best || a + b > best.count) {
+          const peak = a >= b ? i : (i + 1) % 10;
+          // Both tenths are named when the lesser holds a fair share of the beat
+          const span = Math.min(a, b) >= 0.25 * (a + b) ? [i, (i + 1) % 10] : [peak, peak];
+          best = { peak, span, count: a + b };
+        }
+      }
+      return { total, ...best, steady: total >= 8 && best.count >= 0.6 * total };
+    };
+    const ofAll = beat(all);
+    const ofRender = beat((b) => b.render);
+    const found = ofAll.steady ? ofAll : ofRender.steady ? ofRender : ofAll;
+    return {
+      bins,
+      total: ofAll.total,
+      peak: found.peak,
+      span: found.span,
+      peakCount: found.count,
+      among: found === ofRender && ofRender.steady ? 'render' : 'all',
+      amongCount: found.total,
+      steady: found.steady,
+    };
   }
 
   /// Each system (or zone) over the seconds: per frame, per second, runs per second, its
