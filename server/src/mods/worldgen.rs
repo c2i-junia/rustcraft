@@ -232,23 +232,59 @@ impl WorldgenMods {
         }
     }
 
+    /// Makes this thread's instance of the mod of each pack, which `apply` would make at the
+    /// first chunk of its regions: its `init` lays out what the mod builds, a tenth of a second
+    /// to most of one (the Abyss), which that chunk, and the frames of a client sharing the
+    /// processor, waited for in the middle of a flight. A thread of the generation pool
+    /// calls it once the mods are loaded (`simulation::prepare_generation_threads`).
+    pub fn prepare_thread(&self) {
+        let packs: Vec<Arc<WorldgenPack>> = self
+            .packs
+            .read()
+            .expect("the worldgen mods")
+            .iter()
+            .filter(|pack| !pack.disabled.load(Ordering::Relaxed))
+            .cloned()
+            .collect();
+        INSTANCES.with_borrow_mut(|instances| {
+            for pack in packs {
+                self.instance_ready(&pack, instances);
+            }
+        });
+    }
+
+    /// Makes this thread's instance of the mod of `pack` unless it has it, among `instances`.
+    /// Says whether it has it then: one that cannot be made disables the mod.
+    fn instance_ready(
+        &self,
+        pack: &WorldgenPack,
+        instances: &mut HashMap<String, (u64, Store<WorldgenState>, Worldgen)>,
+    ) -> bool {
+        if instances
+            .get(&pack.name)
+            .is_some_and(|(id, ..)| *id == pack.id)
+        {
+            return true;
+        }
+        shared::perf_scope!("server.worldgen.mod_instance");
+        match self.instantiate(pack) {
+            Ok((store, worldgen)) => {
+                instances.insert(pack.name.clone(), (pack.id, store, worldgen));
+                true
+            }
+            Err(reason) => {
+                instances.remove(&pack.name);
+                self.disable(pack, reason);
+                false
+            }
+        }
+    }
+
     /// Changes `chunk` through the mod of `pack`, with this thread's instance of it.
     fn apply_pack(&self, pack: &WorldgenPack, chunk_pos: IVec3, chunk: &mut Chunk) {
         INSTANCES.with_borrow_mut(|instances| {
-            if instances
-                .get(&pack.name)
-                .is_none_or(|(id, ..)| *id != pack.id)
-            {
-                shared::perf_scope!("server.worldgen.mod_instance");
-                match self.instantiate(pack) {
-                    Ok((store, worldgen)) => {
-                        instances.insert(pack.name.clone(), (pack.id, store, worldgen));
-                    }
-                    Err(reason) => {
-                        instances.remove(&pack.name);
-                        return self.disable(pack, reason);
-                    }
-                }
+            if !self.instance_ready(pack, instances) {
+                return;
             }
             let (_, store, worldgen) = instances.get_mut(&pack.name).expect("made above");
             let cells = chunk.map_cells(|cell| cell.map_or(AIR, |block| block.id.index() as u16));

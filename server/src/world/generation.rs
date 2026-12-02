@@ -1125,6 +1125,11 @@ impl WorldGenerator {
         self.seed
     }
 
+    /// What the packs add to the chunks, if any.
+    pub fn mods(&self) -> Option<&Arc<WorldgenMods>> {
+        self.mods.as_ref()
+    }
+
     /// The noises the shape of the world comes from.
     pub fn terrain(&self) -> &Arc<TerrainNoises> {
         &self.terrain

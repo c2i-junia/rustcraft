@@ -375,7 +375,31 @@ pub fn load_generator(
     if let Some(mods) = mods {
         mods.set_terrain(seed, Some(&generator));
     }
+    prepare_generation_threads(&generator);
     generator
+}
+
+/// Has each thread of the generation pool make its instances of the worldgen mods of
+/// `generator` now, in the background, rather than at its first chunk of their regions
+/// (`WorldgenMods::prepare_thread`). Each task waits for the others once done, so that each
+/// lands on a thread of its own.
+fn prepare_generation_threads(generator: &Arc<WorldGenerator>) {
+    if generator.mods().is_none() {
+        return;
+    }
+    let threads = super::pool::generation_threads();
+    let barrier = Arc::new(std::sync::Barrier::new(threads));
+    for _ in 0..threads {
+        let (generator, barrier) = (generator.clone(), barrier.clone());
+        generation_pool()
+            .spawn(async move {
+                if let Some(mods) = generator.mods() {
+                    mods.prepare_thread();
+                }
+                barrier.wait();
+            })
+            .detach();
+    }
 }
 
 /// The generator of the world of `seed`: the one loaded, else one made and inserted
