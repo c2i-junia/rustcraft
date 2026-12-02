@@ -2,9 +2,9 @@
 //! chunks of its region.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
-use common::{Box3, Palette, Shape};
+use common::{Box3, Column, Palette, Shape};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::terrain;
 
@@ -61,6 +61,17 @@ const FLOCK: u16 = 60;
 /// The chunk columns whose ground the cache holds at most: past them, it starts again empty.
 const CACHED_COLUMNS: usize = 4096;
 
+/// The chunk columns whose columns (`common::chunk_columns`) an instance keeps: those of the
+/// chunks it generated last. A column is worked out once for the 16 or so chunks stacked in
+/// the region (its ledges, galleries, needles, rivers, traces and wall, where most of the time
+/// of a chunk went) rather than once for each. The server asks for the nearest chunks first,
+/// shell after shell, so that the chunks of a chunk column come a shell or more apart: the
+/// columns of a shell are to be kept until the next, on each thread. A chunk column's columns
+/// hold about 280 KiB of the instance's memory, which the server bounds (32 MiB for a worldgen
+/// instance): 48 take 14 MiB, and found the columns of 3 chunks in 4 kept (of the 15 in 16 a
+/// cache of any size could) for a player flying through the Abyss at render distance 31.
+const KEPT_CHUNK_COLUMNS: usize = 48;
+
 /// The engine's ground of the chunk columns met last, each the heights of its 16 by 16 columns,
 /// indexed `x * 16 + z`: a chunk column's 16 chunks read it once. Only looked up, never
 /// iterated, so its order is nothing to the chunks.
@@ -100,11 +111,43 @@ impl Grounds {
     }
 }
 
+/// The columns of the chunk columns generated last (`KEPT_CHUNK_COLUMNS`), the last met at
+/// the back. A column only remembers what its cells asked, so a chunk is the same whether its
+/// columns are new or kept.
+#[derive(Default)]
+struct Columns(VecDeque<((i32, i32), Vec<Column<'static>>)>);
+
+impl Columns {
+    /// The columns of the chunk column `(cx, cz)`, worked out by `make` unless kept.
+    fn of(
+        &mut self,
+        cx: i32,
+        cz: i32,
+        make: impl FnOnce() -> Vec<Column<'static>>,
+    ) -> &[Column<'static>] {
+        match self.0.iter().position(|(at, _)| *at == (cx, cz)) {
+            Some(i) => {
+                let kept = self.0.remove(i).expect("found above");
+                self.0.push_back(kept);
+            }
+            None => {
+                if self.0.len() >= KEPT_CHUNK_COLUMNS {
+                    self.0.pop_front();
+                }
+                self.0.push_back(((cx, cz), make()));
+            }
+        }
+        &self.0.back().expect("pushed above").1
+    }
+}
+
 /// The shape of the world's abyss, the blocks it is made of, and the ground under it.
 struct Abyss {
-    shape: Shape,
+    /// Made once for the instance and kept for its life: the columns kept borrow it.
+    shape: &'static Shape,
     palette: Palette,
     grounds: Grounds,
+    columns: Columns,
 }
 
 impl Worldgen for Abyss {
@@ -115,7 +158,7 @@ impl Worldgen for Abyss {
             terrain::sea_level(),
             &reserved(),
         );
-        let shape = Shape::new(site, &terrain::surface_height);
+        let shape: &'static Shape = Box::leak(Box::new(Shape::new(site, &terrain::surface_height)));
         let regions = common::regions(&site)
             .iter()
             .map(|&([x0, y0, z0], [x1, y1, z1])| Region {
@@ -181,21 +224,26 @@ impl Worldgen for Abyss {
             shape,
             palette,
             grounds: Grounds::default(),
+            columns: Columns::default(),
         };
         (abyss, regions)
     }
 
     fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
-        let (x0, z0) = (chunk.x * 16, chunk.z * 16);
-        self.grounds.with(chunk.x, chunk.z, |heights| {
-            common::fill_chunk(
-                &self.shape,
-                [chunk.x, chunk.y, chunk.z],
-                cells,
-                &self.palette,
-                &|x, z| heights[((x - x0) * 16 + (z - z0)) as usize],
-            )
-        })
+        let shape = self.shape;
+        if !common::chunk_in_regions(shape, [chunk.x, chunk.y, chunk.z]) {
+            return false;
+        }
+        let grounds = &self.grounds;
+        let columns = self.columns.of(chunk.x, chunk.z, || {
+            let (x0, z0) = (chunk.x * 16, chunk.z * 16);
+            grounds.with(chunk.x, chunk.z, |heights| {
+                common::chunk_columns(shape, chunk.x, chunk.z, &|x, z| {
+                    heights[((x - x0) * 16 + (z - z0)) as usize]
+                })
+            })
+        });
+        common::fill_chunk_from(columns, chunk.y, cells, &self.palette)
     }
 
     /// The surface of the column once carved: none out of the region, where the pack lowers no
@@ -206,7 +254,7 @@ impl Worldgen for Abyss {
             return None;
         }
         let ground = self.grounds.at(x, z);
-        common::column(&self.shape, x, z, ground).surface(ground)
+        common::column(self.shape, x, z, ground).surface(ground)
     }
 
     /// The Veil: the sea of clouds the engine draws over the void, and the birds over it.

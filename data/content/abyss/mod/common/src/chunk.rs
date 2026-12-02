@@ -1,6 +1,6 @@
 //! The abyss written into a chunk of block numbers.
 
-use crate::{column, regions, Box3, Cell, Material, Shape};
+use crate::{column, regions, Box3, Cell, Column, Material, Shape};
 
 /// A set of block numbers, one bit for each of the 65536.
 #[derive(Clone, Copy, PartialEq)]
@@ -124,12 +124,51 @@ pub fn fill_chunk(
     palette: &Palette,
     ground: &dyn Fn(i32, i32) -> i32,
 ) -> bool {
+    if !chunk_in_regions(shape, chunk) {
+        return false;
+    }
+    let columns = chunk_columns(shape, chunk[0], chunk[2], ground);
+    fill_chunk_from(&columns, chunk[1], cells, palette)
+}
+
+/// Whether the chunk `chunk` (in chunks) meets the regions of the shape: those of no other
+/// chunk change.
+pub fn chunk_in_regions(shape: &Shape, chunk: [i32; 3]) -> bool {
     let min = chunk.map(|c| c * 16);
     let max = min.map(|m| m + 15);
     let meets = |(lo, hi): &Box3| (0..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]);
-    if !regions(&shape.site).iter().any(meets) {
-        return false;
-    }
+    regions(&shape.site).iter().any(meets)
+}
+
+/// The 256 columns of the chunk column `(cx, cz)` (in chunks), indexed `x * 16 + z`, over the
+/// engine's ground `ground(x, z)`: what `fill_chunk_from` reads, the same for each chunk of
+/// the column, which may keep them for the next (a column remembers what its cells asked, the
+/// same whichever chunk asked first).
+pub fn chunk_columns<'a>(
+    shape: &'a Shape,
+    cx: i32,
+    cz: i32,
+    ground: &dyn Fn(i32, i32) -> i32,
+) -> Vec<Column<'a>> {
+    let (x0, z0) = (cx * 16, cz * 16);
+    (0..256)
+        .map(|i| {
+            let (wx, wz) = (x0 + i / 16, z0 + i % 16);
+            column(shape, wx, wz, ground(wx, wz))
+        })
+        .collect()
+}
+
+/// `fill_chunk` for the chunk at the height `cy` (in chunks) of the chunk column whose columns
+/// are `columns` (`chunk_columns`), which meets the regions (`chunk_in_regions`).
+pub fn fill_chunk_from(
+    columns: &[Column],
+    cy: i32,
+    cells: &mut [u16; 4096],
+    palette: &Palette,
+) -> bool {
+    assert_eq!(columns.len(), 256, "the columns of a chunk column");
+    let min_y = cy * 16;
     let mut changed = false;
     // where the engine left air or a liquid (a fill writes there)
     let open = |engine: u16| {
@@ -140,12 +179,11 @@ pub fn fill_chunk(
     };
     for x in 0..16 {
         for z in 0..16 {
-            let (wx, wz) = (min[0] + x as i32, min[2] + z as i32);
-            let column = column(shape, wx, wz, ground(wx, wz));
+            let column = &columns[x * 16 + z];
             for y in 0..16 {
                 let index = (x * 16 + y) * 16 + z;
                 let engine = cells[index];
-                let new = match column.cell(min[1] + y as i32) {
+                let new = match column.cell(min_y + y as i32) {
                     Cell::Keep => engine,
                     Cell::Dam
                         if engine == palette.water
