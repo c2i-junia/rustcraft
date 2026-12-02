@@ -2682,7 +2682,7 @@ mod tests {
         apply(&mut inventory, InventoryAction::QuickMoveSlot(0));
         assert_eq!(inventory.inner[&HOTBAR_SLOTS], stack(ItemId::Shield, 1));
         // the off hand fits in the numbering of a drag
-        assert!(OFFHAND_SLOT < u128::BITS);
+        const { assert!(OFFHAND_SLOT < u128::BITS) };
     }
 
     #[test]
