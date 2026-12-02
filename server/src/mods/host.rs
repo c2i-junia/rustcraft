@@ -5,6 +5,7 @@ use std::collections::{HashSet, VecDeque};
 use bevy::math::IVec3;
 use bevy::prelude::*;
 use shared::content::content;
+use shared::world::rails::RailShape;
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
     ItemStack, ItemType, MobId, ServerMob, SEA_LEVEL,
@@ -18,6 +19,7 @@ use super::runtime::rustcraft::modapi::{
     types, world,
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
+use crate::world::data::ServerWorldMap;
 use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase, RESULT_STATS};
 use shared::messages::{
     BossBarColour, HudEntryView, IntroRuleView, LangText, ModBossBarView, ResultRowView,
@@ -676,6 +678,51 @@ impl world::Host for HostState {
     fn set_time_of_day(&mut self, tick: u32) {
         self.world.day_time_asked = Some(u64::from(tick) % shared::DAY_DURATION_IN_TICKS);
     }
+
+    fn set_rail(&mut self, pos: BlockPos, shape: world::RailShape, powered: bool) -> bool {
+        let shape = rail_shape(shape);
+        if powered && shape.is_curve() {
+            return false;
+        }
+        let Some(pos) = in_world(pos) else {
+            return false;
+        };
+        let chunks = &mut self.world.chunks;
+        if chunks.chunk(global_block_to_chunk_pos(&pos)).is_none() {
+            return false;
+        }
+        let id = if powered {
+            BlockId::PoweredRail
+        } else {
+            BlockId::Rail
+        };
+        // the signal gives a powered rail its power once the change wakes it
+        chunks.set_block(
+            pos,
+            BlockData {
+                level: shape.level(),
+                ..BlockData::new(id, BlockDirection::Front)
+            },
+        );
+        true
+    }
+}
+
+/// The engine's shape of a rail that `shape` names.
+fn rail_shape(shape: world::RailShape) -> RailShape {
+    use world::RailShape as Wit;
+    match shape {
+        Wit::NorthSouth => RailShape::NorthSouth,
+        Wit::EastWest => RailShape::EastWest,
+        Wit::AscendingEast => RailShape::AscendingEast,
+        Wit::AscendingWest => RailShape::AscendingWest,
+        Wit::AscendingNorth => RailShape::AscendingNorth,
+        Wit::AscendingSouth => RailShape::AscendingSouth,
+        Wit::SouthEast => RailShape::SouthEast,
+        Wit::SouthWest => RailShape::SouthWest,
+        Wit::NorthWest => RailShape::NorthWest,
+        Wit::NorthEast => RailShape::NorthEast,
+    }
 }
 
 impl HostState {
@@ -1191,6 +1238,28 @@ impl mobs::Host for HostState {
             .filter(|mob| mob.position.distance(around) <= radius)
             .count();
         count as u32
+    }
+
+    fn ride(&mut self, mob: types::MobId, player: PlayerId) -> bool {
+        let id = mob_id(mob);
+        let ServerWorldMap {
+            players,
+            mobs,
+            changed_mobs,
+            ..
+        } = &mut self.world;
+        let (Some(rider), Some(mount)) = (players.get_mut(&player), mobs.get_mut(&id)) else {
+            return false;
+        };
+        if rider.is_dead() {
+            return false;
+        }
+        if rider.riding.is_some_and(|riding| riding.mob == id) {
+            return true;
+        }
+        crate::mob::riding::mount(rider, id, mount, &mut rand::thread_rng());
+        changed_mobs.insert(id);
+        rider.riding.is_some_and(|riding| riding.mob == id)
     }
 }
 
@@ -1916,6 +1985,66 @@ mod tests {
         world::Host::drop_item(&mut state, stone, 1, here);
         assert_eq!(state.world.mobs.len(), 1);
         assert_eq!(state.world.dropped_items.to_saved().len(), 1);
+    }
+
+    #[test]
+    fn a_rail_is_laid_in_its_shape_and_a_curved_powered_one_is_refused() {
+        let mut state = state();
+        let shape = world::RailShape::NorthEast;
+        assert!(world::Host::set_rail(&mut state, at(2, 1, 2), shape, false));
+        let rail = *state.world.chunks.get_block(IVec3::new(2, 1, 2)).unwrap();
+        assert_eq!(rail.id, BlockId::Rail);
+        assert_eq!(shared::world::rails::shape(&rail), RailShape::NorthEast);
+
+        let slope = world::RailShape::AscendingWest;
+        assert!(world::Host::set_rail(&mut state, at(3, 1, 2), slope, true));
+        let powered = *state.world.chunks.get_block(IVec3::new(3, 1, 2)).unwrap();
+        assert_eq!(powered.id, BlockId::PoweredRail);
+        assert_eq!(
+            shared::world::rails::shape(&powered),
+            RailShape::AscendingWest
+        );
+        // a powered rail is never curved, and the world must be loaded
+        assert!(!world::Host::set_rail(&mut state, at(4, 1, 2), shape, true));
+        assert!(!world::Host::set_rail(
+            &mut state,
+            at(1000, 1, 2),
+            slope,
+            false
+        ));
+        assert!(state.world.chunks.get_block(IVec3::new(4, 1, 2)).is_none());
+    }
+
+    #[test]
+    fn a_player_rides_a_minecart_once_and_not_a_sheep() {
+        let mut state = state();
+        let kind = |name| content().mob_named(name).expect("a mob").index() as u16;
+        let here = WitVec3 {
+            x: 1.5,
+            y: 1.0,
+            z: 1.5,
+        };
+        let cart = mobs::Host::spawn(&mut state, kind("minecart"), here).unwrap();
+        let sheep = mobs::Host::spawn(&mut state, kind("sheep"), here).unwrap();
+        let player = Player::new(
+            1,
+            "steve".into(),
+            Vec3::new(5.0, 2.0, 5.0),
+            Default::default(),
+        );
+        state.world.players.insert(1, player);
+
+        assert!(!mobs::Host::ride(&mut state, sheep, 1), "no seat");
+        assert!(!mobs::Host::ride(&mut state, cart, 2), "nobody");
+        assert!(mobs::Host::ride(&mut state, cart, 1));
+        let riding = state.world.players[&1].riding.expect("seated");
+        assert_eq!(riding.mob, mob_id(cart));
+        // seated where the minecart is, and seated again it stays so
+        let seat = state.world.mobs[&mob_id(cart)].position + riding.seat_offset();
+        assert!(state.world.players[&1].position.distance(seat) < 1e-4);
+        assert!(mobs::Host::ride(&mut state, cart, 1));
+        mobs::Host::remove(&mut state, cart);
+        assert!(!mobs::Host::ride(&mut state, cart, 1), "gone");
     }
 
     #[test]

@@ -37,6 +37,7 @@ mod item_browser;
 mod lair;
 mod locator;
 mod main_menu;
+mod minigame_shots;
 mod minimap;
 mod mobs;
 mod multi;

@@ -546,6 +546,47 @@ base, hits that throw farther each time, a blow too weak to count, the frost's c
 held 8 s and contested, falls, four rounds and the results, the way back to the lobby) and a melee
 of three (the bases of their parity, the ring, the ember's dash, a kill and a fall, three rounds).
 
+## Rail Rush
+
+Rail Rush (`data/network/rail/`, 1 to 8 players) races minecarts over three circuits of rails in
+the sky. It rides the engine's own minecarts and rails (`shared::world::rails`): the game lays
+the rails, seats the riders and reads where they are; the engine rolls them, its powered rails
+speed them up, and a minecart that leaves its rails falls. Its signature is the shortcut chosen
+live: at each fork the rider looks toward the signal to take it, and it may close under them.
+
+| Item of `common` | What it is |
+|---|---|
+| `Piece`, `PIECES`, `ForkSpec`, `circuit`, `Circuit` | each circuit as a list of pieces from its start, east along +x: straights, boosters (a powered rail over an `inverter` facing north, which powers it), curves, slopes and two forks, whose shortcut leaves the main line at a junction and joins it again at a merge. `circuit(index, lane)` lays them into rails, checkpoints (the start, a station `STATION_BACK` rails before each fork, each merge, the finish) and buffers, at `origin` (circuit `CIRCUIT_GAP` 200 apart on z, lanes `LANE_GAP` 18 apart) |
+| `Cycle`, `Gate`, `Fork` | each shortcut opens and closes on its cycle from the go (`open`, `closed`, `offset` in seconds): its signal, two blocks beside the junction, is `lime_concrete` while open, `yellow_concrete` in the last `WARN_SECS` (2) before it closes, `red_concrete` while closed; closed, its gap (three rails and their `yellow_terracotta` beds) is gone |
+| `takes_shortcut`, `locked`, `Circuit::fallen`, `Circuit::passes`, `Circuit::seat` | a rider takes the shortcut while it looks more than `LOOK_SIDE` toward the signal's side, until it is within `LOCK_REACH` of the junction; it fell `FALL_DEPTH` (8) under the lowest rail; a checkpoint is passed within `PASS_REACH`; a minecart is put at a checkpoint facing the way |
+| `Cell`, `lane_cells`, `stand_cells`, `map`, `region`, `stand_spot` | the map the worldgen lays: the beds of the rails (`spruce_planks`, `orange_concrete` under a shortcut), the inverters, the signals, the gold start, the chequered finish, the buffers, and a glass stand per circuit over its lanes' start where the players wait and watch, the waiting spawn on the first one near the origin |
+| `Mode`, `heats`, `duel_winner`, `duel_decided`, `prix_points`, `placements`, `sidebar` | alone, practice; two, a duel: each circuit in two heats, one rider then the other (the first alternates), the faster finisher takes the circuit, `DUEL_WINS` (2) circuits win; three or more, a grand prix: everyone at once on their own lane, `PRIX_POINTS` (10, 8, 6, 5, 4, 3, 2, 1) by place at the finish of each circuit; the side panel with the circuit, each rider's times and score |
+
+The gameplay lays the rails of a circuit (`world::set_rail`) as their chunks load, the start a
+powered rail with no signal (a brake) until the go. A heat seats its riders on new minecarts at
+the start (`mobs::spawn`, `mobs::ride`), the others on the stand, and tells who rides
+(`rail.turn.*`); after a countdown of 3 s the brakes become plain rails, the runs are recorded
+(`ghosts::record_start`) and the ghosts start: in a duel the first rider's run to everyone while
+the second rides, alone one's best run of the circuit (kept by the hub as the course
+`rail1-<circuit>`, saved on a better time, loaded at the start). Each tick it reads each rider:
+a sneak off the minecart seats it again (`rail.back`), a fall (`rail.fell`) or `STUCK_SECS` (6)
+without moving (`rail.stuck`) puts it on a new minecart at its last station, and the switches
+of its fork turn as it looks (the action bar tells `rail.fork.<side>.<open|closing|closed>`).
+Each merge shows the run's time and its gap to the ghost; the finish shows the time
+(`rail.finish`) and puts the rider on the stand. After `RUN_LIMIT_SECS` (75) a run ends without a
+finish (`rail.dnf`). A circuit ends with its winner (`rail.circuit_won`, `rail.circuit_draw`) and
+the next starts 5 s later. Its ceremony: the card's goal and rules (`rail.intro.*`: the boosters,
+the forks, the gaps), a bar of the run's time (red in its last 10 s) with the circuit's name, and
+in the results the circuits finished, the circuits won or the points (`rail.results.*`).
+`Game::stats` reports `circuits_won` and `shortcuts`, which the trophies read. Nothing hurts (no
+fight, hunger nor fall damage). Its 10 native tests roll a minecart's way through every rail and
+every fork, check the shortcuts, the boosters' inverters, the lanes kept apart, the waiting spawn,
+the look, the cycles and the scores; `server/tests/rail_pack.rs` plays a duel (the brake, a
+sneak, the switches turning with the look, a fall through a closed gap, the gap closing and
+opening, the ghost of the first rider, the results and the way back to the lobby) and a grand
+prix of three played again, and rolls the engine's minecart over the first circuit the game laid:
+about 18 s by the main line, 14.5 s through both shortcuts.
+
 ## The hub: Le Brasier
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,

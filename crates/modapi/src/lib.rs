@@ -140,7 +140,7 @@ pub mod content {
 pub mod world {
     pub use crate::api::world::{
         copy, drop_item, fill, find_in_box, find_nearest, flood_remove, get_block, is_loaded, now,
-        set_block, set_time_of_day,
+        set_block, set_rail, set_time_of_day, RailShape,
     };
 }
 
@@ -162,7 +162,7 @@ pub mod rules {
 
 /// The mobs of the world.
 pub mod mobs {
-    pub use crate::api::mobs::{count, health, position, remove, spawn, MobHealth};
+    pub use crate::api::mobs::{count, health, position, remove, ride, spawn, MobHealth};
 }
 
 /// The saved maps of the pack (`maps/<name>.ron` in its folder): [`place`] lays one in the world,

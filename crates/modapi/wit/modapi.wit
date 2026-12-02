@@ -146,6 +146,26 @@ interface %world {
   /// where the day stands still (`daylight_cycle` off), it stands still there from the next
   /// tick; elsewhere the clock jumps forward to the next such tick.
   set-time-of-day: func(tick: u32);
+
+  /// The shape of a rail of `set-rail`, north toward -z and east toward +x: straight along an
+  /// axis, a slope rising toward the side it names, or a curve joining the two sides it names.
+  enum rail-shape {
+    north-south,
+    east-west,
+    ascending-east,
+    ascending-west,
+    ascending-north,
+    ascending-south,
+    south-east,
+    south-west,
+    north-west,
+    north-east,
+  }
+  /// Lays a rail of `shape` at `pos`, a powered rail when `powered`, whatever was there gone; the
+  /// rails beside it keep theirs (a rail a player places turns them toward it). A powered rail
+  /// speeds a minecart up while it receives the signal and brakes it without; it is never
+  /// curved. False where the world is not loaded, or for a curved powered rail.
+  set-rail: func(pos: block-pos, shape: rail-shape, powered: bool) -> bool;
 }
 
 /// The players of the server. What a mod changes of a player is sent to its client with the
@@ -255,7 +275,7 @@ interface players {
 
 /// The mobs of the world.
 interface mobs {
-  use types.{mob-id, mob-kind, vec3};
+  use types.{mob-id, mob-kind, player-id, vec3};
 
   /// Makes a mob of `kind` appear standing at `at`, its feet there; none where the world is
   /// not loaded, or for a number that is no kind, a projectile or the boss.
@@ -271,6 +291,11 @@ interface mobs {
   health: func(mob: mob-id) -> option<mob-health>;
   /// Where the centre of the body of `mob` is; none once it is gone.
   position: func(mob: mob-id) -> option<vec3>;
+  /// Seats `player` in `mob`, as its right click on it does: a minecart or a boat with a free
+  /// seat, or a steed saddled and tamed by the player. It gets off with the sneak key, a teleport,
+  /// or the mob's removal. True once it sits there, already or now; false for a player not
+  /// connected or dead, or a mob not there or with no seat for it.
+  ride: func(mob: mob-id, player: player-id) -> bool;
 }
 
 /// What the players see and hear.

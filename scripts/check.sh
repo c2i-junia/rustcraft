@@ -109,6 +109,10 @@ CARGO_TARGET_DIR=target/mods/network-front cargo test --manifest-path data/netwo
 # The map, the goals, the corridor and its zones, the starts and the scoring of The Pass, likewise
 CARGO_TARGET_DIR=target/mods/network-pass cargo test --manifest-path data/network/pass/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The circuits, their forks, gaps and boosters, the stands, the look and the scoring of Rail
+# Rush, likewise
+CARGO_TARGET_DIR=target/mods/network-rail cargo test --manifest-path data/network/rail/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 # The kit of the network's mini-games, its rounds played natively against a fake host
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release
