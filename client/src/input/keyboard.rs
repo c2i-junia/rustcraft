@@ -261,7 +261,7 @@ mod tests {
             /*[2]*/ KeyZ,
         ],
         Jump: [
-            /*[0]*/ KeyJ,
+            /*[0]*/ KeyH,
         ],
         ToggleFlyMode: [
             /*[0]*/ KeyF,
@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(loaded.map[&GameAction::SwapHands], vec![KeyCode::KeyX]);
         assert!(conflicts(&loaded).is_empty());
         let mut expected = default_bindings().map;
-        expected.insert(GameAction::Jump, vec![KeyCode::KeyJ]);
+        expected.insert(GameAction::Jump, vec![KeyCode::KeyH]);
         expected.insert(
             GameAction::MoveForward,
             vec![KeyCode::KeyW, KeyCode::ArrowUp],
