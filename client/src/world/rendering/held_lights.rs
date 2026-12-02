@@ -1,7 +1,8 @@
 //! The light of what the players hold: a player holding a block that gives light, such as a
-//! torch, lights the blocks around it as the block would, a level less a block, while it moves.
-//! Every player's held item is known (the local player's from its hotbar, the others' from the
-//! server, `PlayerUpdateEvent::held`), so each sees the torch of the others light their way.
+//! torch, in either hand, lights the blocks around it as the block would, a level less a block,
+//! while it moves. Every player's items in hand are known (the local player's from its inventory,
+//! the others' from the server, `PlayerUpdateEvent::held` and `off_hand`), so each sees the torch
+//! of the others light their way.
 //!
 //! The light of the placed blocks is worked out as the chunks are meshed (`lighting.rs`): doing
 //! it again at every step of a player would mesh the chunks around it again and again. The held
@@ -16,6 +17,7 @@ use shared::players::Player;
 use shared::world::{ItemId, ItemType};
 
 use crate::player::hand::HeldItem;
+use crate::player::off_hand::OffHandItem;
 use crate::portal::PortalCamera;
 use crate::state::GameState;
 use crate::world::lighting::MAX_LIGHT;
@@ -49,15 +51,26 @@ pub fn held_light_level(item: ItemId) -> u8 {
     }
 }
 
-/// The held lights of `players`, by where each is and what it holds, the nearest `eye` first.
+/// The light level a player holding `hands` gives: that of the brighter of the two.
+fn hands_light_level(hands: [Option<ItemId>; 2]) -> u8 {
+    hands
+        .into_iter()
+        .flatten()
+        .map(held_light_level)
+        .max()
+        .unwrap_or(0)
+}
+
+/// The held lights of `players`, by where each is and what it holds in its two hands, the
+/// nearest `eye` first.
 fn shading_of(
-    players: impl IntoIterator<Item = (Vec3, Option<ItemId>)>,
+    players: impl IntoIterator<Item = (Vec3, [Option<ItemId>; 2])>,
     eye: Vec3,
 ) -> HeldLightsShading {
     let mut lights: Vec<Vec4> = players
         .into_iter()
-        .filter_map(|(at, item)| {
-            let level = held_light_level(item?);
+        .filter_map(|(at, hands)| {
+            let level = hands_light_level(hands);
             (level > 0).then(|| (at + Vec3::Y * HAND_HEIGHT).extend(level as f32))
         })
         .collect();
@@ -86,7 +99,7 @@ pub fn held_lights_plugin(app: &mut App) {
 
 /// Tells the chunk shader where the players holding a light are, when that changes.
 pub fn held_lights_system(
-    players: Query<(&GlobalTransform, &HeldItem), With<Player>>,
+    players: Query<(&GlobalTransform, &HeldItem, Option<&OffHandItem>), With<Player>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     materials: Res<MaterialResource>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
@@ -97,9 +110,10 @@ pub fn held_lights_system(
         .next()
         .map_or(Vec3::ZERO, GlobalTransform::translation);
     let shading = shading_of(
-        players
-            .iter()
-            .map(|(transform, held)| (transform.translation(), held.item())),
+        players.iter().map(|(transform, held, off_hand)| {
+            let off_hand = off_hand.and_then(|off_hand| off_hand.item());
+            (transform.translation(), [held.item(), off_hand])
+        }),
         eye,
     );
     if *written == Some(shading) {
@@ -134,10 +148,10 @@ mod tests {
         let near = Vec3::new(2., 0., 0.);
         let shading = shading_of(
             [
-                (far, Some(ItemId::Torch)),
-                (Vec3::ZERO, None),
-                (Vec3::ONE, Some(ItemId::Stick)),
-                (near, Some(ItemId::Torch)),
+                (far, [Some(ItemId::Torch), None]),
+                (Vec3::ZERO, [None, None]),
+                (Vec3::ONE, [Some(ItemId::Stick), None]),
+                (near, [Some(ItemId::IronPickaxe), Some(ItemId::Torch)]),
             ],
             Vec3::ZERO,
         );
@@ -155,12 +169,26 @@ mod tests {
 
     #[test]
     fn past_the_most_the_shader_reads_the_farthest_are_left_out() {
-        let players = (0..MAX_HELD_LIGHTS + 3).map(|i| (Vec3::X * i as f32, Some(ItemId::Torch)));
+        let players =
+            (0..MAX_HELD_LIGHTS + 3).map(|i| (Vec3::X * i as f32, [Some(ItemId::Torch), None]));
         let shading = shading_of(players, Vec3::ZERO);
         assert_eq!(shading.count as usize, MAX_HELD_LIGHTS);
         assert_eq!(
             shading.sources[MAX_HELD_LIGHTS - 1].x,
             (MAX_HELD_LIGHTS - 1) as f32
         );
+    }
+
+    #[test]
+    fn the_brighter_hand_lights_a_torch_in_the_off_hand_as_in_the_main_one() {
+        let torch = held_light_level(ItemId::Torch);
+        assert_eq!(hands_light_level([None, Some(ItemId::Torch)]), torch);
+        assert_eq!(hands_light_level([Some(ItemId::Torch), None]), torch);
+        assert_eq!(
+            hands_light_level([Some(ItemId::Torch), Some(ItemId::Lantern)]),
+            torch.max(held_light_level(ItemId::Lantern))
+        );
+        assert_eq!(hands_light_level([Some(ItemId::Stick), None]), 0);
+        assert_eq!(hands_light_level([None, None]), 0);
     }
 }
