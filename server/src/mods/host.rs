@@ -18,7 +18,7 @@ use super::runtime::rustcraft::modapi::{
     types, world,
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
-use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase};
+use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase, RESULT_STATS};
 use shared::messages::{
     HudEntryView, IntroRuleView, LangText, ResultRowView, RoundHudView, RoundIntroView,
     RoundResultsView, RoundVerdict, WaitingRoomPlayer, WaitingRoomView,
@@ -1329,6 +1329,7 @@ impl client::Host for HostState {
                 players: results.players,
                 chosen: results.chosen,
                 seconds: results.seconds,
+                progress: None,
             });
             self.outbox.push(Outgoing::RoundResults { player, view });
         }
@@ -1391,21 +1392,51 @@ impl network::Host for HostState {
     }
 
     fn report(&mut self, results: Vec<network::GameResult>) -> Result<(), String> {
+        self.report_stats(results, Vec::new())
+    }
+
+    fn report_stats(
+        &mut self,
+        results: Vec<network::GameResult>,
+        stats: Vec<network::RoundStat>,
+    ) -> Result<(), String> {
         let handle = self.network()?.clone();
-        let results = results
+        let account_of = |account: &str| {
+            uuid::Uuid::parse_str(account)
+                .map_err(|_| format!("{account} is not the uuid of an account"))
+        };
+        let mut results = results
             .into_iter()
             .map(|result| {
-                let account = uuid::Uuid::parse_str(&result.account)
-                    .map_err(|_| format!("{} is not the uuid of an account", result.account))?;
                 Ok(GameResult {
-                    account,
+                    account: account_of(&result.account)?,
                     placement: result.placement,
                     won: result.won,
                     score: result.score,
                     time_ms: result.time_ms,
+                    stats: Default::default(),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        for stat in stats {
+            let named = (1..=32).contains(&stat.name.len())
+                && stat
+                    .name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b == b'_');
+            if !named {
+                return Err(format!("{} is not the name of a stat", stat.name));
+            }
+            let account = account_of(&stat.account)?;
+            let result = results
+                .iter_mut()
+                .find(|result| result.account == account)
+                .ok_or_else(|| format!("{account} has no result"))?;
+            if result.stats.len() >= RESULT_STATS && !result.stats.contains_key(&stat.name) {
+                return Err(format!("{account} has more than {RESULT_STATS} stats"));
+            }
+            result.stats.insert(stat.name, stat.value);
+        }
         handle.report(&self.pack, results)
     }
 

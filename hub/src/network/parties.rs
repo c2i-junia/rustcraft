@@ -19,9 +19,11 @@
 //! one when both are needed.
 
 use rustcraft_protocol::api::{
-    ErrorCode, PartyCommand, PartyCommandResponse, PartyMember, PartyNotice, PartyPlace,
-    PartyPlayer, PartyPresenceResponse, PartyText, PartyView, RealmAddress, PARTY_MEMBERS,
+    AccountLevel, ErrorCode, PartyCommand, PartyCommandResponse, PartyMember, PartyNotice,
+    PartyPlace, PartyPlayer, PartyPresenceResponse, PartyText, PartyView, RealmAddress,
+    PARTY_MEMBERS,
 };
+use rustcraft_protocol::progression::level_of;
 use std::collections::{HashMap, HashSet};
 
 use sqlx::{types::Json, Postgres, Transaction};
@@ -340,7 +342,7 @@ async fn clean(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
 
 /// The group of `party` as its members see it: the leader first, then by the time they joined;
 /// those of `crowned` wear the crown of a Game Night.
-fn view(members: &[Member], crowned: &HashSet<Uuid>) -> PartyView {
+fn view(members: &[Member], crowned: &HashSet<Uuid>, levels: &HashMap<Uuid, u32>) -> PartyView {
     let mut members: Vec<PartyMember> = members
         .iter()
         .map(|member| PartyMember {
@@ -349,6 +351,7 @@ fn view(members: &[Member], crowned: &HashSet<Uuid>) -> PartyView {
             leader: member.leader,
             place: member.place,
             crown: crowned.contains(&member.account),
+            level: levels.get(&member.account).copied().unwrap_or(1),
         })
         .collect();
     // stable: the others keep their order
@@ -415,7 +418,8 @@ pub async fn presence(
         }
         let members = members(&mut tx, *party).await?;
         let crowned = nights::crowned(&mut tx, &ids(&members)).await?;
-        views.insert(*party, view(&members, &crowned));
+        let levels = levels(&mut tx, &ids(&members)).await?;
+        views.insert(*party, view(&members, &crowned, &levels));
         let catalogue = &state.realms.games;
         if let Some((seen, moving)) = nights::tick(&mut tx, catalogue, *party, &members).await? {
             nights.insert(*party, seen);
@@ -483,6 +487,11 @@ pub async fn presence(
             players.push(player);
         }
     }
+    let levels = levels(&mut tx, accounts)
+        .await?
+        .into_iter()
+        .map(|(account, level)| AccountLevel { account, level })
+        .collect();
     tx.commit().await?;
     // the group of a night goes to its next game: its members learn where at the next presence
     for party in to_place {
@@ -493,7 +502,23 @@ pub async fn presence(
             );
         }
     }
-    Ok(PartyPresenceResponse { players })
+    Ok(PartyPresenceResponse { players, levels })
+}
+
+/// The levels of the accounts of `accounts` that played a round.
+async fn levels(
+    tx: &mut Transaction<'_, Postgres>,
+    accounts: &[Uuid],
+) -> Result<HashMap<Uuid, u32>, sqlx::Error> {
+    let rows: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT account_id, xp FROM network_profiles WHERE account_id = ANY($1)")
+            .bind(accounts)
+            .fetch_all(&mut **tx)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(account, xp)| (account, level_of(u64::try_from(xp).unwrap_or(0))))
+        .collect())
 }
 
 fn ids(members: &[Member]) -> Vec<Uuid> {
@@ -568,7 +593,7 @@ pub async fn command(
                 let members = members(&mut tx, party).await?;
                 let count = members.len().to_string();
                 let mut lines = vec![text("party.list", &[&count])];
-                for member in view(&members, &HashSet::new()).members {
+                for member in view(&members, &HashSet::new(), &HashMap::new()).members {
                     let key = if member.leader {
                         "party.list.leader"
                     } else {

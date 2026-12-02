@@ -1,6 +1,7 @@
 //! The JSON types of the hub API. Keys are hex, certificate bytes and signatures are base64
 //! (standard, padded) in the JSON; the helpers of this module convert them.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -580,7 +581,15 @@ pub struct GameResult {
     /// The time of a player who finished (the course), in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_ms: Option<u64>,
+    /// What the game counted of the player's round, by name (`kills`, `walls`...), which the
+    /// trophies and the challenges read: at most [`RESULT_STATS`], each name 1 to 32 of `a-z`
+    /// and `_`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stats: BTreeMap<String, i64>,
 }
+
+/// The most stats of a [`GameResult`].
+pub const RESULT_STATS: usize = 8;
 
 /// `POST /v1/network/results`, by a game instance, once per round.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -596,11 +605,76 @@ fn is_zero(round: &u32) -> bool {
     *round == 0
 }
 
-/// The coins one account got for a round.
+/// The coins one account got for a round, those of the challenges it completed with it
+/// included, and how it progressed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credit {
     pub account: Uuid,
     pub coins: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<RoundProgress>,
+}
+
+/// How a round made an account progress on the network: its experience before and after it, all
+/// of it (its level follows, [`crate::progression`]), where the round's came from, the trophies
+/// it unlocked and the challenges it moved on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundProgress {
+    pub xp_before: u64,
+    pub xp_after: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub xp_lines: Vec<XpLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trophies: Vec<Trophy>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub challenges: Vec<Challenge>,
+}
+
+/// A part of the experience of a round: why (a key of the language files, `progress.xp.win`) and
+/// how much.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XpLine {
+    pub reason: String,
+    pub xp: u32,
+}
+
+/// The three tiers of the trophies of a game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrophyTier {
+    Bronze,
+    Silver,
+    Gold,
+}
+
+/// A trophy of the network: its id (`replica_perfect`; its name and what earns it are the keys
+/// `trophy.<id>` and `trophy.<id>.desc` of the language files), the game it belongs to (an id of
+/// the catalogue, `night` for the Game Night, `network` for the network's own), its tier, and
+/// whether the account unlocked it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trophy {
+    pub id: String,
+    pub game: String,
+    pub tier: TrophyTier,
+    #[serde(default)]
+    pub unlocked: bool,
+}
+
+/// A challenge of an account: one of its three of the day, or the one of the week it shares with
+/// `partner`, a member of its group. Its text is the key `challenge.<id>` of the language files,
+/// with the goal `{0}` and the name of `game` `{1}`; completed, it gave `xp` and `shards`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Challenge {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+    pub progress: u32,
+    pub goal: u32,
+    pub done: bool,
+    pub xp: u32,
+    pub shards: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partner: Option<String>,
 }
 
 /// The answer to `POST /v1/network/results`: the coins credited, to tell the players.
@@ -632,6 +706,19 @@ pub struct NetworkProfile {
     /// By game id, of the games played.
     #[serde(default)]
     pub games: Vec<GameStats>,
+    /// Its experience, all of it: its level follows ([`crate::progression`]).
+    #[serde(default)]
+    pub xp: u64,
+    /// Every trophy of the network, unlocked or not, by game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trophies: Vec<Trophy>,
+    /// Its three challenges of the day, then those of the week it shares with the members of its
+    /// group.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub challenges: Vec<Challenge>,
+    /// Whether it wears the crown of a Game Night it won.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crown: bool,
 }
 
 /// A game of the network's catalogue, with its instances now: `GET /v1/network/games`.
@@ -662,6 +749,16 @@ pub struct PartyPresence {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartyPresenceResponse {
     pub players: Vec<PartyPlayer>,
+    /// The level of each account connected that played a round, which its name shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<AccountLevel>,
+}
+
+/// The level of an account on the network ([`crate::progression`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountLevel {
+    pub account: Uuid,
+    pub level: u32,
 }
 
 /// What one player of a server of the network must learn of its group.
@@ -705,6 +802,13 @@ pub struct PartyMember {
     /// Whether it wears the crown of a Game Night it won.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub crown: bool,
+    /// Its level on the network.
+    #[serde(default = "first_level")]
+    pub level: u32,
+}
+
+fn first_level() -> u32 {
+    1
 }
 
 /// Where a member of a group is.
@@ -1365,13 +1469,14 @@ mod tests {
                 placement: 1,
                 won: true,
                 score: 0,
-                time_ms: None
+                time_ms: None,
+                stats: BTreeMap::new(),
             }
         );
         let profile = round_trip(&NetworkProfile::default());
         assert_eq!(
             profile,
-            json!({"coins": 0, "played": 0, "wins": 0, "games": []})
+            json!({"coins": 0, "played": 0, "wins": 0, "games": [], "xp": 0})
         );
         assert_eq!(
             serde_json::to_value(ErrorCode::AlreadyReported).unwrap(),

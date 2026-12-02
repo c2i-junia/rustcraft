@@ -459,6 +459,14 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
         crate::hud::default_result_line(standing)
     }
 
+    /// What the game counted of the round of the player of `standing`, by name (`kills`,
+    /// `walls`): the hub reads it for its trophies and its challenges. At most 8, each named with
+    /// 1 to 32 of `a-z` and `_`; none by default.
+    fn stats(&self, ctx: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        let _ = (ctx, standing);
+        Vec::new()
+    }
+
     /// The players chose to play again: the instance waits for its next round, with them. Put
     /// the map back as the round found it, and forget what the round kept that `on_start` does
     /// not set again. The roster is the players who stay, waiting; nothing by default.

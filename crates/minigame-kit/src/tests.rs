@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use rustcraft_modapi::client::{
     HudEntry, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
 };
-use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome};
+use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome, RoundStat};
 use rustcraft_modapi::{GameMode, ItemId, PlayerId, Registry, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,8 @@ struct FakeHost {
     modes: HashMap<PlayerId, GameMode>,
     phases: Vec<NetworkPhase>,
     reports: Vec<Vec<GameResult>>,
+    /// The stats sent with each report.
+    stats: Vec<Vec<RoundStat>>,
     lobby: Vec<PlayerId>,
     /// What `to_lobby` answers.
     lobby_answer: Option<String>,
@@ -187,6 +189,11 @@ impl Host for FakeHost {
         Ok(())
     }
 
+    fn report_stats(&mut self, results: &[GameResult], stats: &[RoundStat]) -> Result<(), String> {
+        self.stats.push(stats.to_vec());
+        self.report(results)
+    }
+
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String> {
         self.lobby.push(player);
         match &self.lobby_answer {
@@ -305,6 +312,11 @@ impl Game for Last {
             }
         }
         standings
+    }
+
+    /// The placement, as a stat the hub would read.
+    fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        vec![("place".to_string(), i64::from(standing.placement))]
     }
 }
 
@@ -501,6 +513,19 @@ fn the_last_one_standing_wins_and_the_results_go_once() {
     assert_eq!(
         report,
         vec![("acc-2", 1, true), ("acc-3", 2, false), ("acc-1", 3, false)]
+    );
+    // with what the game counted of each player's round
+    let stats: Vec<_> = round.host.stats[0]
+        .iter()
+        .map(|stat| (stat.account.as_str(), stat.name.as_str(), stat.value))
+        .collect();
+    assert_eq!(
+        stats,
+        [
+            ("acc-2", "place", 1),
+            ("acc-3", "place", 2),
+            ("acc-1", "place", 3)
+        ]
     );
     // deaths on the podium change nothing
     round.kit.player_died(&mut round.host, 2, None);

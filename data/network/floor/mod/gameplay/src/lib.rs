@@ -822,6 +822,13 @@ impl Game for Floor {
         })
     }
 
+    /// The rounds the player won, for the trophies and the challenges of the hub.
+    fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        let runner = self.runners.iter().find(|r| r.player == standing.player);
+        let wins = runner.map_or(0, |runner| runner.score.wins);
+        vec![("rounds_won".to_string(), i64::from(wins))]
+    }
+
     /// The points of the game: a point a second up, and the bonus of the rounds won.
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         ResultLine {

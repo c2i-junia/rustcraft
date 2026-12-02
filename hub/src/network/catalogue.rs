@@ -149,6 +149,7 @@ mod tests {
             won,
             score: 0,
             time_ms,
+            stats: Default::default(),
         };
         let floor = catalogue.game("floor").unwrap();
         assert_eq!(

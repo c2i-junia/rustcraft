@@ -176,7 +176,8 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
   same way (200, 202, 503 `full`), the one where the most members of its group are first.
 - `PUT /v1/network/phase {"phase", "players"}`, by a game instance (a lobby gets 403): its
   phase, `waiting`, `playing` or `ending`, and its players now. Each start begins with no phase.
-- `POST /v1/network/results {"results": [{"account", "placement", "won", "score", "time_ms"}]}`,
+- `POST /v1/network/results {"results": [{"account", "placement", "won", "score", "time_ms",
+  "stats"}]}`,
   by a game instance, once per start of it (the start is that of its realm token): a second
   report is 409 `already_reported`. `score` (0) and `time_ms` (none) may be left out. Each
   player gets `participation`, plus `win` when `won`, `finish` when `time_ms` is given and
@@ -222,8 +223,37 @@ the hub from threads, never from its tick, asks again by itself while an instanc
 2 s, 30 times at most), and sends the player placed with its connect token.
 
 `GET /v1/network/profile`, on a session, answers the account's profile: `{"coins", "played",
-"wins", "games": [{"game", "played", "wins", "best_score", "best_time_ms"}]}`, all zero before
-the first round.
+"wins", "games": [{"game", "played", "wins", "best_score", "best_time_ms"}], "xp", "trophies",
+"challenges", "crown"}`, all zero before the first round, but for the trophies to unlock and the
+challenges of the day. `GET /v1/network/profiles/{account}` answers the same to a server of the
+network, whose `/profile` shows it.
+
+Progression (migration `0012_progression.sql`, `src/network/progression.rs`, the design in
+`docs/MINIGAMES.md`, "Progression"): the hub counts it all from the results, nothing is bought.
+
+- The results may carry up to 8 `"stats": {"name": value}` by player (names of 1 to 32 of
+  `a-z` and `_`), which the packs report and the trophies and challenges read; they are kept in
+  `network_results.stats`.
+- Each result gives experience (`network_profiles.xp`, `network_results.xp`): 20 for taking
+  part, up to 20 for the placement among 2 players or more, 10 for a finish, 30 for a win. The
+  level follows the experience (`rustcraft_protocol::progression`, 100 to the second, 25 more
+  each level, 500 at most). Each credit of the answer carries `"progress": {"xp_before",
+  "xp_after", "xp_lines": [{"reason", "xp"}], "trophies", "challenges"}`, the round's.
+- Trophies are data (`TROPHIES`), keyed by game: bronze, silver and gold for each game of the
+  catalogue, for the Game Night, and the network's own. A rule reads the round (a win, a finish,
+  a time, a stat), the wins in its game, the rounds and games played, the level, the nights
+  played and won, or a duo challenge done; each is unlocked once (`network_trophies`). Those of
+  a game out of the catalogue do not show.
+- Challenges: 3 of the day for each player, drawn from `DAILY` by the account and the UTC day,
+  and 1 of the week (`DUO`) for each pair of members of a group, drawn by the pair and the week;
+  their progress is counted from the results since the day or the week began, and a challenge
+  done gives its experience and shards once (`network_daily_done`, `network_duo_done`).
+- A Game Night gives 75 experience to its players and 75 more to its winner, with its trophies
+  (`network_profiles.nights_played`, `nights_won`), told as notices of the group.
+- The presence answers `"levels": [{"account", "level"}]` for the accounts that played, and each
+  member of a group its `"level"`, which the names show.
+
+Later, not built: a season pass, and a book of rivalries.
 
 Moderation (migration `0006_moderation.sql`, `src/network/moderation.rs`): the web admin's
 Network page lists the network's instances (kind, game, state, phase, players; Stop stops one

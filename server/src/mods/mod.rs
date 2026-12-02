@@ -34,8 +34,8 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
-    PlayerId, RoundHudView, RoundIntroView, RoundResultsView, ServerToClientMessage,
-    WaitingRoomView,
+    PlayerId, RoundHudView, RoundIntroView, RoundProgressView, RoundResultsView,
+    ServerToClientMessage, WaitingRoomView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
@@ -48,6 +48,7 @@ use crate::init::ServerLobby;
 use crate::init::ServerTime;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::permissions::Permissions;
+use crate::network::progression::progress_view;
 use crate::network::transfer::{PendingTransfers, TransferRefused};
 use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGenerator;
@@ -207,6 +208,9 @@ pub struct Mods {
     /// The players the hub gave no place because their group's leader alone takes it into a
     /// game, for `network::party` to tell them in their language.
     pub party_refusals: Vec<PlayerId>,
+    /// How the last round reported made each player progress, as the hub credited it: the
+    /// results of the round sent to the player show it, until they are taken away.
+    progress: HashMap<PlayerId, RoundProgressView>,
 }
 
 impl Mods {
@@ -285,6 +289,7 @@ impl Mods {
             waiting_rooms: HashMap::new(),
             ceremonies: Ceremonies::default(),
             party_refusals: Vec::new(),
+            progress: HashMap::new(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -950,6 +955,16 @@ impl Mods {
                     NetworkCall::Games(games.map(|games| games.into_iter().map(wit_game).collect()))
                 }
                 AnswerKind::Report(credited) => NetworkCall::Report(credited.map(|credited| {
+                    for credit in &credited {
+                        let player = world_map
+                            .accounts
+                            .iter()
+                            .find(|(_, account)| **account == credit.account)
+                            .map(|(player, _)| *player);
+                        if let (Some(player), Some(progress)) = (player, &credit.progress) {
+                            self.progress.insert(player, progress_view(progress));
+                        }
+                    }
                     credited
                         .into_iter()
                         .map(|credit| WitCredit {
@@ -1436,7 +1451,14 @@ pub fn flush_system(
                     server.send_game_message(player, ServerToClientMessage::RoundHud(view));
                 }
             }
-            Outgoing::RoundResults { player, view } => {
+            Outgoing::RoundResults { player, mut view } => {
+                // the progression the hub counted shows on the results; it goes with them
+                match &mut view {
+                    Some(view) => view.progress = mods.progress.get(&player).cloned(),
+                    None => {
+                        mods.progress.remove(&player);
+                    }
+                }
                 if lobby.players.contains_key(&player)
                     && changed(&mut mods.ceremonies.results, player, &view)
                 {
@@ -1464,6 +1486,8 @@ pub fn flush_system(
         .retain(|player, _| lobby.players.contains_key(player));
     mods.ceremonies
         .retain(|player| lobby.players.contains_key(player));
+    mods.progress
+        .retain(|player, _| lobby.players.contains_key(player));
     let names = mods.names();
     if names != mods.told_names {
         send_to_players(

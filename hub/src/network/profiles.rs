@@ -1,15 +1,18 @@
 //! The rounds of the network's games: the phase an instance is in, the results it reports once
-//! per round, and the coins, wins and records they make in the players' profiles.
+//! per round, and the coins, wins and records they make in the players' profiles, with the
+//! progression they bring (`super::progression`).
 
 use std::collections::HashSet;
 
 use rustcraft_protocol::api::{
-    Credit, ErrorCode, GameStats, NetworkPhase, NetworkProfile, ResultsRequest, ResultsResponse,
+    Credit, ErrorCode, GameResult, GameStats, NetworkPhase, NetworkProfile, ResultsRequest,
+    ResultsResponse, RESULT_STATS,
 };
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{types::Json, PgPool};
 use uuid::Uuid;
 
+use super::progression::{self, TROPHIES};
 use crate::{error::AppError, AppState};
 
 /// Records the phase of the game instance `realm` and its players. The queue sends players to an
@@ -82,6 +85,13 @@ pub async fn report(
         if result.time_ms.is_some_and(|time| time > i64::MAX as u64) {
             return Err(invalid("A time is out of range."));
         }
+        if result.stats.len() > RESULT_STATS
+            || !result.stats.keys().all(|name| stat_name_is_valid(name))
+        {
+            return Err(invalid(
+                "A result has at most 8 stats, each named with 1 to 32 of a-z and _.",
+            ));
+        }
     }
     let coins = catalogued.coins(results);
 
@@ -126,8 +136,8 @@ pub async fn report(
         let time_ms = result.time_ms.map(|time| time as i64);
         sqlx::query(
             "INSERT INTO network_results \
-                 (run, account_id, placement, won, score, time_ms, coins) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                 (run, account_id, placement, won, score, time_ms, coins, stats) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(&run[..])
         .bind(result.account)
@@ -136,6 +146,7 @@ pub async fn report(
         .bind(result.score)
         .bind(time_ms)
         .bind(coins as i32)
+        .bind(Json(&result.stats))
         .execute(&mut *tx)
         .await?;
         sqlx::query(
@@ -171,24 +182,78 @@ pub async fn report(
         credited.push(Credit {
             account: result.account,
             coins,
+            progress: None,
         });
+    }
+    // the experience, the challenges and the trophies, once the round is counted in the records
+    let counted: Vec<&GameResult> = results
+        .iter()
+        .filter(|result| known.contains(&result.account))
+        .collect();
+    let games = super::catalogue_ids(state);
+    let mut gains = progression::credit_round(&mut tx, &games, game, run, &counted).await?;
+    for credit in &mut credited {
+        let Some(gain) = gains.remove(&credit.account) else {
+            continue;
+        };
+        if gain.shards > 0 {
+            sqlx::query("UPDATE network_profiles SET coins = coins + $2 WHERE account_id = $1")
+                .bind(credit.account)
+                .bind(i64::from(gain.shards))
+                .execute(&mut *tx)
+                .await?;
+            credit.coins += gain.shards;
+        }
+        credit.progress = Some(gain.progress);
     }
     tx.commit().await?;
     Ok(ResultsResponse { credited })
 }
 
+/// Whether `name` names a stat of a result: 1 to 32 of `a-z` and `_`.
+fn stat_name_is_valid(name: &str) -> bool {
+    (1..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+}
+
 /// A row of `network_stats`: game, played, wins, best score and best time.
 type StatsRow = (String, i32, i32, Option<i64>, Option<i64>);
 
-/// The coins, wins and records of `account`; all zero before its first round.
-pub async fn profile(db: &PgPool, account: Uuid) -> Result<NetworkProfile, sqlx::Error> {
-    let totals: Option<(i64, i32, i32)> =
-        sqlx::query_as("SELECT coins, played, wins FROM network_profiles WHERE account_id = $1")
-            .bind(account)
-            .fetch_optional(db)
-            .await?;
-    let Some((coins, played, wins)) = totals else {
-        return Ok(NetworkProfile::default());
+/// The coins, wins, records and progression of `account`, the ids of the games of the catalogue
+/// being `games`: its experience, its trophies, its challenges and its crown. All zero before its
+/// first round, but for the trophies to unlock and the challenges of the day.
+pub async fn profile(
+    db: &PgPool,
+    games: &[String],
+    account: Uuid,
+) -> Result<NetworkProfile, sqlx::Error> {
+    let mut conn = db.acquire().await?;
+    let unlocked = progression::unlocked(&mut conn, account).await?;
+    let trophies = TROPHIES
+        .iter()
+        .filter(|trophy| trophy.shown(games))
+        .map(|trophy| trophy.view(unlocked.contains(trophy.id)))
+        .collect();
+    let challenges = progression::challenges(&mut conn, games, account).await?;
+    let crown: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM network_crowns WHERE account_id = $1 AND expires_at > now())",
+    )
+    .bind(account)
+    .fetch_one(&mut *conn)
+    .await?;
+    drop(conn);
+    let totals: Option<(i64, i32, i32, i64)> = sqlx::query_as(
+        "SELECT coins, played, wins, xp FROM network_profiles WHERE account_id = $1",
+    )
+    .bind(account)
+    .fetch_optional(db)
+    .await?;
+    let Some((coins, played, wins, xp)) = totals else {
+        return Ok(NetworkProfile {
+            trophies,
+            challenges,
+            crown,
+            ..NetworkProfile::default()
+        });
     };
     let rows: Vec<StatsRow> = sqlx::query_as(
         "SELECT game, played, wins, best_score, best_time_ms FROM network_stats \
@@ -212,5 +277,9 @@ pub async fn profile(db: &PgPool, account: Uuid) -> Result<NetworkProfile, sqlx:
                 best_time_ms: best_time_ms.and_then(|time| u64::try_from(time).ok()),
             })
             .collect(),
+        xp: u64::try_from(xp).unwrap_or(0),
+        trophies,
+        challenges,
+        crown,
     })
 }

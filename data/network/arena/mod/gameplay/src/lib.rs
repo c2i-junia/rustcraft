@@ -315,6 +315,12 @@ impl Game for Arena {
         })
     }
 
+    /// The player's eliminations, for the trophies and the challenges of the hub.
+    fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        let kills = self.tally_of(standing.player).kills;
+        vec![("kills".to_string(), i64::from(kills))]
+    }
+
     /// The player's own eliminations; its team's score made the placement.
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         ResultLine {

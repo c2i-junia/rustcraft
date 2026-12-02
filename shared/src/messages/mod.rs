@@ -268,6 +268,86 @@ pub enum ServerToClientMessage {
     GhostFrames(Vec<GhostFrame>),
     /// The ghost of this playback is gone: its playback ended, or the mod stopped it.
     GhostStop(u64),
+    /// The Braise levels of the players of this server of the official network, by id, which
+    /// their names show: to every client when they changed. A player not listed has none.
+    PlayerLevels(Vec<(PlayerId, u32)>),
+    /// The profile of the player of this client on the official network, which it asked for
+    /// (`/profile`): the screen of its progression shows it.
+    Profile(ProfileView),
+}
+
+/// How a round made the player progress on the official network, on its results: its
+/// experience before and after it, all of it (its level follows,
+/// `rustcraft_protocol::progression`), where the round's came from (keys of the language files
+/// and their experience), the trophies it unlocked and the challenges it moved on.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct RoundProgressView {
+    pub xp_before: u64,
+    pub xp_after: u64,
+    pub lines: Vec<(String, u32)>,
+    pub trophies: Vec<TrophyView>,
+    pub challenges: Vec<ChallengeView>,
+}
+
+/// The tier of a trophy.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TrophyTierView {
+    #[default]
+    Bronze,
+    Silver,
+    Gold,
+}
+
+/// A trophy: its id (the keys `trophy.<id>` and `trophy.<id>.desc` of the language files), its
+/// game (an id of the catalogue, `night` or `network`), its tier, and whether the player
+/// unlocked it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrophyView {
+    pub id: String,
+    pub game: String,
+    pub tier: TrophyTierView,
+    pub unlocked: bool,
+}
+
+/// A challenge of the player: its id (the key `challenge.<id>`, with the goal and the name of its
+/// game), how far it is, what it gives, and the member of its group it shares it with, for the
+/// challenge of the week.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChallengeView {
+    pub id: String,
+    pub game: Option<String>,
+    pub progress: u32,
+    pub goal: u32,
+    pub done: bool,
+    pub xp: u32,
+    pub shards: u32,
+    pub partner: Option<String>,
+}
+
+/// The record of the player in one game: its rounds, its wins, its best score and its best time.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct GameBestView {
+    pub game: String,
+    pub played: u32,
+    pub wins: u32,
+    pub best_score: Option<i64>,
+    pub best_time_ms: Option<u64>,
+}
+
+/// The profile of a player on the official network: its experience (its level follows), its
+/// shards, its rounds and wins, whether it wears the crown of a Game Night, every trophy, its
+/// challenges, and its records by game.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProfileView {
+    pub name: String,
+    pub xp: u64,
+    pub shards: u64,
+    pub played: u32,
+    pub wins: u32,
+    pub crown: bool,
+    pub trophies: Vec<TrophyView>,
+    pub challenges: Vec<ChallengeView>,
+    pub games: Vec<GameBestView>,
 }
 
 /// A Game Night as one player sees it: the stage it is at, the game being or just played (from
@@ -351,6 +431,8 @@ pub struct PartyPanelMember {
     pub place: PartyPanelPlace,
     /// Whether it wears the crown of a Game Night it won.
     pub crown: bool,
+    /// Its Braise level.
+    pub level: u32,
 }
 
 /// Where a member of a group is: in a lobby, in a game, or on no server of the network.
@@ -463,6 +545,9 @@ pub struct RoundResultsView {
     pub players: u32,
     pub chosen: bool,
     pub seconds: u32,
+    /// How the round made the player progress, once the hub counted it (the host of the server
+    /// adds it: the mods never see it).
+    pub progress: Option<RoundProgressView>,
 }
 
 /// A line of the results: its placement, the player, its score as shown, a word of what the
@@ -858,6 +943,8 @@ mod tests {
             (ServerToClientMessage::GhostStart(GhostView::default()), 53),
             (ServerToClientMessage::GhostFrames(vec![]), 54),
             (ServerToClientMessage::GhostStop(0), 55),
+            (ServerToClientMessage::PlayerLevels(vec![]), 56),
+            (ServerToClientMessage::Profile(ProfileView::default()), 57),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

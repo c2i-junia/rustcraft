@@ -13,6 +13,11 @@
 //! is refused: the next game comes from the night. The crown of the winner of a night shows
 //! before its name in the chat and in the panel of its group.
 //!
+//! The levels of the players connected come with the groups: every player is sent them
+//! (`ServerToClientMessage::PlayerLevels`) when they changed, for their names to show them.
+//! `/profile` asks the hub for the profile of its player, which its client shows
+//! (`ServerToClientMessage::Profile`).
+//!
 //! `/party` (`Command::Party`) goes to the hub from a thread too, and its lines come back here.
 //! A player whose portal the hub refused because its group's leader alone chooses the game is
 //! told so in its language (`Mods::party_refusals`). The texts are keys of `data/lang/*.ron`
@@ -27,19 +32,20 @@ use bevy::prelude::*;
 use bevy_renet::renet::ClientId;
 use bevy_renet::RenetServer;
 use rustcraft_protocol::api::{
-    NightStage, NightView, PartyCommand, PartyPlace, PartyPlayer, PartyPresenceResponse, PartyText,
-    NIGHT_GAMES,
+    NetworkProfile, NightStage, NightView, PartyCommand, PartyPlace, PartyPlayer,
+    PartyPresenceResponse, PartyText, NIGHT_GAMES,
 };
 use rustcraft_protocol::netcode::decode_token;
 use shared::messages::{
     GameNightOption, GameNightRow, GameNightStage, GameNightView, LangText, PartyPanelMember,
-    PartyPanelPlace, PartyPanelView, ServerToClientMessage,
+    PartyPanelPlace, PartyPanelView, PlayerId, ServerToClientMessage,
 };
 use uuid::Uuid;
 
 use super::extensions::SendGameMessageExtension;
+use super::progression::profile_view;
 use super::transfer::PendingTransfers;
-use crate::hub::{party_command, party_presence, RealmLink};
+use crate::hub::{network_profile, party_command, party_presence, RealmLink};
 use crate::init::ServerLobby;
 use crate::mods::Mods;
 
@@ -58,6 +64,8 @@ enum Event {
     Presence(PartyPresenceResponse),
     /// The lines of the `/party` of a player, or why the hub could not be asked.
     Answer(ClientId, Result<Vec<PartyText>, String>),
+    /// The profile a player asked for with `/profile`, or why the hub could not be asked.
+    Profile(ClientId, Result<NetworkProfile, String>),
 }
 
 /// The groups of the players of a server of the official network.
@@ -78,6 +86,10 @@ pub struct Parties {
     deadlines: HashMap<Uuid, Instant>,
     /// The night each player was last sent; none sent to one never in a night.
     nights: HashMap<ClientId, Option<GameNightView>>,
+    /// The Braise level of each account connected, as the hub last said.
+    levels: HashMap<Uuid, u32>,
+    /// The levels the clients were last sent (`ServerToClientMessage::PlayerLevels`).
+    sent_levels: Vec<(PlayerId, u32)>,
 }
 
 impl Parties {
@@ -102,6 +114,8 @@ impl Parties {
             panels: HashMap::new(),
             deadlines: HashMap::new(),
             nights: HashMap::new(),
+            levels: HashMap::new(),
+            sent_levels: Vec::new(),
         }
     }
 
@@ -114,6 +128,21 @@ impl Parties {
     /// Whether the player of `account` wears the crown of a Game Night.
     pub fn crowned(&self, account: Uuid) -> bool {
         self.known.get(&account).is_some_and(|player| player.crown)
+    }
+
+    /// Asks the hub for the profile of the player of `client`, of `account`, from a thread of
+    /// its own: its screen opens on a later tick (`/profile`).
+    pub fn profile(&self, client: ClientId, account: Uuid) {
+        let link = self.link.clone();
+        let event = self
+            .event
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        std::thread::spawn(move || {
+            let profile = network_profile(&link, account);
+            let _ = event.send(Event::Profile(client, profile));
+        });
     }
 
     /// Runs the `/party` of the player of `client`, of `account`, on the hub, from a thread of
@@ -195,6 +224,7 @@ pub fn panel(player: &PartyPlayer, account: Uuid) -> Option<PartyPanelView> {
                 PartyPlace::Offline => PartyPanelPlace::Offline,
             },
             crown: member.crown,
+            level: member.level,
         })
         .collect();
     // the latest invites, the latest last
@@ -332,6 +362,21 @@ pub fn party_system(
                     ServerToClientMessage::ModLangChat(lang(text)),
                 );
             }
+            Event::Profile(client, _) if !lobby.players.contains_key(&client) => {}
+            Event::Profile(client, Ok(profile)) => {
+                let name = &lobby.players[&client].name;
+                let view = profile_view(name, &profile);
+                tell(&mut server, client, ServerToClientMessage::Profile(view));
+            }
+            Event::Profile(client, Err(err)) => {
+                warn!("Could not ask the hub for a profile: {err}");
+                let text = PartyText::new("profile.unavailable", &[]);
+                tell(
+                    &mut server,
+                    client,
+                    ServerToClientMessage::ModLangChat(lang(text)),
+                );
+            }
             Event::Presence(answer) => {
                 changed = true;
                 // those the hub did not name are in no group and invited to none
@@ -364,11 +409,17 @@ pub fn party_system(
                     }
                     parties.known.insert(player.account, player);
                 }
+                parties.levels = answer
+                    .levels
+                    .iter()
+                    .map(|level| (level.account, level.level))
+                    .collect();
             }
         }
     }
 
     send_nights(parties, &clients, &mut server);
+    send_levels(parties, &clients, &mut server, lobby.is_changed());
     if !changed {
         return;
     }
@@ -388,6 +439,28 @@ pub fn party_system(
         parties.panels.insert(client, wanted.clone());
         tell(&mut server, client, ServerToClientMessage::Party(wanted));
     }
+}
+
+/// Sends every player the levels of those connected when they changed, or when `joined` (a
+/// player came, who knows none yet).
+fn send_levels(
+    parties: &mut Parties,
+    clients: &HashMap<Uuid, ClientId>,
+    server: &mut RenetServer,
+    joined: bool,
+) {
+    let mut levels: Vec<(PlayerId, u32)> = clients
+        .iter()
+        .filter_map(|(account, &client)| Some((client, *parties.levels.get(account)?)))
+        .collect();
+    levels.sort_unstable();
+    if levels == parties.sent_levels && !joined {
+        return;
+    }
+    for &client in clients.values() {
+        server.send_game_message(client, ServerToClientMessage::PlayerLevels(levels.clone()));
+    }
+    parties.sent_levels = levels;
 }
 
 /// Sends each player its night when it changed: its countdown each second.
@@ -458,6 +531,7 @@ mod tests {
             leader,
             place,
             crown: n == 1,
+            level: 1,
         }
     }
 
@@ -502,6 +576,7 @@ mod tests {
                     you: false,
                     place: PartyPanelPlace::Game,
                     crown: true,
+                    level: 1,
                 },
                 PartyPanelMember {
                     name: "B".repeat(40),
@@ -509,6 +584,7 @@ mod tests {
                     you: true,
                     place: PartyPanelPlace::Lobby,
                     crown: false,
+                    level: 1,
                 },
                 PartyPanelMember {
                     name: "Casey".to_string(),
@@ -516,6 +592,7 @@ mod tests {
                     you: false,
                     place: PartyPanelPlace::Offline,
                     crown: false,
+                    level: 1,
                 },
             ]
         );

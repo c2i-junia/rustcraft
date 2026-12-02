@@ -623,6 +623,14 @@ impl Game for TheWall {
         })
     }
 
+    /// The walls that went by while the player stood, for the trophies and the challenges of
+    /// the hub.
+    fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        let runner = self.runners.iter().find(|r| r.player == standing.player);
+        let walls = runner.map_or(0, |runner| runner.score.walls);
+        vec![("walls".to_string(), i64::from(walls))]
+    }
+
     /// The walls passed alone, the rounds won in a duel, the time survived in a melee.
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         match self.mode {

@@ -5,7 +5,7 @@ use rustcraft_modapi::client::{
     ResultRow, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
 };
 use rustcraft_modapi::network::{
-    Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, SavedGhost,
+    Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, RoundStat, SavedGhost,
 };
 use rustcraft_modapi::{BlockEvent, PlayerId};
 use serde::{Deserialize, Serialize};
@@ -573,7 +573,8 @@ impl<G: Game> MiniGame<G> {
         if !self.state.reported {
             self.state.reported = true;
             let results = self.results();
-            if let Err(why) = host.report(&results) {
+            let stats = self.round_stats(host);
+            if let Err(why) = host.report_stats(&results, &stats) {
                 host.log(&format!("the results were not sent to the hub: {why}"));
             }
         }
@@ -621,6 +622,26 @@ impl<G: Game> MiniGame<G> {
                     won: standing.won,
                     score: standing.score,
                     time_ms: standing.time_ms,
+                })
+            })
+            .collect()
+    }
+
+    /// What the game counted of the rounds of the players with an account ([`Game::stats`]).
+    fn round_stats(&mut self, host: &mut dyn Host) -> Vec<RoundStat> {
+        let standings = self.state.standings.clone();
+        let (game, ctx) = self.parts(host);
+        standings
+            .iter()
+            .filter_map(|standing| {
+                let account = ctx.member(standing.player)?.account.clone()?;
+                Some((account, game.stats(&ctx, standing)))
+            })
+            .flat_map(|(account, stats)| {
+                stats.into_iter().map(move |(name, value)| RoundStat {
+                    account: account.clone(),
+                    name,
+                    value,
                 })
             })
             .collect()

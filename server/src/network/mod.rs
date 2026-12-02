@@ -8,6 +8,7 @@ pub mod join;
 pub mod party;
 pub mod permissions;
 pub mod profiles;
+pub mod progression;
 pub mod realm;
 pub(crate) mod status;
 pub mod transfer;

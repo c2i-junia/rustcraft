@@ -3,7 +3,7 @@
 
 use rustcraft_modapi::client::{RoundHud, RoundIntro, RoundResults, WaitingRoom};
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
-use rustcraft_modapi::network::{GameResult, Phase};
+use rustcraft_modapi::network::{GameResult, Phase, RoundStat};
 use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::{BlockId, BlockPos, GameMode, ItemId, LangText, PlayerId, Region, Vec3};
 
@@ -80,6 +80,12 @@ pub trait Host {
     /// Sends the results of the round to the hub, once per round: a round begins with the start
     /// of the server, and again with the phase `Waiting` after a report.
     fn report(&mut self, results: &[GameResult]) -> Result<(), String>;
+    /// [`report`](Host::report), with what the game counted of the players' rounds, for the
+    /// trophies and the challenges of the hub. By default the results alone.
+    fn report_stats(&mut self, results: &[GameResult], stats: &[RoundStat]) -> Result<(), String> {
+        let _ = stats;
+        self.report(results)
+    }
     /// Asks the hub for a lobby for `player`, which it is then sent to.
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String>;
     /// Writes `message` to the server's log, as information.
@@ -320,6 +326,10 @@ impl Host for ModHost {
 
     fn report(&mut self, results: &[GameResult]) -> Result<(), String> {
         rustcraft_modapi::network::report(results)
+    }
+
+    fn report_stats(&mut self, results: &[GameResult], stats: &[RoundStat]) -> Result<(), String> {
+        rustcraft_modapi::network::report_stats(results, stats)
     }
 
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String> {

@@ -57,6 +57,9 @@ struct Builder {
     total: u32,
     /// The seconds that were left when its copy became perfect, this round.
     finished: Option<u64>,
+    /// Its perfect copies of the game.
+    #[serde(default)]
+    perfect: u32,
     /// The tick of the round until which its action bar shows the feedback of a block.
     feedback_until: u64,
 }
@@ -225,6 +228,7 @@ impl Replica {
         let points = common::points(&builder.tally(), secs_left);
         builder.finished = Some(secs_left);
         builder.total += points;
+        builder.perfect += 1;
         let stand = builder.plot().stand();
         ctx.host.set_game_mode(player, GameMode::Adventure);
         ctx.host.clear_inventory(player);
@@ -401,6 +405,7 @@ impl Game for Replica {
                 tally: [0; 4],
                 total: 0,
                 finished: None,
+                perfect: 0,
                 feedback_until: 0,
             })
             .collect();
@@ -542,6 +547,13 @@ impl Game for Replica {
             entries,
             objective: "replica.hud.objective".to_string(),
         })
+    }
+
+    /// The perfect copies, for the trophies and the challenges of the hub.
+    fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        let builder = self.builders.iter().find(|b| b.player == standing.player);
+        let perfect = builder.map_or(0, |builder| builder.perfect);
+        vec![("perfect".to_string(), i64::from(perfect))]
     }
 
     /// The points of the five models.

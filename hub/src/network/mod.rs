@@ -18,6 +18,7 @@ pub mod netcode;
 pub mod nights;
 pub mod parties;
 pub mod profiles;
+pub mod progression;
 mod routes;
 
 use rustcraft_protocol::api::{
@@ -370,4 +371,15 @@ pub async fn catalogue(state: &AppState) -> Result<Vec<NetworkGameInfo>, sqlx::E
             }
         })
         .collect())
+}
+
+/// The ids of the games of the catalogue, in its order.
+pub fn catalogue_ids(state: &AppState) -> Vec<String> {
+    state
+        .realms
+        .games
+        .games
+        .iter()
+        .map(|game| game.id.clone())
+        .collect()
 }

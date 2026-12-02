@@ -673,6 +673,22 @@ impl Game for Firebrand {
         })
     }
 
+    /// A game won without a round lost (`flawless`), for the trophies of the hub.
+    fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        let side = self
+            .archers
+            .iter()
+            .find(|archer| archer.player == standing.player)
+            .map(|archer| archer.side);
+        let flawless = standing.won
+            && self
+                .wins
+                .iter()
+                .enumerate()
+                .all(|(other, &wins)| Some(other) == side || wins == 0);
+        vec![("flawless".to_string(), i64::from(flawless))]
+    }
+
     /// The rounds won by the archer's side.
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         ResultLine {

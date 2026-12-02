@@ -98,6 +98,9 @@ pub enum Command {
     /// votes for the next game, `/night stop` ends it: on a server of the official network, the
     /// hub keeps it (`network::party`), a command of every player.
     Night(PartyCommand),
+    /// `/profile`: on a server of the official network, the player's progression, which the hub
+    /// keeps, opens on its screen (`network::party`), a command of every player.
+    Profile,
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -308,6 +311,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             })
             .ok_or_else(|| PARTY_USAGE.to_string()),
         ["party", ..] => Err(PARTY_USAGE.to_string()),
+        ["profile"] => Ok(Command::Profile),
         ["night" | "soiree"] => Ok(Command::Night(PartyCommand::Night)),
         ["night" | "soiree", "stop"] => Ok(Command::Night(PartyCommand::NightStop)),
         ["night" | "soiree", "vote", choice] => choice
@@ -441,7 +445,8 @@ pub fn run_command(
         | Command::Transfer { .. }
         | Command::Report { .. }
         | Command::Party(_)
-        | Command::Night(_) => String::new(),
+        | Command::Night(_)
+        | Command::Profile => String::new(),
     }
 }
 
@@ -543,7 +548,7 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 22);
+        assert_eq!(shared::commands::COMMANDS.len(), 23);
         assert_eq!(GAMERULE_USAGE, usage("gamerule"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
         assert_eq!(REPORT_USAGE, usage("report"));

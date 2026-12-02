@@ -1655,6 +1655,11 @@ fn a_mod_of_the_network_queues_a_player_who_is_sent_and_reports_once() {
     assert_eq!(results.len(), 1, "sent once: {results:?}");
     assert!(results[0].contains(r#""placement":1"#), "{}", results[0]);
     assert!(results[0].contains(r#""time_ms":1234"#), "{}", results[0]);
+    assert!(
+        results[0].contains(r#""stats":{"kills":3}"#),
+        "{}",
+        results[0]
+    );
     let phases: Vec<String> = hub
         .requests("PUT /v1/network/phase")
         .iter()

@@ -589,17 +589,22 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 };
                 network::set_phase(phase).map(|()| "ok".to_owned())
             }
-            // the caller won, first, with a score of 7 in 1.234 s
+            // the caller won, first, with a score of 7 in 1.234 s, and 3 kills
             ["report"] => {
                 let account = players::account(player).ok_or("no account")?;
                 let result = network::GameResult {
-                    account,
+                    account: account.clone(),
                     placement: 1,
                     won: true,
                     score: 7,
                     time_ms: Some(1234),
                 };
-                network::report(&[result]).map(|()| "ok".to_owned())
+                let kills = network::RoundStat {
+                    account,
+                    name: "kills".to_owned(),
+                    value: 3,
+                };
+                network::report_stats(&[result], &[kills]).map(|()| "ok".to_owned())
             }
             ["profile"] => network::profile(player).map(|()| "ok".to_owned()),
             ["games"] => network::games().map(|()| "ok".to_owned()),

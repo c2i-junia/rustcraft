@@ -4757,6 +4757,7 @@ fn the_lobby_shows_each_player_its_group_and_sends_a_member_after_its_leader() {
                 you: true,
                 place: PartyPanelPlace::Lobby,
                 crown: false,
+                level: 1,
             },
             PartyPanelMember {
                 name: "Bob".into(),
@@ -4764,6 +4765,7 @@ fn the_lobby_shows_each_player_its_group_and_sends_a_member_after_its_leader() {
                 you: false,
                 place: PartyPanelPlace::Lobby,
                 crown: false,
+                level: 1,
             },
         ]
     );
@@ -4897,4 +4899,106 @@ fn a_game_night_shows_its_standings_and_its_vote_and_the_crown_of_its_winner() {
     received_chat(&mut alex, "good game");
     let said = received_chat(&mut bob, "good game");
     assert_eq!(said.author, "\u{265B} Alex");
+}
+
+#[test]
+fn the_progress_the_hub_counted_shows_on_the_results_the_names_and_the_profile() {
+    let credited = format!(
+        r#"{{"credited":[{{"account":"{ALEX}","coins":12,"progress":{{"xp_before":80,"xp_after":130,
+            "xp_lines":[{{"reason":"progress.xp.participation","xp":20}},{{"reason":"progress.xp.win","xp":30}}],
+            "trophies":[{{"id":"first_round","game":"network","tier":"bronze","unlocked":true}}]}}}}]}}"#
+    );
+    let presence = format!(r#"{{"players":[],"levels":[{{"account":"{ALEX}","level":2}}]}}"#);
+    let hub_api = server::mods::testing::FakeHub::start(move |route| {
+        match route {
+        "POST /v1/network/results" => (200, credited.clone()),
+        "PUT /v1/network/parties" => (200, presence.clone()),
+        "PUT /v1/network/phase" => (204, String::new()),
+        route if route.starts_with("GET /v1/network/profiles/") => (
+            200,
+            r#"{"coins":42,"played":3,"wins":1,"games":[],"xp":130,"crown":true,
+                "trophies":[{"id":"first_round","game":"network","tier":"bronze","unlocked":true}]}"#
+                .into(),
+        ),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    }
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    with_probe(&tmp);
+    let hub = TestHub::new();
+    // a game instance of the network, whose rounds the probe reports; Alex runs its commands
+    let game = RealmConfig {
+        members: vec![RealmMember {
+            id: ALEX,
+            username: "Alex".into(),
+            role: MemberRole::Operator,
+        }],
+        public: true,
+        kind: rustcraft_protocol::api::RealmKind::Game,
+        game: Some("floor".into()),
+        ..Default::default()
+    };
+    let (server, _hub_events) =
+        TestServer::start_hosted_in(tmp, hub.trust.clone(), game, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+
+    // the level of Alex comes with the groups, for its name plate
+    let id = alex.id;
+    let levels = alex.wait_for("PlayerLevels", |m| match m {
+        ServerToClientMessage::PlayerLevels(levels) if !levels.is_empty() => Some(levels.clone()),
+        _ => None,
+    });
+    assert_eq!(levels, [(id, 2)]);
+
+    // the round is reported; once the hub credited it, the results show how far Alex went
+    alex.send(chat_message("/probe report"));
+    command_answer(&mut alex, "ok");
+    let start = Instant::now();
+    loop {
+        alex.send(chat_message("/probe events"));
+        let heard = alex.wait_for("the events", |m| match m {
+            ServerToClientMessage::ChatMessage(c) if c.content.contains("joined") => {
+                Some(c.content.clone())
+            }
+            _ => None,
+        });
+        if heard.contains("report-result") {
+            break;
+        }
+        assert!(start.elapsed() < WAIT_TIMEOUT, "never credited: {heard}");
+        thread::sleep(Duration::from_millis(50));
+    }
+    alex.send(chat_message("/probe ceremony all"));
+    let results = alex.wait_for("the results", |m| match m {
+        ServerToClientMessage::RoundResults(Some(view)) => Some(view.clone()),
+        _ => None,
+    });
+    let progress = results.progress.expect("the progress of the round");
+    assert_eq!((progress.xp_before, progress.xp_after), (80, 130));
+    assert_eq!(
+        progress.lines,
+        [
+            ("progress.xp.participation".to_string(), 20),
+            ("progress.xp.win".to_string(), 30)
+        ]
+    );
+    // 130 XP: level 2, which the results roll up to
+    assert_eq!(
+        rustcraft_protocol::progression::level_of(progress.xp_after),
+        2
+    );
+    assert_eq!(progress.trophies.len(), 1);
+    assert_eq!(progress.trophies[0].id, "first_round");
+
+    // /profile brings the profile the hub keeps, which opens its screen
+    alex.send(chat_message("/profile"));
+    let profile = alex.wait_for("the profile", |m| match m {
+        ServerToClientMessage::Profile(view) => Some(view.clone()),
+        _ => None,
+    });
+    assert_eq!(profile.name, "Alex");
+    assert_eq!((profile.xp, profile.shards, profile.played), (130, 42, 3));
+    assert!(profile.crown);
+    assert_eq!(profile.trophies.len(), 1);
+    assert!(profile.trophies[0].unlocked);
 }

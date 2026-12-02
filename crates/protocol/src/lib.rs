@@ -4,6 +4,7 @@
 pub mod api;
 pub mod identity;
 pub mod netcode;
+pub mod progression;
 pub mod status;
 
 /// Bump it whenever a network message or an enum sent in one (`BlockDirection`, `ItemType`, ...)
@@ -46,8 +47,11 @@ pub mod status;
 /// (`ServerToClientMessage::Party`). 96: the Game Night of a group and its crown
 /// (`ServerToClientMessage::GameNight`, `PartyPanelMember::crown`). 97: the ghosts of the races
 /// (`GhostStart`, `GhostFrames`, `GhostStop`). 98: the off hand (`PlayerUpdateEvent::off_hand`,
-/// `InventoryAction::SwapHands`).
-pub const PROTOCOL_ID: u64 = 98;
+/// `InventoryAction::SwapHands`). 100: the progression of the official network: the levels of the
+/// players (`ServerToClientMessage::PlayerLevels`, `PartyPanelMember::level`), the experience of a
+/// round on its results (`RoundResultsView::progress`) and the profile
+/// (`ServerToClientMessage::Profile`).
+pub const PROTOCOL_ID: u64 = 100;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

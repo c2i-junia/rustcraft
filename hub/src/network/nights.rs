@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use super::catalogue::Catalogue;
 use super::parties::{self, Member};
+use super::progression;
 use crate::{error::AppError, realms, AppState};
 
 /// The game of the finale.
@@ -205,6 +206,9 @@ pub struct Night {
 pub struct Outcome {
     pub notices: Vec<PartyText>,
     pub crown: Option<Uuid>,
+    /// The accounts of the night whose podium shows now, after a game played at least: the
+    /// night counts in their progression.
+    pub podium: Vec<Uuid>,
     pub ended: bool,
     /// Whether the stage changed, so that its clock starts again.
     pub restart: bool,
@@ -409,6 +413,11 @@ impl Night {
                 .into_iter()
                 .collect(),
             crown: winner,
+            podium: if self.played.is_empty() {
+                Vec::new()
+            } else {
+                self.scores.iter().map(|score| score.account).collect()
+            },
             restart: true,
             ended: false,
         }
@@ -722,6 +731,23 @@ async fn apply(
         .bind(CROWN_DAYS as f64)
         .execute(&mut **tx)
         .await?;
+    }
+    // the experience of the night, and its trophies, told to each of its players
+    let gains = progression::credit_night(tx, &outcome.podium, outcome.crown).await?;
+    for gain in gains {
+        let xp = gain.xp.to_string();
+        let mut lines = vec![PartyText::new("progress.night_xp", &[&xp])];
+        for trophy in &gain.trophies {
+            let name = format!("trophy.{}", trophy.id);
+            lines.push(PartyText::new("progress.trophy", &[&name]));
+        }
+        for chat in lines {
+            let notice = PartyNotice {
+                chat,
+                action_bar: None,
+            };
+            parties::notify(tx, gain.account, &notice).await?;
+        }
     }
     if outcome.ended {
         sqlx::query("DELETE FROM network_nights WHERE party_id = $1")

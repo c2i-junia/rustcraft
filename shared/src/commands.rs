@@ -270,6 +270,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
         ],
     },
     CommandSyntax {
+        name: "profile",
+        args: &[],
+    },
+    CommandSyntax {
         name: "reload",
         args: &[],
     },
@@ -497,6 +501,7 @@ mod tests {
                 "orders",
                 "pardon",
                 "party",
+                "profile",
                 "reload",
                 "report",
                 "soiree",

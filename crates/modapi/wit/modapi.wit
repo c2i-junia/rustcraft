@@ -508,6 +508,9 @@ interface network {
   }
   /// The coins an account got for the round.
   record credit { account: string, coins: u32 }
+  /// A number a game counted of the round of the account `account` (`kills`, `walls`), which the
+  /// trophies and the challenges of the hub read: `name` is 1 to 32 of `a-z` and `_`.
+  record round-stat { account: string, name: string, value: s64 }
   /// An account's record in one game.
   record game-stats {
     game: string,
@@ -570,6 +573,10 @@ interface network {
   /// `waiting` after a report: the instance plays again. The coins credited come to
   /// `report-result`.
   report: func(results: list<game-result>) -> result<_, string>;
+  /// `report`, with what the game counted of the players' rounds (`round-stat`): at most 8 stats
+  /// for an account, each of an account of `results`. An error for a stat that is not, and
+  /// nothing is sent then.
+  report-stats: func(results: list<game-result>, stats: list<round-stat>) -> result<_, string>;
   /// Asks the hub for the profile of `player`; it comes to `profile-result`.
   profile: func(player: player-id) -> result<_, string>;
   /// Asks the hub for its catalogue of games; it comes to `games-result`.
