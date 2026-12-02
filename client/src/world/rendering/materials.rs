@@ -10,7 +10,7 @@ use crate::world::precipitation::occlusion::OcclusionMap;
 use crate::world::voxel::FaceColor;
 use crate::world::{
     new_climate_map, ClientWorldMap, GlobalMaterial, GraphicsSettings,
-    WorldRenderRequestUpdateEvent, BLOCK_LIGHT,
+    WorldRenderRequestUpdateEvent, BLOCK_LIGHT, CLIMATE_MAP_SIZE,
 };
 use bevy::asset::{embedded_path, load_embedded_asset, RenderAssetUsages};
 use bevy::ecs::system::SystemParam;
@@ -368,7 +368,7 @@ pub fn setup_materials(
     items.extend(block_textures);
     item_atlas_handles.handles = items;
 
-    material_resource.climate_map = images.add(new_climate_map());
+    material_resource.climate_map = kept_climate_map(&mut images, &material_resource.climate_map);
     // Made once: the materials of the chunks, made once, keep it
     if !buffers.contains(&material_resource.weather) {
         material_resource.weather = buffers.add(new_weather_buffer());
@@ -381,6 +381,20 @@ pub fn setup_materials(
         load_colormap(&asset_server, &mut images, &colormaps.join("grass.png"));
     material_resource.foliage_colors =
         load_colormap(&asset_server, &mut images, &colormaps.join("foliage.png"));
+}
+
+/// The climate map `map`, made once: a world's climate map is cleared once its biomes are known
+/// (`update_climate_map_system`), and a new one of its 17 MB is slow to make and to upload. The
+/// handle starts as the default one, Bevy's white image of a pixel, which is no climate map.
+fn kept_climate_map(images: &mut Assets<Image>, map: &Handle<Image>) -> Handle<Image> {
+    let made = images
+        .get(map)
+        .is_some_and(|image| image.size() == UVec2::splat(CLIMATE_MAP_SIZE));
+    if made {
+        map.clone()
+    } else {
+        images.add(new_climate_map())
+    }
 }
 
 /// The folder of the texture pack in use.
@@ -930,6 +944,23 @@ fn build_texture_atlas<T: GameElementId>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_climate_map_is_made_once_and_never_from_the_default_image() {
+        let mut images = Assets::<Image>::default();
+        // Bevy's white image of a pixel, behind the default handle
+        images
+            .insert(&Handle::<Image>::default(), Image::default())
+            .unwrap();
+        let made = kept_climate_map(&mut images, &Handle::default());
+        assert_ne!(made, Handle::default());
+        assert_eq!(
+            images.get(&made).unwrap().size(),
+            UVec2::splat(CLIMATE_MAP_SIZE)
+        );
+        assert_eq!(kept_climate_map(&mut images, &made), made);
+        assert_eq!(images.len(), 2);
+    }
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::RunSystemOnce;
 

@@ -253,8 +253,12 @@ pub fn update_climate_map_system(
     if biomes.is_changed() || blend.is_changed() {
         *map = ClimateMap::default();
         if biomes.is_changed() {
+            // cleared where it is: a new map of its 17 MB took about 40 ms
             if let Some(mut image) = images.get_mut(&materials.climate_map) {
-                *image = new_climate_map();
+                match image.data.as_mut() {
+                    Some(data) => data.fill(0),
+                    None => *image = new_climate_map(),
+                }
             }
         }
         let columns: HashSet<IVec2> = world_map
@@ -488,6 +492,34 @@ mod tests {
         assert!(!same_texel(unblended, blended));
         let texel = texel_at(&finished_map(&mut app), x, z);
         assert!(same_texel(texel, unblended), "{texel:?}, {unblended:?}");
+    }
+
+    #[test]
+    fn the_biomes_of_a_new_world_empty_the_map_of_the_last_one_where_it_is() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<ChunkLoadEvent>()
+            .insert_resource(WorldBiomes(Arc::new(TerrainNoises::new(42))))
+            .insert_resource(BiomeBlend { radius: 3 })
+            .init_resource::<ClimateMap>()
+            .init_resource::<ClientWorldMap>()
+            .add_systems(Update, update_climate_map_system);
+        let mut map = new_climate_map();
+        map.data.as_mut().unwrap().fill(7);
+        let mut images = Assets::<Image>::default();
+        let climate_map = images.add(map);
+        app.insert_resource(images)
+            .insert_resource(MaterialResource {
+                climate_map: climate_map.clone(),
+                ..default()
+            });
+
+        app.update();
+
+        let images = app.world().resource::<Assets<Image>>();
+        let map = images.get(&climate_map).expect("the same map, emptied");
+        assert!(map.data.as_ref().unwrap().iter().all(|&byte| byte == 0));
+        assert_eq!(map.size(), new_climate_map().size());
     }
 
     #[test]
