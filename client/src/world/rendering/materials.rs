@@ -353,6 +353,7 @@ pub fn setup_materials(
     texture_path: Res<TexturePath>,
     paths: Res<GameFolderPaths>,
 ) {
+    shared::perf_scope!("client.materials.setup");
     let textures_path = textures_folder(&paths, &texture_path);
     let blocks = textures_path.join("blocks/");
     block_atlas_handles.handles = load_textures(&asset_server, &blocks);

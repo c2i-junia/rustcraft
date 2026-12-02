@@ -677,14 +677,19 @@ pub fn establish_authenticated_connection_to_server(
                 // until the server says the day stands still
                 commands.insert_resource(crate::world::time::DayStill(false));
                 commands.insert_resource(ServerRenderDistanceLimit(message.max_render_distance));
-                let (noises, warning) =
-                    world_noises(message.seed, &message.generation, message.biomes);
+                let (noises, warning) = {
+                    shared::perf_scope!("client.net.world_noises");
+                    world_noises(message.seed, &message.generation, message.biomes)
+                };
                 let underground = message.generation.underground();
                 world_map.blocks.set_underground(underground);
-                let lair = message
-                    .generation
-                    .dungeons
-                    .then(|| lair::heart(lair::centre(message.seed, &noises, underground)));
+                let lair = {
+                    shared::perf_scope!("client.net.lair");
+                    message
+                        .generation
+                        .dungeons
+                        .then(|| lair::heart(lair::centre(message.seed, &noises, underground)))
+                };
                 commands.insert_resource(LairPlace(lair));
                 commands.insert_resource(WorldBiomes(Arc::new(noises)));
                 commands.insert_resource(WorldSkyWells(Arc::from(message.sky_wells)));

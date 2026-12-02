@@ -113,6 +113,10 @@ fn main() {
         .perf_report;
     perf_report::systems::want_spans(report_on || perf_report::forced() || perf_probe::enabled());
 
+    // The noises of the terrain measure their spread once per process, about 70 ms the first
+    // entry into a world would wait for in a frame: measured here, on a thread of their own
+    std::thread::spawn(|| drop(shared::world::TerrainNoises::new(0)));
+
     let mut app = App::new();
     let mut plugins = engine_plugins();
     if perf_probe::enabled() {
