@@ -29,9 +29,8 @@ pack (XSSheep's, kept up by Nova_Wostra): https://github.com/NovaWostra/Pixel-Pe
 
 - When nothing says where to push, push straight to `main`: no branch of your own, no pull
   request.
-- Never put yourself as the author or a co-author of a commit: no `Co-Authored-By` line, no
-  line naming Claude or its session. The author and the committer are eztaah
-  (`eztaah <eztaah@gmail.com>`).
+- Never put yourself as a co-author of a commit: no `Co-Authored-By` line, no line naming
+  Claude or its session. Keep the git identity already configured.
 
 ## Tests and builds
 
