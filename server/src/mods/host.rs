@@ -7,9 +7,9 @@ use bevy::prelude::*;
 use shared::content::content;
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
-    ItemStack, MobId, ServerMob, SEA_LEVEL,
+    ItemStack, ItemType, MobId, ServerMob, SEA_LEVEL,
 };
-use shared::MAX_INVENTORY_SLOTS;
+use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
 use super::network::{NetworkHandle, NetworkInstance};
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
@@ -19,7 +19,9 @@ use super::runtime::rustcraft::modapi::{
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
 use rustcraft_protocol::api::{is_game_id, GameResult, NetworkPhase};
-use shared::messages::{WaitingRoomPlayer, WaitingRoomView};
+use shared::messages::{LangText, WaitingRoomPlayer, WaitingRoomView};
+use shared::players::constants::MAX_PITCH_DEGREES;
+use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::hunger::MAX_FOOD;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
@@ -44,11 +46,31 @@ const DROPPED_STACKS: u32 = MAX_INVENTORY_SLOTS;
 /// host's overflows.
 pub const WORLD_EXTENT: i32 = 30_000_000;
 
+/// The most cells one call of `fill` or `copy` writes: past them, it writes none.
+pub const FILL_CELLS: u64 = 32_768;
+/// The fastest a launch leaves a player, in blocks per second (`Player::launch`).
+pub use shared::players::LAUNCH_SPEED;
+/// The longest an effect of `add-effect` and a recharge of `set-cooldown` last, in ticks: an
+/// hour.
+pub const EFFECT_TICKS: u32 = 72_000;
+/// The most boxes of `set-build-zones`; those past them are dropped.
+pub const BUILD_ZONES: usize = 32;
+/// A text of the language files: its key, its parameters at most and the bytes of each.
+pub const LANG_KEY_BYTES: usize = 128;
+pub const LANG_ARGS: usize = 8;
+pub const LANG_ARG_BYTES: usize = 128;
+/// The bytes of a line of the side panel or of the action bar, colour tags included, before it
+/// is cut to the characters it reads.
+pub const MARKUP_BYTES: usize = 512;
+
 /// What a pack may push out of its sandbox in one tick. Past a quota, the rest of the tick's is
 /// dropped, and the operators are warned, once a minute at most (`Pack::end_tick`). The
 /// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar`,
-/// `action-bar` and `set-waiting-room`.
+/// `action-bar`, `set-waiting-room`, and those of the second batch (`play-sound-for`, the texts
+/// of the language files, `teleport-facing`, `select-slot`, `set-build-zones` and
+/// `set-cooldown`). The cells are those `fill` and `copy` write.
 pub const MESSAGES_PER_TICK: u32 = 128;
+pub const CELLS_PER_TICK: u32 = 131_072;
 pub const SPAWNS_PER_TICK: u32 = 64;
 /// The stacks `drop-item` drops, and those `give-item` has no room for.
 pub const DROPPED_STACKS_PER_TICK: u32 = 64;
@@ -78,14 +100,16 @@ pub(crate) enum Quota {
     Spawns,
     DroppedStacks,
     LogLines,
+    Cells,
 }
 
 impl Quota {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Messages,
         Self::Spawns,
         Self::DroppedStacks,
         Self::LogLines,
+        Self::Cells,
     ];
 
     fn limit(self) -> u32 {
@@ -94,6 +118,7 @@ impl Quota {
             Self::Spawns => SPAWNS_PER_TICK,
             Self::DroppedStacks => DROPPED_STACKS_PER_TICK,
             Self::LogLines => LOG_LINES_PER_TICK,
+            Self::Cells => CELLS_PER_TICK,
         }
     }
 
@@ -103,19 +128,26 @@ impl Quota {
             Self::Spawns => "spawns",
             Self::DroppedStacks => "dropped stacks",
             Self::LogLines => "log lines",
+            Self::Cells => "cells",
         }
     }
 }
 
 /// What a pack pushed out of its sandbox in the tick, against its quotas.
 #[derive(Default)]
-pub(crate) struct Spent([u32; 4]);
+pub(crate) struct Spent([u32; 5]);
 
 impl Spent {
     /// Spends one of `quota`: whether there was one left.
     pub(crate) fn spend(&mut self, quota: Quota) -> bool {
+        self.spend_many(quota, 1)
+    }
+
+    /// Spends `count` of `quota` at once: whether there were as many left. Spent all the same,
+    /// so that going past it is told.
+    pub(crate) fn spend_many(&mut self, quota: Quota, count: u32) -> bool {
         let spent = &mut self.0[quota as usize];
-        *spent = spent.saturating_add(1);
+        *spent = spent.saturating_add(count);
         *spent <= quota.limit()
     }
 
@@ -166,6 +198,15 @@ fn clamped(pos: BlockPos) -> IVec3 {
 fn point(at: WitVec3) -> Option<Vec3> {
     let at = vec3(at);
     (at.is_finite() && at.abs().max_element() <= WORLD_EXTENT as f32).then_some(at)
+}
+
+/// `value`, or `or` when it is not finite.
+fn finite_or(value: f32, or: f32) -> f32 {
+    if value.is_finite() {
+        value
+    } else {
+        or
+    }
 }
 
 fn block_pos(pos: IVec3) -> BlockPos {
@@ -267,6 +308,15 @@ macro_rules! shared_imports {
 
             fn mob(&mut self, name: String) -> Option<u16> {
                 content().mob_named(&name).map(|kind| kind.index() as u16)
+            }
+
+            fn item_of(&mut self, block: u16) -> Option<u16> {
+                if usize::from(block) >= content().blocks.len() {
+                    return None;
+                }
+                let placed = ItemType::Block(BlockId::from_index(block));
+                (0..content().items.len() as u16)
+                    .find(|&item| ItemId::from_index(item).get_default_type() == placed)
             }
         }
 
@@ -377,6 +427,12 @@ impl registry::Host for HostState {
     fn think(&mut self, kind: u16) -> wasmtime::Result<()> {
         self.registry_open()?;
         self.registered.thinks.push(kind);
+        Ok(())
+    }
+
+    fn on_use_item(&mut self, item: u16) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.used_items.push(item);
         Ok(())
     }
 }
@@ -528,6 +584,93 @@ impl world::Host for HostState {
                 .spawn(DroppedItem::new(stack, at, Vec3::ZERO));
         }
     }
+
+    fn fill(&mut self, area: Region, block: u16) -> u32 {
+        let block = match block {
+            AIR => None,
+            number if usize::from(number) < content().blocks.len() => Some(BlockData::new(
+                BlockId::from_index(number),
+                BlockDirection::Front,
+            )),
+            _ => return 0,
+        };
+        let Some((min, max)) = self.writable_box(area) else {
+            return 0;
+        };
+        let mut filled = 0;
+        for x in min.x..=max.x {
+            for y in min.y..=max.y {
+                for z in min.z..=max.z {
+                    filled +=
+                        u32::from(put_cell(&mut self.world.chunks, IVec3::new(x, y, z), block));
+                }
+            }
+        }
+        filled
+    }
+
+    fn copy(&mut self, src: Region, dest: BlockPos) -> u32 {
+        let Some((min, max)) = self.writable_box(src) else {
+            return 0;
+        };
+        let to = clamped(dest);
+        if (to + (max - min)).max_element() > WORLD_EXTENT {
+            return 0;
+        }
+        // read whole before a cell is written, so that the boxes may overlap
+        let chunks = &self.world.chunks;
+        let mut cells = Vec::new();
+        for x in min.x..=max.x {
+            for y in min.y..=max.y {
+                for z in min.z..=max.z {
+                    let pos = IVec3::new(x, y, z);
+                    if chunks.is_chunk_loaded(global_block_to_chunk_pos(&pos)) {
+                        let block = chunks.get_block(pos).map(|block| BlockData {
+                            breaking_progress: 0,
+                            ..*block
+                        });
+                        cells.push((pos - min + to, block));
+                    }
+                }
+            }
+        }
+        let mut written = 0;
+        for (pos, block) in cells {
+            written += u32::from(put_cell(&mut self.world.chunks, pos, block));
+        }
+        written
+    }
+}
+
+impl HostState {
+    /// The box `area` a mod gave, its corners in order, when it holds at most `FILL_CELLS`
+    /// cells and the tick has as many left of its quota of cells, which it spends.
+    fn writable_box(&mut self, area: Region) -> Option<(IVec3, IVec3)> {
+        let (a, b) = (clamped(area.min), clamped(area.max));
+        let (min, max) = (a.min(b), a.max(b));
+        let size = (max - min).as_i64vec3() + bevy::math::I64Vec3::ONE;
+        let cells = (size.x * size.y * size.z) as u64;
+        if cells > FILL_CELLS {
+            return None;
+        }
+        self.spent
+            .spend_many(Quota::Cells, cells as u32)
+            .then_some((min, max))
+    }
+}
+
+/// Puts `block` at `pos`, removes what is there for none: whether its chunk is loaded.
+fn put_cell(chunks: &mut ChunkMap, pos: IVec3, block: Option<BlockData>) -> bool {
+    if chunks.chunk(global_block_to_chunk_pos(&pos)).is_none() {
+        return false;
+    }
+    match block {
+        Some(block) => chunks.set_block(pos, block),
+        None => {
+            chunks.remove_block(pos);
+        }
+    }
+    true
 }
 
 impl players::Host for HostState {
@@ -749,6 +892,169 @@ impl players::Host for HostState {
     fn respawn(&mut self, player: PlayerId) -> bool {
         crate::world::home::respawn(&mut self.world, player)
     }
+
+    fn tell_lang(&mut self, player: PlayerId, text: types::LangText) {
+        if self.spent.spend(Quota::Messages) {
+            let text = lang_text(text);
+            self.outbox.push(Outgoing::LangChat { player, text });
+        }
+    }
+
+    fn launch(&mut self, player: PlayerId, velocity: WitVec3) {
+        if let Some(player) = self.world.players.get_mut(&player) {
+            player.launch(vec3(velocity));
+        }
+    }
+
+    fn add_effect(&mut self, player: PlayerId, kind: players::Effect, level: u8, ticks: u32) {
+        if let Some(player) = self.world.players.get_mut(&player) {
+            player.take_effect(effect_kind(kind), level, ticks.min(EFFECT_TICKS));
+        }
+    }
+
+    fn clear_effects(&mut self, player: PlayerId) {
+        if let Some(player) = self.world.players.get_mut(&player) {
+            player.effects.clear();
+            player.slowness = 0;
+            player.swiftness = 0;
+            player.jump_boost = 0;
+        }
+    }
+
+    fn set_cooldown(&mut self, player: PlayerId, item: u16, ticks: u32) {
+        let Some(item) = item_of(item).filter(|_| self.world.players.contains_key(&player)) else {
+            return;
+        };
+        let ticks = ticks.min(EFFECT_TICKS);
+        if ticks == 0 {
+            self.world.mod_cooldowns.remove(&(player, item));
+        } else {
+            let end = self.now + u64::from(ticks);
+            self.world.mod_cooldowns.insert((player, item), end);
+        }
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::Cooldown {
+                player,
+                item,
+                ticks,
+            });
+        }
+    }
+
+    fn set_build_zones(&mut self, player: PlayerId, zones: Option<Vec<Region>>) {
+        let Some(found) = self.world.players.get_mut(&player) else {
+            return;
+        };
+        let zones: Option<Vec<(IVec3, IVec3)>> = zones.map(|zones| {
+            zones
+                .into_iter()
+                .take(BUILD_ZONES)
+                .map(|zone| {
+                    let (a, b) = (clamped(zone.min), clamped(zone.max));
+                    (a.min(b), a.max(b))
+                })
+                .collect()
+        });
+        found.build_zones.clone_from(&zones);
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::BuildZones { player, zones });
+        }
+    }
+
+    fn teleport_facing(&mut self, player: PlayerId, to: WitVec3, yaw: f32, pitch: f32) -> bool {
+        let (Some(found), Some(feet)) = (self.world.players.get_mut(&player), point(to)) else {
+            return false;
+        };
+        if !yaw.is_finite() || !pitch.is_finite() {
+            return false;
+        }
+        teleport_feet(found, feet);
+        let yaw = yaw.to_radians().rem_euclid(std::f32::consts::TAU);
+        let pitch = pitch
+            .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
+            .to_radians();
+        // as the client's camera turns: the yaw around y, then the pitch, a positive one down
+        found.camera_transform.rotation =
+            Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::Look { player, yaw, pitch });
+        }
+        true
+    }
+
+    fn set_slot(&mut self, player: PlayerId, slot: u8, item: u16, count: u32) -> bool {
+        let (Some(player), Some(item)) = (self.world.players.get_mut(&player), item_of(item))
+        else {
+            return false;
+        };
+        let slot = u32::from(slot);
+        if slot >= MAX_INVENTORY_SLOTS {
+            return false;
+        }
+        if count == 0 {
+            player.inventory.inner.remove(&slot);
+        } else {
+            let stack = ItemStack {
+                item_id: item,
+                item_type: item.get_default_type(),
+                nb: count.min(item.get_max_stack().max(1)),
+            };
+            player.inventory.inner.insert(slot, stack);
+        }
+        true
+    }
+
+    fn select_slot(&mut self, player: PlayerId, slot: u8) {
+        let Some(found) = self.world.players.get_mut(&player) else {
+            return;
+        };
+        if u32::from(slot) >= HOTBAR_SLOTS {
+            return;
+        }
+        found.hotbar_slot = u32::from(slot);
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::SelectSlot { player, slot });
+        }
+    }
+}
+
+/// The effect of the engine that `kind` names.
+fn effect_kind(kind: players::Effect) -> EffectKind {
+    use players::Effect;
+    match kind {
+        Effect::Poison => EffectKind::Poison,
+        Effect::Burn => EffectKind::Burn,
+        Effect::Slowness => EffectKind::Slowness,
+        Effect::Weakness => EffectKind::Weakness,
+        Effect::Regeneration => EffectKind::Regeneration,
+        Effect::Healing => EffectKind::Healing,
+        Effect::NightVision => EffectKind::NightVision,
+        Effect::WaterBreathing => EffectKind::WaterBreathing,
+        Effect::FireResistance => EffectKind::FireResistance,
+        Effect::Swiftness => EffectKind::Swiftness,
+        Effect::Strength => EffectKind::Strength,
+        Effect::JumpBoost => EffectKind::JumpBoost,
+    }
+}
+
+/// `text`, a text of the language files a mod gave, within `LANG_KEY_BYTES`, `LANG_ARGS` and
+/// `LANG_ARG_BYTES`.
+fn lang_text(text: types::LangText) -> LangText {
+    LangText {
+        key: cut(text.key, LANG_KEY_BYTES),
+        args: text
+            .args
+            .into_iter()
+            .take(LANG_ARGS)
+            .map(|arg| cut(arg, LANG_ARG_BYTES))
+            .collect(),
+    }
+}
+
+/// A line of the side panel or of the action bar a mod gave, its colour tags read: within
+/// `MARKUP_BYTES`, then `chars` characters of what it reads.
+fn markup_line(text: String, chars: usize) -> String {
+    shared::markup::cut_visible(cut(text, MARKUP_BYTES), chars)
 }
 
 /// Moves `player` so that its feet are at `feet`, still, as `/tp` does.
@@ -834,11 +1140,7 @@ impl client::Host for HostState {
             self.outbox.push(Outgoing::Sound {
                 name: cut(name, SOUND_NAME_BYTES),
                 at,
-                volume: if volume.is_finite() {
-                    volume.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                },
+                volume: finite_or(volume, 0.0).clamp(0.0, 1.0),
             });
         }
     }
@@ -857,11 +1159,11 @@ impl client::Host for HostState {
         if self.spent.spend(Quota::Messages) {
             self.outbox.push(Outgoing::Sidebar {
                 player,
-                title: cut_chars(title, SIDEBAR_CHARS),
+                title: markup_line(title, SIDEBAR_CHARS),
                 lines: lines
                     .into_iter()
                     .take(SIDEBAR_LINES)
-                    .map(|line| cut_chars(line, SIDEBAR_CHARS))
+                    .map(|line| markup_line(line, SIDEBAR_CHARS))
                     .collect(),
             });
         }
@@ -871,8 +1173,41 @@ impl client::Host for HostState {
         if self.spent.spend(Quota::Messages) {
             self.outbox.push(Outgoing::ActionBar {
                 player,
-                text: cut_chars(text, ACTION_BAR_CHARS),
+                text: markup_line(text, ACTION_BAR_CHARS),
             });
+        }
+    }
+
+    fn play_sound_for(&mut self, player: PlayerId, name: String, volume: f32, pitch: f32) {
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::SoundHere {
+                player,
+                name: cut(name, SOUND_NAME_BYTES),
+                volume: finite_or(volume, 0.0).clamp(0.0, 1.0),
+                pitch: finite_or(pitch, 1.0).clamp(0.5, 2.0),
+            });
+        }
+    }
+
+    fn show_title_lang(
+        &mut self,
+        player: PlayerId,
+        title: types::LangText,
+        subtitle: types::LangText,
+    ) {
+        if self.spent.spend(Quota::Messages) {
+            self.outbox.push(Outgoing::LangTitle {
+                player,
+                title: lang_text(title),
+                subtitle: lang_text(subtitle),
+            });
+        }
+    }
+
+    fn action_bar_lang(&mut self, player: PlayerId, text: types::LangText) {
+        if self.spent.spend(Quota::Messages) {
+            let text = lang_text(text);
+            self.outbox.push(Outgoing::LangActionBar { player, text });
         }
     }
 
@@ -1386,5 +1721,241 @@ mod tests {
         assert_eq!((title.len(), subtitle.len()), (TITLE_BYTES, TITLE_BYTES));
         assert_eq!(name.len(), SOUND_NAME_BYTES);
         assert_eq!(state.spent.over(), None);
+    }
+
+    fn region(min: BlockPos, max: BlockPos) -> Region {
+        Region { min, max }
+    }
+
+    #[test]
+    fn fill_and_copy_write_loaded_cells_within_their_box_and_the_quota_of_the_tick() {
+        let mut state = state();
+        let stone = number(BlockId::Stone);
+        // 8 cells, 2 of them past the loaded chunks (x below -16): 6 written
+        assert_eq!(
+            world::Host::fill(&mut state, region(at(-15, 0, 0), at(-18, 1, 0)), stone),
+            4
+        );
+        assert_eq!(
+            world::Host::fill(&mut state, region(at(0, 0, 0), at(1, 1, 1)), stone),
+            8
+        );
+        assert_eq!(
+            state.world.chunks.get_block(IVec3::ONE).unwrap().id,
+            BlockId::Stone
+        );
+        assert_eq!(
+            world::Host::fill(&mut state, region(at(0, 0, 0), at(1, 1, 1)), 60_000),
+            0,
+            "no such block"
+        );
+        // a copy reads the whole box before it writes, so that the two may overlap
+        put(&mut state, at(2, 0, 0), BlockId::Dirt);
+        assert_eq!(
+            world::Host::copy(&mut state, region(at(0, 0, 0), at(2, 0, 0)), at(1, 0, 0)),
+            3
+        );
+        let id = |state: &HostState, x| {
+            state
+                .world
+                .chunks
+                .get_block(IVec3::new(x, 0, 0))
+                .map(|b| b.id)
+        };
+        assert_eq!(
+            [id(&state, 0), id(&state, 1), id(&state, 2), id(&state, 3)],
+            [
+                Some(BlockId::Stone),
+                Some(BlockId::Stone),
+                Some(BlockId::Stone),
+                Some(BlockId::Dirt)
+            ]
+        );
+        assert_eq!(
+            world::Host::fill(&mut state, region(at(0, 0, 0), at(3, 0, 0)), AIR),
+            4
+        );
+        assert!(
+            state.world.chunks.get_block(IVec3::ZERO).is_none(),
+            "air removes"
+        );
+        // a box past the cells of a call is refused whole
+        let big = region(at(-16, -16, -16), at(31, 31, 31));
+        assert_eq!(world::Host::fill(&mut state, big, stone), 0);
+        assert_eq!(state.spent.over(), None);
+
+        // the cells of the tick: 4 boxes of 32 768, then nothing
+        let mut state = self::state();
+        let full = region(at(-16, -16, -16), at(15, 15, 15));
+        for _ in 0..(CELLS_PER_TICK / FILL_CELLS as u32) {
+            assert_eq!(
+                world::Host::fill(&mut state, full, stone),
+                FILL_CELLS as u32
+            );
+        }
+        assert_eq!(
+            world::Host::fill(&mut state, region(at(0, 0, 0), at(0, 0, 0)), stone),
+            0
+        );
+        assert_eq!(
+            world::Host::copy(&mut state, region(at(0, 0, 0), at(0, 0, 0)), at(1, 1, 1)),
+            0
+        );
+        assert_eq!(state.spent.over().as_deref(), Some("131072 cells"));
+    }
+
+    #[test]
+    fn a_launch_is_bounded_and_effects_slots_and_zones_change_the_player() {
+        let mut state = state();
+        let player = Player::new(
+            1,
+            "steve".into(),
+            Vec3::new(1.5, 1.0, 1.5),
+            Default::default(),
+        );
+        state.world.players.insert(1, player);
+        let v = |x, y, z| WitVec3 { x, y, z };
+
+        players::Host::launch(&mut state, 1, v(0.0, 10.0, 0.0));
+        assert_eq!(state.world.players[&1].velocity, Vec3::new(0.0, 10.0, 0.0));
+        assert!(!state.world.players[&1].on_ground);
+        players::Host::launch(&mut state, 1, v(1e9, 0.0, 0.0));
+        assert!(state.world.players[&1].velocity.length() <= LAUNCH_SPEED + 1e-3);
+        players::Host::launch(&mut state, 1, v(f32::NAN, 0.0, 0.0));
+        assert!(state.world.players[&1].velocity.is_finite());
+
+        players::Host::add_effect(&mut state, 1, players::Effect::JumpBoost, 2, u32::MAX);
+        let effect = state.world.players[&1]
+            .effects
+            .get(EffectKind::JumpBoost)
+            .unwrap();
+        assert_eq!(effect.level, 2);
+        assert_eq!(effect.ticks_left, EFFECT_TICKS, "at most an hour");
+        players::Host::clear_effects(&mut state, 1);
+        assert!(state.world.players[&1].effects.is_empty());
+
+        let stone = ItemId::Stone.index() as u16;
+        assert!(players::Host::set_slot(&mut state, 1, 3, stone, 1000));
+        let stack = state.world.players[&1].inventory.inner[&3];
+        assert_eq!(
+            (stack.item_id, stack.nb),
+            (ItemId::Stone, ItemId::Stone.get_max_stack())
+        );
+        assert!(players::Host::set_slot(&mut state, 1, 3, stone, 0));
+        assert!(!state.world.players[&1].inventory.inner.contains_key(&3));
+        assert!(
+            !players::Host::set_slot(&mut state, 1, 200, stone, 1),
+            "no such slot"
+        );
+        assert!(
+            !players::Host::set_slot(&mut state, 1, 0, 60_000, 1),
+            "no such item"
+        );
+        players::Host::select_slot(&mut state, 1, 4);
+        players::Host::select_slot(&mut state, 1, 9);
+        assert_eq!(
+            state.world.players[&1].hotbar_slot, 4,
+            "9 is past the hotbar"
+        );
+
+        // the corners of a zone in order; 32 zones at most
+        let zone = region(at(5, 0, 5), at(0, 3, 0));
+        players::Host::set_build_zones(&mut state, 1, Some(vec![zone; 40]));
+        let zones = state.world.players[&1].build_zones.clone().unwrap();
+        assert_eq!(zones.len(), BUILD_ZONES);
+        assert_eq!(zones[0], (IVec3::ZERO, IVec3::new(5, 3, 5)));
+        assert!(state.world.players[&1].may_build_at(IVec3::new(5, 3, 5)));
+        assert!(!state.world.players[&1].may_build_at(IVec3::new(6, 0, 0)));
+        players::Host::set_build_zones(&mut state, 1, None);
+        assert_eq!(state.world.players[&1].build_zones, None);
+
+        assert!(players::Host::teleport_facing(
+            &mut state,
+            1,
+            v(10.0, 20.0, 30.0),
+            90.0,
+            120.0
+        ));
+        let steve = &state.world.players[&1];
+        let feet = steve.position - Vec3::Y * PLAYER_HEIGHT / 2.0;
+        assert!(feet.distance(Vec3::new(10.0, 20.0, 30.0)) < 1e-4);
+        // a yaw of 90 looks toward -x, as the client's camera; the pitch is held short of down
+        let forward = steve.camera_transform.forward();
+        assert!(
+            forward.x < -0.01 && forward.y < -0.99 && forward.z.abs() < 1e-3,
+            "{forward}"
+        );
+        assert!(!players::Host::teleport_facing(
+            &mut state,
+            1,
+            v(0.0, 0.0, 0.0),
+            f32::NAN,
+            0.0
+        ));
+
+        let zones_sent = state
+            .outbox
+            .iter()
+            .filter(|out| matches!(out, Outgoing::BuildZones { .. }))
+            .count();
+        assert_eq!(zones_sent, 2);
+        assert!(state.outbox.iter().any(|out| matches!(
+            out,
+            Outgoing::Look { yaw, pitch, .. }
+                if (*yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5
+                    && (*pitch - MAX_PITCH_DEGREES.to_radians()).abs() < 1e-5
+        )));
+        assert!(state
+            .outbox
+            .iter()
+            .any(|out| matches!(out, Outgoing::SelectSlot { slot: 4, .. })));
+    }
+
+    #[test]
+    fn a_cooldown_ends_at_its_tick_and_0_takes_it_away() {
+        let mut state = state();
+        let player = Player::new(1, "steve".into(), Vec3::ZERO, Default::default());
+        state.world.players.insert(1, player);
+        state.now = 100;
+        let stick = ItemId::Stick.index() as u16;
+        players::Host::set_cooldown(&mut state, 1, stick, 40);
+        assert_eq!(state.world.mod_cooldowns[&(1, ItemId::Stick)], 140);
+        players::Host::set_cooldown(&mut state, 2, stick, 40);
+        assert_eq!(state.world.mod_cooldowns.len(), 1, "no such player");
+        players::Host::set_cooldown(&mut state, 1, stick, 0);
+        assert!(state.world.mod_cooldowns.is_empty());
+        let ticks: Vec<u32> = state
+            .outbox
+            .iter()
+            .map(|out| match out {
+                Outgoing::Cooldown { ticks, .. } => *ticks,
+                _ => panic!("a cooldown"),
+            })
+            .collect();
+        assert_eq!(ticks, [40, 0]);
+    }
+
+    #[test]
+    fn the_texts_of_the_language_files_and_the_colour_tags_are_cut_what_reads_counted() {
+        let mut state = state();
+        let text = types::LangText {
+            key: "k".repeat(1000),
+            args: vec!["a".repeat(1000); 20],
+        };
+        players::Host::tell_lang(&mut state, 1, text);
+        client::Host::play_sound_for(&mut state, 1, "ui/depth".into(), f32::NAN, 9.0);
+        // 80 characters that read, the tags not counted
+        let tagged = "{ember}".to_owned() + &"x".repeat(100);
+        client::Host::action_bar(&mut state, 1, tagged);
+        let [Outgoing::LangChat { text, .. }, Outgoing::SoundHere { volume, pitch, .. }, Outgoing::ActionBar { text: bar, .. }] =
+            &state.outbox[..]
+        else {
+            panic!("a text, a sound and a line");
+        };
+        assert_eq!(text.key.len(), LANG_KEY_BYTES);
+        assert_eq!(text.args.len(), LANG_ARGS);
+        assert!(text.args.iter().all(|arg| arg.len() == LANG_ARG_BYTES));
+        assert_eq!((*volume, *pitch), (0.0, 2.0));
+        assert_eq!(bar, &("{ember}".to_owned() + &"x".repeat(ACTION_BAR_CHARS)));
     }
 }

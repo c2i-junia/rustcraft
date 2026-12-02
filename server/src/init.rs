@@ -565,6 +565,8 @@ fn load_world(
         paper_maps: Default::default(),
         fishing: Default::default(),
         mod_uses: Vec::new(),
+        mod_item_uses: Vec::new(),
+        mod_cooldowns: HashMap::new(),
         mod_ticks: Vec::new(),
         mod_events: Default::default(),
         mod_spawns: HashMap::new(),

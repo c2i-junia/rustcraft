@@ -6,7 +6,7 @@ use shared::{
     players::{
         blocks::CallerType,
         constants::EYE_HEIGHT,
-        effects::EffectKind,
+        effects::{EffectKind, JUMP_BOOST_PER_LEVEL},
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
         game_mode::{fall_damage, DamageSource, REGENERATION_TICKS},
@@ -570,6 +570,12 @@ pub fn handle_player_inputs_system(
         let eyes = player.position + Vec3::Y * EYE_HEIGHT;
         // The chest on the back of a donkey the player uses is lent to the map meanwhile
         let pack = crate::mob::pack::lend(player, input, &world_map.mobs, chunks);
+        // The items whose clicks go to the mods, as the clients are told them
+        if player.scripted_items != world_map.mod_events.items {
+            player
+                .scripted_items
+                .clone_from(&world_map.mod_events.items);
+        }
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
         crate::mob::pack::take_back(
             pack,
@@ -595,6 +601,9 @@ pub fn handle_player_inputs_system(
         world_map
             .mod_uses
             .extend(outcome.used.iter().map(|&used| (ev.client_id, used)));
+        world_map
+            .mod_item_uses
+            .extend(outcome.used_items.iter().map(|&used| (ev.client_id, used)));
         let mod_events = &mut world_map.mod_events;
         for broken in &outcome.broken {
             mod_events.push(ModEvent::BlockBroken {
@@ -674,7 +683,9 @@ pub fn handle_player_inputs_system(
             player.exhaust(outcome.exhaustion);
         }
         if let Some(fallen) = outcome.fallen.filter(|_| rules.fall_damage) {
-            let damage = player.inventory.cushioned_fall(fall_damage(fallen));
+            // a jump boost lets fall from as high as it lets jump
+            let boost = f32::from(player.jump_boost) * JUMP_BOOST_PER_LEVEL;
+            let damage = player.inventory.cushioned_fall(fall_damage(fallen - boost));
             player.hurt(damage, DamageSource::Fall);
         }
         if fell_out(player.position.y, floor) {

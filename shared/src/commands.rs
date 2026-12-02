@@ -16,6 +16,9 @@ pub struct ModNames {
     pub commands: Vec<String>,
     /// Their places of `/locate`, such as `abyss`.
     pub places: Vec<String>,
+    /// The items whose right clicks go to them (`registry.on-use-item`), in place of what the
+    /// items do: the client predicts nothing of them (`Player::scripted_items`).
+    pub used_items: Vec<crate::world::ItemId>,
 }
 
 /// A coordinate of `/tp`, in blocks.

@@ -5,20 +5,25 @@ use bevy::prelude::*;
 use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
 use bevy_renet::RenetClient;
 use shared::messages::{
-    mob::MobUpdateEvent, BlockUpdate, DroppedItemsUpdate, PlayerSpawnEvent, PlayerUpdateEvent,
-    ServerToClientMessage,
+    mob::MobUpdateEvent, BlockUpdate, DroppedItemsUpdate, FullChatMessage, PlayerSpawnEvent,
+    PlayerUpdateEvent, ServerToClientMessage,
 };
 
 use crate::audio::PlayNamedSound;
+use crate::camera::CameraController;
+use crate::i18n::tr_lang;
 use crate::mob::ClientMobs;
+use crate::player::mod_rules::ModBuildZones;
 use crate::portal::shot::ShotFired;
 use crate::ui::credits::CreditsDue;
 use crate::ui::hud::action_bar::ModActionBar;
 use crate::ui::hud::boss::NearBoss;
 use crate::ui::hud::chat_completion::ModCommands;
 use crate::ui::hud::depths::DepthReached;
+use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::minimap::cartography::Cartography;
 use crate::ui::hud::progress::Earn;
+use crate::ui::hud::recharge::ModCooldowns;
 use crate::ui::hud::sidebar::ModSidebar;
 use crate::ui::hud::sign::SignToEdit;
 use crate::ui::hud::title::ModTitle;
@@ -334,7 +339,64 @@ pub fn update_world_from_network(
                 commands.insert_resource(crate::world::content::ReceivedContent(content));
             }
             ServerToClientMessage::ModSound { name, at, volume } => {
-                commands.write_message(PlayNamedSound { name, at, volume });
+                commands.write_message(PlayNamedSound {
+                    name,
+                    at: Some(at),
+                    volume,
+                    pitch: None,
+                });
+            }
+            ServerToClientMessage::ModSoundHere {
+                name,
+                volume,
+                pitch,
+            } => {
+                commands.write_message(PlayNamedSound {
+                    name,
+                    at: None,
+                    volume,
+                    pitch: Some(pitch),
+                });
+            }
+            ServerToClientMessage::ModLook { yaw, pitch } => {
+                commands.queue(move |world: &mut World| {
+                    let mut cameras = world.query::<&mut CameraController>();
+                    for mut camera in cameras.iter_mut(world) {
+                        camera.angle_x = yaw;
+                        camera.angle_y = pitch;
+                    }
+                });
+            }
+            ServerToClientMessage::SelectSlot(slot) => {
+                commands.queue(move |world: &mut World| {
+                    let mut hotbars = world.query::<&mut Hotbar>();
+                    for mut hotbar in hotbars.iter_mut(world) {
+                        hotbar.selected = u32::from(slot);
+                    }
+                });
+            }
+            ServerToClientMessage::BuildZones(zones) => {
+                commands.insert_resource(ModBuildZones(zones));
+            }
+            ServerToClientMessage::ItemCooldown { item, ticks } => {
+                commands.queue(move |world: &mut World| {
+                    let now = world.resource::<Time>().elapsed_secs_f64();
+                    world.resource_mut::<ModCooldowns>().start(item, ticks, now);
+                });
+            }
+            ServerToClientMessage::ModLangTitle { title, subtitle } => {
+                let title = (tr_lang(&title), tr_lang(&subtitle));
+                commands.insert_resource(ModTitle(Some(title)));
+            }
+            ServerToClientMessage::ModLangActionBar(text) => {
+                commands.insert_resource(ModActionBar(Some(tr_lang(&text))));
+            }
+            ServerToClientMessage::ModLangChat(text) => {
+                chat.unread.push(FullChatMessage {
+                    content: tr_lang(&text),
+                    author: "Server".to_string(),
+                    timestamp: shared::utils::unix_time_ms(),
+                });
             }
             ServerToClientMessage::ModSidebar { title, lines } => {
                 let sidebar = (!lines.is_empty()).then_some((title, lines));

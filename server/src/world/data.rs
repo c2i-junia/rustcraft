@@ -17,10 +17,13 @@ use shared::{
     messages::PlayerId,
     players::game_mode::GameMode,
     players::{
-        blocks::{PortalShot, UsedBlock},
+        blocks::{PortalShot, UsedBlock, UsedItem},
         Player,
     },
-    world::{hostiles::Difficulty, BlockId, ChunkMap, ChunkReach, DroppedItemId, MobId, ServerMob},
+    world::{
+        hostiles::Difficulty, BlockId, ChunkMap, ChunkReach, DroppedItemId, ItemId, MobId,
+        ServerMob,
+    },
     GameFolderPaths, MIN_RENDER_DISTANCE,
 };
 
@@ -88,6 +91,12 @@ pub struct ServerWorldMap {
     /// The clicks of this tick on `Scripted` blocks, by player, until the mods get them
     /// (`mods::use_system`).
     pub mod_uses: Vec<(PlayerId, UsedBlock)>,
+    /// The right clicks of this tick with the items of the mods, by player, until the mods get
+    /// them (`mods::use_system`).
+    pub mod_item_uses: Vec<(PlayerId, UsedItem)>,
+    /// The tick each item of each player recharges until (`players.set-cooldown`): its clicks
+    /// reach no mod until then. Not saved.
+    pub mod_cooldowns: HashMap<(PlayerId, ItemId), u64>,
     /// The cells of this tick's random ticks whose block a mod registered, with that block,
     /// until the mods get them (`mods::tick_system`).
     pub mod_ticks: Vec<(IVec3, BlockId)>,

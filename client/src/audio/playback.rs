@@ -28,13 +28,16 @@ impl PlaySound {
 }
 
 /// Asks for the sound of the assets named `name` to be played once, heard from `at`: one a mod
-/// of the server plays (`ServerToClientMessage::ModSound`). `abyss/seal_open` is the file
+/// of the server plays (`ServerToClientMessage::ModSound`), or plays to the local player alone,
+/// as is (`ModSoundHere`, `at` `None`). `abyss/seal_open` is the file
 /// `sounds/abyss/seal_open.ogg`.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct PlayNamedSound {
     pub name: String,
-    pub at: Vec3,
+    pub at: Option<Vec3>,
     pub volume: f32,
+    /// The speed it plays at, which sets its pitch; `None` picks one about 1.
+    pub pitch: Option<f32>,
 }
 
 /// Whether `name` can name a sound of the assets: a path of `[a-z0-9_/]` that is neither empty,
@@ -103,18 +106,21 @@ pub fn play_named_sounds(
         else {
             continue;
         };
-        if !request.at.is_finite() {
+        if request.at.is_some_and(|at| !at.is_finite()) {
             continue;
         }
+        let speed = match request.pitch {
+            Some(pitch) if pitch.is_finite() => pitch.clamp(0.5, 2.0),
+            _ => rng.gen_range(SPEED_RANGE),
+        };
         let playback = PlaybackSettings::DESPAWN
             .with_volume(Volume::Linear(volume))
-            .with_speed(rng.gen_range(SPEED_RANGE))
-            .with_spatial(true);
-        commands.spawn((
-            AudioPlayer::new(source),
-            playback,
-            Transform::from_translation(request.at),
-        ));
+            .with_speed(speed)
+            .with_spatial(request.at.is_some());
+        let mut entity = commands.spawn((AudioPlayer::new(source), playback));
+        if let Some(at) = request.at {
+            entity.insert(Transform::from_translation(at));
+        }
     }
 }
 

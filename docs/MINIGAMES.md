@@ -150,6 +150,14 @@ action bar...), and the roster: `alive()`, `is_alive(p)`,
 `time_ms`), `phase()`, `settings()`. `eliminate(p)` puts a participant out: a spectator at once,
 or when it respawns if it is dead. `tell_all` and `title_all` reach every connected player.
 
+`Host` has the second batch of the mod API too (`docs/MODS.md`), each a method that does nothing
+(or returns false or 0) on a host that does not have it: `launch`, `add_effect`,
+`clear_effects`, `set_cooldown`, `set_build_zones`, `teleport_facing`, `set_slot`,
+`select_slot`, `play_sound_for`, `fill`, `copy`, and the texts of the language files
+`tell_lang`, `show_title_lang`, `action_bar_lang`. A game that hands out items of its own
+registers them in its `Gameplay::init` (`reg.on_use_item`) and gets their clicks in `use_item`:
+the kit does not pass them to `Game`.
+
 Two rankings are ready: `survival_standings()` (those not out share the first place and win,
 then the last out first; the score is the seconds survived) and `team_standings(&scores)` (the
 players of the best team share the first place; each takes its team's score). A game with its

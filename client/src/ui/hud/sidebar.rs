@@ -1,13 +1,15 @@
 //! The side panel a mod of the server shows to the local player, on the right of the screen,
 //! halfway down: a title over at most 15 lines, which the server cut to 40 characters
 //! (`ServerToClientMessage::ModSidebar`). It stays until the server changes it or takes it away,
-//! hidden while the waiting room of a mini-game shows in its place (`super::waiting_room`).
+//! hidden while the waiting room of a mini-game shows in its place (`super::waiting_room`). A
+//! line coloured with tags (`shared::markup`) is drawn in its parts.
 
 use bevy::prelude::*;
 
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::waiting_room::WaitingRoom;
+use crate::ui::markup::spawn_spans;
 use crate::ui::theme;
 
 /// How opaque the ground of the panel is: the world shows through, as behind the chat.
@@ -70,16 +72,16 @@ pub fn draw_sidebar(
         if waiting {
             continue;
         }
-        let font = assets.load(FONT_PATH);
+        let font = TextFont {
+            font: assets.load(FONT_PATH).into(),
+            font_size: px(theme::font_s()).into(),
+            ..default()
+        };
         let text = |text: &str, color: Color| {
             (
                 // an empty line keeps its height
                 Text::new(if text.is_empty() { " " } else { text }),
-                TextFont {
-                    font: font.clone().into(),
-                    font_size: px(theme::font_s()).into(),
-                    ..default()
-                },
+                font.clone(),
                 TextColor(color),
                 TextShadow {
                     offset: Vec2::splat(2.0),
@@ -102,19 +104,31 @@ pub fn draw_sidebar(
                 ChildOf(root),
             ))
             .id();
+        // a line of colour tags is drawn in its parts
+        let coloured = |commands: &mut Commands, entity: Entity, line: &str, color: Color| {
+            if spawn_spans(commands, entity, line, &font, color) {
+                commands.entity(entity).insert(Text::default());
+            }
+        };
         if !title.is_empty() {
-            commands.spawn((
-                Node {
-                    align_self: AlignSelf::Center,
-                    margin: UiRect::bottom(px(theme::space_xs())),
-                    ..default()
-                },
-                text(title, theme::accent()),
-                ChildOf(panel),
-            ));
+            let entity = commands
+                .spawn((
+                    Node {
+                        align_self: AlignSelf::Center,
+                        margin: UiRect::bottom(px(theme::space_xs())),
+                        ..default()
+                    },
+                    text(title, theme::accent()),
+                    ChildOf(panel),
+                ))
+                .id();
+            coloured(&mut commands, entity, title, theme::accent());
         }
         for line in lines {
-            commands.spawn((text(line, theme::text()), ChildOf(panel)));
+            let entity = commands
+                .spawn((text(line, theme::text()), ChildOf(panel)))
+                .id();
+            coloured(&mut commands, entity, line, theme::text());
         }
     }
 }
@@ -147,10 +161,17 @@ mod tests {
                 .map(|children| children.to_vec())
                 .unwrap_or_default()
         };
+        // a line of colour tags reads its parts
         children(root)
             .into_iter()
             .flat_map(children)
-            .map(|line| world.get::<Text>(line).unwrap().0.clone())
+            .map(|line| {
+                let spans: String = children(line)
+                    .into_iter()
+                    .map(|span| world.get::<TextSpan>(span).unwrap().0.clone())
+                    .collect();
+                world.get::<Text>(line).unwrap().0.clone() + &spans
+            })
             .collect()
     }
 
@@ -192,6 +213,28 @@ mod tests {
         golden.assert_matches("sidebar");
     }
 
+    /// The panel of a duel, coloured with the tags of every colour of the palette.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_golden_of_a_panel_in_colours() {
+        let mut golden = crate::ui::golden::UiGolden::new();
+        let lines = [
+            "",
+            "{ember}Braise{/} 3 - 2 {frost}Givre",
+            "",
+            "{gold}Gold{/}, {green}green{/}, {red}red",
+            "{grey}Grey{/} and {white}white",
+        ];
+        golden.world_mut().insert_resource(ModSidebar(Some((
+            "{ember}Le Brasier".into(),
+            lines.map(String::from).to_vec(),
+        ))));
+        golden.run_system(spawn_sidebar);
+        golden.run_system(draw_sidebar);
+        golden.wait_for_fonts();
+        golden.assert_matches("sidebar_colours");
+    }
+
     #[test]
     fn the_panel_shows_what_the_server_sent_last_and_goes_when_taken_away() {
         let mut app = sidebar_app();
@@ -202,5 +245,24 @@ mod tests {
         assert_eq!(shown(&mut app), ["Course", "c"]);
         send(&mut app, None);
         assert!(shown(&mut app).is_empty());
+    }
+
+    #[test]
+    fn a_line_of_colour_tags_is_drawn_in_its_coloured_parts() {
+        let mut app = sidebar_app();
+        send(
+            &mut app,
+            Some(("Duel", &["{ember}Braise{/} 3 - 2 {frost}Givre"])),
+        );
+        assert_eq!(shown(&mut app), ["Duel", "Braise 3 - 2 Givre"]);
+        let world = app.world_mut();
+        let colours: Vec<Color> = world
+            .query::<(&TextSpan, &TextColor)>()
+            .iter(world)
+            .map(|(_, colour)| colour.0)
+            .collect();
+        let ember = crate::ui::markup::tint_color(shared::markup::Tint::Ember);
+        let frost = crate::ui::markup::tint_color(shared::markup::Tint::Frost);
+        assert_eq!(colours, [ember, theme::text(), frost]);
     }
 }

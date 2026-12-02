@@ -12,6 +12,7 @@ pub mod hand;
 mod hurt;
 mod interactions;
 mod labels;
+pub mod mod_rules;
 pub mod model;
 pub mod skin;
 mod stance;
@@ -56,6 +57,18 @@ pub fn player_plugin(app: &mut App) {
             Update,
             update_frame_inputs_system
                 .in_set(GameSet::Input)
+                .run_if(in_state(GameState::Game)),
+        )
+        .init_resource::<mod_rules::ModBuildZones>()
+        .add_systems(
+            OnEnter(GameState::PreGameLoading),
+            mod_rules::forget_build_zones,
+        )
+        .add_systems(
+            Update,
+            mod_rules::apply_mod_rules
+                .after(GameSet::Input)
+                .before(GameSet::Simulation)
                 .run_if(in_state(GameState::Game)),
         )
         .add_systems(

@@ -1,9 +1,13 @@
 //! The gauge of the recharge of the blows, under the reticle: it fills as the weapon held
 //! recharges (`melee::Recharge`), counted from the inputs as the server counts them, and is gone
-//! once the blow is full.
+//! once the blow is full. It shows as well the cooldown a mod of the server put on the item held
+//! (`ServerToClientMessage::ItemCooldown`), the longer of the two.
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use shared::players::{blocks::held_item, melee::Recharge, Player};
+use shared::world::ItemId;
+use shared::TICKS_PER_SECOND;
 
 use super::reticle::Reticle;
 use crate::i18n::{tr, trf};
@@ -20,6 +24,31 @@ const GAUGE_BELOW: f32 = 16.0;
 /// The recharge of the local player's blows, as the server counts it.
 #[derive(Resource, Default)]
 pub struct LocalRecharge(pub Recharge);
+
+/// The cooldowns a mod of the server put on items of the local player: of each item, when it
+/// ends and how long it lasts, in seconds of the game's clock.
+#[derive(Resource, Default)]
+pub struct ModCooldowns(HashMap<ItemId, (f64, f64)>);
+
+impl ModCooldowns {
+    /// Starts a cooldown of `ticks` on `item` at `now`; 0 ends it.
+    pub fn start(&mut self, item: ItemId, ticks: u32, now: f64) {
+        if ticks == 0 {
+            self.0.remove(&item);
+            return;
+        }
+        let lasts = f64::from(ticks) / TICKS_PER_SECOND as f64;
+        self.0.insert(item, (now + lasts, lasts));
+    }
+
+    /// How far the cooldown of `item` is done at `now`, from 0 to 1: 1 when it has none.
+    pub fn charge(&self, item: Option<ItemId>, now: f64) -> f32 {
+        let Some(&(ends, lasts)) = item.and_then(|item| self.0.get(&item)) else {
+            return 1.0;
+        };
+        (1.0 - (ends - now) / lasts).clamp(0.0, 1.0) as f32
+    }
+}
 
 /// The gauge, and its fill.
 #[derive(Component)]
@@ -90,7 +119,7 @@ pub fn track_recharge(
 pub fn update_recharge_gauge(
     frame: Res<CurrentFrameInputs>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
-    recharge: Res<LocalRecharge>,
+    (recharge, cooldowns, time): (Res<LocalRecharge>, Res<ModCooldowns>, Res<Time>),
     reticle: Query<&Visibility, (With<Reticle>, Without<RechargeGauge>)>,
     mut gauge: Query<(Entity, &mut Visibility), With<RechargeGauge>>,
     mut fill: Query<&mut Node, With<RechargeFill>>,
@@ -100,7 +129,11 @@ pub fn update_recharge_gauge(
     let (Ok(player), Ok((entity, mut visibility))) = (player.single(), gauge.single_mut()) else {
         return;
     };
-    let charge = recharge.0.charge(held_item(player, &frame.0));
+    let held = held_item(player, &frame.0);
+    let charge = recharge
+        .0
+        .charge(held)
+        .min(cooldowns.charge(held, time.elapsed_secs_f64()));
     let reticle_shown = reticle.iter().all(|v| *v != Visibility::Hidden);
     let wanted = if charge < 1.0 && reticle_shown && !player.is_dead() {
         Visibility::Inherited
@@ -120,4 +153,24 @@ pub fn update_recharge_gauge(
     commands
         .entity(entity)
         .insert(AccessibleLabel::new(recharge_label(charge)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cooldown_fills_over_its_ticks_and_0_ends_it() {
+        let mut cooldowns = ModCooldowns::default();
+        let stick = Some(ItemId::Stick);
+        assert_eq!(cooldowns.charge(stick, 10.0), 1.0);
+        cooldowns.start(ItemId::Stick, 40, 10.0);
+        assert_eq!(cooldowns.charge(stick, 10.0), 0.0);
+        assert_eq!(cooldowns.charge(stick, 11.0), 0.5);
+        assert_eq!(cooldowns.charge(stick, 13.0), 1.0);
+        assert_eq!(cooldowns.charge(Some(ItemId::Dirt), 10.0), 1.0);
+        assert_eq!(cooldowns.charge(None, 10.0), 1.0);
+        cooldowns.start(ItemId::Stick, 0, 10.5);
+        assert_eq!(cooldowns.charge(stick, 10.5), 1.0);
+    }
 }

@@ -25,9 +25,11 @@ mod gameplay;
 pub mod state;
 mod worldgen;
 
-pub use bindings::{BlockEvent, Intent, MobView, TickEvent, UseEvent};
+pub use bindings::{BlockEvent, Intent, ItemUseEvent, MobView, TickEvent, UseEvent};
 pub use gameplay::{Gameplay, Registry};
-pub use types::{BlockId, BlockPos, GameMode, ItemId, MobId, MobKind, PlayerId, Region, Vec3};
+pub use types::{
+    BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
+};
 pub use worldgen::{cell_index, Worldgen, CHUNK_CELLS};
 pub use worldgen_bindings::Veil;
 
@@ -35,8 +37,10 @@ pub use worldgen_bindings::Veil;
 /// `world::set_block` puts to remove one.
 pub const AIR: BlockId = 0xFFFF;
 
-/// The bindings of the contract, for [`gameplay!`] only.
+/// The bindings of the contract, for [`gameplay!`] only. A box and a cell, as `world::copy`
+/// takes, are ten numbers to the generated import.
 #[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
 pub mod bindings {
     wit_bindgen::generate!({
         path: "wit",
@@ -73,7 +77,7 @@ pub mod __private {
     pub use crate::gameplay::{
         block_broken, block_placed, command, games_result, init, load_state, locate, player_died,
         player_joined, player_left, player_respawned, profile_result, queue_result, random_ticks,
-        report_result, save_state, think, tick, use_block,
+        report_result, save_state, think, tick, use_block, use_item,
     };
     pub use crate::worldgen::{
         generate as worldgen_generate, init as worldgen_init, surface as worldgen_surface,
@@ -124,21 +128,28 @@ pub mod content {
     pub fn mob(name: &str) -> MobKind {
         content::mob(name).unwrap_or_else(|| panic!("no mob is named {name}"))
     }
+
+    /// The item that places `block`, if one does.
+    pub fn item_of(block: BlockId) -> Option<ItemId> {
+        content::item_of(block)
+    }
 }
 
 /// The blocks of the world.
 pub mod world {
     pub use crate::api::world::{
-        drop_item, find_in_box, find_nearest, flood_remove, get_block, is_loaded, now, set_block,
+        copy, drop_item, fill, find_in_box, find_nearest, flood_remove, get_block, is_loaded, now,
+        set_block,
     };
 }
 
 /// The players of the server.
 pub mod players {
     pub use crate::api::players::{
-        account, all, clear_inventory, count_item, equip, give_item, health, mode, name, nearest,
-        position, respawn, set_game_mode, set_health, set_hunger, set_spawn, set_team, take_item,
-        team, teleport, tell,
+        account, add_effect, all, clear_effects, clear_inventory, count_item, equip, give_item,
+        health, launch, mode, name, nearest, position, respawn, select_slot, set_build_zones,
+        set_cooldown, set_game_mode, set_health, set_hunger, set_slot, set_spawn, set_team,
+        take_item, team, teleport, teleport_facing, tell, tell_lang, Effect,
     };
 }
 
@@ -154,12 +165,22 @@ pub mod mobs {
 }
 
 /// What the players see and hear: sounds of the assets, titles, the side panel, the action bar
-/// and the waiting room of a mini-game.
+/// and the waiting room of a mini-game. The texts of `*_lang` are keys of the language files
+/// with parameters ([`LangText`](crate::LangText), made by [`lang`]), which each client shows in
+/// its language.
 pub mod client {
     pub use crate::api::client::{
-        action_bar, play_sound, set_sidebar, set_waiting_room, show_title, WaitingPlayer,
-        WaitingRoom,
+        action_bar, action_bar_lang, play_sound, play_sound_for, set_sidebar, set_waiting_room,
+        show_title, show_title_lang, WaitingPlayer, WaitingRoom,
     };
+
+    /// The text of the key `key` of the language files, its `{0}`, `{1}`... replaced by `args`.
+    pub fn lang(key: &str, args: &[&str]) -> crate::LangText {
+        crate::LangText {
+            key: key.to_owned(),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+        }
+    }
 }
 
 /// The official network, on a server the hub runs as its lobby or as an instance of a game.
@@ -185,8 +206,9 @@ pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
         cell_index, client, log, mobs, network, players, rules, state, terrain, world, BlockEvent,
-        BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, MobId, MobKind, MobView, PlayerId,
-        Region, Registry, TickEvent, UseEvent, Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
+        BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, ItemUseEvent, LangText, MobId,
+        MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent, Vec3, Veil, Worldgen,
+        AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

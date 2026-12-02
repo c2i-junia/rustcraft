@@ -266,6 +266,18 @@ pub fn trf(key: &str, args: &[(&str, &dyn Display)]) -> String {
     fill(tr(key), args)
 }
 
+/// A text of a mod (`LangText`): the text of its key, its parameters `{0}`, `{1}`... replaced by
+/// its arguments in order.
+pub fn tr_lang(text: &shared::messages::LangText) -> String {
+    let names: Vec<String> = (0..text.args.len()).map(|at| at.to_string()).collect();
+    let args: Vec<(&str, &dyn Display)> = names
+        .iter()
+        .zip(&text.args)
+        .map(|(name, arg)| (name.as_str(), arg as &dyn Display))
+        .collect();
+    trf(&text.key, &args)
+}
+
 /// `template` with its parameters `{name}` replaced by their values; an unknown one stays.
 pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     let mut out = String::with_capacity(template.len() + 16);

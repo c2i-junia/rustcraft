@@ -4,8 +4,8 @@ use std::{cell::RefCell, panic, thread::LocalKey};
 
 use crate::network::{Credit, GameInfo, NetworkProfile, QueueOutcome};
 use crate::{
-    api::registry, BlockEvent, BlockId, BlockPos, Intent, MobId, MobKind, MobView, PlayerId,
-    TickEvent, UseEvent,
+    api::registry, BlockEvent, BlockId, BlockPos, Intent, ItemId, ItemUseEvent, MobId, MobKind,
+    MobView, PlayerId, TickEvent, UseEvent,
 };
 
 /// The behaviour of a pack. Every hook but [`init`](Gameplay::init) does nothing by default.
@@ -22,6 +22,13 @@ pub trait Gameplay: Sized + 'static {
 
     /// A right click on a block that `init` registered with [`Registry::on_use`].
     fn use_block(&mut self, event: UseEvent) {
+        let _ = event;
+    }
+
+    /// A right click of a player holding an item that `init` registered with
+    /// [`Registry::on_use_item`], in place of what the item does, unless
+    /// [`players::set_cooldown`](crate::players::set_cooldown) recharges it.
+    fn use_item(&mut self, event: ItemUseEvent) {
         let _ = event;
     }
 
@@ -165,6 +172,12 @@ impl Registry {
         registry::on_use(block);
     }
 
+    /// Asks for the right clicks of the players holding `item` to be sent to
+    /// [`Gameplay::use_item`], in place of what the item does.
+    pub fn on_use_item(&mut self, item: ItemId) {
+        registry::on_use_item(item);
+    }
+
     /// Asks for the random ticks of `block`, any block, to be sent to
     /// [`Gameplay::random_ticks`]. The game's own rule for the block still runs.
     pub fn on_random_tick(&mut self, block: BlockId) {
@@ -227,6 +240,11 @@ pub fn command<M: Gameplay>(
 /// The export `use-block`.
 pub fn use_block<M: Gameplay>(slot: &'static Slot<M>, event: UseEvent) {
     with(slot, |value| value.use_block(event));
+}
+
+/// The export `use-item`.
+pub fn use_item<M: Gameplay>(slot: &'static Slot<M>, event: ItemUseEvent) {
+    with(slot, |value| value.use_item(event));
 }
 
 /// The export `random-ticks`.
@@ -353,6 +371,10 @@ macro_rules! gameplay {
 
                 fn use_block(event: $crate::UseEvent) {
                     $crate::__private::use_block(&MOD, event);
+                }
+
+                fn use_item(event: $crate::ItemUseEvent) {
+                    $crate::__private::use_item(&MOD, event);
                 }
 
                 fn random_ticks(events: ::std::vec::Vec<$crate::TickEvent>) {

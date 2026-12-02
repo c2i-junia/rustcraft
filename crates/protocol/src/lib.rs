@@ -37,8 +37,12 @@ pub mod status;
 /// a block (`BlockProps::hardness`) instead of its hits by hand, and its `breaking_progress` a
 /// part of `BREAK_PROGRESS_FULL`. 89: a player who left (`ServerToClientMessage::PlayerLeft`). 90: the view
 /// from the front of the player (`ViewMode::ThirdPersonFront`). 91: the eating of a player
-/// (`PlayerUpdateEvent::eat_ms`).
-pub const PROTOCOL_ID: u64 = 91;
+/// (`PlayerUpdateEvent::eat_ms`). 92: the second batch of the mod API: a sound for one player,
+/// the look of a teleport, the selected slot, the build zones, the cooldowns of the items of the
+/// mods, the texts of the language files with parameters (`ServerToClientMessage::ModSoundHere` to `ModLangChat`), the items whose clicks
+/// go to the mods (`ModNames::used_items`) and the jump boost (`EffectKind::JumpBoost`,
+/// `MovementState::jump_boost`).
+pub const PROTOCOL_ID: u64 = 92;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

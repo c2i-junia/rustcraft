@@ -8,7 +8,7 @@ use crate::content::Content;
 use crate::players::progress::{Achievement, FirstStep, Progress};
 use crate::world::cartography::{MapId, PaperMap, WaypointsView};
 use crate::world::{
-    depths::DepthTier, MobId, MobKind, Portal, PortalColor, TradeView, WeatherKind,
+    depths::DepthTier, ItemId, MobId, MobKind, Portal, PortalColor, TradeView, WeatherKind,
 };
 pub use auth::*;
 use bevy::math::{IVec3, Vec3};
@@ -207,6 +207,53 @@ pub enum ServerToClientMessage {
     /// The player of this id left the game, disconnected or timed out: sent to every client
     /// still there, which takes it out of its world.
     PlayerLeft(PlayerId),
+    /// A sound of the assets, as `ModSound`, played for the player of this client alone, as it
+    /// is, at no place: `pitch` is its speed, from 0.5 to 2, 1 as recorded.
+    ModSoundHere {
+        name: String,
+        volume: f32,
+        pitch: f32,
+    },
+    /// A mod teleported the player of this client facing this way (`players.teleport-facing`):
+    /// its camera turns to this yaw and this pitch, in radians, as the camera's controller
+    /// counts them (`Look`).
+    ModLook {
+        yaw: f32,
+        pitch: f32,
+    },
+    /// A mod selected this hotbar slot of the player of this client.
+    SelectSlot(u8),
+    /// The boxes a mod lets the player of this client build in, `(min, max)` with both corners
+    /// included (`Player::build_zones`); `None` lifts them.
+    BuildZones(Option<Vec<(IVec3, IVec3)>>),
+    /// A mod recharges this item of the player of this client for this many ticks
+    /// (`players.set-cooldown`): its clicks do nothing meanwhile, which the gauge of the
+    /// recharge shows while it is held. 0 ends it.
+    ItemCooldown {
+        item: ItemId,
+        ticks: u32,
+    },
+    /// A title of a mod as `ModTitle`, each text a key of the language files with its
+    /// parameters.
+    ModLangTitle {
+        title: LangText,
+        subtitle: LangText,
+    },
+    /// A line of a mod over the hotbar as `ModActionBar`, a key of the language files with its
+    /// parameters.
+    ModLangActionBar(LangText),
+    /// A line of a mod in the chat of the player of this client, from the server, a key of the
+    /// language files with its parameters.
+    ModLangChat(LangText),
+}
+
+/// A text of a mod in the language of each client: the text of the key `key` of its language
+/// files, its parameters `{0}`, `{1}`... replaced by `args`, in order. A key the files lack is
+/// shown as it is, filled the same way.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct LangText {
+    pub key: String,
+    pub args: Vec<String>,
 }
 
 /// The waiting room of a mini-game as one player sees it: the game, the players who wait and
@@ -535,6 +582,42 @@ mod tests {
             ),
             (ServerToClientMessage::WaitingRoom(None), 38),
             (ServerToClientMessage::PlayerLeft(0), 39),
+            (
+                ServerToClientMessage::ModSoundHere {
+                    name: String::new(),
+                    volume: 0.0,
+                    pitch: 1.0,
+                },
+                40,
+            ),
+            (
+                ServerToClientMessage::ModLook {
+                    yaw: 0.0,
+                    pitch: 0.0,
+                },
+                41,
+            ),
+            (ServerToClientMessage::SelectSlot(0), 42),
+            (ServerToClientMessage::BuildZones(None), 43),
+            (
+                ServerToClientMessage::ItemCooldown {
+                    item: crate::world::ItemId::Dirt,
+                    ticks: 0,
+                },
+                44,
+            ),
+            (
+                ServerToClientMessage::ModLangTitle {
+                    title: LangText::default(),
+                    subtitle: LangText::default(),
+                },
+                45,
+            ),
+            (
+                ServerToClientMessage::ModLangActionBar(LangText::default()),
+                46,
+            ),
+            (ServerToClientMessage::ModLangChat(LangText::default()), 47),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

@@ -23,7 +23,7 @@ use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, NetworkAction,
     PlayerFrameInput, ServerToClientMessage, WaitingRoomView,
 };
-use shared::players::blocks::UsedBlock;
+use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
 use shared::players::Player;
 use shared::world::depths::Underground;
@@ -589,6 +589,109 @@ fn the_side_panel_is_sent_cut_and_only_when_it_changed_and_the_action_bar_each_t
 }
 
 #[test]
+fn the_texts_sounds_looks_slots_zones_and_cooldowns_of_a_mod_reach_its_player() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    let names = client.wait_for("the join answer", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.mod_names.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        names.used_items,
+        [ItemId::Stick],
+        "the client predicts nothing of a stick"
+    );
+
+    assert_eq!(client.ask("/probe sound-for ui/depth 0.5 1.5"), "ok");
+    let sound = client.wait_for("the sound", |m| match m {
+        ServerToClientMessage::ModSoundHere {
+            name,
+            volume,
+            pitch,
+        } => Some((name.clone(), *volume, *pitch)),
+        _ => None,
+    });
+    assert_eq!(sound, ("ui/depth".to_string(), 0.5, 1.5));
+
+    assert_eq!(client.ask("/probe tp-facing 0 80 0 90 -30"), "true");
+    let (yaw, pitch) = client.wait_for("the look", |m| match m {
+        ServerToClientMessage::ModLook { yaw, pitch } => Some((*yaw, *pitch)),
+        _ => None,
+    });
+    assert!((yaw - 90f32.to_radians()).abs() < 1e-5 && (pitch + 30f32.to_radians()).abs() < 1e-5);
+
+    assert_eq!(client.ask("/probe select-slot 3"), "ok");
+    client.wait_for("the slot", |m| {
+        matches!(m, ServerToClientMessage::SelectSlot(3)).then_some(())
+    });
+    assert_eq!(client.ask("/probe zones 0 0 0 1 1 1"), "ok");
+    let zones = client.wait_for("the zones", |m| match m {
+        ServerToClientMessage::BuildZones(zones) => Some(zones.clone()),
+        _ => None,
+    });
+    assert_eq!(zones, Some(vec![(IVec3::ZERO, IVec3::ONE)]));
+    assert_eq!(client.ask("/probe cooldown stick 40"), "ok");
+    let cooldown = client.wait_for("the cooldown", |m| match m {
+        ServerToClientMessage::ItemCooldown { item, ticks } => Some((*item, *ticks)),
+        _ => None,
+    });
+    assert_eq!(cooldown, (ItemId::Stick, 40));
+
+    // the texts of the language files, translated by the client
+    assert_eq!(client.ask("/probe title-lang minigame.wins Ann"), "ok");
+    let title = client.wait_for("the title", |m| match m {
+        ServerToClientMessage::ModLangTitle { title, .. } => Some(title.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        (title.key.as_str(), &title.args[..]),
+        ("minigame.wins", &["Ann".to_string()][..])
+    );
+    assert_eq!(client.ask("/probe actionbar-lang hud.depth_reached"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModLangActionBar(text) => {
+            (text.key == "hud.depth_reached" && text.args.is_empty()).then_some(())
+        }
+        _ => None,
+    });
+    assert_eq!(client.ask("/probe tell-lang a.b 1 2"), "ok");
+    client.wait_for("the line", |m| match m {
+        ServerToClientMessage::ModLangChat(text) => (text.args == ["1", "2"]).then_some(()),
+        _ => None,
+    });
+    client.exit(server);
+}
+
+#[test]
+fn a_right_click_with_an_item_of_a_mod_reaches_it_through_the_simulation() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    let (_, camera) = client.seal_ahead();
+    // the stones out of the way: a stick in the first slot
+    assert_eq!(client.ask("/probe clear"), "ok");
+    assert_eq!(client.ask("/probe set-slot 0 stick 1"), "true");
+
+    client.right_click(camera);
+
+    let start = Instant::now();
+    loop {
+        let heard = client.ask("/probe events");
+        let stick = ItemId::Stick.index();
+        if heard.contains(&format!("use-item 7 {stick} ")) {
+            assert!(!heard.contains("none"), "the seal aimed at: {heard}");
+            break;
+        }
+        assert!(
+            start.elapsed() < WAIT_TIMEOUT,
+            "the click never reached the mod: {heard}"
+        );
+    }
+    client.exit(server);
+}
+
+#[test]
 fn the_waiting_room_is_sent_cut_and_only_when_it_changed() {
     let (_tmp, paths) = game_folder();
     let (addr, server) = start_server(&paths);
@@ -979,6 +1082,138 @@ fn a_mod_reads_and_changes_the_players() {
     let feet = steve.position - Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
     assert!(feet.distance(Vec3::new(5.0, 6.0, 7.0)) < 1e-4, "{feet}");
     assert_eq!(world_map.mod_events.queue, vec![ModEvent::Respawned(1)]);
+}
+
+#[test]
+fn an_item_of_a_mod_hands_its_right_clicks_to_it_until_its_cooldown() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    // the server's simulation hands the clicks of the items the mods registered
+    mods.mark_events(&mut world_map.mod_events);
+    assert_eq!(world_map.mod_events.items, [ItemId::Stick]);
+    let used = UsedItem {
+        item: ItemId::Stick,
+        target: Some(IVec3::new(1, 2, 3)),
+        against: Some(IVec3::new(1, 3, 3)),
+    };
+    let stick = ItemId::Stick.index();
+
+    mods.use_item(1, used, &mut world_map);
+    mods.use_item(
+        1,
+        UsedItem {
+            item: ItemId::Stone,
+            ..used
+        },
+        &mut world_map,
+    );
+    assert_eq!(
+        heard(&mut mods, &mut world_map),
+        format!("use-item 1 {stick} 1 2 3 1 3 3")
+    );
+
+    // a cooldown of 40 ticks set at 100: no use until 140
+    mods.set_now(100);
+    let answer = mods.run_command("probe cooldown stick 40", 1, &mut world_map);
+    assert_eq!(answer.as_deref(), Some("ok"));
+    mods.set_now(139);
+    mods.use_item(
+        1,
+        UsedItem {
+            target: None,
+            against: None,
+            ..used
+        },
+        &mut world_map,
+    );
+    assert!(
+        !heard(&mut mods, &mut world_map).contains("none"),
+        "cooling down"
+    );
+    mods.set_now(140);
+    mods.use_item(
+        1,
+        UsedItem {
+            target: None,
+            against: None,
+            ..used
+        },
+        &mut world_map,
+    );
+    assert!(heard(&mut mods, &mut world_map).ends_with(&format!("use-item 1 {stick} none none")));
+
+    let stone = ItemId::Stone.index();
+    let item_of = |block: &str, mods: &mut Mods, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe item-of {block}"), 1, world_map)
+    };
+    assert_eq!(
+        item_of("stone", &mut mods, &mut world_map),
+        Some(stone.to_string())
+    );
+    assert_eq!(
+        item_of("water", &mut mods, &mut world_map).as_deref(),
+        Some("none")
+    );
+}
+
+#[test]
+fn a_mod_fills_and_copies_boxes_and_gives_effects_launches_and_zones() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let mut probe = |line: &str, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+
+    assert_eq!(probe("world-fill 0 0 0 3 1 3 stone", &mut world_map), "32");
+    assert_eq!(
+        block_at(&world_map, IVec3::new(3, 1, 3)),
+        Some(BlockId::Stone)
+    );
+    assert_eq!(probe("world-copy 0 0 0 3 1 3 10 0 0", &mut world_map), "32");
+    assert_eq!(
+        block_at(&world_map, IVec3::new(13, 1, 3)),
+        Some(BlockId::Stone)
+    );
+    assert_eq!(
+        probe("world-fill 0 0 0 100 100 100 stone", &mut world_map),
+        "0",
+        "too big"
+    );
+    assert_eq!(probe("world-fill 0 0 0 3 1 3 air", &mut world_map), "32");
+    assert_eq!(block_at(&world_map, IVec3::ZERO), None);
+
+    probe("launch 0 12 0", &mut world_map);
+    assert_eq!(world_map.players[&1].velocity, Vec3::new(0.0, 12.0, 0.0));
+    probe("effect jump-boost 2 100", &mut world_map);
+    probe("effect swiftness 1 100", &mut world_map);
+    let effects = &world_map.players[&1].effects;
+    assert_eq!(
+        effects.level(shared::players::effects::EffectKind::JumpBoost),
+        2
+    );
+    assert_eq!(
+        effects.level(shared::players::effects::EffectKind::Swiftness),
+        1
+    );
+    probe("clear-effects", &mut world_map);
+    assert!(world_map.players[&1].effects.is_empty());
+
+    assert_eq!(
+        probe("zones 0 0 0 4 4 4 10 0 10 12 2 12", &mut world_map),
+        "ok"
+    );
+    let steve = &world_map.players[&1];
+    assert!(steve.may_build_at(IVec3::new(11, 1, 11)));
+    assert!(!steve.may_build_at(IVec3::new(5, 0, 0)));
+    probe("zones none", &mut world_map);
+    assert!(world_map.players[&1].may_build_at(IVec3::new(5, 0, 0)));
+
+    assert_eq!(probe("set-slot 2 stone 10", &mut world_map), "true");
+    assert_eq!(world_map.players[&1].inventory.inner[&2].nb, 10);
+    probe("select-slot 2", &mut world_map);
+    assert_eq!(world_map.players[&1].hotbar_slot, 2);
+    assert_eq!(probe("tp-facing 4 5 6 180 0", &mut world_map), "true");
+    let forward = world_map.players[&1].camera_transform.forward();
+    assert!(forward.z > 0.99, "a yaw of 180 looks toward +z: {forward}");
 }
 
 #[test]

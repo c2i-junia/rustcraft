@@ -1,12 +1,14 @@
 //! The line a mod of the server shows to the local player over the hotbar, over the name of the
 //! selected item (`ServerToClientMessage::ModActionBar`): a timer, a score. It stays a few
 //! seconds and fades out; the server sends it again to keep it, or an empty one to take it away.
+//! A line coloured with tags (`shared::markup`) is drawn in its parts.
 
 use bevy::prelude::*;
 
 use super::hotbar::{item_name_band, HotbarItemName};
 use super::UIMode;
 use crate::i18n::tr;
+use crate::ui::markup::spawn_spans;
 use crate::ui::theme;
 
 /// How long a line stays, the last `FADE_SECONDS` of them fading out.
@@ -62,18 +64,37 @@ pub fn action_bar_line(font: Handle<Font>) -> impl Bundle {
 /// Shows the line just sent, in the place of the one shown before; an empty one hides it. A
 /// text that is a key of the language files is translated; any other is shown as is.
 pub fn show_action_bar(
+    mut commands: Commands,
     mut sent: ResMut<ModActionBar>,
-    mut lines: Query<(&mut ActionBarLine, &mut Text)>,
+    mut lines: Query<(
+        Entity,
+        &mut ActionBarLine,
+        &mut Text,
+        &TextFont,
+        Option<&Children>,
+    )>,
+    spans: Query<(), With<TextSpan>>,
 ) {
     let Some(text) = sent.0.take() else {
         return;
     };
-    for (mut line, mut shown) in &mut lines {
+    for (entity, mut line, mut shown, font, children) in &mut lines {
+        // the coloured parts of the line before
+        for &part in children.into_iter().flatten() {
+            if spans.contains(part) {
+                commands.entity(part).despawn();
+            }
+        }
         if text.is_empty() {
             line.age = SHOWN_SECONDS;
         } else {
             line.age = 0.0;
-            shown.0 = tr(&text).to_string();
+            let text = tr(&text).to_string();
+            if spawn_spans(&mut commands, entity, &text, font, theme::text()) {
+                shown.0.clear();
+            } else {
+                shown.0 = text;
+            }
         }
     }
 }
@@ -88,10 +109,12 @@ pub fn fade_action_bar(
         &mut TextColor,
         &mut TextShadow,
         &mut Visibility,
+        Option<&Children>,
     )>,
+    mut spans: Query<&mut TextColor, (With<TextSpan>, Without<ActionBarLine>)>,
 ) {
     let closed = ui_mode.is_none_or(|mode| *mode == UIMode::Closed);
-    for (mut line, mut color, mut shadow, mut visibility) in &mut lines {
+    for (mut line, mut color, mut shadow, mut visibility, children) in &mut lines {
         line.age = (line.age + time.delta_secs()).min(SHOWN_SECONDS);
         let shown = closed && line.age < SHOWN_SECONDS;
         visibility.set_if_neq(if shown {
@@ -102,6 +125,11 @@ pub fn fade_action_bar(
         let alpha = ((SHOWN_SECONDS - line.age) / FADE_SECONDS).clamp(0.0, 1.0);
         color.0.set_alpha(alpha);
         shadow.color.set_alpha(alpha);
+        for &part in children.into_iter().flatten() {
+            if let Ok(mut color) = spans.get_mut(part) {
+                color.0.set_alpha(alpha);
+            }
+        }
     }
 }
 
@@ -138,12 +166,17 @@ mod tests {
         app
     }
 
+    /// What the line reads, its coloured parts included, and whether it shows.
     fn line(app: &mut App) -> (String, Visibility) {
         let mut lines = app
             .world_mut()
-            .query_filtered::<(&Text, &Visibility), With<ActionBarLine>>();
-        let (text, visibility) = lines.single(app.world()).unwrap();
-        (text.0.clone(), *visibility)
+            .query_filtered::<(&Text, &Visibility, Option<&Children>), With<ActionBarLine>>();
+        let (text, visibility, children) = lines.single(app.world()).unwrap();
+        let mut read = text.0.clone();
+        for &part in children.into_iter().flatten() {
+            read += &app.world().get::<TextSpan>(part).unwrap().0;
+        }
+        (read, *visibility)
     }
 
     fn send(app: &mut App, text: &str) {
@@ -167,5 +200,37 @@ mod tests {
         lines.single_mut(app.world_mut()).unwrap().age = SHOWN_SECONDS;
         app.update();
         assert_eq!(line(&mut app).1, Visibility::Hidden);
+    }
+
+    #[test]
+    fn a_line_of_colour_tags_is_drawn_in_its_parts_which_fade_with_it() {
+        let mut app = action_bar_app();
+        send(&mut app, "{gold}12{/} kills");
+        assert_eq!(line(&mut app), ("12 kills".into(), Visibility::Inherited));
+        let world = app.world_mut();
+        let colours: Vec<Color> = world
+            .query::<&TextColor>()
+            .iter(world)
+            .map(|c| c.0)
+            .collect();
+        let gold = crate::ui::markup::tint_color(shared::markup::Tint::Gold);
+        assert!(colours.contains(&gold));
+
+        // its parts fade out with it
+        let mut lines = app.world_mut().query::<&mut ActionBarLine>();
+        lines.single_mut(app.world_mut()).unwrap().age = SHOWN_SECONDS - FADE_SECONDS / 2.0;
+        app.update();
+        let world = app.world_mut();
+        let alphas: Vec<f32> = world
+            .query_filtered::<&TextColor, With<TextSpan>>()
+            .iter(world)
+            .map(|c| c.0.alpha())
+            .collect();
+        assert_eq!(alphas.len(), 2);
+        assert!(alphas.iter().all(|alpha| *alpha < 0.9));
+
+        // a plain line takes the place of the parts
+        send(&mut app, "plain");
+        assert_eq!(line(&mut app).0, "plain");
     }
 }

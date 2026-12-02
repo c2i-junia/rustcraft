@@ -98,10 +98,13 @@ pub fn hud_plugin(app: &mut App) {
                 .chain(),
         )
         .init_resource::<recharge::LocalRecharge>()
+        .init_resource::<recharge::ModCooldowns>()
         .add_systems(
             OnEnter(GameState::Game),
-            |mut recharge: ResMut<recharge::LocalRecharge>| {
+            |mut recharge: ResMut<recharge::LocalRecharge>,
+             mut cooldowns: ResMut<recharge::ModCooldowns>| {
                 *recharge = default();
+                *cooldowns = default();
             },
         )
         .add_systems(

@@ -1,6 +1,6 @@
 //! The status effects: poison, burn, slowness, weakness and regeneration, and those of the
 //! potions (`world::alchemy`): healing, night vision, water breathing, fire resistance, swiftness
-//! and strength, each with a level and a time left. The server gives them (the blows of some hostiles, an ember), counts them down
+//! and strength, and the jump boost the mods give, each with a level and a time left. The server gives them (the blows of some hostiles, an ember), counts them down
 //! once a tick (`Player::tick_effects`) and sends them to the client, which shows them over the
 //! hotbar; they are saved with the player, and a bucket of milk takes them all away.
 //!
@@ -39,10 +39,13 @@ pub enum EffectKind {
     Swiftness,
     /// The blows of the player hurt `STRENGTH_PER_LEVEL` more per level.
     Strength,
+    /// The player jumps higher: `JUMP_BOOST_PER_LEVEL` more blocks per level, and falls as many
+    /// more before it is hurt. Given by the mods (`players.add-effect`).
+    JumpBoost,
 }
 
 impl EffectKind {
-    pub const ALL: [EffectKind; 11] = [
+    pub const ALL: [EffectKind; 12] = [
         Self::Poison,
         Self::Burn,
         Self::Slowness,
@@ -54,6 +57,7 @@ impl EffectKind {
         Self::FireResistance,
         Self::Swiftness,
         Self::Strength,
+        Self::JumpBoost,
     ];
 
     /// Whether the effect does the player good: the HUD frames it apart.
@@ -82,6 +86,8 @@ pub const WEAKNESS_PER_LEVEL: u32 = 2;
 pub const SWIFTNESS_PER_LEVEL: f32 = 0.2;
 /// The points a level of strength adds to a blow.
 pub const STRENGTH_PER_LEVEL: u32 = 3;
+/// The blocks a level of jump boost adds to the height of a jump.
+pub const JUMP_BOOST_PER_LEVEL: f32 = 0.5;
 /// The points of health a level of healing gives back at once.
 pub const HEALING_PER_LEVEL: u32 = 4;
 /// The highest level an effect reaches.
@@ -206,6 +212,7 @@ impl Player {
             self.effects.clear();
             self.slowness = 0;
             self.swiftness = 0;
+            self.jump_boost = 0;
             return;
         }
         let done = self.effects.tick();
@@ -221,6 +228,7 @@ impl Player {
         }
         self.slowness = self.effects.level(EffectKind::Slowness);
         self.swiftness = self.effects.level(EffectKind::Swiftness);
+        self.jump_boost = self.effects.level(EffectKind::JumpBoost);
     }
 
     /// Gives the player an effect, unless it takes no damage (creative) or is dead.

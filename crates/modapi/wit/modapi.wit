@@ -20,6 +20,10 @@ interface types {
   type mob-kind = u16;
   /// How a player plays: `adventure` is `survival` with neither breaking nor placing blocks.
   enum game-mode { survival, creative, adventure }
+  /// A text of the language files, which each client shows in its language: the text of `key`,
+  /// its parameters `{0}`, `{1}`... replaced by `args`, in order. A key the files lack is shown
+  /// as it is, filled the same way.
+  record lang-text { key: string, args: list<string> }
 }
 
 /// The log of the server.
@@ -41,6 +45,8 @@ interface content {
   item: func(name: string) -> option<item-id>;
   /// The kind of mob named `name`, if there is one.
   mob: func(name: string) -> option<mob-kind>;
+  /// The item that places `block` (`stone` for stone), if one does.
+  item-of: func(block: block-id) -> option<item-id>;
 }
 
 /// The ground of the world: pure functions of its seed.
@@ -63,7 +69,7 @@ interface terrain {
 /// What the mod handles; callable during `init` only. A registration that names nothing the
 /// content has fails the load of the mod.
 interface registry {
-  use types.{block-id, mob-kind};
+  use types.{block-id, item-id, mob-kind};
 
   /// Asks for `/name` to be sent to the mod's `command`; operators only. `usage` is shown to
   /// whoever writes it wrong.
@@ -91,6 +97,10 @@ interface registry {
   /// Asks for the answers of the official network to be sent to the mod's `queue-result`,
   /// `profile-result`, `games-result` and `report-result`.
   on-network: func();
+  /// Asks for the right clicks of the players holding `item` to be sent to the mod's
+  /// `use-item`, in place of what the item does: it places, eats, pours and uses nothing, and
+  /// the clients predict nothing of it.
+  on-use-item: func(item: item-id);
 }
 
 /// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
@@ -118,12 +128,21 @@ interface %world {
   flood-remove: func(start: block-pos, blocks: list<block-id>, limit: u32) -> u32;
   /// Drops `count` of `item` at `at`, in stacks.
   drop-item: func(item: item-id, count: u32, at: vec3);
+  /// Puts `block` in every cell of `box`, air included; a box of more than 32 768 cells fills
+  /// nothing. Returns how many cells it filled: a cell whose chunk is not loaded is left, and
+  /// not counted. At most 131 072 cells are written per tick by `fill` and `copy` together;
+  /// past them a call fills nothing.
+  fill: func(box: region, block: block-id) -> u32;
+  /// Copies the cells of `src`, air included, into the box of its size whose lowest corner is
+  /// `dest`, as they were before the copy (the boxes may overlap). The same bounds as `fill`;
+  /// returns how many cells it wrote, a cell of an unloaded chunk at either end left out.
+  copy: func(src: region, dest: block-pos) -> u32;
 }
 
 /// The players of the server. What a mod changes of a player is sent to its client with the
 /// next update of the player, at the end of the tick.
 interface players {
-  use types.{player-id, item-id, vec3, game-mode};
+  use types.{player-id, item-id, vec3, game-mode, region, lang-text};
 
   /// The players connected, in the order of their ids.
   all: func() -> list<player-id>;
@@ -181,6 +200,45 @@ interface players {
   /// that follow the players are told by `player-respawned`. False when it is not connected,
   /// or alive.
   respawn: func(player: player-id) -> bool;
+  /// `tell`, a text of the language files with its parameters.
+  tell-lang: func(player: player-id, text: lang-text);
+  /// Adds `velocity`, in blocks per second, to that of `player`: a launch pad, a knock back.
+  /// The server moves the players, and its client follows. The velocity it ends with is at
+  /// most 50 blocks per second; its horizontal part is kept through the air and lost on
+  /// landing, so that a launch on the ground needs a lift. Nothing for a velocity that is not
+  /// finite, or for a player dead or flying.
+  launch: func(player: player-id, velocity: vec3);
+  /// A status effect of the game.
+  enum effect {
+    poison, burn, slowness, weakness, regeneration, healing, night-vision, water-breathing,
+    fire-resistance, swiftness, strength, jump-boost,
+  }
+  /// Gives `player` the effect `kind` at `level` (1 to 4) for `ticks` (at most 72 000, an hour),
+  /// in any game mode, as a potion does: over one of the same kind, the higher level wins, at
+  /// the same level the longer time. Its HUD shows it; `healing` heals at once.
+  add-effect: func(player: player-id, kind: effect, level: u8, ticks: u32);
+  /// Takes every effect away from `player`, as milk does.
+  clear-effects: func(player: player-id);
+  /// Recharges `item` for `player` for `ticks` (at most 72 000): its clicks with it reach
+  /// `use-item` no more meanwhile, and the gauge of the recharge under its reticle fills while
+  /// it holds it. 0 ends it.
+  set-cooldown: func(player: player-id, item: item-id, ticks: u32);
+  /// Lets `player` build only inside `zones` (32 boxes at most, the others dropped): the server
+  /// refuses a block it would break or place, or a liquid or a fire it would pour or light,
+  /// outside them, and its client predicts the same, so that nothing flickers. None lets it
+  /// build anywhere its game mode lets it; an empty list nowhere. Kept until the player
+  /// leaves, never saved.
+  set-build-zones: func(player: player-id, zones: option<list<region>>);
+  /// `teleport`, the player then looking toward `yaw` and `pitch`, in degrees: a yaw of 0 looks
+  /// toward -z, 90 toward -x, 180 toward +z, 270 toward +x; a pitch of 0 looks level, 90
+  /// straight down, -90 straight up (kept within 89 of level).
+  teleport-facing: func(player: player-id, to: vec3, yaw: f32, pitch: f32) -> bool;
+  /// Puts `count` of `item` in the inventory slot `slot` of `player` (0 to 8 the hotbar, 9 to
+  /// 35 the backpack), in place of what it held, at most a stack; a count of 0 empties it.
+  /// False when it is not connected, or for a slot or an item that is not one.
+  set-slot: func(player: player-id, slot: u8, item: item-id, count: u32) -> bool;
+  /// Selects the hotbar slot `slot` (0 to 8) of `player`, as its keys do.
+  select-slot: func(player: player-id, slot: u8);
 }
 
 /// The mobs of the world.
@@ -198,21 +256,33 @@ interface mobs {
 
 /// What the players see and hear.
 interface client {
-  use types.{player-id, vec3};
+  use types.{player-id, vec3, lang-text};
 
   /// Plays the sound of the assets `name` (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`)
   /// at `at`, at `volume` (1 is full), to the players within 48 blocks of it.
   play-sound: func(name: string, at: vec3, volume: f32);
+  /// Plays the sound of the assets `name` for `player` alone, as it is, at no place: at
+  /// `volume` (0 to 1) and `pitch`, its speed (0.5 to 2, 1 as recorded).
+  play-sound-for: func(player: player-id, name: string, volume: f32, pitch: f32);
   /// Shows `title` in the upper part of the screen of `player`, and `subtitle` under it, for a
   /// few seconds. A text that is a key of the language files is translated.
   show-title: func(player: player-id, title: string, subtitle: string);
   /// Shows the side panel of `player`, on the right of its screen: `title` over `lines`, at
   /// most 15 lines of at most 40 characters (the title too), cut past them. It stays until it
-  /// is set again; no lines take it away. Sent only when it changed.
+  /// is set again; no lines take it away. Sent only when it changed. A line colours its parts
+  /// with tags: `{ember}`, `{gold}`, `{frost}`, `{green}`, `{red}`, `{grey}` and `{white}`
+  /// colour what follows them, `{/}` goes back to the colour of the line; they are not counted
+  /// in the 40 characters.
   set-sidebar: func(player: player-id, title: string, lines: list<string>);
   /// Shows `text` over the hotbar of `player`, at most 80 characters, for a few seconds; an
-  /// empty text takes it away. A text that is a key of the language files is translated.
+  /// empty text takes it away. A text that is a key of the language files is translated. Its
+  /// colour tags are those of `set-sidebar`.
   action-bar: func(player: player-id, text: string);
+  /// `show-title`, each text a text of the language files with its parameters.
+  show-title-lang: func(player: player-id, title: lang-text, subtitle: lang-text);
+  /// `action-bar`, a text of the language files with its parameters, its colour tags read once
+  /// it is filled.
+  action-bar-lang: func(player: player-id, text: lang-text);
 
   /// A player of a waiting room, and whether it said it is ready.
   record waiting-player { name: string, ready: bool }
@@ -357,6 +427,14 @@ world gameplay {
   record tick-event { pos: block-pos, block: block-id }
   /// A block broken or placed by `player`, at `pos`: the block it was, or the block it is.
   record block-event { pos: block-pos, block: block-id, player: player-id }
+  /// A right click of `player` holding `item`: `target` is the block it aims at within reach,
+  /// if any, and `against` the cell against its aimed face, where a block would be placed.
+  record item-use-event {
+    player: player-id,
+    item: item-id,
+    target: option<block-pos>,
+    against: option<block-pos>,
+  }
   /// A mob as `think` sees it: its `position` is the centre of its body, `health` the points it
   /// has left.
   record mob-view { id: mob-id, position: vec3, health: u32, on-ground: bool }
@@ -409,6 +487,9 @@ world gameplay {
   /// Called with the coins the hub credited for the results of `network.report`, or why it did
   /// not take them.
   export report-result: func(credited: result<list<credit>, string>);
+  /// Called for each right click of a player holding an item the mod registered with
+  /// `on-use-item`, unless `players.set-cooldown` recharges it.
+  export use-item: func(event: item-use-event);
 }
 
 /// What a pack adds to the chunks the world generates: a pure function of the seed and of the

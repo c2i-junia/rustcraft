@@ -373,7 +373,8 @@ From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), made by
 `scripts/generate_alchemy_textures.py`. Taken as they are (7): items/GlassVial (`item/glass_bottle`),
 items/Alembic (`item/brewing_stand`), hud/effect_healing (`mob_effect/instant_health`),
 hud/effect_nightvision (`night_vision`), hud/effect_waterbreathing (`water_breathing`),
-hud/effect_swiftness (`speed`), hud/effect_strength (`strength`). Put together from its files, as
+hud/effect_swiftness (`speed`), hud/effect_strength (`strength`), hud/effect_jumpboost
+(`jump_boost`, added with the mod API's effects). Put together from its files, as
 C, the changes being those of the script (16): the vials and the potions, the inside of the flask
 of `item/potion` (items/WaterVial, NeutralBase, HealingPotion, NightVisionPotion,
 WaterBreathingPotion, FireResistancePotion, SwiftnessPotion, StrengthPotion, RegenerationPotion)

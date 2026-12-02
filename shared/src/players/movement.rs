@@ -10,6 +10,7 @@ use crate::{
             SWIM_UP_VELOCITY, TERMINAL_VELOCITY, WATER_DRAG, WATER_EXIT_VELOCITY, WATER_GRAVITY,
             WATER_SPEED_MULTIPLIER,
         },
+        effects::JUMP_BOOST_PER_LEVEL,
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
     },
     world::{world_position_to_chunk_position, BlockId, ChunkMap, Passage},
@@ -328,11 +329,18 @@ fn apply_vertical_velocity(player: &mut Player, action: &PlayerFrameInput, delta
     }
     let jumps = player.on_ground && action.is_pressed(NetworkAction::JumpOrFlyUp);
     if jumps {
-        player.velocity.y = JUMP_VELOCITY;
+        player.velocity.y = jump_velocity(player.jump_boost);
         player.on_ground = false;
     }
     player.velocity.y += GRAVITY * delta / 2.0;
     jumps
+}
+
+/// The velocity a jump leaves the ground at under a jump boost of `level`: each level raises
+/// its height by `JUMP_BOOST_PER_LEVEL` blocks.
+pub fn jump_velocity(level: u8) -> f32 {
+    let extra = 2.0 * -GRAVITY * JUMP_BOOST_PER_LEVEL * f32::from(level);
+    (JUMP_VELOCITY * JUMP_VELOCITY + extra).sqrt()
 }
 
 /// On a ladder, or any block that `climb`s, a player falls slowly, climbs by jumping or by
@@ -632,6 +640,16 @@ mod tests {
             PortalColor,
         },
     };
+
+    #[test]
+    fn each_level_of_jump_boost_raises_a_jump_by_half_a_block() {
+        let height = |level| jump_velocity(level).powi(2) / (2.0 * -GRAVITY);
+        assert_eq!(jump_velocity(0), JUMP_VELOCITY);
+        for level in 1..=3 {
+            let raised = height(level) - height(0);
+            assert!((raised - 0.5 * f32::from(level)).abs() < 1e-3, "{raised}");
+        }
+    }
 
     #[test]
     fn a_player_falls_out_fifty_blocks_under_the_floor() {

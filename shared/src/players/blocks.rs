@@ -94,6 +94,8 @@ enum Refusal {
     FireWouldNotStay,
     /// The game mode of the player changes no block (`GameMode::may_build`).
     MayNotBuild,
+    /// The cell is outside the build zones a mod gave the player (`Player::may_build_at`).
+    OutsideBuildZones,
 }
 
 /// A refused interaction, and the block a client may have predicted a change at.
@@ -157,6 +159,17 @@ pub struct UsedBlock {
     pub slot: u32,
 }
 
+/// A right click of a player holding an item a mod registered (`Player::scripted_items`), which
+/// the server hands to that mod in place of what the item does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsedItem {
+    pub item: ItemId,
+    /// The block aimed at within reach, if any, and the cell against its aimed face, where a
+    /// block would be placed.
+    pub target: Option<IVec3>,
+    pub against: Option<IVec3>,
+}
+
 /// What the block interactions of one input did that the server acts upon.
 #[derive(Debug, Default, PartialEq)]
 pub struct BlockInteractions {
@@ -187,6 +200,8 @@ pub struct BlockInteractions {
     pub shots: Vec<PortalShot>,
     /// The `Scripted` blocks the player clicked, which the server hands to the mods.
     pub used: Vec<UsedBlock>,
+    /// The right clicks with the items of the mods, which the server hands to them.
+    pub used_items: Vec<UsedItem>,
 }
 
 /// Breaks and places the blocks `action` asks for, or uses a spawn egg or a bucket, and returns
@@ -232,6 +247,7 @@ pub fn simulate_player_block_interactions(
     let (mut frames, mut drawn_maps) = (Vec::new(), Vec::new());
     let (mut displays, mut banners) = (Vec::new(), Vec::new());
     let mut used = Vec::new();
+    let mut used_items = Vec::new();
     // Both count the time the button is held, so that a block takes as long to break, and
     // blocks are placed as often, at any frame rate.
     let hits = mining_hits(player, action);
@@ -260,6 +276,16 @@ pub fn simulate_player_block_interactions(
             NetworkAction::RightClick if !may_place => continue,
             // A bow being drawn uses nothing it is swept over
             NetworkAction::RightClick if player.bow_draw_ms > 0 || player.shield_ms > 0 => continue,
+            // An item of a mod does what its mod says, on the server, whatever is aimed at: both
+            // sides change nothing here
+            NetworkAction::RightClick
+                if held_item(player, action)
+                    .is_some_and(|item| player.scripted_items.contains(&item)) =>
+            {
+                used_items.extend(used_item(player, world_map, action));
+                player.place_wait_ms = UNTIL_RELEASED_MS;
+                continue;
+            }
             NetworkAction::RightClick
                 if use_block(
                     player,
@@ -423,7 +449,22 @@ pub fn simulate_player_block_interactions(
         placed_at,
         shots: Vec::new(),
         used,
+        used_items,
     }
+}
+
+/// The right click of `player` with the item of a mod it holds, and what it aims at.
+fn used_item(player: &Player, world_map: &ChunkMap, action: &PlayerFrameInput) -> Option<UsedItem> {
+    let item = held_item(player, action)?;
+    let target = aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
+        target.position
+    })
+    .ok();
+    Some(UsedItem {
+        item,
+        target: target.as_ref().map(|target| target.position),
+        against: target.map(|target| target.position + target.face.to_ivec3()),
+    })
 }
 
 /// Mining hits the time held in `action` adds up to; what is left of it is kept for the next
@@ -643,6 +684,9 @@ fn break_block(
         target.position
     })?
     .position;
+    if !player.may_build_at(position) {
+        return Err(Refused::at(position, Refusal::OutsideBuildZones));
+    }
 
     let Some(mut block) = world_map.get_block(position).copied() else {
         return Err(Refused::at(position, Refusal::NoTarget));
@@ -995,6 +1039,9 @@ fn cell_against_aimed_face(
     )?;
     refuse_used_block(world_map, &target, action)?;
     let position = new_block_position(&target);
+    if !player.may_build_at(position) {
+        return Err(Refused::at(position, Refusal::OutsideBuildZones));
+    }
 
     if world_map
         .get_block(position)
@@ -1342,6 +1389,7 @@ fn drink_milk(player: &mut Player, action: &PlayerFrameInput) -> Result<(), Refu
     player.effects.clear();
     player.slowness = 0;
     player.swiftness = 0;
+    player.jump_boost = 0;
     player.inventory.inner.insert(
         slot,
         ItemStack {
@@ -1433,6 +1481,9 @@ fn fill_bucket(
         target.position
     })?;
     refuse_used_block(world_map, &target, action)?;
+    if !player.may_build_at(target.position) {
+        return Err(Refused::at(target.position, Refusal::OutsideBuildZones));
+    }
     if !is_source(&target.block) {
         return Err(Refused::at(
             target.position,
@@ -3256,6 +3307,86 @@ mod tests {
         );
         // Nothing poured nor taken
         assert!(world.take_changed_blocks().is_empty());
+    }
+
+    #[test]
+    fn outside_its_build_zones_a_player_breaks_nothing() {
+        let (mut player, mut world, input) = left_click_on(BlockId::Stone);
+        player.build_zones = Some(vec![(IVec3::splat(4), IVec3::splat(8))]);
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, 0);
+        assert_eq!(world.take_changed_blocks(), vec![TARGET], "restated");
+
+        let (mut player, mut world, input) = left_click_on(BlockId::Stone);
+        player.build_zones = Some(vec![(TARGET, TARGET)]);
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        assert!(world.get_block(TARGET).unwrap().breaking_progress > 0);
+    }
+
+    /// `place_across_a_chunk_border` by a player who may build in `zones` alone.
+    fn place_in_zones(zones: Vec<(IVec3, IVec3)>) -> (ChunkMap, Player) {
+        let mut world = ChunkMap::with_loaded_region(IVec3::new(0, 0, -1), IVec3::new(0, 0, 0));
+        let position = Vec3::new(0.5, 0.5, 2.5);
+        let camera = Transform::from_translation(position);
+        let mut player = Player::new(1, "tester".to_string(), position, camera);
+        player.inventory.inner.insert(0, stack(ItemId::Dirt, 1));
+        player.build_zones = Some(zones);
+        world.fill_box(IVec3::new(0, 0, -1), IVec3::new(0, 0, -1), BlockId::Stone);
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::RightClick].into(),
+            camera,
+            ..Default::default()
+        };
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Client);
+        (world, player)
+    }
+
+    #[test]
+    fn outside_its_build_zones_a_player_places_nothing_and_keeps_its_item() {
+        let (world, player) = place_in_zones(vec![]);
+        assert_eq!(world.get_block(IVec3::ZERO), None);
+        assert_eq!(player.inventory.inner[&0].nb, 1);
+
+        let (world, player) = place_in_zones(vec![(IVec3::new(-1, -1, -1), IVec3::ZERO)]);
+        assert_eq!(
+            world.get_block(IVec3::ZERO).map(|b| b.id),
+            Some(BlockId::Dirt)
+        );
+        assert!(player.inventory.inner.is_empty());
+    }
+
+    #[test]
+    fn a_right_click_with_an_item_of_a_mod_goes_to_the_mod_and_places_nothing() {
+        let mut world = ChunkMap::with_loaded_region(IVec3::new(0, 0, -1), IVec3::new(0, 0, 0));
+        world.fill_box(IVec3::new(0, 0, -1), IVec3::new(0, 0, -1), BlockId::Stone);
+        let position = Vec3::new(0.5, 0.5, 2.5);
+        let camera = Transform::from_translation(position);
+        let mut player = Player::new(1, "tester".to_string(), position, camera);
+        player.inventory.inner.insert(0, stack(ItemId::Dirt, 1));
+        player.scripted_items = vec![ItemId::Dirt];
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::RightClick].into(),
+            camera,
+            ..Default::default()
+        };
+
+        let done =
+            simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+
+        assert_eq!(
+            done.used_items,
+            [UsedItem {
+                item: ItemId::Dirt,
+                target: Some(IVec3::new(0, 0, -1)),
+                against: Some(IVec3::ZERO),
+            }]
+        );
+        assert_eq!(world.get_block(IVec3::ZERO), None, "nothing placed");
+        assert_eq!(player.inventory.inner[&0].nb, 1);
+        // held, the button does not use it again
+        let again =
+            simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        assert!(again.used_items.is_empty());
     }
 }
 

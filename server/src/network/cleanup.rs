@@ -40,6 +40,9 @@ pub fn cleanup_player_from_world(
     world_map.render_distances.remove(*player_id);
     world_map.trades.end(*player_id);
     world_map.mod_spawns.remove(player_id);
+    world_map
+        .mod_cooldowns
+        .retain(|(player, _), _| player != player_id);
     world_map.duels.set_team(*player_id, None);
     // The portals of a player go with it
     for color in [PortalColor::Blue, PortalColor::Orange] {

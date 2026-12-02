@@ -387,6 +387,9 @@ pub struct Player {
     /// The level of swiftness of the player, as `slowness`.
     #[serde(skip)]
     pub swiftness: u8,
+    /// The level of jump boost of the player, as `slowness`: it jumps higher.
+    #[serde(skip)]
+    pub jump_boost: u8,
     /// How long the player has raised its shield, in ms (`shield::raise_shield`). Part of the
     /// `MovementState`. Not saved.
     #[serde(skip)]
@@ -403,6 +406,18 @@ pub struct Player {
     /// took from the steed instead, which the server takes from it (`companions`). Not saved.
     #[serde(skip)]
     pub mount_blows: u32,
+    /// The boxes a mod of the server lets the player build in (`players.set-build-zones`), each
+    /// `(min, max)` with both corners included: while there are some, a block it would break or
+    /// place, or a liquid or a fire it would pour or light, outside all of them is refused, by
+    /// the server and by the client's prediction alike (`Player::may_build_at`). Not saved: the
+    /// server tells the client (`ServerToClientMessage::BuildZones`).
+    #[serde(skip)]
+    pub build_zones: Option<Vec<(IVec3, IVec3)>>,
+    /// The items whose right clicks go to a mod of the server (`registry.on-use-item`), in place
+    /// of what they do: they place, eat and use nothing. Not saved: the server sets them from
+    /// its mods, the client from what the server tells it (`ModNames::used_items`).
+    #[serde(skip)]
+    pub scripted_items: Vec<ItemId>,
 }
 
 /// What the movement simulation carries over from one input to the next. The server sends it
@@ -428,6 +443,8 @@ pub struct MovementState {
     pub slowness: u8,
     /// `Player::swiftness`.
     pub swiftness: u8,
+    /// `Player::jump_boost`.
+    pub jump_boost: u8,
     /// `Player::shield_ms`: the others see the shield raised.
     pub shield_ms: u32,
     /// `Player::shield_disabled_ms`.
@@ -435,6 +452,9 @@ pub struct MovementState {
     /// `Player::sitting`: the others see the player seated.
     pub sitting: Option<super::sitting::Seat>,
 }
+
+/// The fastest a launch of a mod (`Player::launch`) leaves a player, in blocks/s.
+pub const LAUNCH_SPEED: f32 = 50.0;
 
 /// The upward velocity a knock back gives at least, in blocks/s: a hop of a quarter of a block.
 pub const KNOCK_BACK_HOP: f32 = 4.0;
@@ -464,6 +484,7 @@ impl Player {
             riding: self.riding,
             slowness: self.slowness,
             swiftness: self.swiftness,
+            jump_boost: self.jump_boost,
             shield_ms: self.shield_ms,
             shield_disabled_ms: self.shield_disabled_ms,
             sitting: self.sitting,
@@ -485,6 +506,7 @@ impl Player {
         self.riding = state.riding;
         self.slowness = state.slowness;
         self.swiftness = state.swiftness;
+        self.jump_boost = state.jump_boost;
         self.shield_ms = state.shield_ms;
         self.shield_disabled_ms = state.shield_disabled_ms;
         self.sitting = state.sitting;
@@ -562,6 +584,31 @@ impl Player {
         if !self.is_flying {
             self.velocity.y = self.velocity.y.max(KNOCK_BACK_HOP);
         }
+    }
+
+    /// Adds `velocity`, in blocks/s, to the velocity of the player, a launch of a mod
+    /// (`players.launch`): its length ends at `LAUNCH_SPEED` at most. As a knock back's, the
+    /// movement simulation carries the horizontal part through the air and drops it on landing;
+    /// a player in flight is not launched. Nothing for a velocity that is not finite, or for a
+    /// dead player.
+    pub fn launch(&mut self, velocity: Vec3) {
+        if self.is_dead() || self.is_flying || !velocity.is_finite() {
+            return;
+        }
+        self.velocity = (self.velocity + velocity).clamp_length_max(LAUNCH_SPEED);
+        if self.velocity.y > 0.0 {
+            self.on_ground = false;
+        }
+    }
+
+    /// Whether the player may change the block at `pos`: always, unless a mod gave it build
+    /// zones (`build_zones`), which must hold it then.
+    pub fn may_build_at(&self, pos: IVec3) -> bool {
+        self.build_zones.as_ref().is_none_or(|zones| {
+            zones
+                .iter()
+                .any(|(min, max)| pos.cmpge(*min).all() && pos.cmple(*max).all())
+        })
     }
 
     /// A Drowner grabs the player: in a liquid it is dragged down at `DRAG_SPEED` and cannot
@@ -650,10 +697,13 @@ impl Player {
             effects: StatusEffects::default(),
             slowness: 0,
             swiftness: 0,
+            jump_boost: 0,
             shield_ms: 0,
             shield_disabled_ms: 0,
             parries: 0,
             mount_blows: 0,
+            build_zones: None,
+            scripted_items: Vec::new(),
         }
     }
 }

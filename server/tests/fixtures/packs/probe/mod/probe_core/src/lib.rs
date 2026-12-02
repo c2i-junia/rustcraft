@@ -10,7 +10,11 @@
 //! which every player may run, answers `open`. The words `account`, `tp`, `health`,
 //! `set-health`, `hunger`, `clear`, `mode`, `spawn-at`, `team` and `rule` call the imports of the
 //! players and of the rules; `net`, `queue`, `lobby`, `phase`, `report`, `profile` and `games`
-//! those of the network, whose answers `/probe events` lists too.
+//! those of the network, whose answers `/probe events` lists too. A right click with a stick
+//! held goes to its `use_item`, which `/probe events` lists; `launch`, `effect`, `clear-effects`,
+//! `cooldown`, `zones`, `tp-facing`, `set-slot`, `select-slot`, `sound-for`, `world-fill`,
+//! `world-copy`, `item-of`, `tell-lang`, `title-lang` and `actionbar-lang` call the imports of
+//! the second batch of the API.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -22,7 +26,14 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      ground | events | account | tp <x> <y> <z> | health | set-health <n> | \
                      hunger <n> | clear | mode [<mode>] | spawn-at <x> <y> <z> | spawn-at none | \
                      team [<name> | none] | equip <item> | respawn | rule <name> [<value>] | net | queue <game> | lobby | \
-                     phase <phase> | report | profile | games";
+                     phase <phase> | report | profile | games | launch <x> <y> <z> | \
+                     effect <kind> <level> <ticks> | clear-effects | cooldown <item> <ticks> | \
+                     zones none | zones (<x0> <y0> <z0> <x1> <y1> <z1>)... | \
+                     tp-facing <x> <y> <z> <yaw> <pitch> | set-slot <slot> <item> <count> | \
+                     select-slot <slot> | sound-for <name> <volume> <pitch> | \
+                     world-fill <x0> <y0> <z0> <x1> <y1> <z1> <block> | \
+                     world-copy <x0> <y0> <z0> <x1> <y1> <z1> <x> <y> <z> | item-of <block> | \
+                     tell-lang <key> <arg>... | title-lang <key> <arg> | actionbar-lang <key> <arg>...";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -91,6 +102,9 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         if let Some(moth) = names::mob("probe_moth") {
             reg.think(moth);
         }
+        if let Some(stick) = names::item("stick") {
+            reg.on_use_item(stick);
+        }
         reg.every(20);
         reg.locate_place("probe");
         let reserved = terrain::reserved()
@@ -108,6 +122,22 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         if event.held == Some(stone) && players::take_item(event.player, stone, 1) == 1 {
             world::flood_remove(event.pos, &[event.block], 4096);
         }
+    }
+
+    fn use_item(&mut self, event: ItemUseEvent) {
+        let pos = |pos: Option<BlockPos>| {
+            pos.map_or("none".to_owned(), |at| {
+                format!("{} {} {}", at.x, at.y, at.z)
+            })
+        };
+        let line = format!(
+            "use-item {} {} {} {}",
+            event.player,
+            event.item,
+            pos(event.target),
+            pos(event.against)
+        );
+        self.events.push(line);
     }
 
     fn random_ticks(&mut self, events: &[TickEvent]) {
@@ -482,6 +512,87 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             }
             ["profile"] => network::profile(player).map(|()| "ok".to_owned()),
             ["games"] => network::games().map(|()| "ok".to_owned()),
+            ["launch", x, y, z] => {
+                players::launch(player, vec(x, y, z)?);
+                Ok("ok".to_owned())
+            }
+            ["effect", kind, level, ticks] => {
+                players::add_effect(player, effect_named(kind)?, number(level)?, number(ticks)?);
+                Ok("ok".to_owned())
+            }
+            ["clear-effects"] => {
+                players::clear_effects(player);
+                Ok("ok".to_owned())
+            }
+            ["cooldown", name, ticks] => {
+                players::set_cooldown(player, item(name), number(ticks)?);
+                Ok("ok".to_owned())
+            }
+            ["zones", "none"] => {
+                players::set_build_zones(player, None);
+                Ok("ok".to_owned())
+            }
+            ["zones", ref words @ ..] if words.len() % 6 == 0 => {
+                let zones = words
+                    .chunks(6)
+                    .map(|w| {
+                        Ok(Region {
+                            min: pos(w[0], w[1], w[2])?,
+                            max: pos(w[3], w[4], w[5])?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                players::set_build_zones(player, Some(&zones));
+                Ok("ok".to_owned())
+            }
+            ["tp-facing", x, y, z, yaw, pitch] => {
+                let moved =
+                    players::teleport_facing(player, vec(x, y, z)?, number(yaw)?, number(pitch)?);
+                Ok(moved.to_string())
+            }
+            ["set-slot", slot, name, count] => {
+                Ok(
+                    players::set_slot(player, number(slot)?, item(name), number(count)?)
+                        .to_string(),
+                )
+            }
+            ["select-slot", slot] => {
+                players::select_slot(player, number(slot)?);
+                Ok("ok".to_owned())
+            }
+            ["sound-for", name, volume, pitch] => {
+                client::play_sound_for(player, name, number(volume)?, number(pitch)?);
+                Ok("ok".to_owned())
+            }
+            ["world-fill", x0, y0, z0, x1, y1, z1, name] => {
+                let area = Region {
+                    min: pos(x0, y0, z0)?,
+                    max: pos(x1, y1, z1)?,
+                };
+                Ok(world::fill(area, block_named(name)).to_string())
+            }
+            ["world-copy", x0, y0, z0, x1, y1, z1, x, y, z] => {
+                let area = Region {
+                    min: pos(x0, y0, z0)?,
+                    max: pos(x1, y1, z1)?,
+                };
+                Ok(world::copy(area, pos(x, y, z)?).to_string())
+            }
+            ["item-of", name] => Ok(rustcraft_modapi::content::item_of(block(name))
+                .map_or("none".to_owned(), |item| item.to_string())),
+            ["tell-lang", key, ref args @ ..] => {
+                players::tell_lang(player, &client::lang(key, args));
+                Ok("ok".to_owned())
+            }
+            ["title-lang", key, arg] => {
+                let title = client::lang(key, &[arg]);
+                client::show_title_lang(player, &title, &client::lang("", &[]));
+                Ok("ok".to_owned())
+            }
+            ["actionbar-lang", key, ref args @ ..] => {
+                client::action_bar_lang(player, &client::lang(key, args));
+                Ok("ok".to_owned())
+            }
             _ => Err(USAGE.to_owned()),
         }
     }
@@ -523,6 +634,37 @@ fn block_of(player: PlayerId) -> Result<BlockPos, String> {
         x: at.x.floor() as i32,
         y: at.y.floor() as i32,
         z: at.z.floor() as i32,
+    })
+}
+
+/// The point `x y z` writes.
+fn vec(x: &str, y: &str, z: &str) -> Result<Vec3, String> {
+    Ok(Vec3 {
+        x: number(x)?,
+        y: number(y)?,
+        z: number(z)?,
+    })
+}
+
+/// The block `x y z` writes.
+fn pos(x: &str, y: &str, z: &str) -> Result<BlockPos, String> {
+    Ok(BlockPos {
+        x: number(x)?,
+        y: number(y)?,
+        z: number(z)?,
+    })
+}
+
+/// The effect named `name`, as the WIT writes it.
+fn effect_named(name: &str) -> Result<players::Effect, String> {
+    use players::Effect;
+    Ok(match name {
+        "swiftness" => Effect::Swiftness,
+        "slowness" => Effect::Slowness,
+        "jump-boost" => Effect::JumpBoost,
+        "poison" => Effect::Poison,
+        "regeneration" => Effect::Regeneration,
+        _ => return Err(format!("no effect is named {name}")),
     })
 }
 

@@ -13,8 +13,10 @@ use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 use shared::commands::COMMANDS;
 use shared::content::{content, Behaviour};
+use shared::messages::LangText;
 use shared::world::{
-    lair, Biomes, BlockId as Block, MobKind as Kind, TerrainNoises, WorldGenSettings, WorldRules,
+    lair, Biomes, BlockId as Block, ItemId as Item, MobKind as Kind, TerrainNoises,
+    WorldGenSettings, WorldRules,
 };
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
@@ -82,7 +84,10 @@ const SLOW_WARNING_EVERY: Duration = Duration::from_secs(60);
 /// (`super::flush_system`).
 pub(crate) enum Outgoing {
     /// A line in the chat of a player.
-    Tell { player: PlayerId, text: String },
+    Tell {
+        player: PlayerId,
+        text: String,
+    },
     /// A sound of the assets, for the players within `SOUND_RADIUS` blocks of `at`.
     Sound {
         name: String,
@@ -102,12 +107,58 @@ pub(crate) enum Outgoing {
         lines: Vec<String>,
     },
     /// A line over the hotbar of a player; empty, none.
-    ActionBar { player: PlayerId, text: String },
+    ActionBar {
+        player: PlayerId,
+        text: String,
+    },
     /// The waiting room of a player, sent only when it changed (`super::Mods::waiting_rooms`);
     /// none takes it away.
     WaitingRoom {
         player: PlayerId,
         room: Option<shared::messages::WaitingRoomView>,
+    },
+    /// A sound of the assets for one player alone, at no place.
+    SoundHere {
+        player: PlayerId,
+        name: String,
+        volume: f32,
+        pitch: f32,
+    },
+    /// The look a teleport turned a player to, in radians (`ServerToClientMessage::ModLook`).
+    Look {
+        player: PlayerId,
+        yaw: f32,
+        pitch: f32,
+    },
+    /// The hotbar slot a mod selected for a player.
+    SelectSlot {
+        player: PlayerId,
+        slot: u8,
+    },
+    /// The build zones of a player; none lifts them.
+    BuildZones {
+        player: PlayerId,
+        zones: Option<Vec<(IVec3, IVec3)>>,
+    },
+    /// The recharge of an item of a player, in ticks.
+    Cooldown {
+        player: PlayerId,
+        item: Item,
+        ticks: u32,
+    },
+    /// A title, a line over the hotbar and a line of the chat of a player, of the language files.
+    LangTitle {
+        player: PlayerId,
+        title: LangText,
+        subtitle: LangText,
+    },
+    LangActionBar {
+        player: PlayerId,
+        text: LangText,
+    },
+    LangChat {
+        player: PlayerId,
+        text: LangText,
     },
 }
 
@@ -133,6 +184,8 @@ pub(super) struct Registrations {
     pub(super) every: Option<u32>,
     /// The kinds of mobs of `think`.
     pub(super) thinks: Vec<u16>,
+    /// The items of `on-use-item`.
+    pub(super) used_items: Vec<u16>,
 }
 
 /// The ground of the world the mods read (`terrain`): the generator's noises and reserved boxes,
@@ -427,6 +480,8 @@ pub(crate) struct Pack {
     /// The kinds of mobs whose mobs its `think` is given, kinds of packs, in the order it
     /// registered them.
     pub(super) thinks: Vec<Kind>,
+    /// The items whose right clicks it gets (`on-use-item`).
+    pub(super) used_items: Vec<Item>,
     /// Set by a trap or an overrun: its hooks are skipped.
     pub(super) disabled: bool,
     /// A hash of the `gameplay.wasm` it was made from, which a reload compares.
@@ -541,6 +596,18 @@ impl Pack {
                 thinks.push(kind);
             }
         }
+        let mut used_items = Vec::new();
+        for number in registered.used_items {
+            if usize::from(number) >= content().items.len() {
+                return Err(format!(
+                    "on-use-item names item {number}, which the content does not have"
+                ));
+            }
+            let item = Item::from_index(number);
+            if !used_items.contains(&item) {
+                used_items.push(item);
+            }
+        }
         if registered.every == Some(0) {
             return Err("every 0 ticks: it must be at least 1".to_string());
         }
@@ -563,6 +630,7 @@ impl Pack {
             places,
             every: registered.every,
             thinks,
+            used_items,
             disabled: false,
             source,
             tick_ms: limits.tick_ms,
@@ -1047,9 +1115,7 @@ mod tests {
             Outgoing::Tell { text, .. } => text.len() <= TEXT_BYTES,
             Outgoing::Title { title, .. } => title.len() <= 256,
             Outgoing::Sound { volume, .. } => *volume == 0.0,
-            Outgoing::Sidebar { .. }
-            | Outgoing::ActionBar { .. }
-            | Outgoing::WaitingRoom { .. } => false,
+            _ => false,
         }));
         assert!(
             world_map.dropped_items.to_saved().is_empty(),

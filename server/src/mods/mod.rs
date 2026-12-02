@@ -34,9 +34,9 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{PlayerId, ServerToClientMessage, WaitingRoomView};
-use shared::players::blocks::UsedBlock;
+use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
-use shared::world::{BlockId, MobIntent, MobKind};
+use shared::world::{BlockId, ItemId, MobIntent, MobKind};
 use shared::GameServerConfig;
 
 use crate::content::{operators, server_chat};
@@ -51,9 +51,11 @@ use crate::world::generation::WorldGenerator;
 use crate::world::simulation::LoadedGenerator;
 use crate::world::weather::send_to_players;
 pub use host::{
-    DROPPED_STACKS_PER_TICK, FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS,
-    FLOOD_REMOVE_CELLS, LOG_LINES_PER_TICK, LOG_LINE_BYTES, MESSAGES_PER_TICK, SOUND_NAME_BYTES,
-    SOUND_RADIUS, SPAWNS_PER_TICK, TEXT_BYTES, TITLE_BYTES, WORLD_EXTENT,
+    BUILD_ZONES, CELLS_PER_TICK, DROPPED_STACKS_PER_TICK, EFFECT_TICKS, FILL_CELLS,
+    FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS, FLOOD_REMOVE_CELLS, LANG_ARGS,
+    LANG_ARG_BYTES, LANG_KEY_BYTES, LAUNCH_SPEED, LOG_LINES_PER_TICK, LOG_LINE_BYTES, MARKUP_BYTES,
+    MESSAGES_PER_TICK, SOUND_NAME_BYTES, SOUND_RADIUS, SPAWNS_PER_TICK, TEXT_BYTES, TITLE_BYTES,
+    WORLD_EXTENT,
 };
 use network::AnswerKind;
 pub use network::{
@@ -66,7 +68,7 @@ use runtime::rustcraft::modapi::network::{
     NetworkProfile as WitProfile, QueueOutcome,
 };
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
-use runtime::{BlockEvent, Intent, MobView, TickEvent, UseEvent};
+use runtime::{BlockEvent, Intent, ItemUseEvent, MobView, TickEvent, UseEvent};
 pub use runtime::{ModLimits, Runtime};
 use runtime::{Outgoing, Pack, Terrain};
 use rustcraft_protocol::api::{NetworkGameInfo, NetworkProfile, RealmAddress};
@@ -136,6 +138,9 @@ pub struct ModEvents {
     /// Whether a mod gets the events of the players, and of the blocks.
     pub players: bool,
     pub blocks: bool,
+    /// The items whose right clicks a mod gets (`registry.on-use-item`), which the simulation
+    /// gives the players (`Player::scripted_items`).
+    pub items: Vec<ItemId>,
 }
 
 impl ModEvents {
@@ -476,6 +481,35 @@ impl Mods {
         });
     }
 
+    /// Hands the right click `used` of `player` with an item of a mod to the first pack that
+    /// runs and registered the item with `on-use-item`, unless the item recharges for the
+    /// player (`players.set-cooldown`).
+    pub fn use_item(&mut self, player: PlayerId, used: UsedItem, world_map: &mut ServerWorldMap) {
+        if world_map
+            .mod_cooldowns
+            .get(&(player, used.item))
+            .is_some_and(|&end| end > self.now)
+        {
+            return;
+        }
+        let Some(pack) = self
+            .packs
+            .iter_mut()
+            .find(|pack| !pack.disabled && pack.used_items.contains(&used.item))
+        else {
+            return;
+        };
+        let event = ItemUseEvent {
+            player,
+            item: used.item.index() as u16,
+            target: used.target.map(block_pos),
+            against: used.against.map(block_pos),
+        };
+        pack.call(world_map, |gameplay, store| {
+            gameplay.call_use_item(store, event)
+        });
+    }
+
     /// Whether a pack that runs registered the random ticks of `id` (`on-random-tick`).
     pub fn ticks_block(&self, id: BlockId) -> bool {
         self.packs
@@ -703,6 +737,23 @@ impl Mods {
     /// Called once the packs are loaded, before the first player joins, then by each `events`.
     pub fn mark_events(&self, events: &mut ModEvents) {
         (events.players, events.blocks) = self.wanted_events();
+        let items = self.used_items();
+        if events.items != items {
+            events.items = items;
+        }
+    }
+
+    /// The items whose right clicks a pack that runs gets, in the order of their numbers.
+    fn used_items(&self) -> Vec<ItemId> {
+        let mut items: Vec<ItemId> = self
+            .packs
+            .iter()
+            .filter(|pack| !pack.disabled)
+            .flat_map(|pack| pack.used_items.iter().copied())
+            .collect();
+        items.sort_by_key(|item| item.index());
+        items.dedup();
+        items
     }
 
     /// Hands `event` to each pack that runs and asked for its kind.
@@ -795,6 +846,7 @@ impl Mods {
         ModNames {
             commands: self.command_names(),
             places,
+            used_items: self.used_items(),
         }
     }
 
@@ -1057,12 +1109,17 @@ pub fn events_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMa
     mods.events(&mut world_map);
 }
 
-/// Hands the clicks of the tick on `Scripted` blocks to the mods, in the order they came. Runs
+/// Hands the clicks of the tick on `Scripted` blocks to the mods, in the order they came, then
+/// those with their items. Runs
 /// right after `handle_player_inputs_system`, which queues them.
 pub fn use_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMap>) {
     let uses = std::mem::take(&mut world_map.mod_uses);
     for (player, used) in uses {
         mods.use_block(player, used, &mut world_map);
+    }
+    let uses = std::mem::take(&mut world_map.mod_item_uses);
+    for (player, used) in uses {
+        mods.use_item(player, used, &mut world_map);
     }
 }
 
@@ -1216,6 +1273,59 @@ pub fn flush_system(
                     server.send_game_message(player, ServerToClientMessage::WaitingRoom(room));
                 }
             }
+            Outgoing::SoundHere {
+                player,
+                name,
+                volume,
+                pitch,
+            } => {
+                let message = ServerToClientMessage::ModSoundHere {
+                    name,
+                    volume,
+                    pitch,
+                };
+                send_to_player(&mut server, &lobby, player, message);
+            }
+            Outgoing::Look { player, yaw, pitch } => {
+                let message = ServerToClientMessage::ModLook { yaw, pitch };
+                send_to_player(&mut server, &lobby, player, message);
+            }
+            Outgoing::SelectSlot { player, slot } => {
+                send_to_player(
+                    &mut server,
+                    &lobby,
+                    player,
+                    ServerToClientMessage::SelectSlot(slot),
+                );
+            }
+            Outgoing::BuildZones { player, zones } => {
+                let message = ServerToClientMessage::BuildZones(zones);
+                send_to_player(&mut server, &lobby, player, message);
+            }
+            Outgoing::Cooldown {
+                player,
+                item,
+                ticks,
+            } => {
+                let message = ServerToClientMessage::ItemCooldown { item, ticks };
+                send_to_player(&mut server, &lobby, player, message);
+            }
+            Outgoing::LangTitle {
+                player,
+                title,
+                subtitle,
+            } => {
+                let message = ServerToClientMessage::ModLangTitle { title, subtitle };
+                send_to_player(&mut server, &lobby, player, message);
+            }
+            Outgoing::LangActionBar { player, text } => {
+                let message = ServerToClientMessage::ModLangActionBar(text);
+                send_to_player(&mut server, &lobby, player, message);
+            }
+            Outgoing::LangChat { player, text } => {
+                let message = ServerToClientMessage::ModLangChat(text);
+                send_to_player(&mut server, &lobby, player, message);
+            }
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {
@@ -1257,6 +1367,18 @@ pub fn flush_system(
                 server.send_game_message(id, message.clone());
             }
         }
+    }
+}
+
+/// Sends `message` to `player`, if it is connected.
+fn send_to_player(
+    server: &mut RenetServer,
+    lobby: &ServerLobby,
+    player: PlayerId,
+    message: ServerToClientMessage,
+) {
+    if lobby.players.contains_key(&player) {
+        server.send_game_message(player, message);
     }
 }
 

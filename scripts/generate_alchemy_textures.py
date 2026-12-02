@@ -3,7 +3,8 @@ https://github.com/Athemis/PixelPerfectionCE, `master`), and draws the ones it h
 
 Taken as they are: items/GlassVial (`item/glass_bottle`), items/Alembic (`item/brewing_stand`), and
 the icons of the effects hud/effect_healing (`mob_effect/instant_health`), effect_nightvision,
-effect_waterbreathing, effect_swiftness (`speed`) and effect_strength.
+effect_waterbreathing, effect_swiftness (`speed`), effect_strength and effect_jumpboost
+(`jump_boost`).
 
 Put together from its files, so under its license: each vial and potion is `item/potion` (the
 splash ones `item/splash_potion`) with the inside of its flask filled with the colour of its
@@ -158,7 +159,7 @@ def main():
     fang().save(ITEMS / "GnawerFang.png")
     for effect, icon in [("healing", "instant_health"), ("nightvision", "night_vision"),
                          ("waterbreathing", "water_breathing"), ("swiftness", "speed"),
-                         ("strength", "strength")]:
+                         ("strength", "strength"), ("jumpboost", "jump_boost")]:
         load(f"mob_effect/{icon}").save(HUD / f"effect_{effect}.png")
     golden(load("mob_effect/fire_resistance")).save(HUD / "effect_fireresistance.png")
 

@@ -3,7 +3,8 @@
 
 use rustcraft_modapi::client::WaitingRoom;
 use rustcraft_modapi::network::{GameResult, Phase};
-use rustcraft_modapi::{GameMode, ItemId, PlayerId, Vec3};
+use rustcraft_modapi::players::Effect;
+use rustcraft_modapi::{BlockId, BlockPos, GameMode, ItemId, LangText, PlayerId, Region, Vec3};
 
 /// The server, as the kit and the games see it: the imports of `rustcraft_modapi` they use.
 /// [`ModHost`] is the real one; a test implements it to watch what a round does.
@@ -68,6 +69,73 @@ pub trait Host {
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String>;
     /// Writes `message` to the server's log, as information.
     fn log(&mut self, message: &str);
+    /// Writes a text of the language files in the chat of `player` (`players::tell_lang`).
+    /// Nothing by default.
+    fn tell_lang(&mut self, player: PlayerId, text: &LangText) {
+        let _ = (player, text);
+    }
+    /// Shows a title of the language files to `player` (`client::show_title_lang`). Nothing by
+    /// default.
+    fn show_title_lang(&mut self, player: PlayerId, title: &LangText, subtitle: &LangText) {
+        let _ = (player, title, subtitle);
+    }
+    /// Shows a text of the language files over the hotbar of `player`
+    /// (`client::action_bar_lang`). Nothing by default.
+    fn action_bar_lang(&mut self, player: PlayerId, text: &LangText) {
+        let _ = (player, text);
+    }
+    /// Plays the sound `name` for `player` alone (`client::play_sound_for`). Nothing by default.
+    fn play_sound_for(&mut self, player: PlayerId, name: &str, volume: f32, pitch: f32) {
+        let _ = (player, name, volume, pitch);
+    }
+    /// Adds `velocity` to that of `player` (`players::launch`). Nothing by default.
+    fn launch(&mut self, player: PlayerId, velocity: Vec3) {
+        let _ = (player, velocity);
+    }
+    /// Gives `player` an effect (`players::add_effect`). Nothing by default.
+    fn add_effect(&mut self, player: PlayerId, kind: Effect, level: u8, ticks: u32) {
+        let _ = (player, kind, level, ticks);
+    }
+    /// Takes every effect away from `player` (`players::clear_effects`). Nothing by default.
+    fn clear_effects(&mut self, player: PlayerId) {
+        let _ = player;
+    }
+    /// Recharges `item` for `player` for `ticks` (`players::set_cooldown`). Nothing by default.
+    fn set_cooldown(&mut self, player: PlayerId, item: ItemId, ticks: u32) {
+        let _ = (player, item, ticks);
+    }
+    /// Lets `player` build only inside `zones`, none anywhere (`players::set_build_zones`).
+    /// Nothing by default.
+    fn set_build_zones(&mut self, player: PlayerId, zones: Option<&[Region]>) {
+        let _ = (player, zones);
+    }
+    /// Moves `player`, its feet at `to`, looking toward `yaw` and `pitch` in degrees
+    /// (`players::teleport_facing`); false when it could not, and by default.
+    fn teleport_facing(&mut self, player: PlayerId, to: Vec3, yaw: f32, pitch: f32) -> bool {
+        let _ = (player, to, yaw, pitch);
+        false
+    }
+    /// Puts `count` of `item` in the slot `slot` of `player` (`players::set_slot`); false when
+    /// it could not, and by default.
+    fn set_slot(&mut self, player: PlayerId, slot: u8, item: ItemId, count: u32) -> bool {
+        let _ = (player, slot, item, count);
+        false
+    }
+    /// Selects the hotbar slot `slot` of `player` (`players::select_slot`). Nothing by default.
+    fn select_slot(&mut self, player: PlayerId, slot: u8) {
+        let _ = (player, slot);
+    }
+    /// Puts `block` in every cell of `area` (`world::fill`): how many it filled, 0 by default.
+    fn fill(&mut self, area: Region, block: BlockId) -> u32 {
+        let _ = (area, block);
+        0
+    }
+    /// Copies the cells of `src` to the box whose lowest corner is `dest` (`world::copy`): how
+    /// many it wrote, 0 by default.
+    fn copy(&mut self, src: Region, dest: BlockPos) -> u32 {
+        let _ = (src, dest);
+        0
+    }
 }
 
 /// The server itself, through the imports of the mod API.
@@ -165,5 +233,61 @@ impl Host for ModHost {
 
     fn log(&mut self, message: &str) {
         rustcraft_modapi::log::info(message);
+    }
+
+    fn tell_lang(&mut self, player: PlayerId, text: &LangText) {
+        rustcraft_modapi::players::tell_lang(player, text);
+    }
+
+    fn show_title_lang(&mut self, player: PlayerId, title: &LangText, subtitle: &LangText) {
+        rustcraft_modapi::client::show_title_lang(player, title, subtitle);
+    }
+
+    fn action_bar_lang(&mut self, player: PlayerId, text: &LangText) {
+        rustcraft_modapi::client::action_bar_lang(player, text);
+    }
+
+    fn play_sound_for(&mut self, player: PlayerId, name: &str, volume: f32, pitch: f32) {
+        rustcraft_modapi::client::play_sound_for(player, name, volume, pitch);
+    }
+
+    fn launch(&mut self, player: PlayerId, velocity: Vec3) {
+        rustcraft_modapi::players::launch(player, velocity);
+    }
+
+    fn add_effect(&mut self, player: PlayerId, kind: Effect, level: u8, ticks: u32) {
+        rustcraft_modapi::players::add_effect(player, kind, level, ticks);
+    }
+
+    fn clear_effects(&mut self, player: PlayerId) {
+        rustcraft_modapi::players::clear_effects(player);
+    }
+
+    fn set_cooldown(&mut self, player: PlayerId, item: ItemId, ticks: u32) {
+        rustcraft_modapi::players::set_cooldown(player, item, ticks);
+    }
+
+    fn set_build_zones(&mut self, player: PlayerId, zones: Option<&[Region]>) {
+        rustcraft_modapi::players::set_build_zones(player, zones);
+    }
+
+    fn teleport_facing(&mut self, player: PlayerId, to: Vec3, yaw: f32, pitch: f32) -> bool {
+        rustcraft_modapi::players::teleport_facing(player, to, yaw, pitch)
+    }
+
+    fn set_slot(&mut self, player: PlayerId, slot: u8, item: ItemId, count: u32) -> bool {
+        rustcraft_modapi::players::set_slot(player, slot, item, count)
+    }
+
+    fn select_slot(&mut self, player: PlayerId, slot: u8) {
+        rustcraft_modapi::players::select_slot(player, slot);
+    }
+
+    fn fill(&mut self, area: Region, block: BlockId) -> u32 {
+        rustcraft_modapi::world::fill(area, block)
+    }
+
+    fn copy(&mut self, src: Region, dest: BlockPos) -> u32 {
+        rustcraft_modapi::world::copy(src, dest)
     }
 }
