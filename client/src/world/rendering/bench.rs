@@ -1228,6 +1228,7 @@ fn bench_opaque_pass() {
         &looks,
         by_group(&positions),
         (None, true, false),
+        |_| true,
     );
     let mut meshes: Vec<(IVec3, GroupMeshes)> = Vec::new();
     for task in tasks {

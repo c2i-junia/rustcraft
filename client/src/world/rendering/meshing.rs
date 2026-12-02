@@ -2322,7 +2322,7 @@ mod tests {
         let mut world = ChunkMap::default();
         world.insert_chunk(IVec3::ZERO, Chunk::new());
         let mut cracked = BlockData::new(BlockId::Stone, BlockDirection::Front);
-        cracked.breaking_progress = BlockId::Stone.get_break_time().unwrap() / 2;
+        cracked.breaking_progress = shared::world::BREAK_PROGRESS_FULL / 2;
         world.set_block(IVec3::new(3, 3, 3), cracked);
         world.set_block(
             IVec3::new(9, 3, 3),
@@ -2333,7 +2333,7 @@ mod tests {
             smooth: true,
             merge_dark: false,
         };
-        let faces = chunk_faces_at(&world, IVec3::ZERO, &looks, lighting).unwrap();
+        let faces = chunk_faces_at(&world, IVec3::ZERO, &looks, lighting, &Unshown::new()).unwrap();
         let (solid, _, _) = group_faces([(IVec3::ZERO, faces)], IVec3::ZERO);
         let buckets = solid.into_buckets(GROUP_SIZE, 0, &looks);
         let cutout = &buckets[CUTOUT_BUCKET];
