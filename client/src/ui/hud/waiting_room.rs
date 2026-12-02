@@ -278,7 +278,7 @@ mod tests {
 
     fn room(ready: bool, countdown: Option<u32>) -> WaitingRoomView {
         WaitingRoomView {
-            title: "Arena".to_string(),
+            title: "arena.name".to_string(),
             players: vec![
                 WaitingRoomPlayer {
                     name: "Alice".to_string(),
