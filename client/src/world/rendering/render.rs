@@ -762,6 +762,7 @@ pub fn world_render_system(
             .map(|WorldRenderRequestUpdateEvent::ChunkToReload(chunk_pos)| *chunk_pos),
     );
     let now = Instant::now();
+    let loads_zone = shared::perf::scope("client.meshing.requests.loads");
     for load in chunk_loads.read() {
         let chunk_pos = match load {
             ChunkLoadEvent::Loaded(chunk_pos) => {
@@ -779,6 +780,7 @@ pub fn world_render_system(
         // The sky comes down to the chunks under it through it, or no longer
         requested_chunks.extend(lit_from_above(&world_map.blocks, *chunk_pos));
     }
+    drop(loads_zone);
 
     // The requests wait until the textures are ready
     let Some(block_textures) = material_resource.blocks.as_ref() else {
@@ -829,12 +831,16 @@ pub fn world_render_system(
         queued_meshes.request(reshaded);
         drop(reshade_zone);
     }
+    let ready_zone = shared::perf::scope("client.meshing.requests.ready");
     let ready: HashSet<IVec3> = waiting
         .ready(&world_map.blocks, &reaches, requested.into_iter(), now)
         .into_iter()
         .map(group_of)
         .collect();
+    drop(ready_zone);
+    let queue_zone = shared::perf::scope("client.meshing.requests.queue");
     queued_meshes.request(ready.into_iter().collect());
+    drop(queue_zone);
     drop(requests_zone);
     let start_zone = shared::perf::scope("client.meshing.start");
     let mut groups: Vec<GroupToMesh> = Vec::new();
