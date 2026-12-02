@@ -50,7 +50,8 @@ use shared::{GameFolderPaths, CHUNK_SIZE};
 
 use super::meshing::{generate_chunk_mesh, generate_lit_chunk_mesh, BlockLooks, ChunkMeshResponse};
 use super::render::{
-    ask_for_loads, show_mesh, spawn_meshing_tasks, GroupToMesh, Shading, WaitingChunks,
+    ask_for_loads, lets_the_sky_down_as_before, show_mesh, spawn_meshing_tasks, GroupToMesh,
+    Shading, WaitingChunks,
 };
 use super::shaders::shaders_plugin;
 use crate::camera::SKY_COLOR;
@@ -492,6 +493,7 @@ fn bench_waiting_chunks() {
                     .copied()
                     .collect();
                 for pos in gone {
+                    let sky_as_before = lets_the_sky_down_as_before(&blocks, pos);
                     blocks.remove_chunk(pos);
                     loaded.remove(&pos);
                     let group = groups.get_mut(&group_of(pos)).unwrap();
@@ -499,7 +501,10 @@ fn bench_waiting_chunks() {
                     if *group == 0 {
                         groups.remove(&group_of(pos));
                     }
-                    loads.push(ChunkLoadEvent::Unloaded(pos));
+                    loads.push(ChunkLoadEvent::Unloaded {
+                        chunk: pos,
+                        sky_as_before,
+                    });
                 }
                 let missing = offsets
                     .iter()

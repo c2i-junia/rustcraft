@@ -192,7 +192,12 @@ pub enum WorldRenderRequestUpdateEvent {
 #[derive(Message, Debug, Copy, Clone, PartialEq, Eq)]
 pub enum ChunkLoadEvent {
     Loaded(IVec3),
-    Unloaded(IVec3),
+    Unloaded {
+        chunk: IVec3,
+        /// Whether the chunks under it are lit as they were with it: it was air higher than any
+        /// surface, with nothing loaded over it (`lets_the_sky_down_as_before`).
+        sky_as_before: bool,
+    },
 }
 
 /// A block of `ClientWorldMap` changed: the local player predicted it, or the server sent it.

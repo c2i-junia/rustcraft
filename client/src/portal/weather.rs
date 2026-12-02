@@ -48,7 +48,7 @@ pub(super) fn portal_cameras_under_the_weather(
     let loads: Vec<IVec3> = chunk_loads
         .read()
         .map(|load| match *load {
-            ChunkLoadEvent::Loaded(chunk) | ChunkLoadEvent::Unloaded(chunk) => chunk,
+            ChunkLoadEvent::Loaded(chunk) | ChunkLoadEvent::Unloaded { chunk, .. } => chunk,
         })
         .collect();
     let changes: Vec<IVec3> = block_changes.read().map(|change| change.position).collect();

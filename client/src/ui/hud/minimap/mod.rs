@@ -554,7 +554,7 @@ fn follow_the_world(
     for change in chunk_loads.read() {
         match *change {
             ChunkLoadEvent::Loaded(chunk) => surface.chunk_loaded(chunk),
-            ChunkLoadEvent::Unloaded(chunk) => surface.chunk_unloaded(chunk),
+            ChunkLoadEvent::Unloaded { chunk, .. } => surface.chunk_unloaded(chunk),
         }
     }
     for change in block_changes.read() {

@@ -276,7 +276,7 @@ pub fn update_occlusion_map_system(
     mut writes: Local<Vec<(i32, i32, f32)>>,
 ) {
     let loads = chunk_loads.read().map(|load| match *load {
-        ChunkLoadEvent::Loaded(chunk) | ChunkLoadEvent::Unloaded(chunk) => chunk,
+        ChunkLoadEvent::Loaded(chunk) | ChunkLoadEvent::Unloaded { chunk, .. } => chunk,
     });
     let changes = block_changes.read().map(|change| change.position);
     let Some(camera) = cameras.iter().next() else {

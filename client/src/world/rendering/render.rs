@@ -735,12 +735,12 @@ impl WaitingChunks {
     }
 }
 
-/// Whether the chunk that arrived at `chunk_pos` lights the chunks under it as they were lit
-/// without it: it is air, higher than any surface, with no chunk loaded over it. Before it came,
-/// the sky came down from where it lies, open as the terrain prior says the air is up there
-/// (`sky_from_above`); through it, the sky comes down the same. Flying, the layer that comes at
-/// the top of the render distance is such air, and would mesh every column under it again.
-fn lets_the_sky_down_as_before(blocks: &ChunkMap, chunk_pos: IVec3) -> bool {
+/// Whether the chunk at `chunk_pos` lights the chunks under it as they are lit without it: it
+/// is air, higher than any surface, with no chunk loaded over it. Without it, the sky comes down
+/// from where it lies, open as the terrain prior says the air is up there (`sky_from_above`);
+/// through it, the sky comes down the same. Flying, the layers that come and go at the top of
+/// the render distance are such air, and would mesh every column under them again.
+pub(crate) fn lets_the_sky_down_as_before(blocks: &ChunkMap, chunk_pos: IVec3) -> bool {
     chunk_pos.y * CHUNK_SIZE > HIGHEST_SURFACE
         && blocks
             .chunk(chunk_pos)
@@ -751,7 +751,7 @@ fn lets_the_sky_down_as_before(blocks: &ChunkMap, chunk_pos: IVec3) -> bool {
 /// Asks for the chunks that the chunks coming or going (`loads`) change: as one arrives, those
 /// that wait around it (`WaitingChunks::woken_by`); as one goes, it, for the other chunks of its
 /// group are drawn without it; and those the sky comes down to through it, or no longer, unless
-/// it comes down the same (`lets_the_sky_down_as_before`).
+/// it comes down the same (`lets_the_sky_down_as_before`, `ChunkLoadEvent::Unloaded`).
 pub(super) fn ask_for_loads<'a>(
     waiting: &mut WaitingChunks,
     requested: &mut fast::HashSet<IVec3>,
@@ -775,9 +775,15 @@ pub(super) fn ask_for_loads<'a>(
                 }
                 chunk_pos
             }
-            ChunkLoadEvent::Unloaded(chunk_pos) => {
-                requested.insert(*chunk_pos);
-                chunk_pos
+            ChunkLoadEvent::Unloaded {
+                chunk,
+                sky_as_before,
+            } => {
+                requested.insert(*chunk);
+                if *sky_as_before {
+                    continue;
+                }
+                chunk
             }
         };
         requested.extend(lit_from_above(blocks, *chunk_pos));
@@ -3010,7 +3016,7 @@ mod tests {
     }
 
     #[test]
-    fn air_arriving_over_the_highest_surface_asks_for_no_chunk_under_it() {
+    fn air_coming_or_going_over_the_highest_surface_asks_for_no_chunk_under_it() {
         let top = HIGHEST_SURFACE.div_euclid(CHUNK_SIZE) + 3;
         let column = |blocks: &mut ChunkMap, x: i32, top: i32| {
             for y in top - 4..=top {
@@ -3039,6 +3045,30 @@ mod tests {
         assert!(asked(&blocks, IVec3::new(5, low, 0)).contains(&IVec3::new(5, low - 1, 0)));
         // With a chunk over it, the sky came down to it through that chunk
         assert!(!asked(&blocks, IVec3::new(0, top - 1, 0)).is_empty());
+        // Nor does it going, as it went
+        let mut requested = fast::HashSet::default();
+        let gone = |sky_as_before| ChunkLoadEvent::Unloaded {
+            chunk: IVec3::new(0, top, 0),
+            sky_as_before,
+        };
+        let mut waiting = WaitingChunks::default();
+        let now = Instant::now();
+        ask_for_loads(
+            &mut waiting,
+            &mut requested,
+            &blocks,
+            [gone(true)].iter(),
+            now,
+        );
+        assert_eq!(requested, [IVec3::new(0, top, 0)].into_iter().collect());
+        ask_for_loads(
+            &mut waiting,
+            &mut requested,
+            &blocks,
+            [gone(false)].iter(),
+            now,
+        );
+        assert!(requested.contains(&IVec3::new(0, top - 1, 0)));
         // A chunk that is not all air shades what is under it
         blocks.set_block(
             IVec3::new(0, top, 0) * CHUNK_SIZE,

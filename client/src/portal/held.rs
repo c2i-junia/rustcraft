@@ -138,7 +138,7 @@ pub(super) fn track_held_areas(
             .or_insert_with(|| HeldArea::new(twin, facing, radius));
     }
     for load in loads.read() {
-        if let ChunkLoadEvent::Unloaded(chunk) = load {
+        if let ChunkLoadEvent::Unloaded { chunk, .. } = load {
             for area in held.0.values_mut() {
                 area.forget(*chunk);
             }
@@ -320,8 +320,10 @@ mod tests {
             .resource_mut::<ClientWorldMap>()
             .blocks
             .remove_chunk(twin_chunk);
-        app.world_mut()
-            .write_message(ChunkLoadEvent::Unloaded(twin_chunk));
+        app.world_mut().write_message(ChunkLoadEvent::Unloaded {
+            chunk: twin_chunk,
+            sky_as_before: false,
+        });
         app.update();
         assert_eq!(shells(&app), None);
 

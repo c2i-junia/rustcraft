@@ -983,7 +983,10 @@ mod tests {
             .blocks
             .remove_chunk(orange().chunk());
         app.world_mut()
-            .write_message(crate::world::ChunkLoadEvent::Unloaded(orange().chunk()));
+            .write_message(crate::world::ChunkLoadEvent::Unloaded {
+                chunk: orange().chunk(),
+                sky_as_before: false,
+            });
         app.update();
         assert!((end_of_blue_fog(&mut app) - 8.0).abs() < 1e-3);
     }

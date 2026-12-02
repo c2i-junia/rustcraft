@@ -228,8 +228,13 @@ pub fn update_world_from_network(
                 shared::perf_scope!("client.chunks.unload");
                 trace!("Unloading {} chunks", chunks.len());
                 for chunk_pos in chunks {
+                    let sky_as_before =
+                        crate::world::lets_the_sky_down_as_before(&world.blocks, chunk_pos);
                     world.unload_chunk(chunk_pos, commands);
-                    ev_chunk_load.write(ChunkLoadEvent::Unloaded(chunk_pos));
+                    ev_chunk_load.write(ChunkLoadEvent::Unloaded {
+                        chunk: chunk_pos,
+                        sky_as_before,
+                    });
                 }
             }
             ServerToClientMessage::BlockUpdates(updates) => {
