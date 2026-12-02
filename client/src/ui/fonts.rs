@@ -75,3 +75,11 @@ fn register_accents(mut font: ResMut<AccentsFont>, font_cx: Option<ResMut<FontCx
     }
     font.registered = true;
 }
+
+/// Whether the text engine falls back on the accents font yet: a text laid out before does not.
+#[cfg(test)]
+pub fn accents_registered(world: &World) -> bool {
+    world
+        .get_resource::<AccentsFont>()
+        .is_some_and(|font| font.registered)
+}

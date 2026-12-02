@@ -120,6 +120,9 @@ impl UiGolden {
             game_folder_path: data.clone(),
             assets_folder_path: data,
         });
+        // The letters French needs, as in the game: without them a text takes its é from a font
+        // of the system, another one on each machine
+        crate::ui::fonts::plugin(&mut app);
         app.finish();
         // The texts are spelt on the test's own thread, never by a thread of another test in
         // another language (`i18n::in_language`)
@@ -148,6 +151,16 @@ impl UiGolden {
                 .resource::<PreLoadingCompletion>()
                 .textures_loaded,
             "the textures did not load"
+        );
+        for _ in 0..MAX_FRAMES {
+            if crate::ui::fonts::accents_registered(golden.world()) {
+                break;
+            }
+            golden.update();
+        }
+        assert!(
+            crate::ui::fonts::accents_registered(golden.world()),
+            "the accents font did not load"
         );
 
         let size = Extent3d {

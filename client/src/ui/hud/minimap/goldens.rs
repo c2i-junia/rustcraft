@@ -154,6 +154,7 @@ fn the_world_map() {
     golden.run_system(draw_world_map);
     // laid out once, for the size of the view
     golden.wait_for_fonts();
+    golden.frames(1);
     golden.run_system(place_world_map);
     golden.run_system(point_minimap_arrow);
     golden.run_system(write_minimap_coords);
