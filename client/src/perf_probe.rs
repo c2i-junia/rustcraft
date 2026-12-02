@@ -18,6 +18,9 @@
 //! `RUSTCRAFT_PERF_SNAP=yaw,pitch` turns the camera there at once when the measure ends and
 //! takes the screenshot of that very frame: the first view of it, drawn while the frame before
 //! showed another (what occlusion culling must not drop).
+//!
+//! `RUSTCRAFT_PERF_FLY=SECS[,LOW,HIGH]` flies the player as one does with the keys (`fly`): a
+//! fast flight over land, with nothing the server has to correct.
 
 use std::io::Write;
 use std::time::Instant;
@@ -142,6 +145,7 @@ pub fn plugin(app: &mut App) {
         snapped: false,
     });
     app.add_systems(First, frame_start);
+    app.add_systems(PreUpdate, fly.after(bevy::input::InputSystems));
     app.add_systems(
         Update,
         (
@@ -764,6 +768,107 @@ fn walk(
             },
         ));
         *steps += 1;
+    }
+}
+
+/// `RUSTCRAFT_PERF_FLY=SECS[,LOW,HIGH]` flies the player with its keys: 3 s into the game it
+/// turns creative (`/gamemode creative`), takes off (the fly key, again until it flies), rises
+/// to 150 high, then flies forward sprinting, 40 blocks a second, where the camera looks
+/// (`RUSTCRAFT_PERF_LOOK`), for SECS seconds, and lets the keys go. With LOW and HIGH, it dives
+/// and climbs between them all the while (40 blocks a second up or down too): the layers of
+/// chunks under it come and go, as in a flight over hills or into the Abyss.
+fn fly(
+    game: Res<State<GameState>>,
+    mut since: Local<Option<Instant>>,
+    mut stage: Local<(u8, Option<Instant>)>,
+    mut diving: Local<bool>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    key_map: Res<crate::state::KeyMap>,
+    client: Option<ResMut<bevy_renet::RenetClient>>,
+    player: Query<&shared::players::Player, With<crate::player::CurrentPlayerMarker>>,
+) {
+    use crate::input::data::GameAction;
+    use crate::network::SendGameMessageExtension;
+    let Some(fly_env) = std::env::var("RUSTCRAFT_PERF_FLY").ok() else {
+        return;
+    };
+    let values: Vec<f32> = fly_env.split(',').filter_map(|v| v.parse().ok()).collect();
+    let secs = f64::from(values[0]);
+    let zigzag = (values.len() == 3).then(|| (values[1], values[2]));
+    let (Some(mut client), Ok(player)) = (client, player.single()) else {
+        return;
+    };
+    if *game.get() != GameState::Game {
+        return;
+    }
+    let key = |action| {
+        key_map
+            .map
+            .get(&action)
+            .and_then(|keys| keys.first().copied())
+    };
+    let (Some(fly), Some(up), Some(down), Some(forward), Some(sprint)) = (
+        key(GameAction::ToggleFlyMode),
+        key(GameAction::Jump),
+        key(GameAction::FlyDown),
+        key(GameAction::MoveForward),
+        key(GameAction::Sprint),
+    ) else {
+        return;
+    };
+    let t = since
+        .get_or_insert_with(Instant::now)
+        .elapsed()
+        .as_secs_f64();
+    keys.release(fly);
+    match stage.0 {
+        0 if t >= 3. => {
+            client.send_game_message(shared::messages::ClientToServerMessage::ChatMessage(
+                shared::messages::ChatMessageRequest {
+                    content: "/gamemode creative".into(),
+                },
+            ));
+            stage.0 = 1;
+        }
+        // the key again each second until the server lets it fly
+        1 if t >= 4. && !player.is_flying => {
+            if (t * 10.) as u64 % 10 == 0 {
+                keys.press(fly);
+            }
+        }
+        1 if player.is_flying => {
+            keys.press(up);
+            if player.position.y >= 150. {
+                keys.release(up);
+                *stage = (2, Some(Instant::now()));
+            }
+        }
+        2 => {
+            let flying = stage
+                .1
+                .is_some_and(|start| start.elapsed().as_secs_f64() < secs);
+            for key in [forward, sprint] {
+                if flying {
+                    keys.press(key);
+                } else {
+                    keys.release(key);
+                }
+            }
+            if let Some((low, high)) = zigzag.filter(|_| flying) {
+                let y = player.position.y;
+                if y <= low {
+                    *diving = false;
+                } else if y >= high {
+                    *diving = true;
+                }
+                keys.release(if *diving { up } else { down });
+                keys.press(if *diving { down } else { up });
+            } else {
+                keys.release(up);
+                keys.release(down);
+            }
+        }
+        _ => {}
     }
 }
 

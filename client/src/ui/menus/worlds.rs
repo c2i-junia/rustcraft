@@ -390,6 +390,32 @@ pub fn start_world(
 mod tests {
     use super::*;
 
+    /// How long `list_worlds` takes on the saves folder `RUSTCRAFT_SAVES`, which the solo
+    /// screen lists each time it opens: the median of 10 listings, after one to warm the disk's
+    /// cache. `cargo test --profile play -p client --bin client list_worlds_timing -- --ignored
+    /// --nocapture`
+    #[test]
+    #[ignore = "a measure, on a saves folder given"]
+    fn list_worlds_timing() {
+        let saves = std::path::PathBuf::from(std::env::var("RUSTCRAFT_SAVES").unwrap());
+        let worlds = list_worlds(&saves);
+        let mut times: Vec<Duration> = (0..10)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                assert_eq!(list_worlds(&saves).len(), worlds.len());
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!(
+            "list_worlds: {} worlds, median {:.1} ms, min {:.1}, max {:.1}",
+            worlds.len(),
+            times[5].as_secs_f64() * 1e3,
+            times[0].as_secs_f64() * 1e3,
+            times[9].as_secs_f64() * 1e3,
+        );
+    }
+
     const HOUR: Duration = Duration::from_secs(60 * 60);
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
