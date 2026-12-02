@@ -64,8 +64,9 @@ pub use ui_mode::*;
 /// counter and the debug overlays.
 pub fn hud_plugin(app: &mut App) {
     app.add_plugins(FrameTimeDiagnosticsPlugin::default())
-        .add_plugins(WireframePlugin::default())
-        .insert_resource(BlockDebugWireframeSettings { is_enabled: false })
+        .add_plugins(WireframePlugin::default());
+    debug::blocks::check_wireframes_only_when_drawn(app);
+    app.insert_resource(BlockDebugWireframeSettings { is_enabled: false })
         .insert_resource(WireframeConfig {
             // The global wireframe config enables drawing of wireframes on every mesh,
             // except those with `NoWireframe`. Meshes with `Wireframe` will always have a wireframe,
