@@ -70,6 +70,13 @@ pub struct MeshingTask {
 /// distance of 64 took 26 s to show its chunks instead of 19.
 const MESHES_IN_FLIGHT: usize = 1024;
 
+/// The most group meshes started in a frame. Starting one copies, on the main thread, the
+/// chunks it reads and those its light reads, up to the sky: with the room of `MESHES_IN_FLIGHT`
+/// taken at once, a frame that finished many meshes started hundreds and stalled
+/// (`client.meshing.system` up to 142 ms in a flight at a render distance of 31). The threads
+/// of the task pool make far fewer in a frame: this keeps them busy all the same.
+const GROUPS_STARTED_PER_FRAME: usize = 64;
+
 impl QueuedMeshes {
     /// How many group meshes are being made.
     fn in_flight(&self) -> usize {
@@ -112,10 +119,10 @@ impl QueuedMeshes {
     }
 
     /// Takes the waiting groups nearest to `center` that the meshes being made leave room for,
-    /// nearest first: by their columns, then up or down, so that the groups of the same columns
-    /// come together, to be lit at once (`spawn_meshing_tasks`).
-    fn take_nearest(&mut self, center: IVec3) -> Vec<IVec3> {
-        let room = MESHES_IN_FLIGHT.saturating_sub(self.in_flight());
+    /// `most` at most, nearest first: by their columns, then up or down, so that the groups of
+    /// the same columns come together, to be lit at once (`spawn_meshing_tasks`).
+    fn take_nearest(&mut self, center: IVec3, most: usize) -> Vec<IVec3> {
+        let room = MESHES_IN_FLIGHT.saturating_sub(self.in_flight()).min(most);
         let count = room.min(self.pending.len());
         if count == 0 {
             return Vec::new();
@@ -731,7 +738,7 @@ pub fn world_render_system(
         Option<Res<WorldSkyWells>>,
     ),
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
-    mut shaded_for: Local<Option<(IVec3, bool, Vec<IVec3>)>>,
+    mut shaded_for: Local<(Option<(IVec3, bool, Vec<IVec3>)>, Vec<IVec3>)>,
     camera: Query<&Transform, With<CameraController>>,
     (backlog, mut ambience, shared_surfaces): (
         Option<ResMut<MeshBacklog>>,
@@ -804,10 +811,19 @@ pub fn world_render_system(
     let mut centres = vec![player_chunk];
     centres.extend(approach.twins.iter().copied());
     let shading_view = (player_chunk, night_vision, centres.clone());
-    if shaded_for.as_ref() != Some(&shading_view) {
-        let (reshaded, more) = reshaded_groups(&mut world_map, &centres, night_vision);
+    // Every group is looked at once the view changes, then only those still to reshade: at a
+    // large render distance, going through the tens of thousands of groups in each frame while
+    // some were left cost milliseconds of every frame of a flight
+    let (seen_view, to_reshade) = &mut *shaded_for;
+    if seen_view.as_ref() != Some(&shading_view) {
+        *to_reshade = world_map.render.keys().copied().collect();
+        *seen_view = Some(shading_view);
+    }
+    if !to_reshade.is_empty() {
+        let reshade_zone = shared::perf::scope("client.meshing.reshade");
+        let reshaded = reshade_among(&mut world_map, to_reshade, &centres, night_vision);
         queued_meshes.request(reshaded);
-        *shaded_for = (!more).then_some(shading_view);
+        drop(reshade_zone);
     }
     let ready: HashSet<IVec3> = waiting
         .ready(&world_map.blocks, &reaches, requested.into_iter(), now)
@@ -818,7 +834,7 @@ pub fn world_render_system(
     drop(requests_zone);
     let start_zone = shared::perf::scope("client.meshing.start");
     let mut groups: Vec<GroupToMesh> = Vec::new();
-    for group in queued_meshes.take_nearest(group_of(player_chunk)) {
+    for group in queued_meshes.take_nearest(group_of(player_chunk), GROUPS_STARTED_PER_FRAME) {
         if needs_mesh(&world_map, group) {
             let render = world_map.render.get_mut(&group).expect("a group to mesh");
             let distance = group_distance(group, &centres);
@@ -883,6 +899,7 @@ pub fn world_render_system(
     // The meshes shown in a frame go to the GPU before it is drawn
     let show_zone = shared::perf::scope("client.meshing.show");
     let mut vertices_left = VERTICES_SHOWN_PER_FRAME;
+    let showing = Instant::now();
     let player_reach = ChunkReach::new(player_chunk, distance, &Default::default());
     let eye = eye_group(&camera, player_chunk);
     let ClientWorldMap {
@@ -892,7 +909,7 @@ pub fn world_render_system(
         ..
     } = &mut *world_map;
     queued_meshes.meshes.retain_mut(|task| {
-        if vertices_left == 0 {
+        if vertices_left == 0 || showing.elapsed() >= SHOW_TIME_PER_FRAME {
             return true;
         }
         // The groups gone want no mesh, nor those shown with a mesh requested after this one,
@@ -968,6 +985,12 @@ pub fn world_render_system(
 /// chunks far away may have a hundred thousand, and sending many to the GPU at once would stall
 /// the frame.
 const VERTICES_SHOWN_PER_FRAME: usize = 200_000;
+
+/// About the most time spent showing the meshes made in a frame, give or take a task's: each
+/// group shown spawns or updates up to `meshing::BUCKETS` entities, whose commands, transforms,
+/// visibility and extraction cost the frame again later; the meshes left are shown in the next
+/// frames, the nearest first, as their tasks were started.
+const SHOW_TIME_PER_FRAME: Duration = Duration::from_millis(2);
 
 /// How far from the player, in chunks along x and z, the chunks cast shadows: the shadows are
 /// drawn within 150 blocks of the camera (`CascadeShadowConfig`), and a chunk farther than 192
@@ -1178,26 +1201,44 @@ fn held_chunks(world_map: &ClientWorldMap, group: IVec3) -> Vec<IVec3> {
 /// Of the groups of `world_map` that show a mesh, the nearest `SHADING_REMESHES_PER_FRAME`
 /// whose shading should change (`Shading::of`) for the chunks `centres` and `night_vision`,
 /// their new shading set: they are to be meshed again. Also whether more are left.
+#[cfg(test)]
 fn reshaded_groups(
     world_map: &mut ClientWorldMap,
     centres: &[IVec3],
     night_vision: bool,
 ) -> (Vec<IVec3>, bool) {
+    let mut candidates: Vec<IVec3> = world_map.render.keys().copied().collect();
+    let groups = reshade_among(world_map, &mut candidates, centres, night_vision);
+    (groups, !candidates.is_empty())
+}
+
+/// `reshaded_groups` among the groups `candidates` only, which keeps those whose shading is
+/// still to change once these are taken.
+fn reshade_among(
+    world_map: &mut ClientWorldMap,
+    candidates: &mut Vec<IVec3>,
+    centres: &[IVec3],
+    night_vision: bool,
+) -> Vec<IVec3> {
     let shows = |render: &ChunkRender| render.has_solid() || render.liquid.is_some();
-    let mut changed: Vec<(i32, IVec3, Shading)> = world_map
-        .render
+    let mut changed: Vec<(i32, IVec3, Shading)> = candidates
         .iter()
-        .filter(|(_, render)| shows(render))
-        .filter_map(|(group, render)| {
+        .filter_map(|group| {
+            let render = world_map.render.get(group).filter(|render| shows(render))?;
             let distance = group_distance(*group, centres);
             let shading = Shading::of(distance, render.shading, night_vision);
             (render.shading != Some(shading)).then_some((distance, *group, shading))
         })
         .collect();
-    let more = changed.len() > SHADING_REMESHES_PER_FRAME;
-    if more {
+    if changed.len() > SHADING_REMESHES_PER_FRAME {
         changed.select_nth_unstable_by_key(SHADING_REMESHES_PER_FRAME - 1, |c| c.0);
+        *candidates = changed[SHADING_REMESHES_PER_FRAME..]
+            .iter()
+            .map(|c| c.1)
+            .collect();
         changed.truncate(SHADING_REMESHES_PER_FRAME);
+    } else {
+        candidates.clear();
     }
     let mut groups: Vec<IVec3> = Vec::with_capacity(changed.len());
     let mut finer = Vec::new();
@@ -1224,7 +1265,7 @@ fn reshaded_groups(
             }
         }
     }
-    (groups, more)
+    groups
 }
 
 /// What shadows the solid faces of a group cast (`shadow_role`).
@@ -2706,14 +2747,21 @@ mod tests {
             IVec3::new(3, 0, 0),
         ]);
 
-        let taken = queued.take_nearest(IVec3::ZERO);
+        let taken = queued.take_nearest(IVec3::ZERO, usize::MAX);
         assert_eq!(taken.len(), MESHES_IN_FLIGHT);
         assert_eq!(&taken[..2], &[IVec3::new(0, 0, -2), IVec3::new(3, 0, 0)]);
         assert_eq!(&taken[2..], &far[..MESHES_IN_FLIGHT - 2]);
-        // No mesh is being made in this test: there is room for as many again
-        assert_eq!(queued.take_nearest(IVec3::ZERO).len(), MESHES_IN_FLIGHT);
-        assert_eq!(queued.take_nearest(IVec3::ZERO).len(), 2);
-        assert!(queued.take_nearest(IVec3::ZERO).is_empty());
+        // No mesh is being made in this test: there is room for as many again, as many as a
+        // frame starts
+        assert_eq!(
+            queued.take_nearest(IVec3::ZERO, 10),
+            &far[MESHES_IN_FLIGHT - 2..][..10]
+        );
+        assert_eq!(
+            queued.take_nearest(IVec3::ZERO, usize::MAX).len(),
+            MESHES_IN_FLIGHT + 2 - 10
+        );
+        assert!(queued.take_nearest(IVec3::ZERO, usize::MAX).is_empty());
     }
 
     #[test]
@@ -2724,7 +2772,7 @@ mod tests {
         // The groups of the player's columns before those of the next, whatever their height
         let (below, above, next) = (IVec3::new(0, -3, 0), IVec3::new(0, 2, 0), IVec3::X);
         queued.request(vec![next, above, below]);
-        let taken = queued.take_nearest(IVec3::ZERO);
+        let taken = queued.take_nearest(IVec3::ZERO, usize::MAX);
         assert_eq!(taken, vec![above, below, next]);
 
         let world = ChunkMap::default();
@@ -2752,7 +2800,7 @@ mod tests {
         // One group asked for again: the other one of its task waits again with it
         queued.request(vec![below]);
         assert_eq!(queued.in_flight(), 1);
-        let mut waiting = queued.take_nearest(IVec3::ZERO);
+        let mut waiting = queued.take_nearest(IVec3::ZERO, usize::MAX);
         waiting.sort_by_key(|group| group.y);
         assert_eq!(waiting, vec![below, above]);
     }

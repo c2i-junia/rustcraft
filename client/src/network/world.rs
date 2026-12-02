@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy::tasks::{block_on, futures_lite::future, ComputeTaskPool, Task};
+use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
+use bevy_renet::renet::Bytes;
 use bevy_renet::RenetClient;
 use shared::messages::{
     mob::MobUpdateEvent, BlockUpdate, DroppedItemsUpdate, PlayerSpawnEvent, PlayerUpdateEvent,
@@ -39,20 +41,54 @@ use crate::world::{BlockChanged, ChunkLoadEvent, WorldRenderRequestUpdateEvent};
 use super::CachedChatConversation;
 use super::SendGameMessageExtension;
 
-/// A message of the chunk channel this large or larger is decoded on the task pool: decoding
-/// the chunks of a large one would stall the frame. A smaller one, a block update, is decoded
-/// at once when nothing is waiting before it.
+/// A message of the chunk channel this large or larger is decoded on a task: decoding the
+/// chunks of a large one would stall the frame. A smaller one, a block update or a message of
+/// chunks of air, is decoded when its turn to be applied comes.
 const DECODED_APART_BYTES: usize = 4 * 1024;
 
-/// The most chunks applied in a frame, give or take a message: the server sends thousands of
-/// chunks of air or stone at once to a client with a large render distance, and adding each to
-/// the map and asking for the meshes around it would stall the frame.
-const CHUNKS_APPLIED_PER_FRAME: usize = 1024;
+/// The most chunks applied in a frame, give or take a message (of up to 32 chunks): the server
+/// sends thousands of chunks of air or stone at once to a client with a large render distance,
+/// and adding each to the map and asking for the meshes around it stalls the frame: 19 000
+/// chunks arrived in a second of a flight at a render distance of 31, and 136 ms went to
+/// applying the messages of one frame.
+const CHUNKS_APPLIED_PER_FRAME: usize = 512;
 
-/// The messages of the chunk channel being decoded on the task pool, in the order they came:
-/// they are applied in that order, each once it and those before it are decoded.
+/// The most time spent on the messages of the chunk channel in a frame, decoding and applying
+/// them, give or take a message: the others wait for the next frame, in order.
+const APPLY_TIME_PER_FRAME: Duration = Duration::from_millis(3);
+
+/// A message of the chunk channel, waiting for its turn to be applied.
+enum Pending {
+    /// Small: decoded when its turn comes.
+    Payload(Bytes),
+    /// Large: being decoded on a task.
+    Decoding(Task<Option<ServerToClientMessage>>),
+}
+
+/// The messages of the chunk channel not applied yet, in the order they came: they are applied
+/// in that order, a frame applying those its budget leaves room for (`ApplyBudget`).
 #[derive(Resource, Default)]
-pub struct DecodingChunkMessages(VecDeque<Task<Option<ServerToClientMessage>>>);
+pub struct DecodingChunkMessages(VecDeque<Pending>);
+
+/// What a frame may spend on the messages of the chunk channel: `CHUNKS_APPLIED_PER_FRAME`
+/// chunks, `APPLY_TIME_PER_FRAME` of time.
+struct ApplyBudget {
+    start: Instant,
+    chunks: usize,
+}
+
+impl ApplyBudget {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            chunks: 0,
+        }
+    }
+
+    fn spent(&self) -> bool {
+        self.chunks >= CHUNKS_APPLIED_PER_FRAME || self.start.elapsed() >= APPLY_TIME_PER_FRAME
+    }
+}
 
 impl DecodingChunkMessages {
     /// Forgets the messages being decoded, those of a session that ended.
@@ -60,33 +96,40 @@ impl DecodingChunkMessages {
         self.0.clear();
     }
 
-    /// Takes the messages that came on the chunk channel, and returns those ready to apply, in
-    /// order, up to about `CHUNKS_APPLIED_PER_FRAME` chunks: the others wait for the next frame.
-    fn receive(&mut self, client: &mut RenetClient) -> Vec<ServerToClientMessage> {
-        let mut ready = Vec::new();
+    /// Takes every message that came on the chunk channel, in order: the large ones start
+    /// decoding on the IO task pool, whose threads are idle in a game, rather than on the
+    /// compute pool, which runs the systems of each frame.
+    fn receive(&mut self, client: &mut RenetClient) {
         while let Some(payload) = client.receive_message(STC_CHUNK_DATA_CHANNEL) {
-            if self.0.is_empty() && payload.len() < DECODED_APART_BYTES {
-                ready.extend(decode(&payload));
-                continue;
-            }
-            self.0
-                .push_back(ComputeTaskPool::get().spawn(async move { decode(&payload) }));
+            self.0.push_back(if payload.len() < DECODED_APART_BYTES {
+                Pending::Payload(payload)
+            } else {
+                Pending::Decoding(IoTaskPool::get().spawn(async move { decode(&payload) }))
+            });
         }
-        let mut chunks = 0;
-        while let Some(task) = self.0.front_mut() {
-            if chunks >= CHUNKS_APPLIED_PER_FRAME {
-                break;
+    }
+
+    /// The next message to apply, in order, while `budget` lasts and once it is decoded. The
+    /// chunks it brings are counted against the budget.
+    fn next(&mut self, budget: &mut ApplyBudget) -> Option<ServerToClientMessage> {
+        loop {
+            if budget.spent() {
+                return None;
             }
-            let Some(message) = block_on(future::poll_once(task)) else {
-                break;
+            let message = match self.0.front_mut()? {
+                Pending::Payload(payload) => decode(payload),
+                Pending::Decoding(task) => block_on(future::poll_once(task))?,
             };
             self.0.pop_front();
-            if let Some(ServerToClientMessage::WorldUpdate(update)) = &message {
-                chunks += update.new_map.len();
+            // one that could not be decoded is left out
+            let Some(message) = message else {
+                continue;
+            };
+            if let ServerToClientMessage::WorldUpdate(update) = &message {
+                budget.chunks += update.new_map.len();
             }
-            ready.extend(message);
+            return Some(message);
         }
-        ready
     }
 }
 
@@ -123,8 +166,12 @@ pub fn update_world_from_network(
     while let Some(Ok(msg)) = client.receive_game_message_by_channel(STC_MOB_MOTION_CHANNEL) {
         messages.push(msg);
     }
-    messages.extend(decoding.receive(client));
-    for msg in messages {
+    decoding.receive(client);
+    // Those of the chunk channel after the others, while the frame's budget lasts, which counts
+    // the time of applying them
+    let mut budget = ApplyBudget::new();
+    let chunk_messages = std::iter::from_fn(|| decoding.next(&mut budget));
+    for msg in messages.into_iter().chain(chunk_messages) {
         crate::perf_report::count_message(&msg);
         match msg {
             ServerToClientMessage::WorldUpdate(world_update) => {
@@ -316,5 +363,55 @@ pub fn update_world_from_network(
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::messages::WorldUpdate;
+    use shared::world::Chunk;
+
+    /// A message of `count` chunks of air from `first` along x, as the server sends them.
+    fn chunks_payload(first: i32, count: i32) -> Bytes {
+        let update = WorldUpdate {
+            new_map: (first..first + count)
+                .map(|x| (IVec3::new(x, 0, 0), Chunk::new()))
+                .collect(),
+            ..Default::default()
+        };
+        Bytes::from(shared::game_message_to_payload(
+            ServerToClientMessage::WorldUpdate(update),
+        ))
+    }
+
+    #[test]
+    fn a_frame_applies_the_chunk_messages_its_budget_leaves_room_for_in_order() {
+        let mut decoding = DecodingChunkMessages::default();
+        // 2016 chunks came at once, in messages of 32 as the server sends them
+        for message in 0..63 {
+            decoding
+                .0
+                .push_back(Pending::Payload(chunks_payload(message * 32, 32)));
+        }
+        let mut applied = Vec::new();
+        let mut frames = 0;
+        while !decoding.0.is_empty() {
+            frames += 1;
+            let mut budget = ApplyBudget::new();
+            let mut chunks = 0;
+            while let Some(message) = decoding.next(&mut budget) {
+                let ServerToClientMessage::WorldUpdate(update) = message else {
+                    panic!("a world update");
+                };
+                chunks += update.new_map.len();
+                applied.push(update.new_map.keys().map(|p| p.x).min().unwrap());
+            }
+            assert!(chunks <= CHUNKS_APPLIED_PER_FRAME, "{chunks} in a frame");
+            assert!(frames < 100);
+        }
+        // over several frames, every message once, in the order they came
+        assert!(frames >= 4, "{frames} frames");
+        assert_eq!(applied, (0..63).map(|m| m * 32).collect::<Vec<_>>());
     }
 }
