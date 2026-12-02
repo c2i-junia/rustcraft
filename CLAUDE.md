@@ -25,6 +25,14 @@ pack (XSSheep's, kept up by Nova_Wostra): https://github.com/NovaWostra/Pixel-Pe
   came from it in the commit message, and credit the pack in `docs/ressources.txt`.
 - Draw a texture only when the pack has none for it.
 
+## Git
+
+- When nothing says where to push, push straight to `main`: no branch of your own, no pull
+  request.
+- Never put yourself as the author or a co-author of a commit: no `Co-Authored-By` line, no
+  line naming Claude or its session. The author and the committer are eztaah
+  (`eztaah <eztaah@gmail.com>`).
+
 ## Tests and builds
 
 - While iterating, run the targeted tests of what you change (`cargo test -p <crate> <filter>`).
