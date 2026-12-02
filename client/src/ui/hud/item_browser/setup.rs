@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::i18n::tr;
 use accesskit::Role;
 use bevy::{
@@ -8,6 +10,8 @@ use shared::world::{ItemCategory, ItemId};
 
 use super::catalog::{catalog, category_detail, NO_MATCH_HINT};
 use super::creative::{TRASH_HINT, TRASH_LABEL};
+use super::display::browser_shown;
+use super::layout::BrowserLayout;
 use super::recipes::item_keys_hint;
 use super::{
     choose_category, clear_or_leave_search, open_drawer, search_arrow_down, spawn_recipe_panel,
@@ -18,7 +22,7 @@ use super::{
     SEARCH_LABEL,
 };
 use crate::ui::assets::{load_font, MONO_FONT_PATH};
-use crate::ui::hud::{item_name, HudBottom};
+use crate::ui::hud::{item_name, HudBottom, InventoryRoot};
 use crate::ui::theme;
 use crate::ui::widgets::focus::{ArrowNav, FocusRing};
 use crate::ui::widgets::hints::key_cap;
@@ -26,7 +30,8 @@ use crate::ui::widgets::list::{ring_room, spawn_scroll_list, ScrollListParts, Wh
 use crate::ui::widgets::slot::{slot, SlotIcon, SLOT_SIZE};
 use crate::ui::widgets::text_field::{set_text, spawn_text_field, TextField};
 use crate::ui::widgets::tooltip::Tooltip;
-use crate::world::{AtlasWrapper, MaterialResource};
+use crate::world::content::ContentGeneration;
+use crate::world::{AtlasWrapper, MaterialResource, TexturesRebuilt};
 
 /// The most characters the search field takes.
 const SEARCH_MAX_CHARACTERS: usize = 32;
@@ -138,7 +143,7 @@ pub fn setup_item_browser(
     spawn_chips(&mut commands, panel, &font);
     spawn_bookmark_bar(&mut commands, panel, &font);
     spawn_recent_bar(&mut commands, panel, &font);
-    spawn_grid(&mut commands, panel, atlas, &font);
+    spawn_grid(&mut commands, panel, &font);
     spawn_recipe_panel(&mut commands, panel, atlas, &font, &glyph_font);
 
     spawn_footer(&mut commands, panel, &font, &glyph_font);
@@ -497,26 +502,56 @@ pub(super) fn spawn_catalog_slot(
         .id()
 }
 
-/// Gives the catalog a slot for each item the content gained since it was built, as the item
-/// of a block only the content files define, read again while the game runs, after the others;
-/// and gives the slots of the items only the files define their icons again, whose textures may
-/// have been loaded since (`TexturesRebuilt`).
-#[allow(clippy::type_complexity)]
-pub fn add_new_items_to_catalog(
+/// The most slots of the catalog made in a frame: making all of them at once as the browser opens
+/// takes some 45 ms (spawning, then laying out and measuring their nodes).
+const SLOTS_PER_FRAME: usize = 48;
+
+/// Gives the catalog a slot per item while the browser shows, and none while it is hidden: the
+/// slots are some 3600 UI nodes, which Bevy lays out at every frame even hidden (2.2 ms of the
+/// main thread a frame, measured in game). They come as the browser opens, `SLOTS_PER_FRAME` a
+/// frame in the order of the catalog, the first rows first, before the systems that fill and
+/// filter them run (`Added<CatalogSlot>`).
+///
+/// While it shows, the catalog gets a slot for each item the content gained, as the item of a
+/// block only the content files define, read again while the game runs, after the others; and
+/// the slots of the items only the files define their icons again, whose textures may have been
+/// loaded since (`TexturesRebuilt`).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn keep_catalog_slots(
     mut commands: Commands,
     materials: Res<MaterialResource>,
     asset_server: Res<AssetServer>,
+    layout: Res<BrowserLayout>,
+    state: Res<ItemBrowserState>,
+    inventory_root: Query<&Visibility, With<InventoryRoot>>,
+    content: Res<ContentGeneration>,
+    mut rebuilt: MessageReader<TexturesRebuilt>,
+    mut done: Local<Option<bool>>,
     grid: Single<Entity, With<CatalogGrid>>,
-    slots: Query<(&CatalogSlot, &Children), (Without<BookmarkSlot>, Without<RecentSlot>)>,
+    slots: Query<(Entity, &CatalogSlot, &Children), (Without<BookmarkSlot>, Without<RecentSlot>)>,
     mut icons: Query<&mut ImageNode, With<SlotIcon>>,
 ) {
+    let open = matches!(inventory_root.single(), Ok(&Visibility::Visible));
+    let shown = browser_shown(open, &layout, &state);
+    let textures = rebuilt.read().count() > 0;
+    // `Some(false)` once emptied while hidden, `Some(true)` once full while shown
+    if *done == Some(shown) && !content.is_changed() && !textures {
+        return;
+    }
+    if !shown {
+        for (slot, ..) in &slots {
+            commands.entity(slot).despawn();
+        }
+        *done = Some(false);
+        return;
+    }
     let Some(atlas) = materials.items.as_ref() else {
         return;
     };
-    let mut listed = Vec::new();
-    for (slot, children) in &slots {
-        listed.push(slot.0);
-        if slot.0.index() < ItemId::ENGINE.len() {
+    let mut listed = HashSet::new();
+    for (_, slot, children) in &slots {
+        listed.insert(slot.0);
+        if !textures || slot.0.index() < ItemId::ENGINE.len() {
             continue;
         }
         for child in children.iter() {
@@ -526,11 +561,14 @@ pub fn add_new_items_to_catalog(
         }
     }
     let font = load_font(&asset_server);
-    for item in catalog() {
-        if !listed.contains(&item) {
-            spawn_catalog_slot(&mut commands, *grid, item, atlas, &font);
-        }
+    let missing: Vec<ItemId> = catalog()
+        .into_iter()
+        .filter(|item| !listed.contains(item))
+        .collect();
+    for &item in missing.iter().take(SLOTS_PER_FRAME) {
+        spawn_catalog_slot(&mut commands, *grid, item, atlas, &font);
     }
+    *done = Some(missing.len() <= SLOTS_PER_FRAME);
 }
 
 /// The bookmarks, hidden until there is one: a label over a row of slots, which wraps as the
@@ -597,8 +635,9 @@ fn spawn_shelf_bar(
     ));
 }
 
-/// The scrolling grid of the catalog, a slot per item, and what it says when nothing matches.
-fn spawn_grid(commands: &mut Commands, panel: Entity, atlas: &AtlasWrapper, font: &Handle<Font>) {
+/// The scrolling grid of the catalog, and what it says when nothing matches. The slots come
+/// while the browser shows (`keep_catalog_slots`).
+fn spawn_grid(commands: &mut Commands, panel: Entity, font: &Handle<Font>) {
     let ScrollListParts { frame, well, list } =
         spawn_scroll_list(commands, WheelStep::Px(SLOT_SIZE + theme::space_xs()));
     commands
@@ -612,25 +651,20 @@ fn spawn_grid(commands: &mut Commands, panel: Entity, atlas: &AtlasWrapper, font
         .entity(well)
         .entry::<Node>()
         .and_modify(|mut node| node.border = UiRect::ZERO);
-    let grid = commands
-        .spawn((
-            CatalogGrid,
-            AccessibilityNode(accesskit::Node::new(Role::Grid)),
-            AccessibleLabel::new(crate::i18n::tr(ITEM_BROWSER_TITLE)),
-            Node {
-                display: Display::Grid,
-                grid_template_columns: RepeatedGridTrack::px(1, SLOT_SIZE),
-                row_gap: px(theme::space_xs()),
-                column_gap: px(theme::space_xs()),
-                padding: UiRect::vertical(px(ring_room())),
-                ..default()
-            },
-            ChildOf(list),
-        ))
-        .id();
-    for item in catalog() {
-        spawn_catalog_slot(commands, grid, item, atlas, font);
-    }
+    commands.spawn((
+        CatalogGrid,
+        AccessibilityNode(accesskit::Node::new(Role::Grid)),
+        AccessibleLabel::new(crate::i18n::tr(ITEM_BROWSER_TITLE)),
+        Node {
+            display: Display::Grid,
+            grid_template_columns: RepeatedGridTrack::px(1, SLOT_SIZE),
+            row_gap: px(theme::space_xs()),
+            column_gap: px(theme::space_xs()),
+            padding: UiRect::vertical(px(ring_room())),
+            ..default()
+        },
+        ChildOf(list),
+    ));
     commands.spawn((
         NoMatch,
         Node {

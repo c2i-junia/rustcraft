@@ -86,6 +86,23 @@ fn button(label: &str) -> L {
 }
 
 impl Harness {
+    /// Waits for the catalog to hold a slot per item: they come a few a frame as the browser
+    /// shows (`keep_catalog_slots`), then two frames for them to be filtered and laid out.
+    fn wait_for_catalog(&mut self) {
+        let every = catalog::catalog().len();
+        self.wait_until("every slot of the catalog", SCREEN, |w| {
+            let Some(mut slots) = w.try_query_filtered::<(), (
+                With<CatalogSlot>,
+                Without<BookmarkSlot>,
+                Without<RecentSlot>,
+            )>() else {
+                return false;
+            };
+            slots.iter(w).count() == every
+        });
+        self.frames(2);
+    }
+
     /// The first slot of `name` in the cards of the recipe view.
     /// The highest one on screen, then the leftmost: a query gives them in no order, and the last
     /// cards are out of sight below the list.
@@ -175,6 +192,7 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
     // Beside the open inventory, every item, in 8 columns at 1280x720
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     assert_eq!(h.item_count(), every_item());
     assert_eq!(h.shown_items().len(), ItemId::all().count());
@@ -264,6 +282,7 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
     assert!(!h.is_visible(&L::marker::<ItemBrowser>()));
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     assert_eq!(h.value_of::<ItemSearchField>(), "oak");
     assert_eq!(h.item_count(), of_every_item(11));
 }
@@ -274,6 +293,7 @@ fn the_item_browser_becomes_a_drawer_in_a_small_window() {
     let mut h = enter_world(GameFolder::new().with_world("Drawer"), "Drawer");
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
 
     // Four columns still fit beside the panel at 854x480
     h.resize(854, 480);
@@ -376,6 +396,7 @@ fn the_keyboard_reaches_the_item_browser_and_typing_in_it_moves_nothing() {
     });
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     let field = h.get(&search_field());
     let focused = |h: &Harness| h.world().resource::<InputFocus>().get();
 
@@ -482,6 +503,7 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
     });
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     let tooltip = L::marker::<TooltipRoot>;
 
     // A new player is in Survival: an item craftable now says so, and the keys of the browser
@@ -615,6 +637,7 @@ fn r_and_u_work_over_any_slot_in_both_modes_and_open_the_drawer() {
     h.set_game_mode(GameMode::Creative);
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
 
     // In Creative, no Craftable chip, and a click on an item takes it rather than showing its
@@ -693,6 +716,7 @@ fn creative_takes_from_the_catalog_and_the_list_destroys_the_held_stack() {
     h.set_game_mode(GameMode::Creative);
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     assert!(h.is_visible(&L::text(crate::i18n::tr(TRASH_HINT))));
     let held = |h: &mut Harness, what: &str, expected: Option<(ItemId, u32)>| {
@@ -769,6 +793,7 @@ fn creative_takes_from_the_catalog_and_the_list_destroys_the_held_stack() {
     h.set_game_mode(GameMode::Survival);
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     assert!(!h.is_visible(&L::text(crate::i18n::tr(TRASH_HINT))));
     h.click(&L::cell(0));
@@ -794,6 +819,7 @@ fn fill_grid_moves_a_recipe_into_the_grid() {
     });
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
 
     // The sticks can be made: their button is enabled
@@ -875,7 +901,7 @@ fn fill_grid_mixes_the_species_of_planks_at_a_table() {
     place_ahead(&mut h);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
     h.wait_for(&L::text(CRAFTING_TABLE_TITLE), SCREEN);
-    h.frames(2);
+    h.wait_for_catalog();
 
     // One card makes the chest, its ring any planks, the species counted together
     h.reveal(&catalog_slot("Chest"));
@@ -951,6 +977,7 @@ fn a_bookmarks_any_item_and_the_bookmarks_are_kept_per_world() {
     });
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     let tooltip = L::marker::<TooltipRoot>;
     let saved = |h: &Harness| -> ItemBrowserFile {
@@ -1034,6 +1061,7 @@ fn a_bookmarks_any_item_and_the_bookmarks_are_kept_per_world() {
     leave_and_enter(&mut h, "Elsewhere");
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     assert!(!h.is_visible(&L::marker::<BookmarkBar>()));
     assert!(h.find(&L::marker::<BookmarkSlot>()).is_empty());
@@ -1120,6 +1148,7 @@ fn ctrl_click_fills_the_grid_from_the_browser() {
     });
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     let planks = |n| Some((ItemId::OakPlanks, n));
     let ctrl = [KeyCode::ControlLeft];
@@ -1178,6 +1207,7 @@ fn ctrl_click_fills_the_grid_from_the_browser() {
     h.set_game_mode(GameMode::Creative);
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     h.reveal(&catalog_slot("Crafting Table"));
     h.click_holding(&ctrl, &catalog_slot("Crafting Table"));
@@ -1211,6 +1241,7 @@ fn a_card_missing_ingredients_lays_a_ghost_until_the_grid_changes() {
     let open_torches = |h: &mut Harness| {
         h.press(KeyCode::KeyE);
         h.wait_for(&L::text("Items"), SCREEN);
+        h.wait_for_catalog();
         h.frames(2);
         h.reveal(&catalog_slot("Torch"));
         h.click(&catalog_slot("Torch"));
@@ -1299,6 +1330,7 @@ fn the_items_crafted_go_into_recent() {
     });
     h.press(KeyCode::KeyE);
     h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for_catalog();
     h.frames(2);
     assert!(!h.is_visible(&L::marker::<RecentBar>()));
     let ctrl = [KeyCode::ControlLeft];

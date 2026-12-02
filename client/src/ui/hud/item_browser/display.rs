@@ -131,6 +131,15 @@ pub fn show_item_icons(
     }
 }
 
+/// Whether the browser shows: while the inventory is open, docked or as an open drawer.
+pub fn browser_shown(
+    inventory_open: bool,
+    layout: &BrowserLayout,
+    state: &ItemBrowserState,
+) -> bool {
+    inventory_open && (!layout.compact || state.drawer_open)
+}
+
 /// Shows the slots of the items the search and the category keep, and in Survival the Craftable
 /// chip, how many they are, and what the catalog says when there is none. The bookmarks and the
 /// recent crafts are neither searched nor counted.
@@ -324,7 +333,7 @@ pub fn show_item_browser(
     mut stops: BrowserStops,
 ) {
     let open = matches!(inventory_root.single(), Ok(&Visibility::Visible));
-    let shown = open && (!layout.compact || state.drawer_open);
+    let shown = browser_shown(open, &layout, &state);
     let handle_shown = open && layout.compact && !state.drawer_open;
     let (handle_visibility, handle_index) = &mut *handle;
     handle_visibility.set_if_neq(if handle_shown {
