@@ -563,10 +563,18 @@ pub struct GameResult {
     pub time_ms: Option<u64>,
 }
 
-/// `POST /v1/network/results`, by a game instance, once per start.
+/// `POST /v1/network/results`, by a game instance, once per round.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultsRequest {
     pub results: Vec<GameResult>,
+    /// The rounds the instance reported since its start, before this one: 0 for the first. An
+    /// instance plays again after a round when its players choose to.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub round: u32,
+}
+
+fn is_zero(round: &u32) -> bool {
+    *round == 0
 }
 
 /// The coins one account got for a round.

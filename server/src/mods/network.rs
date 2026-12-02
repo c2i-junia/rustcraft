@@ -100,8 +100,11 @@ struct Requests {
     next_ticket: u64,
     /// The requests whose thread runs.
     in_flight: usize,
-    /// Whether the results of this start were sent.
+    /// Whether the results of this round were sent.
     reported: bool,
+    /// The rounds this start reported before this one: the instance plays again once it told
+    /// the hub it waits after a report.
+    round: u32,
 }
 
 struct Inner {
@@ -284,29 +287,38 @@ impl NetworkHandle {
             .map_err(|_| "the hub cannot be reached".to_string())
     }
 
-    /// Tells the hub the phase of this game instance, with `players` connected.
+    /// Tells the hub the phase of this game instance, with `players` connected. Waiting after a
+    /// report begins the next round, whose results may be sent in turn.
     pub(crate) fn set_phase(&self, phase: NetworkPhase, players: u32) -> Result<(), String> {
         if !matches!(self.0.instance, NetworkInstance::Game(_)) {
             return Err("only a game instance has a phase".to_string());
         }
+        if phase == NetworkPhase::Waiting {
+            let mut requests = self.0.requests();
+            if requests.reported {
+                requests.reported = false;
+                requests.round += 1;
+            }
+        }
         self.job(Job::Phase { phase, players })
     }
 
-    /// Sends the results of the round, once per start of the server.
+    /// Sends the results of the round, once per round.
     pub(crate) fn report(&self, pack: &str, results: Vec<GameResult>) -> Result<(), String> {
         if !matches!(self.0.instance, NetworkInstance::Game(_)) {
             return Err("only a game instance has results".to_string());
         }
-        {
+        let round = {
             let mut requests = self.0.requests();
             if requests.reported {
                 return Err("the results of this round were already reported".to_string());
             }
             requests.reported = true;
-        }
+            requests.round
+        };
         self.job(Job::Results {
             pack: pack.to_string(),
-            request: ResultsRequest { results },
+            request: ResultsRequest { results, round },
         })
     }
 

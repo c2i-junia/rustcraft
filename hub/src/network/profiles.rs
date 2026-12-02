@@ -1,11 +1,12 @@
 //! The rounds of the network's games: the phase an instance is in, the results it reports once
-//! per start, and the coins, wins and records they make in the players' profiles.
+//! per round, and the coins, wins and records they make in the players' profiles.
 
 use std::collections::HashSet;
 
 use rustcraft_protocol::api::{
     Credit, ErrorCode, GameStats, NetworkPhase, NetworkProfile, ResultsRequest, ResultsResponse,
 };
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -32,16 +33,32 @@ fn invalid(message: &str) -> AppError {
     AppError::new(ErrorCode::InvalidRequest, message)
 }
 
-/// Takes the results of the round of the instance `realm` of `game`, started with the token
-/// whose hash is `run`, and credits the players: once per start, then 409 `already_reported`.
-/// Results of accounts the hub does not know are dropped, the others credited, suspended or not.
+/// The key of the round `round` of the start of an instance whose token hashes to `start`: the
+/// hash itself for the first round, as before an instance could play again, then the SHA-256 of
+/// the hash and the round's number.
+pub fn round_run(start: &[u8; 32], round: u32) -> [u8; 32] {
+    if round == 0 {
+        return *start;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(start);
+    hasher.update(round.to_be_bytes());
+    hasher.finalize().into()
+}
+
+/// Takes the results of the round `request.round` of the instance `realm` of `game`, started
+/// with the token whose hash is `start`, and credits the players: once per round, then 409
+/// `already_reported`. A round after the first is taken only once the one before it was
+/// (`invalid_request`), so that a start cannot skip ahead. Results of accounts the hub does not
+/// know are dropped, the others credited, suspended or not.
 pub async fn report(
     state: &AppState,
     realm: Uuid,
     game: &str,
-    run: &[u8; 32],
+    start: &[u8; 32],
     request: &ResultsRequest,
 ) -> Result<ResultsResponse, AppError> {
+    let run = &round_run(start, request.round);
     let catalogued = state.realms.games.game(game).ok_or_else(|| {
         AppError::new(
             ErrorCode::InvalidRequest,
@@ -69,6 +86,16 @@ pub async fn report(
     let coins = catalogued.coins(results);
 
     let mut tx = state.db.begin().await?;
+    if let Some(before) = request.round.checked_sub(1) {
+        let reported: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM network_rounds WHERE run = $1)")
+                .bind(&round_run(start, before)[..])
+                .fetch_one(&mut *tx)
+                .await?;
+        if !reported {
+            return Err(invalid("The round before this one was not reported."));
+        }
+    }
     let new = sqlx::query(
         "INSERT INTO network_rounds (run, realm_id, game) VALUES ($1, $2, $3) \
          ON CONFLICT (run) DO NOTHING",

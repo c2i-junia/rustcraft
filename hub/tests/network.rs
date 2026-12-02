@@ -728,6 +728,89 @@ async fn results_credit_coins_once_per_start_of_an_instance() {
     assert_eq!(status, 200);
 }
 
+#[tokio::test]
+async fn an_instance_that_plays_again_reports_each_round_and_takes_players_again() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Bea").await;
+    let (alex_id, bea_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Bea").await,
+    );
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 1).await;
+    let (floor, _) = network::start_instance(&hub.state, Some("floor"))
+        .await
+        .unwrap();
+    answer(&hub, floor, 2).await;
+    let results = |round: u32, winner: Uuid, loser: Uuid| {
+        json!({"round": round, "results": [
+            {"account": winner, "placement": 1, "won": true, "score": 40},
+            {"account": loser, "placement": 2, "won": false, "score": 30},
+        ]})
+    };
+    let call = |path: &'static str, method: &'static str, body: Value| {
+        let hub = &hub;
+        async move { realm_call(hub, method, path, floor, Some(body)).await }
+    };
+
+    // The first round, as an instance that never plays again reports it
+    let first = json!({"results": [
+        {"account": alex_id, "placement": 1, "won": true, "score": 40},
+        {"account": bea_id, "placement": 2, "won": false, "score": 30},
+    ]});
+    assert_eq!(call("/v1/network/results", "POST", first).await.0, 200);
+    let ending = json!({"phase": "ending", "players": 2});
+    assert_eq!(call("/v1/network/phase", "PUT", ending).await.0, 204);
+    // a round cannot be skipped
+    let (status, refusal) = call("/v1/network/results", "POST", results(2, bea_id, alex_id)).await;
+    assert_eq!(
+        (status, refusal["error"].as_str()),
+        (400, Some("invalid_request"))
+    );
+
+    // The players chose to play again: the instance waits, and the queue sends a player there
+    let waiting = json!({"phase": "waiting", "players": 1});
+    assert_eq!(call("/v1/network/phase", "PUT", waiting).await.0, 204);
+    let port = BASE_PORT + 2 * slot_of(&hub, floor).await as u16;
+    let queue = json!({"account": bea_id, "game": "floor"});
+    let (status, place) = realm_call(&hub, "POST", "/v1/network/queue", lobby, Some(queue)).await;
+    assert_eq!(
+        (status, place),
+        (200, json!({"host": REALM_HOST, "port": port}))
+    );
+
+    // The second round reports in turn, once
+    let (status, credited) = call("/v1/network/results", "POST", results(1, bea_id, alex_id)).await;
+    assert_eq!(status, 200);
+    // the floor's barème: participation 2, win 10
+    assert_eq!(
+        credited,
+        json!({"credited": [{"account": bea_id, "coins": 12}, {"account": alex_id, "coins": 2}]})
+    );
+    let (status, refusal) = call("/v1/network/results", "POST", results(1, bea_id, alex_id)).await;
+    assert_eq!(
+        (status, refusal["error"].as_str()),
+        (409, Some("already_reported"))
+    );
+    let profile = hub
+        .send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+        .await;
+    assert_eq!(
+        body(profile).await,
+        json!({"coins": 12 + 2, "played": 2, "wins": 1, "games": [
+            {"game": "floor", "played": 2, "wins": 1, "best_score": 40},
+        ]})
+    );
+    let rounds: i64 = sqlx::query_scalar("SELECT count(*) FROM network_rounds WHERE realm_id = $1")
+        .bind(floor)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(rounds, 2);
+}
+
 /// The connect token of a place the hub gave, read as bevy_renet reads it.
 fn read_token(place: &Value) -> renetcode::ConnectToken {
     let text = place["connect_token"].as_str().expect("a connect token");
