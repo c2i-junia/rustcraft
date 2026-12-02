@@ -344,6 +344,15 @@ fn arm_transform() -> Transform {
         .with_scale(scale)
 }
 
+/// How wide the picture of an item held in the hand of a model is, in blocks: about as
+/// Minecraft draws it, a sword longer than the arm. At 0.5 a tool was a stub in the fist.
+const THIRD_PERSON_SIZE: f32 = 0.8;
+/// How far above the level a tool held in the hand of a model points, in radians.
+const THIRD_PERSON_RAISE: f32 = 0.6;
+/// How far a tool held in the hand of a model is rolled about its length, in radians, so that
+/// its picture faces the players behind and beside it a little (#186).
+const THIRD_PERSON_ROLL: f32 = 0.8;
+
 /// How an item is placed in a hand held by `grip`, from the hand, as `look` draws it: a block
 /// as a small cube, anything else as its picture, held by the bottom left of it, where the
 /// pictures of the tools have their handle.
@@ -386,12 +395,18 @@ fn grip_transform(grip: Grip, item: ItemId, look: &ItemLook) -> Transform {
         (Grip::ThirdPerson, ItemLook::Cube(..)) => {
             Transform::from_translation(Vec3::new(0.0, -0.06, -0.14)).with_scale(Vec3::splat(0.25))
         }
-        // On its side, pointing forward from the hand
-        (Grip::ThirdPerson, ItemLook::Sprite(..)) => held_by_the_handle(
-            Quat::from_rotation_x(-FRAC_PI_4) * Quat::from_rotation_y(FRAC_PI_2),
-            0.5,
-            Vec3::ZERO,
-        ),
+        // On its side, pointing forward and up from the hand, as a tool is held, and rolled
+        // outward: level and flat on its side, it showed only its edge to the players behind
+        (Grip::ThirdPerson, ItemLook::Sprite(..)) => {
+            let level = Quat::from_rotation_x(-FRAC_PI_4) * Quat::from_rotation_y(FRAC_PI_2);
+            let raised = Quat::from_rotation_x(THIRD_PERSON_RAISE) * level;
+            let blade = raised * Vec3::new(1.0, 1.0, 0.0).normalize();
+            held_by_the_handle(
+                Quat::from_axis_angle(blade, THIRD_PERSON_ROLL) * raised,
+                THIRD_PERSON_SIZE,
+                Vec3::ZERO,
+            )
+        }
     }
 }
 
@@ -955,10 +970,13 @@ mod tests {
             };
             assert!((handle - hand).length() < 1e-5, "{grip:?}: {handle}");
         }
-        // In the hand of a model, a tool points forward
+        // In the hand of a model, a tool points forward and up, and its picture is seen from
+        // behind, not only its edge (#186)
         let transform = grip_transform(Grip::ThirdPerson, ItemId::Stick, &sprite);
         let head = transform.transform_point(Vec3::new(0.4, 0.4, 0.0));
-        assert!(head.z < -0.3 && head.y.abs() < 0.05, "{head}");
+        assert!(head.z < -0.2 && head.y > 0.1, "{head}");
+        let facing = transform.rotation * Vec3::Z;
+        assert!(facing.z.abs() > 0.3, "{facing}");
 
         let cube = ItemLook::Cube(Handle::default(), Handle::default());
         assert!(
