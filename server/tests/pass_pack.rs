@@ -105,6 +105,20 @@ fn bodies(hub: &testing::FakeHub, route: &str) -> Vec<String> {
         .collect()
 }
 
+/// The stats of each result the hub got, in the order of the results.
+fn stats(hub: &testing::FakeHub) -> Vec<serde_json::Value> {
+    let [results] = &bodies(hub, "POST /v1/network/results")[..] else {
+        panic!("the results once");
+    };
+    let results: serde_json::Value = serde_json::from_str(results).unwrap();
+    results["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|result| result["stats"].clone())
+        .collect()
+}
+
 /// Hands the answers of the hub to the mods until `done`.
 fn wait_hub(
     mods: &mut Mods,
@@ -415,6 +429,14 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
         [
             (account(1).to_string(), 1, true, 5),
             (account(2).to_string(), 2, false, 1),
+        ]
+    );
+    // the goals and the kills of each, for the trophies and the challenges
+    assert_eq!(
+        stats(&hub),
+        [
+            serde_json::json!({"goals": 5, "kills": 0}),
+            serde_json::json!({"goals": 1, "kills": 0}),
         ]
     );
 

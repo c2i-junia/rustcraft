@@ -655,8 +655,8 @@ its own (a first round, six different games played, levels 10 and 25, a duo chal
 rounds). They are data in the hub, keyed by game, so that a new game adds its three there; most
 read a stat of the round, which the game reports with `Game::stats` (`report-stats` of the mod
 API, `docs/MODS.md`): Replica's `perfect` copies, The Wall's `walls`, Firebrand's `flawless`
-win, Collapse's `rounds_won`, The Cage's `kills` (the players it put out); The Front's are its
-wins. The thresholds are a first guess, to tune.
+win, Collapse's `rounds_won`, The Cage's `kills` (the players it put out), The Pass's `goals`
+(its `kills` too); The Front's are its wins. The thresholds are a first guess, to tune.
 
 **Challenges.** Each player has three of the day, drawn from a pool (play, win, play different
 games, play a drawn game, a stat of a game), the same all day (UTC), and two members of a group

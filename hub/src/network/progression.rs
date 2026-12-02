@@ -147,6 +147,9 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("arena_win", "arena", Bronze, Wins(1)),
     trophy("arena_five", "arena", Silver, Stat("kills", 5)),
     trophy("arena_veteran", "arena", Gold, Wins(10)),
+    trophy("pass_win", "pass", Bronze, Wins(1)),
+    trophy("pass_hat_trick", "pass", Silver, Stat("goals", 3)),
+    trophy("pass_veteran", "pass", Gold, Wins(10)),
     trophy("night_played", NIGHT, Bronze, NightsPlayed(1)),
     trophy("night_won", NIGHT, Silver, NightsWon(1)),
     trophy("night_dynasty", NIGHT, Gold, NightsWon(5)),
@@ -289,6 +292,7 @@ pub const DAILY: &[ChallengeDef] = &[
         Measure::Stat("rounds_won"),
     ),
     challenge("firebrand_win", Some("firebrand"), 1, Measure::GameWins),
+    challenge("pass_goals", Some("pass"), 3, Measure::Stat("goals")),
 ];
 
 /// The challenges of the week of two members of a group, one of which they get.
@@ -859,6 +863,7 @@ mod tests {
             "wall",
             "firebrand",
             "front",
+            "pass",
         ]
         .map(String::from)
         .to_vec()
