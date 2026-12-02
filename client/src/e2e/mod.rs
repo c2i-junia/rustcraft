@@ -13,6 +13,7 @@ mod cocoa;
 mod codex;
 mod connecting;
 mod death;
+mod doors;
 mod drop;
 mod dungeons;
 mod experience;
