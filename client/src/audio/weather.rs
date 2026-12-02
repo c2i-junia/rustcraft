@@ -270,9 +270,13 @@ fn ears(
 pub fn weather_sound_plugin(app: &mut App) {
     app.init_resource::<Thunders>()
         .add_systems(OnEnter(GameState::Game), spawn_weather_loops)
-        .add_systems(OnExit(GameState::Game), |mut thunders: ResMut<Thunders>| {
-            thunders.0.clear()
-        })
+        .add_systems(
+            OnExit(GameState::Game),
+            (
+                |mut thunders: ResMut<Thunders>| thunders.0.clear(),
+                silence_weather_loops,
+            ),
+        )
         .add_systems(
             Update,
             (
@@ -286,7 +290,18 @@ pub fn weather_sound_plugin(app: &mut App) {
         );
 }
 
-fn spawn_weather_loops(mut commands: Commands, library: Res<SoundLibrary>) {
+/// Spawns the loops of the weather, paused and silent, the first time the player enters a
+/// world: they are kept from a world to the next, silenced in between
+/// (`silence_weather_loops`), since starting one decodes the head of its file, about 2 ms each
+/// in the frame the world shows.
+fn spawn_weather_loops(
+    mut commands: Commands,
+    library: Res<SoundLibrary>,
+    loops: Query<(), With<WeatherLoop>>,
+) {
+    if !loops.is_empty() {
+        return;
+    }
     for sound in [Sound::Rain, Sound::RainIndoors, Sound::Wind] {
         let Some(source) = library.0.get(&sound).and_then(|variants| variants.first()) else {
             continue;
@@ -297,8 +312,18 @@ fn spawn_weather_loops(mut commands: Commands, library: Res<SoundLibrary>) {
                 .with_volume(Volume::Linear(0.))
                 .paused(),
             WeatherLoop { sound, volume: 0. },
-            DespawnOnExit(GameState::Game),
         ));
+    }
+}
+
+/// Pauses the loops of the weather as the player leaves a world, where `play_weather_loops`
+/// no longer runs: the next world's weather brings them back from silence.
+fn silence_weather_loops(mut loops: Query<(&mut WeatherLoop, Option<&AudioSink>)>) {
+    for (mut playing, sink) in &mut loops {
+        playing.volume = 0.;
+        if let Some(sink) = sink {
+            sink.pause();
+        }
     }
 }
 
@@ -825,7 +850,20 @@ mod tests {
         assert!(app.world().resource::<LightningDraw>().0.is_none());
         assert!(app.world().resource::<PrecipitationDraw>().0.is_none());
         assert!(app.world().resource::<Thunders>().0.is_empty());
-        assert_eq!(loops(&mut app), 0);
+        // the loops are kept for the next world, silent
+        assert_eq!(loops(&mut app), 3);
+        let volumes = |app: &mut App| {
+            let world = app.world_mut();
+            let mut query = world.query::<&WeatherLoop>();
+            query
+                .iter(world)
+                .map(|playing| playing.volume)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(volumes(&mut app), [0.; 3]);
+
+        go_to(&mut app, GameState::Game);
+        assert_eq!(loops(&mut app), 3, "not spawned again");
     }
 
     #[test]
