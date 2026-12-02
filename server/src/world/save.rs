@@ -28,6 +28,12 @@ use crate::world::data::ServerWorldMap;
 /// Game ticks between two autosaves: 60 seconds.
 pub const AUTOSAVE_INTERVAL_TICKS: u64 = 60 * TICKS_PER_SECOND;
 
+/// The chunks not saved yet beyond which a save is queued before the autosave is due. A chunk
+/// generated is not saved yet, and the server forgets none of those (`unload`): flying at a
+/// render distance of 31, a player had the server hold 35 000 more of them a minute, until the
+/// autosave, every one far behind it.
+const MOST_DIRTY_CHUNKS: usize = 8192;
+
 /// When the last save was queued, to space the autosaves.
 #[derive(Resource)]
 pub struct Autosave {
@@ -75,7 +81,8 @@ pub fn save_world_system(
         }
     }
 
-    let autosave_due = time.0.saturating_sub(autosave.last_save_tick) >= AUTOSAVE_INTERVAL_TICKS;
+    let autosave_due = time.0.saturating_sub(autosave.last_save_tick) >= AUTOSAVE_INTERVAL_TICKS
+        || (world_map.dirty_chunks.len() >= MOST_DIRTY_CHUNKS && writer.is_idle());
     if autosave_due {
         // A crash must not revert the connected players to their state at join
         let world_map = world_map.as_mut();
