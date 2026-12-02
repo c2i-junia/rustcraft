@@ -1288,10 +1288,25 @@ fn a_server_tells_the_mods_what_its_players_do() {
         client.pump();
     };
     let placed = ground.position + ground.face.to_ivec3();
-    client.right_click(camera);
-    client.wait_for_world("the stone placed", |world| {
-        world.get_block(placed).map(|block| block.id) == Some(BlockId::Stone)
-    });
+    // a click again while none took: on a loaded machine, a first click was seen to place
+    // nothing in 20 s
+    let start = Instant::now();
+    loop {
+        client.right_click(camera);
+        let clicked = Instant::now();
+        while clicked.elapsed() < Duration::from_secs(3)
+            && client.world.get_block(placed).map(|block| block.id) != Some(BlockId::Stone)
+        {
+            client.pump();
+        }
+        if client.world.get_block(placed).map(|block| block.id) == Some(BlockId::Stone) {
+            break;
+        }
+        assert!(
+            start.elapsed() < WAIT_TIMEOUT,
+            "timed out waiting for the stone placed"
+        );
+    }
     // by hand, the stone (7.5 s, as in Minecraft) and maybe what is behind it
     client.input((0..90).map(|_| PlayerFrameInput {
         delta_ms: 100,
