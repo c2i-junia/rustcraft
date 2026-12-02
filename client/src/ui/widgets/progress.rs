@@ -16,11 +16,16 @@ pub struct ProgressBar(pub f32);
 
 /// The fill of a progress bar, its only child.
 #[derive(Component)]
-struct ProgressFill;
+pub(crate) struct ProgressFill;
 
 /// A 12 px sunken `theme::slot()` track with an `theme::ok()` fill, `Role::ProgressIndicator`
 /// labelled `label`.
 pub fn progress_bar(label: &str) -> impl Bundle {
+    progress_bar_filled(label, theme::ok())
+}
+
+/// A progress bar whose fill is `fill`: the experience's, for a level.
+pub fn progress_bar_filled(label: &str, fill: Color) -> impl Bundle {
     let mut node = accesskit::Node::new(Role::ProgressIndicator);
     node.set_min_numeric_value(0.0);
     node.set_max_numeric_value(100.0);
@@ -43,7 +48,7 @@ pub fn progress_bar(label: &str) -> impl Bundle {
                 height: percent(100),
                 ..default()
             },
-            BackgroundColor(theme::ok()),
+            BackgroundColor(fill),
         )],
     )
 }
@@ -54,7 +59,7 @@ pub(super) fn plugin(app: &mut App) {
 
 /// Fills each changed progress bar as far as its value, and tells it as a percentage; a value
 /// out of 0 to 1 is clamped.
-fn fill_progress_bars(
+pub(crate) fn fill_progress_bars(
     mut bars: Query<(&ProgressBar, &mut AccessibilityNode, &Children), Changed<ProgressBar>>,
     mut fills: Query<&mut Node, With<ProgressFill>>,
 ) {

@@ -347,7 +347,12 @@ pub fn hud_plugin(app: &mut App) {
                 round_intro::draw_round_intro,
                 round_intro::strike_the_beats,
                 round_hud::draw_round_hud,
-                crate::ui::menus::round_results::show_round_results,
+                (
+                    crate::ui::menus::round_results::show_round_results,
+                    crate::ui::menus::round_results::show_round_progress,
+                    crate::ui::menus::round_results::roll_round_progress,
+                )
+                    .chain(),
                 crate::ui::menus::game_night::show_game_night,
             )
                 .run_if(in_state(GameState::Game)),
@@ -382,6 +387,7 @@ pub fn hud_plugin(app: &mut App) {
             round_intro::forget_round_intro,
             round_hud::forget_round_hud,
             crate::ui::menus::round_results::forget_round_results,
+            crate::ui::menus::profile::forget_progression,
             crate::ui::menus::game_night::forget_game_night,
             action_bar::forget_action_bar,
             progress::forget_progress,
@@ -393,6 +399,7 @@ pub fn hud_plugin(app: &mut App) {
     first_steps::first_steps_plugin(app);
     pause_plugin(app);
     crate::ui::menus::progress::progress_screen_plugin(app);
+    crate::ui::menus::profile::profile_plugin(app);
     death_plugin(app);
     chat_completion_plugin(app);
     minimap_plugin(app);

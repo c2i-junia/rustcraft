@@ -243,7 +243,7 @@ pub fn pause_plugin(app: &mut App) {
 }
 
 /// The overlays the game's HUD hides under: the pause menu, the in-game settings, the progress, the card
-/// shown while quitting, the world map, the death screen and the results of a round. An overlay over the game joins them here, so that the hotbar, the
+/// shown while quitting, the world map, the death screen, the results of a round and the profile. An overlay over the game joins them here, so that the hotbar, the
 /// reticle and the chat lines all hide under it.
 pub type Overlays<'w, 's> = Query<
     'w,
@@ -258,6 +258,7 @@ pub type Overlays<'w, 's> = Query<
         With<WorldMapRoot>,
         With<DeathScreen>,
         With<crate::ui::menus::round_results::RoundResultsRoot>,
+        With<crate::ui::menus::profile::ProfileRoot>,
     )>,
 >;
 
@@ -276,7 +277,15 @@ pub(crate) fn toggle_pause_menu(
     ui_mode: Res<UIMode>,
     capture: Res<KeyCapture>,
     menus: Query<Entity, With<PauseMenu>>,
-    settings: Query<(), Or<(With<SettingsRoot>, With<ProgressRoot>, With<CodexRoot>)>>,
+    settings: Query<
+        (),
+        Or<(
+            With<SettingsRoot>,
+            With<ProgressRoot>,
+            With<CodexRoot>,
+            With<crate::ui::menus::profile::ProfileRoot>,
+        )>,
+    >,
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
     origin: Option<Res<SessionOrigin>>,
     recorder: Option<Res<crate::perf_report::recorder::Recorder>>,

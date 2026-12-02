@@ -442,6 +442,14 @@ pub fn update_world_from_network(
                     world.write_message(GhostUpdate::Stop(id));
                 });
             }
+            ServerToClientMessage::PlayerLevels(levels) => {
+                commands.insert_resource(crate::ui::menus::profile::PlayerLevels(
+                    levels.into_iter().collect(),
+                ));
+            }
+            ServerToClientMessage::Profile(profile) => {
+                commands.insert_resource(crate::ui::menus::profile::Profile(Some(profile)));
+            }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));
             }

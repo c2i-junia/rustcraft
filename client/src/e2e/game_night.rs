@@ -77,6 +77,7 @@ fn the_standings_of_a_game_night_show_its_vote_then_its_podium() {
                     you: true,
                     place: PartyPanelPlace::Lobby,
                     crown: false,
+                    level: 1,
                 },
                 PartyPanelMember {
                     name: "Blair".to_string(),
@@ -84,6 +85,7 @@ fn the_standings_of_a_game_night_show_its_vote_then_its_podium() {
                     you: false,
                     place: PartyPanelPlace::Lobby,
                     crown: false,
+                    level: 1,
                 },
             ],
             invited_by: Vec::new(),

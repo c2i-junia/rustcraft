@@ -2,7 +2,8 @@
 //! under the effects (`ServerToClientMessage::Party`): its members, the leader first, each with
 //! a mark of where it is (in the lobby, in a game, offline), and a hint of who chooses the game;
 //! then the invites the player has not answered. The winner of a Game Night wears its crown
-//! before its name, and the leader is told how to start one (`/night`). The server sends it in a lobby only and takes
+//! before its name, each member its Braise level (`♦7`), and the leader is told how to start one
+//! (`/night`). The server sends it in a lobby only and takes
 //! it away in a game, so that it stays out of the way of a round.
 
 use bevy::prelude::*;
@@ -12,8 +13,9 @@ use crate::i18n::{tr, trf};
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::corner::TopLeftColumn;
-use crate::ui::hud::round_intro::GOLD;
+use crate::ui::hud::round_intro::{EMBER, GOLD};
 use crate::ui::menus::game_night::CROWN;
+use crate::ui::menus::profile::level_label;
 use crate::ui::theme;
 
 /// How opaque the ground of the panel is, as the side panel's.
@@ -139,6 +141,7 @@ pub fn draw_party_panel(
                 ))
                 .id();
             commands.spawn((text(MARK, place_colour(member.place)), ChildOf(row)));
+            commands.spawn((text(&level_label(member.level), EMBER), ChildOf(row)));
             let name_colour = match member.place {
                 PartyPanelPlace::Offline => theme::muted(),
                 _ if member.you => theme::accent_hi(),
@@ -190,6 +193,7 @@ mod tests {
             you,
             place,
             crown: name == "Alex",
+            level: name.len() as u32 + 2,
         }
     }
 
@@ -264,15 +268,19 @@ mod tests {
             [
                 "Group",
                 "•",
+                "♦6",
                 "\u{265B} Alex",
                 "leader · in the lobby",
                 "•",
+                "♦7",
                 "Blair",
                 "in the lobby",
                 "•",
+                "♦7",
                 "Casey",
                 "in a game",
                 "•",
+                "♦6",
                 "Dana",
                 "offline",
                 "Alex chooses the game",

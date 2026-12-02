@@ -9,6 +9,7 @@ pub mod hub_update;
 pub mod multi;
 pub mod pause;
 pub mod player_name;
+pub mod profile;
 pub mod progress;
 pub mod round_results;
 pub mod servers;

@@ -54,7 +54,13 @@ pub fn player_plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (spawn_players_system, player_labels_system).run_if(in_state(GameState::Game)),
+            (
+                spawn_players_system,
+                labels::label_levels_system,
+                player_labels_system,
+            )
+                .chain()
+                .run_if(in_state(GameState::Game)),
         )
         .add_systems(
             Update,

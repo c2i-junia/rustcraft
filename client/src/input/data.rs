@@ -44,6 +44,8 @@ pub enum GameAction {
     /// Swaps the items of the two hands: the selected hotbar slot and the off hand, or, in the
     /// open inventory, the slot under the cursor and the off hand.
     SwapHands,
+    /// Opens the profile of the player on the official network (`/profile`).
+    OpenProfile,
 }
 
 /// The groups the actions are listed in on the Controls tab.
@@ -95,6 +97,7 @@ impl GameAction {
         GameAction::OpenMap,
         GameAction::OpenCodex,
         GameAction::ToggleReady,
+        GameAction::OpenProfile,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
         GameAction::ToggleViewMode,
@@ -142,6 +145,7 @@ impl GameAction {
             GameAction::MarkLag => tr("action.mark_lag"),
             GameAction::ToggleReady => tr("action.ready"),
             GameAction::SwapHands => tr("action.swap_hands"),
+            GameAction::OpenProfile => tr("action.profile"),
         }
     }
 
@@ -166,6 +170,7 @@ impl GameAction {
             | GameAction::OpenMap
             | GameAction::OpenCodex
             | GameAction::ToggleReady
+            | GameAction::OpenProfile
             | GameAction::MinimapZoomIn
             | GameAction::MinimapZoomOut => ActionCategory::Interface,
             GameAction::ToggleViewMode

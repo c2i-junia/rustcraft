@@ -6,6 +6,11 @@
 //! countdown, the shards and the count of Play again change in place, so that the keyboard's
 //! focus stays where it is.
 //!
+//! On the official network, the experience of the round comes with the shards
+//! (`RoundResultsView::progress`): the Braise level, its bar filling from the experience before
+//! the round to the one after, the experience and the shards counting up, a flourish and a sound
+//! when the bar passes a level, and a toast for each trophy unlocked and challenge done.
+//!
 //! In a Game Night, the next game comes from the night: there is no Play again, and the
 //! standings of the night (`game_night`) take the place of the results once they show, for the
 //! rest of the round.
@@ -17,20 +22,24 @@ use bevy::{
     prelude::*,
     ui_widgets::{observe, Activate},
 };
-use shared::messages::{RoundResultsView, RoundVerdict};
+use rustcraft_protocol::progression::LevelProgress;
+use shared::messages::{RoundProgressView, RoundResultsView, RoundVerdict};
 
 use crate::audio::{PlaySound, Sound};
 use crate::i18n::{tr, trf};
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::round_hud::rgb;
-use crate::ui::hud::round_intro::{FROST, GOLD};
+use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
 use crate::ui::hud::waiting_room::{WaitingRoomCommand, LOBBY_COMMAND};
 use crate::ui::hud::UiDialog;
 use crate::ui::menus::game_night::GameNight;
+use crate::ui::menus::profile::{challenge_text, LEVEL_MARK};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, set_label, ButtonVariant};
 use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
+use crate::ui::widgets::progress::{progress_bar_filled, ProgressBar};
+use crate::ui::widgets::toast::{show_toast, ToastKind};
 
 /// `/again`: the player chooses to play again, or no longer does.
 pub const AGAIN_COMMAND: WaitingRoomCommand = WaitingRoomCommand("again");
@@ -41,6 +50,10 @@ const CHOSEN_MARK: &str = "√";
 const PANEL_WIDTH: f32 = 520.0;
 /// The side of the square of a player's colour.
 const SWATCH: f32 = 12.0;
+/// How long the experience and the shards of a round take to roll in.
+pub const ROLL_SECONDS: f32 = 1.6;
+/// How long the flourish of a level up takes to settle.
+const FLOURISH_SECONDS: f32 = 0.6;
 
 /// The results the server sent last; `None` once taken away.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
@@ -57,6 +70,33 @@ pub struct ShardsText;
 pub struct NextText;
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ResultsButton(pub WaitingRoomCommand);
+
+/// The section of the experience of the round, filled once the hub's progress came.
+#[derive(Component)]
+pub struct ProgressSection;
+
+/// The experience and the shards of the round rolling in: from the experience before the round
+/// to the one after, the level shown, how long ago the last level up was, and whether all of it
+/// settled.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct XpRoll {
+    pub from: u64,
+    pub to: u64,
+    pub elapsed: f32,
+    pub level: u32,
+    pub flourish: Option<f32>,
+    pub settled: bool,
+}
+
+/// The texts of the section, and its bar.
+#[derive(Component)]
+pub struct LevelText;
+#[derive(Component)]
+pub struct XpGainText;
+#[derive(Component)]
+pub struct LevelUpText;
+#[derive(Component)]
+pub struct XpBar;
 
 /// Forgets the results of an earlier session.
 pub fn forget_round_results(mut results: ResMut<RoundResults>) {
@@ -138,8 +178,11 @@ pub fn show_round_results(
             }
         }
         (Some(view), Ok(_)) => {
-            for mut text in &mut shards {
-                text.0 = shards_line(view);
+            // with the progress, the shards roll in (`roll_round_progress`)
+            if view.progress.is_none() {
+                for mut text in &mut shards {
+                    text.0 = shards_line(view);
+                }
             }
             for mut text in &mut next {
                 text.0 = next_line(view);
@@ -306,6 +349,17 @@ fn spawn_round_results(
         ));
     }
     commands.spawn((
+        ProgressSection,
+        // shown once the progress came
+        Node {
+            display: Display::None,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(theme::space_xs()),
+            ..default()
+        },
+        ChildOf(panel),
+    ));
+    commands.spawn((
         text(&next_line(view), theme::font_s(), theme::muted()),
         NextText,
         ChildOf(panel),
@@ -354,6 +408,198 @@ fn spawn_round_results(
     keep_focus_inside(commands, root, Some(again));
 }
 
+/// The line of the level in the results: `♦ Level 7`.
+pub fn level_line(level: u32) -> String {
+    trf("profile.level", &[("mark", &LEVEL_MARK), ("level", &level)])
+}
+
+/// Where the experience of the round came from: `Participation +20 · Win +30`.
+pub fn xp_lines(progress: &RoundProgressView) -> String {
+    progress
+        .lines
+        .iter()
+        .map(|(reason, xp)| format!("{} +{xp}", tr(reason)))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Fills the section of the experience once the hub's progress came, and tells each trophy
+/// unlocked and each challenge done in a toast.
+pub fn show_round_progress(
+    results: Res<RoundResults>,
+    sections: Query<Entity, (With<ProgressSection>, Without<XpRoll>)>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    if !results.is_changed() {
+        return;
+    }
+    let Some(progress) = results.0.as_ref().and_then(|view| view.progress.as_ref()) else {
+        return;
+    };
+    let Ok(section) = sections.single() else {
+        return;
+    };
+    let font: Handle<Font> = assets.load(FONT_PATH);
+    let text = |text: String, size: f32, color: Color| {
+        (
+            Text::new(text),
+            TextFont {
+                font: font.clone().into(),
+                font_size: px(size).into(),
+                ..default()
+            },
+            TextColor(color),
+            TextShadow {
+                offset: Vec2::splat(2.0),
+                color: theme::bevel_lo(),
+            },
+            Pickable::IGNORE,
+        )
+    };
+    let level = LevelProgress::of(progress.xp_before);
+    commands
+        .entity(section)
+        .entry::<Node>()
+        .and_modify(|mut node| node.display = Display::Flex);
+    commands.entity(section).insert(XpRoll {
+        from: progress.xp_before,
+        to: progress.xp_after.max(progress.xp_before),
+        elapsed: 0.0,
+        level: level.level,
+        flourish: None,
+        settled: false,
+    });
+    let head = commands
+        .spawn((
+            Node {
+                align_items: AlignItems::Baseline,
+                column_gap: px(theme::space_s()),
+                ..default()
+            },
+            ChildOf(section),
+        ))
+        .id();
+    commands.spawn((
+        text(level_line(level.level), theme::font_m(), EMBER),
+        LevelText,
+        ChildOf(head),
+    ));
+    commands.spawn((
+        text(tr("progress.level_up").to_string(), theme::font_m(), GOLD),
+        LevelUpText,
+        UiTransform::default(),
+        Visibility::Hidden,
+        ChildOf(head),
+    ));
+    commands.spawn((
+        Node {
+            flex_grow: 1.0,
+            ..default()
+        },
+        ChildOf(head),
+    ));
+    commands.spawn((
+        text(
+            trf("progress.xp_gain", &[("xp", &0)]),
+            theme::font_m(),
+            GOLD,
+        ),
+        XpGainText,
+        ChildOf(head),
+    ));
+    commands
+        .spawn((
+            progress_bar_filled(tr("profile.xp_bar"), theme::experience()),
+            XpBar,
+            ChildOf(section),
+        ))
+        .insert(ProgressBar(level.fraction()));
+    commands.spawn((
+        text(xp_lines(progress), theme::font_s(), theme::muted()),
+        ChildOf(section),
+    ));
+    for trophy in &progress.trophies {
+        let name = tr(&format!("trophy.{}", trophy.id)).to_string();
+        let line = trf("progress.trophy_toast", &[("trophy", &name)]);
+        show_toast(&mut commands, &line, ToastKind::Achievement, font.clone());
+    }
+    for challenge in progress
+        .challenges
+        .iter()
+        .filter(|challenge| challenge.done)
+    {
+        let line = trf(
+            "progress.challenge_toast",
+            &[("challenge", &challenge_text(challenge))],
+        );
+        show_toast(&mut commands, &line, ToastKind::Achievement, font.clone());
+    }
+}
+
+/// Rolls the experience and the shards of the round in: the bar fills, passing each level with
+/// a flourish and a sound, and the experience and the shards count up.
+#[allow(clippy::type_complexity)]
+pub fn roll_round_progress(
+    time: Res<Time>,
+    results: Res<RoundResults>,
+    mut rolls: Query<&mut XpRoll>,
+    mut bars: Query<&mut ProgressBar, With<XpBar>>,
+    mut texts: ParamSet<(
+        Query<&mut Text, With<LevelText>>,
+        Query<&mut Text, With<XpGainText>>,
+        Query<&mut Text, With<ShardsText>>,
+    )>,
+    mut flourish: Query<(&mut Visibility, &mut UiTransform), With<LevelUpText>>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    let Some(view) = results.0.as_ref() else {
+        return;
+    };
+    for mut roll in &mut rolls {
+        if roll.settled {
+            continue;
+        }
+        roll.elapsed += time.delta_secs();
+        let t = (roll.elapsed / ROLL_SECONDS).clamp(0.0, 1.0);
+        // fast, then slower as it reaches its end
+        let eased = 1.0 - (1.0 - t).powi(3);
+        let xp = roll.from + ((roll.to - roll.from) as f32 * eased).round() as u64;
+        let level = LevelProgress::of(xp);
+        for mut bar in &mut bars {
+            bar.0 = level.fraction();
+        }
+        if level.level > roll.level {
+            roll.level = level.level;
+            roll.flourish = Some(0.0);
+            sounds.write(PlaySound::here(Sound::LevelUp));
+            for mut text in &mut texts.p0() {
+                text.0 = level_line(level.level);
+            }
+        }
+        for mut text in &mut texts.p1() {
+            text.0 = trf("progress.xp_gain", &[("xp", &(xp - roll.from))]);
+        }
+        if let Some(shards) = view.shards {
+            let shown = (shards as f32 * eased).round() as u32;
+            for mut text in &mut texts.p2() {
+                text.0 = trf("minigame.shards", &[("shards", &shown)]);
+            }
+        }
+        if let Some(since) = roll.flourish.as_mut() {
+            *since += time.delta_secs();
+            // a pop that settles
+            let settle = (*since / FLOURISH_SECONDS).clamp(0.0, 1.0);
+            let scale = 1.0 + 0.5 * (1.0 - settle) * (1.0 - settle);
+            for (mut visibility, mut transform) in &mut flourish {
+                *visibility = Visibility::Inherited;
+                transform.scale = Vec2::splat(scale);
+            }
+        }
+        roll.settled = t >= 1.0 && roll.flourish.is_none_or(|since| since >= FLOURISH_SECONDS);
+    }
+}
+
 fn act_on_results_button(
     event: On<Activate>,
     buttons: Query<&ResultsButton>,
@@ -392,6 +638,45 @@ mod tests {
             players: 2,
             chosen,
             seconds: 12,
+            progress: None,
+        }
+    }
+
+    /// The results of a round on the network, the experience passing level 10, with a trophy
+    /// unlocked and a challenge done.
+    pub(crate) fn with_progress() -> RoundResultsView {
+        use crate::ui::menus::profile::tests::challenge;
+        use shared::messages::{TrophyTierView, TrophyView};
+        let lines = [
+            ("progress.xp.participation", 20),
+            ("progress.xp.placement", 20),
+            ("progress.xp.win", 30),
+            ("progress.xp.challenge", 60),
+        ];
+        RoundResultsView {
+            progress: Some(RoundProgressView {
+                xp_before: 1700,
+                xp_after: 1830,
+                lines: lines
+                    .iter()
+                    .map(|(reason, xp)| (reason.to_string(), *xp))
+                    .collect(),
+                trophies: vec![TrophyView {
+                    id: "level_10".to_string(),
+                    game: "network".to_string(),
+                    tier: TrophyTierView::Silver,
+                    unlocked: true,
+                }],
+                challenges: vec![challenge("wins", None, 2, 2)],
+            }),
+            ..results(Some(22), 1, false)
+        }
+    }
+
+    /// The roll of the experience brought to its end.
+    fn end_the_roll(world: &mut World) {
+        for mut roll in world.query::<&mut XpRoll>().iter_mut(world) {
+            roll.elapsed = ROLL_SECONDS;
         }
     }
 
@@ -404,7 +689,10 @@ mod tests {
             .init_resource::<InputFocus>()
             .add_message::<PlaySound>()
             .add_message::<WaitingRoomCommand>()
-            .add_systems(Update, show_round_results);
+            .add_systems(
+                Update,
+                (show_round_results, show_round_progress, roll_round_progress).chain(),
+            );
         crate::i18n::on_the_test_thread(&mut app);
         app.update();
         app
@@ -427,6 +715,91 @@ mod tests {
         golden.run_system(show_round_results);
         golden.wait_for_fonts();
         golden.assert_matches("round_results");
+    }
+
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_golden_of_the_experience_bar() {
+        let mut golden = crate::ui::golden::UiGolden::new();
+        golden.world_mut().init_resource::<InputFocus>();
+        golden.world_mut().init_resource::<Messages<PlaySound>>();
+        golden.world_mut().init_resource::<GameNight>();
+        golden
+            .world_mut()
+            .insert_resource(RoundResults(Some(with_progress())));
+        golden.run_system(show_round_results);
+        golden.run_system(show_round_progress);
+        end_the_roll(golden.world_mut());
+        golden.run_system(roll_round_progress);
+        // the flourish of the level up settled
+        let world = golden.world_mut();
+        for mut roll in world.query::<&mut XpRoll>().iter_mut(world) {
+            roll.flourish = Some(FLOURISH_SECONDS);
+            roll.settled = false;
+        }
+        golden.run_system(roll_round_progress);
+        golden.run_system(crate::ui::widgets::progress::fill_progress_bars);
+        // the toasts are not part of the panel
+        let world = golden.world_mut();
+        let toasts: Vec<Entity> = world
+            .query_filtered::<Entity, With<crate::ui::widgets::toast::Toast>>()
+            .iter(world)
+            .collect();
+        for toast in toasts {
+            world.entity_mut(toast).insert(Visibility::Hidden);
+        }
+        golden.wait_for_fonts();
+        golden.assert_matches("round_results_progress");
+    }
+
+    #[test]
+    fn the_experience_rolls_in_with_a_level_up_a_trophy_and_a_challenge() {
+        let mut app = app();
+        app.insert_resource(RoundResults(Some(with_progress())));
+        app.update();
+        let texts = shown(&mut app);
+        assert!(texts.contains(&"♦ Level 9".to_string()), "{texts:?}");
+        assert!(
+            texts.contains(
+                &"Participation +20 · Placement +20 · Win +30 · Challenge +60".to_string()
+            ),
+            "{texts:?}"
+        );
+        // the toasts, among every text
+        let world = app.world_mut();
+        let toasts: Vec<String> = world
+            .query::<&Text>()
+            .iter(world)
+            .map(|text| text.0.clone())
+            .collect();
+        assert!(
+            toasts.contains(&"Trophy unlocked: Kindled".to_string()),
+            "{toasts:?}"
+        );
+        assert!(
+            toasts.contains(&"Challenge done: Win 2 rounds".to_string()),
+            "{toasts:?}"
+        );
+        end_the_roll(app.world_mut());
+        app.update();
+        let texts = shown(&mut app);
+        for line in ["♦ Level 10", "Level up!", "+130 XP", "+22 shards"] {
+            assert!(texts.contains(&line.to_string()), "{line}: {texts:?}");
+        }
+        let level_ups = app
+            .world()
+            .resource::<Messages<PlaySound>>()
+            .iter_current_update_messages()
+            .filter(|sound| sound.sound == Sound::LevelUp)
+            .count();
+        assert_eq!(level_ups, 1);
+        let world = app.world_mut();
+        let bar = world
+            .query_filtered::<&ProgressBar, With<XpBar>>()
+            .single(world)
+            .unwrap();
+        // 30 of the 325 of level 10
+        assert!((bar.0 - 30.0 / 325.0).abs() < 1e-4, "{}", bar.0);
     }
 
     #[test]

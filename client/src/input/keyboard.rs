@@ -91,6 +91,7 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::Zoom, vec![KeyCode::KeyC]);
     map.insert(GameAction::Drop, vec![KeyCode::KeyQ]);
     map.insert(GameAction::ToggleReady, vec![KeyCode::KeyG]);
+    map.insert(GameAction::OpenProfile, vec![KeyCode::KeyJ]);
     KeyMap { map }
 }
 
