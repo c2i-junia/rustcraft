@@ -369,9 +369,18 @@ pub fn hud_plugin(app: &mut App) {
             .run_if(in_state(GameState::Game)),
     );
     app.init_resource::<boss::NearBoss>()
+        .init_resource::<boss::ModBossBar>()
         .add_systems(
             Update,
-            (boss::show_boss_bar, boss::boss_music).run_if(in_state(GameState::Game)),
+            (
+                (
+                    boss::show_boss_bar,
+                    boss::lower_boss_bar_under_the_round_hud,
+                )
+                    .chain(),
+                boss::boss_music,
+            )
+                .run_if(in_state(GameState::Game)),
         )
         .add_systems(OnExit(GameState::Game), boss::forget_boss);
     // Told while a world loads, these outlive a loading that is cancelled

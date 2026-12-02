@@ -368,6 +368,7 @@ pub(super) fn chat_message(
     transfers: &mut PendingTransfers,
     rules: &mut shared::world::WorldRules,
     (rate, realm, parties): (&mut ChatRate, Option<&RealmEvents>, Option<&Parties>),
+    game_folder_paths: &GameFolderPaths,
 ) {
     let Clients { server, lobby } = clients;
     let Some(current_author) = lobby.players.get(&client_id) else {
@@ -547,6 +548,13 @@ pub(super) fn chat_message(
                     }
                 }
             }
+            Ok(Command::SaveMap { name, corners }) => crate::world::saved_map::save_map_command(
+                world_map,
+                client_id,
+                &game_folder_paths.game_folder_path,
+                &name,
+                corners,
+            ),
             Ok(command) => run_command(
                 command,
                 (time, weather, &mut world_map.difficulty),

@@ -92,6 +92,8 @@ pub struct ServerWorldMap {
     pub fishing: crate::mob::fishing::Lines,
     /// The ghosts of the races the mods record and play (`ghosts`).
     pub ghosts: crate::ghosts::Ghosts,
+    /// The saved maps the mods placed, laid into their chunks as they load (`saved_map`).
+    pub placed_maps: crate::world::saved_map::PlacedMaps,
     /// The clicks of this tick on `Scripted` blocks, by player, until the mods get them
     /// (`mods::use_system`).
     pub mod_uses: Vec<(PlayerId, UsedBlock)>,

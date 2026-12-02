@@ -162,19 +162,29 @@ pub mod rules {
 
 /// The mobs of the world.
 pub mod mobs {
-    pub use crate::api::mobs::{count, remove, spawn};
+    pub use crate::api::mobs::{count, health, position, remove, spawn, MobHealth};
+}
+
+/// The saved maps of the pack (`maps/<name>.ron` in its folder): [`place`] lays one in the world,
+/// turned, [`reset`] puts back the cells that changed, between two rounds; [`mark`] finds the
+/// points it names, and [`pending`] says when it stands whole.
+pub mod maps {
+    pub use crate::api::maps::{
+        bounds, forget, info, mark, pending, place, reset, MapInfo, MapMark, PlacementId,
+    };
 }
 
 /// What the players see and hear: sounds of the assets, titles, the side panel, the action bar,
-/// and the waiting room, the intro card, the bar at the top and the results of a mini-game. The
+/// the waiting room, the intro card, the bar at the top and the results of a mini-game, and the
+/// bar of a boss. The
 /// texts of `*_lang` are keys of the language files with parameters
 /// ([`LangText`](crate::LangText), made by [`lang`]), which each client shows in its language.
 pub mod client {
     pub use crate::api::client::{
-        action_bar, action_bar_lang, play_sound, play_sound_for, set_round_hud, set_round_intro,
-        set_round_results, set_sidebar, set_waiting_room, show_title, show_title_lang, HudEntry,
-        IntroRule, ResultRow, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer,
-        WaitingRoom,
+        action_bar, action_bar_lang, play_sound, play_sound_for, set_boss_bar, set_round_hud,
+        set_round_intro, set_round_results, set_sidebar, set_waiting_room, show_title,
+        show_title_lang, BossBar, BossColour, HudEntry, IntroRule, ResultRow, RoundHud, RoundIntro,
+        RoundResults, Verdict, WaitingPlayer, WaitingRoom,
     };
 
     /// The text of the key `key` of the language files, its `{0}`, `{1}`... replaced by `args`.
@@ -229,10 +239,10 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        cell_index, client, ghosts, log, mobs, network, players, rules, state, terrain, world,
-        BlockEvent, BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, ItemUseEvent, LangText,
-        MobId, MobKind, MobUseEvent, MobView, PlayerId, Region, Registry, TickEvent, UseEvent,
-        Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
+        cell_index, client, ghosts, log, maps, mobs, network, players, rules, state, terrain,
+        world, BlockEvent, BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, ItemUseEvent,
+        LangText, MobId, MobKind, MobUseEvent, MobView, PlayerId, Region, Registry, TickEvent,
+        UseEvent, Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

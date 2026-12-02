@@ -274,6 +274,9 @@ pub enum ServerToClientMessage {
     /// The profile of the player of this client on the official network, which it asked for
     /// (`/profile`): the screen of its progression shows it.
     Profile(ProfileView),
+    /// The bar of a boss of a mod at the top of the screen (`client.set-boss-bar`), under the bar
+    /// of a round; `None` takes it away. Sent to one player when it changed.
+    ModBossBar(Option<ModBossBarView>),
 }
 
 /// How a round made the player progress on the official network, on its results: its
@@ -348,6 +351,25 @@ pub struct ProfileView {
     pub trophies: Vec<TrophyView>,
     pub challenges: Vec<ChallengeView>,
     pub games: Vec<GameBestView>,
+}
+
+/// The bar of a boss a mod shows: its title (a text of the language files), how full its gauge
+/// is, from 0 to 1, its colour, and whether the music of the bosses plays while it shows.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ModBossBarView {
+    pub title: LangText,
+    pub fraction: f32,
+    pub colour: BossBarColour,
+    pub music: bool,
+}
+
+/// The colour of the gauge of a bar of a boss: the Braise's orange, the Givre's cyan, or white.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BossBarColour {
+    #[default]
+    Braise,
+    Givre,
+    Neutral,
 }
 
 /// A Game Night as one player sees it: the stage it is at, the game being or just played (from
@@ -945,6 +967,7 @@ mod tests {
             (ServerToClientMessage::GhostStop(0), 55),
             (ServerToClientMessage::PlayerLevels(vec![]), 56),
             (ServerToClientMessage::Profile(ProfileView::default()), 57),
+            (ServerToClientMessage::ModBossBar(None), 58),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

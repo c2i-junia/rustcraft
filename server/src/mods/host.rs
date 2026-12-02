@@ -20,8 +20,9 @@ use super::runtime::rustcraft::modapi::{
 use super::runtime::{HostState, Outgoing, SharedImports};
 use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase, RESULT_STATS};
 use shared::messages::{
-    HudEntryView, IntroRuleView, LangText, ResultRowView, RoundHudView, RoundIntroView,
-    RoundResultsView, RoundVerdict, WaitingRoomPlayer, WaitingRoomView,
+    BossBarColour, HudEntryView, IntroRuleView, LangText, ModBossBarView, ResultRowView,
+    RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict, WaitingRoomPlayer,
+    WaitingRoomView,
 };
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
@@ -51,6 +52,9 @@ pub const WORLD_EXTENT: i32 = 30_000_000;
 
 /// The most cells one call of `fill` or `copy` writes: past them, it writes none.
 pub const FILL_CELLS: u64 = 32_768;
+/// The cells of the saved maps a pack may place and reset in one tick (`maps.place`,
+/// `maps.reset`): each call spends the cells of its map's box.
+pub const MAP_CELLS_PER_TICK: u32 = 1 << 21;
 /// The fastest a launch leaves a player, in blocks per second (`Player::launch`).
 pub use shared::players::LAUNCH_SPEED;
 /// The longest an effect of `add-effect` and a recharge of `set-cooldown` last, in ticks: an
@@ -71,8 +75,8 @@ pub const MARKUP_BYTES: usize = 512;
 /// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar`,
 /// `action-bar`, `set-waiting-room`, `set-round-intro`, `set-round-hud`, `set-round-results`,
 /// and those of the second batch (`play-sound-for`, the texts of the language files,
-/// `teleport-facing`, `select-slot`, `set-build-zones` and `set-cooldown`). The cells are those
-/// `fill` and `copy` write.
+/// `teleport-facing`, `select-slot`, `set-build-zones`, `set-cooldown` and `set-boss-bar`). The
+/// cells are those `fill` and `copy` write.
 pub const MESSAGES_PER_TICK: u32 = 128;
 pub const CELLS_PER_TICK: u32 = 131_072;
 pub const SPAWNS_PER_TICK: u32 = 64;
@@ -119,15 +123,17 @@ pub(crate) enum Quota {
     DroppedStacks,
     LogLines,
     Cells,
+    MapCells,
 }
 
 impl Quota {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Messages,
         Self::Spawns,
         Self::DroppedStacks,
         Self::LogLines,
         Self::Cells,
+        Self::MapCells,
     ];
 
     fn limit(self) -> u32 {
@@ -137,6 +143,7 @@ impl Quota {
             Self::DroppedStacks => DROPPED_STACKS_PER_TICK,
             Self::LogLines => LOG_LINES_PER_TICK,
             Self::Cells => CELLS_PER_TICK,
+            Self::MapCells => MAP_CELLS_PER_TICK,
         }
     }
 
@@ -147,13 +154,14 @@ impl Quota {
             Self::DroppedStacks => "dropped stacks",
             Self::LogLines => "log lines",
             Self::Cells => "cells",
+            Self::MapCells => "cells of saved maps",
         }
     }
 }
 
 /// What a pack pushed out of its sandbox in the tick, against its quotas.
 #[derive(Default)]
-pub(crate) struct Spent([u32; 5]);
+pub(crate) struct Spent([u32; 6]);
 
 impl Spent {
     /// Spends one of `quota`: whether there was one left.
@@ -227,7 +235,7 @@ fn finite_or(value: f32, or: f32) -> f32 {
     }
 }
 
-fn block_pos(pos: IVec3) -> BlockPos {
+pub(super) fn block_pos(pos: IVec3) -> BlockPos {
     BlockPos {
         x: pos.x,
         y: pos.y,
@@ -1155,6 +1163,24 @@ impl mobs::Host for HostState {
         self.world.changed_mobs.remove(&id);
     }
 
+    fn health(&mut self, mob: types::MobId) -> Option<mobs::MobHealth> {
+        let mob = self.world.mobs.get(&mob_id(mob))?;
+        let max = mob.max_health();
+        Some(mobs::MobHealth {
+            health: max.saturating_sub(mob.damage),
+            max,
+        })
+    }
+
+    fn position(&mut self, mob: types::MobId) -> Option<WitVec3> {
+        let at = self.world.mobs.get(&mob_id(mob))?.position;
+        Some(WitVec3 {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+        })
+    }
+
     fn count(&mut self, kind: u16, around: WitVec3, radius: f32) -> u32 {
         let around = vec3(around);
         let count = self
@@ -1342,6 +1368,22 @@ impl client::Host for HostState {
                 progress: None,
             });
             self.outbox.push(Outgoing::RoundResults { player, view });
+        }
+    }
+
+    fn set_boss_bar(&mut self, player: PlayerId, bar: Option<client::BossBar>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = bar.map(|bar| ModBossBarView {
+                title: lang_text(bar.title),
+                fraction: finite_or(bar.fraction, 0.0).clamp(0.0, 1.0),
+                colour: match bar.colour {
+                    client::BossColour::Braise => BossBarColour::Braise,
+                    client::BossColour::Givre => BossBarColour::Givre,
+                    client::BossColour::Neutral => BossBarColour::Neutral,
+                },
+                music: bar.music,
+            });
+            self.outbox.push(Outgoing::BossBar { player, view });
         }
     }
 }

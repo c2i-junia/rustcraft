@@ -18,12 +18,15 @@
 //! (`Mods::sync_rules`, in `flush_system`).
 
 mod host;
+mod maps;
 mod network;
 mod reload;
 mod runtime;
 #[doc(hidden)]
 pub mod testing;
 mod worldgen;
+
+pub use maps::lay_maps_system;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -34,7 +37,7 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
-    PlayerId, RoundHudView, RoundIntroView, RoundProgressView, RoundResultsView,
+    ModBossBarView, PlayerId, RoundHudView, RoundIntroView, RoundProgressView, RoundResultsView,
     ServerToClientMessage, WaitingRoomView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
@@ -57,9 +60,9 @@ use crate::world::weather::send_to_players;
 pub use host::{
     BUILD_ZONES, CELLS_PER_TICK, DROPPED_STACKS_PER_TICK, EFFECT_TICKS, FILL_CELLS,
     FIND_IN_BOX_CELLS, FIND_IN_BOX_RESULTS, FIND_NEAREST_RADIUS, FLOOD_REMOVE_CELLS, LANG_ARGS,
-    LANG_ARG_BYTES, LANG_KEY_BYTES, LAUNCH_SPEED, LOG_LINES_PER_TICK, LOG_LINE_BYTES, MARKUP_BYTES,
-    MESSAGES_PER_TICK, SOUND_NAME_BYTES, SOUND_RADIUS, SPAWNS_PER_TICK, TEXT_BYTES, TITLE_BYTES,
-    WORLD_EXTENT,
+    LANG_ARG_BYTES, LANG_KEY_BYTES, LAUNCH_SPEED, LOG_LINES_PER_TICK, LOG_LINE_BYTES,
+    MAP_CELLS_PER_TICK, MARKUP_BYTES, MESSAGES_PER_TICK, SOUND_NAME_BYTES, SOUND_RADIUS,
+    SPAWNS_PER_TICK, TEXT_BYTES, TITLE_BYTES, WORLD_EXTENT,
 };
 use network::AnswerKind;
 pub use network::{
@@ -1328,6 +1331,8 @@ struct Ceremonies {
     intros: HashMap<PlayerId, RoundIntroView>,
     huds: HashMap<PlayerId, RoundHudView>,
     results: HashMap<PlayerId, RoundResultsView>,
+    /// The bars of the bosses (`set-boss-bar`).
+    bosses: HashMap<PlayerId, ModBossBarView>,
 }
 
 impl Ceremonies {
@@ -1335,6 +1340,7 @@ impl Ceremonies {
         self.intros.retain(|player, _| keep(player));
         self.huds.retain(|player, _| keep(player));
         self.results.retain(|player, _| keep(player));
+        self.bosses.retain(|player, _| keep(player));
     }
 }
 
@@ -1524,6 +1530,13 @@ pub fn flush_system(
                 }
             }
             Outgoing::StartNight { player } => mods.night_asks.push(player),
+            Outgoing::BossBar { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.bosses, player, &view)
+                {
+                    server.send_game_message(player, ServerToClientMessage::ModBossBar(view));
+                }
+            }
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {

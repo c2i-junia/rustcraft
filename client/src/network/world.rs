@@ -18,7 +18,7 @@ use crate::player::mod_rules::ModBuildZones;
 use crate::portal::shot::ShotFired;
 use crate::ui::credits::CreditsDue;
 use crate::ui::hud::action_bar::ModActionBar;
-use crate::ui::hud::boss::NearBoss;
+use crate::ui::hud::boss::{ModBossBar, NearBoss};
 use crate::ui::hud::chat_completion::ModCommands;
 use crate::ui::hud::depths::DepthReached;
 use crate::ui::hud::hotbar::Hotbar;
@@ -292,6 +292,7 @@ pub fn update_world_from_network(
                 commands.insert_resource(DepthReached(Some(tier)));
             }
             ServerToClientMessage::BossBar(bar) => commands.insert_resource(NearBoss(bar)),
+            ServerToClientMessage::ModBossBar(bar) => commands.insert_resource(ModBossBar(bar)),
             ServerToClientMessage::Victory => commands.insert_resource(CreditsDue(true)),
             ServerToClientMessage::Progress { progress, earned } => {
                 commands.queue(Earn { progress, earned });

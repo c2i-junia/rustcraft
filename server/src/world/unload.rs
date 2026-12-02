@@ -72,6 +72,10 @@ pub(super) fn unload_far_chunks(world_map: &mut ServerWorldMap) -> usize {
     for chunk in &far {
         world_map.chunks.remove_chunk(*chunk);
     }
+    // nothing of an ephemeral world is read back: its saved maps go into its chunks again
+    if world_map.ephemeral {
+        world_map.placed_maps.forgotten(&far);
+    }
     far.len()
 }
 

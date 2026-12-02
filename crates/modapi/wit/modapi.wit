@@ -264,6 +264,13 @@ interface mobs {
   remove: func(mob: mob-id);
   /// How many mobs of `kind` are within `radius` blocks of `around`.
   count: func(kind: mob-kind, around: vec3, radius: f32) -> u32;
+
+  /// The health of a mob: the points it has left, and those it has unhurt.
+  record mob-health { health: u32, max: u32 }
+  /// The health of `mob`; none once it is gone (dead and fallen, or removed).
+  health: func(mob: mob-id) -> option<mob-health>;
+  /// Where the centre of the body of `mob` is; none once it is gone.
+  position: func(mob: mob-id) -> option<vec3>;
 }
 
 /// What the players see and hear.
@@ -404,6 +411,24 @@ interface client {
   /// names are cut to 40 characters, the scores and the stats to 24, the rows to 8. Sent only
   /// when it changed.
   set-round-results: func(player: player-id, results: option<round-results>);
+
+  /// The colour of the gauge of a boss bar: the Braise's orange, the Givre's cyan, or a neutral
+  /// white.
+  enum boss-colour { braise, givre, neutral }
+  /// A bar at the top of the screen: a title over a gauge, for a boss, a gate to break, a goal.
+  record boss-bar {
+    /// Its title, a text of the language files with its parameters.
+    title: lang-text,
+    /// How full its gauge is, from 0 to 1.
+    fraction: f32,
+    colour: boss-colour,
+    /// Whether the music of the bosses plays for the player while it shows.
+    music: bool,
+  }
+  /// Shows the bar `bar` at the top of the screen of `player`, under the bar of a round if one
+  /// shows; none takes it away. A fraction out of 0 to 1 is brought into it, one not finite is 0.
+  /// Sent only when it changed.
+  set-boss-bar: func(player: player-id, bar: option<boss-bar>);
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
@@ -609,6 +634,51 @@ interface network {
   start-night: func(player: player-id) -> result<_, string>;
 }
 
+/// The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room,
+/// an arena, a whole small map; `/savemap` writes one from a world, `docs/MODS.md`), which the
+/// mod places in its world and puts back as they were saved, between two rounds. The placements
+/// live in the memory of the server, by their ids, until `forget` or the server stops.
+interface maps {
+  use types.{block-pos, region};
+
+  /// A map placed in the world.
+  type placement-id = u64;
+  /// A point a map names (`marks` of its file): where a boss stands, where the players come in.
+  record map-mark { name: string, at: block-pos }
+  /// What a saved map is.
+  record map-info {
+    /// Its size in blocks, unturned.
+    size: block-pos,
+    /// Its marks, from its lowest corner, unturned, in the order of their names.
+    marks: list<map-mark>,
+  }
+
+  /// The map `name` of the pack (`maps/<name>.ron`, its name 1 to 64 of `a-z`, `0-9`, `_` and
+  /// `-`), or why it cannot be read. A map is read once, and again after a reload of the mod.
+  info: func(name: string) -> result<map-info, string>;
+  /// Places the map `name` in the world, its lowest corner at `at`, turned by `turns` quarter
+  /// turns about the vertical (0 to 3; a turn takes its -z to +x, as a block turned `Right`, and
+  /// turns its blocks with it). Its cells, air included, go into the world at once where their
+  /// chunks are loaded, and into each other chunk of its box once it loads (generated, or read
+  /// back). At most 64 placements a pack; the cells of the maps placed and reset in a tick are
+  /// at most 2 097 152, past which a call fails.
+  place: func(name: string, at: block-pos, turns: u8) -> result<placement-id, string>;
+  /// Puts the cells of `placement` back as the map has them: at once where their chunks are
+  /// loaded, writing only the cells that changed, whose count it returns; the other chunks once
+  /// they load. The same bounds as `place`.
+  reset: func(placement: placement-id) -> result<u32, string>;
+  /// The box `placement` fills in the world; none for an id of no placement.
+  bounds: func(placement: placement-id) -> option<region>;
+  /// Where the mark `name` of the map of `placement` is in the world, turned with it; none for a
+  /// name of no mark, or an id of no placement.
+  mark: func(placement: placement-id, name: string) -> option<block-pos>;
+  /// The chunks of the box of `placement` the map has not gone into yet, since it was placed or
+  /// reset: 0 once it stands whole in the world. None for an id of no placement.
+  pending: func(placement: placement-id) -> option<u32>;
+  /// Forgets `placement`: its cells stay as they are, and the chunks that load are left alone.
+  forget: func(placement: placement-id);
+}
+
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
 /// what the mobs of its kinds do, and a state kept across reloads.
 world gameplay {
@@ -623,6 +693,7 @@ world gameplay {
   import rules;
   import ghosts;
   import network;
+  import maps;
 
   use network.{queue-outcome, credit, network-profile, game-info, saved-ghost, loaded-ghost};
   use types.{block-pos, block-id, item-id, player-id, mob-id, mob-kind, vec3};

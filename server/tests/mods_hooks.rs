@@ -20,9 +20,9 @@ use server::PendingTransfers;
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
-    AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, GhostFrame, NetworkAction,
-    PlayerFrameInput, RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict,
-    ServerToClientMessage, WaitingRoomView,
+    AuthRegisterRequest, BossBarColour, ChatMessageRequest, ClientToServerMessage, GhostFrame,
+    ModBossBarView, NetworkAction, PlayerFrameInput, RoundHudView, RoundIntroView,
+    RoundResultsView, RoundVerdict, ServerToClientMessage, WaitingRoomView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
@@ -591,6 +591,60 @@ fn the_side_panel_is_sent_cut_and_only_when_it_changed_and_the_action_bar_each_t
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[0].1, ["line 1", "line 2", &"y".repeat(40)]);
     assert!(sent[1].1.is_empty(), "taken away");
+    client.exit(server);
+}
+
+#[test]
+fn the_boss_bar_of_a_mod_is_sent_only_when_it_changed_and_a_map_it_lacks_is_refused() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    let bars = |client: &mut TestClient| -> Vec<Option<ModBossBarView>> {
+        let mut sent = Vec::new();
+        client.inbox.retain(|m| match m {
+            ServerToClientMessage::ModBossBar(bar) => {
+                sent.push(bar.clone());
+                false
+            }
+            _ => true,
+        });
+        sent
+    };
+    // twice the same bar, then a lower one past its 0 to 1, then taken away twice; a line over
+    // the hotbar after them tells they were all sent
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe bossbar 0.5 givre"), "ok");
+    }
+    assert_eq!(client.ask("/probe bossbar -3 braise"), "ok");
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe bossbar -"), "ok");
+    }
+    assert_eq!(client.ask("/probe actionbar done"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+        _ => None,
+    });
+    let sent = bars(&mut client);
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    let first = sent[0].as_ref().unwrap();
+    assert_eq!(first.title.key, "probe.boss");
+    assert_eq!(first.title.args, ["0.5"]);
+    assert_eq!(
+        (first.fraction, first.colour, first.music),
+        (0.5, BossBarColour::Givre, true)
+    );
+    let second = sent[1].as_ref().unwrap();
+    assert_eq!(
+        (second.fraction, second.colour),
+        (0.0, BossBarColour::Braise)
+    );
+    assert_eq!(sent[2], None, "taken away once");
+
+    // the pack has no maps, and a name of a map is plain
+    let answer = client.ask("/probe map-place room 0 64 0");
+    assert!(answer.contains("cannot read maps/room.ron"), "{answer}");
+    let answer = client.ask("/probe map-place ../room 0 64 0");
+    assert!(answer.contains("is no name of a map"), "{answer}");
     client.exit(server);
 }
 

@@ -19,6 +19,7 @@
 //! `ghost-load` those of the network that keep them, whose answers `/probe events` lists.
 //! A right click on a sheep goes to its `use_mob`, which `/probe events` lists; `time` sets the
 //! time of day, and `night` starts a Game Night.
+//! `bossbar` shows a boss bar to the caller, and `map-place` places a saved map of the pack.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -41,7 +42,8 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      record-start | record-stop | ghost-info <id> | ghost-near <id> <x> <y> <z> | \
                      ghost-play <id> <start> <color> <viewer>... | ghost-stop <id> | \
                      ghost-forget <id> | ghost-save <id> <course> <ms> | \
-                     ghost-load <course> [me] | time <tick> | night";
+                     ghost-load <course> [me] | time <tick> | night | bossbar <fraction> <colour> | \
+                     bossbar - | map-place <name> <x> <y> <z>";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -703,6 +705,37 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             ["actionbar-lang", key, ref args @ ..] => {
                 client::action_bar_lang(player, &client::lang(key, args));
                 Ok("ok".to_owned())
+            }
+            // The boss bar of the caller, titled `probe.boss` with its fraction as parameter, of
+            // `braise`, `givre` or `neutral`, its music asked; `bossbar -` takes it away
+            ["bossbar", "-"] => {
+                client::set_boss_bar(player, None);
+                Ok("ok".to_owned())
+            }
+            ["bossbar", fraction, colour] => {
+                let colour = match colour {
+                    "braise" => client::BossColour::Braise,
+                    "givre" => client::BossColour::Givre,
+                    "neutral" => client::BossColour::Neutral,
+                    other => return Err(format!("no colour {other}")),
+                };
+                let bar = client::BossBar {
+                    title: client::lang("probe.boss", &[fraction]),
+                    fraction: number(fraction)?,
+                    colour,
+                    music: true,
+                };
+                client::set_boss_bar(player, Some(&bar));
+                Ok("ok".to_owned())
+            }
+            // The saved map `name` of the pack placed at a corner: its placement, or why not
+            ["map-place", name, x, y, z] => {
+                let at = BlockPos {
+                    x: number(x)?,
+                    y: number(y)?,
+                    z: number(z)?,
+                };
+                maps::place(name, at, 0).map(|placement| format!("placed {placement}"))
             }
             ["record-start"] => Ok(ghosts::record_start(player).to_string()),
             ["record-stop"] => Ok(ghosts::record_stop(player)

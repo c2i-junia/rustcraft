@@ -82,6 +82,8 @@ pub enum Arg {
     Why,
     /// The address of a server, `host:port` (`rustcraft_protocol::normalize_address`).
     Address,
+    /// A name to give: any word, which the server checks.
+    Name,
 }
 
 impl Arg {
@@ -100,6 +102,7 @@ impl Arg {
             Arg::Reason => "[reason]".into(),
             Arg::Why => "<reason>".into(),
             Arg::Address => "<host:port>".into(),
+            Arg::Name => "<name>".into(),
         }
     }
 
@@ -119,7 +122,8 @@ impl Arg {
             | Arg::Player
             | Arg::Reason
             | Arg::Why
-            | Arg::Address => Vec::new(),
+            | Arg::Address
+            | Arg::Name => Vec::new(),
             Arg::Biome => Biomes::vanilla()
                 .defs()
                 .iter()
@@ -145,7 +149,7 @@ impl Arg {
             Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
             Arg::Address => rustcraft_protocol::normalize_address(word).is_some(),
             // a biome of a mod is checked by the server
-            Arg::Biome | Arg::Player | Arg::Reason | Arg::Why => true,
+            Arg::Biome | Arg::Player | Arg::Reason | Arg::Why | Arg::Name => true,
         }
     }
 }
@@ -182,7 +186,9 @@ impl CommandSyntax {
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Address => format!("Invalid address: {word}"),
-            Arg::Player | Arg::Reason | Arg::Why => format!("Usage: {}", self.usage()),
+            Arg::Player | Arg::Reason | Arg::Why | Arg::Name => {
+                format!("Usage: {}", self.usage())
+            }
         }
     }
 }
@@ -280,6 +286,18 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "report",
         args: &[Arg::Player, Arg::Why],
+    },
+    CommandSyntax {
+        name: "savemap",
+        args: &[
+            Arg::Name,
+            Arg::Coordinate("x1"),
+            Arg::Coordinate("y1"),
+            Arg::Coordinate("z1"),
+            Arg::Coordinate("x2"),
+            Arg::Coordinate("y2"),
+            Arg::Coordinate("z2"),
+        ],
     },
     CommandSyntax {
         name: "soiree",
@@ -504,6 +522,7 @@ mod tests {
                 "profile",
                 "reload",
                 "report",
+                "savemap",
                 "soiree",
                 "time",
                 "tp",

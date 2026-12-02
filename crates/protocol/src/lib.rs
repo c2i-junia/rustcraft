@@ -50,8 +50,9 @@ pub mod status;
 /// `InventoryAction::SwapHands`). 100: the progression of the official network: the levels of the
 /// players (`ServerToClientMessage::PlayerLevels`, `PartyPanelMember::level`), the experience of a
 /// round on its results (`RoundResultsView::progress`) and the profile
-/// (`ServerToClientMessage::Profile`).
-pub const PROTOCOL_ID: u64 = 100;
+/// (`ServerToClientMessage::Profile`). 102: the bar of a boss of a mod
+/// (`ServerToClientMessage::ModBossBar`).
+pub const PROTOCOL_ID: u64 = 102;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

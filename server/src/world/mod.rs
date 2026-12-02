@@ -27,6 +27,7 @@ pub mod portals;
 pub mod progress;
 pub mod rules;
 pub mod save;
+pub mod saved_map;
 pub mod signal;
 pub mod simulation;
 pub mod ticks;

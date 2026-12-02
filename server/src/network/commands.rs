@@ -41,6 +41,7 @@ const TRANSFER_USAGE: &str = "Usage: /transfer <player> <host:port>";
 const REPORT_USAGE: &str = "Usage: /report <player> <reason>";
 const PARTY_USAGE: &str = "Usage: /party <invite|accept|leave|kick|list> <player>";
 const NIGHT_USAGE: &str = "Usage: /night <vote|stop> <number>";
+const SAVEMAP_USAGE: &str = "Usage: /savemap <name> <x1> <y1> <z1> <x2> <y2> <z2>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
@@ -101,6 +102,13 @@ pub enum Command {
     /// `/profile`: on a server of the official network, the player's progression, which the hub
     /// keeps, opens on its screen (`network::party`), a command of every player.
     Profile,
+    /// `/savemap <name> <x1> <y1> <z1> <x2> <y2> <z2>`: the box between the two corners, both
+    /// included, is written as the saved map `name` in `saved_maps/` of the game folder
+    /// (`world::saved_map`), for a pack to ship in its `maps/`.
+    SaveMap {
+        name: String,
+        corners: [[Coordinate; 3]; 2],
+    },
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -269,6 +277,24 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             ]))
         }
         ["tp", ..] => Err(TP_USAGE.to_string()),
+        ["savemap", name, x1, y1, z1, x2, y2, z2] => {
+            if !crate::world::saved_map::is_map_name(name) {
+                return Err(format!(
+                    "Invalid name: {name} (1 to 64 of a-z, 0-9, _ and -)"
+                ));
+            }
+            let coordinate = |word: &str| {
+                Coordinate::parse(word).ok_or_else(|| format!("Invalid coordinate: {word}"))
+            };
+            Ok(Command::SaveMap {
+                name: name.to_string(),
+                corners: [
+                    [coordinate(x1)?, coordinate(y1)?, coordinate(z1)?],
+                    [coordinate(x2)?, coordinate(y2)?, coordinate(z2)?],
+                ],
+            })
+        }
+        ["savemap", ..] => Err(SAVEMAP_USAGE.to_string()),
         ["orders"] | ["orders", "list"] => Ok(Command::Orders(OrdersAction::List)),
         ["orders", action @ ("take" | "drop"), number] => {
             let number = number
@@ -446,7 +472,8 @@ pub fn run_command(
         | Command::Report { .. }
         | Command::Party(_)
         | Command::Night(_)
-        | Command::Profile => String::new(),
+        | Command::Profile
+        | Command::SaveMap { .. } => String::new(),
     }
 }
 
@@ -475,6 +502,43 @@ mod tests {
         assert_eq!(command_line("/time set day"), Some("time set day"));
         assert_eq!(command_line("hello /time set day"), None);
         assert_eq!(command_line(" /time set day"), None);
+    }
+
+    #[test]
+    fn savemap_takes_a_plain_name_and_two_corners() {
+        assert_eq!(
+            parse_command("savemap arena-1 ~ ~-1 ~ 10 70 -4.5"),
+            Ok(Command::SaveMap {
+                name: "arena-1".to_string(),
+                corners: [
+                    [
+                        Coordinate::Relative(0.0),
+                        Coordinate::Relative(-1.0),
+                        Coordinate::Relative(0.0)
+                    ],
+                    [
+                        Coordinate::Absolute(10.0),
+                        Coordinate::Absolute(70.0),
+                        Coordinate::Absolute(-4.5)
+                    ],
+                ],
+            })
+        );
+        assert_eq!(
+            parse_command("savemap ../arena 0 0 0 1 1 1"),
+            Err("Invalid name: ../arena (1 to 64 of a-z, 0-9, _ and -)".to_string())
+        );
+        assert_eq!(
+            parse_command("savemap arena 0 0 0 1 1 up"),
+            Err("Invalid coordinate: up".to_string())
+        );
+        for wrong in ["savemap", "savemap arena", "savemap arena 0 0 0 1 1"] {
+            assert_eq!(
+                parse_command(wrong),
+                Err(SAVEMAP_USAGE.to_string()),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]
@@ -550,6 +614,7 @@ mod tests {
         };
         assert_eq!(shared::commands::COMMANDS.len(), 23);
         assert_eq!(GAMERULE_USAGE, usage("gamerule"));
+        assert_eq!(SAVEMAP_USAGE, usage("savemap"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
         assert_eq!(REPORT_USAGE, usage("report"));
         assert_eq!(PARTY_USAGE, usage("party"));

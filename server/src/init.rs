@@ -575,6 +575,7 @@ fn load_world(
         paper_maps: Default::default(),
         fishing: Default::default(),
         ghosts: Default::default(),
+        placed_maps: Default::default(),
         mod_uses: Vec::new(),
         mod_item_uses: Vec::new(),
         mod_mob_uses: Vec::new(),

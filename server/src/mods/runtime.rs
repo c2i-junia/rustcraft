@@ -2,8 +2,8 @@
 //! thread that ticks its epoch, and for each pack its `Store` and instance, called within the
 //! budget of `ModLimits`.
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -28,6 +28,7 @@ use super::Notice;
 use crate::network::commands::{parse_command, OPEN_COMMANDS};
 use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGenerator;
+use crate::world::saved_map::SavedMap;
 
 wasmtime::component::bindgen!({
     path: "../crates/modapi/wit",
@@ -177,6 +178,11 @@ pub(crate) enum Outgoing {
     /// A Game Night for the group of a player, as its `/night` (`super::Mods::night_asks`).
     StartNight {
         player: PlayerId,
+    },
+    /// The bar of a boss of a player, likewise.
+    BossBar {
+        player: PlayerId,
+        view: Option<shared::messages::ModBossBarView>,
     },
 }
 
@@ -344,6 +350,11 @@ pub(crate) struct HostState {
     pub(super) rule_sets: Vec<(&'static str, bool)>,
     /// The link to the hub of a server of the official network (`network`); none elsewhere.
     pub(super) network: Option<NetworkHandle>,
+    /// The folder of the pack, whose `maps/` holds its saved maps (`maps`); none in the tests of
+    /// the host.
+    pub(super) dir: Option<PathBuf>,
+    /// The saved maps the mod read, by name, read again by the next instance.
+    pub(super) maps: HashMap<String, Arc<SavedMap>>,
     limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -367,6 +378,8 @@ impl HostState {
             rules: WorldRules::default(),
             rule_sets: Vec::new(),
             network: None,
+            dir: None,
+            maps: HashMap::new(),
             limits: StoreLimitsBuilder::new()
                 .memory_size(limits.gameplay_bytes)
                 .trap_on_grow_failure(true)
@@ -546,6 +559,7 @@ impl Pack {
             .map_err(|err| format!("{} is not a component: {err}", file.display()))?;
         let mut state = HostState::new(name, limits, terrain);
         state.network = network;
+        state.dir = Some(dir.to_path_buf());
         let mut store = Store::new(&runtime.engine, state);
         store.limiter(|state| &mut state.limits);
         store.set_epoch_deadline(limits.load_ms);
@@ -701,6 +715,12 @@ impl Pack {
         self.store.get().set_epoch_deadline(ticks as u64);
         self.store.get().data_mut().last_error = None;
         std::mem::swap(world_map, &mut self.store.get().data_mut().world);
+        // the saved maps the mod placed in its `init`, on the empty world the store held then
+        if !world_map.placed_maps.is_empty() {
+            let early = std::mem::take(&mut world_map.placed_maps);
+            let world = &mut self.store.get().data_mut().world;
+            world.placed_maps.absorb(early, &mut world.chunks);
+        }
         let start = Instant::now();
         let result = f(&self.gameplay, self.store.get());
         self.used += start.elapsed();

@@ -224,6 +224,9 @@ pub fn register_systems(app: &mut App) {
     .add_systems(
         FixedUpdate,
         (
+            // the saved maps the mods placed, into the chunks loaded in the tick, before they
+            // are sent
+            crate::mods::lay_maps_system,
             // What the mods asked of the network, after every call of the tick
             crate::mods::flush_system,
             // the groups after the mods, whose lines over the hotbar they may cover
@@ -508,6 +511,7 @@ fn handle_client_messages_system(
                         &mut transfers,
                         &mut rules,
                         (&mut chat_rate, realm.as_deref(), parties.as_deref()),
+                        &game_folder_paths,
                     );
                 }
                 ClientToServerMessage::Exit => {
