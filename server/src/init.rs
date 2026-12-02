@@ -334,6 +334,8 @@ fn run_with(
     let world_dir = world_dir(&game_folder_paths, &world_name)?;
     let saves = config.saves.clone();
     let is_solo = config.is_solo;
+    // before the first chunk is asked for: the pools are made once, at their first use
+    crate::world::pool::set_integrated(is_solo);
     let max_players = config.max_players;
     let new_world = config.new_world.clone();
     let config_auth = config.auth.clone();

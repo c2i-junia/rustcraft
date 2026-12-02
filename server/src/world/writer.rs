@@ -65,8 +65,16 @@ impl JobOutcome {
     }
 }
 
-/// How many threads encode and write the files of the regions of a job.
-const WRITER_THREADS: usize = 8;
+/// How many threads encode and write the files of the regions of a job: fewer in an integrated
+/// server, whose saves of thousands of chunks would otherwise take the cores of the client's
+/// frames for a moment.
+fn writer_threads() -> usize {
+    if super::pool::integrated() {
+        2
+    } else {
+        8
+    }
+}
 
 /// The files of the chunks of a region written to be committed: the region's, and those of
 /// the chests and the furnaces of its chunks. A chunk left without chests, or furnaces, has
@@ -160,7 +168,7 @@ pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
     let regions: Vec<_> = by_region.into_iter().collect();
     let mut failed = Vec::new();
     let mut written = Vec::new();
-    let per_thread = regions.len().div_ceil(WRITER_THREADS).max(1);
+    let per_thread = regions.len().div_ceil(writer_threads()).max(1);
     std::thread::scope(|scope| {
         let threads: Vec<_> = regions
             .chunks(per_thread)
