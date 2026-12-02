@@ -17,6 +17,8 @@
 //! the second batch of the API. `record-start`, `record-stop`, `ghost-info`, `ghost-near`,
 //! `ghost-play`, `ghost-stop` and `ghost-forget` call those of the ghosts, `ghost-save` and
 //! `ghost-load` those of the network that keep them, whose answers `/probe events` lists.
+//! A right click on a sheep goes to its `use_mob`, which `/probe events` lists; `time` sets the
+//! time of day, and `night` starts a Game Night.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -39,7 +41,7 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      record-start | record-stop | ghost-info <id> | ghost-near <id> <x> <y> <z> | \
                      ghost-play <id> <start> <color> <viewer>... | ghost-stop <id> | \
                      ghost-forget <id> | ghost-save <id> <course> <ms> | \
-                     ghost-load <course> [me]";
+                     ghost-load <course> [me] | time <tick> | night";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -111,6 +113,9 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         if let Some(stick) = names::item("stick") {
             reg.on_use_item(stick);
         }
+        if let Some(sheep) = names::mob("sheep") {
+            reg.on_use_mob(sheep);
+        }
         reg.every(20);
         reg.locate_place("probe");
         let reserved = terrain::reserved()
@@ -128,6 +133,11 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
         if event.held == Some(stone) && players::take_item(event.player, stone, 1) == 1 {
             world::flood_remove(event.pos, &[event.block], 4096);
         }
+    }
+
+    fn use_mob(&mut self, event: MobUseEvent) {
+        let line = format!("use-mob {} {}", event.player, event.kind);
+        self.events.push(line);
     }
 
     fn use_item(&mut self, event: ItemUseEvent) {
@@ -608,6 +618,11 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             }
             ["profile"] => network::profile(player).map(|()| "ok".to_owned()),
             ["games"] => network::games().map(|()| "ok".to_owned()),
+            ["night"] => network::start_night(player).map(|()| "ok".to_owned()),
+            ["time", tick] => {
+                world::set_time_of_day(number(tick)?);
+                Ok("ok".to_owned())
+            }
             ["launch", x, y, z] => {
                 players::launch(player, vec(x, y, z)?);
                 Ok("ok".to_owned())

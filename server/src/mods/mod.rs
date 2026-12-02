@@ -73,7 +73,7 @@ use runtime::rustcraft::modapi::network::{
     SavedGhost as WitSavedGhost,
 };
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
-use runtime::{BlockEvent, Intent, ItemUseEvent, MobView, TickEvent, UseEvent};
+use runtime::{BlockEvent, Intent, ItemUseEvent, MobUseEvent, MobView, TickEvent, UseEvent};
 pub use runtime::{ModLimits, Runtime};
 use runtime::{Outgoing, Pack, Terrain};
 use rustcraft_protocol::api::{NetworkGameInfo, NetworkProfile, RealmAddress};
@@ -146,6 +146,9 @@ pub struct ModEvents {
     /// The items whose right clicks a mod gets (`registry.on-use-item`), which the simulation
     /// gives the players (`Player::scripted_items`).
     pub items: Vec<ItemId>,
+    /// The kinds of mobs whose right clicks a mod gets (`registry.on-use-mob`), which the
+    /// simulation queues in place of what the click does (`mob::combat::interact`).
+    pub mobs: Vec<MobKind>,
 }
 
 impl ModEvents {
@@ -211,6 +214,9 @@ pub struct Mods {
     /// How the last round reported made each player progress, as the hub credited it: the
     /// results of the round sent to the player show it, until they are taken away.
     progress: HashMap<PlayerId, RoundProgressView>,
+    /// The players whose group a mod asked a Game Night for (`network.start-night`), for
+    /// `network::party` to ask the hub as their `/night`.
+    pub night_asks: Vec<PlayerId>,
 }
 
 impl Mods {
@@ -290,6 +296,7 @@ impl Mods {
             ceremonies: Ceremonies::default(),
             party_refusals: Vec::new(),
             progress: HashMap::new(),
+            night_asks: Vec::new(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -527,6 +534,34 @@ impl Mods {
         });
     }
 
+    /// Hands the right click of `player` on the mob `mob` to the first pack that runs and
+    /// registered its kind with `on-use-mob`. Nothing happens when the mob is gone.
+    pub fn use_mob(
+        &mut self,
+        player: PlayerId,
+        mob: shared::world::MobId,
+        world_map: &mut ServerWorldMap,
+    ) {
+        let Some(kind) = world_map.mobs.get(&mob).map(|mob| mob.kind) else {
+            return;
+        };
+        let Some(pack) = self
+            .packs
+            .iter_mut()
+            .find(|pack| !pack.disabled && pack.used_mobs.contains(&kind))
+        else {
+            return;
+        };
+        let event = MobUseEvent {
+            player,
+            mob: wit_mob_id(mob),
+            kind: kind.index() as u16,
+        };
+        pack.call(world_map, |gameplay, store| {
+            gameplay.call_use_mob(store, event)
+        });
+    }
+
     /// Whether a pack that runs registered the random ticks of `id` (`on-random-tick`).
     pub fn ticks_block(&self, id: BlockId) -> bool {
         self.packs
@@ -758,6 +793,24 @@ impl Mods {
         if events.items != items {
             events.items = items;
         }
+        let mobs = self.used_mobs();
+        if events.mobs != mobs {
+            events.mobs = mobs;
+        }
+    }
+
+    /// The kinds of mobs whose right clicks a pack that runs gets, in the order of their
+    /// numbers.
+    fn used_mobs(&self) -> Vec<MobKind> {
+        let mut kinds: Vec<MobKind> = self
+            .packs
+            .iter()
+            .filter(|pack| !pack.disabled)
+            .flat_map(|pack| pack.used_mobs.iter().copied())
+            .collect();
+        kinds.sort_by_key(|kind| kind.index());
+        kinds.dedup();
+        kinds
     }
 
     /// The items whose right clicks a pack that runs gets, in the order of their numbers.
@@ -1168,6 +1221,7 @@ fn wit_game(game: NetworkGameInfo) -> WitGameInfo {
         max_players: game.max_players,
         players: game.players,
         instances: game.instances,
+        rounds_week: game.rounds_week,
     }
 }
 
@@ -1192,7 +1246,7 @@ pub fn events_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMa
 }
 
 /// Hands the clicks of the tick on `Scripted` blocks to the mods, in the order they came, then
-/// those with their items. Runs
+/// those with their items, then those on their mobs. Runs
 /// right after `handle_player_inputs_system`, which queues them.
 pub fn use_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMap>) {
     let uses = std::mem::take(&mut world_map.mod_uses);
@@ -1202,6 +1256,10 @@ pub fn use_system(mut mods: ResMut<Mods>, mut world_map: ResMut<ServerWorldMap>)
     let uses = std::mem::take(&mut world_map.mod_item_uses);
     for (player, used) in uses {
         mods.use_item(player, used, &mut world_map);
+    }
+    let uses = std::mem::take(&mut world_map.mod_mob_uses);
+    for (player, mob) in uses {
+        mods.use_mob(player, mob, &mut world_map);
     }
 }
 
@@ -1465,6 +1523,7 @@ pub fn flush_system(
                     server.send_game_message(player, ServerToClientMessage::RoundResults(view));
                 }
             }
+            Outgoing::StartNight { player } => mods.night_asks.push(player),
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {

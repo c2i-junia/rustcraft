@@ -732,6 +732,9 @@ pub struct NetworkGameInfo {
     /// The players of its instances starting or running.
     pub players: u32,
     pub instances: u32,
+    /// The rounds of the game reported in the last 7 days, on every instance.
+    #[serde(default)]
+    pub rounds_week: u32,
 }
 
 /// The most players of a group of the official network.

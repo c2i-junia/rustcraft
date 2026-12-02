@@ -453,6 +453,12 @@ impl registry::Host for HostState {
         self.registered.used_items.push(item);
         Ok(())
     }
+
+    fn on_use_mob(&mut self, kind: u16) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.used_mobs.push(kind);
+        Ok(())
+    }
 }
 
 impl world::Host for HostState {
@@ -657,6 +663,10 @@ impl world::Host for HostState {
             written += u32::from(put_cell(&mut self.world.chunks, pos, block));
         }
         written
+    }
+
+    fn set_time_of_day(&mut self, tick: u32) {
+        self.world.day_time_asked = Some(u64::from(tick) % shared::DAY_DURATION_IN_TICKS);
     }
 }
 
@@ -1485,6 +1495,13 @@ impl network::Host for HostState {
             })
             .transpose()?;
         handle.load_ghost(&self.pack, course, account)
+    }
+
+    fn start_night(&mut self, player: PlayerId) -> Result<(), String> {
+        self.network()?;
+        self.account_of(player)?;
+        self.outbox.push(Outgoing::StartNight { player });
+        Ok(())
     }
 }
 

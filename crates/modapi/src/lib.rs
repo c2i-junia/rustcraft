@@ -25,7 +25,7 @@ mod gameplay;
 pub mod state;
 mod worldgen;
 
-pub use bindings::{BlockEvent, Intent, ItemUseEvent, MobView, TickEvent, UseEvent};
+pub use bindings::{BlockEvent, Intent, ItemUseEvent, MobUseEvent, MobView, TickEvent, UseEvent};
 pub use gameplay::{Gameplay, Registry};
 pub use types::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
@@ -78,7 +78,7 @@ pub mod __private {
         block_broken, block_placed, command, games_result, ghost_loaded, ghost_saved, init,
         load_state, locate, player_died, player_joined, player_left, player_respawned,
         profile_result, queue_result, random_ticks, report_result, save_state, think, tick,
-        use_block, use_item,
+        use_block, use_item, use_mob,
     };
     pub use crate::worldgen::{
         generate as worldgen_generate, init as worldgen_init, surface as worldgen_surface,
@@ -140,7 +140,7 @@ pub mod content {
 pub mod world {
     pub use crate::api::world::{
         copy, drop_item, fill, find_in_box, find_nearest, flood_remove, get_block, is_loaded, now,
-        set_block,
+        set_block, set_time_of_day,
     };
 }
 
@@ -215,7 +215,7 @@ pub mod ghosts {
 pub mod network {
     pub use crate::api::network::{
         games, instance, load_ghost, profile, queue, report, report_stats, save_ghost, set_phase,
-        to_lobby, Credit, GameInfo, GameResult, GameStats, InstanceKind, LoadedGhost,
+        start_night, to_lobby, Credit, GameInfo, GameResult, GameStats, InstanceKind, LoadedGhost,
         NetworkProfile, Phase, QueueOutcome, RoundStat, SavedGhost,
     };
 }
@@ -231,8 +231,8 @@ pub mod prelude {
     pub use crate::{
         cell_index, client, ghosts, log, mobs, network, players, rules, state, terrain, world,
         BlockEvent, BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, ItemUseEvent, LangText,
-        MobId, MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent, Vec3, Veil,
-        Worldgen, AIR, CHUNK_CELLS,
+        MobId, MobKind, MobUseEvent, MobView, PlayerId, Region, Registry, TickEvent, UseEvent,
+        Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

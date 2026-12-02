@@ -174,6 +174,10 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         view: Option<shared::messages::RoundResultsView>,
     },
+    /// A Game Night for the group of a player, as its `/night` (`super::Mods::night_asks`).
+    StartNight {
+        player: PlayerId,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.
@@ -200,6 +204,8 @@ pub(super) struct Registrations {
     pub(super) thinks: Vec<u16>,
     /// The items of `on-use-item`.
     pub(super) used_items: Vec<u16>,
+    /// The kinds of mobs of `on-use-mob`.
+    pub(super) used_mobs: Vec<u16>,
 }
 
 /// The ground of the world the mods read (`terrain`): the generator's noises and reserved boxes,
@@ -496,6 +502,8 @@ pub(crate) struct Pack {
     pub(super) thinks: Vec<Kind>,
     /// The items whose right clicks it gets (`on-use-item`).
     pub(super) used_items: Vec<Item>,
+    /// The kinds of mobs whose right clicks it gets (`on-use-mob`).
+    pub(super) used_mobs: Vec<Kind>,
     /// Set by a trap or an overrun: its hooks are skipped.
     pub(super) disabled: bool,
     /// A hash of the `gameplay.wasm` it was made from, which a reload compares.
@@ -622,6 +630,17 @@ impl Pack {
                 used_items.push(item);
             }
         }
+        let mut used_mobs = Vec::new();
+        for number in registered.used_mobs {
+            let Some(kind) = content().mob_kind(usize::from(number)) else {
+                return Err(format!(
+                    "on-use-mob names mob {number}, which the content does not have"
+                ));
+            };
+            if !used_mobs.contains(&kind) {
+                used_mobs.push(kind);
+            }
+        }
         if registered.every == Some(0) {
             return Err("every 0 ticks: it must be at least 1".to_string());
         }
@@ -645,6 +664,7 @@ impl Pack {
             every: registered.every,
             thinks,
             used_items,
+            used_mobs,
             disabled: false,
             source,
             tick_ms: limits.tick_ms,

@@ -577,12 +577,14 @@ fn load_world(
         ghosts: Default::default(),
         mod_uses: Vec::new(),
         mod_item_uses: Vec::new(),
+        mod_mob_uses: Vec::new(),
         mod_cooldowns: HashMap::new(),
         mod_ticks: Vec::new(),
         mod_events: Default::default(),
         mod_spawns: HashMap::new(),
         duels: Default::default(),
         day_frozen_at: None,
+        day_time_asked: None,
     };
     cleanup_all_players_from_world(&mut world_map);
 

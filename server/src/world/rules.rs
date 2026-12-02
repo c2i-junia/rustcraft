@@ -54,8 +54,10 @@ pub struct DayTold {
 
 /// Stops the time of day when `WorldRules::daylight_cycle` goes off, where it is
 /// (`ServerWorldMap::day_frozen_at`), and starts it again from there when it goes on: the clock
-/// of the server jumps forward to the next tick of that time of day, told as by `/time set`. A
-/// player who joins a world whose day stands still is told so.
+/// of the server jumps forward to the next tick of that time of day, told as by `/time set`.
+/// The time of day a mod asked for (`ServerWorldMap::day_time_asked`) is where the day stands
+/// still, or else the next tick of the clock at it. A player who joins a world whose day stands
+/// still is told so.
 pub fn daylight_system(
     mut world_map: ResMut<ServerWorldMap>,
     mut time: ResMut<ServerTime>,
@@ -76,6 +78,19 @@ pub fn daylight_system(
             }
         }
         _ => {}
+    }
+    // the time of day a mod set: where the day stands, or the next such tick of the clock
+    if let Some(in_day) = world_map.day_time_asked {
+        world_map.day_time_asked = None;
+        let at = next_tick_like(time.0, in_day);
+        if world_map.day_frozen_at.is_some() {
+            world_map.day_frozen_at = Some(at);
+        } else {
+            time.0 = at;
+            for &id in lobby.players.keys() {
+                server.send_game_message(id, ServerToClientMessage::TimeSet(time.0));
+            }
+        }
     }
     let frozen = world_map.day_frozen_at;
     // stood still somewhere else (`/time set`): everyone is told again

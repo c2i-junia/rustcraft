@@ -208,6 +208,20 @@ pub async fn games(db: &PgPool) -> Result<Vec<NetworkGame>, sqlx::Error> {
         .collect())
 }
 
+/// The rounds of each game reported in the last 7 days, by game id: those a game played.
+pub async fn rounds_week(db: &PgPool) -> Result<Vec<(String, u32)>, sqlx::Error> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT game, count(*) FROM network_rounds \
+         WHERE reported_at > now() - interval '7 days' GROUP BY game ORDER BY game",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(game, rounds)| (game, u32::try_from(rounds).unwrap_or(u32::MAX)))
+        .collect())
+}
+
 fn no_such_game() -> AppError {
     AppError::new(ErrorCode::InvalidRequest, "There is no such game.")
 }
@@ -351,9 +365,10 @@ pub async fn to_lobby(state: &AppState, account: Uuid) -> Result<NetworkPlace, A
     )
 }
 
-/// The games of the catalogue, with their instances now.
+/// The games of the catalogue, with their instances now and their rounds of the week.
 pub async fn catalogue(state: &AppState) -> Result<Vec<NetworkGameInfo>, sqlx::Error> {
     let live = games(&state.db).await?;
+    let week = rounds_week(&state.db).await?;
     Ok(state
         .realms
         .games
@@ -368,6 +383,10 @@ pub async fn catalogue(state: &AppState) -> Result<Vec<NetworkGameInfo>, sqlx::E
                 max_players: game.max_players,
                 players: now.map_or(0, |now| now.players),
                 instances: now.map_or(0, |now| now.instances),
+                rounds_week: week
+                    .iter()
+                    .find(|(id, _)| *id == game.id)
+                    .map_or(0, |&(_, rounds)| rounds),
             }
         })
         .collect())

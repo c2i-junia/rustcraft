@@ -1166,6 +1166,32 @@ fn a_mod_reads_and_changes_the_players() {
 }
 
 #[test]
+fn a_mob_of_a_kind_of_a_mod_hands_it_its_right_clicks_and_a_mod_sets_the_time_of_day() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    // the server's simulation hands the clicks on the kinds the mods registered
+    mods.mark_events(&mut world_map.mod_events);
+    assert_eq!(world_map.mod_events.mobs, [shared::world::MobKind::Sheep]);
+    let sheep =
+        shared::world::ServerMob::new(shared::world::MobKind::Sheep, Vec3::new(2.5, 1.0, 2.5));
+    world_map.mobs.insert(9, sheep);
+    mods.use_mob(1, 9, &mut world_map);
+    // a mob gone is nobody's
+    mods.use_mob(1, 10, &mut world_map);
+    let events = heard(&mut mods, &mut world_map);
+    let kind = shared::world::MobKind::Sheep.index();
+    assert!(events.ends_with(&format!("use-mob 1 {kind}")), "{events}");
+    assert_eq!(events.matches("use-mob").count(), 1, "{events}");
+
+    // the time of day, taken modulo a day, which the daylight system then sets
+    let answer = mods.run_command("probe time 24500", 1, &mut world_map);
+    assert_eq!(answer.as_deref(), Some("ok"));
+    assert_eq!(world_map.day_time_asked, Some(500));
+    // off the network, no Game Night
+    let answer = mods.run_command("probe night", 1, &mut world_map);
+    assert_eq!(answer.as_deref(), Some("unavailable"));
+}
+
+#[test]
 fn an_item_of_a_mod_hands_its_right_clicks_to_it_until_its_cooldown() {
     let (_tmp, mut mods, mut world_map) = probe_and_world();
     // the server's simulation hands the clicks of the items the mods registered

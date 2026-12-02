@@ -66,6 +66,10 @@ pub struct MobWorld<'a> {
     pub foes: &'a [Foe],
     /// Where the blows on the other players go, to be landed once both are at hand (`land`).
     pub blows: &'a mut Vec<PlayerBlow>,
+    /// The kinds whose right clicks go to the mods (`ModEvents::mobs`), and where those clicks
+    /// go, once per press (`ServerWorldMap::mod_mob_uses`).
+    pub scripted: &'a [MobKind],
+    pub scripted_uses: &'a mut Vec<(PlayerId, MobId)>,
 }
 
 /// A player another one may strike: its id and its box.
@@ -314,6 +318,12 @@ pub fn interact(
     }
     let (id, _) = aimed?;
     let mob = world.mobs.get_mut(&id)?;
+    // A right click on a mob of a kind of the mods is theirs, in place of the rest
+    let scripted = right && world.scripted.contains(&mob.kind);
+    if scripted && pressed {
+        world.scripted_uses.push((player.id, id));
+    }
+    let right = right && !scripted;
     // An animal held its food is fed, rather than the player eating it
     let feeds = right && held.is_some_and(|item| mob.kind.eats(item));
     let shears = right
@@ -385,7 +395,11 @@ pub fn interact(
         && super::riding::free_seat(mob, &player.name).is_some();
     let tends = leashes || unleashes || armours || chests || sits || fuels;
     if !left && !shears && !feeds && !trades && !saddles && !mounts && !milks && !tends {
-        return None;
+        return scripted.then(|| {
+            let mut rest = input.clone();
+            rest.inputs.remove(&NetworkAction::RightClick);
+            rest
+        });
     }
     let target = aim(
         world.chunks,
@@ -401,6 +415,9 @@ pub fn interact(
             .touch_block(target.position + target.face.to_ivec3());
     }
     let mut rest = input.clone();
+    if scripted {
+        rest.inputs.remove(&NetworkAction::RightClick);
+    }
     let mut drops = Vec::new();
     if shears {
         rest.inputs.remove(&NetworkAction::RightClick);
@@ -932,6 +949,8 @@ mod tests {
         trades: Trades,
         foes: Vec<Foe>,
         blows: Vec<PlayerBlow>,
+        scripted: Vec<MobKind>,
+        scripted_uses: Vec<(PlayerId, MobId)>,
         rng: StdRng,
     }
 
@@ -947,6 +966,8 @@ mod tests {
                 trades: Trades::default(),
                 foes: Vec::new(),
                 blows: Vec::new(),
+                scripted: Vec::new(),
+                scripted_uses: Vec::new(),
                 rng: StdRng::seed_from_u64(1),
             }
         }
@@ -970,6 +991,8 @@ mod tests {
                 trades: &mut self.trades,
                 foes: &self.foes,
                 blows: &mut self.blows,
+                scripted: &self.scripted,
+                scripted_uses: &mut self.scripted_uses,
             };
             interact(player, &input, world, &mut self.rng);
             for mob in self.mobs.values_mut() {
@@ -1365,6 +1388,28 @@ mod tests {
             arena.tick(&mut player, &NetworkAction::RightClick, true);
             assert_eq!(arena.trades.open.contains_key(&1), opens, "{drawn_ms}");
         }
+    }
+
+    #[test]
+    fn a_right_click_on_a_mob_of_a_kind_of_the_mods_goes_to_them_once_per_press() {
+        let mut arena = Arena::with(ServerMob::new(MobKind::Smith, AHEAD));
+        arena.scripted = vec![MobKind::Smith];
+        let mut player = fighter(1, None);
+        // Held down, it is one click, and the villager opens no trade
+        for _ in 0..5 {
+            arena.tick(&mut player, &NetworkAction::RightClick, true);
+        }
+        assert_eq!(arena.scripted_uses, [(1, 7)]);
+        assert!(arena.trades.open.is_empty());
+        arena.tick(&mut player, &NetworkAction::RightClick, false);
+        arena.click(&mut player, NetworkAction::RightClick, 2);
+        assert_eq!(arena.scripted_uses.len(), 3);
+        // Another kind trades as before
+        let mut arena = Arena::with(ServerMob::new(MobKind::Mason, AHEAD));
+        arena.scripted = vec![MobKind::Smith];
+        arena.tick(&mut player, &NetworkAction::RightClick, true);
+        assert!(arena.scripted_uses.is_empty());
+        assert!(arena.trades.open.contains_key(&1));
     }
 
     #[test]

@@ -542,6 +542,8 @@ pub fn handle_player_inputs_system(
             trades: &mut world_map.trades,
             foes: &foes,
             blows: &mut blows,
+            scripted: &world_map.mod_events.mobs,
+            scripted_uses: &mut world_map.mod_mob_uses,
         };
         let rest = combat::interact(player, &ev.input, mob_world, &mut rng);
         let input = rest.as_ref().unwrap_or(&ev.input);

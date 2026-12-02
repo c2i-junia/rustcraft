@@ -101,6 +101,10 @@ interface registry {
   /// `use-item`, in place of what the item does: it places, eats, pours and uses nothing, and
   /// the clients predict nothing of it.
   on-use-item: func(item: item-id);
+  /// Asks for the right clicks of the players on the mobs of `kind`, any kind, to be sent to
+  /// the mod's `use-mob`, in place of what the click does to them (a trade with a villager, a
+  /// feed, a ride...).
+  on-use-mob: func(kind: mob-kind);
 }
 
 /// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
@@ -137,6 +141,11 @@ interface %world {
   /// `dest`, as they were before the copy (the boxes may overlap). The same bounds as `fill`;
   /// returns how many cells it wrote, a cell of an unloaded chunk at either end left out.
   copy: func(src: region, dest: block-pos) -> u32;
+  /// Sets the time of day to `tick` ticks from the start of a day (0 is sunset, 6000
+  /// midnight, 12000 sunrise, 18000 noon; taken modulo the 24000 of a day), as `/time set`:
+  /// where the day stands still (`daylight_cycle` off), it stands still there from the next
+  /// tick; elsewhere the clock jumps forward to the next such tick.
+  set-time-of-day: func(tick: u32);
 }
 
 /// The players of the server. What a mod changes of a player is sent to its client with the
@@ -537,6 +546,8 @@ interface network {
     /// The players of its instances starting or running.
     players: u32,
     instances: u32,
+    /// The rounds of the game reported in the last 7 days, on every instance.
+    rounds-week: u32,
   }
 
   /// How the hub took a ghost of `save-ghost`.
@@ -592,6 +603,10 @@ interface network {
   /// once it comes: it comes to `ghost-loaded`, with the number this returns, and none when the
   /// hub has no such run.
   load-ghost: func(course: string, account: option<string>) -> result<u64, string>;
+  /// Starts a Game Night for the group of `player`, as its `/night`: the hub answers it in its
+  /// chat, the leader alone starting one. An error when the player is not connected or has no
+  /// account.
+  start-night: func(player: player-id) -> result<_, string>;
 }
 
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
@@ -626,6 +641,8 @@ world gameplay {
     target: option<block-pos>,
     against: option<block-pos>,
   }
+  /// A right click of `player` on the mob `mob`, of `kind`.
+  record mob-use-event { player: player-id, mob: mob-id, kind: mob-kind }
   /// A mob as `think` sees it: its `position` is the centre of its body, `health` the points it
   /// has left.
   record mob-view { id: mob-id, position: vec3, health: u32, on-ground: bool }
@@ -687,6 +704,9 @@ world gameplay {
   /// Called with the ghost `network.load-ghost` asked for under the number `request`: none when
   /// the hub has no such run.
   export ghost-loaded: func(request: u64, ghost: result<option<loaded-ghost>, string>);
+  /// Called for each right click of a player on a mob of a kind the mod registered with
+  /// `on-use-mob`, once per press of the button.
+  export use-mob: func(event: mob-use-event);
 }
 
 /// What a pack adds to the chunks the world generates: a pure function of the seed and of the

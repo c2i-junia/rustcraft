@@ -20,7 +20,8 @@
 //!
 //! `/party` (`Command::Party`) goes to the hub from a thread too, and its lines come back here.
 //! A player whose portal the hub refused because its group's leader alone chooses the game is
-//! told so in its language (`Mods::party_refusals`). The texts are keys of `data/lang/*.ron`
+//! told so in its language (`Mods::party_refusals`). A mod starts a Game Night for a player as
+//! its `/night` (`Mods::night_asks`, the lectern of the lobby). The texts are keys of `data/lang/*.ron`
 //! (`party.*`), which the clients translate.
 
 use std::collections::HashMap;
@@ -331,6 +332,13 @@ pub fn party_system(
                 client,
                 ServerToClientMessage::ModLangChat(lang(text)),
             );
+        }
+    }
+
+    // the Game Nights the mods asked for, as their players' `/night`
+    for client in std::mem::take(&mut mods.night_asks) {
+        if let Some(account) = lobby.players.get(&client).and_then(|player| player.account) {
+            parties.command(client, account, PartyCommand::Night);
         }
     }
 

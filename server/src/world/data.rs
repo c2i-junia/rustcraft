@@ -98,6 +98,9 @@ pub struct ServerWorldMap {
     /// The right clicks of this tick with the items of the mods, by player, until the mods get
     /// them (`mods::use_system`).
     pub mod_item_uses: Vec<(PlayerId, UsedItem)>,
+    /// The right clicks of this tick on the mobs of the kinds of the mods
+    /// (`ModEvents::mobs`), by player, until the mods get them (`mods::use_system`).
+    pub mod_mob_uses: Vec<(PlayerId, MobId)>,
     /// The tick each item of each player recharges until (`players.set-cooldown`): its clicks
     /// reach no mod until then. Not saved.
     pub mod_cooldowns: HashMap<(PlayerId, ItemId), u64>,
@@ -119,6 +122,9 @@ pub struct ServerWorldMap {
     /// The tick the time of day stands still at, while `WorldRules::daylight_cycle` is off
     /// (`world::rules`); the clock of the server goes on (`ServerTime`).
     pub day_frozen_at: Option<u64>,
+    /// The time of day a mod asked for (`world.set-time-of-day`), in ticks from the start of a
+    /// day, until `world::rules::daylight_system` sets it.
+    pub day_time_asked: Option<u64>,
 }
 
 impl ServerWorldMap {
