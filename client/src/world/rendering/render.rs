@@ -615,12 +615,15 @@ const STREAM_PAUSE: Duration = Duration::from_millis(100);
 #[derive(Default)]
 pub struct WaitingChunks {
     chunks: HashMap<IVec3, HashSet<IVec3>>,
+    /// For the groups found waiting, a chunk they wait for: while it is missing, a group need not
+    /// be looked at whole again.
+    missing: HashMap<IVec3, IVec3>,
     last_arrival: Option<Instant>,
 }
 
 impl WaitingChunks {
-    /// The chunks that wait in the groups whose wait the chunk arriving at `arrived` may end
-    /// (`group_is_complete`): those of its columns and of the columns along their sides, at its
+    /// The groups with chunks waiting whose wait the chunk arriving at `arrived` may end
+    /// (`Awaited`): those of its columns and of the columns along their sides, at its
     /// height and under it, as far as the vertical render distance reaches. A chunk arriving
     /// asks for its neighbours only, which leaves out the groups far under it.
     fn woken_by(&self, arrived: IVec3) -> Vec<IVec3> {
@@ -635,8 +638,9 @@ impl WaitingChunks {
         for x in first.x..=last.x {
             for z in first.z..=last.z {
                 for y in lowest..=last.y {
-                    if let Some(chunks) = self.chunks.get(&IVec3::new(x, y, z)) {
-                        woken.extend(chunks.iter().copied());
+                    let group = IVec3::new(x, y, z);
+                    if self.chunks.contains_key(&group) {
+                        woken.push(group);
                     }
                 }
             }
@@ -670,12 +674,37 @@ impl WaitingChunks {
                     })
             })
         };
+        let Self {
+            chunks: waiting,
+            missing,
+            ..
+        } = self;
+        // Whether every chunk the group waits for within each reach is loaded (`Awaited`)
         let mut complete: HashMap<IVec3, bool> = HashMap::new();
         let mut group_complete = |group: IVec3| {
             *complete.entry(group).or_insert_with(|| {
-                reaches
-                    .iter()
-                    .all(|&(center, distance)| group_is_complete(blocks, group, center, distance))
+                let awaited = || {
+                    reaches
+                        .iter()
+                        .map(|&(center, distance)| Awaited::new(group, center, distance))
+                };
+                // The chunk it was found waiting for last is most often still missing: as the
+                // player climbs, the groups under them all wait for the new layer at the top
+                if let Some(&chunk) = missing.get(&group) {
+                    if !blocks.is_chunk_loaded(chunk) && awaited().any(|a| a.contains(chunk)) {
+                        return false;
+                    }
+                }
+                match awaited().find_map(|awaited| awaited.first_missing(blocks)) {
+                    Some(chunk) => {
+                        missing.insert(group, chunk);
+                        false
+                    }
+                    None => {
+                        missing.remove(&group);
+                        true
+                    }
+                }
             })
         };
         let mut ready = Vec::new();
@@ -683,15 +712,16 @@ impl WaitingChunks {
             let group = group_of(chunk);
             if !streaming || (has_neighbours(chunk) && group_complete(group)) {
                 // The whole group is meshed: the other chunks of it no longer wait
-                self.chunks.remove(&group);
+                waiting.remove(&group);
                 ready.push(chunk);
             } else {
-                self.chunks.entry(group).or_default().insert(chunk);
+                waiting.entry(group).or_default().insert(chunk);
             }
         }
         // A waiting chunk is asked for again with each neighbour that arrives
         if !streaming {
-            ready.extend(self.chunks.drain().flat_map(|(_, chunks)| chunks));
+            ready.extend(waiting.drain().flat_map(|(_, chunks)| chunks));
+            missing.clear();
         }
         ready
     }
@@ -707,11 +737,17 @@ pub(super) fn ask_for_loads<'a>(
     loads: impl Iterator<Item = &'a ChunkLoadEvent>,
     now: Instant,
 ) {
+    // The chunks of a group woken are asked for once, however many chunks arrive around it
+    let mut woken = HashSet::new();
     for load in loads {
         let chunk_pos = match load {
             ChunkLoadEvent::Loaded(chunk_pos) => {
                 waiting.last_arrival = Some(now);
-                requested.extend(waiting.woken_by(*chunk_pos));
+                for group in waiting.woken_by(*chunk_pos) {
+                    if woken.insert(group) {
+                        requested.extend(waiting.chunks[&group].iter().copied());
+                    }
+                }
                 chunk_pos
             }
             ChunkLoadEvent::Unloaded(chunk_pos) => {
@@ -723,25 +759,59 @@ pub(super) fn ask_for_loads<'a>(
     }
 }
 
-/// Whether every chunk within the render distance `distance` of the chunk `center` is loaded,
-/// in the columns of the group `group` and in those along its sides, which its faces touch, from
-/// the layer under it up: the sky comes down to it through the chunks above. The columns at its
-/// corners touch none: a chunk arriving there does not ask for the group again.
-fn group_is_complete(blocks: &ChunkMap, group: IVec3, center: IVec3, distance: i32) -> bool {
-    let inside = group * GROUP_WIDTH..group * GROUP_WIDTH + IVec3::splat(GROUP_WIDTH);
-    let first = inside.start - IVec3::ONE;
-    let last = inside.end;
-    let vertical = vertical_render_distance(distance);
-    let lowest = center - IVec3::new(distance, vertical, distance);
-    let highest = center + IVec3::new(distance, vertical, distance);
-    let (first, last) = (first.max(lowest), last.min(highest).with_y(highest.y));
-    (first.x..=last.x).all(|x| {
-        (first.z..=last.z).all(|z| {
-            let corner = !(inside.start.x..inside.end.x).contains(&x)
-                && !(inside.start.z..inside.end.z).contains(&z);
-            corner || (first.y..=last.y).all(|y| blocks.is_chunk_loaded(IVec3::new(x, y, z)))
-        })
-    })
+/// The chunks the group `group` waits for within the render distance `distance` of the chunk
+/// `center`: those of its columns and of the columns along its sides, which its faces touch,
+/// from the layer under it up: the sky comes down to it through the chunks above. The columns
+/// at its corners touch none: a chunk arriving there does not ask for the group again.
+struct Awaited {
+    inside: std::ops::Range<IVec3>,
+    first: IVec3,
+    last: IVec3,
+}
+
+impl Awaited {
+    fn new(group: IVec3, center: IVec3, distance: i32) -> Self {
+        let inside = group * GROUP_WIDTH..group * GROUP_WIDTH + IVec3::splat(GROUP_WIDTH);
+        let vertical = vertical_render_distance(distance);
+        let lowest = center - IVec3::new(distance, vertical, distance);
+        let highest = center + IVec3::new(distance, vertical, distance);
+        let first = (inside.start - IVec3::ONE).max(lowest);
+        let last = inside.end.min(highest).with_y(highest.y);
+        Self {
+            inside,
+            first,
+            last,
+        }
+    }
+
+    fn corner(&self, x: i32, z: i32) -> bool {
+        !(self.inside.start.x..self.inside.end.x).contains(&x)
+            && !(self.inside.start.z..self.inside.end.z).contains(&z)
+    }
+
+    fn contains(&self, chunk: IVec3) -> bool {
+        chunk.cmpge(self.first).all()
+            && chunk.cmple(self.last).all()
+            && !self.corner(chunk.x, chunk.z)
+    }
+
+    /// One of the chunks it waits for that is not loaded, if any.
+    fn first_missing(&self, blocks: &ChunkMap) -> Option<IVec3> {
+        for x in self.first.x..=self.last.x {
+            for z in self.first.z..=self.last.z {
+                if self.corner(x, z) {
+                    continue;
+                }
+                for y in self.first.y..=self.last.y {
+                    let chunk = IVec3::new(x, y, z);
+                    if !blocks.is_chunk_loaded(chunk) {
+                        return Some(chunk);
+                    }
+                }
+            }
+        }
+        None
+    }
 }
 
 /// Meshes the chunks that were asked for, nearest to the player first, on the task pool, and
@@ -2844,14 +2914,14 @@ mod tests {
     }
 
     #[test]
-    fn a_chunk_arriving_over_a_group_or_beside_it_wakes_the_chunks_waiting_there() {
+    fn a_chunk_arriving_over_a_group_or_beside_it_wakes_the_group_waiting_there() {
         let mut waiting = WaitingChunks::default();
         assert!(waiting.woken_by(IVec3::ZERO).is_empty());
         let low = IVec3::new(0, -6, 1);
         waiting.chunks.insert(group_of(low), HashSet::from([low]));
         // High up its columns, or those beside them
-        assert_eq!(waiting.woken_by(IVec3::new(1, 4, 0)), vec![low]);
-        assert_eq!(waiting.woken_by(IVec3::new(-1, 4, 2)), vec![low]);
+        assert_eq!(waiting.woken_by(IVec3::new(1, 4, 0)), vec![group_of(low)]);
+        assert_eq!(waiting.woken_by(IVec3::new(-1, 4, 2)), vec![group_of(low)]);
         // Not under it, nor two columns away
         assert!(waiting.woken_by(IVec3::new(0, -9, 0)).is_empty());
         assert!(waiting.woken_by(IVec3::new(3, 4, 0)).is_empty());
@@ -2910,6 +2980,37 @@ mod tests {
         assert!(waiting
             .ready(&blocks, &[reach], iter::empty(), later)
             .is_empty());
+    }
+
+    #[test]
+    fn a_group_no_longer_waits_for_a_chunk_that_left_the_render_distance() {
+        let mut blocks = ChunkMap::default();
+        for x in -1..=1 {
+            for y in -1..=1 {
+                for z in -1..=1 {
+                    blocks.insert_chunk(IVec3::new(x, y, z), Chunk::new());
+                }
+            }
+        }
+        // Along the side of the group, at the top
+        let gap = IVec3::new(-1, 1, 0);
+        blocks.remove_chunk(gap);
+        let now = Instant::now();
+        let mut waiting = WaitingChunks {
+            last_arrival: Some(now),
+            ..default()
+        };
+        assert!(waiting
+            .ready(&blocks, &[(IVec3::ZERO, 1)], [IVec3::ZERO].into_iter(), now)
+            .is_empty());
+        assert_eq!(waiting.missing.get(&group_of(IVec3::ZERO)), Some(&gap));
+        // The player went down: the chunk it waited for is out of reach, the rest is in
+        let lower = IVec3::new(0, -1, 0);
+        assert_eq!(
+            waiting.ready(&blocks, &[(lower, 1)], [IVec3::ZERO].into_iter(), now),
+            vec![IVec3::ZERO]
+        );
+        assert!(waiting.missing.is_empty());
     }
 
     #[test]
