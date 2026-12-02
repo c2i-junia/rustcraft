@@ -804,6 +804,7 @@ pub fn broadcast_player_updates_system(
                 game_mode: player.game_mode,
                 death_cause: player.death_cause,
                 swinging: player.is_swinging,
+                eat_ms: player.eat_ms,
                 held: player.inventory.in_hand(player.hotbar_slot),
                 worn: player.inventory.worn(),
                 effects: player.effects.clone(),

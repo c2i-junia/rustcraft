@@ -39,7 +39,7 @@ Walking costs nothing, and neither does flying. Sprinting 40 blocks costs one po
 
 ## Eating
 
-Hold the food and press the use button (right click). Eating is instant: one item per use.
+Hold the food and keep the use button (right click) down for 1.6 seconds: one item per use. Let go before the end and nothing is eaten.
 
 - You cannot eat with a full food bar, unless the food also gives an effect.
 - Food goes up to 20. Saturation goes up, but never above your food: eat when your bar is low to keep all of it.

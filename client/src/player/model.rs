@@ -16,6 +16,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
+use shared::players::hunger::{BITE_MS, FIRST_BITE_MS};
 use shared::players::{Player, ViewMode};
 
 use crate::camera::{CameraController, EyeThroughPortal};
@@ -295,6 +296,8 @@ pub struct Motion {
     pub is_swinging: bool,
     /// Whether the player draws a bow.
     pub is_drawing: bool,
+    /// How long the player has been eating (`Player::eat_ms`), 0 while it eats nothing.
+    pub eat_ms: u32,
     /// The heading of the mount the player rides (`Riding::heading`), if it rides one: it sits
     /// facing where the mount goes.
     pub mount_heading: Option<f32>,
@@ -454,6 +457,14 @@ impl PlayerAnimation {
             pose.left_arm = Vec3::new(aim, pose.head.y - 0.7, 0.0);
         }
 
+        if motion.eat_ms > 0 {
+            // The right hand brings the food to the mouth, and goes down a little at each bite
+            let chewed = motion.eat_ms.saturating_sub(FIRST_BITE_MS) as f32 / BITE_MS as f32;
+            let bob = (chewed * PI).cos().abs() * 0.15;
+            let aim = FRAC_PI_2 - motion.look.pitch * 0.5 - pose.torso.x;
+            pose.right_arm = Vec3::new(aim * 0.85 - bob, pose.head.y + 0.5, 0.0);
+        }
+
         if let Some(t) = self.swing {
             // Raised forward and brought down across the body
             let arc = (t * PI).sin();
@@ -595,6 +606,7 @@ pub fn animate_players_system(
             is_flying: player.is_flying,
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
+            eat_ms: if player.is_dead() { 0 } else { player.eat_ms },
             mount_heading: player
                 .riding
                 .map(|riding| riding.heading)

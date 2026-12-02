@@ -393,6 +393,8 @@ pub enum Sound {
     PotionDrink,
     /// A splash potion bursts: glass shatters and the liquid splashes.
     PotionShatter,
+    /// A player takes a bite of the food it eats: a crunch and a smack, three takes.
+    Eat,
     /// A glass vial is filled at the water.
     VialFill,
     /// A lever pulled, a button or a plate pressed: a dry mechanical click.
@@ -451,7 +453,7 @@ impl Sound {
 
     /// The sounds of the later features (`scripts/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 51] = [
+    pub const FEATURES: [Sound; 52] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -499,6 +501,7 @@ impl Sound {
         Sound::AlembicOpen,
         Sound::PotionDrink,
         Sound::PotionShatter,
+        Sound::Eat,
         Sound::VialFill,
         Sound::SignalClick,
         Sound::RamMove,
@@ -632,6 +635,9 @@ impl Sound {
             Sound::AlembicOpen => one("alchemy/alembic"),
             Sound::PotionDrink => one("alchemy/drink"),
             Sound::PotionShatter => one("alchemy/shatter"),
+            Sound::Eat => (1..=3)
+                .map(|i| format!("sounds/player/eat{i}.ogg"))
+                .collect(),
             Sound::VialFill => one("alchemy/fill"),
             Sound::SignalClick => one("signal/click"),
             Sound::RamMove => one("signal/ram"),

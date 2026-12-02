@@ -400,6 +400,7 @@ mod tests {
             game_mode: Default::default(),
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),

@@ -19,6 +19,22 @@ pub const STARVATION_DAMAGE: u32 = 1;
 /// The drumsticks of a full food row.
 pub const DRUMSTICKS: u8 = MAX_FOOD / 2;
 
+/// How long a food is eaten, in ms of the right button held: 1.6 s, 32 ticks, as in Minecraft.
+pub const EAT_MS: u32 = 1_600;
+/// When the first bite is heard and its crumbs seen, in ms into the eating: 7 ticks, as in
+/// Minecraft, then one every `BITE_MS`, 4 ticks.
+pub const FIRST_BITE_MS: u32 = 350;
+pub const BITE_MS: u32 = 200;
+
+/// How many bites a player `eat_ms` into its food has taken (`Player::eat_ms`): a new one is a
+/// munch heard and crumbs seen.
+pub fn bites(eat_ms: u32) -> u32 {
+    match eat_ms.checked_sub(FIRST_BITE_MS) {
+        Some(after) => after / BITE_MS + 1,
+        None => 0,
+    }
+}
+
 /// The exhaustion of a block run along the ground while sprinting.
 pub const SPRINT_EXHAUSTION: f32 = 0.1;
 /// The exhaustion of a block moved in a liquid.
@@ -264,6 +280,17 @@ mod tests {
         player.game_mode = GameMode::Creative;
         player.food = 0;
         assert!(player.may_sprint());
+    }
+
+    #[test]
+    fn a_bite_is_taken_after_7_ticks_then_every_4() {
+        assert_eq!(bites(0), 0);
+        assert_eq!(bites(FIRST_BITE_MS - 1), 0);
+        assert_eq!(bites(FIRST_BITE_MS), 1);
+        assert_eq!(bites(FIRST_BITE_MS + BITE_MS - 1), 1);
+        assert_eq!(bites(FIRST_BITE_MS + BITE_MS), 2);
+        // 7 bites in all, the last just before the food is eaten
+        assert_eq!(bites(EAT_MS - 1), 7);
     }
 
     #[test]

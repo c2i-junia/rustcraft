@@ -3,7 +3,11 @@
 use crate::{
     content::Behaviour,
     messages::{NetworkAction, PlayerFrameInput},
-    players::{hunger::MAX_FOOD, movement::MAX_FRAME_DELTA_MS, sitting, Player, ViewMode},
+    players::{
+        hunger::{EAT_MS, MAX_FOOD},
+        movement::MAX_FRAME_DELTA_MS,
+        sitting, Player, ViewMode,
+    },
     world::{
         decor::painting_right,
         fire::fire_can_stay,
@@ -232,6 +236,13 @@ pub fn simulate_player_block_interactions(
     // blocks are placed as often, at any frame rate.
     let hits = mining_hits(player, action);
     let may_place = place_ready(player, action);
+    // A food is eaten while the right button is held on it (`chew`): let go, or another item
+    // in hand, and it is to start over
+    let eating = action.is_pressed(NetworkAction::RightClick)
+        && held_item(player, action).is_some_and(|held| held.food_value().is_some());
+    if !eating {
+        player.eat_ms = 0;
+    }
     for network_action in &action.inputs {
         let (verb, outcome) = match network_action {
             NetworkAction::LeftClick if hits == 0 => continue,
@@ -296,10 +307,17 @@ pub fn simulate_player_block_interactions(
                     pour_liquid(player, world_map, action, LAVA)
                         .map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
                 ),
-                Some(food) if food.food_value().is_some() => (
-                    "eat",
-                    eat(player, action).map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
-                ),
+                Some(food) if food.food_value().is_some() => match chew(player, action) {
+                    Ok(false) => continue,
+                    Ok(true) => (
+                        "eat",
+                        eat(player, action).map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
+                    ),
+                    Err(refused) => {
+                        player.place_wait_ms = UNTIL_RELEASED_MS;
+                        ("eat", Err(refused))
+                    }
+                },
                 // `bow::draw_bow` draws them, `shield::raise_shield` raises it; the server casts
                 // and draws in a fishing rod (`server::mob::fishing`)
                 Some(
@@ -1243,22 +1261,48 @@ fn place_block(
     Ok((None, Some(position)))
 }
 
-/// Eats one of the food held in the selected hotbar slot, which gives food and saturation. It is
-/// refused to a player who has all its food, so that no food is lost.
-fn eat(player: &mut Player, action: &PlayerFrameInput) -> Result<(), Refused> {
+/// Chews the food held in the selected hotbar slot for the time of `action`: whether it is now
+/// eaten, after `EAT_MS` of the button held on it, as in Minecraft. A player who could not eat it
+/// is refused at once, without chewing.
+fn chew(player: &mut Player, action: &PlayerFrameInput) -> Result<bool, Refused> {
+    may_eat(player, action)?;
+    if player.eat_slot != action.hotbar_slot {
+        player.eat_slot = action.hotbar_slot;
+        player.eat_ms = 0;
+    }
+    let delta = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
+    player.eat_ms = (player.eat_ms + delta).min(EAT_MS);
+    if player.eat_ms < EAT_MS {
+        return Ok(false);
+    }
+    player.eat_ms = 0;
+    Ok(true)
+}
+
+/// Whether the player may eat the food held in the selected hotbar slot: not when it has all
+/// its food, so that no food is lost, unless the food heals.
+fn may_eat(player: &Player, action: &PlayerFrameInput) -> Result<ItemId, Refused> {
     let slot = action.hotbar_slot;
     let refused = |reason| Refused {
         reason,
         predicted_at: None,
     };
-    let (food, saturation) = held_item(player, action)
-        .and_then(|item| item.food_value())
+    let item = held_item(player, action)
+        .filter(|item| item.food_value().is_some())
         .ok_or(refused(Refusal::EmptySlot(slot)))?;
-    let item = held_item(player, action).ok_or(refused(Refusal::EmptySlot(slot)))?;
     // A healing food is eaten for its effect, even by a player who has all its food
     if player.food >= MAX_FOOD && item.food_effect().is_none() {
         return Err(refused(Refusal::NotHungry));
     }
+    Ok(item)
+}
+
+/// Eats one of the food held in the selected hotbar slot, which gives food and saturation. It is
+/// refused to a player who has all its food, so that no food is lost.
+fn eat(player: &mut Player, action: &PlayerFrameInput) -> Result<(), Refused> {
+    let slot = action.hotbar_slot;
+    let item = may_eat(player, action)?;
+    let (food, saturation) = item.food_value().expect("may_eat holds a food");
     player.inventory.remove_item_from_stack(slot, 1);
     player.eat(food, saturation);
     if let Some((kind, level, ticks)) = item.food_effect() {
@@ -3247,14 +3291,18 @@ mod food_tests {
                 camera,
                 ..Default::default()
             };
-            // Held, the button eats once
-            for _ in 0..10 {
+            // Eaten once the button was held 1.6 s, and once only
+            let frames_to_eat = (EAT_MS as u64).div_ceil(HIT_MS);
+            for frame in 1..=frames_to_eat * 3 {
                 simulate_player_block_interactions(
                     &mut player,
                     &mut world,
                     &input,
                     CallerType::Server,
                 );
+                if frame < frames_to_eat {
+                    assert_eq!(player.food, before, "eaten after {frame} frames");
+                }
             }
             assert_eq!(player.food, after);
             assert_eq!(player.health, 3);
@@ -3267,6 +3315,69 @@ mod food_tests {
             };
             assert_eq!(player.saturation, saturation);
         }
+    }
+
+    fn hungry_with(item: ItemId, slot: u32) -> (Player, ChunkMap) {
+        let camera = Transform::from_translation(Vec3::splat(0.5));
+        let mut player = Player::new(1, "tester".into(), Vec3::splat(0.5), camera);
+        player.food = 3;
+        let stack = ItemStack {
+            item_id: item,
+            item_type: item.get_default_type(),
+            nb: 2,
+        };
+        player.inventory.inner.insert(slot, stack);
+        let world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        (player, world)
+    }
+
+    fn hold(player: &mut Player, world: &mut ChunkMap, slot: u32, held: bool, ms: u64) {
+        let input = PlayerFrameInput {
+            delta_ms: ms,
+            inputs: if held {
+                [NetworkAction::RightClick].into()
+            } else {
+                Default::default()
+            },
+            camera: player.camera_transform,
+            hotbar_slot: slot,
+            ..Default::default()
+        };
+        simulate_player_block_interactions(player, world, &input, CallerType::Server);
+    }
+
+    #[test]
+    fn letting_go_of_the_button_or_changing_the_slot_starts_the_eating_over() {
+        let (mut player, mut world) = hungry_with(ItemId::Apple, 0);
+        player.inventory.inner.insert(1, player.inventory.inner[&0]);
+        for _ in 0..15 {
+            hold(&mut player, &mut world, 0, true, 100);
+        }
+        assert_eq!(player.eat_ms, 1_500);
+        // Released: the next press starts from nothing
+        hold(&mut player, &mut world, 0, false, 100);
+        assert_eq!(player.eat_ms, 0);
+        for _ in 0..15 {
+            hold(&mut player, &mut world, 0, true, 100);
+        }
+        // Another slot, of the same food: started over too
+        hold(&mut player, &mut world, 1, true, 100);
+        assert_eq!(player.eat_ms, 100);
+        assert_eq!(player.food, 3);
+        for _ in 0..15 {
+            hold(&mut player, &mut world, 1, true, 100);
+        }
+        assert!(player.food > 3);
+        assert_eq!(player.inventory.inner[&1].nb, 1);
+        assert_eq!(player.eat_ms, 0);
+    }
+
+    #[test]
+    fn a_fed_player_does_not_even_start_to_eat() {
+        let (mut player, mut world) = hungry_with(ItemId::Apple, 0);
+        player.food = MAX_FOOD;
+        hold(&mut player, &mut world, 0, true, 100);
+        assert_eq!(player.eat_ms, 0);
     }
 }
 
@@ -3301,6 +3412,13 @@ mod use_tests {
             ..Default::default()
         };
         simulate_player_block_interactions(player, world, &input, CallerType::Server);
+    }
+
+    /// Holds the right button long enough to eat what is held (`EAT_MS`).
+    fn eat_held(player: &mut Player, world: &mut ChunkMap) {
+        for _ in 0..(EAT_MS as u64).div_ceil(100) {
+            click(player, world, NetworkAction::RightClick);
+        }
     }
 
     fn id(world: &ChunkMap, pos: IVec3) -> Option<BlockId> {
@@ -3382,7 +3500,7 @@ mod use_tests {
                     world.set_block(AT + IVec3::Y, BlockData::new(above, BlockDirection::Front));
                 }
                 player.food = 10;
-                click(&mut player, &mut world, NetworkAction::RightClick);
+                eat_held(&mut player, &mut world);
                 assert_eq!(id(&world, AT + IVec3::Y), above, "{item:?} on {block:?}");
                 assert!(player.inventory.inner.is_empty());
                 assert!(player.food > 10, "{item:?} on {block:?}");
@@ -3412,14 +3530,14 @@ mod use_tests {
         use crate::players::effects::EffectKind;
         let (mut player, mut world) = facing_a(BlockId::Stone, Some(ItemId::MushroomSoup));
         player.food = 5;
-        click(&mut player, &mut world, NetworkAction::RightClick);
+        eat_held(&mut player, &mut world);
         assert_eq!(player.food, 12);
         let held = player.inventory.inner.values().map(|stack| stack.item_id);
         assert_eq!(held.collect::<Vec<_>>(), [ItemId::Bowl]);
 
         let (mut player, mut world) = facing_a(BlockId::Stone, Some(ItemId::FishChowder));
         player.food = MAX_FOOD;
-        click(&mut player, &mut world, NetworkAction::RightClick);
+        eat_held(&mut player, &mut world);
         assert_eq!(player.effects.level(EffectKind::Regeneration), 2);
         let held = player.inventory.inner.values().map(|stack| stack.item_id);
         assert_eq!(held.collect::<Vec<_>>(), [ItemId::Bowl]);

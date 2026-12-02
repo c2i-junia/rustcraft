@@ -208,6 +208,7 @@ pub fn update_players_system(
             player.set_movement_state(event.movement);
             player.camera_transform.rotation = event.orientation;
             player.is_swinging = event.swinging;
+            player.eat_ms = event.eat_ms;
             if let Some(mut held) = held {
                 held.set_if_neq(HeldItem(event.held));
             }
@@ -448,6 +449,7 @@ mod tests {
                 game_mode: Default::default(),
                 death_cause: None,
                 swinging: false,
+                eat_ms: 0,
                 held,
                 worn: Default::default(),
                 effects: Default::default(),
@@ -502,6 +504,7 @@ mod tests {
             game_mode: server.game_mode,
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -595,6 +598,7 @@ mod tests {
             game_mode: server.game_mode,
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -668,6 +672,7 @@ mod tests {
             game_mode: GameMode::Survival,
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -705,6 +710,7 @@ mod tests {
             game_mode: Default::default(),
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -753,6 +759,7 @@ mod tests {
             game_mode: Default::default(),
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -797,6 +804,7 @@ mod tests {
             game_mode: Default::default(),
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -851,6 +859,7 @@ mod tests {
             game_mode: Default::default(),
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -916,6 +925,7 @@ mod tests {
             game_mode: Default::default(),
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -1216,6 +1226,7 @@ mod tests {
             game_mode: Default::default(),
             death_cause: None,
             swinging: false,
+            eat_ms: 0,
             held: None,
             worn: Default::default(),
             effects: Default::default(),
@@ -1374,6 +1385,7 @@ mod tests {
                 game_mode: self.server_player.game_mode,
                 death_cause: self.server_player.death_cause,
                 swinging: false,
+                eat_ms: 0,
                 held: None,
                 worn: Default::default(),
                 effects: Default::default(),

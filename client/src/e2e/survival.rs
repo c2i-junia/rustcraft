@@ -451,11 +451,12 @@ fn a_hungry_player_cannot_sprint_until_it_eats_and_its_drumsticks_fill() {
     h.key_up(KeyCode::KeyW);
     h.frames(5);
 
-    // A roast beef: 8 more food, 6 drumsticks
-    hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
+    // A roast beef, eaten with the button held 1.6 s: 8 more food, 6 drumsticks
+    h.mouse_down_with(&L::marker::<Hotbar>(), MouseButton::Right);
     h.wait_until("the beef eaten", SERVER, |w| {
         player(w).food == 12 && slot(w, 0) == Some((ItemId::RoastBeef, 1))
     });
+    h.button_up(MouseButton::Right);
     h.frames(2);
     assert_eq!(h.food_label(), food_label(12));
     h.snapshot("drumsticks");

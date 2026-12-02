@@ -36,8 +36,9 @@ pub mod status;
 /// the waiting room of the mini-games (`ServerToClientMessage::WaitingRoom`). 88: the hardness of
 /// a block (`BlockProps::hardness`) instead of its hits by hand, and its `breaking_progress` a
 /// part of `BREAK_PROGRESS_FULL`. 89: a player who left (`ServerToClientMessage::PlayerLeft`). 90: the view
-/// from the front of the player (`ViewMode::ThirdPersonFront`).
-pub const PROTOCOL_ID: u64 = 90;
+/// from the front of the player (`ViewMode::ThirdPersonFront`). 91: the eating of a player
+/// (`PlayerUpdateEvent::eat_ms`).
+pub const PROTOCOL_ID: u64 = 91;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

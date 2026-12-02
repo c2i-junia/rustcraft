@@ -11,6 +11,7 @@ use bevy::ui::InteractionDisabled;
 use shared::messages::PlayerId;
 use shared::players::armour::WornArmour;
 use shared::players::bow::CROSSBOW_LOAD_MS;
+use shared::players::hunger::bites;
 use shared::players::Player;
 use shared::world::{BlockId, ItemId, MobId, MobKind};
 
@@ -87,12 +88,14 @@ pub struct PlayerSeen {
     health: u32,
     bow_draw_ms: u32,
     parries: u8,
+    /// The bites of the food it eats heard (`hunger::bites`).
+    bites: u32,
     armour_heard: f32,
     draw_heard: f32,
 }
 
-/// The armour put on, taken off and broken, and the bows drawn, of every player: the local
-/// player's as it predicts them, the others' where they are.
+/// The armour put on, taken off and broken, the bows drawn and the bites of food, of every
+/// player: the local player's as it predicts them, the others' where they are.
 #[allow(clippy::type_complexity)]
 pub fn player_cues(
     time: Res<Time>,
@@ -124,6 +127,7 @@ pub fn player_cues(
                     health: player.health,
                     bow_draw_ms: player.bow_draw_ms,
                     parries: player.parries,
+                    bites: bites(player.eat_ms),
                     ..default()
                 },
             );
@@ -166,6 +170,12 @@ pub fn player_cues(
         if player.parries != last.parries {
             sounds.write_batch(play(Sound::ShieldBlock));
         }
+        // A munch at each bite of a food, as its crumbs fly (`player::eating`)
+        let bitten = bites(player.eat_ms);
+        if bitten > last.bites {
+            sounds.write_batch(play(Sound::Eat));
+        }
+        last.bites = bitten;
         last.parries = player.parries;
         last.worn = worn;
         last.health = player.health;

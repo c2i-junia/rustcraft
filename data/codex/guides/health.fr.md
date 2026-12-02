@@ -39,7 +39,7 @@ Marcher ne coûte rien, voler non plus. Sprinter sur 40 blocs coûte un point de
 
 ## Manger
 
-Tiens la nourriture en main et appuie sur le bouton d’utilisation (clic droit). Manger est instantané : un objet par utilisation.
+Tiens la nourriture en main et appuie sur le bouton d’utilisation (clic droit). Garde-le enfoncé 1,6 s pour manger : un objet par utilisation. Relâche-le avant la fin et rien n’est mangé.
 
 - Tu ne peux pas manger avec une barre de nourriture pleine, sauf si l’aliment donne aussi un effet.
 - La nourriture monte jusqu’à 20. La saturation monte aussi, mais jamais au-dessus de ta nourriture : mange quand ta barre est basse pour tout garder.

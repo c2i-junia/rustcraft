@@ -79,6 +79,9 @@ pub struct PlayerUpdateEvent {
     pub death_cause: Option<DeathCause>,
     /// Whether the player swings its arm (`Player::is_swinging`): the others see it strike.
     pub swinging: bool,
+    /// How long the player has been eating (`Player::eat_ms`): the others see the food at its
+    /// mouth and hear it munch.
+    pub eat_ms: u32,
     /// The item in the player's hand, from its selected hotbar slot (`Inventory::in_hand`): the
     /// others see it held, and its glint when it is enchanted.
     pub held: Option<Held>,

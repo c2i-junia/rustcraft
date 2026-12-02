@@ -7,6 +7,7 @@ use crate::state::{GameSet, GameState};
 pub mod armour;
 pub mod compass;
 mod controller;
+pub mod eating;
 pub mod hand;
 mod hurt;
 mod interactions;
@@ -30,6 +31,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<compass::CompassNeedle>()
         .init_resource::<compass::HomeNeedle>()
         .init_resource::<hand::ViewModelMaterials>()
+        .init_resource::<eating::Crumbs>()
         .insert_resource(ViewMode::FirstPerson)
         .insert_resource(Inventory::new())
         .add_message::<PlayerSpawnEvent>()
@@ -105,6 +107,7 @@ pub fn player_plugin(app: &mut App) {
                 hand::hold_items_in_hands,
                 hand::spawn_view_model,
                 hand::move_the_hand,
+                eating::bring_the_food_to_the_mouth,
                 hand::stretch_the_view_model,
                 hand::draw_held_items,
                 hand::light_the_view_model,
@@ -124,7 +127,10 @@ pub fn player_plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            model::hide_the_body_from_an_eye_through_a_portal
+            (
+                model::hide_the_body_from_an_eye_through_a_portal,
+                eating::throw_crumbs,
+            )
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),
         )

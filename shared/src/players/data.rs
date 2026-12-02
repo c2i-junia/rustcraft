@@ -310,6 +310,14 @@ pub struct Player {
     /// Time the right button must still be held before the next block is placed, in ms.
     #[serde(skip)]
     pub place_wait_ms: u64,
+    /// How long the player has been eating the food of its hotbar slot `eat_slot`, in ms of the
+    /// right button held (`hunger::EAT_MS`); 0 while it eats nothing. Sent to the others, who
+    /// see and hear it eat. Not saved.
+    #[serde(skip)]
+    pub eat_ms: u32,
+    /// The hotbar slot of the food being eaten: another slot starts over. Not saved.
+    #[serde(skip)]
+    pub eat_slot: u32,
     /// Whether the left and the right button were down in the previous input: the portal gun
     /// shoots once per press.
     #[serde(skip)]
@@ -621,6 +629,8 @@ impl Player {
             mining_at: None,
             mining_carry_steps: 0,
             place_wait_ms: 0,
+            eat_ms: 0,
+            eat_slot: 0,
             portal_triggers_held: [false; 2],
             portal_rest: None,
             invulnerable_ticks: 0,

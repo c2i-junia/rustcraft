@@ -9,7 +9,7 @@ a bite and the line drawn in; and the creatures of the seas and the deep caves: 
 Mossback, the Shardling and the Slagcrawler; and the companions: horse armour put on, a lead
 tied, a chest strapped on a donkey and a wolf's bite; and the furniture: a chair sat on, and an item
 put in a frame or turned in it; and the alchemy: an alembic bubbling open, a potion drunk, a splash
-potion shattering and a vial filled; and the signal: the click of a lever or a button, a ram
+potion shattering and a vial filled; and food chewed, a bite at a time; and the signal: the click of a lever or a button, a ram
 that pushes or draws back, and an ejector that throws.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
@@ -678,6 +678,19 @@ def build_vial_fill(rng):
     return finish(outdoors(rng, gurgle + pour * 0.3), -23)
 
 
+# --- food -------------------------------------------------------------------
+
+
+def build_eat(rng):
+    """A bite of food chewed: the jaw closing on it, a crunch of crumbs and a wet smack."""
+    d = 0.22
+    jaw = thump(rng, d, 170, 90, 0.025) * 0.6
+    crunch = grains(rng, d, curve(d, (0, 0), (0.008, 2600), (0.06, 900), (0.12, 0), (d, 0)), 900, 5200,
+                    (0.0003, 0.0012), 0.7, bands=4)
+    smack = band(colored(rng, d, 1), 300, 1800) * curve(d, (0, 0), (0.05, 0), (0.08, 0.5), (0.16, 0), (d, 0))
+    return finish(outdoors(rng, jaw + crunch * 0.8 + smack * 0.35), -22)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -943,6 +956,8 @@ def main():
     write_ogg("alchemy/drink", build_potion_drink)
     write_ogg("alchemy/shatter", build_potion_shatter)
     write_ogg("alchemy/fill", build_vial_fill)
+    for i in (1, 2, 3):
+        write_ogg(f"player/eat{i}", build_eat)
     write_ogg("signal/click", build_signal_click)
     write_ogg("signal/ram", build_ram)
     write_ogg("signal/ejector", build_ejector)

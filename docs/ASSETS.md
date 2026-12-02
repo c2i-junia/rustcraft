@@ -239,7 +239,7 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
   (the voices of the donkey and the mule among them),
   `scripts/generate_feature_sounds.py` (the 84 of the armour, the bow, the experience, the engraving
   table, the anvil, the trade, the villagers, the breeding, the progress, the melee, the mounts, the
-  shield, the crossbow, the fishing, the companions, the furniture and the alchemy, and the voices of
+  shield, the crossbow, the fishing, the companions, the furniture, the alchemy and the food chewed, and the voices of
   the fish and the creatures of the deep caves) and `scripts/generate_music.py`, as commits `86973646`, `52050487`, `2396d533`, `75bd05c9` and others
   and `docs/ressources.txt` say. Not run again to compare their output. The 4 of the shaft pack
   are told below.
