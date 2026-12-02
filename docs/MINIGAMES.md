@@ -153,6 +153,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `sidebar(ctx, viewer)` | each tick of the round, per player | time, alive, teams |
 | `hud(ctx, viewer)` | each tick of the round, per player: the bar at the top (`None`: none) | `hud::default_hud`: clock, players or teams |
 | `result_line(ctx, standing)` | the results, per row: its score and stat | the time, else the score (`hud::default_result_line`); `hud::survival_line` gives the seconds survived |
+| `stats(ctx, standing)` | the results, per player: the stats the hub's trophies and challenges read (Progression), as `("walls", 12)`, sent with the results | none |
 | `reset(ctx)` | before the intro of each round, and when the instance waits again after Play again: put back what a round changed (Collapse's floors, the scores) | nothing |
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
 | `on_ghost_saved(ctx, course, account, saved)`, `on_ghost_loaded(ctx, request, ghost)` | the hub's answer to `Host::save_ghost`, `Host::load_ghost` (below) | nothing |
@@ -534,6 +535,44 @@ as ♛ before the winner's name in the chat and in the group's panel.
 
 A member who drops leaves the night to the others; one who comes back, or joins the group, plays
 on with no points yet; leadership passes as in a group. `/night stop` ends it (the leader).
+
+## Progression
+
+The players of the network progress, and nothing is bought: the hub counts it all from the
+results of the rounds (`hub/src/network/progression.rs`, `hub/README.md`), the server hands it to
+its clients (`server/src/network/progression.rs`), and the packs only report what they saw.
+
+**The Braise level.** Each round gives experience: 20 for taking part, up to 20 for the placement
+(all of it for the first, none for the last, among 2 players or more), 10 for a finish, 30 for a
+win. A daily challenge done gives 60 and 10 shards, the duo challenge of the week 150 and 30
+shards, a Game Night 75 to its players and 75 more to its winner. The curve is gentle
+(`rustcraft_protocol::progression`): 100 experience to level 2, each level 25 more than the one
+before, and 500 a level from level 17: level 10 is about 20 evenings of a few rounds.
+
+**Shards** are the coins of the network, credited by the catalogue's rewards; the results show
+them roll in, the profile their balance. Nothing to buy yet: the Atelier comes later.
+
+**Trophies.** Each game has three, bronze, silver and gold, the Game Night three, and the network
+its own (a first round, six different games played, levels 10 and 25, a duo challenge done, 100
+rounds). They are data in the hub, keyed by game, so that a new game adds its three there; most
+read a stat of the round, which the game reports with `Game::stats` (`report-stats` of the mod
+API, `docs/MODS.md`): Replica's `perfect` copies, The Wall's `walls`, Firebrand's `flawless`
+win, Collapse's `rounds_won`, the Arena's `kills`; The Front's are its wins. The thresholds are a first guess, to tune.
+
+**Challenges.** Each player has three of the day, drawn from a pool (play, win, play different
+games, play a drawn game, a stat of a game), the same all day (UTC), and two members of a group
+share one of the week (rounds together, different games together, each winning, both finishing
+The Maze). They count the rounds since the day or the week began.
+
+**What the players see.** The level shows before each name, `♦7`, on the name plates and in the
+group's panel. The results of a round show the level and its bar filling from the experience
+before the round to the one after, with a flourish and a sound at each level passed, where the
+experience came from, and a toast for each trophy unlocked and challenge done; the shards count
+up beside them. The profile (key J, or `/profile`, on the network only) shows the level, the
+shards, the rounds and wins, the crown, the challenges, the trophies by game and the records by
+game (`client/src/ui/menus/profile.rs`).
+
+Later, not built: a season pass, and a book of rivalries.
 
 ## State
 
