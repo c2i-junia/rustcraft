@@ -176,7 +176,11 @@ pub(super) fn update_chunk(
         show_mesh(
             &mut chunk.entities[bucket],
             mesh.map(|(mesh, aabb)| (mesh, Some(aabb))),
-            (world::GlobalMaterial::Blocks, shadow, view.layer(bucket)),
+            (
+                world::meshing::bucket_material(bucket),
+                shadow,
+                view.layer(bucket),
+            ),
             origin,
             material_resource,
             commands,
@@ -1601,7 +1605,11 @@ pub(super) fn spawn_meshing_tasks(
                                 .map(|faces| (chunk_pos, faces))
                             }));
                         }
-                        group_meshes.push(world::meshing::group_mesh(meshed, group_origin(group)));
+                        group_meshes.push(world::meshing::group_mesh(
+                            meshed,
+                            group_origin(group),
+                            &looks,
+                        ));
                     }
                     group_meshes
                 }),
@@ -2075,12 +2083,15 @@ mod tests {
 
     fn materials() -> MaterialResource {
         let mut materials = MaterialResource::default();
-        materials
-            .chunk_materials
-            .insert(world::GlobalMaterial::Blocks, Handle::default());
-        materials
-            .chunk_materials
-            .insert(world::GlobalMaterial::Liquids, Handle::default());
+        for material in [
+            world::GlobalMaterial::Blocks,
+            world::GlobalMaterial::OpaqueBlocks,
+            world::GlobalMaterial::Liquids,
+        ] {
+            materials
+                .chunk_materials
+                .insert(material, Handle::default());
+        }
         materials
     }
 
@@ -2522,9 +2533,14 @@ mod tests {
         let mut meshes = Assets::<Mesh>::default();
         let mut map = ClientWorldMap::default();
         let mut materials = MaterialResource::default();
-        materials
-            .chunk_materials
-            .insert(world::GlobalMaterial::Blocks, Handle::default());
+        for material in [
+            world::GlobalMaterial::Blocks,
+            world::GlobalMaterial::OpaqueBlocks,
+        ] {
+            materials
+                .chunk_materials
+                .insert(material, Handle::default());
+        }
         let mut queue = CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
         for x in -4..=20 {

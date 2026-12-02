@@ -615,6 +615,13 @@ pub fn create_all_atlases(
                     false,
                 )),
             );
+            // The faces of the wholly opaque textures (`meshing::CUTOUT_BUCKET`): their
+            // shader never discards a fragment nor changes its coverage, so the GPU tests its
+            // depth before shading it
+            material_resource.chunk_materials.insert(
+                GlobalMaterial::OpaqueBlocks,
+                chunk_materials.add(chunk_material(textured(None, AlphaMode::Opaque), false)),
+            );
             // A liquid is seen through, and from below its surface too
             material_resource.chunk_materials.insert(
                 GlobalMaterial::Liquids,
@@ -819,11 +826,19 @@ fn build_block_textures(
     let mut layers = 0;
     let mut tiles = HashMap::new();
     let mut table = [UVec4::ZERO; MAX_TILES];
+    let mut opaque = Vec::new();
     for (image, name) in loaded.into_iter().take(MAX_TILES) {
         let Some(frames) = frames(image, size) else {
             error!("Could not read the texture {name}");
             continue;
         };
+        opaque.push(frames.iter().all(|frame| {
+            frame
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|texel| texel[3] == u8::MAX)
+        }));
         let animation = handles.animations.get(name).copied().unwrap_or_default();
         table[tiles.len()] =
             table_row(layers, frames.len() as u32, animation, WetSurface::of(name));
@@ -870,7 +885,7 @@ fn build_block_textures(
                 .map(|(handle, name)| (name.clone(), handle.clone()))
                 .collect(),
             array: images.add(array),
-            looks: Arc::new(BlockLooks::new(&tiles)),
+            looks: Arc::new(BlockLooks::new(&tiles).with_opaque_textures(opaque)),
         },
         table,
     ))

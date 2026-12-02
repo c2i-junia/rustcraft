@@ -11,7 +11,10 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Hash, Eq, PartialEq, Clone, Copy)]
 pub enum GlobalMaterial {
+    /// The solid faces of the blocks whose texture may have holes, which it cuts.
     Blocks,
+    /// The solid faces of the blocks whose texture is wholly opaque (`meshing::CUTOUT_BUCKET`).
+    OpaqueBlocks,
     Liquids,
     Items,
 }

@@ -30,17 +30,22 @@ pub fn toggle_wireframe_system(
     config.global = settings.is_enabled;
 
     // The blocks turn translucent so that the wireframes behind them show through
-    let blocks_material = material_resource
-        .chunk_materials
-        .get(&GlobalMaterial::Blocks)
-        .and_then(|handle| materials.get_mut(handle));
-    if let Some(mut material) = blocks_material {
-        if settings.is_enabled {
-            material.base.alpha_mode = AlphaMode::Blend;
-            material.base.base_color.set_alpha(0.3);
-        } else {
-            material.base.alpha_mode = AlphaMode::AlphaToCoverage;
-            material.base.base_color.set_alpha(1.0);
+    for (blocks, alpha_mode) in [
+        (GlobalMaterial::Blocks, AlphaMode::AlphaToCoverage),
+        (GlobalMaterial::OpaqueBlocks, AlphaMode::Opaque),
+    ] {
+        let blocks_material = material_resource
+            .chunk_materials
+            .get(&blocks)
+            .and_then(|handle| materials.get_mut(handle));
+        if let Some(mut material) = blocks_material {
+            if settings.is_enabled {
+                material.base.alpha_mode = AlphaMode::Blend;
+                material.base.base_color.set_alpha(0.3);
+            } else {
+                material.base.alpha_mode = alpha_mode;
+                material.base.base_color.set_alpha(1.0);
+            }
         }
     }
 }

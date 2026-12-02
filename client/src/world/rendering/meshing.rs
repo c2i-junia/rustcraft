@@ -141,6 +141,12 @@ fn tile(tile: u32, colouring: u16) -> [u16; 2] {
     [tile as u16, colouring]
 }
 
+/// The box of the triangle of `corners`, from its least to its greatest corner.
+fn bounds(corners: [Vec3; 3]) -> [Vec3; 2] {
+    let [a, b, c] = corners;
+    [a.min(b).min(c), a.max(b).max(c)]
+}
+
 /// How far inside its face a UV stops, in blocks. The texture of a face repeats past 1, and must
 /// not wrap around on the edges of the face, where the interpolated UVs may stray a little past
 /// 0 or 1: the pixels of the other side of the texture would show there.
@@ -281,17 +287,30 @@ impl MeshCreator {
     }
 
     /// The faces added so far, in their buckets (`BUCKETS`), placed in a group `size` blocks
-    /// wide: a triangle goes to the bucket of the side it faces when its winding, which the GPU
-    /// culls it by, says it faces that side, it lies within the group, and it does not sway,
-    /// else to `ANY_BUCKET`, as do the sides with fewer than `min_triangles`.
-    fn into_buckets(self, size: f32, min_triangles: usize) -> [MeshCreator; BUCKETS] {
+    /// wide: a triangle whose texture has holes, as `looks` says, goes to `CUTOUT_BUCKET` with
+    /// the face it is drawn over, if any (`under_overlays`); another to the bucket of the side it
+    /// faces when its winding, which the GPU culls it by, says it faces that side, it lies within
+    /// the group, and it does not sway, else to `ANY_BUCKET`, as do the sides with fewer than
+    /// `min_triangles`.
+    fn into_buckets(
+        self,
+        size: f32,
+        min_triangles: usize,
+        looks: &BlockLooks,
+    ) -> [MeshCreator; BUCKETS] {
         let mut buckets: [MeshCreator; BUCKETS] = default();
         // Where each vertex went first: its bucket and its index there
         let mut placed = vec![(u8::MAX, 0u32); self.vertices.len()];
+        let under_overlays = self.under_overlays(looks);
         for triangle in self.indices.as_chunks::<3>().0 {
             let corners =
                 [0, 1, 2].map(|corner| Vec3::from(self.vertices[triangle[corner] as usize]));
-            let bucket = self.bucket_of(triangle, corners, size);
+            let tile = self.tiles[triangle[0] as usize][0];
+            let bucket = if looks.has_holes(tile) || under_overlays.contains(&bounds(corners)) {
+                CUTOUT_BUCKET
+            } else {
+                self.bucket_of(triangle, corners, size)
+            };
             let creator = &mut buckets[bucket];
             for &index in triangle {
                 let index = index as usize;
@@ -313,13 +332,28 @@ impl MeshCreator {
                 creator.indices.push(new_index);
             }
         }
-        let [sides @ .., any] = &mut buckets;
+        let [sides @ .., any, _cutout] = &mut buckets;
         for side in sides {
             if side.indices.len() / 3 < min_triangles {
                 any.append(std::mem::take(side), Vec3::ZERO);
             }
         }
         buckets
+    }
+
+    /// The boxes of the triangles drawn over another face, as the cracks of a block being broken
+    /// are: the face under them goes to `CUTOUT_BUCKET` with them, so that it is drawn before
+    /// them, in the same mesh. Each triangle of a square face has the box of the face.
+    fn under_overlays(&self, looks: &BlockLooks) -> Vec<[Vec3; 2]> {
+        self.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|triangle| looks.is_overlay(self.tiles[triangle[0] as usize][0]))
+            .map(|triangle| {
+                bounds(triangle.map(|corner| Vec3::from(self.vertices[corner as usize])))
+            })
+            .collect()
     }
 
     /// The bucket of the triangle `triangle`, whose corners are `corners` (`into_buckets`).
@@ -671,6 +705,11 @@ pub(crate) struct BlockLooks {
     /// By `BlockId::index`: whether the block is heard by a loop (`BlockProps::ambience`), which
     /// the meshing counts (`AmbientBlocks`).
     ambient: Vec<bool>,
+    /// By block texture: whether it is wholly opaque, every texel of every frame of an alpha of
+    /// 1 (`with_opaque_textures`). The faces of the others are drawn with a material that cuts
+    /// their holes (`CUTOUT_BUCKET`), which costs the GPU more on every pixel. None is, unless
+    /// the textures were read.
+    opaque: Vec<bool>,
 }
 
 impl BlockLooks {
@@ -702,7 +741,25 @@ impl BlockLooks {
             states,
             cracks,
             ambient,
+            opaque: Vec::new(),
         }
+    }
+
+    /// These looks, knowing which block textures are wholly opaque: `opaque`, by index.
+    pub(crate) fn with_opaque_textures(mut self, opaque: Vec<bool>) -> Self {
+        self.opaque = opaque;
+        self
+    }
+
+    /// Whether the block texture `tile` may have holes: one not known to be wholly opaque.
+    #[inline]
+    fn has_holes(&self, tile: u16) -> bool {
+        !self.opaque.get(tile as usize).copied().unwrap_or(false)
+    }
+
+    /// Whether the block texture `tile` is drawn over other faces: the cracks.
+    fn is_overlay(&self, tile: u16) -> bool {
+        self.cracks.contains(&Some(tile as u32))
     }
 
     /// Whether `id` is heard by a loop: none for a block these looks were not made with.
@@ -1262,14 +1319,22 @@ impl GroupMeshes {
 }
 
 /// The solid faces of a group are drawn in buckets, by the side they face: one mesh for each of
-/// the six sides, and one, `ANY_BUCKET`, for the faces that face no side or sway. A bucket
-/// whose group lies wholly behind its faces as the camera sees them has no face turned towards
-/// the camera, and is left out of the camera's view (`turned_away`): about half the faces in
-/// view are seen from behind, which the GPU would otherwise read and cull one by one.
-pub(crate) const BUCKETS: usize = 7;
+/// the six sides, one, `ANY_BUCKET`, for the faces that face no side or sway, and one,
+/// `CUTOUT_BUCKET`, for the faces whose texture has holes. A bucket whose group lies wholly
+/// behind its faces as the camera sees them has no face turned towards the camera, and is left
+/// out of the camera's view (`turned_away`): about half the faces in view are seen from behind,
+/// which the GPU would otherwise read and cull one by one.
+pub(crate) const BUCKETS: usize = 8;
 
 /// The bucket of the faces that face no side, or that sway: never left out.
 pub(crate) const ANY_BUCKET: usize = 6;
+
+/// The bucket of the faces whose texture has holes (leaves, plants, glass, cracks), never left
+/// out. It alone is drawn with the material that cuts the holes, `GlobalMaterial::Blocks`: the
+/// others are drawn with `GlobalMaterial::OpaqueBlocks`, whose shader can discard no fragment,
+/// so that the GPU tests the depth of a fragment before it shades it and writes it at once,
+/// and the faces hidden behind those drawn before are never shaded.
+pub(crate) const CUTOUT_BUCKET: usize = 7;
 
 /// The fewest triangles a bucket of a side has: those of a side with fewer go to `ANY_BUCKET`,
 /// as each mesh drawn costs the CPU more than so few triangles cost the GPU. 1024 rather than
@@ -1277,6 +1342,16 @@ pub(crate) const ANY_BUCKET: usize = 6;
 /// up to 0.6 ms more of GPU but 1.2 to 1.8 ms less on the main thread, a frame 1.0 to 1.5 ms
 /// shorter (0.4 ms longer in the one view of the rim, G64r).
 const MIN_BUCKET_TRIANGLES: usize = 1024;
+
+/// The material the faces of the bucket `bucket` are drawn with: only those of `CUTOUT_BUCKET`
+/// have holes to cut.
+pub(crate) fn bucket_material(bucket: usize) -> crate::world::GlobalMaterial {
+    if bucket == CUTOUT_BUCKET {
+        crate::world::GlobalMaterial::Blocks
+    } else {
+        crate::world::GlobalMaterial::OpaqueBlocks
+    }
+}
 
 /// The side the faces of the bucket `bucket` face, for the six of the sides: +x, -x, +y, -y,
 /// +z then -z.
@@ -1346,11 +1421,12 @@ pub(crate) fn liquid_mesh<'a>(
 pub(crate) fn group_mesh(
     chunks: impl IntoIterator<Item = (IVec3, ChunkFaces)>,
     origin: IVec3,
+    looks: &BlockLooks,
 ) -> GroupMeshes {
     let (solid, liquid, ambient) = group_faces(chunks, origin);
     GroupMeshes {
         solid: solid
-            .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN)
+            .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN, looks)
             .map(MeshCreator::build_packed),
         liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
         ambient,
@@ -1386,7 +1462,7 @@ pub(crate) fn coarse_group_mesh(coarse: &CoarseGroup, k: i32, looks: &BlockLooks
     }
     GroupMeshes {
         solid: solid
-            .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN)
+            .into_buckets(GROUP_SIZE, *PERF_BUCKET_MIN, looks)
             .map(MeshCreator::build_packed),
         liquid: (!liquid.vertices.is_empty()).then_some(LiquidFaces(liquid)),
         ambient: Vec::new(),
@@ -2056,6 +2132,7 @@ mod tests {
                 chunk_faces_at(&world, chunk_pos, &looks, lighting, &Unshown::new()).unwrap(),
             )],
             chunk_pos * CHUNK_SIZE,
+            &looks,
         );
         assert_eq!(group.ambient.len(), 2);
     }
@@ -2070,6 +2147,16 @@ mod tests {
         generate_chunk_mesh(&world, &chunk, &IVec3::ZERO, &BlockLooks::new(tiles))
             .solid_mesh
             .map_or(0, |mesh| mesh.count_vertices())
+    }
+
+    /// The looks of the blocks of the engine, a texture each, every texture wholly opaque.
+    fn engine_looks() -> BlockLooks {
+        let tiles: HashMap<String, u32> = BlockId::ENGINE
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .zip(0..)
+            .collect();
+        BlockLooks::new(&tiles).with_opaque_textures(vec![true; tiles.len()])
     }
 
     /// The faces of a group at `group` holding every block in many places, each turned every
@@ -2117,12 +2204,7 @@ mod tests {
                 world.set_block(origin + at, BlockData::new(id, direction));
             }
         }
-        let tiles: HashMap<String, u32> = BlockId::ENGINE
-            .iter()
-            .map(|id| format!("{id:?}"))
-            .zip(0..)
-            .collect();
-        let looks = BlockLooks::new(&tiles);
+        let looks = engine_looks();
         let lighting = Lighting {
             volume: &LightVolume::open_sky(),
             smooth: true,
@@ -2150,13 +2232,17 @@ mod tests {
     fn the_buckets_hold_every_face_once_and_each_side_only_faces_of_its_side() {
         let faces = faces_of_every_block(IVec3::ZERO);
         let triangles = faces.indices.len() / 3;
-        let buckets = faces.clone().into_buckets(GROUP_SIZE, 0);
+        let buckets = faces.clone().into_buckets(GROUP_SIZE, 0, &engine_looks());
         let in_buckets: usize = buckets.iter().map(|b| b.indices.len() / 3).sum();
         assert_eq!(in_buckets, triangles);
         for (bucket, creator) in buckets.iter().enumerate() {
             let Some((axis, positive)) = bucket_side(bucket) else {
-                // Plants, sloping lava and swaying leaves are there
-                assert!(!creator.indices.is_empty(), "nothing faces no side");
+                // Plants, sloping lava and swaying leaves are there; every texture is opaque
+                assert_eq!(
+                    creator.indices.is_empty(),
+                    bucket == CUTOUT_BUCKET,
+                    "{bucket}"
+                );
                 continue;
             };
             assert!(creator.indices.len() > 6, "{bucket}");
@@ -2174,8 +2260,112 @@ mod tests {
             }
         }
         // Few triangles of a side go with those that face none
-        let folded = faces.into_buckets(GROUP_SIZE, usize::MAX);
+        let folded = faces.into_buckets(GROUP_SIZE, usize::MAX, &engine_looks());
         assert_eq!(folded[ANY_BUCKET].indices.len() / 3, triangles);
+    }
+
+    #[test]
+    fn the_faces_of_a_texture_with_holes_go_to_the_cutout_bucket_alone() {
+        let faces = faces_of_every_block(IVec3::ZERO);
+        let tiles: HashMap<String, u32> = BlockId::ENGINE
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .zip(0..)
+            .collect();
+        let leaves = tiles[&format!("{:?}", BlockId::OakLeaves)] as u16;
+        let mut opaque = vec![true; tiles.len()];
+        opaque[leaves as usize] = false;
+        let looks = BlockLooks::new(&tiles).with_opaque_textures(opaque);
+        let of_leaves = |creator: &MeshCreator| {
+            creator
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|t| creator.tiles[t[0] as usize][0] == leaves)
+                .count()
+        };
+        let expected = of_leaves(&faces);
+        assert!(expected > 0);
+        let buckets = faces.into_buckets(GROUP_SIZE, 0, &looks);
+        for (bucket, creator) in buckets.iter().enumerate() {
+            let triangles = creator.indices.len() / 3;
+            if bucket == CUTOUT_BUCKET {
+                assert_eq!(of_leaves(creator), triangles);
+                assert_eq!(triangles, expected);
+            } else {
+                assert_eq!(of_leaves(creator), 0, "{bucket}");
+            }
+        }
+        // Not knowing the textures, every face may have holes
+        let unknown = BlockLooks::new(&tiles);
+        let buckets = faces_of_every_block(IVec3::ZERO).into_buckets(GROUP_SIZE, 0, &unknown);
+        assert!(buckets[..CUTOUT_BUCKET]
+            .iter()
+            .all(|b| b.indices.is_empty()));
+    }
+
+    #[test]
+    fn a_cracked_face_goes_to_the_cutout_bucket_before_its_cracks() {
+        let mut tiles: HashMap<String, u32> = BlockId::ENGINE
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .zip(0..)
+            .collect();
+        let cracks = tiles.len() as u32;
+        for stage in 0..=MAX_BREAKING_LEVEL as u32 {
+            tiles.insert(format!("DestroyStage{stage}"), cracks + stage);
+        }
+        let mut opaque = vec![true; tiles.len()];
+        opaque[cracks as usize..].fill(false);
+        let looks = BlockLooks::new(&tiles).with_opaque_textures(opaque);
+        let mut world = ChunkMap::default();
+        world.insert_chunk(IVec3::ZERO, Chunk::new());
+        let mut cracked = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        cracked.breaking_progress = BlockId::Stone.get_break_time().unwrap() / 2;
+        world.set_block(IVec3::new(3, 3, 3), cracked);
+        world.set_block(
+            IVec3::new(9, 3, 3),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        let lighting = Lighting {
+            volume: &LightVolume::open_sky(),
+            smooth: true,
+            merge_dark: false,
+        };
+        let faces = chunk_faces_at(&world, IVec3::ZERO, &looks, lighting).unwrap();
+        let (solid, _, _) = group_faces([(IVec3::ZERO, faces)], IVec3::ZERO);
+        let buckets = solid.into_buckets(GROUP_SIZE, 0, &looks);
+        let cutout = &buckets[CUTOUT_BUCKET];
+        let triangles: Vec<(u16, [Vec3; 2])> = cutout
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| {
+                let corners = t.map(|i| Vec3::from(cutout.vertices[i as usize]));
+                (cutout.tiles[t[0] as usize][0], bounds(corners))
+            })
+            .collect();
+        // The six faces of the cracked block and their cracks, the other block elsewhere
+        assert_eq!(triangles.len(), 24);
+        let others: usize = buckets[..CUTOUT_BUCKET]
+            .iter()
+            .map(|b| b.indices.len() / 3)
+            .sum();
+        assert_eq!(others, 12);
+        let is_crack = |tile: u16| tile as u32 >= cracks;
+        assert_eq!(triangles.iter().filter(|(t, _)| is_crack(*t)).count(), 12);
+        for (i, (tile, bounds)) in triangles.iter().enumerate() {
+            if is_crack(*tile) {
+                assert!(
+                    triangles[..i]
+                        .iter()
+                        .any(|(under, b)| !is_crack(*under) && b == bounds),
+                    "the cracks at {bounds:?} come before their face"
+                );
+            }
+        }
     }
 
     /// The brute force check: from eyes all around and within a group, no triangle turned
@@ -2184,7 +2374,7 @@ mod tests {
     fn no_face_turned_towards_the_eye_is_in_a_bucket_left_out() {
         let group = IVec3::new(1, -1, 2);
         let origin = group_origin_of(group).as_vec3();
-        let buckets = faces_of_every_block(group).into_buckets(GROUP_SIZE, 0);
+        let buckets = faces_of_every_block(group).into_buckets(GROUP_SIZE, 0, &engine_looks());
         let mut left_out = 0;
         let steps = [-40., -0.5, 0., 0.5, 1., 15.5, 31., 31.5, 32., 32.5, 70.];
         for x in steps {

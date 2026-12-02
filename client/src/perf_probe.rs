@@ -291,17 +291,21 @@ fn frame_end(
 
     // hide meshes as asked
     if let (Ok(hide), Some(materials)) = (std::env::var("RUSTCRAFT_PERF_HIDE"), &materials) {
-        let wanted = match hide.as_str() {
-            "liquid" => materials
-                .chunk_materials
-                .get(&crate::world::GlobalMaterial::Liquids),
-            _ => materials
-                .chunk_materials
-                .get(&crate::world::GlobalMaterial::Blocks),
+        use crate::world::GlobalMaterial;
+        let hidden: &[GlobalMaterial] = match hide.as_str() {
+            "liquid" => &[GlobalMaterial::Liquids],
+            _ => &[GlobalMaterial::Blocks, GlobalMaterial::OpaqueBlocks],
         };
-        if let Some(wanted) = wanted {
+        let wanted: Vec<_> = hidden
+            .iter()
+            .filter_map(|material| materials.chunk_materials.get(material))
+            .collect();
+        if !wanted.is_empty() {
             for (entity, _, _) in &meshes {
-                if material_of.get(entity).is_ok_and(|m| m.0 == *wanted) {
+                if material_of
+                    .get(entity)
+                    .is_ok_and(|m| wanted.contains(&&m.0))
+                {
                     if let Ok(mut v) = visibility.get_mut(entity) {
                         *v = Visibility::Hidden;
                     }

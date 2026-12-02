@@ -177,6 +177,7 @@ pub fn apply_graphics_settings_system(
     }
     for (material, liquid) in [
         (GlobalMaterial::Blocks, false),
+        (GlobalMaterial::OpaqueBlocks, false),
         (GlobalMaterial::Liquids, true),
     ] {
         let Some(handle) = materials.chunk_materials.get(&material) else {
@@ -247,7 +248,11 @@ pub fn night_vision_system(
         return;
     }
     *level = now;
-    for material in [GlobalMaterial::Blocks, GlobalMaterial::Liquids] {
+    for material in [
+        GlobalMaterial::Blocks,
+        GlobalMaterial::OpaqueBlocks,
+        GlobalMaterial::Liquids,
+    ] {
         let Some(handle) = materials.chunk_materials.get(&material) else {
             continue;
         };
