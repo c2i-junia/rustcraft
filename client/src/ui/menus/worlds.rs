@@ -51,11 +51,11 @@ pub fn list_worlds(saves: &Path) -> Vec<WorldSummary> {
                 .and_then(|meta| meta.modified())
                 .ok()?;
             let name = entry.file_name().into_string().ok()?;
-            let meta = read_meta(&folder);
+            let meta = read_seed_and_time(&folder);
             Some(WorldSummary {
                 name,
-                seed: meta.as_ref().map(|meta| meta.seed.0),
-                day: meta.as_ref().map(|meta| day_of(meta.time)),
+                seed: meta.map(|(seed, _)| seed.0),
+                day: meta.map(|(_, time)| day_of(time)),
                 played,
                 size: folder_size(&folder),
             })
@@ -64,6 +64,88 @@ pub fn list_worlds(saves: &Path) -> Vec<WorldSummary> {
     // the name breaks a tie, so that the same folder always lists the same way
     worlds.sort_by(|a, b| b.played.cmp(&a.played).then_with(|| a.name.cmp(&b.name)));
     worlds
+}
+
+/// The seed and the time of the world stored in `folder`, from its `world.ron`. They come first
+/// in it, so its head is read alone, unless they are not there: the rest, the mobs and the items
+/// on the ground, may weigh megabytes, which listing the worlds read whole in hundreds of ms.
+fn read_seed_and_time(folder: &Path) -> Option<(WorldSeed, u64)> {
+    use std::io::Read;
+    let mut file = fs::File::open(folder.join(WORLD_FILE)).ok()?;
+    let mut head = Vec::new();
+    file.by_ref().take(HEAD_BYTES).read_to_end(&mut head).ok()?;
+    // Up to its last line break, so that no number read in it is cut short
+    let lines = head
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |end| end + 1);
+    let found = std::str::from_utf8(&head[..lines])
+        .ok()
+        .and_then(seed_and_time);
+    if found.is_some() {
+        return found;
+    }
+    let mut rest = Vec::new();
+    file.read_to_end(&mut rest).ok()?;
+    head.extend(rest);
+    seed_and_time(std::str::from_utf8(&head).ok()?)
+}
+
+/// How much of a `world.ron` its seed and time are looked for in first: its version and its
+/// name come before them.
+const HEAD_BYTES: u64 = 4096;
+
+/// The seed and the time of a `world.ron` in `contents`, read field by field: the reading stops
+/// once both are read, and the fields after them are not looked at, nor need they be whole.
+fn seed_and_time(contents: &str) -> Option<(WorldSeed, u64)> {
+    use serde::de::{self, Deserializer, IgnoredAny, MapAccess, Visitor};
+
+    #[derive(serde::Deserialize)]
+    #[serde(field_identifier, rename_all = "snake_case")]
+    enum Field {
+        Seed,
+        Time,
+        #[serde(other)]
+        Other,
+    }
+
+    #[derive(Default)]
+    struct Found {
+        seed: Option<WorldSeed>,
+        time: Option<u64>,
+    }
+
+    struct Fields<'a>(&'a mut Found);
+
+    impl<'de> Visitor<'de> for Fields<'_> {
+        type Value = ();
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("the fields of a world")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            while let Some(field) = map.next_key::<Field>()? {
+                match field {
+                    Field::Seed => self.0.seed = Some(map.next_value()?),
+                    Field::Time => self.0.time = Some(map.next_value()?),
+                    Field::Other => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+                if self.0.seed.is_some() && self.0.time.is_some() {
+                    // Stops the reading: the rest is not wanted
+                    return Err(de::Error::custom("read"));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let mut found = Found::default();
+    let mut reader = ron::Deserializer::from_str(contents).ok()?;
+    let _ = reader.deserialize_struct("WorldMeta", &["seed", "time"], Fields(&mut found));
+    Some((found.seed?, found.time?))
 }
 
 /// The `world.ron` of the world stored in `folder`, if it can be read as `WorldMeta`.
@@ -471,6 +553,46 @@ mod tests {
         let world = list_worlds(saves.path()).remove(0);
         assert_eq!(world.seed, Some(7));
         assert_eq!(world.day, Some(4));
+    }
+
+    #[test]
+    fn the_day_and_seed_are_read_from_the_head_of_world_ron_alone() {
+        let saves = tempfile::tempdir().unwrap();
+        let meta = WorldMeta::new(
+            "Big".into(),
+            WorldSeed(7),
+            3 * DAY_DURATION_IN_TICKS,
+            HashMap::new(),
+        );
+        let contents = ron::ser::to_string_pretty(&meta, Default::default()).unwrap();
+        // What follows the time is cut, as it would not be read
+        let time = contents.find("time").unwrap();
+        let head = &contents[..contents[time..].find('\n').unwrap() + time + 1];
+        write_world_ron(saves.path(), "Big", &format!("{head}    mobs: {{"), HOUR);
+
+        let world = list_worlds(saves.path()).remove(0);
+        assert_eq!(world.seed, Some(7));
+        assert_eq!(world.day, Some(4));
+    }
+
+    #[test]
+    fn a_time_across_the_end_of_the_head_of_world_ron_is_read_whole() {
+        let saves = tempfile::tempdir().unwrap();
+        // The time across the end of the head
+        let padding = "x".repeat(HEAD_BYTES as usize - 70);
+        let contents = format!(
+            "(\n    format_version: 8,\n    padding: \"{padding}\",\n    seed: (7),\n    time: 1234567,\n)\n"
+        );
+        let time = contents.find("1234567").unwrap() as u64;
+        assert!(
+            (time..time + 7).contains(&HEAD_BYTES),
+            "the time is cut by the head"
+        );
+        write_world_ron(saves.path(), "Late", &contents, HOUR);
+
+        let world = list_worlds(saves.path()).remove(0);
+        assert_eq!(world.seed, Some(7));
+        assert_eq!(world.day, Some(day_of(1234567)));
     }
 
     #[test]
