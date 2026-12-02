@@ -3,6 +3,7 @@
 mod account;
 mod armour;
 mod bench;
+mod boss_bar;
 mod bow;
 mod bucket;
 mod capture;

@@ -4,7 +4,7 @@
 //! ready, and once the other player is too, the round starts and the panel goes.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy::input::keyboard::KeyCode;
 use shared::world::{WorldGenSettings, WorldPreset};
@@ -34,6 +34,12 @@ pub(super) fn spawn_pack_server_with_ops(name: &str, ops: &[&str]) -> SocketAddr
     let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../data/network")
         .join(name);
+    spawn_pack_server_at(name, pack)
+}
+
+/// `spawn_pack_server` of the network pack `name` in the folder `pack`, such as a pack of the
+/// server's tests.
+pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf) -> SocketAddr {
     assert!(
         pack.join("gameplay.wasm").is_file(),
         "{} is not built: run just build-mods {name}",

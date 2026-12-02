@@ -39,6 +39,7 @@
 //! rustcraft_modapi::gameplay!(MiniGame<Floor>);
 //! ```
 
+pub mod boss;
 mod game;
 pub mod ghost;
 mod host;
@@ -49,6 +50,7 @@ pub mod sidebar;
 #[cfg(test)]
 mod tests;
 
+pub use boss::{Arena, BarColour, BossFight, BossState};
 pub use game::{
     rule, Ctx, Game, Member, Phase, ResultLine, Role, Roster, Settings, Standing, COLOURS,
     TICKS_PER_SECOND,

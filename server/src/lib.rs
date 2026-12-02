@@ -24,3 +24,4 @@ pub use world::chunk_files::{read_chunk, region_file_name, region_of, write_chun
 pub use world::data::ServerWorldMap;
 pub use world::format::{write_meta, WorldMeta, FORMAT_VERSION, WORLD_FILE};
 pub use world::generation::{generate_chunk, WorldGenerator};
+pub use world::saved_map::SavedMap;

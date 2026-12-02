@@ -1,11 +1,15 @@
 //! What the kit asks of the server, behind a trait: [`ModHost`] calls the imports of the mod
 //! API, and the tests put a fake in its place.
 
-use rustcraft_modapi::client::{RoundHud, RoundIntro, RoundResults, WaitingRoom};
+use rustcraft_modapi::client::{BossBar, RoundHud, RoundIntro, RoundResults, WaitingRoom};
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
+use rustcraft_modapi::maps::PlacementId;
+use rustcraft_modapi::mobs::MobHealth;
 use rustcraft_modapi::network::{GameResult, Phase, RoundStat};
 use rustcraft_modapi::players::Effect;
-use rustcraft_modapi::{BlockId, BlockPos, GameMode, ItemId, LangText, PlayerId, Region, Vec3};
+use rustcraft_modapi::{
+    BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
+};
 
 /// The server, as the kit and the games see it: the imports of `rustcraft_modapi` they use.
 /// [`ModHost`] is the real one; a test implements it to watch what a round does.
@@ -225,6 +229,55 @@ pub trait Host {
         let _ = (course, account);
         Err("unavailable".to_string())
     }
+    /// Shows the bar of a boss at the top of the screen of `player`; none takes it away
+    /// (`client::set_boss_bar`). Nothing by default.
+    fn set_boss_bar(&mut self, player: PlayerId, bar: Option<&BossBar>) {
+        let _ = (player, bar);
+    }
+    /// Makes a mob of `kind` appear standing at `at` (`mobs::spawn`): its id, none when it could
+    /// not, and by default.
+    fn spawn_mob(&mut self, kind: MobKind, at: Vec3) -> Option<MobId> {
+        let _ = (kind, at);
+        None
+    }
+    /// Removes the mob `mob`, if it is there (`mobs::remove`). Nothing by default.
+    fn remove_mob(&mut self, mob: MobId) {
+        let _ = mob;
+    }
+    /// The health of `mob` (`mobs::health`); none once it is gone, and by default.
+    fn mob_health(&self, mob: MobId) -> Option<MobHealth> {
+        let _ = mob;
+        None
+    }
+    /// Places the saved map `name` of the pack, its lowest corner at `at`, turned by `turns`
+    /// quarter turns (`maps::place`): its placement. Unavailable by default.
+    fn place_map(&mut self, name: &str, at: BlockPos, turns: u8) -> Result<PlacementId, String> {
+        let _ = (name, at, turns);
+        Err("unavailable".to_string())
+    }
+    /// Puts the placement `placement` back as its map was saved (`maps::reset`): the cells it
+    /// wrote. Unavailable by default.
+    fn reset_map(&mut self, placement: PlacementId) -> Result<u32, String> {
+        let _ = placement;
+        Err("unavailable".to_string())
+    }
+    /// Where the mark `name` of the map of `placement` is in the world (`maps::mark`); none by
+    /// default.
+    fn map_mark(&self, placement: PlacementId, name: &str) -> Option<BlockPos> {
+        let _ = (placement, name);
+        None
+    }
+    /// The box `placement` fills (`maps::bounds`); none by default.
+    fn map_bounds(&self, placement: PlacementId) -> Option<Region> {
+        let _ = placement;
+        None
+    }
+    /// The chunks of the box of `placement` its map has not gone into yet (`maps::pending`);
+    /// none by default.
+    fn map_pending(&self, placement: PlacementId) -> Option<u32> {
+        let _ = placement;
+        None
+    }
 }
 
 /// The server itself, through the imports of the mod API.
@@ -442,5 +495,41 @@ impl Host for ModHost {
 
     fn load_ghost(&mut self, course: &str, account: Option<&str>) -> Result<u64, String> {
         rustcraft_modapi::network::load_ghost(course, account)
+    }
+
+    fn set_boss_bar(&mut self, player: PlayerId, bar: Option<&BossBar>) {
+        rustcraft_modapi::client::set_boss_bar(player, bar);
+    }
+
+    fn spawn_mob(&mut self, kind: MobKind, at: Vec3) -> Option<MobId> {
+        rustcraft_modapi::mobs::spawn(kind, at)
+    }
+
+    fn remove_mob(&mut self, mob: MobId) {
+        rustcraft_modapi::mobs::remove(mob);
+    }
+
+    fn mob_health(&self, mob: MobId) -> Option<MobHealth> {
+        rustcraft_modapi::mobs::health(mob)
+    }
+
+    fn place_map(&mut self, name: &str, at: BlockPos, turns: u8) -> Result<PlacementId, String> {
+        rustcraft_modapi::maps::place(name, at, turns)
+    }
+
+    fn reset_map(&mut self, placement: PlacementId) -> Result<u32, String> {
+        rustcraft_modapi::maps::reset(placement)
+    }
+
+    fn map_mark(&self, placement: PlacementId, name: &str) -> Option<BlockPos> {
+        rustcraft_modapi::maps::mark(placement, name)
+    }
+
+    fn map_bounds(&self, placement: PlacementId) -> Option<Region> {
+        rustcraft_modapi::maps::bounds(placement)
+    }
+
+    fn map_pending(&self, placement: PlacementId) -> Option<u32> {
+        rustcraft_modapi::maps::pending(placement)
     }
 }

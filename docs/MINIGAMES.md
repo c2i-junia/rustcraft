@@ -192,6 +192,55 @@ and on the hub `save_ghost(ghost, course, account, time_ms)` and `load_ghost(cou
 `gap_markup` colours it for the side panel or the action bar (red, green, white level), and
 `gap_at(host, ghost, at, player_ms)` is the gap of a player at `at` to the ghost's time there.
 
+**A boss in an arena.** `boss` (`crates/minigame-kit/src/boss.rs`) puts a fight against a boss
+on the saved maps and the boss bar of the mod API (`docs/MODS.md`, "Saved maps"), through the
+`Host` methods `place_map`, `reset_map`, `map_mark`, `map_bounds`, `map_pending`,
+`set_boss_bar`, `spawn_mob`, `remove_mob` and `mob_health`, which do nothing (or fail, or
+return `None`) on a host without them. Both are kept in the game's state:
+
+- `Arena::new(map, at, turns)` is the map `maps/<map>.ron` of the pack with its lowest corner at
+  `at`, turned by `turns` quarter turns. `lay(host)` places it the first time and puts it back
+  as it was saved after, writing only the cells that changed (it may be called in `setup` with
+  `&mut ModHost`, the players then waiting in it, and in `reset` before each round);
+  `is_laid(host)` is whether every chunk of its box has it; `mark(host, name)` the feet of a
+  player or a mob in a marked cell, turned with it; `bounds` and `contains(host, at)` its box.
+- `BossFight::spawn(host, kind, at, title, colour)` makes the boss appear and follows it
+  (`follow(mob, title, colour)` follows a mob already there); `title` is a `LangText`, `colour`
+  a `BarColour` (`Braise`, `Givre` or `Neutral`), and the music of the bosses plays while its bar
+  shows unless `with_music(false)`. `update(host, viewers)`, each tick, shows the bar to
+  `viewers` (all the players, or one), its gauge the boss's health, takes it from those no longer
+  among them, and returns `BossState::Alive { health, max }` or, once the boss is dead or gone,
+  `BossState::Beaten`, the bar taken from everyone. `hide(host)` takes the bar away, and
+  `end(host)` removes the boss too, for a round that ends without it beaten.
+
+```rust
+fn setup(_: &mut Registry) -> Self {
+    let mut arena = Arena::new("arena", BlockPos { x: -6, y: 63, z: -6 }, 0);
+    arena.lay(&mut ModHost).ok();
+    Fight { arena, fight: None, beaten: false }
+}
+
+fn on_start(&mut self, ctx: &mut Ctx) {
+    let lair = self.arena.mark(ctx.host, "boss").unwrap();
+    let title = LangText { key: "mob.Stumpling".into(), args: vec![] };
+    self.fight = BossFight::spawn(ctx.host, mob("stumpling"), lair, title, BarColour::Braise);
+}
+
+fn on_tick(&mut self, ctx: &mut Ctx) {
+    if let (false, Some(fight)) = (self.beaten, &mut self.fight) {
+        self.beaten = fight.update(ctx.host, &ctx.participants()) == BossState::Beaten;
+    }
+}
+
+fn reset(&mut self, ctx: &mut Ctx) {
+    self.arena.lay(ctx.host).ok();
+    if let Some(mut fight) = self.fight.take() { fight.end(ctx.host); }
+}
+```
+
+The pack of the tests `server/tests/fixtures/packs/bossroom/` is this game whole, in a room
+saved with `/savemap` (`server/tests/bossroom_pack.rs`).
+
 Two rankings are ready: `survival_standings()` (those not out share the first place and win,
 then the last out first; the score is the seconds survived) and `team_standings(&scores)` (the
 players of the best team share the first place; each takes its team's score). A game with its
