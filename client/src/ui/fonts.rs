@@ -20,12 +20,23 @@ struct AccentsFont {
     registered: bool,
 }
 
+/// The pixel font and the mono font, kept loaded for the whole game. A font whose last handle
+/// goes, as the mono font's when the player leaves a world, is taken out of the text engine,
+/// which then rebuilds its collection without the fallback on the accents; loaded again, it is a
+/// font of a new id, whose glyphs are drawn again into new atlases at the next entry into a
+/// world, a transfer between servers included, while the old atlases are never freed.
+#[derive(Resource)]
+struct KeptFonts {
+    _handles: [Handle<Font>; 2],
+}
+
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, load_accents).add_systems(
-        Update,
-        register_accents
-            .run_if(|font: Option<Res<AccentsFont>>| font.is_some_and(|f| !f.registered)),
-    );
+    app.add_systems(Startup, (load_accents, keep_fonts))
+        .add_systems(
+            Update,
+            register_accents
+                .run_if(|font: Option<Res<AccentsFont>>| font.is_some_and(|f| !f.registered)),
+        );
 }
 
 fn load_accents(mut commands: Commands, assets: Option<Res<AssetServer>>) {
@@ -33,6 +44,17 @@ fn load_accents(mut commands: Commands, assets: Option<Res<AssetServer>>) {
         commands.insert_resource(AccentsFont {
             _handle: assets.load(ACCENTS_FONT_PATH),
             registered: false,
+        });
+    }
+}
+
+fn keep_fonts(mut commands: Commands, assets: Option<Res<AssetServer>>) {
+    if let Some(assets) = assets {
+        commands.insert_resource(KeptFonts {
+            _handles: [
+                assets.load(super::assets::FONT_PATH),
+                assets.load(super::assets::MONO_FONT_PATH),
+            ],
         });
     }
 }
