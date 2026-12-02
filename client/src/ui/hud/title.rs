@@ -120,6 +120,7 @@ mod tests {
             .init_asset::<Font>()
             .init_resource::<ModTitle>()
             .add_systems(Update, (show_title, fade_title).chain());
+        crate::i18n::on_the_test_thread(&mut app);
         app
     }
 
