@@ -612,7 +612,7 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 23);
+        assert_eq!(shared::commands::COMMANDS.len(), 24);
         assert_eq!(GAMERULE_USAGE, usage("gamerule"));
         assert_eq!(SAVEMAP_USAGE, usage("savemap"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
