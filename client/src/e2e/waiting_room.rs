@@ -1,0 +1,128 @@
+//! The waiting room of a mini-game of the official network, on a server running Breaking Ground
+//! (`data/network/floor/`, built by `just build-mods floor`) off the network: the panel shows in
+//! place of the side panel, the key G and a click on Ready (the chat open) say the player is
+//! ready, and once the other player is too, the round starts and the panel goes.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::Path;
+
+use bevy::input::keyboard::KeyCode;
+use shared::world::{WorldGenSettings, WorldPreset};
+use shared::{GameFolderPaths, GameServerConfig, NewWorldSettings};
+
+use super::harness::{Harness, Options, SERVER, STARTUP};
+use super::helpers::is_in;
+use super::locator::Locator as L;
+use super::raw_client::RawClient;
+use super::seed::GameFolder;
+use crate::state::GameState;
+use crate::ui::hud::waiting_room::WaitingRoom;
+
+/// A server of Breaking Ground in a void world, writing nothing, as the hub starts one.
+fn spawn_floor_server() -> SocketAddr {
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/floor");
+    assert!(
+        pack.join("gameplay.wasm").is_file(),
+        "{} is not built: run just build-mods floor",
+        pack.display()
+    );
+    let folder = GameFolder::new();
+    let (socket, status) = server::acquire_local_socket_pair(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        .expect("the sockets of the server");
+    let addr = socket.local_addr().unwrap();
+    let paths = GameFolderPaths {
+        game_folder_path: folder.path().to_path_buf(),
+        assets_folder_path: folder.path().join("assets"),
+    };
+    let config = GameServerConfig {
+        world_name: "floor".to_string(),
+        is_solo: false,
+        saves: None,
+        max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
+        max_players: shared::MAX_PLAYERS,
+        new_world: NewWorldSettings {
+            generation: Some(WorldGenSettings {
+                preset: WorldPreset::Void,
+                villages: false,
+                dungeons: false,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        auth: Default::default(),
+        content: Default::default(),
+        mods: Default::default(),
+    };
+    let options = server::ServerOptions {
+        network_packs: vec![("floor".to_string(), pack)],
+        ephemeral: true,
+    };
+    std::thread::spawn(move || {
+        let _folder = folder;
+        server::init_with_options(socket, Some(status), config, paths, None, options)
+    });
+    addr
+}
+
+fn room(h: &Harness) -> Option<shared::messages::WaitingRoomView> {
+    h.world().resource::<WaitingRoom>().0.clone()
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
+    let addr = spawn_floor_server();
+    let folder =
+        GameFolder::new().with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Floor");
+    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+
+    // A second player: the usual countdown of 20 s runs. The room shows in place of the panel
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    friend.wait_ready(SERVER);
+    h.wait_until("the friend in the room", SERVER, |w| {
+        w.resource::<WaitingRoom>()
+            .0
+            .as_ref()
+            .is_some_and(|room| room.players.len() == 2)
+    });
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    assert!(h.is_visible(&L::text("Breaking Ground")));
+    assert!(h.is_visible(&L::text("0/2 ready")));
+    assert!(h.is_visible(&L::text("Back to lobby")));
+    assert!(
+        !h.is_visible(&L::text("Players: 2/12")),
+        "the side panel gives way to the room"
+    );
+
+    // The key says ready, and again takes it back
+    h.press(KeyCode::KeyG);
+    h.wait_for(&L::text("[G] Not ready"), SERVER);
+    assert!(h.is_visible(&L::text("1/2 ready")));
+    h.snapshot("waiting_room");
+    h.press(KeyCode::KeyG);
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+
+    // The mouse, the chat open: ready again
+    h.press(KeyCode::KeyT);
+    h.click(&L::text("[G] Ready"));
+    h.wait_for(&L::text("[G] Not ready"), SERVER);
+    assert!(room(&h).is_some_and(|room| room.ready));
+
+    // The friend is ready too: the round starts 3 s later, and the room goes
+    friend.run_command("/start", SERVER);
+    h.wait_until("the vote's countdown", SERVER, |w| {
+        w.resource::<WaitingRoom>()
+            .0
+            .as_ref()
+            .is_some_and(|room| room.countdown.is_some_and(|left| left <= 3))
+    });
+    h.wait_until("the round", SERVER, |w| {
+        w.resource::<WaitingRoom>().0.is_none()
+    });
+    assert!(!h.is_visible(&L::text("[G] Not ready")));
+    friend.leave();
+}

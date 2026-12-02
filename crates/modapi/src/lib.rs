@@ -43,6 +43,8 @@ pub mod bindings {
         world: "gameplay",
         pub_export_macro: true,
         export_macro_name: "__export_gameplay",
+        // the kit of the mini-games compares the waiting rooms it sent
+        additional_derives: [PartialEq],
     });
 }
 
@@ -151,10 +153,13 @@ pub mod mobs {
     pub use crate::api::mobs::{count, remove, spawn};
 }
 
-/// What the players see and hear: sounds of the assets, titles, the side panel and the action
-/// bar.
+/// What the players see and hear: sounds of the assets, titles, the side panel, the action bar
+/// and the waiting room of a mini-game.
 pub mod client {
-    pub use crate::api::client::{action_bar, play_sound, set_sidebar, show_title};
+    pub use crate::api::client::{
+        action_bar, play_sound, set_sidebar, set_waiting_room, show_title, WaitingPlayer,
+        WaitingRoom,
+    };
 }
 
 /// The official network, on a server the hub runs as its lobby or as an instance of a game.

@@ -1,11 +1,13 @@
 //! The side panel a mod of the server shows to the local player, on the right of the screen,
 //! halfway down: a title over at most 15 lines, which the server cut to 40 characters
-//! (`ServerToClientMessage::ModSidebar`). It stays until the server changes it or takes it away.
+//! (`ServerToClientMessage::ModSidebar`). It stays until the server changes it or takes it away,
+//! hidden while the waiting room of a mini-game shows in its place (`super::waiting_room`).
 
 use bevy::prelude::*;
 
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::theme;
 
 /// How opaque the ground of the panel is: the world shows through, as behind the chat.
@@ -46,21 +48,28 @@ pub fn spawn_sidebar(mut commands: Commands) {
     ));
 }
 
-/// Draws the panel again when the server changed it, or when the HUD was spawned again.
+/// Draws the panel again when the server changed it, when a waiting room came or went, or when
+/// the HUD was spawned again.
 pub fn draw_sidebar(
     mut commands: Commands,
     sidebar: Res<ModSidebar>,
+    room: Option<Res<WaitingRoom>>,
     roots: Query<(Entity, Ref<SidebarRoot>)>,
     assets: Res<AssetServer>,
 ) {
+    let waiting = room.as_ref().is_some_and(|room| room.0.is_some());
+    let room_changed = room.as_ref().is_some_and(|room| room.is_changed());
     for (root, marker) in &roots {
-        if !sidebar.is_changed() && !marker.is_added() {
+        if !sidebar.is_changed() && !room_changed && !marker.is_added() {
             continue;
         }
         commands.entity(root).despawn_children();
         let Some((title, lines)) = &sidebar.0 else {
             continue;
         };
+        if waiting {
+            continue;
+        }
         let font = assets.load(FONT_PATH);
         let text = |text: &str, color: Color| {
             (

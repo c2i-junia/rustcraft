@@ -213,6 +213,25 @@ interface client {
   /// Shows `text` over the hotbar of `player`, at most 80 characters, for a few seconds; an
   /// empty text takes it away. A text that is a key of the language files is translated.
   action-bar: func(player: player-id, text: string);
+
+  /// A player of a waiting room, and whether it said it is ready.
+  record waiting-player { name: string, ready: bool }
+  /// The waiting room of a mini-game as one player sees it.
+  record waiting-room {
+    /// The game's name.
+    title: string,
+    /// The players who wait, in the order they came.
+    players: list<waiting-player>,
+    /// Whether the player it is shown to is ready.
+    ready: bool,
+    /// The seconds before the round starts, once the countdown runs.
+    countdown: option<u32>,
+  }
+  /// Shows the waiting room `room` to `player`, on the right of its screen in place of its side
+  /// panel, with a button to say it is ready (it runs `/start`) and one to go back to the lobby
+  /// (`/lobby`); none takes it away. The title and each name are cut to 40 characters, the
+  /// players to 32. Sent only when it changed.
+  set-waiting-room: func(player: player-id, room: option<waiting-room>);
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,

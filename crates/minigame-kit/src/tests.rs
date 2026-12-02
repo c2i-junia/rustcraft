@@ -2,11 +2,15 @@
 
 use std::collections::HashMap;
 
+use rustcraft_modapi::client::{WaitingPlayer, WaitingRoom};
 use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome};
 use rustcraft_modapi::{GameMode, ItemId, PlayerId, Registry, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::{Ctx, Game, Host, MiniGame, Phase, Role, Settings, Standing, LOBBY_RETRY_TICKS};
+use crate::{
+    Ctx, Game, Host, MiniGame, Phase, Role, Settings, Standing, LOBBY_RETRY_TICKS,
+    READY_COUNTDOWN_SECS,
+};
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3 { x, y, z }
@@ -31,6 +35,7 @@ struct FakeHost {
     titles: Vec<(PlayerId, String, String)>,
     told: Vec<(PlayerId, String)>,
     sidebars: Vec<(PlayerId, String, Vec<String>)>,
+    rooms: Vec<(PlayerId, Option<WaitingRoom>)>,
     cleared: Vec<PlayerId>,
     teams: HashMap<PlayerId, Option<String>>,
 }
@@ -46,6 +51,20 @@ impl FakeHost {
 
     fn at(&self, player: PlayerId) -> (f32, f32, f32) {
         self.positions[&player]
+    }
+
+    fn told_to(&self, player: PlayerId) -> Vec<&str> {
+        self.told
+            .iter()
+            .filter(|(id, _)| *id == player)
+            .map(|(_, line)| line.as_str())
+            .collect()
+    }
+
+    /// The waiting room last sent to `player`, and how many were sent to it.
+    fn room_of(&self, player: PlayerId) -> (Option<&WaitingRoom>, usize) {
+        let sent: Vec<_> = self.rooms.iter().filter(|(id, _)| *id == player).collect();
+        (sent.last().and_then(|(_, room)| room.as_ref()), sent.len())
     }
 
     fn last_phase(&self) -> NetworkPhase {
@@ -114,6 +133,10 @@ impl Host for FakeHost {
             .push((player, title.to_string(), lines.to_vec()));
     }
 
+    fn set_waiting_room(&mut self, player: PlayerId, room: Option<&WaitingRoom>) {
+        self.rooms.push((player, room.cloned()));
+    }
+
     fn set_phase(&mut self, phase: NetworkPhase) -> Result<(), String> {
         self.phases.push(phase);
         Ok(())
@@ -135,12 +158,14 @@ impl Host for FakeHost {
     fn log(&mut self, _: &str) {}
 }
 
-/// The last one standing wins; with teams, the standings are fixed: red 3, blue 1.
+/// The last one standing wins; with teams, the standings are fixed: red 3, blue 1. It takes 2
+/// players, or `min_players` when set.
 #[derive(Default, Serialize, Deserialize)]
 struct Last {
     started: u32,
     ticks: u64,
     teams: bool,
+    min_players: Option<u32>,
     deaths: Vec<(PlayerId, Option<PlayerId>)>,
 }
 
@@ -151,7 +176,8 @@ impl Game for Last {
 
     fn settings(&self) -> Settings {
         let (x, y, z) = WAITING;
-        let mut settings = Settings::new("Last one standing", 2, 4, v(x, y, z));
+        let min = self.min_players.unwrap_or(2);
+        let mut settings = Settings::new("Last one standing", min, 4, v(x, y, z));
         let (x, y, z) = SPECTATORS;
         settings.spectator_spawn = v(x, y, z);
         if self.teams {
@@ -220,6 +246,11 @@ impl Round {
             self.now += 1;
             self.kit.tick(&mut self.host, self.now);
         }
+    }
+
+    /// `player` runs `/start`.
+    fn vote(&mut self, player: PlayerId) -> Result<String, String> {
+        self.kit.command(&mut self.host, "start", &[], player)
     }
 
     fn countdown(&self) -> Option<u64> {
@@ -573,4 +604,276 @@ fn the_coins_are_told_to_their_players() {
     }];
     round.kit.report_result(&mut round.host, Ok(credits));
     assert!(round.host.told.contains(&(2, "+12 coins".to_string())));
+}
+
+/// Arena's numbers: two teams, four players to start the usual countdown.
+fn teams_of_four() -> Last {
+    Last {
+        teams: true,
+        min_players: Some(4),
+        ..Last::default()
+    }
+}
+
+const READY_TICKS: u64 = READY_COUNTDOWN_SECS as u64 * 20;
+
+#[test]
+fn start_marks_its_author_ready_and_again_takes_it_back() {
+    let mut round = Round::new(Last::default());
+    for player in 1..=3 {
+        round.join(player);
+    }
+    assert_eq!(round.vote(1), Ok(String::new()));
+    assert_eq!(round.kit.state().ready, vec![1]);
+    // everyone is told, its author with them
+    for player in 1..=3 {
+        assert!(
+            round
+                .host
+                .told_to(player)
+                .contains(&"P1 is ready (1/3) — /start"),
+            "{player}"
+        );
+    }
+    // one ready of three changes nothing to the countdown
+    assert_eq!(round.countdown(), Some(20 * 20));
+    assert_eq!(round.vote(1), Ok(String::new()));
+    assert!(round.kit.state().ready.is_empty());
+    assert!(round
+        .host
+        .told_to(2)
+        .contains(&"P1 is no longer ready (0/3)"));
+}
+
+#[test]
+fn everyone_ready_starts_the_round_in_three_seconds() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.ticks(20);
+    assert_eq!(round.countdown(), Some(19 * 20));
+    round.vote(1).unwrap();
+    assert_eq!(round.countdown(), Some(19 * 20));
+    round.vote(2).unwrap();
+    assert_eq!(round.countdown(), Some(READY_TICKS));
+    assert!(round
+        .host
+        .told_to(1)
+        .contains(&"Everyone is ready: the game starts in 3 seconds"));
+    round.ticks(READY_TICKS - 1);
+    assert!(matches!(round.kit.phase(), Phase::Waiting { .. }));
+    round.ticks(1);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(round.kit.game().started, 1);
+    // the votes are cleared at the start
+    assert!(round.kit.state().ready.is_empty());
+    assert!(!round.kit.state().voted);
+}
+
+#[test]
+fn a_vote_never_lengthens_a_shorter_countdown() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.ticks(19 * 20);
+    round.vote(1).unwrap();
+    round.vote(2).unwrap();
+    assert_eq!(round.countdown(), Some(20));
+}
+
+#[test]
+fn everyone_ready_starts_a_round_of_teams_below_its_minimum() {
+    let mut round = Round::new(teams_of_four());
+    round.join(1);
+    round.join(2);
+    assert_eq!(round.countdown(), None);
+    round.vote(1).unwrap();
+    assert_eq!(round.countdown(), None);
+    round.vote(2).unwrap();
+    assert_eq!(round.countdown(), Some(READY_TICKS));
+    round.ticks(READY_TICKS);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    // one in each team
+    let teams: Vec<_> = [1, 2]
+        .map(|player| round.kit.state().roster.get(player).unwrap().team)
+        .to_vec();
+    assert_eq!(teams, vec![Some(0), Some(1)]);
+}
+
+#[test]
+fn a_round_of_teams_takes_one_player_per_team_even_by_vote() {
+    let mut round = Round::new(teams_of_four());
+    round.join(1);
+    round.vote(1).unwrap();
+    assert_eq!(round.countdown(), None);
+    round.ticks(100);
+    assert_eq!(round.countdown(), None);
+    // a game for two or more does not start alone
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.vote(1).unwrap();
+    assert_eq!(round.countdown(), None);
+    // a game that can be played alone does
+    let mut round = Round::new(Last {
+        min_players: Some(1),
+        ..Last::default()
+    });
+    round.join(1);
+    round.vote(1).unwrap();
+    assert_eq!(round.countdown(), Some(READY_TICKS));
+    round.ticks(READY_TICKS);
+    assert_eq!(round.kit.game().started, 1);
+}
+
+#[test]
+fn an_arrival_not_ready_puts_back_the_usual_rules() {
+    // below the minimum: the countdown stops
+    let mut round = Round::new(teams_of_four());
+    round.join(1);
+    round.join(2);
+    round.vote(1).unwrap();
+    round.vote(2).unwrap();
+    round.ticks(20);
+    round.join(3);
+    assert_eq!(round.countdown(), None);
+    assert!(round.host.titles_of(1).contains(&"minigame.cancelled"));
+    assert_eq!(round.kit.state().ready, vec![1, 2]);
+    // once it is ready too, the vote's countdown starts again
+    round.vote(3).unwrap();
+    assert_eq!(round.countdown(), Some(READY_TICKS));
+    // enough for the usual countdown: it starts from the beginning
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.vote(1).unwrap();
+    round.vote(2).unwrap();
+    round.ticks(20);
+    round.join(3);
+    assert_eq!(round.countdown(), Some(20 * 20));
+    assert!(!round.kit.state().voted);
+}
+
+#[test]
+fn a_departure_counts_the_votes_again() {
+    let mut round = Round::new(Last::default());
+    for player in 1..=3 {
+        round.join(player);
+    }
+    round.vote(1).unwrap();
+    round.vote(3).unwrap();
+    // the one who left is no longer counted
+    round.leave(3);
+    assert_eq!(round.kit.state().ready, vec![1]);
+    assert_eq!(round.countdown(), Some(20 * 20));
+    // the one left not ready leaves: everyone is ready
+    round.join(4);
+    round.vote(4).unwrap();
+    round.leave(2);
+    assert_eq!(round.countdown(), Some(READY_TICKS));
+}
+
+#[test]
+fn start_outside_the_waiting_is_refused() {
+    let mut round = Round::new(Last::default());
+    for player in 1..=5 {
+        round.join(player);
+    }
+    // 5 came past the maximum: it watches, on its way to the lobby
+    assert!(round.vote(5).is_err());
+    assert!(round.kit.state().ready.is_empty());
+    round.ticks(5 * 20);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(
+        round.vote(1),
+        Err("The game has already started".to_string())
+    );
+    for player in [1, 2, 3] {
+        round.kit.player_died(&mut round.host, player, None);
+    }
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    assert_eq!(round.vote(4), Err("The game is over".to_string()));
+}
+
+#[test]
+fn the_votes_survive_a_reload() {
+    let mut round = Round::new(teams_of_four());
+    round.join(1);
+    round.join(2);
+    round.vote(1).unwrap();
+    round.vote(2).unwrap();
+    let bytes = round.kit.save();
+    let mut reloaded = MiniGame::new(teams_of_four());
+    reloaded.load(&bytes);
+    assert_eq!(reloaded.state(), round.kit.state());
+    assert_eq!(reloaded.state().ready, vec![1, 2]);
+    assert!(reloaded.state().voted);
+    // and the vote's countdown goes on
+    for now in 1..=READY_TICKS {
+        reloaded.tick(&mut round.host, 2000 + now);
+    }
+    assert_eq!(reloaded.phase(), Phase::Playing);
+}
+
+#[test]
+fn the_waiting_room_is_sent_when_it_changes_and_taken_away_at_the_start() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.ticks(1);
+    let (room, sent) = round.host.room_of(1);
+    assert_eq!(
+        room,
+        Some(&WaitingRoom {
+            title: "Last one standing".to_string(),
+            players: vec![WaitingPlayer {
+                name: "P1".to_string(),
+                ready: false
+            }],
+            ready: false,
+            countdown: None,
+        })
+    );
+    assert_eq!(sent, 1);
+    round.ticks(50);
+    // nothing changed: sent once
+    assert_eq!(round.host.room_of(1).1, 1);
+    round.join(2);
+    round.vote(2).unwrap();
+    round.ticks(1);
+    let mine = round.host.room_of(1).0.unwrap().clone();
+    let theirs = round.host.room_of(2).0.unwrap().clone();
+    assert_eq!(mine.countdown, Some(20));
+    assert_eq!(
+        mine.players.iter().map(|p| p.ready).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    assert!(!mine.ready && theirs.ready);
+    // a second later, the countdown changed
+    round.ticks(20);
+    assert_eq!(round.host.room_of(1).0.unwrap().countdown, Some(19));
+    // the round starts: taken away, once
+    round.ticks(19 * 20);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(round.host.room_of(1).0, None);
+    let sent = round.host.room_of(1).1;
+    round.ticks(40);
+    assert_eq!(round.host.room_of(1).1, sent);
+    // a late arrival, a spectator, is never shown one
+    round.join(3);
+    round.ticks(1);
+    assert_eq!(round.host.room_of(3).1, 0);
+}
+
+#[test]
+fn the_side_panel_counts_the_votes() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.vote(1).unwrap();
+    round.ticks(1);
+    let lines = &round.host.sidebars.last().unwrap().2;
+    assert_eq!(lines[1], "Ready: 1/2");
+    assert!(
+        lines.contains(&"/start when ready".to_string()),
+        "{lines:?}"
+    );
 }

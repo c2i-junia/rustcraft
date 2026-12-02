@@ -4,16 +4,18 @@
 //!
 //! - **Waiting**: the players gather at the waiting spawn; once `min_players` are there a
 //!   countdown runs, stopped if one leaves and they are no longer enough, shortened once the
-//!   round is full. The hub is told the phase each time the players change.
+//!   round is full; once every participant said it is ready (`/start`), it is of 3 s, even
+//!   with fewer than `min_players`. The hub is told the phase each time the players change.
 //! - **Playing**: the teams are made, and the game plays. A player who comes now, or is out
 //!   ([`Ctx::eliminate`]), watches as a spectator. The round ends when [`Game::is_over`] says
 //!   so, or when no participant is left.
 //! - **Ending**: the standings ([`Game::results`]) go to the hub once (`network::report`), the
 //!   podium shows, then everyone is sent back to the lobby (`network::to_lobby`).
 //!
-//! The side panel of each player shows the phase. The server is reached through [`Host`], whose
-//! [`ModHost`] calls the mod API, so that a round is tested natively with a fake. How to write a
-//! game: `docs/MINIGAMES.md`.
+//! The side panel of each player shows the phase; while waiting, each participant also gets its
+//! waiting room ([`Host::set_waiting_room`]), which the client shows in its place. The server is
+//! reached through [`Host`], whose [`ModHost`] calls the mod API, so that a round is tested
+//! natively with a fake. How to write a game: `docs/MINIGAMES.md`.
 //!
 //! ```ignore
 //! use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing};
@@ -42,7 +44,7 @@ mod tests;
 
 pub use game::{Ctx, Game, Member, Phase, Role, Roster, Settings, Standing, TICKS_PER_SECOND};
 pub use host::{Host, ModHost};
-pub use kit::{KitState, MiniGame, LOBBY_RETRY_TICKS};
+pub use kit::{KitState, MiniGame, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS};
 
 use rustcraft_modapi::network::{Credit, GameInfo, NetworkProfile, QueueOutcome};
 use rustcraft_modapi::{BlockEvent, Gameplay, PlayerId, Registry};
@@ -54,6 +56,7 @@ impl<G: Game> Gameplay for MiniGame<G> {
         reg.on_network();
         reg.every(1);
         reg.command_for_all("lobby", "/lobby");
+        reg.command_for_all("start", "/start");
         MiniGame::new(G::setup(reg))
     }
 

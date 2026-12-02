@@ -52,6 +52,7 @@ pub mod sidebar;
 pub mod sign;
 pub mod title;
 mod ui_mode;
+pub mod waiting_room;
 
 pub use inventory::*;
 pub use ui_mode::*;
@@ -305,6 +306,21 @@ pub fn hud_plugin(app: &mut App) {
             Update,
             sidebar::draw_sidebar.run_if(in_state(GameState::Game)),
         );
+    app.init_resource::<waiting_room::WaitingRoom>()
+        .add_message::<waiting_room::WaitingRoomCommand>()
+        .add_systems(SpawnHud, waiting_room::spawn_waiting_room)
+        .add_systems(
+            Update,
+            (
+                waiting_room::draw_waiting_room,
+                waiting_room::toggle_ready_with_the_key
+                    .after(GameSet::UiMode)
+                    .run_if(waiting_room::in_waiting_room),
+                waiting_room::send_waiting_room_commands,
+            )
+                .chain()
+                .run_if(in_state(GameState::Game)),
+        );
     app.init_resource::<action_bar::ModActionBar>().add_systems(
         Update,
         (
@@ -330,6 +346,7 @@ pub fn hud_plugin(app: &mut App) {
             depths::forget_depth,
             title::forget_title,
             sidebar::forget_sidebar,
+            waiting_room::forget_waiting_room,
             action_bar::forget_action_bar,
             progress::forget_progress,
             crate::ui::credits::forget_credits,

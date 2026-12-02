@@ -120,10 +120,9 @@ fn wait_hub(
     }
 }
 
-#[test]
-fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
-    let content = content();
-    let hub = hub();
+/// A server of Breaking Ground reporting to `hub`, the content in `content`, with the chunks of
+/// its map.
+fn floor_server(content: &Path, hub: &testing::FakeHub) -> (Mods, ServerWorldMap) {
     let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
     let handle = NetworkHandle::new(
         link,
@@ -131,7 +130,7 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
         Duration::from_millis(20),
     );
     let mut mods = Mods::start_on_network(
-        Some(content.path()),
+        Some(content),
         &[("floor".to_string(), floor_pack())],
         Some(handle),
         // the budgets of a real server, wide: a test runs slower on a busy machine
@@ -150,7 +149,6 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
         "the pack loads without a word"
     );
 
-    // The map: three floors of snow, and the glass box over them, in a void world
     let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
     let bottom = generator.underground().bottom();
     let worldgen = mods
@@ -171,6 +169,34 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
             }
         }
     }
+    (mods, world_map)
+}
+
+/// The players `players` come, spawned over the origin as a void world puts them.
+fn come(mods: &mut Mods, world_map: &mut ServerWorldMap, players: &[(u64, &str)]) {
+    mods.events(world_map);
+    for &(id, name) in players {
+        let player = Player::new(
+            id,
+            name.into(),
+            Vec3::new(0.5, 66.0, 0.5),
+            Default::default(),
+        );
+        world_map.players.insert(id, player);
+        world_map.accounts.insert(id, account(id));
+        world_map.mod_events.push(ModEvent::Joined(id));
+    }
+    mods.events(world_map);
+    assert!(mods.take_notices().is_empty(), "the pack still runs");
+}
+
+#[test]
+fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = floor_server(content.path(), &hub);
+
+    // The map: three floors of snow, and the glass box over them, in a void world
     let snow = BlockId::from_name("snow").unwrap();
     let glass = BlockId::from_name("glass").unwrap();
     for y in [50, 38, 26] {
@@ -194,20 +220,11 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
     }
 
     // Three players come, spawned over the origin as a void world puts them
-    mods.events(&mut world_map);
-    for (id, name) in [(1, "ann"), (2, "bob"), (3, "cat")] {
-        let player = Player::new(
-            id,
-            name.into(),
-            Vec3::new(0.5, 66.0, 0.5),
-            Default::default(),
-        );
-        world_map.players.insert(id, player);
-        world_map.accounts.insert(id, account(id));
-        world_map.mod_events.push(ModEvent::Joined(id));
-    }
-    mods.events(&mut world_map);
-    assert!(mods.take_notices().is_empty(), "the pack still runs");
+    come(
+        &mut mods,
+        &mut world_map,
+        &[(1, "ann"), (2, "bob"), (3, "cat")],
+    );
     for id in 1..=3 {
         assert_eq!(world_map.players[&id].game_mode, GameMode::Adventure);
         assert_eq!(
@@ -353,4 +370,38 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
             "{phase}: {phases:?}"
         );
     }
+}
+
+#[test]
+fn two_players_ready_skip_the_countdown() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = floor_server(content.path(), &hub);
+    come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
+    let mut now = 0;
+    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
+        for _ in 0..ticks {
+            now += 1;
+            mods.tick(now, world_map);
+        }
+    };
+    // the countdown of 20 s runs; a second later, both say they are ready
+    tick(20, &mut mods, &mut world_map);
+    for id in [1, 2] {
+        let answer = mods.run_command("start", id, &mut world_map);
+        assert_eq!(answer.as_deref(), Some(""), "everyone was told");
+    }
+    // the round starts 3 s later, not 19
+    tick(3 * 20 - 1, &mut mods, &mut world_map);
+    assert_eq!(
+        world_map.players[&1].game_mode,
+        GameMode::Adventure,
+        "not yet"
+    );
+    tick(2, &mut mods, &mut world_map);
+    for id in [1, 2] {
+        assert_eq!(world_map.players[&id].game_mode, GameMode::Survival, "{id}");
+        assert_eq!(feet(&world_map, id).y, 51.0, "{id} on the top floor");
+    }
+    assert!(mods.take_notices().is_empty(), "the pack still runs");
 }

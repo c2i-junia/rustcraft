@@ -21,6 +21,7 @@ use crate::ui::hud::progress::Earn;
 use crate::ui::hud::sidebar::ModSidebar;
 use crate::ui::hud::sign::SignToEdit;
 use crate::ui::hud::title::ModTitle;
+use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::hud::TradeUpdated;
 use shared::players::blocks::PortalShot;
 use shared::world::SIX_OFFSETS;
@@ -270,6 +271,9 @@ pub fn update_world_from_network(
             }
             ServerToClientMessage::ModActionBar { text } => {
                 commands.insert_resource(ModActionBar(Some(text)));
+            }
+            ServerToClientMessage::WaitingRoom(room) => {
+                commands.insert_resource(WaitingRoom(room));
             }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));

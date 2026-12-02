@@ -1,5 +1,6 @@
 //! The round of a mini-game, from the waiting to the way back to the lobby: [`MiniGame`].
 
+use rustcraft_modapi::client::{WaitingPlayer, WaitingRoom};
 use rustcraft_modapi::network::{Credit, GameResult, Phase as NetworkPhase, QueueOutcome};
 use rustcraft_modapi::{BlockEvent, PlayerId};
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,9 @@ use crate::sidebar;
 
 /// The ticks before a player the hub could not send to a lobby is asked for again.
 pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
+
+/// The countdown, in seconds, once every participant said it is ready (`/start`).
+pub const READY_COUNTDOWN_SECS: u32 = 3;
 
 /// The kit's part of the state, saved with the game's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -24,6 +28,10 @@ pub struct KitState {
     pub last_now: Option<u64>,
     /// The players to send to the lobby again, with the ticks left before it.
     pub lobby_retries: Vec<(PlayerId, u64)>,
+    /// The participants who said they are ready (`/start`), while the players gather.
+    pub ready: Vec<PlayerId>,
+    /// Whether the countdown that runs is the one of a unanimous vote.
+    pub voted: bool,
 }
 
 impl Default for KitState {
@@ -35,6 +43,8 @@ impl Default for KitState {
             reported: false,
             last_now: None,
             lobby_retries: Vec::new(),
+            ready: Vec::new(),
+            voted: false,
         }
     }
 }
@@ -48,6 +58,8 @@ pub struct MiniGame<G: Game> {
     settings: Settings,
     /// The side panel last sent to each player: the same one is not sent again.
     shown: Vec<(PlayerId, Vec<String>)>,
+    /// The waiting room last sent to each player, likewise; none once taken away.
+    rooms: Vec<(PlayerId, Option<WaitingRoom>)>,
 }
 
 impl<G: Game> MiniGame<G> {
@@ -59,6 +71,7 @@ impl<G: Game> MiniGame<G> {
             state: KitState::default(),
             settings,
             shown: Vec::new(),
+            rooms: Vec::new(),
         }
     }
 
@@ -95,6 +108,7 @@ impl<G: Game> MiniGame<G> {
             self.game = game;
             self.settings = self.game.settings();
             self.shown.clear();
+            self.rooms.clear();
         }
     }
 
@@ -194,6 +208,8 @@ impl<G: Game> MiniGame<G> {
     /// `player` left.
     pub fn player_left(&mut self, host: &mut dyn Host, player: PlayerId) {
         self.shown.retain(|(id, _)| *id != player);
+        self.rooms.retain(|(id, _)| *id != player);
+        self.state.ready.retain(|&id| id != player);
         self.state.lobby_retries.retain(|(id, _)| *id != player);
         let Some(member) = self.state.roster.get_mut(player) else {
             return;
@@ -318,17 +334,57 @@ impl<G: Game> MiniGame<G> {
             self.send_to_lobby(host, player);
         }
         self.refresh_sidebars(host);
+        self.refresh_waiting_rooms(host);
+    }
+
+    /// Whether every participant connected said it is ready, and there are enough of them to
+    /// play: one per team, and two when the game asks for two or more (one for a game that can be
+    /// played alone).
+    fn unanimous(&self) -> bool {
+        let gathered = self.gathered();
+        let least = (self.settings.min_players as usize).clamp(1, 2);
+        gathered.len() >= self.settings.teams.len().max(least)
+            && gathered
+                .iter()
+                .all(|player| self.state.ready.contains(player))
     }
 
     /// Starts the countdown once there are enough players, stops it when there are no longer,
-    /// and shortens it once the round is full.
+    /// and shortens it once the round is full. Once every participant is ready, the countdown
+    /// is of [`READY_COUNTDOWN_SECS`], even with fewer than `min_players`; when that is no longer
+    /// so, the usual rules apply again from the start.
     fn update_countdown(&mut self, host: &mut dyn Host) {
         let Phase::Waiting { countdown } = self.state.phase else {
             return;
         };
+        if self.unanimous() {
+            let ready = u64::from(READY_COUNTDOWN_SECS) * TICKS_PER_SECOND;
+            if !self.state.voted {
+                for player in self.gathered() {
+                    host.tell(
+                        player,
+                        &format!(
+                            "Everyone is ready: the game starts in {READY_COUNTDOWN_SECS} seconds"
+                        ),
+                    );
+                }
+            }
+            self.state.voted = true;
+            self.state.phase = Phase::Waiting {
+                countdown: Some(countdown.map_or(ready, |left| left.min(ready)).max(1)),
+            };
+            return;
+        }
+        let running = countdown.is_some();
+        // the countdown of the vote does not go on under the usual rules
+        let countdown = if std::mem::take(&mut self.state.voted) {
+            None
+        } else {
+            countdown
+        };
         let count = self.gathered().len();
         let countdown = if count < self.settings.min_players as usize {
-            if countdown.is_some() {
+            if running {
                 for player in self.gathered() {
                     host.show_title(player, "minigame.cancelled", "");
                 }
@@ -368,10 +424,12 @@ impl<G: Game> MiniGame<G> {
     /// do not hurt each other, and the game puts the players in place.
     fn start(&mut self, host: &mut dyn Host) {
         let players = self.gathered();
-        if players.len() < self.settings.min_players as usize {
+        if players.len() < self.settings.min_players as usize && !self.unanimous() {
             self.state.phase = Phase::Waiting { countdown: None };
             return;
         }
+        self.state.ready.clear();
+        self.state.voted = false;
         let teams = self.settings.teams.len();
         for (index, &player) in players.iter().enumerate() {
             if let Some(member) = self.state.roster.get_mut(player) {
@@ -576,7 +634,7 @@ impl<G: Game> MiniGame<G> {
         self.check_over(host);
     }
 
-    /// A command: `/lobby` is the kit's, the others the game's.
+    /// A command: `/lobby` and `/start` are the kit's, the others the game's.
     pub fn command(
         &mut self,
         host: &mut dyn Host,
@@ -588,10 +646,100 @@ impl<G: Game> MiniGame<G> {
             self.send_to_lobby(host, player);
             return Ok("Back to the lobby...".to_string());
         }
+        if name == "start" {
+            return self.vote(host, player);
+        }
         let (game, mut ctx) = self.parts(host);
         let answer = game.command(&mut ctx, name, args, player);
         self.check_over(host);
         answer
+    }
+
+    /// `/start`: `player` says it is ready, or no longer is. Everyone is told; the answer is
+    /// empty, since its author is told with them.
+    fn vote(&mut self, host: &mut dyn Host, player: PlayerId) -> Result<String, String> {
+        match self.state.phase {
+            Phase::Waiting { .. } => {}
+            Phase::Playing => return Err("The game has already started".to_string()),
+            Phase::Ending { .. } | Phase::Closed => {
+                return Err("The game is over".to_string());
+            }
+        }
+        let Some(member) = self.state.roster.get(player) else {
+            return Err("You are not in this game".to_string());
+        };
+        if !member.connected || member.role != Role::Participant {
+            return Err("Only the players of the round can start it".to_string());
+        }
+        let name = member.name.clone();
+        let ready = !self.state.ready.contains(&player);
+        if ready {
+            self.state.ready.push(player);
+        } else {
+            self.state.ready.retain(|&id| id != player);
+        }
+        let gathered = self.gathered();
+        let count = gathered
+            .iter()
+            .filter(|player| self.state.ready.contains(player))
+            .count();
+        let line = if ready {
+            format!("{name} is ready ({count}/{}) — /start", gathered.len())
+        } else {
+            format!("{name} is no longer ready ({count}/{})", gathered.len())
+        };
+        for &other in &gathered {
+            host.tell(other, &line);
+        }
+        self.update_countdown(host);
+        Ok(String::new())
+    }
+
+    /// The waiting room as `viewer` sees it.
+    fn waiting_room(&self, viewer: PlayerId, countdown: Option<u64>) -> WaitingRoom {
+        let players = self
+            .state
+            .roster
+            .members
+            .iter()
+            .filter(|member| member.connected && member.role == Role::Participant)
+            .map(|member| WaitingPlayer {
+                name: member.name.clone(),
+                ready: self.state.ready.contains(&member.id),
+            })
+            .collect();
+        WaitingRoom {
+            title: sidebar::clip(&self.settings.title),
+            players,
+            ready: self.state.ready.contains(&viewer),
+            countdown: countdown.map(|ticks| ticks.div_ceil(TICKS_PER_SECOND) as u32),
+        }
+    }
+
+    /// Sends each connected player its waiting room while the players gather, and takes it
+    /// away after, when it changed.
+    fn refresh_waiting_rooms(&mut self, host: &mut dyn Host) {
+        for player in self.connected() {
+            let room = match self.state.phase {
+                Phase::Waiting { countdown } => {
+                    let participant = self
+                        .state
+                        .roster
+                        .get(player)
+                        .is_some_and(|member| member.role == Role::Participant);
+                    participant.then(|| self.waiting_room(player, countdown))
+                }
+                Phase::Playing | Phase::Ending { .. } | Phase::Closed => None,
+            };
+            match self.rooms.iter_mut().find(|(id, _)| *id == player) {
+                Some((_, shown)) if *shown == room => continue,
+                Some((_, shown)) => *shown = room.clone(),
+                // nothing to take away from a player never shown one
+                None if room.is_none() => continue,
+                None => self.rooms.push((player, room.clone())),
+            }
+            host.set_waiting_room(player, room.as_ref());
+        }
     }
 
     /// Sends each connected player its side panel, when it changed.
@@ -600,7 +748,8 @@ impl<G: Game> MiniGame<G> {
         for player in self.connected() {
             let lines = match self.state.phase {
                 Phase::Waiting { countdown } => {
-                    sidebar::waiting(&self.settings, &self.state.roster.members, countdown)
+                    let members = &self.state.roster.members;
+                    sidebar::waiting(&self.settings, members, &self.state.ready, countdown)
                 }
                 Phase::Playing => {
                     let (game, ctx) = self.parts(host);

@@ -296,6 +296,34 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 client::action_bar(player, &words.join(" "));
                 Ok("ok".to_owned())
             }
+            // The waiting room of the caller: `Probe` and `count` players `p<i>`, the even ones
+            // ready, the last named of 60 characters, 5 s left; `waitingroom -` takes it away.
+            // 40 players are cut to 32
+            ["waitingroom", count] => {
+                let room = match count {
+                    "-" => None,
+                    count => {
+                        let count = number::<usize>(count)?;
+                        let mut players: Vec<client::WaitingPlayer> = (1..=count)
+                            .map(|i| client::WaitingPlayer {
+                                name: format!("p{i}"),
+                                ready: i % 2 == 0,
+                            })
+                            .collect();
+                        if let Some(last) = players.last_mut() {
+                            last.name = "z".repeat(60);
+                        }
+                        Some(client::WaitingRoom {
+                            title: "Probe".to_owned(),
+                            players,
+                            ready: true,
+                            countdown: Some(5),
+                        })
+                    }
+                };
+                client::set_waiting_room(player, room.as_ref());
+                Ok("ok".to_owned())
+            }
             ["spawn"] => {
                 let at = players::position(player).ok_or("no such player")?;
                 let feet = Vec3 {

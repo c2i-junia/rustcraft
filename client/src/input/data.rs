@@ -39,6 +39,8 @@ pub enum GameAction {
     OpenCodex,
     /// Marks the moment in the performance report: the player felt a lag (`perf_report`).
     MarkLag,
+    /// Says the player is ready in the waiting room of a mini-game, or no longer (`/start`).
+    ToggleReady,
 }
 
 /// The groups the actions are listed in on the Controls tab.
@@ -72,7 +74,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 27] = [
+    pub const LISTED: [GameAction; 28] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -88,6 +90,7 @@ impl GameAction {
         GameAction::CycleFpsCounter,
         GameAction::OpenMap,
         GameAction::OpenCodex,
+        GameAction::ToggleReady,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
         GameAction::ToggleViewMode,
@@ -133,6 +136,7 @@ impl GameAction {
             GameAction::ToggleRaycastDebugMode => tr("action.raycast"),
             GameAction::ReloadChunks => tr("action.reload_chunks"),
             GameAction::MarkLag => tr("action.mark_lag"),
+            GameAction::ToggleReady => tr("action.ready"),
         }
     }
 
@@ -155,6 +159,7 @@ impl GameAction {
             | GameAction::CycleFpsCounter
             | GameAction::OpenMap
             | GameAction::OpenCodex
+            | GameAction::ToggleReady
             | GameAction::MinimapZoomIn
             | GameAction::MinimapZoomOut => ActionCategory::Interface,
             GameAction::ToggleViewMode
@@ -180,7 +185,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 27);
+        assert_eq!(distinct.len(), 28);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");

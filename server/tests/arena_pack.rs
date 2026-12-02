@@ -223,8 +223,24 @@ impl Arena {
 
     /// The four players come, wait for the countdown of 20 s, and the round starts.
     fn play(&mut self) {
+        self.come(&PLAYERS);
+        for (id, _) in PLAYERS {
+            assert_eq!(self.world_map.players[&id].game_mode, GameMode::Adventure);
+            assert_eq!(
+                feet(&self.world_map, id),
+                Vec3::new(0.5, 65.0, 0.5),
+                "in the box"
+            );
+        }
+        // 5 s once full: 4 players are not, 20 s
+        self.tick(20 * 20 + 1);
+        assert!(holds(&self.world_map, 1, "iron_sword"), "the round started");
+    }
+
+    /// `players` come, and wait in the box.
+    fn come(&mut self, players: &[(u64, &str)]) {
         self.mods.events(&mut self.world_map);
-        for (id, name) in PLAYERS {
+        for &(id, name) in players {
             let player = Player::new(
                 id,
                 name.into(),
@@ -237,17 +253,13 @@ impl Arena {
         }
         self.mods.events(&mut self.world_map);
         assert!(self.mods.take_notices().is_empty(), "the pack still runs");
-        for (id, _) in PLAYERS {
-            assert_eq!(self.world_map.players[&id].game_mode, GameMode::Adventure);
-            assert_eq!(
-                feet(&self.world_map, id),
-                Vec3::new(0.5, 65.0, 0.5),
-                "in the box"
-            );
-        }
-        // 5 s once full: 4 players are not, 20 s
-        self.tick(20 * 20 + 1);
-        assert!(holds(&self.world_map, 1, "iron_sword"), "the round started");
+    }
+
+    /// `player` runs `/start`, and gets the answer of the mod.
+    fn start_vote(&mut self, player: u64) -> String {
+        self.mods
+            .run_command("start", player, &mut self.world_map)
+            .expect("the kit's /start")
     }
 
     /// `killer` kills `victim`, which stays dead: its client does not ask to respawn.
@@ -521,4 +533,34 @@ fn a_round_of_the_arena_to_the_end_of_its_time() {
     let standings = arena.standings();
     assert_eq!(standings, expected(BLUE, 2, RED, 1), "Blue won on time");
     arena.back_to_the_lobby();
+}
+
+#[test]
+fn two_friends_start_the_arena_one_against_one_by_vote() {
+    let mut arena = Arena::start();
+    arena.come(&PLAYERS[..2]);
+    // two of the four the countdown takes: it does not run
+    arena.tick(30 * 20);
+    assert!(!holds(&arena.world_map, 1, "iron_sword"), "still waiting");
+
+    // both say they are ready: the round starts 3 s later, Ann Red, Bob Blue
+    assert_eq!(arena.start_vote(1), "");
+    arena.tick(5 * 20);
+    assert!(
+        !holds(&arena.world_map, 1, "iron_sword"),
+        "Bob is not ready"
+    );
+    assert_eq!(arena.start_vote(2), "");
+    arena.tick(3 * 20 - 1);
+    assert!(!holds(&arena.world_map, 1, "iron_sword"), "not yet");
+    arena.tick(2);
+    for (id, x) in [(1, -19.5), (2, 20.5)] {
+        assert!(holds(&arena.world_map, id, "iron_sword"), "{id} armed");
+        let at = feet(&arena.world_map, id);
+        assert!((at.x - x).abs() <= 2.0, "{id} in its base: {at}");
+    }
+    assert!(arena.world_map.duels.may_hurt(1, 2), "Red and Blue fight");
+
+    // once the round runs, /start is refused
+    assert_eq!(arena.start_vote(1), "The game has already started");
 }

@@ -108,6 +108,7 @@ fn respawn_pause_menu(
     menus: Query<Entity, With<PauseMenu>>,
     origin: Option<Res<SessionOrigin>>,
     recorder: Option<Res<crate::perf_report::recorder::Recorder>>,
+    room: Option<Res<crate::ui::hud::waiting_room::WaitingRoom>>,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -119,6 +120,7 @@ fn respawn_pause_menu(
             &assets,
             origin.as_deref(),
             recorder.is_some(),
+            room.as_ref().and_then(|room| room.0.as_ref()),
         );
     }
 }

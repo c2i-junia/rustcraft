@@ -32,8 +32,9 @@ pub mod status;
 /// bar of the mods (`ServerToClientMessage::ModSidebar`, `ModActionBar`). 83: the connect token
 /// of a `ServerToClientMessage::Transfer`, for the authenticated transport of the official
 /// network. 84: the veil of a sky well (`SkyWell::veil`). 85: the death by another player's
-/// blow (`DeathCause::Slain`). 86: the `cushion` and `climb` flags of a block (`BlockFlags`).
-pub const PROTOCOL_ID: u64 = 86;
+/// blow (`DeathCause::Slain`). 86: the `cushion` and `climb` flags of a block (`BlockFlags`). 87:
+/// the waiting room of the mini-games (`ServerToClientMessage::WaitingRoom`).
+pub const PROTOCOL_ID: u64 = 87;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

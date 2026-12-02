@@ -14,6 +14,7 @@ use bevy::{
     ui_widgets::{observe, Activate},
 };
 use bevy_renet::RenetClient;
+use shared::messages::WaitingRoomView;
 use shared::SaveCounter;
 
 use crate::input::data::GameAction;
@@ -30,6 +31,7 @@ use crate::ui::hud::item_browser::browser_takes_escape;
 use crate::ui::hud::minimap::world_map::WorldMapRoot;
 use crate::ui::hud::minimap::MinimapRoot;
 use crate::ui::hud::reticle::show_reticle;
+use crate::ui::hud::waiting_room::{WaitingRoom, LOBBY_COMMAND, READY_COMMAND};
 use crate::ui::hud::{HudBottom, InventoryRoot, UIMode, UiDialog};
 use crate::ui::menus::death::DeathScreen;
 use crate::ui::menus::modal_open;
@@ -91,6 +93,10 @@ struct ClosePause;
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PauseButton {
     BackToGame,
+    /// Says the player is ready in the waiting room of a mini-game, or no longer (`/start`).
+    Ready,
+    /// Goes back to the lobby of the official network from a waiting room (`/lobby`).
+    BackToLobby,
     Progress,
     Codex,
     Settings,
@@ -105,6 +111,8 @@ impl PauseButton {
     pub fn label(self) -> &'static str {
         match self {
             PauseButton::BackToGame => tr("pause.back"),
+            PauseButton::Ready => tr("waiting_room.ready"),
+            PauseButton::BackToLobby => tr("waiting_room.lobby"),
             PauseButton::Progress => tr("progress.title"),
             PauseButton::Codex => tr("codex.title"),
             PauseButton::Settings => tr("settings.title"),
@@ -197,6 +205,12 @@ pub fn pause_plugin(app: &mut App) {
             .run_if(not(leaving)),
     )
     .add_systems(Update, show_leaving.run_if(leaving))
+    .add_systems(
+        Update,
+        label_ready_button
+            .run_if(resource_exists_and_changed::<WaitingRoom>)
+            .run_if(not(leaving)),
+    )
     // a failure "Save now" waits for is its to tell; the last save of a world left, or of its
     // server finishing in the background, is still told in the menus
     .add_systems(
@@ -265,6 +279,7 @@ pub(crate) fn toggle_pause_menu(
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
     origin: Option<Res<SessionOrigin>>,
     recorder: Option<Res<crate::perf_report::recorder::Recorder>>,
+    room: Option<Res<WaitingRoom>>,
     assets: Res<AssetServer>,
     mut focus_visible: ResMut<InputFocusVisible>,
     mut commands: Commands,
@@ -283,6 +298,7 @@ pub(crate) fn toggle_pause_menu(
             &assets,
             origin.as_deref(),
             recorder.is_some(),
+            room.as_ref().and_then(|room| room.0.as_ref()),
         );
         // opened from the keyboard: the ring shows where Enter goes
         focus_visible.0 = true;
@@ -292,12 +308,14 @@ pub(crate) fn toggle_pause_menu(
     }
 }
 
-/// Spawns the pause menu of the session started from `origin`, the focus on Back to game.
+/// Spawns the pause menu of the session started from `origin`, the focus on Back to game. In the
+/// waiting room `room` of a mini-game, Ready and Back to lobby follow Back to game.
 pub(crate) fn spawn_pause_menu(
     commands: &mut Commands,
     assets: &AssetServer,
     origin: Option<&SessionOrigin>,
     recording: bool,
+    room: Option<&WaitingRoomView>,
 ) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let root = commands
@@ -390,15 +408,24 @@ pub(crate) fn spawn_pause_menu(
         ))
         .id();
     let mut first = None;
-    // the performance report's button after Settings, while it records
+    // the performance report's button after Settings, while it records; those of the waiting
+    // room after Back to game
     let buttons = pause_buttons(origin).iter().flat_map(|&action| {
         let report =
             (recording && action == PauseButton::Settings).then_some(PauseButton::PerfReport);
-        std::iter::once(action).chain(report)
+        let waiting = (room.is_some() && action == PauseButton::BackToGame)
+            .then_some([PauseButton::Ready, PauseButton::BackToLobby])
+            .into_iter()
+            .flatten();
+        std::iter::once(action).chain(report).chain(waiting)
     });
     for action in buttons {
+        let label = match room {
+            Some(room) if action == PauseButton::Ready => ready_label(room.ready),
+            _ => action.label(),
+        };
         let mut entity = commands.spawn((
-            button(action.label(), ButtonVariant::Default, font.clone()),
+            button(label, ButtonVariant::Default, font.clone()),
             action,
             observe(act_on_pause_button),
             ChildOf(column),
@@ -446,6 +473,12 @@ pub(crate) fn act_on_pause_button(
                 commands.entity(menu).insert(ClosePause);
             }
         }
+        PauseButton::Ready => {
+            commands.write_message(READY_COMMAND);
+        }
+        PauseButton::BackToLobby => {
+            commands.write_message(LOBBY_COMMAND);
+        }
         PauseButton::Progress => {
             if screens.is_empty() {
                 let opener = event.entity;
@@ -489,6 +522,37 @@ pub(crate) fn act_on_pause_button(
             if let Some(origin) = origin {
                 end_session(&mut commands, &mut game, &origin, None);
             }
+        }
+    }
+}
+
+/// The label of Ready in the pause menu: Ready, or Not ready to take it back.
+fn ready_label(ready: bool) -> &'static str {
+    if ready {
+        tr("waiting_room.unready")
+    } else {
+        tr("waiting_room.ready")
+    }
+}
+
+/// Keeps Ready of the pause menu in step with the waiting room: its label follows the player's
+/// vote, and once the round started, the buttons of the room are disabled.
+fn label_ready_button(
+    room: Res<WaitingRoom>,
+    buttons: Query<(Entity, &PauseButton)>,
+    mut commands: Commands,
+) {
+    for (entity, &action) in &buttons {
+        match (&room.0, action) {
+            (Some(room), PauseButton::Ready) => {
+                commands
+                    .entity(entity)
+                    .queue(set_label(ready_label(room.ready)));
+            }
+            (None, PauseButton::Ready | PauseButton::BackToLobby) => {
+                commands.entity(entity).insert(InteractionDisabled);
+            }
+            _ => {}
         }
     }
 }
@@ -697,6 +761,66 @@ mod tests {
             .query_filtered::<&Visibility, With<InventoryRoot>>()
             .single(app.world())
             .unwrap()
+    }
+
+    /// The buttons of the pause menu from the top, with their label and whether each is
+    /// disabled.
+    fn pause_menu_buttons(app: &mut App) -> Vec<(PauseButton, String, bool)> {
+        let world = app.world_mut();
+        let column: Vec<Entity> = world
+            .query_filtered::<&Children, With<ArrowNav>>()
+            .single(world)
+            .unwrap()
+            .to_vec();
+        column
+            .into_iter()
+            .map(|button| {
+                let button = world.entity(button);
+                (
+                    *button.get::<PauseButton>().unwrap(),
+                    button.get::<AccessibleLabel>().unwrap().0.to_string(),
+                    button.contains::<InteractionDisabled>(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn in_a_waiting_room_the_pause_menu_offers_ready_and_back_to_lobby() {
+        let mut app = app(UIMode::Closed);
+        let room = |ready| {
+            WaitingRoom(Some(WaitingRoomView {
+                title: "Arena".to_string(),
+                ready,
+                ..Default::default()
+            }))
+        };
+        app.insert_resource(room(false))
+            .add_systems(Update, label_ready_button.after(toggle_pause_menu));
+        open_pause_menu(&mut app);
+        let buttons = pause_menu_buttons(&mut app);
+        let actions: Vec<_> = buttons.iter().map(|(action, ..)| *action).collect();
+        assert_eq!(
+            actions[..3],
+            [
+                PauseButton::BackToGame,
+                PauseButton::Ready,
+                PauseButton::BackToLobby
+            ]
+        );
+        assert_eq!(buttons[1].1, "Ready");
+        assert_eq!(buttons[2].1, "Back to lobby");
+        // the vote changes the label; the start of the round disables both
+        app.insert_resource(room(true));
+        app.update();
+        app.update();
+        assert_eq!(pause_menu_buttons(&mut app)[1].1, "Not ready");
+        app.insert_resource(WaitingRoom(None));
+        app.update();
+        app.update();
+        let buttons = pause_menu_buttons(&mut app);
+        assert!(buttons[1].2 && buttons[2].2, "{buttons:?}");
+        assert!(!buttons[0].2);
     }
 
     #[test]

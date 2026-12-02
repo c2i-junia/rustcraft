@@ -19,6 +19,7 @@ use super::runtime::rustcraft::modapi::{
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
 use rustcraft_protocol::api::{is_game_id, GameResult, NetworkPhase};
+use shared::messages::{WaitingRoomPlayer, WaitingRoomView};
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::hunger::MAX_FOOD;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
@@ -45,8 +46,8 @@ pub const WORLD_EXTENT: i32 = 30_000_000;
 
 /// What a pack may push out of its sandbox in one tick. Past a quota, the rest of the tick's is
 /// dropped, and the operators are warned, once a minute at most (`Pack::end_tick`). The
-/// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar` and
-/// `action-bar`.
+/// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar`,
+/// `action-bar` and `set-waiting-room`.
 pub const MESSAGES_PER_TICK: u32 = 128;
 pub const SPAWNS_PER_TICK: u32 = 64;
 /// The stacks `drop-item` drops, and those `give-item` has no room for.
@@ -65,6 +66,9 @@ pub const SOUND_NAME_BYTES: usize = 64;
 pub const SIDEBAR_LINES: usize = 15;
 pub const SIDEBAR_CHARS: usize = 40;
 pub const ACTION_BAR_CHARS: usize = 80;
+/// The players of a waiting room (`set-waiting-room`) at most; its title and their names are cut
+/// to `SIDEBAR_CHARS`.
+pub const WAITING_ROOM_PLAYERS: usize = 32;
 pub const LOG_LINE_BYTES: usize = 1024;
 
 /// A quota of what a pack may push out of its sandbox in one tick.
@@ -869,6 +873,26 @@ impl client::Host for HostState {
                 player,
                 text: cut_chars(text, ACTION_BAR_CHARS),
             });
+        }
+    }
+
+    fn set_waiting_room(&mut self, player: PlayerId, room: Option<client::WaitingRoom>) {
+        if self.spent.spend(Quota::Messages) {
+            let room = room.map(|room| WaitingRoomView {
+                title: cut_chars(room.title, SIDEBAR_CHARS),
+                players: room
+                    .players
+                    .into_iter()
+                    .take(WAITING_ROOM_PLAYERS)
+                    .map(|waiting| WaitingRoomPlayer {
+                        name: cut_chars(waiting.name, SIDEBAR_CHARS),
+                        ready: waiting.ready,
+                    })
+                    .collect(),
+                ready: room.ready,
+                countdown: room.countdown,
+            });
+            self.outbox.push(Outgoing::WaitingRoom { player, room });
         }
     }
 }

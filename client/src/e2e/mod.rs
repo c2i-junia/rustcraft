@@ -51,5 +51,6 @@ mod solo;
 mod survival;
 mod transfer;
 mod vines;
+mod waiting_room;
 mod weather;
 mod widgets;

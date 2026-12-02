@@ -103,6 +103,12 @@ pub(crate) enum Outgoing {
     },
     /// A line over the hotbar of a player; empty, none.
     ActionBar { player: PlayerId, text: String },
+    /// The waiting room of a player, sent only when it changed (`super::Mods::waiting_rooms`);
+    /// none takes it away.
+    WaitingRoom {
+        player: PlayerId,
+        room: Option<shared::messages::WaitingRoomView>,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.
@@ -1041,7 +1047,9 @@ mod tests {
             Outgoing::Tell { text, .. } => text.len() <= TEXT_BYTES,
             Outgoing::Title { title, .. } => title.len() <= 256,
             Outgoing::Sound { volume, .. } => *volume == 0.0,
-            Outgoing::Sidebar { .. } | Outgoing::ActionBar { .. } => false,
+            Outgoing::Sidebar { .. }
+            | Outgoing::ActionBar { .. }
+            | Outgoing::WaitingRoom { .. } => false,
         }));
         assert!(
             world_map.dropped_items.to_saved().is_empty(),

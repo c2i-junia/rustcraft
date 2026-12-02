@@ -29,14 +29,25 @@ pub fn clock(ticks: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// The panel while the players gather.
-pub fn waiting(settings: &Settings, members: &[Member], countdown: Option<u64>) -> Vec<String> {
-    let count = members
+/// The panel while the players gather; `ready` are those who said so (`/start`).
+pub fn waiting(
+    settings: &Settings,
+    members: &[Member],
+    ready: &[PlayerId],
+    countdown: Option<u64>,
+) -> Vec<String> {
+    let gathered: Vec<&Member> = members
         .iter()
         .filter(|member| member.connected && member.role == Role::Participant)
+        .collect();
+    let count = gathered.len();
+    let voted = gathered
+        .iter()
+        .filter(|member| ready.contains(&member.id))
         .count();
     let mut lines = vec![
         format!("Players: {count}/{}", settings.max_players),
+        format!("Ready: {voted}/{count}"),
         String::new(),
     ];
     match countdown {
@@ -48,6 +59,7 @@ pub fn waiting(settings: &Settings, members: &[Member], countdown: Option<u64>) 
         }
     }
     lines.push(String::new());
+    lines.push("/start when ready".to_string());
     lines.push("/lobby to leave".to_string());
     lines
 }

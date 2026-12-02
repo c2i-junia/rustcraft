@@ -33,7 +33,7 @@ use std::time::Instant;
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
-use shared::messages::{PlayerId, ServerToClientMessage};
+use shared::messages::{PlayerId, ServerToClientMessage, WaitingRoomView};
 use shared::players::blocks::UsedBlock;
 use shared::players::movement::is_terrain_loaded;
 use shared::world::{BlockId, MobIntent, MobKind};
@@ -187,6 +187,8 @@ pub struct Mods {
     /// The side panel each player was last sent (`set-sidebar`), its title and lines: one the
     /// same is not sent again. Forgotten when the player leaves.
     sidebars: HashMap<PlayerId, (String, Vec<String>)>,
+    /// The waiting room each player was last sent (`set-waiting-room`), likewise.
+    waiting_rooms: HashMap<PlayerId, WaitingRoomView>,
     /// The link to the hub of a server of the official network, which the imports `network`
     /// reach; none elsewhere, where they answer `unavailable`.
     hub: Option<NetworkHandle>,
@@ -265,6 +267,7 @@ impl Mods {
             rules: WorldRules::default(),
             dead: Default::default(),
             sidebars: HashMap::new(),
+            waiting_rooms: HashMap::new(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -1199,6 +1202,20 @@ pub fn flush_system(
                     server.send_game_message(player, ServerToClientMessage::ModActionBar { text });
                 }
             }
+            Outgoing::WaitingRoom { player, room } => {
+                if !lobby.players.contains_key(&player) {
+                    continue;
+                }
+                let changed = match &room {
+                    None => mods.waiting_rooms.remove(&player).is_some(),
+                    Some(room) => {
+                        mods.waiting_rooms.insert(player, room.clone()).as_ref() != Some(room)
+                    }
+                };
+                if changed {
+                    server.send_game_message(player, ServerToClientMessage::WaitingRoom(room));
+                }
+            }
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {
@@ -1215,6 +1232,8 @@ pub fn flush_system(
     }
     // the panels of the players who left: sent again if they come back
     mods.sidebars
+        .retain(|player, _| lobby.players.contains_key(player));
+    mods.waiting_rooms
         .retain(|player, _| lobby.players.contains_key(player));
     let names = mods.names();
     if names != mods.told_names {

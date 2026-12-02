@@ -21,7 +21,7 @@ use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, NetworkAction,
-    PlayerFrameInput, ServerToClientMessage,
+    PlayerFrameInput, ServerToClientMessage, WaitingRoomView,
 };
 use shared::players::blocks::UsedBlock;
 use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
@@ -585,6 +585,52 @@ fn the_side_panel_is_sent_cut_and_only_when_it_changed_and_the_action_bar_each_t
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[0].1, ["line 1", "line 2", &"y".repeat(40)]);
     assert!(sent[1].1.is_empty(), "taken away");
+    client.exit(server);
+}
+
+#[test]
+fn the_waiting_room_is_sent_cut_and_only_when_it_changed() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    let rooms = |client: &mut TestClient| -> Vec<Option<WaitingRoomView>> {
+        let mut sent = Vec::new();
+        client.inbox.retain(|m| match m {
+            ServerToClientMessage::WaitingRoom(room) => {
+                sent.push(room.clone());
+                false
+            }
+            _ => true,
+        });
+        sent
+    };
+
+    // twice the same room: sent once, its players cut to 32, the long name to 40 characters
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe waitingroom 40"), "ok");
+    }
+    // a room of two, then taken away twice: once
+    assert_eq!(client.ask("/probe waitingroom 2"), "ok");
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe waitingroom -"), "ok");
+    }
+    // a line over the hotbar after them: once it came, they did
+    assert_eq!(client.ask("/probe actionbar done"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+        _ => None,
+    });
+    let sent = rooms(&mut client);
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    let room = sent[0].as_ref().expect("a room");
+    assert_eq!(room.title, "Probe");
+    assert_eq!(room.players.len(), 32, "cut to 32 players");
+    assert_eq!(room.players[1].name, "p2");
+    assert!(room.players[1].ready && !room.players[0].ready);
+    assert_eq!((room.ready, room.countdown), (true, Some(5)));
+    let room = sent[1].as_ref().expect("a room");
+    assert_eq!(room.players[1].name, "z".repeat(40), "cut to 40 characters");
+    assert_eq!(sent[2], None, "taken away");
     client.exit(server);
 }
 

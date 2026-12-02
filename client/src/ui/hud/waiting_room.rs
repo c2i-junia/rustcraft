@@ -1,0 +1,428 @@
+//! The waiting room of a mini-game of the official network, on the right of the screen in place
+//! of the side panel (`ServerToClientMessage::WaitingRoom`): the game, its players with a mark for
+//! those who are ready, how many are, the countdown once it runs, and two buttons, Ready (`/start`,
+//! also the key of `GameAction::ToggleReady`) and Back to lobby (`/lobby`). The buttons take a
+//! click whenever the cursor is free; the pause menu has both too.
+
+use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::prelude::*;
+use bevy::ui_widgets::{observe, Activate};
+use bevy_renet::RenetClient;
+use shared::messages::{ChatMessageRequest, ClientToServerMessage, WaitingRoomView};
+
+use crate::i18n::{tr, trf};
+use crate::input::data::GameAction;
+use crate::input::keyboard::is_action_just_pressed;
+use crate::network::extensions::SendGameMessageExtension;
+use crate::state::{GameState, KeyMap};
+use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::UIMode;
+use crate::ui::menus::settings::controls::key_label;
+use crate::ui::theme;
+use crate::ui::widgets::button::{button, ButtonVariant};
+
+/// How opaque the ground of the panel is, as the side panel's.
+const GROUND_ALPHA: f32 = 0.6;
+
+/// The mark of a player who is ready, and of one who is not: characters of the pixel font.
+const READY_MARK: &str = "√";
+const WAITING_MARK: &str = "•";
+
+/// The waiting room the server sent last; `None` once taken away, as the round starts.
+#[derive(Resource, Debug, Default, Clone, PartialEq)]
+pub struct WaitingRoom(pub Option<WaitingRoomView>);
+
+/// A command of the waiting room for the server, without its `/`: `start` or `lobby`. Sent as a
+/// line of the chat by `send_waiting_room_commands`.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaitingRoomCommand(pub &'static str);
+
+/// `/start`: the player says it is ready, or no longer is.
+pub const READY_COMMAND: WaitingRoomCommand = WaitingRoomCommand("start");
+/// `/lobby`: back to the lobby.
+pub const LOBBY_COMMAND: WaitingRoomCommand = WaitingRoomCommand("lobby");
+
+/// The column at the right of the screen that holds the panel, spawned with the HUD; its
+/// children are drawn again each time the room changes.
+#[derive(Component)]
+pub struct WaitingRoomRoot;
+
+/// A button of the panel, and the command it runs.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct WaitingRoomButton(pub WaitingRoomCommand);
+
+/// Forgets the room of an earlier session.
+pub fn forget_waiting_room(mut room: ResMut<WaitingRoom>) {
+    room.0 = None;
+}
+
+/// Whether the player waits in the room of a mini-game.
+pub fn in_waiting_room(room: Res<WaitingRoom>) -> bool {
+    room.0.is_some()
+}
+
+/// The label of the Ready button: Ready, or Not ready to take it back, after the key that
+/// does it too ("[G] Ready").
+pub fn ready_label(ready: bool, key_map: &KeyMap) -> String {
+    let label = if ready {
+        tr("waiting_room.unready")
+    } else {
+        tr("waiting_room.ready")
+    };
+    match key_map
+        .map
+        .get(&GameAction::ToggleReady)
+        .and_then(|keys| keys.first())
+    {
+        Some(&key) => format!("[{}] {label}", key_label(key)),
+        None => label.to_string(),
+    }
+}
+
+pub fn spawn_waiting_room(mut commands: Commands) {
+    commands.spawn((
+        WaitingRoomRoot,
+        Name::new("Waiting room"),
+        // at the bottom, clear of the minimap above it: the room is taller than most side panels
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(0.),
+            bottom: px(theme::space_xl()),
+            right: percent(1.),
+            flex_direction: FlexDirection::Column,
+            justify_content: JustifyContent::FlexEnd,
+            ..default()
+        },
+        // under the panels, as the side panel
+        GlobalZIndex(-1),
+        Pickable::IGNORE,
+        DespawnOnExit(GameState::Game),
+    ));
+}
+
+/// Draws the panel again when the server changed the room, when the keys changed, or when the
+/// HUD was spawned again.
+pub fn draw_waiting_room(
+    mut commands: Commands,
+    room: Res<WaitingRoom>,
+    key_map: Res<KeyMap>,
+    roots: Query<(Entity, Ref<WaitingRoomRoot>)>,
+    assets: Res<AssetServer>,
+) {
+    for (root, marker) in &roots {
+        if !room.is_changed() && !key_map.is_changed() && !marker.is_added() {
+            continue;
+        }
+        commands.entity(root).despawn_children();
+        let Some(room) = &room.0 else {
+            continue;
+        };
+        let font = assets.load(FONT_PATH);
+        let text = |text: &str, size: f32, color: Color| {
+            (
+                Text::new(text),
+                TextFont {
+                    font: font.clone().into(),
+                    font_size: px(size).into(),
+                    ..default()
+                },
+                TextColor(color),
+                TextShadow {
+                    offset: Vec2::splat(2.0),
+                    color: theme::bevel_lo(),
+                },
+                Pickable::IGNORE,
+            )
+        };
+        let panel = commands
+            .spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect::all(px(theme::space_m())),
+                    row_gap: px(theme::space_s()),
+                    min_width: px(200.),
+                    ..default()
+                },
+                BackgroundColor(theme::panel().with_alpha(GROUND_ALPHA)),
+                ChildOf(root),
+            ))
+            .id();
+        let centred = |commands: &mut Commands, bundle| {
+            commands.spawn((
+                Node {
+                    align_self: AlignSelf::Center,
+                    ..default()
+                },
+                bundle,
+                ChildOf(panel),
+            ));
+        };
+        centred(
+            &mut commands,
+            text(&room.title, theme::font_m(), theme::accent()),
+        );
+        let ready = room.players.iter().filter(|player| player.ready).count();
+        let count = trf(
+            "waiting_room.count",
+            &[("ready", &ready), ("players", &room.players.len())],
+        );
+        centred(&mut commands, text(&count, theme::font_s(), theme::muted()));
+        match room.countdown {
+            Some(seconds) => centred(
+                &mut commands,
+                text(&seconds.to_string(), theme::font_xl() * 2.0, theme::text()),
+            ),
+            None => centred(
+                &mut commands,
+                text(
+                    tr("waiting_room.when_ready"),
+                    theme::font_s(),
+                    theme::muted(),
+                ),
+            ),
+        }
+        let list = commands
+            .spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(theme::space_xs() / 2.0),
+                    margin: UiRect::vertical(px(theme::space_xs())),
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(panel),
+            ))
+            .id();
+        for player in &room.players {
+            let (mark, color) = if player.ready {
+                (READY_MARK, theme::ok())
+            } else {
+                (WAITING_MARK, theme::muted())
+            };
+            commands.spawn((
+                text(&format!("{mark} {}", player.name), theme::font_s(), color),
+                ChildOf(list),
+            ));
+        }
+        let variant = if room.ready {
+            ButtonVariant::Default
+        } else {
+            ButtonVariant::Primary
+        };
+        for (label, variant, command) in [
+            (ready_label(room.ready, &key_map), variant, READY_COMMAND),
+            (
+                tr("waiting_room.lobby").to_string(),
+                ButtonVariant::Default,
+                LOBBY_COMMAND,
+            ),
+        ] {
+            commands
+                .spawn((
+                    button(&label, variant, font.clone()),
+                    WaitingRoomButton(command),
+                    observe(act_on_waiting_room_button),
+                    ChildOf(panel),
+                ))
+                // a click does not focus it: the Space of a jump would press it again
+                .remove::<TabIndex>();
+        }
+    }
+}
+
+fn act_on_waiting_room_button(
+    event: On<Activate>,
+    buttons: Query<&WaitingRoomButton>,
+    mut commands: MessageWriter<WaitingRoomCommand>,
+) {
+    if let Ok(button) = buttons.get(event.entity) {
+        commands.write(button.0);
+    }
+}
+
+/// The key of `GameAction::ToggleReady`, during gameplay, says the player is ready, or no longer.
+pub fn toggle_ready_with_the_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
+    mut commands: MessageWriter<WaitingRoomCommand>,
+) {
+    if *ui_mode == UIMode::Closed
+        && is_action_just_pressed(GameAction::ToggleReady, &keys, &key_map)
+    {
+        commands.write(READY_COMMAND);
+    }
+}
+
+/// Sends the commands of the waiting room to the server, as lines of the chat.
+pub fn send_waiting_room_commands(
+    mut commands: MessageReader<WaitingRoomCommand>,
+    mut client: ResMut<RenetClient>,
+) {
+    for command in commands.read() {
+        client.send_game_message(ClientToServerMessage::ChatMessage(ChatMessageRequest {
+            content: format!("/{}", command.0),
+        }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use bevy::ecs::message::MessageCursor;
+    use shared::messages::WaitingRoomPlayer;
+
+    use super::*;
+
+    fn room(ready: bool, countdown: Option<u32>) -> WaitingRoomView {
+        WaitingRoomView {
+            title: "Arena".to_string(),
+            players: vec![
+                WaitingRoomPlayer {
+                    name: "Alice".to_string(),
+                    ready: true,
+                },
+                WaitingRoomPlayer {
+                    name: "Bob".to_string(),
+                    ready,
+                },
+            ],
+            ready,
+            countdown,
+        }
+    }
+
+    fn key_map() -> KeyMap {
+        KeyMap {
+            map: BTreeMap::from([(GameAction::ToggleReady, vec![KeyCode::KeyG])]),
+        }
+    }
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<WaitingRoom>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(key_map())
+            .insert_resource(UIMode::Closed)
+            .add_message::<WaitingRoomCommand>()
+            .add_systems(Startup, spawn_waiting_room)
+            .add_systems(Update, (draw_waiting_room, toggle_ready_with_the_key));
+        crate::i18n::on_the_test_thread(&mut app);
+        app.update();
+        app
+    }
+
+    /// Every text of the panel, in order.
+    fn shown(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let root = world
+            .query_filtered::<Entity, With<WaitingRoomRoot>>()
+            .single(world)
+            .unwrap();
+        let mut texts = Vec::new();
+        let mut stack = vec![root];
+        while let Some(entity) = stack.pop() {
+            if let Some(text) = world.get::<Text>(entity) {
+                texts.push(text.0.clone());
+            }
+            if let Some(children) = world.get::<Children>(entity) {
+                stack.extend(children.iter().rev());
+            }
+        }
+        texts
+    }
+
+    /// The room of two friends in the Arena, one of them ready, the countdown running.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_golden_of_the_panel() {
+        let mut golden = crate::ui::golden::UiGolden::new();
+        golden
+            .world_mut()
+            .insert_resource(WaitingRoom(Some(room(false, Some(3)))));
+        golden.world_mut().insert_resource(key_map());
+        golden.run_system(spawn_waiting_room);
+        golden.run_system(draw_waiting_room);
+        golden.wait_for_fonts();
+        golden.assert_matches("waiting_room");
+    }
+
+    #[test]
+    fn the_panel_shows_the_room_the_server_sent_last_and_goes_with_it() {
+        let mut app = app();
+        assert!(shown(&mut app).is_empty());
+        app.insert_resource(WaitingRoom(Some(room(false, None))));
+        app.update();
+        assert_eq!(
+            shown(&mut app),
+            [
+                "Arena",
+                "1/2 ready",
+                "The game starts when everyone is ready",
+                "√ Alice",
+                "• Bob",
+                "[G] Ready",
+                "Back to lobby",
+            ]
+        );
+        app.insert_resource(WaitingRoom(Some(room(true, Some(3)))));
+        app.update();
+        let texts = shown(&mut app);
+        assert_eq!(texts[1..4], ["2/2 ready", "3", "√ Alice"]);
+        assert!(texts.contains(&"[G] Not ready".to_string()), "{texts:?}");
+        app.insert_resource(WaitingRoom(None));
+        app.update();
+        assert!(shown(&mut app).is_empty());
+    }
+
+    /// The commands written since `cursor` last read them: the buffers of the messages are
+    /// swapped only on the frames a fixed step ran, so those of the frame are not enough.
+    fn written(
+        app: &App,
+        cursor: &mut MessageCursor<WaitingRoomCommand>,
+    ) -> Vec<WaitingRoomCommand> {
+        let messages = app.world().resource::<Messages<WaitingRoomCommand>>();
+        cursor.read(messages).copied().collect()
+    }
+
+    #[test]
+    fn the_key_says_ready_during_gameplay_only() {
+        let mut app = app();
+        let mut cursor = MessageCursor::default();
+        let mut press = |app: &mut App| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::KeyG);
+            keys.clear();
+            keys.press(KeyCode::KeyG);
+            app.update();
+            written(app, &mut cursor)
+        };
+        assert_eq!(press(&mut app), [READY_COMMAND]);
+        app.insert_resource(UIMode::Typing);
+        assert!(press(&mut app).is_empty());
+    }
+
+    #[test]
+    fn a_click_on_a_button_runs_its_command() {
+        let mut app = app();
+        app.insert_resource(WaitingRoom(Some(room(false, None))));
+        app.update();
+        let world = app.world_mut();
+        let buttons: Vec<(Entity, WaitingRoomButton)> = world
+            .query::<(Entity, &WaitingRoomButton)>()
+            .iter(world)
+            .map(|(entity, button)| (entity, *button))
+            .collect();
+        assert_eq!(buttons.len(), 2);
+        let mut cursor = MessageCursor::default();
+        for (entity, button) in buttons {
+            app.world_mut().trigger(Activate { entity });
+            assert_eq!(written(&app, &mut cursor), [button.0]);
+            // neither takes the focus of a click
+            assert!(app.world().get::<TabIndex>(entity).is_none());
+        }
+    }
+}

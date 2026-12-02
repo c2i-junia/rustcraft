@@ -11,17 +11,24 @@ lobby.
 
 | Phase | What the kit does | Hub phase |
 |---|---|---|
-| Waiting | Each arrival is healed, fed, emptied, put in the idle mode (Adventure) at `waiting_spawn`, which it respawns at. Once `min_players` are there a countdown of `countdown_secs` runs (titles at 10 and from 5 to 1); it stops (title "not enough players") when a departure leaves too few, and drops to `full_countdown_secs` once `max_players` are there. An arrival past `max_players` is sent back to the lobby. | `waiting`, told again at each arrival and departure |
-| Playing | The teams are dealt in turn, in the order of arrival, and told to the server (`Host::set_team`, `players::set_team`), whose players of a team do not hurt each other; everyone is healed, fed and emptied, then `Game::on_start` places them. Each tick calls `Game::on_tick`. A death calls `Game::on_death` (by default the player is out). A player who is out, or who arrives now, is a spectator: emptied, in the idle mode, at `spectator_spawn`, which it respawns at. A participant who leaves is out. The round ends when `Game::is_over` says so (asked after each hook), or when no participant is left. | `playing` |
+| Waiting | Each arrival is healed, fed, emptied, put in the idle mode (Adventure) at `waiting_spawn`, which it respawns at. Once `min_players` are there a countdown of `countdown_secs` runs (titles at 10 and from 5 to 1); it stops (title "not enough players") when a departure leaves too few, and drops to `full_countdown_secs` once `max_players` are there. A participant's `/start` says it is ready, a second one takes it back; everyone is told. Once every participant connected is ready, and they are at least one per team, and two when `min_players` is two or more (one for a game that can be played alone), the countdown drops to 3 s (`READY_COUNTDOWN_SECS`), even with fewer than `min_players`. An arrival, never ready, puts back the usual rules from the start; a departure counts the votes again. An arrival past `max_players` is sent back to the lobby. | `waiting`, told again at each arrival and departure |
+| Playing | The votes are cleared. The teams are dealt in turn, in the order of arrival, and told to the server (`Host::set_team`, `players::set_team`), whose players of a team do not hurt each other; everyone is healed, fed and emptied, then `Game::on_start` places them. Each tick calls `Game::on_tick`. A death calls `Game::on_death` (by default the player is out). A player who is out, or who arrives now, is a spectator: emptied, in the idle mode, at `spectator_spawn`, which it respawns at. A participant who leaves is out. The round ends when `Game::is_over` says so (asked after each hook), or when no participant is left. | `playing` |
 | Ending | `Game::results` gives the standings (a participant it leaves out is put last); they go to the hub once (`network::report`, accounts kept for those who left; a player without an account is left out). Titles "Victory!"/"Defeat" with the winners, the podium in the chat and in the side panel, for `ending_secs`. Each player is told the coins the hub credited (`report_result`). | `ending` |
 | Closed | Everyone is sent back to the lobby (`network::to_lobby`), asked again every 5 s for a player the hub could not place; whoever comes is sent back at once. | `ending` |
 
-`/lobby`, for every player, sends its author back to the lobby at any time.
+`/lobby`, for every player, sends its author back to the lobby at any time. `/start`, for every
+player, is the vote of the waiting; in another phase, or from a spectator, it answers an error.
 
-The side panel of each player follows the phase: the players and the countdown while waiting,
+The side panel of each player follows the phase: the players, those ready and the countdown while
+waiting,
 `Game::sidebar` during the round (by default the time, the players left, each team's, and
 "Spectating" for a spectator), the first three and the player's place on the podium. It is cut to
-15 lines of 40 characters and sent only when it changed.
+15 lines of 40 characters and sent only when it changed. While waiting, each participant is also
+sent its waiting room (`Host::set_waiting_room`, `client::set_waiting_room`): the game's name,
+the players and whether each is ready, whether it is, and the seconds of the countdown once it
+runs; the client shows it in place of the side panel, with a Ready button (`/start`, also a key,
+G by default) and a Back to lobby one (`/lobby`), and the pause menu has both. It is sent only
+when it changed, and taken away when the round starts.
 
 **The end of the server.** A mod cannot stop its server: once everyone is back in the lobby the
 instance is empty, in phase `ending`, and the hub stops it after its idle timeout
@@ -107,7 +114,7 @@ serde = { version = "1", features = ["derive"] }
 ```
 
 `MiniGame<G>` implements `Gameplay`: its `init` registers `on_players`, `on_network`, a tick each
-tick and `/lobby`, then calls `Game::setup`, where the game registers what else it needs
+tick, `/lobby` and `/start`, then calls `Game::setup`, where the game registers what else it needs
 (`on_blocks`, its commands) and sets the world's rules. A game that needs a hook the kit does not
 pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its methods
 (`player_joined`, `tick`...) with `&mut ModHost`.
@@ -129,8 +136,8 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
 | `command(ctx, name, args, player)` | a command registered in `setup` | an error |
 
-`Settings::new(title, min, max, spawn)` gives a countdown of 20 s (5 s once full), a podium of
-10 s, no teams, and waiting and watching at `spawn` in Adventure; its fields change the rest
+`Settings::new(title, min, max, spawn)` gives a countdown of 20 s (5 s once full, 3 s once
+everyone is ready), a podium of 10 s, no teams, and waiting and watching at `spawn` in Adventure; its fields change the rest
 (`teams: vec!["Red".into(), "Blue".into()]`, `spectator_spawn`, `idle_mode`).
 
 ### The context
@@ -207,7 +214,8 @@ x86_64-unknown-linux-gnu --release`; the pack in a real server by `server/tests/
 
 ## State
 
-The kit's state (`KitState`: phase, roster, standings, whether the results went) and the game's
+The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the
+waiting and whether the countdown is theirs) and the game's
 value are saved together by `save-state`, as `postcard`: a reload of the mod (`just mod-dev`)
 goes on with the round where it was. The game's value is its state: it must be `Serialize` and
 `Deserialize`, and keep in it what it needs across ticks (scores, checkpoints). The players of an
