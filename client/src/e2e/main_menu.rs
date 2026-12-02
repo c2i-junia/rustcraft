@@ -23,7 +23,7 @@ use crate::ui::menus::player_name::{
 use crate::ui::menus::skins::{SkinPreview, IMPORT_NOTE, SKINS_TITLE};
 use crate::ui::menus::solo::WORLDS_TITLE;
 use crate::ui::menus::MenuState;
-use crate::ui::menus::{BUTTON_COLUMN_WIDTH, CREDITS_LABEL, QUIT_TITLE, SKIN_SHIFT_VH};
+use crate::ui::menus::{side_gap, BUTTON_COLUMN_WIDTH, CREDITS_LABEL, QUIT_TITLE, SKIN_SHIFT_VH};
 use crate::ui::quit::QuittingCard;
 use crate::ui::theme;
 use crate::ui::widgets::hints::HintBar;
@@ -87,9 +87,16 @@ fn the_skin_shows_beside_the_buttons_and_fits_every_window() {
             "{top:?} {at}"
         );
         assert!(top.max.x < preview.min.x, "{top:?} and {preview:?} {at}");
+        // in the middle of the room right of the column (#202)
+        let gap = side_gap() * h.world().resource::<UiScale>().0;
+        let room_middle = (top.max.x + gap + width as f32) / 2.0;
+        assert!(
+            (preview.center().x - room_middle).abs() < 2.0,
+            "{preview:?} {room_middle} {at}"
+        );
         let skin_middle = (name.min.y + skin.max.y) / 2.0;
         let column_middle = (top.min.y + bottom.max.y) / 2.0;
-        let shift = SKIN_SHIFT_VH.y * height as f32 / 100.0;
+        let shift = SKIN_SHIFT_VH * height as f32 / 100.0;
         assert!(
             (skin_middle - column_middle - shift).abs() < 2.0,
             "{skin_middle} {column_middle} {at}"

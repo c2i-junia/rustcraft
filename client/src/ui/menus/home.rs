@@ -16,9 +16,7 @@ use bevy::{
 use super::account::open_account_on_activate;
 use super::background::menu_background;
 use super::player_name::PlayerNameButton;
-use super::skins::{
-    spawn_home_preview, HomePreview, HOME_PREVIEW_MAX_WIDTH, HOME_PREVIEW_WIDTH_VH, SKINS_TITLE,
-};
+use super::skins::{spawn_home_preview, HomePreview, HOME_PREVIEW_WIDTH_VH, SKINS_TITLE};
 use super::MenuState;
 use crate::network::leave::QuitRequested;
 use crate::network::CurrentPlayerProfile;
@@ -77,17 +75,17 @@ pub const BUTTON_COLUMN_WIDTH: f32 = 400.0;
 fn button_gap() -> f32 {
     theme::space_s()
 }
-/// The space between the column and the skin beside it.
-fn side_gap() -> f32 {
+/// The least space between the column and the skin beside it.
+pub fn side_gap() -> f32 {
     theme::space_xxl()
 }
-/// How far the skin, its name and its button are moved from their place in the row, right and
-/// down, in hundredths of the window height.
-pub const SKIN_SHIFT_VH: Vec2 = Vec2::new(4.0, 4.0);
+/// How far the skin, its name and its button are moved down from the middle of the row, in
+/// hundredths of the window height.
+pub const SKIN_SHIFT_VH: f32 = 4.0;
 
 /// Spawns the main menu, the focus on Singleplayer: the logo at the top, under it a column of
-/// wide buttons in the middle of the window, the skin beside it on the right, balanced by as much
-/// room on the left.
+/// wide buttons in the middle of the window, and the skin in the middle of the room on its right
+/// (#202), balanced by as much empty room on the left.
 pub fn home_setup(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -135,6 +133,7 @@ pub fn home_setup(
     let room = commands
         .spawn((
             Node {
+                width: percent(100),
                 flex_grow: 1.0,
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
@@ -148,6 +147,7 @@ pub fn home_setup(
         .spawn((
             ArrowNav,
             Node {
+                width: percent(100),
                 column_gap: px(side_gap()),
                 align_items: AlignItems::Center,
                 ..default()
@@ -155,15 +155,17 @@ pub fn home_setup(
             ChildOf(room),
         ))
         .id();
-    // as wide as the skin, so that the column stays in the middle of the window
-    commands.spawn((
-        Node {
-            width: vh(HOME_PREVIEW_WIDTH_VH),
-            max_width: px(HOME_PREVIEW_MAX_WIDTH),
-            ..default()
-        },
-        ChildOf(row),
-    ));
+    // the room on either side of the column, as wide on the left as on the right, so that the
+    // column stays in the middle of the window
+    let side = || Node {
+        flex_grow: 1.0,
+        flex_basis: px(0),
+        min_width: vh(HOME_PREVIEW_WIDTH_VH),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    };
+    commands.spawn((side(), ChildOf(row)));
     let column = commands
         .spawn((
             Node {
@@ -229,7 +231,8 @@ pub fn home_setup(
             });
     }
     // the player's name over the model, as a name tag, and the Skin button under it, the whole
-    // a little right of and below its place in the row, which keeps the column centred
+    // in the middle of the room right of the column, a little below the middle of the row
+    let right = commands.spawn((side(), ChildOf(row))).id();
     let skin = commands
         .spawn((
             Node {
@@ -237,11 +240,10 @@ pub fn home_setup(
                 align_items: AlignItems::Center,
                 row_gap: px(theme::space_s()),
                 flex_shrink: 0.0,
-                left: vh(SKIN_SHIFT_VH.x),
-                top: vh(SKIN_SHIFT_VH.y),
+                top: vh(SKIN_SHIFT_VH),
                 ..default()
             },
-            ChildOf(row),
+            ChildOf(right),
         ))
         .id();
     commands.spawn((
