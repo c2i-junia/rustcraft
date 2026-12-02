@@ -239,6 +239,9 @@ interface players {
   set-slot: func(player: player-id, slot: u8, item: item-id, count: u32) -> bool;
   /// Selects the hotbar slot `slot` (0 to 8) of `player`, as its keys do.
   select-slot: func(player: player-id, slot: u8);
+  /// The way `player` looks, a vector of length 1 from its eyes (`position` and 0.8 up), if it
+  /// is connected: where a thing it throws goes.
+  look: func(player: player-id) -> option<vec3>;
 }
 
 /// The mobs of the world.

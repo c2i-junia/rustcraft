@@ -102,6 +102,10 @@ CARGO_TARGET_DIR=target/mods/network-wall cargo test --manifest-path data/networ
 # The field, its line and its border, the arrows and the scoring of Firebrand, likewise
 CARGO_TARGET_DIR=target/mods/network-firebrand cargo test --manifest-path data/network/firebrand/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The map, the ground and its count, the balls and their splashes and the scoring of The Front,
+# likewise
+CARGO_TARGET_DIR=target/mods/network-front cargo test --manifest-path data/network/front/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 # The kit of the network's mini-games, its rounds played natively against a fake host
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release

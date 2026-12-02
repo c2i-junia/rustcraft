@@ -46,9 +46,10 @@ pub struct Portal {
     pub colour: &'static str,
 }
 
-/// The portals: Collapse and Firebrand side by side north (Firebrand on the east), Parkour east,
-/// Arena west, Replica and The Wall side by side south (Replica on the east).
-pub const PORTALS: [Portal; 6] = [
+/// The portals: Collapse and Firebrand side by side north (Firebrand on the east), Parkour and
+/// The Front side by side east (The Front on the south), Arena west, Replica and The Wall side
+/// by side south (Replica on the east).
+pub const PORTALS: [Portal; 7] = [
     Portal {
         game: "floor",
         name: "Collapse",
@@ -67,8 +68,15 @@ pub const PORTALS: [Portal; 6] = [
         game: "course",
         name: "Parkour",
         dir: (1, 0),
-        shift: 0,
+        shift: -4,
         colour: "lime",
+    },
+    Portal {
+        game: "front",
+        name: "The Front",
+        dir: (1, 0),
+        shift: 4,
+        colour: "cyan",
     },
     Portal {
         game: "arena",
@@ -427,6 +435,12 @@ mod tests {
                 .count();
             assert!(frames <= 1, "{x}");
         }
+        // and the two of the east
+        let [course, front] = [portal("course").unwrap(), portal("front").unwrap()];
+        assert_eq!(
+            (course.sill(), front.sill()),
+            ([16, SURFACE_Y, -4], [16, SURFACE_Y, 4])
+        );
         assert_eq!(portal("nope"), None);
     }
 

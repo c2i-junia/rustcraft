@@ -148,7 +148,7 @@ pub mod world {
 pub mod players {
     pub use crate::api::players::{
         account, add_effect, all, clear_effects, clear_inventory, count_item, equip, give_item,
-        health, launch, mode, name, nearest, position, respawn, select_slot, set_build_zones,
+        health, launch, look, mode, name, nearest, position, respawn, select_slot, set_build_zones,
         set_cooldown, set_game_mode, set_health, set_hunger, set_slot, set_spawn, set_team,
         take_item, team, teleport, teleport_facing, tell, tell_lang, Effect,
     };

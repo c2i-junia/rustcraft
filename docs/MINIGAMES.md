@@ -1,6 +1,7 @@
 # Writing a mini-game
 
-A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`) is a network pack: a
+A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`)
+is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -178,7 +179,7 @@ or when it respawns if it is dead. `tell_all` and `title_all` reach every connec
 `Host` has the second batch of the mod API too (`docs/MODS.md`), each a method that does nothing
 (or returns false or 0) on a host that does not have it: `launch`, `add_effect`,
 `clear_effects`, `set_cooldown`, `set_build_zones`, `teleport_facing`, `set_slot`,
-`select_slot`, `play_sound_for`, `fill`, `copy`, and the texts of the language files
+`select_slot`, `look`, `play_sound_for`, `fill`, `copy`, and the texts of the language files
 `tell_lang`, `show_title_lang`, `action_bar_lang`. A game that hands out items of its own
 registers them in its `Gameplay::init` (`reg.on_use_item`) and gets their clicks in `use_item`:
 the kit does not pass them to `Game`.
@@ -367,6 +368,47 @@ and the scoring; `server/tests/firebrand_pack.rs` plays a duel (the line, the pa
 ends the round and the score that advances, three rounds and the results), a round where the
 border closes and a lost arrow comes back, and a game played again on the field laid again.
 
+## The Front
+
+The Front (`data/network/front/`, 2 to 8 players) is a game of ground: Braise against Givre on a
+square over the void, each side starting with its half, and the side that holds more ground when
+the time is up wins. Its balls paint; a hit only knocks back, so that a player can lose every
+fight and still win the map.
+
+| Item of `common` | What it is |
+|---|---|
+| `half_for`, `arena`, `pillar`, `cell`, `region()` | the ground at `FLOOR_Y` (64), `-half..half` on both axes: 24 across for two, 30 for three or four, 36 for more, its west half Braise (`orange_concrete`) and its east half Givre (`light_blue_concrete`), six pillars of basalt 2 by 2 to hide behind (one a quarter, two on the line between the sides), glass walls 3 high around it, and the glass gallery south of it where the players wait and the spectators watch. The map mirrors itself across the line. The worldgen lays the map of two; the game lays its players' at each round (`Fronts::lay_map`, with `world::fill`) |
+| `Ground`, `Tile`, `splash`, `SPLASH` | each cell's side, and whether it counts double; a ball paints the cells of the other side within `SPLASH` (2.5) of where it lands, pillars left out; `percents` is each side's share of the ground, a cell taken in the last `DOUBLE_SECS` (30 s) counting for two (`yellow_concrete` for Braise, `white_concrete` for Givre) |
+| `Ball`, `Body`, `Flight` | a ball leaves the eyes the way the player looks (`players::look`) at `BALL_SPEED` (1.1 blocks a tick) and falls by `GRAVITY` (0.04): about 10 blocks thrown level, 28 thrown 30 degrees up. Each tick it moves by steps of a quarter of a block: it hits the first player of the other side whose box it touches, or lands on the first cell of the map (the ground, a pillar, a wall); over the walls it is lost |
+| `start`, `throw_ticks`, `in_peril`, `double`, `round_winner`, `decided`, `placements`, `sidebar` | the starts near each side's wall, facing the other; a throw every `THROW_TICKS` (8), faster in proportion for a side outnumbered; the side `PERIL_GAP` (10) points behind; the last 30 s; the round to the side with more ground (none at a tie); two players play the best of three rounds (`DUEL_WINS` 2), more one round; the side panel with the round, the shares, the time left, each player's cells painted and hits |
+
+The mod is a `Front` around the `MiniGame<Fronts>`, which takes the right clicks of the balls
+(`mother_ember` for Braise, `snowball` for Givre, `reg.on_use_item`) and forwards every other
+hook. The kit deals the teams Braise and Givre in turn. A round lays the map whole and puts each
+player at its start in adventure, its ball in hand; the first runs at once, after the kit's intro,
+the next after a countdown of 3 s (`front.round`, `front.you_braise`, `front.you_givre`). A throw
+recharges the ball (`players::set_cooldown`); in flight the ball shows as a block of `magma` or
+`ice` in the cells it passes, away from the players, and lands with a sound of its side. A ball
+that hits a player of the other side launches it along its way and up (`players::launch`,
+`front.hit`, `front.hit_by`) and paints under its feet. Nothing hurts (no fight, hunger nor fall
+damage); a fall off the map puts back at the start (`front.fell`). The ground under each player
+gives it `Swiftness` on its colour and `Slowness` on the other's, given again each second while
+it stays. A side that falls `PERIL_GAP` behind gets a title (`front.peril`, `front.peril.behind`
+with the gap) and the other side's players read `front.peril.ahead`, once until the gap closes
+under `PERIL_CLEAR_GAP` (5); the last 30 s open with a title to everyone (`front.double`). At 3
+minutes the round goes to the side with more ground (`front.round_won`, `front.round_lost`,
+`front.round_draw`, with the shares), and the next starts 5 s later. Its ceremony: the card's goal
+and rules (`front.intro.*`: the throw, the ground's speed, the double), a bar of the time left (red
+in the last 30 s) and of each side's share of the ground (`front.hud.duel`, `front.hud.teams`,
+`front.hud.double`), and in the results the rounds won of a duel (`front.results.rounds`), or the
+share of the ground of a team (`front.results.ground`). `Game::reset` lays the map of two whole,
+as the worldgen did. Its 8 native tests check the map and its symmetry, the ground's count and
+its double, the splashes, the flight of a ball (its reach, the pillars, the walls, the players of
+each side), the starts and the scoring; `server/tests/front_pack.rs` plays a duel (a ball that
+paints 21 cells, the speed and the slowness, a knock back, a fall, two rounds won on the ground,
+the double, the results and the way back to the lobby) and a round of two teams of two on the
+map of four, then played again on the map of two laid again.
+
 ## The lobby
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gameplay is a plain
@@ -377,7 +419,7 @@ The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gam
 |---|---|
 | `SURFACE_Y` (64) | the island's top, the block a new player of a void world stands on |
 | `SPAWN` (`[0.5, 65.0, 0.5]`) | the feet of the arrivals, on the gold block at the centre of the plaza |
-| `PORTALS` | `floor` (light blue) and `firebrand` (magenta, on the east) side by side north, `course` east (lime), `arena` west (red), `replica` (yellow, on the east) and `wall` (orange) side by side south, `shift` 4 blocks either side of the way; each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
+| `PORTALS` | `floor` (light blue) and `firebrand` (magenta, on the east) side by side north, `course` (lime) and `front` (cyan, on the south) side by side east, `arena` west (red), `replica` (yellow, on the east) and `wall` (orange) side by side south, `shift` 4 blocks either side of the way; each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
 | `portal_at(feet)`, `Portal::zone_holds` | the zone of a portal: the 3 by 4 opening of its frame and the cells just before and after it |
 | `fallen(feet)`, `FALL_Y` | under the island's rock: the player goes back to `SPAWN` |
 | `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays and the native tests check |

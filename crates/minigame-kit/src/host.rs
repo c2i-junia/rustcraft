@@ -140,6 +140,12 @@ pub trait Host {
     fn select_slot(&mut self, player: PlayerId, slot: u8) {
         let _ = (player, slot);
     }
+    /// The way `player` looks, a vector of length 1 from its eyes (`players::look`), if it is
+    /// connected. None by default.
+    fn look(&self, player: PlayerId) -> Option<Vec3> {
+        let _ = player;
+        None
+    }
     /// Puts `block` in every cell of `area` (`world::fill`): how many it filled, 0 by default.
     fn fill(&mut self, area: Region, block: BlockId) -> u32 {
         let _ = (area, block);
@@ -370,6 +376,10 @@ impl Host for ModHost {
 
     fn select_slot(&mut self, player: PlayerId, slot: u8) {
         rustcraft_modapi::players::select_slot(player, slot);
+    }
+
+    fn look(&self, player: PlayerId) -> Option<Vec3> {
+        rustcraft_modapi::players::look(player)
     }
 
     fn fill(&mut self, area: Region, block: BlockId) -> u32 {

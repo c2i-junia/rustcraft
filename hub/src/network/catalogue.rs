@@ -119,7 +119,7 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn the_example_has_the_six_games_and_the_coins_of_the_plan() {
+    fn the_example_has_the_seven_games_and_the_coins_of_the_plan() {
         let catalogue = Catalogue::default();
         let ids: Vec<&str> = catalogue
             .games
@@ -128,7 +128,7 @@ mod tests {
             .collect();
         assert_eq!(
             ids,
-            ["floor", "course", "arena", "replica", "wall", "firebrand"]
+            ["floor", "course", "arena", "replica", "wall", "firebrand", "front"]
         );
         // the default budget of the network runs a lobby and one of each game
         assert_eq!(

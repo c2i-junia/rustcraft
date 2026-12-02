@@ -1034,6 +1034,15 @@ impl players::Host for HostState {
             self.outbox.push(Outgoing::SelectSlot { player, slot });
         }
     }
+
+    fn look(&mut self, player: PlayerId) -> Option<WitVec3> {
+        let forward = self.world.players.get(&player)?.camera_transform.forward();
+        Some(WitVec3 {
+            x: forward.x,
+            y: forward.y,
+            z: forward.z,
+        })
+    }
 }
 
 /// The effect of the engine that `kind` names.
@@ -2074,6 +2083,13 @@ mod tests {
             forward.x < -0.01 && forward.y < -0.99 && forward.z.abs() < 1e-3,
             "{forward}"
         );
+        // and the way it looks, for a mod, follows its camera
+        let look = players::Host::look(&mut state, 1).unwrap();
+        assert!(
+            (Vec3::new(look.x, look.y, look.z) - forward.as_vec3()).length() < 1e-5,
+            "{look:?}"
+        );
+        assert!(players::Host::look(&mut state, 99).is_none(), "nobody");
         assert!(!players::Host::teleport_facing(
             &mut state,
             1,
