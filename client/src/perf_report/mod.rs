@@ -14,6 +14,7 @@ pub mod report;
 pub mod systems;
 pub mod timing;
 
+use std::any::TypeId;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -21,6 +22,7 @@ use std::sync::Mutex;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
+use bevy::camera::visibility::VisibleEntities;
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
@@ -43,15 +45,17 @@ use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::UIMode;
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 use crate::world::clouds::mesh::CloudStyle;
-use crate::world::rendering::render::{MESHES_SHOWN, MESHES_STARTED};
+use crate::world::rendering::render::{
+    take_mesh_uploads, MeshTriangles, MESHES_SHOWN, MESHES_STARTED,
+};
 use crate::world::rendering::render_distance::ServerRenderDistanceLimit;
 use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
 use crate::world::{BiomeBlend, ClientWorldMap, GraphicsSettings, MeshBacklog, RenderDistance};
 
 use recorder::{
-    EventKind, Frame, NetSecond, PlayerSecond, Recorder, Second, ServerSecond, Stats, OUTSIDE,
-    PHASES,
+    EventKind, Frame, NetSecond, PlayerSecond, Recorder, RenderLoad, Second, ServerSecond, Stats,
+    OUTSIDE, PHASES,
 };
 use timing::{FrameEnd, FrameStamps, FrameStart};
 
@@ -185,8 +189,11 @@ fn frame_start(
         .into_iter()
         .map(|(name, ms)| (name, ms as f32))
         .collect();
-    // more than shown: the report leaves out those that run schedules
-    let systems = systems::take_frame(8);
+    let main_scopes: Vec<(&'static str, f32)> = shared::perf::take_frame_main_scopes(4)
+        .into_iter()
+        .map(|(name, ms)| (name, ms as f32))
+        .collect();
+    let systems = systems::take_frame(5);
     if let Some(start) = recorder.frame_start.take() {
         let (main, phases) = recorder.frame_main.take().unwrap_or((0., [0.; PHASES]));
         let frame_ms = now.saturating_duration_since(start).as_secs_f32() * 1e3;
@@ -217,6 +224,7 @@ fn frame_start(
                     outside,
                     render: frame.render,
                     scopes,
+                    main_scopes,
                     systems,
                 },
             );
@@ -421,6 +429,10 @@ fn sample_second(
     player: Query<(&Transform, &Player), With<CurrentPlayerMarker>>,
     camera: Query<&Transform, With<CameraController>>,
     client: Option<Res<RenetClient>>,
+    (cameras, chunk_meshes): (
+        Query<&VisibleEntities, With<CameraController>>,
+        Query<&MeshTriangles>,
+    ),
     mut last: Local<(usize, usize, Option<Vec3>)>,
     mut cpu: Local<info::CpuUse>,
 ) {
@@ -501,12 +513,9 @@ fn sample_second(
     let systems: Vec<(u16, f32, u32, f32)> = systems::take_seconds()
         .into_iter()
         .map(|s| {
-            (
-                recorder.names.id(&s.name),
-                s.total_ms as f32,
-                s.calls,
-                s.max_ms as f32,
-            )
+            let id = recorder.names.id(&s.name);
+            recorder.places.insert(id, s.place);
+            (id, s.total_ms as f32, s.calls, s.max_ms as f32)
         })
         .collect();
     let messages: Vec<(u16, u32)> = MESSAGES
@@ -599,6 +608,7 @@ fn sample_second(
         meshes_shown: shown.saturating_sub(last_shown) as u32,
         chunks_received: CHUNKS_RECEIVED.swap(0, Ordering::Relaxed),
         entities: entities.iter().count() as u32,
+        render_load: render_load(&cameras, &chunk_meshes),
         mobs: mobs.iter().count() as u32,
         rss_mib,
         peak_mib,
@@ -613,6 +623,29 @@ fn sample_second(
         messages,
     };
     recorder.push_second(second);
+}
+
+/// What the GPU was given to draw (`RenderLoad`): read from the player camera's view, the chunk
+/// meshes and the meshes sent since the last call. None without a camera.
+fn render_load(
+    cameras: &Query<&VisibleEntities, With<CameraController>>,
+    chunk_meshes: &Query<&MeshTriangles>,
+) -> Option<RenderLoad> {
+    let (uploads, upload_bytes) = take_mesh_uploads();
+    let visible = cameras.iter().next()?.get(TypeId::of::<Mesh3d>());
+    let (mut visible_chunks, mut visible_triangles) = (0, 0);
+    for triangles in chunk_meshes.iter_many(visible) {
+        visible_chunks += 1;
+        visible_triangles += triangles.0 as u64;
+    }
+    Some(RenderLoad {
+        visible_meshes: visible.len() as u32,
+        visible_chunks,
+        visible_triangles,
+        chunk_meshes: chunk_meshes.iter().len() as u32,
+        uploads,
+        upload_bytes,
+    })
 }
 
 /// The lines of the session: build, system, GPU, window, settings, world.
@@ -765,6 +798,7 @@ fn snapshot(
         seconds: recorder.seconds.iter().cloned().collect(),
         events: recorder.events.iter().cloned().collect(),
         names: recorder.names.list.clone(),
+        places: recorder.places.clone(),
         log: log::snapshot(
             recorder.origin.max(
                 Instant::now()

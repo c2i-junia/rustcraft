@@ -128,6 +128,7 @@ pub fn update_world_from_network(
         crate::perf_report::count_message(&msg);
         match msg {
             ServerToClientMessage::WorldUpdate(world_update) => {
+                shared::perf_scope!("client.chunks.insert");
                 trace!(
                     "Received world update, {} chunks received",
                     world_update.new_map.len()
@@ -149,6 +150,7 @@ pub fn update_world_from_network(
                 }
             }
             ServerToClientMessage::ChunkUnloads(chunks) => {
+                shared::perf_scope!("client.chunks.unload");
                 trace!("Unloading {} chunks", chunks.len());
                 for chunk_pos in chunks {
                     world.unload_chunk(chunk_pos, commands);

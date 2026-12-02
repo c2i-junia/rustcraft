@@ -207,12 +207,28 @@ fn stamp_extract(app: &mut App) {
     let Some(mut extract) = render_app.take_extract() else {
         return;
     };
+    // the systems of both worlds, when their places were last read (`systems::learn_places`)
+    let mut known_systems = None;
+    let mut frames = 0u32;
     render_app.set_extract(move |main, render| {
         let start = Instant::now();
         extract(main, render);
         if measuring() {
             if let Some(mut stamps) = main.get_resource_mut::<FrameStamps>() {
                 stamps.extract = Some((start, Instant::now()));
+            }
+            // Both worlds are at rest here: their schedules are all in place
+            frames = frames.wrapping_add(1);
+            if frames % 60 == 1 {
+                let count =
+                    super::systems::systems_count(main) + super::systems::systems_count(render);
+                if known_systems != Some(count) {
+                    known_systems = Some(count);
+                    let mut places = std::collections::HashMap::new();
+                    super::systems::places_of(main, false, &mut places);
+                    super::systems::places_of(render, true, &mut places);
+                    super::systems::learn_places(places);
+                }
             }
         }
     });

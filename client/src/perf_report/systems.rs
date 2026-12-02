@@ -12,14 +12,22 @@
 //! The commands a system queued are timed when they are applied, as `<system> [commands]`.
 //! A system that runs a schedule (`run_fixed_main_schedule`, the state transitions) includes
 //! the systems it runs.
+//!
+//! Where each system runs (`Place`): the step of the main schedule whose schedule holds it, the
+//! render world, or elsewhere (the integrated server, our spans outside systems). Read from the
+//! schedules of both worlds once they run (`learn_places`), so that the systems of a slow frame
+//! are told by step. A system of the main schedule tells `shared::perf` while it runs, so that
+//! the zones it runs count as the main schedule's.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Debug;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use bevy::ecs::schedule::Schedules;
+use bevy::ecs::world::World;
 use bevy::log::tracing::field::{Field, Visit};
 use bevy::log::tracing::subscriber::Interest;
 use bevy::log::tracing::{span, Metadata, Subscriber};
@@ -27,10 +35,127 @@ use bevy::log::tracing_subscriber::layer::Context;
 use bevy::log::tracing_subscriber::registry::LookupSpan;
 use bevy::log::tracing_subscriber::Layer;
 
+use super::recorder::PHASE_NAMES;
+
+/// Where a system runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum Place {
+    /// The steps of the main schedule, in the order of `PHASE_NAMES`.
+    First = 1,
+    Fixed,
+    Update,
+    Post,
+    Last,
+    /// A schedule of the main world that no step names (one a system of ours runs).
+    MainOther,
+    /// The extract of the render world, on the main thread between two frames.
+    Extract,
+    /// The render world, on its own thread beside the main schedule.
+    Render,
+    /// A system that runs a schedule: its time is that of the systems it runs.
+    Wrapper,
+    /// The integrated server, our spans outside systems, a system not seen in a schedule.
+    #[default]
+    Elsewhere = 10,
+}
+
+impl Place {
+    const ALL: [Place; 10] = [
+        Place::Elsewhere,
+        Place::First,
+        Place::Fixed,
+        Place::Update,
+        Place::Post,
+        Place::Last,
+        Place::MainOther,
+        Place::Extract,
+        Place::Render,
+        Place::Wrapper,
+    ];
+
+    fn from_u8(value: u8) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|place| *place as u8 == value)
+            .unwrap_or_default()
+    }
+
+    /// Whether its systems hold the main schedule back.
+    pub fn is_main(self) -> bool {
+        matches!(
+            self,
+            Place::First
+                | Place::Fixed
+                | Place::Update
+                | Place::Post
+                | Place::Last
+                | Place::MainOther
+        )
+    }
+
+    /// Its name in the report: a step's (`PHASE_NAMES`), or what it is.
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::First | Place::Fixed | Place::Update | Place::Post | Place::Last => {
+                PHASE_NAMES[self as usize - 1]
+            }
+            Place::MainOther => "main, other schedules",
+            Place::Extract => "extract",
+            Place::Render => "render world",
+            Place::Wrapper => "schedule runners",
+            Place::Elsewhere => "elsewhere",
+        }
+    }
+
+    /// The place of the systems of the main world's schedule labelled `label` (its `Debug`).
+    fn of_main_schedule(label: &str) -> Self {
+        match label {
+            "First" | "PreUpdate" | "StateTransition" | "FrameStart" => Place::First,
+            "RunFixedMainLoop" | "FixedMain" | "FixedFirst" | "FixedPreUpdate" | "FixedUpdate"
+            | "FixedPostUpdate" | "FixedLast" => Place::Fixed,
+            "Update" | "SpawnScene" => Place::Update,
+            "PostUpdate" => Place::Post,
+            "Last" | "FrameEnd" => Place::Last,
+            "Main" => Place::Wrapper,
+            "PreStartup" | "Startup" | "PostStartup" => Place::Elsewhere,
+            // the state transitions run in StateTransition
+            label
+                if label.starts_with("OnEnter(")
+                    || label.starts_with("OnExit(")
+                    || label.starts_with("OnTransition") =>
+            {
+                Place::First
+            }
+            _ => Place::MainOther,
+        }
+    }
+}
+
+/// Systems that run schedules: their time is that of the systems they run.
+pub const WRAPPERS: [&str; 8] = [
+    "run_fixed_main_schedule",
+    "run_render_schedule",
+    "StateTransition",
+    "run_enter_schedule",
+    "transitions::run_enter",
+    "transitions::run_exit",
+    "FixedMain::run_fixed_main",
+    "Main::run_main",
+];
+
+pub fn is_wrapper(name: &str) -> bool {
+    WRAPPERS.iter().any(|w| name.contains(w))
+}
+
 /// The runs of one name.
 #[derive(Default)]
 struct Timing {
     name: String,
+    /// A `Place` as `u8`.
+    place: AtomicU8,
+    /// Of a span of another app (`on_main_thread`): always `Place::Elsewhere`.
+    elsewhere: bool,
     total_ns: AtomicU64,
     calls: AtomicU32,
     max_ns: AtomicU64,
@@ -43,25 +168,45 @@ static SPANS_WANTED: AtomicBool = AtomicBool::new(false);
 /// Makes the spans of the systems added from now on, to be timed.
 pub fn want_spans(on: bool) {
     SPANS_WANTED.store(on, Ordering::Relaxed);
+    MAIN_THREAD.with(|main| main.set(true));
+}
+
+thread_local! {
+    /// Whether this thread builds the app, its main and render worlds (the one that called
+    /// `want_spans`): a system made on another thread is of another app, as the integrated
+    /// server's, whose systems of Bevy bear the same names as the client's.
+    static MAIN_THREAD: Cell<bool> = const { Cell::new(false) };
+}
+
+fn on_main_thread() -> bool {
+    MAIN_THREAD.with(Cell::get)
 }
 
 /// Every name timed so far, and the same by name (two spans of one name share it).
 static TIMINGS: Mutex<Vec<Arc<Timing>>> = Mutex::new(Vec::new());
-static BY_NAME: Mutex<Option<HashMap<String, Arc<Timing>>>> = Mutex::new(None);
+/// By name, and whether made off the main thread (`on_main_thread`).
+static BY_NAME: Mutex<Option<HashMap<(String, bool), Arc<Timing>>>> = Mutex::new(None);
+/// The place of each system seen in a schedule (`learn_places`).
+static PLACES: Mutex<Option<HashMap<String, Place>>> = Mutex::new(None);
 
 thread_local! {
-    /// The spans entered on this thread and not yet left, with when.
-    static ENTERED: RefCell<Vec<(u64, Instant)>> = const { RefCell::new(Vec::new()) };
+    /// The spans entered on this thread and not yet left, with when, and whether this thread
+    /// told `shared::perf` that it runs a system of the main schedule.
+    static ENTERED: RefCell<Vec<(u64, Instant, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A name's time over a second: total, runs, longest run (ms).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemSecond {
     pub name: String,
+    pub place: Place,
     pub total_ms: f64,
     pub calls: u32,
     pub max_ms: f64,
 }
+
+/// A name's time in a frame (ms).
+pub type FrameSystem = (String, f32, Place);
 
 /// Whether the spans of this call site are timed.
 fn timed(meta: &Metadata<'_>) -> bool {
@@ -72,19 +217,88 @@ fn timed(meta: &Metadata<'_>) -> bool {
             .any(|own| target == *own || target.starts_with(&format!("{own}::")))
 }
 
-fn timing_named(name: String) -> Arc<Timing> {
+/// The place of the system named `name` (`<system> [commands]` is its system's) in `places`.
+fn place_in(places: &HashMap<String, Place>, name: &str) -> Place {
+    let system = name.strip_suffix(" [commands]").unwrap_or(name);
+    places.get(system).copied().unwrap_or_default()
+}
+
+/// The timing of the spans named `name`, those of another app (`elsewhere`) apart.
+fn timing_named(name: String, elsewhere: bool) -> Arc<Timing> {
     let mut by_name = BY_NAME.lock().unwrap();
     let by_name = by_name.get_or_insert_with(HashMap::new);
-    if let Some(timing) = by_name.get(&name) {
+    let key = (name, elsewhere);
+    if let Some(timing) = by_name.get(&key) {
         return timing.clone();
     }
+    let name = key.0.clone();
+    let place = match elsewhere {
+        true => Place::Elsewhere,
+        false => PLACES
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or(Place::Elsewhere, |places| place_in(places, &name)),
+    };
     let timing = Arc::new(Timing {
-        name: name.clone(),
+        name,
+        place: AtomicU8::new(place as u8),
+        elsewhere,
         ..Default::default()
     });
-    by_name.insert(name, timing.clone());
+    by_name.insert(key, timing.clone());
     TIMINGS.lock().unwrap().push(timing.clone());
     timing
+}
+
+/// The place of every system of the schedules of `world`, added to `places`: the render
+/// world's are `Place::Render` (its extract's `Place::Extract`), the main world's by the step
+/// that runs their schedule. A name already there keeps its place: give the main world first.
+pub fn places_of(world: &World, render: bool, places: &mut HashMap<String, Place>) {
+    let Some(schedules) = world.get_resource::<Schedules>() else {
+        return;
+    };
+    for (label, schedule) in schedules.iter() {
+        let label = format!("{label:?}");
+        let place = match (render, label.as_str()) {
+            (true, "ExtractSchedule") => Place::Extract,
+            (true, _) => Place::Render,
+            (false, label) => Place::of_main_schedule(label),
+        };
+        let mut add = |name: String| {
+            let place = if is_wrapper(&name) {
+                Place::Wrapper
+            } else {
+                place
+            };
+            places.entry(name).or_insert(place);
+        };
+        // A schedule that ran holds its systems apart from its graph
+        match schedule.systems() {
+            Ok(systems) => systems.for_each(|(_, system)| add(system.name().to_string())),
+            Err(_) => schedule
+                .graph()
+                .systems
+                .iter()
+                .for_each(|(_, system, _)| add(system.name().to_string())),
+        }
+    }
+}
+
+/// How many systems the schedules of `world` hold: they are read again when it changes.
+pub fn systems_count(world: &World) -> usize {
+    world.get_resource::<Schedules>().map_or(0, |schedules| {
+        schedules.iter().map(|(_, s)| s.systems_len()).sum()
+    })
+}
+
+/// Sets where each system runs (`places_of`), for the names timed so far and to come.
+pub fn learn_places(places: HashMap<String, Place>) {
+    for timing in TIMINGS.lock().unwrap().iter().filter(|t| !t.elsewhere) {
+        let place = place_in(&places, &timing.name);
+        timing.place.store(place as u8, Ordering::Relaxed);
+    }
+    *PLACES.lock().unwrap() = Some(places);
 }
 
 /// The layer, outermost of ours so that its refusals hold (`main.rs`).
@@ -135,28 +349,45 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
             format!("{}::{}", meta.target(), meta.name())
         };
         if let Some(span) = ctx.span(id) {
-            span.extensions_mut().insert(timing_named(name));
+            // a system is made with its app: off the main thread, in another app
+            let system = matches!(meta.name(), "system" | "system_commands");
+            let elsewhere = system && !on_main_thread();
+            span.extensions_mut().insert(timing_named(name, elsewhere));
         }
     }
 
-    fn on_enter(&self, id: &span::Id, _: Context<'_, S>) {
-        if shared::perf::enabled() {
-            ENTERED.with(|entered| entered.borrow_mut().push((id.into_u64(), Instant::now())));
+    fn on_enter(&self, id: &span::Id, ctx: Context<'_, S>) {
+        if !shared::perf::enabled() {
+            return;
         }
+        let main = ctx.span(id).is_some_and(|span| {
+            span.extensions()
+                .get::<Arc<Timing>>()
+                .is_some_and(|timing| {
+                    Place::from_u8(timing.place.load(Ordering::Relaxed)).is_main()
+                })
+        });
+        shared::perf::enter_system(main);
+        ENTERED.with(|entered| {
+            entered
+                .borrow_mut()
+                .push((id.into_u64(), Instant::now(), main))
+        });
     }
 
     fn on_exit(&self, id: &span::Id, ctx: Context<'_, S>) {
         let id_bits = id.into_u64();
-        let start = ENTERED.with(|entered| {
+        let entered = ENTERED.with(|entered| {
             let mut entered = entered.borrow_mut();
             let at = entered
                 .iter()
-                .rposition(|(entered, _)| *entered == id_bits)?;
-            Some(entered.remove(at).1)
+                .rposition(|(entered, _, _)| *entered == id_bits)?;
+            Some(entered.remove(at))
         });
-        let Some(start) = start else {
+        let Some((_, start, _)) = entered else {
             return;
         };
+        shared::perf::leave_system();
         let ns = start.elapsed().as_nanos() as u64;
         if let Some(span) = ctx.span(id) {
             if let Some(timing) = span.extensions().get::<Arc<Timing>>() {
@@ -180,6 +411,7 @@ pub fn take_seconds() -> Vec<SystemSecond> {
             let max = t.max_ns.swap(0, Ordering::Relaxed);
             (calls > 0).then(|| SystemSecond {
                 name: t.name.clone(),
+                place: Place::from_u8(t.place.load(Ordering::Relaxed)),
                 total_ms: total as f64 / 1e6,
                 calls,
                 max_ms: max as f64 / 1e6,
@@ -188,19 +420,31 @@ pub fn take_seconds() -> Vec<SystemSecond> {
         .collect()
 }
 
-/// The `count` names that took the most time since the last call (name, ms), and starts over.
-pub fn take_frame(count: usize) -> Vec<(String, f32)> {
+/// The names that took the most time since the last call, at most `count` of each place, the
+/// longest first (name, ms, place), and starts over. Those that run schedules are left out.
+pub fn take_frame(count: usize) -> Vec<FrameSystem> {
     let timings = TIMINGS.lock().unwrap();
-    let mut frame: Vec<(&Arc<Timing>, u64)> = timings
+    let mut frame: Vec<(&Arc<Timing>, u64, Place)> = timings
         .iter()
-        .map(|t| (t, t.frame_ns.swap(0, Ordering::Relaxed)))
-        .filter(|(_, ns)| *ns > 0)
+        .map(|t| {
+            (
+                t,
+                t.frame_ns.swap(0, Ordering::Relaxed),
+                Place::from_u8(t.place.load(Ordering::Relaxed)),
+            )
+        })
+        .filter(|(_, ns, place)| *ns > 0 && *place != Place::Wrapper)
         .collect();
-    frame.sort_by_key(|(_, ns)| std::cmp::Reverse(*ns));
+    frame.sort_unstable_by_key(|(_, ns, _)| std::cmp::Reverse(*ns));
+    let mut taken = [0usize; 16];
     frame
         .into_iter()
-        .take(count)
-        .map(|(t, ns)| (t.name.clone(), ns as f32 / 1e6))
+        .filter(|(_, _, place)| {
+            let n = &mut taken[*place as usize];
+            *n += 1;
+            *n <= count
+        })
+        .map(|(t, ns, place)| (t.name.clone(), ns as f32 / 1e6, place))
         .collect()
 }
 
@@ -231,6 +475,87 @@ mod tests {
             assert_eq!(ours.calls, 3);
             assert!(ours.total_ms >= 3.);
             assert!(!seconds.iter().any(|s| s.name.contains("refused")));
+        });
+    }
+
+    #[test]
+    fn the_systems_are_placed_by_the_schedule_that_runs_them() {
+        use bevy::prelude::*;
+        fn early() {}
+        fn late() {}
+        fn drawn() {}
+        fn other() {}
+        let mut main = App::new();
+        main.add_systems(PreUpdate, early)
+            .add_systems(PostUpdate, late)
+            .add_systems(TestSchedule, other);
+        let mut render = World::new();
+        render.init_resource::<Schedules>();
+        render
+            .resource_mut::<Schedules>()
+            .add_systems(bevy::render::Render, (drawn, late));
+        let mut places = HashMap::new();
+        places_of(main.world(), false, &mut places);
+        places_of(&render, true, &mut places);
+        let name = |system: &str| {
+            places
+                .iter()
+                .find(|(name, _)| name.ends_with(system))
+                .map(|(_, place)| *place)
+        };
+        assert_eq!(name("::early"), Some(Place::First));
+        // in both worlds: the main one's
+        assert_eq!(name("::late"), Some(Place::Post));
+        assert_eq!(name("::drawn"), Some(Place::Render));
+        assert_eq!(name("::other"), Some(Place::MainOther));
+        assert_eq!(name("Main::run_main"), Some(Place::Wrapper));
+        assert_eq!(
+            place_in(
+                &places,
+                &format!(
+                    "{} [commands]",
+                    places.keys().find(|n| n.ends_with("::late")).unwrap()
+                )
+            ),
+            Place::Post
+        );
+        assert_eq!(place_in(&places, "server::tick"), Place::Elsewhere);
+        assert_eq!(Place::Post.name(), "post");
+        assert_eq!(Place::from_u8(Place::Render as u8), Place::Render);
+    }
+
+    #[derive(bevy::ecs::schedule::ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+    struct TestSchedule;
+
+    /// A zone run in a system of the main schedule counts as the main schedule's; one in a span
+    /// of another place does not.
+    #[test]
+    fn the_zones_of_a_system_of_main_count_for_the_main_schedule() {
+        let subscriber = Registry::default().with(SystemTimes);
+        tracing::subscriber::with_default(subscriber, || {
+            want_spans(true);
+            shared::perf::set_enabled(true);
+            learn_places(HashMap::from([
+                ("main_system".to_string(), Place::Update),
+                ("render_system".to_string(), Place::Render),
+            ]));
+            shared::perf::take_frame_main_scopes(100);
+            let system = |name: &str| tracing::info_span!(target: "bevy_ecs::system::function_system", "system", name = name);
+            {
+                let _main = system("main_system").entered();
+                shared::perf::record("test.main_zone", 2.);
+            }
+            {
+                let _render = system("render_system").entered();
+                shared::perf::record("test.render_zone", 3.);
+            }
+            let main = shared::perf::take_frame_main_scopes(100);
+            assert!(main.contains(&("test.main_zone", 2.)), "{main:?}");
+            assert!(!main.iter().any(|(name, _)| *name == "test.render_zone"));
+            let frame = take_frame(5);
+            let placed = |name: &str| frame.iter().find(|s| s.0 == name).map(|s| s.2);
+            assert_eq!(placed("main_system"), Some(Place::Update));
+            assert_eq!(placed("render_system"), Some(Place::Render));
         });
     }
 

@@ -1,6 +1,7 @@
 use crate::audio::ambience::AmbienceSources;
 use crate::player::CurrentPlayerMarker;
 use std::iter;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::{
     collections::{HashMap, HashSet},
@@ -15,6 +16,7 @@ use bevy::{
     },
     light::NotShadowCaster,
     math::IVec3,
+    mesh::Indices,
     prelude::*,
     tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task},
 };
@@ -190,6 +192,7 @@ fn draw_stale_liquids(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
 ) {
+    shared::perf_scope!("client.meshing.liquids");
     let ClientWorldMap {
         render,
         liquids,
@@ -239,10 +242,11 @@ pub(super) fn show_mesh(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
 ) {
+    let triangles = mesh.as_ref().map(|(mesh, _)| count_upload(mesh));
     match (mesh, *entity) {
         (Some((mesh, aabb)), Some(entity)) => {
             let mut entity = commands.entity(entity);
-            entity.insert(Mesh3d(meshes.add(mesh)));
+            entity.insert((Mesh3d(meshes.add(mesh)), triangles.unwrap_or_default()));
             if let Some(aabb) = aabb {
                 entity.insert(aabb);
             }
@@ -261,6 +265,7 @@ pub(super) fn show_mesh(
                 DespawnOnExit(GameState::Game),
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(handle.clone()),
+                triangles.unwrap_or_default(),
             ));
             if let Some(layer) = layer {
                 new_entity.insert(RenderLayers::layer(layer));
@@ -285,6 +290,36 @@ pub(super) fn show_mesh(
         }
         (None, None) => {}
     }
+}
+
+/// The triangles of the mesh of a chunk entity, for the performance report (`RenderLoad`): the
+/// data of a mesh leaves the main world once on the GPU.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeshTriangles(pub u32);
+
+/// The chunk meshes given to the GPU since the last `take_mesh_uploads`, and their bytes.
+static MESH_UPLOADS: AtomicU32 = AtomicU32::new(0);
+static MESH_UPLOAD_BYTES: AtomicU64 = AtomicU64::new(0);
+
+/// Counts `mesh` as given to the GPU, and returns its triangles.
+fn count_upload(mesh: &Mesh) -> MeshTriangles {
+    let indices = mesh.indices();
+    let index_bytes = indices.map_or(0, |indices| match indices {
+        Indices::U16(i) => 2 * i.len(),
+        Indices::U32(i) => 4 * i.len(),
+    });
+    let bytes = mesh.count_vertices() * mesh.get_vertex_size() as usize + index_bytes;
+    MESH_UPLOADS.fetch_add(1, Ordering::Relaxed);
+    MESH_UPLOAD_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
+    MeshTriangles(indices.map_or(0, |indices| indices.len() as u32 / 3))
+}
+
+/// The chunk meshes given to the GPU since the last call, and their bytes, and starts over.
+pub fn take_mesh_uploads() -> (u32, u64) {
+    (
+        MESH_UPLOADS.swap(0, Ordering::Relaxed),
+        MESH_UPLOAD_BYTES.swap(0, Ordering::Relaxed),
+    )
 }
 
 /// How the solid entities of a group are shown: whether the player's camera draws them, as the
@@ -705,6 +740,7 @@ pub fn world_render_system(
     ),
 ) {
     shared::perf_scope!("client.meshing.system");
+    let requests_zone = shared::perf::scope("client.meshing.requests");
     let approach = approach
         .map(|approach| approach.clone())
         .unwrap_or_default();
@@ -779,6 +815,8 @@ pub fn world_render_system(
         .map(group_of)
         .collect();
     queued_meshes.request(ready.into_iter().collect());
+    drop(requests_zone);
+    let start_zone = shared::perf::scope("client.meshing.start");
     let mut groups: Vec<GroupToMesh> = Vec::new();
     for group in queued_meshes.take_nearest(group_of(player_chunk)) {
         if needs_mesh(&world_map, group) {
@@ -840,7 +878,10 @@ pub fn world_render_system(
         ));
     }
 
+    drop(start_zone);
+
     // The meshes shown in a frame go to the GPU before it is drawn
+    let show_zone = shared::perf::scope("client.meshing.show");
     let mut vertices_left = VERTICES_SHOWN_PER_FRAME;
     let player_reach = ChunkReach::new(player_chunk, distance, &Default::default());
     let eye = eye_group(&camera, player_chunk);
@@ -908,6 +949,7 @@ pub fn world_render_system(
         }
         false
     });
+    drop(show_zone);
     draw_stale_liquids(
         &mut world_map,
         &player_reach,

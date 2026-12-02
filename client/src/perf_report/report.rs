@@ -3,15 +3,16 @@
 //! (where the time goes, the GPU, the server, the network, a line per second, the events and
 //! the log), and a glossary that says where each measure is taken in the code.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::time::Instant;
 
 use super::log::LogSnapshot;
 use super::recorder::{
-    Event, EventKind, Frame, Second, Stats, OUTSIDE, OUTSIDE_NAMES, PHASES, PHASE_NAMES,
-    WINDOW_SECS,
+    Event, EventKind, Frame, FrameSystem, Place, RenderLoad, Second, Stats, OUTSIDE, OUTSIDE_NAMES,
+    PHASES, PHASE_NAMES, WINDOW_SECS,
 };
+use super::systems::{is_wrapper, WRAPPERS};
 
 /// What each step of main runs, in the order of `PHASE_NAMES`.
 const STEP_CONTENTS: [&str; PHASES] = [
@@ -40,6 +41,8 @@ pub struct Recording {
     pub seconds: Vec<Second>,
     pub events: Vec<Event>,
     pub names: Vec<String>,
+    /// Where each system of `Second::systems` runs, by its name's id.
+    pub places: HashMap<u16, Place>,
     pub log: LogSnapshot,
 }
 
@@ -281,17 +284,25 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
         }
         // a zone explains a hitch when it took a quarter of its frame or more
         let mut zones: BTreeMap<&str, (u32, f32)> = BTreeMap::new();
+        let mut main_zones: BTreeMap<&str, (u32, f32)> = BTreeMap::new();
         let mut steps = [(0u32, 0f32); PHASES];
         for hitch in hitches {
             if let EventKind::Hitch {
                 frame,
                 phases,
                 scopes,
+                main_scopes,
                 ..
             } = &hitch.kind
             {
                 if let Some((name, ms)) = scopes.first().filter(|(_, ms)| *ms >= 0.25 * frame) {
                     let zone = zones.entry(name).or_default();
+                    zone.0 += 1;
+                    zone.1 += ms;
+                }
+                let main_zone = main_scopes.first().filter(|(_, ms)| *ms >= 0.25 * frame);
+                if let Some((name, ms)) = main_zone {
+                    let zone = main_zones.entry(name).or_default();
                     zone.0 += 1;
                     zone.1 += ms;
                 }
@@ -307,6 +318,13 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
             lines.push(format!(
                 "The timed zone {name} took a quarter or more of {hits} of the {n} worst \
                  hitches ({:.1} ms in each on average).",
+                ms / *hits as f32
+            ));
+        }
+        if let Some((name, (hits, ms))) = main_zones.iter().max_by_key(|(_, (hits, _))| *hits) {
+            lines.push(format!(
+                "In the main schedule's systems, the timed zone {name} took a quarter or more \
+                 of {hits} of the {n} worst hitches ({:.1} ms in each on average).",
                 ms / *hits as f32
             ));
         }
@@ -384,9 +402,14 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
                 outside_hits[part].0 += 1;
                 outside_hits[part].1 += ms;
             }
-            let first = systems.iter().find(|(name, _)| !is_wrapper(name));
-            if let Some((name, ms)) = first.filter(|(_, ms)| *ms >= 0.25 * frame) {
-                let top = top_systems.entry(short_name(name)).or_default();
+            // the main schedule's: those of the render world and of the server run beside it
+            let first = systems
+                .iter()
+                .find(|(name, _, place)| place.is_main() && !is_wrapper(name));
+            if let Some((name, ms, place)) = first.filter(|(_, ms, _)| *ms >= 0.25 * frame) {
+                let top = top_systems
+                    .entry(format!("{} ({})", short_name(name), place.name()))
+                    .or_default();
                 top.0 += 1;
                 top.1 += ms;
             }
@@ -412,8 +435,8 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
     }
     if let Some((name, (hits, ms))) = top_systems.iter().max_by_key(|(_, (hits, _))| *hits) {
         lines.push(format!(
-            "The system {name} took a quarter or more of {hits} of the {n} worst hitches \
-             ({:.1} ms in each on average).",
+            "The system {name} of the main schedule took a quarter or more of {hits} of the \
+             {n} worst hitches ({:.1} ms in each on average).",
             ms / *hits as f32
         ));
     }
@@ -462,14 +485,20 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
             .collect();
         let systems: Vec<String> = system_totals(rec)
             .iter()
-            .filter(|z| !is_wrapper(&z.name))
+            .filter(|z| z.place.is_main() && !is_wrapper(&z.name))
             .take(5)
-            .map(|z| format!("{} {:.2}", short_name(&z.name), z.per_frame))
+            .map(|z| {
+                format!(
+                    "{} ({}) {:.2}",
+                    short_name(&z.name),
+                    z.place.name(),
+                    z.per_frame
+                )
+            })
             .collect();
         if !systems.is_empty() {
             lines.push(format!(
-                "Heaviest systems, ms per frame (main and render worlds, the server's \
-                 included): {}.",
+                "Heaviest systems of the main schedule, ms per frame: {}.",
                 systems.join(", ")
             ));
         }
@@ -525,23 +554,11 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
     lines
 }
 
-/// Systems that run schedules: their time is that of the systems they run.
-const WRAPPERS: [&str; 6] = [
-    "run_fixed_main_schedule",
-    "run_render_schedule",
-    "StateTransition",
-    "run_enter_schedule",
-    "transitions::run_enter",
-    "transitions::run_exit",
-];
-
-fn is_wrapper(name: &str) -> bool {
-    WRAPPERS.iter().any(|w| name.contains(w))
-}
-
 /// A timed zone over the window.
 struct ZoneTotal {
     name: String,
+    /// Where a system runs (`Place::Elsewhere` for a zone).
+    place: Place,
     per_frame: f32,
     per_second: f32,
     calls_per_second: f32,
@@ -584,6 +601,11 @@ fn totals_of(
         .into_iter()
         .map(|(id, (total, calls, longest, worst))| ZoneTotal {
             name: rec.names[id as usize].clone(),
+            place: if is_wrapper(&rec.names[id as usize]) {
+                Place::Wrapper
+            } else {
+                rec.places.get(&id).copied().unwrap_or_default()
+            },
             per_frame: total / frames.max(1) as f32,
             per_second: total / n,
             calls_per_second: calls as f32 / n,
@@ -650,6 +672,27 @@ fn short_name(name: &str) -> String {
     short
 }
 
+/// The systems of a frame that `keep` takes, by place in the order of `Place`, each place's
+/// heaviest first: `post: a 3.0, b 1.0; render world: c 2.0`. None when it takes none.
+fn systems_by_place(systems: &[FrameSystem], keep: fn(Place) -> bool) -> Option<String> {
+    let mut places: BTreeMap<Place, Vec<String>> = BTreeMap::new();
+    for (name, ms, place) in systems {
+        if keep(*place) && !is_wrapper(name) {
+            places
+                .entry(*place)
+                .or_default()
+                .push(format!("{} {ms:.1}", short_name(name)));
+        }
+    }
+    (!places.is_empty()).then(|| {
+        places
+            .iter()
+            .map(|(place, names)| format!("{}: {}", place.name(), names.join(", ")))
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
+}
+
 /// Whether the hitches come at a steady beat: its period (s), how many of the hitches fall on
 /// it, and of how many.
 fn beat(hitches: &[f32]) -> Option<(f32, usize, usize)> {
@@ -684,6 +727,7 @@ fn event_text(rec: &Recording, event: &Event) -> String {
             main,
             outside,
             scopes,
+            main_scopes,
             systems,
             ..
         } => {
@@ -691,24 +735,31 @@ fn event_text(rec: &Recording, event: &Event) -> String {
                 .iter()
                 .map(|(name, ms)| format!("{name} {ms:.1}"))
                 .collect();
-            let top: Vec<String> = systems
+            let main_zones: Vec<String> = main_scopes
                 .iter()
                 .take(2)
-                .map(|(name, ms)| format!("{} {ms:.1}", short_name(name)))
+                .map(|(name, ms)| format!("{name} {ms:.1}"))
                 .collect();
-            format!(
-                "hitch: frame {frame:.1} ms, main {main:.1}, {}{}{}",
-                outside_text(outside),
-                if zones.is_empty() {
+            // the main schedule's: the others run beside it
+            let top: Vec<String> = systems
+                .iter()
+                .filter(|(_, _, place)| place.is_main())
+                .take(2)
+                .map(|(name, ms, place)| format!("{} {} {ms:.1}", place.name(), short_name(name)))
+                .collect();
+            let list = |label: &str, items: &[String]| {
+                if items.is_empty() {
                     String::new()
                 } else {
-                    format!(", zones {}", zones.join(", "))
-                },
-                if top.is_empty() {
-                    String::new()
-                } else {
-                    format!(", systems {}", top.join(", "))
+                    format!(", {label} {}", items.join(", "))
                 }
+            };
+            format!(
+                "hitch: frame {frame:.1} ms, main {main:.1}, {}{}{}{}",
+                outside_text(outside),
+                list("zones", &zones),
+                list("main's zones", &main_zones),
+                list("main's systems", &top),
             )
         }
         EventKind::Mark => "PLAYER MARK: the player felt a lag here".into(),
@@ -901,6 +952,7 @@ pub fn render(rec: &Recording) -> String {
             outside,
             render,
             scopes,
+            main_scopes,
             systems,
         } = &hitch.kind
         else {
@@ -924,17 +976,28 @@ pub fn render(rec: &Recording) -> String {
             "   outside main: {}; the render thread's last frame {render:.1}",
             outside_text(outside)
         );
-        if !systems.is_empty() {
-            let names: Vec<String> = systems
+        let by_place = |keep: fn(Place) -> bool| systems_by_place(systems, keep);
+        if let Some(main_systems) = by_place(Place::is_main) {
+            let _ = writeln!(
+                out,
+                "   main schedule's systems in that frame, by step (each one's own time): {main_systems}"
+            );
+        }
+        if !main_scopes.is_empty() {
+            let zones: Vec<String> = main_scopes
                 .iter()
-                .filter(|(name, _)| !is_wrapper(name))
-                .take(5)
-                .map(|(name, ms)| format!("{} {ms:.1}", short_name(name)))
+                .map(|(name, ms)| format!("{name} {ms:.1}"))
                 .collect();
             let _ = writeln!(
                 out,
-                "   systems in that frame (on all threads): {}",
-                names.join(", ")
+                "   zones run by the main schedule's systems: {}",
+                zones.join(", ")
+            );
+        }
+        if let Some(others) = by_place(|place| !place.is_main()) {
+            let _ = writeln!(
+                out,
+                "   systems beside main (extract, render world, elsewhere: the server): {others}"
             );
         }
         if !scopes.is_empty() {
@@ -1021,34 +1084,101 @@ pub fn render(rec: &Recording) -> String {
         let _ = writeln!(
             out,
             "Not timed: the report was not on when the game started (the systems' spans are \
-             made only then)."
+             made only then), or the log's filter (RUST_LOG) left Bevy's spans out."
         );
     } else {
         let _ = writeln!(
             out,
             "Each Bevy system of the main and render worlds (and of the integrated server), and \
              each span of our crates (`info_span!`), by time. They run in parallel on several \
-             threads; a system that runs a schedule ({}) includes the systems it runs. The 60 \
-             heaviest:\n",
+             threads; a system that runs a schedule ({}) includes the systems it runs. \"where\" \
+             is the step of the main schedule that runs it (its systems hold the frame back), \
+             extract, the render world (its own thread, beside main) or elsewhere (the integrated \
+             server, our spans outside systems). The 60 heaviest:\n",
             WRAPPERS.join(", ")
         );
         let _ = writeln!(
             out,
-            "{:>9} {:>9} {:>8} {:>9} {:>11}  system",
-            "ms/frame", "ms/s", "calls/s", "longest", "worst s ms"
+            "{:>9} {:>9} {:>8} {:>9} {:>11}  {:<12} system",
+            "ms/frame", "ms/s", "calls/s", "longest", "worst s ms", "where"
         );
         for system in systems.iter().take(60) {
             let _ = writeln!(
                 out,
-                "{:>9.3} {:>9.2} {:>8.1} {:>9.2} {:>11.1}  {}",
+                "{:>9.3} {:>9.2} {:>8.1} {:>9.2} {:>11.1}  {:<12} {}",
                 system.per_frame,
                 system.per_second,
                 system.calls_per_second,
                 system.longest,
                 system.worst_second,
+                system.place.name(),
                 short_name(&system.name)
             );
         }
+    }
+
+    // What the GPU is given
+    let _ = writeln!(out, "\n## Render load (seconds of play)\n");
+    let loads: Vec<RenderLoad> = game.iter().filter_map(|s| s.render_load).collect();
+    if loads.is_empty() {
+        let _ = writeln!(out, "Not measured: no camera of the player.");
+    } else {
+        let _ = writeln!(
+            out,
+            "What the GPU was given to draw, sampled at the end of each second: meshes in the \
+             player camera's view (of them chunk meshes, and their triangles), every chunk mesh, \
+             the chunk meshes sent to the GPU over the second and their bytes, and the entities of \
+             the main world.\n"
+        );
+        let _ = writeln!(
+            out,
+            "{:<28} {:>10} {:>10} {:>10}",
+            "measure", "mean", "p95", "max"
+        );
+        let mut row = |name: &str, values: Vec<f32>| {
+            let mut values = values;
+            if let Some(stats) = Stats::of(&mut values) {
+                let _ = writeln!(
+                    out,
+                    "{name:<28} {:>10.0} {:>10.0} {:>10.0}",
+                    stats.mean, stats.p95, stats.max
+                );
+            }
+        };
+        row(
+            "meshes in view",
+            loads.iter().map(|l| l.visible_meshes as f32).collect(),
+        );
+        row(
+            "chunk meshes in view",
+            loads.iter().map(|l| l.visible_chunks as f32).collect(),
+        );
+        row(
+            "triangles in view (k)",
+            loads
+                .iter()
+                .map(|l| l.visible_triangles as f32 / 1e3)
+                .collect(),
+        );
+        row(
+            "chunk meshes",
+            loads.iter().map(|l| l.chunk_meshes as f32).collect(),
+        );
+        row(
+            "meshes sent /s",
+            loads.iter().map(|l| l.uploads as f32).collect(),
+        );
+        row(
+            "KiB sent /s",
+            loads
+                .iter()
+                .map(|l| l.upload_bytes as f32 / 1024.)
+                .collect(),
+        );
+        row(
+            "entities (main world)",
+            game.iter().map(|s| s.entities as f32).collect(),
+        );
     }
 
     // GPU
@@ -1193,8 +1323,8 @@ pub fn render(rec: &Recording) -> String {
     );
     let _ = writeln!(
         out,
-        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6} {:>4} {:>4} {:<20} flags",
-        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "post", "wait", "ext", "oth", "gpu50", "rnd50", "rndmx", "srv99", "chunks", "rcv", "mesh", "backl", "mobs", "rssMiB", "cpu", "game", "position"
+        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>5} {:>6} {:>4} {:>4} {:<20} flags",
+        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "post", "wait", "ext", "oth", "gpu50", "rnd50", "rndmx", "srv99", "chunks", "rcv", "mesh", "backl", "view", "triK", "sentMB", "ents", "mobs", "rssMiB", "cpu", "game", "position"
     );
     let mut previous_t = f32::NEG_INFINITY;
     for second in &rec.seconds {
@@ -1231,9 +1361,11 @@ pub fn render(rec: &Recording) -> String {
             "Menu" => "menu",
             other => other,
         };
+        let load =
+            |pick: fn(&RenderLoad) -> String| second.render_load.as_ref().map_or("-".into(), pick);
         let _ = writeln!(
             out,
-            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6.0} {:>4.0} {:>4.0} {:<20} {}",
+            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>6} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>5} {:>6.0} {:>4.0} {:>4.0} {:<20} {}",
             second.t,
             state,
             second.frame.map_or(0., |f| fps(f.mean)),
@@ -1254,6 +1386,10 @@ pub fn render(rec: &Recording) -> String {
             second.chunks_received,
             second.meshes_shown,
             second.backlog,
+            load(|l| l.visible_chunks.to_string()),
+            load(|l| format!("{:.0}", l.visible_triangles as f32 / 1e3)),
+            load(|l| format!("{:.1}", l.upload_bytes as f32 / (1024. * 1024.))),
+            second.entities,
             second.mobs,
             second.rss_mib,
             second.cpu_busy,
@@ -1331,7 +1467,15 @@ How to read this report:
 - A hitch is a frame over 33.3 ms and over twice the typical (p50) frame of the second before.
 - A player mark is a moment the player pressed the key that says \"this lags\": start there.
 - Timed zones are spans of code timed by `perf_scope!`; add more where this report points.
-  Systems are each Bevy system's own time, from the spans Bevy opens around them.
+  Systems are each Bevy system's own time, from the spans Bevy opens around them; \"[commands]\"
+  after a name is the time of applying the commands it queued (spawns, inserts, despawns).
+- A worst moment lists the main schedule's systems of that frame by step (they hold the frame
+  back: the step's time is about the sum of its systems, as most run one after the other), the
+  zones those systems ran (a zone of a task that a system's thread ran while waiting counts
+  too), then what ran beside main: extract, the render world, the integrated server.
+- Render load: what the GPU was given to draw: meshes in the player camera's view (view: chunk
+  meshes in view, triK: their thousands of triangles), the chunk meshes sent to the GPU over
+  the second (sentMB), and the main world's entities (ents).
 - The Glossary at the end says where in the code each measure is taken.
 ";
 
@@ -1344,7 +1488,14 @@ const GLOSSARY: &str = "
   stamp_extract around the render app's extract function).
 - render prepare / graph / rndmx: client/src/perf_report/timing.rs (systems of the render
   sub-app; rndmx is the longest render frame of the second).
-- systems: client/src/perf_report/systems.rs (a layer of the log timing Bevy's system spans).
+- systems: client/src/perf_report/systems.rs (a layer of the log timing Bevy's system spans);
+  where each runs (its step, the render world): read from both worlds' schedules at the extract
+  (client/src/perf_report/timing.rs, stamp_extract). Zones run by the main schedule's systems:
+  shared/src/perf.rs (enter_system, told by that layer).
+- render load: client/src/perf_report/mod.rs (render_load: the VisibleEntities of Mesh3d of the
+  player's camera, MeshTriangles of the chunk entities); meshes sent: MESH_UPLOADS in
+  client/src/world/rendering/render.rs (counted when a chunk mesh is added to Assets<Mesh>, which
+  the render world uploads in its next frame); ents: every entity of the main world.
 - gpu: client/src/perf_report/timing.rs (GpuRing: timestamp queries around the render graph).
 - render passes: Bevy's RenderDiagnosticsPlugin (paths render/<pass>/elapsed_gpu|elapsed_cpu).
 - timed zones: shared/src/perf.rs (perf_scope!); grep the zone's name to find its code.
@@ -1404,6 +1555,16 @@ mod tests {
                 cpu_busy: 80.,
                 cpu_game: 30.,
                 scopes: vec![(0, 50., 100, 3.)],
+                systems: vec![(1, 30., 100, 2.), (2, 20., 100, 1.)],
+                entities: 5000,
+                render_load: Some(RenderLoad {
+                    visible_meshes: 1200,
+                    visible_chunks: 1000,
+                    visible_triangles: 2_500_000,
+                    chunk_meshes: 4000,
+                    uploads: 50,
+                    upload_bytes: 3 * 1024 * 1024,
+                }),
                 player: Some(PlayerSecond {
                     position: Vec3::new(1., 70., -3.),
                     yaw: 90.,
@@ -1443,10 +1604,17 @@ mod tests {
                         outside: [4., 1., 5.],
                         render: 9.,
                         scopes: vec![("chunks.receive", 90.)],
-                        systems: vec![(
-                            "client::world::receive<bevy_ecs::Foo<shared::Bar>>".into(),
-                            80.,
-                        )],
+                        main_scopes: vec![("chunks.apply", 70.)],
+                        systems: vec![
+                            (
+                                "client::world::receive<bevy_ecs::Foo<shared::Bar>>".into(),
+                                80.,
+                                Place::Update,
+                            ),
+                            ("bevy_render::prepare".into(), 30., Place::Render),
+                            ("client::world::show".into(), 5., Place::Post),
+                            ("server::tick".into(), 3., Place::Elsewhere),
+                        ],
                     },
                 },
                 Event {
@@ -1454,7 +1622,12 @@ mod tests {
                     kind: EventKind::Mark,
                 },
             ],
-            names: vec!["chunks.receive".into()],
+            names: vec![
+                "chunks.receive".into(),
+                "client::world::receive".into(),
+                "bevy_render::prepare".into(),
+            ],
+            places: HashMap::from([(1, Place::Update), (2, Place::Render)]),
             log: LogSnapshot::default(),
         }
     }
@@ -1491,8 +1664,34 @@ mod tests {
         );
         assert!(
             text.contains(
-                "systems in that frame (on all threads): client::world::receive<Foo<Bar>> 80.0"
+                "main schedule's systems in that frame, by step (each one's own time): update: \
+                 client::world::receive<Foo<Bar>> 80.0; post: client::world::show 5.0"
             ),
+            "{text}"
+        );
+        assert!(
+            text.contains("zones run by the main schedule's systems: chunks.apply 70.0"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "systems beside main (extract, render world, elsewhere: the server): render \
+                 world: bevy_render::prepare 30.0; elsewhere: server::tick 3.0"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("main's systems update client::world::receive<Foo<Bar>> 80.0"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "The system client::world::receive<Foo<Bar>> (update) of the main schedule took"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("In the main schedule's systems, the timed zone chunks.apply took"),
             "{text}"
         );
         assert!(text.contains("## Systems"), "{text}");
@@ -1524,6 +1723,67 @@ mod tests {
         // the GPU takes 9 of 10 ms
         assert!(text.contains("GPU 100 %"), "{text}");
         assert!(text.len() < 100_000);
+    }
+
+    #[test]
+    fn the_systems_say_where_they_run_and_the_render_load_is_told() {
+        let text = render(&recording());
+        // the Systems section: where each runs
+        let line = |name: &str| {
+            text.lines()
+                .find(|l| l.ends_with(name) && l.contains("  "))
+                .unwrap_or_else(|| panic!("no line of {name}:\n{text}"))
+                .to_string()
+        };
+        assert!(line("client::world::receive").contains("update"), "{text}");
+        assert!(
+            line("bevy_render::prepare").contains("render world"),
+            "{text}"
+        );
+        assert!(text.contains("## Render load"), "{text}");
+        let row = |name: &str| {
+            text.lines()
+                .find(|l| l.starts_with(name))
+                .unwrap_or_else(|| panic!("no row {name}:\n{text}"))
+                .split_whitespace()
+                .rev()
+                .take(3)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(row("chunk meshes in view"), ["1000"; 3]);
+        assert_eq!(row("triangles in view (k)"), ["2500"; 3]);
+        assert_eq!(row("KiB sent /s"), ["3072"; 3]);
+        assert_eq!(row("entities (main world)"), ["5000"; 3]);
+        // the timeline: view, triK, sentMB, ents
+        let second = text
+            .lines()
+            .find(|l| l.trim_start().starts_with("20.0 game"))
+            .expect("the last second");
+        assert!(second.contains(" 1000  2500    3.0   5000 "), "{second}");
+    }
+
+    #[test]
+    fn the_systems_of_a_frame_are_told_by_place_in_order() {
+        let systems: Vec<FrameSystem> = vec![
+            ("render".into(), 9., Place::Render),
+            ("late".into(), 8., Place::Post),
+            ("early".into(), 2., Place::First),
+            (
+                "bevy_app::main_schedule::Main::run_main".into(),
+                20.,
+                Place::Wrapper,
+            ),
+            ("later".into(), 1., Place::Post),
+        ];
+        assert_eq!(
+            systems_by_place(&systems, Place::is_main).as_deref(),
+            Some("first: early 2.0; post: late 8.0, later 1.0")
+        );
+        assert_eq!(
+            systems_by_place(&systems, |p| p == Place::Render).as_deref(),
+            Some("render world: render 9.0")
+        );
+        assert_eq!(systems_by_place(&systems, |p| p == Place::Extract), None);
     }
 
     #[test]

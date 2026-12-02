@@ -5,7 +5,12 @@
 //! a table that the report drains once a second (`take_scopes`) and reads at the end of each
 //! frame (`take_frame_scopes`), to tell where the time of a slow frame went. The integrated
 //! server runs in the client's process: its zones land in the same table, named `server.*`.
+//!
+//! A zone run inside a system of the client's main schedule (`enter_system`, told by the
+//! client's timing of the systems) also counts apart for the frame (`take_frame_main_scopes`):
+//! that time holds the frame back, where the zones of tasks and of other threads run beside it.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::{self, Debug, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +19,42 @@ use std::time::Instant;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static SCOPES: Mutex<Option<HashMap<&'static str, ScopeTotals>>> = Mutex::new(None);
+
+thread_local! {
+    /// The systems and spans this thread is in, innermost last, as bits: 1 for a system of the
+    /// client's main schedule. A system's thread may run another's task while it waits: that
+    /// task's span tells whether it is of the main schedule.
+    static SYSTEMS: Cell<(u64, u32)> = const { Cell::new((0, 0)) };
+}
+
+/// This thread enters a system (or a span), of the client's main schedule if `main`: the zones
+/// it runs until `leave_system` hold the frame back when the innermost is of main.
+pub fn enter_system(main: bool) {
+    SYSTEMS.with(|systems| {
+        let (bits, depth) = systems.get();
+        let bits = if depth < 64 {
+            bits & !(1 << depth) | (u64::from(main) << depth)
+        } else {
+            bits
+        };
+        systems.set((bits, depth + 1));
+    });
+}
+
+/// This thread leaves the system `enter_system` told of last.
+pub fn leave_system() {
+    SYSTEMS.with(|systems| {
+        let (bits, depth) = systems.get();
+        systems.set((bits, depth.saturating_sub(1)));
+    });
+}
+
+fn in_main_schedule() -> bool {
+    SYSTEMS.with(|systems| {
+        let (bits, depth) = systems.get();
+        depth > 0 && depth <= 64 && bits & (1 << (depth - 1)) != 0
+    })
+}
 
 /// Whether the measures are on: the client's report is recording, or `RUSTCRAFT_PERF` is set.
 pub fn enabled() -> bool {
@@ -36,6 +77,9 @@ struct ScopeTotals {
     max_ms: f64,
     /// Since the last `take_frame_scopes` (ms).
     frame_ms: f64,
+    /// Of `frame_ms`, the runs in a system of the main schedule, since the last
+    /// `take_frame_main_scopes`.
+    frame_main_ms: f64,
 }
 
 /// A zone's time over a second: its total, its runs and its longest run (ms).
@@ -111,6 +155,7 @@ pub fn record(name: &'static str, ms: f64) {
             runs.push(ms);
         }
     }
+    let main = in_main_schedule();
     let mut scopes = SCOPES.lock().unwrap();
     let totals = scopes
         .get_or_insert_with(HashMap::new)
@@ -120,6 +165,9 @@ pub fn record(name: &'static str, ms: f64) {
     totals.calls += 1;
     totals.max_ms = totals.max_ms.max(ms);
     totals.frame_ms += ms;
+    if main {
+        totals.frame_main_ms += ms;
+    }
 }
 
 /// Times the rest of the enclosing block as the zone named so, when the measures are on:
@@ -165,6 +213,23 @@ pub fn take_frame_scopes(count: usize) -> Vec<(&'static str, f64)> {
         .iter_mut()
         .filter(|(_, t)| t.frame_ms > 0.)
         .map(|(name, t)| (*name, std::mem::take(&mut t.frame_ms)))
+        .collect();
+    frame.sort_by(|a, b| b.1.total_cmp(&a.1));
+    frame.truncate(count);
+    frame
+}
+
+/// The `count` zones run in systems of the main schedule that took the most of its time since
+/// the last call (name, ms), and starts over.
+pub fn take_frame_main_scopes(count: usize) -> Vec<(&'static str, f64)> {
+    let mut scopes = SCOPES.lock().unwrap();
+    let Some(scopes) = scopes.as_mut() else {
+        return Vec::new();
+    };
+    let mut frame: Vec<(&'static str, f64)> = scopes
+        .iter_mut()
+        .filter(|(_, t)| t.frame_main_ms > 0.)
+        .map(|(name, t)| (*name, std::mem::take(&mut t.frame_main_ms)))
         .collect();
     frame.sort_by(|a, b| b.1.total_cmp(&a.1));
     frame.truncate(count);
@@ -230,6 +295,33 @@ mod tests {
             (5., 2, 3.)
         );
         assert!(take_scopes().is_empty());
+        set_enabled(false);
+    }
+
+    #[test]
+    fn a_zone_run_in_the_main_schedule_counts_apart_for_the_frame() {
+        let _serial = SERIAL.lock().unwrap();
+        set_enabled(true);
+        take_frame_scopes(10);
+        take_frame_main_scopes(10);
+        record("test.task", 4.);
+        enter_system(true);
+        record("test.main", 2.);
+        enter_system(true);
+        record("test.main", 1.);
+        // a task of the server that the thread ran while waiting
+        enter_system(false);
+        record("test.task", 1.);
+        leave_system();
+        leave_system();
+        leave_system();
+        assert_eq!(take_frame_main_scopes(5), vec![("test.main", 3.)]);
+        assert!(take_frame_main_scopes(5).is_empty());
+        // every zone still counts for the frame, on all threads
+        assert_eq!(
+            take_frame_scopes(5),
+            vec![("test.task", 5.), ("test.main", 3.)]
+        );
         set_enabled(false);
     }
 

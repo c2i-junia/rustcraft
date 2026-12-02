@@ -530,3 +530,148 @@ fn memory() -> serde_json::Value {
     };
     serde_json::json!({ "rss_mib": field("VmRSS:"), "peak_mib": field("VmHWM:") })
 }
+
+/// A flight over new land, as the owner's worst report: a creative player flies straight on at
+/// sprint, the chunks it meets arrive from the integrated server and are meshed and shown, and
+/// those it leaves behind are unloaded. The performance report records it, the systems timed
+/// (`BENCH_SYSTEMS`), and is written once the flight ends; its main lines are printed.
+///
+/// ```sh
+/// BENCH_SYSTEMS=1 BENCH_RD=16 BENCH_SECONDS=30 cargo test -p client --release \
+///     e2e::bench::bench_flight -- --ignored --nocapture --test-threads 1
+/// ```
+///
+/// `BENCH_RD` is the render distance (12 by default), `BENCH_SECONDS` the flight (20 s),
+/// `BENCH_OUT` the folder the report is copied to (`target/bench`), as `flight-<BENCH_LABEL>.txt`.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_flight() {
+    use super::harness::{Harness, Options};
+    use crate::perf_report::recorder::Recorder;
+    use crate::perf_report::{WriteReport, REPORTS_FOLDER};
+    use crate::world::ClientWorldMap;
+    use shared::players::game_mode::GameMode;
+    use std::time::Duration;
+
+    let env = |name: &str, default: f64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let render = env("BENCH_RD", 12.) as u32;
+    let seconds = env("BENCH_SECONDS", 20.);
+    let folder = GameFolder::new()
+        .with_file(
+            "video.ron",
+            &format!("(render_distance: {render}, perf_report: true)"),
+        )
+        .with_seeded_world("Flight", 7, 0, Duration::ZERO)
+        .with_player("Flight", "Tester", |player| {
+            player.position = Vec3::new(0., 140., 0.);
+            player.game_mode = GameMode::Creative;
+            player.is_flying = true;
+        });
+    let mut h = Harness::start(
+        folder,
+        Options {
+            width: 640,
+            height: 360,
+            ..Options::default()
+        },
+    );
+    h.wait_for(&L::text("Singleplayer"), super::harness::STARTUP);
+    h.click(&L::text("Singleplayer"));
+    h.play_world("Flight");
+    h.wait_for_game_state(GameState::Game, SERVER);
+
+    // The chunks around the start arrive and are shown
+    let start = Instant::now();
+    let mut last = (usize::MAX, Instant::now());
+    while last.1.elapsed().as_secs_f64() < 3. && start.elapsed().as_secs() < 180 {
+        h.frames(1);
+        let held = h.world().resource::<ClientWorldMap>().blocks.chunk_count();
+        if held != last.0 {
+            last = (held, Instant::now());
+        }
+    }
+    let settled = start.elapsed().as_secs_f64();
+    let flight_from = {
+        let recorder = h.world().resource::<Recorder>();
+        recorder.t(Instant::now())
+    };
+
+    h.key_down(KeyCode::ControlLeft);
+    h.key_down(KeyCode::KeyW);
+    let mut frames = Vec::new();
+    let flight = Instant::now();
+    while flight.elapsed().as_secs_f64() < seconds {
+        let frame = Instant::now();
+        h.frames(1);
+        frames.push(frame.elapsed().as_secs_f64() * 1e3);
+    }
+    h.key_up(KeyCode::KeyW);
+    h.key_up(KeyCode::ControlLeft);
+
+    // The phases of the frames of the flight, as the report measured them
+    let recorder = h.world().resource::<Recorder>();
+    let flown: Vec<_> = recorder
+        .frames
+        .iter()
+        .filter(|f| f.t >= flight_from)
+        .copied()
+        .collect();
+    let phase = |i: usize| {
+        let mut values: Vec<f64> = flown.iter().map(|f| f.phases[i] as f64).collect();
+        let mean = values.iter().sum::<f64>() / values.len().max(1) as f64;
+        let mut result = percentiles(&mut values);
+        result["mean"] = mean.into();
+        result
+    };
+    let hitches = recorder
+        .events
+        .iter()
+        .filter(|e| {
+            e.t >= flight_from
+                && matches!(
+                    e.kind,
+                    crate::perf_report::recorder::EventKind::Hitch { .. }
+                )
+        })
+        .count();
+    let chunks = h.world().resource::<ClientWorldMap>().blocks.chunk_count();
+    let result = serde_json::json!({
+        "render_distance": render,
+        "settled_s": settled,
+        "chunks_at_end": chunks,
+        "hitches": hitches,
+        "frames": percentiles(&mut frames),
+        "first": phase(0),
+        "update": phase(2),
+        "post": phase(3),
+    });
+    println!("BENCH_RESULT {result}");
+
+    h.world_mut().trigger(WriteReport("the flight ended"));
+    let written = h.folder().join(REPORTS_FOLDER);
+    h.wait_until("the report written", SERVER, |_| {
+        std::fs::read_dir(&written).is_ok_and(|mut d| d.next().is_some())
+    });
+    // its thread writes it
+    h.frames(30);
+    let report = std::fs::read_dir(&written)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .next()
+        .unwrap();
+    let out = std::env::var("BENCH_OUT").map_or_else(
+        |_| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/bench"),
+        std::path::PathBuf::from,
+    );
+    std::fs::create_dir_all(&out).unwrap();
+    let label = std::env::var("BENCH_LABEL").unwrap_or_else(|_| "run".into());
+    let copy = out.join(format!("flight-{label}.txt"));
+    std::fs::copy(&report, &copy).unwrap();
+    println!("report: {}", copy.display());
+}

@@ -298,9 +298,25 @@ impl Harness {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // `BENCH_TRACE` keeps the logger, which writes the spans of a build with the
         // `bevy/trace_chrome` feature into a trace file
-        app.add_plugins(match std::env::var_os("BENCH_TRACE") {
-            Some(_) => plugins,
-            None => plugins.disable::<LogPlugin>(),
+        // `BENCH_SYSTEMS` times each system for the performance report, as the game does with
+        // the report on (`main.rs`): the logger is the process's, one such benchmark at a time
+        let timed_systems = std::env::var_os("BENCH_SYSTEMS").is_some();
+        if timed_systems {
+            crate::perf_report::systems::want_spans(true);
+        }
+        app.add_plugins(match (std::env::var_os("BENCH_TRACE"), timed_systems) {
+            (Some(_), _) => plugins,
+            (None, true) => plugins.set(LogPlugin {
+                custom_layer: |_| Some(Box::new(crate::perf_report::systems::SystemTimes)),
+                fmt_layer: |_| {
+                    Some(Box::new(
+                        bevy::log::tracing_subscriber::fmt::Layer::default()
+                            .with_writer(std::io::sink),
+                    ))
+                },
+                ..default()
+            }),
+            (None, false) => plugins.disable::<LogPlugin>(),
         });
         drop(creating_the_renderer);
 

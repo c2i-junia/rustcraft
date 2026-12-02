@@ -7,6 +7,8 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 
+pub use super::systems::{FrameSystem, Place};
+
 /// How far back the report sees.
 pub const WINDOW_SECS: f32 = 300.;
 /// The frames kept at most: 5 minutes at 333 FPS.
@@ -106,6 +108,24 @@ pub struct NetSecond {
     pub received_kib_s: f32,
 }
 
+/// What the GPU was given to draw, sampled at the end of a second: the meshes in the player
+/// camera's view, those of the chunks and their triangles, every chunk mesh, and the meshes sent
+/// to the GPU over the second (`world::rendering::render::MESH_UPLOADS`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RenderLoad {
+    /// Mesh entities in the player camera's view (Bevy's `VisibleEntities` of `Mesh3d`).
+    pub visible_meshes: u32,
+    /// Of them, chunk meshes, and their triangles.
+    pub visible_chunks: u32,
+    pub visible_triangles: u64,
+    /// Every chunk mesh entity, in view or not.
+    pub chunk_meshes: u32,
+    /// The meshes of chunks given to the GPU over the second, and their bytes (vertices and
+    /// indices).
+    pub uploads: u32,
+    pub upload_bytes: u64,
+}
+
 /// What happened during a second, sampled at its end. Names (passes, zones, messages) are
 /// indices into `Recorder::names`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -126,7 +146,8 @@ pub struct Second {
     pub passes: Vec<(u16, f32, f32)>,
     /// Each timed zone: its total time, runs and longest run.
     pub scopes: Vec<(u16, f32, u32, f32)>,
-    /// Each system (and span of ours): its total time, runs and longest run.
+    /// Each system (and span of ours): its total time, runs and longest run. Where each runs
+    /// is in `Recorder::places`.
     pub systems: Vec<(u16, f32, u32, f32)>,
     pub hitches: u32,
     pub chunks: u32,
@@ -136,6 +157,7 @@ pub struct Second {
     pub meshes_shown: u32,
     pub chunks_received: u32,
     pub entities: u32,
+    pub render_load: Option<RenderLoad>,
     pub mobs: u32,
     pub rss_mib: f32,
     pub peak_mib: f32,
@@ -157,8 +179,9 @@ pub struct Second {
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventKind {
     /// A frame much longer than those around it: its time, its main schedule's, its steps',
-    /// the parts outside main, the render thread's last frame, and the timed zones and the
-    /// systems that took the most of it.
+    /// the parts outside main, the render thread's last frame, the timed zones that took the
+    /// most of it on all threads and in the main schedule's systems, and the systems that took
+    /// the most of it, by place.
     Hitch {
         frame: f32,
         main: f32,
@@ -166,7 +189,8 @@ pub enum EventKind {
         outside: [f32; OUTSIDE],
         render: f32,
         scopes: Vec<(&'static str, f32)>,
-        systems: Vec<(String, f32)>,
+        main_scopes: Vec<(&'static str, f32)>,
+        systems: Vec<FrameSystem>,
     },
     /// The player pressed the key that marks a lag.
     Mark,
@@ -214,6 +238,8 @@ pub struct Recorder {
     pub seconds: VecDeque<Second>,
     pub events: VecDeque<Event>,
     pub names: Names,
+    /// Where each system of `Second::systems` runs, by its name's id.
+    pub places: HashMap<u16, Place>,
     /// Whether frames of the game were recorded since the last report.
     pub dirty: bool,
     /// The p50 of the frames of the last second, which a hitch is measured against.
@@ -241,6 +267,7 @@ impl Recorder {
             seconds: VecDeque::new(),
             events: VecDeque::new(),
             names: Names::default(),
+            places: HashMap::new(),
             dirty: false,
             typical_frame: 0.,
             second_frames: Vec::new(),
