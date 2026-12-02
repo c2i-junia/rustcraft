@@ -111,14 +111,15 @@ fn main() {
     let report_on = world::rendering::render_distance::load_video_settings(&game_folder_paths)
         .3
         .perf_report;
-    perf_report::systems::want_spans(report_on || perf_report::forced() || perf_probe::enabled());
+    let spans_wanted = report_on || perf_report::forced() || perf_probe::enabled();
+    perf_report::systems::want_spans(spans_wanted);
 
     // The noises of the terrain measure their spread once per process, about 70 ms the first
     // entry into a world would wait for in a frame: measured here, on a thread of their own
     std::thread::spawn(|| drop(shared::world::TerrainNoises::new(0)));
 
     let mut app = App::new();
-    let mut plugins = engine_plugins();
+    let mut plugins = engine_plugins(spans_wanted);
     if perf_probe::enabled() {
         let mut window = Window {
             title: "Rustcraft".to_string(),
@@ -193,6 +194,19 @@ fn log_layers(app: &mut App) -> Option<bevy::log::BoxedLayer> {
     )))
 }
 
+/// The log's filter. With the systems timed (`perf_report::systems`), the spans Bevy makes for
+/// them pass it whatever the level: the filter stands above every layer of the log, and a
+/// `RUST_LOG` that lowers Bevy's level under info, as `...,warn` or `bevy=warn` do (`run-play.sh`),
+/// left every system out of the performance report, which timed only the spans of our crates.
+/// `RUST_LOG` is added after: only a directive for that very target would undo it.
+fn log_filter(spans_wanted: bool) -> String {
+    let mut filter = format!("{DEFAULT_FILTER},bevy_input_focus::tab_navigation=error");
+    if spans_wanted {
+        filter += ",bevy_ecs::system::function_system=info";
+    }
+    filter
+}
+
 /// The folder of the assets shipped with the game, relative to Bevy's base path: next to
 /// `bin/` in a release, at the root of the repository under `cargo run`.
 const DATA_FOLDER: &str = "../data";
@@ -205,7 +219,7 @@ fn bundled_assets_folder(base_path: &Path) -> Option<PathBuf> {
 }
 
 /// Bevy's default plugins, set up for a pixel-art game in a native window.
-fn engine_plugins() -> PluginGroupBuilder {
+fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
     DefaultPlugins
         .set(app::task_pool_plugin())
         // Ensures that pixel-art textures will remain pixelated, and not become a blurry mess
@@ -238,7 +252,7 @@ fn engine_plugins() -> PluginGroupBuilder {
         })
         .set(LogPlugin {
             // The warnings come from screens without tab groups, see the redesign lots
-            filter: format!("{},bevy_input_focus::tab_navigation=error", DEFAULT_FILTER),
+            filter: log_filter(spans_wanted),
             // the lines the performance report keeps, and the systems a hot patch reached, to
             // warn of those it could not
             custom_layer: log_layers,
@@ -298,5 +312,37 @@ mod tests {
         std::fs::create_dir_all(release.path().join("bin")).unwrap();
 
         assert_eq!(bundled_assets_folder(&release.path().join("bin")), None);
+    }
+
+    /// A `RUST_LOG` that lowers Bevy's level under info leaves the spans of the systems to the
+    /// report, as LogPlugin builds its filter: our filter, then the variable's directives.
+    #[test]
+    fn the_spans_of_the_systems_pass_a_log_filter_that_lowers_bevy() {
+        use bevy::log::tracing;
+        use bevy::log::tracing_subscriber::{layer::SubscriberExt, EnvFilter, Registry};
+        for (rust_log, wanted, made) in [
+            ("client=debug,server=debug,shared=debug,warn", true, true),
+            ("info,bevy=warn", true, true),
+            ("", true, true),
+            ("client=debug,warn", false, false),
+        ] {
+            let mut filter =
+                EnvFilter::builder().parse_lossy(format!("info,{}", log_filter(wanted)));
+            for directive in rust_log.split(',').filter(|d| !d.is_empty()) {
+                filter = filter.add_directive(directive.parse().unwrap());
+            }
+            let subscriber = Registry::default()
+                .with(perf_report::systems::SystemTimes)
+                .with(filter);
+            tracing::subscriber::with_default(subscriber, || {
+                perf_report::systems::want_spans(true);
+                let span = tracing::info_span!(
+                    target: "bevy_ecs::system::function_system",
+                    "system",
+                    name = "a_system"
+                );
+                assert_eq!(!span.is_disabled(), made, "RUST_LOG={rust_log:?}");
+            });
+        }
     }
 }
