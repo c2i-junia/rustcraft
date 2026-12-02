@@ -232,11 +232,9 @@ fn a_wrong_password_is_said_under_the_field_and_the_dialog_stays() {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_hub_that_cannot_be_reached_is_said_in_a_toast() {
-    // a port that was free a moment ago
-    let port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    // a privileged port, which no test binds: a port freed a moment ago could be taken by the
+    // hub of another test meanwhile, which then answers "No such route."
+    let port = 1;
     let mut h = client(logged_out_folder(), &format!("http://127.0.0.1:{port}"));
     open_account(&mut h, "Alex");
     fill_in(&mut h, "Steve", PASSWORD);
