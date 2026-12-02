@@ -63,8 +63,9 @@ fn candidate(seed: u64, i: u64) -> (i32, i32) {
     )
 }
 
-/// How many points of the grid around `(x, z)` have their surface under the sea level.
-fn wetness(x: i32, z: i32, surface: &impl Fn(i32, i32) -> i32, sea_level: i32) -> u32 {
+/// How many points of the grid around `(x, z)` have their surface under the sea level, counted
+/// up to `most`: past it, the rest of the grid is not read (each point is a call to the engine).
+fn wetness(x: i32, z: i32, surface: &impl Fn(i32, i32) -> i32, sea_level: i32, most: u32) -> u32 {
     let steps = DRY_REACH / WET_STEP;
     let mut wet = 0;
     for i in -steps..=steps {
@@ -72,6 +73,9 @@ fn wetness(x: i32, z: i32, surface: &impl Fn(i32, i32) -> i32, sea_level: i32) -
             let (dx, dz) = (i * WET_STEP, j * WET_STEP);
             if dx * dx + dz * dz <= DRY_REACH * DRY_REACH && surface(x + dx, z + dz) < sea_level {
                 wet += 1;
+                if wet >= most {
+                    return wet;
+                }
             }
         }
     }
@@ -115,7 +119,9 @@ pub fn site(
         if reserved.iter().any(|b| near(x, z, b)) {
             continue;
         }
-        let wet = wetness(x, z, &surface, sea_level);
+        // a candidate as wet as the least wet so far cannot be it: it is read no further
+        let least = best.map_or(u32::MAX, |(_, least)| least);
+        let wet = wetness(x, z, &surface, sea_level, least);
         if best.is_none_or(|(_, least)| wet < least) {
             best = Some(((x, z), wet));
         }
@@ -235,5 +241,41 @@ mod tests {
             },
             (x0, z0)
         );
+    }
+
+    #[test]
+    fn the_site_reads_less_of_the_ground_but_is_the_least_wet_first_candidate() {
+        // a sea with islands, where no candidate is dry: every one is read
+        let ground = |x: i32, z: i32| {
+            let h = mix((x.div_euclid(40) as u64) << 32 | z.div_euclid(40) as u32 as u64);
+            if h % 7 < (x.unsigned_abs() + z.unsigned_abs()) as u64 % 5 {
+                70
+            } else {
+                50
+            }
+        };
+        let calls = std::cell::Cell::new(0);
+        let counted = |x, z| {
+            calls.set(calls.get() + 1);
+            ground(x, z)
+        };
+        for seed in 0..40 {
+            calls.set(0);
+            let s = site(seed, counted, 62, &[]);
+            let read = calls.replace(0);
+            // the least wet, the first of them, every grid read whole
+            let mut best: Option<((i32, i32), u32)> = None;
+            for i in 0..ATTEMPTS {
+                let (x, z) = candidate(seed, i);
+                let wet = wetness(x, z, &counted, 62, u32::MAX);
+                if best.is_none_or(|(_, least)| wet < least) {
+                    best = Some(((x, z), wet));
+                }
+            }
+            let ((x, z), least) = best.expect("a candidate");
+            assert!(least > 0, "{seed}: a dry candidate");
+            assert_eq!((s.x, s.z), (x, z), "{seed}");
+            assert!(read < calls.get(), "{seed}: {read} of {}", calls.get());
+        }
     }
 }
