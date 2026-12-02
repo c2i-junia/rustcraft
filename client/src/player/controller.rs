@@ -78,9 +78,42 @@ pub struct LocalPlayerMoved {
     pub through_portal: bool,
 }
 
+/// The longest time between two presses of the forward key for the second to start a sprint:
+/// 7 ticks, 350 ms, as in Minecraft.
+const DOUBLE_TAP_MS: u64 = 350;
+
+/// The presses of the forward key, which sprints when it is tapped twice quickly.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct ForwardTaps {
+    /// Whether the key was down in the last frame.
+    held: bool,
+    /// When it was last pressed, in ms of the frames' clock, if that press may be the first of
+    /// a double tap.
+    pressed_at: Option<u64>,
+}
+
+impl ForwardTaps {
+    /// Takes the forward key, `held` or not in the frame at `now_ms`, and tells whether it was
+    /// just tapped a second time within `DOUBLE_TAP_MS` of the first press.
+    fn double_tapped(&mut self, held: bool, now_ms: u64) -> bool {
+        let pressed = held && !self.held;
+        self.held = held;
+        if !pressed {
+            return false;
+        }
+        match self.pressed_at.take() {
+            Some(first) if now_ms.saturating_sub(first) <= DOUBLE_TAP_MS => true,
+            _ => {
+                self.pressed_at = Some(now_ms);
+                false
+            }
+        }
+    }
+}
+
 /// Whether the player sprints after this frame. As in Minecraft, the sprint key starts a sprint
-/// while moving forward, and the sprint lasts until the player stops moving forward, or sneaks
-/// on foot: the key need not be held.
+/// while moving forward, as does a double tap of the forward key (`ForwardTaps`), and the sprint
+/// lasts until the player stops moving forward, or sneaks on foot: the key need not be held.
 fn keeps_sprinting(
     was_sprinting: bool,
     sprint_key: bool,
@@ -105,7 +138,7 @@ pub fn player_movement_system(
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
     world_map: Res<ClientWorldMap>,
     mut moves: MessageWriter<LocalPlayerMoved>,
-    mut sprinting: Local<bool>,
+    (mut sprinting, mut taps): (Local<bool>, Local<ForwardTaps>),
     mut cameras: Query<&mut CameraController>,
 ) {
     shared::perf_scope!("client.player.movement");
@@ -128,8 +161,14 @@ pub fn player_movement_system(
             }
         }
     }
+    // A double tap of the forward key starts a sprint as the sprint key does; the server sees
+    // the same `Sprint` action
+    let double_tap = taps.double_tapped(
+        frame_inputs.0.is_pressed(NetworkAction::MoveForward),
+        frame_inputs.0.time_ms,
+    );
     let sprint_key = *ui_mode == UIMode::Closed
-        && is_action_pressed(GameAction::Sprint, &keyboard_input, &key_map);
+        && (double_tap || is_action_pressed(GameAction::Sprint, &keyboard_input, &key_map));
     *sprinting = keeps_sprinting(*sprinting, sprint_key, &frame_inputs.0, player.is_flying);
     if *sprinting {
         frame_inputs.0.inputs.insert(NetworkAction::Sprint);
@@ -276,6 +315,30 @@ mod tests {
         // Without moving forward, the key does nothing and the sprint stops
         assert!(!keeps_sprinting(false, true, &inputs(&[]), false));
         assert!(!keeps_sprinting(true, false, &inputs(&[]), false));
+    }
+
+    #[test]
+    fn two_quick_taps_of_the_forward_key_start_a_sprint() {
+        let mut taps = ForwardTaps::default();
+        // Pressed at 1000, released, pressed again 300 ms after the first press
+        assert!(!taps.double_tapped(true, 1_000));
+        assert!(!taps.double_tapped(true, 1_100), "held is not a tap");
+        assert!(!taps.double_tapped(false, 1_200));
+        assert!(taps.double_tapped(true, 1_300));
+        // The second tap does not count as the first of another
+        assert!(!taps.double_tapped(false, 1_400));
+        assert!(!taps.double_tapped(true, 1_500));
+    }
+
+    #[test]
+    fn taps_further_apart_than_350_ms_do_not_sprint() {
+        let mut taps = ForwardTaps::default();
+        assert!(!taps.double_tapped(true, 0));
+        assert!(!taps.double_tapped(false, 100));
+        assert!(!taps.double_tapped(true, 351));
+        // That late press may be the first of a quick pair
+        assert!(!taps.double_tapped(false, 400));
+        assert!(taps.double_tapped(true, 700));
     }
 
     #[test]

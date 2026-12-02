@@ -62,8 +62,8 @@ but Esc can be changed in the settings, and each action can have two keys.
 
 ### What some of them do
 
-- **Sprint**: press it while walking forward; the sprint lasts while you keep moving forward.
-  You cannot sprint with 6 food or less.
+- **Sprint**: press it while walking forward, or tap the forward key twice quickly; the sprint
+  lasts while you keep moving forward. You cannot sprint with 6 food or less.
 - **Sneak** (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down
   in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a
   chair.

@@ -61,7 +61,7 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 
 ### Ce que font certaines d’entre elles
 
-- **Courir** : appuie dessus en marchant vers l’avant ; la course dure tant que tu continues d’avancer. Tu ne peux pas courir avec 6 de nourriture ou moins.
+- **Courir** : appuie dessus en marchant vers l’avant, ou appuie deux fois vite sur Avancer ; la course dure tant que tu continues d’avancer. Tu ne peux pas courir avec 6 de nourriture ou moins.
 - **S’accroupir** (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise.
 - **Activer le vol** (F) ne marche qu’en [[guide:game-modes|créatif]]. Espace fait à la fois sauter et monter en vol : les deux actions partagent la touche exprès.
 - **Jeter l’objet** (Q) lance un objet de ce que tu tiens ; avec Ctrl, toute la pile.
