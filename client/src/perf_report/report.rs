@@ -1328,7 +1328,7 @@ How to read this report:
   time for a frame, from timestamps.
 - server: the integrated server of a solo world, which runs in this process at 20 ticks a second
   (a tick over 50 ms makes the world lag behind).
-- A hitch is a frame over 33.3 ms and over 3 times the typical (p50) frame of the second before.
+- A hitch is a frame over 33.3 ms and over twice the typical (p50) frame of the second before.
 - A player mark is a moment the player pressed the key that says \"this lags\": start there.
 - Timed zones are spans of code timed by `perf_scope!`; add more where this report points.
   Systems are each Bevy system's own time, from the spans Bevy opens around them.

@@ -259,8 +259,8 @@ impl Recorder {
         at.saturating_duration_since(self.origin).as_secs_f32()
     }
 
-    /// Adds a frame, and tells whether it is a hitch: longer than 3 times the typical frame of
-    /// the last second, and than 33 ms (two frames at 60 Hz).
+    /// Adds a frame, and tells whether it is a hitch: longer than twice the typical frame of the
+    /// last second, and than 33 ms (two frames at 60 Hz).
     pub fn push_frame(&mut self, frame: Frame) -> bool {
         self.second_frames.push(frame.frame);
         self.second_mains.push(frame.main);
@@ -307,9 +307,11 @@ impl Default for Recorder {
     }
 }
 
-/// Whether a frame of `frame` ms is a hitch among frames of `typical` ms.
+/// Whether a frame of `frame` ms is a hitch among frames of `typical` ms: at 60 FPS, a frame
+/// that misses two refreshes of the screen or more, as the 40-50 ms frame of an entry into a
+/// world, which three times the typical frame (50 ms) let pass.
 pub fn is_hitch(frame: f32, typical: f32) -> bool {
-    frame > 33.3 && frame > 3. * typical
+    frame > 33.3 && frame > 2. * typical
 }
 
 fn forget_before<T>(ring: &mut VecDeque<T>, before: f32, t: impl Fn(&T) -> f32) {
@@ -363,8 +365,16 @@ mod tests {
             frame: Stats::of(&mut [16.7; 3]),
             ..default()
         });
-        assert!(!recorder.push_frame(frame(2.1, 40.)), "not 3 times 16.7 ms");
-        assert_eq!(recorder.second_hitches, 1);
+        assert!(
+            recorder.push_frame(frame(2.1, 40.)),
+            "two refreshes missed at 60 Hz"
+        );
+        recorder.push_second(Second {
+            t: 3.,
+            frame: Stats::of(&mut [33.3; 3]),
+            ..default()
+        });
+        assert!(!recorder.push_frame(frame(3.1, 50.)), "not twice 33.3 ms");
     }
 
     #[test]
