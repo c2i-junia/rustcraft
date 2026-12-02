@@ -35,7 +35,9 @@ pub mod world_map;
 
 use colors::{compute_minimap_colors, MinimapColors};
 use compose::{compose, MAP_SIZE, UNLOADED};
-use markers::{place_minimap_dots, point_minimap_arrow, spawn_arrow, write_minimap_coords};
+use markers::{
+    place_minimap_dots, point_minimap_arrow, spawn_arrow, write_minimap_coords, PaintedCone,
+};
 use surface::{MinimapSurface, COLUMNS_PER_FRAME};
 use world_map::{
     draw_world_map, place_world_map, start_world_map, toggle_world_map, world_map_keys,
@@ -175,6 +177,7 @@ pub fn spawn_minimap(
     column: Single<Entity, With<TopRightColumn>>,
     mut images: ResMut<Assets<Image>>,
     assets: Res<AssetServer>,
+    mut cone: Local<PaintedCone>,
 ) {
     let mut image = Image::new_fill(
         Extent3d {
@@ -309,7 +312,7 @@ pub fn spawn_minimap(
         },
         ChildOf(view),
     ));
-    spawn_arrow(&mut commands, &mut images, view);
+    spawn_arrow(&mut commands, &mut images, &mut cone, view);
 
     // the coordinates, one column an axis
     let coords = commands

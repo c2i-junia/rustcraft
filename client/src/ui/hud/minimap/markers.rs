@@ -179,8 +179,20 @@ pub fn arrow_image(images: &mut Assets<Image>) -> (Handle<Image>, Vec2) {
     (images.add(image), ARROW_SIZE)
 }
 
-/// The image of the cone of view, pointing north from its centre.
-fn cone_image(images: &mut Assets<Image>) -> Handle<Image> {
+/// The cone of view last painted, with the colour of the theme it was painted in. Painting it
+/// takes about 13 ms (16 samples for each of its 200 × 200 pixels), which each entry into a
+/// world, a transfer between servers included, would pay again.
+#[derive(Default)]
+pub struct PaintedCone(Option<(Color, Handle<Image>)>);
+
+/// The image of the cone of view, pointing north from its centre: the one in `painted` while
+/// the theme keeps its colour.
+fn cone_image(images: &mut Assets<Image>, cone: &mut PaintedCone) -> Handle<Image> {
+    if let Some((color, handle)) = &cone.0 {
+        if *color == theme::accent_hi() && images.contains(handle) {
+            return handle.clone();
+        }
+    }
     let color = theme::accent_hi().to_srgba();
     let image = painted(Vec2::splat(CONE_SIZE), ImageSampler::linear(), |at| {
         let from = at - Vec2::splat(CONE_SIZE / 2.0);
@@ -191,7 +203,9 @@ fn cone_image(images: &mut Assets<Image>) -> Handle<Image> {
         let alpha = CONE_ALPHA * reach.max(0.0) * side;
         (alpha > 0.0).then(|| color.with_alpha(alpha).into())
     });
-    images.add(image)
+    let handle = images.add(image);
+    cone.0 = Some((theme::accent_hi(), handle.clone()));
+    handle
 }
 
 /// The image of the chevron of a player held at the edge, pointing north.
@@ -208,10 +222,15 @@ pub struct MarkImages {
 
 /// Spawns the cone of view and the arrow at the centre of `view`, and makes the images of the
 /// marks.
-pub fn spawn_arrow(commands: &mut Commands, images: &mut Assets<Image>, view: Entity) {
+pub fn spawn_arrow(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    cone: &mut PaintedCone,
+    view: Entity,
+) {
     commands.spawn((
         MinimapArrow,
-        ImageNode::new(cone_image(images)),
+        ImageNode::new(cone_image(images, cone)),
         Node {
             position_type: PositionType::Absolute,
             width: px(CONE_SIZE),
@@ -565,6 +584,21 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
+
+    #[test]
+    fn the_cone_of_view_is_painted_once_for_a_colour_of_the_theme() {
+        let mut images = Assets::<Image>::default();
+        let mut cone = PaintedCone::default();
+        let first = cone_image(&mut images, &mut cone);
+        let again = cone_image(&mut images, &mut cone);
+        assert_eq!(first, again);
+        assert_eq!(images.len(), 1);
+        // an image dropped from the assets is painted again
+        images.remove(&first);
+        let anew = cone_image(&mut images, &mut cone);
+        assert_ne!(anew, first);
+        assert!(images.contains(&anew));
+    }
 
     #[test]
     fn the_heading_turns_clockwise_from_the_north() {
