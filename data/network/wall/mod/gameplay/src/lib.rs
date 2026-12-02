@@ -1,0 +1,597 @@
+//! The Wall's gameplay, as the pack's `gameplay.wasm`: a round of the kit of the mini-games
+//! (`docs/MINIGAMES.md`) in rounds of its own. Walls of blocks with holes sweep the platform one
+//! wave after another (`common::wave`), faster and faster; a player a wall catches is pushed
+//! ahead of it, and one that falls off the platform is out of the round. Alone, one endless round
+//! scored by the walls passed; two, three rounds, each won by the one left; more, three rounds
+//! scored by the time survived.
+//!
+//! The engine has no push of a player: the walls move a block at a step, and a player whose box a
+//! wall's new slice meets is teleported ahead of it (`common::contact`). The walls, the trench
+//! and the step of a lane are laid and taken away block by block.
+
+use common::{Contact, Lane, Material, Mode, Row, Score, Wall, Wave, FLOOR_Y, HALF_LENGTH};
+use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
+use rustcraft_modapi::prelude::*;
+
+/// Where the sounds of the game are played from: over the platform, heard in the gallery too
+/// (`client::play_sound` reaches 48 blocks).
+const MIDDLE: Vec3 = Vec3 {
+    x: 0.5,
+    y: (FLOOR_Y + 3) as f32,
+    z: 0.5,
+};
+
+/// What the game is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Step {
+    /// The players stand at their places; the first wall comes at the tick given.
+    Ready(u64),
+    /// The walls come.
+    Running,
+    /// A round is over; the next starts at the tick given.
+    Between(u64),
+    /// The last round is over: the round of the kit is over.
+    Over,
+}
+
+/// A player of the game.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Runner {
+    player: PlayerId,
+    /// Its place across the platform at the start of a round.
+    index: usize,
+    /// Out of this round: fallen, crushed or gone.
+    out: bool,
+    score: Score,
+}
+
+/// The blocks the game lays.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Blocks {
+    floor: BlockId,
+    trim: BlockId,
+    step: BlockId,
+    trench: BlockId,
+    braise: BlockId,
+    givre: BlockId,
+}
+
+impl Blocks {
+    fn wall(&self, material: Material) -> BlockId {
+        match material {
+            Material::Braise => self.braise,
+            Material::Givre => self.givre,
+        }
+    }
+
+    /// The block of the platform of half width `half` at `(x, z)`.
+    fn platform(&self, x: i32, z: i32, half: i32) -> BlockId {
+        match common::platform(x, z, half) {
+            common::Cell::Floor => self.floor,
+            common::Cell::Trim => self.trim,
+            _ => AIR,
+        }
+    }
+}
+
+/// The state of the game.
+#[derive(Serialize, Deserialize)]
+struct TheWall {
+    blocks: Blocks,
+    mode: Mode,
+    /// The half width of the platform of this game.
+    half: i32,
+    rng: common::Rng,
+    step: Step,
+    /// The round, 0 for the first, the rounds played, and the tick it started at.
+    round: u32,
+    played: u32,
+    round_start: u64,
+    /// The waves sent this round, the walls of the one on its way, and when they step next.
+    waves: u32,
+    walls: Vec<Wall>,
+    /// The walls the wave started with, and its lane.
+    wave_walls: u32,
+    lane: Option<(Lane, i32, i32)>,
+    next_step: u64,
+    /// When the next wave comes, once the last is gone.
+    next_wave: u64,
+    /// The blocks of the walls laid now.
+    laid: Vec<([i32; 3], Material)>,
+    runners: Vec<Runner>,
+}
+
+fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+fn pos([x, y, z]: [i32; 3]) -> BlockPos {
+    BlockPos { x, y, z }
+}
+
+impl TheWall {
+    fn level(&self) -> u32 {
+        common::level(self.waves.saturating_sub(1), self.round)
+    }
+
+    /// The feet of `player`, if it is connected.
+    fn feet(ctx: &Ctx, player: PlayerId) -> Option<[f32; 3]> {
+        let at = ctx.host.position(player)?;
+        Some([at.x, at.y - common::PLAYER_HEIGHT / 2.0, at.z])
+    }
+
+    /// The runners still on the platform this round.
+    fn standing(&self, ctx: &Ctx) -> Vec<PlayerId> {
+        self.runners
+            .iter()
+            .filter(|r| !r.out && ctx.is_alive(r.player))
+            .map(|r| r.player)
+            .collect()
+    }
+
+    /// Lays the walls as they are now: their new blocks, and air where they were.
+    fn lay_walls(&mut self) {
+        let mut wanted: Vec<([i32; 3], Material)> = Vec::new();
+        for wall in &self.walls {
+            for (at, material) in wall.cells(self.half) {
+                match wanted.iter_mut().find(|(other, _)| *other == at) {
+                    Some(cell) => cell.1 = material,
+                    None => wanted.push((at, material)),
+                }
+            }
+        }
+        for (at, _) in &self.laid {
+            if !wanted.iter().any(|(other, _)| other == at) {
+                world::set_block(pos(*at), AIR);
+            }
+        }
+        for &(at, material) in &wanted {
+            if !self.laid.contains(&(at, material)) {
+                world::set_block(pos(at), self.blocks.wall(material));
+            }
+        }
+        self.laid = wanted;
+    }
+
+    /// Lays the lane of the wave, or takes it away (`laid` false), along the whole platform, and
+    /// lifts the players it would bury.
+    fn lay_lane(&mut self, ctx: &mut Ctx, laid: bool) {
+        let Some((lane, x0, x1)) = self.lane else {
+            return;
+        };
+        for z in -HALF_LENGTH..=HALF_LENGTH {
+            for x in x0..x1 {
+                match (lane, laid) {
+                    (Lane::Trench, true) => {
+                        world::set_block(pos([x, FLOOR_Y, z]), AIR);
+                        world::set_block(pos([x, FLOOR_Y - 1, z]), self.blocks.trench);
+                    }
+                    (Lane::Trench, false) => {
+                        world::set_block(
+                            pos([x, FLOOR_Y, z]),
+                            self.blocks.platform(x, z, self.half),
+                        );
+                        world::set_block(pos([x, FLOOR_Y - 1, z]), AIR);
+                    }
+                    (Lane::Step, true) => {
+                        world::set_block(pos([x, FLOOR_Y + 1, z]), self.blocks.step);
+                    }
+                    (Lane::Step, false) => {
+                        world::set_block(pos([x, FLOOR_Y + 1, z]), AIR);
+                    }
+                }
+            }
+        }
+        // a player in the cells the lane filled stands on them
+        let (top, filled) = match (lane, laid) {
+            (Lane::Trench, false) => (FLOOR_Y + 1, FLOOR_Y),
+            (Lane::Step, true) => (FLOOR_Y + 2, FLOOR_Y + 1),
+            _ => (0, i32::MIN),
+        };
+        for player in self.standing(ctx) {
+            let Some([x, y, z]) = Self::feet(ctx, player) else {
+                continue;
+            };
+            let over = x + common::PLAYER_HALF_WIDTH > x0 as f32
+                && x - common::PLAYER_HALF_WIDTH < x1 as f32
+                && z.abs() <= HALF_LENGTH as f32 + 0.5;
+            if over && y.floor() as i32 == filled {
+                ctx.host.teleport(player, vec3([x, top as f32, z]));
+            }
+        }
+        if !laid {
+            self.lane = None;
+        }
+    }
+
+    /// Takes the walls and the lane away.
+    fn clear(&mut self, ctx: &mut Ctx) {
+        self.walls.clear();
+        self.lay_walls();
+        self.lay_lane(ctx, false);
+    }
+
+    /// Lays the platform of the game, `half` wide on each side of the middle.
+    fn lay_platform(&self) {
+        let max = common::MAX_HALF_WIDTH;
+        for x in -max..=max {
+            for z in -HALF_LENGTH..=HALF_LENGTH {
+                world::set_block(pos([x, FLOOR_Y, z]), self.blocks.platform(x, z, self.half));
+            }
+        }
+    }
+
+    /// Puts every player of the game back on the platform, at its place, for round `round`.
+    fn begin_round(&mut self, ctx: &mut Ctx, round: u32) {
+        self.clear(ctx);
+        self.round = round;
+        self.waves = 0;
+        let players = self.runners.len();
+        for runner in &mut self.runners {
+            if !ctx.is_alive(runner.player) {
+                runner.out = true;
+                continue;
+            }
+            runner.out = false;
+            let at = common::start(runner.index, players, self.half);
+            ctx.host.teleport(runner.player, vec3(at));
+            ctx.host.set_game_mode(runner.player, GameMode::Adventure);
+        }
+        match self.mode {
+            Mode::Solo => ctx.title_all("wall.endless", ""),
+            _ => ctx.title_all("wall.round", &format!("{}/{}", round + 1, common::ROUNDS)),
+        }
+        client::play_sound("ui/enchant", MIDDLE, 1.0);
+        let ready = ctx.elapsed_ticks() + common::READY_SECS * TICKS_PER_SECOND;
+        self.step = Step::Ready(ready);
+        self.round_start = ready;
+        self.next_wave = ready;
+    }
+
+    /// Sends the next wave: its lane, its warning, its walls before the platform.
+    fn send_wave(&mut self, ctx: &mut Ctx) {
+        let Wave {
+            trap,
+            walls,
+            warning,
+        } = common::wave(
+            self.waves,
+            self.round,
+            self.runners.len(),
+            self.half,
+            &mut self.rng,
+        );
+        self.waves += 1;
+        self.wave_walls = walls.len() as u32;
+        self.lane = walls[0]
+            .pattern
+            .lane()
+            .map(|(lane, cols)| (lane, cols.start - self.half, cols.end - self.half));
+        self.walls = walls;
+        self.lay_lane(ctx, true);
+        self.lay_walls();
+        self.next_step = ctx.elapsed_ticks() + common::step_ticks(self.level());
+        for player in ctx.connected() {
+            ctx.host.action_bar(player, &warning);
+        }
+        client::play_sound("signal/ram", MIDDLE, 1.0);
+        if let Some(trap) = trap {
+            client::play_sound("ui/boss_bar", MIDDLE, 1.0);
+            let name = trap.name();
+            let mut name = name.to_string();
+            name[..1].make_ascii_uppercase();
+            ctx.tell_all(&format!("{name}!"));
+        }
+    }
+
+    /// One step of the walls: they move, push whoever they catch, and the wave ends once they
+    /// all went by.
+    fn step_walls(&mut self, ctx: &mut Ctx) {
+        for wall in &mut self.walls {
+            wall.advance();
+        }
+        for player in self.standing(ctx) {
+            let Some(feet) = Self::feet(ctx, player) else {
+                continue;
+            };
+            match common::contact(&self.walls, self.half, feet) {
+                Contact::Clear => {}
+                Contact::Slide(x) => {
+                    ctx.host.teleport(player, vec3([x, feet[1], feet[2]]));
+                }
+                Contact::Push(z) => {
+                    ctx.host.teleport(player, vec3([feet[0], feet[1], z]));
+                    client::play_sound("combat/sweep", vec3(feet), 0.8);
+                }
+                Contact::Crushed => self.knock_out(ctx, player, "wall.crushed"),
+            }
+        }
+        self.walls.retain(|wall| !wall.gone());
+        self.lay_walls();
+        self.next_step = ctx.elapsed_ticks() + common::step_ticks(self.level());
+        if self.walls.is_empty() {
+            let passed = self.wave_walls;
+            for player in self.standing(ctx) {
+                if let Some(runner) = self.runners.iter_mut().find(|r| r.player == player) {
+                    runner.score.walls += passed;
+                }
+            }
+            self.lay_lane(ctx, false);
+            client::play_sound("player/orb1", MIDDLE, 1.0);
+            self.next_wave = ctx.elapsed_ticks() + common::gap_ticks(self.level());
+        }
+    }
+
+    /// `player` is out of the round: it watches the rest from the gallery.
+    fn knock_out(&mut self, ctx: &mut Ctx, player: PlayerId, title: &str) {
+        let survived = ctx.elapsed_ticks().saturating_sub(self.round_start);
+        let Some(runner) = self.runners.iter_mut().find(|r| r.player == player) else {
+            return;
+        };
+        if runner.out {
+            return;
+        }
+        runner.out = true;
+        runner.score.survived_ticks += survived;
+        ctx.host.teleport(player, vec3(common::WAITING_SPAWN));
+        let secs = survived / TICKS_PER_SECOND;
+        ctx.host.show_title(player, title, &common::clock(secs));
+        client::play_sound("player/hurt", MIDDLE, 1.0);
+        let name = ctx.name(player);
+        ctx.tell_all(&format!(
+            "{name} is out after {} and {} walls",
+            common::clock(secs),
+            self.waves.saturating_sub(1)
+        ));
+    }
+
+    /// The round is over: the one left wins it, and the next starts, unless the game is decided.
+    fn end_round(&mut self, ctx: &mut Ctx) {
+        let now = ctx.elapsed_ticks();
+        let left = self.standing(ctx);
+        for runner in &mut self.runners {
+            if left.contains(&runner.player) {
+                runner.score.survived_ticks += now.saturating_sub(self.round_start);
+            }
+        }
+        self.clear(ctx);
+        self.played += 1;
+        let winner = match (self.mode, &left[..]) {
+            (Mode::Solo, _) => None,
+            (_, &[winner]) => Some(winner),
+            _ => None,
+        };
+        if let Some(winner) = winner {
+            if let Some(runner) = self.runners.iter_mut().find(|r| r.player == winner) {
+                runner.score.wins += 1;
+            }
+        }
+        if self.mode != Mode::Solo {
+            let round = self.round + 1;
+            match winner {
+                Some(winner) => {
+                    let name = ctx.name(winner);
+                    for player in ctx.connected() {
+                        let title = if player == winner {
+                            "wall.round_won"
+                        } else {
+                            "wall.round_lost"
+                        };
+                        ctx.host.show_title(player, title, &name);
+                    }
+                    ctx.tell_all(&format!("Round {round}: {name} stays on the platform"));
+                }
+                None => {
+                    ctx.title_all("wall.round_draw", "");
+                    ctx.tell_all(&format!("Round {round}: nobody wins it"));
+                }
+            }
+            client::play_sound("ui/victory", MIDDLE, 1.0);
+        }
+        let wins: Vec<u32> = self.runners.iter().map(|r| r.score.wins).collect();
+        self.step = if common::decided(self.mode, self.played, &wins) {
+            Step::Over
+        } else {
+            Step::Between(now + common::BETWEEN_SECS * TICKS_PER_SECOND)
+        };
+    }
+}
+
+impl Game for TheWall {
+    fn setup(_: &mut Registry) -> Self {
+        // nothing but the walls: no blows, no hunger, no mob, no harm from a fall
+        for (rule, value) in [
+            ("pvp", false),
+            ("hunger", false),
+            ("mob_spawning", false),
+            ("item_drops", false),
+            ("fall_damage", false),
+            ("daylight_cycle", false),
+            ("weather", false),
+        ] {
+            rules::set(rule, value);
+        }
+        TheWall {
+            blocks: Blocks {
+                floor: block(common::FLOOR_BLOCK),
+                trim: block(common::TRIM_BLOCK),
+                step: block(common::STEP_BLOCK),
+                trench: block(common::TRENCH_BLOCK),
+                braise: block(Material::Braise.block()),
+                givre: block(Material::Givre.block()),
+            },
+            mode: Mode::Solo,
+            half: common::MAX_HALF_WIDTH,
+            rng: common::Rng(0),
+            step: Step::Over,
+            round: 0,
+            played: 0,
+            round_start: 0,
+            waves: 0,
+            walls: Vec::new(),
+            wave_walls: 0,
+            lane: None,
+            next_step: 0,
+            next_wave: 0,
+            laid: Vec::new(),
+            runners: Vec::new(),
+        }
+    }
+
+    fn settings(&self) -> Settings {
+        Settings::new("wall.name", 1, 8, vec3(common::WAITING_SPAWN))
+    }
+
+    fn on_start(&mut self, ctx: &mut Ctx) {
+        let players = ctx.alive();
+        self.mode = Mode::of(players.len());
+        self.half = common::half_width(players.len());
+        self.rng = common::Rng(terrain::seed() ^ ctx.now());
+        self.played = 0;
+        self.laid.clear();
+        self.lay_platform();
+        self.runners = players
+            .into_iter()
+            .enumerate()
+            .map(|(index, player)| Runner {
+                player,
+                index,
+                out: false,
+                score: Score::default(),
+            })
+            .collect();
+        ctx.tell_all(match self.mode {
+            Mode::Solo => "Stay on the platform: find the hole in each wall. How many can you pass?",
+            Mode::Duel => "Stay on the platform: find the hole in each wall. Two rounds won take the game",
+            Mode::Melee => "Stay on the platform: find the hole in each wall. Three rounds, the longest on it wins",
+        });
+        self.begin_round(ctx, 0);
+    }
+
+    fn on_tick(&mut self, ctx: &mut Ctx) {
+        let now = ctx.elapsed_ticks();
+        // a fall off the platform: out of the round, or back to its place before the walls come
+        for index in 0..self.runners.len() {
+            let runner = &self.runners[index];
+            let player = runner.player;
+            if runner.out || !ctx.is_alive(player) {
+                continue;
+            }
+            let Some(feet) = Self::feet(ctx, player) else {
+                continue;
+            };
+            if !common::fallen(feet) {
+                continue;
+            }
+            match self.step {
+                Step::Running => self.knock_out(ctx, player, "wall.out"),
+                _ => {
+                    let at = common::start(runner.index, self.runners.len(), self.half);
+                    ctx.host.teleport(player, vec3(at));
+                }
+            }
+        }
+        match self.step {
+            Step::Ready(until) => {
+                let to_go = until.saturating_sub(now);
+                if to_go > 0 && to_go.is_multiple_of(TICKS_PER_SECOND) {
+                    let secs = to_go / TICKS_PER_SECOND;
+                    ctx.title_all(&secs.to_string(), "");
+                    client::play_sound("ui/click", MIDDLE, 1.0);
+                }
+                if now >= until {
+                    self.step = Step::Running;
+                    ctx.title_all("minigame.go", "");
+                }
+            }
+            Step::Running => {
+                if self.walls.is_empty() {
+                    if now >= self.next_wave {
+                        self.send_wave(ctx);
+                    }
+                } else if now >= self.next_step {
+                    self.step_walls(ctx);
+                }
+                let left = self.standing(ctx).len();
+                let over = match self.mode {
+                    Mode::Solo => left == 0,
+                    _ => {
+                        let cap = common::ROUND_CAP_SECS * TICKS_PER_SECOND;
+                        left <= 1 || now.saturating_sub(self.round_start) >= cap
+                    }
+                };
+                if over {
+                    self.end_round(ctx);
+                }
+            }
+            Step::Between(until) if now >= until => self.begin_round(ctx, self.round + 1),
+            _ => {}
+        }
+    }
+
+    /// Nobody dies of the walls; a player who dies anyway respawns in the gallery, its spawn, and
+    /// is out of the round if the walls were coming.
+    fn on_death(&mut self, ctx: &mut Ctx, player: PlayerId, _: Option<PlayerId>) {
+        if self.step == Step::Running {
+            self.knock_out(ctx, player, "wall.out");
+        }
+    }
+
+    fn is_over(&self, _: &Ctx) -> bool {
+        self.step == Step::Over
+    }
+
+    fn results(&self, _: &Ctx) -> Vec<Standing> {
+        let scores: Vec<Score> = self.runners.iter().map(|r| r.score).collect();
+        self.runners
+            .iter()
+            .zip(common::placements(self.mode, &scores))
+            .map(|(runner, placement)| Standing {
+                player: runner.player,
+                placement,
+                // alone, a game is practice: no win to earn
+                won: placement == 1 && self.mode != Mode::Solo,
+                score: common::reported(self.mode, &runner.score),
+                time_ms: None,
+            })
+            .collect()
+    }
+
+    fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
+        let live = match self.step {
+            Step::Running => ctx.elapsed_ticks().saturating_sub(self.round_start),
+            _ => 0,
+        };
+        let rows: Vec<Row> = self
+            .runners
+            .iter()
+            .map(|runner| {
+                let out = runner.out || !ctx.is_alive(runner.player);
+                let mut score = runner.score;
+                if !out {
+                    score.survived_ticks += live;
+                }
+                Row {
+                    name: ctx.name(runner.player),
+                    out,
+                    score,
+                }
+            })
+            .collect();
+        let viewer = self
+            .runners
+            .iter()
+            .position(|r| r.player == viewer)
+            .filter(|_| ctx.is_alive(viewer));
+        common::sidebar(
+            self.mode,
+            self.round,
+            self.waves.saturating_sub(1),
+            self.level(),
+            &rows,
+            viewer,
+        )
+    }
+}
+
+rustcraft_modapi::gameplay!(MiniGame<TheWall>);

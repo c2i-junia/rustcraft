@@ -58,8 +58,10 @@ pub struct Hosting {
     pub starts: RealmStartLimiter,
 }
 
-/// The default of `--network-max-running`: a lobby and three games.
-pub const NETWORK_MAX_RUNNING: u16 = 4;
+/// The default of `--network-max-running`: a lobby and one instance of each game of the built-in
+/// catalogue (`network.example.toml`: Breaking Ground, Parkour, Arena, Replica, The Wall), so that
+/// each can be played at once.
+pub const NETWORK_MAX_RUNNING: u16 = 6;
 /// The default of `--network-lobby-players`, the `max_players` of the agent's example lobby.
 pub const LOBBY_PLAYERS: u32 = 40;
 

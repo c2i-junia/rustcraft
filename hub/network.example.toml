@@ -37,3 +37,10 @@ name = "Replica"
 min_players = 1
 max_players = 8
 rewards = { participation = 2, win = 10 }
+
+[[games]]
+id = "wall"
+name = "The Wall"
+min_players = 1
+max_players = 8
+rewards = { participation = 2, win = 10 }

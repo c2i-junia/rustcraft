@@ -63,7 +63,7 @@ services:
       # of the agent's [profiles.lobby] max_players. Its games are the catalogue of the
       # `network_games` config below. The key of its authenticated transport needs no secret:
       # the hub derives it from each start's realm token.
-      HUB_NETWORK_MAX_RUNNING: "4"
+      HUB_NETWORK_MAX_RUNNING: "6"
       HUB_NETWORK_LOBBY_PLAYERS: "40"
       HUB_NETWORK_CONFIG: /etc/rustcraft/network.toml
       # The web admin, at https://hub.rustcraft.dev/admin/, built into the image

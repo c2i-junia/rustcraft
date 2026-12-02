@@ -1,6 +1,6 @@
 # Writing a mini-game
 
-A game of the official network (`floor`, `course`, `arena`, `replica`) is a network pack: a
+A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`) is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -218,6 +218,34 @@ copies); and, the rule `item_drops` off, gives back the wool broken on the pad.
 other's pad and a broken model, the hurry, the scores, the next round and the results; and a game
 alone, started by `/start`.
 
+## The Wall
+
+The Wall (`data/network/wall/`, 1 to 8 players) is a game of dodging: walls of blocks with holes
+sweep a platform over the void, one wave after another, faster and faster, and a player a wall
+catches is pushed ahead of it, off the end.
+
+| Item of `common` | What it is |
+|---|---|
+| `platform`, `half_width`, `start`, `cell`, `region()` | the platform (`FLOOR_Y` 64, 15 long on z), 9 wide for two, 13 for three or four, 17 for more (the worldgen lays the widest, the game narrows it at the start), the players' places across its middle, and the glass gallery east of it where they wait and those out watch |
+| `Pattern`, `Wall` | a wall is a slice of blocks 4 high across the platform (Braise `orange_concrete`, Givre `light_blue_concrete`), coming from off one end: doorways (`Doors`), a low gap over a trench the game digs along the platform (`Trench`), a high gap over a yellow step it lays (`Step`), small holes one block wide, a sliding door (`Moving`) and the Portcullis, whose door closes to the half under a Givre lintel past `PORTCULLIS_Z` |
+| `wave`, `trap`, `level`, `step_ticks` | wave by wave: wide doors first, then narrow ones, then every kind, from either end; a named trap every fourth wave from the fifth (the Portcullis, the Double Blade: two walls `BLADE_GAP` apart, the Bellows: two walls from both ends), about every 30 to 60 s. A step every 6 ticks (3.3 blocks a second), one fewer every four levels down to 3; each round starts two levels harder |
+| `contact`, `MARGIN` | what the walls do to a player's box (`PLAYER_HALF_WIDTH`, `PLAYER_HEIGHT`, as the server's): one that meets it pushes it ahead (`Push`), one that meets only its edge by up to `MARGIN` slides it into the hole (`Slide`), and a push into another wall crushes it (`Crushed`) |
+| `Mode`, `Score`, `placements`, `decided`, `sidebar` | alone one endless round, scored by the walls passed (practice: no win); two, three rounds (two won take the game), ranked by the rounds won then the time survived; more, three rounds ranked by the time survived (`ROUND_CAP_SECS`, 120 s, ends a round nobody fell from) |
+
+The engine cannot push a player: at each step the walls move a block, and the game teleports each
+player whose box the new slice meets (`players::teleport`). The walls are laid by difference (the
+blocks they leave turn to air, the new ones are set), the lane of a wave (trench, step) is laid
+along the whole platform when it comes and taken away once it is gone, and a player it would bury
+is lifted onto it. A player whose feet go under `FALL_Y` is out of the round, to the gallery
+(`wall.out`, `wall.crushed`); before the walls come a fall only puts back at the place. Each wave
+warns in the action bar (`wall.incoming`, `wall.low`, `wall.high`, `wall.small`, `wall.moving`,
+`wall.trap.*`), each round counts down (`wall.round`, `wall.endless`) and ends with a title
+(`wall.round_won`, `wall.round_lost`, `wall.round_draw`). Its 9 native tests check, among others,
+that every wall of the first 40 waves of each round, for every count of players and 40 seeds, lets
+a player's box through at every step of its way; `server/tests/wall_pack.rs` plays a duel (one in
+the doorway goes through, the other is pushed off and loses the round, two rounds and the results)
+and a game alone.
+
 ## The lobby
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gameplay is a plain
@@ -228,7 +256,7 @@ The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gam
 |---|---|
 | `SURFACE_Y` (64) | the island's top, the block a new player of a void world stands on |
 | `SPAWN` (`[0.5, 65.0, 0.5]`) | the feet of the arrivals, on the gold block at the centre of the plaza |
-| `PORTALS` | `floor` north (light blue), `course` east (lime), `arena` west (red), `replica` south (yellow), each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
+| `PORTALS` | `floor` north (light blue), `course` east (lime), `arena` west (red), `replica` (yellow) and `wall` (orange) side by side south, `shift` 4 blocks either side of the way; each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
 | `portal_at(feet)`, `Portal::zone_holds` | the zone of a portal: the 3 by 4 opening of its frame and the cells just before and after it |
 | `fallen(feet)`, `FALL_Y` | under the island's rock: the player goes back to `SPAWN` |
 | `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays and the native tests check |

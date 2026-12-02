@@ -119,14 +119,19 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn the_example_has_the_four_games_and_the_coins_of_the_plan() {
+    fn the_example_has_the_five_games_and_the_coins_of_the_plan() {
         let catalogue = Catalogue::default();
         let ids: Vec<&str> = catalogue
             .games
             .iter()
             .map(|game| game.id.as_str())
             .collect();
-        assert_eq!(ids, ["floor", "course", "arena", "replica"]);
+        assert_eq!(ids, ["floor", "course", "arena", "replica", "wall"]);
+        // the default budget of the network runs a lobby and one of each game
+        assert_eq!(
+            usize::from(crate::realms::NETWORK_MAX_RUNNING),
+            1 + catalogue.games.len()
+        );
         let result = |won, time_ms| GameResult {
             account: Uuid::new_v4(),
             placement: 1,

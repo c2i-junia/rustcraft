@@ -25,7 +25,7 @@ pub const PORTAL_DISTANCE: i32 = 16;
 const PLAZA: f32 = 5.5;
 const RING: f32 = 6.5;
 /// The trees of the island, by the column of their trunk: two in the south, either side of the
-/// path of Replica, one in the north-east.
+/// paths of Replica and The Wall, one in the north-east.
 const TREES: [(i32, i32); 3] = [(-9, 9), (10, 8), (9, -10)];
 
 /// A portal of the lobby: the game its zone queues for, the way from the centre it stands at, and
@@ -38,36 +38,51 @@ pub struct Portal {
     pub name: &'static str,
     /// The unit step, on x or z, from the centre to the portal.
     pub dir: (i32, i32),
+    /// How far the portal stands across its way, to the right: two portals share a side of the
+    /// island side by side.
+    pub shift: i32,
     /// The colour of its frame, its path and its lanterns: a prefix of the dyed blocks
     /// (`<colour>_wool`, `<colour>_lantern`).
     pub colour: &'static str,
 }
 
-/// The portals: Breaking Ground north, Parkour east, Arena west, Replica south.
-pub const PORTALS: [Portal; 4] = [
+/// The portals: Breaking Ground north, Parkour east, Arena west, Replica and The Wall side by
+/// side south (Replica on the east).
+pub const PORTALS: [Portal; 5] = [
     Portal {
         game: "floor",
         name: "Breaking Ground",
         dir: (0, -1),
+        shift: 0,
         colour: "light_blue",
     },
     Portal {
         game: "course",
         name: "Parkour",
         dir: (1, 0),
+        shift: 0,
         colour: "lime",
     },
     Portal {
         game: "arena",
         name: "Arena",
         dir: (-1, 0),
+        shift: 0,
         colour: "red",
     },
     Portal {
         game: "replica",
         name: "Replica",
         dir: (0, 1),
+        shift: -4,
         colour: "yellow",
+    },
+    Portal {
+        game: "wall",
+        name: "The Wall",
+        dir: (0, 1),
+        shift: 4,
+        colour: "orange",
     },
 ];
 
@@ -78,19 +93,23 @@ pub fn portal(game: &str) -> Option<&'static Portal> {
 
 impl Portal {
     /// The coordinates of the cell `(x, z)` in the frame of this portal: how far it is from the
-    /// centre along the portal's way, and how far across it (positive to the right).
+    /// centre along the portal's way, and how far across from its middle (positive to the right).
     fn local(&self, x: i32, z: i32) -> (i32, i32) {
         let (dx, dz) = self.dir;
-        (x * dx + z * dz, x * -dz + z * dx)
+        (x * dx + z * dz, x * -dz + z * dx - self.shift)
+    }
+
+    /// The cell `along` the portal's way and `across` it from its middle, in the world.
+    fn world(&self, along: i32, across: i32) -> (i32, i32) {
+        let (dx, dz) = self.dir;
+        let across = across + self.shift;
+        (dx * along - dz * across, dz * along + dx * across)
     }
 
     /// The cell at the centre of the frame's sill, the middle of its opening's bottom row.
     pub fn sill(&self) -> [i32; 3] {
-        [
-            self.dir.0 * PORTAL_DISTANCE,
-            SURFACE_Y,
-            self.dir.1 * PORTAL_DISTANCE,
-        ]
+        let (x, z) = self.world(PORTAL_DISTANCE, 0);
+        [x, SURFACE_Y, z]
     }
 
     /// Whether the cell `(x, y, z)` is in the zone of this portal: the opening of its frame, and
@@ -262,7 +281,14 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
                 _ => {}
             }
         }
-        if y == SURFACE_Y && (7..PORTAL_DISTANCE).contains(&along) && across.abs() <= 1 {
+        // a portal aside starts its path at the plaza's ring
+        let from = if portal.shift == 0 { 7 } else { 3 };
+        let distance = ((x as f32 + 0.5).powi(2) + (z as f32 + 0.5).powi(2)).sqrt();
+        if y == SURFACE_Y
+            && (from..PORTAL_DISTANCE).contains(&along)
+            && across.abs() <= 1
+            && distance > RING
+        {
             return Cell::Path(index);
         }
     }
@@ -380,6 +406,20 @@ mod tests {
             }
         }
         assert_eq!(portal("course").map(|p| p.name), Some("Parkour"));
+        assert_eq!(portal("wall").map(|p| p.name), Some("The Wall"));
+        // the two portals of the south stand apart, their frames whole
+        let [replica, wall] = [portal("replica").unwrap(), portal("wall").unwrap()];
+        assert_eq!(
+            (replica.sill(), wall.sill()),
+            ([4, SURFACE_Y, 16], [-4, SURFACE_Y, 16])
+        );
+        for x in -7..=7 {
+            let frames = PORTALS
+                .iter()
+                .filter(|p| p.local(x, 16).0 == PORTAL_DISTANCE && p.local(x, 16).1.abs() <= 2)
+                .count();
+            assert!(frames <= 1, "{x}");
+        }
         assert_eq!(portal("nope"), None);
     }
 
@@ -404,8 +444,10 @@ mod tests {
         // the island is whole under the paths to the portals
         for portal in PORTALS {
             for step in 0..=PORTAL_DISTANCE + 1 {
-                let (x, z) = (portal.dir.0 * step, portal.dir.1 * step);
-                assert!(underside(x, z).is_some(), "{} at {step}", portal.game);
+                for across in -2..=2 {
+                    let (x, z) = portal.world(step, across);
+                    assert!(underside(x, z).is_some(), "{} at {step}", portal.game);
+                }
             }
         }
     }

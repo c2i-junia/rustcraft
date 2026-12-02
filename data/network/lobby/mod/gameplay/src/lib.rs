@@ -24,7 +24,7 @@ const HINT_TICKS: u64 = 50;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
 /// The usage of `/play`.
-const PLAY_USAGE: &str = "/play <floor|course|arena|replica>";
+const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall>";
 
 /// What the lobby knows of a player.
 #[derive(Default, Serialize, Deserialize)]

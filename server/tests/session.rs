@@ -4620,7 +4620,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
 
     // /play: the instance starts, a second ask waits for the answer, then the hub places it
     alex.send(chat_message("/play"));
-    command_answer(&mut alex, "Usage: /play <floor|course|arena|replica>");
+    command_answer(&mut alex, "Usage: /play <floor|course|arena|replica|wall>");
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, "Looking for a game of Parkour...");
     received_chat(&mut alex, "A game of Parkour is starting, please wait...");

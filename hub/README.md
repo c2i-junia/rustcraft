@@ -156,7 +156,7 @@ made. Their code is in `src/network/`.
   `--realm-host` changes.
 
 The games are a catalogue, `network.example.toml` (built in) or the file of `--network-config`:
-each has an `id` (its network pack, `floor`, `course`, `arena`, `replica`), a `name`, `min_players`,
+each has an `id` (its network pack, `floor`, `course`, `arena`, `replica`, `wall`), a `name`, `min_players`,
 `max_players` and the coins of a round (`rewards`). The network's servers call the hub with
 their realm token (`Authorization: Realm <token>`, which names the realm; a hosted world's gets
 403):
@@ -217,9 +217,9 @@ The network needs nothing the hub of "Deploy" lacks but the realm agent's profil
 secret (the key of the authenticated transport is derived from each start's realm token), no new
 port (its realms take the slots, UDP 25000 to 25039, which step 9 opens), no new DNS record (its
 servers are at `play.rustcraft.dev`, as the hosted worlds). The server's image carries the
-network packs (`lobby`, `floor`, `course`, `arena`, `replica`), their mods built from `data/network/` by
+network packs (`lobby`, `floor`, `course`, `arena`, `replica`, `wall`), their mods built from `data/network/` by
 `scripts/build-mods.sh`, in `/usr/local/share/rustcraft/network/`, where `--network-pack` finds
-them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (4: a lobby and 3 games) and
+them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (6: a lobby and one of each of the 5 games) and
 `HUB_NETWORK_LOBBY_PLAYERS` (40), and gives the hub the catalogue of the games as
 `HUB_NETWORK_CONFIG`: `network.example.toml` as it is versioned, or another file of `hub/` that
 `HUB_NETWORK_FILE` names in `hub/.env`.
@@ -227,7 +227,7 @@ them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (4: a lobby and
 The limits of the network's realms are those of `[profiles.lobby]` and `[profiles.game]` of
 `realm-agent.toml`, 512 MB and a core each (measured: 165 MB idle, 175 MB with 16 players in a
 game, 195 MB with 40 in the lobby, a fifth of a core; the comment of `realm-agent.example.toml`
-says how). With the hosted worlds' 3 × 1.5 GB, the worlds take 6.5 GB at most, and far less in
+says how). With the hosted worlds' 3 × 1.5 GB, the worlds take 7.5 GB at most, and far less in
 practice; lower `HUB_NETWORK_MAX_RUNNING` or `HUB_MAX_RUNNING` if the machine runs other services
 that need more.
 
@@ -314,10 +314,10 @@ profiles (it knows no `[profiles]`), so they are added after the update.
 
 5. In the game: **Official server** on the main menu, with an account of this hub logged in (the
    game's default hub, `https://hub.rustcraft.dev`: no setting), lands in the lobby; its portals
-   or `/play floor|course|arena|replica` queue for a game. The web admin, `https://hub.rustcraft.dev/admin/`,
+   or `/play floor|course|arena|replica|wall` queue for a game. The web admin, `https://hub.rustcraft.dev/admin/`,
    lists the running lobby and games on its **Network** page (kind, game, state, phase, players;
    Stop stops one), with the reports and the mutes; the Worlds page keeps the hosted worlds only,
-   and the overview counts the network's slots apart (`network_running` of 4).
+   and the overview counts the network's slots apart (`network_running` of 6).
 
 An instance stops after 10 minutes without players, as a hosted world does (a game that ends
 empty, 30 s after its last player left), and the next player starts one again. Rolling back is that of the hub ("Update and roll back by hand"); before
@@ -428,7 +428,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--realm-base-port` | `HUB_REALM_BASE_PORT` | `25000` (the agent's `base_port`) |
 | `--realm-slots` | `HUB_REALM_SLOTS` | `20` (the agent's `slots`) |
 | `--max-running` | `HUB_MAX_RUNNING` | `3` (hosted worlds running at once) |
-| `--network-max-running` | `HUB_NETWORK_MAX_RUNNING` | `4` (realms of the official network running at once, besides) |
+| `--network-max-running` | `HUB_NETWORK_MAX_RUNNING` | `6` (realms of the official network running at once, besides) |
 | `--network-lobby-players` | `HUB_NETWORK_LOBBY_PLAYERS` | `40` (the players of a lobby: the agent's `[profiles.lobby]` `max_players`) |
 | `--network-config` | `HUB_NETWORK_CONFIG` | the games of the network; `network.example.toml`, built in, when not given |
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
