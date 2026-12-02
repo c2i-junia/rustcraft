@@ -126,7 +126,10 @@ mod tests {
             .iter()
             .map(|game| game.id.as_str())
             .collect();
-        assert_eq!(ids, ["floor", "course", "arena", "replica", "wall", "firebrand"]);
+        assert_eq!(
+            ids,
+            ["floor", "course", "arena", "replica", "wall", "firebrand"]
+        );
         // the default budget of the network runs a lobby and one of each game
         assert_eq!(
             usize::from(crate::realms::NETWORK_MAX_RUNNING),

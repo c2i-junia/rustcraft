@@ -10,15 +10,16 @@ use axum::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rustcraft_protocol::{
     api::{
-        ErrorCode, LobbyRequest, NetworkGameInfo, NetworkPlace, NetworkProfile, NetworkStatus,
-        PartyCommandRequest, PartyCommandResponse, PartyPresence, PartyPresenceResponse,
-        PhaseRequest, QueueRequest, RealmKind, ReportRequest, ResultsRequest, ResultsResponse,
+        ErrorCode, GhostRun, GhostSaved, GhostUpload, LobbyRequest, NetworkGameInfo, NetworkPlace,
+        NetworkProfile, NetworkStatus, PartyCommandRequest, PartyCommandResponse, PartyPresence,
+        PartyPresenceResponse, PhaseRequest, QueueRequest, RealmKind, ReportRequest,
+        ResultsRequest, ResultsResponse,
     },
     REALM_AUTH_SCHEME,
 };
 use uuid::Uuid;
 
-use super::{moderation, nights, parties, profiles};
+use super::{ghosts, moderation, nights, parties, profiles};
 use crate::{
     error::AppError,
     realms::{parse_kind, token_hash},
@@ -41,6 +42,15 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/network/parties", put(party_presence))
         .route("/v1/network/parties/command", post(party_command))
         .layer(DefaultBodyLimit::max(16 * 1024))
+        .merge(
+            Router::new()
+                .route(
+                    "/v1/network/ghosts/{course}/{account}",
+                    get(load_ghost).put(save_ghost),
+                )
+                // a ghost is up to 128 KiB, a third more in base64
+                .layer(DefaultBodyLimit::max(256 * 1024)),
+        )
 }
 
 /// The realm of the official network whose server calls, found by its realm token: a hosted
@@ -229,4 +239,38 @@ async fn party_command(
     Ok(Json(
         parties::command(&state, request.account, in_lobby, &request.command).await?,
     ))
+}
+
+/// Keeps a run of a player on a course of the calling instance's game, when it is the player's
+/// best.
+async fn save_ghost(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path((course, account)): Path<(String, String)>,
+    ApiJson(upload): ApiJson<GhostUpload>,
+) -> Result<Json<GhostSaved>, AppError> {
+    let game = caller.game()?;
+    let account = Uuid::parse_str(&account)
+        .map_err(|_| AppError::new(ErrorCode::NotFound, "No account has that id."))?;
+    Ok(Json(
+        ghosts::save(&state.db, game, &course, account, &upload).await?,
+    ))
+}
+
+/// The best run of a player on a course of the calling instance's game, or the course's record
+/// (`record` for the account).
+async fn load_ghost(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path((course, account)): Path<(String, String)>,
+) -> Result<Json<GhostRun>, AppError> {
+    let game = caller.game()?;
+    let account = match account.as_str() {
+        "record" => None,
+        account => Some(
+            Uuid::parse_str(account)
+                .map_err(|_| AppError::new(ErrorCode::NotFound, "No account has that id."))?,
+        ),
+    };
+    Ok(Json(ghosts::load(&state.db, game, &course, account).await?))
 }

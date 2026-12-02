@@ -56,6 +56,7 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "audit_log",
             "certificates",
             "network_crowns",
+            "network_ghosts",
             "network_mutes",
             "network_nights",
             "network_parties",

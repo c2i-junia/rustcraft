@@ -12,6 +12,7 @@
 //! the players' reports ([`moderation`]).
 
 mod catalogue;
+pub mod ghosts;
 pub mod moderation;
 pub mod netcode;
 pub mod nights;

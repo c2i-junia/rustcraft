@@ -1825,3 +1825,106 @@ async fn the_leader_stops_a_game_night_which_starts_only_from_a_lobby() {
         [line("game_night.none", json!([]))]
     );
 }
+
+#[tokio::test]
+async fn a_game_instance_keeps_the_best_ghost_of_each_player_and_the_record() {
+    let hub = TestHub::start().await;
+    new_account(&hub, "Alex").await;
+    new_account(&hub, "Bea").await;
+    let (alex, bea) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Bea").await,
+    );
+    let (course, _) = network::start_instance(&hub.state, Some("course"))
+        .await
+        .unwrap();
+    let ghost = |byte: u8, len: usize| rustcraft_protocol::api::ghost_data(&vec![byte; len]);
+    let save = |account: Uuid, time_ms: u64, data: String| {
+        let hub = &hub;
+        async move {
+            realm_call(
+                hub,
+                "PUT",
+                &format!("/v1/network/ghosts/main/{account}"),
+                course,
+                Some(json!({"time_ms": time_ms, "data": data})),
+            )
+            .await
+        }
+    };
+    let load = |whose: String| {
+        let hub = &hub;
+        async move {
+            realm_call(
+                hub,
+                "GET",
+                &format!("/v1/network/ghosts/main/{whose}"),
+                course,
+                None,
+            )
+            .await
+        }
+    };
+
+    // None yet
+    assert_eq!(load("record".into()).await.0, 404);
+    assert_eq!(load(alex.to_string()).await.0, 404);
+
+    // A first run is the best and the record; a slower one is kept out; a faster one replaces
+    assert_eq!(
+        save(alex, 9000, ghost(1, 10)).await,
+        (200, json!({"best": true, "record": true}))
+    );
+    assert_eq!(
+        save(alex, 9500, ghost(2, 10)).await,
+        (200, json!({"best": false, "record": false}))
+    );
+    assert_eq!(
+        save(bea, 9200, ghost(3, 10)).await,
+        (200, json!({"best": true, "record": false}))
+    );
+    // a ghost as large as the hub keeps passes the body limit of the routes
+    let largest = ghost(4, rustcraft_protocol::api::MAX_GHOST_BYTES);
+    assert_eq!(
+        save(bea, 8000, largest.clone()).await,
+        (200, json!({"best": true, "record": true}))
+    );
+    assert_eq!(
+        load(alex.to_string()).await,
+        (
+            200,
+            json!({"account": alex, "name": "Alex", "time_ms": 9000, "data": ghost(1, 10)})
+        )
+    );
+    let (status, record) = load("record".into()).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        (&record["account"], &record["name"], &record["time_ms"]),
+        (&json!(bea), &json!("Bea"), &json!(8000))
+    );
+    assert_eq!(record["data"], json!(largest));
+
+    // Refused: too large a ghost, a bad course, an unknown account, a lobby
+    let too_large = ghost(5, rustcraft_protocol::api::MAX_GHOST_BYTES + 1);
+    assert_eq!(save(alex, 100, too_large).await.0, 400);
+    let (status, _) = realm_call(
+        &hub,
+        "PUT",
+        &format!("/v1/network/ghosts/Bad%20Course/{alex}"),
+        course,
+        Some(json!({"time_ms": 100, "data": ghost(1, 1)})),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(save(Uuid::new_v4(), 100, ghost(1, 1)).await.0, 404);
+    let (lobby, _) = network::start_instance(&hub.state, None).await.unwrap();
+    let (status, _) = realm_call(&hub, "GET", "/v1/network/ghosts/main/record", lobby, None).await;
+    assert_eq!(status, 403);
+
+    // Another game's instance has courses of its own
+    let (other, _) = network::start_instance(&hub.state, Some("floor"))
+        .await
+        .unwrap();
+    let (status, _) = realm_call(&hub, "GET", "/v1/network/ghosts/main/record", other, None).await;
+    assert_eq!(status, 404);
+}
