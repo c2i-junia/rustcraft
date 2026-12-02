@@ -9,6 +9,7 @@ use crate::{
         armour::Worn,
         hand::{HeldItem, SkinMaterial},
         model::{skin_material, spawn_player_model, PlayerAnimation},
+        off_hand::OffHandItem,
         skin::skin_texture,
         PlayerLabel,
     },
@@ -93,6 +94,7 @@ pub fn spawn_players_system(
             Name::new(event.name.clone()),
             PlayerAnimation::default(),
             HeldItem::default(),
+            OffHandItem::default(),
             Worn::default(),
             skin,
         ));
@@ -174,6 +176,7 @@ pub fn update_players_system(
         &mut Transform,
         Option<&mut HeldItem>,
         Option<&mut Worn>,
+        Option<&mut OffHandItem>,
     )>,
     mut ev_player_update: MessageReader<PlayerUpdateEvent>,
     mut unacknowledged_inputs: ResMut<UnacknowledgedInputs>,
@@ -188,7 +191,7 @@ pub fn update_players_system(
     };
 
     for event in ev_player_update.read() {
-        let Some((mut player, mut transform, held, worn)) = players
+        let Some((mut player, mut transform, held, worn, off_hand)) = players
             .iter_mut()
             .find(|(player, ..)| player.id == event.id)
         else {
@@ -214,6 +217,9 @@ pub fn update_players_system(
             }
             if let Some(mut worn) = worn {
                 worn.set_if_neq(Worn(event.worn));
+            }
+            if let Some(mut off_hand) = off_hand {
+                off_hand.set_if_neq(OffHandItem(event.off_hand));
             }
             transform.translation = event.movement.position;
             continue;
@@ -412,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn another_player_holds_the_item_the_server_says() {
+    fn another_player_holds_the_items_the_server_says_in_both_hands() {
         let (mut app, _) = app_with_player();
         let other = app
             .world_mut()
@@ -425,11 +431,16 @@ mod tests {
                 ),
                 Transform::default(),
                 HeldItem::default(),
+                OffHandItem::default(),
             ))
             .id();
         let pickaxe = shared::players::Held {
             item: shared::world::ItemId::WoodenPickaxe,
             enchanted: true,
+        };
+        let torch = shared::players::Held {
+            item: shared::world::ItemId::Torch,
+            enchanted: false,
         };
         for held in [Some(pickaxe), None] {
             app.world_mut().write_message(PlayerUpdateEvent {
@@ -452,11 +463,16 @@ mod tests {
                 eat_ms: 0,
                 held,
                 worn: Default::default(),
+                off_hand: held.map(|_| torch),
                 effects: Default::default(),
                 parries: 0,
             });
             app.update();
             assert_eq!(app.world().get::<HeldItem>(other), Some(&HeldItem(held)));
+            assert_eq!(
+                app.world().get::<OffHandItem>(other),
+                Some(&OffHandItem(held.map(|_| torch)))
+            );
         }
     }
 
@@ -507,6 +523,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         };
@@ -601,6 +618,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         };
@@ -675,6 +693,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         });
@@ -713,6 +732,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         });
@@ -762,6 +782,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         });
@@ -807,6 +828,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         });
@@ -862,6 +884,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         });
@@ -928,6 +951,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         });
@@ -1229,6 +1253,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         });
@@ -1388,6 +1413,7 @@ mod tests {
                 eat_ms: 0,
                 held: None,
                 worn: Default::default(),
+                off_hand: None,
                 effects: Default::default(),
                 parries: 0,
             };

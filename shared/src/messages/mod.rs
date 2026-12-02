@@ -681,6 +681,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         };
@@ -943,6 +944,7 @@ mod tests {
             ),
             (InventoryAction::OpenPack(0), 24),
             (InventoryAction::Sort { chest: true }, 25),
+            (InventoryAction::SwapHands(0), 26),
         ] {
             assert_eq!(variant_index(&action), expected, "{ENCODING_WARNING}");
         }

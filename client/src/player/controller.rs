@@ -82,7 +82,8 @@ pub struct LocalPlayerMoved {
 /// 7 ticks, 350 ms, as in Minecraft.
 const DOUBLE_TAP_MS: u64 = 350;
 
-/// The presses of the forward key, which sprints when it is tapped twice quickly.
+/// The presses of a key tapped twice quickly: the forward key, which sprints, or the jump key,
+/// which toggles the flight.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct ForwardTaps {
     /// Whether the key was down in the last frame.
@@ -138,7 +139,7 @@ pub fn player_movement_system(
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
     world_map: Res<ClientWorldMap>,
     mut moves: MessageWriter<LocalPlayerMoved>,
-    (mut sprinting, mut taps): (Local<bool>, Local<ForwardTaps>),
+    (mut sprinting, mut taps, mut jumps): (Local<bool>, Local<ForwardTaps>, Local<ForwardTaps>),
     mut cameras: Query<&mut CameraController>,
 ) {
     shared::perf_scope!("client.player.movement");
@@ -160,6 +161,15 @@ pub fn player_movement_system(
                 frame_inputs.0.inputs.insert(action);
             }
         }
+    }
+    // A double tap of the jump key toggles the flight, as in Minecraft, for a player who may
+    // fly: the server sees the same `ToggleFlyMode` as from its key
+    let double_jump = jumps.double_tapped(
+        frame_inputs.0.is_pressed(NetworkAction::JumpOrFlyUp),
+        frame_inputs.0.time_ms,
+    );
+    if double_jump && player.game_mode.can_fly() {
+        frame_inputs.0.inputs.insert(NetworkAction::ToggleFlyMode);
     }
     // A double tap of the forward key starts a sprint as the sprint key does; the server sees
     // the same `Sprint` action

@@ -15,6 +15,7 @@ mod interactions;
 mod labels;
 pub mod mod_rules;
 pub mod model;
+pub mod off_hand;
 pub mod skin;
 mod stance;
 mod update;
@@ -142,6 +143,20 @@ pub fn player_plugin(app: &mut App) {
                 .chain()
                 .after(model::animate_players_system)
                 .after(fov_system)
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            Update,
+            (
+                off_hand::track_the_local_off_hand,
+                off_hand::hold_items_in_off_hands,
+                off_hand::spawn_off_hand_view_model,
+                off_hand::move_the_off_hand,
+            )
+                .chain()
+                .after(model::animate_players_system)
+                .before(hand::stretch_the_view_model)
+                .before(hand::draw_held_items)
                 .run_if(in_state(GameState::Game)),
         )
         .add_systems(

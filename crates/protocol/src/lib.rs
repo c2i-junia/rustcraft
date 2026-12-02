@@ -45,8 +45,9 @@ pub mod status;
 /// (`RoundIntro`, `RoundHud`, `RoundResults`). 94: the panel of the group of the official network
 /// (`ServerToClientMessage::Party`). 96: the Game Night of a group and its crown
 /// (`ServerToClientMessage::GameNight`, `PartyPanelMember::crown`). 97: the ghosts of the races
-/// (`GhostStart`, `GhostFrames`, `GhostStop`).
-pub const PROTOCOL_ID: u64 = 97;
+/// (`GhostStart`, `GhostFrames`, `GhostStop`). 98: the off hand (`PlayerUpdateEvent::off_hand`,
+/// `InventoryAction::SwapHands`).
+pub const PROTOCOL_ID: u64 = 98;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

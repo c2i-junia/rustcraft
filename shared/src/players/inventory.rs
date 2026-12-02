@@ -83,6 +83,11 @@ pub fn second_half_slots() -> Range<u32> {
     SECOND_HALF_START..SECOND_HALF_START + CHEST_SLOTS
 }
 
+/// The slot of the off hand, the left one, follows those of the second half of a large chest. As
+/// the armour, what it holds is kept in the inventory under this number: it is saved, sent and
+/// dropped at death with it, and the others see it held (`Inventory::off_hand`).
+pub const OFFHAND_SLOT: u32 = SECOND_HALF_START + CHEST_SLOTS;
+
 /// Whether `slot` is one of an open chest, either half of a large one included.
 pub fn is_chest_slot(slot: u32) -> bool {
     chest_slots().contains(&slot) || second_half_slots().contains(&slot)
@@ -198,6 +203,10 @@ pub enum InventoryAction {
     Sort {
         chest: bool,
     },
+    /// The key of the hands (F): the stack of this slot and that of the off hand
+    /// (`OFFHAND_SLOT`) trade places, without merging. Sent with the selected hotbar slot in the
+    /// game, with the slot under the cursor in the open inventory.
+    SwapHands(u32),
 }
 
 /// Why an inventory action changed nothing.
@@ -766,6 +775,7 @@ fn apply_action(
         InventoryAction::SwapWithHotbar { slot, hotbar } => {
             swap_with_hotbar(inventory, slot, hotbar, size, floating, lent)
         }
+        InventoryAction::SwapHands(slot) => swap_hands(inventory, slot, size, floating, lent),
         InventoryAction::Close => {
             inventory.close_blocks();
             // What finds no room falls at the feet of the player instead of being lost
@@ -1138,11 +1148,13 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
             Lent::Nothing if inventory.open_anvil.is_some() => {
                 anvil_slot_for(inventory, &stack).map(|range| vec![range])
             }
-            // A piece of armour is put on, if none is worn in its slot
+            // A piece of armour is put on, if none is worn in its slot, and a shield taken in
+            // the off hand, if it is free
             Lent::Nothing => stack
                 .item_id
                 .armour()
                 .map(|armour| armour.piece.slot())
+                .or((stack.item_id == ItemId::Shield).then_some(OFFHAND_SLOT))
                 .filter(|worn| !inventory.inner.contains_key(worn))
                 .map(|worn| vec![worn..worn + 1]),
         }
@@ -1239,8 +1251,8 @@ fn zone_of(slot: u32, lent: Lent) -> Vec<u32> {
         furnace_slots().collect()
     } else if armour_slots().contains(&slot) {
         armour_slots().collect()
-    } else if slot == ENGRAVING_SLOT {
-        vec![ENGRAVING_SLOT]
+    } else if slot == ENGRAVING_SLOT || slot == OFFHAND_SLOT {
+        vec![slot]
     } else if anvil_slots().contains(&slot) {
         anvil_slots().collect()
     } else if lent != Lent::Nothing {
@@ -1291,6 +1303,7 @@ fn swap_with_hotbar(
     }
     if slot >= MAX_INVENTORY_SLOTS
         && !armour_slots().contains(&slot)
+        && slot != OFFHAND_SLOT
         && !grid_slots(size).any(|cell| cell == slot)
         && !is_lent(slot, lent)
         && !is_open_engraver(inventory, slot)
@@ -1309,6 +1322,38 @@ fn swap_with_hotbar(
         inventory.inner.insert(hotbar, stack);
     }
     if let Some(stack) = in_hotbar {
+        inventory.inner.insert(slot, stack);
+    }
+    Ok(())
+}
+
+/// The key of the hands over `slot`: exchanges it with the off hand, without merging. Both must
+/// take what they get: a piece of armour goes back to its slot only.
+fn swap_hands(
+    inventory: &mut Inventory,
+    slot: u32,
+    size: u32,
+    floating: Option<ItemStack>,
+    lent: Lent,
+) -> Result<(), InventoryRefusal> {
+    if floating.is_some() {
+        return Err(InventoryRefusal::HoldingAStack);
+    }
+    check_slot(inventory, slot, size, floating, lent)?;
+    if slot == OFFHAND_SLOT {
+        return Ok(());
+    }
+    if let Some(held) = inventory.inner.get(&OFFHAND_SLOT) {
+        if !takes(inventory, slot, held.item_id) {
+            return Err(InventoryRefusal::NotTaken(slot));
+        }
+    }
+    let in_slot = inventory.inner.remove(&slot);
+    let in_hand = inventory.inner.remove(&OFFHAND_SLOT);
+    if let Some(stack) = in_slot {
+        inventory.inner.insert(OFFHAND_SLOT, stack);
+    }
+    if let Some(stack) = in_hand {
         inventory.inner.insert(slot, stack);
     }
     Ok(())
@@ -1574,6 +1619,7 @@ fn check_slot(
     let takes_a_leftover = may_be_left && floating.is_none() && inventory.inner.contains_key(&slot);
     if slot < MAX_INVENTORY_SLOTS
         || armour_slots().contains(&slot)
+        || slot == OFFHAND_SLOT
         || grid_slots(size).any(|cell| cell == slot)
         || takes_a_leftover
         || is_lent(slot, lent)
@@ -2578,6 +2624,65 @@ mod tests {
         );
         assert_eq!(inventory.inner.get(&12), None);
         assert_eq!(inventory.inner[&4], stack(ItemId::Dirt, 5));
+    }
+
+    #[test]
+    fn the_key_of_the_hands_swaps_a_slot_with_the_off_hand() {
+        let mut inventory = inventory_with(2, stack(ItemId::Torch, 5));
+        apply(&mut inventory, InventoryAction::SwapHands(2));
+        assert_eq!(inventory.inner.get(&2), None);
+        assert_eq!(inventory.inner[&OFFHAND_SLOT], stack(ItemId::Torch, 5));
+        assert_eq!(
+            inventory.off_hand().map(|held| held.item),
+            Some(ItemId::Torch)
+        );
+
+        // and back, trading places with what the slot holds, without merging
+        inventory.inner.insert(2, stack(ItemId::Torch, 3));
+        apply(&mut inventory, InventoryAction::SwapHands(2));
+        assert_eq!(inventory.inner[&2], stack(ItemId::Torch, 5));
+        assert_eq!(inventory.inner[&OFFHAND_SLOT], stack(ItemId::Torch, 3));
+
+        // the off hand takes clicks as any slot of the inventory
+        apply(&mut inventory, InventoryAction::QuickMoveSlot(OFFHAND_SLOT));
+        assert_eq!(inventory.inner.get(&OFFHAND_SLOT), None);
+        apply(&mut inventory, InventoryAction::LeftClickSlot(2));
+        apply(&mut inventory, InventoryAction::LeftClickSlot(OFFHAND_SLOT));
+        assert_eq!(inventory.inner[&OFFHAND_SLOT].nb, 8);
+
+        // a piece of armour goes back only to its own slot, and a stack held refuses the swap
+        let helmet = ArmourPiece::Helmet.slot();
+        let mut inventory = inventory_with(OFFHAND_SLOT, stack(ItemId::Torch, 1));
+        inventory.inner.insert(helmet, stack(ItemId::IronHelmet, 1));
+        let refused = apply_inventory_action(
+            &mut inventory,
+            InventoryAction::SwapHands(helmet),
+            |_, _| false,
+            None,
+            false,
+        );
+        assert_eq!(refused, Err(InventoryRefusal::NotTaken(helmet)));
+        inventory.floating = Some(stack(ItemId::Dirt, 1));
+        let refused = apply_inventory_action(
+            &mut inventory,
+            InventoryAction::SwapHands(0),
+            |_, _| false,
+            None,
+            false,
+        );
+        assert_eq!(refused, Err(InventoryRefusal::HoldingAStack));
+    }
+
+    #[test]
+    fn a_shift_click_takes_a_shield_in_the_free_off_hand() {
+        let mut inventory = inventory_with(0, stack(ItemId::Shield, 1));
+        apply(&mut inventory, InventoryAction::QuickMoveSlot(0));
+        assert_eq!(inventory.inner[&OFFHAND_SLOT], stack(ItemId::Shield, 1));
+        inventory.inner.insert(0, stack(ItemId::Shield, 1));
+        apply(&mut inventory, InventoryAction::QuickMoveSlot(0));
+        assert_eq!(inventory.inner[&HOTBAR_SLOTS], stack(ItemId::Shield, 1));
+        // the off hand fits in the numbering of a drag
+        assert!(OFFHAND_SLOT < u128::BITS);
     }
 
     #[test]

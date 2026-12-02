@@ -68,6 +68,12 @@ impl Harness {
         self.key_up(key);
     }
 
+    /// Toggles the flight as a player does, by tapping the jump key twice.
+    pub fn double_jump(&mut self) {
+        self.press(KeyCode::Space);
+        self.press(KeyCode::Space);
+    }
+
     /// Holds a key down for a frame.
     pub fn key_down(&mut self, key: KeyCode) {
         self.send_key(key, logical_key_of(key), None, ButtonState::Pressed);

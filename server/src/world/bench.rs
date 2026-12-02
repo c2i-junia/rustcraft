@@ -432,6 +432,7 @@ fn bench_player_updates() {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            off_hand: None,
             effects: Default::default(),
             parries: 0,
         }))

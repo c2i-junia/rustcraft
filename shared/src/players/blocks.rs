@@ -5,6 +5,7 @@ use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         hunger::{EAT_MS, MAX_FOOD},
+        inventory::OFFHAND_SLOT,
         movement::MAX_FRAME_DELTA_MS,
         sitting, Player, ViewMode,
     },
@@ -24,7 +25,7 @@ use crate::{
         ItemStack, ItemType, MobKind, PortalColor, RaycastResponse, ServerMob, SignalKind, Tool,
         ToolKind, BREAK_PROGRESS_FULL,
     },
-    HALF_BLOCK, MAX_INVENTORY_SLOTS,
+    HALF_BLOCK, HOTBAR_SLOTS, MAX_INVENTORY_SLOTS,
 };
 use bevy::{
     math::{IVec3, Vec3},
@@ -385,15 +386,14 @@ pub fn simulate_player_block_interactions(
                     player.place_wait_ms = UNTIL_RELEASED_MS;
                     continue;
                 }
-                held => {
-                    let held_type = player
-                        .inventory
-                        .inner
-                        .get(&action.hotbar_slot)
-                        .map(|stack| stack.item_type);
+                _ => {
+                    let slot = placing_slot(player, action);
+                    let stack = player.inventory.inner.get(&slot);
+                    let held = stack.map(|stack| stack.item_id);
+                    let held_type = stack.map(|stack| stack.item_type);
                     (
                         "place a block",
-                        place_block(player, world_map, action).map(|(mob, at)| {
+                        place_block(player, world_map, action, slot).map(|(mob, at)| {
                             placed.extend(held);
                             spawned.extend(mob);
                             if let Some(at) = at {
@@ -614,6 +614,28 @@ fn aimed_block(
         ));
     }
     Ok(target)
+}
+
+/// Whether `stack` is placed by a right click: a block, a banner, or what brings a mob.
+fn places(stack: &ItemStack) -> bool {
+    matches!(
+        stack.item_type,
+        ItemType::Block(_) | ItemType::Banner { .. }
+    ) || stack.item_id.spawned_mob().is_some()
+}
+
+/// The slot a right click places from: the selected hotbar slot, else, when what it holds is
+/// placed by no click (nothing, a tool), the off hand, as a torch held there while mining.
+pub fn placing_slot(player: &Player, action: &PlayerFrameInput) -> u32 {
+    let inner = &player.inventory.inner;
+    let main = inner
+        .get(&action.hotbar_slot)
+        .filter(|_| action.hotbar_slot < HOTBAR_SLOTS);
+    if main.is_none_or(|stack| !places(stack)) && inner.get(&OFFHAND_SLOT).is_some_and(places) {
+        OFFHAND_SLOT
+    } else {
+        action.hotbar_slot
+    }
 }
 
 /// The item in the selected hotbar slot.
@@ -1067,11 +1089,11 @@ fn place_block(
     player: &mut Player,
     world_map: &mut ChunkMap,
     action: &PlayerFrameInput,
+    slot: u32,
 ) -> Result<(Option<SpawnedMob>, Option<IVec3>), Refused> {
     let (target, position) = cell_against_aimed_face(player, world_map, action)?;
     let refused = |reason| Err(Refused::at(position, reason));
-    let slot = action.hotbar_slot;
-    if slot >= MAX_INVENTORY_SLOTS {
+    if slot >= MAX_INVENTORY_SLOTS && slot != OFFHAND_SLOT {
         return refused(Refusal::InvalidSlot(slot));
     }
     let Some(&item) = player.inventory.inner.get(&slot) else {
@@ -2174,6 +2196,51 @@ mod tests {
             world.get_block(stone + IVec3::Y).copied(),
             Some(BlockData::new(BlockId::Torch, BlockDirection::Front))
         );
+    }
+
+    #[test]
+    fn a_torch_in_the_off_hand_is_placed_beside_a_pickaxe_but_not_beside_a_block() {
+        let stone = IVec3::new(0, 0, -3);
+        let place = |main: Option<ItemId>| {
+            let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+            world.fill_box(stone, stone, BlockId::Stone);
+            let position = stone.as_vec3() + HALF_BLOCK + Vec3::Z * 3.0;
+            let camera =
+                Transform::from_translation(position).looking_at(position - Vec3::Z, Vec3::Y);
+            let mut player = Player::new(1, "miner".to_string(), position, camera);
+            if let Some(main) = main {
+                player.inventory.inner.insert(0, stack(main, 1));
+            }
+            player
+                .inventory
+                .inner
+                .insert(OFFHAND_SLOT, stack(ItemId::Torch, 2));
+            let input = PlayerFrameInput {
+                inputs: [NetworkAction::RightClick].into(),
+                camera,
+                ..Default::default()
+            };
+            let done = simulate_player_block_interactions(
+                &mut player,
+                &mut world,
+                &input,
+                CallerType::Server,
+            );
+            (
+                world.get_block(stone + IVec3::Z).map(|b| b.id),
+                player,
+                done,
+            )
+        };
+        for main in [None, Some(ItemId::IronPickaxe)] {
+            let (placed, player, done) = place(main);
+            assert_eq!(placed, Some(BlockId::WallTorch), "{main:?}");
+            assert_eq!(player.inventory.inner[&OFFHAND_SLOT].nb, 1, "{main:?}");
+            assert_eq!(done.placed, vec![ItemId::Torch]);
+        }
+        let (placed, player, _) = place(Some(ItemId::Dirt));
+        assert_eq!(placed, Some(BlockId::Dirt));
+        assert_eq!(player.inventory.inner[&OFFHAND_SLOT].nb, 2);
     }
 
     #[test]

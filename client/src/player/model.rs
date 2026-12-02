@@ -23,6 +23,7 @@ use crate::camera::{CameraController, EyeThroughPortal};
 use crate::ui::hud::UIMode;
 
 use super::hand::{Grip, ItemHolder};
+use super::off_hand::OffHandHolder;
 use super::CurrentPlayerMarker;
 
 /// Size of a skin, in pixels.
@@ -504,6 +505,16 @@ pub fn spawn_player_model(
                     // The item the player holds, in the hand, which follows the arm
                     upper_part.with_child((
                         ItemHolder::new(Grip::ThirdPerson),
+                        Transform::from_translation(HAND * scale),
+                        Visibility::default(),
+                        layers.clone(),
+                    ));
+                }
+                if upper == BodyPart::LeftArm {
+                    // The item of the off hand, in the left hand (`off_hand`)
+                    upper_part.with_child((
+                        ItemHolder::new(Grip::ThirdPerson),
+                        OffHandHolder,
                         Transform::from_translation(HAND * scale),
                         Visibility::default(),
                         layers.clone(),

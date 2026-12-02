@@ -1,7 +1,7 @@
 //! The shield: raised while the right button is held, it parries the blows and the shots that
 //! come from the front of the player, and wears by what it stops. It is held in the selected
-//! hotbar slot, or, as in the other hand, anywhere in the hotbar while the player holds a melee
-//! weapon or nothing. An axe's blow (`WeaponClass::breaks_shields`) or a Roller's charge knocks
+//! hotbar slot, or in the off hand or anywhere in the hotbar while the player holds a melee weapon
+//! or nothing. An axe's blow (`WeaponClass::breaks_shields`) or a Roller's charge knocks
 //! it down for `DISABLED_MS`.
 //!
 //! The raise is part of the movement the client predicts and replays
@@ -10,6 +10,7 @@
 use bevy::math::Vec3;
 
 use super::blocks::held_item;
+use super::inventory::OFFHAND_SLOT;
 use super::melee::WeaponClass;
 use super::movement::MAX_FRAME_DELTA_MS;
 use super::Player;
@@ -40,8 +41,8 @@ pub enum Parry {
 }
 
 /// The hotbar slot of the shield `player` raises with the hotbar slot `selected`: that slot if it
-/// holds a shield, else the first shield of the hotbar while the hand holds a melee weapon or
-/// nothing.
+/// holds a shield, else, while the hand holds a melee weapon or nothing, the shield of the off hand
+/// (`OFFHAND_SLOT`) or the first of the hotbar.
 pub fn shield_slot(player: &Player, selected: u32) -> Option<u32> {
     let holds = |slot: u32| {
         player
@@ -65,7 +66,9 @@ pub fn shield_slot(player: &Player, selected: u32) -> Option<u32> {
     if !free_hand {
         return None;
     }
-    (0..HOTBAR_SLOTS).find(|&slot| holds(slot))
+    std::iter::once(OFFHAND_SLOT)
+        .chain(0..HOTBAR_SLOTS)
+        .find(|&slot| holds(slot))
 }
 
 /// Raises the shield while the right button is down, and lowers it otherwise: part of the
@@ -203,6 +206,20 @@ mod tests {
         assert_eq!(shield_slot(&player, 0), Some(5));
         assert_eq!(shield_slot(&player, 1), None);
         assert_eq!(shield_slot(&player, 2), Some(5), "an empty hand");
+        hold_right(&mut player, 0, 300);
+        assert!(is_raised(&player));
+    }
+
+    #[test]
+    fn a_shield_in_the_off_hand_is_raised_before_one_of_the_hotbar() {
+        let mut player = guard(&[
+            (0, ItemId::IronSword),
+            (1, ItemId::Bow),
+            (5, ItemId::Shield),
+            (OFFHAND_SLOT, ItemId::Shield),
+        ]);
+        assert_eq!(shield_slot(&player, 0), Some(OFFHAND_SLOT));
+        assert_eq!(shield_slot(&player, 1), None, "the bow takes both hands");
         hold_right(&mut player, 0, 300);
         assert!(is_raised(&player));
     }

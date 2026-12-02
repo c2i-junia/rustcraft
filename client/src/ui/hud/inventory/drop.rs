@@ -147,6 +147,34 @@ pub fn drop_selected_item_system(
         });
 }
 
+/// The key of the hands (F) in the game trades the item of the selected hotbar slot with that of
+/// the off hand. Only during gameplay, as Drop.
+pub fn swap_hands_system(
+    keyboard_input: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
+    inventory: Res<Inventory>,
+    hotbar: Query<&Hotbar>,
+    mut frame_inputs: ResMut<CurrentFrameInputs>,
+) {
+    if *ui_mode != UIMode::Closed
+        || !is_action_just_pressed(GameAction::SwapHands, &keyboard_input, &key_map)
+    {
+        return;
+    }
+    let Ok(hotbar) = hotbar.single() else {
+        return;
+    };
+    let off_hand = shared::players::inventory::OFFHAND_SLOT;
+    if !inventory.inner.contains_key(&hotbar.selected) && !inventory.inner.contains_key(&off_hand) {
+        return;
+    }
+    frame_inputs
+        .0
+        .inventory_actions
+        .push(InventoryAction::SwapHands(hotbar.selected));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -441,7 +441,7 @@ fn power(player: &Player, held: Option<ItemId>) -> f32 {
 pub fn hold_items_in_hands(
     players: Query<(&Player, &HeldItem, &Children)>,
     children: Query<&Children>,
-    mut holders: Query<&mut ItemHolder>,
+    mut holders: Query<&mut ItemHolder, Without<super::off_hand::OffHandHolder>>,
 ) {
     for (player, held, player_children) in &players {
         let wanted = (

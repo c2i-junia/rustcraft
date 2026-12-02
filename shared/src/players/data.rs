@@ -119,6 +119,16 @@ impl Inventory {
         })
     }
 
+    /// What a player holds in its off hand, the left one (`inventory::OFFHAND_SLOT`).
+    pub fn off_hand(&self) -> Option<Held> {
+        self.inner
+            .get(&super::inventory::OFFHAND_SLOT)
+            .map(|stack| Held {
+                item: stack.item_id,
+                enchanted: stack.is_enchanted(),
+            })
+    }
+
     /// Adds `stack` to the inventory: first on the stacks of the same item, then in empty slots,
     /// in slot order. Returns how many items did not fit, for the caller to drop at the feet of
     /// the player.

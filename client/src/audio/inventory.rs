@@ -46,6 +46,7 @@ pub fn inventory_sound(outcome: &InventoryActionOutcome) -> Option<Sound> {
         | InventoryAction::QuickMoveSlot(_)
         | InventoryAction::QuickMoveOne(_)
         | InventoryAction::SwapWithHotbar { .. }
+        | InventoryAction::SwapHands(_)
         | InventoryAction::MoveAllOfType { .. }
         | InventoryAction::FillCraftingGrid { .. }
         | InventoryAction::DestroyFloating

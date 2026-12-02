@@ -87,6 +87,9 @@ pub struct PlayerUpdateEvent {
     pub held: Option<Held>,
     /// The armour the player wears (`Inventory::worn`): the others see it on its model.
     pub worn: WornArmour,
+    /// The item in the player's off hand (`Inventory::off_hand`): the others see it held in the
+    /// left hand, and a torch there lights around it.
+    pub off_hand: Option<Held>,
     /// The status effects on the player (`Player::effects`), which its HUD shows.
     pub effects: StatusEffects,
     /// The hits the shield of the player parried (`Player::parries`): each one is heard.

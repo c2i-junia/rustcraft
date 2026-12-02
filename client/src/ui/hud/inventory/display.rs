@@ -148,6 +148,7 @@ pub fn click_inventory_cells_system(
     let shift = keyboard_input.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let hotbar = hotbar_key_index(&keyboard_input).filter(|_| keys);
     let drop = keys && is_action_just_pressed(GameAction::Drop, &keyboard_input, &key_map);
+    let swap = keys && is_action_just_pressed(GameAction::SwapHands, &keyboard_input, &key_map);
     let ctrl = keyboard_input.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     let focused = focus.get().filter(|_| focus_visible.0);
     let actions = &mut frame_inputs.0.inventory_actions;
@@ -223,6 +224,10 @@ pub fn click_inventory_cells_system(
             actions.push(InventoryAction::CraftToHotbar(hotbar));
         }
         _ => {}
+    }
+    // The key of the hands trades the slot with the off hand, as in Minecraft
+    if let Some(slot) = key_slot.filter(|_| swap) {
+        actions.push(InventoryAction::SwapHands(slot));
     }
     let drop_slot =
         key_slot.filter(|&slot| drop && stack_in(slot, &inventory, &world_map).is_some());
@@ -2347,8 +2352,8 @@ mod tests {
 
         let mut cells = world.query::<&InventoryCell>();
         // The slots of the inventory, then the 3x3 crafting grid, the slots of a chest, those of
-        // a furnace, those of the armour, that of an engraving table, the two of an anvil and the
-        // second half of a large chest
+        // a furnace, those of the armour, that of an engraving table, the two of an anvil, the
+        // second half of a large chest and the off hand
         assert_eq!(
             cells.iter(world).count() as u32,
             MAX_INVENTORY_SLOTS
@@ -2359,6 +2364,7 @@ mod tests {
                 + 1
                 + 2
                 + shared::world::CHEST_SLOTS
+                + 1
         );
 
         // What the cell of `slot` shows: its count, and the atlas index of its visible icon

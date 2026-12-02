@@ -944,6 +944,18 @@ the parts of the body, children of them, cut from `graphics/armour/<material>.pn
 skin with the leggings in the second layer. `scripts/generate_armour.py` draws every texture of the
 armour. The bar (`ui/hud/armour.rs`) shows above the hearts.
 
+### The off hand
+
+The off hand, the left one, is a slot of the inventory as the armour, `OFFHAND_SLOT` (109, after
+the second half of a large chest), so it is predicted, saved, sent to its player and dropped at
+death with the rest. The key of the hands (F, `GameAction::SwapHands`; flying is a double jump)
+sends `InventoryAction::SwapHands(slot)`: in the game with the selected hotbar slot, in the open
+inventory with the slot under the cursor; a shift-click puts a shield there. A right click places
+from it when the selected slot holds nothing that places (`blocks::placing_slot`): a torch beside a
+pickaxe. A shield there is raised first (`shield::shield_slot`). `PlayerUpdateEvent::off_hand`
+(`Inventory::off_hand`) tells the others, and the client's `player/off_hand.rs` draws it in the
+left hand of the model and, in first person, in the lower left of the screen.
+
 ### Combat
 
 A left click on a mob within reach (3 blocks, 5 with the spear) is a blow

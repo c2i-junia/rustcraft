@@ -453,9 +453,7 @@ fn snapshot_the_horizon() {
     ctrl(&mut h, KeyCode::Enter);
     h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
 
-    h.key_down(KeyCode::KeyF);
-    h.frames(2);
-    h.key_up(KeyCode::KeyF);
+    h.press(KeyCode::Space);
     h.key_down(KeyCode::Space);
     h.wait_until("the player up in the air", SERVER, |w| {
         let mut players = w

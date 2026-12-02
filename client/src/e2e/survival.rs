@@ -118,8 +118,8 @@ fn a_deadly_fall_opens_the_death_screen_and_respawn_brings_the_player_back() {
     h.frames(2);
     assert!(h.is_visible(&L::marker::<HealthBar>()));
 
-    // F does not fly in survival
-    h.press(KeyCode::KeyF);
+    // A double jump does not fly in survival
+    h.double_jump();
     h.frames(5);
     assert!(!player(h.world()).is_flying);
 
@@ -127,7 +127,7 @@ fn a_deadly_fall_opens_the_death_screen_and_respawn_brings_the_player_back() {
     h.set_game_mode(GameMode::Creative);
     h.frames(2);
     assert!(!h.is_visible(&L::marker::<HealthBar>()));
-    h.press(KeyCode::KeyF);
+    h.double_jump();
     h.wait_until("the flight", SCREEN, |w| player(w).is_flying);
     h.key_down(KeyCode::Space);
     h.wait_until("30 blocks up", SERVER, |w| {
@@ -167,7 +167,7 @@ fn a_fall_that_hurts_reddens_the_edges_of_the_screen_for_a_moment() {
     assert!(!h.is_visible(&L::marker::<HurtVignette>()));
 
     h.set_game_mode(GameMode::Creative);
-    h.press(KeyCode::KeyF);
+    h.double_jump();
     h.wait_until("the flight", SCREEN, |w| player(w).is_flying);
     h.key_down(KeyCode::Space);
     h.wait_until("8 blocks up", SERVER, |w| {

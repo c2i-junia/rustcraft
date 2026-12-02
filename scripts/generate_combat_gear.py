@@ -1,12 +1,13 @@
 """Draws the shield, the bolt of the crossbow, the throwing axe and the mace, 16x16, which
-Pixel Perfection has no item picture of (its shield is a model, its pack has no mace).
+Pixel Perfection has no item picture of (its shield is a model, its pack has no mace), and the
+outline of the shield in the empty slot of the off hand (hud/slot_shield.png).
 
 Every picture is drawn here from pixel art and palettes of our own.
 
 Usage: python3 scripts/generate_combat_gear.py
 """
 
-from generate_armour import ITEMS, write
+from generate_armour import HUD, ITEMS, outline, write
 
 PALETTE = {
     "o": "#24160b",  # outline
@@ -118,3 +119,4 @@ if __name__ == "__main__":
     draw("Bolt", BOLT)
     draw("ThrowingAxe", THROWING_AXE)
     draw("Mace", MACE)
+    write(HUD / "slot_shield.png", 16, outline(SHIELD))

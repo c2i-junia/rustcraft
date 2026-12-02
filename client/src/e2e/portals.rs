@@ -1127,7 +1127,7 @@ fn walking_through_a_portal_is_seamless() {
             .all(|cell| blocks.get_block(*cell).is_some())
     });
     // Down onto the platform
-    h.press(KeyCode::KeyF);
+    h.double_jump();
     h.wait_until("the player on the platform", SERVER, |w| {
         local_player(w).is_some_and(|player| player.on_ground)
     });
@@ -1783,7 +1783,7 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
         ));
     };
     record(&mut h, &mut trace);
-    h.press(KeyCode::KeyF);
+    h.double_jump();
     for _ in 0..120 {
         h.frames(1);
         record(&mut h, &mut trace);
@@ -1908,7 +1908,7 @@ fn falling_out_of_a_ceiling_portal_the_eye_is_never_drawn_in_the_ceiling() {
     });
     let orange = own_portal(h.world(), PortalColor::Orange).unwrap();
     assert_eq!(orange.face, FaceDirection::MinusY);
-    h.press(KeyCode::KeyF);
+    h.double_jump();
     h.wait_until("the player on the platform", SERVER, |w| {
         local_player(w).is_some_and(|player| player.on_ground && !player.is_flying)
     });
@@ -2170,7 +2170,7 @@ fn an_item_thrown_into_a_floor_portal_comes_out_of_a_wall() {
             .all(|cell| blocks.get_block(*cell).is_some())
     });
     // Down onto the platform
-    h.press(KeyCode::KeyF);
+    h.double_jump();
     h.wait_until("the player on the platform", SERVER, |w| {
         local_player(w).is_some_and(|player| player.on_ground)
     });
