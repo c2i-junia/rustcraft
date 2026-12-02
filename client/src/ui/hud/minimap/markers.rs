@@ -209,7 +209,7 @@ fn cone_image(images: &mut Assets<Image>, cone: &mut PaintedCone) -> Handle<Imag
 }
 
 /// The image of the chevron of a player held at the edge, pointing north.
-fn chevron_image(images: &mut Assets<Image>) -> Handle<Image> {
+pub fn chevron_image(images: &mut Assets<Image>) -> Handle<Image> {
     let size = Vec2::splat(MarkLook::Held.size());
     images.add(outlined(size, &CHEVRON, theme::experience()))
 }

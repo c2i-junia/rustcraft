@@ -13,6 +13,7 @@ use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::entity::EntityHashMap;
+use bevy::ecs::system::SystemParam;
 use bevy::image::ImageSampler;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -23,7 +24,7 @@ use shared::CHUNK_SIZE;
 
 use super::colors::MinimapColors;
 use super::compose::{compose_world, UNLOADED};
-use super::markers::{arrow_image, MinimapArrow, DOT_SIZE};
+use super::markers::{arrow_image, chevron_image, MarkLook, MinimapArrow, DOT_SIZE};
 use super::surface::MinimapSurface;
 use super::MinimapCoords;
 use crate::input::data::GameAction;
@@ -95,11 +96,38 @@ pub struct WorldMapPicture;
 #[derive(Component)]
 pub struct WorldMapArrow;
 
-/// The dot of a player or of a mob on the world map.
+/// The dot of a mob on the world map.
 #[derive(Component)]
 pub struct WorldMapDot {
     pub target: Entity,
 }
+
+/// The side of the mark of another player on the world map, its outline included, in logical
+/// px: larger than the dot of a mob, so that it stands out (#201).
+pub const PLAYER_MARK_SIZE: f32 = 9.0;
+
+/// The mark of another player on the world map, with its name: a square where they are while the
+/// view shows them, else a chevron at the edge of the view, toward them, with their distance.
+#[derive(Component)]
+pub struct WorldMapPlayer {
+    pub target: Entity,
+    /// How it was spawned: a change of any of it spawns it again.
+    pub look: PlayerMarkLook,
+}
+
+/// What a mark of a player shows, but for where it is.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PlayerMarkLook {
+    /// Held at the edge of the view.
+    pub held: bool,
+    pub label: String,
+    /// Its label on its left, toward the middle of the view.
+    pub label_left: bool,
+}
+
+/// The chevron of a player held at the edge of the world map.
+#[derive(Component)]
+struct WorldMapChevron;
 
 /// The image of the world map, what it was last drawn of, and how the player looks at it.
 #[derive(Resource)]
@@ -107,6 +135,8 @@ pub struct WorldMap {
     pub handle: Handle<Image>,
     /// The image of the arrow of the player, and its size in logical px.
     arrow: (Handle<Image>, Vec2),
+    /// The image of the chevron of a player held at the edge of the view, pointing north.
+    chevron: Handle<Image>,
     /// The index in `SCALES` of the zoom, kept from one opening to the next.
     pub scale: usize,
     /// The point (x, z) of the world at the centre of the view, or `None` while it follows the
@@ -153,6 +183,7 @@ pub fn start_world_map(mut images: ResMut<Assets<Image>>, mut commands: Commands
     commands.insert_resource(WorldMap {
         handle,
         arrow: arrow_image(&mut images),
+        chevron: chevron_image(&mut images),
         scale: FIRST_SCALE,
         focus: None,
         corner: IVec2::ZERO,
@@ -479,33 +510,212 @@ pub fn draw_world_map(
     map.drawn = Some((surface.revision, now));
 }
 
-/// Places the image in the view, and the arrow of the player and the dots of the other players
-/// and of the mobs on it. Only the targets the view shows have a dot.
+/// The marks of the other players on the world map, and what places them.
+#[derive(SystemParam)]
+pub struct PlayerMarks<'w, 's> {
+    others: Query<
+        'w,
+        's,
+        (Entity, &'static GlobalTransform, &'static Player),
+        Without<CurrentPlayerMarker>,
+    >,
+    marks: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static WorldMapPlayer,
+            &'static mut Node,
+            &'static Children,
+        ),
+        (
+            Without<WorldMapPicture>,
+            Without<WorldMapArrow>,
+            Without<WorldMapDot>,
+        ),
+    >,
+    chevrons: Query<'w, 's, &'static mut UiTransform, With<WorldMapChevron>>,
+    assets: Option<Res<'w, AssetServer>>,
+}
+
+/// Where the mark of a player goes on the world map, and what it shows.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PlayerMarkAt {
+    pub look: PlayerMarkLook,
+    /// On the image in percent of it, or held in the view in logical px from its top-left
+    /// corner: the centre of the mark.
+    pub at: Vec2,
+    /// The angle of the chevron of a held mark, clockwise from the north, in radians.
+    pub angle: f32,
+}
+
+/// The mark of another player called `name` at `position`, the player at `from`: on the image
+/// while `px`, where it falls in the view, is within it (or the view has no size yet), else held
+/// at its edge.
+pub fn player_mark_at(
+    name: &str,
+    position: Vec3,
+    from: Vec3,
+    percent: Vec2,
+    px: Vec2,
+    view: Vec2,
+) -> PlayerMarkAt {
+    let half = Vec2::splat(PLAYER_MARK_SIZE / 2.0);
+    if view.cmple(Vec2::ZERO).any() || (px.cmpge(half).all() && px.cmple(view - half).all()) {
+        return PlayerMarkAt {
+            look: PlayerMarkLook {
+                held: false,
+                label: name.to_owned(),
+                label_left: false,
+            },
+            at: percent,
+            angle: 0.0,
+        };
+    }
+    let half = Vec2::splat(MarkLook::Held.size() / 2.0);
+    let at = px.clamp(half, (view - half).max(half));
+    let toward = px - at;
+    let distance = (position - from).xz().length().round() as i64;
+    PlayerMarkAt {
+        look: PlayerMarkLook {
+            held: true,
+            label: if name.is_empty() {
+                format!("{distance} m")
+            } else {
+                format!("{name} {distance} m")
+            },
+            label_left: at.x > view.x / 2.0,
+        },
+        at,
+        angle: toward.x.atan2(-toward.y),
+    }
+}
+
+/// Spawns the mark of the player `target` as `shown` says: in `picture`, or held in `view`.
+fn spawn_player_mark(
+    commands: &mut Commands,
+    target: Entity,
+    shown: &PlayerMarkAt,
+    (picture, view): (Entity, Entity),
+    chevron: &Handle<Image>,
+    font: &Handle<Font>,
+) {
+    let look = &shown.look;
+    let size = if look.held {
+        MarkLook::Held.size()
+    } else {
+        PLAYER_MARK_SIZE
+    };
+    let mut node = Node {
+        position_type: PositionType::Absolute,
+        width: px(size),
+        height: px(size),
+        ..default()
+    };
+    let mut mark = if look.held {
+        node.left = px(shown.at.x - size / 2.0);
+        node.top = px(shown.at.y - size / 2.0);
+        let mut mark = commands.spawn((node, ChildOf(view)));
+        mark.with_child((
+            WorldMapChevron,
+            ImageNode::new(chevron.clone()),
+            Node {
+                width: px(size),
+                height: px(size),
+                ..default()
+            },
+            UiTransform::from_rotation(Rot2::radians(shown.angle)),
+            Pickable::IGNORE,
+        ));
+        mark
+    } else {
+        node.left = Val::Percent(shown.at.x);
+        node.top = Val::Percent(shown.at.y);
+        node.border = UiRect::all(px(1));
+        commands.spawn((
+            node,
+            UiTransform::from_translation(Val2::percent(-50., -50.)),
+            BackgroundColor(theme::experience()),
+            BorderColor::all(theme::bevel_lo()),
+            ChildOf(picture),
+        ))
+    };
+    mark.insert((
+        WorldMapPlayer {
+            target,
+            look: look.clone(),
+        },
+        Pickable::IGNORE,
+    ));
+    if look.label.is_empty() {
+        return;
+    }
+    // above the square at its right, or beside the chevron toward the middle of the view
+    let mut label = Node {
+        position_type: PositionType::Absolute,
+        padding: UiRect::horizontal(px(3)),
+        ..default()
+    };
+    match (look.held, look.label_left) {
+        (false, _) => {
+            label.left = px(size + 1.0);
+            label.bottom = px(size - 1.0);
+        }
+        (true, true) => label.right = px(size + 2.0),
+        (true, false) => label.left = px(size + 2.0),
+    }
+    if look.held {
+        label.top = px((size - theme::font_s()) / 2.0 - 1.0);
+    }
+    mark.with_child((
+        Text::new(look.label.clone()),
+        TextFont {
+            font: font.clone().into(),
+            font_size: px(theme::font_s()).into(),
+            ..default()
+        },
+        TextColor(theme::experience_hi()),
+        TextLayout::default().with_no_wrap(),
+        BackgroundColor(theme::bevel_lo().with_alpha(0.8)),
+        label,
+        Pickable::IGNORE,
+    ));
+}
+
+/// Places the image in the view, and the arrow of the player, the dots of the mobs and the
+/// marks of the other players on it. Only the mobs the view shows have a dot; another player
+/// beyond the view is held at its edge.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn place_world_map(
     mut commands: Commands,
     map: Option<Res<WorldMap>>,
     ui_scale: Res<UiScale>,
-    views: Query<&ComputedNode, With<WorldMapView>>,
+    views: Query<(Entity, &ComputedNode), With<WorldMapView>>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut pictures: Query<(Entity, &mut Node), With<WorldMapPicture>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
-    others: Query<(Entity, &GlobalTransform), (With<Player>, Without<CurrentPlayerMarker>)>,
+    mut players: PlayerMarks,
     mobs: Query<(Entity, &GlobalTransform), With<MobRoot>>,
     mut arrows: Query<&mut Node, (With<WorldMapArrow>, Without<WorldMapPicture>)>,
     mut dots: Query<
         (Entity, &WorldMapDot, &mut Node),
         (Without<WorldMapPicture>, Without<WorldMapArrow>),
     >,
-    mut shown: Local<EntityHashMap<(Vec2, bool)>>,
+    mut shown: Local<EntityHashMap<Vec2>>,
+    mut shown_players: Local<EntityHashMap<PlayerMarkAt>>,
 ) {
     let (Some(map), Ok((picture, mut node)), Ok(player)) =
         (map, pictures.single_mut(), player.single())
     else {
         return;
     };
+    let view_entity = views.single().ok().map(|(entity, _)| entity);
     let block_px = map.block_px();
-    let view = view_size(views.single().ok(), window.single().ok(), &ui_scale);
+    let view = view_size(
+        views.single().ok().map(|(_, node)| node),
+        window.single().ok(),
+        &ui_scale,
+    );
     let focus = map.focus.unwrap_or(player.translation.xz());
     let corner = picture_corner(map.corner, focus, view, block_px);
     let size = map.size.as_vec2() * block_px;
@@ -530,37 +740,27 @@ pub fn place_world_map(
         view.cmple(Vec2::ZERO).any() || (at.cmpge(-margin).all() && at.cmple(view + margin).all())
     };
 
-    // where the dot of every target the map shows goes
+    // where the dot of every mob the map shows goes
     shown.clear();
-    let targets = || {
-        let others = others
-            .iter()
-            .map(|(entity, transform)| (entity, transform, true));
-        others.chain(
-            mobs.iter()
-                .map(|(entity, transform)| (entity, transform, false)),
-        )
-    };
-    for (entity, transform, held) in targets() {
+    for (entity, transform) in &mobs {
         let percent = at(transform.translation());
         if on_the_world(percent) && in_view(percent) {
-            shown.insert(entity, (percent, held));
+            shown.insert(entity, percent);
         }
     }
     for (dot, WorldMapDot { target }, mut node) in &mut dots {
         // taken out, so that what is left has no dot yet, and a second dot of a target goes
-        let Some((percent, _)) = shown.remove(target) else {
+        let Some(percent) = shown.remove(target) else {
             commands.entity(dot).despawn();
             continue;
         };
         set_percent(&mut node, percent);
     }
-    // in the order of the targets, as they are drawn over one another
-    for (target, ..) in targets() {
-        let Some((percent, held)) = shown.remove(&target) else {
+    // in the order of the mobs, as they are drawn over one another
+    for (target, _) in &mobs {
+        let Some(percent) = shown.remove(&target) else {
             continue;
         };
-        let color = if held { theme::text() } else { theme::danger() };
         commands.spawn((
             WorldMapDot { target },
             Node {
@@ -573,11 +773,73 @@ pub fn place_world_map(
                 ..default()
             },
             UiTransform::from_translation(Val2::percent(-50., -50.)),
-            BackgroundColor(color),
+            BackgroundColor(theme::danger()),
             BorderColor::all(theme::bevel_lo()),
             Pickable::IGNORE,
             ChildOf(picture),
         ));
+    }
+
+    // every other player, over the mobs (#201)
+    let Some(view_entity) = view_entity else {
+        return;
+    };
+    shown_players.clear();
+    for (entity, transform, other) in &players.others {
+        let position = transform.translation();
+        let percent = at(position);
+        let px = corner + percent / 100.0 * size;
+        let mark = player_mark_at(&other.name, position, player.translation, percent, px, view);
+        shown_players.insert(entity, mark);
+    }
+    for (mark, WorldMapPlayer { target, look }, mut node, children) in &mut players.marks {
+        // a mark whose look changed goes, and comes again
+        let Some(here) = shown_players.remove(target) else {
+            commands.entity(mark).despawn();
+            continue;
+        };
+        if here.look != *look {
+            commands.entity(mark).despawn();
+            shown_players.insert(*target, here);
+            continue;
+        }
+        if look.held {
+            let corner = here.at - MarkLook::Held.size() / 2.0;
+            if node.left != px(corner.x) || node.top != px(corner.y) {
+                node.left = px(corner.x);
+                node.top = px(corner.y);
+            }
+            let rotation = Rot2::radians(here.angle);
+            for child in children {
+                if let Ok(mut chevron) = players.chevrons.get_mut(*child) {
+                    if chevron.rotation != rotation {
+                        chevron.rotation = rotation;
+                    }
+                }
+            }
+        } else {
+            set_percent(&mut node, here.at);
+        }
+    }
+    if shown_players.is_empty() {
+        return;
+    }
+    let font = players
+        .assets
+        .as_ref()
+        .map(|assets| assets.load(FONT_PATH))
+        .unwrap_or_default();
+    for (target, ..) in &players.others {
+        if let Some(here) = shown_players.remove(&target) {
+            spawn_player_mark(
+                &mut commands,
+                target,
+                &here,
+                (picture, view_entity),
+                &map.chevron,
+                &font,
+            );
+        }
     }
 }
 
@@ -643,6 +905,7 @@ mod tests {
         world.insert_resource(WorldMap {
             handle: Handle::default(),
             arrow: (Handle::default(), Vec2::ONE),
+            chevron: Handle::default(),
             scale: 1,
             focus: None,
             corner: IVec2::splat(-64),
@@ -682,5 +945,124 @@ mod tests {
         assert_eq!(dotted(&mut world), vec![east]);
         world.despawn(east);
         assert!(dotted(&mut world).is_empty());
+    }
+
+    #[test]
+    fn another_player_has_a_named_mark_and_is_held_at_the_edge_beyond_the_view() {
+        let view = Vec2::new(200.0, 100.0);
+        let from = Vec3::new(0.0, 64.0, 0.0);
+        // within the view: on the image, named
+        let mark = player_mark_at(
+            "Sam",
+            from,
+            from,
+            Vec2::splat(40.0),
+            Vec2::new(50.0, 50.0),
+            view,
+        );
+        assert!(!mark.look.held);
+        assert_eq!(mark.look.label, "Sam");
+        assert_eq!(mark.at, Vec2::splat(40.0));
+        // 300 blocks east, far right of the view: at its right edge, pointing east, its label
+        // on its left, with its distance
+        let east = from + Vec3::new(300.0, 0.0, 0.0);
+        let mark = player_mark_at(
+            "Lou",
+            east,
+            from,
+            Vec2::splat(200.0),
+            Vec2::new(700.0, 50.0),
+            view,
+        );
+        assert!(mark.look.held && mark.look.label_left);
+        assert_eq!(mark.look.label, "Lou 300 m");
+        let half = MarkLook::Held.size() / 2.0;
+        assert_eq!(mark.at, Vec2::new(200.0 - half, 50.0));
+        assert!((mark.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        // north-west, beyond a corner: in that corner, the label on its right
+        let mark = player_mark_at("", east, from, Vec2::ZERO, Vec2::new(-50.0, -50.0), view);
+        assert_eq!(mark.at, Vec2::splat(half));
+        assert!(!mark.look.label_left);
+        assert_eq!(mark.look.label, "300 m");
+        assert!((mark.angle + std::f32::consts::FRAC_PI_4).abs() < 1e-5);
+        // before the view has a size, on the image
+        assert!(
+            !player_mark_at("Sam", east, from, Vec2::ZERO, Vec2::splat(-9.0), Vec2::ZERO)
+                .look
+                .held
+        );
+    }
+
+    #[test]
+    fn the_mark_of_a_player_follows_them_from_the_image_to_the_edge() {
+        let mut world = World::new();
+        world.insert_resource(UiScale::default());
+        world.insert_resource(WorldMap {
+            handle: Handle::default(),
+            arrow: (Handle::default(), Vec2::ONE),
+            chevron: Handle::default(),
+            scale: 1,
+            focus: None,
+            corner: IVec2::splat(-64),
+            size: UVec2::splat(128),
+            drawn: None,
+            dragged: false,
+        });
+        let view = world
+            .spawn((
+                WorldMapView,
+                ComputedNode {
+                    size: Vec2::splat(100.0),
+                    ..default()
+                },
+            ))
+            .id();
+        let picture = world.spawn((WorldMapPicture, Node::default())).id();
+        world.spawn((CurrentPlayerMarker {}, Transform::from_xyz(0.0, 64.0, 0.0)));
+        let sam = world
+            .spawn((
+                Player {
+                    name: "Sam".into(),
+                    ..default()
+                },
+                GlobalTransform::from_xyz(10.0, 64.0, 0.0),
+            ))
+            .id();
+        let marks = |world: &mut World| {
+            world.run_system_once(place_world_map).unwrap();
+            world
+                .query::<(&WorldMapPlayer, &ChildOf)>()
+                .iter(world)
+                .map(|(mark, parent)| (mark.target, mark.look.clone(), parent.parent()))
+                .collect::<Vec<_>>()
+        };
+        let named = |held: bool, label: &str, label_left: bool| PlayerMarkLook {
+            held,
+            label: label.into(),
+            label_left,
+        };
+        assert_eq!(
+            marks(&mut world),
+            vec![(sam, named(false, "Sam", false), picture)]
+        );
+        // no dot of a mob for a player
+        assert!(world.query::<&WorldMapDot>().iter(&world).next().is_none());
+        // moved 100 blocks east, beyond the view: held at its right edge, then back in it
+        world
+            .entity_mut(sam)
+            .insert(GlobalTransform::from_xyz(100.0, 64.0, 0.0));
+        assert_eq!(
+            marks(&mut world),
+            vec![(sam, named(true, "Sam 100 m", true), view)]
+        );
+        world
+            .entity_mut(sam)
+            .insert(GlobalTransform::from_xyz(-10.0, 64.0, 5.0));
+        assert_eq!(
+            marks(&mut world),
+            vec![(sam, named(false, "Sam", false), picture)]
+        );
+        world.despawn(sam);
+        assert!(marks(&mut world).is_empty());
     }
 }
