@@ -1,8 +1,8 @@
 # Writing a mini-game
 
-A game of the official network (`floor`, `course`, `arena`) is a network pack: a folder of
-`data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for its map),
-which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
+A game of the official network (`floor`, `course`, `arena`, `replica`) is a network pack: a
+folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
+its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
 happens in its round, and the kit runs the rest, from the waiting room to the way back to the
 lobby.
@@ -189,6 +189,31 @@ or after `TIME_LIMIT_SECS` (5 minutes). Its standings give each finisher its tim
 `server/tests/course_pack.rs` plays a round: a player teleported from checkpoint to checkpoint,
 its falls, the time limit, the results sent once and the way back to the lobby.
 
+## Replica
+
+Replica (`data/network/replica/`, 1 to 8 players) is a game of building, scored by the game
+itself, so that two players make a duel: five rounds, each with a model of coloured wool to copy.
+
+| Item of `common` | What it is |
+|---|---|
+| `Plot`, `cell`, `region()` | a row of plots over the void south of the waiting box, the first two either side of `x = 0`: a floor of 9 by 9 with a grey pad of 5 by 5 to build on, and north of it, over a gap, the pad its model stands on |
+| `MODELS`, `ROUND_MODELS`, `pick` | ten models of up to 5 by 5 by 4 blocks, from the Flower (7) to the Castle (39); each round draws one of its two, harder at each round, from the world's seed and the tick of the start. Their native tests check that each fits, shows every block and can be built from the pad up |
+| `compare`, `Tally`, `points` | the copy against its model, cell by cell over 5 layers: the accuracy is its correct blocks over the blocks of the model and those it has too many; a perfect copy earns 2 points a second left |
+| `sidebar`, `action_bar`, `feedback` | the round and its model, the time, each player's accuracy and score; the clock over the hotbar, or what the last block did (`+1 correct`, `Wrong colour`...) |
+
+A round shows the model for 5 s (adventure, titles `replica.look`), then gives each player, in
+survival, the wool of the model and one more of each colour, for 15 s and 1.5 s a block
+(`replica.build`). A perfect copy ends its player's round at once (`replica.perfect`); the round
+ends when time is up or every copy is perfect, is scored for 5 s, and the plots are cleared for the
+next. The best total after the fifth wins (`won`, `score` the total). Nobody is out: a fall or a
+death takes back to the plot.
+
+The kit protects no block: the game takes away a block put anywhere but on its player's pad, while
+it builds, and gives it back; puts back a block broken elsewhere (the map, the models, the others'
+copies); and, the rule `item_drops` off, gives back the wool broken on the pad.
+`server/tests/replica_pack.rs` plays a game of two: a perfect copy, half a copy, a block on the
+other's pad and a broken model, the scores, the next round and the results.
+
 ## The lobby
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gameplay is a plain
@@ -199,7 +224,7 @@ The lobby (`data/network/lobby/`, `--network-pack lobby`) is not a game: its gam
 |---|---|
 | `SURFACE_Y` (64) | the island's top, the block a new player of a void world stands on |
 | `SPAWN` (`[0.5, 65.0, 0.5]`) | the feet of the arrivals, on the gold block at the centre of the plaza |
-| `PORTALS` | `floor` north (light blue), `course` east (lime), `arena` west (red), each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
+| `PORTALS` | `floor` north (light blue), `course` east (lime), `arena` west (red), `replica` south (yellow), each `PORTAL_DISTANCE` (16) from the centre: a frame of `<colour>_wool` 5 wide and 6 high, with its lanterns, at the end of a path of its wool |
 | `portal_at(feet)`, `Portal::zone_holds` | the zone of a portal: the 3 by 4 opening of its frame and the cells just before and after it |
 | `fallen(feet)`, `FALL_Y` | under the island's rock: the player goes back to `SPAWN` |
 | `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays and the native tests check |

@@ -24,8 +24,9 @@ pub const PORTAL_DISTANCE: i32 = 16;
 /// The radius of the plaza around the spawn, and of its ring.
 const PLAZA: f32 = 5.5;
 const RING: f32 = 6.5;
-/// The trees of the island's south, by the column of their trunk.
-const TREES: [(i32, i32); 3] = [(-9, 9), (10, 8), (2, 15)];
+/// The trees of the island, by the column of their trunk: two in the south, either side of the
+/// path of Replica, one in the north-east.
+const TREES: [(i32, i32); 3] = [(-9, 9), (10, 8), (9, -10)];
 
 /// A portal of the lobby: the game its zone queues for, the way from the centre it stands at, and
 /// its colour.
@@ -42,8 +43,8 @@ pub struct Portal {
     pub colour: &'static str,
 }
 
-/// The portals: Breaking Ground north, Parkour east, Arena west; the south is the trees'.
-pub const PORTALS: [Portal; 3] = [
+/// The portals: Breaking Ground north, Parkour east, Arena west, Replica south.
+pub const PORTALS: [Portal; 4] = [
     Portal {
         game: "floor",
         name: "Breaking Ground",
@@ -61,6 +62,12 @@ pub const PORTALS: [Portal; 3] = [
         name: "Arena",
         dir: (-1, 0),
         colour: "red",
+    },
+    Portal {
+        game: "replica",
+        name: "Replica",
+        dir: (0, 1),
+        colour: "yellow",
     },
 ];
 

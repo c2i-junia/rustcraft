@@ -92,6 +92,9 @@ CARGO_TARGET_DIR=target/mods/network-lobby cargo test --manifest-path data/netwo
 # The map and the rules of play of the Arena, likewise
 CARGO_TARGET_DIR=target/mods/network-arena cargo test --manifest-path data/network/arena/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The plots, the models and the scoring of Replica, likewise
+CARGO_TARGET_DIR=target/mods/network-replica cargo test --manifest-path data/network/replica/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 # The kit of the network's mini-games, its rounds played natively against a fake host
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release
