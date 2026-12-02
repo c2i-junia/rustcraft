@@ -245,6 +245,96 @@ pub enum ServerToClientMessage {
     /// A line of a mod in the chat of the player of this client, from the server, a key of the
     /// language files with its parameters.
     ModLangChat(LangText),
+    /// The intro card of a round of a mini-game, in the middle of the screen; `None` takes it
+    /// away. Sent to one player when it changed.
+    RoundIntro(Option<RoundIntroView>),
+    /// The bar at the top of the screen during a round of a mini-game; `None` takes it away.
+    /// Sent to one player when it changed.
+    RoundHud(Option<RoundHudView>),
+    /// The results of a round of a mini-game, in the middle of the screen with the cursor free;
+    /// `None` takes them away. Sent to one player when they changed.
+    RoundResults(Option<RoundResultsView>),
+}
+
+/// The card that opens a round of a mini-game: the game's name, its goal in one line, at most 3
+/// rules, and the beat of the countdown that ends it (`None` while the card shows alone, then 3,
+/// 2, 1, and 0 for the start). A text that is a key of the language files is translated. The
+/// server cut the title and the goal to 80 characters, a rule to 40.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct RoundIntroView {
+    pub title: String,
+    pub goal: String,
+    pub rules: Vec<IntroRuleView>,
+    pub countdown: Option<u32>,
+}
+
+/// A rule of the intro card: the item drawn before it (a name of the content, none when empty),
+/// and its text.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct IntroRuleView {
+    pub icon: String,
+    pub text: String,
+}
+
+/// The bar at the top of the screen during a round: the clock (none when empty), red when
+/// `urgent`, at most 6 scores, and a line under them (none when empty).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct RoundHudView {
+    pub clock: String,
+    pub urgent: bool,
+    pub entries: Vec<HudEntryView>,
+    pub objective: String,
+}
+
+/// A score of the bar: a player or a team, its value, its colour (`0xRRGGBB`), whether it is the
+/// player's own, and whether it is out of the round. The label and the value, when keys of the
+/// language files, are translated.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct HudEntryView {
+    pub label: String,
+    pub value: String,
+    pub color: u32,
+    pub you: bool,
+    pub out: bool,
+}
+
+/// How a round ended for the player it is shown to; `Over` for a player who did not play it.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RoundVerdict {
+    Victory,
+    Defeat,
+    Draw,
+    #[default]
+    Over,
+}
+
+/// The results of a round as one player sees them: the game, the verdict, the players in their
+/// order (at most 8), the shards the hub credited the player once it told, how many of the
+/// players connected chose to play again and whether this one did, and the seconds before they
+/// go back to the lobby or play again.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct RoundResultsView {
+    pub title: String,
+    pub verdict: RoundVerdict,
+    pub rows: Vec<ResultRowView>,
+    pub shards: Option<u32>,
+    pub again: u32,
+    pub players: u32,
+    pub chosen: bool,
+    pub seconds: u32,
+}
+
+/// A line of the results: its placement, the player, its score as shown, a word of what the
+/// score is (a key of the language files is translated), its colour, and whether it is the
+/// player it is shown to.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct ResultRowView {
+    pub placement: u32,
+    pub name: String,
+    pub score: String,
+    pub stat: String,
+    pub color: u32,
+    pub you: bool,
 }
 
 /// A text of a mod in the language of each client: the text of the key `key` of its language
@@ -618,6 +708,9 @@ mod tests {
                 46,
             ),
             (ServerToClientMessage::ModLangChat(LangText::default()), 47),
+            (ServerToClientMessage::RoundIntro(None), 48),
+            (ServerToClientMessage::RoundHud(None), 49),
+            (ServerToClientMessage::RoundResults(None), 50),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

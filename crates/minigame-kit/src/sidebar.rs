@@ -64,6 +64,19 @@ pub fn waiting(
     lines
 }
 
+/// The panel while the intro card shows: the players, and that the round is about to start.
+pub fn intro(members: &[Member]) -> Vec<String> {
+    let count = members
+        .iter()
+        .filter(|member| member.connected && member.alive())
+        .count();
+    vec![
+        format!("Players: {count}"),
+        String::new(),
+        "Get ready!".to_string(),
+    ]
+}
+
 /// The panel of the round, by default: the time, the players left, and each team's.
 pub fn default_playing(ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
     let mut lines = vec![

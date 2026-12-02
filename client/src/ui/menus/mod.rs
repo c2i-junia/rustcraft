@@ -9,6 +9,7 @@ pub mod multi;
 pub mod pause;
 pub mod player_name;
 pub mod progress;
+pub mod round_results;
 pub mod servers;
 pub mod settings;
 pub mod skins;

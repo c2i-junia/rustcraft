@@ -47,7 +47,7 @@ pub mod bindings {
         world: "gameplay",
         pub_export_macro: true,
         export_macro_name: "__export_gameplay",
-        // the kit of the mini-games compares the waiting rooms it sent
+        // the kit of the mini-games compares the waiting rooms, the bars and the results it sent
         additional_derives: [PartialEq],
     });
 }
@@ -164,14 +164,16 @@ pub mod mobs {
     pub use crate::api::mobs::{count, remove, spawn};
 }
 
-/// What the players see and hear: sounds of the assets, titles, the side panel, the action bar
-/// and the waiting room of a mini-game. The texts of `*_lang` are keys of the language files
-/// with parameters ([`LangText`](crate::LangText), made by [`lang`]), which each client shows in
-/// its language.
+/// What the players see and hear: sounds of the assets, titles, the side panel, the action bar,
+/// and the waiting room, the intro card, the bar at the top and the results of a mini-game. The
+/// texts of `*_lang` are keys of the language files with parameters
+/// ([`LangText`](crate::LangText), made by [`lang`]), which each client shows in its language.
 pub mod client {
     pub use crate::api::client::{
-        action_bar, action_bar_lang, play_sound, play_sound_for, set_sidebar, set_waiting_room,
-        show_title, show_title_lang, WaitingPlayer, WaitingRoom,
+        action_bar, action_bar_lang, play_sound, play_sound_for, set_round_hud, set_round_intro,
+        set_round_results, set_sidebar, set_waiting_room, show_title, show_title_lang, HudEntry,
+        IntroRule, ResultRow, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer,
+        WaitingRoom,
     };
 
     /// The text of the key `key` of the language files, its `{0}`, `{1}`... replaced by `args`.

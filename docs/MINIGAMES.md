@@ -12,12 +12,14 @@ lobby.
 | Phase | What the kit does | Hub phase |
 |---|---|---|
 | Waiting | Each arrival is healed, fed, emptied, put in the idle mode (Adventure) at `waiting_spawn`, which it respawns at. Once `min_players` are there a countdown of `countdown_secs` runs (titles at 10 and from 5 to 1); it stops (title "not enough players") when a departure leaves too few, and drops to `full_countdown_secs` once `max_players` are there. A participant's `/start` says it is ready, a second one takes it back; everyone is told. Once every participant connected is ready, and they are at least one per team, and two when `min_players` is two or more (one for a game that can be played alone), the countdown drops to 3 s (`READY_COUNTDOWN_SECS`), even with fewer than `min_players`. An arrival, never ready, puts back the usual rules from the start; a departure counts the votes again. An arrival past `max_players` is sent back to the lobby. | `waiting`, told again at each arrival and departure |
+| Intro | The votes are cleared. The teams are dealt in turn, in the order of arrival, and told to the server; the game is reset (`Game::reset`) and the participants are put back at `waiting_spawn`, still in the idle mode, for `intro_secs` (5 s): the intro card shows the game's name (`display_name`), its goal (`intro_goal`) and up to three rules (`intro_rules`), then over its last 3 s the countdown, 3, 2, 1. A participant who leaves now is gone; with none left, the instance waits again. `intro_secs: 0` skips it: the round starts at once. | `playing` |
 | Playing | The votes are cleared. The teams are dealt in turn, in the order of arrival, and told to the server (`Host::set_team`, `players::set_team`), whose players of a team do not hurt each other; everyone is healed, fed and emptied, then `Game::on_start` places them. Each tick calls `Game::on_tick`. A death calls `Game::on_death` (by default the player is out). A player who is out, or who arrives now, is a spectator: emptied, in the idle mode, at `spectator_spawn`, which it respawns at. A participant who leaves is out. The round ends when `Game::is_over` says so (asked after each hook), or when no participant is left. | `playing` |
-| Ending | `Game::results` gives the standings (a participant it leaves out is put last); they go to the hub once (`network::report`, accounts kept for those who left; a player without an account is left out). Titles "Victory!"/"Defeat" with the winners, the podium in the chat and in the side panel, for `ending_secs`. Each player is told the coins the hub credited (`report_result`). | `ending` |
-| Closed | Everyone is sent back to the lobby (`network::to_lobby`), asked again every 5 s for a player the hub could not place; whoever comes is sent back at once. | `ending` |
+| Ending | `Game::results` gives the standings (a participant it leaves out is put last); they go to the hub once per round (`network::report`, accounts kept for those who left; a player without an account is left out). The results show to each player for `ending_secs` (15 s), with the podium in the chat and in the side panel, and each player is told the shards the hub credited (`report_result`). `/again` chooses to play again, a second one takes it back; `/lobby` leaves. Once every player still there chose, the results close at once. | `ending` |
+| Closed | Those who chose to play again stay: the round's number grows, the instance waits again (phase Waiting, hub phase `waiting`), they are participants ready at `waiting_spawn`, and `Game::reset` is called. The others are sent back to the lobby (`network::to_lobby`), asked again every 5 s for a player the hub could not place. When no one chose, everyone goes, and whoever comes is sent back at once. | `ending`, or `waiting` when some stay |
 
 `/lobby`, for every player, sends its author back to the lobby at any time. `/start`, for every
 player, is the vote of the waiting; in another phase, or from a spectator, it answers an error.
+`/again`, for every player, is the choice of the results; in another phase it answers an error.
 
 The side panel of each player follows the phase: the players, those ready and the countdown while
 waiting,
@@ -29,6 +31,20 @@ the players and whether each is ready, whether it is, and the seconds of the cou
 runs; the client shows it in place of the side panel, with a Ready button (`/start`, also a key,
 G by default) and a Back to lobby one (`/lobby`), and the pause menu has both. It is sent only
 when it changed, and taken away when the round starts.
+
+**The ceremony.** Each connected player is also sent, only when it changed, what goes with the
+phase, all three taken away after it:
+
+| What | When | Host, SDK | What the client shows |
+|---|---|---|---|
+| The intro card (`RoundIntro`) | Intro, then the first second of the round (`GO_TICKS`) | `Host::set_round_intro`, `client::set_round_intro` | a band across the screen with the name, the goal and the rules (each after the icon of the item it names), then the countdown under it, struck like a hammer, higher each beat, and the start alone |
+| The bar at the top (`RoundHud`) | Playing | `Host::set_round_hud`, `client::set_round_hud` | the clock (red when `urgent`), up to 6 scores, each in its colour (the viewer's lit, those out greyed), and the objective |
+| The results (`RoundResults`) | Ending, Closed | `Host::set_round_results`, `client::set_round_results` | the verdict and the name, the standings with each one's score and stat (`Game::result_line`), the shards credited, the seconds left, Play again (`/again`, with how many chose it) and Back to lobby (`/lobby`), the cursor free |
+
+`Game::hud` makes the bar: by default the clock of the round, each participant when they are 6 or
+fewer (else how many are left), and with teams how many are left of each. A player's colour is
+`Ctx::colour_of` (the kit's `COLOURS`, in the order of arrival, or of its team); its texts may be
+keys of `data/lang/*.ron`, as the labels, stats, goal and rules (`rule(icon, key)`).
 
 **The end of the server.** A mod cannot stop its server: once everyone is back in the lobby the
 instance is empty, in phase `ending`, and the hub stops it after its idle timeout
@@ -133,14 +149,19 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `is_over(ctx)` | after each hook of the round | required |
 | `results(ctx)` | once, when the round is over | required |
 | `sidebar(ctx, viewer)` | each tick of the round, per player | time, alive, teams |
+| `hud(ctx, viewer)` | each tick of the round, per player: the bar at the top (`None`: none) | `hud::default_hud`: clock, players or teams |
+| `result_line(ctx, standing)` | the results, per row: its score and stat | the time, else the score (`hud::default_result_line`); `hud::survival_line` gives the seconds survived |
+| `reset(ctx)` | before the intro of each round, and when the instance waits again after Play again: put back what a round changed (Breaking Ground's snow, the scores) | nothing |
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
 | `command(ctx, name, args, player)` | a command registered in `setup` | an error |
 
 `Settings::new(title, min, max, spawn)` (the title, the game's name, may be a key of the language
 files, as `replica.name`: the client translates the titles of the side panel and of the waiting
 room) gives a countdown of 20 s (5 s once full, 3 s once
-everyone is ready), a podium of 10 s, no teams, and waiting and watching at `spawn` in Adventure; its fields change the rest
-(`teams: vec!["Red".into(), "Blue".into()]`, `spectator_spawn`, `idle_mode`).
+everyone is ready), an intro of 5 s, results of 15 s, no teams, and waiting and watching at `spawn` in Adventure; its fields change the rest
+(`teams: vec!["Red".into(), "Blue".into()]`, `spectator_spawn`, `idle_mode`, `intro_secs`,
+`ending_secs`). `display_name` (by default the title), `intro_goal` and `intro_rules` are the
+card's, keys of `data/lang/*.ron` or plain text; each pack sets its own in English and French.
 
 ### The context
 
@@ -267,7 +288,7 @@ Walking into a portal's zone, or `/play <game>` (a command for all), asks the hu
 (`network::queue`), once at a time: another ask while the hub has not answered is refused. Each
 `QueueOutcome` is told in the action bar (keys `lobby.queue.*` of `data/lang/*.ron`) and in the
 chat (in English, with the hub's reason for `Failed`); the name of a portal near shows in the
-action bar (`lobby.portal.<game>`). The side panel shows the player's coins, wins and rounds
+action bar (`lobby.portal.<game>`). The side panel shows the player's shards (the hub's coins), wins and rounds
 (`network::profile`, asked at the join) and the players of each game (`network::games`, every
 10 s). The lobby calls no `set_phase`, which the hub refuses for a lobby: it counts the players
 of a lobby itself. A new game gets a portal by a line of `PORTALS` and its lang keys.
@@ -280,7 +301,8 @@ x86_64-unknown-linux-gnu --release`; the pack in a real server by `server/tests/
 ## State
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the
-waiting and whether the countdown is theirs) and the game's
+waiting and whether the countdown is theirs, the round's number, the choices of Play again, those
+leaving and the shards credited) and the game's
 value are saved together by `save-state`, as `postcard`: a reload of the mod (`just mod-dev`)
 goes on with the round where it was. The game's value is its state: it must be `Serialize` and
 `Deserialize`, and keep in it what it needs across ticks (scores, checkpoints). The players of an

@@ -276,7 +276,8 @@ fn a_round_of_parkour_from_the_start_to_the_finish() {
             mods.tick(clock.now, world_map);
         }
     };
-    tick(&mut clock, 20 * 20, 1, &mut mods, &mut world_map);
+    // the countdown of 20 s and the intro of 5
+    tick(&mut clock, 25 * 20, 1, &mut mods, &mut world_map);
     assert!(mods.take_notices().is_empty(), "the round started");
     for id in 1..=2 {
         assert_eq!(world_map.players[&id].game_mode, GameMode::Adventure);
@@ -375,8 +376,8 @@ fn a_round_of_parkour_from_the_start_to_the_finish() {
         "the finisher first, with her time"
     );
 
-    // The podium for 10 s, then everyone goes back to the lobby; no second report
-    tick(&mut clock, 10 * 20, 1, &mut mods, &mut world_map);
+    // The results for 15 s, then everyone goes back to the lobby; no second report
+    tick(&mut clock, 15 * 20, 1, &mut mods, &mut world_map);
     wait_hub(
         &mut mods,
         &mut world_map,

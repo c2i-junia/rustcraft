@@ -354,6 +354,65 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 client::set_waiting_room(player, room.as_ref());
                 Ok("ok".to_owned())
             }
+            // the intro card, the bar and the results of a round, each too long in all it holds
+            // (cut by the host); `ceremony -` takes them away
+            ["ceremony", what] => {
+                let long = |c: char| c.to_string().repeat(100);
+                if what == "-" {
+                    client::set_round_intro(player, None);
+                    client::set_round_hud(player, None);
+                    client::set_round_results(player, None);
+                    return Ok("ok".to_owned());
+                }
+                let intro = client::RoundIntro {
+                    title: long('t'),
+                    goal: "probe.goal".to_owned(),
+                    rules: (0..5)
+                        .map(|i| client::IntroRule {
+                            icon: "iron_sword".to_owned(),
+                            text: format!("{i}{}", long('r')),
+                        })
+                        .collect(),
+                    countdown: Some(3),
+                };
+                let hud = client::RoundHud {
+                    clock: "1:23".to_owned(),
+                    urgent: true,
+                    entries: (0..8)
+                        .map(|i| client::HudEntry {
+                            label: long('l'),
+                            value: i.to_string(),
+                            color: 0xFF00_FF6A,
+                            you: i == 1,
+                            out: false,
+                        })
+                        .collect(),
+                    objective: long('o'),
+                };
+                let results = client::RoundResults {
+                    title: "Probe".to_owned(),
+                    verdict: client::Verdict::Victory,
+                    rows: (1..=10)
+                        .map(|i| client::ResultRow {
+                            placement: i,
+                            name: long('n'),
+                            score: long('s'),
+                            stat: "course.results.checkpoints".to_owned(),
+                            color: 0x5FE1FF,
+                            you: i == 1,
+                        })
+                        .collect(),
+                    shards: Some(12),
+                    again: 1,
+                    players: 2,
+                    chosen: true,
+                    seconds: 9,
+                };
+                client::set_round_intro(player, Some(&intro));
+                client::set_round_hud(player, Some(&hud));
+                client::set_round_results(player, Some(&results));
+                Ok("ok".to_owned())
+            }
             ["spawn"] => {
                 let at = players::position(player).ok_or("no such player")?;
                 let feet = Vec3 {

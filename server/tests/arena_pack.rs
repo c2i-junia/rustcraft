@@ -232,8 +232,8 @@ impl Arena {
                 "in the box"
             );
         }
-        // 5 s once full: 4 players are not, 20 s
-        self.tick(20 * 20 + 1);
+        // 5 s once full: 4 players are not, 20 s, then the intro of 5
+        self.tick(25 * 20 + 1);
         assert!(holds(&self.world_map, 1, "iron_sword"), "the round started");
     }
 
@@ -324,9 +324,9 @@ impl Arena {
         standings
     }
 
-    /// The podium for 10 s, then everyone goes back to the lobby.
+    /// The results for 15 s, then everyone goes back to the lobby.
     fn back_to_the_lobby(&mut self) {
-        self.tick(10 * 20);
+        self.tick(15 * 20);
         let mut transfers = PendingTransfers::with_tokens();
         wait_hub(
             &mut self.mods,
@@ -551,7 +551,8 @@ fn two_friends_start_the_arena_one_against_one_by_vote() {
         "Bob is not ready"
     );
     assert_eq!(arena.start_vote(2), "");
-    arena.tick(3 * 20 - 1);
+    // 3 s and the intro of 5
+    arena.tick(8 * 20 - 1);
     assert!(!holds(&arena.world_map, 1, "iron_sword"), "not yet");
     arena.tick(2);
     for (id, x) in [(1, -19.5), (2, 20.5)] {

@@ -6,8 +6,18 @@
 //! after five minutes.
 
 use common::{Tally, Verdict, Viewer};
-use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
+use rustcraft_minigame_kit::sidebar::clock;
+use rustcraft_minigame_kit::{
+    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
+};
+use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::prelude::*;
+
+/// The names of the teams on the bar, keys of the language files, in the order of
+/// `common::TEAMS`.
+const TEAM_KEYS: [&str; 2] = ["arena.team.red", "arena.team.blue"];
+/// The ticks left from which the clock of the bar shows red.
+const URGENT_TICKS: u64 = 30 * TICKS_PER_SECOND;
 
 /// The arrows each player gets at each appearance.
 const ARROWS: u32 = 32;
@@ -136,6 +146,13 @@ impl Game for Arena {
         let mut settings = Settings::new("Arena", 4, 16, vec3(common::WAITING_SPAWN));
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.teams = common::TEAMS.iter().map(|team| team.to_string()).collect();
+        settings.display_name = "arena.name".to_string();
+        settings.intro_goal = "arena.intro.goal".to_string();
+        settings.intro_rules = vec![
+            rule("iron_sword", "arena.intro.fight"),
+            rule("red_wool", "arena.intro.back"),
+            rule("bow", "arena.intro.time"),
+        ];
         settings
     }
 
@@ -268,6 +285,42 @@ impl Game for Arena {
         }
         standings.sort_by_key(|standing| standing.placement);
         standings
+    }
+
+    /// The players chose to play again: the scores go; the map never changes.
+    fn reset(&mut self, _: &mut Ctx) {
+        self.scores = [0; 2];
+        self.tallies.clear();
+        self.returning.clear();
+        self.shown_second = None;
+    }
+
+    /// The time left and the score of each team.
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let left = common::time_left(ctx.elapsed_ticks());
+        let entries = (0..2)
+            .map(|team| HudEntry {
+                label: TEAM_KEYS[team].to_string(),
+                value: self.scores[team].to_string(),
+                color: COLOURS[team],
+                you: ctx.team_of(viewer) == Some(team),
+                out: false,
+            })
+            .collect();
+        Some(RoundHud {
+            clock: clock(left),
+            urgent: left <= URGENT_TICKS,
+            entries,
+            objective: "arena.hud.objective".to_string(),
+        })
+    }
+
+    /// The player's own eliminations; its team's score made the placement.
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        ResultLine {
+            score: self.tally_of(standing.player).kills.to_string(),
+            stat: "arena.results.kills".to_string(),
+        }
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {

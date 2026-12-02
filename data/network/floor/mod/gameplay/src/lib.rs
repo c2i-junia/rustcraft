@@ -4,7 +4,11 @@
 //! the last one up wins.
 
 use common::Viewer;
-use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
+use rustcraft_minigame_kit::hud::{default_hud, survival_line};
+use rustcraft_minigame_kit::{
+    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
+};
+use rustcraft_modapi::client::RoundHud;
 use rustcraft_modapi::prelude::*;
 
 /// The tool each player gets: quick on snow, and never worn out within a round.
@@ -56,6 +60,13 @@ impl Game for Floor {
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("Breaking Ground", 2, 12, vec3(common::WAITING_SPAWN));
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
+        settings.display_name = "floor.name".to_string();
+        settings.intro_goal = "floor.intro.goal".to_string();
+        settings.intro_rules = vec![
+            rule(SHOVEL, "floor.intro.dig"),
+            rule("snow", "floor.intro.crumble"),
+            rule("feather", "floor.intro.fall"),
+        ];
         settings
     }
 
@@ -107,6 +118,26 @@ impl Game for Floor {
 
     fn is_over(&self, ctx: &Ctx) -> bool {
         ctx.alive().len() <= 1
+    }
+
+    /// The players chose to play again: the snow comes back where it went.
+    fn reset(&mut self, _: &mut Ctx) {
+        self.crumbling.clear();
+        for cell in common::snow_cells() {
+            if world::get_block(pos(cell)) != self.snow {
+                world::set_block(pos(cell), self.snow);
+            }
+        }
+    }
+
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let mut hud = default_hud(ctx, viewer)?;
+        hud.objective = "floor.hud.objective".to_string();
+        Some(hud)
+    }
+
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        survival_line(standing)
     }
 
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {

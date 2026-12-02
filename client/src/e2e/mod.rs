@@ -43,6 +43,7 @@ mod portals;
 mod progress;
 mod raw_client;
 mod review;
+mod round_ceremony;
 mod seed;
 mod settings;
 mod shaders;

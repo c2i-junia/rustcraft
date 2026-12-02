@@ -19,7 +19,10 @@ use super::runtime::rustcraft::modapi::{
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
 use rustcraft_protocol::api::{is_game_id, GameResult, NetworkPhase};
-use shared::messages::{LangText, WaitingRoomPlayer, WaitingRoomView};
+use shared::messages::{
+    HudEntryView, IntroRuleView, LangText, ResultRowView, RoundHudView, RoundIntroView,
+    RoundResultsView, RoundVerdict, WaitingRoomPlayer, WaitingRoomView,
+};
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
@@ -66,9 +69,10 @@ pub const MARKUP_BYTES: usize = 512;
 /// What a pack may push out of its sandbox in one tick. Past a quota, the rest of the tick's is
 /// dropped, and the operators are warned, once a minute at most (`Pack::end_tick`). The
 /// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar`,
-/// `action-bar`, `set-waiting-room`, and those of the second batch (`play-sound-for`, the texts
-/// of the language files, `teleport-facing`, `select-slot`, `set-build-zones` and
-/// `set-cooldown`). The cells are those `fill` and `copy` write.
+/// `action-bar`, `set-waiting-room`, `set-round-intro`, `set-round-hud`, `set-round-results`,
+/// and those of the second batch (`play-sound-for`, the texts of the language files,
+/// `teleport-facing`, `select-slot`, `set-build-zones` and `set-cooldown`). The cells are those
+/// `fill` and `copy` write.
 pub const MESSAGES_PER_TICK: u32 = 128;
 pub const CELLS_PER_TICK: u32 = 131_072;
 pub const SPAWNS_PER_TICK: u32 = 64;
@@ -91,6 +95,20 @@ pub const ACTION_BAR_CHARS: usize = 80;
 /// The players of a waiting room (`set-waiting-room`) at most; its title and their names are cut
 /// to `SIDEBAR_CHARS`.
 pub const WAITING_ROOM_PLAYERS: usize = 32;
+/// The intro card of a round (`set-round-intro`): its title and goal, a rule, in characters, and
+/// its rules at most.
+pub const INTRO_CHARS: usize = 80;
+pub const INTRO_RULE_CHARS: usize = 40;
+pub const INTRO_RULES: usize = 3;
+/// The bar at the top of a round (`set-round-hud`): its clock and a value, in characters, its
+/// scores at most; a label, a name or a key of the lang files, is cut to `SIDEBAR_CHARS`, its
+/// objective to `INTRO_CHARS`.
+pub const HUD_CHARS: usize = 16;
+pub const HUD_ENTRIES: usize = 6;
+/// The results of a round (`set-round-results`): a score, in characters, and its rows at most;
+/// the title, the names and the stats (keys of the lang files) are cut to `SIDEBAR_CHARS`.
+pub const RESULT_CHARS: usize = 24;
+pub const RESULT_ROWS: usize = 8;
 pub const LOG_LINE_BYTES: usize = 1024;
 
 /// A quota of what a pack may push out of its sandbox in one tick.
@@ -1228,6 +1246,82 @@ impl client::Host for HostState {
                 countdown: room.countdown,
             });
             self.outbox.push(Outgoing::WaitingRoom { player, room });
+        }
+    }
+
+    fn set_round_intro(&mut self, player: PlayerId, intro: Option<client::RoundIntro>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = intro.map(|intro| RoundIntroView {
+                title: cut_chars(intro.title, INTRO_CHARS),
+                goal: cut_chars(intro.goal, INTRO_CHARS),
+                rules: intro
+                    .rules
+                    .into_iter()
+                    .take(INTRO_RULES)
+                    .map(|rule| IntroRuleView {
+                        icon: cut_chars(rule.icon, SIDEBAR_CHARS),
+                        text: cut_chars(rule.text, INTRO_RULE_CHARS),
+                    })
+                    .collect(),
+                countdown: intro.countdown,
+            });
+            self.outbox.push(Outgoing::RoundIntro { player, view });
+        }
+    }
+
+    fn set_round_hud(&mut self, player: PlayerId, hud: Option<client::RoundHud>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = hud.map(|hud| RoundHudView {
+                clock: cut_chars(hud.clock, HUD_CHARS),
+                urgent: hud.urgent,
+                entries: hud
+                    .entries
+                    .into_iter()
+                    .take(HUD_ENTRIES)
+                    .map(|entry| HudEntryView {
+                        label: cut_chars(entry.label, SIDEBAR_CHARS),
+                        value: cut_chars(entry.value, HUD_CHARS),
+                        color: entry.color & 0xFF_FFFF,
+                        you: entry.you,
+                        out: entry.out,
+                    })
+                    .collect(),
+                objective: cut_chars(hud.objective, INTRO_CHARS),
+            });
+            self.outbox.push(Outgoing::RoundHud { player, view });
+        }
+    }
+
+    fn set_round_results(&mut self, player: PlayerId, results: Option<client::RoundResults>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = results.map(|results| RoundResultsView {
+                title: cut_chars(results.title, SIDEBAR_CHARS),
+                verdict: match results.verdict {
+                    client::Verdict::Victory => RoundVerdict::Victory,
+                    client::Verdict::Defeat => RoundVerdict::Defeat,
+                    client::Verdict::Draw => RoundVerdict::Draw,
+                    client::Verdict::Over => RoundVerdict::Over,
+                },
+                rows: results
+                    .rows
+                    .into_iter()
+                    .take(RESULT_ROWS)
+                    .map(|row| ResultRowView {
+                        placement: row.placement,
+                        name: cut_chars(row.name, SIDEBAR_CHARS),
+                        score: cut_chars(row.score, RESULT_CHARS),
+                        stat: cut_chars(row.stat, SIDEBAR_CHARS),
+                        color: row.color & 0xFF_FFFF,
+                        you: row.you,
+                    })
+                    .collect(),
+                shards: results.shards,
+                again: results.again,
+                players: results.players,
+                chosen: results.chosen,
+                seconds: results.seconds,
+            });
+            self.outbox.push(Outgoing::RoundResults { player, view });
         }
     }
 }

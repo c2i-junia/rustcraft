@@ -243,7 +243,7 @@ pub fn pause_plugin(app: &mut App) {
 }
 
 /// The overlays the game's HUD hides under: the pause menu, the in-game settings, the progress, the card
-/// shown while quitting, the world map and the death screen. An overlay over the game joins them here, so that the hotbar, the
+/// shown while quitting, the world map, the death screen and the results of a round. An overlay over the game joins them here, so that the hotbar, the
 /// reticle and the chat lines all hide under it.
 pub type Overlays<'w, 's> = Query<
     'w,
@@ -257,6 +257,7 @@ pub type Overlays<'w, 's> = Query<
         With<QuittingCard>,
         With<WorldMapRoot>,
         With<DeathScreen>,
+        With<crate::ui::menus::round_results::RoundResultsRoot>,
     )>,
 >;
 

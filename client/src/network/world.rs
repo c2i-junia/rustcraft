@@ -24,11 +24,14 @@ use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::minimap::cartography::Cartography;
 use crate::ui::hud::progress::Earn;
 use crate::ui::hud::recharge::ModCooldowns;
+use crate::ui::hud::round_hud::RoundHud;
+use crate::ui::hud::round_intro::RoundIntro;
 use crate::ui::hud::sidebar::ModSidebar;
 use crate::ui::hud::sign::SignToEdit;
 use crate::ui::hud::title::ModTitle;
 use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::hud::TradeUpdated;
+use crate::ui::menus::round_results::RoundResults;
 use shared::players::blocks::PortalShot;
 use shared::world::SIX_OFFSETS;
 use shared::{
@@ -407,6 +410,15 @@ pub fn update_world_from_network(
             }
             ServerToClientMessage::WaitingRoom(room) => {
                 commands.insert_resource(WaitingRoom(room));
+            }
+            ServerToClientMessage::RoundIntro(intro) => {
+                commands.insert_resource(RoundIntro(intro));
+            }
+            ServerToClientMessage::RoundHud(hud) => {
+                commands.insert_resource(RoundHud(hud));
+            }
+            ServerToClientMessage::RoundResults(results) => {
+                commands.insert_resource(RoundResults(results));
             }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));

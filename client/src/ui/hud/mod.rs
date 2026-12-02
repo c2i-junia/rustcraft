@@ -48,6 +48,8 @@ pub mod mount;
 pub mod progress;
 pub mod recharge;
 pub mod reticle;
+pub mod round_hud;
+pub mod round_intro;
 pub mod sidebar;
 pub mod sign;
 pub mod title;
@@ -324,6 +326,23 @@ pub fn hud_plugin(app: &mut App) {
                 .chain()
                 .run_if(in_state(GameState::Game)),
         );
+    app.init_resource::<round_intro::RoundIntro>()
+        .init_resource::<round_hud::RoundHud>()
+        .init_resource::<crate::ui::menus::round_results::RoundResults>()
+        .add_systems(
+            SpawnHud,
+            (round_intro::spawn_round_intro, round_hud::spawn_round_hud),
+        )
+        .add_systems(
+            Update,
+            (
+                round_intro::draw_round_intro,
+                round_intro::strike_the_beats,
+                round_hud::draw_round_hud,
+                crate::ui::menus::round_results::show_round_results,
+            )
+                .run_if(in_state(GameState::Game)),
+        );
     app.init_resource::<action_bar::ModActionBar>().add_systems(
         Update,
         (
@@ -350,6 +369,9 @@ pub fn hud_plugin(app: &mut App) {
             title::forget_title,
             sidebar::forget_sidebar,
             waiting_room::forget_waiting_room,
+            round_intro::forget_round_intro,
+            round_hud::forget_round_hud,
+            crate::ui::menus::round_results::forget_round_results,
             action_bar::forget_action_bar,
             progress::forget_progress,
             crate::ui::credits::forget_credits,
@@ -393,6 +415,26 @@ pub fn spawn_hud(world: &mut World) {
         .filter(|root| !before.contains(root))
         .collect();
     world.insert_resource(SpawnedHud(spawned));
+}
+
+/// Every text under the first entity with `T`, depth first, in order; none without one. For the
+/// tests of the panels.
+#[cfg(test)]
+pub(crate) fn texts_under<T: Component>(world: &mut World) -> Vec<String> {
+    let Some(root) = world.query_filtered::<Entity, With<T>>().iter(world).next() else {
+        return Vec::new();
+    };
+    let mut texts = Vec::new();
+    let mut stack = vec![root];
+    while let Some(entity) = stack.pop() {
+        if let Some(text) = world.get::<Text>(entity) {
+            texts.push(text.0.clone());
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            stack.extend(children.iter().rev());
+        }
+    }
+    texts
 }
 
 /// Spawns the HUD again, without leaving the world: despawns the roots it was spawned with and

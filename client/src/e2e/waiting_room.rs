@@ -19,7 +19,7 @@ use crate::state::GameState;
 use crate::ui::hud::waiting_room::WaitingRoom;
 
 /// A server of Breaking Ground in a void world, writing nothing, as the hub starts one.
-fn spawn_floor_server() -> SocketAddr {
+pub(super) fn spawn_floor_server() -> SocketAddr {
     let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/floor");
     assert!(
         pack.join("gameplay.wasm").is_file(),

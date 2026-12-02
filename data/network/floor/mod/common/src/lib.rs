@@ -80,6 +80,17 @@ pub fn surface(x: i32, z: i32) -> Option<i32> {
     on_disk(x, z).then_some(FLOORS[0])
 }
 
+/// Every cell of snow the map lays, floor by floor: what a new round puts back.
+pub fn snow_cells() -> impl Iterator<Item = [i32; 3]> {
+    FLOORS.into_iter().flat_map(|y| {
+        (-FLOOR_RADIUS..=FLOOR_RADIUS).flat_map(move |x| {
+            (-FLOOR_RADIUS..=FLOOR_RADIUS)
+                .filter(move |&z| on_disk(x, z))
+                .map(move |z| [x, y, z])
+        })
+    })
+}
+
 /// Where the `count` players of a round start, their feet: spread on a ring of the top floor,
 /// each in the middle of a block.
 pub fn start_positions(count: usize) -> Vec<[f32; 3]> {
@@ -182,6 +193,24 @@ mod tests {
         assert_eq!(surface(0, 0), Some(BOX_Y));
         assert_eq!(surface(10, 0), Some(FLOORS[0]));
         assert_eq!(surface(20, 0), None);
+    }
+
+    #[test]
+    fn the_snow_cells_are_every_cell_of_snow() {
+        let ([x0, y0, z0], [x1, y1, z1]) = REGION;
+        let mut snow = Vec::new();
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                for z in z0..=z1 {
+                    if cell(x, y, z) == Cell::Snow {
+                        snow.push([x, y, z]);
+                    }
+                }
+            }
+        }
+        let mut cells: Vec<[i32; 3]> = snow_cells().collect();
+        cells.sort_by_key(|&[x, y, z]| (y, x, z));
+        assert_eq!(cells, snow);
     }
 
     #[test]

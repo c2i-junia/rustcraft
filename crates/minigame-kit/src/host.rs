@@ -1,7 +1,7 @@
 //! What the kit asks of the server, behind a trait: [`ModHost`] calls the imports of the mod
 //! API, and the tests put a fake in its place.
 
-use rustcraft_modapi::client::WaitingRoom;
+use rustcraft_modapi::client::{RoundHud, RoundIntro, RoundResults, WaitingRoom};
 use rustcraft_modapi::network::{GameResult, Phase};
 use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::{BlockId, BlockPos, GameMode, ItemId, LangText, PlayerId, Region, Vec3};
@@ -61,9 +61,23 @@ pub trait Host {
     fn set_waiting_room(&mut self, player: PlayerId, room: Option<&WaitingRoom>) {
         let _ = (player, room);
     }
+    /// Shows the intro card of the round to `player`; none takes it away. Nothing by default.
+    fn set_round_intro(&mut self, player: PlayerId, intro: Option<&RoundIntro>) {
+        let _ = (player, intro);
+    }
+    /// Shows the bar at the top of the screen of `player`; none takes it away. Nothing by
+    /// default.
+    fn set_round_hud(&mut self, player: PlayerId, hud: Option<&RoundHud>) {
+        let _ = (player, hud);
+    }
+    /// Shows the results of the round to `player`; none takes them away. Nothing by default.
+    fn set_round_results(&mut self, player: PlayerId, results: Option<&RoundResults>) {
+        let _ = (player, results);
+    }
     /// Tells the hub the phase of this instance, with its players now.
     fn set_phase(&mut self, phase: Phase) -> Result<(), String>;
-    /// Sends the results of the round to the hub, once per start of the server.
+    /// Sends the results of the round to the hub, once per round: a round begins with the start
+    /// of the server, and again with the phase `Waiting` after a report.
     fn report(&mut self, results: &[GameResult]) -> Result<(), String>;
     /// Asks the hub for a lobby for `player`, which it is then sent to.
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String>;
@@ -217,6 +231,18 @@ impl Host for ModHost {
 
     fn set_waiting_room(&mut self, player: PlayerId, room: Option<&WaitingRoom>) {
         rustcraft_modapi::client::set_waiting_room(player, room);
+    }
+
+    fn set_round_intro(&mut self, player: PlayerId, intro: Option<&RoundIntro>) {
+        rustcraft_modapi::client::set_round_intro(player, intro);
+    }
+
+    fn set_round_hud(&mut self, player: PlayerId, hud: Option<&RoundHud>) {
+        rustcraft_modapi::client::set_round_hud(player, hud);
+    }
+
+    fn set_round_results(&mut self, player: PlayerId, results: Option<&RoundResults>) {
+        rustcraft_modapi::client::set_round_results(player, results);
     }
 
     fn set_phase(&mut self, phase: Phase) -> Result<(), String> {

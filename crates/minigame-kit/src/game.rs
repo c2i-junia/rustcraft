@@ -1,6 +1,7 @@
 //! What a mini-game is to the kit: [`Game`], its [`Settings`], its [`Standing`]s, and the
 //! [`Ctx`] the kit hands its hooks.
 
+use rustcraft_modapi::client::{IntroRule, RoundHud};
 use rustcraft_modapi::{BlockEvent, GameMode, PlayerId, Registry, Vec3};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -9,11 +10,35 @@ use crate::host::Host;
 /// The server's ticks in a second.
 pub const TICKS_PER_SECOND: u64 = 20;
 
+/// The colours of the players, as `0xRRGGBB`, in the order they came, and of the teams, in
+/// their order: Braise and Givre (ember and frost) for the two of a duel or the two teams, then
+/// jade, amethyst, copper and bone.
+pub const COLOURS: [u32; 6] = [0xFF6A1A, 0x5FE1FF, 0x4ED69A, 0xB07CFF, 0xD4874A, 0xF3E9DC];
+
+/// A rule of the intro card: the item drawn before it (a name of the content, none when empty)
+/// and its text, a key of the language files or the text itself.
+pub fn rule(icon: &str, text: &str) -> IntroRule {
+    IntroRule {
+        icon: icon.to_string(),
+        text: text.to_string(),
+    }
+}
+
 /// How a game wants its round run, asked once when the kit is made.
 #[derive(Clone, Debug)]
 pub struct Settings {
     /// The title of the side panel: the game's name (at most 40 characters).
     pub title: String,
+    /// The game's name on the waiting room, the intro card and the results: a key of the
+    /// language files, translated by the client, or the text itself. `title` by default.
+    pub display_name: String,
+    /// What the round asks, in one line, on the intro card (a key or the text); none when empty.
+    pub intro_goal: String,
+    /// The rules of the intro card, at most 3 ([`rule`]).
+    pub intro_rules: Vec<IntroRule>,
+    /// How long the intro card shows, in seconds, its countdown included (3, 2, 1 over its last
+    /// seconds), the players held at the waiting spawn; 0 starts the round at once.
+    pub intro_secs: u32,
     /// The players it takes to start the countdown.
     pub min_players: u32,
     /// The players a round takes at most: past them an arrival is sent back to the lobby.
@@ -22,7 +47,8 @@ pub struct Settings {
     pub countdown_secs: u32,
     /// The countdown left, in seconds, once `max_players` are there, when it was longer.
     pub full_countdown_secs: u32,
-    /// How long the podium shows, in seconds, before everyone goes back to the lobby.
+    /// How long the results show, in seconds, before everyone goes back to the lobby, or plays
+    /// again; shorter once every player chose.
     pub ending_secs: u32,
     /// The names of the teams; none is every player for themselves.
     pub teams: Vec<String>,
@@ -35,16 +61,21 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Settings with the usual times (a countdown of 20 s, 5 s when full, a podium of 10 s),
-    /// no teams, and everyone waiting and watching at `spawn` in Adventure.
+    /// Settings with the usual times (a countdown of 20 s, 5 s when full, an intro of 5 s,
+    /// results for 15 s), no intro texts, no teams, and everyone waiting and watching at `spawn`
+    /// in Adventure.
     pub fn new(title: &str, min_players: u32, max_players: u32, spawn: Vec3) -> Self {
         Self {
             title: title.to_string(),
+            display_name: title.to_string(),
+            intro_goal: String::new(),
+            intro_rules: Vec::new(),
+            intro_secs: 5,
             min_players: min_players.max(1),
             max_players: max_players.max(min_players.max(1)),
             countdown_secs: 20,
             full_countdown_secs: 5,
-            ending_secs: 10,
+            ending_secs: 15,
             teams: Vec::new(),
             waiting_spawn: spawn,
             spectator_spawn: spawn,
@@ -72,9 +103,13 @@ pub enum Phase {
     /// The players gather; `countdown` is the ticks left before the round starts, once there
     /// are enough of them.
     Waiting { countdown: Option<u64> },
+    /// The intro card shows for `left` more ticks, the teams made, the players held at the
+    /// waiting spawn; then the round starts.
+    Intro { left: u64 },
     /// The round runs.
     Playing,
-    /// The podium shows for `left` more ticks.
+    /// The results show for `left` more ticks; then those who chose to play again wait for the
+    /// next round, and the others go back to the lobby.
     Ending { left: u64 },
     /// Everyone was sent back to the lobby: the instance waits for the hub to stop it.
     Closed,
@@ -87,6 +122,14 @@ pub enum Role {
     Participant,
     /// It came while the round ran: it watches.
     Spectator,
+}
+
+/// How a player's line of the results reads: its score as shown (`42`, `1:23`) and a word of
+/// what it is (a key of the language files, or the text), which may be empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResultLine {
+    pub score: String,
+    pub stat: String,
 }
 
 /// A player the round has seen; kept after it leaves, for the results.
@@ -214,6 +257,21 @@ impl Ctx<'_> {
             .get(player)
             .map(|member| member.name.clone())
             .unwrap_or_else(|| format!("#{player}"))
+    }
+
+    /// The colour of `player` ([`COLOURS`]): its team's, or by its order among the participants;
+    /// the last one for a player who does not play.
+    pub fn colour_of(&self, player: PlayerId) -> u32 {
+        let index = match self.team_of(player) {
+            Some(team) => Some(team),
+            None => self
+                .participants()
+                .iter()
+                .position(|&other| other == player),
+        };
+        index.map_or(COLOURS[COLOURS.len() - 1], |index| {
+            COLOURS[index % COLOURS.len()]
+        })
     }
 
     /// The ticks since the round started.
@@ -384,6 +442,27 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     /// characters). By default the players left, the teams' and the time.
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
         crate::sidebar::default_playing(ctx, viewer)
+    }
+
+    /// The bar at the top of the screen of `viewer` during the round, each tick; none hides it.
+    /// By default the time, and the players (without teams, up to 6 of them; past them the
+    /// players left) or the players left of each team ([`crate::hud::default_hud`]).
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        crate::hud::default_hud(ctx, viewer)
+    }
+
+    /// How the line of `standing` reads in the results. By default its time when it has one,
+    /// else its score.
+    fn result_line(&self, ctx: &Ctx, standing: &Standing) -> ResultLine {
+        let _ = ctx;
+        crate::hud::default_result_line(standing)
+    }
+
+    /// The players chose to play again: the instance waits for its next round, with them. Put
+    /// the map back as the round found it, and forget what the round kept that `on_start` does
+    /// not set again. The roster is the players who stay, waiting; nothing by default.
+    fn reset(&mut self, ctx: &mut Ctx) {
+        let _ = ctx;
     }
 
     /// A player broke a block; with `reg.on_blocks()` in [`setup`](Game::setup).

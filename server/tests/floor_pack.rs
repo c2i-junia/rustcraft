@@ -1,8 +1,8 @@
 //! Breaking Ground (`data/network/floor/`), the network pack as a server of the official network
 //! runs it (`--network-pack floor --ephemeral --world-type void`): its worldgen lays the three
 //! floors of snow in a void world, and its gameplay plays a whole round with three players, from
-//! the waiting to the way back to the lobby, with a hub of the tests. Its mods are built by
-//! `just build-mods floor`.
+//! the waiting to the way back to the lobby, with a hub of the tests, and two rounds of two
+//! players who play again. Its mods are built by `just build-mods floor`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -234,7 +234,8 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
         );
     }
 
-    // The countdown of 20 s, then the round: each player on the top floor, with a shovel
+    // The countdown of 20 s and the intro of 5, then the round: each player on the top floor,
+    // with a shovel
     let mut now = 0;
     let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
         for _ in 0..ticks {
@@ -242,7 +243,7 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
             mods.tick(now, world_map);
         }
     };
-    tick(20 * 20 - 1, &mut mods, &mut world_map);
+    tick(25 * 20 - 1, &mut mods, &mut world_map);
     assert_eq!(
         world_map.players[&1].game_mode,
         GameMode::Adventure,
@@ -338,8 +339,8 @@ fn a_round_of_breaking_ground_from_the_waiting_to_the_lobby() {
         "the podium"
     );
 
-    // The podium for 10 s, then everyone goes back to the lobby
-    tick(10 * 20, &mut mods, &mut world_map);
+    // The results for 15 s, then everyone goes back to the lobby
+    tick(15 * 20, &mut mods, &mut world_map);
     wait_hub(
         &mut mods,
         &mut world_map,
@@ -391,8 +392,8 @@ fn two_players_ready_skip_the_countdown() {
         let answer = mods.run_command("start", id, &mut world_map);
         assert_eq!(answer.as_deref(), Some(""), "everyone was told");
     }
-    // the round starts 3 s later, not 19
-    tick(3 * 20 - 1, &mut mods, &mut world_map);
+    // the round starts 3 s later and its intro of 5, not 19
+    tick(8 * 20 - 1, &mut mods, &mut world_map);
     assert_eq!(
         world_map.players[&1].game_mode,
         GameMode::Adventure,
@@ -403,5 +404,112 @@ fn two_players_ready_skip_the_countdown() {
         assert_eq!(world_map.players[&id].game_mode, GameMode::Survival, "{id}");
         assert_eq!(feet(&world_map, id).y, 51.0, "{id} on the top floor");
     }
+    assert!(mods.take_notices().is_empty(), "the pack still runs");
+}
+
+#[test]
+fn two_players_play_again_on_the_snow_put_back_and_both_rounds_are_reported() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = floor_server(content.path(), &hub);
+    let snow = BlockId::from_name("snow").unwrap();
+    come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
+    let mut now = 0;
+    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
+        for _ in 0..ticks {
+            now += 1;
+            mods.tick(now, world_map);
+        }
+    };
+    let mut transfers = PendingTransfers::with_tokens();
+    let mut played = Vec::new();
+    for round in 0..2 {
+        // both ready: 3 s, the intro, then the round
+        for id in [1, 2] {
+            let ready = round == 1 || mods.run_command("start", id, &mut world_map).is_some();
+            assert!(ready, "{id} ready");
+        }
+        tick(8 * 20 + 1, &mut mods, &mut world_map);
+        let mut under = Vec::new();
+        for id in [1, 2] {
+            assert_eq!(
+                world_map.players[&id].game_mode,
+                GameMode::Survival,
+                "{round}: {id}"
+            );
+            let at = feet(&world_map, id);
+            assert_eq!(at.y, 51.0, "{round}: {id} on the top floor");
+            under.push(IVec3::new(at.x.floor() as i32, 50, at.z.floor() as i32));
+        }
+        // the snow under them crumbles, and a dig makes a hole elsewhere
+        tick(7 * 20, &mut mods, &mut world_map);
+        for cell in &under {
+            assert_eq!(block_at(&world_map, *cell), None, "{round}: crumbled");
+        }
+        played.push(under);
+        // one of them falls: the other wins
+        let loser = 2 - round as u64;
+        world_map.players.get_mut(&loser).unwrap().position.y = 10.0;
+        tick(1, &mut mods, &mut world_map);
+        wait_hub(
+            &mut mods,
+            &mut world_map,
+            &mut transfers,
+            "sent the results",
+            |_| hub.requests("POST /v1/network/results").len() == round + 1,
+        );
+        tick(20, &mut mods, &mut world_map);
+        if round == 0 {
+            // both choose to play again: the results end at once, and no one leaves
+            for id in [1, 2] {
+                let chosen = mods.run_command("again", id, &mut world_map);
+                assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
+            }
+            tick(1, &mut mods, &mut world_map);
+            for id in [1, 2] {
+                assert_eq!(world_map.players[&id].game_mode, GameMode::Adventure);
+                assert_eq!(
+                    feet(&world_map, id),
+                    Vec3::new(0.5, 65.0, 0.5),
+                    "in the box"
+                );
+            }
+            // the snow came back on every floor
+            for y in [50, 38, 26] {
+                for x in -14..=14 {
+                    let cell = IVec3::new(x, y, 0);
+                    assert_eq!(block_at(&world_map, cell), Some(snow), "{cell}");
+                }
+            }
+            for cell in &played[0] {
+                assert_eq!(block_at(&world_map, *cell), Some(snow), "put back");
+            }
+        }
+    }
+    // each round reported, the second with its number
+    let results: Vec<serde_json::Value> = bodies(&hub, "POST /v1/network/results")
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].get("round"), None, "the first as before");
+    assert_eq!(results[1]["round"], 1);
+    let winner = |results: &serde_json::Value| results["results"][0]["account"].clone();
+    assert_eq!(winner(&results[0]), account(1).to_string());
+    assert_eq!(winner(&results[1]), account(2).to_string());
+    // the hub was told the instance waits again, between the two rounds
+    let phases: Vec<String> = bodies(&hub, "PUT /v1/network/phase")
+        .iter()
+        .map(|body| {
+            let body: serde_json::Value = serde_json::from_str(body).unwrap();
+            body["phase"].as_str().unwrap().to_string()
+        })
+        .collect();
+    let back = phases
+        .windows(2)
+        .filter(|pair| pair[0] == "ending" && pair[1] == "waiting")
+        .count();
+    assert_eq!(back, 1, "{phases:?}");
+    assert!(transfers.pending().is_empty(), "no one went to the lobby");
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }

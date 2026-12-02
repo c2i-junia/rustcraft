@@ -350,7 +350,7 @@ fn a_logged_in_account_shows_its_hub_and_its_profile_and_logs_out() {
     let mut paths: Vec<String> = hub.requests().into_iter().map(|r| r.path).collect();
     paths.sort();
     assert_eq!(paths, ["/v1/me", "/v1/network/profile"]);
-    h.wait_for(&L::text("Official server: 42 coins, 3 wins"), SCREEN);
+    h.wait_for(&L::text("Official server: 42 shards, 3 wins"), SCREEN);
     h.wait_for(
         &L::text("Certificate valid until 2100-01-01 00:00 UTC"),
         SCREEN,

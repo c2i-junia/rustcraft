@@ -4614,7 +4614,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         "{} instead of {centre}",
         update.movement.position
     );
-    let lines = sidebar_with(&mut alex, "Coins: 12");
+    let lines = sidebar_with(&mut alex, "Shards: 12");
     assert!(lines.contains(&"Wins: 3".to_string()), "{lines:?}");
     sidebar_with(&mut alex, "Breaking Ground   7");
 

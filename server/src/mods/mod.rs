@@ -33,7 +33,10 @@ use std::time::Instant;
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
-use shared::messages::{PlayerId, ServerToClientMessage, WaitingRoomView};
+use shared::messages::{
+    PlayerId, RoundHudView, RoundIntroView, RoundResultsView, ServerToClientMessage,
+    WaitingRoomView,
+};
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
 use shared::world::{BlockId, ItemId, MobIntent, MobKind};
@@ -194,6 +197,9 @@ pub struct Mods {
     sidebars: HashMap<PlayerId, (String, Vec<String>)>,
     /// The waiting room each player was last sent (`set-waiting-room`), likewise.
     waiting_rooms: HashMap<PlayerId, WaitingRoomView>,
+    /// The intro card, the bar at the top and the results of a round each player was last sent
+    /// (`set-round-intro`, `set-round-hud`, `set-round-results`), likewise.
+    ceremonies: Ceremonies,
     /// The link to the hub of a server of the official network, which the imports `network`
     /// reach; none elsewhere, where they answer `unavailable`.
     hub: Option<NetworkHandle>,
@@ -273,6 +279,7 @@ impl Mods {
             dead: Default::default(),
             sidebars: HashMap::new(),
             waiting_rooms: HashMap::new(),
+            ceremonies: Ceremonies::default(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -1181,6 +1188,35 @@ fn pack_folders(dir: &Path) -> Vec<(String, PathBuf)> {
     packs
 }
 
+/// The views of the ceremony of a round each player was last sent: one the same is not sent
+/// again, and none is sent to take away what was never shown.
+#[derive(Default)]
+struct Ceremonies {
+    intros: HashMap<PlayerId, RoundIntroView>,
+    huds: HashMap<PlayerId, RoundHudView>,
+    results: HashMap<PlayerId, RoundResultsView>,
+}
+
+impl Ceremonies {
+    fn retain(&mut self, keep: impl Fn(&PlayerId) -> bool) {
+        self.intros.retain(|player, _| keep(player));
+        self.huds.retain(|player, _| keep(player));
+        self.results.retain(|player, _| keep(player));
+    }
+}
+
+/// Whether `view` differs from what `player` was last sent of it in `sent`, which then holds it.
+fn changed<T: Clone + PartialEq>(
+    sent: &mut HashMap<PlayerId, T>,
+    player: PlayerId,
+    view: &Option<T>,
+) -> bool {
+    match view {
+        None => sent.remove(&player).is_some(),
+        Some(view) => sent.insert(player, view.clone()).as_ref() != Some(view),
+    }
+}
+
 /// Sends what the mods asked of the network during the tick: chat lines and titles to their
 /// player, sounds to the players within `SOUND_RADIUS` blocks; puts the rules they set in force
 /// for the next tick (`Mods::sync_rules`); the commands of the mods to
@@ -1326,6 +1362,27 @@ pub fn flush_system(
                 let message = ServerToClientMessage::ModLangChat(text);
                 send_to_player(&mut server, &lobby, player, message);
             }
+            Outgoing::RoundIntro { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.intros, player, &view)
+                {
+                    server.send_game_message(player, ServerToClientMessage::RoundIntro(view));
+                }
+            }
+            Outgoing::RoundHud { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.huds, player, &view)
+                {
+                    server.send_game_message(player, ServerToClientMessage::RoundHud(view));
+                }
+            }
+            Outgoing::RoundResults { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.results, player, &view)
+                {
+                    server.send_game_message(player, ServerToClientMessage::RoundResults(view));
+                }
+            }
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {
@@ -1345,6 +1402,8 @@ pub fn flush_system(
         .retain(|player, _| lobby.players.contains_key(player));
     mods.waiting_rooms
         .retain(|player, _| lobby.players.contains_key(player));
+    mods.ceremonies
+        .retain(|player| lobby.players.contains_key(player));
     let names = mods.names();
     if names != mods.told_names {
         send_to_players(

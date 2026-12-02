@@ -21,7 +21,8 @@ use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, NetworkAction,
-    PlayerFrameInput, ServerToClientMessage, WaitingRoomView,
+    PlayerFrameInput, RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict,
+    ServerToClientMessage, WaitingRoomView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
@@ -734,6 +735,81 @@ fn the_waiting_room_is_sent_cut_and_only_when_it_changed() {
     let room = sent[1].as_ref().expect("a room");
     assert_eq!(room.players[1].name, "z".repeat(40), "cut to 40 characters");
     assert_eq!(sent[2], None, "taken away");
+    client.exit(server);
+}
+
+#[test]
+fn the_ceremony_of_a_round_is_sent_cut_and_only_when_it_changed() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    // twice the same: each sent once; taken away twice: once
+    for what in ["all", "all", "-", "-"] {
+        assert_eq!(client.ask(&format!("/probe ceremony {what}")), "ok");
+    }
+    assert_eq!(client.ask("/probe actionbar done"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+        _ => None,
+    });
+    let (mut intros, mut huds, mut results) = (Vec::new(), Vec::new(), Vec::new());
+    client.inbox.retain(|m| match m {
+        ServerToClientMessage::RoundIntro(view) => {
+            intros.push(view.clone());
+            false
+        }
+        ServerToClientMessage::RoundHud(view) => {
+            huds.push(view.clone());
+            false
+        }
+        ServerToClientMessage::RoundResults(view) => {
+            results.push(view.clone());
+            false
+        }
+        _ => true,
+    });
+    assert_eq!((intros.len(), huds.len(), results.len()), (2, 2, 2));
+    assert!(intros[1].is_none() && huds[1].is_none() && results[1].is_none());
+
+    let intro: &RoundIntroView = intros[0].as_ref().unwrap();
+    assert_eq!(intro.title.chars().count(), 80);
+    assert_eq!(intro.goal, "probe.goal");
+    assert_eq!(intro.rules.len(), 3, "cut to 3 rules");
+    assert_eq!(intro.rules[0].text.chars().count(), 40);
+    assert_eq!(intro.rules[0].icon, "iron_sword");
+    assert_eq!(intro.countdown, Some(3));
+
+    let hud: &RoundHudView = huds[0].as_ref().unwrap();
+    assert_eq!((hud.clock.as_str(), hud.urgent), ("1:23", true));
+    assert_eq!(hud.entries.len(), 6, "cut to 6 scores");
+    assert_eq!(
+        hud.entries[0].label.chars().count(),
+        40,
+        "a label may be a key of the lang files"
+    );
+    assert_eq!(hud.entries[0].color, 0x00_FF6A, "a colour of 24 bits");
+    assert!(hud.entries[1].you && !hud.entries[0].you);
+    assert_eq!(hud.objective.chars().count(), 80);
+
+    let results: &RoundResultsView = results[0].as_ref().unwrap();
+    assert_eq!(results.verdict, RoundVerdict::Victory);
+    assert_eq!(results.rows.len(), 8, "cut to 8 rows");
+    assert_eq!(results.rows[0].name.chars().count(), 40);
+    assert_eq!(results.rows[0].score.chars().count(), 24);
+    assert_eq!(
+        results.rows[0].stat, "course.results.checkpoints",
+        "a key of the lang files longer than a score"
+    );
+    assert_eq!(
+        (
+            results.shards,
+            results.again,
+            results.players,
+            results.chosen,
+            results.seconds
+        ),
+        (Some(12), 1, 2, true, 9)
+    );
     client.exit(server);
 }
 

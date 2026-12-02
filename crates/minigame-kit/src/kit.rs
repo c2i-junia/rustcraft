@@ -1,6 +1,9 @@
-//! The round of a mini-game, from the waiting to the way back to the lobby: [`MiniGame`].
+//! The round of a mini-game, from the waiting to the way back to the lobby, or to the next
+//! round: [`MiniGame`].
 
-use rustcraft_modapi::client::{WaitingPlayer, WaitingRoom};
+use rustcraft_modapi::client::{
+    ResultRow, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
+};
 use rustcraft_modapi::network::{Credit, GameResult, Phase as NetworkPhase, QueueOutcome};
 use rustcraft_modapi::{BlockEvent, PlayerId};
 use serde::{Deserialize, Serialize};
@@ -15,6 +18,12 @@ pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
 /// The countdown, in seconds, once every participant said it is ready (`/start`).
 pub const READY_COUNTDOWN_SECS: u32 = 3;
 
+/// The ticks the start (the 0 of the intro's countdown) stays on the screen once the round runs.
+pub const GO_TICKS: u64 = TICKS_PER_SECOND;
+
+/// The beats of the intro's countdown: 3, 2, 1 over its last seconds.
+const INTRO_BEATS: u64 = 3;
+
 /// The kit's part of the state, saved with the game's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KitState {
@@ -22,7 +31,7 @@ pub struct KitState {
     pub roster: Roster,
     /// The standings of the round, once it is over.
     pub standings: Vec<Standing>,
-    /// Whether the results went to the hub: once per start of the server.
+    /// Whether the results of this round went to the hub.
     pub reported: bool,
     /// The tick of the last call of [`MiniGame::tick`].
     pub last_now: Option<u64>,
@@ -32,6 +41,14 @@ pub struct KitState {
     pub ready: Vec<PlayerId>,
     /// Whether the countdown that runs is the one of a unanimous vote.
     pub voted: bool,
+    /// The rounds this instance played before this one.
+    pub round: u32,
+    /// The players who chose to play again (`/again`), while the results show.
+    pub again: Vec<PlayerId>,
+    /// The players sent to the lobby, still connected: not waited for to play again.
+    pub leaving: Vec<PlayerId>,
+    /// The shards the hub credited for the round, by account.
+    pub credits: Vec<(String, u32)>,
 }
 
 impl Default for KitState {
@@ -45,6 +62,10 @@ impl Default for KitState {
             lobby_retries: Vec::new(),
             ready: Vec::new(),
             voted: false,
+            round: 0,
+            again: Vec::new(),
+            leaving: Vec::new(),
+            credits: Vec::new(),
         }
     }
 }
@@ -60,6 +81,10 @@ pub struct MiniGame<G: Game> {
     shown: Vec<(PlayerId, Vec<String>)>,
     /// The waiting room last sent to each player, likewise; none once taken away.
     rooms: Vec<(PlayerId, Option<WaitingRoom>)>,
+    /// The intro card, the bar at the top and the results last sent to each player, likewise.
+    intros: Vec<(PlayerId, Option<RoundIntro>)>,
+    huds: Vec<(PlayerId, Option<RoundHud>)>,
+    results: Vec<(PlayerId, Option<RoundResults>)>,
 }
 
 impl<G: Game> MiniGame<G> {
@@ -72,6 +97,9 @@ impl<G: Game> MiniGame<G> {
             settings,
             shown: Vec::new(),
             rooms: Vec::new(),
+            intros: Vec::new(),
+            huds: Vec::new(),
+            results: Vec::new(),
         }
     }
 
@@ -109,6 +137,9 @@ impl<G: Game> MiniGame<G> {
             self.settings = self.game.settings();
             self.shown.clear();
             self.rooms.clear();
+            self.intros.clear();
+            self.huds.clear();
+            self.results.clear();
         }
     }
 
@@ -191,7 +222,7 @@ impl<G: Game> MiniGame<G> {
                 self.update_countdown(host);
                 self.tell_phase(host);
             }
-            Phase::Playing => {
+            Phase::Intro { .. } | Phase::Playing => {
                 self.arrive(host, player, Role::Spectator);
                 make_spectator(host, &self.settings, player);
                 host.show_title(player, "minigame.spectating", "");
@@ -209,7 +240,12 @@ impl<G: Game> MiniGame<G> {
     pub fn player_left(&mut self, host: &mut dyn Host, player: PlayerId) {
         self.shown.retain(|(id, _)| *id != player);
         self.rooms.retain(|(id, _)| *id != player);
+        self.intros.retain(|(id, _)| *id != player);
+        self.huds.retain(|(id, _)| *id != player);
+        self.results.retain(|(id, _)| *id != player);
         self.state.ready.retain(|&id| id != player);
+        self.state.again.retain(|&id| id != player);
+        self.state.leaving.retain(|&id| id != player);
         self.state.lobby_retries.retain(|(id, _)| *id != player);
         let Some(member) = self.state.roster.get_mut(player) else {
             return;
@@ -223,6 +259,14 @@ impl<G: Game> MiniGame<G> {
                     .members
                     .retain(|member| member.id != player);
                 self.update_countdown(host);
+                self.tell_phase(host);
+            }
+            Phase::Intro { .. } => {
+                // out before the game started: the game is not told
+                if member.alive() {
+                    let (_, mut ctx) = self.parts(host);
+                    ctx.eliminate(player);
+                }
                 self.tell_phase(host);
             }
             Phase::Playing => {
@@ -260,7 +304,7 @@ impl<G: Game> MiniGame<G> {
         member.dead = false;
         let alive = member.alive();
         match self.state.phase {
-            Phase::Waiting { .. } => {
+            Phase::Waiting { .. } | Phase::Intro { .. } if alive => {
                 let at = self.settings.waiting_spawn;
                 reset(host, &self.settings, player);
                 host.teleport(player, at);
@@ -270,13 +314,18 @@ impl<G: Game> MiniGame<G> {
                 game.on_respawn(&mut ctx, player);
                 self.check_over(host);
             }
-            Phase::Playing | Phase::Ending { .. } | Phase::Closed => {
+            Phase::Waiting { .. }
+            | Phase::Intro { .. }
+            | Phase::Playing
+            | Phase::Ending { .. }
+            | Phase::Closed => {
                 make_spectator(host, &self.settings, player);
             }
         }
     }
 
-    /// A tick of the server, `now`: the countdown, the round, the podium and the side panels.
+    /// A tick of the server, `now`: the countdown, the intro, the round, the results, the side
+    /// panels and the views of the round.
     pub fn tick(&mut self, host: &mut dyn Host, now: u64) {
         let delta = match self.state.last_now {
             Some(last) if now > last => (now - last).min(10 * TICKS_PER_SECOND),
@@ -292,13 +341,15 @@ impl<G: Game> MiniGame<G> {
                     left.div_ceil(TICKS_PER_SECOND),
                     rest.div_ceil(TICKS_PER_SECOND),
                 );
-                if after != before && (after <= 5 || after == 10) && after > 0 {
+                // the intro has its own 3, 2, 1
+                let beat = after == 10 || (after <= 5 && self.settings.intro_secs == 0);
+                if after != before && beat && after > 0 {
                     for player in self.gathered() {
                         host.show_title(player, &after.to_string(), "minigame.starting");
                     }
                 }
                 if rest == 0 {
-                    self.start(host);
+                    self.begin(host);
                 } else {
                     self.state.phase = Phase::Waiting {
                         countdown: Some(rest),
@@ -306,6 +357,14 @@ impl<G: Game> MiniGame<G> {
                 }
             }
             Phase::Waiting { countdown: None } => {}
+            Phase::Intro { left } => {
+                let rest = left.saturating_sub(delta);
+                if rest == 0 {
+                    self.start(host);
+                } else {
+                    self.state.phase = Phase::Intro { left: rest };
+                }
+            }
             Phase::Playing => {
                 self.state.roster.elapsed += delta;
                 let (game, mut ctx) = self.parts(host);
@@ -314,7 +373,7 @@ impl<G: Game> MiniGame<G> {
             }
             Phase::Ending { left } => {
                 let rest = left.saturating_sub(delta);
-                if rest == 0 {
+                if rest == 0 || self.everyone_chose() {
                     self.close(host);
                 } else {
                     self.state.phase = Phase::Ending { left: rest };
@@ -335,6 +394,7 @@ impl<G: Game> MiniGame<G> {
         }
         self.refresh_sidebars(host);
         self.refresh_waiting_rooms(host);
+        self.refresh_ceremony(host);
     }
 
     /// Whether every participant connected said it is ready, and there are enough of them to
@@ -413,16 +473,17 @@ impl<G: Game> MiniGame<G> {
     fn tell_phase(&mut self, host: &mut dyn Host) {
         let phase = match self.state.phase {
             Phase::Waiting { .. } => NetworkPhase::Waiting,
-            Phase::Playing => NetworkPhase::Playing,
+            Phase::Intro { .. } | Phase::Playing => NetworkPhase::Playing,
             Phase::Ending { .. } | Phase::Closed => NetworkPhase::Ending,
         };
         // off the network it is `unavailable`, and the hub logs its own failures
         let _ = host.set_phase(phase);
     }
 
-    /// The round starts: the teams are made, and told to the server, whose players of a team
-    /// do not hurt each other, and the game puts the players in place.
-    fn start(&mut self, host: &mut dyn Host) {
+    /// The countdown is over: the teams are made, and told to the server, whose players of a
+    /// team do not hurt each other; the players are held at the waiting spawn while the intro
+    /// card shows, then the round starts. Without an intro, it starts at once.
+    fn begin(&mut self, host: &mut dyn Host) {
         let players = self.gathered();
         if players.len() < self.settings.min_players as usize && !self.unanimous() {
             self.state.phase = Phase::Waiting { countdown: None };
@@ -431,6 +492,7 @@ impl<G: Game> MiniGame<G> {
         self.state.ready.clear();
         self.state.voted = false;
         let teams = self.settings.teams.len();
+        let at = self.settings.waiting_spawn;
         for (index, &player) in players.iter().enumerate() {
             if let Some(member) = self.state.roster.get_mut(player) {
                 member.team = (teams > 0).then_some(index % teams.max(1));
@@ -440,13 +502,32 @@ impl<G: Game> MiniGame<G> {
                 host.set_team(player, team);
             }
             reset(host, &self.settings, player);
+            host.teleport(player, at);
         }
         self.state.roster.elapsed = 0;
         self.state.roster.outs = 0;
-        self.state.phase = Phase::Playing;
-        for &player in &players {
-            host.show_title(player, "minigame.go", "");
+        let intro = u64::from(self.settings.intro_secs) * TICKS_PER_SECOND;
+        if intro == 0 {
+            for &player in &players {
+                host.show_title(player, "minigame.go", "");
+            }
+            self.start(host);
+        } else {
+            self.state.phase = Phase::Intro { left: intro };
+            self.tell_phase(host);
         }
+    }
+
+    /// The round starts: the game puts the players in place. When every participant left during
+    /// the intro, the players there wait again instead.
+    fn start(&mut self, host: &mut dyn Host) {
+        let (_, ctx) = self.parts(host);
+        if ctx.alive().is_empty() {
+            let connected = self.connected();
+            self.wait_again(host, &connected, false);
+            return;
+        }
+        self.state.phase = Phase::Playing;
         self.tell_phase(host);
         let (game, mut ctx) = self.parts(host);
         game.on_start(&mut ctx);
@@ -465,7 +546,7 @@ impl<G: Game> MiniGame<G> {
         }
     }
 
-    /// The round is over: the standings go to the hub, and the podium shows.
+    /// The round is over: the standings go to the hub, and the results show.
     fn end(&mut self, host: &mut dyn Host) {
         let (game, ctx) = self.parts(host);
         let mut standings = game.results(&ctx);
@@ -503,11 +584,10 @@ impl<G: Game> MiniGame<G> {
             .filter_map(|standing| self.state.roster.get(standing.player))
             .map(|member| member.name.clone())
             .collect();
-        let subtitle = match winners.len() {
-            0 => String::new(),
-            _ => format!("Winner: {}", winners.join(", ")),
-        };
-        let mut podium = vec!["Game over".to_string()];
+        let mut podium = vec![match winners.len() {
+            0 => "Game over".to_string(),
+            _ => format!("Game over. Winner: {}", winners.join(", ")),
+        }];
         for standing in &self.state.standings {
             if let Some(member) = self.state.roster.get(standing.player) {
                 podium.push(format!(
@@ -516,20 +596,10 @@ impl<G: Game> MiniGame<G> {
                 ));
             }
         }
+        // the verdict shows on the results, which the next tick sends
         for player in self.connected() {
-            let won = self
-                .state
-                .standings
-                .iter()
-                .any(|standing| standing.player == player && standing.won);
-            let title = if won {
-                "minigame.victory"
-            } else {
-                "minigame.defeat"
-            };
             host.set_game_mode(player, self.settings.idle_mode);
             host.set_health(player, 20);
-            host.show_title(player, title, &subtitle);
             for line in &podium {
                 host.tell(player, line);
             }
@@ -554,18 +624,102 @@ impl<G: Game> MiniGame<G> {
             .collect()
     }
 
-    /// The podium is over: everyone goes back to the lobby.
+    /// The players connected who are not on their way to the lobby.
+    fn staying(&self) -> Vec<PlayerId> {
+        self.connected()
+            .into_iter()
+            .filter(|player| !self.state.leaving.contains(player))
+            .collect()
+    }
+
+    /// Whether every player staying chose to play again, while the results show.
+    fn everyone_chose(&self) -> bool {
+        let staying = self.staying();
+        !staying.is_empty()
+            && staying
+                .iter()
+                .all(|player| self.state.again.contains(player))
+    }
+
+    /// The results are over: those who chose to play again wait for the next round here, and
+    /// the others go back to the lobby; everyone does when no one chose to.
     fn close(&mut self, host: &mut dyn Host) {
-        self.state.phase = Phase::Closed;
-        for player in self.connected() {
-            self.send_to_lobby(host, player);
+        let stayers: Vec<PlayerId> = self
+            .staying()
+            .into_iter()
+            .filter(|player| self.state.again.contains(player))
+            .collect();
+        if stayers.is_empty() {
+            self.state.phase = Phase::Closed;
+            for player in self.connected() {
+                self.send_to_lobby(host, player);
+            }
+            return;
         }
+        for player in self.connected() {
+            if !stayers.contains(&player) && !self.state.leaving.contains(&player) {
+                self.send_to_lobby(host, player);
+            }
+        }
+        self.state.round += 1;
+        let names: Vec<String> = stayers
+            .iter()
+            .filter_map(|&player| self.state.roster.get(player))
+            .map(|member| member.name.clone())
+            .collect();
+        let line = format!("Playing again: {}", names.join(", "));
+        self.wait_again(host, &stayers, true);
+        for &player in &stayers {
+            host.tell(player, &line);
+        }
+    }
+
+    /// The instance waits for a round again, with `stayers` as its participants, ready when
+    /// `ready` (they chose to play again), and the game puts its map back ([`Game::reset`]).
+    /// The players who left are forgotten; the others connected, on their way to the lobby,
+    /// watch.
+    fn wait_again(&mut self, host: &mut dyn Host, stayers: &[PlayerId], ready: bool) {
+        self.state.roster.members.retain(|member| member.connected);
+        for member in &mut self.state.roster.members {
+            member.role = if stayers.contains(&member.id) {
+                Role::Participant
+            } else {
+                Role::Spectator
+            };
+            member.team = None;
+            member.out = None;
+            member.survived = 0;
+        }
+        self.state.roster.elapsed = 0;
+        self.state.roster.outs = 0;
+        self.state.standings.clear();
+        self.state.reported = false;
+        self.state.again.clear();
+        self.state
+            .leaving
+            .retain(|player| !stayers.contains(player));
+        self.state.credits.clear();
+        self.state.voted = false;
+        self.state.ready = if ready { stayers.to_vec() } else { Vec::new() };
+        self.state.phase = Phase::Waiting { countdown: None };
+        let at = self.settings.waiting_spawn;
+        for &player in stayers {
+            host.set_team(player, None);
+            reset(host, &self.settings, player);
+            host.teleport(player, at);
+            host.set_spawn(player, Some(at));
+        }
+        let (game, mut ctx) = self.parts(host);
+        game.reset(&mut ctx);
+        self.update_countdown(host);
+        self.tell_phase(host);
     }
 
     /// Asks the hub for a lobby for `player`; asked again later when it fails.
     fn send_to_lobby(&mut self, host: &mut dyn Host, player: PlayerId) {
+        self.state.again.retain(|&id| id != player);
         match host.to_lobby(player) {
-            Ok(()) => {}
+            Ok(()) => self.leave_for_lobby(player),
             // off the network: there is no lobby to go to
             Err(why) if why == "unavailable" => {
                 host.tell(player, "There is no lobby to go back to");
@@ -574,8 +728,15 @@ impl<G: Game> MiniGame<G> {
                 host.log(&format!(
                     "could not send player {player} to the lobby: {why}"
                 ));
+                self.leave_for_lobby(player);
                 self.retry_lobby(player);
             }
+        }
+    }
+
+    fn leave_for_lobby(&mut self, player: PlayerId) {
+        if !self.state.leaving.contains(&player) {
+            self.state.leaving.push(player);
         }
     }
 
@@ -603,16 +764,23 @@ impl<G: Game> MiniGame<G> {
         }
     }
 
-    /// The coins the hub credited for the results: each player connected is told its own.
+    /// The shards (the coins of the network) the hub credited for the results: each player
+    /// connected is told its own, which its results show.
     pub fn report_result(&mut self, host: &mut dyn Host, credited: Result<Vec<Credit>, String>) {
         match credited {
             Ok(credits) => {
+                if matches!(self.state.phase, Phase::Ending { .. } | Phase::Closed) {
+                    self.state.credits = credits
+                        .iter()
+                        .map(|credit| (credit.account.clone(), credit.coins))
+                        .collect();
+                }
                 for credit in credits {
                     let member = self.state.roster.members.iter().find(|member| {
                         member.connected && member.account.as_deref() == Some(&credit.account)
                     });
                     if let Some(member) = member {
-                        host.tell(member.id, &format!("+{} coins", credit.coins));
+                        host.tell(member.id, &format!("+{} shards", credit.coins));
                     }
                 }
             }
@@ -649,6 +817,9 @@ impl<G: Game> MiniGame<G> {
         if name == "start" {
             return self.vote(host, player);
         }
+        if name == "again" {
+            return self.choose_again(host, player);
+        }
         let (game, mut ctx) = self.parts(host);
         let answer = game.command(&mut ctx, name, args, player);
         self.check_over(host);
@@ -660,7 +831,9 @@ impl<G: Game> MiniGame<G> {
     fn vote(&mut self, host: &mut dyn Host, player: PlayerId) -> Result<String, String> {
         match self.state.phase {
             Phase::Waiting { .. } => {}
-            Phase::Playing => return Err("The game has already started".to_string()),
+            Phase::Intro { .. } | Phase::Playing => {
+                return Err("The game has already started".to_string())
+            }
             Phase::Ending { .. } | Phase::Closed => {
                 return Err("The game is over".to_string());
             }
@@ -695,6 +868,154 @@ impl<G: Game> MiniGame<G> {
         Ok(String::new())
     }
 
+    /// `/again`: `player` chooses to play again once the results are over, or no longer does.
+    /// Everyone is told; the answer is empty, since its author is told with them.
+    fn choose_again(&mut self, host: &mut dyn Host, player: PlayerId) -> Result<String, String> {
+        if !matches!(self.state.phase, Phase::Ending { .. }) {
+            return Err("There is no game to play again yet".to_string());
+        }
+        let Some(member) = self.state.roster.get(player).filter(|m| m.connected) else {
+            return Err("You are not in this game".to_string());
+        };
+        let name = member.name.clone();
+        let chosen = !self.state.again.contains(&player);
+        if chosen {
+            self.state.again.push(player);
+            self.state.leaving.retain(|&id| id != player);
+        } else {
+            self.state.again.retain(|&id| id != player);
+        }
+        let staying = self.staying();
+        let count = staying
+            .iter()
+            .filter(|player| self.state.again.contains(player))
+            .count();
+        let line = if chosen {
+            format!(
+                "{name} wants to play again ({count}/{}) — /again",
+                staying.len()
+            )
+        } else {
+            format!(
+                "{name} no longer wants to play again ({count}/{})",
+                staying.len()
+            )
+        };
+        for other in self.connected() {
+            host.tell(other, &line);
+        }
+        Ok(String::new())
+    }
+
+    /// The intro card as it shows now: in the intro, the card, with the beats of its last
+    /// seconds; in the first second of the round, the start.
+    fn intro(&self) -> Option<RoundIntro> {
+        let countdown = match self.state.phase {
+            Phase::Intro { left } => {
+                let beat = left.div_ceil(TICKS_PER_SECOND);
+                (beat <= INTRO_BEATS).then_some(beat as u32)
+            }
+            Phase::Playing
+                if self.settings.intro_secs > 0 && self.state.roster.elapsed < GO_TICKS =>
+            {
+                Some(0)
+            }
+            _ => return None,
+        };
+        Some(RoundIntro {
+            title: self.settings.display_name.clone(),
+            goal: self.settings.intro_goal.clone(),
+            rules: self.settings.intro_rules.iter().take(3).cloned().collect(),
+            countdown,
+        })
+    }
+
+    /// The results as `viewer` sees them, once the round is over.
+    fn round_results(&mut self, host: &mut dyn Host, viewer: PlayerId) -> RoundResults {
+        let standings = std::mem::take(&mut self.state.standings);
+        let (game, ctx) = self.parts(host);
+        let rows = standings
+            .iter()
+            .take(8)
+            .map(|standing| {
+                let line = game.result_line(&ctx, standing);
+                ResultRow {
+                    placement: standing.placement,
+                    name: ctx.name(standing.player),
+                    score: line.score,
+                    stat: line.stat,
+                    color: ctx.colour_of(standing.player),
+                    you: standing.player == viewer,
+                }
+            })
+            .collect();
+        let verdict = match standings.iter().find(|standing| standing.player == viewer) {
+            None => Verdict::Over,
+            Some(standing) if standing.won => Verdict::Victory,
+            Some(_) if standings.iter().all(|standing| !standing.won) => Verdict::Draw,
+            Some(_) => Verdict::Defeat,
+        };
+        self.state.standings = standings;
+        let account = self
+            .state
+            .roster
+            .get(viewer)
+            .and_then(|m| m.account.clone());
+        let shards = self
+            .state
+            .credits
+            .iter()
+            .find(|(credited, _)| Some(credited) == account.as_ref())
+            .map(|(_, shards)| *shards);
+        let staying = self.staying();
+        let again = staying
+            .iter()
+            .filter(|player| self.state.again.contains(player))
+            .count();
+        let left = match self.state.phase {
+            Phase::Ending { left } => left,
+            _ => 0,
+        };
+        RoundResults {
+            title: self.settings.display_name.clone(),
+            verdict,
+            rows,
+            shards,
+            again: again as u32,
+            players: staying.len() as u32,
+            chosen: self.state.again.contains(&viewer),
+            seconds: left.div_ceil(TICKS_PER_SECOND) as u32,
+        }
+    }
+
+    /// Sends each connected player the intro card, the bar at the top and the results of the
+    /// phase, when they changed, and takes them away after.
+    fn refresh_ceremony(&mut self, host: &mut dyn Host) {
+        let intro = self.intro();
+        for player in self.connected() {
+            if changed(&mut self.intros, player, &intro) {
+                host.set_round_intro(player, intro.as_ref());
+            }
+            let hud = match self.state.phase {
+                Phase::Playing => {
+                    let (game, ctx) = self.parts(host);
+                    game.hud(&ctx, player)
+                }
+                _ => None,
+            };
+            if changed(&mut self.huds, player, &hud) {
+                host.set_round_hud(player, hud.as_ref());
+            }
+            let results = match self.state.phase {
+                Phase::Ending { .. } | Phase::Closed => Some(self.round_results(host, player)),
+                _ => None,
+            };
+            if changed(&mut self.results, player, &results) {
+                host.set_round_results(player, results.as_ref());
+            }
+        }
+    }
+
     /// The waiting room as `viewer` sees it.
     fn waiting_room(&self, viewer: PlayerId, countdown: Option<u64>) -> WaitingRoom {
         let players = self
@@ -709,7 +1030,7 @@ impl<G: Game> MiniGame<G> {
             })
             .collect();
         WaitingRoom {
-            title: sidebar::clip(&self.settings.title),
+            title: sidebar::clip(&self.settings.display_name),
             players,
             ready: self.state.ready.contains(&viewer),
             countdown: countdown.map(|ticks| ticks.div_ceil(TICKS_PER_SECOND) as u32),
@@ -729,7 +1050,7 @@ impl<G: Game> MiniGame<G> {
                         .is_some_and(|member| member.role == Role::Participant);
                     participant.then(|| self.waiting_room(player, countdown))
                 }
-                Phase::Playing | Phase::Ending { .. } | Phase::Closed => None,
+                Phase::Intro { .. } | Phase::Playing | Phase::Ending { .. } | Phase::Closed => None,
             };
             match self.rooms.iter_mut().find(|(id, _)| *id == player) {
                 Some((_, shown)) if *shown == room => continue,
@@ -751,6 +1072,10 @@ impl<G: Game> MiniGame<G> {
                     let members = &self.state.roster.members;
                     sidebar::waiting(&self.settings, members, &self.state.ready, countdown)
                 }
+                Phase::Intro { .. } => {
+                    let members = &self.state.roster.members;
+                    sidebar::intro(members)
+                }
                 Phase::Playing => {
                     let (game, ctx) = self.parts(host);
                     game.sidebar(&ctx, player)
@@ -770,6 +1095,27 @@ impl<G: Game> MiniGame<G> {
                 None => self.shown.push((player, lines.clone())),
             }
             host.set_sidebar(player, &title, &lines);
+        }
+    }
+}
+
+/// Whether `view` differs from what `player` was last sent of it in `sent`, which then holds it:
+/// nothing is sent to take away what a player was never shown.
+fn changed<T: Clone + PartialEq>(
+    sent: &mut Vec<(PlayerId, Option<T>)>,
+    player: PlayerId,
+    view: &Option<T>,
+) -> bool {
+    match sent.iter_mut().find(|(id, _)| *id == player) {
+        Some((_, shown)) if shown == view => false,
+        Some((_, shown)) => {
+            *shown = view.clone();
+            true
+        }
+        None if view.is_none() => false,
+        None => {
+            sent.push((player, view.clone()));
+            true
         }
     }
 }

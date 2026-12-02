@@ -6,8 +6,16 @@
 //! after `TIME_LIMIT_SECS`. The hub gets each finisher's time (`time_ms`), the best one winning.
 
 use common::{Course, Run, FINISH, PLAYER_HEIGHT, TIME_LIMIT_SECS};
-use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
+use rustcraft_minigame_kit::hud::MAX_ENTRIES;
+use rustcraft_minigame_kit::sidebar::clock;
+use rustcraft_minigame_kit::{
+    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
+};
+use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::prelude::*;
+
+/// The seconds left from which the clock of the bar shows red.
+const URGENT_SECS: u64 = 30;
 
 /// How far a player went, kept across ticks and reloads.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -107,6 +115,13 @@ impl Game for Parkour {
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("Parkour", 1, 16, vec3(common::WAITING_SPAWN));
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
+        settings.display_name = "course.name".to_string();
+        settings.intro_goal = "course.intro.goal".to_string();
+        settings.intro_rules = vec![
+            rule("light_blue_wool", "course.intro.checkpoints"),
+            rule("feather", "course.intro.fall"),
+            rule("gold_block", "course.intro.time"),
+        ];
         settings
     }
 
@@ -197,6 +212,51 @@ impl Game for Parkour {
                 time_ms: run.finished_ms,
             })
             .collect()
+    }
+
+    /// The players chose to play again: their progress goes; the course itself never changes.
+    fn reset(&mut self, _: &mut Ctx) {
+        self.progress.clear();
+    }
+
+    /// The time left, and the leaders: each one's time once it finished, else its checkpoint.
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let left = TIME_LIMIT_SECS.saturating_sub(ctx.elapsed_ticks() / TICKS_PER_SECOND);
+        let entries = self
+            .ranking(ctx)
+            .into_iter()
+            .take(MAX_ENTRIES)
+            .map(|(player, run, _)| HudEntry {
+                label: ctx.name(player),
+                value: match run.finished_ms {
+                    Some(ms) => common::clock(ms),
+                    None => format!("{}/{FINISH}", run.checkpoint),
+                },
+                color: ctx.colour_of(player),
+                you: player == viewer,
+                out: !ctx.is_alive(player),
+            })
+            .collect();
+        Some(RoundHud {
+            clock: clock(left * TICKS_PER_SECOND),
+            urgent: left <= URGENT_SECS,
+            entries,
+            objective: "course.hud.objective".to_string(),
+        })
+    }
+
+    /// A finisher's time; the checkpoints of the others.
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        match standing.time_ms {
+            Some(ms) => ResultLine {
+                score: common::clock(ms),
+                stat: "minigame.results.time".to_string(),
+            },
+            None => ResultLine {
+                score: format!("{}/{FINISH}", standing.score),
+                stat: "course.results.checkpoints".to_string(),
+            },
+        }
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {

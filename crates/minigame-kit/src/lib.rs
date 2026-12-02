@@ -6,11 +6,16 @@
 //!   countdown runs, stopped if one leaves and they are no longer enough, shortened once the
 //!   round is full; once every participant said it is ready (`/start`), it is of 3 s, even
 //!   with fewer than `min_players`. The hub is told the phase each time the players change.
-//! - **Playing**: the teams are made, and the game plays. A player who comes now, or is out
-//!   ([`Ctx::eliminate`]), watches as a spectator. The round ends when [`Game::is_over`] says
-//!   so, or when no participant is left.
+//! - **Intro**: the teams are made, and the intro card shows (the game's name, its goal, its
+//!   rules, then 3, 2, 1), the players held at the waiting spawn.
+//! - **Playing**: the game plays. A player who comes now, or is out ([`Ctx::eliminate`]),
+//!   watches as a spectator. The round ends when [`Game::is_over`] says so, or when no
+//!   participant is left. A bar at the top of the screen shows the time and the scores
+//!   ([`Game::hud`]).
 //! - **Ending**: the standings ([`Game::results`]) go to the hub once (`network::report`), the
-//!   podium shows, then everyone is sent back to the lobby (`network::to_lobby`).
+//!   results show, with Play again (`/again`) and Back to lobby (`/lobby`). Then those who chose
+//!   to play again wait for the next round in the same instance ([`Game::reset`] puts the map
+//!   back), and the others are sent back to the lobby (`network::to_lobby`).
 //!
 //! The side panel of each player shows the phase; while waiting, each participant also gets its
 //! waiting room ([`Host::set_waiting_room`]), which the client shows in its place. The server is
@@ -36,15 +41,19 @@
 
 mod game;
 mod host;
+pub mod hud;
 mod kit;
 pub mod sidebar;
 
 #[cfg(test)]
 mod tests;
 
-pub use game::{Ctx, Game, Member, Phase, Role, Roster, Settings, Standing, TICKS_PER_SECOND};
+pub use game::{
+    rule, Ctx, Game, Member, Phase, ResultLine, Role, Roster, Settings, Standing, COLOURS,
+    TICKS_PER_SECOND,
+};
 pub use host::{Host, ModHost};
-pub use kit::{KitState, MiniGame, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS};
+pub use kit::{KitState, MiniGame, GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS};
 
 use rustcraft_modapi::network::{Credit, GameInfo, NetworkProfile, QueueOutcome};
 use rustcraft_modapi::{BlockEvent, Gameplay, PlayerId, Registry};
@@ -57,6 +66,7 @@ impl<G: Game> Gameplay for MiniGame<G> {
         reg.every(1);
         reg.command_for_all("lobby", "/lobby");
         reg.command_for_all("start", "/start");
+        reg.command_for_all("again", "/again");
         MiniGame::new(G::setup(reg))
     }
 

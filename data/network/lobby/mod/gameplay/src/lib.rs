@@ -3,7 +3,7 @@
 //! a peaceful place. A player who walks into the zone of a portal, or types `/play <game>`, is
 //! queued for that game (`network::queue`), once at a time: the hub's answer (`queue_result`)
 //! tells it how it went, and a placed player is sent by the host. A player who falls off the
-//! island comes back to the spawn. The side panel shows each player its coins and wins
+//! island comes back to the spawn. The side panel shows each player its shards and wins
 //! (`network::profile`) and the games with their players (`network::games`).
 //!
 //! The titles and the lines of the action bar are keys of `data/lang/*.ron` (`lobby.*`), which the
@@ -89,10 +89,10 @@ impl Lobby {
     /// The lines of the side panel of `visitor`.
     fn sidebar(&self, visitor: &Visitor) -> Vec<String> {
         let mut lines = match visitor.profile {
-            None => vec!["Coins: ...".to_string(), "Wins: ...".to_string()],
+            None => vec!["Shards: ...".to_string(), "Wins: ...".to_string()],
             Some(Err(())) => vec!["Profile unavailable".to_string()],
             Some(Ok(profile)) => vec![
-                format!("Coins: {}", profile.coins),
+                format!("Shards: {}", profile.coins),
                 format!("Wins: {}", profile.wins),
                 format!("Rounds: {}", profile.played),
             ],

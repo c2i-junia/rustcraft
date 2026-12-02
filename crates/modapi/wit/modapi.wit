@@ -302,6 +302,96 @@ interface client {
   /// (`/lobby`); none takes it away. The title and each name are cut to 40 characters, the
   /// players to 32. Sent only when it changed.
   set-waiting-room: func(player: player-id, room: option<waiting-room>);
+
+  /// A rule of the intro card of a round: a short text, and the item drawn before it (a name of
+  /// the content, `iron_shovel`), none when empty. A text that is a key of the language files
+  /// is translated.
+  record intro-rule { icon: string, text: string }
+  /// The card that opens a round of a mini-game, in the middle of the screen.
+  record round-intro {
+    /// The game's name.
+    title: string,
+    /// What the round asks, in one line.
+    goal: string,
+    /// At most 3 rules.
+    rules: list<intro-rule>,
+    /// The beat of the countdown that ends it: none while the card shows alone, then 3, 2, 1,
+    /// and 0 for the start.
+    countdown: option<u32>,
+  }
+  /// Shows the intro card `intro` to `player`; none takes it away. The texts that are keys of
+  /// the language files are translated; the title and the goal are cut to 80 characters, a rule
+  /// to 40, the rules to 3. Each beat of the countdown is heard, higher each time. Sent only when
+  /// it changed.
+  set-round-intro: func(player: player-id, intro: option<round-intro>);
+
+  /// A score of the bar at the top of the screen during a round: a player or a team.
+  record hud-entry {
+    /// A name, or a key of the language files.
+    label: string,
+    /// Its value (a score, a time), or a key of the language files; may be empty.
+    value: string,
+    /// Its colour, as `0xRRGGBB`.
+    color: u32,
+    /// The player it is shown to, or its team: highlighted.
+    you: bool,
+    /// Out of the round: greyed.
+    out: bool,
+  }
+  /// The bar at the top of the screen during a round.
+  record round-hud {
+    /// The clock (`1:23`); none when empty.
+    clock: string,
+    /// The clock runs out: drawn in red.
+    urgent: bool,
+    /// At most 6 scores.
+    entries: list<hud-entry>,
+    /// A line under them (or a key of the language files); none when empty.
+    objective: string,
+  }
+  /// Shows the bar `hud` at the top of the screen of `player`, beside its side panel; none takes
+  /// it away. The clock and the labels are cut to 16 characters, the values to 16, the
+  /// objective to 80, the entries to 6. Sent only when it changed.
+  set-round-hud: func(player: player-id, hud: option<round-hud>);
+
+  /// How a round ended for the player it is shown to.
+  enum verdict { victory, defeat, draw, over }
+  /// A line of the results: a player and its placement.
+  record result-row {
+    placement: u32,
+    name: string,
+    /// Its score as shown (`42`, `1:23`).
+    score: string,
+    /// A word of what the score is, or a key of the language files; may be empty.
+    stat: string,
+    /// Its colour, as `0xRRGGBB`.
+    color: u32,
+    /// The player it is shown to.
+    you: bool,
+  }
+  /// The results of a round as one player sees them.
+  record round-results {
+    /// The game's name.
+    title: string,
+    verdict: verdict,
+    /// The players in their order, at most 8.
+    rows: list<result-row>,
+    /// The shards (the coins of the network) the hub credited the player, once it told.
+    shards: option<u32>,
+    /// The players who chose to play again, of those connected.
+    again: u32,
+    players: u32,
+    /// Whether the player chose to play again.
+    chosen: bool,
+    /// The seconds before the players go back to the lobby, or play again.
+    seconds: u32,
+  }
+  /// Shows the results `results` to `player`, in the middle of the screen with the cursor free,
+  /// with a Play again button (it runs `/again`) and a Back to lobby one (`/lobby`); none takes
+  /// them away. The texts that are keys of the language files are translated; the title and the
+  /// names are cut to 40 characters, the scores and the stats to 24, the rows to 8. Sent only
+  /// when it changed.
+  set-round-results: func(player: player-id, results: option<round-results>);
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
@@ -395,8 +485,10 @@ interface network {
   /// Tells the hub the phase of this instance of a game, with its players connected now; an
   /// error on the lobby.
   set-phase: func(phase: phase) -> result<_, string>;
-  /// Sends the results of the round to the hub, which credits the players: once per start of the
-  /// server, an error after. The coins credited come to `report-result`.
+  /// Sends the results of the round to the hub, which credits the players: once per round, an
+  /// error after. A round begins with the start of the server, and again with a `set-phase` to
+  /// `waiting` after a report: the instance plays again. The coins credited come to
+  /// `report-result`.
   report: func(results: list<game-result>) -> result<_, string>;
   /// Asks the hub for the profile of `player`; it comes to `profile-result`.
   profile: func(player: player-id) -> result<_, string>;

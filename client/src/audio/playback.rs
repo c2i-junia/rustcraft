@@ -12,17 +12,33 @@ pub struct PlaySound {
     /// Where in the world the sound comes from, heard from the camera. `None` plays it as is,
     /// as the interface and the local player's own steps are.
     pub at: Option<Vec3>,
+    /// The speed it plays at, which sets its pitch; `None` picks one in `SPEED_RANGE`.
+    pub speed: Option<f32>,
 }
 
 impl PlaySound {
     pub fn here(sound: Sound) -> Self {
-        Self { sound, at: None }
+        Self {
+            sound,
+            at: None,
+            speed: None,
+        }
     }
 
     pub fn at(sound: Sound, position: Vec3) -> Self {
         Self {
             sound,
             at: Some(position),
+            speed: None,
+        }
+    }
+
+    /// `sound` played as is, at `speed`: higher above 1, lower under it.
+    pub fn pitched(sound: Sound, speed: f32) -> Self {
+        Self {
+            sound,
+            at: None,
+            speed: Some(speed),
         }
     }
 }
@@ -78,7 +94,7 @@ pub fn play_sounds(
 
         let playback = PlaybackSettings::DESPAWN
             .with_volume(Volume::Linear(volume))
-            .with_speed(rng.gen_range(SPEED_RANGE))
+            .with_speed(request.speed.unwrap_or_else(|| rng.gen_range(SPEED_RANGE)))
             .with_spatial(request.at.is_some());
         let mut entity = commands.spawn((AudioPlayer::new(source.clone()), playback));
         if let Some(position) = request.at {

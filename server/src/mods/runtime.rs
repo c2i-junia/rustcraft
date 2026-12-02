@@ -160,6 +160,20 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         text: LangText,
     },
+    /// The intro card, the bar at the top and the results of a round of a player, likewise
+    /// (`super::Mods::ceremonies`).
+    RoundIntro {
+        player: PlayerId,
+        view: Option<shared::messages::RoundIntroView>,
+    },
+    RoundHud {
+        player: PlayerId,
+        view: Option<shared::messages::RoundHudView>,
+    },
+    RoundResults {
+        player: PlayerId,
+        view: Option<shared::messages::RoundResultsView>,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.
