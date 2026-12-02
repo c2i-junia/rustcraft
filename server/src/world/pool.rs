@@ -33,7 +33,7 @@ pub(crate) fn integrated() -> bool {
 /// leaving the client's main thread, its render thread and its meshing the rest: with half for
 /// each, the generation of a render distance of 31 took every core and frames waited hundreds
 /// of milliseconds for their thread.
-fn pool_threads() -> usize {
+pub(crate) fn pool_threads() -> usize {
     let share = if integrated() { 4 } else { 2 };
     std::thread::available_parallelism()
         .map_or(4, |n| n.get() / share)

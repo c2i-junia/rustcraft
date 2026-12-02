@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use super::log::LogSnapshot;
 use super::recorder::{
-    Event, EventKind, Frame, FrameSystem, Place, RenderLoad, Second, Stats, OUTSIDE, OUTSIDE_NAMES,
-    PHASES, PHASE_NAMES, WINDOW_SECS,
+    Event, EventKind, Frame, FrameSystem, Place, RenderLoad, Second, ServerSecond, Stats, OUTSIDE,
+    OUTSIDE_NAMES, PHASES, PHASE_NAMES, WINDOW_SECS,
 };
 use super::systems::{is_wrapper, WRAPPERS};
 
@@ -147,9 +147,45 @@ fn player_text(second: &Second) -> String {
     })
 }
 
+/// The chunks received and not applied at the end of a second past which the client is
+/// behind the server: two frames of its budget (`CHUNKS_APPLIED_PER_FRAME` in
+/// client/src/network/world.rs).
+const PENDING_BEHIND: u32 = 1000;
+
+/// Whether the generation queue of the integrated server was full (9 in 10 of its places or
+/// more) at the end of the second: the generation did not keep up with what the player needs.
+fn queue_full(server: &ServerSecond) -> bool {
+    server.generation_queue_limit > 0
+        && server.generation_queue * 10 >= server.generation_queue_limit * 9
+}
+
+/// The chunks of the integrated server during a second, in words.
+fn server_chunks_text(server: &ServerSecond) -> String {
+    format!(
+        "server: generation queue {}/{}, {:.0} generated/s, {:.0} sent/s ({:.0} KiB/s), {:.0} \
+         dropped/s, {} unsaved",
+        server.generation_queue,
+        server.generation_queue_limit,
+        server.generated_s + server.read_s,
+        server.sent_chunks_s,
+        server.sent_chunk_kib_s,
+        server.dropped_s,
+        server.dirty_chunks
+    )
+}
+
 fn context_text(second: &Second) -> String {
     let mut parts = vec![
-        format!("{} chunks received", second.chunks_received),
+        format!("{} chunks applied", second.chunks_received),
+        format!(
+            "{} waiting to be applied{}",
+            second.chunks_pending,
+            if second.messages_decoding > 0 {
+                format!(" (and {} messages decoding)", second.messages_decoding)
+            } else {
+                String::new()
+            }
+        ),
         format!("{} meshes shown", second.meshes_shown),
         format!("meshing backlog {}", second.backlog),
     ];
@@ -160,6 +196,7 @@ fn context_text(second: &Second) -> String {
                 .tick_runs
                 .map_or("n/a".into(), |s| format!("{:.1}", s.max))
         ));
+        parts.push(server_chunks_text(&server));
     }
     if let Some(net) = second.net {
         parts.push(format!("ping {:.0}", net.rtt_ms));
@@ -266,6 +303,14 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
             (
                 "20 or more meshes were shown",
                 count(&|s: &Second| s.meshes_shown >= 20),
+            ),
+            (
+                "the server's generation queue was full",
+                count(&|s: &Second| s.server.as_ref().is_some_and(queue_full)),
+            ),
+            (
+                "1000 or more chunks received waited to be applied",
+                count(&|s: &Second| s.chunks_pending >= PENDING_BEHIND),
             ),
             (
                 "a server tick took over 50 ms",
@@ -515,6 +560,47 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
             } else {
                 heaviest.join(", ")
             }
+        ));
+    }
+    let behind: Vec<u32> = game
+        .iter()
+        .map(|s| s.chunks_pending)
+        .filter(|&pending| pending >= PENDING_BEHIND)
+        .collect();
+    if let Some(most) = behind.iter().max() {
+        lines.push(format!(
+            "The server sent more chunks than the client applied: {} seconds of play ended with \
+             {PENDING_BEHIND} or more chunks received and not applied (most {most}). The client \
+             applies 512 chunks or 3 ms of them a frame (client/src/network/world.rs); the server \
+             paces what it sends (server/src/world/broadcast_world.rs). Compare pend and rcv \
+             with sent in the timeline.",
+            behind.len()
+        ));
+    }
+    let servers: Vec<&ServerSecond> = game.iter().filter_map(|s| s.server.as_ref()).collect();
+    let full = servers.iter().filter(|s| queue_full(s)).count();
+    if full > 0 {
+        let threads = servers.last().map_or(0, |s| s.generation_threads);
+        let generated = servers
+            .iter()
+            .map(|s| s.generated_s + s.read_s)
+            .sum::<f32>()
+            / servers.len() as f32;
+        lines.push(format!(
+            "The integrated server's generation queue was full in {full} of {} seconds of play: \
+             the generation ({threads} threads, {generated:.0} chunks/s on average) did not keep \
+             up with the chunks the player needed.",
+            servers.len()
+        ));
+    }
+    let made: f32 = servers.iter().map(|s| s.generated_s + s.read_s).sum();
+    let dropped: f32 = servers.iter().map(|s| s.dropped_s).sum();
+    if dropped > 0. && dropped >= 0.1 * made {
+        lines.push(format!(
+            "The integrated server dropped {dropped:.0} chunks it had been asked for ({:.0} % of \
+             the {made:.0} it made): the player left them behind before they were made or \
+             inserted.",
+            100. * dropped / made.max(1.)
         ));
     }
     let slow_server = game
@@ -1244,6 +1330,43 @@ pub fn render(rec: &Recording) -> String {
             "At the end: {} mobs ({} awake), {} clients, {:.1} KiB/s sent, {} mob messages in the last second.",
             last.mobs, last.awake_mobs, last.clients, last.sent_kib_s, last.mob_messages
         );
+        let n = servers.len() as f32;
+        let mean = |pick: fn(&ServerSecond) -> f32| servers.iter().map(pick).sum::<f32>() / n;
+        let most = |pick: fn(&ServerSecond) -> f32| servers.iter().map(pick).fold(0f32, f32::max);
+        let _ = writeln!(
+            out,
+            "Chunks: {} loaded at the end, {} of them not saved (most {:.0}). Generation: {} \
+             threads, queue {:.0} of {} on average, full in {} s; {:.0} generated/s and {:.0} \
+             read/s on average (most {:.0}/s), {:.0} dropped/s. Sent {:.0} chunks/s, {:.0} KiB/s \
+             on average (most {:.0} chunks/s).",
+            last.chunks_loaded,
+            last.dirty_chunks,
+            most(|s| s.dirty_chunks as f32),
+            last.generation_threads,
+            mean(|s| s.generation_queue as f32),
+            last.generation_queue_limit,
+            servers.iter().filter(|s| queue_full(s)).count(),
+            mean(|s| s.generated_s),
+            mean(|s| s.read_s),
+            most(|s| s.generated_s + s.read_s),
+            mean(|s| s.dropped_s),
+            mean(|s| s.sent_chunks_s),
+            mean(|s| s.sent_chunk_kib_s),
+            most(|s| s.sent_chunks_s),
+        );
+    }
+    if !game.is_empty() {
+        let n = game.len() as f32;
+        let applied = game.iter().map(|s| s.chunks_received).sum::<u32>() as f32 / n;
+        let most_applied = game.iter().map(|s| s.chunks_received).max().unwrap_or(0);
+        let pending = game.iter().map(|s| s.chunks_pending).sum::<u32>() as f32 / n;
+        let most_pending = game.iter().map(|s| s.chunks_pending).max().unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "Client: {applied:.0} chunks applied/s on average (most {most_applied}); chunks \
+             received and not applied at the end of a second: {pending:.0} on average, most \
+             {most_pending}."
+        );
     }
 
     // Network
@@ -1323,8 +1446,8 @@ pub fn render(rec: &Recording) -> String {
     );
     let _ = writeln!(
         out,
-        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>5} {:>6} {:>4} {:>4} {:<20} flags",
-        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "post", "wait", "ext", "oth", "gpu50", "rnd50", "rndmx", "srv99", "chunks", "rcv", "mesh", "backl", "view", "triK", "sentMB", "ents", "mobs", "rssMiB", "cpu", "game", "position"
+        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>5} {:>6} {:>4} {:>4} {:<20} flags",
+        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "post", "wait", "ext", "oth", "gpu50", "rnd50", "rndmx", "srv99", "chunks", "rcv", "pend", "mesh", "backl", "sLoadK", "unsav", "genQ", "gen", "drop", "sent", "sKiB", "view", "triK", "sentMB", "ents", "mobs", "rssMiB", "cpu", "game", "position"
     );
     let mut previous_t = f32::NEG_INFINITY;
     for second in &rec.seconds {
@@ -1363,9 +1486,11 @@ pub fn render(rec: &Recording) -> String {
         };
         let load =
             |pick: fn(&RenderLoad) -> String| second.render_load.as_ref().map_or("-".into(), pick);
+        let srv =
+            |pick: fn(&ServerSecond) -> String| second.server.as_ref().map_or("-".into(), pick);
         let _ = writeln!(
             out,
-            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>6} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>5} {:>6.0} {:>4.0} {:>4.0} {:<20} {}",
+            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>6} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>5} {:>6.0} {:>4.0} {:>4.0} {:<20} {}",
             second.t,
             state,
             second.frame.map_or(0., |f| fps(f.mean)),
@@ -1384,8 +1509,16 @@ pub fn render(rec: &Recording) -> String {
             f(second.server.and_then(|s| s.tick_runs), |s| s.p99),
             second.chunks,
             second.chunks_received,
+            second.chunks_pending,
             second.meshes_shown,
             second.backlog,
+            srv(|s| format!("{:.1}", s.chunks_loaded as f32 / 1e3)),
+            srv(|s| s.dirty_chunks.to_string()),
+            srv(|s| s.generation_queue.to_string()),
+            srv(|s| format!("{:.0}", s.generated_s + s.read_s)),
+            srv(|s| format!("{:.0}", s.dropped_s)),
+            srv(|s| format!("{:.0}", s.sent_chunks_s)),
+            srv(|s| format!("{:.0}", s.sent_chunk_kib_s)),
             load(|l| l.visible_chunks.to_string()),
             load(|l| format!("{:.0}", l.visible_triangles as f32 / 1e3)),
             load(|l| format!("{:.1}", l.upload_bytes as f32 / (1024. * 1024.))),
@@ -1476,6 +1609,14 @@ How to read this report:
 - Render load: what the GPU was given to draw: meshes in the player camera's view (view: chunk
   meshes in view, triK: their thousands of triangles), the chunk meshes sent to the GPU over
   the second (sentMB), and the main world's entities (ents).
+- Chunks in the timeline: chunks (the client's map), rcv (chunks applied to it over the
+  second), pend (chunks received and not applied yet at its end: the client's backlog, which
+  grows while the server sends more than the frames' budget applies). With an integrated
+  server: sLoadK (thousands of chunks it holds), unsav (not saved yet), genQ (chunks asked of
+  its generation pool and not made yet; full at the limit the Integrated server section gives),
+  gen (chunks generated or read from their files per second), drop (made or asked for, then
+  left behind by the player, per second), sent (chunks sent to the clients per second) and sKiB
+  (their KiB per second). \"-\": no integrated server.
 - The Glossary at the end says where in the code each measure is taken.
 ";
 
@@ -1500,12 +1641,18 @@ const GLOSSARY: &str = "
 - render passes: Bevy's RenderDiagnosticsPlugin (paths render/<pass>/elapsed_gpu|elapsed_cpu).
 - timed zones: shared/src/perf.rs (perf_scope!); grep the zone's name to find its code.
   report.*: the recording of this report itself (client/src/perf_report/mod.rs).
-- chunks: ClientWorldMap::blocks (client/src/world/data.rs); rcv: chunks received in
-  WorldUpdate messages (client/src/network/world.rs).
+- chunks: ClientWorldMap::blocks (client/src/world/data.rs); rcv: chunks of the
+  WorldUpdate messages applied (client/src/network/world.rs, perf_report::count_message).
 - mesh / meshes shown, started, backlog: client/src/world/rendering/render.rs (MESHES_SHOWN,
   MESHES_STARTED, MeshBacklog).
 - mobs: client mob roots (client/src/mob/); server mobs: server/src/perf.rs.
 - server tick, busy, ticks/s: server/src/perf.rs (each run of the server's main schedule).
+- server chunks (sLoadK, unsav, genQ, gen, drop, sent, sKiB): server/src/perf.rs, counted by
+  the loader (server/src/world/simulation.rs: ChunkLoader::ask, insert_wanted) and the
+  broadcast (server/src/world/broadcast_world.rs); the queue's limit is chunks_in_flight.
+- pend: DecodingChunkMessages::backlog in client/src/network/world.rs, at the end of the second.
+- threads (Session): Bevy's task pools (client/src/app.rs, task_pool_plugin), the server's
+  (server/src/world/pool.rs, writer.rs: server::perf::threads).
 - network: renet's NetworkInfo of the client; messages by kind: client/src/network/world.rs.
 - rss: /proc/self/status (VmRSS, VmHWM).
 - cpu / game: the machine's CPU busy and the game's share, in percents of all its cores, over
@@ -1552,6 +1699,7 @@ mod tests {
                 hitches: u32::from(t == 12),
                 chunks: 1000,
                 chunks_received: if t == 12 { 40 } else { 0 },
+                chunks_pending: if t == 12 { 1500 } else { 0 },
                 cpu_busy: 80.,
                 cpu_game: 30.,
                 scopes: vec![(0, 50., 100, 3.)],
@@ -1577,6 +1725,15 @@ mod tests {
                     ticks: 20,
                     tick_runs: Stats::of(&mut [3.; 20]),
                     busy: 0.06,
+                    chunks_loaded: 52_300,
+                    dirty_chunks: 300,
+                    generation_queue: if t == 12 { 250 } else { 10 },
+                    generation_threads: 2,
+                    generation_queue_limit: 256,
+                    generated_s: 900.,
+                    dropped_s: 5.,
+                    sent_chunks_s: 3000.,
+                    sent_chunk_kib_s: 800.,
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -1722,6 +1879,49 @@ mod tests {
         );
         // the GPU takes 9 of 10 ms
         assert!(text.contains("GPU 100 %"), "{text}");
+        // the chunks of the server and the client's backlog
+        assert!(
+            text.contains("1 of the 1 worst hitches came within 2 s of a second where the server's generation queue was full"),
+            "{text}"
+        );
+        assert!(
+            text.contains("1 of the 1 worst hitches came within 2 s of a second where 1000 or more chunks received waited to be applied"),
+            "{text}"
+        );
+        assert!(
+            text.contains("The server sent more chunks than the client applied: 1 seconds of play ended with 1000 or more chunks received and not applied (most 1500)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("generation queue was full in 1 of 18 seconds of play: the generation (2 threads, 900 chunks/s"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Chunks: 52300 loaded at the end, 300 of them not saved (most 300). Generation: 2 threads, queue 23 of 256 on average, full in 1 s; 900 generated/s"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "received and not applied at the end of a second: 83 on average, most 1500"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("40 chunks applied, 1500 waiting to be applied, 0 meshes shown"),
+            "{text}"
+        );
+        assert!(
+            text.contains("server: generation queue 250/256, 900 generated/s, 3000 sent/s (800 KiB/s), 5 dropped/s, 300 unsaved"),
+            "{text}"
+        );
+        let second = text
+            .lines()
+            .find(|l| l.trim_start().starts_with("12.0 game"))
+            .expect("the second of the hitch");
+        assert!(
+            second.contains("   40  1500     0     0   52.3   300   250   900     5  3000   800 "),
+            "{second}"
+        );
         assert!(text.len() < 100_000);
     }
 

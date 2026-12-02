@@ -57,6 +57,8 @@ pub struct ServerPerf {
     pub dirty_chunks: usize,
     pub generation_in_flight: u64,
     pub generation_threads: usize,
+    /// The most chunks the generation pool is given at once: a queue this long is full.
+    pub generation_queue_limit: usize,
     /// Counters since the last `take`: the chunks generated and read from their files, those
     /// asked for and no longer within reach once made, or dropped from the queue before they
     /// were made (`chunks_dropped`), and the chunks sent to the clients in `WorldUpdate`s, with
@@ -84,6 +86,7 @@ impl ServerPerf {
             dirty_chunks: 0,
             generation_in_flight: 0,
             generation_threads: 0,
+            generation_queue_limit: 0,
             chunks_generated: 0,
             chunks_read: 0,
             chunks_dropped: 0,
@@ -112,6 +115,7 @@ pub fn take() -> ServerPerf {
     stats.chunk_bytes_sent = CHUNK_BYTES_SENT.swap(0, Ordering::Relaxed);
     stats.generation_in_flight = GENERATION_IN_FLIGHT.load(Ordering::Relaxed);
     stats.generation_threads = crate::world::pool::generation_threads();
+    stats.generation_queue_limit = crate::world::simulation::chunks_in_flight();
     // the gauges stay until the next run sets them
     let mut kept = STATS.lock().unwrap();
     kept.mobs = stats.mobs;
@@ -121,6 +125,26 @@ pub fn take() -> ServerPerf {
     kept.chunks_loaded = stats.chunks_loaded;
     kept.dirty_chunks = stats.dirty_chunks;
     stats
+}
+
+/// The threads of the server's own pools as an integrated server or a dedicated one makes them
+/// (`world::pool`, `world::writer`): those that generate the chunks, those that encode the
+/// chunks sent, and those a save writes the files of the regions with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerThreads {
+    pub generation: usize,
+    pub encode: usize,
+    pub save_writer: usize,
+}
+
+/// `ServerThreads` of the server last started in this process (a pool keeps what it was made
+/// with, at the first use).
+pub fn threads() -> ServerThreads {
+    ServerThreads {
+        generation: crate::world::pool::generation_threads(),
+        encode: crate::world::pool::pool_threads(),
+        save_writer: crate::world::writer::writer_threads(),
+    }
 }
 
 /// Counts a chunk made by the loader: read from its file, else generated. Off, nothing.

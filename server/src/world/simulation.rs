@@ -68,7 +68,7 @@ const CHUNKS_IN_FLIGHT_PER_THREAD: usize = 128;
 const CHUNKS_PER_TASK: usize = 8;
 
 /// Chunks being loaded or generated in the background at most (`CHUNKS_IN_FLIGHT_PER_THREAD`).
-fn chunks_in_flight() -> usize {
+pub(crate) fn chunks_in_flight() -> usize {
     CHUNKS_IN_FLIGHT_PER_THREAD * super::pool::generation_threads()
 }
 

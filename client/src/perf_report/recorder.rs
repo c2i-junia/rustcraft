@@ -97,6 +97,21 @@ pub struct ServerSecond {
     pub clients: u32,
     pub sent_kib_s: f32,
     pub mob_messages: u32,
+    /// At the end of the second: the chunks it holds, those of them not saved yet, the chunks
+    /// asked of the generation pool and not inserted yet (its queue), and that pool's threads.
+    pub chunks_loaded: u32,
+    pub dirty_chunks: u32,
+    pub generation_queue: u32,
+    pub generation_threads: u32,
+    /// The longest the queue may be (`generation_queue`): at it, the queue is full.
+    pub generation_queue_limit: u32,
+    /// Over the second, a second: the chunks generated, read from their files, dropped (asked
+    /// for, then out of reach), and sent to the clients, and the KiB of those chunk messages.
+    pub generated_s: f32,
+    pub read_s: f32,
+    pub dropped_s: f32,
+    pub sent_chunks_s: f32,
+    pub sent_chunk_kib_s: f32,
 }
 
 /// The connection to the server during a second.
@@ -156,6 +171,11 @@ pub struct Second {
     pub meshes_started: u32,
     pub meshes_shown: u32,
     pub chunks_received: u32,
+    /// At the end of the second, what the client received and has not applied yet, waiting
+    /// for the budget of the frames (`network::world::DecodingChunkMessages`): the chunks of
+    /// the messages decoded, and the messages still being decoded (up to 32 chunks each).
+    pub chunks_pending: u32,
+    pub messages_decoding: u32,
     pub entities: u32,
     pub render_load: Option<RenderLoad>,
     pub mobs: u32,

@@ -39,6 +39,7 @@ use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::mob::MobRoot;
 use crate::network::session::SessionOrigin;
+use crate::network::DecodingChunkMessages;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::FONT_PATH;
@@ -417,9 +418,10 @@ fn sample_second(
         Option<Res<UIMode>>,
         Option<Res<DiagnosticsStore>>,
     ),
-    (map, backlog, distance, time, weather): (
+    (map, backlog, pending, distance, time, weather): (
         Option<Res<ClientWorldMap>>,
         Option<Res<MeshBacklog>>,
+        Option<Res<DecodingChunkMessages>>,
         Option<Res<RenderDistance>>,
         Option<Res<ClientTime>>,
         Option<Res<ClientWeather>>,
@@ -556,6 +558,7 @@ fn sample_second(
             .map(|r| r.0 as f32)
             .collect();
         let busy: f64 = server.runs.iter().map(|r| r.0).sum();
+        let per_second = |count: u64| count as f32 / secs;
         ServerSecond {
             runs: server.runs.len() as u32,
             ticks,
@@ -566,6 +569,16 @@ fn sample_second(
             clients: server.clients as u32,
             sent_kib_s: (server.bytes_sent_per_second / 1024.) as f32,
             mob_messages: server.mob_messages as u32,
+            chunks_loaded: server.chunks_loaded as u32,
+            dirty_chunks: server.dirty_chunks as u32,
+            generation_queue: server.generation_in_flight as u32,
+            generation_threads: server.generation_threads as u32,
+            generation_queue_limit: server.generation_queue_limit as u32,
+            generated_s: per_second(server.chunks_generated),
+            read_s: per_second(server.chunks_read),
+            dropped_s: per_second(server.chunks_dropped),
+            sent_chunks_s: per_second(server.chunks_sent),
+            sent_chunk_kib_s: per_second(server.chunk_bytes_sent) / 1024.,
         }
     });
     let net = client.filter(|c| c.is_connected()).map(|client| {
@@ -578,6 +591,7 @@ fn sample_second(
             received_kib_s: (info.bytes_received_per_second / 1024.) as f32,
         }
     });
+    let (chunks_pending, messages_decoding) = pending.map_or((0, 0), |p| p.backlog());
     let (rss_mib, peak_mib) = info::memory_mib();
     let (cpu_busy, cpu_game) = cpu.sample();
 
@@ -607,6 +621,8 @@ fn sample_second(
         meshes_started: started.saturating_sub(last_started) as u32,
         meshes_shown: shown.saturating_sub(last_shown) as u32,
         chunks_received: CHUNKS_RECEIVED.swap(0, Ordering::Relaxed),
+        chunks_pending: chunks_pending as u32,
+        messages_decoding: messages_decoding as u32,
         entities: entities.iter().count() as u32,
         render_load: render_load(&cameras, &chunk_meshes),
         mobs: mobs.iter().count() as u32,
@@ -646,6 +662,29 @@ fn render_load(
         uploads,
         upload_bytes,
     })
+}
+
+/// The threads of each pool: Bevy's (the compute pool runs the systems, the async compute pool
+/// the meshing, the IO pool the decoding of the large chunk messages), and with an integrated
+/// server, the server's own (`server::perf::threads`).
+fn threads_words(integrated: bool) -> String {
+    use bevy::tasks::{AsyncComputeTaskPool, ComputeTaskPool, IoTaskPool};
+    let count = |threads: Option<usize>| threads.map_or("none".to_string(), |n| n.to_string());
+    let mut words = format!(
+        "Bevy compute {}, async compute {}, io {}",
+        count(ComputeTaskPool::try_get().map(|p| p.thread_num())),
+        count(AsyncComputeTaskPool::try_get().map(|p| p.thread_num())),
+        count(IoTaskPool::try_get().map(|p| p.thread_num())),
+    );
+    if integrated {
+        let server = server::perf::threads();
+        words += &format!(
+            "; integrated server: generation {} (nice 10 on Linux), encode {}, save writer {}",
+            server.generation, server.encode, server.save_writer
+        );
+    }
+    let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
+    words + &format!(" ({cores} logical cores)")
 }
 
 /// The lines of the session: build, system, GPU, window, settings, world.
@@ -702,6 +741,14 @@ fn header(
     lines.push((
         "session",
         origin.map_or("none (menus)".into(), session_words),
+    ));
+    lines.push((
+        "threads",
+        threads_words(matches!(origin, Some(SessionOrigin::World { .. }))),
+    ));
+    lines.push((
+        "RUST_LOG",
+        std::env::var("RUST_LOG").unwrap_or_else(|_| "unset (the game's default)".into()),
     ));
     lines.push(("game folder", paths.game_folder_path.display().to_string()));
     lines.push((

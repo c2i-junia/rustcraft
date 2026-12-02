@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
-use bevy_renet::renet::Bytes;
 use bevy_renet::RenetClient;
 use shared::messages::{
     mob::MobUpdateEvent, BlockUpdate, DroppedItemsUpdate, PlayerSpawnEvent, PlayerUpdateEvent,
@@ -43,7 +42,8 @@ use super::SendGameMessageExtension;
 
 /// A message of the chunk channel this large or larger is decoded on a task: decoding the
 /// chunks of a large one would stall the frame. A smaller one, a block update or a message of
-/// chunks of air, is decoded when its turn to be applied comes.
+/// chunks of air, is decoded when it comes (microseconds), so that the chunks waiting are
+/// known (`DecodingChunkMessages::backlog`), and applied when its turn comes.
 const DECODED_APART_BYTES: usize = 4 * 1024;
 
 /// The most chunks applied in a frame, give or take a message (of up to 32 chunks): the server
@@ -59,8 +59,8 @@ const APPLY_TIME_PER_FRAME: Duration = Duration::from_millis(3);
 
 /// A message of the chunk channel, waiting for its turn to be applied.
 enum Pending {
-    /// Small: decoded when its turn comes.
-    Payload(Bytes),
+    /// Small: decoded when it came; none if it could not be.
+    Decoded(Option<ServerToClientMessage>),
     /// Large: being decoded on a task.
     Decoding(Task<Option<ServerToClientMessage>>),
 }
@@ -96,13 +96,30 @@ impl DecodingChunkMessages {
         self.0.clear();
     }
 
+    /// What waits to be applied: the chunks of the messages decoded, and the messages still
+    /// being decoded (up to 32 chunks each). Read once a second by the performance report.
+    pub fn backlog(&self) -> (usize, usize) {
+        let mut chunks = 0;
+        let mut decoding = 0;
+        for pending in &self.0 {
+            match pending {
+                Pending::Decoded(Some(ServerToClientMessage::WorldUpdate(update))) => {
+                    chunks += update.new_map.len();
+                }
+                Pending::Decoded(_) => {}
+                Pending::Decoding(_) => decoding += 1,
+            }
+        }
+        (chunks, decoding)
+    }
+
     /// Takes every message that came on the chunk channel, in order: the large ones start
     /// decoding on the IO task pool, whose threads are idle in a game, rather than on the
     /// compute pool, which runs the systems of each frame.
     fn receive(&mut self, client: &mut RenetClient) {
         while let Some(payload) = client.receive_message(STC_CHUNK_DATA_CHANNEL) {
             self.0.push_back(if payload.len() < DECODED_APART_BYTES {
-                Pending::Payload(payload)
+                Pending::Decoded(decode(&payload))
             } else {
                 Pending::Decoding(IoTaskPool::get().spawn(async move { decode(&payload) }))
             });
@@ -117,7 +134,7 @@ impl DecodingChunkMessages {
                 return None;
             }
             let message = match self.0.front_mut()? {
-                Pending::Payload(payload) => decode(payload),
+                Pending::Decoded(message) => message.take(),
                 Pending::Decoding(task) => block_on(future::poll_once(task))?,
             };
             self.0.pop_front();
@@ -369,6 +386,7 @@ pub fn update_world_from_network(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_renet::renet::Bytes;
     use shared::messages::WorldUpdate;
     use shared::world::Chunk;
 
@@ -392,8 +410,9 @@ mod tests {
         for message in 0..63 {
             decoding
                 .0
-                .push_back(Pending::Payload(chunks_payload(message * 32, 32)));
+                .push_back(Pending::Decoded(decode(&chunks_payload(message * 32, 32))));
         }
+        assert_eq!(decoding.backlog(), (63 * 32, 0));
         let mut applied = Vec::new();
         let mut frames = 0;
         while !decoding.0.is_empty() {

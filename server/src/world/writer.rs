@@ -68,7 +68,7 @@ impl JobOutcome {
 /// How many threads encode and write the files of the regions of a job: fewer in an integrated
 /// server, whose saves of thousands of chunks would otherwise take the cores of the client's
 /// frames for a moment.
-fn writer_threads() -> usize {
+pub(crate) fn writer_threads() -> usize {
     if super::pool::integrated() {
         2
     } else {
