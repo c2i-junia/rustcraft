@@ -910,6 +910,36 @@ fn player_is_saved_when_it_disconnects_without_exit() {
     server.join_after_exit();
 }
 
+/// A player whose connection goes away, without `Exit`, is taken out of the world of the
+/// players still there: the server tells them it left.
+#[test]
+fn the_others_are_told_of_a_player_who_disconnected() {
+    let server = TestServer::start_dedicated(WORLD_NAME);
+    let mut watcher = TestClient::connect(server.addr, PLAYER_ID);
+    authenticate(&mut watcher, "watcher");
+    let mut leaver = TestClient::connect(server.addr, PLAYER_ID + 1);
+    authenticate(&mut leaver, "leaver");
+    let leaver_id = leaver.id;
+    watcher.wait_for("the spawn of the leaver", |m| match m {
+        ServerToClientMessage::PlayerSpawn(spawn) if spawn.id == leaver_id => Some(()),
+        _ => None,
+    });
+
+    leaver.transport.disconnect();
+
+    watcher.wait_for("the leaver gone", |m| match m {
+        ServerToClientMessage::PlayerLeft(id) if *id == leaver_id => Some(()),
+        _ => None,
+    });
+    assert!(
+        !watcher
+            .inbox
+            .iter()
+            .any(|m| matches!(m, ServerToClientMessage::PlayerLeft(id) if *id == watcher.id)),
+        "the watcher is still there"
+    );
+}
+
 #[test]
 fn reconnecting_player_gets_back_its_saved_state() {
     let mut first = TestServer::start(WORLD_NAME);

@@ -101,7 +101,10 @@ pub(super) fn client_connected(client_id: ClientId) {
     info!("Player {} connected.", client_id);
 }
 
+/// Forgets a client that left, cleanly or timed out, and has the others take its player out of
+/// their worlds.
 pub(super) fn client_disconnected(
+    server: &mut RenetServer,
     client_id: &ClientId,
     reason: &DisconnectReason,
     lobby: &mut ServerLobby,
@@ -113,6 +116,8 @@ pub(super) fn client_disconnected(
     cleanup_player_from_world(world_map, client_id, ev_save_request);
     if joined {
         world_map.mod_events.push(ModEvent::Left(*client_id));
+        // The client that left is no longer connected: the others are told
+        server.broadcast_game_message(ServerToClientMessage::PlayerLeft(*client_id));
     }
 }
 

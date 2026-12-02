@@ -297,6 +297,7 @@ pub fn register_systems(app: &mut App) {
 
 fn handle_connection_events_system(
     mut server_events: MessageReader<ServerEventMessage>,
+    mut server: ResMut<RenetServer>,
     mut lobby: ResMut<ServerLobby>,
     mut world_map: ResMut<ServerWorldMap>,
     mut ev_save_request: MessageWriter<SaveRequestEvent>,
@@ -310,6 +311,7 @@ fn handle_connection_events_system(
             ServerEventMessage::ClientDisconnected { client_id, reason } => {
                 dismissals.forget(*client_id);
                 handlers::client_disconnected(
+                    &mut server,
                     client_id,
                     reason,
                     &mut lobby,

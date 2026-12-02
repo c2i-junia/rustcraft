@@ -20,7 +20,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::color::palettes::css::ORANGE;
 use bevy::prelude::*;
 use shared::{
-    messages::{PlayerFrameInput, PlayerSpawnEvent, PlayerUpdateEvent},
+    messages::{PlayerFrameInput, PlayerId, PlayerSpawnEvent, PlayerUpdateEvent},
     players::{
         blocks::CallerType, inventory::simulate_inventory_actions,
         movement::simulate_player_movement, Inventory, Player,
@@ -114,6 +114,26 @@ pub fn spawn_players_system(
 
         let player_entity = entity.id();
         spawn_player_label(&mut commands, &assets, player_entity, &event.name);
+    }
+}
+
+/// Takes the player `id` out of the world, with its label: the server said it left. The local
+/// player stays, whatever the message says.
+pub fn remove_player(world: &mut World, id: PlayerId) {
+    let mut players = world.query_filtered::<(Entity, &Player), Without<CurrentPlayerMarker>>();
+    let gone: Vec<Entity> = players
+        .iter(world)
+        .filter(|(_, player)| player.id == id)
+        .map(|(entity, _)| entity)
+        .collect();
+    let mut labels = world.query::<(Entity, &PlayerLabel)>();
+    let labels: Vec<Entity> = labels
+        .iter(world)
+        .filter(|(_, label)| gone.contains(&label.entity))
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in gone.into_iter().chain(labels) {
+        world.despawn(entity);
     }
 }
 
@@ -323,6 +343,33 @@ mod tests {
     use crate::state::KeyMap;
     use crate::ui::hud::UIMode;
     use bevy_renet::RenetClient;
+
+    /// A player the server says left goes with its label; the local player and the others
+    /// stay, even if the server named the local one.
+    #[test]
+    fn a_player_who_left_is_taken_out_with_its_label() {
+        let mut world = World::new();
+        let player = |id| Player { id, ..default() };
+        let me = world.spawn((player(1), CurrentPlayerMarker {})).id();
+        let leaver = world.spawn(player(2)).id();
+        let other = world.spawn(player(3)).id();
+        let label = |entity| PlayerLabel {
+            entity,
+            name: String::new(),
+        };
+        let leaver_label = world.spawn(label(leaver)).id();
+        let other_label = world.spawn(label(other)).id();
+
+        remove_player(&mut world, 2);
+        remove_player(&mut world, 1);
+
+        for gone in [leaver, leaver_label] {
+            assert!(world.get_entity(gone).is_err());
+        }
+        for kept in [me, other, other_label] {
+            assert!(world.get_entity(kept).is_ok());
+        }
+    }
     use shared::messages::{NetworkAction, PlayerFrameInput};
     use shared::players::game_mode::GameMode;
     use shared::players::{blocks::CallerType, simulation::simulate_player_actions, MovementState};

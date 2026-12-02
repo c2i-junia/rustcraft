@@ -204,6 +204,9 @@ pub enum ServerToClientMessage {
     /// The waiting room of a mini-game, on the right of the screen in place of the side panel;
     /// `None` takes it away, as the round starts. Sent to one player when it changed.
     WaitingRoom(Option<WaitingRoomView>),
+    /// The player of this id left the game, disconnected or timed out: sent to every client
+    /// still there, which takes it out of its world.
+    PlayerLeft(PlayerId),
 }
 
 /// The waiting room of a mini-game as one player sees it: the game, the players who wait and
@@ -530,6 +533,7 @@ mod tests {
                 37,
             ),
             (ServerToClientMessage::WaitingRoom(None), 38),
+            (ServerToClientMessage::PlayerLeft(0), 39),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
