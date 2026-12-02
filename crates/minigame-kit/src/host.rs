@@ -2,6 +2,7 @@
 //! API, and the tests put a fake in its place.
 
 use rustcraft_modapi::client::{RoundHud, RoundIntro, RoundResults, WaitingRoom};
+use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::network::{GameResult, Phase};
 use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::{BlockId, BlockPos, GameMode, ItemId, LangText, PlayerId, Region, Vec3};
@@ -149,6 +150,68 @@ pub trait Host {
     fn copy(&mut self, src: Region, dest: BlockPos) -> u32 {
         let _ = (src, dest);
         0
+    }
+    /// Starts recording `player`'s way (`ghosts::record_start`); false when it could not, and
+    /// by default.
+    fn record_start(&mut self, player: PlayerId) -> bool {
+        let _ = player;
+        false
+    }
+    /// Stops recording `player`: the ghost it made (`ghosts::record_stop`); none when nothing
+    /// recorded it, and by default.
+    fn record_stop(&mut self, player: PlayerId) -> Option<GhostId> {
+        let _ = player;
+        None
+    }
+    /// Plays `ghost` to `viewers` alone, tinted `color`, its tick `start_tick` now
+    /// (`ghosts::play`): the playback, none when it could not, and by default.
+    fn play_ghost(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: GhostId,
+        start_tick: i32,
+        color: u32,
+    ) -> Option<PlaybackId> {
+        let _ = (viewers, ghost, start_tick, color);
+        None
+    }
+    /// Stops `playback` (`ghosts::stop`). Nothing by default.
+    fn stop_ghost(&mut self, playback: PlaybackId) {
+        let _ = playback;
+    }
+    /// Lets the server drop `ghost` (`ghosts::forget`). Nothing by default.
+    fn forget_ghost(&mut self, ghost: GhostId) {
+        let _ = ghost;
+    }
+    /// The time of `ghost`, in milliseconds from its start, at its sample nearest to `at`
+    /// (`ghosts::time_near`); none when its way passes farther, and by default.
+    fn ghost_time_near(&self, ghost: GhostId, at: Vec3) -> Option<u32> {
+        let _ = (ghost, at);
+        None
+    }
+    /// Keeps `ghost` on the hub as a run of `account` of `time_ms` on `course`
+    /// (`network::save_ghost`); its answer comes to [`Game::on_ghost_saved`]. Unavailable by
+    /// default.
+    ///
+    /// [`Game::on_ghost_saved`]: crate::Game::on_ghost_saved
+    fn save_ghost(
+        &mut self,
+        ghost: GhostId,
+        course: &str,
+        account: &str,
+        time_ms: u64,
+    ) -> Result<(), String> {
+        let _ = (ghost, course, account, time_ms);
+        Err("unavailable".to_string())
+    }
+    /// Asks the hub for the best ghost of `account` on `course`, or for the record of the
+    /// course (`network::load_ghost`): the number its answer comes to [`Game::on_ghost_loaded`]
+    /// with. Unavailable by default.
+    ///
+    /// [`Game::on_ghost_loaded`]: crate::Game::on_ghost_loaded
+    fn load_ghost(&mut self, course: &str, account: Option<&str>) -> Result<u64, String> {
+        let _ = (course, account);
+        Err("unavailable".to_string())
     }
 }
 
@@ -315,5 +378,49 @@ impl Host for ModHost {
 
     fn copy(&mut self, src: Region, dest: BlockPos) -> u32 {
         rustcraft_modapi::world::copy(src, dest)
+    }
+
+    fn record_start(&mut self, player: PlayerId) -> bool {
+        rustcraft_modapi::ghosts::record_start(player)
+    }
+
+    fn record_stop(&mut self, player: PlayerId) -> Option<GhostId> {
+        rustcraft_modapi::ghosts::record_stop(player)
+    }
+
+    fn play_ghost(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: GhostId,
+        start_tick: i32,
+        color: u32,
+    ) -> Option<PlaybackId> {
+        rustcraft_modapi::ghosts::play(viewers, ghost, start_tick, PlayOptions { color })
+    }
+
+    fn stop_ghost(&mut self, playback: PlaybackId) {
+        rustcraft_modapi::ghosts::stop(playback);
+    }
+
+    fn forget_ghost(&mut self, ghost: GhostId) {
+        rustcraft_modapi::ghosts::forget(ghost);
+    }
+
+    fn ghost_time_near(&self, ghost: GhostId, at: Vec3) -> Option<u32> {
+        rustcraft_modapi::ghosts::time_near(ghost, at)
+    }
+
+    fn save_ghost(
+        &mut self,
+        ghost: GhostId,
+        course: &str,
+        account: &str,
+        time_ms: u64,
+    ) -> Result<(), String> {
+        rustcraft_modapi::network::save_ghost(ghost, course, account, time_ms)
+    }
+
+    fn load_ghost(&mut self, course: &str, account: Option<&str>) -> Result<u64, String> {
+        rustcraft_modapi::network::load_ghost(course, account)
     }
 }

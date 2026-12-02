@@ -2,6 +2,7 @@
 //! [`Ctx`] the kit hands its hooks.
 
 use rustcraft_modapi::client::{IntroRule, RoundHud};
+use rustcraft_modapi::network::{LoadedGhost, SavedGhost};
 use rustcraft_modapi::{BlockEvent, GameMode, PlayerId, Registry, Vec3};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -473,6 +474,29 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     /// A player placed a block; with `reg.on_blocks()` in [`setup`](Game::setup).
     fn on_block_placed(&mut self, ctx: &mut Ctx, event: BlockEvent) {
         let _ = (ctx, event);
+    }
+
+    /// How the hub took a ghost of [`Host::save_ghost`](crate::Host::save_ghost) for `account`
+    /// on `course`. Nothing by default.
+    fn on_ghost_saved(
+        &mut self,
+        ctx: &mut Ctx,
+        course: &str,
+        account: &str,
+        saved: Result<SavedGhost, String>,
+    ) {
+        let _ = (ctx, course, account, saved);
+    }
+
+    /// The ghost [`Host::load_ghost`](crate::Host::load_ghost) asked for under the number
+    /// `request`, held by the server now: none when the hub has no such run. Nothing by default.
+    fn on_ghost_loaded(
+        &mut self,
+        ctx: &mut Ctx,
+        request: u64,
+        ghost: Result<Option<LoadedGhost>, String>,
+    ) {
+        let _ = (ctx, request, ghost);
     }
 
     /// A command the game registered in [`setup`](Game::setup).

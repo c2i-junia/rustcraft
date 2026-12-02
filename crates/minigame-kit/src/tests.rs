@@ -46,6 +46,8 @@ struct FakeHost {
     results: Vec<(PlayerId, Option<RoundResults>)>,
     cleared: Vec<PlayerId>,
     teams: HashMap<PlayerId, Option<String>>,
+    /// The time of each ghost near any point, in milliseconds.
+    ghost_times: HashMap<u64, u32>,
 }
 
 impl FakeHost {
@@ -194,6 +196,10 @@ impl Host for FakeHost {
     }
 
     fn log(&mut self, _: &str) {}
+
+    fn ghost_time_near(&self, ghost: u64, _: Vec3) -> Option<u32> {
+        self.ghost_times.get(&ghost).copied()
+    }
 }
 
 /// The last one standing wins; with teams, the standings are fixed: red 3, blue 1. It takes 2
@@ -211,6 +217,9 @@ struct Last {
     intro_secs: Option<u32>,
     /// No one wins.
     draw: bool,
+    /// The ghosts that came (the request and the ghost), and the courses of those saved.
+    ghosts: Vec<(u64, Option<u64>)>,
+    saved: Vec<String>,
 }
 
 impl Game for Last {
@@ -262,6 +271,26 @@ impl Game for Last {
 
     fn is_over(&self, ctx: &Ctx) -> bool {
         ctx.alive().len() <= 1
+    }
+
+    fn on_ghost_loaded(
+        &mut self,
+        _: &mut Ctx,
+        request: u64,
+        ghost: Result<Option<rustcraft_modapi::network::LoadedGhost>, String>,
+    ) {
+        self.ghosts
+            .push((request, ghost.unwrap().map(|ghost| ghost.ghost)));
+    }
+
+    fn on_ghost_saved(
+        &mut self,
+        _: &mut Ctx,
+        course: &str,
+        _: &str,
+        _: Result<rustcraft_modapi::network::SavedGhost, String>,
+    ) {
+        self.saved.push(course.to_string());
     }
 
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {
@@ -673,6 +702,35 @@ fn the_shards_are_told_to_their_players() {
     }];
     round.kit.report_result(&mut round.host, Ok(credits));
     assert!(round.host.told.contains(&(2, "+12 shards".to_string())));
+}
+
+#[test]
+fn the_ghosts_answers_reach_the_game_and_give_the_gap() {
+    use rustcraft_modapi::network::{LoadedGhost, SavedGhost};
+    let mut round = Round::playing(&[1, 2], Last::default());
+    let ghost = LoadedGhost {
+        ghost: 7,
+        account: "acc-2".to_string(),
+        name: "P2".to_string(),
+        time_ms: 61_000,
+    };
+    round.kit.ghost_loaded(&mut round.host, 3, Ok(Some(ghost)));
+    round.kit.ghost_loaded(&mut round.host, 4, Ok(None));
+    let saved = SavedGhost {
+        best: true,
+        course_record: false,
+    };
+    round
+        .kit
+        .ghost_saved(&mut round.host, "main", "acc-1", Ok(saved));
+    assert_eq!(round.kit.game().ghosts, vec![(3, Some(7)), (4, None)]);
+    assert_eq!(round.kit.game().saved, vec!["main".to_string()]);
+
+    round.host.ghost_times.insert(7, 20_000);
+    let at = v(0.0, 64.0, 0.0);
+    let gap = crate::ghost::gap_at(&round.host, 7, at, 21_250);
+    assert_eq!(gap.as_deref(), Some("{red}+1.3 s{/}"));
+    assert_eq!(crate::ghost::gap_at(&round.host, 8, at, 21_250), None);
 }
 
 /// Arena's numbers: two teams, four players to start the usual countdown.

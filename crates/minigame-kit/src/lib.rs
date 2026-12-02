@@ -40,6 +40,7 @@
 //! ```
 
 mod game;
+pub mod ghost;
 mod host;
 pub mod hud;
 mod kit;
@@ -55,7 +56,9 @@ pub use game::{
 pub use host::{Host, ModHost};
 pub use kit::{KitState, MiniGame, GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS};
 
-use rustcraft_modapi::network::{Credit, GameInfo, NetworkProfile, QueueOutcome};
+use rustcraft_modapi::network::{
+    Credit, GameInfo, LoadedGhost, NetworkProfile, QueueOutcome, SavedGhost,
+};
 use rustcraft_modapi::{BlockEvent, Gameplay, PlayerId, Registry};
 
 /// The round as the server's mod: `rustcraft_modapi::gameplay!(MiniGame<MyGame>)`.
@@ -112,6 +115,14 @@ impl<G: Game> Gameplay for MiniGame<G> {
 
     fn report_result(&mut self, credited: Result<Vec<Credit>, String>) {
         MiniGame::report_result(self, &mut ModHost, credited);
+    }
+
+    fn ghost_saved(&mut self, course: &str, account: &str, saved: Result<SavedGhost, String>) {
+        MiniGame::ghost_saved(self, &mut ModHost, course, account, saved);
+    }
+
+    fn ghost_loaded(&mut self, request: u64, ghost: Result<Option<LoadedGhost>, String>) {
+        MiniGame::ghost_loaded(self, &mut ModHost, request, ghost);
     }
 
     fn save(&self) -> Vec<u8> {

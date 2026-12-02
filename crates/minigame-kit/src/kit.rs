@@ -4,7 +4,9 @@
 use rustcraft_modapi::client::{
     ResultRow, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
 };
-use rustcraft_modapi::network::{Credit, GameResult, Phase as NetworkPhase, QueueOutcome};
+use rustcraft_modapi::network::{
+    Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, SavedGhost,
+};
 use rustcraft_modapi::{BlockEvent, PlayerId};
 use serde::{Deserialize, Serialize};
 
@@ -786,6 +788,31 @@ impl<G: Game> MiniGame<G> {
             }
             Err(why) => host.log(&format!("the hub did not take the results: {why}")),
         }
+    }
+
+    /// The hub took a ghost of the game's, or did not.
+    pub fn ghost_saved(
+        &mut self,
+        host: &mut dyn Host,
+        course: &str,
+        account: &str,
+        saved: Result<SavedGhost, String>,
+    ) {
+        let (game, mut ctx) = self.parts(host);
+        game.on_ghost_saved(&mut ctx, course, account, saved);
+        self.check_over(host);
+    }
+
+    /// A ghost the game asked for came, or did not.
+    pub fn ghost_loaded(
+        &mut self,
+        host: &mut dyn Host,
+        request: u64,
+        ghost: Result<Option<LoadedGhost>, String>,
+    ) {
+        let (game, mut ctx) = self.parts(host);
+        game.on_ghost_loaded(&mut ctx, request, ghost);
+        self.check_over(host);
     }
 
     /// A player broke a block.
