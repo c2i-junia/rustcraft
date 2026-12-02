@@ -108,6 +108,9 @@ pub struct SignalBlock {
 pub mod state {
     /// A lever on, a button or a plate pressed; a door, a trapdoor or a gate powered.
     pub const ON: u8 = 1;
+    /// A door hinged on its right, which swings open onto its right side: the other door of a
+    /// double door (`palette::double_door_partner`).
+    pub const HINGE_RIGHT: u8 = 2;
     /// A lever or a button fixed on a wall, toward its direction, rather than on the floor.
     pub const ON_WALL: u8 = 2;
     /// Where a ram, its head or an ejector faces when it does not face its horizontal
@@ -1071,17 +1074,17 @@ impl SignalSim {
             let Some(half) = world.get_block(at).copied() else {
                 continue;
             };
-            let id = if open != powered {
-                half.id
-                    .door()
-                    .map(|(turned, _)| turned)
-                    .or(half.id.toggled())
-                    .unwrap_or(half.id)
+            // A door hinged on its right turns half a turn as it opens or shuts
+            let turned = if open != powered {
+                half.door_turned().unwrap_or(BlockData {
+                    id: half.id.toggled().unwrap_or(half.id),
+                    ..half
+                })
             } else {
-                half.id
+                half
             };
             let level = level(&half);
-            self.set(world, at, BlockData { id, level, ..half });
+            self.set(world, at, BlockData { level, ..turned });
         }
     }
 

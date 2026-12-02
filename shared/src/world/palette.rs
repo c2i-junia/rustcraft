@@ -10,7 +10,9 @@
 use bevy::math::IVec3;
 use serde::{Deserialize, Serialize};
 
-use super::{BlockId, ItemId};
+use super::decor::painting_right;
+use super::signal::{opposite, state};
+use super::{BlockData, BlockDirection, BlockId, ChunkMap, ItemId};
 
 /// The shape of a block of the palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +159,84 @@ impl BlockId {
     pub fn hardened(&self) -> Option<BlockId> {
         self.props().hardens
     }
+}
+
+/// The doors and their hinges. A shut door lies on the front of its cell and, hinged on its
+/// left, swings open onto its left side (`DOOR`, `OPEN_DOOR`). A door hinged on its right
+/// (`state::HINGE_RIGHT` in its `level`, on both halves) swings onto its right side: open, it
+/// lies as a door hinged on the left turned half a turn, so its direction turns half a turn as
+/// it opens or shuts, and its shape, its collision and its drawing need nothing more. Two doors
+/// side by side, facing the same way with their hinges on the outer sides, are a double door,
+/// opened and shut together.
+impl BlockData {
+    /// Whether this half of a door is hinged on its right.
+    pub fn door_hinged_right(&self) -> bool {
+        self.id.door().is_some() && self.level & state::HINGE_RIGHT != 0
+    }
+
+    /// Where this half of a door faces when shut: its direction, but for an open door hinged on
+    /// its right, which lies turned half a turn. `None` for any other block.
+    pub fn door_facing(&self) -> Option<BlockDirection> {
+        let open = matches!(self.id.form(), Some(Form::Door { open: true, .. }));
+        self.id.door()?;
+        Some(if open && self.door_hinged_right() {
+            opposite(self.direction)
+        } else {
+            self.direction
+        })
+    }
+
+    /// This half of a door opened or shut, its hinge and its signal kept. `None` for any other
+    /// block.
+    pub fn door_turned(&self) -> Option<BlockData> {
+        let (turned, _) = self.id.door()?;
+        let direction = if self.door_hinged_right() {
+            opposite(self.direction)
+        } else {
+            self.direction
+        };
+        Some(BlockData {
+            id: turned,
+            direction,
+            ..*self
+        })
+    }
+}
+
+/// The step from a door facing `facing` toward the side its hinge is on, `right` or left.
+pub fn hinge_side(facing: BlockDirection, right: bool) -> IVec3 {
+    let right_step = painting_right(facing);
+    if right {
+        right_step
+    } else {
+        -right_step
+    }
+}
+
+/// The half of the other door of the double door the half of a door at `pos` belongs to: the
+/// door beside it, away from its hinge, facing the same way, hinged on the other side, of the
+/// same half and as open or shut. `None` for a door alone, or any other block.
+pub fn double_door_partner(world: &ChunkMap, pos: IVec3) -> Option<IVec3> {
+    let door = world.get_block(pos)?;
+    let facing = door.door_facing()?;
+    let right = door.door_hinged_right();
+    let partner_pos = pos - hinge_side(facing, right);
+    let partner = world.get_block(partner_pos)?;
+    let same_form = partner.id.form() == door.id.form();
+    (same_form && partner.door_facing() == Some(facing) && partner.door_hinged_right() != right)
+        .then_some(partner_pos)
+}
+
+/// Whether a door placed at `pos` facing `facing` is hinged on its right: when the door beside
+/// it on its left faces the same way hinged on its left, so that the two make a double door.
+pub fn hinged_right_when_placed(world: &ChunkMap, pos: IVec3, facing: BlockDirection) -> bool {
+    world
+        .get_block(pos + hinge_side(facing, false))
+        .is_some_and(|left| {
+            matches!(left.id.form(), Some(Form::Door { top: false, .. }))
+                && left.door_facing() == Some(facing)
+                && !left.door_hinged_right()
+        })
 }
 
 #[cfg(test)]

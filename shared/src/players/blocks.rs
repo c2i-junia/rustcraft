@@ -12,6 +12,7 @@ use crate::{
         global_block_to_chunk_pos,
         growth::{is_sapling, next_stage},
         liquid::{is_source, Liquid, LAVA, WATER},
+        palette::{double_door_partner, hinged_right_when_placed},
         rails, raycast,
         signal::{self, state},
         BannerPatterns, BlockData, BlockDirection, BlockHitbox, BlockId, BlockTransparency,
@@ -772,12 +773,22 @@ fn use_block(
             world_map.set_block(pos, BlockData { id, ..half });
         }
     };
-    if let Some((turned, step)) = block.id.door() {
-        keep_level(world_map, pos, turned);
-        let other = pos + step;
-        let half = world_map.get_block(other).and_then(|half| half.id.door());
-        if let Some((other_turned, _)) = half {
-            keep_level(world_map, other, other_turned);
+    if block.id.door().is_some() {
+        // Both halves turn, and those of the other door of a double door with them
+        let partner = double_door_partner(world_map, pos);
+        for door in [Some(pos), partner].into_iter().flatten() {
+            let step = world_map
+                .get_block(door)
+                .and_then(|half| half.id.door())
+                .map(|(_, step)| step);
+            for at in [Some(door), step.map(|step| door + step)]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(turned) = world_map.get_block(at).and_then(BlockData::door_turned) {
+                    world_map.set_block(at, turned);
+                }
+            }
         }
         return true;
     }
@@ -1069,6 +1080,11 @@ fn place_block(
     {
         return refused(Refusal::NoSoil(block_id));
     }
+    // A door beside a door hinged on its left, facing the same way, is hinged on its right: the
+    // two make a double door
+    let hinged_right = block_id.door_top().is_some()
+        && hinged_right_when_placed(world_map, position, facing(&action.camera));
+    let hinge = if hinged_right { state::HINGE_RIGHT } else { 0 };
     if let Some(top) = block_id.door_top() {
         let above = position + IVec3::Y;
         if world_map.get_block(above).is_some()
@@ -1076,7 +1092,10 @@ fn place_block(
         {
             return refused(Refusal::Occupied);
         }
-        let top = BlockData::new(top, facing(&action.camera));
+        let top = BlockData {
+            level: hinge,
+            ..BlockData::new(top, facing(&action.camera))
+        };
         world_map.set_block(above, top);
     }
     // A lantern placed under a block hangs from it
@@ -1164,7 +1183,7 @@ fn place_block(
             0
         }
     } else {
-        0
+        hinge
     };
     // A canvas of two blocks takes the cell on its right too
     if let Some((right_half, step)) = block_id.other_painting_half(direction) {
@@ -3399,6 +3418,159 @@ mod use_tests {
             click(&mut player, &mut world, NetworkAction::LeftClick);
         }
         assert_eq!((id(&world, AT), id(&world, top)), (None, None));
+    }
+
+    /// Two doors side by side, hinged on their outer sides, open and shut together, each onto
+    /// its own outer side.
+    #[test]
+    fn the_two_doors_of_a_double_door_open_and_shut_together_away_from_each_other() {
+        let (mut player, mut world) = facing_a(BlockId::Door, None);
+        let right = crate::world::palette::hinge_side(BlockDirection::Back, true);
+        let partner = AT + right;
+        let hinged_right = |id| BlockData {
+            level: state::HINGE_RIGHT,
+            ..BlockData::new(id, BlockDirection::Back)
+        };
+        world.set_block(
+            AT + IVec3::Y,
+            BlockData::new(BlockId::DoorTop, BlockDirection::Back),
+        );
+        world.set_block(partner, hinged_right(BlockId::Door));
+        world.set_block(partner + IVec3::Y, hinged_right(BlockId::DoorTop));
+        let doors = [AT, AT + IVec3::Y, partner, partner + IVec3::Y];
+
+        click(&mut player, &mut world, NetworkAction::RightClick);
+        let opened: Vec<_> = doors.iter().map(|&at| id(&world, at)).collect();
+        assert_eq!(
+            opened,
+            [BlockId::OpenDoor, BlockId::OpenDoorTop]
+                .repeat(2)
+                .into_iter()
+                .map(Some)
+                .collect::<Vec<_>>()
+        );
+        // Each lies on the side away from the other: the hinges are mirrored
+        let centre_x = |at: IVec3| {
+            let block = world.get_block(at).unwrap();
+            let BlockHitbox::Aabb(panel) = block.get_ray_hitbox() else {
+                panic!("an open door is aimed at");
+            };
+            at.x as f32 + (panel.min.x + panel.max.x) / 2.0
+        };
+        let outward =
+            |at: IVec3, away: IVec3| (centre_x(at) - (at.x as f32 + 0.5)) * away.x as f32 > 0.0;
+        assert!(
+            outward(AT, -right),
+            "the left door swings onto its left side"
+        );
+        assert!(
+            outward(partner, right),
+            "the right door swings onto its right side"
+        );
+        for at in doors {
+            assert_eq!(
+                world.get_block(at).unwrap().door_facing(),
+                Some(BlockDirection::Back)
+            );
+        }
+
+        // The open door lies beside the aim: aimed at where it lies now, it shuts with the other
+        let BlockHitbox::Aabb(panel) = world.get_block(AT).unwrap().get_ray_hitbox() else {
+            panic!("an open door is aimed at");
+        };
+        let panel = AT.as_vec3() + Vec3::from((panel.min + panel.max) / 2.0);
+        player.camera_transform = player.camera_transform.looking_at(panel, Vec3::Y);
+        // the button released, then clicked again
+        let released = PlayerFrameInput {
+            delta_ms: 100,
+            ..Default::default()
+        };
+        simulate_player_block_interactions(&mut player, &mut world, &released, CallerType::Server);
+        click(&mut player, &mut world, NetworkAction::RightClick);
+        for (at, shut) in doors
+            .into_iter()
+            .zip([BlockId::Door, BlockId::DoorTop].repeat(2))
+        {
+            let half = world.get_block(at).unwrap();
+            assert_eq!((half.id, half.direction), (shut, BlockDirection::Back));
+        }
+        assert!(world.get_block(partner).unwrap().door_hinged_right());
+    }
+
+    #[test]
+    fn a_door_placed_on_the_right_of_a_door_is_hinged_on_its_right_both_halves() {
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        world.fill_box(
+            IVec3::new(-2, -1, -3),
+            IVec3::new(2, -1, -3),
+            BlockId::Stone,
+        );
+        // facing the player, who stands to the south: its right is toward -X
+        let left = IVec3::new(1, 0, -3);
+        world.set_block(left, BlockData::new(BlockId::Door, BlockDirection::Back));
+        world.set_block(
+            left + IVec3::Y,
+            BlockData::new(BlockId::DoorTop, BlockDirection::Back),
+        );
+        let position = Vec3::new(0.5, 1.0, 1.5);
+        let camera = Transform::from_translation(position + Vec3::Y * 0.7)
+            .looking_at(Vec3::new(0.5, 0.0, -2.5), Vec3::Y);
+        let mut player = Player::new(1, "tester".to_string(), position, camera);
+        let door = ItemStack {
+            item_id: ItemId::Door,
+            item_type: ItemId::Door.get_default_type(),
+            nb: 1,
+        };
+        player.inventory.inner.insert(0, door);
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::RightClick].into(),
+            camera,
+            ..Default::default()
+        };
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+
+        let placed = IVec3::new(0, 0, -3);
+        for at in [placed, placed + IVec3::Y] {
+            let half = world.get_block(at).copied().expect("a door is placed");
+            assert_eq!(half.direction, BlockDirection::Back, "{at}");
+            assert!(half.door_hinged_right(), "{at}");
+        }
+        assert!(!world.get_block(left).unwrap().door_hinged_right());
+        assert_eq!(
+            crate::world::palette::double_door_partner(&world, placed),
+            Some(left)
+        );
+    }
+
+    #[test]
+    fn a_door_placed_beside_a_door_makes_a_double_door_with_it() {
+        let world = |left_hinged_right| {
+            let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+            world.set_block(
+                AT,
+                BlockData {
+                    level: if left_hinged_right {
+                        state::HINGE_RIGHT
+                    } else {
+                        0
+                    },
+                    ..BlockData::new(BlockId::Door, BlockDirection::Back)
+                },
+            );
+            world
+        };
+        let right = crate::world::palette::hinge_side(BlockDirection::Back, true);
+        let placed = |world: &ChunkMap, at, facing| {
+            crate::world::palette::hinged_right_when_placed(world, at, facing)
+        };
+        // On the right of a door hinged on its left, facing the same way: hinged on the right
+        assert!(placed(&world(false), AT + right, BlockDirection::Back));
+        // Alone, on its left, facing another way or beside a door already hinged on the right:
+        // hinged on the left, as any door
+        assert!(!placed(&world(false), AT - right, BlockDirection::Back));
+        assert!(!placed(&world(false), AT + right, BlockDirection::Front));
+        assert!(!placed(&world(true), AT + right, BlockDirection::Back));
+        assert!(!placed(&world(false), AT + 3 * right, BlockDirection::Back));
     }
 
     #[test]
