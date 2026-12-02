@@ -261,6 +261,13 @@ pub enum ServerToClientMessage {
     /// The Game Night the group of the player of this client plays; `None` when it plays none.
     /// Sent to one player when it changed: each second while the standings show.
     GameNight(Option<GameNightView>),
+    /// A mod plays a ghost to the player of this client (`ghosts.play`): a translucent player,
+    /// whose frames follow (`GhostFrames`), until `GhostStop`.
+    GhostStart(GhostView),
+    /// Where the ghosts shown to the player of this client are this tick, one frame each.
+    GhostFrames(Vec<GhostFrame>),
+    /// The ghost of this playback is gone: its playback ended, or the mod stopped it.
+    GhostStop(u64),
 }
 
 /// A Game Night as one player sees it: the stage it is at, the game being or just played (from
@@ -352,6 +359,42 @@ pub enum PartyPanelPlace {
     Lobby,
     Game,
     Offline,
+}
+
+/// A ghost shown to a player: the playback `id`, the name of the player it recorded (its label
+/// reads "Ghost: name"), the skin it wears and its tint, as `0xRRGGBB`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct GhostView {
+    pub id: u64,
+    pub name: String,
+    pub skin: crate::players::skin::PlayerSkin,
+    pub color: u32,
+}
+
+/// Where a ghost is in a tick: the centre of its body, as a player's position, its look as the
+/// client's camera counts it (`yaw` about Y, 0 facing -Z and growing toward the left; `pitch`
+/// positive looking down, in radians), and its pose (`GhostFrame::ON_GROUND`...).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+pub struct GhostFrame {
+    pub id: u64,
+    pub position: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub pose: u8,
+}
+
+impl GhostFrame {
+    /// The bits of `pose`.
+    pub const ON_GROUND: u8 = 1;
+    pub const SNEAKING: u8 = 1 << 1;
+    pub const FLYING: u8 = 1 << 2;
+    pub const SWIMMING: u8 = 1 << 3;
+    /// Seated on a mount, a minecart or a chair.
+    pub const RIDING: u8 = 1 << 4;
+
+    pub fn has(&self, bit: u8) -> bool {
+        self.pose & bit != 0
+    }
 }
 
 /// The card that opens a round of a mini-game: the game's name, its goal in one line, at most 3
@@ -811,6 +854,9 @@ mod tests {
             (ServerToClientMessage::RoundResults(None), 50),
             (ServerToClientMessage::Party(None), 51),
             (ServerToClientMessage::GameNight(None), 52),
+            (ServerToClientMessage::GhostStart(GhostView::default()), 53),
+            (ServerToClientMessage::GhostFrames(vec![]), 54),
+            (ServerToClientMessage::GhostStop(0), 55),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

@@ -52,6 +52,13 @@ pub struct FakeHub {
 
 impl FakeHub {
     pub fn start(answer: impl Fn(&str) -> (u16, String) + Send + 'static) -> Self {
+        Self::start_with_bodies(move |route, _| answer(route))
+    }
+
+    /// `start`, whose `answer` reads the body of each request too.
+    pub fn start_with_bodies(
+        answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static,
+    ) -> Self {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port for the hub");
         let url = format!("http://{}", listener.local_addr().expect("its address"));
@@ -82,7 +89,7 @@ impl FakeHub {
                     .and_then(|line| line.rsplit_once(' '))
                     .map(|(route, _)| route.to_string())
                     .unwrap_or_default();
-                let (status, answer_body) = answer(&route);
+                let (status, answer_body) = answer(&route, &body);
                 kept.lock().unwrap().push(format!("{head}\r\n{body}"));
                 let response = format!(
                     "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer_body}",

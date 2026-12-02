@@ -4,8 +4,10 @@
 //! thread: one thread per place (`queue`, `to-lobby`), profile or catalogue asked, and a single
 //! worker, in order, for the phases and the results. The answers come back through a channel,
 //! taken once per tick (`network_system`): a place found is a transfer the host pushes itself
-//! (`PendingTransfers`, with the hub's connect token), then the mods that registered
-//! `on-network` are told (`queue-result`, `profile-result`, `games-result`, `report-result`).
+//! (`PendingTransfers`, with the hub's connect token), a ghost loaded is held by the server
+//! (`crate::ghosts`), then the mods that registered `on-network` are told (`queue-result`,
+//! `profile-result`, `games-result`, `report-result`, `ghost-saved`, `ghost-loaded`). The ghosts
+//! saved and loaded have a thread each, as the profiles.
 //!
 //! An instance still starting (202) is asked again by the thread of the request, every
 //! `NetworkHandle::retry_every`, at most `PLACE_TRIES` times, while its player is connected.
@@ -17,15 +19,15 @@ use std::time::Duration;
 
 use bevy::log::{info, warn};
 use rustcraft_protocol::api::{
-    Credit, GameResult, NetworkGameInfo, NetworkPhase, NetworkProfile, RealmConfig, RealmKind,
-    ResultsRequest,
+    ghost_data, Credit, GameResult, GhostRun, GhostSaved, GhostUpload, NetworkGameInfo,
+    NetworkPhase, NetworkProfile, RealmConfig, RealmKind, ResultsRequest,
 };
 use shared::messages::PlayerId;
 use uuid::Uuid;
 
 use crate::hub::{
-    network_games, network_profile, request_place, send_phase, send_results, PlaceAnswer,
-    RealmLink, ResultsAnswer,
+    load_ghost, network_games, network_profile, request_place, save_ghost, send_phase,
+    send_results, PlaceAnswer, RealmLink, ResultsAnswer,
 };
 
 /// How many times a place is asked while its instance starts (202), and how long between two
@@ -78,6 +80,17 @@ pub(crate) enum AnswerKind {
     },
     Games(Result<Vec<NetworkGameInfo>, String>),
     Report(Result<Vec<Credit>, String>),
+    /// How the hub took the ghost of a run of `account` on `course`.
+    GhostSaved {
+        course: String,
+        account: Uuid,
+        saved: Result<GhostSaved, String>,
+    },
+    /// The run asked for under the number `request`, none when the hub has none.
+    GhostLoaded {
+        request: u64,
+        run: Result<Option<GhostRun>, String>,
+    },
 }
 
 /// What the ordered worker sends.
@@ -105,6 +118,8 @@ struct Requests {
     /// The rounds this start reported before this one: the instance plays again once it told
     /// the hub it waits after a report.
     round: u32,
+    /// The number of the last ghost asked for (`load_ghost`).
+    last_ghost_request: u64,
 }
 
 struct Inner {
@@ -276,6 +291,69 @@ impl NetworkHandle {
             inner.send(&pack, AnswerKind::Games(network_games(&inner.link)));
         });
         Ok(())
+    }
+
+    /// The game of this instance, which the ghosts are kept for; an error elsewhere.
+    fn game(&self) -> Result<(), String> {
+        match self.0.instance {
+            NetworkInstance::Game(_) => Ok(()),
+            NetworkInstance::Lobby => Err("only a game instance has ghosts".to_string()),
+        }
+    }
+
+    /// Keeps `bytes`, a ghost, on the hub as a run of `account` of `time_ms` on `course`.
+    pub(crate) fn save_ghost(
+        &self,
+        pack: &str,
+        course: String,
+        account: Uuid,
+        time_ms: u64,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        self.game()?;
+        let guard = self.start()?;
+        let upload = GhostUpload {
+            time_ms,
+            data: ghost_data(bytes),
+        };
+        let (inner, pack) = (self.0.clone(), pack.to_string());
+        std::thread::spawn(move || {
+            let _guard = guard;
+            let saved = save_ghost(&inner.link, &course, account, &upload);
+            inner.send(
+                &pack,
+                AnswerKind::GhostSaved {
+                    course,
+                    account,
+                    saved,
+                },
+            );
+        });
+        Ok(())
+    }
+
+    /// Asks the best run of `account` on `course`, or its record for none: the number of the
+    /// request, which its answer comes with.
+    pub(crate) fn load_ghost(
+        &self,
+        pack: &str,
+        course: String,
+        account: Option<Uuid>,
+    ) -> Result<u64, String> {
+        self.game()?;
+        let guard = self.start()?;
+        let request = {
+            let mut requests = self.0.requests();
+            requests.last_ghost_request += 1;
+            requests.last_ghost_request
+        };
+        let (inner, pack) = (self.0.clone(), pack.to_string());
+        std::thread::spawn(move || {
+            let _guard = guard;
+            let run = load_ghost(&inner.link, &course, account);
+            inner.send(&pack, AnswerKind::GhostLoaded { request, run });
+        });
+        Ok(request)
     }
 
     fn job(&self, job: Job) -> Result<(), String> {

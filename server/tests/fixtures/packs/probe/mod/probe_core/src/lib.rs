@@ -14,7 +14,9 @@
 //! held goes to its `use_item`, which `/probe events` lists; `launch`, `effect`, `clear-effects`,
 //! `cooldown`, `zones`, `tp-facing`, `set-slot`, `select-slot`, `sound-for`, `world-fill`,
 //! `world-copy`, `item-of`, `tell-lang`, `title-lang` and `actionbar-lang` call the imports of
-//! the second batch of the API.
+//! the second batch of the API. `record-start`, `record-stop`, `ghost-info`, `ghost-near`,
+//! `ghost-play`, `ghost-stop` and `ghost-forget` call those of the ghosts, `ghost-save` and
+//! `ghost-load` those of the network that keep them, whose answers `/probe events` lists.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -33,7 +35,11 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      select-slot <slot> | sound-for <name> <volume> <pitch> | \
                      world-fill <x0> <y0> <z0> <x1> <y1> <z1> <block> | \
                      world-copy <x0> <y0> <z0> <x1> <y1> <z1> <x> <y> <z> | item-of <block> | \
-                     tell-lang <key> <arg>... | title-lang <key> <arg> | actionbar-lang <key> <arg>...";
+                     tell-lang <key> <arg>... | title-lang <key> <arg> | actionbar-lang <key> <arg>... | \
+                     record-start | record-stop | ghost-info <id> | ghost-near <id> <x> <y> <z> | \
+                     ghost-play <id> <start> <color> <viewer>... | ghost-stop <id> | \
+                     ghost-forget <id> | ghost-save <id> <course> <ms> | \
+                     ghost-load <course> [me]";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -233,6 +239,32 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             Err(why) => format!("failed {why}"),
         };
         self.events.push(format!("games-result {games}"));
+    }
+
+    fn ghost_saved(
+        &mut self,
+        course: &str,
+        account: &str,
+        saved: Result<network::SavedGhost, String>,
+    ) {
+        let saved = match saved {
+            Ok(saved) => format!("best {} record {}", saved.best, saved.course_record),
+            Err(why) => format!("failed {why}"),
+        };
+        self.events
+            .push(format!("ghost-saved {course} {account} {saved}"));
+    }
+
+    fn ghost_loaded(&mut self, request: u64, ghost: Result<Option<network::LoadedGhost>, String>) {
+        let ghost = match ghost {
+            Ok(Some(ghost)) => format!(
+                "{} {} {} {}",
+                ghost.ghost, ghost.account, ghost.name, ghost.time_ms
+            ),
+            Ok(None) => "none".to_owned(),
+            Err(why) => format!("failed {why}"),
+        };
+        self.events.push(format!("ghost-loaded {request} {ghost}"));
     }
 
     fn report_result(&mut self, credited: Result<Vec<network::Credit>, String>) {
@@ -651,6 +683,50 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             ["actionbar-lang", key, ref args @ ..] => {
                 client::action_bar_lang(player, &client::lang(key, args));
                 Ok("ok".to_owned())
+            }
+            ["record-start"] => Ok(ghosts::record_start(player).to_string()),
+            ["record-stop"] => Ok(ghosts::record_stop(player)
+                .map_or("none".to_owned(), |ghost| format!("ghost {ghost}"))),
+            ["ghost-info", ghost] => Ok(ghosts::info(number(ghost)?)
+                .map_or("none".to_owned(), |info| {
+                    format!("{} {} {}", info.name, info.ticks, info.bytes)
+                })),
+            ["ghost-near", ghost, x, y, z] => Ok(ghosts::time_near(number(ghost)?, vec(x, y, z)?)
+                .map_or("none".to_owned(), |ms| ms.to_string())),
+            ["ghost-play", ghost, start, color, ref viewers @ ..] => {
+                let viewers = viewers
+                    .iter()
+                    .map(|viewer| number(viewer))
+                    .collect::<Result<Vec<PlayerId>, String>>()?;
+                let options = ghosts::PlayOptions {
+                    color: number(color)?,
+                };
+                Ok(
+                    ghosts::play(&viewers, number(ghost)?, number(start)?, options)
+                        .map_or("none".to_owned(), |playback| format!("playback {playback}")),
+                )
+            }
+            ["ghost-stop", playback] => {
+                ghosts::stop(number(playback)?);
+                Ok("ok".to_owned())
+            }
+            ["ghost-forget", ghost] => {
+                ghosts::forget(number(ghost)?);
+                Ok("ok".to_owned())
+            }
+            // the caller's run of `ms` on `course`
+            ["ghost-save", ghost, course, ms] => {
+                let account = players::account(player).ok_or("no account")?;
+                network::save_ghost(number(ghost)?, course, &account, number(ms)?)
+                    .map(|()| "ok".to_owned())
+            }
+            ["ghost-load", course] => {
+                network::load_ghost(course, None).map(|request| format!("request {request}"))
+            }
+            ["ghost-load", course, "me"] => {
+                let account = players::account(player).ok_or("no account")?;
+                network::load_ghost(course, Some(&account))
+                    .map(|request| format!("request {request}"))
             }
             _ => Err(USAGE.to_owned()),
         }

@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, panic, thread::LocalKey};
 
-use crate::network::{Credit, GameInfo, NetworkProfile, QueueOutcome};
+use crate::network::{Credit, GameInfo, LoadedGhost, NetworkProfile, QueueOutcome, SavedGhost};
 use crate::{
     api::registry, BlockEvent, BlockId, BlockPos, Intent, ItemId, ItemUseEvent, MobId, MobKind,
     MobView, PlayerId, TickEvent, UseEvent,
@@ -116,6 +116,19 @@ pub trait Gameplay: Sized + 'static {
     /// or why it did not take them; with [`Registry::on_network`].
     fn report_result(&mut self, credited: Result<Vec<Credit>, String>) {
         let _ = credited;
+    }
+
+    /// How the hub took the ghost [`network::save_ghost`](crate::network::save_ghost) sent for
+    /// `account` on `course`; with [`Registry::on_network`].
+    fn ghost_saved(&mut self, course: &str, account: &str, saved: Result<SavedGhost, String>) {
+        let _ = (course, account, saved);
+    }
+
+    /// The ghost [`network::load_ghost`](crate::network::load_ghost) asked for under the number
+    /// `request`, held by the server now; `None` when the hub has no such run. With
+    /// [`Registry::on_network`].
+    fn ghost_loaded(&mut self, request: u64, ghost: Result<Option<LoadedGhost>, String>) {
+        let _ = (request, ghost);
     }
 
     /// The state handed to the next instance on a reload and kept with the world; see
@@ -343,6 +356,25 @@ pub fn report_result<M: Gameplay>(slot: &'static Slot<M>, credited: Result<Vec<C
     with(slot, |value| value.report_result(credited));
 }
 
+/// The export `ghost-saved`.
+pub fn ghost_saved<M: Gameplay>(
+    slot: &'static Slot<M>,
+    course: String,
+    account: String,
+    saved: Result<SavedGhost, String>,
+) {
+    with(slot, |value| value.ghost_saved(&course, &account, saved));
+}
+
+/// The export `ghost-loaded`.
+pub fn ghost_loaded<M: Gameplay>(
+    slot: &'static Slot<M>,
+    request: u64,
+    ghost: Result<Option<LoadedGhost>, String>,
+) {
+    with(slot, |value| value.ghost_loaded(request, ghost));
+}
+
 /// Exports the [`Gameplay`] `$mod` as the pack's gameplay component.
 #[macro_export]
 #[rustfmt::skip] // rustfmt would move the `export` line out of its block.
@@ -467,6 +499,27 @@ macro_rules! gameplay {
                     >,
                 ) {
                     $crate::__private::report_result(&MOD, credited);
+                }
+
+                fn ghost_saved(
+                    course: ::std::string::String,
+                    account: ::std::string::String,
+                    saved: ::core::result::Result<
+                        $crate::network::SavedGhost,
+                        ::std::string::String,
+                    >,
+                ) {
+                    $crate::__private::ghost_saved(&MOD, course, account, saved);
+                }
+
+                fn ghost_loaded(
+                    request: u64,
+                    ghost: ::core::result::Result<
+                        ::core::option::Option<$crate::network::LoadedGhost>,
+                        ::std::string::String,
+                    >,
+                ) {
+                    $crate::__private::ghost_loaded(&MOD, request, ghost);
                 }
             }
 

@@ -1,4 +1,5 @@
 mod content;
+pub mod ghosts;
 pub mod hub;
 mod init;
 mod mob;

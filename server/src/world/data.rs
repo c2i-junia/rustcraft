@@ -90,6 +90,8 @@ pub struct ServerWorldMap {
     pub paper_maps: PaperMaps,
     /// The floats of the fishing rods cast.
     pub fishing: crate::mob::fishing::Lines,
+    /// The ghosts of the races the mods record and play (`ghosts`).
+    pub ghosts: crate::ghosts::Ghosts,
     /// The clicks of this tick on `Scripted` blocks, by player, until the mods get them
     /// (`mods::use_system`).
     pub mod_uses: Vec<(PlayerId, UsedBlock)>,

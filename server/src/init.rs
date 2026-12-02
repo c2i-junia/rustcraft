@@ -574,6 +574,7 @@ fn load_world(
         guardians: crate::mob::guardians::Guardians::saved(world_data.guardians_defeated),
         paper_maps: Default::default(),
         fishing: Default::default(),
+        ghosts: Default::default(),
         mod_uses: Vec::new(),
         mod_item_uses: Vec::new(),
         mod_cooldowns: HashMap::new(),

@@ -405,6 +405,64 @@ interface rules {
   set: func(name: string, value: bool) -> bool;
 }
 
+/// The ghosts of the races: the way of a player, recorded by the server once a tick, played again
+/// to chosen players as a translucent player of its skin, with no collision and no shadow, its
+/// name over it ("Ghost: Alice"). A ghost lives in the memory of the server, by its id, until
+/// the server stops or `forget`; past 64 the oldest one no playback plays is dropped.
+/// `network.save-ghost` keeps one on the hub, `network.load-ghost` brings one back, so that a
+/// race against a friend's ghost works while the friend is away.
+interface ghosts {
+  use types.{player-id, vec3};
+
+  /// A ghost the server holds.
+  type ghost-id = u64;
+  /// A ghost being played.
+  type playback-id = u64;
+
+  /// What a ghost is.
+  record ghost-info {
+    /// The name of the player it recorded.
+    name: string,
+    /// Its samples, one a tick (20 a second) from the start of its recording.
+    ticks: u32,
+    /// The size of its encoding, as the hub keeps it, in bytes.
+    bytes: u32,
+  }
+
+  /// How a ghost is played.
+  record play-options {
+    /// Its tint, as `0xRRGGBB`: in a duel the Braise `0xFF6A1A` or the Givre `0x5FE1FF`.
+    color: u32,
+  }
+
+  /// Starts recording `player`: the centre of its body, its look and its pose (sneaking,
+  /// flying, swimming, seated), at the end of each tick from this one, for at most 6000 ticks
+  /// (5 minutes), past which the ghost keeps its first 6000. A recording of the player already
+  /// running starts over. False when it is not connected.
+  record-start: func(player: player-id) -> bool;
+  /// Stops recording `player`, and keeps what was recorded, with where it stands now as its last
+  /// sample, as a ghost: its id, none when nothing recorded it. A player who leaves loses its
+  /// recording.
+  record-stop: func(player: player-id) -> option<ghost-id>;
+  /// What `ghost` is; none for an id of no ghost held.
+  info: func(ghost: ghost-id) -> option<ghost-info>;
+  /// The time of the sample of `ghost` nearest to `at`, within 8 blocks, in milliseconds from
+  /// the start of its recording (50 a tick): the ghost's time at a checkpoint, to compare with
+  /// the player's own. None when its way passes farther, or for an id of no ghost held.
+  time-near: func(ghost: ghost-id, at: vec3) -> option<u32>;
+  /// Plays `ghost` to `viewers` (at most 16; the others see nothing of it), its tick
+  /// `start-tick` at the end of this tick, then a tick a tick: a race started now that plays a
+  /// ghost from 0 sees it run as it ran. A negative `start-tick` holds the ghost at its first
+  /// sample that many ticks first. Once at its end it stands at its last sample for 2 seconds,
+  /// then goes. The id of the playback; none for a ghost of no sample, an id of no ghost held, or
+  /// no viewer.
+  play: func(viewers: list<player-id>, ghost: ghost-id, start-tick: s32, options: play-options) -> option<playback-id>;
+  /// Stops `playback`: its ghost goes at the end of the tick. Nothing for one that ended.
+  stop: func(playback: playback-id);
+  /// Lets the server drop `ghost`; a playback of it goes on.
+  forget: func(ghost: ghost-id);
+}
+
 /// The official network, on a server the hub runs as its lobby or as an instance of a game
 /// (`--realm`): sending players to a game or to the lobby, and telling the hub the phase and the
 /// results of a round. Nothing here waits for the hub: a call that returns `ok` sent a request,
@@ -412,6 +470,7 @@ interface rules {
 /// returns `err("unavailable")`.
 interface network {
   use types.{player-id};
+  use ghosts.{ghost-id};
 
   /// What this server is on the network.
   variant instance-kind {
@@ -474,6 +533,24 @@ interface network {
     instances: u32,
   }
 
+  /// How the hub took a ghost of `save-ghost`.
+  record saved-ghost {
+    /// It is the best run of its account on its course now: the hub keeps it, in place of the
+    /// one before.
+    best: bool,
+    /// It is the record of its course now.
+    course-record: bool,
+  }
+  /// A ghost of the hub, held by the server now (`ghosts`).
+  record loaded-ghost {
+    ghost: ghost-id,
+    /// The account whose run it is, and its name.
+    account: string,
+    name: string,
+    /// The time of its run, as `save-ghost` gave it.
+    time-ms: u64,
+  }
+
   /// What this server is on the network; none elsewhere.
   instance: func() -> option<instance-kind>;
   /// Asks the hub for a place for `player` in an instance of `game`. On `ok`, the answer comes
@@ -494,6 +571,17 @@ interface network {
   profile: func(player: player-id) -> result<_, string>;
   /// Asks the hub for its catalogue of games; it comes to `games-result`.
   games: func() -> result<_, string>;
+  /// Keeps `ghost` on the hub as a run of `account` of `time-ms` on the course `course` (1 to 64
+  /// of `a-z`, `0-9`, `_`, `-` and `.`, starting with a letter or a digit) of this instance's
+  /// game. The hub keeps the best (the shortest) run of each account on each course; it tells
+  /// whether this one is to `ghost-saved`. An error for an id of no ghost held, or off a game
+  /// instance.
+  save-ghost: func(ghost: ghost-id, course: string, account: string, time-ms: u64) -> result<_, string>;
+  /// Asks the hub for the ghost of the best run of `account` on `course` of this instance's
+  /// game, or with none for the record of the course, the best run of all. The server holds it
+  /// once it comes: it comes to `ghost-loaded`, with the number this returns, and none when the
+  /// hub has no such run.
+  load-ghost: func(course: string, account: option<string>) -> result<u64, string>;
 }
 
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
@@ -508,9 +596,10 @@ world gameplay {
   import mobs;
   import client;
   import rules;
+  import ghosts;
   import network;
 
-  use network.{queue-outcome, credit, network-profile, game-info};
+  use network.{queue-outcome, credit, network-profile, game-info, saved-ghost, loaded-ghost};
   use types.{block-pos, block-id, item-id, player-id, mob-id, mob-kind, vec3};
 
   /// A right click of `player` on `block`, at `pos`, holding `held`.
@@ -582,6 +671,12 @@ world gameplay {
   /// Called for each right click of a player holding an item the mod registered with
   /// `on-use-item`, unless `players.set-cooldown` recharges it.
   export use-item: func(event: item-use-event);
+  /// Called with how the hub took the ghost `network.save-ghost` sent for `account` on
+  /// `course`, if the mod registered `on-network`.
+  export ghost-saved: func(course: string, account: string, saved: result<saved-ghost, string>);
+  /// Called with the ghost `network.load-ghost` asked for under the number `request`: none when
+  /// the hub has no such run.
+  export ghost-loaded: func(request: u64, ghost: result<option<loaded-ghost>, string>);
 }
 
 /// What a pack adds to the chunks the world generates: a pure function of the seed and of the

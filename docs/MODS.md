@@ -223,7 +223,7 @@ hook but `init` runs.
 | `player_joined(player)`, `player_left(player)` | `reg.on_players()` | once the player is in the world; once it has left, no longer connected |
 | `player_died(player, killer)`, `player_respawned(player)` | `reg.on_players()` | once per death, `killer` the player who killed it (an arrow's shooter, a blow's striker; `None` for the rest); once it is back to life, where it respawned |
 | `block_broken(event)`, `block_placed(event)` | `reg.on_blocks()` | once a player broke a block, or placed one |
-| `queue_result(player, outcome)`, `profile_result(player, profile)`, `games_result(games)`, `report_result(credited)` | `reg.on_network()` | on a later tick than the call of `network` they answer (below) |
+| `queue_result(player, outcome)`, `profile_result(player, profile)`, `games_result(games)`, `report_result(credited)`, `ghost_saved(course, account, saved)`, `ghost_loaded(request, ghost)` | `reg.on_network()` | on a later tick than the call of `network` they answer (below) |
 | `save() -> Vec<u8>`, `load(bytes)` | | on a reload, at each save of the world and when the server starts (below) |
 
 A use event holds the cell, its block, the player and the item held (`held`, `None` for an
@@ -286,7 +286,8 @@ process; positions are in blocks.
 | `client` | `play_sound(name, at, volume)`, `play_sound_for(player, name, volume, pitch)`, `show_title(player, title, subtitle)`, `show_title_lang(player, title, subtitle)`, `set_sidebar(player, title, lines)`, `action_bar(player, text)`, `action_bar_lang(player, text)`, `set_waiting_room(player, room)`, `set_round_intro(player, intro)`, `set_round_hud(player, hud)`, `set_round_results(player, results)`, `lang(key, args)` | A sound is a file of the assets (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`), heard by the players within 48 blocks; a name is `[a-z0-9_/]`, and a client logs an unknown one once. A title shows a few seconds in the upper part of the screen; a text that is a key of the language files is translated, any other shown as it is. `set_sidebar` shows a panel on the right of the screen, halfway down: the title over the lines, at most 15 lines of at most 40 characters (the title too), cut past them, shown as they are; it stays until it is set again, and no lines take it away. The server sends a panel only when it differs from the one the player was last sent, so a mod may set it at every tick; it forgets it when the player leaves. `action_bar` shows a line of at most 80 characters over the hotbar for 3 seconds, translated as a title; an empty text takes it away, and a timer sends it again at least every 3 seconds. `set_waiting_room` shows the waiting room of a mini-game (`WaitingRoom`: its title, its `WaitingPlayer`s with their name and whether each is ready, whether the player is, the seconds of the countdown) in place of the side panel, with a Ready button that runs `/start` and a Back to lobby one that runs `/lobby`; `None` takes it away. The title, translated as a title's, and the names are cut to 40 characters, the players to 32, and the server sends a room only when it changed, as a panel. `play_sound_for` plays a sound to the player alone, as the interface's, at a volume of 0 to 1 and a pitch (its speed) of 0.5 to 2. The lines of the side panel, its title and the action bar take colour tags, whose characters are not counted (below); `show_title_lang` and `action_bar_lang` take texts of the language files. The ceremony of a round (`docs/MINIGAMES.md`) is three more, each taken away by `None` and sent only when it changed: `set_round_intro` the card that opens it (`RoundIntro`: title and goal cut to 80 characters, up to 3 `IntroRule`s of an item's icon and a text of 40, the beat of the countdown, 0 the start), `set_round_hud` the bar at the top (`RoundHud`: a clock and values of 16 characters, whether it runs out, up to 6 `HudEntry`s of a label of 40, a colour `0xRRGGBB`, whether it is the player's and whether it is out, an objective of 80), `set_round_results` the results (`RoundResults`: the title, the `Verdict`, up to 8 `ResultRow`s of a placement, a name and a stat of 40, a score of 24 and a colour, the shards credited, how many chose to play again of how many, whether the player did, the seconds left), with Play again (`/again`) and Back to lobby (`/lobby`) buttons. Their texts are translated as a title's. Each call is a message of the quota |
 | `terrain` | `seed()`, `surface_height(x, z)`, `sea_level()`, `bottom()`, `reserved()` | Pure functions of the seed and the settings of the world, the same in a gameplay mod, from its `init` on, as in its worldgen. `reserved()` is the boxes of what the engine builds once in the world (the lair of the Ember Mother, in a world with dungeons: 36 blocks across its centre, from 36 under its ground to 18 over it), both corners included; a worldgen keeps away from them |
 | `rules` | `get(name)`, `set(name, value)` | The rules of the world, `/gamerule`'s: `pvp`, `hunger`, `mob_spawning`, `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, all on when the server starts, never saved. `set` returns false for a name of no rule. The mod reads its change at once; the server takes it at the end of the tick, in the order of the packs, and the world follows it from the next. A change of an operator reaches the mods at the end of its tick. `init` may set them |
-| `network` | `instance()`, `queue(p, game)`, `to_lobby(p)`, `set_phase(phase)`, `report(results)`, `profile(p)`, `games()` | The official network, on a server the hub runs as its lobby or a game instance; below |
+| `ghosts` | `record_start(p)`, `record_stop(p)`, `info(ghost)`, `time_near(ghost, at)`, `play(viewers, ghost, start_tick, PlayOptions { color })`, `stop(playback)`, `forget(ghost)` | The ghosts of the races; below |
+| `network` | `instance()`, `queue(p, game)`, `to_lobby(p)`, `set_phase(phase)`, `report(results)`, `profile(p)`, `games()`, `save_ghost(ghost, course, account, time_ms)`, `load_ghost(course, account)` | The official network, on a server the hub runs as its lobby or a game instance; below |
 | `log` | `info`, `warn`, `error` | Lines of the server's log, as `Mod <pack>: <message>`. A panic goes there too, with its place, before the call traps |
 | `state` | `to_bytes(value)`, `from_bytes(bytes)` | `postcard` over `serde`; see State |
 
@@ -337,6 +338,8 @@ tick, at the end of the simulation (`mods::network_system`), to the export that 
 | `report(results)` | the results of the round (`GameResult { account, placement, won, score, time_ms }`, `account` as `players::account` writes it, which the mod keeps since a player may have left), once per round: once per start of the server, and once more after each `set_phase(Waiting)` that follows a report, when the instance plays again (`POST /v1/network/results`, with the round's number, the hub refusing a round whose one before was not reported) | `report_result(Ok(credits))`, the coins (shards) of each account (empty when the hub had them already), or `Err(why)` |
 | `profile(p)` | the coins, rounds and wins of `p` (`GET /v1/network/profiles/{account}`) | `profile_result(p, Ok(NetworkProfile))` or `Err(why)` |
 | `games()` | the network's catalogue, with the players and instances of each game (`GET /v1/network/games`) | `games_result(Ok(Vec<GameInfo>))` or `Err(why)` |
+| `save_ghost(ghost, course, account, time_ms)` | keeps a ghost the server holds on the hub, as a run of `account` on `course` of the instance's game, a game instance only (`PUT /v1/network/ghosts/{course}/{account}`); below | `ghost_saved(course, account, Ok(SavedGhost { best, course_record }))` or `Err(why)` |
+| `load_ghost(course, account)` | asks the hub for the best run of `account` on `course`, or for `None` the course's record (`GET /v1/network/ghosts/{course}/{account\|record}`); `Ok(request)`, a number of the request | `ghost_loaded(request, Ok(Some(LoadedGhost { ghost, account, name, time_ms })))`, the ghost held by the server now; `Ok(None)` when the hub has none; or `Err(why)` |
 
 `QueueOutcome` is `Sent`, `Starting`, `Full` or `Failed(why)`. When the hub gives a place, the
 host sends the player there itself (`PendingTransfers`, with the hub's connect token): the mod
@@ -366,11 +369,56 @@ fn queue_result(&mut self, player: PlayerId, outcome: network::QueueOutcome) {
 }
 ```
 
+**Ghosts.** A race can be run against a ghost: the way of a player, recorded by the server and
+played again to chosen players as that player's model, see-through and tinted with a colour
+the mod picks (the Braise `0xFF6A1A`, the Givre `0x5FE1FF`), with no collision and no shadow,
+"Ghost: Alice" over it (in first person too). `ghosts::record_start(p)` takes a sample of the
+player at the end of each tick from this one (the centre of its body to a 32nd of a block, its
+look to a 256th of a turn, whether it is on the ground, sneaking, flying, swimming or seated),
+5 minutes at most (`MAX_GHOST_TICKS`, 6000); `record_stop(p)` adds where it stands now and keeps
+the samples as a ghost, by its id: a run stopped on the finish line ends there. The server holds
+64 ghosts at most (the oldest that nothing plays goes first) until it stops or `forget`; `info`
+gives the name, the ticks and the size of a ghost's encoding (about 6 bytes a tick, 22 KB for 3
+minutes, 128 KB at most, `server/src/ghosts.rs`). `play(viewers, ghost, start_tick, options)`
+plays it to at most 16 players, the others seeing nothing: its sample `start_tick` at the end of
+this tick, then one a tick, which their clients ease between, so that a race whose clock starts
+on the tick of `play(.., 0, ..)` runs beside the ghost as it ran (a negative `start_tick` holds
+it on its first sample that many ticks). At its end the ghost stands on its last sample 2
+seconds, then goes; `stop` takes it away at once. Each `play` is a message of the quota.
+`time_near(ghost, at)` is the ghost's time, in milliseconds from its start, at its sample nearest
+to `at` (within 8 blocks): at a checkpoint, against the player's own, it is the gap that the
+mini-game kit words "+1.2 s" (`ghost::gap`, `docs/MINIGAMES.md`). The ghost of a player keeps its
+name and skin (a custom skin is not kept on the hub: a connected player of its name shows its
+own, else the built-in skin of the ghost). **On the hub**, a game instance keeps the best run of
+each account on each course of its game (`network_ghosts`, one row per game, course and account,
+a slower run does not replace a faster): `network::save_ghost` sends a held ghost with its time,
+`network::load_ghost` brings one back into the server, an account's or the course's record, so
+that a player races its friend's ghost while the friend is away, on any instance of the game. A
+course is 1 to 64 of `a-z`, `0-9`, `_`, `-` and `.`, starting with a letter or a digit.
+
+```rust
+fn tick(&mut self, now: u64) {
+    if self.started == Some(now) {
+        // the race starts: record the runner, and play it the friend's ghost
+        ghosts::record_start(self.runner);
+        let tint = ghosts::PlayOptions { color: 0x5FE1FF };
+        self.playback = ghosts::play(&[self.runner], self.friend_ghost, 0, tint);
+    }
+}
+
+fn finished(&mut self, elapsed_ms: u64, account: &str) {
+    if let Some(ghost) = ghosts::record_stop(self.runner) {
+        let _ = network::save_ghost(ghost, "main", account, elapsed_ms);
+    }
+}
+```
+
 **Adding to the contract.** 0.3.0 (the events of the players and of the blocks, the new
 functions of `players`, `rules`, `command-for-all`, then `client.set-sidebar`,
 `client.action-bar`, `client.set-waiting-room` and `client.set-round-intro`, `set-round-hud`, `set-round-results`, the worldgen's `veil`, then the interface `network` and `on-network`) is
 the version of the official network's lots: those that follow it (the side panel and the action bar, the interface `network`, the
-teams of the combat between players, `players.equip` and `players.respawn`, the waiting room, the ceremony of a round) add to it without changing the version, while nothing of
+teams of the combat between players, `players.equip` and `players.respawn`, the waiting room, the ceremony of a round, the interface `ghosts` with
+`network.save-ghost` and `load-ghost`) add to it without changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
 world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` and re-exported by a
 module of the SDK (`crates/modapi/src/lib.rs`). An export is a function of the world

@@ -228,6 +228,9 @@ pub fn register_systems(app: &mut App) {
             crate::mods::flush_system,
             // the groups after the mods, whose lines over the hotbar they may cover
             super::party::party_system.run_if(resource_exists::<super::party::Parties>),
+            // the samples of the recordings, once the players moved, and the frames of the
+            // ghosts the mods play
+            crate::ghosts::ghosts_system,
             (
                 broadcast_player_updates_system,
                 broadcast_world_state,

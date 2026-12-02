@@ -12,10 +12,11 @@ use std::time::Duration;
 use bevy::log::{info, warn};
 use ed25519_dalek::VerifyingKey;
 use rustcraft_protocol::api::{
-    Credit, ErrorBody, ErrorCode, HubKey, LobbyRequest, NetworkGameInfo, NetworkPhase,
-    NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest, PartyCommandResponse,
-    PartyPresence, PartyPresenceResponse, PartyText, PhaseRequest, Profile, QueueRequest,
-    RealmAddress, RealmConfig, ReportRequest, ResultsRequest, ResultsResponse, Revoked, WellKnown,
+    Credit, ErrorBody, ErrorCode, GhostRun, GhostSaved, GhostUpload, HubKey, LobbyRequest,
+    NetworkGameInfo, NetworkPhase, NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest,
+    PartyCommandResponse, PartyPresence, PartyPresenceResponse, PartyText, PhaseRequest, Profile,
+    QueueRequest, RealmAddress, RealmConfig, ReportRequest, ResultsRequest, ResultsResponse,
+    Revoked, WellKnown,
 };
 use rustcraft_protocol::identity::key_from_hex;
 use rustcraft_protocol::{hub_base, REALM_AUTH_SCHEME};
@@ -540,6 +541,47 @@ pub fn party_command(
         (200..=299, body) => serde_json::from_str::<PartyCommandResponse>(&body)
             .map(|answer| answer.lines)
             .map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// Keeps a run of `account` on `course` with its ghost on the hub of the game instance `link`
+/// (`PUT /v1/network/ghosts/{course}/{account}`): whether it is the account's best and the
+/// course's record now. It blocks for as long as the call.
+pub fn save_ghost(
+    link: &RealmLink,
+    course: &str,
+    account: Uuid,
+    upload: &GhostUpload,
+) -> Result<GhostSaved, String> {
+    let request = network_agent()
+        .put(format!("{}/v1/network/ghosts/{course}/{account}", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(upload);
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// The best run of `account` on `course` of the game of the instance `link`, or the record of
+/// the course for none (`GET /v1/network/ghosts/{course}/{account|record}`); none when the hub
+/// has none. It blocks for as long as the call.
+pub fn load_ghost(
+    link: &RealmLink,
+    course: &str,
+    account: Option<Uuid>,
+) -> Result<Option<GhostRun>, String> {
+    let whose = account.map_or_else(|| "record".to_string(), |account| account.to_string());
+    let request = network_agent()
+        .get(format!("{}/v1/network/ghosts/{course}/{whose}", link.url))
+        .header("Authorization", realm_auth(link))
+        .call();
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body)
+            .map(Some)
+            .map_err(|err| err.to_string()),
+        (404, _) => Ok(None),
         (status, body) => Err(error_text(status, &body).1),
     }
 }

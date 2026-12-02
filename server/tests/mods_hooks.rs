@@ -20,7 +20,7 @@ use server::PendingTransfers;
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
-    AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, NetworkAction,
+    AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, GhostFrame, NetworkAction,
     PlayerFrameInput, RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict,
     ServerToClientMessage, WaitingRoomView,
 };
@@ -55,9 +55,14 @@ struct TestClient {
 impl TestClient {
     /// Connects, then joins as `username`, once sent the content.
     fn join(server_addr: std::net::SocketAddr, username: &str) -> Self {
+        Self::join_as(server_addr, username, 7)
+    }
+
+    /// `join`, as the client and the player `client_id`.
+    fn join_as(server_addr: std::net::SocketAddr, username: &str, client_id: u64) -> Self {
         let authentication = ClientAuthentication::Unsecure {
             server_addr,
-            client_id: 7,
+            client_id,
             user_data: None,
             protocol_id: PROTOCOL_ID,
         };
@@ -1707,5 +1712,238 @@ fn the_network_is_unavailable_off_it_and_a_lobby_has_no_phase() {
     assert_eq!(
         probe("queue floor", &mut world_map),
         "the player 1 has no account of the hub"
+    );
+}
+
+/// A ghost through the whole server: the probe records a player who walks, then plays its ghost
+/// to another player, whose client gets it, its frames each tick along the way walked and its
+/// end, while the runner sees nothing of it.
+#[test]
+fn a_ghost_recorded_by_a_mod_plays_to_its_viewer_alone() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut runner = TestClient::join(addr, "Runner");
+    let mut viewer = TestClient::join_as(addr, "Viewer", 8);
+    let landed = runner.input((0..40).map(|_| PlayerFrameInput {
+        delta_ms: 100,
+        ..Default::default()
+    }));
+    let start = runner.wait_for("the runner on the ground", |m| match m {
+        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
+            Some(update.movement.position)
+        }
+        _ => None,
+    });
+
+    // A walk forward, a few inputs at a time, so that the ticks see it go
+    assert_eq!(runner.ask("/probe record-start"), "true");
+    let mut walked = 0;
+    for _ in 0..30 {
+        walked = runner.input((0..2).map(|_| PlayerFrameInput {
+            delta_ms: 50,
+            inputs: [NetworkAction::MoveForward].into(),
+            ..Default::default()
+        }));
+        for _ in 0..8 {
+            runner.pump();
+            viewer.pump();
+        }
+    }
+    let end = runner.wait_for("the walk", |m| match m {
+        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == walked => {
+            Some(update.movement.position)
+        }
+        _ => None,
+    });
+    assert!(start.distance(end) > 3.0, "{start} to {end}");
+    let stopped = runner.ask("/probe record-stop");
+    let ghost: u64 = stopped
+        .strip_prefix("ghost ")
+        .and_then(|id| id.parse().ok())
+        .unwrap_or_else(|| panic!("{stopped}"));
+    let info = runner.ask(&format!("/probe ghost-info {ghost}"));
+    let words: Vec<&str> = info.split(' ').collect();
+    let (ticks, bytes): (u32, u32) = (words[1].parse().unwrap(), words[2].parse().unwrap());
+    assert_eq!(words[0], "Runner", "{info}");
+    assert!(ticks >= 20 && bytes < ticks * 12, "{info}");
+    // the ghost's time is 0 where it set off, and later where it stopped
+    let mut near = |at: Vec3| {
+        let near = runner.ask(&format!(
+            "/probe ghost-near {ghost} {} {} {}",
+            at.x, at.y, at.z
+        ));
+        near.parse::<u32>().unwrap_or_else(|_| panic!("{near}"))
+    };
+    assert_eq!(near(start), 0);
+    let stopped_at = near(end);
+    assert!(stopped_at > 0 && stopped_at < ticks * 50, "{stopped_at}");
+
+    let played = runner.ask(&format!("/probe ghost-play {ghost} 0 {} 8", 0x5FE1FF));
+    let playback: u64 = played
+        .strip_prefix("playback ")
+        .and_then(|id| id.parse().ok())
+        .unwrap_or_else(|| panic!("{played}"));
+    let view = viewer.wait_for("the ghost", |m| match m {
+        ServerToClientMessage::GhostStart(view) => Some(view.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        (view.id, view.name.as_str(), view.color),
+        (playback, "Runner", 0x5FE1FF)
+    );
+    let mut frames: Vec<GhostFrame> = Vec::new();
+    while frames.len() < ticks as usize {
+        frames.extend(viewer.wait_for("the ghost's frames", |m| match m {
+            ServerToClientMessage::GhostFrames(frames) => Some(frames.clone()),
+            _ => None,
+        }));
+    }
+    assert!(frames.iter().all(|frame| frame.id == playback));
+    let (first, last) = (frames[0].position, frames[ticks as usize - 1].position);
+    assert!(first.distance(start) < 0.5, "{first} from {start}");
+    assert!(last.distance(end) < 0.5, "{last} to {end}");
+    assert!(frames[0].has(GhostFrame::ON_GROUND));
+    viewer.wait_for("the ghost's end", |m| match m {
+        ServerToClientMessage::GhostStop(id) if *id == playback => Some(()),
+        _ => None,
+    });
+    runner.ask("/probe count");
+    assert!(
+        !runner.inbox.iter().any(|m| matches!(
+            m,
+            ServerToClientMessage::GhostStart(_) | ServerToClientMessage::GhostFrames(_)
+        )),
+        "the runner saw its ghost"
+    );
+    drop(viewer);
+    runner.exit(server);
+}
+
+/// A ghost kept on the hub and brought back: the probe sends the run of its player with its
+/// ghost, then asks for the record of the course, which the server holds once it comes, under
+/// the account's name, and plays.
+#[test]
+fn a_ghost_is_kept_on_the_hub_and_loaded_back() {
+    let kept = std::sync::Arc::new(std::sync::Mutex::new(None::<(String, String)>));
+    let store = kept.clone();
+    let hub = testing::FakeHub::start_with_bodies(move |route, body| match route {
+        route if route.starts_with("PUT /v1/network/ghosts/") => {
+            *store.lock().unwrap() = Some((route.to_string(), body.to_string()));
+            (200, r#"{"best":true,"record":true}"#.into())
+        }
+        "GET /v1/network/ghosts/main/record" => match &*store.lock().unwrap() {
+            Some((_, body)) => {
+                let upload: serde_json::Value = serde_json::from_str(body).unwrap();
+                let run = serde_json::json!({
+                    "account": STEVE, "name": "Steve", "time_ms": upload["time_ms"],
+                    "data": upload["data"],
+                });
+                (200, run.to_string())
+            }
+            None => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+        },
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    });
+    let (_tmp, mut mods, mut world_map) =
+        probe_on_network(&hub.url, NetworkInstance::Game("course".into()));
+    let mut transfers = PendingTransfers::with_tokens();
+    let probe = |mods: &mut Mods, world_map: &mut ServerWorldMap, line: &str| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(
+        probe(&mut mods, &mut world_map, "ghost-load main"),
+        "request 1"
+    );
+    wait_heard(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "ghost-loaded 1 none",
+    );
+
+    // Twenty ticks of a walk east, recorded
+    assert_eq!(probe(&mut mods, &mut world_map, "record-start"), "true");
+    let mut path = Vec::new();
+    for tick in 0..20 {
+        let player = world_map.players.get_mut(&1).unwrap();
+        player.position.x = 1.5 + tick as f32 * 0.25;
+        path.push(player.position);
+        world_map.ghosts.tick(&world_map.players);
+    }
+    let stopped = probe(&mut mods, &mut world_map, "record-stop");
+    let ghost = stopped.strip_prefix("ghost ").unwrap().to_string();
+    assert_eq!(
+        probe(
+            &mut mods,
+            &mut world_map,
+            &format!("ghost-save {ghost} Main 1000")
+        ),
+        "Main is not the id of a course"
+    );
+    assert_eq!(
+        probe(
+            &mut mods,
+            &mut world_map,
+            &format!("ghost-save {ghost} main 1000")
+        ),
+        "ok"
+    );
+    wait_heard(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        &format!("ghost-saved main {STEVE} best true record true"),
+    );
+    let (route, body) = kept.lock().unwrap().clone().unwrap();
+    assert_eq!(route, format!("PUT /v1/network/ghosts/main/{STEVE}"));
+    assert!(compact(&body).contains(r#""time_ms":1000"#), "{body}");
+
+    // The record comes back as a ghost of its own, which plays to another player
+    assert_eq!(
+        probe(&mut mods, &mut world_map, "ghost-load main"),
+        "request 2"
+    );
+    let heard = wait_heard(&mut mods, &mut world_map, &mut transfers, "ghost-loaded 2 ");
+    let loaded = heard.rsplit("ghost-loaded 2 ").next().unwrap();
+    let words: Vec<&str> = loaded.split([' ', ',']).collect();
+    assert_eq!(
+        &words[1..4],
+        [&STEVE.to_string(), "Steve", "1000"],
+        "{heard}"
+    );
+    let loaded = words[0];
+    assert_ne!(loaded, ghost, "a ghost of its own");
+    assert_eq!(
+        probe(&mut mods, &mut world_map, &format!("ghost-info {loaded}")),
+        probe(&mut mods, &mut world_map, &format!("ghost-info {ghost}")).replace("steve", "Steve")
+    );
+    let viewer = Player::new(2, "alex".into(), Vec3::ZERO, Default::default());
+    world_map.players.insert(2, viewer);
+    let played = probe(
+        &mut mods,
+        &mut world_map,
+        &format!("ghost-play {loaded} 0 0 2"),
+    );
+    assert!(played.starts_with("playback "), "{played}");
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        for (player, message) in world_map.ghosts.tick(&world_map.players) {
+            assert_eq!(player, 2);
+            if let ServerToClientMessage::GhostFrames(frames) = message {
+                seen.push(frames[0].position);
+            }
+        }
+    }
+    assert_eq!(seen.len(), 20);
+    for (shown, walked) in seen.iter().zip(&path) {
+        assert!(shown.distance(*walked) < 1.0 / 32.0, "{shown} for {walked}");
+    }
+    // off a game instance, a ghost is not kept
+    let (_tmp, mut mods, mut world_map) =
+        probe_on_network("http://127.0.0.1:1", NetworkInstance::Lobby);
+    assert_eq!(
+        probe(&mut mods, &mut world_map, "ghost-load main"),
+        "only a game instance has ghosts"
     );
 }

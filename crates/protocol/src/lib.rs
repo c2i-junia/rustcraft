@@ -44,8 +44,9 @@ pub mod status;
 /// `MovementState::jump_boost`). 93: the intro card, the bar at the top and the results of a round
 /// (`RoundIntro`, `RoundHud`, `RoundResults`). 94: the panel of the group of the official network
 /// (`ServerToClientMessage::Party`). 96: the Game Night of a group and its crown
-/// (`ServerToClientMessage::GameNight`, `PartyPanelMember::crown`).
-pub const PROTOCOL_ID: u64 = 96;
+/// (`ServerToClientMessage::GameNight`, `PartyPanelMember::crown`). 97: the ghosts of the races
+/// (`GhostStart`, `GhostFrames`, `GhostStop`).
+pub const PROTOCOL_ID: u64 = 97;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

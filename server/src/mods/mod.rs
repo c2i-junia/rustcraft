@@ -68,7 +68,8 @@ pub use reload::{check, reload_mods_system, STATES_DIR};
 pub use runtime::reserved_of;
 use runtime::rustcraft::modapi::network::{
     Credit as WitCredit, GameInfo as WitGameInfo, GameStats as WitGameStats,
-    NetworkProfile as WitProfile, QueueOutcome,
+    LoadedGhost as WitLoadedGhost, NetworkProfile as WitProfile, QueueOutcome,
+    SavedGhost as WitSavedGhost,
 };
 use runtime::rustcraft::modapi::types::{self as wit, BlockPos};
 use runtime::{BlockEvent, Intent, ItemUseEvent, MobView, TickEvent, UseEvent};
@@ -957,6 +958,22 @@ impl Mods {
                         })
                         .collect()
                 })),
+                AnswerKind::GhostSaved {
+                    course,
+                    account,
+                    saved,
+                } => NetworkCall::GhostSaved(
+                    course,
+                    account.hyphenated().to_string(),
+                    saved.map(|saved| WitSavedGhost {
+                        best: saved.best,
+                        course_record: saved.record,
+                    }),
+                ),
+                AnswerKind::GhostLoaded { request, run } => NetworkCall::GhostLoaded(
+                    request,
+                    run.and_then(|run| hold_ghost(world_map, run)),
+                ),
             };
             let Some(pack) = self
                 .packs
@@ -980,6 +997,17 @@ impl Mods {
                 NetworkCall::Report(credited) => {
                     gameplay.call_report_result(store, credited.as_deref().map_err(String::as_str))
                 }
+                NetworkCall::GhostSaved(course, account, saved) => gameplay.call_ghost_saved(
+                    store,
+                    course,
+                    account,
+                    saved.as_ref().copied().map_err(String::as_str),
+                ),
+                NetworkCall::GhostLoaded(request, ghost) => gameplay.call_ghost_loaded(
+                    store,
+                    *request,
+                    ghost.as_ref().map(Option::as_ref).map_err(String::as_str),
+                ),
             });
         }
     }
@@ -1047,6 +1075,29 @@ enum NetworkCall {
     Profile(PlayerId, Result<WitProfile, String>),
     Games(Result<Vec<WitGameInfo>, String>),
     Report(Result<Vec<WitCredit>, String>),
+    GhostSaved(String, String, Result<WitSavedGhost, String>),
+    GhostLoaded(u64, Result<Option<WitLoadedGhost>, String>),
+}
+
+/// Holds the ghost of `run`, a run the hub gave, under the name of its account now: what the
+/// mod is told of it, none for no run, or why its bytes could not be read.
+fn hold_ghost(
+    world_map: &mut ServerWorldMap,
+    run: Option<rustcraft_protocol::api::GhostRun>,
+) -> Result<Option<WitLoadedGhost>, String> {
+    let Some(run) = run else {
+        return Ok(None);
+    };
+    let bytes =
+        rustcraft_protocol::api::ghost_bytes(&run.data).ok_or("the hub's ghost is not readable")?;
+    let mut ghost = crate::ghosts::decode(&bytes)?;
+    ghost.name.clone_from(&run.name);
+    Ok(Some(WitLoadedGhost {
+        ghost: world_map.ghosts.hold(ghost),
+        account: run.account.hyphenated().to_string(),
+        name: run.name,
+        time_ms: run.time_ms,
+    }))
 }
 
 /// Sends `player` to the place `address` the hub gave it, with its connect token: how it went.

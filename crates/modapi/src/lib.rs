@@ -75,9 +75,10 @@ pub mod worldgen_bindings {
 pub mod __private {
     pub use crate::bindings::Guest;
     pub use crate::gameplay::{
-        block_broken, block_placed, command, games_result, init, load_state, locate, player_died,
-        player_joined, player_left, player_respawned, profile_result, queue_result, random_ticks,
-        report_result, save_state, think, tick, use_block, use_item,
+        block_broken, block_placed, command, games_result, ghost_loaded, ghost_saved, init,
+        load_state, locate, player_died, player_joined, player_left, player_respawned,
+        profile_result, queue_result, random_ticks, report_result, save_state, think, tick,
+        use_block, use_item,
     };
     pub use crate::worldgen::{
         generate as worldgen_generate, init as worldgen_init, surface as worldgen_surface,
@@ -185,16 +186,37 @@ pub mod client {
     }
 }
 
+/// The ghosts of the races: [`record_start`] and [`record_stop`] record a player's way,
+/// [`play`] plays a ghost to chosen players as a translucent player, [`time_near`] gives its
+/// time where a player stands, to show the gap at a checkpoint. [`network::save_ghost`] and
+/// [`network::load_ghost`](crate::network::load_ghost) keep and bring back ghosts on the hub.
+///
+/// [`network::save_ghost`]: crate::network::save_ghost
+pub mod ghosts {
+    pub use crate::api::ghosts::{
+        forget, info, play, record_start, record_stop, stop, time_near, GhostId, GhostInfo,
+        PlayOptions, PlaybackId,
+    };
+}
+
 /// The official network, on a server the hub runs as its lobby or as an instance of a game.
 /// Nothing waits for the hub: a call that returns `Ok` sent a request, whose answer comes on a
 /// later tick to [`Gameplay::queue_result`], [`Gameplay::profile_result`],
-/// [`Gameplay::games_result`] or [`Gameplay::report_result`], with
-/// [`Registry::on_network`](crate::Registry::on_network). Off the network every call returns
-/// `Err("unavailable")`, and [`instance`] `None`.
+/// [`Gameplay::games_result`], [`Gameplay::report_result`], [`Gameplay::ghost_saved`] or
+/// [`Gameplay::ghost_loaded`], with [`Registry::on_network`](crate::Registry::on_network). Off
+/// the network every call returns `Err("unavailable")`, and [`instance`] `None`.
+///
+/// [`Gameplay::queue_result`]: crate::Gameplay::queue_result
+/// [`Gameplay::profile_result`]: crate::Gameplay::profile_result
+/// [`Gameplay::games_result`]: crate::Gameplay::games_result
+/// [`Gameplay::report_result`]: crate::Gameplay::report_result
+/// [`Gameplay::ghost_saved`]: crate::Gameplay::ghost_saved
+/// [`Gameplay::ghost_loaded`]: crate::Gameplay::ghost_loaded
 pub mod network {
     pub use crate::api::network::{
-        games, instance, profile, queue, report, set_phase, to_lobby, Credit, GameInfo, GameResult,
-        GameStats, InstanceKind, NetworkProfile, Phase, QueueOutcome,
+        games, instance, load_ghost, profile, queue, report, save_ghost, set_phase, to_lobby,
+        Credit, GameInfo, GameResult, GameStats, InstanceKind, LoadedGhost, NetworkProfile, Phase,
+        QueueOutcome, SavedGhost,
     };
 }
 
@@ -207,10 +229,10 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        cell_index, client, log, mobs, network, players, rules, state, terrain, world, BlockEvent,
-        BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, ItemUseEvent, LangText, MobId,
-        MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent, Vec3, Veil, Worldgen,
-        AIR, CHUNK_CELLS,
+        cell_index, client, ghosts, log, mobs, network, players, rules, state, terrain, world,
+        BlockEvent, BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, ItemUseEvent, LangText,
+        MobId, MobKind, MobView, PlayerId, Region, Registry, TickEvent, UseEvent, Vec3, Veil,
+        Worldgen, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

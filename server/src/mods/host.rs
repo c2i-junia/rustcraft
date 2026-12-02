@@ -14,11 +14,11 @@ use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 use super::network::{NetworkHandle, NetworkInstance};
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
 use super::runtime::rustcraft::modapi::{
-    client, content as wit_content, log, mobs, network, players, registry, rules, terrain, types,
-    world,
+    client, content as wit_content, ghosts, log, mobs, network, players, registry, rules, terrain,
+    types, world,
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
-use rustcraft_protocol::api::{is_game_id, GameResult, NetworkPhase};
+use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase};
 use shared::messages::{
     HudEntryView, IntroRuleView, LangText, ResultRowView, RoundHudView, RoundIntroView,
     RoundResultsView, RoundVerdict, WaitingRoomPlayer, WaitingRoomView,
@@ -1409,6 +1409,101 @@ impl network::Host for HostState {
     fn games(&mut self) -> Result<(), String> {
         let handle = self.network()?.clone();
         handle.games(&self.pack)
+    }
+
+    fn save_ghost(
+        &mut self,
+        ghost: u64,
+        course: String,
+        account: String,
+        time_ms: u64,
+    ) -> Result<(), String> {
+        let handle = self.network()?.clone();
+        if !is_course_id(&course) {
+            return Err(format!("{course} is not the id of a course"));
+        }
+        let account = uuid::Uuid::parse_str(&account)
+            .map_err(|_| format!("{account} is not the uuid of an account"))?;
+        let (ghost, _) = self
+            .world
+            .ghosts
+            .get(ghost)
+            .ok_or_else(|| format!("no ghost {ghost} is held"))?;
+        let bytes = crate::ghosts::encode(ghost);
+        handle.save_ghost(&self.pack, course, account, time_ms, &bytes)
+    }
+
+    fn load_ghost(&mut self, course: String, account: Option<String>) -> Result<u64, String> {
+        let handle = self.network()?.clone();
+        if !is_course_id(&course) {
+            return Err(format!("{course} is not the id of a course"));
+        }
+        let account = account
+            .map(|account| {
+                uuid::Uuid::parse_str(&account)
+                    .map_err(|_| format!("{account} is not the uuid of an account"))
+            })
+            .transpose()?;
+        handle.load_ghost(&self.pack, course, account)
+    }
+}
+
+impl ghosts::Host for HostState {
+    fn record_start(&mut self, player: PlayerId) -> bool {
+        let world = &mut self.world;
+        match world.players.get(&player) {
+            Some(player) => {
+                world.ghosts.record_start(player);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn record_stop(&mut self, player: PlayerId) -> Option<u64> {
+        let world = &mut self.world;
+        world.ghosts.record_stop(player, world.players.get(&player))
+    }
+
+    fn info(&mut self, ghost: u64) -> Option<ghosts::GhostInfo> {
+        let (ghost, bytes) = self.world.ghosts.get(ghost)?;
+        Some(ghosts::GhostInfo {
+            name: ghost.name.clone(),
+            ticks: ghost.samples.len() as u32,
+            bytes: bytes as u32,
+        })
+    }
+
+    fn time_near(&mut self, ghost: u64, at: WitVec3) -> Option<u32> {
+        let at = vec3(at);
+        if !at.is_finite() {
+            return None;
+        }
+        self.world.ghosts.get(ghost)?.0.time_near(at)
+    }
+
+    /// A message a tick to each viewer while it plays, which the quota of the call counts once.
+    fn play(
+        &mut self,
+        viewers: Vec<PlayerId>,
+        ghost: u64,
+        start_tick: i32,
+        options: ghosts::PlayOptions,
+    ) -> Option<u64> {
+        if !self.spent.spend(Quota::Messages) {
+            return None;
+        }
+        self.world
+            .ghosts
+            .play(&viewers, ghost, start_tick, options.color)
+    }
+
+    fn stop(&mut self, playback: u64) {
+        self.world.ghosts.stop(playback);
+    }
+
+    fn forget(&mut self, ghost: u64) {
+        self.world.ghosts.forget(ghost);
     }
 }
 

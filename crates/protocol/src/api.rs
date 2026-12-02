@@ -411,6 +411,22 @@ pub fn is_game_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_".contains(&byte))
 }
 
+/// Whether `id` may name a course of a game, whose runs the hub keeps with their ghosts: 1 to 64
+/// characters, a lowercase letter or a digit then lowercase letters, digits, `-`, `_` and `.`.
+pub fn is_course_id(id: &str) -> bool {
+    let mut bytes = id.bytes();
+    id.len() <= 64
+        && bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
+        && bytes.all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_.".contains(&byte)
+        })
+}
+
+/// The largest ghost the hub keeps, in bytes: 5 minutes of a run take about a quarter of it.
+pub const MAX_GHOST_BYTES: usize = 128 * 1024;
+
 /// The answer to `GET /v1/realms/{id}/config`, read by the world's server.
 ///
 /// A hosted world has an owner and its members; a public realm (`public`, of the official
@@ -862,6 +878,52 @@ pub struct PartyCommandResponse {
     pub lines: Vec<PartyText>,
 }
 
+/// `PUT /v1/network/ghosts/{course}/{account}`, by a game instance: a run of `account` on the
+/// course `course` of its game, of `time_ms`, with its ghost, the bytes the server encoded
+/// (`data`, base64, at most `MAX_GHOST_BYTES` once decoded). The hub keeps the best run of each
+/// account on each course.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhostUpload {
+    pub time_ms: u64,
+    pub data: String,
+}
+
+/// The answer to `PUT /v1/network/ghosts/{course}/{account}`: whether the run is the best of its
+/// account on the course now, and whether it is the record of the course.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhostSaved {
+    pub best: bool,
+    pub record: bool,
+}
+
+/// `GET /v1/network/ghosts/{course}/{account}`, the best run of an account on a course of the
+/// calling instance's game, and `GET /v1/network/ghosts/{course}/record`, the best of all: the
+/// account, its name now, the time and the ghost (`data`, base64). 404 when there is none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhostRun {
+    pub account: Uuid,
+    pub name: String,
+    pub time_ms: u64,
+    pub data: String,
+}
+
+/// The base64 of the bytes of a ghost, as `GhostUpload` and `GhostRun` carry them.
+pub fn ghost_data(bytes: &[u8]) -> String {
+    STANDARD.encode(bytes)
+}
+
+/// The bytes of the base64 `data` of a ghost; none when it is not base64 or holds more than
+/// `MAX_GHOST_BYTES`.
+pub fn ghost_bytes(data: &str) -> Option<Vec<u8>> {
+    if data.len() > MAX_GHOST_BYTES.div_ceil(3) * 4 {
+        return None;
+    }
+    STANDARD
+        .decode(data)
+        .ok()
+        .filter(|bytes| bytes.len() <= MAX_GHOST_BYTES)
+}
+
 /// The steps of an update of the hub, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1070,6 +1132,29 @@ mod tests {
                 device_key: "ab".into()
             }),
             json!({"device_key": "ab"})
+        );
+    }
+
+    #[test]
+    fn a_course_id_is_short_lowercase_and_plain() {
+        for good in ["main", "daily.2026-12-02", "c1", "7_rails"] {
+            assert!(is_course_id(good), "{good}");
+        }
+        for bad in ["", "Main", ".hidden", "a/b", "a b", &"x".repeat(65)] {
+            assert!(!is_course_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_bytes_of_a_ghost_travel_as_base64_within_their_bound() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        assert_eq!(ghost_bytes(&ghost_data(&bytes)), Some(bytes));
+        assert_eq!(ghost_bytes("not base64!"), None);
+        let largest = vec![7; MAX_GHOST_BYTES];
+        assert_eq!(ghost_bytes(&ghost_data(&largest)), Some(largest));
+        assert_eq!(
+            ghost_bytes(&ghost_data(&vec![7; MAX_GHOST_BYTES + 1])),
+            None
         );
     }
 
