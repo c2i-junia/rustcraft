@@ -1,7 +1,7 @@
 //! The threads the server makes and encodes its chunks on.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::LazyLock;
+use std::sync::{Barrier, LazyLock, OnceLock};
 
 use bevy::tasks::{TaskPool, TaskPoolBuilder};
 
@@ -40,9 +40,13 @@ pub(crate) fn pool_threads() -> usize {
         .clamp(1, 16)
 }
 
-/// The threads of the generation pool.
+/// The threads of the generation pool: those it was made with, by what the first server of the
+/// process said (`set_integrated`), whatever the last one says; before, those it will be made
+/// with.
 pub(crate) fn generation_threads() -> usize {
-    pool_threads()
+    GENERATION_POOL
+        .get()
+        .map_or_else(pool_threads, TaskPool::thread_num)
 }
 
 /// The pool the server encodes chunks on: its own, not Bevy's compute pool, which an
@@ -63,7 +67,7 @@ pub(crate) fn server_pool() -> &'static TaskPool {
 /// `server_pool`, so that a tick encoding chunks does not wait behind the chunks being made. In
 /// an integrated server its threads give way to the client's (`INTEGRATED_GENERATION_NICE`).
 pub(crate) fn generation_pool() -> &'static TaskPool {
-    static POOL: LazyLock<TaskPool> = LazyLock::new(|| {
+    GENERATION_POOL.get_or_init(|| {
         let builder = TaskPoolBuilder::new()
             .num_threads(pool_threads())
             .thread_name("Server Generation Pool".to_string());
@@ -82,6 +86,77 @@ pub(crate) fn generation_pool() -> &'static TaskPool {
             builder
         };
         builder.build()
-    });
-    &POOL
+    })
+}
+
+static GENERATION_POOL: OnceLock<TaskPool> = OnceLock::new();
+
+/// Runs `run` once on each thread of the generation pool, in the background: each task waits for
+/// as many as the pool has threads to be done, so that each lands on a thread of its own.
+///
+/// They wait at one barrier for the whole process, not one per call: with a barrier per call,
+/// the tasks of two servers starting at once (the tests) took a thread each, all of them, and
+/// waited for the rest of theirs forever, and the pool made no chunk any more. At one barrier,
+/// whatever tasks hold the threads are let go together. Each call spawns as many tasks as the
+/// pool has threads, so none is left waiting.
+pub(crate) fn on_each_generation_thread(run: impl Fn() + Clone + Send + 'static) {
+    let threads = generation_pool().thread_num();
+    static BARRIER: LazyLock<Barrier> =
+        LazyLock::new(|| Barrier::new(generation_pool().thread_num()));
+    for _ in 0..threads {
+        let run = run.clone();
+        generation_pool()
+            .spawn(async move {
+                run();
+                BARRIER.wait();
+            })
+            .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    /// Several servers in one process (the tests, a world left as another opens) make their
+    /// worldgen instances at once: the threads of the pool are not all taken waiting for each
+    /// other, and the pool goes on making chunks.
+    #[test]
+    fn runs_on_each_thread_for_several_servers_at_once() {
+        const SERVERS: usize = 8;
+        let ran = Arc::new(AtomicUsize::new(0));
+        let start = Arc::new(std::sync::Barrier::new(SERVERS));
+        let servers: Vec<_> = (0..SERVERS)
+            .map(|_| {
+                let (ran, start) = (ran.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    on_each_generation_thread(move || {
+                        ran.fetch_add(1, Ordering::Relaxed);
+                        // the init of a worldgen mod
+                        std::thread::sleep(Duration::from_millis(5));
+                    });
+                })
+            })
+            .collect();
+        for server in servers {
+            server.join().unwrap();
+        }
+        let threads = generation_pool().thread_num();
+        let chunk = generation_pool().spawn(async { 42 });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !chunk.is_finished() || ran.load(Ordering::Relaxed) < SERVERS * threads {
+            assert!(
+                Instant::now() < deadline,
+                "the generation pool is stuck: {} of {} runs, no chunk made",
+                ran.load(Ordering::Relaxed),
+                SERVERS * threads,
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(ran.load(Ordering::Relaxed), SERVERS * threads);
+    }
 }

@@ -387,19 +387,12 @@ fn prepare_generation_threads(generator: &Arc<WorldGenerator>) {
     if generator.mods().is_none() {
         return;
     }
-    let threads = super::pool::generation_threads();
-    let barrier = Arc::new(std::sync::Barrier::new(threads));
-    for _ in 0..threads {
-        let (generator, barrier) = (generator.clone(), barrier.clone());
-        generation_pool()
-            .spawn(async move {
-                if let Some(mods) = generator.mods() {
-                    mods.prepare_thread();
-                }
-                barrier.wait();
-            })
-            .detach();
-    }
+    let generator = generator.clone();
+    super::pool::on_each_generation_thread(move || {
+        if let Some(mods) = generator.mods() {
+            mods.prepare_thread();
+        }
+    });
 }
 
 /// The generator of the world of `seed`: the one loaded, else one made and inserted
