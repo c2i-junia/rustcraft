@@ -1,10 +1,14 @@
-//! Pictures of Rail Rush (`data/network/rail/`, built by `just build-mods rail`), on a server of
-//! its pack off the network with a friend, for a human to look at: the minecart at the start, a
-//! ride to the first fork and the circuit from above.
+//! Pictures of Rail Rush and Trapline (`data/network/rail/`, `data/network/trapline/`, built by
+//! `just build-mods rail trapline`), each on a server of its pack off the network with a friend,
+//! for a human to look at: the minecart at the start, a ride to the first fork and the circuit
+//! from above; the corridor from the pen, a trap fired from the gallery and the map from above.
 
 use std::time::{Duration, Instant};
 
+use bevy::input::mouse::MouseButtonInput;
+use bevy::input::ButtonState;
 use bevy::prelude::*;
+use bevy::window::{PrimaryWindow, WindowEvent};
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::helpers::is_in;
@@ -110,6 +114,46 @@ fn forward_until(h: &mut Harness, x: f32, within: Duration) {
     h.key_up(KeyCode::KeyW);
 }
 
+/// Turns the player's eyes toward `at`.
+fn look_at(h: &mut Harness, at: Vec3) {
+    let world = h.world_mut();
+    let mut cameras = world.query::<(&GlobalTransform, &mut CameraController)>();
+    let (transform, mut controller) = cameras.single_mut(world).unwrap();
+    let way = at - transform.translation();
+    let flat = Vec2::new(way.x, way.z).length();
+    controller.angle_x = (-way.x).atan2(-way.z);
+    controller.angle_y = (-way.y).atan2(flat);
+    h.frames(10);
+}
+
+/// A click of the right button, which the world reads as a use of the block looked at.
+fn right_click(h: &mut Harness) {
+    let window = h
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(h.world())
+        .unwrap();
+    for (state, held) in [(ButtonState::Pressed, 3), (ButtonState::Released, 1)] {
+        let input = MouseButtonInput {
+            button: MouseButton::Right,
+            state,
+            window,
+        };
+        h.world_mut().write_message(input);
+        h.world_mut()
+            .write_message(WindowEvent::MouseButtonInput(input));
+        h.frames(held);
+    }
+}
+
+fn block_at(h: &Harness, at: IVec3) -> Option<shared::world::BlockId> {
+    h.world()
+        .resource::<ClientWorldMap>()
+        .blocks
+        .get_block(at)
+        .map(|block| block.id)
+}
+
 /// The minecart held at the start of a duel, a ride to the first fork with its signal, past it,
 /// and the first circuit from above. Saved with `UI_SNAPSHOTS=1`, as `rail_*`.
 #[test]
@@ -134,4 +178,44 @@ fn snapshot_rail_rush() {
     h.snapshot("rail_ride");
     overview(&mut h, Vec3::new(34., 98., 38.), Vec3::new(34., 64., 0.));
     h.snapshot("rail_overview");
+}
+
+/// The corridor from the gallery as the player, the trapper, walks to the pit; the pit fired
+/// from its button, its lights turning, under the runner; and the map from above. Saved with
+/// `UI_SNAPSHOTS=1`, as `trapline_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_trapline() {
+    // the friend runs first, the player traps from the gallery
+    let (mut h, _friend) = play("trapline", true);
+    h.wait_until("in the gallery", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.y > 69.)
+    });
+    settle(&mut h);
+    h.snapshot("trapline_gallery");
+    // to the pit's button, then a press on it
+    forward_until(&mut h, 9.35, Duration::from_secs(20));
+    h.frames(20);
+    let x = centre(&mut h).x;
+    look_at(&mut h, Vec3::new(x.clamp(9.35, 9.65), 70.06, 5.5));
+    h.snapshot("trapline_button");
+    right_click(&mut h);
+    let pit = IVec3::new(9, 64, 0);
+    h.wait_until("the pit open", SERVER, |w| {
+        w.resource::<ClientWorldMap>()
+            .blocks
+            .get_block(pit)
+            .is_none()
+    });
+    look_at(&mut h, Vec3::new(9.5, 64.5, 0.5));
+    h.snapshot("trapline_pit");
+    assert!(block_at(&h, IVec3::new(9, 67, -3)).is_some(), "its light");
+    overview(&mut h, Vec3::new(30., 92., -26.), Vec3::new(30., 64., 3.));
+    h.snapshot("trapline_overview");
+    overview(&mut h, Vec3::new(-6., 67.5, 0.5), Vec3::new(20., 65., 0.5));
+    h.snapshot("trapline_corridor");
 }

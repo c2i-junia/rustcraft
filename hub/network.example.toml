@@ -72,3 +72,10 @@ name = "Rail Rush"
 min_players = 1
 max_players = 8
 rewards = { participation = 2, win = 10 }
+
+[[games]]
+id = "trapline"
+name = "Trapline"
+min_players = 2
+max_players = 8
+rewards = { participation = 2, win = 10 }

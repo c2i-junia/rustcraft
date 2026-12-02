@@ -153,6 +153,9 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("rail_win", "rail", Bronze, Wins(1)),
     trophy("rail_daredevil", "rail", Silver, Stat("shortcuts", 3)),
     trophy("rail_veteran", "rail", Gold, Wins(10)),
+    trophy("trapline_win", "trapline", Bronze, Wins(1)),
+    trophy("trapline_clean", "trapline", Silver, Stat("clean_runs", 1)),
+    trophy("trapline_hunter", "trapline", Gold, Stat("catches", 8)),
     trophy("night_played", NIGHT, Bronze, NightsPlayed(1)),
     trophy("night_won", NIGHT, Silver, NightsWon(1)),
     trophy("night_dynasty", NIGHT, Gold, NightsWon(5)),
@@ -868,6 +871,7 @@ mod tests {
             "front",
             "pass",
             "rail",
+            "trapline",
         ]
         .map(String::from)
         .to_vec()

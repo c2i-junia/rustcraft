@@ -119,7 +119,7 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn the_example_has_the_nine_games_and_the_coins_of_the_plan() {
+    fn the_example_has_the_ten_games_and_the_coins_of_the_plan() {
         let catalogue = Catalogue::default();
         let ids: Vec<&str> = catalogue
             .games
@@ -137,7 +137,8 @@ mod tests {
                 "firebrand",
                 "front",
                 "pass",
-                "rail"
+                "rail",
+                "trapline"
             ]
         );
         // the default budget of the network runs a lobby and one of each game

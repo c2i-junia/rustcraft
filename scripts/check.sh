@@ -113,6 +113,10 @@ CARGO_TARGET_DIR=target/mods/network-pass cargo test --manifest-path data/networ
 # Rush, likewise
 CARGO_TARGET_DIR=target/mods/network-rail cargo test --manifest-path data/network/rail/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The corridor, its traps and their cycles, the gallery, the roles and the scoring of Trapline,
+# likewise
+CARGO_TARGET_DIR=target/mods/network-trapline cargo test --manifest-path data/network/trapline/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 # The kit of the network's mini-games, its rounds played natively against a fake host
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release

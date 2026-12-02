@@ -587,6 +587,46 @@ opening, the ghost of the first rider, the results and the way back to the lobby
 prix of three played again, and rolls the engine's minecart over the first circuit the game laid:
 about 18 s by the main line, 14.5 s through both shortcuts.
 
+## Trapline
+
+Trapline (`data/network/trapline/`, Traquenard in French, 2 to 8 players) is asymmetric: runners
+cross a corridor of traps over the void while a trapper fires the traps from a gallery above it,
+behind glass. Its signature is reading the trapper: each trap recharges for a while after it
+fires, and its lights say so, so a runner learns to wait for a trap to spend itself, or to watch
+which button the trapper walks to.
+
+| Item of `common` | What it is |
+|---|---|
+| `TRAPS`, `Trap`, `Kind` | eight traps along the corridor (x 0 to `LENGTH` 96, 3 wide, floor at `FLOOR_Y` 64), two of each kind: a pit (its floor opens for 1.5 s), a gust (it throws the runners on it off the corridor, `players::launch`), a gate (a wall closes the corridor for 2.5 s and pushes back whoever stands in it) and flames (its floor burns for 0.8 s: a runner standing on it is caught, one in the air is not). Each kind has its floor block at rest and its cooldown (6, 5, 8 and 4 s from the press) |
+| `phase`, `Phase`, `TELEGRAPH_TICKS` | a trap pressed at a tick shows it is coming for half a second (`orange_concrete`, on its floor too for a pit or flames), strikes, then recharges (`red_concrete`, `yellow_concrete` in its last second) until it is ready again (`lime_concrete`); each trap has two lights, one on a post across the corridor for the runners and one in the gallery's glass over its button for the trapper |
+| `map`, `Cell`, `start_gate`, `region` | the map the worldgen lays: the glass pen at the west end (the waiting spawn, near the origin), its glass gate at x 0, the corridor (`hewn_stone`, the traps' floors, two checkpoints of `lime_wool`), the chequered finish, the posts, and the gallery (`spruce_planks`, glass toward the corridor, a wall behind) with a `stone_button` on a `signal_lamp` in front of each trap |
+| `checkpoint_at`, `checkpoint_feet`, `fallen`, `finished`, `credits` | a caught runner starts again from the last checkpoint it passed; a fall within 3 s of a pit or a gust striking the zone it was in is the trap's catch, another fall just sends it back |
+| `Mode`, `duel_trapper`, `next_trapper`, `run_ms`, `duel_winner`, `finish_points`, `trapper_points`, `sidebar` | two players duel over four rounds, the roles swapping each round: the lower total of the runs wins, a run not finished in `RUN_LIMIT_SECS` (60) counting the limit and 0.1 s for each block it was short; three or more hunt over four rounds: the first runner to finish traps the next round (else the one who got furthest), the finishers score 5, 4, 3, 2, 1 then 1 each, the trapper 1 a catch and 3 more when nobody finishes |
+
+The gameplay reads the lamps each tick: a press on a button lights the lamp it sits on (the
+engine's signal, which works in Adventure), and the lamp's lighting fires its trap, unless it
+recharges (`trapline.recharging` with the seconds left, to the trapper). A round puts the runners
+in the pen and the trapper in the gallery (`trapline.round`, `trapline.you_run` with the
+trapper's name, `trapline.you_trap`), opens the pen after a countdown of 3 s, and reads each
+runner each tick: a catch sends it back to its checkpoint (`trapline.trap.<kind>.caught`, and
+`trapline.got` to the trapper), a fall too (`trapline.fell`), the finish ends its run
+(`trapline.finish`, with `trapline.clean` when nothing caught it), and the limit too
+(`trapline.out_of_time`). The round ends when every runner is done (`trapline.round_first` or
+`trapline.round_swept`, with `trapline.round_catches`), and the next starts 5 s later, the traps
+at rest again. Nothing hurts (no fight, hunger nor fall damage). Its ceremony: the card's goal
+and rules (`trapline.intro.*`: the buttons, the lights, the checkpoints), a bar of the run's
+time (red in its last 10 s) with each player's total or points and an objective by role
+(`trapline.hud.run`, `trapline.hud.trap`), and in the results the total of the runs or the
+points (`trapline.results.*`). `Game::stats` reports `catches` and `clean_runs`, which the
+trophies read. Its 9 native tests check the traps and the checkpoints apart, each button on its
+lamp in front of its trap, the gallery out of reach, the pen, the cycles, the catches, the roles
+and the scores; `server/tests/trapline_pack.rs` plays a duel (the pen's gate, a pit pressed
+twice, its lights through its cycle, flames dodged in the air then burning, a gust's throw and
+fall, a gate's push, the swap of the roles, two rounds out of time, the results and the way back
+to the lobby) and a hunt of three (the first finisher trapping next, rounds nobody crosses, the
+results, played again), and lights a lamp with a press of its button through the engine's
+`SignalSim`.
+
 ## The hub: Le Brasier
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
