@@ -19,6 +19,14 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
+# The shape of the abyss is worked out for every chunk of its region the server generates: at
+# `s`, the worldgen took ten times the engine's time for the chunks of the region.
+[profile.release.package.common]
+opt-level = 3
+
+[profile.release.package.worldgen]
+opt-level = 3
+
 # Built at each save while a mod is worked on: `scripts/build-mods.sh --dev`.
 [profile.mod-dev]
 inherits = "release"
