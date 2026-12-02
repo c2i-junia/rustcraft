@@ -9,12 +9,12 @@
 //! `bench_drawing` draws with the GPU, or with lavapipe when `BENCH_ADAPTER=lavapipe`, and saves
 //! its screenshots next to its results.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy::{
     app::{AppLabel, SubApps},
@@ -42,11 +42,16 @@ use bevy::{
     winit::WinitPlugin,
 };
 use serde_json::{json, Value};
-use shared::world::{BlockData, BlockDirection, BlockId, Chunk, ChunkMap, ItemId, TerrainNoises};
+use shared::world::{
+    render_distance_offsets, within_render_distance, BlockData, BlockDirection, BlockId, Chunk,
+    ChunkMap, ItemId, TerrainNoises, SIX_OFFSETS,
+};
 use shared::{GameFolderPaths, CHUNK_SIZE};
 
 use super::meshing::{generate_chunk_mesh, generate_lit_chunk_mesh, BlockLooks, ChunkMeshResponse};
-use super::render::{show_mesh, spawn_meshing_tasks, GroupToMesh, Shading};
+use super::render::{
+    ask_for_loads, show_mesh, spawn_meshing_tasks, GroupToMesh, Shading, WaitingChunks,
+};
 use super::shaders::shaders_plugin;
 use crate::camera::SKY_COLOR;
 use crate::constants::TEXTURE_PATH_BASE;
@@ -54,8 +59,8 @@ use crate::state::{PreLoadingCompletion, TexturePath};
 use crate::world::celestial::{celestial_light_system, CelestialRoot, SkyLight};
 use crate::world::{
     chunk_material_plugin, create_all_atlases, fill_climate_map, group_of, setup_materials,
-    AtlasHandles, BiomeBlend, ChunkMaterial, GraphicsSettings, MaterialResource, RenderDistance,
-    ShaderQuality,
+    AtlasHandles, BiomeBlend, ChunkLoadEvent, ChunkMaterial, GraphicsSettings, MaterialResource,
+    RenderDistance, ShaderQuality,
 };
 use bevy::camera::primitives::Aabb;
 
@@ -420,6 +425,144 @@ fn bench_meshing() {
 
 const WIDTH: u32 = 1600;
 const HEIGHT: u32 = 900;
+
+/// The frames of a flight at 40 blocks a second, 150 blocks high, through the chunks the server
+/// sends at the render distance 32, nearest first, 160 a tick (what the bench machine's server
+/// generates), or diving and climbing between 100 and 200 high: the time the meshing takes in each frame to see which groups it may mesh
+/// (`client.meshing.requests`: the chunks that came, then `WaitingChunks::ready`). Every two
+/// seconds the client stops for a quarter of a second, and the chunks sent meanwhile come in
+/// one frame, as after a hitch. Over the plains the chunks under the player are stone, which
+/// stops the sky; over the Abyss every chunk is air. Its checksum is of the groups found ready,
+/// frame by frame: a change that only goes faster keeps it.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_waiting_chunks() {
+    const DISTANCE: i32 = 32;
+    const FRAMES: u32 = 1200;
+    const FRAME: Duration = Duration::from_micros(16_667);
+    const SENT_PER_TICK: usize = 160;
+    let offsets = render_distance_offsets(DISTANCE);
+    let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+    let mut results = serde_json::Map::new();
+    for (scene, ground, diving) in [
+        ("plains", Some(4), false),
+        ("abyss", None, false),
+        ("plains-diving", Some(4), true),
+    ] {
+        let chunk_at = |pos: IVec3| match ground {
+            Some(top) if pos.y < top => Chunk::filled(stone),
+            _ => Chunk::new(),
+        };
+        // Diving, it goes down from 200 to 100 high and back up at 40 blocks a second
+        let player_at = |frame: u32| {
+            let seconds = frame as f32 / 60.0;
+            let x = seconds * 40.0;
+            let y = if diving {
+                let phase = (seconds * 40.0) % 200.0;
+                200.0 - if phase < 100.0 { phase } else { 200.0 - phase }
+            } else {
+                150.0
+            };
+            IVec3::new(x as i32, y as i32, 0).div_euclid(IVec3::splat(CHUNK_SIZE as i32))
+        };
+        let mut blocks = ChunkMap::default();
+        let mut loaded: HashSet<IVec3> = HashSet::new();
+        let mut groups: HashMap<IVec3, u32> = HashMap::new();
+        for offset in offsets.iter() {
+            let pos = player_at(0) + *offset;
+            blocks.insert_chunk(pos, chunk_at(pos));
+            loaded.insert(pos);
+            *groups.entry(group_of(pos)).or_default() += 1;
+        }
+        let mut waiting = WaitingChunks::default();
+        let mut requested: HashSet<IVec3> = HashSet::new();
+        let mut loads = Vec::new();
+        let mut checksum = DefaultHasher::new();
+        let (mut frames, mut loads_ms) = (Vec::new(), Vec::new());
+        let (mut arrived, mut ready_groups) = (0, 0);
+        let start = Instant::now();
+        for frame in 0..FRAMES {
+            let now = start + FRAME * frame;
+            let player = player_at(frame);
+            if frame % 3 == 0 {
+                // The server's tick: the chunks left behind go, the nearest missing come
+                let gone: Vec<IVec3> = loaded
+                    .iter()
+                    .filter(|pos| !within_render_distance(**pos, player, DISTANCE))
+                    .copied()
+                    .collect();
+                for pos in gone {
+                    blocks.remove_chunk(pos);
+                    loaded.remove(&pos);
+                    let group = groups.get_mut(&group_of(pos)).unwrap();
+                    *group -= 1;
+                    if *group == 0 {
+                        groups.remove(&group_of(pos));
+                    }
+                    loads.push(ChunkLoadEvent::Unloaded(pos));
+                }
+                let missing = offsets
+                    .iter()
+                    .map(|offset| player + *offset)
+                    .filter(|pos| !loaded.contains(pos))
+                    .take(SENT_PER_TICK)
+                    .collect::<Vec<_>>();
+                for pos in missing {
+                    blocks.insert_chunk(pos, chunk_at(pos));
+                    loaded.insert(pos);
+                    *groups.entry(group_of(pos)).or_default() += 1;
+                    loads.push(ChunkLoadEvent::Loaded(pos));
+                    requested.insert(pos);
+                    requested.extend(SIX_OFFSETS.iter().map(|offset| pos + *offset));
+                    arrived += 1;
+                }
+            }
+            // A hitch: the client does not run for a quarter of a second
+            if frame % 120 >= 105 {
+                continue;
+            }
+            let began = Instant::now();
+            ask_for_loads(&mut waiting, &mut requested, &blocks, loads.iter(), now);
+            loads_ms.push(millis(began));
+            let asked = requested
+                .drain()
+                .filter(|pos| groups.contains_key(&group_of(*pos)))
+                .collect::<Vec<_>>();
+            let ready: HashSet<IVec3> = waiting
+                .ready(&blocks, &[(player, DISTANCE)], asked.into_iter(), now)
+                .into_iter()
+                .map(group_of)
+                .collect();
+            frames.push(millis(began));
+            loads.clear();
+            let mut ready = ready.into_iter().collect::<Vec<_>>();
+            ready.sort_by_key(|group| (group.x, group.y, group.z));
+            ready_groups += ready.len();
+            (frame, ready).hash(&mut checksum);
+        }
+        let total: f64 = frames.iter().sum();
+        println!(
+            "{scene}: {arrived} chunks came, {ready_groups} groups ready, {total:.1} ms in all \
+             ({:.1} for the loads), {:.3} ms a frame, longest {:.2} ms, checksum {:016x}",
+            loads_ms.iter().sum::<f64>(),
+            total / frames.len() as f64,
+            frames.iter().copied().fold(0.0, f64::max),
+            checksum.finish()
+        );
+        results.insert(
+            scene.into(),
+            json!({
+                "frames": summary(frames),
+                "loads": summary(loads_ms),
+                "total_ms": total,
+                "chunks_arrived": arrived,
+                "groups_ready": ready_groups,
+                "checksum": format!("{:016x}", checksum.finish()),
+            }),
+        );
+    }
+    write_results("waiting", Value::Object(results));
+}
 
 /// The size of the drawings: `WIDTH` by `HEIGHT`, or `BENCH_RES`, as `2560x1440`.
 fn resolution() -> (u32, u32) {

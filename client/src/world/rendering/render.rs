@@ -651,7 +651,7 @@ impl WaitingChunks {
     /// around it, as each of them would mesh the whole group again. Once no chunk arrived for
     /// `STREAM_PAUSE`, those that wait are meshed too: the player may have moved, or the server
     /// grant less.
-    fn ready(
+    pub(super) fn ready(
         &mut self,
         blocks: &ChunkMap,
         reaches: &[(IVec3, i32)],
@@ -694,6 +694,32 @@ impl WaitingChunks {
             ready.extend(self.chunks.drain().flat_map(|(_, chunks)| chunks));
         }
         ready
+    }
+}
+
+/// Asks for the chunks that the chunks coming or going (`loads`) change: as one arrives, those
+/// that wait around it (`WaitingChunks::woken_by`); as one goes, it, for the other chunks of its
+/// group are drawn without it; and those the sky comes down to through it, or no longer.
+pub(super) fn ask_for_loads<'a>(
+    waiting: &mut WaitingChunks,
+    requested: &mut HashSet<IVec3>,
+    blocks: &ChunkMap,
+    loads: impl Iterator<Item = &'a ChunkLoadEvent>,
+    now: Instant,
+) {
+    for load in loads {
+        let chunk_pos = match load {
+            ChunkLoadEvent::Loaded(chunk_pos) => {
+                waiting.last_arrival = Some(now);
+                requested.extend(waiting.woken_by(*chunk_pos));
+                chunk_pos
+            }
+            ChunkLoadEvent::Unloaded(chunk_pos) => {
+                requested.insert(*chunk_pos);
+                chunk_pos
+            }
+        };
+        requested.extend(lit_from_above(blocks, *chunk_pos));
     }
 }
 
@@ -763,23 +789,13 @@ pub fn world_render_system(
     );
     let now = Instant::now();
     let loads_zone = shared::perf::scope("client.meshing.requests.loads");
-    for load in chunk_loads.read() {
-        let chunk_pos = match load {
-            ChunkLoadEvent::Loaded(chunk_pos) => {
-                waiting.last_arrival = Some(now);
-                let woken = waiting.woken_by(*chunk_pos);
-                requested_chunks.extend(woken);
-                chunk_pos
-            }
-            // The other chunks of its group are drawn without it
-            ChunkLoadEvent::Unloaded(chunk_pos) => {
-                requested_chunks.insert(*chunk_pos);
-                chunk_pos
-            }
-        };
-        // The sky comes down to the chunks under it through it, or no longer
-        requested_chunks.extend(lit_from_above(&world_map.blocks, *chunk_pos));
-    }
+    ask_for_loads(
+        &mut waiting,
+        &mut requested_chunks,
+        &world_map.blocks,
+        chunk_loads.read(),
+        now,
+    );
     drop(loads_zone);
 
     // The requests wait until the textures are ready
