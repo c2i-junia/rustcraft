@@ -6,6 +6,7 @@ mod bench;
 mod bow;
 mod bucket;
 mod capture;
+mod caves;
 mod chat;
 mod clouds;
 mod cocoa;

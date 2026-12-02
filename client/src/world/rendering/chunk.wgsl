@@ -121,6 +121,11 @@ const WATER_GREYING: f32 = 0.6;
 // The brightness of the ambient light at noon, `DAY_AMBIENT` in `graphics.rs`: when the water
 // reflects the sky as bright as it is drawn
 const DAY_AMBIENT: f32 = 400.0;
+// The light of a face that neither the sky nor the blocks light, `CAVE_LIGHT` in `graphics.rs`:
+// as bright by night as by day, so that a cave is dark but its walls can be made out (#195). Its
+// colour, a little cold, as of the dark.
+const CAVE_LIGHT: f32 = DAY_AMBIENT;
+const CAVE_LIGHT_COLOR: vec3<f32> = vec3(0.85, 0.9, 1.0);
 // The rings the rain makes on the water: the side of the cell of each, in blocks, how long one
 // lives, in seconds, and how far it spreads, in blocks
 const RIPPLE_CELL: f32 = 0.55;
@@ -454,13 +459,14 @@ fn biome_color(in: VertexOutput, tint: u32, color: vec3<f32>) -> vec3<f32> {
 // How bright night vision makes what it lights, as a share of the full light of the blocks
 const NIGHT_VISION_LIGHT: f32 = 0.75;
 
-// How bright a light level looks, from 0 to 1, as Minecraft's: it falls slowly from the full
-// level, then fast, brightened by `shading.brightness`, and never quite black.
+// How bright a light level looks, from 0 to 1, as Minecraft's lightmap: it falls slowly from the
+// full level, then fast, to never quite black, and `shading.brightness` brightens the whole of
+// it, the darkest level included (#195). `level_brightness` in `dropped_items/mesh.rs`.
 fn level_brightness(level: f32) -> f32 {
     let fraction = clamp(level / MAX_LIGHT, 0.0, 1.0);
-    let dim = fraction / (4.0 - 3.0 * fraction);
+    let dim = 0.03 + 0.97 * fraction / (4.0 - 3.0 * fraction);
     let bright = 1.0 - pow(1.0 - dim, 4.0);
-    return 0.03 + 0.97 * mix(dim, bright, shading.brightness);
+    return mix(dim, bright, shading.brightness);
 }
 
 // The light level the lights the players hold give the face at `at` of normal `N`: as a placed
@@ -1054,7 +1060,13 @@ fn fragment(
     let occlusion = 0.55 + 0.15 * light.b * 3.0;
     let lit_by_blocks = pbr_input.material.base_color.rgb * block * BLOCK_LIGHT_COLOR
         * shading.block_light * BASE_EXPOSURE;
-    out.color = vec4(max(out.color.rgb * sky, lit_by_blocks) * occlusion, out.color.a);
+    // and nothing is darker than the darkest level under the light of a cave, by night too
+    let lit_by_the_dark = pbr_input.material.base_color.rgb * level_brightness(0.0)
+        * CAVE_LIGHT_COLOR * CAVE_LIGHT * BASE_EXPOSURE;
+    out.color = vec4(
+        max(max(out.color.rgb * sky, lit_by_blocks), lit_by_the_dark) * occlusion,
+        out.color.a,
+    );
     // Night vision: nothing is darker than under a light of the blocks a little dimmer than
     // their full light
     let seen = pbr_input.material.base_color.rgb * NIGHT_VISION_LIGHT * shading.night_vision

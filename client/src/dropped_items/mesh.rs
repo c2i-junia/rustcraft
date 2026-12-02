@@ -10,7 +10,7 @@ use shared::world::{ItemId, ItemType, DROPPED_ITEM_SIZE};
 use std::collections::HashMap;
 
 use crate::ui::theme;
-use crate::world::graphics::BLOCK_LIGHT;
+use crate::world::graphics::{BLOCK_LIGHT, CAVE_LIGHT, CAVE_LIGHT_COLOR};
 use crate::world::lighting::{Light, MAX_LIGHT};
 use crate::world::meshing::{block_item_mesh, item_light};
 use crate::world::{ChunkMaterial, GlobalMaterial, MaterialResource};
@@ -179,9 +179,9 @@ fn base_exposure() -> f32 {
 /// `chunk.wgsl`.
 pub(crate) fn level_brightness(level: u8, brightness: f32) -> f32 {
     let fraction = (f32::from(level) / f32::from(MAX_LIGHT)).clamp(0.0, 1.0);
-    let dim = fraction / (4.0 - 3.0 * fraction);
+    let dim = 0.03 + 0.97 * fraction / (4.0 - 3.0 * fraction);
     let bright = 1.0 - (1.0 - dim).powi(4);
-    0.03 + 0.97 * (dim + (bright - dim) * brightness)
+    dim + (bright - dim) * brightness
 }
 
 /// `base`, the material of the pictures, lit as `chunk.wgsl` lights a face of light `light`:
@@ -196,6 +196,10 @@ fn lit_sprite(base: StandardMaterial, light: Light, brightness: f32) -> Standard
         level_brightness(light.block, brightness)
     };
     let glow = BLOCK_LIGHT_COLOR * block * BLOCK_LIGHT * base_exposure();
+    // the light of a cave, as `chunk.wgsl` gives it, where the sky does not light the picture:
+    // added to what the sun gives, it fades as the sky lights it
+    let dark = CAVE_LIGHT_COLOR * level_brightness(0, brightness) * CAVE_LIGHT * base_exposure();
+    let glow = glow.max(dark * (1.0 - sky));
     StandardMaterial {
         base_color: Color::linear_rgb(sky, sky, sky),
         emissive: LinearRgba::rgb(glow.x, glow.y, glow.z),
@@ -416,6 +420,34 @@ pub(super) fn copy_offset(index: usize) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_brightness_brightens_the_darkest_level_too_as_minecraft_s() {
+        // full light whatever the brightness; the darkest level never quite black
+        for brightness in [0.0, 0.5, 1.0] {
+            assert!((level_brightness(MAX_LIGHT, brightness) - 1.0).abs() < 1e-6);
+        }
+        assert!((level_brightness(0, 0.0) - 0.03).abs() < 1e-6);
+        // Minecraft's "Bright" lifts a cave to about four times its "Moody" (#195)
+        let bright = level_brightness(0, 1.0);
+        assert!((bright - (1.0 - 0.97f32.powi(4))).abs() < 1e-6, "{bright}");
+        let mut last = 0.0;
+        for level in 0..=MAX_LIGHT {
+            let at = level_brightness(level, 0.5);
+            assert!(at > last, "level {level}");
+            last = at;
+        }
+    }
+
+    #[test]
+    fn a_picture_in_a_cave_keeps_the_light_of_the_dark_not_outdoors() {
+        let glow = |sky| {
+            let lit = lit_sprite(StandardMaterial::default(), Light { sky, block: 0 }, 0.5);
+            lit.emissive.blue
+        };
+        assert!(glow(0) > 0.0);
+        assert_eq!(glow(MAX_LIGHT), 0.0);
+    }
 
     #[test]
     fn a_bigger_stack_shows_more_copies_up_to_five() {

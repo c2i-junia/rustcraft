@@ -323,6 +323,13 @@ const NIGHT_AMBIENT: f32 = 60.;
 /// around it about as much as the sun and the sky light the ground at noon, by day or by night.
 pub const BLOCK_LIGHT: f32 = DAY_AMBIENT * 2.;
 
+/// The light of what neither the sky nor the blocks light, as an ambient light, at the darkest
+/// level: the light of a cave, as bright by night as by day (#195). `CAVE_LIGHT` in `chunk.wgsl`.
+pub const CAVE_LIGHT: f32 = DAY_AMBIENT;
+
+/// Its colour, a little cold, `CAVE_LIGHT_COLOR` in `chunk.wgsl`.
+pub const CAVE_LIGHT_COLOR: Vec3 = Vec3::new(0.85, 0.9, 1.0);
+
 /// How much of the light of the day there is at `tick`: 1 while the sun is well up, 0 while it
 /// is well under the horizon, and fading at dawn and at dusk.
 fn daylight(tick: u64) -> f32 {
