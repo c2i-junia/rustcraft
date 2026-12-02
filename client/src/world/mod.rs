@@ -60,6 +60,7 @@ pub fn world_plugin(app: &mut App) {
         })
         .insert_resource(MaterialResource { ..default() })
         .init_resource::<ClimateMap>()
+        .add_plugins(climate_writes_plugin)
         // loaded from `video.ron` by `add_client`
         .init_resource::<BiomeBlend>()
         .init_resource::<GraphicsSettings>()

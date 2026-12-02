@@ -14,7 +14,14 @@ use std::sync::Arc;
 use bevy::asset::RenderAssetUsages;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
+use bevy::render::render_asset::RenderAssets;
+use bevy::render::render_resource::{
+    Extent3d, Origin3d, TexelCopyBufferLayout, TextureDimension, TextureFormat,
+};
+use bevy::render::renderer::RenderQueue;
+use bevy::render::texture::GpuImage;
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task};
 use shared::world::{BiomeDef, Precipitation, TerrainNoises};
 use shared::CHUNK_SIZE;
@@ -180,15 +187,93 @@ pub fn new_climate_map() -> Image {
 
 /// Writes the texels of the chunk column `column` into `map`.
 fn write_column(map: &mut Image, column: IVec2, texels: &[[u8; 4]]) {
+    let size = map.width() as i32;
     let Some(data) = map.data.as_mut() else {
         return;
     };
-    let size = CLIMATE_MAP_SIZE as i32;
     for (index, texel) in texels.iter().enumerate() {
         let local = IVec2::new(index as i32 / CHUNK_SIZE, index as i32 % CHUNK_SIZE);
         let at = (column * CHUNK_SIZE + local).rem_euclid(IVec2::splat(size));
         let start = ((at.y * size + at.x) * 4) as usize;
         data[start..start + 4].copy_from_slice(texel);
+    }
+}
+
+/// The chunk columns written on the climate map this frame, which the render world copies
+/// into the map's texture, 16 by 16 texels each. The map's asset is changed only when it is
+/// made or cleared: a change of it uploads its 17 MB whole, which each frame a column was
+/// computed in, as the player explores, would otherwise pay.
+#[derive(Resource, Clone, Default, ExtractResource)]
+pub struct ClimateWrites {
+    map: AssetId<Image>,
+    /// The texel of the corner of each column on the map, and its texels row by row: along x,
+    /// then z.
+    columns: Vec<(UVec2, Vec<u8>)>,
+}
+
+/// The texel of the corner of the chunk column `column` on a map of `size` texels a side, and
+/// the texels of the column (`column_texels`, by `x * 16 + z`) row by row as a texture holds
+/// them.
+fn column_rows(column: IVec2, texels: &[[u8; 4]], size: i32) -> (UVec2, Vec<u8>) {
+    let corner = (column * CHUNK_SIZE)
+        .rem_euclid(IVec2::splat(size))
+        .as_uvec2();
+    let side = CHUNK_SIZE as usize;
+    let rows = (0..side)
+        .flat_map(|z| (0..side).map(move |x| x * side + z))
+        .flat_map(|index| texels[index])
+        .collect();
+    (corner, rows)
+}
+
+/// Copies the columns of `ClimateWrites` into the texture of the climate map, once they were
+/// extracted.
+fn write_climate_columns(
+    writes: Res<ClimateWrites>,
+    images: Res<RenderAssets<GpuImage>>,
+    queue: Res<RenderQueue>,
+) {
+    if !writes.is_changed() || writes.columns.is_empty() {
+        return;
+    }
+    // Not uploaded yet: its first upload holds the columns
+    let Some(image) = images.get(writes.map) else {
+        return;
+    };
+    let side = CHUNK_SIZE as u32;
+    for (corner, rows) in &writes.columns {
+        let mut target = image.texture.as_image_copy();
+        target.origin = Origin3d {
+            x: corner.x,
+            y: corner.y,
+            z: 0,
+        };
+        queue.write_texture(
+            target,
+            rows,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side * 4),
+                rows_per_image: Some(side),
+            },
+            Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+}
+
+/// The copy of the columns written on the climate map into its texture (`ClimateWrites`).
+pub fn climate_writes_plugin(app: &mut App) {
+    app.init_resource::<ClimateWrites>()
+        .add_plugins(ExtractResourcePlugin::<ClimateWrites>::default());
+    if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+        render_app.add_systems(
+            Render,
+            write_climate_columns.in_set(RenderSystems::PrepareResources),
+        );
     }
 }
 
@@ -245,7 +330,11 @@ pub fn update_climate_map_system(
     world_map: Res<ClientWorldMap>,
     materials: Res<MaterialResource>,
     mut images: ResMut<Assets<Image>>,
+    mut writes: ResMut<ClimateWrites>,
 ) {
+    if !writes.columns.is_empty() {
+        writes.columns.clear();
+    }
     let Some(biomes) = biomes else {
         chunk_loads.clear();
         return;
@@ -288,11 +377,15 @@ pub fn update_climate_map_system(
     if done.is_empty() {
         return;
     }
-    let Some(mut image) = images.get_mut(&materials.climate_map) else {
+    // Untracked: the render world copies the columns alone (`ClimateWrites`)
+    let Some(image) = images.get_mut_untracked(&materials.climate_map) else {
         return;
     };
+    let size = image.width() as i32;
+    writes.map = materials.climate_map.id();
     for (column, texels) in done {
-        write_column(&mut image, column, &texels);
+        write_column(image, column, &texels);
+        writes.columns.push(column_rows(column, &texels, size));
         map.slots.insert(ClimateMap::slot(column), column);
     }
 }
@@ -452,6 +545,104 @@ mod tests {
     }
 
     #[test]
+    fn a_column_is_copied_row_by_row_at_its_corner_on_the_wrapped_map() {
+        // the texel of the local column (x, z) tells it
+        let texels: Vec<[u8; 4]> = (0..CHUNK_SIZE * CHUNK_SIZE)
+            .map(|index| {
+                [
+                    (index / CHUNK_SIZE) as u8,
+                    (index % CHUNK_SIZE) as u8,
+                    7,
+                    255,
+                ]
+            })
+            .collect();
+        let size = 3 * CHUNK_SIZE;
+        let (corner, rows) = column_rows(IVec2::new(-1, 4), &texels, size);
+        assert_eq!(corner, UVec2::new(2 * CHUNK_SIZE as u32, CHUNK_SIZE as u32));
+        let at = |x: usize, z: usize| &rows[(z * CHUNK_SIZE as usize + x) * 4..][..4];
+        assert_eq!(at(0, 0), [0, 0, 7, 255]);
+        assert_eq!(at(3, 5), [3, 5, 7, 255]);
+        assert_eq!(at(15, 1), [15, 1, 7, 255]);
+        // as the map itself holds the column
+        let mut map = Image::new_fill(
+            Extent3d {
+                width: size as u32,
+                height: size as u32,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            &[0; 4],
+            TextureFormat::Rgba8Unorm,
+            RenderAssetUsages::default(),
+        );
+        write_column(&mut map, IVec2::new(-1, 4), &texels);
+        let data = map.data.unwrap();
+        for z in 0..CHUNK_SIZE as usize {
+            let start = ((corner.y as usize + z) * size as usize + corner.x as usize) * 4;
+            let row = &rows[z * CHUNK_SIZE as usize * 4..][..CHUNK_SIZE as usize * 4];
+            assert_eq!(&data[start..start + row.len()], row, "row {z}");
+        }
+    }
+
+    #[test]
+    fn the_columns_computed_are_sent_alone_not_the_whole_map() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .add_message::<ChunkLoadEvent>()
+            .insert_resource(WorldBiomes(Arc::new(TerrainNoises::new(42))))
+            .insert_resource(BiomeBlend { radius: 2 })
+            .init_resource::<ClimateMap>()
+            .init_resource::<ClimateWrites>()
+            .init_resource::<ClientWorldMap>()
+            .add_systems(Update, update_climate_map_system);
+        let climate_map = app
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .add(new_climate_map());
+        app.insert_resource(MaterialResource {
+            climate_map: climate_map.clone(),
+            ..default()
+        });
+        // the first frame clears the map of the new world: a change of the asset
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<AssetEvent<Image>>>()
+            .clear();
+        app.world_mut()
+            .write_message(ChunkLoadEvent::Loaded(IVec3::new(2, 4, -3)));
+        let mut sent = Vec::new();
+        let start = std::time::Instant::now();
+        while sent.is_empty() && start.elapsed() < std::time::Duration::from_secs(10) {
+            app.update();
+            sent = app.world().resource::<ClimateWrites>().columns.clone();
+        }
+        assert_eq!(sent.len(), 1, "the column, once computed");
+        assert_eq!(
+            app.world().resource::<ClimateWrites>().map,
+            climate_map.id()
+        );
+        let modified = app
+            .world_mut()
+            .resource_mut::<Messages<AssetEvent<Image>>>()
+            .drain()
+            .filter(|event| event.is_modified(&climate_map))
+            .count();
+        assert_eq!(modified, 0, "the map's asset is left unchanged");
+        // the copy on the CPU holds it, for the sounds of the rain
+        let map = app
+            .world()
+            .resource::<Assets<Image>>()
+            .get(&climate_map)
+            .unwrap();
+        assert!(precipitation_at(map, 2 * CHUNK_SIZE, -3 * CHUNK_SIZE).is_some());
+        // sent once
+        app.update();
+        assert!(app.world().resource::<ClimateWrites>().columns.is_empty());
+    }
+
+    #[test]
     fn a_new_biome_blend_colours_the_columns_held_again() {
         let noises = TerrainNoises::new(42);
         // A column on the border of two biomes, and the chunk it is in
@@ -468,6 +659,7 @@ mod tests {
             .insert_resource(WorldBiomes(Arc::new(TerrainNoises::new(42))))
             .insert_resource(BiomeBlend { radius: 3 })
             .init_resource::<ClimateMap>()
+            .init_resource::<ClimateWrites>()
             .init_resource::<ClientWorldMap>()
             .add_systems(Update, update_climate_map_system);
         let mut images = Assets::<Image>::default();
@@ -502,6 +694,7 @@ mod tests {
             .insert_resource(WorldBiomes(Arc::new(TerrainNoises::new(42))))
             .insert_resource(BiomeBlend { radius: 3 })
             .init_resource::<ClimateMap>()
+            .init_resource::<ClimateWrites>()
             .init_resource::<ClientWorldMap>()
             .add_systems(Update, update_climate_map_system);
         let mut map = new_climate_map();
