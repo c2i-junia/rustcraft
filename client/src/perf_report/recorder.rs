@@ -20,14 +20,23 @@ const MAX_EVENTS: usize = 2_000;
 pub const PHASES: usize = 5;
 pub const PHASE_NAMES: [&str; PHASES] = ["first", "fixed", "update", "post", "last"];
 
+/// The parts of a frame outside the main schedule, in order: waiting for the render thread to
+/// hand its world back, the extract to the render world, the rest (the window's events, the
+/// OS, the pacing of the screen).
+pub const OUTSIDE: usize = 3;
+pub const OUTSIDE_NAMES: [&str; OUTSIDE] = ["wait render", "extract", "other"];
+
 /// A frame: when it started (s since the recording began), its time from start to start, the
-/// time of the main schedule in it, and the time of each step of that schedule (ms).
+/// time of the main schedule in it, of each step of that schedule, of the parts outside it, and
+/// the render thread's last frame (ms).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Frame {
     pub t: f32,
     pub frame: f32,
     pub main: f32,
     pub phases: [f32; PHASES],
+    pub outside: [f32; OUTSIDE],
+    pub render: f32,
 }
 
 /// Percentiles of some times (ms).
@@ -108,6 +117,7 @@ pub struct Second {
     pub frame: Option<Stats>,
     pub main: Option<Stats>,
     pub phases_mean: [f32; PHASES],
+    pub outside_mean: [f32; OUTSIDE],
     pub render_prepare: Option<Stats>,
     pub render_graph: Option<Stats>,
     pub render_total: Option<Stats>,
@@ -116,6 +126,8 @@ pub struct Second {
     pub passes: Vec<(u16, f32, f32)>,
     /// Each timed zone: its total time, runs and longest run.
     pub scopes: Vec<(u16, f32, u32, f32)>,
+    /// Each system (and span of ours): its total time, runs and longest run.
+    pub systems: Vec<(u16, f32, u32, f32)>,
     pub hitches: u32,
     pub chunks: u32,
     pub groups: u32,
@@ -140,13 +152,17 @@ pub struct Second {
 /// Something that happened at a moment.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventKind {
-    /// A frame much longer than those around it: its time, its main schedule's and its steps',
-    /// and the timed zones that took the most of it.
+    /// A frame much longer than those around it: its time, its main schedule's, its steps',
+    /// the parts outside main, the render thread's last frame, and the timed zones and the
+    /// systems that took the most of it.
     Hitch {
         frame: f32,
         main: f32,
         phases: [f32; PHASES],
+        outside: [f32; OUTSIDE],
+        render: f32,
         scopes: Vec<(&'static str, f32)>,
+        systems: Vec<(String, f32)>,
     },
     /// The player pressed the key that marks a lag.
     Mark,
@@ -202,6 +218,7 @@ pub struct Recorder {
     pub second_frames: Vec<f32>,
     pub second_mains: Vec<f32>,
     pub second_phases: [f32; PHASES],
+    pub second_outside: [f32; OUTSIDE],
     pub second_hitches: u32,
     pub second_started: Instant,
     /// The frame under way: when it began, and once its main schedule ended, that schedule's
@@ -225,6 +242,7 @@ impl Recorder {
             second_frames: Vec::new(),
             second_mains: Vec::new(),
             second_phases: [0.; PHASES],
+            second_outside: [0.; OUTSIDE],
             second_hitches: 0,
             second_started: now,
             frame_start: None,
@@ -244,6 +262,9 @@ impl Recorder {
         self.second_mains.push(frame.main);
         for (sum, phase) in self.second_phases.iter_mut().zip(frame.phases) {
             *sum += phase;
+        }
+        for (sum, part) in self.second_outside.iter_mut().zip(frame.outside) {
+            *sum += part;
         }
         let hitch = is_hitch(frame.frame, self.typical_frame);
         self.second_hitches += u32::from(hitch);
@@ -302,7 +323,7 @@ mod tests {
             t,
             frame: ms,
             main: ms / 2.,
-            phases: [0.; PHASES],
+            ..Default::default()
         }
     }
 

@@ -106,6 +106,13 @@ fn main() {
         }
     }
 
+    // Bevy makes the span of a system when the system is added: the report's timing of the
+    // systems (`perf_report::systems`) is decided before any plugin
+    let report_on = world::rendering::render_distance::load_video_settings(&game_folder_paths)
+        .3
+        .perf_report;
+    perf_report::systems::want_spans(report_on || perf_report::forced() || perf_probe::enabled());
+
     let mut app = App::new();
     let mut plugins = engine_plugins();
     if perf_probe::enabled() {
@@ -175,7 +182,11 @@ fn log_layers(app: &mut App) -> Option<bevy::log::BoxedLayer> {
     #[cfg(feature = "hot")]
     layers.extend(hot::patched_systems_layer(app));
     let _ = app;
-    Some(Box::new(layers))
+    // the timing of the systems outermost: the spans it refuses are refused by all
+    Some(Box::new(bevy::log::tracing_subscriber::Layer::and_then(
+        layers,
+        perf_report::systems::SystemTimes,
+    )))
 }
 
 /// The folder of the assets shipped with the game, relative to Bevy's base path: next to

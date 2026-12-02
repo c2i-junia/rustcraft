@@ -11,6 +11,7 @@ pub mod info;
 pub mod log;
 pub mod recorder;
 pub mod report;
+pub mod systems;
 pub mod timing;
 
 use std::collections::HashMap;
@@ -49,7 +50,8 @@ use crate::world::weather::ClientWeather;
 use crate::world::{BiomeBlend, ClientWorldMap, GraphicsSettings, MeshBacklog, RenderDistance};
 
 use recorder::{
-    EventKind, Frame, NetSecond, PlayerSecond, Recorder, Second, ServerSecond, Stats, PHASES,
+    EventKind, Frame, NetSecond, PlayerSecond, Recorder, Second, ServerSecond, Stats, OUTSIDE,
+    PHASES,
 };
 use timing::{FrameEnd, FrameStamps, FrameStart};
 
@@ -95,7 +97,7 @@ fn probe_runs() -> bool {
     crate::perf_probe::enabled() && !forced()
 }
 
-fn forced() -> bool {
+pub(crate) fn forced() -> bool {
     std::env::var_os("RUSTCRAFT_PERF_REPORT").is_some()
 }
 
@@ -183,13 +185,27 @@ fn frame_start(
         .into_iter()
         .map(|(name, ms)| (name, ms as f32))
         .collect();
+    // more than shown: the report leaves out those that run schedules
+    let systems = systems::take_frame(8);
     if let Some(start) = recorder.frame_start.take() {
         let (main, phases) = recorder.frame_main.take().unwrap_or((0., [0.; PHASES]));
+        let frame_ms = now.saturating_duration_since(start).as_secs_f32() * 1e3;
+        let ms = |a: Instant, b: Instant| b.saturating_duration_since(a).as_secs_f32() * 1e3;
+        // after main: the wait for the render world, the extract, then the rest
+        let outside = match (stamps.end, stamps.extract) {
+            (Some(end), Some((from, to))) if from >= end => {
+                [ms(end, from), ms(from, to), ms(to, now)]
+            }
+            (Some(end), _) => [0., 0., ms(end, now)],
+            _ => [0., 0., (frame_ms - main).max(0.)],
+        };
         let frame = Frame {
             t: recorder.t(start),
-            frame: now.saturating_duration_since(start).as_secs_f32() * 1e3,
+            frame: frame_ms,
             main,
             phases,
+            outside,
+            render: timing::last_render_ms(),
         };
         if recorder.push_frame(frame) {
             recorder.push_event(
@@ -198,7 +214,10 @@ fn frame_start(
                     frame: frame.frame,
                     main,
                     phases,
+                    outside,
+                    render: frame.render,
                     scopes,
+                    systems,
                 },
             );
         }
@@ -209,11 +228,15 @@ fn frame_start(
     recorder.frame_start = Some(now);
     stamps.start = Some(now);
     stamps.marks = [None; PHASES - 1];
+    stamps.end = None;
+    stamps.extract = None;
 }
 
 /// Ends the main schedule of the frame: its time and its steps'.
-fn frame_end(mut recorder: ResMut<Recorder>, stamps: Res<FrameStamps>) {
-    recorder.frame_main = stamps.phases(Instant::now());
+fn frame_end(mut recorder: ResMut<Recorder>, mut stamps: ResMut<FrameStamps>) {
+    let now = Instant::now();
+    recorder.frame_main = stamps.phases(now);
+    stamps.end = Some(now);
 }
 
 /// F9: marks the moment in the report, or says that the report is off.
@@ -415,6 +438,8 @@ fn sample_second(
     let count = frames.len().max(1) as f32;
     let phases_mean =
         std::mem::replace(&mut recorder.second_phases, [0.; PHASES]).map(|p| p / count);
+    let outside_mean =
+        std::mem::replace(&mut recorder.second_outside, [0.; OUTSIDE]).map(|p| p / count);
     let hitches = std::mem::take(&mut recorder.second_hitches);
 
     let render: Vec<[f64; 3]> = std::mem::take(&mut *timing::RENDER_TIMES.lock().unwrap());
@@ -466,6 +491,17 @@ fn sample_second(
         .map(|s| {
             (
                 recorder.names.id(s.name),
+                s.total_ms as f32,
+                s.calls,
+                s.max_ms as f32,
+            )
+        })
+        .collect();
+    let systems: Vec<(u16, f32, u32, f32)> = systems::take_seconds()
+        .into_iter()
+        .map(|s| {
+            (
+                recorder.names.id(&s.name),
                 s.total_ms as f32,
                 s.calls,
                 s.max_ms as f32,
@@ -525,7 +561,8 @@ fn sample_second(
     let net = client.filter(|c| c.is_connected()).map(|client| {
         let info = client.network_info();
         NetSecond {
-            rtt_ms: info.rtt as f32,
+            // renet gives the round trip in seconds
+            rtt_ms: (info.rtt * 1e3) as f32,
             loss: info.packet_loss as f32,
             sent_kib_s: (info.bytes_sent_per_second / 1024.) as f32,
             received_kib_s: (info.bytes_received_per_second / 1024.) as f32,
@@ -544,12 +581,14 @@ fn sample_second(
         frame: Stats::of(&mut frames),
         main: Stats::of(&mut mains),
         phases_mean,
+        outside_mean,
         render_prepare: Stats::of(&mut column(0)),
         render_graph: Stats::of(&mut column(1)),
         render_total: Stats::of(&mut column(2)),
         gpu: Stats::of(&mut gpu),
         passes,
         scopes,
+        systems,
         hitches,
         chunks: map.as_ref().map_or(0, |m| m.blocks.chunk_count() as u32),
         groups: map.as_ref().map_or(0, |m| m.render.len() as u32),

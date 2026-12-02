@@ -8,7 +8,10 @@ use std::fmt::Write;
 use std::time::Instant;
 
 use super::log::LogSnapshot;
-use super::recorder::{Event, EventKind, Frame, Second, Stats, PHASES, PHASE_NAMES, WINDOW_SECS};
+use super::recorder::{
+    Event, EventKind, Frame, Second, Stats, OUTSIDE, OUTSIDE_NAMES, PHASES, PHASE_NAMES,
+    WINDOW_SECS,
+};
 
 /// What each step of main runs, in the order of `PHASE_NAMES`.
 const STEP_CONTENTS: [&str; PHASES] = [
@@ -51,6 +54,7 @@ pub enum Bound {
     Gpu,
     Main,
     Render,
+    Extract,
     Vsync,
     Mixed,
 }
@@ -61,6 +65,7 @@ impl Bound {
             Bound::Gpu => "GPU",
             Bound::Main => "main thread",
             Bound::Render => "render thread",
+            Bound::Extract => "the extract to the render world",
             Bound::Vsync => "vsync (the screen's rate)",
             Bound::Mixed => "nothing in particular",
         }
@@ -76,10 +81,13 @@ pub fn bound(second: &Second, refresh_hz: Option<f32>) -> Option<Bound> {
         Bound::Gpu
     } else if near(second.main) {
         Bound::Main
+    } else if refresh_hz.is_some_and(|hz| (frame - 1000. / hz).abs() < 0.08 * 1000. / hz) {
+        // at the screen's rate, the render thread waits for the screen in its present
+        Bound::Vsync
     } else if near(second.render_total) {
         Bound::Render
-    } else if refresh_hz.is_some_and(|hz| (frame - 1000. / hz).abs() < 0.08 * 1000. / hz) {
-        Bound::Vsync
+    } else if second.outside_mean[1] >= 0.5 * frame {
+        Bound::Extract
     } else {
         Bound::Mixed
     })
@@ -296,6 +304,93 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
             ));
         }
     }
+    let all_hitches: Vec<f32> = rec
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Hitch { .. }))
+        .map(|e| e.t)
+        .collect();
+    if let Some((period, on_beat, of)) = beat(&all_hitches) {
+        let rate = 1. / period;
+        // messages that come at that rate
+        let mut kinds: BTreeMap<u16, u32> = BTreeMap::new();
+        for second in game {
+            for &(id, n) in &second.messages {
+                *kinds.entry(id).or_default() += n;
+            }
+        }
+        let n = game.len().max(1) as f32;
+        let same_rate: Vec<String> = kinds
+            .iter()
+            .map(|(id, total)| (&rec.names[*id as usize], *total as f32 / n))
+            .filter(|(_, per_s)| (per_s - rate).abs() <= 0.15 * rate)
+            .map(|(name, per_s)| format!("{name} ({per_s:.1}/s)"))
+            .collect();
+        lines.push(format!(
+            "The hitches come at a steady beat: {on_beat} of {of} hitches are {period:.2} s (or \
+             2 or 3 times that) apart. Something runs every {period:.2} s: a timer, a message \
+             at that rate, a regular save or rebuild{}.",
+            if same_rate.is_empty() {
+                String::new()
+            } else {
+                format!("; messages received at that rate: {}", same_rate.join(", "))
+            }
+        ));
+    }
+    // where the worst hitches' time went: main, or outside it
+    let mut outside_hits = [(0u32, 0f32); OUTSIDE];
+    let mut top_systems: BTreeMap<String, (u32, f32)> = BTreeMap::new();
+    for hitch in hitches {
+        if let EventKind::Hitch {
+            frame,
+            main,
+            outside,
+            systems,
+            ..
+        } = &hitch.kind
+        {
+            if let Some((part, ms)) = outside
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .filter(|(_, ms)| **ms > *main && **ms >= 0.4 * frame)
+            {
+                outside_hits[part].0 += 1;
+                outside_hits[part].1 += ms;
+            }
+            let first = systems.iter().find(|(name, _)| !is_wrapper(name));
+            if let Some((name, ms)) = first.filter(|(_, ms)| *ms >= 0.25 * frame) {
+                let top = top_systems.entry(short_name(name)).or_default();
+                top.0 += 1;
+                top.1 += ms;
+            }
+        }
+    }
+    let n = hitches.len() as u32;
+    for (part, (hits, ms)) in outside_hits.iter().enumerate() {
+        if *hits * 3 >= n && *hits > 0 {
+            lines.push(format!(
+                "In {hits} of the {n} worst hitches most of the frame was outside main, in \
+                 \"{}\" ({:.1} ms on average): {}",
+                OUTSIDE_NAMES[part],
+                ms / *hits as f32,
+                [
+                    "the render thread was late to hand its world back; see render50 and the \
+                     GPU in the timeline.",
+                    "copying to the render world (systems in ExtractSchedule) took it.",
+                    "not the game's schedule: the window's events, the OS, or the screen's pacing \
+                     (vsync, present). Compare with vsync off, windowed, another refresh rate.",
+                ][part]
+            ));
+        }
+    }
+    if let Some((name, (hits, ms))) = top_systems.iter().max_by_key(|(_, (hits, _))| *hits) {
+        lines.push(format!(
+            "The system {name} took a quarter or more of {hits} of the {n} worst hitches \
+             ({:.1} ms in each on average).",
+            ms / *hits as f32
+        ));
+    }
     let mut bounds: BTreeMap<Bound, u32> = BTreeMap::new();
     for second in game {
         if let Some(bound) = bound(second, rec.refresh_hz) {
@@ -339,6 +434,19 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
             .take(3)
             .map(|z| format!("{} {:.2} ms/frame", z.name, z.per_frame))
             .collect();
+        let systems: Vec<String> = system_totals(rec)
+            .iter()
+            .filter(|z| !is_wrapper(&z.name))
+            .take(5)
+            .map(|z| format!("{} {:.2}", short_name(&z.name), z.per_frame))
+            .collect();
+        if !systems.is_empty() {
+            lines.push(format!(
+                "Heaviest systems, ms per frame (main and render worlds, the server's \
+                 included): {}.",
+                systems.join(", ")
+            ));
+        }
         lines.push(format!(
             "The main thread holds the frames back in {n} of the {} seconds of play; its \
              heaviest step is {} ({}), {step_ms:.2} ms of the {:.2} ms of main per frame. \
@@ -391,6 +499,20 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
     lines
 }
 
+/// Systems that run schedules: their time is that of the systems they run.
+const WRAPPERS: [&str; 6] = [
+    "run_fixed_main_schedule",
+    "run_render_schedule",
+    "StateTransition",
+    "run_enter_schedule",
+    "transitions::run_enter",
+    "transitions::run_exit",
+];
+
+fn is_wrapper(name: &str) -> bool {
+    WRAPPERS.iter().any(|w| name.contains(w))
+}
+
 /// A timed zone over the window.
 struct ZoneTotal {
     name: String,
@@ -402,6 +524,19 @@ struct ZoneTotal {
 }
 
 fn zone_totals(rec: &Recording, game_only: bool) -> Vec<ZoneTotal> {
+    totals_of(rec, game_only, |s| &s.scopes)
+}
+
+/// The systems (and spans of ours) over the window, as the zones.
+fn system_totals(rec: &Recording) -> Vec<ZoneTotal> {
+    totals_of(rec, true, |s| &s.systems)
+}
+
+fn totals_of(
+    rec: &Recording,
+    game_only: bool,
+    pick: fn(&Second) -> &Vec<(u16, f32, u32, f32)>,
+) -> Vec<ZoneTotal> {
     let seconds: Vec<&Second> = rec
         .seconds
         .iter()
@@ -410,7 +545,7 @@ fn zone_totals(rec: &Recording, game_only: bool) -> Vec<ZoneTotal> {
     let frames: u32 = seconds.iter().filter_map(|s| s.frame).map(|f| f.n).sum();
     let mut zones: BTreeMap<u16, (f32, u32, f32, f32)> = BTreeMap::new();
     for second in &seconds {
-        for &(id, total, calls, max) in &second.scopes {
+        for &(id, total, calls, max) in pick(second) {
             let zone = zones.entry(id).or_default();
             zone.0 += total;
             zone.1 += calls;
@@ -457,24 +592,96 @@ fn pass_means(rec: &Recording) -> Vec<(String, f32, f32)> {
         .collect()
 }
 
+/// The parts of a frame outside main: `wait render 1.0, extract 0.5, other 2.0`.
+fn outside_text(outside: &[f32; OUTSIDE]) -> String {
+    OUTSIDE_NAMES
+        .iter()
+        .zip(outside)
+        .map(|(name, ms)| format!("{name} {ms:.1}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A system's path with the paths in its generic arguments cut to their last segment:
+/// `bevy_ecs::event::update<bevy_input::keyboard::KeyboardInput>` → `bevy_ecs::event::update<KeyboardInput>`.
+fn short_name(name: &str) -> String {
+    let Some(open) = name.find('<') else {
+        return name.to_string();
+    };
+    let (head, rest) = name.split_at(open);
+    let mut short = String::from(head);
+    let mut word = String::new();
+    for c in rest.chars() {
+        if c.is_alphanumeric() || c == '_' || c == ':' {
+            word.push(c);
+        } else {
+            short += word.rsplit("::").next().unwrap_or_default();
+            word.clear();
+            short.push(c);
+        }
+    }
+    short += word.rsplit("::").next().unwrap_or_default();
+    short
+}
+
+/// Whether the hitches come at a steady beat: its period (s), how many of the hitches fall on
+/// it, and of how many.
+fn beat(hitches: &[f32]) -> Option<(f32, usize, usize)> {
+    if hitches.len() < 8 {
+        return None;
+    }
+    let mut gaps: Vec<f32> = hitches
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .filter(|g| *g > 0.2 && *g < 10.)
+        .collect();
+    if gaps.len() < 6 {
+        return None;
+    }
+    gaps.sort_by(f32::total_cmp);
+    let period = gaps[gaps.len() / 2];
+    // a gap of one, two or three beats: a beat may pass without a hitch
+    let on_beat = gaps
+        .iter()
+        .filter(|g| {
+            let k = (**g / period).round();
+            (1. ..=3.).contains(&k) && (**g - k * period).abs() <= 0.08 * period
+        })
+        .count();
+    (on_beat * 10 >= gaps.len() * 6).then_some((period, on_beat + 1, gaps.len() + 1))
+}
+
 fn event_text(rec: &Recording, event: &Event) -> String {
     match &event.kind {
         EventKind::Hitch {
             frame,
             main,
+            outside,
             scopes,
+            systems,
             ..
         } => {
             let zones: Vec<String> = scopes
                 .iter()
                 .map(|(name, ms)| format!("{name} {ms:.1}"))
                 .collect();
+            let top: Vec<String> = systems
+                .iter()
+                .take(2)
+                .map(|(name, ms)| format!("{} {ms:.1}", short_name(name)))
+                .collect();
             format!(
-                "hitch: frame {frame:.1} ms, main {main:.1}{}",
+                "hitch: frame {frame:.1} ms, main {main:.1}, {}{}{}",
+                outside_text(outside),
                 if zones.is_empty() {
                     String::new()
                 } else {
                     format!(", zones {}", zones.join(", "))
+                },
+                if top.is_empty() {
+                    String::new()
+                } else {
+                    format!(", systems {}", top.join(", "))
                 }
             )
         }
@@ -602,6 +809,17 @@ pub fn render(rec: &Recording) -> String {
             "Main schedule, mean ms per frame by step: {}.",
             parts.join(", ")
         );
+        let mut outside = [0f32; OUTSIDE];
+        for second in &game {
+            for (sum, part) in outside.iter_mut().zip(second.outside_mean) {
+                *sum += part / game.len() as f32;
+            }
+        }
+        let _ = writeln!(
+            out,
+            "Outside main, mean ms per frame: {}.",
+            outside_text(&outside)
+        );
     }
     let _ = writeln!(out, "\nSuspects:");
     for line in suspects(rec, &game, &worst) {
@@ -646,7 +864,10 @@ pub fn render(rec: &Recording) -> String {
             frame,
             main,
             phases,
+            outside,
+            render,
             scopes,
+            systems,
         } = &hitch.kind
         else {
             continue;
@@ -664,6 +885,24 @@ pub fn render(rec: &Recording) -> String {
             wall(hitch.t),
             steps.join(", ")
         );
+        let _ = writeln!(
+            out,
+            "   outside main: {}; the render thread's last frame {render:.1}",
+            outside_text(outside)
+        );
+        if !systems.is_empty() {
+            let names: Vec<String> = systems
+                .iter()
+                .filter(|(name, _)| !is_wrapper(name))
+                .take(5)
+                .map(|(name, ms)| format!("{} {ms:.1}", short_name(name)))
+                .collect();
+            let _ = writeln!(
+                out,
+                "   systems in that frame (on all threads): {}",
+                names.join(", ")
+            );
+        }
         if !scopes.is_empty() {
             let zones: Vec<String> = scopes
                 .iter()
@@ -737,6 +976,43 @@ pub fn render(rec: &Recording) -> String {
                 zone.calls_per_second,
                 zone.longest,
                 zone.worst_second
+            );
+        }
+    }
+
+    // Systems
+    let _ = writeln!(out, "\n## Systems (seconds of play)\n");
+    let systems = system_totals(rec);
+    if systems.is_empty() {
+        let _ = writeln!(
+            out,
+            "Not timed: the report was not on when the game started (the systems' spans are \
+             made only then)."
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "Each Bevy system of the main and render worlds (and of the integrated server), and \
+             each span of our crates (`info_span!`), by time. They run in parallel on several \
+             threads; a system that runs a schedule ({}) includes the systems it runs. The 60 \
+             heaviest:\n",
+            WRAPPERS.join(", ")
+        );
+        let _ = writeln!(
+            out,
+            "{:>9} {:>9} {:>8} {:>9} {:>11}  system",
+            "ms/frame", "ms/s", "calls/s", "longest", "worst s ms"
+        );
+        for system in systems.iter().take(60) {
+            let _ = writeln!(
+                out,
+                "{:>9.3} {:>9.2} {:>8.1} {:>9.2} {:>11.1}  {}",
+                system.per_frame,
+                system.per_second,
+                system.calls_per_second,
+                system.longest,
+                system.worst_second,
+                short_name(&system.name)
             );
         }
     }
@@ -883,8 +1159,8 @@ pub fn render(rec: &Recording) -> String {
     );
     let _ = writeln!(
         out,
-        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6} {:<20} flags",
-        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "gpu50", "rnd50", "srv99", "chunks", "rcv", "mesh", "backl", "mobs", "rssMiB", "position"
+        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6} {:<20} flags",
+        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "post", "wait", "ext", "oth", "gpu50", "rnd50", "rndmx", "srv99", "chunks", "rcv", "mesh", "backl", "mobs", "rssMiB", "position"
     );
     let mut previous_t = f32::NEG_INFINITY;
     for second in &rec.seconds {
@@ -923,7 +1199,7 @@ pub fn render(rec: &Recording) -> String {
         };
         let _ = writeln!(
             out,
-            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>6.1} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6.0} {:<20} {}",
+            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6.0} {:<20} {}",
             second.t,
             state,
             second.frame.map_or(0., |f| fps(f.mean)),
@@ -932,8 +1208,13 @@ pub fn render(rec: &Recording) -> String {
             f(second.frame, |s| s.max),
             f(second.main, |s| s.p50),
             second.phases_mean[2],
+            second.phases_mean[3],
+            second.outside_mean[0],
+            second.outside_mean[1],
+            second.outside_mean[2],
             f(second.gpu, |s| s.p50),
             f(second.render_total, |s| s.p50),
+            f(second.render_total, |s| s.max),
             f(second.server.and_then(|s| s.tick_runs), |s| s.p99),
             second.chunks,
             second.chunks_received,
@@ -1001,8 +1282,9 @@ const HOW_TO_READ: &str = "\
 How to read this report:
 - Times are milliseconds unless marked. t is seconds since the recording began.
 - frame: from the start of a frame to the start of the next (FPS = 1000 / frame). main: the main
-  schedule inside it (game logic, Bevy's systems); the rest of the frame is the extract to the
-  render world and waiting, for the render thread or for the screen (vsync).
+  schedule inside it (game logic, Bevy's systems). Outside main, in order: \"wait render\" (wait)
+  for the render thread to hand its world back, \"extract\" (ext) the copy to the render world,
+  \"other\" (oth) the rest: the window's events, the OS, the screen's pacing.
 - The steps of main: first (First, PreUpdate, StateTransition), fixed (the fixed-rate loop),
   update (Update, SpawnScene), post (PostUpdate: transforms, visibility, UI layout), last (Last).
 - render: the render thread, which works on the previous frame in parallel: prepare (extract to
@@ -1013,6 +1295,7 @@ How to read this report:
 - A hitch is a frame over 33.3 ms and over 3 times the typical (p50) frame of the second before.
 - A player mark is a moment the player pressed the key that says \"this lags\": start there.
 - Timed zones are spans of code timed by `perf_scope!`; add more where this report points.
+  Systems are each Bevy system's own time, from the spans Bevy opens around them.
 - The Glossary at the end says where in the code each measure is taken.
 ";
 
@@ -1021,7 +1304,11 @@ const GLOSSARY: &str = "
 
 - frame, main, steps (first..last): client/src/perf_report/timing.rs (FrameStart, PhaseMark,
   FrameEnd schedules around Bevy's main schedule), recorded by client/src/perf_report/mod.rs.
-- render prepare / graph: client/src/perf_report/timing.rs (systems of the render sub-app).
+- wait render / extract / other: client/src/perf_report/timing.rs (FrameStamps::end, and
+  stamp_extract around the render app's extract function).
+- render prepare / graph / rndmx: client/src/perf_report/timing.rs (systems of the render
+  sub-app; rndmx is the longest render frame of the second).
+- systems: client/src/perf_report/systems.rs (a layer of the log timing Bevy's system spans).
 - gpu: client/src/perf_report/timing.rs (GpuRing: timestamp queries around the render graph).
 - render passes: Bevy's RenderDiagnosticsPlugin (paths render/<pass>/elapsed_gpu|elapsed_cpu).
 - timed zones: shared/src/perf.rs (perf_scope!); grep the zone's name to find its code.
@@ -1061,6 +1348,8 @@ mod tests {
                     frame: *v,
                     main: v * 0.4,
                     phases: [0.5, 0.5, 2., 0.8, 0.2],
+                    outside: [v * 0.5, 0.3, 0.2],
+                    render: v * 0.9,
                 });
             }
             seconds.push(Second {
@@ -1111,7 +1400,13 @@ mod tests {
                         frame: 120.,
                         main: 110.,
                         phases: [1., 1., 100., 6., 2.],
+                        outside: [4., 1., 5.],
+                        render: 9.,
                         scopes: vec![("chunks.receive", 90.)],
+                        systems: vec![(
+                            "client::world::receive<bevy_ecs::Foo<shared::Bar>>".into(),
+                            80.,
+                        )],
                     },
                 },
                 Event {
@@ -1151,6 +1446,21 @@ mod tests {
         );
         assert!(text.contains("PLAYER MARK"), "{text}");
         assert!(
+            text.contains("outside main: wait render 4.0, extract 1.0, other 5.0"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "systems in that frame (on all threads): client::world::receive<Foo<Bar>> 80.0"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("## Systems"), "{text}");
+        assert!(
+            text.contains("Outside main, mean ms per frame: wait render"),
+            "{text}"
+        );
+        assert!(
             text.contains("held back") || text.contains("Held back by"),
             "{text}"
         );
@@ -1169,6 +1479,30 @@ mod tests {
     }
 
     #[test]
+    fn hitches_on_a_steady_beat_are_found_and_scattered_ones_are_not() {
+        // every second, at .8, with a beat now and then without a hitch
+        let steady: Vec<f32> = (0..30)
+            .filter(|i| i % 7 != 3)
+            .map(|i| 200.8 + i as f32 * 1.003)
+            .collect();
+        let (period, on_beat, of) = beat(&steady).expect("a beat");
+        assert!((period - 1.003).abs() < 0.01, "{period}");
+        assert_eq!(on_beat, of);
+        let scattered = [1., 1.4, 3.9, 4.1, 7.7, 8.0, 11.5, 15.2, 15.3, 19.9];
+        assert_eq!(beat(&scattered), None);
+    }
+
+    #[test]
+    fn a_system_name_keeps_its_path_and_cuts_its_generics() {
+        assert_eq!(
+            short_name("bevy_ecs::message::update<bevy_input::keyboard::KeyboardInput>"),
+            "bevy_ecs::message::update<KeyboardInput>"
+        );
+        assert_eq!(short_name("client::a::b"), "client::a::b");
+        assert_eq!(short_name("x::f<a::B, c::D<e::F>>"), "x::f<B, D<F>>");
+    }
+
+    #[test]
     fn a_second_is_held_back_by_what_takes_nearly_all_of_its_frame() {
         let second = |frame: f32, main: f32, gpu: f32| Second {
             frame: Stats::of(&mut [frame]),
@@ -1180,6 +1514,13 @@ mod tests {
         assert_eq!(bound(&second(10., 9.5, 3.), None), Some(Bound::Main));
         assert_eq!(bound(&second(16.7, 4., 5.), Some(60.)), Some(Bound::Vsync));
         assert_eq!(bound(&second(10., 4., 5.), Some(60.)), Some(Bound::Mixed));
+        // under vsync the render thread waits for the screen in its present
+        let waiting = Second {
+            render_total: Stats::of(&mut [16.]),
+            ..second(16.7, 4., 5.)
+        };
+        assert_eq!(bound(&waiting, Some(60.)), Some(Bound::Vsync));
+        assert_eq!(bound(&waiting, None), Some(Bound::Render));
         assert_eq!(bound(&Second::default(), None), None);
     }
 }

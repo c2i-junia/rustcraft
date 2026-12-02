@@ -2,12 +2,15 @@
 //! (`perf_probe.rs`), all idle while `shared::perf` is off:
 //!
 //! - the steps of the main schedule, stamped by schedules of one system put between Bevy's;
-//! - the render thread: its start, before the render graph, after it (`RENDER_TIMES`);
+//! - the end of the main schedule and the extract to the render world, which waits for the
+//!   render thread to hand its world back first (`FrameStamps::end`, `FrameStamps::extract`);
+//! - the render thread: its start, before the render graph, after it (`RENDER_TIMES`,
+//!   `LAST_RENDER_MS`);
 //! - the GPU: a timestamp at the start of the render graph and one after its submission, read
 //!   back a few frames later without waiting, from a ring of slots (`GPU_FRAMES`). It needs the
 //!   adapter's `TIMESTAMP_QUERY`; without it `gpu_timing` is false and nothing is measured.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -26,6 +29,13 @@ use super::recorder::PHASES;
 pub static RENDER_TIMES: Mutex<Vec<[f64; 3]>> = Mutex::new(Vec::new());
 static RENDER_START: Mutex<Option<Instant>> = Mutex::new(None);
 static RENDER_GRAPH: Mutex<Option<Instant>> = Mutex::new(None);
+/// The whole of the render thread's last frame (ms, as `f32` bits).
+static LAST_RENDER_MS: AtomicU32 = AtomicU32::new(0);
+
+/// The time of the render thread's last frame (ms).
+pub fn last_render_ms() -> f32 {
+    f32::from_bits(LAST_RENDER_MS.load(Ordering::Relaxed))
+}
 
 /// The GPU time of whole frames (ms), shadows and passes with no span of their own included,
 /// until drained.
@@ -55,11 +65,14 @@ pub struct FrameEnd;
 #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
 struct PhaseMark(usize);
 
-/// When the frame began, and when each of its steps after the first began.
+/// When the frame began, when each of its steps after the first began, when its main schedule
+/// ended, and when the extract after it began and ended.
 #[derive(Resource, Default)]
 pub struct FrameStamps {
     pub start: Option<Instant>,
     pub marks: [Option<Instant>; PHASES - 1],
+    pub end: Option<Instant>,
+    pub extract: Option<(Instant, Instant)>,
 }
 
 impl FrameStamps {
@@ -152,6 +165,7 @@ fn stamp_render_end() {
             times.clear();
         }
         times.push([ms(start, graph), ms(graph, now), ms(start, now)]);
+        LAST_RENDER_MS.store((ms(start, now) as f32).to_bits(), Ordering::Relaxed);
     }
 }
 
@@ -180,7 +194,28 @@ impl Plugin for GpuRingPlugin {
     fn build(&self, _app: &mut App) {}
     fn finish(&self, app: &mut App) {
         gpu_ring(app);
+        stamp_extract(app);
     }
+}
+
+/// Stamps the start and the end of the extract into the main world's `FrameStamps`. Done at
+/// `finish`, before the pipelined rendering takes the render app to its thread (`cleanup`).
+fn stamp_extract(app: &mut App) {
+    let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+        return;
+    };
+    let Some(mut extract) = render_app.take_extract() else {
+        return;
+    };
+    render_app.set_extract(move |main, render| {
+        let start = Instant::now();
+        extract(main, render);
+        if measuring() {
+            if let Some(mut stamps) = main.get_resource_mut::<FrameStamps>() {
+                stamps.extract = Some((start, Instant::now()));
+            }
+        }
+    });
 }
 
 fn gpu_ring(app: &mut App) {

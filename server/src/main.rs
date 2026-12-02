@@ -1,6 +1,9 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::process::ExitCode;
 
+use bevy::log::tracing_subscriber::filter::filter_fn;
+use bevy::log::tracing_subscriber::layer::SubscriberExt;
+use bevy::log::tracing_subscriber::util::SubscriberInitExt;
 use bevy::log::{error, info, tracing_subscriber::EnvFilter, warn};
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::Parser;
@@ -277,10 +280,16 @@ fn main() -> ExitCode {
             }
         };
     }
+    // Built with the client, Bevy opens a span around each run of a system (its `trace`
+    // feature, for the client's performance report): refused here, they cost nothing
     bevy::log::tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
+        .finish()
+        .with(filter_fn(|meta| {
+            !(meta.is_span() && meta.target().starts_with("bevy"))
+        }))
         .init();
     // SIGTERM (`docker stop`) and Ctrl-C save the world and exit; a second signal exits at once
     if let Err(err) = ctrlc::set_handler(|| {
