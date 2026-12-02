@@ -1783,7 +1783,9 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
         ));
     };
     record(&mut h, &mut trace);
-    h.double_jump();
+    // F rather than a double jump: drawing the view through the portal, a frame takes up to a
+    // second under lavapipe, and the two presses of a double jump come too far apart to count
+    h.press(KeyCode::KeyF);
     for _ in 0..120 {
         h.frames(1);
         record(&mut h, &mut trace);
