@@ -167,4 +167,46 @@ mod tests {
         }
         assert_eq!(tired, BREAK_EXHAUSTION);
     }
+
+    /// Jumping while holding the right button with a block, looking straight down, places the
+    /// block under the feet once they are above it, and the player lands on it: pillar jumping.
+    #[test]
+    fn a_player_jumping_places_a_block_under_its_feet() {
+        use crate::players::constants::EYE_HEIGHT;
+        use crate::world::BlockId;
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-16, 48, -16), IVec3::new(15, 95, 15));
+        world.fill_box(IVec3::new(-8, 60, -8), IVec3::new(8, 63, 8), BlockId::Stone);
+        let mut player = Player::new(
+            1,
+            "tester".into(),
+            Vec3::new(0.5, 64.0 + crate::players::PLAYER_HEIGHT / 2.0, 0.5),
+            Transform::default(),
+        );
+        player.on_ground = true;
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: ItemId::Dirt,
+                item_type: ItemId::Dirt.get_default_type(),
+                nb: 5,
+            },
+        );
+        for _ in 0..120 {
+            let eye = player.position + Vec3::Y * EYE_HEIGHT;
+            let input = PlayerFrameInput {
+                delta_ms: 16,
+                inputs: [NetworkAction::JumpOrFlyUp, NetworkAction::RightClick].into(),
+                camera: Transform::from_translation(eye).looking_to(Vec3::NEG_Y, Vec3::Z),
+                ..Default::default()
+            };
+            simulate_player_actions(&mut player, &mut world, &input, CallerType::Server);
+        }
+        assert_eq!(
+            world.get_block(IVec3::new(0, 64, 0)).map(|b| b.id),
+            Some(BlockId::Dirt)
+        );
+        let feet = player.position.y - player.height / 2.0;
+        assert!(feet >= 65.0 - 1e-3, "the player is at {feet}");
+    }
 }

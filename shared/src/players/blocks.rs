@@ -1023,9 +1023,6 @@ fn place_block(
         };
         return Ok((Some(mob), None));
     }
-    if block_overlaps_player(position, player) {
-        return refused(Refusal::InsidePlayer);
-    }
     let block_id = match item.item_type {
         ItemType::Block(block_id) => block_id,
         // a banner with patterns places its block all the same
@@ -1085,19 +1082,23 @@ fn place_block(
     let hinged_right = block_id.door_top().is_some()
         && hinged_right_when_placed(world_map, position, facing(&action.camera));
     let hinge = if hinged_right { state::HINGE_RIGHT } else { 0 };
-    if let Some(top) = block_id.door_top() {
-        let above = position + IVec3::Y;
-        if world_map.get_block(above).is_some()
-            || !world_map.is_chunk_loaded(global_block_to_chunk_pos(&above))
-        {
-            return refused(Refusal::Occupied);
+    // The top half of a door, above it
+    let door_top = match block_id.door_top() {
+        Some(top) => {
+            let above = position + IVec3::Y;
+            if world_map.get_block(above).is_some()
+                || !world_map.is_chunk_loaded(global_block_to_chunk_pos(&above))
+            {
+                return refused(Refusal::Occupied);
+            }
+            let top = BlockData {
+                level: hinge,
+                ..BlockData::new(top, facing(&action.camera))
+            };
+            Some((above, top))
         }
-        let top = BlockData {
-            level: hinge,
-            ..BlockData::new(top, facing(&action.camera))
-        };
-        world_map.set_block(above, top);
-    }
+        None => None,
+    };
     // A lantern placed under a block hangs from it
     let hangs = (block_id == BlockId::Lantern || block_id.hanging_lantern().is_some())
         && target.face.to_ivec3() == IVec3::NEG_Y;
@@ -1185,29 +1186,38 @@ fn place_block(
     } else {
         hinge
     };
+    // Refused only where what the player would bump into overlaps it: a block under its feet
+    // while it jumps, or one it walks through, as a torch, is placed
+    let placed = BlockData {
+        level,
+        ..BlockData::new(block_id, direction)
+    };
+    let overlaps = block_overlaps_player(&placed, position, player)
+        || door_top.is_some_and(|(above, top)| block_overlaps_player(&top, above, player));
+    if overlaps {
+        return refused(Refusal::InsidePlayer);
+    }
     // A canvas of two blocks takes the cell on its right too
     if let Some((right_half, step)) = block_id.other_painting_half(direction) {
         let right = position + step;
+        let right_block = BlockData::new(right_half, direction);
         let free = world_map
             .get_block(right)
             .is_none_or(|block| block.id.is_replaceable());
         if !free
             || !world_map.is_chunk_loaded(global_block_to_chunk_pos(&right))
-            || block_overlaps_player(right, player)
+            || block_overlaps_player(&right_block, right, player)
         {
             return refused(Refusal::Occupied);
         }
-        world_map.set_block(right, BlockData::new(right_half, direction));
+        world_map.set_block(right, right_block);
+    }
+    if let Some((above, top)) = door_top {
+        world_map.set_block(above, top);
     }
 
     player.inventory.remove_item_from_stack(slot, 1);
-    world_map.set_block(
-        position,
-        BlockData {
-            level,
-            ..BlockData::new(block_id, direction)
-        },
-    );
+    world_map.set_block(position, placed);
     // A rail joins the rails beside it, and takes its shape from them
     if signal.is_some_and(SignalKind::is_rail) {
         let look = action.camera.forward();
@@ -1468,13 +1478,29 @@ fn facing(camera: &Transform) -> BlockDirection {
     BlockDirection::toward(step).unwrap_or(BlockDirection::Front)
 }
 
-/// Whether a block at `block_position` would overlap the player's box, whose `position` is
-/// its centre.
-fn block_overlaps_player(block_position: IVec3, player: &Player) -> bool {
-    let distance = (player.position - (block_position.as_vec3() + HALF_BLOCK)).abs();
-    let reach =
-        (Vec3::splat(CUBE_SIZE) + Vec3::new(player.width, player.height, player.width)) / 2.;
-    distance.x <= reach.x && distance.y <= reach.y && distance.z <= reach.z
+/// How far a box must reach into the player's to overlap it: a block that only touches the
+/// player, as the one under its feet, leaves it room.
+const OVERLAP_MARGIN: f32 = 1e-4;
+
+/// Whether `block` placed at `block_position` would overlap the player's box, whose `position`
+/// is its centre: by its collision boxes, what the player would bump into, not its cell. A block
+/// the player walks through, as a torch, a flower or a rail, never does.
+fn block_overlaps_player(block: &BlockData, block_position: IVec3, player: &Player) -> bool {
+    let half = Vec3::new(player.width, player.height, player.width) / 2.0;
+    let (low, high) = (player.position - half, player.position + half);
+    let cell = block_position.as_vec3();
+    let boxes = match block.get_hitbox() {
+        BlockHitbox::None => None,
+        BlockHitbox::FullBlock => Some((Vec3::ZERO, Vec3::splat(CUBE_SIZE))),
+        BlockHitbox::Aabb(hitbox) => Some((hitbox.min.into(), hitbox.max.into())),
+    };
+    let second = block
+        .get_second_hitbox()
+        .map(|hitbox| (Vec3::from(hitbox.min), Vec3::from(hitbox.max)));
+    boxes.into_iter().chain(second).any(|(min, max)| {
+        let (min, max) = (cell + min, cell + max);
+        (min.cmplt(high - OVERLAP_MARGIN) & max.cmpgt(low + OVERLAP_MARGIN)).all()
+    })
 }
 
 #[cfg(test)]
@@ -3495,6 +3521,53 @@ mod use_tests {
             assert_eq!((half.id, half.direction), (shut, BlockDirection::Back));
         }
         assert!(world.get_block(partner).unwrap().door_hinged_right());
+    }
+
+    /// A player standing over stone at y = 0 with its feet at `feet`, looking straight down,
+    /// right-clicks holding `item`: what is then in the cell on the stone, under its feet.
+    fn place_under_feet(feet: f32, item: ItemId) -> Option<BlockId> {
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        world.fill_box(IVec3::new(-2, 0, -2), IVec3::new(2, 0, 2), BlockId::Stone);
+        let position = Vec3::new(0.5, feet + crate::players::PLAYER_HEIGHT / 2.0, 0.5);
+        let camera =
+            Transform::from_translation(position + Vec3::Y * 0.8).looking_to(Vec3::NEG_Y, Vec3::Z);
+        let mut player = Player::new(1, "tester".to_string(), position, camera);
+        let stack = ItemStack {
+            item_id: item,
+            item_type: item.get_default_type(),
+            nb: 1,
+        };
+        player.inventory.inner.insert(0, stack);
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::RightClick].into(),
+            camera,
+            ..Default::default()
+        };
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        world.get_block(IVec3::Y).map(|block| block.id)
+    }
+
+    #[test]
+    fn a_block_is_placed_under_the_feet_once_they_are_above_it_as_in_a_pillar_jump() {
+        // standing in the cell: the block would be inside the player
+        assert_eq!(place_under_feet(1.001, ItemId::Dirt), None);
+        assert_eq!(place_under_feet(1.5, ItemId::Dirt), None);
+        // the feet just at its top, as at the end of a jump's rise, or above it
+        assert_eq!(place_under_feet(2.0, ItemId::Dirt), Some(BlockId::Dirt));
+        assert_eq!(place_under_feet(2.2, ItemId::Dirt), Some(BlockId::Dirt));
+    }
+
+    #[test]
+    fn a_block_the_player_walks_through_is_placed_where_it_stands() {
+        assert_eq!(place_under_feet(1.001, ItemId::Torch), Some(BlockId::Torch));
+        // a carpet is stood on: it is not placed into the feet
+        assert_eq!(place_under_feet(1.001, ItemId::WhiteCarpet), None);
+        // half a block high: refused while the feet are lower, placed once they are above it
+        assert_eq!(place_under_feet(1.3, ItemId::OakSlab), None);
+        assert_eq!(
+            place_under_feet(1.5, ItemId::OakSlab),
+            Some(BlockId::OakSlab)
+        );
     }
 
     #[test]
