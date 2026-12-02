@@ -40,6 +40,11 @@ fn emission(block: Option<&BlockData>) -> u8 {
     block.map_or(0, |block| block.id.light_emission().min(MAX_LIGHT))
 }
 
+/// The terrain surfaces the meshing guesses the chunks that are not loaded from, kept for the
+/// world: what else lights its cells as the chunks are lit reads them (the dropped items).
+#[derive(bevy::prelude::Resource, Default, Clone)]
+pub(crate) struct WorldSurfaces(pub Option<Arc<TerrainSurfaces>>);
+
 /// The surface of the terrain as the seed generates it, by chunk column, worked out once for
 /// all the meshing tasks of a world: the noises cost about as much as the rest of the light.
 /// Where the worldgen mods of the server lowered it, its sky wells give it.
@@ -156,7 +161,7 @@ pub(crate) struct LightVolume {
 }
 
 /// The light of a cell, as `LightVolume::light` gives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Light {
     pub sky: u8,
     pub block: u8,

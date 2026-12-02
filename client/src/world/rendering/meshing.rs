@@ -128,7 +128,8 @@ fn pack_vertex(
     ]
 }
 
-/// `LIGHT` of a vertex under the open sky, in no corner: that of an item.
+/// `LIGHT` of a vertex under the open sky, in no corner: that of an item there (`item_light`).
+#[cfg(test)]
 const FULL_LIGHT: [u8; 4] = [u8::MAX, 0, u8::MAX, u8::MAX];
 
 fn normal(normal: &[f32; 3]) -> [i8; 4] {
@@ -476,11 +477,19 @@ static PERF_BUCKET_MIN: LazyLock<usize> = LazyLock::new(|| {
 const PERF_PAD_ATTRIBUTE: MeshVertexAttribute =
     MeshVertexAttribute::new("PerfPad", 0x5EED_0001, VertexFormat::Float32x4);
 
+/// `LIGHT` of the vertices of an item lit by `light`, the light of the cell it lies in, in no
+/// corner: `FULL_LIGHT` under the open sky.
+pub(crate) fn item_light(light: Light) -> [u8; 4] {
+    let level = |level: u8| (u32::from(level.min(MAX_LIGHT)) * 255 / u32::from(MAX_LIGHT)) as u8;
+    [level(light.sky), level(light.block), u8::MAX, u8::MAX]
+}
+
 /// The mesh of `block` shown as an item lying on the ground: the faces of a whole block, one
 /// block wide and centred on the origin, drawn with the chunk material. `None` for a block that
 /// is not a whole cube, such as a flower, which is shown as a picture instead. An item keeps
-/// its colour wherever it lies, and is lit as under the open sky.
-pub(crate) fn block_item_mesh(block: BlockId, looks: &BlockLooks) -> Option<Mesh> {
+/// its colour wherever it lies, and every face takes `light` (`item_light`): that of the cell
+/// it lies in, as the faces of the blocks around it take theirs.
+pub(crate) fn block_item_mesh(block: BlockId, looks: &BlockLooks, light: [u8; 4]) -> Option<Mesh> {
     let block = BlockData::new(block, BlockDirection::Front);
     let mut look = looks.get(block.id).clone();
     if look
@@ -502,7 +511,7 @@ pub(crate) fn block_item_mesh(block: BlockId, looks: &BlockLooks) -> Option<Mesh
         face.biome_tint = BiomeTint::None;
         face.sway = Sway::None;
         if let Some(tile) = tile {
-            let lights = vec![FULL_LIGHT; face.vertices.len()];
+            let lights = vec![light; face.vertices.len()];
             mesh.push_face(
                 face,
                 *tile,
@@ -2987,8 +2996,13 @@ mod tests {
     #[test]
     fn an_item_keeps_its_colour_and_is_lit_as_under_the_sky_wherever_it_lies() {
         let tiles = HashMap::from([("_Default".to_string(), 0)]);
+        let open_sky = item_light(Light {
+            sky: MAX_LIGHT,
+            block: 0,
+        });
+        assert_eq!(open_sky, FULL_LIGHT);
         for block in [BlockId::Grass, BlockId::OakLeaves] {
-            let mesh = block_item_mesh(block, &BlockLooks::new(&tiles)).unwrap();
+            let mesh = block_item_mesh(block, &BlockLooks::new(&tiles), open_sky).unwrap();
             let Some(bevy::mesh::VertexAttributeValues::Unorm16x2(tiles)) = mesh.attribute(TILE)
             else {
                 panic!("no tiles");
@@ -3001,6 +3015,16 @@ mod tests {
             assert!(tiles.iter().any(|tile| tile[1] == 1 << 2), "{block:?}");
             assert!(lights_of(&mesh).iter().all(|light| *light == FULL_LIGHT));
         }
+    }
+
+    /// An item in a cave lit by a torch takes the light of its cell, as the blocks around (#187).
+    #[test]
+    fn an_item_takes_the_light_of_its_cell() {
+        let tiles = HashMap::from([("_Default".to_string(), 0)]);
+        let cave = item_light(Light { sky: 0, block: 12 });
+        assert_eq!(cave, [0, 204, u8::MAX, u8::MAX]);
+        let mesh = block_item_mesh(BlockId::Stone, &BlockLooks::new(&tiles), cave).unwrap();
+        assert!(lights_of(&mesh).iter().all(|light| *light == cave));
     }
 
     /// The mesh of `blocks` in the chunk at the origin, lit by their light.

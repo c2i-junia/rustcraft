@@ -44,7 +44,8 @@ use crate::world::{
 };
 
 use super::lighting::{
-    chunks_lighting, stops_the_sky, LightVolume, TerrainPrior, TerrainSurfaces, MAX_LIGHT,
+    chunks_lighting, stops_the_sky, LightVolume, TerrainPrior, TerrainSurfaces, WorldSurfaces,
+    MAX_LIGHT,
 };
 use super::lod;
 use super::meshing::{liquid_mesh, turned_away, BlockLooks, GroupMeshes, Lighting, LiquidFaces};
@@ -695,7 +696,11 @@ pub fn world_render_system(
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
     mut shaded_for: Local<Option<(IVec3, bool, Vec<IVec3>)>>,
     camera: Query<&Transform, With<CameraController>>,
-    (backlog, mut ambience): (Option<ResMut<MeshBacklog>>, Option<ResMut<AmbienceSources>>),
+    (backlog, mut ambience, shared_surfaces): (
+        Option<ResMut<MeshBacklog>>,
+        Option<ResMut<AmbienceSources>>,
+        Option<ResMut<WorldSurfaces>>,
+    ),
 ) {
     shared::perf_scope!("client.meshing.system");
     let approach = approach
@@ -813,6 +818,9 @@ pub fn world_render_system(
         if !same_world {
             let wells = wells.unwrap_or_else(|| Arc::from([]));
             *surfaces = noises.map(|noises| TerrainSurfaces::new(noises, wells));
+            if let Some(mut shared) = shared_surfaces {
+                shared.0 = surfaces.clone();
+            }
         }
         let alone = queued_meshes.meshes.is_empty() && groups.len() == 1;
         queued_meshes.meshes.extend(spawn_meshing_tasks(

@@ -10,6 +10,7 @@ use crate::state::GameState;
 
 mod animate;
 pub(crate) mod glint;
+mod light;
 pub(crate) mod mesh;
 mod sync;
 
@@ -35,6 +36,8 @@ pub(crate) struct DroppedItemRoot {
     passes: u32,
     /// Whether it is an orb of experience.
     orb: bool,
+    /// The item drawn, `None` for an orb, which glows by itself.
+    item: Option<shared::world::ItemId>,
 }
 
 /// The child of a `DroppedItemRoot` that turns and bobs, and holds the meshes.
@@ -77,6 +80,8 @@ pub fn dropped_items_plugin(app: &mut App) {
         )
         .init_resource::<mesh::OrbLook>()
         .init_resource::<glint::Glints>()
+        .init_resource::<light::ChunkLights>()
+        .init_resource::<crate::world::lighting::WorldSurfaces>()
         .add_systems(
             Update,
             (
@@ -84,6 +89,8 @@ pub fn dropped_items_plugin(app: &mut App) {
                 animate::follow_the_server,
                 animate::spin_and_bob,
                 animate::fly_to_target,
+                light::light_dropped_items,
+                light::show_item_lights,
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),
@@ -100,6 +107,9 @@ pub fn dropped_items_plugin(app: &mut App) {
         // The entities go with the game state; the ids are those of the session that ended
         .add_systems(
             OnExit(GameState::Game),
-            |mut entities: ResMut<DroppedItemEntities>| entities.0.clear(),
+            |mut entities: ResMut<DroppedItemEntities>, mut lights: ResMut<light::ChunkLights>| {
+                entities.0.clear();
+                *lights = default();
+            },
         );
 }

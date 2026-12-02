@@ -9,6 +9,7 @@ use shared::{
 
 use super::{
     glint::Glints,
+    light::ItemCopy,
     mesh::{copies, copy_offset, orb_class, orb_size, ItemLook, ItemLooks, OrbLook},
     DroppedItemEntities, DroppedItemRoot, DroppedItemSpin, FlyingTo, ItemPickedUp,
     UpdatesWhileLoading,
@@ -176,6 +177,7 @@ fn roots_of(
                 copies,
                 passes: state.passes,
                 orb: state.experience > 0,
+                item: (state.experience == 0).then_some(state.stack.item_id),
             },
             Transform::from_translation(shown_at),
             Visibility::default(),
@@ -211,11 +213,13 @@ fn spawn_item(
                         .with_scale(Vec3::splat(size));
                     let mut copy = match look {
                         ItemLook::Cube(mesh, material) => spin.spawn((
+                            ItemCopy,
                             Mesh3d(mesh.clone()),
                             MeshMaterial3d(material.clone()),
                             transform,
                         )),
                         ItemLook::Sprite(mesh, material) => spin.spawn((
+                            ItemCopy,
                             Mesh3d(mesh.clone()),
                             MeshMaterial3d(material.clone()),
                             transform,
@@ -261,6 +265,7 @@ mod tests {
             copies: 1,
             passes: 0,
             orb: false,
+            item: Some(ItemId::Dirt),
         };
         let mut transform = Transform::from_translation(shown);
 

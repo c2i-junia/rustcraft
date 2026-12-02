@@ -10,7 +10,10 @@ use shared::world::{ItemId, ItemType, DROPPED_ITEM_SIZE};
 use std::collections::HashMap;
 
 use crate::ui::theme;
-use crate::world::{meshing::block_item_mesh, ChunkMaterial, GlobalMaterial, MaterialResource};
+use crate::world::graphics::BLOCK_LIGHT;
+use crate::world::lighting::{Light, MAX_LIGHT};
+use crate::world::meshing::{block_item_mesh, item_light};
+use crate::world::{ChunkMaterial, GlobalMaterial, MaterialResource};
 
 /// Edge of the picture of an item that is not drawn as a cube, in blocks.
 const SPRITE_SIZE: f32 = 0.4;
@@ -74,9 +77,16 @@ impl OrbLook {
     }
 }
 
-/// The look of each item drawn so far, made the first time an item of its kind is shown.
+/// The look of each item drawn so far, made the first time an item of its kind is shown: as
+/// under the open sky, and as lit where an item lies (`get_lit`).
 #[derive(Resource, Default, Debug)]
-pub(crate) struct ItemLooks(HashMap<(ItemId, Option<u8>), ItemLook>);
+pub(crate) struct ItemLooks {
+    looks: HashMap<(ItemId, Option<u8>), ItemLook>,
+    /// The mesh of a block lying in a cell of each light.
+    lit_cubes: HashMap<(ItemId, Light), ItemLook>,
+    /// The material of the pictures lying in a cell of each light, at a brightness (its bits).
+    lit_sprites: HashMap<(Light, u32), Handle<StandardMaterial>>,
+}
 
 impl ItemLooks {
     /// The look of `item`, `None` while the atlases are not built or when they have no
@@ -100,7 +110,7 @@ impl ItemLooks {
         meshes: &mut Assets<Mesh>,
         images: &Assets<Image>,
     ) -> Option<ItemLook> {
-        if let Some(look) = self.0.get(&(item, stage)) {
+        if let Some(look) = self.looks.get(&(item, stage)) {
             return Some(look.clone());
         }
         let name = match stage {
@@ -109,14 +119,95 @@ impl ItemLooks {
         };
         let look = cube_look(item, materials, meshes)
             .or_else(|| sprite_look(&name, materials, meshes, images))?;
-        self.0.insert((item, stage), look.clone());
+        self.looks.insert((item, stage), look.clone());
         Some(look)
+    }
+
+    /// The look of `item` lying in a cell of light `light`, as the faces of the blocks around it
+    /// are lit (#187): a block's mesh takes it as the faces of the chunks do, through the chunk
+    /// material; a picture, whose material is Bevy's, is dimmed by the light of the sky as
+    /// `chunk.wgsl` dims what the sun and the ambient light give, and glows with the light of
+    /// the blocks (`lit_sprite`), at the `brightness` of the settings.
+    pub(crate) fn get_lit(
+        &mut self,
+        item: ItemId,
+        (light, brightness): (Light, f32),
+        materials: &MaterialResource,
+        (meshes, standard): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
+        images: &Assets<Image>,
+    ) -> Option<ItemLook> {
+        match self.get(item, materials, meshes, images)? {
+            ItemLook::Cube(base, material) => {
+                if let Some(look) = self.lit_cubes.get(&(item, light)) {
+                    return Some(look.clone());
+                }
+                let ItemType::Block(block) = item.get_default_type() else {
+                    return Some(ItemLook::Cube(base, material));
+                };
+                let looks = &materials.blocks.as_ref()?.looks;
+                let mesh = block_item_mesh(block, looks, item_light(light))?;
+                let look = ItemLook::Cube(meshes.add(mesh), material);
+                self.lit_cubes.insert((item, light), look.clone());
+                Some(look)
+            }
+            ItemLook::Sprite(mesh, material) => {
+                let key = (light, brightness.to_bits());
+                let lit = match self.lit_sprites.get(&key) {
+                    Some(lit) => lit.clone(),
+                    None => {
+                        let base = standard.get(&material)?.clone();
+                        let lit = standard.add(lit_sprite(base, light, brightness));
+                        self.lit_sprites.insert(key, lit.clone());
+                        lit
+                    }
+                };
+                Some(ItemLook::Sprite(mesh, lit))
+            }
+        }
+    }
+}
+
+/// The colour of the light of the blocks, `BLOCK_LIGHT_COLOR` in `chunk.wgsl`.
+const BLOCK_LIGHT_COLOR: Vec3 = Vec3::new(1.0, 0.82, 0.6);
+
+/// The exposure the lights of the game were made for, `BASE_EXPOSURE` in `chunk.wgsl`.
+fn base_exposure() -> f32 {
+    1.0 / (1.2 * 2f32.powf(9.7))
+}
+
+/// How bright a light `level` looks, from 0 to 1, at `brightness`: `level_brightness` in
+/// `chunk.wgsl`.
+pub(crate) fn level_brightness(level: u8, brightness: f32) -> f32 {
+    let fraction = (f32::from(level) / f32::from(MAX_LIGHT)).clamp(0.0, 1.0);
+    let dim = fraction / (4.0 - 3.0 * fraction);
+    let bright = 1.0 - (1.0 - dim).powi(4);
+    0.03 + 0.97 * (dim + (bright - dim) * brightness)
+}
+
+/// `base`, the material of the pictures, lit as `chunk.wgsl` lights a face of light `light`:
+/// what the sun, the moon and the ambient light give, dimmed by the light of the sky, and the
+/// light of the blocks added as an emissive light, the picture's own colours (its texture),
+/// as bright on screen whatever the exposure.
+fn lit_sprite(base: StandardMaterial, light: Light, brightness: f32) -> StandardMaterial {
+    let sky = level_brightness(light.sky, brightness);
+    let block = if light.block == 0 {
+        0.0
+    } else {
+        level_brightness(light.block, brightness)
+    };
+    let glow = BLOCK_LIGHT_COLOR * block * BLOCK_LIGHT * base_exposure();
+    StandardMaterial {
+        base_color: Color::linear_rgb(sky, sky, sky),
+        emissive: LinearRgba::rgb(glow.x, glow.y, glow.z),
+        emissive_texture: base.base_color_texture.clone(),
+        emissive_exposure_weight: 0.0,
+        ..base
     }
 }
 
 /// Forgets the looks made so far: the items shown next are drawn anew.
 pub(crate) fn forget_item_looks(mut looks: ResMut<ItemLooks>) {
-    looks.0.clear();
+    *looks = ItemLooks::default();
 }
 
 fn cube_look(
@@ -127,7 +218,15 @@ fn cube_look(
     let ItemType::Block(block) = item.get_default_type() else {
         return None;
     };
-    let mesh = block_item_mesh(block, &materials.blocks.as_ref()?.looks)?;
+    let open_sky = Light {
+        sky: MAX_LIGHT,
+        block: 0,
+    };
+    let mesh = block_item_mesh(
+        block,
+        &materials.blocks.as_ref()?.looks,
+        item_light(open_sky),
+    )?;
     let material = materials.chunk_materials.get(&GlobalMaterial::Blocks)?;
     Some(ItemLook::Cube(meshes.add(mesh), material.clone()))
 }
