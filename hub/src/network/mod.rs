@@ -14,6 +14,7 @@
 mod catalogue;
 pub mod moderation;
 pub mod netcode;
+pub mod nights;
 pub mod parties;
 pub mod profiles;
 mod routes;

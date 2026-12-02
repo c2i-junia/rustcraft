@@ -2388,7 +2388,9 @@ Three flows cross the hub:
   `PUT /v1/network/parties` every 2 s who is connected (`server/src/network/party.rs`), and hands
   its players what the hub answers (their group, its notices, where their leader took them);
   `/party` goes to `POST /v1/network/parties/command` from a thread. The queue of a group's
-  leader places the whole group in one instance (`docs/MINIGAMES.md`, "Groups").
+  leader places the whole group in one instance (`docs/MINIGAMES.md`, "Groups"). The Game Night of
+  a group (`hub/src/network/nights.rs`) moves on with the same poll, which places the group in
+  its next game and tells each member the standings (`docs/MINIGAMES.md`, "Game Night").
 
 `maintenance` runs the hourly and daily chores (old sign-ups and sessions, names of deleted
 accounts, archiving and purging worlds). The deployment (`hub/compose.yaml`, `hub/deploy`): Compose

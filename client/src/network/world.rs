@@ -423,6 +423,9 @@ pub fn update_world_from_network(
             ServerToClientMessage::RoundResults(results) => {
                 commands.insert_resource(RoundResults(results));
             }
+            ServerToClientMessage::GameNight(night) => {
+                commands.insert_resource(crate::ui::menus::game_night::GameNight(night));
+            }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));
             }

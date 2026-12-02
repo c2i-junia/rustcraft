@@ -335,6 +335,7 @@ pub fn hud_plugin(app: &mut App) {
     app.init_resource::<round_intro::RoundIntro>()
         .init_resource::<round_hud::RoundHud>()
         .init_resource::<crate::ui::menus::round_results::RoundResults>()
+        .init_resource::<crate::ui::menus::game_night::GameNight>()
         .add_systems(
             SpawnHud,
             (round_intro::spawn_round_intro, round_hud::spawn_round_hud),
@@ -346,6 +347,7 @@ pub fn hud_plugin(app: &mut App) {
                 round_intro::strike_the_beats,
                 round_hud::draw_round_hud,
                 crate::ui::menus::round_results::show_round_results,
+                crate::ui::menus::game_night::show_game_night,
             )
                 .run_if(in_state(GameState::Game)),
         );
@@ -379,6 +381,7 @@ pub fn hud_plugin(app: &mut App) {
             round_intro::forget_round_intro,
             round_hud::forget_round_hud,
             crate::ui::menus::round_results::forget_round_results,
+            crate::ui::menus::game_night::forget_game_night,
             action_bar::forget_action_bar,
             progress::forget_progress,
             crate::ui::credits::forget_credits,

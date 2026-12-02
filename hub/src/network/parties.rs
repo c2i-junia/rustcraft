@@ -22,9 +22,12 @@ use rustcraft_protocol::api::{
     ErrorCode, PartyCommand, PartyCommandResponse, PartyMember, PartyNotice, PartyPlace,
     PartyPlayer, PartyPresenceResponse, PartyText, PartyView, RealmAddress, PARTY_MEMBERS,
 };
+use std::collections::{HashMap, HashSet};
+
 use sqlx::{types::Json, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::nights::{self, NightCommand};
 use crate::{error::AppError, AppState};
 
 /// How long an invite waits for its answer.
@@ -152,7 +155,7 @@ fn place_key(place: PartyPlace) -> &'static str {
 }
 
 /// Tells `account` of `notice`, the next time its server asks.
-async fn notify(
+pub(super) async fn notify(
     tx: &mut Transaction<'_, Postgres>,
     account: Uuid,
     notice: &PartyNotice,
@@ -166,7 +169,7 @@ async fn notify(
 }
 
 /// The group of `account`, if any.
-async fn party_of(
+pub(super) async fn party_of(
     tx: &mut Transaction<'_, Postgres>,
     account: Uuid,
 ) -> Result<Option<Uuid>, sqlx::Error> {
@@ -188,7 +191,7 @@ type MemberRow = (
 );
 
 /// The members of `party`, in the order they joined, with where each is.
-async fn members(
+pub(super) async fn members(
     tx: &mut Transaction<'_, Postgres>,
     party: Uuid,
 ) -> Result<Vec<Member>, sqlx::Error> {
@@ -335,8 +338,9 @@ async fn clean(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// The group of `party` as its members see it: the leader first, then by the time they joined.
-fn view(members: &[Member]) -> PartyView {
+/// The group of `party` as its members see it: the leader first, then by the time they joined;
+/// those of `crowned` wear the crown of a Game Night.
+fn view(members: &[Member], crowned: &HashSet<Uuid>) -> PartyView {
     let mut members: Vec<PartyMember> = members
         .iter()
         .map(|member| PartyMember {
@@ -344,6 +348,7 @@ fn view(members: &[Member]) -> PartyView {
             name: member.name.clone(),
             leader: member.leader,
             place: member.place,
+            crown: crowned.contains(&member.account),
         })
         .collect();
     // stable: the others keep their order
@@ -400,6 +405,25 @@ pub async fn presence(
     .bind(accounts)
     .fetch_all(&mut *tx)
     .await?;
+    // each group once, its night moved on before its members are told what happened
+    let mut views = HashMap::new();
+    let mut nights = HashMap::new();
+    let mut to_place = Vec::new();
+    for (_, party) in &parties {
+        if views.contains_key(party) {
+            continue;
+        }
+        let members = members(&mut tx, *party).await?;
+        let crowned = nights::crowned(&mut tx, &ids(&members)).await?;
+        views.insert(*party, view(&members, &crowned));
+        let catalogue = &state.realms.games;
+        if let Some((seen, moving)) = nights::tick(&mut tx, catalogue, *party, &members).await? {
+            nights.insert(*party, seen);
+            if moving {
+                to_place.push(*party);
+            }
+        }
+    }
     let notices: Vec<(Uuid, Json<PartyNotice>)> = sqlx::query_as(
         "WITH told AS (DELETE FROM network_party_notices WHERE account_id = ANY($1) \
                        RETURNING id, account_id, notice) \
@@ -408,6 +432,7 @@ pub async fn presence(
     .bind(accounts)
     .fetch_all(&mut *tx)
     .await?;
+    let crowned = nights::crowned(&mut tx, accounts).await?;
     let transfers: Vec<(Uuid, Json<RealmAddress>)> = sqlx::query_as(
         "UPDATE network_party_moves SET delivered = true \
          WHERE account_id = ANY($1) AND NOT delivered \
@@ -417,19 +442,18 @@ pub async fn presence(
     .fetch_all(&mut *tx)
     .await?;
 
-    let mut views = std::collections::HashMap::new();
     let mut players = Vec::new();
     for &account in accounts {
-        let party = match parties.iter().find(|(member, _)| *member == account) {
-            Some((_, party)) => {
-                if !views.contains_key(party) {
-                    let members = members(&mut tx, *party).await?;
-                    views.insert(*party, view(&members));
-                }
-                views.get(party).cloned()
-            }
-            None => None,
-        };
+        let party = parties
+            .iter()
+            .find(|(member, _)| *member == account)
+            .and_then(|(_, party)| views.get(party).cloned());
+        let night = parties
+            .iter()
+            .find(|(member, _)| *member == account)
+            .and_then(|(_, party)| nights.get(party))
+            .and_then(|seen| seen.iter().find(|(member, _)| *member == account))
+            .map(|(_, view)| view.clone());
         let player = PartyPlayer {
             account,
             party,
@@ -447,17 +471,33 @@ pub async fn presence(
                 .iter()
                 .find(|(moved, _)| *moved == account)
                 .map(|(_, address)| address.0.clone()),
+            night,
+            crown: crowned.contains(&account),
         };
         if player.party.is_some()
             || !player.invited_by.is_empty()
             || !player.notices.is_empty()
             || player.transfer.is_some()
+            || player.crown
         {
             players.push(player);
         }
     }
     tx.commit().await?;
+    // the group of a night goes to its next game: its members learn where at the next presence
+    for party in to_place {
+        if let Err(err) = nights::place(state, party).await {
+            tracing::warn!(
+                "Could not place the group {party} of a Game Night: {}",
+                err.message
+            );
+        }
+    }
     Ok(PartyPresenceResponse { players })
+}
+
+fn ids(members: &[Member]) -> Vec<Uuid> {
+    members.iter().map(|member| member.account).collect()
 }
 
 /// The active account named `name`, and its name as written.
@@ -497,12 +537,15 @@ async fn online(tx: &mut Transaction<'_, Postgres>, account: Uuid) -> Result<boo
 pub async fn command(
     state: &AppState,
     account: Uuid,
+    in_lobby: bool,
     command: &PartyCommand,
 ) -> Result<PartyCommandResponse, AppError> {
     super::check_account(&state.db, account).await?;
     let mut tx = state.db.begin().await?;
     lock_parties(&mut tx).await?;
     clean(&mut tx).await?;
+    let catalogue = &state.realms.games;
+    let night = |tx, night| nights::command(tx, catalogue, account, in_lobby, night);
     let lines = match command {
         PartyCommand::Invite { name } => invite(&mut tx, account, name).await?,
         PartyCommand::Accept { name } => accept(&mut tx, account, name.as_deref()).await?,
@@ -515,13 +558,17 @@ pub async fn command(
             }
         },
         PartyCommand::Kick { name } => kick(&mut tx, account, name).await?,
+        PartyCommand::Night => night(&mut tx, NightCommand::Start).await?,
+        PartyCommand::NightVote { choice } => night(&mut tx, NightCommand::Vote(*choice)).await?,
+        PartyCommand::NightReady => night(&mut tx, NightCommand::Ready).await?,
+        PartyCommand::NightStop => night(&mut tx, NightCommand::Stop).await?,
         PartyCommand::List => match party_of(&mut tx, account).await? {
             None => vec![text("party.none", &[])],
             Some(party) => {
                 let members = members(&mut tx, party).await?;
                 let count = members.len().to_string();
                 let mut lines = vec![text("party.list", &[&count])];
-                for member in view(&members).members {
+                for member in view(&members, &HashSet::new()).members {
                     let key = if member.leader {
                         "party.list.leader"
                     } else {
@@ -765,16 +812,7 @@ pub(super) async fn follow(
         if member.realm == Some(realm) {
             continue;
         }
-        sqlx::query(
-            "INSERT INTO network_party_moves (account_id, realm_id, address) VALUES ($1, $2, $3) \
-             ON CONFLICT (account_id) DO UPDATE SET realm_id = $2, address = $3, \
-                 delivered = false, created_at = now()",
-        )
-        .bind(member.account)
-        .bind(realm)
-        .bind(Json(address(member.account)))
-        .execute(&mut **tx)
-        .await?;
+        move_to(tx, member.account, realm, &address(member.account)).await?;
         let notice = chat("party.follow", &[&leader.name, &game]);
         notify(tx, member.account, &notice).await?;
     }
@@ -788,6 +826,27 @@ pub(super) async fn follow(
         let notice = chat("party.follow.left_offline", &[&member.name]);
         notify(tx, leader.account, &notice).await?;
     }
+    Ok(())
+}
+
+/// Keeps a place for `account` in the instance `realm`, at `address`: its server sends it there
+/// at its next presence.
+pub(super) async fn move_to(
+    tx: &mut Transaction<'_, Postgres>,
+    account: Uuid,
+    realm: Uuid,
+    address: &RealmAddress,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO network_party_moves (account_id, realm_id, address) VALUES ($1, $2, $3) \
+         ON CONFLICT (account_id) DO UPDATE SET realm_id = $2, address = $3, \
+             delivered = false, created_at = now()",
+    )
+    .bind(account)
+    .bind(realm)
+    .bind(Json(address))
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

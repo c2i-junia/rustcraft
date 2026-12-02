@@ -5,6 +5,10 @@
 //! (`/again`, with how many chose it) and Back to lobby (`/lobby`). The panel is built once; the
 //! countdown, the shards and the count of Play again change in place, so that the keyboard's
 //! focus stays where it is.
+//!
+//! In a Game Night, the next game comes from the night: there is no Play again, and the
+//! standings of the night (`game_night`) take the place of the results once they show, for the
+//! rest of the round.
 
 use accesskit::Role;
 use bevy::{
@@ -23,6 +27,7 @@ use crate::ui::hud::round_hud::rgb;
 use crate::ui::hud::round_intro::{FROST, GOLD};
 use crate::ui::hud::waiting_room::{WaitingRoomCommand, LOBBY_COMMAND};
 use crate::ui::hud::UiDialog;
+use crate::ui::menus::game_night::GameNight;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, set_label, ButtonVariant};
 use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
@@ -100,10 +105,13 @@ pub fn again_label(results: &RoundResultsView) -> String {
 }
 
 /// Opens the results when the server sends them, changes what changes in place, and closes them
-/// when it takes them away. A victory is heard.
+/// when it takes them away, or once the standings of a Game Night took their place. A victory is
+/// heard.
 #[allow(clippy::too_many_arguments)]
 pub fn show_round_results(
     results: Res<RoundResults>,
+    night: Res<GameNight>,
+    mut replaced: Local<bool>,
     roots: Query<Entity, With<RoundResultsRoot>>,
     mut shards: Query<&mut Text, (With<ShardsText>, Without<NextText>)>,
     mut next: Query<&mut Text, (With<NextText>, Without<ShardsText>)>,
@@ -113,12 +121,18 @@ pub fn show_round_results(
     mut sounds: MessageWriter<PlaySound>,
     mut commands: Commands,
 ) {
-    if !results.is_changed() {
+    if !results.is_changed() && !night.is_changed() {
         return;
     }
-    match (&results.0, roots.single()) {
+    if results.0.is_none() {
+        *replaced = false;
+    } else if night.shows_standings() {
+        *replaced = true;
+    }
+    let shown = results.0.as_ref().filter(|_| !*replaced);
+    match (shown, roots.single()) {
         (Some(view), Err(_)) => {
-            spawn_round_results(&mut commands, &assets, view);
+            spawn_round_results(&mut commands, &assets, view, night.0.is_some());
             if view.verdict == RoundVerdict::Victory {
                 sounds.write(PlaySound::here(Sound::Victory));
             }
@@ -144,7 +158,13 @@ pub fn show_round_results(
     }
 }
 
-fn spawn_round_results(commands: &mut Commands, assets: &AssetServer, view: &RoundResultsView) {
+/// The results, without Play again `in_night`.
+fn spawn_round_results(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    view: &RoundResultsView,
+    in_night: bool,
+) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let text = |text: &str, size: f32, color: Color| {
         (
@@ -301,9 +321,24 @@ fn spawn_round_results(commands: &mut Commands, assets: &AssetServer, view: &Rou
             ChildOf(panel),
         ))
         .id();
+    let lobby = (
+        button(
+            tr("waiting_room.lobby"),
+            ButtonVariant::Default,
+            font.clone(),
+        ),
+        ResultsButton(LOBBY_COMMAND),
+        observe(act_on_results_button),
+        ChildOf(actions),
+    );
+    if in_night {
+        let lobby = commands.spawn((lobby, AutoFocus)).id();
+        keep_focus_inside(commands, root, Some(lobby));
+        return;
+    }
     let again = commands
         .spawn((
-            button(&again_label(view), ButtonVariant::Primary, font.clone()),
+            button(&again_label(view), ButtonVariant::Primary, font),
             ResultsButton(AGAIN_COMMAND),
             AutoFocus,
             observe(act_on_results_button),
@@ -315,12 +350,7 @@ fn spawn_round_results(commands: &mut Commands, assets: &AssetServer, view: &Rou
         .entity(again)
         .entry::<Node>()
         .and_modify(|mut node| node.flex_grow = 1.0);
-    commands.spawn((
-        button(tr("waiting_room.lobby"), ButtonVariant::Default, font),
-        ResultsButton(LOBBY_COMMAND),
-        observe(act_on_results_button),
-        ChildOf(actions),
-    ));
+    commands.spawn(lobby);
     keep_focus_inside(commands, root, Some(again));
 }
 
@@ -370,6 +400,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Font>()
             .init_resource::<RoundResults>()
+            .init_resource::<GameNight>()
             .init_resource::<InputFocus>()
             .add_message::<PlaySound>()
             .add_message::<WaitingRoomCommand>()
@@ -389,6 +420,7 @@ mod tests {
         let mut golden = crate::ui::golden::UiGolden::new();
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
+        golden.world_mut().init_resource::<GameNight>();
         golden
             .world_mut()
             .insert_resource(RoundResults(Some(results(Some(12), 1, false))));
@@ -490,6 +522,38 @@ mod tests {
                 [button.0]
             );
         }
+    }
+
+    #[test]
+    fn in_a_game_night_there_is_no_play_again_and_its_standings_take_the_place_of_the_results() {
+        use crate::ui::menus::game_night::tests::night;
+        use shared::messages::GameNightStage;
+        let mut app = app();
+        app.insert_resource(GameNight(Some(night(GameNightStage::Playing, None, 0))));
+        app.insert_resource(RoundResults(Some(results(Some(12), 0, false))));
+        app.update();
+        app.update();
+        let texts = shown(&mut app);
+        assert!(texts.contains(&"Back to lobby".to_string()), "{texts:?}");
+        assert!(
+            !texts.iter().any(|text| text.starts_with("Play again")),
+            "{texts:?}"
+        );
+        // the standings show: the results close, and stay closed after them
+        app.insert_resource(GameNight(Some(night(GameNightStage::Vote, None, 25))));
+        app.update();
+        assert!(shown(&mut app).is_empty());
+        app.insert_resource(GameNight(Some(night(GameNightStage::Playing, None, 0))));
+        app.insert_resource(RoundResults(Some(results(Some(12), 0, false))));
+        app.update();
+        assert!(shown(&mut app).is_empty());
+        // the results of the next round show again
+        app.insert_resource(RoundResults(None));
+        app.update();
+        app.insert_resource(RoundResults(Some(results(Some(12), 0, false))));
+        app.update();
+        app.update();
+        assert!(!shown(&mut app).is_empty());
     }
 
     #[test]

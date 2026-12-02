@@ -258,6 +258,71 @@ pub enum ServerToClientMessage {
     /// screen while it is in a lobby; `None` takes it away (no group nor invite, or a game).
     /// Sent to one player when it changed.
     Party(Option<PartyPanelView>),
+    /// The Game Night the group of the player of this client plays; `None` when it plays none.
+    /// Sent to one player when it changed: each second while the standings show.
+    GameNight(Option<GameNightView>),
+}
+
+/// A Game Night as one player sees it: the stage it is at, the game being or just played (from
+/// 1, of `games`; the finale past them), the multiplier of the game being played or of the
+/// next one, in hundredths (0 for the finale), the members by points, and what the stage shows:
+/// the vote and its options, the finale and its two players, the winner. The server cut the
+/// names to 40 characters and the members to 8.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct GameNightView {
+    pub stage: GameNightStage,
+    pub game: u32,
+    pub games: u32,
+    pub multiplier: u32,
+    pub rows: Vec<GameNightRow>,
+    /// The games to vote for (keys of the language files), with their votes.
+    pub options: Vec<GameNightOption>,
+    /// This player's vote, from 1.
+    pub vote: Option<u8>,
+    /// Whether this player said it is ready to go on (`/start`).
+    pub ready: bool,
+    /// The members online, who vote.
+    pub players: u32,
+    /// The seconds before the standings close.
+    pub seconds: u32,
+    /// The game of the finale (a key of the language files), empty before it is known.
+    pub finale: String,
+    pub finalists: Vec<String>,
+    pub winner: Option<String>,
+}
+
+/// Where a Game Night is, as its players see it.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GameNightStage {
+    /// A game is played, or the group goes to it: nothing shows but that it is a night's.
+    #[default]
+    Playing,
+    /// A game ended: its own results show, for a few seconds, before the standings.
+    Results,
+    /// The standings and the vote for the next game.
+    Vote,
+    /// The standings and the finale between the first two.
+    Finale,
+    /// The podium of the night and its winner.
+    Podium,
+}
+
+/// A member in the standings of a Game Night: its points, those of the last game, its colour
+/// (`0xRRGGBB`), and whether it is the player it is shown to.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct GameNightRow {
+    pub name: String,
+    pub points: u32,
+    pub gained: u32,
+    pub color: u32,
+    pub you: bool,
+}
+
+/// A game to vote for (a key of the language files), and its votes.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct GameNightOption {
+    pub game: String,
+    pub votes: u32,
 }
 
 /// The group of a player of the official network as its panel shows it: the members, the
@@ -270,13 +335,15 @@ pub struct PartyPanelView {
 }
 
 /// A member of the group of the panel: its name, whether it leads, whether it is the player of
-/// this client, and where it is.
+/// this client, where it is, and whether it wears a crown.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PartyPanelMember {
     pub name: String,
     pub leader: bool,
     pub you: bool,
     pub place: PartyPanelPlace,
+    /// Whether it wears the crown of a Game Night it won.
+    pub crown: bool,
 }
 
 /// Where a member of a group is: in a lobby, in a game, or on no server of the network.
@@ -743,6 +810,7 @@ mod tests {
             (ServerToClientMessage::RoundHud(None), 49),
             (ServerToClientMessage::RoundResults(None), 50),
             (ServerToClientMessage::Party(None), 51),
+            (ServerToClientMessage::GameNight(None), 52),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

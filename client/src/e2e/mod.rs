@@ -18,6 +18,7 @@ mod experience;
 mod feedback;
 mod furnace;
 mod game;
+mod game_night;
 mod gestures;
 mod hand;
 mod harness;

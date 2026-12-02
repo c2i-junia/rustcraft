@@ -11,7 +11,7 @@ pub const ACCENTS_FONT_PATH: &str = "fonts/RustCraftAccents.ttf";
 const ACCENTS_FAMILY: &str = "RustCraft Accents";
 
 /// The characters of RustCraft Accents.
-pub const ACCENTS_FONT_CHARS: &str = "\u{a0}°ÀÂÈÉÊËÎÏÔÙÛèéïŒœŸ‘’“”…\u{202f}";
+pub const ACCENTS_FONT_CHARS: &str = "\u{a0}°×ÀÂÈÉÊËÎÏÔÙÛèéïŒœŸ‘’“”…\u{202f}\u{265B}";
 
 /// The accents font, kept loaded, and whether the text engine falls back on it yet.
 #[derive(Resource)]

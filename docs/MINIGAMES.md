@@ -418,6 +418,52 @@ Play again keeps the group together as it keeps the players who choose it (the i
 again with them); a member back to the lobby stays in the group, and the hub sends it to the
 lobby where the most members of its group are (`POST /v1/network/lobby`).
 
+## Game Night
+
+A Game Night (La Soirée) is the tournament of a group, which its leader starts with one command,
+`/night` (or `/soiree`), in a lobby; then it runs alone. The hub keeps it with the group
+(`hub/src/network/nights.rs`, table `network_nights`), and moves it on each time a server of the
+network tells who is connected (every 2 s, the poll of the groups): neither the kit nor the packs
+see it.
+
+| Stage | What happens | Ends |
+|---|---|---|
+| Moving | The hub places the group in an instance of the game (a waiting one with room for all, or a new one), each member by its move, the leader too, as the queue of a group does; a member in a round or offline stays behind | once placed; given up after 2 minutes |
+| Playing | The group plays a round there | with the round's results (`POST /v1/network/results`); placed again when none of the group is there after 45 s, twice, then given up |
+| Results | The round's own results show for 8 s | then the vote, or the finale after the fifth game |
+| Vote | The standings and the vote for the next game among three, `/night vote <n>` or a click | after 25 s, 5 s after everyone voted, or at once when everyone online is ready (`/start`); a tie is drawn |
+| Finale | The standings and the finale between the first two | after 15 s, or at once when everyone is ready |
+| Podium | The winner of the finale wins the night, and wears its crown for 7 days | after 30 s, or when everyone is ready; then the night is over |
+
+**The games.** The first is drawn among the games of the catalogue whose `min_players` and
+`max_players` take the group's size (members online), Firebrand aside; each vote offers three of
+them, those not played yet first. Five games are played, then the finale: Firebrand
+(`firebrand`), or, while it is not in the catalogue, the first duel of `floor`, `wall`, `replica`,
+or else any game for two. Only the two finalists go to the finale; the others wait in the lobby.
+
+**The points.** The members of the group who played the round are ranked by their placements
+among them (a tie shares its rank; strangers in the same instance are left out): 100 points for
+the first, 50 for the last, those between spread evenly, times the multiplier of the game, ×1
+for the first two, ×1.5 for the next two, ×2 for the fifth. A game given up gives nothing. The
+two first of the standings play the finale (a tie for the second place is drawn); its best
+placed finalist wins the night. A finale that cannot be played (a finalist offline, no duel)
+crowns the first of the standings.
+
+**What the players see.** The presence answers each member with the night as it sees it
+(`PartyPlayer::night`), and its server sends it to the client (`ServerToClientMessage::GameNight`)
+when it changed, each second while the standings show. The client shows the standings
+(`client/src/ui/menus/game_night.rs`) in the style of the round's results, which they take the
+place of: the members by points in their colours (the kit's `COLOURS`, the leader Braise), the
+points of the last game, the vote's three buttons with their votes and what the next game is
+worth, or the finale and its two players, or the podium, then the countdown and Ready. In a
+night, the results of a round have no Play again, and `/again` is refused
+(`game_night.no_again`); `/start` in the standings goes to the hub. The lines of what happens
+(`game_night.*` of `data/lang/*.ron`) are the group's notices. The crown (`network_crowns`) shows
+as ♛ before the winner's name in the chat and in the group's panel.
+
+A member who drops leaves the night to the others; one who comes back, or joins the group, plays
+on with no points yet; leadership passes as in a group. `/night stop` ends it (the leader).
+
 ## State
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the

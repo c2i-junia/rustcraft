@@ -1466,3 +1466,362 @@ async fn a_member_back_from_a_game_joins_the_lobby_of_its_group() {
     .await;
     assert_eq!(place["port"], json!(second_port));
 }
+
+/// Moves the clock of every Game Night `secs` seconds on: its stage began that much earlier.
+async fn age_nights(hub: &TestHub, secs: f64) {
+    sqlx::query("UPDATE network_nights SET stage_at = stage_at - $1 * interval '1 second'")
+        .bind(secs)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+}
+
+/// The instance the Game Night of the tests plays in now.
+async fn night_realm(hub: &TestHub) -> Option<Uuid> {
+    sqlx::query_scalar("SELECT realm_id FROM network_nights")
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap()
+}
+
+/// Tells the hub that `accounts` are in `lobby` until it sends them both to the instance of
+/// the night's game, starting it as the agent would: the instance.
+async fn reach_the_game(hub: &TestHub, lobby: Uuid, accounts: &[Uuid]) -> Uuid {
+    for _ in 0..4 {
+        let told = presence(hub, lobby, accounts).await;
+        let transfers: Vec<Value> = accounts
+            .iter()
+            .map(|account| player_in(&told, *account)["transfer"].clone())
+            .collect();
+        if transfers.iter().all(|transfer| !transfer.is_null()) {
+            let realm = night_realm(hub).await.expect("the night plays somewhere");
+            let port = BASE_PORT + 2 * slot_of(hub, realm).await as u16;
+            assert!(transfers
+                .iter()
+                .all(|transfer| transfer["port"] == json!(port)));
+            return realm;
+        }
+        assert!(
+            transfers.iter().all(Value::is_null),
+            "the group goes together"
+        );
+        let starting: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM realms WHERE kind = 'game' AND state = 'starting'")
+                .fetch_all(&hub.state.db)
+                .await
+                .unwrap();
+        for realm in starting {
+            answer(hub, realm, 0).await;
+        }
+    }
+    panic!("the group never reached its game");
+}
+
+#[tokio::test]
+async fn a_game_night_of_two_plays_five_games_and_a_finale_and_crowns_its_winner() {
+    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 6).await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Blair").await;
+    let (alex_id, blair_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Blair").await,
+    );
+    let both = [alex_id, blair_id];
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 2).await;
+    presence(&hub, lobby, &both).await;
+
+    // without a group there is no night; Blair, a member, cannot start one
+    let night = json!({"action": "night"});
+    assert_eq!(
+        party(&hub, lobby, alex_id, night.clone()).await,
+        [line("game_night.no_group", json!([]))]
+    );
+    party(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "invite", "name": "Blair"}),
+    )
+    .await;
+    party(&hub, lobby, blair_id, json!({"action": "accept"})).await;
+    presence(&hub, lobby, &both).await;
+    assert_eq!(
+        party(&hub, lobby, blair_id, night.clone()).await,
+        [line("game_night.not_leader", json!(["Alex"]))]
+    );
+
+    // Alex starts it: both are told, and its first game is one for two
+    assert_eq!(party(&hub, lobby, alex_id, night.clone()).await, []);
+    assert_eq!(
+        party(&hub, lobby, alex_id, night).await,
+        [line("game_night.already", json!([]))]
+    );
+    let told = presence(&hub, lobby, &both).await;
+    let blair = player_in(&told, blair_id);
+    assert_eq!(
+        notice_keys(&blair),
+        ["game_night.started", "game_night.game"]
+    );
+    assert_eq!(blair["night"]["stage"], json!("moving"));
+    assert_eq!(blair["night"]["game"], json!(1));
+    assert_eq!(blair["night"]["multiplier"], json!(100));
+    let first = blair["night"]["current"].as_str().unwrap().to_string();
+    assert!(
+        ["floor", "course", "replica", "wall"].contains(&first.as_str()),
+        "{first}"
+    );
+    assert_eq!(
+        blair["night"]["standings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|score| (score["name"].clone(), score["color"].clone()))
+            .collect::<Vec<_>>(),
+        [
+            (json!("Alex"), json!(0xFF6A1A)),
+            (json!("Blair"), json!(0x5FE1FF))
+        ],
+        "Braise and Givre"
+    );
+
+    let mut rounds: std::collections::HashMap<Uuid, u32> = std::collections::HashMap::new();
+    let mut points = (0, 0);
+    for number in 1..=5u32 {
+        // the group goes whole to the game, with no one asking
+        let realm = reach_the_game(&hub, lobby, &both).await;
+        let told = presence(&hub, realm, &both).await;
+        let night = &player_in(&told, alex_id)["night"];
+        assert_eq!(night["stage"], json!("playing"));
+        assert_eq!(night["game"], json!(number));
+        // Blair wins every game but the first, among a stranger's result
+        let (winner, loser) = if number == 1 {
+            (alex_id, blair_id)
+        } else {
+            (blair_id, alex_id)
+        };
+        let round = rounds.entry(realm).or_default();
+        let results = json!({"round": *round, "results": [
+            {"account": winner, "placement": 1, "won": true},
+            {"account": loser, "placement": 3, "won": false},
+        ]});
+        *round += 1;
+        let (status, _) =
+            realm_call(&hub, "POST", "/v1/network/results", realm, Some(results)).await;
+        assert_eq!(status, 200);
+        let multiplier = [100, 100, 150, 150, 200][number as usize - 1];
+        if number == 1 {
+            points = (points.0 + 100, points.1 + 50);
+        } else {
+            points = (points.0 + 50 * multiplier / 100, points.1 + multiplier);
+        }
+
+        // the game's results show, then the standings
+        let told = presence(&hub, realm, &both).await;
+        let night = player_in(&told, alex_id)["night"].clone();
+        assert_eq!(night["stage"], json!("results"));
+        assert_eq!(
+            night["standings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|score| (
+                    score["name"].as_str().unwrap().to_string(),
+                    score["points"].as_u64().unwrap()
+                ))
+                .collect::<std::collections::HashMap<_, _>>(),
+            std::collections::HashMap::from([
+                ("Alex".to_string(), points.0),
+                ("Blair".to_string(), points.1)
+            ])
+        );
+        age_nights(&hub, 8.0).await;
+        let told = presence(&hub, lobby, &both).await;
+        let night = player_in(&told, blair_id)["night"].clone();
+        if number == 5 {
+            // the finale, between the first two, in the best duel there is without Firebrand
+            assert_eq!(night["stage"], json!("finale"));
+            assert_eq!(night["finale"], json!("floor"));
+            assert_eq!(night["finalists"], json!(["Blair", "Alex"]));
+            age_nights(&hub, 15.0).await;
+            let told = presence(&hub, lobby, &both).await;
+            assert!(
+                notice_keys(&player_in(&told, alex_id)).contains(&"game_night.finale".to_string())
+            );
+            break;
+        }
+        assert_eq!(night["stage"], json!("vote"));
+        assert_eq!(
+            night["multiplier"],
+            json!([100, 150, 150, 200][number as usize - 1])
+        );
+        let options = night["options"].as_array().unwrap();
+        assert_eq!(options.len(), 3);
+        // a vote out of the options is refused; both vote for the third
+        assert_eq!(
+            party(
+                &hub,
+                lobby,
+                alex_id,
+                json!({"action": "night_vote", "choice": 4})
+            )
+            .await,
+            [line("game_night.vote.bad", json!(["3"]))]
+        );
+        let third = options[2]["game"].as_str().unwrap().to_string();
+        for account in both {
+            assert_eq!(
+                party(
+                    &hub,
+                    lobby,
+                    account,
+                    json!({"action": "night_vote", "choice": 3})
+                )
+                .await,
+                [line("game_night.voted", json!([format!("{third}.name")]))]
+            );
+        }
+        let told = presence(&hub, lobby, &both).await;
+        let night = &player_in(&told, alex_id)["night"];
+        assert_eq!(night["vote"], json!(3));
+        assert_eq!(night["options"][2]["votes"], json!(2));
+        // everyone voted: a few seconds more, or /start from everyone ends it at once
+        assert!(night["seconds"].as_u64().unwrap() <= 5, "{night}");
+        for account in both {
+            assert_eq!(
+                party(&hub, lobby, account, json!({"action": "night_ready"})).await,
+                []
+            );
+        }
+        let told = presence(&hub, lobby, &both).await;
+        let night = &player_in(&told, alex_id)["night"];
+        assert_eq!(night["stage"], json!("moving"));
+        assert_eq!(night["current"], json!(third));
+    }
+
+    // the finale: Alex, behind, wins it, and the night
+    let realm = reach_the_game(&hub, lobby, &both).await;
+    let round = rounds.entry(realm).or_default();
+    let results = json!({"round": *round, "results": [
+        {"account": alex_id, "placement": 1, "won": true},
+        {"account": blair_id, "placement": 2, "won": false},
+    ]});
+    let (status, _) = realm_call(&hub, "POST", "/v1/network/results", realm, Some(results)).await;
+    assert_eq!(status, 200);
+    let told = presence(&hub, realm, &both).await;
+    let blair = player_in(&told, blair_id);
+    assert_eq!(blair["night"]["stage"], json!("podium"));
+    assert_eq!(blair["night"]["winner"], json!("Alex"));
+    assert!(notice_keys(&blair).contains(&"game_night.winner".to_string()));
+    // Alex wears the crown, in the group and for its server
+    assert_eq!(player_in(&told, alex_id)["crown"], json!(true));
+    assert_eq!(blair["crown"], Value::Null);
+    let crowned: Vec<bool> = blair["party"]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|member| member["crown"] == json!(true))
+        .collect();
+    assert_eq!(crowned, [true, false]);
+    let expires: f64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM expires_at - now())::float8 FROM network_crowns WHERE account_id = $1",
+    )
+    .bind(alex_id)
+    .fetch_one(&hub.state.db)
+    .await
+    .unwrap();
+    assert!((6.9 * 86400.0..=7.0 * 86400.0).contains(&expires));
+    // the shards of each game were credited as usual
+    let profile = hub
+        .send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+        .await;
+    assert_eq!(body(profile).await["played"], json!(6));
+
+    // the podium shows, then the night is over: the crown stays
+    age_nights(&hub, 30.0).await;
+    let told = presence(&hub, lobby, &both).await;
+    assert_eq!(player_in(&told, alex_id)["night"], Value::Null);
+    assert_eq!(player_in(&told, alex_id)["crown"], json!(true));
+    let nights: i64 = sqlx::query_scalar("SELECT count(*) FROM network_nights")
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(nights, 0);
+}
+
+#[tokio::test]
+async fn the_leader_stops_a_game_night_which_starts_only_from_a_lobby() {
+    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 3).await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Blair").await;
+    let (alex_id, blair_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Blair").await,
+    );
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 2).await;
+    let (floor, _) = network::start_instance(&hub.state, Some("floor"))
+        .await
+        .unwrap();
+    answer(&hub, floor, 0).await;
+    presence(&hub, lobby, &[alex_id, blair_id]).await;
+    party(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "invite", "name": "Blair"}),
+    )
+    .await;
+    party(&hub, lobby, blair_id, json!({"action": "accept"})).await;
+    // Blair is not on the network: one is no night
+    presence(&hub, lobby, &[alex_id]).await;
+    sqlx::query("DELETE FROM network_presence WHERE account_id = $1")
+        .bind(blair_id)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let night = json!({"action": "night"});
+    assert_eq!(
+        party(&hub, lobby, alex_id, night.clone()).await,
+        [line("game_night.alone", json!([]))]
+    );
+    presence(&hub, lobby, &[alex_id, blair_id]).await;
+    assert_eq!(
+        party(&hub, floor, alex_id, night.clone()).await,
+        [line("game_night.not_lobby", json!([]))]
+    );
+    assert_eq!(party(&hub, lobby, alex_id, night).await, []);
+    // a vote out of the vote, /start out of the standings
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            blair_id,
+            json!({"action": "night_vote", "choice": 1})
+        )
+        .await,
+        [line("game_night.no_vote", json!([]))]
+    );
+    assert_eq!(
+        party(&hub, lobby, blair_id, json!({"action": "night_ready"})).await,
+        [line("game_night.not_now", json!([]))]
+    );
+    assert_eq!(
+        party(&hub, lobby, blair_id, json!({"action": "night_stop"})).await,
+        [line("game_night.not_leader", json!(["Alex"]))]
+    );
+    assert_eq!(
+        party(&hub, lobby, alex_id, json!({"action": "night_stop"})).await,
+        []
+    );
+    let told = presence(&hub, lobby, &[alex_id, blair_id]).await;
+    let blair = player_in(&told, blair_id);
+    assert_eq!(blair["night"], Value::Null);
+    assert!(notice_keys(&blair).contains(&"game_night.stopped".to_string()));
+    assert_eq!(
+        party(&hub, lobby, alex_id, json!({"action": "night_stop"})).await,
+        [line("game_night.none", json!([]))]
+    );
+}

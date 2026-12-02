@@ -40,10 +40,13 @@ const ORDERS_USAGE: &str = "Usage: /orders <list|take|drop> <number>";
 const TRANSFER_USAGE: &str = "Usage: /transfer <player> <host:port>";
 const REPORT_USAGE: &str = "Usage: /report <player> <reason>";
 const PARTY_USAGE: &str = "Usage: /party <invite|accept|leave|kick|list> <player>";
+const NIGHT_USAGE: &str = "Usage: /night <vote|stop> <number>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
-pub const OPEN_COMMANDS: &[&str] = &["list", "sign", "orders", "report", "party"];
+pub const OPEN_COMMANDS: &[&str] = &[
+    "list", "sign", "orders", "report", "party", "night", "soiree",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TimeOfDay {
@@ -91,6 +94,10 @@ pub enum Command {
     /// on a server of the official network, the player's group, which the hub keeps
     /// (`network::party`), a command of every player.
     Party(PartyCommand),
+    /// `/night` (or `/soiree`) starts a Game Night for the player's group, `/night vote <n>`
+    /// votes for the next game, `/night stop` ends it: on a server of the official network, the
+    /// hub keeps it (`network::party`), a command of every player.
+    Night(PartyCommand),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -301,6 +308,15 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             })
             .ok_or_else(|| PARTY_USAGE.to_string()),
         ["party", ..] => Err(PARTY_USAGE.to_string()),
+        ["night" | "soiree"] => Ok(Command::Night(PartyCommand::Night)),
+        ["night" | "soiree", "stop"] => Ok(Command::Night(PartyCommand::NightStop)),
+        ["night" | "soiree", "vote", choice] => choice
+            .parse::<u8>()
+            .ok()
+            .filter(|choice| *choice >= 1)
+            .map(|choice| Command::Night(PartyCommand::NightVote { choice }))
+            .ok_or_else(|| NIGHT_USAGE.to_string()),
+        ["night" | "soiree", ..] => Err(NIGHT_USAGE.to_string()),
         ["reload"] => Ok(Command::Reload),
         ["reload", ..] => Err(RELOAD_USAGE.to_string()),
         ["op", ..] => only_player(after_words(line, 1))
@@ -424,7 +440,8 @@ pub fn run_command(
         | Command::GameRule { .. }
         | Command::Transfer { .. }
         | Command::Report { .. }
-        | Command::Party(_) => String::new(),
+        | Command::Party(_)
+        | Command::Night(_) => String::new(),
     }
 }
 
@@ -526,11 +543,12 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 20);
+        assert_eq!(shared::commands::COMMANDS.len(), 22);
         assert_eq!(GAMERULE_USAGE, usage("gamerule"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
         assert_eq!(REPORT_USAGE, usage("report"));
         assert_eq!(PARTY_USAGE, usage("party"));
+        assert_eq!(NIGHT_USAGE, usage("night"));
         assert_eq!(ORDERS_USAGE, usage("orders"));
         assert_eq!(OP_USAGE, usage("op"));
         assert_eq!(DEOP_USAGE, usage("deop"));
@@ -819,12 +837,15 @@ mod tests {
     }
 
     #[test]
-    fn every_command_but_list_orders_report_and_party_is_an_operators() {
+    fn every_command_but_list_orders_report_party_and_night_is_an_operators() {
         for command in shared::commands::COMMANDS {
             let refused = refusal(command.name, true, false);
             assert_eq!(
                 refused.is_some(),
-                !matches!(command.name, "list" | "orders" | "report" | "party"),
+                !matches!(
+                    command.name,
+                    "list" | "orders" | "report" | "party" | "night" | "soiree"
+                ),
                 "{}",
                 command.name
             );
@@ -911,6 +932,23 @@ mod tests {
             assert_eq!(party(wrong), Err(PARTY_USAGE.to_string()), "{wrong}");
         }
         assert_eq!(refusal("party", true, false), None);
+    }
+
+    #[test]
+    fn night_starts_votes_and_stops_in_english_and_in_french() {
+        for name in ["night", "soiree"] {
+            let night = |rest: &str| parse_command(&format!("{name}{rest}"));
+            assert_eq!(night(""), Ok(Command::Night(PartyCommand::Night)));
+            assert_eq!(night(" stop"), Ok(Command::Night(PartyCommand::NightStop)));
+            assert_eq!(
+                night(" vote 2"),
+                Ok(Command::Night(PartyCommand::NightVote { choice: 2 }))
+            );
+            for wrong in [" vote", " vote 0", " vote x", " go"] {
+                assert_eq!(night(wrong), Err(NIGHT_USAGE.to_string()), "{wrong}");
+            }
+            assert_eq!(refusal(name, true, false), None);
+        }
     }
 
     #[test]

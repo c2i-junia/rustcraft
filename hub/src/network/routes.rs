@@ -18,7 +18,7 @@ use rustcraft_protocol::{
 };
 use uuid::Uuid;
 
-use super::{moderation, parties, profiles};
+use super::{moderation, nights, parties, profiles};
 use crate::{
     error::AppError,
     realms::{parse_kind, token_hash},
@@ -185,9 +185,16 @@ async fn results(
     ApiJson(request): ApiJson<ResultsRequest>,
 ) -> Result<Json<ResultsResponse>, AppError> {
     let game = caller.game()?;
-    Ok(Json(
-        profiles::report(&state, caller.id, game, &caller.run, &request).await?,
-    ))
+    let credited = profiles::report(&state, caller.id, game, &caller.run, &request).await?;
+    // the points of the Game Nights played there; the coins are credited whatever comes of them
+    if let Err(err) = nights::results(&state, caller.id, game, &request.results).await {
+        tracing::warn!(
+            "Could not score the Game Nights of {}: {}",
+            caller.id,
+            err.message
+        );
+    }
+    Ok(Json(credited))
 }
 
 /// A player of the calling server reports another: 201 once written.
@@ -215,10 +222,11 @@ async fn party_presence(
 /// A player of a server of the network runs `/party`.
 async fn party_command(
     State(state): State<AppState>,
-    _caller: Caller,
+    caller: Caller,
     ApiJson(request): ApiJson<PartyCommandRequest>,
 ) -> Result<Json<PartyCommandResponse>, AppError> {
+    let in_lobby = caller.kind == RealmKind::Lobby;
     Ok(Json(
-        parties::command(&state, request.account, &request.command).await?,
+        parties::command(&state, request.account, in_lobby, &request.command).await?,
     ))
 }

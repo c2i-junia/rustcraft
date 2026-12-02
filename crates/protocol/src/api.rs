@@ -664,6 +664,12 @@ pub struct PartyPlayer {
     /// Where its leader took the group: the server sends it there, with this connect token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transfer: Option<RealmAddress>,
+    /// The Game Night its group plays, as it sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub night: Option<NightView>,
+    /// Whether it wears the crown of a Game Night it won.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crown: bool,
 }
 
 /// A group of the official network as its members see it.
@@ -680,6 +686,9 @@ pub struct PartyMember {
     pub name: String,
     pub leader: bool,
     pub place: PartyPlace,
+    /// Whether it wears the crown of a Game Night it won.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crown: bool,
 }
 
 /// Where a member of a group is.
@@ -749,6 +758,102 @@ pub enum PartyCommand {
     },
     /// The members and where they are.
     List,
+    /// The leader starts a Game Night for the group (`/night`).
+    Night,
+    /// A vote for the next game of the Game Night: the option `choice`, from 1.
+    NightVote {
+        choice: u8,
+    },
+    /// The player is ready to go on from the standings of the Game Night (`/start`): once every
+    /// member online is, they close at once.
+    NightReady,
+    /// The leader ends the Game Night of the group.
+    NightStop,
+}
+
+/// A Game Night as one member sees it: the stage it is at, the game (1 to [`NIGHT_GAMES`]) being
+/// played or just played, the standings, and what the stage shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NightView {
+    pub stage: NightStage,
+    /// The number of the game played or just played, from 1; the finale is past the last.
+    pub game: u32,
+    /// The game being played, or the one the group goes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    /// The multiplier of the points of the game being played, or of the next one in the
+    /// standings, in hundredths (150 is x1.5).
+    pub multiplier: u32,
+    /// The members by points, the most first, each in its colour.
+    pub standings: Vec<NightScore>,
+    /// The games to vote for, with their votes; empty but in the vote.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<NightOption>,
+    /// This member's vote, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vote: Option<u8>,
+    /// Whether this member said it is ready to go on (`/start`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ready: bool,
+    /// The members online, who vote and go on.
+    pub players: u32,
+    /// The seconds before the stage ends, in the standings.
+    #[serde(default)]
+    pub seconds: u32,
+    /// The finale: its game, and the two who play it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finale: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finalists: Vec<String>,
+    /// The winner of the night, on the podium.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub winner: Option<String>,
+}
+
+/// The games of a Game Night before its finale.
+pub const NIGHT_GAMES: u32 = 5;
+
+/// Where a Game Night is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NightStage {
+    /// The hub places the group in an instance of the next game.
+    Moving,
+    /// The group plays a game.
+    Playing,
+    /// A game ended: its own results show first, for a few seconds.
+    Results,
+    /// The standings and the vote for the next game.
+    Vote,
+    /// The standings, and the finale between the first two.
+    Finale,
+    /// The night is over: its podium and its winner.
+    Podium,
+}
+
+impl NightStage {
+    /// Whether the members see the standings now.
+    pub fn shows_standings(self) -> bool {
+        matches!(self, Self::Vote | Self::Finale | Self::Podium)
+    }
+}
+
+/// A member in the standings of a Game Night: its points, those of the last game, and its
+/// colour (`0xRRGGBB`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NightScore {
+    pub account: Uuid,
+    pub name: String,
+    pub points: u32,
+    pub gained: u32,
+    pub color: u32,
+}
+
+/// A game to vote for, and its votes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NightOption {
+    pub game: String,
+    pub votes: u32,
 }
 
 /// The answer to a `/party`: the lines told to its author.

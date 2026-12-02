@@ -187,7 +187,7 @@ impl CommandSyntax {
     }
 }
 
-/// Every command, by name. On a dedicated server, every one but `/list`, `/orders`, `/report` and `/party` is an operator's
+/// Every command, by name. On a dedicated server, every one but `/list`, `/orders`, `/report`, `/party`, `/night` and `/soiree` is an operator's
 /// (`server::network::commands::refusal`).
 pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
@@ -247,6 +247,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
         ],
     },
     CommandSyntax {
+        name: "night",
+        args: &[Arg::Word(&["vote", "stop"]), Arg::Number],
+    },
+    CommandSyntax {
         name: "op",
         args: &[Arg::Player],
     },
@@ -272,6 +276,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "report",
         args: &[Arg::Player, Arg::Why],
+    },
+    CommandSyntax {
+        name: "soiree",
+        args: &[Arg::Word(&["vote", "stop"]), Arg::Number],
     },
     CommandSyntax {
         name: "time",
@@ -484,12 +492,14 @@ mod tests {
                 "kick",
                 "list",
                 "locate",
+                "night",
                 "op",
                 "orders",
                 "pardon",
                 "party",
                 "reload",
                 "report",
+                "soiree",
                 "time",
                 "tp",
                 "transfer",
@@ -504,6 +514,7 @@ mod tests {
         assert_eq!(detail("ban"), "<player> [reason]");
         assert_eq!(detail("deop"), "<player>");
         assert_eq!(detail("party"), "<invite|accept|leave|kick|list> <player>");
+        assert_eq!(detail("night"), "<vote|stop> <number>");
         assert_eq!(detail("difficulty"), "<peaceful|easy|normal|hard>");
         assert_eq!(detail("gamemode"), "<creative|survival|adventure>");
         assert_eq!(

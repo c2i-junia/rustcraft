@@ -13,8 +13,9 @@ use rustcraft_protocol::identity::{
 use server::hub::{RealmEvent, RealmLink, RealmWatch};
 use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 use shared::messages::{
-    AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FullChatMessage, JoinProof,
-    NetworkAction, PartyPanelMember, PartyPanelPlace, PlayerFrameInput, ServerToClientMessage,
+    AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FullChatMessage,
+    GameNightStage, JoinProof, NetworkAction, PartyPanelMember, PartyPanelPlace, PlayerFrameInput,
+    ServerToClientMessage,
 };
 use shared::players::armour::{ArmourPiece, WornArmour};
 use shared::players::blocks::HIT_MS;
@@ -4753,12 +4754,14 @@ fn the_lobby_shows_each_player_its_group_and_sends_a_member_after_its_leader() {
                 leader: true,
                 you: true,
                 place: PartyPanelPlace::Lobby,
+                crown: false,
             },
             PartyPanelMember {
                 name: "Bob".into(),
                 leader: false,
                 you: false,
                 place: PartyPanelPlace::Lobby,
+                crown: false,
             },
         ]
     );
@@ -4771,4 +4774,125 @@ fn the_lobby_shows_each_player_its_group_and_sends_a_member_after_its_leader() {
     });
     assert_eq!(address, "203.0.113.5:25004");
     assert_eq!(connect_token, Some(vec![7, 8, 9]));
+}
+
+#[test]
+fn a_game_night_shows_its_standings_and_its_vote_and_the_crown_of_its_winner() {
+    // the hub says the group of Alex and Bob votes for its third game, Alex crowned
+    let members = format!(
+        r#"{{"members":[{{"account":"{ALEX}","name":"Alex","leader":true,"place":"lobby","crown":true}},
+                         {{"account":"{BOB}","name":"Bob","leader":false,"place":"lobby"}}]}}"#
+    );
+    let night = |vote: &str| {
+        format!(
+            r#"{{"stage":"vote","game":2,"multiplier":150,"players":2,"seconds":20,{vote}
+                "standings":[{{"account":"{BOB}","name":"Bob","points":150,"gained":100,"color":6283775}},
+                             {{"account":"{ALEX}","name":"Alex","points":150,"gained":50,"color":16738842}}],
+                "options":[{{"game":"replica","votes":0}},{{"game":"wall","votes":1}},{{"game":"floor","votes":0}}]}}"#
+        )
+    };
+    let answer = format!(
+        r#"{{"players":[{{"account":"{ALEX}","party":{members},"night":{},"crown":true}},
+                        {{"account":"{BOB}","party":{members},"night":{}}}]}}"#,
+        night(""),
+        night(r#""vote":2,"#)
+    );
+    let hub_api = server::mods::testing::FakeHub::start(move |route| match route {
+        "PUT /v1/network/parties" => (200, answer.clone()),
+        "POST /v1/network/parties/command" => (
+            200,
+            r#"{"lines":[{"key":"game_night.voted","args":["floor.name"]}]}"#.into(),
+        ),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    });
+    let hub = TestHub::new();
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby_config(false), &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+
+    // each sees the standings, the options of the vote, its own vote and the countdown
+    let standings = |client: &mut TestClient| {
+        client.wait_for("GameNight", |message| match message {
+            ServerToClientMessage::GameNight(Some(view)) => Some(view.clone()),
+            _ => None,
+        })
+    };
+    let seen = standings(&mut bob);
+    assert_eq!(seen.stage, GameNightStage::Vote);
+    assert_eq!((seen.game, seen.games, seen.multiplier), (2, 5, 150));
+    assert_eq!(
+        seen.rows
+            .iter()
+            .map(|row| (row.name.as_str(), row.points, row.color, row.you))
+            .collect::<Vec<_>>(),
+        [("Bob", 150, 0x5FE1FF, true), ("Alex", 150, 0xFF6A1A, false)]
+    );
+    assert_eq!(
+        seen.options
+            .iter()
+            .map(|option| (option.game.as_str(), option.votes))
+            .collect::<Vec<_>>(),
+        [("replica.name", 0), ("wall.name", 1), ("floor.name", 0)]
+    );
+    assert_eq!(seen.vote, Some(2));
+    assert!((18..=20).contains(&seen.seconds), "{}", seen.seconds);
+    let first = standings(&mut alex);
+    assert_eq!(first.vote, None);
+    // the countdown is sent again as it runs
+    let later = alex.wait_for("a second later", |message| match message {
+        ServerToClientMessage::GameNight(Some(view)) if view.seconds < first.seconds => {
+            Some(view.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(later.rows, first.rows);
+    // the crown of a night's winner shows in the group's panel
+    let panel = alex.wait_for("Party", |message| match message {
+        ServerToClientMessage::Party(Some(view)) => Some(view.clone()),
+        _ => None,
+    });
+    assert!(panel.members[0].crown && !panel.members[1].crown);
+
+    // a vote, and /start in the standings, go to the hub
+    alex.send(chat_message("/night vote 3"));
+    alex.wait_for("the answer", |message| match message {
+        ServerToClientMessage::ModLangChat(text) if text.key == "game_night.voted" => Some(()),
+        _ => None,
+    });
+    alex.send(chat_message("/start"));
+    // each from a thread of its own, in any order
+    let asked = || {
+        let requests = hub_api.requests("POST /v1/network/parties/command");
+        requests
+            .iter()
+            .map(|request| request.split_whitespace().collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    // the fake hub answers every command alike
+    alex.wait_for("the answer to /start", |message| match message {
+        ServerToClientMessage::ModLangChat(text) if text.key == "game_night.voted" => Some(()),
+        _ => None,
+    });
+    let asked = asked();
+    assert!(
+        asked.contains(r#""command":{"action":"night_vote","choice":3}"#),
+        "{asked}"
+    );
+    assert!(
+        asked.contains(r#""command":{"action":"night_ready"}"#),
+        "{asked}"
+    );
+    // Play again is not a night's
+    bob.send(chat_message("/again"));
+    bob.wait_for("the refusal", |message| match message {
+        ServerToClientMessage::ModLangChat(text) if text.key == "game_night.no_again" => Some(()),
+        _ => None,
+    });
+    // the crowned winner talks with its crown
+    alex.send(chat_message("good game"));
+    received_chat(&mut alex, "good game");
+    let said = received_chat(&mut bob, "good game");
+    assert_eq!(said.author, "\u{265B} Alex");
 }

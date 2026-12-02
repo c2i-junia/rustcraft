@@ -203,6 +203,16 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
   when the leader leaves; 8 members at most; a group of one ends. Tables `network_parties`,
   `network_party_members`, `network_party_invites`, `network_presence`,
   `network_party_notices` and `network_party_moves` (migration `0007_parties.sql`).
+  The Game Night of a group (`hub/src/network/nights.rs`, `docs/MINIGAMES.md`) goes through the
+  same command: `night` (the leader, from a lobby, with two members online at least), `night_vote`
+  (`"choice"`, from 1), `night_ready` (`/start` in its standings) and `night_stop` (the leader).
+  The presence moves each night on and answers each member's `"night"` (`{"stage", "game",
+  "current", "multiplier", "standings": [{"account", "name", "points", "gained", "color"}],
+  "options": [{"game", "votes"}], "vote", "ready", "players", "seconds", "finale", "finalists",
+  "winner"}`, `stage` `moving`, `playing`, `results`, `vote`, `finale` or `podium`) and
+  `"crown": true` for the winner of a night this week, also in `members`; it places the group in
+  its next game with the moves of the group. The results of a round played by a night make its
+  points. Tables `network_nights` and `network_crowns` (migration `0008_game_nights.sql`).
 - `GET /v1/network/games`: the catalogue, `[{"id", "name", "min_players", "max_players",
   "players", "instances"}]`; `GET /v1/network/profiles/{account}`: a player's profile.
 
