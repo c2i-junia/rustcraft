@@ -1057,8 +1057,8 @@ fn a_server_tells_the_mods_what_its_players_do() {
     client.wait_for_world("the stone placed", |world| {
         world.get_block(placed).map(|block| block.id) == Some(BlockId::Stone)
     });
-    // by hand, the stone and maybe what is behind it
-    client.input((0..30).map(|_| PlayerFrameInput {
+    // by hand, the stone (7.5 s, as in Minecraft) and maybe what is behind it
+    client.input((0..90).map(|_| PlayerFrameInput {
         delta_ms: 100,
         inputs: [NetworkAction::LeftClick].into(),
         camera,
