@@ -464,7 +464,7 @@ fn bench_waiting_chunks() {
             } else {
                 150.0
             };
-            IVec3::new(x as i32, y as i32, 0).div_euclid(IVec3::splat(CHUNK_SIZE as i32))
+            IVec3::new(x as i32, y as i32, 0).div_euclid(IVec3::splat(CHUNK_SIZE))
         };
         let mut blocks = ChunkMap::default();
         let mut loaded: HashSet<IVec3> = HashSet::new();

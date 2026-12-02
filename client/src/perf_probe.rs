@@ -832,7 +832,7 @@ fn fly(
         }
         // the key again each second until the server lets it fly
         1 if t >= 4. && !player.is_flying => {
-            if (t * 10.) as u64 % 10 == 0 {
+            if ((t * 10.) as u64).is_multiple_of(10) {
                 keys.press(fly);
             }
         }
