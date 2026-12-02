@@ -720,7 +720,10 @@ mod tests {
             assert_eq!(hold_item_place(ident), None, "{ident}");
             assert_eq!(hold_block_place(ident), None, "{ident}");
         }
-        assert!(std::ptr::eq(content(), before), "nothing was installed");
+        // no placeholder was installed. Not `ptr::eq(content(), before)`: the test of
+        // `install`, beside this one, installs content equal to the process's
+        assert_eq!(content().block_names, before.block_names);
+        assert_eq!(content().item_names, before.item_names);
     }
 
     #[test]
