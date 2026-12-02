@@ -76,6 +76,7 @@ pub(super) type Saved<'a> = Option<(&'a Path, &'a Arc<SavedNumbers>)>;
 /// The chunk at `chunk_pos`: from its file in the folder of the world `saved`, else generated.
 fn make_chunk(chunk_pos: IVec3, saved: Saved<'_>, generator: &WorldGenerator) -> Made {
     if let Some((dir, numbers)) = saved {
+        shared::perf_scope!("server.chunks.read");
         if let Some(chunk) = read_chunk(&dir.join(CHUNKS_DIR), chunk_pos) {
             return Made::Read(
                 numbers.blocks.read(chunk),
@@ -271,7 +272,9 @@ impl ChunkLoader {
                         .into_iter()
                         .map(|c| {
                             let saved = saved.as_ref().map(|(dir, blocks)| (dir.as_path(), blocks));
-                            (c, make_chunk(c, saved, &generator))
+                            let made = make_chunk(c, saved, &generator);
+                            crate::perf::count_chunk_made(matches!(made, Made::Read(..)));
+                            (c, made)
                         })
                         .collect();
                     // the loader is gone with its world: nobody waits for these
@@ -279,6 +282,7 @@ impl ChunkLoader {
                 })
                 .detach();
         }
+        crate::perf::set_generation_in_flight(self.in_flight.len());
         reached_all && self.in_flight.is_empty()
     }
 }
@@ -412,6 +416,7 @@ pub fn handle_player_inputs_system(
     // The animals of the chunks the players came near, and those hatched from spawn eggs
     let mut born = Vec::new();
 
+    let ask_scope = shared::perf::scope("server.chunks.ask");
     loader.insert_made(chunks, dirty_chunks, unborn);
     let mut around: Vec<_> = players
         .values()
@@ -431,6 +436,7 @@ pub fn handle_player_inputs_system(
         };
         // A player who joined or came into another chunk gets the chunks next to it in this
         // tick, the rest of its render distance as it is made
+        shared::perf_scope!("server.chunks.near");
         generate_missing_chunks(
             &*players,
             |_| 1,
@@ -455,6 +461,7 @@ pub fn handle_player_inputs_system(
             .clone();
         *complete = loader.ask(&reaches, behind, saved, chunks, asked);
     }
+    drop(ask_scope);
 
     // The blows of the players on each other, landed once all the inputs are in
     let mut blows = Vec::new();

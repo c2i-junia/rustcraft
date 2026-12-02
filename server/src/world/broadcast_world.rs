@@ -84,6 +84,7 @@ pub fn broadcast_world_state(
 
         let render_distance = world_map.render_distances.get(player.id);
         let reach = ChunkReach::of_player(player, render_distance, chunks.portals());
+        let mobs_scope = shared::perf::scope("server.broadcast.mobs");
         let news = mob_news(
             &reach,
             &world_map.mobs,
@@ -98,9 +99,13 @@ pub fn broadcast_world_state(
             server.send_game_message(client, message);
         }
 
+        drop(mobs_scope);
+
+        let chunks_scope = shared::perf::scope("server.broadcast.chunks");
         let sent_chunks = world_map.sent_chunks.entry(player.id).or_default();
         let (unloads, block_updates, new_map) =
             world_messages_around(chunks, &changed, &reach, sent_chunks);
+        drop(chunks_scope);
         // A client is told of the items in the chunks it has, those sent now included
         let items = dropped_items_update(
             &world_map.dropped_items,
@@ -121,7 +126,12 @@ pub fn broadcast_world_state(
         if !block_updates.is_empty() {
             server.send_game_message(client, ServerToClientMessage::BlockUpdates(block_updates));
         }
-        for payload in encode_world_updates(new_map, &reach, time.0, ts) {
+        let encode_scope = shared::perf::scope("server.broadcast.encode");
+        let sent_count = new_map.len();
+        let payloads = encode_world_updates(new_map, &reach, time.0, ts);
+        drop(encode_scope);
+        crate::perf::count_chunks_sent(sent_count, payloads.iter().map(Vec::len).sum());
+        for payload in payloads {
             server.send_message(client, STC_CHUNK_DATA_CHANNEL, payload);
         }
     }

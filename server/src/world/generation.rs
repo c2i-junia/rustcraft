@@ -971,6 +971,7 @@ impl WorldGenerator {
             return plan.clone();
         }
         // laid out of the lock: two tasks may lay out the same, which is rare and harmless
+        shared::perf_scope!("server.worldgen.village_plan");
         let plan = village::site(self.seed, &self.terrain, region)
             .map(|site| Arc::new(village::layout(self.seed, &self.terrain, site)));
         self.plans.lock().unwrap().insert(region, plan.clone());
@@ -1007,6 +1008,7 @@ impl WorldGenerator {
             return plan.clone();
         }
         // laid out of the lock, as a village
+        shared::perf_scope!("server.worldgen.dungeon_plan");
         let world = self.dungeon_world();
         let plan = self
             .dungeon_site(kind, region)
@@ -1122,6 +1124,7 @@ impl WorldGenerator {
         shared::perf_scope!("server.worldgen.chunk");
         let mut chunk = self.engine_chunk(chunk_pos);
         if let Some(mods) = &self.mods {
+            shared::perf_scope!("server.worldgen.mods");
             mods.apply(chunk_pos, &mut chunk);
         }
         chunk
@@ -1239,6 +1242,7 @@ impl WorldGenerator {
     }
 
     fn compute_chunk_columns(&self, chunk_column: IVec2) -> ChunkColumns {
+        shared::perf_scope!("server.worldgen.columns");
         let origin = chunk_column * CHUNK_SIZE;
         // The shapes of the columns, and of one more ring that tells the steepness of the
         // outermost ones
@@ -1369,6 +1373,7 @@ impl WorldGenerator {
     /// A chunk below the lowest surface less the depth of the sub-surface blocks: the rock
     /// (`rock`), the caves and the ores.
     fn underground_chunk(&self, chunk_pos: IVec3) -> Chunk {
+        shared::perf_scope!("server.worldgen.underground");
         let chunk_origin = chunk_pos * CHUNK_SIZE;
         let caves = self.caves.carve(chunk_origin);
         let uniform = uniform_rock(
@@ -1433,6 +1438,7 @@ impl WorldGenerator {
 
     /// `generate_chunk_from_noise`, from the columns the noise gives.
     fn generate_chunk_from_columns(&self, chunk_pos: IVec3, columns: &ChunkColumns) -> Chunk {
+        shared::perf_scope!("server.worldgen.surface");
         let seed = self.seed;
         let chunk_origin = chunk_pos * CHUNK_SIZE;
 

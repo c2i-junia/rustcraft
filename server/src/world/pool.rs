@@ -12,6 +12,11 @@ fn pool_threads() -> usize {
         .clamp(1, 16)
 }
 
+/// The threads of the generation pool.
+pub(crate) fn generation_threads() -> usize {
+    pool_threads()
+}
+
 /// The pool the server encodes chunks on: its own, not Bevy's compute pool, which an
 /// integrated server shares with the client of its process. A thread of that pool waiting for a
 /// task runs others meanwhile: a frame of the client would wait for the server's work, and the

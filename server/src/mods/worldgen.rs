@@ -239,6 +239,7 @@ impl WorldgenMods {
                 .get(&pack.name)
                 .is_none_or(|(id, ..)| *id != pack.id)
             {
+                shared::perf_scope!("server.worldgen.mod_instance");
                 match self.instantiate(pack) {
                     Ok((store, worldgen)) => {
                         instances.insert(pack.name.clone(), (pack.id, store, worldgen));

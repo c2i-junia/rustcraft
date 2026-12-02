@@ -20,6 +20,13 @@ static MOB_MESSAGES: AtomicU64 = AtomicU64::new(0);
 static MOB_BYTES: AtomicU64 = AtomicU64::new(0);
 static MOTION_MESSAGES: AtomicU64 = AtomicU64::new(0);
 static MOTION_BYTES: AtomicU64 = AtomicU64::new(0);
+static CHUNKS_GENERATED: AtomicU64 = AtomicU64::new(0);
+static CHUNKS_READ: AtomicU64 = AtomicU64::new(0);
+static CHUNKS_DROPPED: AtomicU64 = AtomicU64::new(0);
+static CHUNKS_SENT: AtomicU64 = AtomicU64::new(0);
+static CHUNK_BYTES_SENT: AtomicU64 = AtomicU64::new(0);
+/// The chunks asked of the generation pool and not inserted yet, as the loader last counted.
+static GENERATION_IN_FLIGHT: AtomicU64 = AtomicU64::new(0);
 static STATS: Mutex<ServerPerf> = Mutex::new(ServerPerf::new());
 
 /// Beyond this many loop runs not taken (no probe drains them), the oldest are dropped.
@@ -43,6 +50,22 @@ pub struct ServerPerf {
     /// Those of them on the unreliable channel (`MobMotions`), and their bytes.
     pub motion_messages: u64,
     pub motion_bytes: u64,
+    /// Gauges, at the last run: the chunks the server holds, those of them not saved yet
+    /// (`dirty_chunks`), the chunks asked of the generation pool and not inserted yet, and the
+    /// threads of that pool.
+    pub chunks_loaded: usize,
+    pub dirty_chunks: usize,
+    pub generation_in_flight: u64,
+    pub generation_threads: usize,
+    /// Counters since the last `take`: the chunks generated and read from their files, those
+    /// asked for and no longer within reach once made, or dropped from the queue before they
+    /// were made (`chunks_dropped`), and the chunks sent to the clients in `WorldUpdate`s, with
+    /// the bytes of those messages.
+    pub chunks_generated: u64,
+    pub chunks_read: u64,
+    pub chunks_dropped: u64,
+    pub chunks_sent: u64,
+    pub chunk_bytes_sent: u64,
 }
 
 impl ServerPerf {
@@ -57,6 +80,15 @@ impl ServerPerf {
             mob_bytes: 0,
             motion_messages: 0,
             motion_bytes: 0,
+            chunks_loaded: 0,
+            dirty_chunks: 0,
+            generation_in_flight: 0,
+            generation_threads: 0,
+            chunks_generated: 0,
+            chunks_read: 0,
+            chunks_dropped: 0,
+            chunks_sent: 0,
+            chunk_bytes_sent: 0,
         }
     }
 }
@@ -73,13 +105,54 @@ pub fn take() -> ServerPerf {
     stats.mob_bytes = MOB_BYTES.swap(0, Ordering::Relaxed);
     stats.motion_messages = MOTION_MESSAGES.swap(0, Ordering::Relaxed);
     stats.motion_bytes = MOTION_BYTES.swap(0, Ordering::Relaxed);
+    stats.chunks_generated = CHUNKS_GENERATED.swap(0, Ordering::Relaxed);
+    stats.chunks_read = CHUNKS_READ.swap(0, Ordering::Relaxed);
+    stats.chunks_dropped = CHUNKS_DROPPED.swap(0, Ordering::Relaxed);
+    stats.chunks_sent = CHUNKS_SENT.swap(0, Ordering::Relaxed);
+    stats.chunk_bytes_sent = CHUNK_BYTES_SENT.swap(0, Ordering::Relaxed);
+    stats.generation_in_flight = GENERATION_IN_FLIGHT.load(Ordering::Relaxed);
+    stats.generation_threads = crate::world::pool::generation_threads();
     // the gauges stay until the next run sets them
     let mut kept = STATS.lock().unwrap();
     kept.mobs = stats.mobs;
     kept.awake_mobs = stats.awake_mobs;
     kept.clients = stats.clients;
     kept.bytes_sent_per_second = stats.bytes_sent_per_second;
+    kept.chunks_loaded = stats.chunks_loaded;
+    kept.dirty_chunks = stats.dirty_chunks;
     stats
+}
+
+/// Counts a chunk made by the loader: read from its file, else generated. Off, nothing.
+pub(crate) fn count_chunk_made(read: bool) {
+    if enabled() {
+        let counter = if read {
+            &CHUNKS_READ
+        } else {
+            &CHUNKS_GENERATED
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Counts `count` chunks asked for and dropped: out of reach once made, or before.
+pub(crate) fn count_chunks_dropped(count: usize) {
+    if enabled() && count > 0 {
+        CHUNKS_DROPPED.fetch_add(count as u64, Ordering::Relaxed);
+    }
+}
+
+/// Counts `chunks` chunks sent in `WorldUpdate`s of `bytes` bytes in all.
+pub(crate) fn count_chunks_sent(chunks: usize, bytes: usize) {
+    if enabled() {
+        CHUNKS_SENT.fetch_add(chunks as u64, Ordering::Relaxed);
+        CHUNK_BYTES_SENT.fetch_add(bytes as u64, Ordering::Relaxed);
+    }
+}
+
+/// Notes how many chunks the generation pool has to make.
+pub(crate) fn set_generation_in_flight(count: usize) {
+    GENERATION_IN_FLIGHT.store(count as u64, Ordering::Relaxed);
 }
 
 /// Whether `message` is one `count_mob_message` counts: always false with the measures off.
@@ -148,6 +221,8 @@ pub(crate) fn plugin(app: &mut App) {
             stats.runs.push((ms, run.ticks));
             stats.mobs = map.mobs.len();
             stats.awake_mobs = map.awake_mobs.count(&map.mobs);
+            stats.chunks_loaded = map.chunks.chunk_count();
+            stats.dirty_chunks = map.dirty_chunks.len();
             if let Some(server) = server {
                 let clients = server.clients_id();
                 stats.clients = clients.len();

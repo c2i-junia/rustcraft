@@ -70,8 +70,47 @@ impl Drop for ScopeGuard {
     }
 }
 
+/// The zones whose every run is kept (`keep_samples`), with the runs since the last
+/// `take_samples`. Read only by the benchmarks.
+static SAMPLED: AtomicBool = AtomicBool::new(false);
+static SAMPLES: Mutex<Option<HashMap<&'static str, Vec<f64>>>> = Mutex::new(None);
+
+/// Keeps the time of each run of the zone `name` from now on, for `take_samples`: a benchmark
+/// reads the spread of its runs (median, p99), which the totals of a second do not tell.
+pub fn keep_samples(name: &'static str) {
+    SAMPLES
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .entry(name)
+        .or_default();
+    SAMPLED.store(true, Ordering::Relaxed);
+}
+
+/// The time of each run of the zone `name` since the last call (ms), if it is kept
+/// (`keep_samples`).
+pub fn take_samples(name: &'static str) -> Vec<f64> {
+    SAMPLES
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|samples| samples.get_mut(name))
+        .map(std::mem::take)
+        .unwrap_or_default()
+}
+
 /// Adds a run of `ms` to the zone `name`.
 pub fn record(name: &'static str, ms: f64) {
+    if SAMPLED.load(Ordering::Relaxed) {
+        if let Some(runs) = SAMPLES
+            .lock()
+            .unwrap()
+            .as_mut()
+            .and_then(|samples| samples.get_mut(name))
+        {
+            runs.push(ms);
+        }
+    }
     let mut scopes = SCOPES.lock().unwrap();
     let totals = scopes
         .get_or_insert_with(HashMap::new)
