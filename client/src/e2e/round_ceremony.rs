@@ -1,5 +1,5 @@
-//! The ceremony of a round of a mini-game of the official network, on a server running Breaking
-//! Ground (`data/network/floor/`, built by `just build-mods floor`) off the network: the intro
+//! The ceremony of a round of a mini-game of the official network, on a server running Collapse
+//! (`data/network/floor/`, built by `just build-mods floor`) off the network: the intro
 //! card and its countdown, the bar at the top while the round runs, then the results with the
 //! cursor free, and Play again, which keeps the player in the instance, ready for the next round.
 
@@ -40,8 +40,8 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.wait_until("the intro card", SERVER, |w| {
         w.resource::<RoundIntro>().0.is_some()
     });
-    h.wait_for(&L::text("BREAKING GROUND"), SERVER);
-    assert!(h.is_visible(&L::text("Make the others fall, and stay up")));
+    h.wait_for(&L::text("COLLAPSE"), SERVER);
+    assert!(h.is_visible(&L::text("Stay up: a point a second, 30 to the last one")));
     h.wait_until("the countdown", SERVER, |w| {
         w.resource::<RoundIntro>()
             .0
@@ -67,7 +67,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.wait_until("the results", SERVER, |w| {
         w.resource::<RoundResults>().0.is_some()
     });
-    h.wait_for(&L::text("Victory! · Breaking Ground"), SERVER);
+    h.wait_for(&L::text("Victory! · Collapse"), SERVER);
     h.wait_for(&L::text("Play again (0/1)"), SERVER);
     assert!(h.is_visible(&L::text("Back to lobby")));
     let results = h.world().resource::<RoundResults>().0.clone().unwrap();
@@ -75,7 +75,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
         results
             .rows
             .iter()
-            .all(|row| row.stat == "minigame.results.survived"),
+            .all(|row| row.stat == "floor.results.points"),
         "the key of the stat whole: {results:?}"
     );
     assert!(h.world().resource::<RoundHud>().0.is_none());

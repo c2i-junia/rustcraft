@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(
             shown(&mut app),
             [
-                "Victory! · Breaking Ground",
+                "Victory! · Collapse",
                 "1.",
                 "Camille",
                 "1:12 survived",

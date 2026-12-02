@@ -553,3 +553,74 @@ fn a_duel_of_collapse_counts_the_seconds_up() {
         ]
     );
 }
+
+/// Two players play again: the floors are laid whole again for the next game, which starts on
+/// floors for two once its intro is over; each game is reported.
+#[test]
+fn two_players_play_again_on_the_floors_laid_again() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = floor_server(content.path(), &hub);
+    let snow = BlockId::from_name("snow").unwrap();
+    come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
+    let mut clock = Clock(0);
+    for id in [1, 2] {
+        mods.run_command("start", id, &mut world_map);
+    }
+    clock.tick(8 * 20 + 1, &mut mods, &mut world_map);
+    // three rounds, each lost by Bob at the go
+    for round in 0..3 {
+        clock.tick(3 * 20, &mut mods, &mut world_map);
+        world_map.players.get_mut(&2).unwrap().position.y = 10.0;
+        clock.tick(2, &mut mods, &mut world_map);
+        if round < 2 {
+            clock.tick(5 * 20, &mut mods, &mut world_map);
+        }
+    }
+    let mut transfers = PendingTransfers::with_tokens();
+    wait_hub(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "sent the results",
+        |_| hub.requests("POST /v1/network/results").len() == 1,
+    );
+    assert_eq!(block_at(&world_map, IVec3::new(0, 50, 0)), None, "cleared");
+    clock.tick(20, &mut mods, &mut world_map);
+    for id in [1, 2] {
+        let chosen = mods.run_command("again", id, &mut world_map);
+        assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
+    }
+    clock.tick(1, &mut mods, &mut world_map);
+    // the floors as the worldgen laid them, the widest
+    for y in [50, 38, 26] {
+        for x in -14..=14 {
+            let cell = IVec3::new(x, y, 0);
+            assert_eq!(block_at(&world_map, cell), Some(snow), "{cell}");
+        }
+    }
+    for id in [1, 2] {
+        assert_eq!(
+            feet(&world_map, id),
+            Vec3::new(0.5, 65.0, 0.5),
+            "in the box"
+        );
+    }
+    // ready again, they play on: the countdown of 3 s, the intro, the floors for two
+    clock.tick(8 * 20 + 1, &mut mods, &mut world_map);
+    for id in [1, 2] {
+        assert_eq!(feet(&world_map, id).y, 51.0, "{id} on the top floor");
+    }
+    assert_eq!(block_at(&world_map, IVec3::new(-9, 50, 0)), None, "17 wide");
+    // the go: a shovel again; only the first game was reported so far, Ann first
+    clock.tick(3 * 20, &mut mods, &mut world_map);
+    assert!(has_shovel(&world_map, 1));
+    assert!(mods.take_notices().is_empty(), "the pack still runs");
+    let results: Vec<serde_json::Value> = bodies(&hub, "POST /v1/network/results")
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["results"][0]["account"], account(1).to_string());
+    assert_eq!(results[0]["results"][0]["score"], 90, "3 rounds of 30");
+}

@@ -569,9 +569,9 @@ pub struct Row {
 /// The round the side panel shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Panel {
-    /// The round, 0 for the first, and its seconds left.
+    /// The round, 0 for the first, and its seconds left; none once it is over.
     pub round: u32,
-    pub left_secs: u64,
+    pub left_secs: Option<u64>,
     pub hazard: Hazard,
     pub modifier: Modifier,
 }
@@ -591,11 +591,10 @@ pub enum Viewer {
 pub fn sidebar(mode: Mode, panel: Panel, rows: &[Row], viewer: Viewer) -> Vec<String> {
     let up = rows.iter().filter(|row| !row.out).count();
     let mut lines = vec![
-        format!(
-            "Round {}/{ROUNDS} - {} left",
-            panel.round + 1,
-            clock(panel.left_secs)
-        ),
+        match panel.left_secs {
+            Some(secs) => format!("Round {}/{ROUNDS} - {} left", panel.round + 1, clock(secs)),
+            None => format!("Round {}/{ROUNDS}", panel.round + 1),
+        },
         format!("{{red}}Hazard:{{/}} {}", panel.hazard.name()),
         format!("{{gold}}Modifier:{{/}} {}", panel.modifier.name()),
         format!("Standing: {up} of {}", rows.len()),
@@ -914,7 +913,7 @@ mod tests {
         };
         let panel = Panel {
             round: 1,
-            left_secs: 65,
+            left_secs: Some(65),
             hazard: Hazard::Walls,
             modifier: Modifier::LowGravity,
         };
@@ -933,6 +932,15 @@ mod tests {
                 "",
                 "You: floor 2/3",
             ]
+        );
+        // between two rounds, no time left to show
+        let over = Panel {
+            left_secs: None,
+            ..panel
+        };
+        assert_eq!(
+            sidebar(Mode::Duel, over, &rows, Viewer::Spectating)[0],
+            "Round 2/3"
         );
         let many: Vec<Row> = (0..12)
             .map(|i| {

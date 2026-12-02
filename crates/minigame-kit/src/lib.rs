@@ -31,7 +31,7 @@
 //!
 //! impl Game for Floor {
 //!     fn setup(_: &mut Registry) -> Self { Floor }
-//!     fn settings(&self) -> Settings { Settings::new("Breaking Ground", 2, 12, SPAWN) }
+//!     fn settings(&self) -> Settings { Settings::new("Collapse", 2, 12, SPAWN) }
 //!     fn on_start(&mut self, ctx: &mut Ctx) { /* teleport, give a shovel */ }
 //!     fn is_over(&self, ctx: &Ctx) -> bool { ctx.alive().len() <= 1 }
 //!     fn results(&self, ctx: &Ctx) -> Vec<Standing> { ctx.survival_standings() }

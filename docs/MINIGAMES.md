@@ -152,7 +152,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `sidebar(ctx, viewer)` | each tick of the round, per player | time, alive, teams |
 | `hud(ctx, viewer)` | each tick of the round, per player: the bar at the top (`None`: none) | `hud::default_hud`: clock, players or teams |
 | `result_line(ctx, standing)` | the results, per row: its score and stat | the time, else the score (`hud::default_result_line`); `hud::survival_line` gives the seconds survived |
-| `reset(ctx)` | before the intro of each round, and when the instance waits again after Play again: put back what a round changed (Breaking Ground's snow, the scores) | nothing |
+| `reset(ctx)` | before the intro of each round, and when the instance waits again after Play again: put back what a round changed (Collapse's floors, the scores) | nothing |
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
 | `command(ctx, name, args, player)` | a command registered in `setup` | an error |
 
@@ -299,16 +299,20 @@ A round puts every player at its place in adventure, titles the round with its m
 (`floor.round`, `floor.modifier.*`) and tells its hazard in the action bar (`floor.hazard.*`); 3 s
 later the go gives the shovel in survival, and the hazard starts once the snow does, 5 s after.
 A player who falls below the last floor is out, to the box (`floor.fell`, or `floor.burnt` for a
-death), with the time it held. The round ends at one up or
-none (a draw) or at its time, with a title (`floor.round_won`, `floor.round_lost`,
+death), with the time it held. The round ends at one up or none (a draw) or at its time, with a title (`floor.round_won`, `floor.round_lost`,
 `floor.round_draw`) and its points (`floor.points`); the floors are cleared and laid again for the
-next one, 5 s later (`Floor::lay_floors`, the one place a round is reset). The kit does not pass
+next one, 5 s later (`Floor::lay_floors`, the one place a round is reset; `reset`, on Play
+again, lays them whole as the worldgen did). The intro card gives the goal and three rules
+(`floor.intro.*`), the bar at the top the time left of the round (red over its last 10 s) and
+each player's points so far, and the results each player's points (`floor.results.points`). A
+player left alone, the others gone, wins the game at once. The kit does not pass
 `use_item` on: the gameplay is a `Collapse` around the `MiniGame<Floor>`, which takes the rocket
 shovel's clicks and forwards every other hook. Its 12 native tests check the map, the duel's
 floors, the walls' gaps and pushes, the embers' falls, the modifiers and the scoring;
 `server/tests/floor_pack.rs` plays a game of three (falls and a death, three rounds, the
 results and the way back to the lobby), the vote of two that skips the countdown, and a duel of
-three rounds: the modifier of each, the top floor's collapse and the points of the time up.
+three rounds: the modifier of each, the top floor's collapse and the points of the time up; and
+a game played again on the floors laid again.
 
 ## Firebrand
 
@@ -335,10 +339,14 @@ hears `bow/hit_player` and reads `firebrand.hit`), as is a fall (`firebrand.fell
 standing wins the round (`firebrand.round_won`, `firebrand.round_lost`), and nobody hit after
 `ROUND_CAP_SECS` (120 s) is a draw (`firebrand.round_draw`). The field goes to air between rounds
 so that every arrow falls, and is laid again 5 s later (`Firebrand::lay_field`, the one place a
-round is reset). Its 8 native tests check the map, the line's sides, the reach across it, the
-starts, the border and the scoring; `server/tests/firebrand_pack.rs` plays a duel (the line, the
-pad, a shot that ends the round and the score that advances, three rounds and the results) and a
-round where the border closes and a lost arrow comes back.
+round is reset; `reset`, on Play again, lays the field of two whole as the worldgen did). The
+intro card gives the goal and three rules (`firebrand.intro.*`), the bar at the top the time
+of the round (red while the border closes in) and the rounds won of Braise and Givre (of each
+archer for themselves at three), and the results the rounds won (`firebrand.results.rounds`).
+Its 8 native tests check the map, the line's sides, the reach across it, the starts, the border
+and the scoring; `server/tests/firebrand_pack.rs` plays a duel (the line, the pad, a shot that
+ends the round and the score that advances, three rounds and the results), a round where the
+border closes and a lost arrow comes back, and a game played again on the field laid again.
 
 ## The lobby
 

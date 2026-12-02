@@ -1482,7 +1482,7 @@ fn network_hub() -> testing::FakeHub {
         ),
         "GET /v1/network/games" => (
             200,
-            r#"[{"id":"floor","name":"Breaking Ground","min_players":2,"max_players":12,"players":0,"instances":0}]"#.into(),
+            r#"[{"id":"floor","name":"Collapse","min_players":2,"max_players":12,"players":0,"instances":0}]"#.into(),
         ),
         route if route.starts_with("GET /v1/network/profiles/") => (
             200,

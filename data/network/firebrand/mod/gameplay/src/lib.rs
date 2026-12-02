@@ -11,7 +11,12 @@
 //! and are picked up again where they landed; those lost to the void come back to the pad.
 
 use common::{Mode, Panel, Row, FLOOR_Y, MAX_RADIUS};
-use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing, TICKS_PER_SECOND};
+use rustcraft_minigame_kit::hud::{GOLD, MAX_ENTRIES};
+use rustcraft_minigame_kit::sidebar::clock;
+use rustcraft_minigame_kit::{
+    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
+};
+use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::prelude::*;
 
 /// Where the sounds of the game are played from: over the pad, heard in the gallery too
@@ -469,7 +474,14 @@ impl Game for Firebrand {
     }
 
     fn settings(&self) -> Settings {
-        Settings::new("firebrand.name", 2, 4, vec3(common::WAITING_SPAWN))
+        let mut settings = Settings::new("firebrand.name", 2, 4, vec3(common::WAITING_SPAWN));
+        settings.intro_goal = "firebrand.intro.goal".to_string();
+        settings.intro_rules = vec![
+            rule(common::PAD_LOADED_BLOCK, "firebrand.intro.pad"),
+            rule(common::SIDE_BLOCKS[0], "firebrand.intro.line"),
+            rule(common::WARN_BLOCK, "firebrand.intro.border"),
+        ];
+        settings
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
@@ -594,6 +606,79 @@ impl Game for Firebrand {
                 time_ms: None,
             })
             .collect()
+    }
+
+    /// The players chose to play again: the field of two is laid whole again, as the worldgen
+    /// laid it, and the game forgets its archers; `on_start` sets the rest again.
+    fn reset(&mut self, _: &mut Ctx) {
+        self.mode = Mode::Duel;
+        self.lay_field(Some(MAX_RADIUS));
+        self.archers.clear();
+        self.step = Step::Over;
+    }
+
+    /// The time of the round, red while the border closes in, and the rounds won: of Braise and
+    /// Givre, or of each archer for themselves.
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let colour = |side: usize| match side {
+            0 | 1 => COLOURS[side],
+            _ => GOLD,
+        };
+        let wins = |side: usize| format!("{}/{}", self.wins[side], common::WINS_NEEDED);
+        let mine = self
+            .archers
+            .iter()
+            .find(|a| a.player == viewer)
+            .map(|a| a.side);
+        let entries = match self.mode {
+            Mode::Melee => self
+                .archers
+                .iter()
+                .take(MAX_ENTRIES)
+                .map(|archer| HudEntry {
+                    label: ctx.name(archer.player),
+                    value: wins(archer.side),
+                    color: colour(archer.side),
+                    you: archer.player == viewer,
+                    out: archer.out || !ctx.is_alive(archer.player),
+                })
+                .collect(),
+            Mode::Duel | Mode::Teams => (0..2)
+                .map(|side| HudEntry {
+                    label: common::SIDE_NAMES[side].to_string(),
+                    value: wins(side),
+                    color: colour(side),
+                    you: mine == Some(side),
+                    out: !self
+                        .archers
+                        .iter()
+                        .any(|a| a.side == side && !a.out && ctx.is_alive(a.player)),
+                })
+                .collect(),
+        };
+        let live = match self.step {
+            Step::Running => ctx.elapsed_ticks().saturating_sub(self.round_start),
+            _ => 0,
+        };
+        let objective = match self.mode {
+            Mode::Melee => "firebrand.hud.melee",
+            Mode::Duel | Mode::Teams => "firebrand.hud.sides",
+        };
+        Some(RoundHud {
+            clock: clock(live),
+            urgent: self.step == Step::Running
+                && common::closing(self.start_radius, live).is_some(),
+            entries,
+            objective: objective.to_string(),
+        })
+    }
+
+    /// The rounds won by the archer's side.
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        ResultLine {
+            score: standing.score.to_string(),
+            stat: "firebrand.results.rounds".to_string(),
+        }
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {

@@ -324,10 +324,10 @@ mod tests {
         assert_eq!(
             shown(&mut app),
             [
-                "BREAKING GROUND",
-                "Make the others fall, and stay up",
+                "COLLAPSE",
+                "Stay up: a point a second, 30 to the last one",
                 "Dig the snow under the others",
-                "The snow crumbles under your feet",
+                "Snow crumbles, floors fall in turn",
                 "Plain text",
                 "",
             ]

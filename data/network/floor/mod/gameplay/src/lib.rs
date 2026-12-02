@@ -11,9 +11,12 @@
 //! (`Collapse`), which hands those of the rocket shovel to the game.
 
 use common::{Ember, Hazard, Mode, Modifier, Panel, Row, Score, Sweep, Viewer, FLOORS};
+use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, Host, MiniGame, ModHost, Phase, Settings, Standing, TICKS_PER_SECOND,
+    rule, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
+    TICKS_PER_SECOND,
 };
+use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::network::{Credit, QueueOutcome};
 use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::prelude::*;
@@ -134,6 +137,36 @@ impl Floor {
             .filter(|r| !r.out && ctx.is_alive(r.player))
             .map(|r| r.player)
             .collect()
+    }
+
+    /// The ticks of the round that runs; 0 between two rounds.
+    fn live(&self, ctx: &Ctx) -> u64 {
+        match self.step {
+            Step::Running => ctx.elapsed_ticks().saturating_sub(self.round_start),
+            _ => 0,
+        }
+    }
+
+    /// The seconds left of the round, once it is laid and until it ends.
+    fn left_secs(&self, ctx: &Ctx) -> Option<u64> {
+        match self.step {
+            Step::Ready(_) | Step::Running => Some(
+                self.mode
+                    .cap_secs()
+                    .saturating_sub(self.live(ctx) / TICKS_PER_SECOND),
+            ),
+            Step::Between(_) | Step::Over => None,
+        }
+    }
+
+    /// The points of `runner` so far, the seconds of the round that runs counted for one up.
+    fn points(&self, ctx: &Ctx, runner: &Runner) -> (u32, bool) {
+        let out = runner.out || !ctx.is_alive(runner.player);
+        let mut points = runner.score.points;
+        if !out && self.step == Step::Running {
+            points += (self.live(ctx) / TICKS_PER_SECOND) as u32;
+        }
+        (points, out)
     }
 
     fn hazard(&self) -> Hazard {
@@ -634,7 +667,7 @@ impl Game for Floor {
         settings.intro_rules = vec![
             rule(SHOVEL, "floor.intro.dig"),
             rule("snow", "floor.intro.crumble"),
-            rule("feather", "floor.intro.fall"),
+            rule(common::EMBER_BLOCK, "floor.intro.hazards"),
         ];
         settings
     }
@@ -723,12 +756,24 @@ impl Game for Floor {
         ctx.host.teleport(player, vec3(common::SPECTATOR_SPAWN));
     }
 
-    fn is_over(&self, _: &Ctx) -> bool {
-        self.step == Step::Over
+    /// After the third round, or once a single player is left: the others left the game.
+    fn is_over(&self, ctx: &Ctx) -> bool {
+        self.step == Step::Over || ctx.alive().len() <= 1
     }
 
-    fn results(&self, _: &Ctx) -> Vec<Standing> {
-        let scores: Vec<Score> = self.runners.iter().map(|r| r.score).collect();
+    fn results(&self, ctx: &Ctx) -> Vec<Standing> {
+        // a player who left ranks after those still there
+        let scores: Vec<Score> = self
+            .runners
+            .iter()
+            .map(|runner| {
+                let mut score = runner.score;
+                if ctx.is_alive(runner.player) {
+                    score.points += 1_000_000;
+                }
+                score
+            })
+            .collect();
         let places = common::placements(&scores);
         self.runners
             .iter()
@@ -743,17 +788,52 @@ impl Game for Floor {
             .collect()
     }
 
+    /// The players chose to play again: the floors are laid whole again, as the worldgen laid
+    /// them, and the game forgets its players; `on_start` sets the rest again.
+    fn reset(&mut self, _: &mut Ctx) {
+        self.lay_floors(Some(common::FLOOR_RADIUS));
+        self.runners.clear();
+        self.step = Step::Over;
+    }
+
+    /// The time left of the round, red over its last 10 s, and each player's points so far.
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let entries = self
+            .runners
+            .iter()
+            .take(MAX_ENTRIES)
+            .map(|runner| {
+                let (points, out) = self.points(ctx, runner);
+                HudEntry {
+                    label: ctx.name(runner.player),
+                    value: points.to_string(),
+                    color: ctx.colour_of(runner.player),
+                    you: runner.player == viewer,
+                    out,
+                }
+            })
+            .collect();
+        let left = self.left_secs(ctx);
+        Some(RoundHud {
+            clock: left.map(common::clock).unwrap_or_default(),
+            urgent: left.is_some_and(|secs| secs <= 10),
+            entries,
+            objective: "floor.hud.objective".to_string(),
+        })
+    }
+
+    /// The points of the game: a point a second up, and the bonus of the rounds won.
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        ResultLine {
+            score: standing.score.to_string(),
+            stat: "floor.results.points".to_string(),
+        }
+    }
+
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
-        let elapsed = match self.step {
-            Step::Running => ctx.elapsed_ticks().saturating_sub(self.round_start),
-            _ => 0,
-        };
         let panel = Panel {
             round: self.round,
-            left_secs: self
-                .mode
-                .cap_secs()
-                .saturating_sub(elapsed / TICKS_PER_SECOND),
+            left_secs: self.left_secs(ctx),
             hazard: self.hazard(),
             modifier: self.modifier,
         };
@@ -761,11 +841,11 @@ impl Game for Floor {
             .runners
             .iter()
             .map(|runner| {
-                let out = runner.out || !ctx.is_alive(runner.player);
-                let mut score = runner.score;
-                if !out && self.step == Step::Running {
-                    score.points += (elapsed / TICKS_PER_SECOND) as u32;
-                }
+                let (points, out) = self.points(ctx, runner);
+                let score = Score {
+                    points,
+                    ..runner.score
+                };
                 Row {
                     name: ctx.name(runner.player),
                     out,
@@ -880,6 +960,14 @@ impl Gameplay for Collapse {
 
     fn player_respawned(&mut self, player: PlayerId) {
         Gameplay::player_respawned(&mut self.kit, player);
+    }
+
+    fn block_broken(&mut self, event: BlockEvent) {
+        Gameplay::block_broken(&mut self.kit, event);
+    }
+
+    fn block_placed(&mut self, event: BlockEvent) {
+        Gameplay::block_placed(&mut self.kit, event);
     }
 
     fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {

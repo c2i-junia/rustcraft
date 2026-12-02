@@ -211,13 +211,13 @@ impl Game {
         }
     }
 
-    /// Everyone says it is ready: the round starts 3 s later.
+    /// Everyone says it is ready: the round starts 3 s later, after the intro of 5.
     fn ready(&mut self, players: &[u64]) {
         for &id in players {
             let answer = self.mods.run_command("start", id, &mut self.world_map);
             assert_eq!(answer.as_deref(), Some(""), "everyone was told");
         }
-        self.tick(3 * 20 + 1);
+        self.tick(8 * 20 + 1);
         assert!(self.mods.take_notices().is_empty(), "the round runs");
     }
 
@@ -387,8 +387,8 @@ fn a_duel_of_firebrand_from_the_waiting_to_the_lobby() {
         ]
     );
 
-    // The podium for 10 s, then everyone goes back to the lobby
-    game.tick(10 * 20);
+    // The results for 15 s, then everyone goes back to the lobby
+    game.tick(15 * 20);
     let mut transfers = PendingTransfers::with_tokens();
     wait_hub(
         &mut game.mods,
@@ -457,4 +457,44 @@ fn the_border_closes_in_and_lost_arrows_come_back() {
     game.tick(1);
     assert_eq!(feet(&game.world_map, 2), GALLERY, "Bob watches");
     assert_eq!(feet(&game.world_map, 1), GALLERY, "the round is over");
+}
+
+/// Both archers play again: the field of two is laid whole again for the next game, which starts
+/// once its intro is over, the score back to nothing.
+#[test]
+fn two_archers_play_again_on_the_field_laid_again() {
+    let content = content();
+    let hub = hub();
+    let named = |name| BlockId::from_name(name);
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+    game.ready(&[1, 2]);
+    for round in 1..=3 {
+        game.tick(3 * 20);
+        game.shoot(2, 1);
+        if round < 3 {
+            game.tick(5 * 20);
+        }
+    }
+    assert_eq!(game.results(&hub, 1)[0].3, 3, "Ann won three rounds");
+    assert_eq!(game.block(-5, 64, 0), None, "the field went");
+    game.tick(20);
+    for id in [1, 2] {
+        let chosen = game.mods.run_command("again", id, &mut game.world_map);
+        assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
+    }
+    game.tick(1);
+    // the field as the worldgen laid it: Braise west, Givre east, the pad empty
+    assert_eq!(game.block(-5, 64, 0), named("orange_concrete"));
+    assert_eq!(game.block(5, 64, 0), named("light_blue_concrete"));
+    assert_eq!(game.block(0, 64, 0), named("gray_concrete"));
+    for id in [1, 2] {
+        assert_eq!(feet(&game.world_map, id), GALLERY, "{id} waits");
+    }
+    // ready again, they play on: the countdown of 3 s, the intro, the round
+    game.tick(8 * 20 + 1);
+    let (ann, bob) = (feet(&game.world_map, 1), feet(&game.world_map, 2));
+    assert!(ann.x < -2.0 && bob.x > 3.0, "{ann} {bob}");
+    assert_eq!(game.world_map.players[&1].health, 1);
+    assert_eq!(game.count(1, ItemId::Bow), 1);
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }

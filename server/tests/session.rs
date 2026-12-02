@@ -4582,7 +4582,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         if route == "GET /v1/network/games" {
             return (
                 200,
-                r#"[{"id":"floor","name":"Breaking Ground","min_players":2,"max_players":12,"players":7,"instances":1}]"#
+                r#"[{"id":"floor","name":"Collapse","min_players":2,"max_players":12,"players":7,"instances":1}]"#
                     .into(),
             );
         }
