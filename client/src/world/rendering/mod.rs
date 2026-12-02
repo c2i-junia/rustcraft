@@ -3,6 +3,8 @@ pub(crate) mod bench;
 #[cfg(test)]
 mod census;
 pub mod climate;
+#[cfg(test)]
+mod fill;
 pub mod graphics;
 pub mod held_lights;
 pub mod lighting;

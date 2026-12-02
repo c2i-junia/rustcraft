@@ -486,6 +486,8 @@ impl Drawing {
         ))
         .insert_resource(GraphicsSettings {
             shaders: quality,
+            // `BENCH_STILL`: nothing sways, so that two pictures drawn at different times match
+            effects: std::env::var_os("BENCH_STILL").is_none(),
             ..default()
         })
         .add_plugins(shaders_plugin)
@@ -1178,6 +1180,180 @@ fn bench_shaders() {
             "label": label(),
             "resolution": resolution(),
             "scene": LAKE_SCENE.name,
+            "results": results,
+        }),
+    );
+}
+
+/// What the opaque pass costs the GPU with each way of drawing the chunks: the chunks a client
+/// holds at render distance 8 around the spawn (`fill::generate`), meshed by group as the game
+/// does, drawn with the shaders off in a turn of the camera at the eye of the spawn, with
+/// `main_opaque_pass_3d` timed on the GPU. The variants: every face with the material that cuts
+/// holes (`all_cutout`, as before `CUTOUT_BUCKET`) or only the faces of `CUTOUT_BUCKET`
+/// (`split`), each with 4x MSAA or without. `BENCH_ADAPTER=lavapipe` draws with lavapipe, whose
+/// times are of the CPU's rasteriser: only their ratios mean something. Writes
+/// `<label>-opaque-pass.json` and a picture of each variant.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_opaque_pass() {
+    use super::meshing::{bucket_material, GroupMeshes, CUTOUT_BUCKET};
+    use super::render::ShadowRole;
+    use crate::world::{group_origin, GlobalMaterial};
+
+    // SAFETY: a benchmark runs alone
+    unsafe { std::env::set_var("RUSTCRAFT_GPU_TIMINGS", "1") };
+    let lavapipe = std::env::var("BENCH_ADAPTER").is_ok_and(|adapter| adapter == "lavapipe");
+    let frames: usize = std::env::var("BENCH_FRAMES")
+        .ok()
+        .and_then(|frames| frames.parse().ok())
+        .unwrap_or(if lavapipe { 16 } else { 240 });
+    AsyncComputeTaskPool::get_or_init(TaskPool::default);
+    let mut drawing = Drawing::new(lavapipe);
+    drawing.time_gpu_frames();
+    let spawn = server::WorldGenerator::new(SEED).spawn_position();
+    let center = spawn.as_ivec3().div_euclid(IVec3::splat(CHUNK_SIZE));
+    let world = super::fill::generate(center, SEED);
+    let looks = drawing
+        .world()
+        .resource::<MaterialResource>()
+        .blocks
+        .as_ref()
+        .unwrap()
+        .looks
+        .clone();
+    let positions: Vec<IVec3> = world.chunk_positions().collect();
+    let tasks = spawn_meshing_tasks(
+        &world,
+        world.portals(),
+        &looks,
+        by_group(&positions),
+        (None, true, false),
+    );
+    let mut meshes: Vec<(IVec3, GroupMeshes)> = Vec::new();
+    for task in tasks {
+        let groups = task.groups.clone();
+        meshes.extend(groups.into_iter().zip(block_on(task.thread)));
+    }
+    let triangles: usize = meshes.iter().map(|(_, g)| g.solid_triangles()).sum();
+    let cutout_triangles: usize = meshes
+        .iter()
+        .map(|(_, g)| g.bucket_triangles()[CUTOUT_BUCKET] as usize)
+        .sum();
+    println!(
+        "{} chunks, {} groups, {triangles} solid triangles, {cutout_triangles} with holes",
+        positions.len(),
+        meshes.len()
+    );
+
+    let eye = spawn + Vec3::Y * 1.6;
+    let turn = |frame: usize, of: usize| {
+        let yaw = std::f32::consts::TAU * frame as f32 / of as f32;
+        Transform::from_translation(eye).with_rotation(Quat::from_euler(
+            EulerRot::YXZ,
+            yaw,
+            -0.15,
+            0.,
+        ))
+    };
+    let mut results = serde_json::Map::new();
+    for (name, split, msaa) in [
+        ("all_cutout_msaa4", false, Msaa::Sample4),
+        ("split_msaa4", true, Msaa::Sample4),
+        ("all_cutout_no_msaa", false, Msaa::Off),
+        ("split_no_msaa", true, Msaa::Off),
+    ] {
+        let shown: Vec<Entity> = drawing
+            .world_mut()
+            .query_filtered::<Entity, With<MeshMaterial3d<ChunkMaterial>>>()
+            .iter(drawing.world())
+            .collect();
+        for entity in shown {
+            drawing.world_mut().despawn(entity);
+        }
+        let to_show: Vec<(IVec3, Vec<Option<(Mesh, Aabb)>>)> = meshes
+            .iter()
+            .map(|(group, meshes)| (*group, meshes.solid.to_vec()))
+            .collect();
+        drawing
+            .world_mut()
+            .run_system_once(
+                move |mut commands: Commands,
+                      mut assets: ResMut<Assets<Mesh>>,
+                      materials: Res<MaterialResource>| {
+                    for (group, buckets) in to_show.iter().cloned() {
+                        for (bucket, mesh) in buckets.into_iter().enumerate() {
+                            let material = if split {
+                                bucket_material(bucket)
+                            } else {
+                                GlobalMaterial::Blocks
+                            };
+                            show_mesh(
+                                &mut None,
+                                mesh.map(|(mesh, aabb)| (mesh, Some(aabb))),
+                                (material, ShadowRole::Own, None),
+                                group_origin(group),
+                                &materials,
+                                &mut commands,
+                                &mut assets,
+                            );
+                        }
+                    }
+                },
+            )
+            .unwrap();
+        let camera = drawing
+            .world_mut()
+            .query_filtered::<Entity, With<Camera3d>>()
+            .single(drawing.world())
+            .unwrap();
+        drawing.world_mut().entity_mut(camera).insert(msaa);
+        for frame in 0..8 {
+            drawing.place_camera(turn(frame, 8));
+            drawing.frame();
+        }
+        let mut gpu_ms = Vec::new();
+        let mut opaque_ms = Vec::new();
+        for frame in 0..frames {
+            drawing.place_camera(turn(frame, frames));
+            drawing.frame();
+            gpu_ms.push(drawing.gpu_frame_ms());
+            let store = drawing
+                .world()
+                .resource::<bevy::diagnostic::DiagnosticsStore>();
+            for diagnostic in store.iter() {
+                if diagnostic.path().as_str() == "render/main_opaque_pass_3d/elapsed_gpu" {
+                    opaque_ms.extend(diagnostic.value());
+                }
+            }
+        }
+        drawing.place_camera(turn(1, 8));
+        drawing.screenshot(&output_dir().join(format!("{}-opaque-{name}.png", label())));
+        let gpu = summary(gpu_ms);
+        let opaque = if opaque_ms.is_empty() {
+            Value::Null
+        } else {
+            summary(opaque_ms)
+        };
+        println!(
+            "{name}: frame {:.2} ms of GPU (p50), opaque pass {}",
+            gpu["p50"].as_f64().unwrap(),
+            opaque["mean"]
+        );
+        results.insert(
+            name.to_string(),
+            json!({ "gpu_frame_ms": gpu, "opaque_pass_ms": opaque }),
+        );
+    }
+    write_results(
+        "opaque-pass",
+        json!({
+            "label": label(),
+            "adapter": if lavapipe { "lavapipe" } else { "gpu" },
+            "resolution": resolution(),
+            "chunks": positions.len(),
+            "groups": meshes.len(),
+            "solid_triangles": triangles,
+            "cutout_triangles": cutout_triangles,
             "results": results,
         }),
     );
