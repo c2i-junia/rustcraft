@@ -911,3 +911,558 @@ async fn the_servers_of_the_network_get_a_key_and_their_players_tokens_of_their_
         Some(format!("127.0.0.1:{BASE_PORT}").parse().unwrap())
     );
 }
+
+/// A server of the network tells the hub who is connected to it: what each must learn, by
+/// account.
+async fn presence(hub: &TestHub, realm: Uuid, accounts: &[Uuid]) -> Value {
+    let (status, answer) = realm_call(
+        hub,
+        "PUT",
+        "/v1/network/parties",
+        realm,
+        Some(json!({ "accounts": accounts })),
+    )
+    .await;
+    assert_eq!(status, 200, "{answer}");
+    answer
+}
+
+/// What the hub answered of `account` in `answer`, a presence.
+fn player_in(answer: &Value, account: Uuid) -> Value {
+    answer["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|player| player["account"] == json!(account))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// The keys of the notices of `player`, as a presence gives them.
+fn notice_keys(player: &Value) -> Vec<String> {
+    player["notices"]
+        .as_array()
+        .map(|notices| {
+            notices
+                .iter()
+                .map(|notice| notice["chat"]["key"].as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Runs a `/party` of `account` from the server of `realm`: the keys of the lines answered, and
+/// their parameters.
+async fn party(hub: &TestHub, realm: Uuid, account: Uuid, command: Value) -> Vec<(String, Value)> {
+    let (status, answer) = realm_call(
+        hub,
+        "POST",
+        "/v1/network/parties/command",
+        realm,
+        Some(json!({ "account": account, "command": command })),
+    )
+    .await;
+    assert_eq!(status, 200, "{answer}");
+    answer["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            let args = line.get("args").cloned().unwrap_or(json!([]));
+            (line["key"].as_str().unwrap().to_string(), args)
+        })
+        .collect()
+}
+
+fn line(key: &str, args: Value) -> (String, Value) {
+    (key.to_string(), args)
+}
+
+/// The names of the members of the group of `player`, the leader first, with where each is.
+fn members(player: &Value) -> Vec<(String, bool, String)> {
+    player["party"]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|member| {
+            (
+                member["name"].as_str().unwrap().to_string(),
+                member["leader"].as_bool().unwrap(),
+                member["place"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_group_forms_and_its_leader_takes_it_whole_into_one_instance() {
+    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 3).await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Blair").await;
+    new_account(&hub, "Casey").await;
+    let (alex_id, blair_id, casey_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Blair").await,
+        account_id(&hub, "Casey").await,
+    );
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 3).await;
+    let everyone = [alex_id, blair_id, casey_id];
+    // no one is in a group yet: nothing to tell
+    assert_eq!(
+        presence(&hub, lobby, &everyone).await,
+        json!({"players": []})
+    );
+
+    // Alex invites Blair, who is told in the chat and over the hotbar
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            alex_id,
+            json!({"action": "invite", "name": "blair"})
+        )
+        .await,
+        [line("party.invite.sent", json!(["Blair"]))]
+    );
+    let told = presence(&hub, lobby, &everyone).await;
+    let blair = player_in(&told, blair_id);
+    assert_eq!(blair["invited_by"], json!(["Alex"]));
+    assert_eq!(
+        blair["notices"],
+        json!([{"chat": {"key": "party.invite.received", "args": ["Alex"]},
+                "action_bar": {"key": "party.invite.prompt", "args": ["Alex"]}}])
+    );
+    // told once
+    assert_eq!(
+        notice_keys(&player_in(
+            &presence(&hub, lobby, &everyone).await,
+            blair_id
+        )),
+        [] as [&str; 0]
+    );
+
+    // Blair accepts: Alex leads the group, Alex is told
+    assert_eq!(
+        party(&hub, lobby, blair_id, json!({"action": "accept"})).await,
+        [line("party.accept", json!(["Alex"]))]
+    );
+    let told = presence(&hub, lobby, &everyone).await;
+    let alex_now = player_in(&told, alex_id);
+    assert_eq!(
+        members(&alex_now),
+        [
+            ("Alex".to_string(), true, "lobby".to_string()),
+            ("Blair".to_string(), false, "lobby".to_string())
+        ]
+    );
+    assert_eq!(notice_keys(&alex_now), ["party.joined"]);
+    assert_eq!(player_in(&told, blair_id)["invited_by"], Value::Null);
+    assert_eq!(player_in(&told, casey_id), Value::Null);
+    assert_eq!(
+        party(&hub, lobby, alex_id, json!({"action": "list"})).await,
+        [
+            line("party.list", json!(["2"])),
+            line("party.list.leader", json!(["Alex", "party.place.lobby"])),
+            line("party.list.member", json!(["Blair", "party.place.lobby"])),
+        ]
+    );
+
+    // Blair cannot take the group into a game: only the leader does
+    let queue = |account: Uuid, game: &str| json!({"account": account, "game": game});
+    let (status, refusal) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue(blair_id, "replica")),
+    )
+    .await;
+    assert_eq!(
+        (status, refusal["error"].as_str()),
+        (409, Some("not_leader"))
+    );
+    assert!(refusal["message"].as_str().unwrap().contains("Alex"));
+
+    // Alex queues: an instance starts, then takes Alex, and keeps a place for Blair
+    let (status, _) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue(alex_id, "replica")),
+    )
+    .await;
+    assert_eq!(status, 202);
+    let replica = game_starts(&hub, "replica")[0];
+    answer(&hub, replica, 0).await;
+    let port = BASE_PORT + 2 * slot_of(&hub, replica).await as u16;
+    let (status, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue(alex_id, "replica")),
+    )
+    .await;
+    assert_eq!(
+        (status, place),
+        (200, json!({"host": REALM_HOST, "port": port}))
+    );
+
+    // Blair's server sends Blair to the same instance, once
+    let told = presence(&hub, lobby, &[blair_id, casey_id]).await;
+    let blair = player_in(&told, blair_id);
+    assert_eq!(blair["transfer"], json!({"host": REALM_HOST, "port": port}));
+    assert_eq!(
+        blair["notices"][0]["chat"],
+        json!({"key": "party.follow", "args": ["Alex", "replica.name"]})
+    );
+    let told = presence(&hub, lobby, &[blair_id, casey_id]).await;
+    assert_eq!(player_in(&told, blair_id)["transfer"], Value::Null);
+    // Alex is counted at once, and Blair's place is kept until Blair arrives
+    let moving: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM network_party_moves WHERE realm_id = $1")
+            .bind(replica)
+            .fetch_one(&hub.state.db)
+            .await
+            .unwrap();
+    assert_eq!(moving, 1);
+    let told = presence(&hub, replica, &[alex_id, blair_id]).await;
+    assert_eq!(
+        members(&player_in(&told, alex_id)),
+        [
+            ("Alex".to_string(), true, "game".to_string()),
+            ("Blair".to_string(), false, "game".to_string())
+        ]
+    );
+    let moving: i64 = sqlx::query_scalar("SELECT count(*) FROM network_party_moves")
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(moving, 0, "arrived");
+}
+
+#[tokio::test]
+async fn a_group_is_never_split_and_members_in_a_round_stay() {
+    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 4).await;
+    let alex = new_account(&hub, "Alex").await;
+    for name in ["Blair", "Casey", "Dana"] {
+        new_account(&hub, name).await;
+    }
+    let mut ids = Vec::new();
+    for name in ["Alex", "Blair", "Casey", "Dana"] {
+        ids.push(account_id(&hub, name).await);
+    }
+    let [alex_id, blair_id, casey_id, dana_id] = ids[..] else {
+        unreachable!()
+    };
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 4).await;
+    presence(&hub, lobby, &ids).await;
+    for (name, id) in [("Blair", blair_id), ("Casey", casey_id), ("Dana", dana_id)] {
+        party(
+            &hub,
+            lobby,
+            alex_id,
+            json!({"action": "invite", "name": name}),
+        )
+        .await;
+        party(&hub, lobby, id, json!({"action": "accept", "name": "Alex"})).await;
+    }
+
+    // An instance of the Wall waits with 6 of its 8 players: no room for the group of 3 that
+    // follows (Dana plays a round elsewhere), so another starts
+    let (wall, _) = network::start_instance(&hub.state, Some("wall"))
+        .await
+        .unwrap();
+    answer(&hub, wall, 6).await;
+    let waiting = json!({"phase": "waiting", "players": 6});
+    realm_call(&hub, "PUT", "/v1/network/phase", wall, Some(waiting)).await;
+    let (other, _) = network::start_instance(&hub.state, Some("wall"))
+        .await
+        .unwrap();
+    answer(&hub, other, 1).await;
+    let playing = json!({"phase": "playing", "players": 1});
+    realm_call(&hub, "PUT", "/v1/network/phase", other, Some(playing)).await;
+    presence(&hub, lobby, &[alex_id, blair_id, casey_id]).await;
+    presence(&hub, other, &[dana_id]).await;
+    let queue = json!({"account": alex_id, "game": "wall"});
+    let (status, _) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue.clone()),
+    )
+    .await;
+    assert_eq!(status, 202, "a new instance starts");
+    let third = *game_starts(&hub, "wall").last().unwrap();
+    assert!(third != wall && third != other);
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT players FROM realms WHERE id = $1")
+            .bind(wall)
+            .fetch_one(&hub.state.db)
+            .await
+            .unwrap(),
+        6,
+        "no one went to the instance too small"
+    );
+    answer(&hub, third, 0).await;
+    let (status, place) = realm_call(&hub, "POST", "/v1/network/queue", lobby, Some(queue)).await;
+    let port = BASE_PORT + 2 * slot_of(&hub, third).await as u16;
+    assert_eq!((status, place["port"].clone()), (200, json!(port)));
+
+    // Blair and Casey follow; Dana, in a round, stays and is told; Alex is told
+    let told = presence(&hub, lobby, &[blair_id, casey_id]).await;
+    for id in [blair_id, casey_id] {
+        assert_eq!(player_in(&told, id)["transfer"]["port"], json!(port));
+    }
+    let told = presence(&hub, other, &[dana_id]).await;
+    let dana = player_in(&told, dana_id);
+    assert_eq!(dana["transfer"], Value::Null);
+    assert_eq!(notice_keys(&dana), ["party.follow.busy"]);
+    let told = presence(&hub, third, &[alex_id]).await;
+    let alex_now = player_in(&told, alex_id);
+    assert_eq!(notice_keys(&alex_now), ["party.follow.left_busy"]);
+    assert_eq!(alex_now["notices"][0]["chat"]["args"], json!(["Dana"]));
+}
+
+#[tokio::test]
+async fn the_oldest_member_leads_when_the_leader_leaves_and_a_group_of_one_ends() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    for name in ["Blair", "Casey"] {
+        new_account(&hub, name).await;
+    }
+    let (alex_id, blair_id, casey_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Blair").await,
+        account_id(&hub, "Casey").await,
+    );
+    let everyone = [alex_id, blair_id, casey_id];
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 3).await;
+    presence(&hub, lobby, &everyone).await;
+
+    // What a player cannot do
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            alex_id,
+            json!({"action": "invite", "name": "Alex"})
+        )
+        .await,
+        [line("party.invite.self", json!([]))]
+    );
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            alex_id,
+            json!({"action": "invite", "name": "Nobody"})
+        )
+        .await,
+        [line("party.no_player", json!(["Nobody"]))]
+    );
+    assert_eq!(
+        party(&hub, lobby, alex_id, json!({"action": "leave"})).await,
+        [line("party.none", json!([]))]
+    );
+    assert_eq!(
+        party(&hub, lobby, blair_id, json!({"action": "accept"})).await,
+        [line("party.accept.none", json!([]))]
+    );
+
+    for (name, id) in [("Blair", blair_id), ("Casey", casey_id)] {
+        party(
+            &hub,
+            lobby,
+            alex_id,
+            json!({"action": "invite", "name": name}),
+        )
+        .await;
+        party(&hub, lobby, id, json!({"action": "accept"})).await;
+    }
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            blair_id,
+            json!({"action": "invite", "name": "Alex"})
+        )
+        .await,
+        [line("party.invite.not_leader", json!([]))]
+    );
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            blair_id,
+            json!({"action": "kick", "name": "Casey"})
+        )
+        .await,
+        [line("party.kick.not_leader", json!([]))]
+    );
+    presence(&hub, lobby, &everyone).await;
+
+    // The leader leaves: Blair, the oldest member, leads, and the others are told
+    assert_eq!(
+        party(&hub, lobby, alex_id, json!({"action": "leave"})).await,
+        [line("party.leave", json!([]))]
+    );
+    let told = presence(&hub, lobby, &everyone).await;
+    assert_eq!(player_in(&told, alex_id)["party"], Value::Null);
+    let casey = player_in(&told, casey_id);
+    assert_eq!(notice_keys(&casey), ["party.left", "party.leader"]);
+    assert_eq!(casey["notices"][1]["chat"]["args"], json!(["Blair"]));
+    assert_eq!(
+        members(&casey),
+        [
+            ("Blair".to_string(), true, "lobby".to_string()),
+            ("Casey".to_string(), false, "lobby".to_string())
+        ]
+    );
+
+    // Blair sends Casey out: a group of one is no group
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            blair_id,
+            json!({"action": "kick", "name": "casey"})
+        )
+        .await,
+        [line("party.kick", json!(["Casey"]))]
+    );
+    let told = presence(&hub, lobby, &everyone).await;
+    assert_eq!(notice_keys(&player_in(&told, casey_id)), ["party.kick.you"]);
+    let blair = player_in(&told, blair_id);
+    assert_eq!(blair["party"], Value::Null);
+    assert_eq!(notice_keys(&blair), ["party.kick.other", "party.disbanded"]);
+    let parties: i64 = sqlx::query_scalar("SELECT count(*) FROM network_parties")
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(parties, 0);
+}
+
+#[tokio::test]
+async fn invites_expire_and_members_away_for_minutes_leave() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    for name in ["Blair", "Casey"] {
+        new_account(&hub, name).await;
+    }
+    let (alex_id, blair_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Blair").await,
+    );
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 3).await;
+    // Casey is not on the network: no invite
+    presence(&hub, lobby, &[alex_id, blair_id]).await;
+    assert_eq!(
+        party(
+            &hub,
+            lobby,
+            alex_id,
+            json!({"action": "invite", "name": "Casey"})
+        )
+        .await,
+        [line("party.invite.offline", json!(["Casey"]))]
+    );
+
+    // An invite not answered in time expires, and its inviter is told
+    party(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "invite", "name": "Blair"}),
+    )
+    .await;
+    sqlx::query("UPDATE network_party_invites SET expires_at = now() - interval '1 second'")
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let told = presence(&hub, lobby, &[alex_id, blair_id]).await;
+    assert_eq!(
+        notice_keys(&player_in(&told, alex_id)),
+        ["party.invite.expired"]
+    );
+    assert_eq!(
+        party(&hub, lobby, blair_id, json!({"action": "accept"})).await,
+        [line("party.accept.none", json!([]))]
+    );
+
+    // A group whose member left the network: offline for a while, then out of the group
+    party(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "invite", "name": "Blair"}),
+    )
+    .await;
+    party(&hub, lobby, blair_id, json!({"action": "accept"})).await;
+    let told = presence(&hub, lobby, &[alex_id]).await;
+    assert_eq!(
+        members(&player_in(&told, alex_id))[1],
+        ("Blair".to_string(), false, "offline".to_string())
+    );
+    sqlx::query(
+        "UPDATE network_presence SET seen_at = now() - interval '6 minutes' WHERE account_id = $1",
+    )
+    .bind(blair_id)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE network_party_members SET joined_at = now() - interval '6 minutes'")
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let told = presence(&hub, lobby, &[alex_id]).await;
+    let alex_now = player_in(&told, alex_id);
+    assert_eq!(alex_now["party"], Value::Null);
+    assert_eq!(notice_keys(&alex_now), ["party.gone", "party.disbanded"]);
+}
+
+#[tokio::test]
+async fn a_member_back_from_a_game_joins_the_lobby_of_its_group() {
+    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 3).await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Blair").await;
+    let (alex_id, blair_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Blair").await,
+    );
+    network_status(&hub, &alex).await;
+    let first = starts(&hub)[0].0;
+    let (second, _) = network::start_instance(&hub.state, None).await.unwrap();
+    // the first lobby has fewer players, but Blair is in the second
+    answer(&hub, first, 1).await;
+    answer(&hub, second, 5).await;
+    presence(&hub, second, &[alex_id, blair_id]).await;
+    party(
+        &hub,
+        second,
+        alex_id,
+        json!({"action": "invite", "name": "Blair"}),
+    )
+    .await;
+    party(&hub, second, blair_id, json!({"action": "accept"})).await;
+    let second_port = BASE_PORT + 2 * slot_of(&hub, second).await as u16;
+    let (_, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/lobby",
+        second,
+        Some(json!({"account": alex_id})),
+    )
+    .await;
+    assert_eq!(place["port"], json!(second_port));
+}

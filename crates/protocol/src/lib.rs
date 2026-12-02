@@ -42,8 +42,9 @@ pub mod status;
 /// mods, the texts of the language files with parameters (`ServerToClientMessage::ModSoundHere` to `ModLangChat`), the items whose clicks
 /// go to the mods (`ModNames::used_items`) and the jump boost (`EffectKind::JumpBoost`,
 /// `MovementState::jump_boost`). 93: the intro card, the bar at the top and the results of a round
-/// (`RoundIntro`, `RoundHud`, `RoundResults`).
-pub const PROTOCOL_ID: u64 = 93;
+/// (`RoundIntro`, `RoundHud`, `RoundResults`). 94: the panel of the group of the official network
+/// (`ServerToClientMessage::Party`).
+pub const PROTOCOL_ID: u64 = 94;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

@@ -167,9 +167,13 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
   the hub counts the player there at once. 202 `{"state": "starting"}` while an instance
   starts: ask again in a few seconds. When none waits or starts, one starts (202); when the
   network's budget is spent then, 503 `full`. An instance `playing`, `ending` or full takes no
-  one. An unknown game is 400, an account that is not active 404.
+  one. An unknown game is 400, an account that is not active 404. The leader of a group takes
+  its group: the instance must have room for the leader and every member who follows (one
+  waiting there already first), and the followers' places are kept until they arrive; when
+  none has room, a new one starts: a group is never split. A member of a group led by someone
+  else gets 409 `not_leader`, a group bigger than the game 400.
 - `POST /v1/network/lobby {"account"}`: a lobby for a player back from a game, answered the
-  same way (200, 202, 503 `full`).
+  same way (200, 202, 503 `full`), the one where the most members of its group are first.
 - `PUT /v1/network/phase {"phase", "players"}`, by a game instance (a lobby gets 403): its
   phase, `waiting`, `playing` or `ending`, and its players now. Each start begins with no phase.
 - `POST /v1/network/results {"results": [{"account", "placement", "won", "score", "time_ms"}]}`,
@@ -184,6 +188,21 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
   another, by their hub accounts, 201 once written in `network_reports` with the realm that sent
   it. The reason has 1 to 200 characters; reporting oneself is 400, an unknown account 404, and
   an account sends 10 reports an hour at most (429 `rate_limited`).
+- `PUT /v1/network/parties {"accounts"}`, every few seconds: the accounts connected to the
+  server now (256 at most). The answer, `{"players": [{"account", "party", "invited_by",
+  "notices", "transfer"}]}`, names those in a group (`{"members": [{"account", "name", "leader",
+  "place"}]}`, the leader first, `place` `lobby`, `game` or `offline`), invited to one, with
+  something to be told (each notice once: `{"chat": {"key", "args"}, "action_bar"}`, keys of
+  the game's language files), or to send where their leader took the group (`{"host", "port",
+  "connect_token"}`, once). It also clears what expired: invites (60 s, their inviter told),
+  kept places (60 s), and members away from the network for 5 minutes.
+- `POST /v1/network/parties/command {"account", "command": {"action", "name"}}`: a player's
+  `/party`, `invite`, `accept` (`name` optional: the latest invite), `leave`, `kick` or `list`;
+  the answer is the lines to tell it, `{"lines": [{"key", "args"}]}`. The inviter leads the
+  group an accepted invite makes; only the leader invites and kicks; the oldest member leads
+  when the leader leaves; 8 members at most; a group of one ends. Tables `network_parties`,
+  `network_party_members`, `network_party_invites`, `network_presence`,
+  `network_party_notices` and `network_party_moves` (migration `0007_parties.sql`).
 - `GET /v1/network/games`: the catalogue, `[{"id", "name", "min_players", "max_players",
   "players", "instances"}]`; `GET /v1/network/profiles/{account}`: a player's profile.
 

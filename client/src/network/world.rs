@@ -411,6 +411,9 @@ pub fn update_world_from_network(
             ServerToClientMessage::WaitingRoom(room) => {
                 commands.insert_resource(WaitingRoom(room));
             }
+            ServerToClientMessage::Party(party) => {
+                commands.insert_resource(crate::ui::hud::party::PartyPanel(party));
+            }
             ServerToClientMessage::RoundIntro(intro) => {
                 commands.insert_resource(RoundIntro(intro));
             }

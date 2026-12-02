@@ -2,6 +2,7 @@
 //! who alone gets the answer, instead of being relayed.
 
 use bevy::math::{IVec3, Vec3, Vec3Swizzles};
+use rustcraft_protocol::api::PartyCommand;
 use shared::commands::Coordinate;
 use shared::players::game_mode::GameMode;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
@@ -38,10 +39,11 @@ const TP_USAGE: &str = "Usage: /tp <x> <y> <z>";
 const ORDERS_USAGE: &str = "Usage: /orders <list|take|drop> <number>";
 const TRANSFER_USAGE: &str = "Usage: /transfer <player> <host:port>";
 const REPORT_USAGE: &str = "Usage: /report <player> <reason>";
+const PARTY_USAGE: &str = "Usage: /party <invite|accept|leave|kick|list> <player>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
-pub const OPEN_COMMANDS: &[&str] = &["list", "sign", "orders", "report"];
+pub const OPEN_COMMANDS: &[&str] = &["list", "sign", "orders", "report", "party"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TimeOfDay {
@@ -85,6 +87,10 @@ pub enum Command {
     /// `/report <player> <reason>`: on a server of the official network, the hub is told
     /// (`network::moderation`), a command of every player.
     Report { name: String, reason: String },
+    /// `/party invite <player>`, `accept [player]`, `leave`, `kick <player>`, `list` (or none):
+    /// on a server of the official network, the player's group, which the hub keeps
+    /// (`network::party`), a command of every player.
+    Party(PartyCommand),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -282,6 +288,19 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 })
             })
             .ok_or_else(|| REPORT_USAGE.to_string()),
+        ["party"] | ["party", "list"] => Ok(Command::Party(PartyCommand::List)),
+        ["party", "leave"] => Ok(Command::Party(PartyCommand::Leave)),
+        ["party", "accept"] => Ok(Command::Party(PartyCommand::Accept { name: None })),
+        ["party", action @ ("invite" | "accept" | "kick"), ..] => only_player(after_words(line, 2))
+            .map(|name| {
+                Command::Party(match action {
+                    "invite" => PartyCommand::Invite { name },
+                    "accept" => PartyCommand::Accept { name: Some(name) },
+                    _ => PartyCommand::Kick { name },
+                })
+            })
+            .ok_or_else(|| PARTY_USAGE.to_string()),
+        ["party", ..] => Err(PARTY_USAGE.to_string()),
         ["reload"] => Ok(Command::Reload),
         ["reload", ..] => Err(RELOAD_USAGE.to_string()),
         ["op", ..] => only_player(after_words(line, 1))
@@ -404,7 +423,8 @@ pub fn run_command(
         | Command::Orders(_)
         | Command::GameRule { .. }
         | Command::Transfer { .. }
-        | Command::Report { .. } => String::new(),
+        | Command::Report { .. }
+        | Command::Party(_) => String::new(),
     }
 }
 
@@ -506,10 +526,11 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 19);
+        assert_eq!(shared::commands::COMMANDS.len(), 20);
         assert_eq!(GAMERULE_USAGE, usage("gamerule"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
         assert_eq!(REPORT_USAGE, usage("report"));
+        assert_eq!(PARTY_USAGE, usage("party"));
         assert_eq!(ORDERS_USAGE, usage("orders"));
         assert_eq!(OP_USAGE, usage("op"));
         assert_eq!(DEOP_USAGE, usage("deop"));
@@ -798,12 +819,12 @@ mod tests {
     }
 
     #[test]
-    fn every_command_but_list_orders_and_report_is_an_operators() {
+    fn every_command_but_list_orders_report_and_party_is_an_operators() {
         for command in shared::commands::COMMANDS {
             let refused = refusal(command.name, true, false);
             assert_eq!(
                 refused.is_some(),
-                !matches!(command.name, "list" | "orders" | "report"),
+                !matches!(command.name, "list" | "orders" | "report" | "party"),
                 "{}",
                 command.name
             );
@@ -848,6 +869,48 @@ mod tests {
         assert_eq!(parse_command("report steve"), Err(REPORT_USAGE.to_string()));
         assert_eq!(parse_command("report"), Err(REPORT_USAGE.to_string()));
         assert_eq!(refusal("report", true, false), None);
+    }
+
+    #[test]
+    fn party_takes_an_action_and_a_player_when_it_needs_one() {
+        let party = |line| parse_command(line);
+        assert_eq!(party("party"), Ok(Command::Party(PartyCommand::List)));
+        assert_eq!(party("party list"), Ok(Command::Party(PartyCommand::List)));
+        assert_eq!(
+            party("party leave"),
+            Ok(Command::Party(PartyCommand::Leave))
+        );
+        assert_eq!(
+            party("party invite Blair"),
+            Ok(Command::Party(PartyCommand::Invite {
+                name: "Blair".to_string()
+            }))
+        );
+        assert_eq!(
+            party("party accept"),
+            Ok(Command::Party(PartyCommand::Accept { name: None }))
+        );
+        assert_eq!(
+            party("party accept Alex"),
+            Ok(Command::Party(PartyCommand::Accept {
+                name: Some("Alex".to_string())
+            }))
+        );
+        assert_eq!(
+            party("party kick Casey"),
+            Ok(Command::Party(PartyCommand::Kick {
+                name: "Casey".to_string()
+            }))
+        );
+        for wrong in [
+            "party invite",
+            "party kick",
+            "party join Alex",
+            "party leave now",
+        ] {
+            assert_eq!(party(wrong), Err(PARTY_USAGE.to_string()), "{wrong}");
+        }
+        assert_eq!(refusal("party", true, false), None);
     }
 
     #[test]

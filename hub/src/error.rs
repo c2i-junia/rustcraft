@@ -40,9 +40,10 @@ impl AppError {
             | ErrorCode::InvalidPassword
             | ErrorCode::WeakPassword
             | ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
-            ErrorCode::UsernameTaken | ErrorCode::UpdateRunning | ErrorCode::AlreadyReported => {
-                StatusCode::CONFLICT
-            }
+            ErrorCode::UsernameTaken
+            | ErrorCode::UpdateRunning
+            | ErrorCode::AlreadyReported
+            | ErrorCode::NotLeader => StatusCode::CONFLICT,
             ErrorCode::BadCredentials | ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
             ErrorCode::Forbidden | ErrorCode::QuotaReached => StatusCode::FORBIDDEN,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,

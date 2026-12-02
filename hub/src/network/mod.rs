@@ -14,6 +14,7 @@
 mod catalogue;
 pub mod moderation;
 pub mod netcode;
+pub mod parties;
 pub mod profiles;
 mod routes;
 
@@ -130,36 +131,46 @@ pub async fn start_instance(
     ))
 }
 
-/// Where the player of `account` joins the network: the running lobby with the fewest players
-/// but full ones, with a connect token for `account` (`netcode`), or `starting` while one
-/// starts. When none runs, or all the running ones are full, a new one starts; when the
-/// network's budget is spent then, 503 `no_free_slot`.
+/// Where the player of `account` joins the network: the running lobby where the most members of
+/// its group are, then with the fewest players, but full ones, with a connect token for
+/// `account` (`netcode`), or `starting` while one starts. When none runs, or all the running
+/// ones are full, a new one starts; when the network's budget is spent then, 503 `no_free_slot`.
 pub async fn lobby(state: &AppState, account: Uuid) -> Result<NetworkLobby, AppError> {
     let hosting = &state.realms;
     let mut tx = state.db.begin().await?;
     // under the lock, so that two players arriving together start one lobby, not two
     lock_slots(&mut tx).await?;
-    let lobbies: Vec<(String, i16, i32, Vec<u8>)> = sqlx::query_as(
-        "SELECT state, slot, players, token_hash FROM realms \
-         WHERE kind = 'lobby' AND state IN ('starting', 'running') AND slot IS NOT NULL \
-             AND token_hash IS NOT NULL",
+    // with the members of the player's group on each, whom it joins first
+    let lobbies: Vec<(String, i16, i32, Vec<u8>, i32)> = sqlx::query_as(
+        "SELECT r.state, r.slot, r.players, r.token_hash, \
+             (SELECT count(*) FROM network_party_members me \
+              JOIN network_party_members mate ON mate.party_id = me.party_id \
+              JOIN network_presence p ON p.account_id = mate.account_id AND p.realm_id = r.id \
+              WHERE me.account_id = $1 AND mate.account_id <> $1)::int \
+         FROM realms r \
+         WHERE r.kind = 'lobby' AND r.state IN ('starting', 'running') AND r.slot IS NOT NULL \
+             AND r.token_hash IS NOT NULL",
     )
+    .bind(account)
     .fetch_all(&mut *tx)
     .await?;
     let roomiest = lobbies
         .iter()
-        .filter(|(state, _, players, _)| {
+        .filter(|(state, _, players, _, _)| {
             state == "running" && u32::try_from(*players).unwrap_or(0) < hosting.lobby_players
         })
-        .min_by_key(|(_, slot, players, _)| (*players, *slot));
-    if let Some((_, slot, _, token_hash)) = roomiest {
+        .min_by_key(|(_, slot, players, _, mates)| (-mates, *players, *slot));
+    if let Some((_, slot, _, token_hash, _)) = roomiest {
         return Ok(NetworkLobby::Address(RealmAddress {
             host: hosting.host.clone(),
             port: hosting.game_port(*slot),
             connect_token: netcode::token(hosting, token_hash, *slot, account),
         }));
     }
-    if lobbies.iter().any(|(state, _, _, _)| state == "starting") {
+    if lobbies
+        .iter()
+        .any(|(state, _, _, _, _)| state == "starting")
+    {
         return Ok(NetworkLobby::Pending(LobbyPending::Starting));
     }
     if state.updates.as_deref().is_some_and(Updates::busy) {
@@ -232,7 +243,8 @@ pub(crate) async fn check_account(db: &PgPool, account: Uuid) -> Result<(), AppE
     Ok(())
 }
 
-/// An instance of a game as `queue` reads it: its id, state, slot, players, phase and token hash.
+/// An instance of a game as `queue` reads it: its id, state, slot, players with the places kept
+/// for the members on their way there, phase and token hash.
 type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>);
 
 /// A place for `account` in an instance of `game`: the running instance waiting for players
@@ -240,6 +252,11 @@ type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>);
 /// does not overfill it before the probe or the server tells; `starting` while one starts. When
 /// none waits or starts, one starts, and when the network's budget is spent then, 503 `full`.
 /// An instance `playing` or `ending`, or full, takes no one.
+///
+/// The leader of a group takes its group (`parties`): the instance must have room for the
+/// leader and every member who follows, which it goes to together, the instance where some of
+/// them wait first; the followers get their places through their servers. A member of a group
+/// led by someone else gets 409 `not_leader`, and a group bigger than the game takes 400.
 pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<NetworkPlace, AppError> {
     let max_players = state
         .realms
@@ -250,35 +267,51 @@ pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<Networ
     check_account(&state.db, account).await?;
     let hosting = &state.realms;
     let mut tx = state.db.begin().await?;
+    // the groups' lock before the slots' one, as everywhere both are taken
+    parties::lock_parties(&mut tx).await?;
+    let group = parties::group(&mut tx, account).await?.unwrap_or_default();
+    let size = group.size();
+    if size > max_players {
+        return Err(AppError::new(
+            ErrorCode::InvalidRequest,
+            format!("Your group has {size} players, and this game takes {max_players} at most."),
+        ));
+    }
     lock_slots(&mut tx).await?;
     let instances: Vec<InstanceRow> = sqlx::query_as(
-        "SELECT id, state, slot, players, phase, token_hash FROM realms \
-         WHERE kind = 'game' AND game = $1 AND state IN ('starting', 'running') \
-             AND slot IS NOT NULL AND token_hash IS NOT NULL",
+        "SELECT r.id, r.state, r.slot, \
+             r.players + (SELECT count(*) FROM network_party_moves m WHERE m.realm_id = r.id)::int, \
+             r.phase, r.token_hash FROM realms r \
+         WHERE r.kind = 'game' AND r.game = $1 AND r.state IN ('starting', 'running') \
+             AND r.slot IS NOT NULL AND r.token_hash IS NOT NULL",
     )
     .bind(game)
     .fetch_all(&mut *tx)
     .await?;
     let waiting = |phase: &Option<String>| phase.as_deref().is_none_or(|phase| phase == "waiting");
-    let fullest = instances
+    let candidates: Vec<parties::Candidate> = instances
         .iter()
-        .filter(|(_, state, _, players, phase, _)| {
-            state == "running"
-                && waiting(phase)
-                && u32::try_from(*players).unwrap_or(u32::MAX) < max_players
+        .map(|(id, state, slot, players, phase, _)| parties::Candidate {
+            open: state == "running" && waiting(phase),
+            players: u32::try_from(*players).unwrap_or(u32::MAX),
+            members_there: group.there(*id),
+            slot: *slot,
         })
-        .max_by_key(|(_, _, slot, players, _, _)| (*players, -slot));
-    if let Some((id, _, slot, _, _, token_hash)) = fullest {
+        .collect();
+    let chosen = parties::choose_instance(&candidates, size, max_players);
+    if let Some((id, _, slot, _, _, token_hash)) = chosen.map(|at| &instances[at]) {
         sqlx::query("UPDATE realms SET players = players + 1 WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        tx.commit().await?;
-        return Ok(NetworkPlace::Address(RealmAddress {
+        let address = |account| RealmAddress {
             host: hosting.host.clone(),
             port: hosting.game_port(*slot),
             connect_token: netcode::token(hosting, token_hash, *slot, account),
-        }));
+        };
+        parties::follow(&mut tx, &group, *id, game, address).await?;
+        tx.commit().await?;
+        return Ok(NetworkPlace::Address(address(account)));
     }
     let pending = NetworkPlace::Pending {
         state: LobbyPending::Starting,

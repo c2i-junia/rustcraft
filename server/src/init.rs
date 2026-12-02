@@ -6,6 +6,7 @@ use crate::{
         cleanup::cleanup_all_players_from_world,
         dispatcher::{self, setup_resources_and_events},
         join::ServerKey,
+        party::{Parties, POLL_EVERY as PARTY_POLL_EVERY},
         permissions::Permissions,
         realm::RealmEvents,
         status::{publish_player_count, spawn_status_responder, StatusCounter},
@@ -364,6 +365,14 @@ fn run_with(
         NetworkInstance::of(&realm.initial)
             .map(|instance| NetworkHandle::new(realm.link.clone(), instance, PLACE_RETRY_EVERY))
     });
+
+    // The players of a lobby or of a game instance play in groups, which the hub keeps
+    if let Some(realm) = &realm {
+        if let Some(instance) = NetworkInstance::of(&realm.initial) {
+            let lobby = instance == NetworkInstance::Lobby;
+            app.insert_resource(Parties::new(realm.link.clone(), lobby, PARTY_POLL_EVERY));
+        }
+    }
 
     // A hosted world has the members of its hub, and no list of its own
     if let Some(realm) = realm {

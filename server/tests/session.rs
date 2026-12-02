@@ -14,7 +14,7 @@ use server::hub::{RealmEvent, RealmLink, RealmWatch};
 use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FullChatMessage, JoinProof,
-    NetworkAction, PlayerFrameInput, ServerToClientMessage,
+    NetworkAction, PartyPanelMember, PartyPanelPlace, PlayerFrameInput, ServerToClientMessage,
 };
 use shared::players::armour::{ArmourPiece, WornArmour};
 use shared::players::blocks::HIT_MS;
@@ -4655,4 +4655,117 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     assert!(queued[2].contains(r#""floor""#), "{}", queued[2]);
     assert!(queued[2].contains(&BOB.to_string()), "{}", queued[2]);
     received_chat(&mut bob, "Off to Breaking Ground!");
+}
+
+#[test]
+fn the_lobby_shows_each_player_its_group_and_sends_a_member_after_its_leader() {
+    let token = rustcraft_protocol::netcode::encode_token(&[7, 8, 9]);
+    // what the hub says of the groups, which the test changes as the players act
+    let groups = std::sync::Arc::new(std::sync::Mutex::new(r#"{"players":[]}"#.to_string()));
+    let said = groups.clone();
+    let hub_api = server::mods::testing::FakeHub::start(move |route| {
+        match route {
+        "PUT /v1/network/parties" => (200, said.lock().unwrap().clone()),
+        "POST /v1/network/parties/command" => (
+            200,
+            r#"{"lines":[{"key":"party.invite.sent","args":["Bob"]}]}"#.into(),
+        ),
+        "POST /v1/network/queue" => (
+            409,
+            r#"{"error":"not_leader","message":"You are in Alex's group: only the leader takes the group into a game."}"#.into(),
+        ),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    }
+    });
+    let hub = TestHub::new();
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby_config(false), &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+    let lang = |message: &ServerToClientMessage| match message {
+        ServerToClientMessage::ModLangChat(text) => Some(("chat", text.clone())),
+        ServerToClientMessage::ModLangActionBar(text) => Some(("bar", text.clone())),
+        _ => None,
+    };
+    let key_of = |client: &mut TestClient, kind: &'static str, key: &'static str| {
+        client.wait_for(key, |message| {
+            lang(message).filter(|(of, text)| *of == kind && text.key == key)
+        })
+    };
+
+    // Alex invites Bob: the hub runs the command, and Alex is told its lines
+    alex.send(chat_message("/party invite Bob"));
+    let (_, sent) = key_of(&mut alex, "chat", "party.invite.sent");
+    assert_eq!(sent.args, ["Bob"]);
+    let asked = hub_api.requests("POST /v1/network/parties/command");
+    assert!(asked[0].contains(r#""invite""#), "{}", asked[0]);
+    assert!(asked[0].contains(&ALEX.to_string()), "{}", asked[0]);
+
+    // The server tells the hub who is here; Bob learns of the invite in the chat, over the
+    // hotbar, and in its panel
+    *groups.lock().unwrap() = format!(
+        r#"{{"players":[{{"account":"{BOB}","invited_by":["Alex"],"notices":[
+            {{"chat":{{"key":"party.invite.received","args":["Alex"]}},
+              "action_bar":{{"key":"party.invite.prompt","args":["Alex"]}}}}]}}]}}"#
+    );
+    key_of(&mut bob, "chat", "party.invite.received");
+    let (_, prompt) = key_of(&mut bob, "bar", "party.invite.prompt");
+    assert_eq!(prompt.args, ["Alex"]);
+    let panel = bob.wait_for("Party", |message| match message {
+        ServerToClientMessage::Party(Some(view)) => Some(view.clone()),
+        _ => None,
+    });
+    assert_eq!(panel.invited_by, ["Alex"]);
+    let told = hub_api.requests("PUT /v1/network/parties");
+    let last = told.last().unwrap();
+    assert!(
+        last.contains(&ALEX.to_string()) && last.contains(&BOB.to_string()),
+        "{last}"
+    );
+
+    // Bob, a member, walks to a game alone: the hub refuses, and Bob is told why in its
+    // language
+    bob.send(chat_message("/play course"));
+    key_of(&mut bob, "bar", "party.queue.not_leader");
+
+    // Both are in Alex's group, and Alex took it into an instance: Bob's server sends Bob there
+    let members = format!(
+        r#"{{"members":[{{"account":"{ALEX}","name":"Alex","leader":true,"place":"lobby"}},
+                         {{"account":"{BOB}","name":"Bob","leader":false,"place":"lobby"}}]}}"#
+    );
+    *groups.lock().unwrap() = format!(
+        r#"{{"players":[{{"account":"{ALEX}","party":{members}}},
+            {{"account":"{BOB}","party":{members},
+              "transfer":{{"host":"203.0.113.5","port":25004,"connect_token":"{token}"}}}}]}}"#
+    );
+    let panel = alex.wait_for("the group", |message| match message {
+        ServerToClientMessage::Party(Some(view)) if !view.members.is_empty() => Some(view.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        panel.members,
+        [
+            PartyPanelMember {
+                name: "Alex".into(),
+                leader: true,
+                you: true,
+                place: PartyPanelPlace::Lobby,
+            },
+            PartyPanelMember {
+                name: "Bob".into(),
+                leader: false,
+                you: false,
+                place: PartyPanelPlace::Lobby,
+            },
+        ]
+    );
+    let (address, connect_token) = bob.wait_for("Transfer", |message| match message {
+        ServerToClientMessage::Transfer {
+            address,
+            connect_token,
+        } => Some((address.clone(), connect_token.clone())),
+        _ => None,
+    });
+    assert_eq!(address, "203.0.113.5:25004");
+    assert_eq!(connect_token, Some(vec![7, 8, 9]));
 }

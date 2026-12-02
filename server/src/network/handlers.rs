@@ -29,6 +29,7 @@ use crate::network::commands::{
 };
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::join::{check_proof, BAD_NAME};
+use crate::network::party::Parties;
 use crate::network::permissions::{same_name, Admin, Dismissals, Permissions, HOSTED_REFUSAL};
 use crate::network::profiles::ProfileLookups;
 use crate::network::realm::RealmEvents;
@@ -365,7 +366,7 @@ pub(super) fn chat_message(
     content_files: Option<&mut ContentFiles>,
     transfers: &mut PendingTransfers,
     rules: &mut shared::world::WorldRules,
-    (rate, realm): (&mut ChatRate, Option<&RealmEvents>),
+    (rate, realm, parties): (&mut ChatRate, Option<&RealmEvents>, Option<&Parties>),
 ) {
     let Clients { server, lobby } = clients;
     let Some(current_author) = lobby.players.get(&client_id) else {
@@ -462,6 +463,13 @@ pub(super) fn chat_message(
                 (name, reason),
                 realm.filter(|_| access.permissions.is_network()),
             ),
+            Ok(Command::Party(command)) => match (parties, author_account) {
+                (Some(parties), Some(account)) => {
+                    parties.command(client_id, account, command);
+                    String::new()
+                }
+                _ => "/party is only available on the official server".to_string(),
+            },
             Ok(Command::Admin(admin)) if access.permissions.refuses(&admin) => {
                 HOSTED_REFUSAL.to_string()
             }

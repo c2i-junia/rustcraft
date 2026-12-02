@@ -13,8 +13,9 @@ use bevy::log::{info, warn};
 use ed25519_dalek::VerifyingKey;
 use rustcraft_protocol::api::{
     Credit, ErrorBody, ErrorCode, HubKey, LobbyRequest, NetworkGameInfo, NetworkPhase,
-    NetworkPlace, NetworkProfile, PhaseRequest, Profile, QueueRequest, RealmAddress, RealmConfig,
-    ReportRequest, ResultsRequest, ResultsResponse, Revoked, WellKnown,
+    NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest, PartyCommandResponse,
+    PartyPresence, PartyPresenceResponse, PartyText, PhaseRequest, Profile, QueueRequest,
+    RealmAddress, RealmConfig, ReportRequest, ResultsRequest, ResultsResponse, Revoked, WellKnown,
 };
 use rustcraft_protocol::identity::key_from_hex;
 use rustcraft_protocol::{hub_base, REALM_AUTH_SCHEME};
@@ -357,6 +358,8 @@ pub enum PlaceAnswer {
     Starting,
     /// Every instance is playing or full, and no other can start.
     Full,
+    /// The player is in a group led by someone else, who alone takes the group into a game.
+    NotLeader(String),
     Failed(String),
 }
 
@@ -437,6 +440,7 @@ pub fn request_place(link: &RealmLink, account: Uuid, game: Option<&str>) -> Pla
         },
         _ => match error_text(status, &body) {
             (Some(ErrorCode::Full), _) => PlaceAnswer::Full,
+            (Some(ErrorCode::NotLeader), message) => PlaceAnswer::NotLeader(message),
             (_, message) => PlaceAnswer::Failed(message),
         },
     }
@@ -500,6 +504,42 @@ pub fn network_games(link: &RealmLink) -> Result<Vec<NetworkGameInfo>, String> {
         .call();
     match network_call(request)? {
         (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// Tells the hub that `accounts` are connected to the server of the network `link`, and no
+/// other (`PUT /v1/network/parties`): what each must learn of its group. It blocks for as long
+/// as the call.
+pub fn party_presence(
+    link: &RealmLink,
+    accounts: Vec<Uuid>,
+) -> Result<PartyPresenceResponse, String> {
+    let request = network_agent()
+        .put(format!("{}/v1/network/parties", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(PartyPresence { accounts });
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// Runs the `/party` of `account` on the hub of the server of the network `link` (`POST
+/// /v1/network/parties/command`): the lines to tell it. It blocks for as long as the call.
+pub fn party_command(
+    link: &RealmLink,
+    account: Uuid,
+    command: PartyCommand,
+) -> Result<Vec<PartyText>, String> {
+    let request = network_agent()
+        .post(format!("{}/v1/network/parties/command", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(PartyCommandRequest { account, command });
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str::<PartyCommandResponse>(&body)
+            .map(|answer| answer.lines)
+            .map_err(|err| err.to_string()),
         (status, body) => Err(error_text(status, &body).1),
     }
 }

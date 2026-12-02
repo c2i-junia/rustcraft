@@ -226,6 +226,8 @@ pub fn register_systems(app: &mut App) {
         (
             // What the mods asked of the network, after every call of the tick
             crate::mods::flush_system,
+            // the groups after the mods, whose lines over the hotbar they may cover
+            super::party::party_system.run_if(resource_exists::<super::party::Parties>),
             (
                 broadcast_player_updates_system,
                 broadcast_world_state,
@@ -382,13 +384,14 @@ fn handle_client_messages_system(
     ),
     (challenges, server_key): (Res<Challenges>, Res<ServerKey>),
     mut content_files: Option<ResMut<ContentFiles>>,
-    (mut commands, loaded, mut transfers, mut rules, mut chat_rate, realm): (
+    (mut commands, loaded, mut transfers, mut rules, mut chat_rate, realm, parties): (
         Commands,
         Option<Res<LoadedGenerator>>,
         ResMut<PendingTransfers>,
         ResMut<WorldRules>,
         ResMut<ChatRate>,
         Option<Res<super::realm::RealmEvents>>,
+        Option<Res<super::party::Parties>>,
     ),
 ) {
     shared::perf_scope!("server.net.messages");
@@ -501,7 +504,7 @@ fn handle_client_messages_system(
                         content_files.as_deref_mut(),
                         &mut transfers,
                         &mut rules,
-                        (&mut chat_rate, realm.as_deref()),
+                        (&mut chat_rate, realm.as_deref(), parties.as_deref()),
                     );
                 }
                 ClientToServerMessage::Exit => {

@@ -310,6 +310,45 @@ cargo test --manifest-path data/network/lobby/mod/Cargo.toml -p common --target
 x86_64-unknown-linux-gnu --release`; the pack in a real server by `server/tests/session.rs`
 (`the_lobby_pack_...`, after `just build-mods lobby`).
 
+## Groups
+
+Friends play together in a group (a party), which the hub keeps (`hub/src/network/parties.rs`),
+so that it outlives the moves of its members from a server of the network to another. Neither
+the kit nor the packs see it: the server runs it (`server/src/network/party.rs`).
+
+| Command, for every player of the network | What it does |
+|---|---|
+| `/party invite <name>` | invites a player on the network, for 60 s; the inviter leads the group the invite makes; in a group, only its leader invites |
+| `/party accept [name]` | takes the invite of `name`, or the latest one; a player in another group leaves it |
+| `/party leave` | leaves the group; when the leader leaves, the oldest member leads |
+| `/party kick <name>` | the leader sends a member out |
+| `/party`, `/party list` | the members, the leader and where each is |
+
+A group has 8 members at most (`PARTY_MEMBERS`) and ends once one member is left; a member away
+from the network for 5 minutes leaves it. Each server of the network tells the hub, every 2 s
+(`POLL_EVERY`, `PUT /v1/network/parties`), the accounts connected to it, and hands each player
+what the hub answers: the lines of what happened to its group (keys `party.*` of
+`data/lang/*.ron`, an invite over the hotbar too), the transfer to where its leader took the
+group, and, in a lobby, the panel of its group (`ServerToClientMessage::Party`), at the top left
+of the screen under the effects, which a game takes away.
+
+**The queue of a group.** When the leader walks into a portal or types `/play`, the lobby asks a
+place as for a player alone (`network::queue`), and the hub places the group: the leader and
+every member in a lobby, or in an instance that is not in a round (waiting, or showing its
+results), go to the same instance, one that has room for them all, at once; the one where some
+of them wait already first (a member who chose Play again). When none has room, a new one starts:
+a group is never split. The leader's place is counted at once, the followers' are kept until they
+arrive (or for 60 s), and their servers send them with their own connect tokens. A member in a
+round stays where it is and is told (`party.follow.busy`), as the leader is of it
+(`party.follow.left_busy`) and of a member not on the network (`party.follow.left_offline`). A
+member who walks into a portal alone gets 409 `not_leader` from the hub: the lobby says no game
+could be joined, and the server tells it over the hotbar to ask its leader or leave the group
+(`party.queue.not_leader`).
+
+Play again keeps the group together as it keeps the players who choose it (the instance waits
+again with them); a member back to the lobby stays in the group, and the hub sends it to the
+lobby where the most members of its group are (`POST /v1/network/lobby`).
+
 ## State
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the

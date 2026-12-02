@@ -11,13 +11,14 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rustcraft_protocol::{
     api::{
         ErrorCode, LobbyRequest, NetworkGameInfo, NetworkPlace, NetworkProfile, NetworkStatus,
+        PartyCommandRequest, PartyCommandResponse, PartyPresence, PartyPresenceResponse,
         PhaseRequest, QueueRequest, RealmKind, ReportRequest, ResultsRequest, ResultsResponse,
     },
     REALM_AUTH_SCHEME,
 };
 use uuid::Uuid;
 
-use super::{moderation, profiles};
+use super::{moderation, parties, profiles};
 use crate::{
     error::AppError,
     realms::{parse_kind, token_hash},
@@ -37,6 +38,8 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/network/phase", put(phase))
         .route("/v1/network/results", post(results))
         .route("/v1/network/reports", post(report))
+        .route("/v1/network/parties", put(party_presence))
+        .route("/v1/network/parties/command", post(party_command))
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -195,4 +198,27 @@ async fn report(
 ) -> Result<StatusCode, AppError> {
     moderation::report(&state.db, caller.id, &request).await?;
     Ok(StatusCode::CREATED)
+}
+
+/// A server of the network tells who is connected to it, and learns what they must of their
+/// groups.
+async fn party_presence(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(request): ApiJson<PartyPresence>,
+) -> Result<Json<PartyPresenceResponse>, AppError> {
+    Ok(Json(
+        parties::presence(&state, caller.id, &request.accounts).await?,
+    ))
+}
+
+/// A player of a server of the network runs `/party`.
+async fn party_command(
+    State(state): State<AppState>,
+    _caller: Caller,
+    ApiJson(request): ApiJson<PartyCommandRequest>,
+) -> Result<Json<PartyCommandResponse>, AppError> {
+    Ok(Json(
+        parties::command(&state, request.account, &request.command).await?,
+    ))
 }

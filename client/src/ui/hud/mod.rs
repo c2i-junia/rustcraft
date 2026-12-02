@@ -45,6 +45,7 @@ pub mod inventory;
 pub mod item_browser;
 pub mod minimap;
 pub mod mount;
+pub mod party;
 pub mod progress;
 pub mod recharge;
 pub mod reticle;
@@ -96,6 +97,7 @@ pub fn hud_plugin(app: &mut App) {
                 spawn_top_left_column,
                 setup_hud,
                 effects::spawn_effects_column,
+                party::spawn_party_panel,
             )
                 .chain(),
         )
@@ -326,6 +328,10 @@ pub fn hud_plugin(app: &mut App) {
                 .chain()
                 .run_if(in_state(GameState::Game)),
         );
+    app.init_resource::<party::PartyPanel>().add_systems(
+        Update,
+        party::draw_party_panel.run_if(in_state(GameState::Game)),
+    );
     app.init_resource::<round_intro::RoundIntro>()
         .init_resource::<round_hud::RoundHud>()
         .init_resource::<crate::ui::menus::round_results::RoundResults>()
@@ -369,6 +375,7 @@ pub fn hud_plugin(app: &mut App) {
             title::forget_title,
             sidebar::forget_sidebar,
             waiting_room::forget_waiting_room,
+            party::forget_party,
             round_intro::forget_round_intro,
             round_hud::forget_round_hud,
             crate::ui::menus::round_results::forget_round_results,

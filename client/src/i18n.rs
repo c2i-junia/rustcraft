@@ -267,12 +267,14 @@ pub fn trf(key: &str, args: &[(&str, &dyn Display)]) -> String {
 }
 
 /// A text of a mod (`LangText`): the text of its key, its parameters `{0}`, `{1}`... replaced by
-/// its arguments in order.
+/// its arguments in order, each translated when it is a key too (the name of a game,
+/// `replica.name`).
 pub fn tr_lang(text: &shared::messages::LangText) -> String {
     let names: Vec<String> = (0..text.args.len()).map(|at| at.to_string()).collect();
+    let values: Vec<&str> = text.args.iter().map(|arg| tr(arg)).collect();
     let args: Vec<(&str, &dyn Display)> = names
         .iter()
-        .zip(&text.args)
+        .zip(&values)
         .map(|(name, arg)| (name.as_str(), arg as &dyn Display))
         .collect();
     trf(&text.key, &args)
@@ -632,6 +634,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_parameters_of_a_text_of_a_mod_that_are_keys_are_translated() {
+        let text = shared::messages::LangText {
+            key: "party.follow".to_string(),
+            args: vec!["Alex".to_string(), "replica.name".to_string()],
+        };
+        let said = in_language(Language::French, || tr_lang(&text));
+        assert_eq!(said, "Tu suis Alex vers Réplique");
+        let said = in_language(Language::English, || tr_lang(&text));
+        assert_eq!(said, "Following Alex to Replica");
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub mod dispatcher;
 pub mod extensions;
 mod handlers;
 pub mod join;
+pub mod party;
 pub mod permissions;
 pub mod profiles;
 pub mod realm;

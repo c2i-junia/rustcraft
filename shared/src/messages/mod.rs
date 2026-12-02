@@ -254,6 +254,37 @@ pub enum ServerToClientMessage {
     /// The results of a round of a mini-game, in the middle of the screen with the cursor free;
     /// `None` takes them away. Sent to one player when they changed.
     RoundResults(Option<RoundResultsView>),
+    /// The group of the official network of the player of this client, at the top left of the
+    /// screen while it is in a lobby; `None` takes it away (no group nor invite, or a game).
+    /// Sent to one player when it changed.
+    Party(Option<PartyPanelView>),
+}
+
+/// The group of a player of the official network as its panel shows it: the members, the
+/// leader first, and the players whose invite it has not answered yet. The server cut the names
+/// to 40 characters, the members to 8 and the invites to 4.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct PartyPanelView {
+    pub members: Vec<PartyPanelMember>,
+    pub invited_by: Vec<String>,
+}
+
+/// A member of the group of the panel: its name, whether it leads, whether it is the player of
+/// this client, and where it is.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PartyPanelMember {
+    pub name: String,
+    pub leader: bool,
+    pub you: bool,
+    pub place: PartyPanelPlace,
+}
+
+/// Where a member of a group is: in a lobby, in a game, or on no server of the network.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartyPanelPlace {
+    Lobby,
+    Game,
+    Offline,
 }
 
 /// The card that opens a round of a mini-game: the game's name, its goal in one line, at most 3
@@ -711,6 +742,7 @@ mod tests {
             (ServerToClientMessage::RoundIntro(None), 48),
             (ServerToClientMessage::RoundHud(None), 49),
             (ServerToClientMessage::RoundResults(None), 50),
+            (ServerToClientMessage::Party(None), 51),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

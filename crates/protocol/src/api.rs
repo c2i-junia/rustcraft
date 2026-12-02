@@ -39,6 +39,9 @@ pub enum ErrorCode {
     Full,
     /// The results of this start of a game instance were reported already.
     AlreadyReported,
+    /// The player is in a group led by someone else: only the leader takes the group into a
+    /// game (`POST /v1/network/queue`).
+    NotLeader,
     Internal,
     #[serde(other)]
     Unknown,
@@ -626,6 +629,132 @@ pub struct NetworkGameInfo {
     /// The players of its instances starting or running.
     pub players: u32,
     pub instances: u32,
+}
+
+/// The most players of a group of the official network.
+pub const PARTY_MEMBERS: usize = 8;
+
+/// `PUT /v1/network/parties`, by a server of the network every few seconds: the accounts of the
+/// players connected to it now. The hub keeps where each is, and answers what each must learn.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyPresence {
+    pub accounts: Vec<Uuid>,
+}
+
+/// The answer to [`PartyPresence`]: the players that are in a group, are invited to one, have
+/// something to be told, or must follow their leader. The others are left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyPresenceResponse {
+    pub players: Vec<PartyPlayer>,
+}
+
+/// What one player of a server of the network must learn of its group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyPlayer {
+    pub account: Uuid,
+    /// Its group now, none when it is in none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<PartyView>,
+    /// The names of the players whose invite it has not answered yet, the latest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invited_by: Vec<String>,
+    /// What happened to its group since it was last told, in order, each told once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<PartyNotice>,
+    /// Where its leader took the group: the server sends it there, with this connect token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<RealmAddress>,
+}
+
+/// A group of the official network as its members see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyView {
+    /// Its members, the leader first, then by the time they joined.
+    pub members: Vec<PartyMember>,
+}
+
+/// A member of a group: its account, its name, whether it leads, and where it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyMember {
+    pub account: Uuid,
+    pub name: String,
+    pub leader: bool,
+    pub place: PartyPlace,
+}
+
+/// Where a member of a group is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartyPlace {
+    /// In a lobby of the network.
+    Lobby,
+    /// In an instance of a game.
+    Game,
+    /// On no server of the network: disconnected, or between two servers.
+    Offline,
+}
+
+/// A text for a player: a key of the language files of the game (`party.*`) and its parameters
+/// `{0}`, `{1}`..., which the client translates (a parameter that is a key too, as a game's
+/// name `replica.name`, is translated).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyText {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+}
+
+impl PartyText {
+    pub fn new(key: &str, args: &[&str]) -> Self {
+        Self {
+            key: key.to_string(),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+        }
+    }
+}
+
+/// Something that happened to a player's group: a line of its chat, and a short line over its
+/// hotbar when it asks for an answer (an invite).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyNotice {
+    pub chat: PartyText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_bar: Option<PartyText>,
+}
+
+/// `POST /v1/network/parties/command`, by a server of the network: a player's `/party`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyCommandRequest {
+    pub account: Uuid,
+    pub command: PartyCommand,
+}
+
+/// What a player asks of its group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PartyCommand {
+    /// Invites the player of this name; the inviter leads the group the invite makes.
+    Invite {
+        name: String,
+    },
+    /// Takes the invite of the player of this name, or the latest one.
+    Accept {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    Leave,
+    /// Sends the member of this name out of the group: the leader only.
+    Kick {
+        name: String,
+    },
+    /// The members and where they are.
+    List,
+}
+
+/// The answer to a `/party`: the lines told to its author.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyCommandResponse {
+    pub lines: Vec<PartyText>,
 }
 
 /// The steps of an update of the hub, in their order.

@@ -34,6 +34,7 @@ mod minimap;
 mod mobs;
 mod multi;
 mod official;
+mod party;
 mod pause;
 mod perf_report;
 mod places;

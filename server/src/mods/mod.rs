@@ -203,6 +203,9 @@ pub struct Mods {
     /// The link to the hub of a server of the official network, which the imports `network`
     /// reach; none elsewhere, where they answer `unavailable`.
     hub: Option<NetworkHandle>,
+    /// The players the hub gave no place because their group's leader alone takes it into a
+    /// game, for `network::party` to tell them in their language.
+    pub party_refusals: Vec<PlayerId>,
 }
 
 impl Mods {
@@ -280,6 +283,7 @@ impl Mods {
             sidebars: HashMap::new(),
             waiting_rooms: HashMap::new(),
             ceremonies: Ceremonies::default(),
+            party_refusals: Vec::new(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -923,6 +927,11 @@ impl Mods {
                         PlaceAnswer::Address(address) => send_to(player, &address, transfers),
                         PlaceAnswer::Starting => QueueOutcome::Starting,
                         PlaceAnswer::Full => QueueOutcome::Full,
+                        // the server tells it in the player's language too (`network::party`)
+                        PlaceAnswer::NotLeader(why) => {
+                            self.party_refusals.push(player);
+                            QueueOutcome::Failed(why)
+                        }
                         PlaceAnswer::Failed(err) => {
                             warn!("The hub gave no place to the player {player}: {err}");
                             QueueOutcome::Failed(err)

@@ -187,7 +187,7 @@ impl CommandSyntax {
     }
 }
 
-/// Every command, by name. On a dedicated server, every one but `/list`, `/orders` and `/report` is an operator's
+/// Every command, by name. On a dedicated server, every one but `/list`, `/orders`, `/report` and `/party` is an operator's
 /// (`server::network::commands::refusal`).
 pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
@@ -257,6 +257,13 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "pardon",
         args: &[Arg::Player],
+    },
+    CommandSyntax {
+        name: "party",
+        args: &[
+            Arg::Word(&["invite", "accept", "leave", "kick", "list"]),
+            Arg::Player,
+        ],
     },
     CommandSyntax {
         name: "reload",
@@ -480,6 +487,7 @@ mod tests {
                 "op",
                 "orders",
                 "pardon",
+                "party",
                 "reload",
                 "report",
                 "time",
@@ -495,6 +503,7 @@ mod tests {
         };
         assert_eq!(detail("ban"), "<player> [reason]");
         assert_eq!(detail("deop"), "<player>");
+        assert_eq!(detail("party"), "<invite|accept|leave|kick|list> <player>");
         assert_eq!(detail("difficulty"), "<peaceful|easy|normal|hard>");
         assert_eq!(detail("gamemode"), "<creative|survival|adventure>");
         assert_eq!(

@@ -2384,6 +2384,11 @@ Three flows cross the hub:
   (`network/realm.rs`), into `network_reports`; the web admin's Network page lists the instances,
   the reports and the mutes. Every server takes 5 chat messages in 10 s from a player at most
   (`ChatRate`, `server/src/network/broadcast_chat.rs`).
+  Groups (`hub/src/network/parties.rs`): each server of the network tells
+  `PUT /v1/network/parties` every 2 s who is connected (`server/src/network/party.rs`), and hands
+  its players what the hub answers (their group, its notices, where their leader took them);
+  `/party` goes to `POST /v1/network/parties/command` from a thread. The queue of a group's
+  leader places the whole group in one instance (`docs/MINIGAMES.md`, "Groups").
 
 `maintenance` runs the hourly and daily chores (old sign-ups and sessions, names of deleted
 accounts, archiving and purging worlds). The deployment (`hub/compose.yaml`, `hub/deploy`): Compose

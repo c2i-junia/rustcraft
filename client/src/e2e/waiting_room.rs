@@ -20,10 +20,18 @@ use crate::ui::hud::waiting_room::WaitingRoom;
 
 /// A server of Breaking Ground in a void world, writing nothing, as the hub starts one.
 pub(super) fn spawn_floor_server() -> SocketAddr {
-    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/floor");
+    spawn_pack_server("floor")
+}
+
+/// A server of the network pack `name` (`data/network/<name>/`) in a void world, writing
+/// nothing, as the hub starts one, but off the network.
+pub(super) fn spawn_pack_server(name: &str) -> SocketAddr {
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../data/network")
+        .join(name);
     assert!(
         pack.join("gameplay.wasm").is_file(),
-        "{} is not built: run just build-mods floor",
+        "{} is not built: run just build-mods {name}",
         pack.display()
     );
     let folder = GameFolder::new();
@@ -35,7 +43,7 @@ pub(super) fn spawn_floor_server() -> SocketAddr {
         assets_folder_path: folder.path().join("assets"),
     };
     let config = GameServerConfig {
-        world_name: "floor".to_string(),
+        world_name: name.to_string(),
         is_solo: false,
         saves: None,
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
@@ -54,7 +62,7 @@ pub(super) fn spawn_floor_server() -> SocketAddr {
         mods: Default::default(),
     };
     let options = server::ServerOptions {
-        network_packs: vec![("floor".to_string(), pack)],
+        network_packs: vec![(name.to_string(), pack)],
         ephemeral: true,
     };
     std::thread::spawn(move || {
