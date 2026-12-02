@@ -16,7 +16,7 @@ use shared::{
     CHUNK_SIZE,
 };
 
-use crate::world::GROUP_WIDTH;
+use crate::world::{group_of, GROUP_WIDTH};
 
 use super::lighting::{Light, LightVolume, MAX_LIGHT};
 use super::lod::CoarseGroup;
@@ -540,14 +540,21 @@ fn kind(block: &BlockData) -> Kind {
 /// its chunk up.
 struct Neighbourhood {
     cells: Vec<Option<Kind>>,
+    /// Whether the neighbouring chunk across each side (`SIX_OFFSETS`) is loaded but not shown
+    /// yet (`unshown`): a solid face against it is drawn (`should_render_face`).
+    unshown: [bool; 6],
 }
 
 /// How far apart in a `Neighbourhood` the cells next to one another are, along x, y and z.
 const STRIDES: [usize; 3] = [(SIDE * SIDE) as usize, SIDE as usize, 1];
 
 impl Neighbourhood {
-    fn new(world_map: &ChunkMap, chunk: &Chunk, chunk_pos: IVec3) -> Self {
+    fn new(world_map: &ChunkMap, chunk: &Chunk, chunk_pos: IVec3, unshown: &Unshown) -> Self {
         let mut cells = vec![None; (SIDE * SIDE * SIDE) as usize];
+        let unshown = SIX_OFFSETS.map(|offset| {
+            let neighbour = chunk_pos + offset;
+            group_of(neighbour) != group_of(chunk_pos) && unshown.contains(&neighbour)
+        });
         // A row along z of the chunk is a row of the neighbourhood
         let size = CHUNK_SIZE as usize;
         let ours = chunk.map_cells(|block| block.map(kind));
@@ -579,7 +586,21 @@ impl Neighbourhood {
                 }
             }
         }
-        Self { cells }
+        Self { cells, unshown }
+    }
+
+    /// Whether the cell at `local`, around the chunk, is in a neighbouring chunk not shown yet.
+    fn is_unshown(&self, local: IVec3) -> bool {
+        let outside = local.cmplt(IVec3::ZERO) | local.cmpge(IVec3::splat(CHUNK_SIZE));
+        if outside.bitmask().count_ones() != 1 {
+            return false;
+        }
+        let step = local.clamp(IVec3::splat(-1), IVec3::splat(CHUNK_SIZE))
+            - local.clamp(IVec3::ZERO, IVec3::splat(CHUNK_SIZE - 1));
+        SIX_OFFSETS
+            .iter()
+            .position(|offset| *offset == step)
+            .is_some_and(|side| self.unshown[side])
     }
 
     /// The block at a local position from -1 to `CHUNK_SIZE`: `None` for air, in a chunk that
@@ -1141,13 +1162,21 @@ impl AmbientCount {
     }
 }
 
+/// The loaded chunks not shown yet: those of the groups whose mesh on display was made before
+/// they arrived (`ChunkRender::meshed`). A chunk of another group meshed beside one of them
+/// draws its solid faces against it, as against air: the faces it would hide may show before
+/// it does, and a hole would open into the terrain until it shows (#185). Once it shows they
+/// lie hidden behind it, until the chunk is meshed again.
+pub(crate) type Unshown = std::collections::HashSet<IVec3>;
+
 /// The faces of the chunk at `chunk_pos` that `generate_chunk_mesh` draws, lit by `lighting`,
-/// `None` when it is not loaded.
+/// `None` when it is not loaded, beside the chunks `unshown`.
 pub(crate) fn chunk_faces_at(
     world_map: &ChunkMap,
     chunk_pos: IVec3,
     looks: &BlockLooks,
     lighting: Lighting,
+    unshown: &Unshown,
 ) -> Option<ChunkFaces> {
     let chunk = world_map.chunk(chunk_pos)?;
     let (solid, liquid, ambient) = chunk_faces(
@@ -1159,6 +1188,7 @@ pub(crate) fn chunk_faces_at(
         Merge::On,
         &mut (),
         WHOLE_CHUNK,
+        unshown,
     );
     Some(ChunkFaces(solid, liquid, ambient.of_chunk(chunk_pos)))
 }
@@ -1185,6 +1215,7 @@ pub(super) fn observed_chunk_faces<O: FaceObserver>(
         merge,
         observer,
         WHOLE_CHUNK,
+        &Unshown::new(),
     );
     Some([
         solid.indices.len() / 3,
@@ -1347,6 +1378,7 @@ pub(crate) fn coarse_group_mesh(coarse: &CoarseGroup, k: i32, looks: &BlockLooks
         Merge::On,
         &mut (),
         coarse.region,
+        &Unshown::new(),
     );
     let offset = coarse.offset.as_vec3();
     for vertex in solid.vertices.iter_mut().chain(liquid.vertices.iter_mut()) {
@@ -1403,6 +1435,7 @@ fn mesh_chunk(
         merge,
         &mut (),
         WHOLE_CHUNK,
+        &Unshown::new(),
     );
     let response = ChunkMeshResponse {
         solid_packed: solid.clone().build_packed(),
@@ -1430,13 +1463,14 @@ fn chunk_faces<O: FaceObserver>(
     merge: Merge,
     observer: &mut O,
     (first, end): (IVec3, IVec3),
+    unshown: &Unshown,
 ) -> (MeshCreator, MeshCreator, AmbientCount) {
     // The game's own merge, with the dark faces merged as the lighting says
     let merge = match merge {
         Merge::On if lighting.merge_dark => Merge::DarkAlike,
         merge => merge,
     };
-    let blocks = Neighbourhood::new(world_map, chunk, *chunk_pos);
+    let blocks = Neighbourhood::new(world_map, chunk, *chunk_pos, unshown);
     let mut lowered_shapes: bevy::platform::collections::HashMap<(BlockId, [u32; 4]), VoxelShape> =
         default();
     let mut solid = MeshCreator::default();
@@ -1862,6 +1896,13 @@ fn should_render_face(
     let Some(offset) = side else {
         return true;
     };
+    // Against a chunk not shown yet, a solid face is drawn: hidden by the chunk once it shows,
+    // never a hole through which the inside of the terrain is seen while it does not (#185).
+    // Only a solid one: any other would lie on a face of the chunk, or inside its liquid.
+    if *block_visibility == BlockTransparency::Solid && blocks.is_unshown(local_block_pos + offset)
+    {
+        return true;
+    }
 
     if let Some((_, vis)) = blocks.get(local_block_pos + offset) {
         match vis {
@@ -1878,6 +1919,44 @@ fn should_render_face(
 mod tests {
     use super::*;
     use shared::world::VINE_GAP;
+
+    /// A chunk loaded beside another group but not shown yet is drawn against as air by the
+    /// solid faces, which would otherwise leave a hole into the terrain until it shows (#185);
+    /// the faces of the blocks that are not solid stay hidden against it, nor does a chunk of
+    /// the same group, meshed with it, count.
+    #[test]
+    fn the_solid_faces_against_a_chunk_not_shown_yet_are_drawn() {
+        let looks = BlockLooks::new(&HashMap::from([("_Default".to_string(), 0)]));
+        let lighting = Lighting {
+            volume: &LightVolume::open_sky(),
+            smooth: false,
+            merge_dark: false,
+        };
+        let filled = |id| Chunk::filled(BlockData::new(id, BlockDirection::Front));
+        // the group of the origin, the chunk west of it in another, the one east in the same
+        let (west, east) = (IVec3::NEG_X, IVec3::X);
+        assert_ne!(group_of(west), group_of(IVec3::ZERO));
+        assert_eq!(group_of(east), group_of(IVec3::ZERO));
+        let vertices = |id, unshown: &[IVec3]| {
+            let mut world = ChunkMap::default();
+            world.insert_chunk(IVec3::ZERO, filled(id));
+            for neighbour in [west, east] {
+                world.insert_chunk(neighbour, filled(BlockId::Stone));
+            }
+            let unshown = unshown.iter().copied().collect();
+            let ChunkFaces(solid, liquid, _) =
+                chunk_faces_at(&world, IVec3::ZERO, &looks, lighting, &unshown).unwrap();
+            solid.vertices.len() + liquid.vertices.len()
+        };
+        let shown = vertices(BlockId::Stone, &[]);
+        assert_eq!(shown, vertices(BlockId::Stone, &[east]), "the same group");
+        // the west side, in a few merged rectangles
+        assert!(vertices(BlockId::Stone, &[west]) > shown);
+        assert_eq!(
+            vertices(BlockId::Glass, &[west]),
+            vertices(BlockId::Glass, &[])
+        );
+    }
 
     #[test]
     fn a_mesh_has_16_bit_indices_while_they_reach_every_vertex_of_it() {
@@ -1948,7 +2027,7 @@ mod tests {
             merge_dark: false,
         };
         let ChunkFaces(_, _, mut ambient) =
-            chunk_faces_at(&world, chunk_pos, &looks, lighting).unwrap();
+            chunk_faces_at(&world, chunk_pos, &looks, lighting, &Unshown::new()).unwrap();
         ambient.sort_by_key(|blocks| blocks.block.index());
         let origin = (chunk_pos * CHUNK_SIZE).as_vec3();
         let mut expected = vec![
@@ -1967,13 +2046,14 @@ mod tests {
         ];
         expected.sort_by_key(|blocks| blocks.block.index());
         assert_eq!(ambient, expected);
-        let ChunkFaces(_, _, none) = chunk_faces_at(&world, IVec3::ZERO, &looks, lighting).unwrap();
+        let ChunkFaces(_, _, none) =
+            chunk_faces_at(&world, IVec3::ZERO, &looks, lighting, &Unshown::new()).unwrap();
         assert!(none.is_empty());
         // and a group's meshes carry those of its chunks
         let group = group_mesh(
             [(
                 chunk_pos,
-                chunk_faces_at(&world, chunk_pos, &looks, lighting).unwrap(),
+                chunk_faces_at(&world, chunk_pos, &looks, lighting, &Unshown::new()).unwrap(),
             )],
             chunk_pos * CHUNK_SIZE,
         );
@@ -2052,7 +2132,12 @@ mod tests {
             .chunk_positions()
             .collect::<Vec<_>>()
             .into_iter()
-            .filter_map(|pos| Some((pos, chunk_faces_at(&world, pos, &looks, lighting)?)))
+            .filter_map(|pos| {
+                Some((
+                    pos,
+                    chunk_faces_at(&world, pos, &looks, lighting, &Unshown::new())?,
+                ))
+            })
             .collect();
         group_faces(chunks, origin).0
     }

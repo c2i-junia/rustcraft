@@ -48,7 +48,9 @@ use super::lighting::{
     MAX_LIGHT,
 };
 use super::lod;
-use super::meshing::{liquid_mesh, turned_away, BlockLooks, GroupMeshes, Lighting, LiquidFaces};
+use super::meshing::{
+    liquid_mesh, turned_away, BlockLooks, GroupMeshes, Lighting, LiquidFaces, Unshown,
+};
 
 /// The meshes of groups of the same columns, made by one task: lit by one light of them all.
 #[derive(Debug)]
@@ -829,6 +831,12 @@ pub fn world_render_system(
             &block_textures.looks,
             groups,
             (surfaces.clone(), graphics.smooth_lighting, alone),
+            |chunk_pos| {
+                world_map
+                    .render
+                    .get(&group_of(chunk_pos))
+                    .is_some_and(|render| render.meshed)
+            },
         ));
     }
 
@@ -1393,15 +1401,25 @@ pub(super) type GroupToMesh = (IVec3, Vec<IVec3>, Shading, u8);
 /// meshed side by side if it is `alone`, the only mesh being made. The tasks share one copy of
 /// the chunks they read: theirs, those around each that `read_by_mesh` gives, as a mesh depends
 /// on the neighbours of its chunk, and those its light depends on. Copying the whole world
-/// instead would stall the frame once it is large.
+/// instead would stall the frame once it is large. A loaded chunk beside them that `shown` says
+/// is not shown yet is drawn against as air by the solid faces (`meshing::Unshown`).
 pub(super) fn spawn_meshing_tasks(
     blocks: &ChunkMap,
     portals: &Portals,
     looks: &Arc<BlockLooks>,
     groups: Vec<GroupToMesh>,
     (surfaces, smooth, alone): (Option<Arc<TerrainSurfaces>>, bool, bool),
+    shown: impl Fn(IVec3) -> bool,
 ) -> Vec<MeshingTask> {
     let pool = AsyncComputeTaskPool::get();
+    let unshown: Arc<Unshown> = Arc::new(
+        groups
+            .iter()
+            .flat_map(|(_, chunks, _, _)| chunks.iter())
+            .flat_map(|chunk_pos| SIX_OFFSETS.map(|offset| *chunk_pos + offset))
+            .filter(|neighbour| blocks.is_chunk_loaded(*neighbour) && !shown(*neighbour))
+            .collect(),
+    );
     let mut nearby = ChunkMap::default();
     let read = groups.iter().flat_map(|(_, chunks, _, _)| {
         let around = chunks
@@ -1439,6 +1457,7 @@ pub(super) fn spawn_meshing_tasks(
             let blocks = Arc::clone(&shared_blocks);
             let looks = Arc::clone(looks);
             let surfaces = surfaces.clone();
+            let unshown = Arc::clone(&unshown);
             MeshingTask {
                 groups: column.iter().map(|(group, _, _, _)| *group).collect(),
                 mesh_request_ts: Instant::now(),
@@ -1475,10 +1494,11 @@ pub(super) fn spawn_meshing_tasks(
                                     let blocks = Arc::clone(&blocks);
                                     let looks = Arc::clone(&looks);
                                     let light = Arc::clone(&light);
+                                    let unshown = Arc::clone(&unshown);
                                     pool.spawn(async move {
                                         let lighting = shading.lighting(&light, smooth);
                                         world::meshing::chunk_faces_at(
-                                            &blocks, chunk_pos, &looks, lighting,
+                                            &blocks, chunk_pos, &looks, lighting, &unshown,
                                         )
                                         .map(|faces| (chunk_pos, faces))
                                     })
@@ -1492,8 +1512,10 @@ pub(super) fn spawn_meshing_tasks(
                             // other column, which delays the nearest
                             let lighting = shading.lighting(&light, smooth);
                             meshed.extend(chunks.into_iter().filter_map(|chunk_pos| {
-                                world::meshing::chunk_faces_at(&blocks, chunk_pos, &looks, lighting)
-                                    .map(|faces| (chunk_pos, faces))
+                                world::meshing::chunk_faces_at(
+                                    &blocks, chunk_pos, &looks, lighting, &unshown,
+                                )
+                                .map(|faces| (chunk_pos, faces))
                             }));
                         }
                         group_meshes.push(world::meshing::group_mesh(meshed, group_origin(group)));
@@ -1834,6 +1856,7 @@ mod tests {
                 &looks,
                 vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near, 0)],
                 (None, true, true),
+                |_| true,
             );
             block_on(tasks.into_iter().next().unwrap().thread)
                 .remove(0)
@@ -1871,6 +1894,7 @@ mod tests {
             &looks,
             vec![(IVec3::ZERO, vec![IVec3::ZERO], Shading::Near, 0)],
             (None, true, true),
+            |_| true,
         );
 
         let meshes = block_on(tasks.into_iter().next().unwrap().thread).remove(0);
@@ -1914,6 +1938,7 @@ mod tests {
             &looks,
             vec![(group, chunks.to_vec(), Shading::Near, 0)],
             (None, true, true),
+            |_| true,
         );
         let meshes = block_on(tasks.into_iter().next().unwrap().thread).remove(0);
 
@@ -2669,8 +2694,14 @@ mod tests {
             .iter()
             .map(|group| (*group, Vec::new(), Shading::Near, 0))
             .collect();
-        let tasks =
-            spawn_meshing_tasks(&world, world.portals(), &looks, groups, (None, true, false));
+        let tasks = spawn_meshing_tasks(
+            &world,
+            world.portals(),
+            &looks,
+            groups,
+            (None, true, false),
+            |_| true,
+        );
         let columns: Vec<_> = tasks.iter().map(|task| task.groups.clone()).collect();
         assert_eq!(columns, vec![vec![above, below], vec![next]]);
         queued.meshes = tasks;

@@ -351,6 +351,7 @@ fn bench_meshing() {
                 &looks,
                 by_group(&positions),
                 (None, true, false),
+                |_| true,
             );
             let main_thread = millis(start);
             for task in tasks {
@@ -378,6 +379,7 @@ fn bench_meshing() {
                     .filter(|(g, _, _, _)| *g == group)
                     .collect(),
                 (None, true, true),
+                |_| true,
             );
             remesh_main_thread.push(millis(start));
             for task in tasks {
