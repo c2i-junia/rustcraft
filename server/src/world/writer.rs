@@ -92,6 +92,10 @@ enum Owner {
 /// at once and put in place, the metadata first, so that the seed of a new world is on disk
 /// before any of its chunks, then the players and the states of the mods. Every failure is logged with its path.
 pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
+    // Off the tick thread, but in the client's process with an integrated server, where its
+    // `WRITER_THREADS` compete with the frames: a suspect of the periodic drops of the frame
+    // rate (#182), each autosave being a job
+    shared::perf_scope!("server.save.write");
     // every block and item written has its number before the metadata lists them
     job.numbers
         .blocks
@@ -164,6 +168,7 @@ pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
                 let chunks_dir = &chunks_dir;
                 let numbers = &*job.numbers;
                 scope.spawn(move || {
+                    shared::perf_scope!("server.save.regions");
                     part.iter()
                         .map(|(region, chunks)| {
                             write_region_files(world_dir, chunks_dir, *region, chunks, numbers)
