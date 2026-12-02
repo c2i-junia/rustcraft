@@ -14,6 +14,9 @@ use super::recorder::{
 };
 use super::systems::{is_wrapper, WRAPPERS};
 
+mod json;
+pub use json::json;
+
 /// What each step of main runs, in the order of `PHASE_NAMES`.
 const STEP_CONTENTS: [&str; PHASES] = [
     "First, PreUpdate, StateTransition",
@@ -2030,5 +2033,69 @@ mod tests {
         assert_eq!(bound(&waiting, Some(60.)), Some(Bound::Vsync));
         assert_eq!(bound(&waiting, None), Some(Bound::Render));
         assert_eq!(bound(&Second::default(), None), None);
+    }
+
+    #[test]
+    fn the_data_for_the_viewer_holds_the_recording_as_measured() {
+        let rec = recording();
+        let data = json(&rec);
+        assert_eq!(data["format"], json::FORMAT);
+        assert_eq!(data["version"], json::VERSION);
+        let frames = data["frames"].as_array().unwrap();
+        assert_eq!(frames.len(), rec.frames.len());
+        let columns = data["frame_columns"].as_array().unwrap().len();
+        assert!(frames
+            .iter()
+            .all(|f| f.as_array().unwrap().len() == columns));
+        // a frame of 120 ms in the twelfth second, its main a 0.4 of it
+        assert!(frames.iter().any(|f| f[1] == 120. && f[2] == 48.));
+        let seconds = data["seconds"].as_array().unwrap();
+        assert_eq!(seconds.len(), 20);
+        assert_eq!(seconds[0]["in_game"], false);
+        assert_eq!(seconds[11]["chunks_pending"], 1500);
+        assert_eq!(
+            seconds[11]["zones"][0],
+            serde_json::json!([0, 50.0, 100, 3.0])
+        );
+        assert_eq!(seconds[11]["server"]["generation_queue"], 250);
+        let hitch = &data["events"][0];
+        assert_eq!(
+            (hitch["kind"].as_str(), hitch["frame"].as_f64()),
+            (Some("hitch"), Some(120.))
+        );
+        assert_eq!(
+            hitch["systems"][1],
+            serde_json::json!(["bevy_render::prepare", 30.0, "render world"])
+        );
+        assert_eq!(data["events"][1]["kind"], "mark");
+        assert_eq!(data["names"][2], "bevy_render::prepare");
+        assert_eq!(
+            data["places"],
+            serde_json::json!([null, "update", "render world"])
+        );
+        // the suspects are the text's
+        let text = render(&rec);
+        let suspects = data["suspects"].as_array().unwrap();
+        assert!(!suspects.is_empty());
+        assert!(suspects.iter().all(|s| text.contains(s.as_str().unwrap())));
+    }
+
+    #[test]
+    fn a_report_is_written_with_its_data_and_both_go_when_it_is_too_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::super::write_file(dir.path(), &recording()).unwrap();
+        let data: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path.with_extension("json")).unwrap()).unwrap();
+        assert_eq!(data["format"], json::FORMAT);
+        // the oldest beyond those kept go, with their data
+        for n in 0..super::super::REPORTS_KEPT {
+            let old = dir.path().join(format!("2000-01-01_00-00-{n:02}.txt"));
+            std::fs::write(&old, "").unwrap();
+            std::fs::write(old.with_extension("json"), "{}").unwrap();
+        }
+        super::super::prune(dir.path());
+        assert!(!dir.path().join("2000-01-01_00-00-00.json").exists());
+        assert!(dir.path().join("2000-01-01_00-00-01.json").exists());
+        assert!(path.with_extension("json").exists());
     }
 }

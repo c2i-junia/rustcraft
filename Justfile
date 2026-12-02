@@ -126,6 +126,12 @@ bench-build OUT:
 bench-rim *args:
     scripts/bench-rim/bench.sh {{args}}
 
+# The perf viewer (tools/perf-viewer/): the performance reports of appdata/*/perf-reports, and of
+# the FOLDERS given (game folders or their perf-reports), drawn in the browser from the .json the
+# game writes beside each report. Served on http://127.0.0.1:8765 until Ctrl+C.
+perf-viewer *folders:
+    python3 scripts/perf-viewer.py {{folders}}
+
 # Fmt, clippy and the whole suite; returns at once when the tree already passed.
 # `just check --force` runs it anyway.
 check *args:

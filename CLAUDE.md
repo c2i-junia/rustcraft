@@ -83,9 +83,11 @@ built in `dev` (its Cranelift backend cannot emit wasm): `release` or `mod-dev` 
   in `scripts/bench-rim/run.sh`, the probe in `client/src/perf_probe.rs` (`RUSTCRAFT_PERF`).
 - Performance reports: with Video → "Performance report" on, the game keeps its last 5 minutes
   of measures and writes `<game folder>/perf-reports/<date>.txt` on leaving a world, quitting, or
-  from the game menu; F9 marks a lag (`client/src/perf_report/`). A report given to you says how
-  to read it and where each measure is taken. Time a span of code for it with
-  `shared::perf_scope!("client.name")` (`shared/src/perf.rs`).
+  from the game menu; F9 marks a lag (`client/src/perf_report/`). Beside it, `<date>.json` holds
+  its data for the viewer, `just perf-viewer` (`tools/perf-viewer/`, its sums tested by
+  `node --test tools/perf-viewer/`). A report given to you says how to read it and where each
+  measure is taken. Time a span of code for it with `shared::perf_scope!("client.name")`
+  (`shared/src/perf.rs`).
 - Assets are in `data/`, generators in `scripts/`, recipes in `Justfile`, and the architecture
   in `docs/ARCHITECTURE.md`. Never `find /`.
 

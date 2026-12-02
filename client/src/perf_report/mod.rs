@@ -870,6 +870,14 @@ fn write_file(folder: &Path, recording: &report::Recording) -> Result<PathBuf, S
     }
     crate::atomic_write::write_atomically(&path, text.as_bytes(), false)
         .map_err(|e| e.to_string())?;
+    // Its data, for the viewer (`just perf-viewer`); the text is the report, so a data file
+    // that fails is only logged
+    let data = report::json(recording).to_string();
+    if let Err(error) =
+        crate::atomic_write::write_atomically(&path.with_extension("json"), data.as_bytes(), false)
+    {
+        warn!("performance report: its data for the viewer was not written: {error}");
+    }
     prune(folder);
     Ok(path)
 }
@@ -889,6 +897,7 @@ fn prune(folder: &Path) {
     let extra = reports.len().saturating_sub(REPORTS_KEPT);
     for old in &reports[..extra] {
         let _ = std::fs::remove_file(old);
+        let _ = std::fs::remove_file(old.with_extension("json"));
     }
 }
 

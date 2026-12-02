@@ -106,6 +106,9 @@ CARGO_TARGET_DIR=target/mods/network-firebrand cargo test --manifest-path data/n
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release
 cargo clippy --workspace --all-targets -- -D warnings
+# The sums of the perf viewer (tools/perf-viewer/), under node
+node --test tools/perf-viewer/
+
 run_tests just test
 
 mkdir -p "$(dirname "$memo")"

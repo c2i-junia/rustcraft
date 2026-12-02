@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rustcraft perf viewer</title>
+<style>
+:root{--bg:#111318;--panel:#15181e;--card:#1a1e26;--field:#1d2129;--line:#262a33;--line2:#333846;--ink:#e8eaf0;--soft:#b4bacb;--mute:#8a91a3;--main:#f59f42;--mainSoft:#f8b56b;--render:#5b8def;--renderSoft:#9fb6ff;--server:#9b7be0;--serverSoft:#c6a8ff;--good:#3ecf8e;--bad:#ff7a6b;--tool:#8a91a3}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;letter-spacing:-.01em;margin:0}
+h1{font-size:clamp(26px,3vw,36px);line-height:1.1}
+h2{font-size:19px}
+.mono,code,td.num{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+a{color:var(--renderSoft)}
+button,select,input{font:inherit;color:var(--ink)}
+button{cursor:pointer}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:12px max(2vw,16px);border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+.brand{font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:17px}
+.brand span{color:var(--mute);font-weight:500}
+nav{display:flex;flex-wrap:wrap;gap:4px}
+nav button{background:none;border:0;border-radius:8px;padding:7px 13px;color:var(--soft)}
+nav button[aria-current=page]{background:#262b36;color:#fff;font-weight:600}
+.grow{flex:1}
+select,input[type=search]{background:var(--field);border:1px solid var(--line2);border-radius:8px;padding:7px 10px;font-size:14px}
+.btn{background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:8px 13px;font-weight:600;font-size:14px}
+.btn.ghost{background:var(--field);color:var(--ink);border:1px solid var(--line2);font-weight:500}
+main{max-width:1440px;margin:0 auto;padding:24px max(2vw,16px) 56px;display:flex;flex-direction:column;gap:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tile .v{font:600 22px/1.2 "JetBrains Mono",monospace}
+.tile .l{color:var(--mute);font-size:12px}
+.sub{color:var(--mute);font-size:13px;margin:2px 0 10px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--soft)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;white-space:nowrap}
+.tag.game{background:#3a2a18;color:var(--mainSoft)}.tag.render{background:#18263f;color:var(--renderSoft)}.tag.server{background:#2c2240;color:var(--serverSoft)}.tag.machine,.tag.tool{background:#262a33;color:#c3c8d6}
+.chart{position:relative}
+.chart svg{display:block;width:100%}
+.axis{position:absolute;left:0;font:11px "JetBrains Mono",monospace;color:var(--mute);transform:translateY(50%)}
+.tip{position:fixed;pointer-events:none;background:#0b0d11;border:1px solid var(--line2);border-radius:8px;padding:6px 9px;font-size:12px;z-index:9;white-space:nowrap}
+.list{display:flex;flex-direction:column;gap:4px}
+.item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:none;font-size:14px}
+.item[aria-pressed=true]{background:#232838;border-color:#5b6a92}
+.item .what{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--soft)}
+.bar{height:8px;background:var(--field);border-radius:3px;overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:3px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mute);font-weight:500;font-size:12px;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th button{background:none;border:0;color:inherit;padding:0;font:inherit}
+td{padding:7px 8px;border-bottom:1px solid #1f232c;vertical-align:middle}
+td.num{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 12px;border-radius:99px;border:1px solid var(--line2);background:none;font-size:13px}
+.chip[aria-pressed=true]{background:#262b36;border-color:#5b6a92}
+.note{padding:10px 12px;border-radius:8px;background:#1d2433;font-size:14px}
+.empty{padding:60px 20px;text-align:center;color:var(--soft);border:2px dashed var(--line2);border-radius:14px}
+.empty.drag{border-color:var(--render);background:#151c2b}
+.err{background:#3a1c1c;color:#ffc9c2;padding:10px 14px;border-radius:8px}
+.anat{position:relative;display:flex;height:40px;border-radius:6px;overflow:hidden;background:var(--field)}
+.anat>div{display:flex;align-items:center;padding-left:8px;font-size:12px;font-weight:600;color:#111318;white-space:nowrap;overflow:hidden}
+.budget{position:absolute;top:-3px;bottom:-3px;border-left:2px dashed var(--good)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.dumb{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) 150px;gap:14px;align-items:center;padding:6px 0;border-bottom:1px solid #1f232c}
+.track{position:relative;height:20px}
+.track .ln{position:absolute;top:9px;height:2px}
+.track .dot{position:absolute;top:3px;width:14px;height:14px;border-radius:50%;margin-left:-7px}
+@media(max-width:700px){.dumb{grid-template-columns:minmax(0,1fr) 110px}.dumb .track{grid-column:1/-1;grid-row:2}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Rustcraft <span>· perf viewer</span></div>
+  <nav aria-label="Views">
+    <button data-view="overview">Overview</button>
+    <button data-view="hitches">Hitches</button>
+    <button data-view="systems">Systems</button>
+    <button data-view="compare">Compare</button>
+  </nav>
+  <div class="grow"></div>
+  <label for="reportPick" class="sub" style="margin:0">Report</label>
+  <select id="reportPick" hidden></select>
+  <label class="btn ghost" for="fileA" style="cursor:pointer">Open a report…</label>
+  <input id="fileA" type="file" accept=".json,application/json" hidden>
+</header>
+<main id="view"></main>
+<div id="tip" class="tip" hidden></div>
+<script src="analysis.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
