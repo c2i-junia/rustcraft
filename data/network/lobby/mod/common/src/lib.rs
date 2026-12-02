@@ -46,7 +46,7 @@ pub struct Portal {
     pub colour: &'static str,
 }
 
-/// The portals: Collapse and Firebrand side by side north (Firebrand on the east), Parkour and
+/// The portals: Collapse and Firebrand side by side north (Firebrand on the east), The Maze and
 /// The Front side by side east (The Front on the south), Arena west, Replica and The Wall side
 /// by side south (Replica on the east).
 pub const PORTALS: [Portal; 7] = [
@@ -66,7 +66,7 @@ pub const PORTALS: [Portal; 7] = [
     },
     Portal {
         game: "course",
-        name: "Parkour",
+        name: "The Maze",
         dir: (1, 0),
         shift: -4,
         colour: "lime",
@@ -420,7 +420,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(portal("course").map(|p| p.name), Some("Parkour"));
+        assert_eq!(portal("course").map(|p| p.name), Some("The Maze"));
         assert_eq!(portal("wall").map(|p| p.name), Some("The Wall"));
         // the two portals of the south stand apart, their frames whole
         let [replica, wall] = [portal("replica").unwrap(), portal("wall").unwrap()];

@@ -84,7 +84,7 @@ CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss
 # likewise
 CARGO_TARGET_DIR=target/mods/network-floor cargo test --manifest-path data/network/floor/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
-# The course of Parkour, its jumps checked against the player's physics, likewise
+# The layouts of The Maze, their jumps checked against the player's physics, likewise
 CARGO_TARGET_DIR=target/mods/network-course cargo test --manifest-path data/network/course/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
 # The map of the network's lobby, the plain library of its mods, tested natively in the same way

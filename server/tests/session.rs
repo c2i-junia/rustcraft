@@ -4628,8 +4628,8 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         "Usage: /play <floor|course|arena|replica|wall|firebrand|front>",
     );
     alex.send(chat_message("/play course"));
-    command_answer(&mut alex, "Looking for a game of Parkour...");
-    received_chat(&mut alex, "A game of Parkour is starting, please wait...");
+    command_answer(&mut alex, "Looking for a game of The Maze...");
+    received_chat(&mut alex, "A game of The Maze is starting, please wait...");
     alex.send(chat_message("/play arena"));
     command_answer(
         &mut alex,

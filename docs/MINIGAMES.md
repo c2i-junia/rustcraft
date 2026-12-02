@@ -202,36 +202,46 @@ own ranking returns its `Standing { player, placement, won, score, time_ms }` li
 The texts the kit shows as titles are keys of `data/lang/*.ron` (`minigame.*`); its chat lines
 and its side panel are in English, as the server's other messages.
 
-## Parkour
+## The Maze
 
-Parkour (`data/network/course/`, 1 to 16 players) is the second example, a race rather than a
-survival: nobody is out, and the game ranks its players itself.
+The Maze (`data/network/course/`, Le Dédale in French, 1 to 16 players; the pack keeps its id
+`course`) is the second example, a race rather than a survival: the game ranks its players
+itself, and nobody is out but at the gates of a race of three or more.
 
 | Item | What it is |
 |---|---|
-| `common::Course` | the course, laid from `JUMPS` east of the waiting box: a gold start (5 by 5, y 64), 32 platforms in four sections (green, yellow, orange, red: gaps of 1 to 4 blocks, steps of one up or down, aside), three light blue checkpoints between them and a gold finish (5 by 5) |
-| `jump_reach`, `can_jump` | the physics of a sprinting jump (`shared::players::constants`): its native tests check every jump of the course against it, with room to spare |
+| `common::Course::new(layout)` | the course of one of `LAYOUTS` (12) layouts: a gold start (5 by 5, x 10, y 64), three light blue checkpoints (3 by 3) every 40 blocks, each a block higher, and a gold finish (5 by 5, y 68). Each of the four sections has two lines from one checkpoint to the next: the **normal** one, platforms of 3 (and some single blocks later) of the section's colour (green, yellow, orange, red), short gaps, winding 4 to 13 blocks aside in waves; and the **expert** one, single purple blocks (`purple_concrete`), the longest gaps, straight ahead. A seed of the layout draws them, again until each line leads to its checkpoint |
+| `Maze`, `STRIP`, `WAITING_SPAWN` | the glass box at the spawn of the void world, and the twelve layouts side by side, 40 blocks apart along z (layout `n` around `z = 40 n`, January's beside the box); the worldgen lays them all, a region each, so that only the chunks a player comes near are made. Everyone waits in the box whatever the layout, and those out or come late watch from it: a client enters the game once the chunks around where it spawned came, so a box hundreds of blocks away would hold it on its loading card; the start of the round takes the players to the month's layout |
+| `layout_at(unix_secs)` | the layout of the month: January's is 0. The gameplay picks it by the server's clock when the server starts: the worldgen has no clock |
+| `jump_reach`, `can_jump` | the physics of a sprinting jump (`shared::players::constants`): its native tests check every jump of both lines of every layout against it, with room to spare, and that the expert line is the harder (longer gaps, single blocks) and the faster |
+| `line_ms`, `Medals`, `Medal` | the time of a sprint along a line (each hop the distance between the centres at a sprint, or its time in the air if longer), and the medals of a layout from it: ember (the maker's time) 1.15 times the expert lines', gold 1.45 times, silver 1.4 times the normal lines', bronze twice, each rounded up to half a second |
+| `gate_places(players)` | the gates of a race of three or more, the three checkpoints: once that many passed one, those still behind are out; one at least is out at the first, and the last leaves two for the end (3 players: 2, 2, 2; 16: 11, 6, 2) |
 | `checkpoint_at(feet)`, `Platform::zone_holds` | the zone of a checkpoint: over its blocks (and the body over their edge), up to 3 blocks high |
-| `fall_y(checkpoint)`, `fallen` | 4 blocks under the lowest platform from the last checkpoint to the next: the player goes back to `respawn(checkpoint)` |
-| `ranking`, `sidebar`, `action_bar` | the live ranking (the farthest checkpoint, then the soonest reached; a finisher by its time), the side panel and the clock over the hotbar |
+| `fall_y(checkpoint)`, `fallen` | 4 blocks under the lowest platform of either line from the last checkpoint to the next: the player goes back to `respawn(checkpoint)` |
+| `ranking`, `sidebar`, `action_bar` | the live ranking (the farthest checkpoint, then the soonest reached; a finisher by its time), the side panel (the time left, the medals' times, the next gate's places left, the players) and the clock over the hotbar, with the medal at the finish |
 
 The rules are off (no fight, hunger, mob, drops, fall damage), everyone plays in adventure, and a
 death eliminates no one (`on_death` does nothing: the player respawns at its last checkpoint, its
-spawn). A finisher stays free on the finish. The round ends when every player not out finished,
-or after `TIME_LIMIT_SECS` (5 minutes). Its standings give each finisher its time (`time_ms`),
-`won` to the best time, and `score` the checkpoints reached; a player who did not finish has no
-`time_ms`. The hub's catalogue (`hub/network.example.toml`) rewards them: `participation` 2,
-`finish` 5 (a `time_ms` given), `best_time` 10 (the shortest `time_ms` of the round).
-`server/tests/course_pack.rs` plays a round: a player teleported from checkpoint to checkpoint,
-its falls, the time limit, the results sent once and the way back to the lobby.
+spawn). A finisher stays free on the finish, its medal in a title (`course.medal.*`), the chat
+and its result line (`course.results.*`, "time, gold medal"). A gate that shuts puts out those
+behind it (`Ctx::eliminate`): they watch from the box at the spawn. The round ends when every player not out
+finished, or after `TIME_LIMIT_SECS` (5 minutes). Its standings give each finisher its time
+(`time_ms`), `won` to the best time, and `score` the checkpoints reached; a player who did not
+finish has no `time_ms`. The hub's catalogue (`hub/network.example.toml`) rewards them:
+`participation` 2, `finish` 5 (a `time_ms` given), `best_time` 10 (the shortest `time_ms` of the
+round). `server/tests/course_pack.rs` plays a round on the month's layout, read from the start
+the round gives the players: a player teleported from checkpoint to checkpoint, its falls, the time limit, its
+ghost, the results sent once and the way back to the lobby; and a race of three whose last is
+shut out at the first gate.
 
 Each run is a ghost. The round records every participant from its start; a finisher's run is kept
-when it is the player's best (the one before let go) and sent to the hub (course `main`), and a
-run not finished is let go at the end. At the start, a player with no best yet asks the hub for
-its own, for the next start. At each start, every participant races the fastest best of another
-participant, else its own, played to it alone from the round's first tick and tinted with its
-owner's colour, and reads at each checkpoint (and the finish) its gap to it in the chat line
-("Checkpoint 2/3 at 0:41.2 (+1.2 s)").
+when it is the player's best (the one before let go) and sent to the hub, under the course of its
+layout (`maze1-00` to `maze1-11`: a run of one layout is no ghost on another), and a run not
+finished is let go at the end. At the start, a player with no best yet asks the hub for its own,
+for the next start. At each start, every participant races the fastest best of another
+participant (two players race each other's ghost), else its own, played to it alone from the
+round's first tick and tinted with its owner's colour, and reads at each checkpoint (and the
+finish) its gap to it in the chat line ("Checkpoint 2/3 at 0:41.2 (+1.2 s)").
 
 ## Replica
 

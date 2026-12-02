@@ -1,11 +1,19 @@
-//! The map of Parkour and its rules of play, shared by its worldgen and its gameplay: a course of
-//! jumps over the void, from a gold start to a gold finish through three checkpoints, each
-//! section harder than the last, and the glass box the players wait in, over the spawn of a void
-//! world; where a player is on the course, when it fell, where it goes back to, and how the
-//! players rank.
+//! The map of The Maze and its rules of play, shared by its worldgen and its gameplay: courses of
+//! jumps over the void, from a gold start to a gold finish through three checkpoints. Between two
+//! checkpoints a section offers two lines: the normal one, wide platforms of the section's colour
+//! winding aside, and the expert one, single purple blocks farther apart, straight ahead, harder
+//! and faster. Each of the twelve layouts draws its own lines; the month picks the one played
+//! (`layout_at`). Also: the glass box the players wait in, at the spawn of the void world; where a
+//! player is on the course, when it fell, where it goes back to, the medals of a time, the gates
+//! of a race of three players or more, and how the players rank.
 //!
 //! A plain library with no import of the game, tested natively: its tests check that every jump
-//! of the course can be made with the player's physics (`shared::players::constants`).
+//! of every layout can be made with the player's physics (`shared::players::constants`).
+
+/// The layouts, one a month: the worldgen lays them all, side by side along z.
+pub const LAYOUTS: usize = 12;
+/// How far apart along z the layouts are, from the centre of one to the next.
+pub const STRIP: i32 = 40;
 
 /// The height of the glass floor of the box the players wait in: the block a new player of a
 /// void world stands on (the server's `VOID_SPAWN_HEIGHT`).
@@ -15,15 +23,52 @@ pub const BOX_HALF: i32 = 4;
 /// The height of the walls of the box, over its floor.
 pub const BOX_WALL: i32 = 2;
 
-/// Where the players wait for the round, their feet: on the floor of the box.
+/// Where the players wait for the round, their feet: on the floor of the box, whatever the
+/// layout. A client enters the game once the chunks around where it spawned came, so the box is
+/// at the spawn of a void world, by the first layout's start; the round's start takes the players
+/// to the month's.
 pub const WAITING_SPAWN: [f32; 3] = [0.5, BOX_Y as f32 + 1.0, 0.5];
-/// Where those who came late watch from: the box, beside the start.
+/// Where those who came late, and those out at a gate, watch from: the box too.
 pub const SPECTATOR_SPAWN: [f32; 3] = WAITING_SPAWN;
 
-/// The start: a square of gold east of the box, its centre column, its half side and its height.
-const START_CENTRE: (i32, i32) = (10, 0);
+/// What the box holds at `(x, y, z)`, if it is one of its cells.
+fn box_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
+    let inside = x.abs() <= BOX_HALF && z.abs() <= BOX_HALF;
+    let wall = x.abs() == BOX_HALF || z.abs() == BOX_HALF;
+    (inside && (y == BOX_Y || (wall && y > BOX_Y && y <= BOX_Y + BOX_WALL))).then_some(Cell::Glass)
+}
+
+/// The highest block of the column `(x, z)` of the box, if it is one of its columns.
+fn box_surface(x: i32, z: i32) -> Option<i32> {
+    let wall = x.abs() == BOX_HALF || z.abs() == BOX_HALF;
+    (x.abs() <= BOX_HALF && z.abs() <= BOX_HALF).then_some(if wall {
+        BOX_Y + BOX_WALL
+    } else {
+        BOX_Y
+    })
+}
+
+/// The start: a square of gold east of the box, its centre column on x, its half side and its
+/// height. The checkpoints follow every `SECTION_LEN` blocks, each a block higher.
+const START_X: i32 = 10;
 const START_HALF: i32 = 2;
 const START_Y: i32 = 64;
+const SECTION_LEN: i32 = 40;
+/// The half side of the checkpoints between the start and the finish.
+const CHECKPOINT_HALF: i32 = 1;
+
+/// The sections of a course, between its checkpoints.
+pub const SECTIONS: usize = 4;
+/// The checkpoints of the course, the start (0) and the finish ([`FINISH`]) included.
+pub const CHECKPOINTS: usize = SECTIONS + 1;
+/// The index of the finish among the checkpoints.
+pub const FINISH: usize = SECTIONS;
+
+/// How far aside the normal line goes at least: its platforms keep clear of the expert line.
+const DETOUR_MIN: i32 = 4;
+/// How far along x from each end of a section the normal line keeps close to `DETOUR_MIN`
+/// aside: it leaves its checkpoint, and comes back to the next one, in a jump.
+const SETTLE: i32 = 4;
 
 /// The longest a round lasts, in seconds: then the players still on the course are ranked by
 /// how far they went.
@@ -57,103 +102,21 @@ pub enum Cell {
     Gold,
     /// A checkpoint.
     Checkpoint,
-    /// A platform of the section after this many checkpoints, 0 for the first: its colour
-    /// tells the difficulty.
+    /// A platform of the normal line of the section after this many checkpoints, 0 for the
+    /// first: its colour tells the difficulty.
     Step(u8),
+    /// A block of an expert line.
+    Expert,
 }
 
-/// What a platform of the course is.
+/// The two lines of a section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Step,
-    Checkpoint,
-    Finish,
+pub enum Line {
+    /// Wide platforms, short gaps, a detour aside.
+    Normal,
+    /// Single blocks, long gaps, straight ahead.
+    Expert,
 }
-
-/// A jump of the course, to the next platform: the air between them along x (empty columns), how
-/// much higher it is (negative: lower), how far it is aside on z (between centres), its side
-/// (an odd number of blocks), and what it is.
-#[derive(Clone, Copy, Debug)]
-struct Jump {
-    gap: i32,
-    rise: i32,
-    side: i32,
-    size: i32,
-    kind: Kind,
-}
-
-const fn step(gap: i32, rise: i32, side: i32, size: i32) -> Jump {
-    Jump {
-        gap,
-        rise,
-        side,
-        size,
-        kind: Kind::Step,
-    }
-}
-
-const fn checkpoint(gap: i32, rise: i32, side: i32) -> Jump {
-    Jump {
-        gap,
-        rise,
-        side,
-        size: 3,
-        kind: Kind::Checkpoint,
-    }
-}
-
-/// The course, from the start eastwards: wide platforms and short gaps first, then narrower,
-/// farther, higher and sideways jumps, single blocks in the last two sections.
-const JUMPS: [Jump; 33] = [
-    // the first section: squares of 3, gaps of 1 and 2, steps up
-    step(1, 0, 0, 3),
-    step(1, 0, 1, 3),
-    step(2, 0, 0, 3),
-    step(1, 1, -1, 3),
-    step(2, 0, 0, 3),
-    step(1, 1, 1, 3),
-    step(2, -1, 0, 3),
-    checkpoint(2, 0, 0),
-    // the second: single blocks appear, gaps of 3, a jump aside
-    step(2, 0, 1, 3),
-    step(2, 1, 0, 1),
-    step(3, 0, 0, 1),
-    step(2, 0, 2, 1),
-    step(2, 1, 0, 3),
-    step(3, -1, -1, 1),
-    step(2, 0, -1, 1),
-    checkpoint(2, 0, 0),
-    // the third: single blocks only, up and aside, a long drop
-    step(3, 0, 0, 1),
-    step(2, 1, 1, 1),
-    step(3, 0, -2, 1),
-    step(2, 1, 0, 1),
-    step(4, -1, 0, 1),
-    step(3, 0, 2, 1),
-    step(2, 1, -1, 1),
-    checkpoint(2, 0, 0),
-    // the last: the longest jumps, up and aside at once
-    step(3, 0, 2, 1),
-    step(2, 1, -2, 1),
-    step(3, 0, 0, 1),
-    step(3, 0, 2, 1),
-    step(2, 1, 0, 1),
-    step(4, -1, 1, 1),
-    step(2, 1, -2, 1),
-    step(3, 0, 0, 1),
-    Jump {
-        gap: 3,
-        rise: 0,
-        side: 0,
-        size: 5,
-        kind: Kind::Finish,
-    },
-];
-
-/// The checkpoints of the course, the start (0) and the finish ([`FINISH`]) included.
-pub const CHECKPOINTS: usize = 5;
-/// The index of the finish among the checkpoints.
-pub const FINISH: usize = CHECKPOINTS - 1;
 
 /// A platform of the course: a square of blocks one thick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,11 +130,16 @@ pub struct Platform {
     pub cell: Cell,
     /// The checkpoints before it, itself included if it is one: its section.
     pub section: usize,
-    /// Whether it is a checkpoint (the start and the finish included).
-    pub checkpoint: bool,
+    /// Its line; none for a checkpoint (the start and the finish included).
+    pub line: Option<Line>,
 }
 
 impl Platform {
+    /// Whether it is a checkpoint (the start and the finish included).
+    pub fn checkpoint(&self) -> bool {
+        self.line.is_none()
+    }
+
     /// Whether the column `(x, z)` is on it.
     pub fn holds(&self, x: i32, z: i32) -> bool {
         (x - self.centre.0).abs() <= self.half && (z - self.centre.1).abs() <= self.half
@@ -199,65 +167,348 @@ impl Platform {
     }
 }
 
-/// The map: the platforms of the course, in their order, and its checkpoints.
+/// The medals of a time, the best first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Medal {
+    /// The time of the course's maker: the expert line all the way, hardly a step wasted.
+    Ember,
+    Gold,
+    Silver,
+    Bronze,
+}
+
+impl Medal {
+    pub const ALL: [Medal; 4] = [Medal::Ember, Medal::Gold, Medal::Silver, Medal::Bronze];
+
+    /// Its name in the side panel.
+    pub fn name(self) -> &'static str {
+        match self {
+            Medal::Ember => "Ember",
+            Medal::Gold => "Gold",
+            Medal::Silver => "Silver",
+            Medal::Bronze => "Bronze",
+        }
+    }
+
+    /// The key of its title in the lang files (`course.medal.<name>`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Medal::Ember => "course.medal.ember",
+            Medal::Gold => "course.medal.gold",
+            Medal::Silver => "course.medal.silver",
+            Medal::Bronze => "course.medal.bronze",
+        }
+    }
+
+    /// The key of the line of a time with it in the results (`course.results.<name>`).
+    pub fn result_key(self) -> &'static str {
+        match self {
+            Medal::Ember => "course.results.ember",
+            Medal::Gold => "course.results.gold",
+            Medal::Silver => "course.results.silver",
+            Medal::Bronze => "course.results.bronze",
+        }
+    }
+}
+
+/// The time each medal asks at most, in milliseconds, in the order of [`Medal::ALL`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Medals(pub [u64; 4]);
+
+impl Medals {
+    /// The best medal `time_ms` earns, if any.
+    pub fn of(&self, time_ms: u64) -> Option<Medal> {
+        Medal::ALL
+            .into_iter()
+            .zip(self.0)
+            .find(|&(_, limit)| time_ms <= limit)
+            .map(|(medal, _)| medal)
+    }
+
+    /// The time `medal` asks at most.
+    pub fn time(&self, medal: Medal) -> u64 {
+        self.0[medal as usize]
+    }
+}
+
+/// The map of one layout: the platforms of its course, the checkpoints and both lines of each
+/// section, and its medals.
 #[derive(Clone, Debug)]
 pub struct Course {
+    /// Its layout, `0..LAYOUTS`.
+    pub layout: usize,
+    /// The centre of its strip along z: the box and the checkpoints stand on it.
+    pub z0: i32,
+    /// The start, then for each section its normal line, its expert line and the checkpoint
+    /// after them.
     pub platforms: Vec<Platform>,
     /// The indices in `platforms` of the checkpoints, the start first and the finish last.
     pub checkpoints: Vec<usize>,
+    /// The time of a sprint along the normal lines and along the expert ones, in milliseconds,
+    /// as [`line_ms`] reckons it.
+    pub ideal_ms: [u64; 2],
+    pub medals: Medals,
 }
 
 impl Default for Course {
     fn default() -> Self {
-        Self::new()
+        Self::new(0)
+    }
+}
+
+/// A random generator of the layouts (splitmix64): the same seed, the same course.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number of `lo..=hi`.
+    fn range(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + (self.next() % (hi - lo + 1) as u64) as i32
+    }
+
+    fn pick(&mut self, among: &[i32]) -> i32 {
+        among[(self.next() % among.len() as u64) as usize]
+    }
+}
+
+/// How a line of a section is drawn: the sides of its platforms, its gaps (the empty columns
+/// between two along x), how it rises and falls, and the widest gap it may leave before the
+/// checkpoint at its end.
+struct Style {
+    sizes: &'static [i32],
+    gaps: (i32, i32),
+    rises: &'static [i32],
+    last_gap: i32,
+}
+
+fn style(section: usize, line: Line) -> Style {
+    match (line, section) {
+        (Line::Normal, 0) => Style {
+            sizes: &[3],
+            gaps: (1, 2),
+            rises: &[0, 0, 1, -1],
+            last_gap: 2,
+        },
+        (Line::Normal, 1) => Style {
+            sizes: &[3, 3, 1],
+            gaps: (1, 2),
+            rises: &[0, 1, -1],
+            last_gap: 2,
+        },
+        (Line::Normal, 2) => Style {
+            sizes: &[3, 1, 1],
+            gaps: (1, 3),
+            rises: &[0, 1, -1],
+            last_gap: 2,
+        },
+        (Line::Normal, _) => Style {
+            sizes: &[1, 1, 3],
+            gaps: (1, 3),
+            rises: &[0, 1, -1, 1],
+            last_gap: 2,
+        },
+        (Line::Expert, 0) => Style {
+            sizes: &[1],
+            gaps: (2, 3),
+            rises: &[0, 1, -1],
+            last_gap: 3,
+        },
+        (Line::Expert, 1) => Style {
+            sizes: &[1],
+            gaps: (3, 3),
+            rises: &[0, 1, -1],
+            last_gap: 3,
+        },
+        (Line::Expert, _) => Style {
+            sizes: &[1],
+            gaps: (3, 4),
+            rises: &[0, 1, -1, 1],
+            last_gap: 3,
+        },
+    }
+}
+
+/// The empty columns along x between `from` and `to`, the next one east.
+fn gap_x(from: &Platform, to: &Platform) -> i32 {
+    (to.centre.0 - to.half) - (from.centre.0 + from.half) - 1
+}
+
+/// The platforms of the line `line` of the section `section` from the checkpoint `a` to `b`, as
+/// `dice` draws them; none when the draw leads nowhere (the caller draws again).
+fn lay_line(
+    a: &Platform,
+    b: &Platform,
+    section: usize,
+    line: Line,
+    side: i32,
+    dice: &mut Dice,
+) -> Option<Vec<Platform>> {
+    let style = style(section, line);
+    let (amp, waves) = (dice.range(10, 13), dice.range(2, 3));
+    let (low, high) = (a.y, a.y + 2);
+    let z0 = a.centre.1;
+    let cell = match line {
+        Line::Normal => Cell::Step(section.min(3) as u8),
+        Line::Expert => Cell::Expert,
+    };
+    let mut platforms: Vec<Platform> = Vec::new();
+    let mut previous = *a;
+    loop {
+        let left = gap_x(&previous, b);
+        if left <= style.last_gap && can_jump(&previous, b) {
+            return Some(platforms);
+        }
+        if left < 3 {
+            return None;
+        }
+        let mut size = dice.pick(style.sizes);
+        if left < size + 2 {
+            size = 1;
+        }
+        let half = size / 2;
+        let mut gap = dice.range(style.gaps.0, style.gaps.1).min(left - size - 1);
+        let rise = dice.pick(style.rises);
+        // how far aside from the checkpoints' row: the normal line winds out and back in waves,
+        // in close by its end, three blocks aside a jump at most
+        let from = previous.centre.1 - z0;
+        let aside = match line {
+            Line::Normal => {
+                let at = previous.centre.0 + previous.half + 1 + gap + half;
+                let span = (b.centre.0 - a.centre.0 - 2 * SETTLE) as f32;
+                let t = ((at - a.centre.0 - SETTLE) as f32 / span).clamp(0.0, 1.0);
+                // a triangle wave: plain arithmetic, the same on every target (no `sin`)
+                let phase = t * waves as f32;
+                let wave = 1.0 - (2.0 * (phase - phase.floor()) - 1.0).abs();
+                let target =
+                    side * (DETOUR_MIN + ((amp - DETOUR_MIN) as f32 * wave).round() as i32);
+                let stepped = target.clamp(from - 3, from + 3);
+                if stepped * side < DETOUR_MIN {
+                    side * DETOUR_MIN
+                } else {
+                    stepped
+                }
+            }
+            Line::Expert => dice.pick(&[-1, 0, 0, 1]),
+        };
+        // whether the platform may come a block nearer the previous one aside
+        let nearer = |z: i32| {
+            let step = z + (previous.centre.1 - z).signum();
+            match line {
+                Line::Normal => (step - z0) * side >= DETOUR_MIN && step != z,
+                Line::Expert => step != z,
+            }
+        };
+        let mut platform = Platform {
+            centre: (
+                previous.centre.0 + previous.half + 1 + gap + half,
+                z0 + aside,
+            ),
+            y: (previous.y + rise).clamp(low, high),
+            half,
+            cell,
+            section,
+            line: Some(line),
+        };
+        while !can_jump(&previous, &platform) {
+            if platform.y > previous.y - 1 && platform.y > low {
+                platform.y -= 1;
+            } else if nearer(platform.centre.1) {
+                platform.centre.1 += (previous.centre.1 - platform.centre.1).signum();
+            } else if gap > 1 {
+                gap -= 1;
+                platform.centre.0 -= 1;
+            } else {
+                return None;
+            }
+        }
+        platforms.push(platform);
+        previous = platform;
     }
 }
 
 impl Course {
-    /// Lays the course from its jumps.
-    pub fn new() -> Self {
-        let mut platforms = vec![Platform {
-            centre: START_CENTRE,
-            y: START_Y,
-            half: START_HALF,
-            cell: Cell::Gold,
-            section: 0,
-            checkpoint: true,
-        }];
-        let mut checkpoints = vec![0];
-        let mut section = 0;
-        for jump in JUMPS {
-            let previous = platforms[platforms.len() - 1];
-            let half = jump.size / 2;
-            let x = previous.centre.0 + previous.half + 1 + jump.gap + half;
-            let z = previous.centre.1 + jump.side;
-            let cell = match jump.kind {
-                Kind::Step => Cell::Step(section.min(3) as u8),
-                Kind::Checkpoint => {
-                    section += 1;
-                    Cell::Checkpoint
-                }
-                Kind::Finish => {
-                    section += 1;
-                    Cell::Gold
-                }
-            };
-            if jump.kind != Kind::Step {
-                checkpoints.push(platforms.len());
+    /// Lays the course of `layout`: its checkpoints, then both lines of each section, drawn
+    /// from the layout's seed until each line leads to its checkpoint.
+    pub fn new(layout: usize) -> Self {
+        let z0 = layout as i32 * STRIP;
+        let checkpoint = |index: usize| {
+            let end = index == 0 || index == FINISH;
+            Platform {
+                centre: (START_X + index as i32 * SECTION_LEN, z0),
+                y: START_Y + index as i32,
+                half: if end { START_HALF } else { CHECKPOINT_HALF },
+                cell: if end { Cell::Gold } else { Cell::Checkpoint },
+                section: index,
+                line: None,
             }
-            platforms.push(Platform {
-                centre: (x, z),
-                y: previous.y + jump.rise,
-                half,
-                cell,
-                section,
-                checkpoint: jump.kind != Kind::Step,
-            });
+        };
+        let mut platforms = vec![checkpoint(0)];
+        let mut checkpoints = vec![0];
+        let mut ideal_ms = [0; 2];
+        for section in 0..SECTIONS {
+            let (a, b) = (checkpoint(section), checkpoint(section + 1));
+            let side = if (layout + section).is_multiple_of(2) {
+                1
+            } else {
+                -1
+            };
+            for (index, line) in [Line::Normal, Line::Expert].into_iter().enumerate() {
+                let laid = (0..256)
+                    .find_map(|attempt: u64| {
+                        let seed = (layout as u64) << 32 | (section as u64) << 16 | attempt << 1;
+                        let mut dice = Dice(seed | index as u64);
+                        lay_line(&a, &b, section, line, side, &mut dice)
+                    })
+                    .expect("a line to the checkpoint");
+                let path: Vec<Platform> = std::iter::once(a)
+                    .chain(laid.iter().copied())
+                    .chain(std::iter::once(b))
+                    .collect();
+                ideal_ms[index] += line_ms(&path);
+                platforms.extend(laid);
+            }
+            checkpoints.push(platforms.len());
+            platforms.push(b);
         }
+        // the maker's time takes the expert lines, the gold one a little slack; silver and
+        // bronze are for those who keep to the normal lines
+        let round = |ms: f32| (ms / 500.0).ceil() as u64 * 500;
+        let (normal, expert) = (ideal_ms[0] as f32, ideal_ms[1] as f32);
+        let medals = Medals([
+            round(expert * 1.15),
+            round(expert * 1.45),
+            round(normal * 1.4),
+            round(normal * 2.0),
+        ]);
         Self {
+            layout,
+            z0,
             platforms,
             checkpoints,
+            ideal_ms,
+            medals,
         }
+    }
+
+    /// The platforms from the checkpoint `section` to the next one along `line`, both ends
+    /// included.
+    pub fn line(&self, section: usize, line: Line) -> Vec<Platform> {
+        std::iter::once(self.checkpoint(section))
+            .chain(
+                self.platforms
+                    .iter()
+                    .filter(|p| p.section == section && p.line == Some(line))
+                    .copied(),
+            )
+            .chain(std::iter::once(self.checkpoint(section + 1)))
+            .collect()
     }
 
     /// The checkpoint `index` (0 the start, [`FINISH`] the finish).
@@ -282,7 +533,8 @@ impl Course {
             .platforms
             .iter()
             .filter(|platform| {
-                platform.section == index || (platform.checkpoint && platform.section == index + 1)
+                platform.section == index
+                    || (platform.checkpoint() && platform.section == index + 1)
             })
             .map(|platform| platform.y)
             .min()
@@ -295,31 +547,16 @@ impl Course {
         at[1] < self.fall_y(index)
     }
 
-    /// What the map holds at `(x, y, z)`.
+    /// What the course holds at `(x, y, z)` (the box aside: [`Maze::cell`]).
     pub fn cell(&self, x: i32, y: i32, z: i32) -> Cell {
-        let in_box = x.abs() <= BOX_HALF && z.abs() <= BOX_HALF;
-        if in_box && y == BOX_Y {
-            return Cell::Glass;
-        }
-        if in_box
-            && y > BOX_Y
-            && y <= BOX_Y + BOX_WALL
-            && (x.abs() == BOX_HALF || z.abs() == BOX_HALF)
-        {
-            return Cell::Glass;
-        }
         self.platforms
             .iter()
             .find(|platform| platform.y == y && platform.holds(x, z))
             .map_or(Cell::Air, |platform| platform.cell)
     }
 
-    /// The highest block of the column `(x, z)`, if the map puts one there.
+    /// The highest block of the course in the column `(x, z)`, if it puts one there.
     pub fn surface(&self, x: i32, z: i32) -> Option<i32> {
-        if x.abs() <= BOX_HALF && z.abs() <= BOX_HALF {
-            let wall = x.abs() == BOX_HALF || z.abs() == BOX_HALF;
-            return Some(if wall { BOX_Y + BOX_WALL } else { BOX_Y });
-        }
         self.platforms
             .iter()
             .filter(|platform| platform.holds(x, z))
@@ -327,10 +564,10 @@ impl Course {
             .max()
     }
 
-    /// The box of blocks the map fills, corners included: the worldgen's region.
+    /// The box of blocks the course fills, corners included: a region of the worldgen.
     pub fn region(&self) -> ([i32; 3], [i32; 3]) {
-        let mut min = [-BOX_HALF, BOX_Y, -BOX_HALF];
-        let mut max = [BOX_HALF, BOX_Y + BOX_WALL, BOX_HALF];
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
         for platform in &self.platforms {
             let (x, z) = platform.centre;
             min[0] = min[0].min(x - platform.half);
@@ -342,28 +579,96 @@ impl Course {
         }
         (min, max)
     }
+
+    /// Where the `count` players of a round start, their feet: spread on the start, each in the
+    /// middle of a block, in rows across the way.
+    pub fn start_positions(&self, count: usize) -> Vec<[f32; 3]> {
+        let side = (2 * START_HALF + 1) as usize;
+        (0..count)
+            .map(|i| {
+                let row = (i / side % side) as i32;
+                let column = (i % side) as i32;
+                [
+                    (START_X - START_HALF + row) as f32 + 0.5,
+                    (START_Y + 1) as f32,
+                    (self.z0 - START_HALF + column) as f32 + 0.5,
+                ]
+            })
+            .collect()
+    }
 }
 
-/// Where the `count` players of a round start, their feet: spread on the start, each in the
-/// middle of a block, in rows across the way.
-pub fn start_positions(count: usize) -> Vec<[f32; 3]> {
-    let side = (2 * START_HALF + 1) as usize;
-    (0..count)
-        .map(|i| {
-            let row = (i / side % side) as i32;
-            let column = (i % side) as i32;
-            [
-                (START_CENTRE.0 - START_HALF + row) as f32 + 0.5,
-                (START_Y + 1) as f32,
-                (START_CENTRE.1 - START_HALF + column) as f32 + 0.5,
-            ]
+/// The box and the layouts, side by side: what the worldgen lays.
+pub struct Maze {
+    pub courses: Vec<Course>,
+}
+
+impl Default for Maze {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Maze {
+    pub fn new() -> Self {
+        Self {
+            courses: (0..LAYOUTS).map(Course::new).collect(),
+        }
+    }
+
+    /// The course whose strip holds the row `z`, if any.
+    fn course(&self, z: i32) -> Option<&Course> {
+        let index = (z + STRIP / 2).div_euclid(STRIP);
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| self.courses.get(index))
+    }
+
+    /// The regions of the worldgen: the box, and a region a layout, so that only the chunks a
+    /// player comes near are made.
+    pub fn regions(&self) -> Vec<([i32; 3], [i32; 3])> {
+        let walls = [
+            [-BOX_HALF, BOX_Y, -BOX_HALF],
+            [BOX_HALF, BOX_Y + BOX_WALL, BOX_HALF],
+        ];
+        std::iter::once((walls[0], walls[1]))
+            .chain(self.courses.iter().map(Course::region))
+            .collect()
+    }
+
+    /// What the map holds at `(x, y, z)`.
+    pub fn cell(&self, x: i32, y: i32, z: i32) -> Cell {
+        box_cell(x, y, z).unwrap_or_else(|| {
+            self.course(z)
+                .map_or(Cell::Air, |course| course.cell(x, y, z))
         })
-        .collect()
+    }
+
+    /// The highest block of the column `(x, z)`, if the map puts one there.
+    pub fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        box_surface(x, z).or_else(|| self.course(z).and_then(|course| course.surface(x, z)))
+    }
 }
 
-/// How far a sprinting player goes, along the ground, before its feet come down to `rise`
-/// blocks over the ones it jumped from; none when it cannot rise that high.
-pub fn jump_reach(rise: i32) -> Option<f32> {
+/// The layout of the month of `unix_secs` (seconds since 1970, UTC): January's is 0.
+pub fn layout_at(unix_secs: u64) -> usize {
+    // the month of a day, after Howard Hinnant's `civil_from_days`
+    let days = (unix_secs / 86_400) as i64 + 719_468;
+    let of_era = days.rem_euclid(146_097);
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let day_of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    (month - 1) as usize % LAYOUTS
+}
+
+/// How long a jump of a sprinting player is in the air, in seconds, to land `rise` blocks over
+/// where it jumped from; none when it cannot rise that high.
+fn airtime(rise: i32) -> Option<f32> {
     let rise = rise as f32;
     let peak = JUMP_VELOCITY * JUMP_VELOCITY / (2.0 * GRAVITY);
     if rise > peak {
@@ -371,8 +676,29 @@ pub fn jump_reach(rise: i32) -> Option<f32> {
     }
     // the second root of v t - g t² / 2 = rise: on the way down
     let root = (JUMP_VELOCITY * JUMP_VELOCITY - 2.0 * GRAVITY * rise).sqrt();
-    let air = (JUMP_VELOCITY + root) / GRAVITY;
-    Some(air * SPEED * SPRINT_SPEED_MULTIPLIER)
+    Some((JUMP_VELOCITY + root) / GRAVITY)
+}
+
+/// How far a sprinting player goes, along the ground, before its feet come down to `rise`
+/// blocks over the ones it jumped from; none when it cannot rise that high.
+pub fn jump_reach(rise: i32) -> Option<f32> {
+    airtime(rise).map(|air| air * SPEED * SPRINT_SPEED_MULTIPLIER)
+}
+
+/// The time of a sprint along `path`, platform to platform, in milliseconds: each hop the
+/// distance between the centres at a sprint, or the time in the air if longer.
+pub fn line_ms(path: &[Platform]) -> u64 {
+    let sprint = SPEED * SPRINT_SPEED_MULTIPLIER;
+    let seconds: f32 = path
+        .windows(2)
+        .map(|pair| {
+            let dx = (pair[1].centre.0 - pair[0].centre.0) as f32;
+            let dz = (pair[1].centre.1 - pair[0].centre.1) as f32;
+            let run = (dx * dx + dz * dz).sqrt() / sprint;
+            run.max(airtime(pair[1].y - pair[0].y).unwrap_or(0.0))
+        })
+        .sum();
+    (seconds * 1000.0).round() as u64
 }
 
 /// The horizontal distance between the edges of two platforms, in blocks.
@@ -388,6 +714,20 @@ pub fn distance(from: &Platform, to: &Platform) -> f32 {
 pub fn can_jump(from: &Platform, to: &Platform) -> bool {
     let needed = distance(from, to) - (PLAYER_WIDTH - 0.2);
     jump_reach(to.y - from.y).is_some_and(|reach| needed <= reach * JUMP_SLACK)
+}
+
+/// The places of each gate, the checkpoints between the start and the finish, in a race of
+/// `players`: once that many players passed a gate, those still behind it are out. The last
+/// gate leaves two for the end; a race of fewer than three has no gate.
+pub fn gate_places(players: usize) -> Option<[usize; SECTIONS - 1]> {
+    if players < 3 {
+        return None;
+    }
+    let out = players - 2;
+    Some(std::array::from_fn(|gate| {
+        let gate = gate + 1;
+        players - (gate * out).div_ceil(SECTIONS - 1)
+    }))
 }
 
 /// How far a player went: its last checkpoint, when it reached it (milliseconds since the
@@ -429,10 +769,13 @@ pub fn clock(ms: u64) -> String {
 }
 
 /// The text over the hotbar of a player of the round, `elapsed_ms` since the start: its time
-/// and its checkpoint, or its final time.
-pub fn action_bar(elapsed_ms: u64, run: &Run) -> String {
+/// and its checkpoint, or its final time and its medal.
+pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> String {
     match run.finished_ms {
-        Some(time) => format!("Finished in {}", clock(time)),
+        Some(time) => match medals.of(time) {
+            Some(medal) => format!("Finished in {}: {} medal", clock(time), medal.name()),
+            None => format!("Finished in {}", clock(time)),
+        },
         None => format!(
             "{}  |  Checkpoint {}/{}",
             clock(elapsed_ms),
@@ -450,23 +793,47 @@ fn progress(run: &Run) -> String {
     }
 }
 
-/// The side panel of the round: the time left, the players ranked (live), and the viewer's
-/// place, or that it watches. `ranked` is [`ranking`]'s, by name; `viewer` its index there.
+/// The next gate still open: its checkpoint, and how many of its places are left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gate {
+    pub checkpoint: usize,
+    pub left: usize,
+}
+
+/// The side panel of the round: the time left, the medals, the next gate, the players ranked
+/// (live), and the viewer's place, or that it watches. `ranked` is [`ranking`]'s, by name;
+/// `viewer` its index there.
 pub fn sidebar(
     seconds_left: u64,
+    medals: &Medals,
+    gate: Option<Gate>,
     ranked: &[(String, Run, u32)],
     viewer: Option<usize>,
 ) -> Vec<String> {
+    let time = |medal| clock(medals.time(medal));
     let mut lines = vec![
         format!("Time left: {}:{:02}", seconds_left / 60, seconds_left % 60),
-        String::new(),
+        format!("Ember {}  Gold {}", time(Medal::Ember), time(Medal::Gold)),
+        format!(
+            "Silver {}  Bronze {}",
+            time(Medal::Silver),
+            time(Medal::Bronze)
+        ),
     ];
+    if let Some(gate) = gate {
+        let places = if gate.left == 1 { "place" } else { "places" };
+        lines.push(format!(
+            "Gate {}: {} {places} left",
+            gate.checkpoint, gate.left
+        ));
+    }
+    lines.push(String::new());
     // 15 lines at most: the first ones, then how many more
-    const ROWS: usize = 10;
-    let shown = if ranked.len() <= ROWS + 1 {
+    let rows = 15 - lines.len() - 3;
+    let shown = if ranked.len() <= rows + 1 {
         ranked.len()
     } else {
-        ROWS
+        rows
     };
     for (name, run, placement) in &ranked[..shown] {
         let name: String = name.chars().take(16).collect();
@@ -487,6 +854,10 @@ pub fn sidebar(
 mod tests {
     use super::*;
 
+    fn courses() -> Vec<Course> {
+        (0..LAYOUTS).map(Course::new).collect()
+    }
+
     #[test]
     fn the_jumps_of_the_physics() {
         // a jump rises 1.25 blocks: one block up, never two
@@ -499,164 +870,283 @@ mod tests {
             centre: (x, z),
             y,
             half: 0,
-            cell: Cell::Step(0),
+            cell: Cell::Expert,
             section: 0,
-            checkpoint: false,
+            line: Some(Line::Expert),
         };
         let from = platform(0, 64, 0);
-        assert_eq!(distance(&from, &platform(4, 64, 0)), 3.0);
-        assert_eq!(distance(&from, &platform(1, 64, 1)), 0.0);
-        assert!(can_jump(&from, &platform(4, 64, 0)), "three of air");
-        assert!(!can_jump(&from, &platform(6, 64, 0)), "five");
-        assert!(can_jump(&from, &platform(3, 65, 0)), "two, a block up");
-        assert!(!can_jump(&from, &platform(4, 65, 0)), "three, a block up");
-        assert!(!can_jump(&from, &platform(2, 66, 0)), "two blocks up");
+        assert!(can_jump(&from, &platform(4, 64, 0)), "a gap of 3");
+        assert!(!can_jump(&from, &platform(5, 65, 0)), "4 and up");
+        assert!(!can_jump(&from, &platform(0, 66, 2)), "two up");
+        assert_eq!(distance(&from, &platform(4, 64, 3)), (9.0f32 + 4.0).sqrt());
     }
 
     #[test]
-    fn every_jump_of_the_course_can_be_made() {
-        let course = Course::new();
-        assert_eq!(course.platforms.len(), JUMPS.len() + 1);
-        for pair in course.platforms.windows(2) {
-            assert!(
-                can_jump(&pair[0], &pair[1]),
-                "{:?} to {:?}",
-                pair[0],
-                pair[1]
-            );
-            assert!(distance(&pair[0], &pair[1]) >= 1.0, "a jump, not a step");
-            assert!(pair[1].y - pair[0].y <= 1);
+    fn every_jump_of_every_layout_can_be_made() {
+        for course in courses() {
+            for section in 0..SECTIONS {
+                for line in [Line::Normal, Line::Expert] {
+                    let path = course.line(section, line);
+                    assert!(path.len() >= 4, "{} {section} {line:?}", course.layout);
+                    for pair in path.windows(2) {
+                        let (from, to) = (&pair[0], &pair[1]);
+                        assert!(can_jump(from, to), "{from:?} to {to:?}");
+                        assert!(distance(from, to) >= 1.0, "a jump, not a step");
+                        assert!(to.y - from.y <= 1);
+                        assert!(to.centre.0 > from.centre.0, "always eastwards");
+                    }
+                }
+            }
         }
-        // the course gets harder: the gaps and the sizes of each section
-        let mean_gap = |section: usize| {
-            let gaps: Vec<f32> = course
-                .platforms
+    }
+
+    #[test]
+    fn the_expert_line_is_harder_and_faster() {
+        // the gaps along the way, the empty columns from one platform to the next
+        let mean_gap = |path: &[Platform]| {
+            let gaps: Vec<f32> = path
                 .windows(2)
-                .filter(|pair| pair[1].section == section && !pair[1].checkpoint)
-                .map(|pair| distance(&pair[0], &pair[1]))
+                .map(|p| gap_x(&p[0], &p[1]) as f32)
                 .collect();
             gaps.iter().sum::<f32>() / gaps.len() as f32
         };
-        for section in 0..3 {
-            assert!(mean_gap(section) < mean_gap(section + 1), "{section}");
+        for course in courses() {
+            for section in 0..SECTIONS {
+                let normal = course.line(section, Line::Normal);
+                let expert = course.line(section, Line::Expert);
+                assert!(mean_gap(&expert) > mean_gap(&normal), "{section}");
+                assert!(normal[1..normal.len() - 1].iter().any(|p| p.half == 1));
+                assert!(expert[1..expert.len() - 1].iter().all(|p| p.half == 0));
+                assert!(
+                    expert[1..expert.len() - 1]
+                        .iter()
+                        .all(|p| (p.centre.1 - course.z0).abs() <= 1),
+                    "straight ahead"
+                );
+                assert!(
+                    normal[1..normal.len() - 1]
+                        .iter()
+                        .all(|p| (p.centre.1 - course.z0).abs() >= DETOUR_MIN),
+                    "aside"
+                );
+            }
+            let [normal, expert] = course.ideal_ms;
+            assert!(
+                normal as f32 >= expert as f32 * 1.15,
+                "{}: {normal} against {expert}",
+                course.layout
+            );
+            // the medals ask more and more, the maker's time a fair sprint
+            let times = course.medals.0;
+            assert!(times.windows(2).all(|t| t[0] < t[1]), "{times:?}");
+            assert!(times[0] > expert && times[0] % 500 == 0, "{times:?}");
+            assert!((15_000..60_000).contains(&times[0]), "{times:?}");
+            assert_eq!(course.medals.of(times[0]), Some(Medal::Ember));
+            assert_eq!(course.medals.of(times[1]), Some(Medal::Gold));
+            assert_eq!(course.medals.of(times[2] - 1), Some(Medal::Silver));
+            assert_eq!(course.medals.of(times[3]), Some(Medal::Bronze));
+            assert_eq!(course.medals.of(times[3] + 1), None);
         }
+    }
+
+    #[test]
+    fn the_layouts_differ_and_each_draw_is_the_same_again() {
+        let all = courses();
+        for (i, a) in all.iter().enumerate() {
+            assert_eq!(a.platforms, Course::new(i).platforms);
+            assert_eq!(a.z0, i as i32 * STRIP);
+            for b in &all[i + 1..] {
+                let shifted: Vec<(i32, i32, i32)> = b
+                    .platforms
+                    .iter()
+                    .map(|p| (p.centre.0, p.centre.1 - b.z0, p.y))
+                    .collect();
+                let own: Vec<(i32, i32, i32)> = a
+                    .platforms
+                    .iter()
+                    .map(|p| (p.centre.0, p.centre.1 - a.z0, p.y))
+                    .collect();
+                assert_ne!(own, shifted, "{} and {}", a.layout, b.layout);
+            }
+        }
+    }
+
+    #[test]
+    fn the_month_picks_the_layout() {
+        let day = 86_400;
+        assert_eq!(layout_at(0), 0, "1970-01-01");
+        assert_eq!(layout_at(31 * day - 1), 0, "1970-01-31");
+        assert_eq!(layout_at(31 * day), 1, "1970-02-01");
+        // 2026-12-02 and 2027-01-01
+        assert_eq!(layout_at(1_796_169_600), 11);
+        assert_eq!(layout_at(1_798_761_600), 0);
+        // 2028-02-29, a leap day
+        assert_eq!(layout_at(1_835_395_200), 1);
     }
 
     #[test]
     fn the_checkpoints_lead_from_the_start_to_the_finish() {
-        let course = Course::new();
-        assert_eq!(course.checkpoints.len(), CHECKPOINTS);
-        assert_eq!(course.checkpoints[0], 0);
-        assert_eq!(
-            *course.checkpoints.last().unwrap(),
-            course.platforms.len() - 1
-        );
-        assert_eq!(course.checkpoint(0).cell, Cell::Gold);
-        assert_eq!(course.checkpoint(FINISH).cell, Cell::Gold);
-        for index in 0..CHECKPOINTS {
-            let platform = course.checkpoint(index);
-            assert_eq!(platform.section, index);
-            let feet = course.respawn(index);
-            assert_eq!(course.checkpoint_at(feet), Some(index), "{index}");
-            assert!(!course.fallen(feet, index));
-            let [x, y, z] = feet;
+        for course in courses() {
+            assert_eq!(course.checkpoints.len(), CHECKPOINTS);
+            assert_eq!(course.checkpoints[0], 0);
             assert_eq!(
-                course.cell(x.floor() as i32, y as i32 - 1, z.floor() as i32),
-                platform.cell
+                *course.checkpoints.last().unwrap(),
+                course.platforms.len() - 1
             );
-            // jumping on it, or at its edge, is still in its zone; the air beyond is not
-            let edge = platform.half as f32 + 0.7;
-            assert_eq!(course.checkpoint_at([x + edge, y + 1.2, z]), Some(index));
-            assert_eq!(course.checkpoint_at([x + edge + 0.5, y, z]), None);
-            assert_eq!(course.checkpoint_at([x, y + 4.0, z]), None);
-            assert_eq!(course.checkpoint_at([x, y - 2.0, z]), None);
-        }
-        // the platforms between two checkpoints are in no zone
-        for platform in course.platforms.iter().filter(|p| !p.checkpoint) {
-            assert_eq!(course.checkpoint_at(platform.top()), None, "{platform:?}");
+            assert_eq!(course.checkpoint(0).cell, Cell::Gold);
+            assert_eq!(course.checkpoint(FINISH).cell, Cell::Gold);
+            for index in 0..CHECKPOINTS {
+                let platform = course.checkpoint(index);
+                assert_eq!(platform.section, index);
+                assert_eq!(platform.centre.1, course.z0);
+                let feet = course.respawn(index);
+                assert_eq!(course.checkpoint_at(feet), Some(index), "{index}");
+                assert!(!course.fallen(feet, index));
+                let [x, y, z] = feet;
+                assert_eq!(
+                    course.cell(x.floor() as i32, y as i32 - 1, z.floor() as i32),
+                    platform.cell
+                );
+                // jumping on it, or at its edge, is still in its zone; the air beyond is not
+                let edge = platform.half as f32 + 0.7;
+                assert_eq!(course.checkpoint_at([x + edge, y + 1.2, z]), Some(index));
+                assert_eq!(course.checkpoint_at([x + edge + 0.5, y, z]), None);
+                assert_eq!(course.checkpoint_at([x, y + 4.0, z]), None);
+                assert_eq!(course.checkpoint_at([x, y - 2.0, z]), None);
+            }
+            // the platforms between two checkpoints are in no zone
+            for platform in course.platforms.iter().filter(|p| !p.checkpoint()) {
+                assert_eq!(course.checkpoint_at(platform.top()), None, "{platform:?}");
+            }
         }
     }
 
     #[test]
     fn a_fall_is_under_the_section_of_the_last_checkpoint() {
-        let course = Course::new();
-        for index in 0..CHECKPOINTS {
-            let fall = course.fall_y(index);
-            for platform in course.platforms.iter().filter(|p| p.section == index) {
-                assert!(
-                    platform.y as f32 + 1.0 - fall >= FALL_MARGIN as f32,
-                    "{platform:?} over {fall}"
-                );
-                assert!(!course.fallen(platform.top(), index));
+        for course in courses() {
+            for index in 0..CHECKPOINTS {
+                let fall = course.fall_y(index);
+                for platform in course.platforms.iter().filter(|p| p.section == index) {
+                    assert!(
+                        platform.y as f32 + 1.0 - fall >= FALL_MARGIN as f32,
+                        "{platform:?} over {fall}"
+                    );
+                    assert!(!course.fallen(platform.top(), index));
+                }
+                let [x, _, z] = course.respawn(index);
+                assert!(course.fallen([x, fall - 0.1, z], index));
             }
-            let [x, _, z] = course.respawn(index);
-            assert!(course.fallen([x, fall - 0.1, z], index));
         }
     }
 
     #[test]
     fn the_box_and_the_course_over_the_void() {
-        let course = Course::new();
-        assert_eq!(course.cell(0, BOX_Y, 0), Cell::Glass);
-        assert_eq!(course.cell(BOX_HALF, BOX_Y + 1, 0), Cell::Glass, "a wall");
-        assert_eq!(course.cell(0, BOX_Y + 1, 0), Cell::Air);
+        let maze = Maze::new();
+        assert_eq!(maze.cell(0, BOX_Y, 0), Cell::Glass);
+        assert_eq!(maze.cell(BOX_HALF, BOX_Y + 1, 0), Cell::Glass, "a wall");
+        assert_eq!(maze.cell(0, BOX_Y + 1, 0), Cell::Air);
         let [x, y, z] = WAITING_SPAWN;
-        assert_eq!(course.cell(x as i32, y as i32 - 1, z as i32), Cell::Glass);
-        assert_eq!(course.cell(10, START_Y, 0), Cell::Gold, "the start");
-        assert_eq!(course.cell(10, START_Y - 1, 0), Cell::Air);
-        assert_eq!(course.surface(0, 0), Some(BOX_Y));
-        assert_eq!(course.surface(10, 2), Some(START_Y));
-        assert_eq!(course.surface(10, 30), None);
-        // the start is apart from the box, and no platform overlaps another
-        assert!(START_CENTRE.0 - START_HALF > BOX_HALF + 1);
-        for (i, a) in course.platforms.iter().enumerate() {
-            for b in &course.platforms[i + 1..] {
-                assert!(distance(a, b) >= 1.0, "{a:?} {b:?}");
+        assert_eq!(maze.cell(x as i32, y as i32 - 1, z as i32), Cell::Glass);
+        assert_eq!(maze.surface(0, 0), Some(BOX_Y));
+        assert_eq!(maze.surface(BOX_HALF, 0), Some(BOX_Y + BOX_WALL));
+        for course in maze.courses {
+            let z0 = course.z0;
+            assert_eq!(course.cell(10, START_Y, z0), Cell::Gold, "the start");
+            assert_eq!(course.cell(10, START_Y - 1, z0), Cell::Air);
+            assert_eq!(course.surface(10, z0 + 2), Some(START_Y));
+            assert_eq!(course.surface(10, z0 + 12), None);
+            // the start is apart from the box, and no platform overlaps another
+            assert!(START_X - START_HALF > BOX_HALF + 1);
+            for (i, a) in course.platforms.iter().enumerate() {
+                for b in &course.platforms[i + 1..] {
+                    assert!(distance(a, b) >= 1.0, "{a:?} {b:?}");
+                }
             }
-        }
-        let colours: Vec<Cell> = course.platforms.iter().map(|p| p.cell).collect();
-        for level in 0..4 {
-            assert!(colours.contains(&Cell::Step(level)), "{level}");
+            let colours: Vec<Cell> = course.platforms.iter().map(|p| p.cell).collect();
+            for level in 0..4 {
+                assert!(colours.contains(&Cell::Step(level)), "{level}");
+            }
+            assert!(colours.contains(&Cell::Expert));
         }
     }
 
     #[test]
-    fn the_map_fits_its_region() {
-        let course = Course::new();
-        let ([x0, y0, z0], [x1, y1, z1]) = course.region();
-        for x in x0 - 3..=x1 + 3 {
-            for z in z0 - 3..=z1 + 3 {
-                for y in y0 - 3..=y1 + 3 {
+    fn the_layouts_fit_their_strips_and_regions() {
+        let maze = Maze::new();
+        for course in &maze.courses {
+            let ([x0, y0, z0], [x1, y1, z1]) = course.region();
+            // its own strip, apart from the next ones
+            assert!(z0 > course.z0 - STRIP / 2 && z1 < course.z0 + STRIP / 2 - 1);
+            for x in x0 - 3..=x1 + 3 {
+                for z in z0 - 3..=z1 + 3 {
+                    for y in y0 - 3..=y1 + 3 {
+                        let inside = (x0..=x1).contains(&x)
+                            && (y0..=y1).contains(&y)
+                            && (z0..=z1).contains(&z);
+                        if !inside {
+                            assert_eq!(course.cell(x, y, z), Cell::Air, "({x}, {y}, {z})");
+                        }
+                        assert_eq!(maze.cell(x, y, z), course.cell(x, y, z));
+                    }
+                }
+            }
+            // a few chunks: those the players come near are made
+            assert!(
+                x1 - x0 < 16 * 12 && z1 - z0 < 16 * 2 && y1 - y0 < 16,
+                "{:?}",
+                course.region()
+            );
+        }
+        // the box fits its own region, and the layouts' are apart from it
+        let regions = maze.regions();
+        assert_eq!(regions.len(), LAYOUTS + 1);
+        let ([x0, y0, z0], [x1, y1, z1]) = regions[0];
+        for x in x0 - 2..=x1 + 2 {
+            for z in z0 - 2..=z1 + 2 {
+                for y in y0 - 2..=y1 + 2 {
                     let inside =
                         (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z);
                     if !inside {
-                        assert_eq!(course.cell(x, y, z), Cell::Air, "({x}, {y}, {z})");
+                        assert_eq!(box_cell(x, y, z), None, "({x}, {y}, {z})");
                     }
                 }
             }
         }
-        // a few chunks: the server generates them all at once
-        assert!(
-            x1 - x0 < 16 * 10 && z1 - z0 < 16 * 3 && y1 - y0 < 16,
-            "{:?}",
-            course.region()
-        );
+        assert!(regions[1..].iter().all(|(min, _)| min[0] > x1 + 1));
+        assert_eq!(maze.cell(20, START_Y, -STRIP), Cell::Air, "no layout there");
     }
 
     #[test]
     fn the_players_start_on_the_start() {
-        let course = Course::new();
-        for count in 1..=16 {
-            let starts = start_positions(count);
-            assert_eq!(starts.len(), count);
-            for at in starts {
-                assert_eq!(course.checkpoint_at(at), Some(0), "{count}: {at:?}");
-                let [x, y, z] = at;
-                assert_eq!(
-                    course.cell(x.floor() as i32, y as i32 - 1, z.floor() as i32),
-                    Cell::Gold
-                );
+        for course in courses() {
+            for count in 1..=16 {
+                let starts = course.start_positions(count);
+                assert_eq!(starts.len(), count);
+                for at in starts {
+                    assert_eq!(course.checkpoint_at(at), Some(0), "{count}: {at:?}");
+                    let [x, y, z] = at;
+                    assert_eq!(
+                        course.cell(x.floor() as i32, y as i32 - 1, z.floor() as i32),
+                        Cell::Gold
+                    );
+                }
             }
+        }
+    }
+
+    #[test]
+    fn the_gates_let_fewer_and_fewer_through() {
+        assert_eq!(gate_places(1), None);
+        assert_eq!(gate_places(2), None);
+        assert_eq!(gate_places(3), Some([2, 2, 2]));
+        assert_eq!(gate_places(4), Some([3, 2, 2]));
+        assert_eq!(gate_places(5), Some([4, 3, 2]));
+        assert_eq!(gate_places(16), Some([11, 6, 2]));
+        for players in 3..=16 {
+            let places = gate_places(players).unwrap();
+            assert!(places[0] < players, "one out at least: {players}");
+            assert!(places.windows(2).all(|p| p[0] >= p[1]));
+            assert_eq!(places[SECTIONS - 2], 2, "two for the end");
         }
     }
 
@@ -696,41 +1186,61 @@ mod tests {
         assert_eq!(clock(0), "0:00.0");
         assert_eq!(clock(83_450), "1:23.4");
         assert_eq!(clock(600_000), "10:00.0");
+        let medals = Medals([30_000, 40_000, 55_000, 80_000]);
         let going = Run {
             checkpoint: 2,
             reached_ms: 40_000,
             finished_ms: None,
         };
-        assert_eq!(action_bar(61_250, &going), "1:01.2  |  Checkpoint 2/3");
+        assert_eq!(
+            action_bar(61_250, &going, &medals),
+            "1:01.2  |  Checkpoint 2/3"
+        );
         let done = Run {
             checkpoint: FINISH,
-            reached_ms: 83_450,
-            finished_ms: Some(83_450),
+            reached_ms: 38_450,
+            finished_ms: Some(38_450),
         };
-        assert_eq!(action_bar(90_000, &done), "Finished in 1:23.4");
+        assert_eq!(
+            action_bar(90_000, &done, &medals),
+            "Finished in 0:38.4: Gold medal"
+        );
+        let slow = Run {
+            finished_ms: Some(83_450),
+            ..done
+        };
+        assert_eq!(action_bar(90_000, &slow, &medals), "Finished in 1:23.4");
 
         let ranked = vec![("ann".to_string(), done, 1), ("bob".to_string(), going, 2)];
         assert_eq!(
-            sidebar(185, &ranked, Some(1)),
+            sidebar(185, &medals, None, &ranked, Some(1)),
             [
                 "Time left: 3:05",
+                "Ember 0:30.0  Gold 0:40.0",
+                "Silver 0:55.0  Bronze 1:20.0",
                 "",
-                "1. ann 1:23.4",
+                "1. ann 0:38.4",
                 "2. bob CP 2/3",
                 "",
                 "You: #2, CP 2/3"
             ]
         );
+        let gate = Gate {
+            checkpoint: 2,
+            left: 1,
+        };
+        let lines = sidebar(185, &medals, Some(gate), &ranked, Some(0));
+        assert_eq!(lines[3], "Gate 2: 1 place left");
         let many: Vec<(String, Run, u32)> = (0..16)
             .map(|i| (format!("a_rather_long_player_name_{i}"), going, i + 1))
             .collect();
-        let lines = sidebar(0, &many, None);
+        let lines = sidebar(0, &medals, Some(gate), &many, None);
         assert!(lines.len() <= 15, "{lines:?}");
         assert!(
             lines.iter().all(|line| line.chars().count() <= 40),
             "{lines:?}"
         );
-        assert!(lines.contains(&"and 6 more".to_string()), "{lines:?}");
+        assert!(lines.contains(&"and 9 more".to_string()), "{lines:?}");
         assert_eq!(lines.last().unwrap(), "Spectating");
     }
 }

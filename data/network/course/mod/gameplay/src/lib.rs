@@ -1,15 +1,20 @@
-//! Parkour's gameplay, as the pack's `gameplay.wasm`: a round of the kit of the mini-games
-//! (`docs/MINIGAMES.md`). Every player starts on the gold start and jumps along the course, in
-//! adventure; a player who falls goes back to the last checkpoint it reached, nobody is ever out.
-//! Its time runs in its action bar, the live ranking (checkpoint, then time) in the side panel.
-//! A player who reaches the finish stays there, free; the round ends once everyone finished, or
-//! after `TIME_LIMIT_SECS`. The hub gets each finisher's time (`time_ms`), the best one winning.
+//! The Maze's gameplay, as the pack's `gameplay.wasm`: a round of the kit of the mini-games
+//! (`docs/MINIGAMES.md`) on the layout of the month (`common::layout_at`), picked when the
+//! server starts. Every player starts on the gold start and jumps along the course, in adventure,
+//! each section by its normal line or its expert one; a player who falls goes back to the last
+//! checkpoint it reached. Its time runs in its action bar, the live ranking (checkpoint, then
+//! time) and the times of the medals in the side panel. A player who reaches the finish stays
+//! there, free, with the medal of its time; the round ends once everyone finished, or after
+//! `TIME_LIMIT_SECS`. The hub gets each finisher's time (`time_ms`), the best one winning.
+//!
+//! A race of three players or more has gates: once the places of a checkpoint are taken, those
+//! still behind it are out (`common::gate_places`), the last gate leaving two for the end.
 //!
 //! Each run is recorded as a ghost (`docs/MINIGAMES.md`, "Ghosts"): a player's best is kept, on
 //! the hub too, and at the next start each player races the best ghost of another player (its
 //! own when it is alone), and reads its gap to it at each checkpoint.
 
-use common::{Course, Run, FINISH, PLAYER_HEIGHT, TIME_LIMIT_SECS};
+use common::{Course, Gate, Run, FINISH, PLAYER_HEIGHT, SECTIONS, TIME_LIMIT_SECS};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
@@ -21,8 +26,35 @@ use rustcraft_modapi::prelude::*;
 
 /// The seconds left from which the clock of the bar shows red.
 const URGENT_SECS: u64 = 30;
-/// The course, as the hub keeps its ghosts.
-const COURSE: &str = "main";
+
+/// The course of `layout`, as the hub keeps its ghosts: a run of one layout is no ghost on
+/// another.
+fn ghost_course(layout: usize) -> String {
+    format!("maze1-{layout:02}")
+}
+
+/// The layout of this month, by the clock of the server.
+fn layout_now() -> usize {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    common::layout_at(secs)
+}
+
+/// A course kept across a reload as its layout, and laid again from it.
+mod layout {
+    use common::{Course, LAYOUTS};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(course: &Course, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_u64(course.layout as u64)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Course, D::Error> {
+        let layout = u64::deserialize(from)?;
+        Ok(Course::new((layout as usize).min(LAYOUTS - 1)))
+    }
+}
 
 /// How far a player went, kept across ticks and reloads.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -64,11 +96,11 @@ struct Race {
     playback: u64,
 }
 
-/// The state of the round: each player's progress, and the ghosts. The course itself is laid
-/// again from `common` after a reload.
+/// The state of the round: the layout, each player's progress, the ghosts and the gates. The
+/// course itself is laid again from `common` after a reload.
 #[derive(Serialize, Deserialize)]
-struct Parkour {
-    #[serde(skip)]
+struct Maze {
+    #[serde(with = "layout", default)]
     course: Course,
     progress: Vec<Progress>,
     /// Each player's best run, from this instance or the hub.
@@ -80,13 +112,18 @@ struct Parkour {
     /// The bests asked of the hub, by the number of the request.
     #[serde(default)]
     loads: Vec<(u64, PlayerId)>,
+    /// The places of each gate, in a race of three or more, and how many gates closed.
+    #[serde(default)]
+    gates: Option<[usize; SECTIONS - 1]>,
+    #[serde(default)]
+    closed: usize,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3 { x, y, z }
 }
 
-impl Parkour {
+impl Maze {
     fn progress(&self, player: PlayerId) -> Progress {
         self.progress
             .iter()
@@ -138,7 +175,8 @@ impl Parkour {
         }
         if let Some(account) = ctx.host.account(player) {
             // the hub answers in `on_ghost_saved`; nothing to do with a refusal
-            let _ = ctx.host.save_ghost(ghost, COURSE, &account, time_ms);
+            let course = ghost_course(self.course.layout);
+            let _ = ctx.host.save_ghost(ghost, &course, &account, time_ms);
         }
         self.set_best(ctx, player, ghost, time_ms);
     }
@@ -183,6 +221,46 @@ impl Parkour {
         }
     }
 
+    /// The next gate still open, and how many of its places are left.
+    fn next_gate(&self, ctx: &Ctx) -> Option<Gate> {
+        let places = *self.gates?.get(self.closed)?;
+        let checkpoint = self.closed + 1;
+        let through = ctx
+            .participants()
+            .into_iter()
+            .filter(|&player| self.progress(player).checkpoint >= checkpoint)
+            .count();
+        Some(Gate {
+            checkpoint,
+            left: places.saturating_sub(through),
+        })
+    }
+
+    /// Closes the gates whose places are all taken: the players still behind them are out.
+    fn close_gates(&mut self, ctx: &mut Ctx) {
+        while let Some(gate) = self.next_gate(ctx).filter(|gate| gate.left == 0) {
+            self.closed = gate.checkpoint;
+            let behind: Vec<PlayerId> = ctx
+                .alive()
+                .into_iter()
+                .filter(|&player| self.progress(player).checkpoint < gate.checkpoint)
+                .collect();
+            if behind.is_empty() {
+                continue;
+            }
+            let names: Vec<String> = behind.iter().map(|&player| ctx.name(player)).collect();
+            self.stop_ghosts(ctx, &behind);
+            for &player in &behind {
+                ctx.eliminate(player);
+            }
+            ctx.tell_all(&format!(
+                "Gate {} closed: {} out",
+                gate.checkpoint,
+                names.join(", ")
+            ));
+        }
+    }
+
     /// The round is over for `players`: their ghosts stop, and the runs they did not finish
     /// are let go.
     fn stop_ghosts(&mut self, ctx: &mut Ctx, players: &[PlayerId]) {
@@ -201,7 +279,7 @@ impl Parkour {
     }
 }
 
-impl Game for Parkour {
+impl Game for Maze {
     fn setup(_: &mut Registry) -> Self {
         // nothing but the jumps: no blows, no hunger, no mob, nothing dropped, no harm from a
         // fall (a fall only takes back to the checkpoint)
@@ -216,24 +294,28 @@ impl Game for Parkour {
         ] {
             rules::set(rule, value);
         }
-        Parkour {
-            course: Course::new(),
+        Maze {
+            course: Course::new(layout_now()),
             progress: Vec::new(),
             bests: Vec::new(),
             races: Vec::new(),
             loads: Vec::new(),
+            gates: None,
+            closed: 0,
         }
     }
 
     fn settings(&self) -> Settings {
-        let mut settings = Settings::new("Parkour", 1, 16, vec3(common::WAITING_SPAWN));
+        // everyone waits in the box at the spawn, whatever the layout: the start of the round
+        // takes them to the month's
+        let mut settings = Settings::new("The Maze", 1, 16, vec3(common::WAITING_SPAWN));
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.display_name = "course.name".to_string();
         settings.intro_goal = "course.intro.goal".to_string();
         settings.intro_rules = vec![
             rule("light_blue_wool", "course.intro.checkpoints"),
-            rule("feather", "course.intro.fall"),
-            rule("gold_block", "course.intro.time"),
+            rule("purple_concrete", "course.intro.expert"),
+            rule("gold_block", "course.intro.medals"),
         ];
         settings
     }
@@ -241,8 +323,13 @@ impl Game for Parkour {
     fn on_start(&mut self, ctx: &mut Ctx) {
         self.progress.clear();
         let players = ctx.alive();
+        self.gates = common::gate_places(players.len());
+        self.closed = 0;
         let start = vec3(self.course.respawn(0));
-        for (&player, at) in players.iter().zip(common::start_positions(players.len())) {
+        for (&player, at) in players
+            .iter()
+            .zip(self.course.start_positions(players.len()))
+        {
             ctx.host.teleport(player, vec3(at));
             ctx.host.set_spawn(player, Some(start));
             ctx.host.set_game_mode(player, GameMode::Adventure);
@@ -254,14 +341,24 @@ impl Game for Parkour {
             // the best on the hub, for the next start
             if self.best(player).is_none() {
                 if let Some(account) = ctx.host.account(player) {
-                    if let Ok(request) = ctx.host.load_ghost(COURSE, Some(&account)) {
+                    let course = ghost_course(self.course.layout);
+                    if let Ok(request) = ctx.host.load_ghost(&course, Some(&account)) {
                         self.loads.push((request, player));
                     }
                 }
             }
         }
         self.start_races(ctx);
-        ctx.tell_all("Run to the gold at the end: a fall takes you back to your last checkpoint");
+        ctx.tell_all(
+            "Run to the gold at the end: the purple line is harder but faster, and a fall takes \
+             you back to your last checkpoint",
+        );
+        if let Some(places) = self.gates {
+            ctx.tell_all(&format!(
+                "Gates: only the first {} go on past checkpoint 1",
+                places[0]
+            ));
+        }
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
@@ -295,8 +392,13 @@ impl Game for Parkour {
                     if index == FINISH {
                         self.progress_mut(player).finished_ms = Some(now);
                         let time = common::clock(now);
-                        ctx.host.show_title(player, "course.finished", &time);
-                        ctx.tell_all(&format!("{name} finished in {time}{gap}"));
+                        let medal = self.course.medals.of(now);
+                        let title = medal.map_or("course.finished", |medal| medal.key());
+                        ctx.host.show_title(player, title, &time);
+                        let medal = medal
+                            .map(|medal| format!(", {} medal", medal.name().to_lowercase()))
+                            .unwrap_or_default();
+                        ctx.tell_all(&format!("{name} finished in {time}{medal}{gap}"));
                         if let Some(run) = ctx.host.record_stop(player) {
                             self.keep(ctx, player, run, now);
                         }
@@ -317,10 +419,12 @@ impl Game for Parkour {
                 self.progress_mut(player).falls += 1;
             }
             if show || changed {
-                let text = common::action_bar(now, &self.progress(player).run());
+                let run = self.progress(player).run();
+                let text = common::action_bar(now, &run, &self.course.medals);
                 ctx.host.action_bar(player, &text);
             }
         }
+        self.close_gates(ctx);
         if self.is_over(ctx) {
             let participants = ctx.participants();
             self.stop_ghosts(ctx, &participants);
@@ -410,16 +514,26 @@ impl Game for Parkour {
             clock: clock(left * TICKS_PER_SECOND),
             urgent: left <= URGENT_SECS,
             entries,
-            objective: "course.hud.objective".to_string(),
+            objective: if self.gates.is_some() {
+                "course.hud.gates"
+            } else {
+                "course.hud.objective"
+            }
+            .to_string(),
         })
     }
 
-    /// A finisher's time; the checkpoints of the others.
+    /// A finisher's time and its medal; the checkpoints of the others.
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         match standing.time_ms {
             Some(ms) => ResultLine {
                 score: common::clock(ms),
-                stat: "minigame.results.time".to_string(),
+                stat: self
+                    .course
+                    .medals
+                    .of(ms)
+                    .map_or("minigame.results.time", |medal| medal.result_key())
+                    .to_string(),
             },
             None => ResultLine {
                 score: format!("{}/{FINISH}", standing.score),
@@ -438,8 +552,9 @@ impl Game for Parkour {
             .map(|(player, run, placement)| (ctx.name(player), run, placement))
             .collect();
         let left = TIME_LIMIT_SECS.saturating_sub(ctx.elapsed_ticks() / TICKS_PER_SECOND);
-        common::sidebar(left, &named, viewer)
+        let gate = self.next_gate(ctx);
+        common::sidebar(left, &self.course.medals, gate, &named, viewer)
     }
 }
 
-rustcraft_modapi::gameplay!(MiniGame<Parkour>);
+rustcraft_modapi::gameplay!(MiniGame<Maze>);

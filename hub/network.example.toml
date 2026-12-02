@@ -19,7 +19,7 @@ rewards = { participation = 2, win = 10 }
 
 [[games]]
 id = "course"
-name = "Parkour"
+name = "The Maze"
 min_players = 1
 max_players = 16
 rewards = { participation = 2, finish = 5, best_time = 10 }

@@ -1,4 +1,4 @@
-# The mods of Parkour (`course`), a game of the official network. `common` holds the map,
+# The mods of The Maze (`course`), a game of the official network. `common` holds the map,
 # its spawns and its rules of play, a plain library tested natively (`--target
 # x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does); `worldgen` lays the map in the
 # chunks of a void world as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) plays the round
