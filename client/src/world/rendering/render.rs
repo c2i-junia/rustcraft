@@ -8,6 +8,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Hash maps faster than the std ones, for the chunks looked up in each frame, each with a
+/// hasher of its own: a map filled from another with the same hasher crowds its entries.
+mod fast {
+    use bevy::platform::hash::RandomState;
+    pub type HashMap<K, V> = bevy::platform::collections::HashMap<K, V, RandomState>;
+    pub type HashSet<T> = bevy::platform::collections::HashSet<T, RandomState>;
+}
+
 use bevy::{
     asset::Assets,
     camera::{
@@ -614,10 +622,10 @@ const STREAM_PAUSE: Duration = Duration::from_millis(100);
 /// arrived.
 #[derive(Default)]
 pub struct WaitingChunks {
-    chunks: HashMap<IVec3, HashSet<IVec3>>,
+    chunks: fast::HashMap<IVec3, fast::HashSet<IVec3>>,
     /// For the groups found waiting, a chunk they wait for: while it is missing, a group need not
     /// be looked at whole again.
-    missing: HashMap<IVec3, IVec3>,
+    missing: fast::HashMap<IVec3, IVec3>,
     last_arrival: Option<Instant>,
 }
 
@@ -680,7 +688,7 @@ impl WaitingChunks {
             ..
         } = self;
         // Whether every chunk the group waits for within each reach is loaded (`Awaited`)
-        let mut complete: HashMap<IVec3, bool> = HashMap::new();
+        let mut complete: fast::HashMap<IVec3, bool> = fast::HashMap::default();
         let mut group_complete = |group: IVec3| {
             *complete.entry(group).or_insert_with(|| {
                 let awaited = || {
@@ -732,13 +740,13 @@ impl WaitingChunks {
 /// group are drawn without it; and those the sky comes down to through it, or no longer.
 pub(super) fn ask_for_loads<'a>(
     waiting: &mut WaitingChunks,
-    requested: &mut HashSet<IVec3>,
+    requested: &mut fast::HashSet<IVec3>,
     blocks: &ChunkMap,
     loads: impl Iterator<Item = &'a ChunkLoadEvent>,
     now: Instant,
 ) {
     // The chunks of a group woken are asked for once, however many chunks arrive around it
-    let mut woken = HashSet::new();
+    let mut woken: fast::HashSet<IVec3> = fast::HashSet::default();
     for load in loads {
         let chunk_pos = match load {
             ChunkLoadEvent::Loaded(chunk_pos) => {
@@ -823,7 +831,7 @@ pub fn world_render_system(
     material_resource: Res<MaterialResource>,
     mut ev_render: MessageReader<WorldRenderRequestUpdateEvent>,
     mut chunk_loads: MessageReader<ChunkLoadEvent>,
-    mut requested_chunks: Local<HashSet<IVec3>>,
+    mut requested_chunks: Local<fast::HashSet<IVec3>>,
     mut waiting: Local<WaitingChunks>,
     mut queued_meshes: Local<QueuedMeshes>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -918,7 +926,7 @@ pub fn world_render_system(
         drop(reshade_zone);
     }
     let ready_zone = shared::perf::scope("client.meshing.requests.ready");
-    let ready: HashSet<IVec3> = waiting
+    let ready: fast::HashSet<IVec3> = waiting
         .ready(&world_map.blocks, &reaches, requested.into_iter(), now)
         .into_iter()
         .map(group_of)
@@ -2918,7 +2926,9 @@ mod tests {
         let mut waiting = WaitingChunks::default();
         assert!(waiting.woken_by(IVec3::ZERO).is_empty());
         let low = IVec3::new(0, -6, 1);
-        waiting.chunks.insert(group_of(low), HashSet::from([low]));
+        waiting
+            .chunks
+            .insert(group_of(low), [low].into_iter().collect());
         // High up its columns, or those beside them
         assert_eq!(waiting.woken_by(IVec3::new(1, 4, 0)), vec![group_of(low)]);
         assert_eq!(waiting.woken_by(IVec3::new(-1, 4, 2)), vec![group_of(low)]);

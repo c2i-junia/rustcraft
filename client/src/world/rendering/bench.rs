@@ -475,7 +475,7 @@ fn bench_waiting_chunks() {
             *groups.entry(group_of(pos)).or_default() += 1;
         }
         let mut waiting = WaitingChunks::default();
-        let mut requested: HashSet<IVec3> = HashSet::new();
+        let mut requested = bevy::platform::collections::HashSet::with_hasher(Default::default());
         let mut loads = Vec::new();
         let mut checksum = DefaultHasher::new();
         let (mut frames, mut loads_ms) = (Vec::new(), Vec::new());
