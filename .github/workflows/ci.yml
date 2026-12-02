@@ -36,6 +36,7 @@ jobs:
           libdbus-1-dev \
           cmake \
           libfreetype6-dev \
+          libfontconfig1-dev \
           libexpat1-dev \
           zlib1g-dev \
           mold \

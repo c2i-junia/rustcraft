@@ -448,7 +448,7 @@ sudo pacman -S base-devel mold clang vulkan-radeon vulkan-tools vulkan-swrast
 
 #### Ubuntu/Debian
 ```bash
-sudo apt install -y build-essential mold clang mesa-vulkan-drivers vulkan-tools pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+sudo apt install -y build-essential mold clang mesa-vulkan-drivers vulkan-tools pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev
 ```
 - For NVIDIA GPUs, also install:
     ```shell
@@ -457,7 +457,7 @@ sudo apt install -y build-essential mold clang mesa-vulkan-drivers vulkan-tools 
 
 #### Fedora
 ```bash
-sudo dnf install gcc gcc-c++ mold clang pkgconf-pkg-config alsa-lib-devel systemd-devel wayland-devel libxkbcommon-devel mesa-vulkan-drivers vulkan-tools
+sudo dnf install gcc gcc-c++ mold clang pkgconf-pkg-config alsa-lib-devel systemd-devel wayland-devel libxkbcommon-devel fontconfig-devel mesa-vulkan-drivers vulkan-tools
 ```
 - `mesa-vulkan-drivers` also provides lavapipe, the software renderer the UI screenshot tests draw with.
 - For NVIDIA GPUs, install the driver from [RPM Fusion](https://rpmfusion.org/Howto/NVIDIA) (`akmod-nvidia`).

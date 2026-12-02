@@ -232,6 +232,9 @@ pub(crate) async fn check_account(db: &PgPool, account: Uuid) -> Result<(), AppE
     Ok(())
 }
 
+/// An instance of a game as `queue` reads it: its id, state, slot, players, phase and token hash.
+type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>);
+
 /// A place for `account` in an instance of `game`: the running instance waiting for players
 /// with the most of them but full ones, which counts the player at once, so that the next one
 /// does not overfill it before the probe or the server tells; `starting` while one starts. When
@@ -248,7 +251,7 @@ pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<Networ
     let hosting = &state.realms;
     let mut tx = state.db.begin().await?;
     lock_slots(&mut tx).await?;
-    let instances: Vec<(Uuid, String, i16, i32, Option<String>, Vec<u8>)> = sqlx::query_as(
+    let instances: Vec<InstanceRow> = sqlx::query_as(
         "SELECT id, state, slot, players, phase, token_hash FROM realms \
          WHERE kind = 'game' AND game = $1 AND state IN ('starting', 'running') \
              AND slot IS NOT NULL AND token_hash IS NOT NULL",
