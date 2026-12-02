@@ -60,7 +60,7 @@ const APPLY_TIME_PER_FRAME: Duration = Duration::from_millis(3);
 /// A message of the chunk channel, waiting for its turn to be applied.
 enum Pending {
     /// Small: decoded when it came; none if it could not be.
-    Decoded(Option<ServerToClientMessage>),
+    Decoded(Option<Box<ServerToClientMessage>>),
     /// Large: being decoded on a task.
     Decoding(Task<Option<ServerToClientMessage>>),
 }
@@ -103,10 +103,12 @@ impl DecodingChunkMessages {
         let mut decoding = 0;
         for pending in &self.0 {
             match pending {
-                Pending::Decoded(Some(ServerToClientMessage::WorldUpdate(update))) => {
-                    chunks += update.new_map.len();
+                Pending::Decoded(Some(message)) => {
+                    if let ServerToClientMessage::WorldUpdate(update) = &**message {
+                        chunks += update.new_map.len();
+                    }
                 }
-                Pending::Decoded(_) => {}
+                Pending::Decoded(None) => {}
                 Pending::Decoding(_) => decoding += 1,
             }
         }
@@ -119,7 +121,7 @@ impl DecodingChunkMessages {
     fn receive(&mut self, client: &mut RenetClient) {
         while let Some(payload) = client.receive_message(STC_CHUNK_DATA_CHANNEL) {
             self.0.push_back(if payload.len() < DECODED_APART_BYTES {
-                Pending::Decoded(decode(&payload))
+                Pending::Decoded(decode(&payload).map(Box::new))
             } else {
                 Pending::Decoding(IoTaskPool::get().spawn(async move { decode(&payload) }))
             });
@@ -134,7 +136,7 @@ impl DecodingChunkMessages {
                 return None;
             }
             let message = match self.0.front_mut()? {
-                Pending::Decoded(message) => message.take(),
+                Pending::Decoded(message) => message.take().map(|message| *message),
                 Pending::Decoding(task) => block_on(future::poll_once(task))?,
             };
             self.0.pop_front();
@@ -408,9 +410,9 @@ mod tests {
         let mut decoding = DecodingChunkMessages::default();
         // 2016 chunks came at once, in messages of 32 as the server sends them
         for message in 0..63 {
-            decoding
-                .0
-                .push_back(Pending::Decoded(decode(&chunks_payload(message * 32, 32))));
+            decoding.0.push_back(Pending::Decoded(
+                decode(&chunks_payload(message * 32, 32)).map(Box::new),
+            ));
         }
         assert_eq!(decoding.backlog(), (63 * 32, 0));
         let mut applied = Vec::new();
