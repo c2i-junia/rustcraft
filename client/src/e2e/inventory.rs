@@ -117,9 +117,9 @@ fn assert_same_pixels(before: &RgbImage, before_rect: Rect, after: &RgbImage, af
     }
 }
 
-/// The hotbar keeps its cells whole when the inventory opens: their size and their height, and
-/// their pixels, at the place they slide to beside the item browser, or where they were when the
-/// browser is a drawer.
+/// The hotbar keeps its cells whole when the inventory opens: their size and their pixels, at the
+/// place they move to with the panel, which stands in the middle of the window (#193), beside
+/// the item browser or under its drawer.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_open_inventory_keeps_its_hotbar_whole_and_fits_beside_the_item_browser() {
@@ -172,10 +172,12 @@ fn the_open_inventory_keeps_its_hotbar_whole_and_fits_beside_the_item_browser() 
         h.frames(2);
         assert!(h.is_visible(&L::marker::<InventoryRoot>()));
 
-        // Moved sideways only, all of it by the same amount, and neither covered nor dimmed: in a
-        // drawer, the browser leaves the panel where it was
+        // Moved with the panel, all of it by the same amount, and neither covered nor dimmed:
+        // up to the middle of the window, and sideways beside the docked browser only
         let hotbar = h.hotbar_rects();
         let shift = hotbar[0].min.x - before[0].min.x;
+        let lift = hotbar[0].min.y - before[0].min.y;
+        assert!(lift < 0.0, "the panel rises to the middle at {size}");
         let compact = !h.is_visible(&L::marker::<ItemBrowser>());
         assert_eq!(compact, width == 800, "the browser docks at {size}");
         if compact {
@@ -187,14 +189,21 @@ fn the_open_inventory_keeps_its_hotbar_whole_and_fits_beside_the_item_browser() 
         for (after, before) in hotbar.iter().zip(&before) {
             assert_eq!(
                 *after,
-                Rect::from_corners(before.min + Vec2::X * shift, before.max + Vec2::X * shift),
-                "the hotbar moved other than sideways at {size}"
+                Rect::from_corners(
+                    before.min + Vec2::new(shift, lift),
+                    before.max + Vec2::new(shift, lift)
+                ),
+                "the hotbar moved apart from the panel at {size}"
             );
             assert_same_pixels(&before_shot, *before, &after_shot, *after);
         }
 
         let window = Rect::new(0.0, 0.0, width as f32, height as f32);
         let panel = h.rect_of(&L::marker::<InventoryDialog>());
+        assert!(
+            (panel.center().y - height as f32 / 2.0).abs() <= 1.0,
+            "the panel {panel:?} is not in the middle at {size}"
+        );
         let mut cells = h.rects_of(&L::marker::<InventoryCell>());
         cells.extend(h.rects_of(&L::marker::<CraftResultCell>()));
         for rect in cells.iter().chain([&panel]) {

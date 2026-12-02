@@ -45,6 +45,11 @@ pub const SORT_HINT: &str = "inventory.sort.hint";
 fn hotbar_bottom() -> f32 {
     theme::space_l()
 }
+/// The room under the panel, above the bottom of the window, in logical px: the hotbar's, and
+/// its margin. Open, the panel has as much above it (`style_inventory_panel`).
+pub fn hud_bottom_padding() -> f32 {
+    hotbar_bottom() + theme::space_s()
+}
 /// The top of the closed panel, the hotbar, above the bottom of the window, in logical px: the
 /// bottom and the margin of the panel, its bevel and its padding, then a slot.
 pub fn hotbar_top() -> f32 {
@@ -74,7 +79,7 @@ fn panel_text(text: &str, font: &Handle<Font>, color: Color) -> impl Bundle {
 
 /// Builds the panel at the bottom of the screen and the stack held by the cursor. The bottom row
 /// of the panel is the hotbar; the inventory above it, hidden until opened, takes its room even
-/// then, so that opening it never moves the hotbar.
+/// then. Opened, the panel moves to the middle of the window (`style_inventory_panel`).
 pub fn setup_inventory(
     mut commands: Commands,
     materials: Res<MaterialResource>,
@@ -90,7 +95,8 @@ pub fn setup_inventory(
         .spawn((
             HudBottom,
             DespawnOnExit(GameState::Game),
-            // Over the whole window: the panel at the bottom, centred, and the item browser
+            // Over the whole window: the panel at the bottom, centred (in the middle while open),
+            // and the item browser
             // beside it
             Node {
                 position_type: PositionType::Absolute,
@@ -101,7 +107,7 @@ pub fn setup_inventory(
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::FlexEnd,
                 align_items: AlignItems::Center,
-                padding: UiRect::bottom(px(hotbar_bottom() + theme::space_s())),
+                padding: UiRect::bottom(px(hud_bottom_padding())),
                 ..default()
             },
             Pickable::IGNORE,

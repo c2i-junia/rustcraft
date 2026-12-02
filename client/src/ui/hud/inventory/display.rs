@@ -1,4 +1,5 @@
 use super::gestures::{planned_drag, CellGestures};
+use super::setup::hud_bottom_padding;
 use super::{
     ANVIL_TITLE, CHEST_TITLE, CRAFTING_TABLE_TITLE, ENGRAVING_TITLE, FURNACE_TITLE,
     INVENTORY_TITLE, LARGE_CHEST_TITLE, PACK_TITLE,
@@ -14,8 +15,8 @@ use crate::ui::hud::hotbar::{hotbar_key_index, Hotbar};
 use crate::ui::hud::item_browser::ItemBrowser;
 use crate::ui::hud::{
     AnvilRow, ChestGrid, CraftResultCell, CraftingGridCell, CraftingRow, EngravingRow,
-    FloatingStack, FurnaceRow, InventoryCell, InventoryDialog, InventoryRoot, InventoryTitle,
-    OpenTrade, TradeGrid, UIMode,
+    FloatingStack, FurnaceRow, HudBottom, InventoryCell, InventoryDialog, InventoryRoot,
+    InventoryTitle, OpenTrade, TradeGrid, UIMode,
 };
 use crate::ui::theme;
 use crate::ui::widgets::slot::{
@@ -558,10 +559,12 @@ pub fn grid_in_use(inventory: &Inventory) -> u32 {
 }
 
 /// Draws the panel, a raised bevel on its background, while the inventory is open: closed, only
-/// the hotbar shows.
+/// the hotbar shows. Open, the panel stands in the middle of the window, the hotbar its bottom
+/// row (#193); closed, the hotbar is back at the bottom.
 pub fn style_inventory_panel(
     inventory_root: Query<&Visibility, With<InventoryRoot>>,
     mut panel: Query<(&mut BackgroundColor, &mut BorderColor), With<InventoryDialog>>,
+    mut bottom: Query<&mut Node, With<HudBottom>>,
 ) {
     let is_open = inventory_root
         .single()
@@ -582,6 +585,18 @@ pub fn style_inventory_panel(
     for (mut panel_background, mut panel_border) in &mut panel {
         panel_background.set_if_neq(BackgroundColor(background));
         panel_border.set_if_neq(border);
+    }
+    // as much room above as the hotbar leaves below: the middle of the window
+    let (justify, top) = if is_open {
+        (JustifyContent::Center, px(hud_bottom_padding()))
+    } else {
+        (JustifyContent::FlexEnd, Val::ZERO)
+    };
+    for mut node in &mut bottom {
+        if node.justify_content != justify || node.padding.top != top {
+            node.justify_content = justify;
+            node.padding.top = top;
+        }
     }
 }
 
@@ -1294,6 +1309,34 @@ mod tests {
             background(Visibility::Visible),
             BackgroundColor(theme::panel())
         );
+    }
+
+    /// Open, the panel stands in the middle of the window (#193), with as much room above as
+    /// the hotbar leaves below. Closed, the hotbar is back at the bottom.
+    #[test]
+    fn the_open_panel_is_centred_in_the_window() {
+        let layout = |visibility: Visibility| {
+            let mut hud = Hud::new(visibility, &[]);
+            let bottom = hud
+                .world
+                .spawn((
+                    HudBottom,
+                    Node {
+                        justify_content: JustifyContent::FlexEnd,
+                        padding: UiRect::bottom(px(hud_bottom_padding())),
+                        ..default()
+                    },
+                ))
+                .id();
+            hud.world.run_system_once(style_inventory_panel).unwrap();
+            let node = hud.world.get::<Node>(bottom).unwrap();
+            (
+                node.justify_content,
+                node.padding.top == node.padding.bottom,
+            )
+        };
+        assert_eq!(layout(Visibility::Visible), (JustifyContent::Center, true));
+        assert_eq!(layout(Visibility::Hidden), (JustifyContent::FlexEnd, false));
     }
 
     #[test]
