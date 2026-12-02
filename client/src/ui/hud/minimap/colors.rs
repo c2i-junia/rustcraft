@@ -3,6 +3,7 @@
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
 use shared::world::{BlockId, BlockTransparency};
 
 use crate::world::MaterialResource;
@@ -31,9 +32,28 @@ impl MinimapColors {
 /// The mean of the pixels of `image` that are not seen through, tinted by `tint` as a vertex
 /// colour tints a texture: in linear space. `None` for an image with no such pixel.
 pub fn mean_color(image: &Image, tint: [f32; 4]) -> Option<[u8; 3]> {
+    let (sum, count) = match &image.data {
+        Some(data) if image.texture_descriptor.format == TextureFormat::Rgba8UnormSrgb => {
+            let size = image.size();
+            let pixels = (size.x * size.y) as usize * 4;
+            sum_srgba8(data.get(..pixels)?)
+        }
+        _ => sum_any(image),
+    };
+    if count == 0 {
+        return None;
+    }
+    let mean = sum / count as f32 * Vec3::new(tint[0], tint[1], tint[2]);
+    let srgb = Color::linear_rgb(mean.x, mean.y, mean.z).to_srgba();
+    Some([srgb.red, srgb.green, srgb.blue].map(|channel| (channel * 255.0).round() as u8))
+}
+
+/// The sum in linear space of the pixels not seen through, and how many: of any image, a pixel
+/// at a time (`Image::get_color_at` reads its format at each pixel: some 14 ms for the blocks).
+fn sum_any(image: &Image) -> (Vec3, u32) {
     let size = image.size();
     let mut sum = Vec3::ZERO;
-    let mut count = 0.0;
+    let mut count = 0;
     for y in 0..size.y {
         for x in 0..size.x {
             let Ok(color) = image.get_color_at(x, y) else {
@@ -44,15 +64,29 @@ pub fn mean_color(image: &Image, tint: [f32; 4]) -> Option<[u8; 3]> {
                 continue;
             }
             sum += Vec3::new(linear.red, linear.green, linear.blue);
-            count += 1.0;
+            count += 1;
         }
     }
-    if count == 0.0 {
-        return None;
+    (sum, count)
+}
+
+/// `sum_any` of the bytes of an sRGB image of 8 bits a channel, the format of the textures.
+fn sum_srgba8(pixels: &[u8]) -> (Vec3, u32) {
+    static LINEAR: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|byte| Color::srgb_u8(byte as u8, 0, 0).to_linear().red)
+    });
+    let mut sum = Vec3::ZERO;
+    let mut count = 0;
+    for pixel in pixels.as_chunks::<4>().0 {
+        // `to_linear` keeps the alpha as it is
+        if f32::from(pixel[3]) / 255.0 < 0.5 {
+            continue;
+        }
+        let [r, g, b] = [0, 1, 2].map(|i| LINEAR[pixel[i] as usize]);
+        sum += Vec3::new(r, g, b);
+        count += 1;
     }
-    let mean = sum / count * Vec3::new(tint[0], tint[1], tint[2]);
-    let srgb = Color::linear_rgb(mean.x, mean.y, mean.z).to_srgba();
-    Some([srgb.red, srgb.green, srgb.blue].map(|channel| (channel * 255.0).round() as u8))
+    (sum, count)
 }
 
 /// Reads the colour of every block from the textures of the block atlas, loaded before the game.
@@ -64,6 +98,7 @@ pub fn compute_minimap_colors(
     let Some(blocks) = &materials.blocks else {
         return;
     };
+    shared::perf_scope!("client.minimap.colors");
     let colors = BlockId::all().filter_map(|id| {
         let shape = blocks.looks.shape(id);
         // the top face of a cube, or the only face of a plant
@@ -115,5 +150,17 @@ mod tests {
             Some([0, 255, 0])
         );
         assert_eq!(mean_color(&image(&[hole]), [1.0; 4]), None);
+    }
+
+    #[test]
+    fn the_bytes_of_an_srgb_image_sum_as_its_colours_do() {
+        let pixels: Vec<[u8; 4]> = (0..=255u8)
+            .map(|v| [v, v.wrapping_mul(7), 255 - v, v.wrapping_mul(3)])
+            .collect();
+        let image = image(&pixels);
+        let (fast, fast_count) = sum_srgba8(image.data.as_ref().unwrap());
+        let (slow, slow_count) = sum_any(&image);
+        assert_eq!(fast_count, slow_count);
+        assert!((fast - slow).abs().max_element() < 1e-3, "{fast} {slow}");
     }
 }
