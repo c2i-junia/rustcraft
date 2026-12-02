@@ -1648,16 +1648,16 @@ mod tests {
             ..BlockData::new(BlockId::Stone, BlockDirection::Front)
         };
         let level = |progress| hit(progress).get_breaking_level();
-        // Two hits a stage, as stone takes 20
-        assert_eq!((level(2), level(3), level(4)), (1, 1, 2));
-        assert_eq!(remeshed_after(hit(2), hit(3)), 0, "same stage");
-        assert_eq!(remeshed_after(hit(3), hit(4)), 1, "next stage");
+        // A stage every tenth of `BREAK_PROGRESS_FULL`
+        assert_eq!((level(25), level(26), level(50)), (1, 1, 2));
+        assert_eq!(remeshed_after(hit(25), hit(26)), 0, "same stage");
+        assert_eq!(remeshed_after(hit(26), hit(50)), 1, "next stage");
         assert_eq!(remeshed_after(hit(0), hit(1)), 1, "the cracks appear");
         let turned = BlockData {
             direction: BlockDirection::Back,
-            ..hit(3)
+            ..hit(26)
         };
-        assert_eq!(remeshed_after(hit(2), turned), 1, "turned");
+        assert_eq!(remeshed_after(hit(25), turned), 1, "turned");
     }
 
     fn sorted(mut chunks: Vec<IVec3>) -> Vec<IVec3> {

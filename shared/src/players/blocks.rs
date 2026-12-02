@@ -634,6 +634,12 @@ fn break_block(
     let Some(break_hits) = block.id.break_hits(tool, speed) else {
         return Err(Refused::at(position, Refusal::Unbreakable(block.id)));
     };
+    // In creative, as in Minecraft, any block that breaks breaks at the first hit
+    let break_hits = if player.game_mode.is_creative() {
+        1
+    } else {
+        break_hits
+    };
 
     // The steps of progress the hits make, and the part of a step they leave for the next ones
     // on the same block
@@ -2365,6 +2371,16 @@ mod tests {
                 .2
                 .harvested
         );
+    }
+
+    #[test]
+    fn in_creative_a_block_breaks_at_the_first_hit_but_bedrock_never() {
+        for (block, broken) in [(BlockId::Obsidian, true), (BlockId::Bedrock, false)] {
+            let (mut player, mut world, input) = left_click_on(block);
+            player.game_mode = GameMode::Creative;
+            simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+            assert_eq!(world.get_block(TARGET).is_none(), broken, "{block:?}");
+        }
     }
 
     #[test]
