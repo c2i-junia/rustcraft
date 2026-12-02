@@ -115,3 +115,91 @@ fn snapshot_the_hub() {
         h.snapshot(name);
     }
 }
+
+/// The Workshop of the hub: its screen and its mannequin trying a trail, an aura and feathers,
+/// then the player wearing a trail, an aura and a title, seen from the front as it walks. The
+/// lobby runs off the network here: the Workshop and what the player wears are given to the
+/// client as the server would send them. Saved with `UI_SNAPSHOTS=1`, as `workshop_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client --release e2e::hub -- --ignored"]
+fn snapshot_the_workshop() {
+    use shared::messages::{LooksView, WorkshopScreenView};
+    use shared::players::{Player, ViewMode};
+
+    use crate::player::cosmetics::PlayerLooks;
+    use crate::player::CurrentPlayerMarker;
+    use crate::ui::menus::workshop::Workshop;
+
+    let addr = spawn_pack_server("lobby");
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 6)")
+        .with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Lobby");
+    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for(&L::text("Games (/play <game>):"), SERVER);
+    h.frames(120);
+
+    let looks = LooksView {
+        trail: Some("trail_frost".into()),
+        title: Some("title_spark".into()),
+        ..default()
+    };
+    h.world_mut()
+        .insert_resource(Workshop(Some(WorkshopScreenView {
+            shards: 245,
+            owned: vec![
+                "trail_frost".into(),
+                "trail_ash".into(),
+                "title_spark".into(),
+            ],
+            looks: looks.clone(),
+            refused: None,
+        })));
+    h.wait_for(&L::text("Embers"), SERVER);
+    for (tab, card, name) in [
+        (None, "Embers", "workshop_trail"),
+        (Some("Auras"), "Hearth", "workshop_aura"),
+        (Some("Feathers"), "Gold Feathers", "workshop_feather"),
+    ] {
+        if let Some(tab) = tab {
+            h.click(&L::text(tab));
+            h.wait_for(&L::text(card), SERVER);
+        }
+        h.click(&L::text(card));
+        h.frames(90);
+        h.snapshot(name);
+    }
+    h.press(KeyCode::Escape);
+    h.frames(10);
+    // Escape closes the Workshop, and only it
+    assert!(!h.is_visible(&L::marker::<crate::ui::menus::workshop::WorkshopRoot>()));
+    assert!(!h.is_visible(&L::marker::<crate::ui::menus::pause::PauseMenu>()));
+
+    // the player wears the embers, the hearth and its title, seen from the front as it walks
+    let world = h.world_mut();
+    let id = world
+        .query_filtered::<&Player, With<CurrentPlayerMarker>>()
+        .single(world)
+        .unwrap()
+        .id;
+    world.insert_resource(PlayerLooks(
+        [(
+            id,
+            LooksView {
+                trail: Some("trail_embers".into()),
+                aura: Some("aura_hearth".into()),
+                ..looks
+            },
+        )]
+        .into(),
+    ));
+    world.insert_resource(ViewMode::ThirdPersonFront);
+    h.key_down(KeyCode::KeyS);
+    h.frames(45);
+    h.key_up(KeyCode::KeyS);
+    h.frames(5);
+    h.snapshot("workshop_worn");
+}

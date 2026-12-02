@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use rustcraft_protocol::cosmetics::CosmeticKind;
 use serde::{Deserialize, Serialize};
 
 use crate::world::{Biomes, ItemId, BASE_NAMESPACE};
@@ -84,6 +85,9 @@ pub enum Arg {
     Address,
     /// A name to give: any word, which the server checks.
     Name,
+    /// The id of a cosmetic of the Workshop, or the kind `/workshop unequip` takes off
+    /// (`rustcraft_protocol::cosmetics`).
+    Cosmetic,
 }
 
 impl Arg {
@@ -103,6 +107,7 @@ impl Arg {
             Arg::Why => "<reason>".into(),
             Arg::Address => "<host:port>".into(),
             Arg::Name => "<name>".into(),
+            Arg::Cosmetic => "<cosmetic>".into(),
         }
     }
 
@@ -124,6 +129,11 @@ impl Arg {
             | Arg::Why
             | Arg::Address
             | Arg::Name => Vec::new(),
+            Arg::Cosmetic => rustcraft_protocol::cosmetics::COSMETICS
+                .iter()
+                .map(|cosmetic| cosmetic.id.to_string())
+                .chain(CosmeticKind::ALL.map(|kind| kind.name().to_string()))
+                .collect(),
             Arg::Biome => Biomes::vanilla()
                 .defs()
                 .iter()
@@ -148,6 +158,10 @@ impl Arg {
             Arg::Count | Arg::Number => word.parse::<u32>().is_ok_and(|count| count > 0),
             Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
             Arg::Address => rustcraft_protocol::normalize_address(word).is_some(),
+            Arg::Cosmetic => {
+                rustcraft_protocol::cosmetics::cosmetic_of(word).is_some()
+                    || CosmeticKind::parse(word).is_some()
+            }
             // a biome of a mod is checked by the server
             Arg::Biome | Arg::Player | Arg::Reason | Arg::Why | Arg::Name => true,
         }
@@ -186,14 +200,15 @@ impl CommandSyntax {
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Address => format!("Invalid address: {word}"),
-            Arg::Player | Arg::Reason | Arg::Why | Arg::Name => {
+            Arg::Player | Arg::Reason | Arg::Why | Arg::Name | Arg::Cosmetic => {
                 format!("Usage: {}", self.usage())
             }
         }
     }
 }
 
-/// Every command, by name. On a dedicated server, every one but `/list`, `/orders`, `/report`, `/party`, `/night` and `/soiree` is an operator's
+/// Every command, by name. On a dedicated server, every one but `/list`, `/orders`, `/report`,
+/// `/party`, `/night`, `/soiree`, `/profile` and `/workshop` is an operator's
 /// (`server::network::commands::refusal`).
 pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
@@ -330,6 +345,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
             Arg::Word(&["on", "off", "add", "remove", "list"]),
             Arg::Player,
         ],
+    },
+    CommandSyntax {
+        name: "workshop",
+        args: &[Arg::Word(&["buy", "equip", "unequip"]), Arg::Cosmetic],
     },
 ];
 
@@ -528,7 +547,8 @@ mod tests {
                 "tp",
                 "transfer",
                 "weather",
-                "whitelist"
+                "whitelist",
+                "workshop"
             ]
         );
         let detail = |name| {
@@ -539,6 +559,7 @@ mod tests {
         assert_eq!(detail("deop"), "<player>");
         assert_eq!(detail("party"), "<invite|accept|leave|kick|list> <player>");
         assert_eq!(detail("night"), "<vote|stop> <number>");
+        assert_eq!(detail("workshop"), "<buy|equip|unequip> <cosmetic>");
         assert_eq!(detail("difficulty"), "<peaceful|easy|normal|hard>");
         assert_eq!(detail("gamemode"), "<creative|survival|adventure>");
         assert_eq!(

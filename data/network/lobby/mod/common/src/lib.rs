@@ -415,6 +415,15 @@ pub fn place_near(feet: [f32; 3]) -> Option<Place> {
 pub const NIGHT_HOST: [f32; 3] = [-4.5, (SURFACE_Y + 1) as f32, 5.5];
 /// The kind of mob of the host of Game Night.
 pub const NIGHT_HOST_KIND: &str = "librarian";
+/// Where the feet of the Artisan stand, the host of the Workshop: behind its counter, beside the
+/// mannequin.
+pub const WORKSHOP_HOST: [f32; 3] = [
+    (WORKSHOP.0 - 2) as f32 + 0.5,
+    (SURFACE_Y + 1) as f32,
+    (WORKSHOP.1 + 1) as f32 + 0.5,
+];
+/// The kind of mob of the Artisan.
+pub const WORKSHOP_HOST_KIND: &str = "shepherd";
 
 /// The centres of the Hall of Records (north-west), of the Workshop (east) and of the Trial
 /// Forge (north-east), on the Foyer.
@@ -1441,8 +1450,10 @@ mod tests {
                 assert!(walked.contains(&(hx, hy, hz)), "the host of {}", islet.game);
             }
         }
-        let [hx, hy, hz] = NIGHT_HOST;
-        assert!(walked.contains(&(hx.floor() as i32, hy as i32, hz.floor() as i32)));
+        for [hx, hy, hz] in [NIGHT_HOST, WORKSHOP_HOST] {
+            assert!(walked.contains(&(hx.floor() as i32, hy as i32, hz.floor() as i32)));
+        }
+        assert_eq!(place_near(WORKSHOP_HOST), Some(Place::Workshop));
     }
 
     #[test]

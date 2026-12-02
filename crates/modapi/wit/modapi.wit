@@ -674,6 +674,11 @@ interface network {
   /// chat, the leader alone starting one. An error when the player is not connected or has no
   /// account.
   start-night: func(player: player-id) -> result<_, string>;
+  /// Opens a screen of the official network for `player`, as its command does: `profile` (its
+  /// progression, `/profile`) or `workshop` (the cosmetics of the Workshop, `/workshop`). The
+  /// server asks the hub, and the screen opens once it answered. An error when the player is not
+  /// connected or has no account, or for another screen.
+  open-screen: func(player: player-id, screen: string) -> result<_, string>;
 }
 
 /// The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room,

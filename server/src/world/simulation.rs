@@ -670,12 +670,10 @@ pub fn handle_player_inputs_system(
                 .map(|shot| (player.id, *shot)),
         );
         if let Some(shot) = outcome.arrow {
-            born.push(arrow(
-                player.id,
-                eyes,
-                input.camera.forward().as_vec3(),
-                shot,
-            ));
+            let mut shot = arrow(player.id, eyes, input.camera.forward().as_vec3(), shot);
+            // its shooter, whose feathers it wears on the clients (the Workshop's)
+            shot.owner = Some(player.name.clone());
+            born.push(shot);
         }
         if rules.hunger {
             player.exhaust(outcome.exhaustion);

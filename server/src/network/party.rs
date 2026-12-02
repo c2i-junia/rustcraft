@@ -16,7 +16,10 @@
 //! The levels of the players connected come with the groups: every player is sent them
 //! (`ServerToClientMessage::PlayerLevels`) when they changed, for their names to show them.
 //! `/profile` asks the hub for the profile of its player, which its client shows
-//! (`ServerToClientMessage::Profile`).
+//! (`ServerToClientMessage::Profile`). What the players wear of the Workshop comes the same way
+//! (`ServerToClientMessage::PlayerLooks`), and `/workshop` does what its player asks of it on the
+//! hub, whose answer opens its screen (`ServerToClientMessage::Workshop`); a mod opens one of these
+//! screens for a player (`Mods::screen_asks`, the hosts of the lobby).
 //!
 //! `/party` (`Command::Party`) goes to the hub from a thread too, and its lines come back here.
 //! A player whose portal the hub refused because its group's leader alone chooses the game is
@@ -34,19 +37,19 @@ use bevy_renet::renet::ClientId;
 use bevy_renet::RenetServer;
 use rustcraft_protocol::api::{
     NetworkProfile, NightStage, NightView, PartyCommand, PartyPlace, PartyPlayer,
-    PartyPresenceResponse, PartyText, NIGHT_GAMES,
+    PartyPresenceResponse, PartyText, WorkshopAction, WorkshopView, NIGHT_GAMES,
 };
 use rustcraft_protocol::netcode::decode_token;
 use shared::messages::{
-    GameNightOption, GameNightRow, GameNightStage, GameNightView, LangText, PartyPanelMember,
-    PartyPanelPlace, PartyPanelView, PlayerId, ServerToClientMessage,
+    GameNightOption, GameNightRow, GameNightStage, GameNightView, LangText, LooksView,
+    PartyPanelMember, PartyPanelPlace, PartyPanelView, PlayerId, ServerToClientMessage,
 };
 use uuid::Uuid;
 
 use super::extensions::SendGameMessageExtension;
-use super::progression::profile_view;
+use super::progression::{looks_view, profile_view, workshop_view};
 use super::transfer::PendingTransfers;
-use crate::hub::{network_profile, party_command, party_presence, RealmLink};
+use crate::hub::{network_profile, network_workshop, party_command, party_presence, RealmLink};
 use crate::init::ServerLobby;
 use crate::mods::Mods;
 
@@ -67,6 +70,8 @@ enum Event {
     Answer(ClientId, Result<Vec<PartyText>, String>),
     /// The profile a player asked for with `/profile`, or why the hub could not be asked.
     Profile(ClientId, Result<NetworkProfile, String>),
+    /// The Workshop as the player of the account asked it, or why the hub could not be asked.
+    Workshop(ClientId, Uuid, Result<WorkshopView, String>),
 }
 
 /// The groups of the players of a server of the official network.
@@ -91,6 +96,10 @@ pub struct Parties {
     levels: HashMap<Uuid, u32>,
     /// The levels the clients were last sent (`ServerToClientMessage::PlayerLevels`).
     sent_levels: Vec<(PlayerId, u32)>,
+    /// What each account connected wears, as the hub last said, or its Workshop since.
+    looks: HashMap<Uuid, LooksView>,
+    /// The looks the clients were last sent (`ServerToClientMessage::PlayerLooks`).
+    sent_looks: Vec<(PlayerId, LooksView)>,
 }
 
 impl Parties {
@@ -117,6 +126,8 @@ impl Parties {
             nights: HashMap::new(),
             levels: HashMap::new(),
             sent_levels: Vec::new(),
+            looks: HashMap::new(),
+            sent_looks: Vec::new(),
         }
     }
 
@@ -143,6 +154,21 @@ impl Parties {
         std::thread::spawn(move || {
             let profile = network_profile(&link, account);
             let _ = event.send(Event::Profile(client, profile));
+        });
+    }
+
+    /// Does what the player of `client`, of `account`, asks of the Workshop on the hub, from a
+    /// thread of its own: its screen opens on a later tick (`/workshop`).
+    pub fn workshop(&self, client: ClientId, account: Uuid, action: WorkshopAction) {
+        let link = self.link.clone();
+        let event = self
+            .event
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        std::thread::spawn(move || {
+            let workshop = network_workshop(&link, account, action);
+            let _ = event.send(Event::Workshop(client, account, workshop));
         });
     }
 
@@ -342,6 +368,18 @@ pub fn party_system(
         }
     }
 
+    // the screens the mods opened, as their players' commands
+    for (client, screen) in std::mem::take(&mut mods.screen_asks) {
+        let Some(account) = lobby.players.get(&client).and_then(|player| player.account) else {
+            continue;
+        };
+        match screen.as_str() {
+            "profile" => parties.profile(client, account),
+            "workshop" => parties.workshop(client, account, WorkshopAction::View),
+            _ => {}
+        }
+    }
+
     let events: Vec<Event> = parties
         .events
         .lock()
@@ -385,6 +423,35 @@ pub fn party_system(
                     ServerToClientMessage::ModLangChat(lang(text)),
                 );
             }
+            Event::Workshop(client, _, _) if !lobby.players.contains_key(&client) => {}
+            Event::Workshop(client, account, Ok(workshop)) => {
+                // worn at once, before the hub says it with the presence
+                let looks = looks_view(&workshop.looks);
+                if workshop.looks.is_empty() {
+                    parties.looks.remove(&account);
+                } else {
+                    parties.looks.insert(account, looks);
+                }
+                if let Some(refused) = &workshop.refused {
+                    let text = PartyText::new(refused, &[]);
+                    tell(
+                        &mut server,
+                        client,
+                        ServerToClientMessage::ModLangChat(lang(text)),
+                    );
+                }
+                let view = workshop_view(&workshop);
+                tell(&mut server, client, ServerToClientMessage::Workshop(view));
+            }
+            Event::Workshop(client, _, Err(err)) => {
+                warn!("Could not ask the hub for the Workshop: {err}");
+                let text = PartyText::new("workshop.unavailable", &[]);
+                tell(
+                    &mut server,
+                    client,
+                    ServerToClientMessage::ModLangChat(lang(text)),
+                );
+            }
             Event::Presence(answer) => {
                 changed = true;
                 // those the hub did not name are in no group and invited to none
@@ -422,12 +489,18 @@ pub fn party_system(
                     .iter()
                     .map(|level| (level.account, level.level))
                     .collect();
+                parties.looks = answer
+                    .looks
+                    .iter()
+                    .map(|worn| (worn.account, looks_view(&worn.looks)))
+                    .collect();
             }
         }
     }
 
     send_nights(parties, &clients, &mut server);
     send_levels(parties, &clients, &mut server, lobby.is_changed());
+    send_looks(parties, &clients, &mut server, lobby.is_changed());
     if !changed {
         return;
     }
@@ -469,6 +542,28 @@ fn send_levels(
         server.send_game_message(client, ServerToClientMessage::PlayerLevels(levels.clone()));
     }
     parties.sent_levels = levels;
+}
+
+/// Sends every player what those connected wear when it changed, or when `joined` (a player
+/// came, who knows none of it yet).
+fn send_looks(
+    parties: &mut Parties,
+    clients: &HashMap<Uuid, ClientId>,
+    server: &mut RenetServer,
+    joined: bool,
+) {
+    let mut looks: Vec<(PlayerId, LooksView)> = clients
+        .iter()
+        .filter_map(|(account, &client)| Some((client, parties.looks.get(account)?.clone())))
+        .collect();
+    looks.sort_unstable_by_key(|(client, _)| *client);
+    if looks == parties.sent_looks && !joined {
+        return;
+    }
+    for &client in clients.values() {
+        server.send_game_message(client, ServerToClientMessage::PlayerLooks(looks.clone()));
+    }
+    parties.sent_looks = looks;
 }
 
 /// Sends each player its night when it changed: its countdown each second.

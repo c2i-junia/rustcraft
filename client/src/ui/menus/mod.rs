@@ -16,6 +16,7 @@ pub mod servers;
 pub mod settings;
 pub mod skins;
 pub mod solo;
+pub mod workshop;
 pub mod worlds;
 
 use bevy::prelude::*;

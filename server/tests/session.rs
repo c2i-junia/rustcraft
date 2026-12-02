@@ -5024,3 +5024,75 @@ fn the_progress_the_hub_counted_shows_on_the_results_the_names_and_the_profile()
     assert_eq!(profile.trophies.len(), 1);
     assert!(profile.trophies[0].unlocked);
 }
+
+#[test]
+fn the_workshop_opens_for_every_player_and_the_others_see_what_it_wears() {
+    let worn = format!(r#"{{"account":"{ALEX}","looks":{{"trail":"trail_frost"}}}}"#);
+    let presence = format!(r#"{{"players":[],"looks":[{worn}]}}"#);
+    let hub_api = server::mods::testing::FakeHub::start(move |route| match route {
+        "PUT /v1/network/parties" => (200, presence.clone()),
+        "POST /v1/network/workshop" => (
+            200,
+            r#"{"coins":50,"owned":["trail_frost"],"looks":{"trail":"trail_frost"},
+                "refused":"workshop.refused.owned"}"#
+                .into(),
+        ),
+        route if route.starts_with("GET /v1/network/profiles/") => (
+            200,
+            r#"{"coins":50,"played":0,"wins":0,"cosmetics":["trail_frost"],
+                "looks":{"trail":"trail_frost"}}"#
+                .into(),
+        ),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    with_probe(&tmp);
+    let hub = TestHub::new();
+    let lobby = RealmConfig {
+        public: true,
+        kind: rustcraft_protocol::api::RealmKind::Lobby,
+        ..alex_and_bob()
+    };
+    let (server, _hub_events) =
+        TestServer::start_hosted_in(tmp, hub.trust.clone(), lobby, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+
+    // Alex, no operator, buys in the Workshop and opens its profile
+    alex.send(chat_message("/workshop buy trail_frost"));
+    let workshop = alex.wait_for("the Workshop", |m| match m {
+        ServerToClientMessage::Workshop(view) => Some(view.clone()),
+        _ => None,
+    });
+    assert_eq!(workshop.shards, 50);
+    assert_eq!(workshop.owned, ["trail_frost"]);
+    assert_eq!(workshop.looks.trail.as_deref(), Some("trail_frost"));
+    assert_eq!(workshop.refused.as_deref(), Some("workshop.refused.owned"));
+    alex.send(chat_message("/profile"));
+    let profile = alex.wait_for("the profile", |m| match m {
+        ServerToClientMessage::Profile(view) => Some(view.clone()),
+        _ => None,
+    });
+    assert_eq!(profile.cosmetics, ["trail_frost"]);
+    assert_eq!(profile.looks.trail.as_deref(), Some("trail_frost"));
+
+    // Bob sees the trail of Alex
+    let id = alex.id;
+    let looks = bob.wait_for("PlayerLooks", |m| match m {
+        ServerToClientMessage::PlayerLooks(looks) if !looks.is_empty() => Some(looks.clone()),
+        _ => None,
+    });
+    assert_eq!(looks.len(), 1);
+    assert_eq!(looks[0].0, id);
+    assert_eq!(looks[0].1.trail.as_deref(), Some("trail_frost"));
+
+    // a mod opens the Workshop for a player, as the Artisan of the lobby does
+    bob.send(chat_message("/probe screen workshop"));
+    command_answer(&mut bob, "ok");
+    bob.wait_for("the Workshop", |m| match m {
+        ServerToClientMessage::Workshop(_) => Some(()),
+        _ => None,
+    });
+    bob.send(chat_message("/probe screen nowhere"));
+    command_answer(&mut bob, "there is no screen nowhere");
+}

@@ -757,7 +757,10 @@ async fn results_credit_coins_once_per_start_of_an_instance() {
         let game = games.as_array().unwrap().iter().find(|g| g["id"] == id);
         game.unwrap()["rounds_week"].clone()
     };
-    assert_eq!((week("course"), week("floor"), week("arena")), (json!(2), json!(1), json!(0)));
+    assert_eq!(
+        (week("course"), week("floor"), week("arena")),
+        (json!(2), json!(1), json!(0))
+    );
 
     // Only a game reports, and with results that hold
     let round = json!({"results": [{"account": alex_id, "placement": 1, "won": true}]});
@@ -2173,4 +2176,122 @@ async fn a_round_reported_gives_xp_trophies_and_moves_the_challenges_on() {
     let alex_seen = &player_in(&told, bea_id)["party"]["members"][0];
     assert_eq!(alex_seen["name"], "Alex");
     assert_eq!(alex_seen["level"], level);
+}
+
+/// What `account` does in the Workshop, from the server of `realm`: the Workshop it sees after.
+async fn workshop(hub: &TestHub, realm: Uuid, account: Uuid, action: Value) -> (u16, Value) {
+    let request = json!({"account": account, "action": action});
+    realm_call(hub, "POST", "/v1/network/workshop", realm, Some(request)).await
+}
+
+#[tokio::test]
+async fn the_workshop_sells_cosmetics_for_shards_and_players_wear_what_they_own() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    let alex_id = account_id(&hub, "Alex").await;
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 1).await;
+
+    // a newcomer owns nothing and has no shards to buy with
+    let (status, view) = workshop(&hub, lobby, alex_id, json!({"action": "view"})).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["coins"], 0);
+    assert_eq!(view["owned"], json!([]));
+    let buy = json!({"action": "buy", "cosmetic": "trail_frost"});
+    let (_, view) = workshop(&hub, lobby, alex_id, buy.clone()).await;
+    assert_eq!(view["refused"], "workshop.refused.shards");
+    assert_eq!(view["owned"], json!([]));
+
+    // with 200 shards, the trail of 150 is bought once, and worn
+    sqlx::query("INSERT INTO network_profiles (account_id, coins) VALUES ($1, 200)")
+        .bind(alex_id)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let (_, view) = workshop(&hub, lobby, alex_id, buy.clone()).await;
+    assert_eq!(view["refused"], Value::Null, "{view}");
+    assert_eq!(view["coins"], 50);
+    assert_eq!(view["owned"], json!(["trail_frost"]));
+    let (_, view) = workshop(&hub, lobby, alex_id, buy).await;
+    assert_eq!(view["refused"], "workshop.refused.owned");
+    assert_eq!(view["coins"], 50);
+    // what is earned is not sold, what is not owned is not worn, and an unknown id is not found
+    let (_, view) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "buy", "cosmetic": "title_spark"}),
+    )
+    .await;
+    assert_eq!(view["refused"], "workshop.refused.earned");
+    let (_, view) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "equip", "cosmetic": "aura_hearth"}),
+    )
+    .await;
+    assert_eq!(view["refused"], "workshop.refused.locked");
+    let (status, _) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "equip", "cosmetic": "trail_nothing"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (_, view) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "equip", "cosmetic": "trail_frost"}),
+    )
+    .await;
+    assert_eq!(view["looks"], json!({"trail": "trail_frost"}));
+
+    // the level earns the first title, worn without buying it
+    sqlx::query("UPDATE network_profiles SET xp = 150 WHERE account_id = $1")
+        .bind(alex_id)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let (_, view) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "equip", "cosmetic": "title_spark"}),
+    )
+    .await;
+    assert_eq!(view["refused"], Value::Null, "{view}");
+    assert_eq!(view["owned"], json!(["trail_frost", "title_spark"]));
+    assert_eq!(
+        view["looks"],
+        json!({"trail": "trail_frost", "title": "title_spark"})
+    );
+
+    // the servers see what their players wear, and the profile what they own
+    let told = presence(&hub, lobby, &[alex_id]).await;
+    assert_eq!(
+        told["looks"],
+        json!([{"account": alex_id, "looks": {"trail": "trail_frost", "title": "title_spark"}}])
+    );
+    let profile = body(
+        hub.send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+            .await,
+    )
+    .await;
+    assert_eq!(profile["cosmetics"], json!(["trail_frost", "title_spark"]));
+    assert_eq!(profile["looks"]["title"], "title_spark");
+
+    // taken off, the trail is still owned
+    let (_, view) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "unequip", "kind": "trail"}),
+    )
+    .await;
+    assert_eq!(view["looks"], json!({"title": "title_spark"}));
+    assert_eq!(view["owned"], json!(["trail_frost", "title_spark"]));
 }

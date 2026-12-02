@@ -507,6 +507,13 @@ pub(super) fn chat_message(
                 }
                 _ => "/profile is only available on the official server".to_string(),
             },
+            Ok(Command::Workshop(action)) => match (parties, author_account) {
+                (Some(parties), Some(account)) => {
+                    parties.workshop(client_id, account, action);
+                    String::new()
+                }
+                _ => "/workshop is only available on the official server".to_string(),
+            },
             Ok(Command::Admin(admin)) if access.permissions.refuses(&admin) => {
                 HOSTED_REFUSAL.to_string()
             }

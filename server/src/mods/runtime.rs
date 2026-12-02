@@ -184,6 +184,12 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         view: Option<shared::messages::ModBossBarView>,
     },
+    /// A screen of the official network for a player, as its command
+    /// (`super::Mods::screen_asks`).
+    OpenScreen {
+        player: PlayerId,
+        screen: String,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.

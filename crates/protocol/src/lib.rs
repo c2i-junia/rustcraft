@@ -2,6 +2,7 @@
 //! the hub API and the status packet codec.
 
 pub mod api;
+pub mod cosmetics;
 pub mod identity;
 pub mod netcode;
 pub mod progression;
@@ -53,7 +54,10 @@ pub mod status;
 /// (`ServerToClientMessage::Profile`). 102: the bar of a boss of a mod
 /// (`ServerToClientMessage::ModBossBar`). 107: the offers of a merchant of a mod
 /// (`TradeView::own`).
-pub const PROTOCOL_ID: u64 = 107;
+/// 108: the Workshop, the Hall of Records and the rivals of the official network: what the
+/// players wear (`ServerToClientMessage::PlayerLooks`), the Workshop's screen (`Workshop`), the
+/// statues of the Hall (`Figures`) and the cosmetics and rivals of the profile (`ProfileView`).
+pub const PROTOCOL_ID: u64 = 108;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

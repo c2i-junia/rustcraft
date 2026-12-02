@@ -2,11 +2,16 @@
 //! clients: the hub counts it all (`hub/src/network/progression.rs`), and its answers become the
 //! views of the messages here. The experience of a round comes with the credit of its results
 //! (`Mods::progress`), and shows on them; the levels come with the groups (`super::party`), and
-//! show on the names; the profile comes to `/profile`.
+//! show on the names; the profile comes to `/profile`, the Workshop to `/workshop`, and what the
+//! players wear with the groups too.
 
-use rustcraft_protocol::api::{Challenge, NetworkProfile, RoundProgress, Trophy, TrophyTier};
+use rustcraft_protocol::api::{
+    Challenge, NetworkProfile, RoundProgress, Trophy, TrophyTier, WorkshopView,
+};
+use rustcraft_protocol::cosmetics::Looks;
 use shared::messages::{
-    ChallengeView, GameBestView, ProfileView, RoundProgressView, TrophyTierView, TrophyView,
+    ChallengeView, GameBestView, LooksView, ProfileView, RoundProgressView, TrophyTierView,
+    TrophyView, WorkshopScreenView,
 };
 
 pub fn trophy_view(trophy: &Trophy) -> TrophyView {
@@ -72,5 +77,27 @@ pub fn profile_view(name: &str, profile: &NetworkProfile) -> ProfileView {
                 best_time_ms: game.best_time_ms,
             })
             .collect(),
+        cosmetics: profile.cosmetics.clone(),
+        looks: looks_view(&profile.looks),
+    }
+}
+
+/// What a player wears, as the clients draw it.
+pub fn looks_view(looks: &Looks) -> LooksView {
+    LooksView {
+        trail: looks.trail.clone(),
+        aura: looks.aura.clone(),
+        feather: looks.feather.clone(),
+        title: looks.title.clone(),
+    }
+}
+
+/// The Workshop as its screen shows it.
+pub fn workshop_view(workshop: &WorkshopView) -> WorkshopScreenView {
+    WorkshopScreenView {
+        shards: workshop.coins,
+        owned: workshop.owned.clone(),
+        looks: looks_view(&workshop.looks),
+        refused: workshop.refused.clone(),
     }
 }

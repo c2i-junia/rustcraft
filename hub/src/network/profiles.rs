@@ -13,6 +13,7 @@ use sqlx::{types::Json, PgPool};
 use uuid::Uuid;
 
 use super::progression::{self, TROPHIES};
+use super::workshop;
 use crate::{error::AppError, AppState};
 
 /// Records the phase of the game instance `realm` and its players. The queue sends players to an
@@ -240,6 +241,10 @@ pub async fn profile(
     .bind(account)
     .fetch_one(&mut *conn)
     .await?;
+    let looks = workshop::looks(&mut conn, &[account])
+        .await?
+        .remove(&account)
+        .unwrap_or_default();
     drop(conn);
     let totals: Option<(i64, i32, i32, i64)> = sqlx::query_as(
         "SELECT coins, played, wins, xp FROM network_profiles WHERE account_id = $1",
@@ -252,6 +257,7 @@ pub async fn profile(
             trophies,
             challenges,
             crown,
+            looks,
             ..NetworkProfile::default()
         });
     };
@@ -262,6 +268,9 @@ pub async fn profile(
     .bind(account)
     .fetch_all(db)
     .await?;
+    let mut conn = db.acquire().await?;
+    let cosmetics = workshop::owned_by(&mut conn, account, u64::try_from(xp).unwrap_or(0)).await?;
+    drop(conn);
     let count = |n: i32| u32::try_from(n).unwrap_or(0);
     Ok(NetworkProfile {
         coins: u64::try_from(coins).unwrap_or(0),
@@ -281,5 +290,7 @@ pub async fn profile(
         trophies,
         challenges,
         crown,
+        cosmetics,
+        looks,
     })
 }

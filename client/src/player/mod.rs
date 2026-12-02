@@ -7,6 +7,7 @@ use crate::state::{GameSet, GameState};
 pub mod armour;
 pub mod compass;
 mod controller;
+pub mod cosmetics;
 pub mod eating;
 pub mod ghost;
 pub mod hand;
@@ -35,6 +36,8 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<compass::HomeNeedle>()
         .init_resource::<hand::ViewModelMaterials>()
         .init_resource::<eating::Crumbs>()
+        .init_resource::<cosmetics::PlayerLooks>()
+        .init_resource::<cosmetics::MoteAssets>()
         .insert_resource(ViewMode::FirstPerson)
         .insert_resource(Inventory::new())
         .add_message::<PlayerSpawnEvent>()
@@ -57,9 +60,21 @@ pub fn player_plugin(app: &mut App) {
             (
                 spawn_players_system,
                 labels::label_levels_system,
+                labels::label_titles_system,
                 player_labels_system,
             )
                 .chain()
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            Update,
+            (
+                cosmetics::draw_player_cosmetics,
+                cosmetics::draw_feathers,
+                cosmetics::move_motes,
+            )
+                .chain()
+                .after(GameSet::Reconciliation)
                 .run_if(in_state(GameState::Game)),
         )
         .add_systems(

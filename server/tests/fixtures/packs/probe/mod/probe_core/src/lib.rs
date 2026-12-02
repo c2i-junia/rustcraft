@@ -631,6 +631,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             ["profile"] => network::profile(player).map(|()| "ok".to_owned()),
             ["games"] => network::games().map(|()| "ok".to_owned()),
             ["night"] => network::start_night(player).map(|()| "ok".to_owned()),
+            ["screen", screen] => network::open_screen(player, screen).map(|()| "ok".to_owned()),
             ["time", tick] => {
                 world::set_time_of_day(number(tick)?);
                 Ok("ok".to_owned())

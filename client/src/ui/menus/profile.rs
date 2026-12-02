@@ -16,6 +16,7 @@ use bevy::{
     prelude::*,
     ui_widgets::{observe, Activate},
 };
+use rustcraft_protocol::cosmetics::style_level;
 use rustcraft_protocol::progression::LevelProgress;
 use shared::messages::{
     ChallengeView, GameBestView, PlayerId, ProfileView, TrophyTierView, TrophyView,
@@ -27,7 +28,7 @@ use crate::input::keyboard::is_action_just_pressed;
 use crate::network::session::SessionOrigin;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
-use crate::ui::hud::round_intro::{EMBER, GOLD};
+use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
 use crate::ui::hud::waiting_room::WaitingRoomCommand;
 use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::menus::game_night::CROWN;
@@ -567,6 +568,32 @@ fn spawn_overview(commands: &mut Commands, panel: Entity, view: &ProfileView, fo
     if view.crown {
         spawn_cell(commands, cells, tr("profile.crown"), CROWN, GOLD, font);
     }
+    // the Style of the cosmetics owned, and the title worn
+    let title = view
+        .looks
+        .title
+        .as_deref()
+        .map(|title| tr(&format!("cosmetic.{title}")).to_string());
+    spawn_cell(
+        commands,
+        cells,
+        tr("profile.style"),
+        match title {
+            Some(title) => trf(
+                "profile.style_titled",
+                &[
+                    ("level", &style_level(view.cosmetics.len())),
+                    ("title", &title),
+                ],
+            ),
+            None => trf(
+                "profile.style_value",
+                &[("level", &style_level(view.cosmetics.len()))],
+            ),
+        },
+        FROST,
+        font,
+    );
     commands.spawn((
         text(
             tr("profile.challenges"),
@@ -913,6 +940,11 @@ pub(crate) mod tests {
                     best_time_ms: None,
                 },
             ],
+            cosmetics: vec!["trail_frost".to_string(), "title_spark".to_string()],
+            looks: shared::messages::LooksView {
+                title: Some("title_spark".to_string()),
+                ..Default::default()
+            },
         }
     }
 

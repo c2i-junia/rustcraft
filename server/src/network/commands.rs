@@ -2,7 +2,8 @@
 //! who alone gets the answer, instead of being relayed.
 
 use bevy::math::{IVec3, Vec3, Vec3Swizzles};
-use rustcraft_protocol::api::PartyCommand;
+use rustcraft_protocol::api::{PartyCommand, WorkshopAction};
+use rustcraft_protocol::cosmetics::CosmeticKind;
 use shared::commands::Coordinate;
 use shared::players::game_mode::GameMode;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
@@ -42,11 +43,12 @@ const REPORT_USAGE: &str = "Usage: /report <player> <reason>";
 const PARTY_USAGE: &str = "Usage: /party <invite|accept|leave|kick|list> <player>";
 const NIGHT_USAGE: &str = "Usage: /night <vote|stop> <number>";
 const SAVEMAP_USAGE: &str = "Usage: /savemap <name> <x1> <y1> <z1> <x2> <y2> <z2>";
+const WORKSHOP_USAGE: &str = "Usage: /workshop <buy|equip|unequip> <cosmetic>";
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
 pub const OPEN_COMMANDS: &[&str] = &[
-    "list", "sign", "orders", "report", "party", "night", "soiree",
+    "list", "sign", "orders", "report", "party", "night", "soiree", "profile", "workshop",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -109,6 +111,10 @@ pub enum Command {
         name: String,
         corners: [[Coordinate; 3]; 2],
     },
+    /// `/workshop`, `/workshop buy <cosmetic>`, `equip <cosmetic>`, `unequip <kind>`: on a server
+    /// of the official network, the Workshop of the hub, which opens on its screen
+    /// (`network::party`), a command of every player.
+    Workshop(WorkshopAction),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -338,6 +344,17 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             .ok_or_else(|| PARTY_USAGE.to_string()),
         ["party", ..] => Err(PARTY_USAGE.to_string()),
         ["profile"] => Ok(Command::Profile),
+        ["workshop"] => Ok(Command::Workshop(WorkshopAction::View)),
+        ["workshop", "buy", cosmetic] => Ok(Command::Workshop(WorkshopAction::Buy {
+            cosmetic: cosmetic.to_string(),
+        })),
+        ["workshop", "equip", cosmetic] => Ok(Command::Workshop(WorkshopAction::Equip {
+            cosmetic: cosmetic.to_string(),
+        })),
+        ["workshop", "unequip", kind] => CosmeticKind::parse(kind)
+            .map(|kind| Command::Workshop(WorkshopAction::Unequip { kind }))
+            .ok_or_else(|| WORKSHOP_USAGE.to_string()),
+        ["workshop", ..] => Err(WORKSHOP_USAGE.to_string()),
         ["night" | "soiree"] => Ok(Command::Night(PartyCommand::Night)),
         ["night" | "soiree", "stop"] => Ok(Command::Night(PartyCommand::NightStop)),
         ["night" | "soiree", "vote", choice] => choice
@@ -473,7 +490,8 @@ pub fn run_command(
         | Command::Party(_)
         | Command::Night(_)
         | Command::Profile
-        | Command::SaveMap { .. } => String::new(),
+        | Command::SaveMap { .. }
+        | Command::Workshop(_) => String::new(),
     }
 }
 
@@ -612,13 +630,14 @@ mod tests {
                 .unwrap();
             format!("Usage: {}", command.usage())
         };
-        assert_eq!(shared::commands::COMMANDS.len(), 24);
+        assert_eq!(shared::commands::COMMANDS.len(), 25);
         assert_eq!(GAMERULE_USAGE, usage("gamerule"));
         assert_eq!(SAVEMAP_USAGE, usage("savemap"));
         assert_eq!(TRANSFER_USAGE, usage("transfer"));
         assert_eq!(REPORT_USAGE, usage("report"));
         assert_eq!(PARTY_USAGE, usage("party"));
         assert_eq!(NIGHT_USAGE, usage("night"));
+        assert_eq!(WORKSHOP_USAGE, usage("workshop"));
         assert_eq!(ORDERS_USAGE, usage("orders"));
         assert_eq!(OP_USAGE, usage("op"));
         assert_eq!(DEOP_USAGE, usage("deop"));
@@ -907,14 +926,21 @@ mod tests {
     }
 
     #[test]
-    fn every_command_but_list_orders_report_party_and_night_is_an_operators() {
+    fn every_command_but_list_orders_report_party_night_profile_and_workshop_is_an_operators() {
         for command in shared::commands::COMMANDS {
             let refused = refusal(command.name, true, false);
             assert_eq!(
                 refused.is_some(),
                 !matches!(
                     command.name,
-                    "list" | "orders" | "report" | "party" | "night" | "soiree"
+                    "list"
+                        | "orders"
+                        | "report"
+                        | "party"
+                        | "night"
+                        | "soiree"
+                        | "profile"
+                        | "workshop"
                 ),
                 "{}",
                 command.name
@@ -929,6 +955,43 @@ mod tests {
         assert!(refusal("tower", true, false).is_some());
         assert_eq!(refusal("fly", false, false), None);
         assert_eq!(refusal("sign", true, false), None);
+    }
+
+    #[test]
+    fn workshop_opens_buys_wears_and_takes_off() {
+        assert_eq!(
+            parse_command("workshop"),
+            Ok(Command::Workshop(WorkshopAction::View))
+        );
+        assert_eq!(
+            parse_command("workshop buy trail_frost"),
+            Ok(Command::Workshop(WorkshopAction::Buy {
+                cosmetic: "trail_frost".into()
+            }))
+        );
+        assert_eq!(
+            parse_command("workshop equip title_spark"),
+            Ok(Command::Workshop(WorkshopAction::Equip {
+                cosmetic: "title_spark".into()
+            }))
+        );
+        assert_eq!(
+            parse_command("workshop unequip aura"),
+            Ok(Command::Workshop(WorkshopAction::Unequip {
+                kind: CosmeticKind::Aura
+            }))
+        );
+        for wrong in [
+            "workshop unequip hat",
+            "workshop sell trail_frost",
+            "workshop buy",
+        ] {
+            assert_eq!(
+                parse_command(wrong),
+                Err(WORKSHOP_USAGE.to_string()),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

@@ -6,9 +6,12 @@ use bevy::window::PrimaryWindow;
 use crate::camera::CameraController;
 use crate::world::rendering::render_scale::to_window;
 
+use super::cosmetics::{colour, PlayerLooks};
 use super::ghost::GhostLabel;
 use super::PLAYER_LABEL_FONT_SIZE;
+use crate::i18n::tr;
 use crate::ui::menus::profile::{level_label, PlayerLevels};
+use rustcraft_protocol::cosmetics::cosmetic_of;
 use shared::players::Player;
 
 #[derive(Component, Debug)]
@@ -74,6 +77,70 @@ pub fn player_labels_system(
         if node.top != top || node.left != left {
             node.top = top;
             node.left = left;
+        }
+    }
+}
+
+/// The line of the title a player wears under its name (`PlayerLooks`), a span of the label's
+/// text.
+#[derive(Component)]
+pub struct TitleSpan;
+
+/// Writes the title each player of the official network wears under its name, in its colour,
+/// or none.
+pub fn label_titles_system(
+    looks: Res<PlayerLooks>,
+    labels: Query<(&PlayerLabel, &Children), Without<GhostLabel>>,
+    players: Query<&Player>,
+    texts: Query<(&TextFont, Option<&Children>), With<Text>>,
+    mut spans: Query<(&mut TextSpan, &mut TextColor), With<TitleSpan>>,
+    mut commands: Commands,
+) {
+    for (label, children) in &labels {
+        let title = players
+            .get(label.entity)
+            .ok()
+            .and_then(|player| looks.0.get(&player.id))
+            .and_then(|look| cosmetic_of(look.title.as_deref()?));
+        for &child in children {
+            let Ok((font, spanned)) = texts.get(child) else {
+                continue;
+            };
+            let (line, tint) = match title {
+                Some(title) => (
+                    format!("\n{}", tr(&format!("cosmetic.{}", title.id))),
+                    colour(title.colours[0]),
+                ),
+                None => (String::new(), Color::WHITE),
+            };
+            let span = spanned
+                .into_iter()
+                .flatten()
+                .find(|&&span| spans.contains(span));
+            match span {
+                Some(&span) => {
+                    let Ok((mut text, mut colour)) = spans.get_mut(span) else {
+                        continue;
+                    };
+                    if text.0 != line {
+                        text.0 = line;
+                    }
+                    colour.set_if_neq(TextColor(tint));
+                }
+                None if !line.is_empty() => {
+                    commands.spawn((
+                        TitleSpan,
+                        TextSpan::new(line),
+                        TextFont {
+                            font_size: font.font_size * 0.8,
+                            ..font.clone()
+                        },
+                        TextColor(tint),
+                        ChildOf(child),
+                    ));
+                }
+                None => {}
+            }
         }
     }
 }

@@ -277,6 +277,33 @@ pub enum ServerToClientMessage {
     /// The bar of a boss of a mod at the top of the screen (`client.set-boss-bar`), under the bar
     /// of a round; `None` takes it away. Sent to one player when it changed.
     ModBossBar(Option<ModBossBarView>),
+    /// What the players of this server of the official network wear, by id, which the clients
+    /// draw (`rustcraft_protocol::cosmetics`): to every client when it changed. A player not
+    /// listed wears nothing.
+    PlayerLooks(Vec<(PlayerId, LooksView)>),
+    /// The Workshop of the official network as the player of this client sees it, after what it
+    /// asked of it (`/workshop`): its screen opens, or shows it.
+    Workshop(WorkshopScreenView),
+}
+
+/// What a player of the official network wears: a cosmetic of each kind at most, by id
+/// (`rustcraft_protocol::cosmetics::COSMETICS`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct LooksView {
+    pub trail: Option<String>,
+    pub aura: Option<String>,
+    pub feather: Option<String>,
+    pub title: Option<String>,
+}
+
+/// The Workshop as one player sees it: its shards, the cosmetics it owns (bought or earned), what
+/// it wears, and why what it last asked was refused (a key of the language files), if it was.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkshopScreenView {
+    pub shards: u64,
+    pub owned: Vec<String>,
+    pub looks: LooksView,
+    pub refused: Option<String>,
 }
 
 /// How a round made the player progress on the official network, on its results: its
@@ -339,7 +366,7 @@ pub struct GameBestView {
 
 /// The profile of a player on the official network: its experience (its level follows), its
 /// shards, its rounds and wins, whether it wears the crown of a Game Night, every trophy, its
-/// challenges, and its records by game.
+/// challenges, its records by game, and its cosmetics.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProfileView {
     pub name: String,
@@ -351,6 +378,10 @@ pub struct ProfileView {
     pub trophies: Vec<TrophyView>,
     pub challenges: Vec<ChallengeView>,
     pub games: Vec<GameBestView>,
+    /// The cosmetics it owns, by id: its Style level follows
+    /// (`rustcraft_protocol::cosmetics::style_level`).
+    pub cosmetics: Vec<String>,
+    pub looks: LooksView,
 }
 
 /// The bar of a boss a mod shows: its title (a text of the language files), how full its gauge
@@ -968,6 +999,11 @@ mod tests {
             (ServerToClientMessage::PlayerLevels(vec![]), 56),
             (ServerToClientMessage::Profile(ProfileView::default()), 57),
             (ServerToClientMessage::ModBossBar(None), 58),
+            (ServerToClientMessage::PlayerLooks(vec![]), 59),
+            (
+                ServerToClientMessage::Workshop(WorkshopScreenView::default()),
+                60,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

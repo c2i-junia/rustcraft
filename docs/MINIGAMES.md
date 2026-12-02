@@ -879,7 +879,7 @@ shards, a Game Night 75 to its players and 75 more to its winner. The curve is g
 before, and 500 a level from level 17: level 10 is about 20 evenings of a few rounds.
 
 **Shards** are the coins of the network, credited by the catalogue's rewards; the results show
-them roll in, the profile their balance. Nothing to buy yet: the Atelier comes later.
+them roll in, the profile their balance. They buy looks in the Workshop, below.
 
 **Trophies.** Each game has three, bronze, silver and gold, the Game Night three, and the network
 its own (a first round, six different games played, levels 10 and 25, a duo challenge done, 100
@@ -904,6 +904,43 @@ shards, the rounds and wins, the crown, the challenges, the trophies by game and
 game (`client/src/ui/menus/profile.rs`).
 
 Later, not built: a season pass, and a book of rivalries.
+
+## The Workshop
+
+The Workshop (L'Atelier) sells cosmetics for shards: looks only, nothing that changes a round,
+and nothing drawn at random. Its catalogue is data shared by the hub, the server and the client
+(`rustcraft_protocol::cosmetics::COSMETICS`): each cosmetic has an id (its name and description
+are the keys `cosmetic.<id>` and `cosmetic.<id>.desc` of `data/lang/*.ron`), a kind, how it is
+had (its price in shards, or the Braise level or the trophy that earns it), and two colours.
+
+| Kind | What it is | The first catalogue |
+|---|---|---|
+| Trail | motes left behind a player who moves | Embers, Frost (150 shards), Ash (level 5), Gilded Steps (trophy `six_games`) |
+| Aura | motes that wind round a player as they rise, and burst when it wins a round (first of the results) | Hearth, Rime (300), Crowned (trophy `night_won`) |
+| Feather | the colour of the fletching of the arrows it shoots, with a faint trail while they fly | Ember, Frost (80), Gold (trophy `firebrand_win`) |
+| Title | a word under its name, in its colour | Duelist (60), Keeper of the Flame (150), Spark (level 2), Architect (trophy `replica_perfect`), Reveler (trophy `night_played`), Legend (level 25) |
+
+A player wears one of each kind at most. The hub keeps what each account bought and wears
+(`hub/src/network/workshop.rs`); those earned are owned as soon as their level or trophy is,
+never stored. The **Style level** is 1 and one more for each cosmetic owned
+(`cosmetics::style_level`): the profile shows it, with the title worn.
+
+`/workshop` (for every player of the network) opens the screen (`client/src/ui/menus/workshop.rs`):
+the shards and the Style at the top, a tab by kind, a card by cosmetic with its price, what earns
+it, or that it is owned or worn. The cosmetic chosen is tried on the mannequin, a model in the
+player's skin turning in its picture, its trail streaming off it, its aura rising, its feathers on
+an arrow beside it; the button under it buys it (`/workshop buy <id>`), wears it (`equip <id>`) or
+takes it off (`unequip <kind>`). The hub's answer shows the screen again, with the reason of a
+refusal (too few shards...), told in the chat too. In the lobby, the Artisan (a shepherd) behind
+the counter of the Workshop opens it on a right click (`network::open_screen`).
+
+What each player wears comes to the servers with the presence of the groups, every 2 s
+(`looks`), and at once to the player who changed it; each server sends its clients what its
+players wear (`ServerToClientMessage::PlayerLooks`) when it changed. The clients draw it
+(`client/src/player/cosmetics.rs`): the motes are small glowing cubes, the trail one every 0.3
+block walked, the aura one every 0.1 s, a burst of 40 when the results of a round name its
+wearer first; the server names the shooter of each arrow (`ServerMob::owner`), whose feathers
+the arrow wears; the title is a second line of the name plate.
 
 ## State
 

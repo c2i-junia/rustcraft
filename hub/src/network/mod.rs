@@ -20,6 +20,7 @@ pub mod parties;
 pub mod profiles;
 pub mod progression;
 mod routes;
+pub mod workshop;
 
 use rustcraft_protocol::api::{
     ErrorCode, LobbyPending, MemberRole, NetworkGame, NetworkGameInfo, NetworkLobby, NetworkPlace,

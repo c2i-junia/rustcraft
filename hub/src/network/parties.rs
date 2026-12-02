@@ -19,9 +19,9 @@
 //! one when both are needed.
 
 use rustcraft_protocol::api::{
-    AccountLevel, ErrorCode, PartyCommand, PartyCommandResponse, PartyMember, PartyNotice,
-    PartyPlace, PartyPlayer, PartyPresenceResponse, PartyText, PartyView, RealmAddress,
-    PARTY_MEMBERS,
+    AccountLevel, AccountLooks, ErrorCode, PartyCommand, PartyCommandResponse, PartyMember,
+    PartyNotice, PartyPlace, PartyPlayer, PartyPresenceResponse, PartyText, PartyView,
+    RealmAddress, PARTY_MEMBERS,
 };
 use rustcraft_protocol::progression::level_of;
 use std::collections::{HashMap, HashSet};
@@ -30,6 +30,7 @@ use sqlx::{types::Json, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::nights::{self, NightCommand};
+use super::workshop;
 use crate::{error::AppError, AppState};
 
 /// How long an invite waits for its answer.
@@ -492,6 +493,11 @@ pub async fn presence(
         .into_iter()
         .map(|(account, level)| AccountLevel { account, level })
         .collect();
+    let looks = workshop::looks(&mut tx, accounts)
+        .await?
+        .into_iter()
+        .map(|(account, looks)| AccountLooks { account, looks })
+        .collect();
     tx.commit().await?;
     // the group of a night goes to its next game: its members learn where at the next presence
     for party in to_place {
@@ -502,7 +508,11 @@ pub async fn presence(
             );
         }
     }
-    Ok(PartyPresenceResponse { players, levels })
+    Ok(PartyPresenceResponse {
+        players,
+        levels,
+        looks,
+    })
 }
 
 /// The levels of the accounts of `accounts` that played a round.

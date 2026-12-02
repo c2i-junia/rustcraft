@@ -226,9 +226,9 @@ pub mod ghosts {
 /// [`Gameplay::ghost_loaded`]: crate::Gameplay::ghost_loaded
 pub mod network {
     pub use crate::api::network::{
-        games, instance, load_ghost, profile, queue, report, report_stats, save_ghost, set_phase,
-        start_night, to_lobby, Credit, GameInfo, GameResult, GameStats, InstanceKind, LoadedGhost,
-        NetworkProfile, Phase, QueueOutcome, RoundStat, SavedGhost,
+        games, instance, load_ghost, open_screen, profile, queue, report, report_stats, save_ghost,
+        set_phase, start_night, to_lobby, Credit, GameInfo, GameResult, GameStats, InstanceKind,
+        LoadedGhost, NetworkProfile, Phase, QueueOutcome, RoundStat, SavedGhost,
     };
 }
 

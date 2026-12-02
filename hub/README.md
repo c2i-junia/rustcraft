@@ -256,6 +256,22 @@ Progression (migration `0012_progression.sql`, `src/network/progression.rs`, the
 
 Later, not built: a season pass, and a book of rivalries.
 
+The Workshop (migration `0016_workshop.sql`, `src/network/workshop.rs`, the design in
+`docs/MINIGAMES.md`, "The Workshop"): the cosmetics of `rustcraft_protocol::cosmetics`, bought
+with shards or earned by a level or a trophy.
+
+- `POST /v1/network/workshop`, by a server of the network: `{"account", "action": {"action":
+  "view"}}`, `{"action": "buy", "cosmetic"}`, `{"action": "equip", "cosmetic"}` or `{"action":
+  "unequip", "kind"}` (`trail`, `aura`, `feather`, `title`). It answers the Workshop as the
+  player sees it after: `{"coins", "owned": [ids], "looks": {"trail", "aura", "feather",
+  "title"}, "refused"}`, `refused` a key of the language files when the action could not be done
+  (`workshop.refused.shards`, `owned`, `earned`, `locked`); 404 for an unknown account or
+  cosmetic. A buy takes the shards only when there are enough, in the same transaction.
+- What was bought is kept in `network_cosmetics` (with its price), what is worn in
+  `network_equipped`, one of each kind; those earned follow from the experience and the trophies.
+- The profile adds `"cosmetics"` (owned) and `"looks"`; the presence answers `"looks":
+  [{"account", "looks"}]` for the accounts connected that wear something.
+
 Moderation (migration `0006_moderation.sql`, `src/network/moderation.rs`): the web admin's
 Network page lists the network's instances (kind, game, state, phase, players; Stop stops one
 as `/v1/admin/realms/{id}/stop` does), the open reports (Resolve, or Mute the reported), and the

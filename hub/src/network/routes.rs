@@ -13,13 +13,13 @@ use rustcraft_protocol::{
         ErrorCode, GhostRun, GhostSaved, GhostUpload, LobbyRequest, NetworkGameInfo, NetworkPlace,
         NetworkProfile, NetworkStatus, PartyCommandRequest, PartyCommandResponse, PartyPresence,
         PartyPresenceResponse, PhaseRequest, QueueRequest, RealmKind, ReportRequest,
-        ResultsRequest, ResultsResponse,
+        ResultsRequest, ResultsResponse, WorkshopRequest, WorkshopView,
     },
     REALM_AUTH_SCHEME,
 };
 use uuid::Uuid;
 
-use super::{ghosts, moderation, nights, parties, profiles};
+use super::{ghosts, moderation, nights, parties, profiles, workshop};
 use crate::{
     error::AppError,
     realms::{parse_kind, token_hash},
@@ -41,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/network/reports", post(report))
         .route("/v1/network/parties", put(party_presence))
         .route("/v1/network/parties/command", post(party_command))
+        .route("/v1/network/workshop", post(workshop))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .merge(
             Router::new()
@@ -240,6 +241,18 @@ async fn party_command(
     let in_lobby = caller.kind == RealmKind::Lobby;
     Ok(Json(
         parties::command(&state, request.account, in_lobby, &request.command).await?,
+    ))
+}
+
+/// A player of a server of the network looks in the Workshop, buys, wears or takes off a
+/// cosmetic.
+async fn workshop(
+    State(state): State<AppState>,
+    _caller: Caller,
+    ApiJson(request): ApiJson<WorkshopRequest>,
+) -> Result<Json<WorkshopView>, AppError> {
+    Ok(Json(
+        workshop::workshop(&state.db, request.account, &request.action).await?,
     ))
 }
 

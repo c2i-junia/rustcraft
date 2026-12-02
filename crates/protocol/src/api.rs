@@ -8,6 +8,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::cosmetics::{CosmeticKind, Looks};
 use crate::identity::SignedCertificate;
 
 /// The version of the API the well-known document announces.
@@ -719,6 +720,48 @@ pub struct NetworkProfile {
     /// Whether it wears the crown of a Game Night it won.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub crown: bool,
+    /// The cosmetics it owns, bought or earned, by id ([`crate::cosmetics`]): its Style level
+    /// follows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cosmetics: Vec<String>,
+    /// What it wears.
+    #[serde(default, skip_serializing_if = "Looks::is_empty")]
+    pub looks: Looks,
+}
+
+/// `POST /v1/network/workshop`, by a server of the network: what a player does in the Workshop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkshopRequest {
+    pub account: Uuid,
+    pub action: WorkshopAction,
+}
+
+/// What a player does in the Workshop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum WorkshopAction {
+    /// Only looks: the answer is the Workshop as it sees it.
+    View,
+    /// Buys the cosmetic of this id for its shards.
+    Buy { cosmetic: String },
+    /// Wears the cosmetic of this id, which it owns, in place of the one of its kind.
+    Equip { cosmetic: String },
+    /// Takes off what it wears of this kind.
+    Unequip { kind: CosmeticKind },
+}
+
+/// The answer to a [`WorkshopRequest`]: the Workshop as the player sees it after its action, its
+/// shards, what it owns (bought or earned) and what it wears, and why its action was refused (a
+/// key of the language files, `workshop.refused.shards`), if it was.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkshopView {
+    pub coins: u64,
+    #[serde(default)]
+    pub owned: Vec<String>,
+    #[serde(default)]
+    pub looks: Looks,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
 }
 
 /// A game of the network's catalogue, with its instances now: `GET /v1/network/games`.
@@ -755,6 +798,16 @@ pub struct PartyPresenceResponse {
     /// The level of each account connected that played a round, which its name shows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<AccountLevel>,
+    /// What each account connected wears, when it wears anything, which the others see.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<AccountLooks>,
+}
+
+/// What an account of the network wears ([`crate::cosmetics`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountLooks {
+    pub account: Uuid,
+    pub looks: Looks,
 }
 
 /// The level of an account on the network ([`crate::progression`]).

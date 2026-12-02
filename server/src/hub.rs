@@ -16,7 +16,7 @@ use rustcraft_protocol::api::{
     NetworkGameInfo, NetworkPhase, NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest,
     PartyCommandResponse, PartyPresence, PartyPresenceResponse, PartyText, PhaseRequest, Profile,
     QueueRequest, RealmAddress, RealmConfig, ReportRequest, ResultsRequest, ResultsResponse,
-    Revoked, WellKnown,
+    Revoked, WellKnown, WorkshopAction, WorkshopRequest, WorkshopView,
 };
 use rustcraft_protocol::identity::key_from_hex;
 use rustcraft_protocol::{hub_base, REALM_AUTH_SCHEME};
@@ -541,6 +541,24 @@ pub fn party_command(
         (200..=299, body) => serde_json::from_str::<PartyCommandResponse>(&body)
             .map(|answer| answer.lines)
             .map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// Does what `account` asks of the Workshop on the hub of the server of the network `link`
+/// (`POST /v1/network/workshop`): the Workshop as the player sees it after. It blocks for as long
+/// as the call.
+pub fn network_workshop(
+    link: &RealmLink,
+    account: Uuid,
+    action: WorkshopAction,
+) -> Result<WorkshopView, String> {
+    let request = network_agent()
+        .post(format!("{}/v1/network/workshop", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(WorkshopRequest { account, action });
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
         (status, body) => Err(error_text(status, &body).1),
     }
 }

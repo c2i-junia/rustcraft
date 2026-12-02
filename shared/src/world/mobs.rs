@@ -819,7 +819,8 @@ pub struct ServerMob {
     /// show hearts over it meanwhile.
     #[serde(default)]
     pub in_love: u32,
-    /// The name of the player who tamed the animal, which follows that player.
+    /// The name of the player who tamed the animal, which follows that player; of an arrow, the
+    /// player who shot it, whose feathers the clients draw on it.
     #[serde(default)]
     pub owner: Option<String>,
     /// How deep underground a hostile appeared, which sets its strength (`DepthTier`). Saves

@@ -451,6 +451,14 @@ pub fn update_world_from_network(
             ServerToClientMessage::Profile(profile) => {
                 commands.insert_resource(crate::ui::menus::profile::Profile(Some(profile)));
             }
+            ServerToClientMessage::PlayerLooks(looks) => {
+                commands.insert_resource(crate::player::cosmetics::PlayerLooks(
+                    looks.into_iter().collect(),
+                ));
+            }
+            ServerToClientMessage::Workshop(workshop) => {
+                commands.insert_resource(crate::ui::menus::workshop::Workshop(Some(workshop)));
+            }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));
             }

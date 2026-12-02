@@ -7,7 +7,9 @@
 //! for that game (`network::queue`), once at a time: the hub's answer (`queue_result`) tells it
 //! how it went, and a placed player is sent by the host. The host of each islet, a villager,
 //! shows the card of its mode on a right click (`use_mob`); the host of Game Night, by the
-//! forge, starts one for the group of whoever talks to it (`network::start_night`). The jump pad
+//! forge, starts one for the group of whoever talks to it (`network::start_night`); the Artisan
+//! of the Workshop opens its screen, its cosmetics to try and buy (`network::open_screen`). A
+//! right click goes to the host of its kind nearest the player, as two may share a kind. The jump pad
 //! of an islet launches whoever steps on it to the next islet. The twelve embers of La Voie du
 //! Vertige, the parkour round the cliffs of the Foyer, are kept per account while the lobby
 //! runs. The forge's flame grows with the rounds of the week, all games together, from the
@@ -148,15 +150,44 @@ fn show_best(best: Best) -> String {
     }
 }
 
-/// The host of each kind of mob that has one: the islet of its mode, or none for the host of
-/// Game Night.
-fn hosts() -> Vec<(MobKind, Option<&'static Islet>, [f32; 3])> {
+/// What a host does when it is talked to.
+#[derive(Clone, Copy)]
+enum Host {
+    /// Shows the card of the mode of its islet.
+    Islet(&'static Islet),
+    /// Starts a Game Night.
+    Night,
+    /// Opens the Workshop.
+    Workshop,
+}
+
+/// Every host: its kind of mob, what it does, and where its feet stand.
+fn hosts() -> Vec<(MobKind, Host, [f32; 3])> {
     let mut hosts: Vec<_> = ISLETS
         .iter()
-        .filter_map(|islet| Some((mob(islet.host?), Some(islet), islet.host_feet()?)))
+        .filter_map(|islet| Some((mob(islet.host?), Host::Islet(islet), islet.host_feet()?)))
         .collect();
-    hosts.push((mob(common::NIGHT_HOST_KIND), None, common::NIGHT_HOST));
+    hosts.push((
+        mob(common::NIGHT_HOST_KIND),
+        Host::Night,
+        common::NIGHT_HOST,
+    ));
+    hosts.push((
+        mob(common::WORKSHOP_HOST_KIND),
+        Host::Workshop,
+        common::WORKSHOP_HOST,
+    ));
     hosts
+}
+
+/// The host of `kind` nearest `at`.
+fn host_near(kind: MobKind, at: [f32; 3]) -> Option<Host> {
+    let distance = |[x, _, z]: [f32; 3]| (x - at[0]).powi(2) + (z - at[2]).powi(2);
+    hosts()
+        .into_iter()
+        .filter(|(host_kind, _, _)| *host_kind == kind)
+        .min_by(|(_, _, a), (_, _, b)| distance(*a).total_cmp(&distance(*b)))
+        .map(|(_, host, _)| host)
 }
 
 impl Lobby {
@@ -265,8 +296,8 @@ impl Lobby {
         if let Some((game, at)) = &visitor.card {
             let host = hosts()
                 .into_iter()
-                .find(|(_, islet, _)| islet.is_some_and(|islet| islet.game == game))
-                .map(|(_, _, host)| host);
+                .find(|(_, host, _)| matches!(host, Host::Islet(islet) if islet.game == game))
+                .map(|(_, _, feet)| feet);
             let far = host.is_none_or(|[x, _, z]| {
                 (feet[0] - x).powi(2) + (feet[2] - z).powi(2) > CARD_REACH * CARD_REACH
             });
@@ -495,16 +526,24 @@ impl Gameplay for Lobby {
     }
 
     fn use_mob(&mut self, event: MobUseEvent) {
-        let Some((_, islet, _)) = hosts().into_iter().find(|(kind, _, _)| *kind == event.kind)
-        else {
+        let Some(at) = players::position(event.player) else {
             return;
         };
-        match islet {
-            Some(islet) => self.show_card(event.player, islet, world::now()),
-            None => match network::start_night(event.player) {
+        let Some(host) = host_near(event.kind, feet(at)) else {
+            return;
+        };
+        let player = event.player;
+        match host {
+            Host::Islet(islet) => self.show_card(player, islet, world::now()),
+            Host::Night => match network::start_night(player) {
                 // the hub answers in the chat
-                Ok(()) => client::play_sound_for(event.player, "ui/trade_open", 0.8, 1.0),
-                Err(_) => client::action_bar(event.player, "lobby.night.offline"),
+                Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
+                Err(_) => client::action_bar(player, "lobby.night.offline"),
+            },
+            Host::Workshop => match network::open_screen(player, "workshop") {
+                // the screen opens once the hub answered
+                Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
+                Err(_) => client::action_bar(player, "lobby.workshop.offline"),
             },
         }
     }

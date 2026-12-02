@@ -220,6 +220,9 @@ pub struct Mods {
     /// The players whose group a mod asked a Game Night for (`network.start-night`), for
     /// `network::party` to ask the hub as their `/night`.
     pub night_asks: Vec<PlayerId>,
+    /// The screens a mod opened for a player (`network.open-screen`), for `network::party` to
+    /// ask the hub as their commands: `profile` or `workshop` (`host::SCREENS`).
+    pub screen_asks: Vec<(PlayerId, String)>,
 }
 
 impl Mods {
@@ -300,6 +303,7 @@ impl Mods {
             party_refusals: Vec::new(),
             progress: HashMap::new(),
             night_asks: Vec::new(),
+            screen_asks: Vec::new(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -1537,6 +1541,7 @@ pub fn flush_system(
                     server.send_game_message(player, ServerToClientMessage::ModBossBar(view));
                 }
             }
+            Outgoing::OpenScreen { player, screen } => mods.screen_asks.push((player, screen)),
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {

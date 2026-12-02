@@ -63,6 +63,8 @@ pub use shared::players::LAUNCH_SPEED;
 /// The longest an effect of `add-effect` and a recharge of `set-cooldown` last, in ticks: an
 /// hour.
 pub const EFFECT_TICKS: u32 = 72_000;
+/// The screens of the official network a mod opens for a player (`network.open-screen`).
+pub const SCREENS: [&str; 2] = ["profile", "workshop"];
 /// The most boxes of `set-build-zones`; those past them are dropped.
 pub const BUILD_ZONES: usize = 32;
 /// A text of the language files: its key, its parameters at most and the bytes of each.
@@ -1658,6 +1660,16 @@ impl network::Host for HostState {
         self.network()?;
         self.account_of(player)?;
         self.outbox.push(Outgoing::StartNight { player });
+        Ok(())
+    }
+
+    fn open_screen(&mut self, player: PlayerId, screen: String) -> Result<(), String> {
+        self.network()?;
+        self.account_of(player)?;
+        if !SCREENS.contains(&screen.as_str()) {
+            return Err(format!("there is no screen {screen}"));
+        }
+        self.outbox.push(Outgoing::OpenScreen { player, screen });
         Ok(())
     }
 }
