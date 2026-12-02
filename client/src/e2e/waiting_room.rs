@@ -34,12 +34,12 @@ pub(super) fn spawn_pack_server_with_ops(name: &str, ops: &[&str]) -> SocketAddr
     let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../data/network")
         .join(name);
-    spawn_pack_server_at(name, pack)
+    spawn_pack_server_at(name, pack, ops)
 }
 
-/// `spawn_pack_server` of the network pack `name` in the folder `pack`, such as a pack of the
-/// server's tests.
-pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf) -> SocketAddr {
+/// `spawn_pack_server_with_ops` of the network pack `name` in the folder `pack`, such as a pack
+/// of the server's tests.
+pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf, ops: &[&str]) -> SocketAddr {
     assert!(
         pack.join("gameplay.wasm").is_file(),
         "{} is not built: run just build-mods {name}",

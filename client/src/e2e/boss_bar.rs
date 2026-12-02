@@ -22,7 +22,7 @@ use crate::ui::hud::boss::ModBossBar;
 fn the_bar_of_the_boss_of_a_mod_shows_its_title_and_its_health() {
     let pack =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/tests/fixtures/packs/bossroom");
-    let addr = spawn_pack_server_at("bossroom", pack);
+    let addr = spawn_pack_server_at("bossroom", pack, &[]);
     let folder =
         GameFolder::new().with_servers(&[("Boss room", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
