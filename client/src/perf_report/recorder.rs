@@ -139,6 +139,10 @@ pub struct Second {
     pub mobs: u32,
     pub rss_mib: f32,
     pub peak_mib: f32,
+    /// The machine's CPU busy over the second, and the game's share of it, in percents of all
+    /// its cores (`info::CpuUse`).
+    pub cpu_busy: f32,
+    pub cpu_game: f32,
     pub player: Option<PlayerSecond>,
     pub day_tick: Option<u64>,
     pub weather: Option<&'static str>,

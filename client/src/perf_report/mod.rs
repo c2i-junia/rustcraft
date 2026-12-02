@@ -422,6 +422,7 @@ fn sample_second(
     camera: Query<&Transform, With<CameraController>>,
     client: Option<Res<RenetClient>>,
     mut last: Local<(usize, usize, Option<Vec3>)>,
+    mut cpu: Local<info::CpuUse>,
 ) {
     let now = Instant::now();
     let elapsed = now.saturating_duration_since(recorder.second_started);
@@ -569,6 +570,7 @@ fn sample_second(
         }
     });
     let (rss_mib, peak_mib) = info::memory_mib();
+    let (cpu_busy, cpu_game) = cpu.sample();
 
     let second = Second {
         t,
@@ -600,6 +602,8 @@ fn sample_second(
         mobs: mobs.iter().count() as u32,
         rss_mib,
         peak_mib,
+        cpu_busy,
+        cpu_game,
         player,
         day_tick: time.map(|t| t.0),
         weather: weather.map(|w| w.kind.name()),

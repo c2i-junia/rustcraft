@@ -162,6 +162,12 @@ fn context_text(second: &Second) -> String {
         parts.push(format!("ping {:.0}", net.rtt_ms));
     }
     parts.push(format!("RSS {:.0} MiB", second.rss_mib));
+    if second.cpu_busy > 0. {
+        parts.push(format!(
+            "CPU {:.0} % (the game {:.0} %)",
+            second.cpu_busy, second.cpu_game
+        ));
+    }
     parts.join(", ")
 }
 
@@ -207,12 +213,32 @@ fn worst_hitches(events: &[Event], count: usize) -> Vec<&Event> {
 }
 
 /// The suspects: what the hitches coincide with, and where the time goes.
+/// The machine's CPU busy and the game's share of it, mean percents over the seconds measured.
+fn cpu_means(game: &[&Second]) -> Option<(f32, f32)> {
+    let measured: Vec<&&Second> = game.iter().filter(|s| s.cpu_busy > 0.).collect();
+    let n = measured.len() as f32;
+    (n > 0.).then(|| {
+        (
+            measured.iter().map(|s| s.cpu_busy).sum::<f32>() / n,
+            measured.iter().map(|s| s.cpu_game).sum::<f32>() / n,
+        )
+    })
+}
+
 fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String> {
     let mut lines = Vec::new();
     if rec.debug_build {
         lines.push(
             "This is a debug build: its times are not those of a release, judge with care.".into(),
         );
+    }
+    if let Some((busy, own)) = cpu_means(game).filter(|(busy, own)| busy - own >= 25.) {
+        lines.push(format!(
+            "Other programs kept {:.0} % of the machine's CPU busy while playing (the game {own:.0} \
+             %, the machine {busy:.0} %): the game shared the machine, which slows each of its \
+             threads. Compare with a report made while nothing else runs.",
+            busy - own
+        ));
     }
     let count = |pred: &dyn Fn(&Second) -> bool| {
         hitches
@@ -821,6 +847,14 @@ pub fn render(rec: &Recording) -> String {
             outside_text(&outside)
         );
     }
+    if let Some((busy, own)) = cpu_means(&game) {
+        let _ = writeln!(
+            out,
+            "CPU of the machine, all its cores, mean: busy {busy:.0} %, the game {own:.0} %, \
+             other programs {:.0} %.",
+            busy - own
+        );
+    }
     let _ = writeln!(out, "\nSuspects:");
     for line in suspects(rec, &game, &worst) {
         let _ = writeln!(out, "- {line}");
@@ -1159,8 +1193,8 @@ pub fn render(rec: &Recording) -> String {
     );
     let _ = writeln!(
         out,
-        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6} {:<20} flags",
-        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "post", "wait", "ext", "oth", "gpu50", "rnd50", "rndmx", "srv99", "chunks", "rcv", "mesh", "backl", "mobs", "rssMiB", "position"
+        "{:>7} {:<5} {:>4} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6} {:>4} {:>4} {:<20} flags",
+        "t", "state", "fps", "f50", "f99", "fmax", "main50", "upd", "post", "wait", "ext", "oth", "gpu50", "rnd50", "rndmx", "srv99", "chunks", "rcv", "mesh", "backl", "mobs", "rssMiB", "cpu", "game", "position"
     );
     let mut previous_t = f32::NEG_INFINITY;
     for second in &rec.seconds {
@@ -1199,7 +1233,7 @@ pub fn render(rec: &Recording) -> String {
         };
         let _ = writeln!(
             out,
-            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6.0} {:<20} {}",
+            "{:>7.1} {:<5} {:>4.0} {:>6} {:>6} {:>6} {:>6} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>5.1} {:>6} {:>6} {:>6} {:>6} {:>7} {:>4} {:>5} {:>5} {:>5} {:>6.0} {:>4.0} {:>4.0} {:<20} {}",
             second.t,
             state,
             second.frame.map_or(0., |f| fps(f.mean)),
@@ -1222,6 +1256,8 @@ pub fn render(rec: &Recording) -> String {
             second.backlog,
             second.mobs,
             second.rss_mib,
+            second.cpu_busy,
+            second.cpu_game,
             second.player.map_or("-".into(), |p| format!(
                 "{:.0},{:.0},{:.0}",
                 p.position.x, p.position.y, p.position.z
@@ -1321,6 +1357,8 @@ const GLOSSARY: &str = "
 - server tick, busy, ticks/s: server/src/perf.rs (each run of the server's main schedule).
 - network: renet's NetworkInfo of the client; messages by kind: client/src/network/world.rs.
 - rss: /proc/self/status (VmRSS, VmHWM).
+- cpu / game: the machine's CPU busy and the game's share, in percents of all its cores, over
+  the second (/proc/stat, /proc/self/stat; client/src/perf_report/info.rs, CpuUse).
 - log: client/src/perf_report/log.rs (a layer on Bevy's LogPlugin).
 - The bench probe (client/src/perf_probe.rs, RUSTCRAFT_PERF) and the rim bench
   (scripts/bench-rim/) measure the same clocks in a reproducible run: use them to compare a fix.
@@ -1363,6 +1401,8 @@ mod tests {
                 hitches: u32::from(t == 12),
                 chunks: 1000,
                 chunks_received: if t == 12 { 40 } else { 0 },
+                cpu_busy: 80.,
+                cpu_game: 30.,
                 scopes: vec![(0, 50., 100, 3.)],
                 player: Some(PlayerSecond {
                     position: Vec3::new(1., 70., -3.),
@@ -1456,6 +1496,14 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("## Systems"), "{text}");
+        assert!(
+            text.contains("busy 80 %, the game 30 %, other programs 50 %"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Other programs kept 50 % of the machine's CPU busy"),
+            "{text}"
+        );
         assert!(
             text.contains("Outside main, mean ms per frame: wait render"),
             "{text}"
