@@ -1640,9 +1640,9 @@ async fn a_game_night_of_two_plays_five_games_and_a_finale_and_crowns_its_winner
         let told = presence(&hub, lobby, &both).await;
         let night = player_in(&told, blair_id)["night"].clone();
         if number == 5 {
-            // the finale, between the first two, in the best duel there is without Firebrand
+            // the finale, between the first two, in Firebrand
             assert_eq!(night["stage"], json!("finale"));
-            assert_eq!(night["finale"], json!("floor"));
+            assert_eq!(night["finale"], json!("firebrand"));
             assert_eq!(night["finalists"], json!(["Blair", "Alex"]));
             age_nights(&hub, 15.0).await;
             let told = presence(&hub, lobby, &both).await;
