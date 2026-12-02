@@ -20,8 +20,11 @@ pub const WAITING_SPAWN: [f32; 3] = [0.5, BOX_Y as f32 + 1.0, 0.5];
 /// Where those who came late watch from: the box, before the models.
 pub const SPECTATOR_SPAWN: [f32; 3] = WAITING_SPAWN;
 
-/// The height of the floor of the plots and of the models' pads.
+/// The height of the floor of the plots and of the models' rims.
 pub const FLOOR_Y: i32 = 64;
+/// The height of the pads, sunk a block under the floor: the top layer of a model is then within
+/// reach of a player on the floor, with a jump, and needs no scaffold.
+pub const PAD_Y: i32 = FLOOR_Y - 1;
 /// The plots: one per player, as many as a round takes players.
 pub const PLOTS: usize = 8;
 /// The distance between the centres of two plots side by side, on x: their floors leave a gap
@@ -91,14 +94,14 @@ impl Plot {
     }
 
     /// The lowest north-west cell of the place a copy is built in: the cell over the north-west
-    /// corner of the pad.
+    /// corner of the pad, level with the floor.
     pub fn build_origin(self) -> [i32; 3] {
-        [self.centre_x() - PAD_HALF, FLOOR_Y + 1, BUILD_Z - PAD_HALF]
+        [self.centre_x() - PAD_HALF, PAD_Y + 1, BUILD_Z - PAD_HALF]
     }
 
     /// The lowest north-west cell of the model: the cell over the north-west corner of its pad.
     pub fn model_origin(self) -> [i32; 3] {
-        [self.centre_x() - PAD_HALF, FLOOR_Y + 1, MODEL_Z - PAD_HALF]
+        [self.centre_x() - PAD_HALF, PAD_Y + 1, MODEL_Z - PAD_HALF]
     }
 
     /// The cell of the place a copy is built in at `(x, y, z)`, as its offset from
@@ -126,7 +129,7 @@ impl Plot {
 pub fn region() -> ([i32; 3], [i32; 3]) {
     let reach = Plot(PLOTS - 1).centre_x().abs() + PLOT_HALF;
     (
-        [-reach, BOX_Y.min(FLOOR_Y), -BOX_HALF],
+        [-reach, BOX_Y.min(PAD_Y), -BOX_HALF],
         [reach, BOX_Y + BOX_WALL, BUILD_Z + PLOT_HALF],
     )
 }
@@ -141,14 +144,17 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
     {
         return Cell::Glass;
     }
-    if y != FLOOR_Y {
+    if y != FLOOR_Y && y != PAD_Y {
         return Cell::Air;
     }
     for plot in (0..PLOTS).map(Plot) {
         let dx = (x - plot.centre_x()).abs();
         let (build, model) = ((z - BUILD_Z).abs(), (z - MODEL_Z).abs());
         if dx <= PAD_HALF && (build <= PAD_HALF || model <= PAD_HALF) {
-            return Cell::Pad;
+            return if y == PAD_Y { Cell::Pad } else { Cell::Air };
+        }
+        if y != FLOOR_Y {
+            continue;
         }
         if dx <= PLOT_HALF && build <= PLOT_HALF {
             let edge = dx == PLOT_HALF || build == PLOT_HALF;
@@ -167,7 +173,9 @@ pub fn surface(x: i32, z: i32) -> Option<i32> {
         let wall = x.abs() == BOX_HALF || z.abs() == BOX_HALF;
         return Some(if wall { BOX_Y + BOX_WALL } else { BOX_Y });
     }
-    (cell(x, FLOOR_Y, z) != Cell::Air).then_some(FLOOR_Y)
+    [FLOOR_Y, PAD_Y]
+        .into_iter()
+        .find(|&y| cell(x, y, z) != Cell::Air)
 }
 
 /// Whether feet at `feet` fell off the plots.
@@ -610,11 +618,11 @@ mod tests {
         for plot in (0..PLOTS).map(Plot) {
             let [x0, y0, z0] = plot.build_origin();
             let [mx, my, mz] = plot.model_origin();
-            assert_eq!((y0, my), (FLOOR_Y + 1, FLOOR_Y + 1));
+            assert_eq!((y0, my), (FLOOR_Y, FLOOR_Y), "level with the floor");
             for dx in 0..SIDE as i32 {
                 for dz in 0..SIDE as i32 {
-                    assert_eq!(cell(x0 + dx, FLOOR_Y, z0 + dz), Cell::Pad);
-                    assert_eq!(cell(mx + dx, FLOOR_Y, mz + dz), Cell::Pad);
+                    assert_eq!(cell(x0 + dx, PAD_Y, z0 + dz), Cell::Pad);
+                    assert_eq!(cell(mx + dx, PAD_Y, mz + dz), Cell::Pad);
                     for dy in 0..BUILD_LAYERS as i32 {
                         assert_eq!(cell(x0 + dx, y0 + dy, z0 + dz), Cell::Air);
                         let at = [x0 + dx, y0 + dy, z0 + dz];
@@ -655,7 +663,8 @@ mod tests {
         assert_eq!(cell(BOX_HALF, BOX_Y + 1, 0), Cell::Glass, "a wall");
         assert_eq!(cell(0, BOX_Y + 1, 0), Cell::Air);
         assert_eq!(surface(0, 0), Some(BOX_Y));
-        assert_eq!(surface(Plot(0).centre_x(), BUILD_Z), Some(FLOOR_Y));
+        assert_eq!(surface(Plot(0).centre_x(), BUILD_Z), Some(PAD_Y), "a pad");
+        assert_eq!(surface(Plot(0).centre_x(), BUILD_Z + 3), Some(FLOOR_Y));
         assert_eq!(surface(0, BUILD_Z), None, "the gap between two plots");
         let ([x0, y0, z0], [x1, y1, z1]) = region();
         for x in x0 - 3..=x1 + 3 {

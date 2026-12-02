@@ -196,7 +196,7 @@ itself, so that two players make a duel: five rounds, each with a model of colou
 
 | Item of `common` | What it is |
 |---|---|
-| `Plot`, `cell`, `region()` | a row of plots over the void south of the waiting box, the first two either side of `x = 0`: a floor of 9 by 9 with a grey pad of 5 by 5 to build on, and north of it, over a gap, the pad its model stands on |
+| `Plot`, `cell`, `region()` | a row of plots over the void south of the waiting box, the first two either side of `x = 0`: a floor of 9 by 9 with a grey pad of 5 by 5 to build on, sunk a block so that a jump reaches the top layer, and north of it, over a gap, the pad its model stands on |
 | `MODELS`, `ROUND_MODELS`, `pick` | ten models of up to 5 by 5 by 4 blocks, from the Flower (7) to the Castle (39); each round draws one of its two, harder at each round, from the world's seed and the tick of the start. Their native tests check that each fits, shows every block and can be built from the pad up |
 | `compare`, `Tally`, `points` | the copy against its model, cell by cell over 5 layers: the accuracy is its correct blocks over the blocks of the model and those it has too many; a perfect copy earns 2 points a second left |
 | `sidebar`, `action_bar`, `feedback` | the round and its model, the time, each player's accuracy and score; the clock over the hotbar, or what the last block did (`+1 correct`, `Wrong colour`...) |

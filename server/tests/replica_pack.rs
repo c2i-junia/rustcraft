@@ -25,11 +25,11 @@ use shared::world::{
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 const SEED: u32 = 7;
 
-/// The cell over the north-west corner of the pad the copy of the first plot is built on, and
-/// that of its model (`common::Plot::build_origin`, `model_origin`); the second plot is 12
-/// blocks east.
-const BUILD: IVec3 = IVec3::new(-8, 65, 18);
-const MODEL: IVec3 = IVec3::new(-8, 65, 9);
+/// The cell over the north-west corner of the pad (sunk a block, so level with the floor) the copy
+/// of the first plot is built on, and that of its model (`common::Plot::build_origin`,
+/// `model_origin`); the second plot is 12 blocks east.
+const BUILD: IVec3 = IVec3::new(-8, 64, 18);
+const MODEL: IVec3 = IVec3::new(-8, 64, 9);
 const NEXT_PLOT: IVec3 = IVec3::new(12, 0, 0);
 
 /// The folder of the pack, its mods built.
@@ -239,10 +239,7 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
     for plot in [IVec3::ZERO, NEXT_PLOT] {
         assert_eq!(block_at(&world_map, BUILD + plot - IVec3::Y), Some(pad));
         assert_eq!(block_at(&world_map, MODEL + plot - IVec3::Y), Some(pad));
-        assert_eq!(
-            block_at(&world_map, BUILD + plot - IVec3::new(1, 1, 0)),
-            Some(floor)
-        );
+        assert_eq!(block_at(&world_map, BUILD + plot - IVec3::X), Some(floor));
         assert_eq!(block_at(&world_map, BUILD + plot), None);
         assert_eq!(model(&world_map), [], "no model yet");
     }
