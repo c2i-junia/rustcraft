@@ -8,6 +8,8 @@ use bevy::{
     light::{NotShadowCaster, NotShadowReceiver},
     prelude::*,
 };
+use std::sync::Arc;
+
 use shared::world::{splitmix64, SkyWell, Veil, SKY_WELL_STEP};
 use shared::CHUNK_SIZE;
 
@@ -224,6 +226,17 @@ pub fn in_veil(wells: &WorldSkyWells, at: Vec3) -> bool {
     })
 }
 
+/// The meshes of the seas of a world, with its wells and the centre of each sea.
+struct SeaMeshes {
+    wells: Arc<[SkyWell]>,
+    seas: Vec<(Handle<Mesh>, Vec3)>,
+}
+
+/// The worlds whose seas are kept built: building them takes 5-9 ms of the frame a world
+/// shows, which entering one of the last worlds again, as a transfer back to a lobby, need not
+/// pay.
+const SEAS_KEPT: usize = 4;
+
 /// Draws a sea for each well of the world with a veil, built again when the wells change, and
 /// none where the world has no veil.
 fn veil_sea_system(
@@ -232,28 +245,46 @@ fn veil_sea_system(
     resources: Option<Res<MaterialResource>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<CloudMaterial>>,
+    mut built: Local<Vec<SeaMeshes>>,
     mut commands: Commands,
 ) {
     if wells.as_ref().is_some_and(|wells| !wells.is_changed()) {
         return;
     }
+    shared::perf_scope!("client.clouds.veil_sea");
     for sea in &seas {
         commands.entity(sea).despawn();
     }
     let Some(wells) = wells else {
         return;
     };
+    let kept = built.iter().position(|world| {
+        *world.wells == *wells.0 && world.seas.iter().all(|(mesh, _)| meshes.contains(mesh))
+    });
+    let world = match kept {
+        Some(index) => built.remove(index),
+        None => SeaMeshes {
+            wells: wells.0.clone(),
+            seas: wells
+                .0
+                .iter()
+                .filter_map(|well| {
+                    let veil = well.veil.as_ref()?;
+                    let mesh = veil_sea_mesh(well, veil);
+                    (mesh.count_vertices() > 0).then(|| (meshes.add(mesh), sea_centre(well, veil)))
+                })
+                .collect(),
+        },
+    };
+    // the last world entered last, the oldest forgotten
+    built.push(world);
+    if built.len() > SEAS_KEPT {
+        built.remove(0);
+    }
+    let built = built.last().expect("just pushed");
     let weather = resources.map(|resources| resources.weather.clone());
     let weather = weather.unwrap_or_default();
-    for well in wells.0.iter() {
-        let Some(veil) = &well.veil else {
-            continue;
-        };
-        let mesh = veil_sea_mesh(well, veil);
-        if mesh.count_vertices() == 0 {
-            continue;
-        }
-        let mesh = meshes.add(mesh);
+    for (mesh, centre) in &built.seas {
         commands
             .spawn((
                 Name::new("Veil sea"),
@@ -264,7 +295,7 @@ fn veil_sea_system(
                     weather: weather.clone(),
                     ..default()
                 })),
-                Transform::from_translation(sea_centre(well, veil)),
+                Transform::from_translation(*centre),
                 Visibility::default(),
                 NotShadowCaster,
                 NotShadowReceiver,
@@ -273,7 +304,7 @@ fn veil_sea_system(
             .with_child((
                 Name::new("Veil sea depth"),
                 VeilDrawing,
-                Mesh3d(mesh),
+                Mesh3d(mesh.clone()),
                 MeshMaterial3d(materials.add(CloudMaterial {
                     depth_only: true,
                     weather: weather.clone(),
@@ -638,6 +669,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_same_wells_again_draw_their_sea_with_the_mesh_built_for_them() {
+        let mut app = app();
+        let mesh_of_the_sea = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&Mesh3d, With<VeilSea>>()
+                .single(world)
+                .unwrap()
+                .0
+                .clone()
+        };
+        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
+        app.update();
+        let first = mesh_of_the_sea(&mut app);
+        // another world, then the first one again, as its own new resource
+        app.insert_resource(WorldSkyWells(Arc::from(vec![well(None)])));
+        app.update();
+        assert_eq!(seas(&mut app), 0);
+        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
+        app.update();
+        assert_eq!(mesh_of_the_sea(&mut app), first);
+        assert_eq!(seas(&mut app), 1);
     }
 
     #[test]
