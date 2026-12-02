@@ -37,9 +37,11 @@ use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{
     AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
 };
+use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::storage::ShaderBuffer;
 use bevy::render::view::{ColorGrading, ColorGradingGlobal};
 use bevy::shader::ShaderRef;
+use wgpu::DeviceType;
 
 use super::volumetric_fog::{drawn_in, one_camera_offset, HazePerCamera};
 use crate::camera::{underwater_fog_system, CameraController};
@@ -61,7 +63,8 @@ use shared::world::terrain::SEA_LEVEL;
 /// How the edges of the faces are smoothed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Antialiasing {
-    /// Four samples a pixel, as before the shaders.
+    /// Four samples a pixel, as before the shaders, unless the player turned them off
+    /// (`GraphicsSettings::msaa`).
     Msaa,
     /// Edges found in the picture and smoothed.
     Smaa,
@@ -267,11 +270,16 @@ fn apply_camera_features(
     all: Query<(Entity, Option<&PortalCamera>), With<Camera3d>>,
     added: Query<(Entity, Option<&PortalCamera>), Added<Camera3d>>,
     shown: Res<SkyShown>,
-    mut applied: Local<Option<(ShaderQuality, bool)>>,
+    adapter: Option<Res<RenderAdapterInfo>>,
+    mut applied: Local<Option<(ShaderQuality, bool, bool)>>,
     mut commands: Commands,
 ) {
+    let integrated =
+        adapter.is_some_and(|adapter| adapter.device_type == DeviceType::IntegratedGpu);
+    let msaa = graphics.msaa.enabled(integrated);
     // Each camera, and the level of a portal camera
-    let cameras: Vec<(Entity, Option<usize>)> = if *applied != Some((graphics.shaders, shown.0)) {
+    let now = Some((graphics.shaders, shown.0, msaa));
+    let cameras: Vec<(Entity, Option<usize>)> = if *applied != now {
         all.iter()
             .map(|(camera, portal)| (camera, portal.map(|portal| portal.level)))
             .collect()
@@ -281,7 +289,7 @@ fn apply_camera_features(
             .map(|(camera, portal)| (camera, portal.map(|portal| portal.level)))
             .collect()
     };
-    *applied = Some((graphics.shaders, shown.0));
+    *applied = now;
     let mut features = features(&graphics);
     features.sky = shown.0;
     for (camera, level) in cameras {
@@ -326,7 +334,8 @@ fn apply_camera_features(
         )>();
         match features.antialiasing {
             Antialiasing::Msaa => {
-                entity.insert((Msaa::Sample4, ShadowFilteringMethod::Gaussian));
+                let samples = if msaa { Msaa::Sample4 } else { Msaa::Off };
+                entity.insert((samples, ShadowFilteringMethod::Gaussian));
             }
             // The player's camera smooths the edges seen through the portals with the rest
             _ if portal => {

@@ -6,7 +6,10 @@ use crate::{
     network::SendGameMessageExtension,
     state::KeyMap,
     ui::hud::UIMode,
-    world::{clouds::mesh::CloudStyle, BiomeBlend, GraphicsSettings, ShaderQuality, VerticalSync},
+    world::{
+        clouds::mesh::CloudStyle, BiomeBlend, GraphicsSettings, Multisampling, ShaderQuality,
+        VerticalSync,
+    },
 };
 use bevy::prelude::*;
 use bevy_renet::RenetClient;
@@ -84,6 +87,8 @@ pub struct VideoSettings {
     pub shaders: ShaderQuality,
     pub vsync: VerticalSync,
     pub perf_report: bool,
+    pub msaa: Multisampling,
+    pub render_scale: u32,
 }
 
 impl Default for VideoSettings {
@@ -100,6 +105,8 @@ impl Default for VideoSettings {
             shaders: graphics.shaders,
             vsync: graphics.vsync,
             perf_report: graphics.perf_report,
+            msaa: graphics.msaa,
+            render_scale: graphics.render_scale,
         }
     }
 }
@@ -126,9 +133,11 @@ pub fn load_video_settings(
         shaders: saved.shaders,
         vsync: saved.vsync,
         perf_report: saved.perf_report,
+        msaa: saved.msaa,
         ..default()
     };
     graphics.set_brightness(saved.brightness);
+    graphics.set_render_scale(saved.render_scale);
     (render_distance, saved.clouds, blend, graphics)
 }
 
@@ -153,6 +162,8 @@ pub fn write_video_settings(
         shaders: graphics.shaders,
         vsync: graphics.vsync,
         perf_report: graphics.perf_report,
+        msaa: graphics.msaa,
+        render_scale: graphics.render_scale,
     };
     let serialized = match ron::ser::to_string_pretty(&settings, PrettyConfig::new()) {
         Ok(serialized) => serialized,
@@ -334,6 +345,8 @@ mod tests {
             shaders: ShaderQuality::Ultra,
             vsync: VerticalSync::Off,
             perf_report: true,
+            msaa: Multisampling::Off,
+            render_scale: 75,
         };
         write_video_settings(
             &RenderDistance { distance: 5 },

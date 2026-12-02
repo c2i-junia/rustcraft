@@ -1,7 +1,8 @@
 //! The Video tab of the settings: the field of view and the fullscreen, then the render distance, applied and saved as soon as it is set,
 //! and a note under it, which says when the server of the game grants less; then the clouds,
 //! with a note saying what each style draws, the biome blend, the shaders, with a note saying
-//! what each quality draws, and the lighting, the brightness, the shadows and the effects.
+//! what each quality draws, the smoothing of the edges and the render scale, each with a note,
+//! and the lighting, the brightness, the shadows and the effects.
 
 use crate::i18n::{tr, trf};
 use bevy::{prelude::*, ui_widgets::ValueChange};
@@ -17,8 +18,8 @@ use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
 use crate::ui::widgets::slider::{spawn_slider, SliderField, SliderScale, LABEL_WIDTH};
 use crate::world::clouds::mesh::CloudStyle;
 use crate::world::{
-    write_video_settings, BiomeBlend, GraphicsSettings, RenderDistance, ServerRenderDistanceLimit,
-    ShaderQuality, VerticalSync, MAX_BIOME_BLEND,
+    write_video_settings, BiomeBlend, GraphicsSettings, Multisampling, RenderDistance,
+    ServerRenderDistanceLimit, ShaderQuality, VerticalSync, MAX_BIOME_BLEND, MIN_RENDER_SCALE,
 };
 
 /// The slider of the render distance.
@@ -101,6 +102,29 @@ fn vsync_label(vsync: VerticalSync) -> &'static str {
         VerticalSync::Adaptive => tr("video.vsync.adaptive"),
         VerticalSync::Off => tr("video.vsync.off"),
     }
+}
+
+/// The label of a choice of the smoothing of the edges.
+fn msaa_label(msaa: Multisampling) -> &'static str {
+    match msaa {
+        Multisampling::Auto => tr("video.msaa.auto"),
+        Multisampling::On => tr("common.on"),
+        Multisampling::Off => tr("common.off"),
+    }
+}
+
+/// A step of 5 %, from a quarter of the pixels to all of them.
+const RENDER_SCALE_SCALE: SliderScale = SliderScale {
+    min: MIN_RENDER_SCALE as f32,
+    max: 100.,
+    step: 5.,
+    whole: true,
+    readout: percent_label,
+};
+
+/// A share in percent: "75%".
+fn percent_label(value: f32) -> String {
+    format!("{}%", value.round())
 }
 
 /// The options of the shadows and of the effects: on first.
@@ -340,6 +364,59 @@ pub fn spawn_video_tab(
         ChildOf(column),
     ));
 
+    // What the GPU draws the world at: the smoothing of the edges and the render scale, each
+    // with its note
+    let column = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(theme::space_xs()),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    let row = spawn_row(commands, column, tr("video.msaa"), &font);
+    let labels = Multisampling::ALL.map(msaa_label);
+    let segmented = Segmented {
+        label: tr("video.msaa"),
+        options: &labels,
+        selected: Multisampling::ALL
+            .iter()
+            .position(|&msaa| msaa == graphics.msaa)
+            .unwrap_or_default(),
+    };
+    let group = spawn_segmented(commands, &segmented, font.clone());
+    commands
+        .entity(group)
+        .insert(ChildOf(row))
+        .observe(choose_msaa);
+    commands.spawn((
+        Text::new(tr("video.msaa.note")),
+        note_font(&font),
+        TextColor(theme::muted()),
+        note_node(),
+        ChildOf(column),
+    ));
+    let field = SliderField {
+        label: tr("video.render_scale"),
+        value: graphics.render_scale as f32,
+        scale: RENDER_SCALE_SCALE,
+    };
+    let parts = spawn_slider(commands, &field, font.clone());
+    commands.entity(parts.root).insert(ChildOf(column));
+    commands
+        .entity(parts.slider)
+        .observe(set_render_scale)
+        .observe(save_on_release);
+    commands.spawn((
+        Text::new(tr("video.render_scale.note")),
+        note_font(&font),
+        TextColor(theme::muted()),
+        note_node(),
+        ChildOf(column),
+    ));
+
     // How the world is drawn, closer together
     let graphics_column = commands
         .spawn((
@@ -538,6 +615,45 @@ fn choose_vsync(
     graphics.vsync = VerticalSync::ALL[change.index];
     let (render_distance, clouds, biome_blend, paths) = video;
     write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+}
+
+/// Applies and saves the chosen smoothing of the edges: the cameras draw with it at once
+/// (`shaders.rs`).
+fn choose_msaa(
+    change: On<SegmentChange>,
+    mut graphics: ResMut<GraphicsSettings>,
+    video: (
+        Res<RenderDistance>,
+        Res<CloudStyle>,
+        Res<BiomeBlend>,
+        Res<GameFolderPaths>,
+    ),
+) {
+    graphics.msaa = Multisampling::ALL[change.index];
+    let (render_distance, clouds, biome_blend, paths) = video;
+    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+}
+
+/// Applies the render scale of the slider (`render_scale.rs`), and saves it once the player is
+/// done with it.
+fn set_render_scale(
+    change: On<ValueChange<f32>>,
+    mut graphics: ResMut<GraphicsSettings>,
+    video: (
+        Res<RenderDistance>,
+        Res<CloudStyle>,
+        Res<BiomeBlend>,
+        Res<GameFolderPaths>,
+    ),
+) {
+    let percent = change.value.round() as u32;
+    if graphics.render_scale != percent {
+        graphics.set_render_scale(percent);
+    }
+    if change.is_final {
+        let (render_distance, clouds, biome_blend, paths) = video;
+        write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    }
 }
 
 /// Applies and saves whether the performance report records (`perf_report`): it starts or

@@ -36,6 +36,13 @@ pub struct GraphicsSettings {
     /// Whether the last minutes of the game's performance are recorded for a report
     /// (`perf_report`).
     pub perf_report: bool,
+    /// Whether the edges are smoothed with four samples a pixel where the shaders smooth them so
+    /// (`Antialiasing::Msaa`: with the shaders off).
+    pub msaa: Multisampling,
+    /// The share of the window's width and height the world is drawn at, in percent, from
+    /// `MIN_RENDER_SCALE` to 100; the picture is stretched to the window, and the interface is
+    /// drawn over it at the window's own resolution (`render_scale.rs`).
+    pub render_scale: u32,
 }
 
 impl Default for GraphicsSettings {
@@ -48,6 +55,41 @@ impl Default for GraphicsSettings {
             shaders: ShaderQuality::default(),
             vsync: VerticalSync::default(),
             perf_report: false,
+            msaa: Multisampling::default(),
+            render_scale: 100,
+        }
+    }
+}
+
+/// The least render scale (`GraphicsSettings::render_scale`), in percent: a quarter of the
+/// pixels.
+pub const MIN_RENDER_SCALE: u32 = 50;
+
+/// Whether the edges are smoothed with four samples a pixel (MSAA), where the shaders smooth
+/// them so. Each sample is stored, its colour and its depth: on a large window, four times the
+/// memory the GPU writes and reads for every pixel drawn, which an integrated GPU, sharing the
+/// memory of the processor, pays the most for. Saved in `video.ron`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Multisampling {
+    /// On, but on an integrated GPU.
+    Auto,
+    /// As the game always drew without the shaders, the default.
+    #[default]
+    On,
+    Off,
+}
+
+impl Multisampling {
+    /// Every choice, in the order of the control.
+    pub const ALL: [Multisampling; 3] =
+        [Multisampling::Auto, Multisampling::On, Multisampling::Off];
+
+    /// Whether the edges are smoothed so on a GPU that is `integrated` or not.
+    pub fn enabled(self, integrated: bool) -> bool {
+        match self {
+            Multisampling::Auto => !integrated,
+            Multisampling::On => true,
+            Multisampling::Off => false,
         }
     }
 }
@@ -156,6 +198,11 @@ impl GraphicsSettings {
         if brightness.is_finite() {
             self.brightness = brightness.clamp(0., 1.);
         }
+    }
+
+    /// Sets the render scale, kept from `MIN_RENDER_SCALE` to 100 %.
+    pub fn set_render_scale(&mut self, percent: u32) {
+        self.render_scale = percent.clamp(MIN_RENDER_SCALE, 100);
     }
 }
 
