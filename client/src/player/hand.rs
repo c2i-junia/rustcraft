@@ -355,8 +355,9 @@ const THIRD_PERSON_ROLL: f32 = 0.8;
 
 /// How an item is placed in a hand held by `grip`, from the hand, as `look` draws it: a block
 /// as a small cube, anything else as its picture, held by the bottom left of it, where the
-/// pictures of the tools have their handle.
-fn grip_transform(grip: Grip, item: ItemId, look: &ItemLook) -> Transform {
+/// pictures of the tools have their handle. In the left hand of a model (`left`, the off hand),
+/// a tool is the mirror of the right hand's: rolled the other way, outward too.
+fn grip_transform(grip: Grip, item: ItemId, look: &ItemLook, left: bool) -> Transform {
     // The point of a picture one wide where the hand holds it
     const HANDLE: Vec3 = Vec3::new(-0.3, -0.3, 0.0);
     let held_by_the_handle = |rotation: Quat, size: f32, hand: Vec3| {
@@ -401,8 +402,15 @@ fn grip_transform(grip: Grip, item: ItemId, look: &ItemLook) -> Transform {
             let level = Quat::from_rotation_x(-FRAC_PI_4) * Quat::from_rotation_y(FRAC_PI_2);
             let raised = Quat::from_rotation_x(THIRD_PERSON_RAISE) * level;
             let blade = raised * Vec3::new(1.0, 1.0, 0.0).normalize();
+            // The blade lies in the middle plane of the arm and the picture's face is across
+            // it: rolled the other way, it is the mirror of the right hand's across that plane
+            let roll = if left {
+                -THIRD_PERSON_ROLL
+            } else {
+                THIRD_PERSON_ROLL
+            };
             held_by_the_handle(
-                Quat::from_axis_angle(blade, THIRD_PERSON_ROLL) * raised,
+                Quat::from_axis_angle(blade, roll) * raised,
                 THIRD_PERSON_SIZE,
                 Vec3::ZERO,
             )
@@ -668,6 +676,7 @@ pub fn draw_held_items(
     holders: Query<(
         Entity,
         &ItemHolder,
+        Has<super::off_hand::OffHandHolder>,
         Option<&RenderLayers>,
         Option<&Children>,
     )>,
@@ -680,7 +689,7 @@ pub fn draw_held_items(
     materials: Res<MaterialResource>,
     images: Res<Assets<Image>>,
 ) {
-    for (entity, holder, layers, children) in &holders {
+    for (entity, holder, left, layers, children) in &holders {
         let shown = children
             .into_iter()
             .flatten()
@@ -705,7 +714,7 @@ pub fn draw_held_items(
             continue;
         };
         let layers = layers.cloned().unwrap_or_default();
-        let transform = grip_transform(holder.grip, shown.0, &look);
+        let transform = grip_transform(holder.grip, shown.0, &look, left);
         let glint = shown
             .2
             .then(|| glints.of(&look, layers.clone(), &mut standard_materials))
@@ -962,7 +971,7 @@ mod tests {
     fn a_tool_is_held_by_its_handle_and_a_block_as_a_small_cube() {
         let sprite = ItemLook::Sprite(Handle::default(), Handle::default());
         for grip in [Grip::FirstPerson, Grip::ThirdPerson] {
-            let transform = grip_transform(grip, ItemId::Stick, &sprite);
+            let transform = grip_transform(grip, ItemId::Stick, &sprite, false);
             let handle = transform.transform_point(Vec3::new(-0.3, -0.3, 0.0));
             let hand = match grip {
                 Grip::FirstPerson => Vec3::new(0.0, 0.05, -0.05),
@@ -972,15 +981,28 @@ mod tests {
         }
         // In the hand of a model, a tool points forward and up, and its picture is seen from
         // behind, not only its edge (#186)
-        let transform = grip_transform(Grip::ThirdPerson, ItemId::Stick, &sprite);
+        let transform = grip_transform(Grip::ThirdPerson, ItemId::Stick, &sprite, false);
         let head = transform.transform_point(Vec3::new(0.4, 0.4, 0.0));
         assert!(head.z < -0.2 && head.y > 0.1, "{head}");
         let facing = transform.rotation * Vec3::Z;
         assert!(facing.z.abs() > 0.3, "{facing}");
+        // In the left hand (the off hand), the mirror of it across the middle plane of the arm
+        let left = grip_transform(Grip::ThirdPerson, ItemId::Stick, &sprite, true);
+        let mirror = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+        for point in [
+            Vec3::new(-0.3, -0.3, 0.0),
+            Vec3::new(0.4, 0.4, 0.0),
+            Vec3::X,
+            Vec3::Y,
+        ] {
+            let right = mirror(transform.transform_point(point));
+            let left = left.transform_point(point);
+            assert!((right - left).length() < 1e-5, "{point}: {right} {left}");
+        }
 
         let cube = ItemLook::Cube(Handle::default(), Handle::default());
         assert!(
-            grip_transform(Grip::ThirdPerson, ItemId::Stick, &cube)
+            grip_transform(Grip::ThirdPerson, ItemId::Stick, &cube, false)
                 .scale
                 .x
                 < 0.3

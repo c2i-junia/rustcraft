@@ -21,6 +21,7 @@ use crate::player::hand::{
     view_model_transform, Grip, HandMotion, HandOffset, HeldItemMesh, ItemHolder, ViewModel,
     ViewModelArm,
 };
+use crate::player::off_hand::OffHandHolder;
 use crate::player::CurrentPlayerMarker;
 use crate::portal::{BODY_LAYER, VIEW_MODEL_LAYER};
 
@@ -31,9 +32,12 @@ fn player(w: &World) -> Player {
     players.single(w).unwrap().clone()
 }
 
-/// The item the holder of `grip` wants, and the items drawn in it with their layers.
+/// The item the holder of `grip` of the right hand wants, and the items drawn in it with their
+/// layers. The off hand has holders of both grips too.
 fn holder(w: &World, grip: Grip) -> (Option<ItemId>, Vec<(ItemId, Option<RenderLayers>)>) {
-    let mut holders = w.try_query::<(Entity, &ItemHolder)>().unwrap();
+    let mut holders = w
+        .try_query_filtered::<(Entity, &ItemHolder), Without<OffHandHolder>>()
+        .unwrap();
     let (entity, holder) = holders
         .iter(w)
         .find(|(_, holder)| holder.grip == grip)
@@ -74,7 +78,7 @@ fn view_model_parts(h: &mut Harness) -> (Entity, Entity) {
         .query_filtered::<Entity, With<ViewModelArm>>()
         .single(w)
         .unwrap();
-    let mut holders = w.query::<(Entity, &ItemHolder)>();
+    let mut holders = w.query_filtered::<(Entity, &ItemHolder), Without<OffHandHolder>>();
     let item = holders
         .iter(w)
         .find(|(_, holder)| holder.grip == Grip::FirstPerson)

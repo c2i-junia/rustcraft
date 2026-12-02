@@ -227,11 +227,11 @@ fn the_open_inventory_keeps_its_hotbar_whole_and_fits_beside_the_item_browser() 
         let hotbar_top = hotbar[0].min.y;
         let above = cells.iter().filter(|rect| !hotbar.contains(rect));
         // The backpack, the 2x2 grid with the leftover cell at the first size, the
-        // result and the armour
+        // result, the armour and the off hand
         let grid = if (width, height) == (800, 600) { 5 } else { 4 };
         assert_eq!(
             above.clone().count(),
-            27 + grid + 1 + 4,
+            27 + grid + 1 + 4 + 1,
             "the cells shown at {size}"
         );
         for rect in above {
