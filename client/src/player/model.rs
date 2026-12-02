@@ -613,22 +613,40 @@ pub fn animate_players_system(
                 .or(player.sitting.map(|seat| seat.heading)),
         };
         let pose = animation.advance(motion, delta, time.elapsed_secs());
+        apply_pose(
+            &pose,
+            player.height,
+            player_children,
+            &children,
+            &mut roots,
+            &mut parts,
+        );
+    }
+}
 
-        for body in player_children {
-            for descendant in children.iter_descendants(*body) {
-                if let Ok(mut root) = roots.get_mut(descendant) {
-                    root.rotation = Quat::from_rotation_y(pose.body_yaw)
-                        * Quat::from_rotation_x(pose.body_pitch);
-                    // Lying down, the swimmer turns about its middle
-                    let lift = player.height / 2.0 * (pose.body_pitch.abs() / FRAC_PI_2);
-                    root.translation.y = -player.height / 2.0 + lift * 0.5;
-                    root.translation.z = 0.0;
-                }
-                if let Ok((part, mut transform)) = parts.get_mut(descendant) {
-                    let angles = pose.of(*part);
-                    transform.rotation =
-                        Quat::from_euler(EulerRot::YXZ, angles.y, angles.x, angles.z);
-                }
+/// Turns the model under `model_children`, the children of a player or of a ghost, to `pose`,
+/// for a body `height` metres high.
+pub fn apply_pose(
+    pose: &Pose,
+    height: f32,
+    model_children: &Children,
+    children: &Query<&Children>,
+    roots: &mut Query<&mut Transform, (With<PlayerModelRoot>, Without<BodyPart>)>,
+    parts: &mut Query<(&BodyPart, &mut Transform), Without<PlayerModelRoot>>,
+) {
+    for body in model_children {
+        for descendant in children.iter_descendants(*body) {
+            if let Ok(mut root) = roots.get_mut(descendant) {
+                root.rotation =
+                    Quat::from_rotation_y(pose.body_yaw) * Quat::from_rotation_x(pose.body_pitch);
+                // Lying down, the swimmer turns about its middle
+                let lift = height / 2.0 * (pose.body_pitch.abs() / FRAC_PI_2);
+                root.translation.y = -height / 2.0 + lift * 0.5;
+                root.translation.z = 0.0;
+            }
+            if let Ok((part, mut transform)) = parts.get_mut(descendant) {
+                let angles = pose.of(*part);
+                transform.rotation = Quat::from_euler(EulerRot::YXZ, angles.y, angles.x, angles.z);
             }
         }
     }

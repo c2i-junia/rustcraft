@@ -6,6 +6,7 @@ use bevy::window::PrimaryWindow;
 use crate::camera::CameraController;
 use crate::world::rendering::render_scale::to_window;
 
+use super::ghost::GhostLabel;
 use super::PLAYER_LABEL_FONT_SIZE;
 
 #[derive(Component, Debug)]
@@ -16,7 +17,7 @@ pub struct PlayerLabel {
 
 pub fn player_labels_system(
     camera: Single<(&Camera, &GlobalTransform), With<CameraController>>,
-    mut labels: Query<(&mut Node, &mut Visibility, &PlayerLabel)>,
+    mut labels: Query<(&mut Node, &mut Visibility, &PlayerLabel, Has<GhostLabel>)>,
     labeled: Query<&GlobalTransform>,
     view: Res<ViewMode>,
     ui_scale: Res<UiScale>,
@@ -30,8 +31,9 @@ pub fn player_labels_system(
     });
 
     // The labels are written only when they change, as a write marks them changed for the frame
-    for (mut node, mut vis, label) in &mut labels {
-        if *view == ViewMode::FirstPerson {
+    for (mut node, mut vis, label, ghost) in &mut labels {
+        // a ghost's shows in first person too: it is never the player's own
+        if *view == ViewMode::FirstPerson && !ghost {
             vis.set_if_neq(Visibility::Hidden);
             continue;
         }

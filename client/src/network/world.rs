@@ -13,6 +13,7 @@ use crate::audio::PlayNamedSound;
 use crate::camera::CameraController;
 use crate::i18n::tr_lang;
 use crate::mob::ClientMobs;
+use crate::player::ghost::GhostUpdate;
 use crate::player::mod_rules::ModBuildZones;
 use crate::portal::shot::ShotFired;
 use crate::ui::credits::CreditsDue;
@@ -425,6 +426,21 @@ pub fn update_world_from_network(
             }
             ServerToClientMessage::GameNight(night) => {
                 commands.insert_resource(crate::ui::menus::game_night::GameNight(night));
+            }
+            ServerToClientMessage::GhostStart(view) => {
+                commands.queue(move |world: &mut World| {
+                    world.write_message(GhostUpdate::Start(view));
+                });
+            }
+            ServerToClientMessage::GhostFrames(frames) => {
+                commands.queue(move |world: &mut World| {
+                    world.write_message(GhostUpdate::Frames(frames));
+                });
+            }
+            ServerToClientMessage::GhostStop(id) => {
+                commands.queue(move |world: &mut World| {
+                    world.write_message(GhostUpdate::Stop(id));
+                });
             }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));

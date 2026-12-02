@@ -765,6 +765,7 @@
     "game_night.x100": "×1",
     "game_night.x150": "×1.5",
     "game_night.x200": "×2",
+    "ghost.label": "Ghost: {0}",
     "hint.Add": "Add",
     "hint.Add server": "Add server",
     "hint.Back": "Back",

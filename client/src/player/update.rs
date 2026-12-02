@@ -34,7 +34,7 @@ pub struct CurrentPlayerMarker {}
 pub const PLAYER_LABEL_FONT_SIZE: f32 = 24.0;
 
 /// Where a name label waits, above the origin, until `player_labels_system` places it.
-const LABEL_START_POSITION: Vec3 = Vec3::new(0.0, 5.0, 0.0);
+pub(crate) const LABEL_START_POSITION: Vec3 = Vec3::new(0.0, 5.0, 0.0);
 
 /// Spawns the players the server announces. The local player also gets the marker the other
 /// systems find it by, and the camera takes the orientation the server saved for it.

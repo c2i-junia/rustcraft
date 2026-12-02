@@ -8,6 +8,7 @@ pub mod armour;
 pub mod compass;
 mod controller;
 pub mod eating;
+pub mod ghost;
 pub mod hand;
 mod hurt;
 mod interactions;
@@ -39,6 +40,7 @@ pub fn player_plugin(app: &mut App) {
         .add_message::<PlayerUpdateEvent>()
         .add_message::<LocalPlayerMoved>()
         .add_message::<InventoryActionPredicted>()
+        .add_message::<ghost::GhostUpdate>()
         .add_systems(
             Update,
             spawn_players_system.run_if(in_state(GameState::PreGameLoading)),
@@ -108,6 +110,18 @@ pub fn player_plugin(app: &mut App) {
                 fov_system,
                 model::animate_players_system,
             )
+                .after(GameSet::Reconciliation)
+                .before(GameSet::Camera)
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            Update,
+            (
+                ghost::apply_ghost_updates,
+                ghost::unshade_ghosts,
+                ghost::move_ghosts,
+            )
+                .chain()
                 .after(GameSet::Reconciliation)
                 .before(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),
