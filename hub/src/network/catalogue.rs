@@ -128,7 +128,15 @@ mod tests {
             .collect();
         assert_eq!(
             ids,
-            ["floor", "course", "arena", "replica", "wall", "firebrand", "front"]
+            [
+                "floor",
+                "course",
+                "arena",
+                "replica",
+                "wall",
+                "firebrand",
+                "front"
+            ]
         );
         // the default budget of the network runs a lobby and one of each game
         assert_eq!(

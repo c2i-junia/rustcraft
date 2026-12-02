@@ -1519,7 +1519,14 @@ async fn reach_the_game(hub: &TestHub, lobby: Uuid, accounts: &[Uuid]) -> Uuid {
 
 #[tokio::test]
 async fn a_game_night_of_two_plays_five_games_and_a_finale_and_crowns_its_winner() {
-    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 6).await;
+    // the instances of the night are never stopped here: room for the lobby, each of the five
+    // games of the night in an instance of its own (five games for two in the catalogue), and
+    // the finale's
+    let hub = TestHub::start_with(|hosting| {
+        hosting.slots = 8;
+        hosting.network_max_running = 8;
+    })
+    .await;
     let alex = new_account(&hub, "Alex").await;
     new_account(&hub, "Blair").await;
     let (alex_id, blair_id) = (
