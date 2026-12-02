@@ -23,7 +23,7 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 | Aller à droite | D ou flèche droite |
 | Sauter | Espace |
 | Courir | Ctrl gauche |
-| Activer le vol | Sauter deux fois (sans touche) |
+| Activer le vol | F, ou sauter deux fois |
 | Monter en vol | Espace |
 | S’accroupir / descendre en vol | Maj gauche |
 
@@ -34,6 +34,7 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 | Pause | Échap |
 | Inventaire | E |
 | Jeter l’objet | Q |
+| Changer de main | X |
 | Tchat | T |
 | Compteur d’IPS | F8 |
 | Carte | M |
@@ -63,8 +64,8 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 
 - **Courir** : appuie dessus en marchant vers l’avant, ou appuie deux fois vite sur Avancer ; la course dure tant que tu continues d’avancer. Tu ne peux pas courir avec 6 de nourriture ou moins.
 - **S’accroupir** (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise.
-- **Changer de main** (F) échange ce que tu tiens avec ta main gauche : tiens-y une torche en minant, et un clic droit avec la pioche la pose. Dans l’inventaire ouvert, F sur une case l’échange avec la main gauche.
-- **Activer le vol** : saute deux fois vite, en [[guide:game-modes|créatif]] seulement, comme dans Minecraft ; une touche peut aussi y être assignée. Espace fait à la fois sauter et monter en vol : les deux actions partagent la touche exprès.
+- **Changer de main** (X) échange ce que tu tiens avec ta main gauche : tiens-y une torche en minant, et un clic droit avec la pioche la pose. Dans l’inventaire ouvert, X sur une case l’échange avec la main gauche.
+- **Activer le vol** (F) ne marche qu’en [[guide:game-modes|créatif]] ; sauter deux fois vite l’active aussi, comme dans Minecraft. Espace fait à la fois sauter et monter en vol : les deux actions partagent la touche exprès.
 - **Jeter l’objet** (Q) lance un objet de ce que tu tiens ; avec Ctrl, toute la pile.
 - **Vue de la caméra** (F5) passe de la première personne à la troisième personne de dos, puis de face, puis revient à la première personne.
 - **Zoom** (C) zoome tant que tu la maintiens.

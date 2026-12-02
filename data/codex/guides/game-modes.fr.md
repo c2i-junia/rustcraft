@@ -11,7 +11,7 @@ Il y a deux modes de jeu. La survie est le mode par défaut.
 | Dégâts | Les chutes, les créatures, le feu, la lave, la noyade et la faim te blessent | Rien ne te blesse |
 | Faim et air | La nourriture baisse, l’air manque sous l’eau | Jamais |
 | Santé | Ne revient que tant que la nourriture est à 18 ou plus | Revient d’elle-même, 1 point toutes les 4 s |
-| Vol | Non | Oui, sauter deux fois l’active ; tu voles à travers les blocs |
+| Vol | Non | Oui, F ou sauter deux fois l’active ; tu voles à travers les blocs |
 | Objets | Minés, fabriqués, trouvés | Pris dans le navigateur d’objets à côté de l’inventaire |
 | Enchantement et enclume | Coûtent des niveaux d’expérience | Gratuits |
 | Arcs et arbalètes | Utilisent une flèche ou un carreau par tir | N’ont besoin d’aucune munition |

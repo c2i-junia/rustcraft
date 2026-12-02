@@ -24,7 +24,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Move right | D or Right arrow |
 | Jump | Space |
 | Sprint | Left Ctrl |
-| Toggle flying | Jump twice (no key) |
+| Toggle flying | F, or jump twice |
 | Fly up | Space |
 | Sneak / fly down | Left Shift |
 
@@ -35,7 +35,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Pause | Esc |
 | Inventory | E |
 | Drop item | Q |
-| Swap hands | F |
+| Swap hands | X |
 | Chat | T |
 | FPS counter | F8 |
 | Map | M |
@@ -68,11 +68,11 @@ but Esc can be changed in the settings, and each action can have two keys.
 - **Sneak** (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down
   in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a
   chair.
-- **Toggle flying**: tap Jump twice quickly, in [[guide:game-modes|Creative]] only, as in
-  Minecraft; a key can be bound to it too. Space both jumps and flies up: the two actions share
-  the key on purpose.
-- **Swap hands** (F) trades what you hold with your off hand, the left one: hold a torch there
-  while you mine, and right-click with the pickaxe to place it. In the open inventory, F over a
+- **Toggle flying** (F) only works in [[guide:game-modes|Creative]]; tapping Jump twice quickly
+  toggles it too, as in Minecraft. Space both jumps and flies up: the two actions share the key
+  on purpose.
+- **Swap hands** (X) trades what you hold with your off hand, the left one: hold a torch there
+  while you mine, and right-click with the pickaxe to place it. In the open inventory, X over a
   slot trades that slot with the off hand.
 - **Drop item** (Q) throws one item of what you hold; with Ctrl, the whole stack.
 - **Camera view** (F5) goes from first person to third person behind you, then in front of

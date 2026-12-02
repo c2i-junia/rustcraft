@@ -74,9 +74,9 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::ToggleRaycastDebugMode, vec![KeyCode::F7]);
     map.insert(GameAction::CycleFpsCounter, vec![KeyCode::F8]);
     map.insert(GameAction::MarkLag, vec![KeyCode::F9]);
-    // Flying is toggled by a double jump, as in Minecraft: F swaps the hands
-    map.insert(GameAction::ToggleFlyMode, vec![]);
-    map.insert(GameAction::SwapHands, vec![KeyCode::KeyF]);
+    // Flying is also toggled by a double jump, as in Minecraft (`player_movement_system`)
+    map.insert(GameAction::ToggleFlyMode, vec![KeyCode::KeyF]);
+    map.insert(GameAction::SwapHands, vec![KeyCode::KeyX]);
     map.insert(GameAction::FlyUp, vec![KeyCode::Space]);
     map.insert(GameAction::FlyDown, vec![KeyCode::ShiftLeft]);
     map.insert(GameAction::ToggleInventory, vec![KeyCode::KeyE]);
@@ -102,14 +102,7 @@ pub fn get_bindings(game_folder_paths: &GameFolderPaths) -> KeyMap {
     let mut binds = default_bindings();
 
     if let Ok(content) = fs::read_to_string(binds_path.as_path()) {
-        if let Ok(mut key_map) = from_str::<KeyMap>(&content) {
-            // A file saved before the off hand had F toggle the flight, which a double jump
-            // does now: F goes to the hands
-            if !key_map.map.contains_key(&GameAction::SwapHands) {
-                if let Some(keys) = key_map.map.get_mut(&GameAction::ToggleFlyMode) {
-                    keys.retain(|&key| key != KeyCode::KeyF);
-                }
-            }
+        if let Ok(key_map) = from_str::<KeyMap>(&content) {
             for (action, keys) in key_map.map {
                 let mut kept: Vec<KeyCode> = Vec::new();
                 for key in keys {
@@ -269,6 +262,9 @@ mod tests {
         Jump: [
             /*[0]*/ KeyJ,
         ],
+        ToggleFlyMode: [
+            /*[0]*/ KeyF,
+        ],
         Escape: [
             /*[0]*/ Escape,
         ],
@@ -278,8 +274,12 @@ mod tests {
 
         let loaded = get_bindings(&paths);
         fs::remove_dir_all(&paths.game_folder_path).unwrap();
-        // An action the file does not know takes its default key
+        // An action the file does not know takes its default key: the off hand's, added after
+        // it, one that F, still flying, leaves free
         assert_eq!(loaded.map[&GameAction::Drop], vec![KeyCode::KeyQ]);
+        assert_eq!(loaded.map[&GameAction::ToggleFlyMode], vec![KeyCode::KeyF]);
+        assert_eq!(loaded.map[&GameAction::SwapHands], vec![KeyCode::KeyX]);
+        assert!(conflicts(&loaded).is_empty());
         let mut expected = default_bindings().map;
         expected.insert(GameAction::Jump, vec![KeyCode::KeyJ]);
         expected.insert(
@@ -287,21 +287,6 @@ mod tests {
             vec![KeyCode::KeyW, KeyCode::ArrowUp],
         );
         assert_eq!(loaded.map, expected);
-    }
-
-    #[test]
-    fn a_file_saved_before_the_off_hand_gives_f_to_the_hands() {
-        let paths = temp_paths("off-hand-keybindings");
-        fs::write(
-            paths.game_folder_path.join(BINDS_PATH),
-            "(map: {ToggleFlyMode: [KeyF, KeyV], Jump: [Space]})",
-        )
-        .unwrap();
-        let loaded = get_bindings(&paths);
-        fs::remove_dir_all(&paths.game_folder_path).unwrap();
-        assert_eq!(loaded.map[&GameAction::ToggleFlyMode], vec![KeyCode::KeyV]);
-        assert_eq!(loaded.map[&GameAction::SwapHands], vec![KeyCode::KeyF]);
-        assert!(conflicts(&loaded).is_empty());
     }
 
     #[test]

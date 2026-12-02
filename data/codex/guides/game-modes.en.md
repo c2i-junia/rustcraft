@@ -13,7 +13,7 @@ There are two game modes. Survival is the default.
 | Damage | Falls, creatures, fire, lava, drowning and hunger hurt you | Nothing hurts you |
 | Hunger and air | Food goes down, air runs out under water | Never |
 | Health | Comes back only while food is 18 or more | Comes back on its own, 1 point every 4 s |
-| Flying | No | Yes, jumping twice toggles it; you fly through blocks |
+| Flying | No | Yes, F or jumping twice toggles it; you fly through blocks |
 | Items | Mined, crafted, found | Taken from the item browser beside the inventory |
 | Enchanting and the anvil | Cost experience levels | Free |
 | Bows and crossbows | Use an arrow or bolt per shot | Need no ammunition |

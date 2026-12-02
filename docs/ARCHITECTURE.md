@@ -948,7 +948,7 @@ armour. The bar (`ui/hud/armour.rs`) shows above the hearts.
 
 The off hand, the left one, is a slot of the inventory as the armour, `OFFHAND_SLOT` (109, after
 the second half of a large chest), so it is predicted, saved, sent to its player and dropped at
-death with the rest. The key of the hands (F, `GameAction::SwapHands`; flying is a double jump)
+death with the rest. The key of the hands (X, `GameAction::SwapHands`; F and a double jump fly)
 sends `InventoryAction::SwapHands(slot)`: in the game with the selected hotbar slot, in the open
 inventory with the slot under the cursor; a shift-click puts a shield there. A right click places
 from it when the selected slot holds nothing that places (`blocks::placing_slot`): a torch beside a
