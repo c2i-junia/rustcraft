@@ -5,10 +5,9 @@ use bevy_renet::netcode::ConnectToken;
 #[cfg(test)]
 use bevy_renet::netcode::NETCODE_KEY_BYTES;
 use bevy_renet::netcode::{
-    ClientAuthentication, NetcodeClientPlugin, NetcodeClientTransport, NetcodeDisconnectReason,
-    NetcodeErrorEvent,
+    ClientAuthentication, NetcodeClientTransport, NetcodeDisconnectReason, NetcodeErrorEvent,
 };
-use bevy_renet::{RenetClient, RenetClientPlugin};
+use bevy_renet::RenetClient;
 use rand::Rng;
 use shared::world::lair;
 use shared::world::{BiomeDef, Biomes, TerrainNoises, WorldGenSettings};
@@ -139,22 +138,21 @@ pub struct TargetServer {
 }
 
 pub fn add_base_netcode(app: &mut App) {
-    app.add_plugins(RenetClientPlugin);
-
     let client = RenetClient::new(get_shared_renet_config());
     app.insert_resource(client);
 
-    // Setup the transport layer
-    app.add_plugins(NetcodeClientPlugin);
-    // The netcode plugin disconnects the transport on `AppExit` in `Last`: the session must
-    // be closed before that. The window plugin writes `AppExit` in `Last` too (`ExitSystems`),
-    // so the session must be closed after that, in the very frame the app exits.
+    // The client and its transport are serviced by the pump rather than by the plugins of
+    // bevy_renet: also while the window gets no frames (`pump`)
+    super::pump::pump_plugin(app);
+    // The pump disconnects the transport on `AppExit` in `Last`: the session must be closed
+    // before that. The window plugin writes `AppExit` in `Last` too (`ExitSystems`), so the
+    // session must be closed after that, in the very frame the app exits.
     app.add_systems(
         Last,
         close_session_on_app_exit
             .run_if(on_message::<AppExit>)
             .after(ExitSystems)
-            .before(NetcodeClientPlugin::disconnect_on_exit),
+            .before(super::pump::disconnect_on_exit),
     );
 
     app.add_systems(

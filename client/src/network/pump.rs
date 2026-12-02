@@ -1,0 +1,355 @@
+//! The connection to the server kept alive while the app runs no frames.
+//!
+//! Bevy runs a frame of the app when the window is redrawn, and a window that is minimized or
+//! hidden behind others may not be redrawn at all: Windows sends no paint to a minimized window,
+//! macOS none to an occluded one, and a present that waits for the compositor holds the frame
+//! while the window is hidden. Without frames, nothing read the socket nor sent the keep-alives
+//! of netcode: after its 15 s without a packet, the server dropped the player, and the client
+//! dropped the server as soon as its next frame counted the time gone by.
+//!
+//! So the connection (`RenetClient` and `NetcodeClientTransport`) is serviced here instead of
+//! by the plugins of bevy_renet: while the window has not the focus, each frame takes it out of
+//! the world once over (`LendSchedule`, after `Last`) and puts it back first thing
+//! (`TakeBackSchedule`, before `First`), and in between a thread services it whenever no frame
+//! did for `PUMP_AFTER`. The messages it receives
+//! wait in the client for the next frame. A frame and the thread count the time from the last
+//! service, whoever made it, so that none of it is counted twice.
+
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bevy_renet::netcode::{NetcodeClientTransport, NetcodeErrorEvent};
+use bevy_renet::{RenetClient, RenetReceive, RenetSend};
+
+/// How long the app may go without a frame before the thread services the connection: well
+/// above the time of a slow frame, well below the timeouts of netcode and of the resends.
+const PUMP_AFTER: Duration = Duration::from_millis(100);
+
+/// How often the thread looks whether the connection needs it.
+const PUMP_INTERVAL: Duration = Duration::from_millis(20);
+
+/// The connection between two frames, and when it was last serviced.
+#[derive(Default)]
+struct Pumped {
+    link: Option<(RenetClient, NetcodeClientTransport)>,
+    serviced: Option<Instant>,
+}
+
+impl Pumped {
+    /// The time since the connection was last serviced, `fallback` the first time, and now as
+    /// the time of the last service.
+    fn elapsed(&mut self, fallback: Duration) -> Duration {
+        let now = Instant::now();
+        let elapsed = self.serviced.map_or(fallback, |at| now - at);
+        self.serviced = Some(now);
+        elapsed
+    }
+}
+
+/// The connection shared with the thread that services it while the app runs no frames.
+#[derive(Resource, Clone, Default)]
+pub struct NetworkPump(Arc<Mutex<Pumped>>);
+
+impl NetworkPump {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Pumped> {
+        // A panic of the thread leaves nothing half done that matters: the next frame goes on
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// Runs after `Last`: the connection is lent to the thread until the next frame.
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LendSchedule;
+
+/// Runs before `First`: the connection is taken back from the thread.
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TakeBackSchedule;
+
+/// Receives in `RenetReceive` and sends in `RenetSend` as the plugins of bevy_renet do, and
+/// lends the connection to the thread between frames.
+pub fn pump_plugin(app: &mut App) {
+    let pump = NetworkPump::default();
+    spawn_pump_thread(Arc::downgrade(&pump.0));
+    app.insert_resource(pump)
+        .init_schedule(LendSchedule)
+        .init_schedule(TakeBackSchedule)
+        .add_systems(LendSchedule, lend_connection)
+        .add_systems(TakeBackSchedule, take_back_connection)
+        .add_systems(
+            PreUpdate,
+            receive_system
+                .in_set(RenetReceive)
+                .run_if(resource_exists::<RenetClient>),
+        )
+        .add_systems(
+            PostUpdate,
+            send_system
+                .in_set(RenetSend)
+                .run_if(resource_exists::<NetcodeClientTransport>)
+                .run_if(resource_exists::<RenetClient>),
+        )
+        .add_systems(
+            Last,
+            disconnect_on_exit
+                .run_if(resource_exists::<NetcodeClientTransport>)
+                .run_if(on_message::<AppExit>),
+        );
+    let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+    order.insert_after(Last, LendSchedule);
+    order.insert_before(First, TakeBackSchedule);
+}
+
+/// Advances the client and its transport by the time since the last service, and reads what the
+/// server sent: `RenetClientPlugin::update_system` and `NetcodeClientPlugin::update_system`.
+fn receive_system(
+    mut commands: Commands,
+    mut client: ResMut<RenetClient>,
+    transport: Option<ResMut<NetcodeClientTransport>>,
+    pump: Res<NetworkPump>,
+    time: Res<Time<Real>>,
+) {
+    let elapsed = pump.lock().elapsed(time.delta());
+    client.update(elapsed);
+    if let Some(mut transport) = transport {
+        if let Err(err) = transport.update(elapsed, &mut client) {
+            commands.trigger(NetcodeErrorEvent(err));
+        }
+    }
+}
+
+/// Sends what the frame queued: `NetcodeClientPlugin::send_packets`.
+fn send_system(
+    mut commands: Commands,
+    mut client: ResMut<RenetClient>,
+    mut transport: ResMut<NetcodeClientTransport>,
+) {
+    if let Err(err) = transport.send_packets(&mut client) {
+        commands.trigger(NetcodeErrorEvent(err));
+    }
+}
+
+/// Tells the server the client leaves, as the app exits: `NetcodeClientPlugin::disconnect_on_exit`.
+pub fn disconnect_on_exit(mut transport: ResMut<NetcodeClientTransport>) {
+    transport.disconnect();
+}
+
+/// Lends the connection to the thread until the next frame, when there is one and the window
+/// lost the focus: a window may go without frames only once it is minimized, hidden or behind
+/// others, which takes the focus from it. While the window has it, and in an app without one,
+/// the connection stays in the world between frames, for whoever looks at it there.
+fn lend_connection(world: &mut World) {
+    let unfocused = world
+        .query_filtered::<&Window, With<PrimaryWindow>>()
+        .iter(world)
+        .any(|window| !window.focused);
+    if !unfocused
+        || !world.contains_resource::<RenetClient>()
+        || !world.contains_resource::<NetcodeClientTransport>()
+    {
+        return;
+    }
+    let pump = world.resource::<NetworkPump>().clone();
+    let client = world.remove_resource::<RenetClient>();
+    let transport = world.remove_resource::<NetcodeClientTransport>();
+    pump.lock().link = client.zip(transport);
+}
+
+/// Takes back the connection the last frame lent, serviced or not since.
+fn take_back_connection(world: &mut World) {
+    let Some(pump) = world.get_resource::<NetworkPump>().cloned() else {
+        return;
+    };
+    let Some((client, transport)) = pump.lock().link.take() else {
+        return;
+    };
+    world.insert_resource(client);
+    world.insert_resource(transport);
+}
+
+/// Services the connection lent by the last frame when no frame did for `PUMP_AFTER`: reads the
+/// socket, acknowledges, resends and keeps the session alive. Ends with the app.
+fn spawn_pump_thread(pump: Weak<Mutex<Pumped>>) {
+    let spawned = std::thread::Builder::new()
+        .name("network pump".to_string())
+        .spawn(move || loop {
+            std::thread::sleep(PUMP_INTERVAL);
+            let Some(pump) = pump.upgrade() else {
+                return;
+            };
+            NetworkPump(pump).service();
+        });
+    if let Err(err) = spawned {
+        warn!("The connection will not be kept alive while the window gets no frames: {err}");
+    }
+}
+
+impl NetworkPump {
+    /// Services the lent connection if no frame did for `PUMP_AFTER`.
+    fn service(&self) {
+        let mut pumped = self.lock();
+        let due = pumped.serviced.is_none_or(|at| at.elapsed() >= PUMP_AFTER);
+        if pumped.link.is_none() || !due {
+            return;
+        }
+        let elapsed = pumped.elapsed(PUMP_AFTER);
+        let Some((client, transport)) = pumped.link.as_mut() else {
+            return;
+        };
+        client.update(elapsed);
+        // An error disconnects the transport, which the next frame reports
+        if transport.update(elapsed, client).is_ok() {
+            let _ = transport.send_packets(client);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_renet::netcode::{
+        ClientAuthentication, ConnectToken, NetcodeServerTransport, ServerAuthentication,
+        ServerConfig, NETCODE_KEY_BYTES,
+    };
+    use bevy_renet::RenetServer;
+    use shared::{get_shared_renet_config, PROTOCOL_ID};
+    use std::net::UdpSocket;
+    use std::time::SystemTime;
+
+    /// A bare server of the test, and a client app connected to it whose netcode times out
+    /// after `timeout_seconds` without a packet, on both sides.
+    fn connected(timeout_seconds: i32) -> (App, RenetServer, NetcodeServerTransport, u64) {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = socket.local_addr().unwrap();
+        let config = ServerConfig {
+            current_time: now,
+            max_clients: 1,
+            protocol_id: PROTOCOL_ID,
+            public_addresses: vec![addr],
+            authentication: ServerAuthentication::Unsecure,
+        };
+        let mut server = RenetServer::new(get_shared_renet_config());
+        let mut server_transport = NetcodeServerTransport::new(config, socket).unwrap();
+        let client_id = 7;
+        let connect_token = ConnectToken::generate(
+            now,
+            PROTOCOL_ID,
+            300,
+            client_id,
+            timeout_seconds,
+            vec![addr],
+            None,
+            &[0; NETCODE_KEY_BYTES],
+        )
+        .unwrap();
+        let authentication = ClientAuthentication::Secure { connect_token };
+        let transport = NetcodeClientTransport::new(
+            now,
+            authentication,
+            UdpSocket::bind("127.0.0.1:0").unwrap(),
+        )
+        .unwrap();
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        pump_plugin(&mut app);
+        // in the background, as minimized
+        app.world_mut().spawn((
+            Window {
+                focused: false,
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        app.insert_resource(RenetClient::new(get_shared_renet_config()))
+            .insert_resource(transport);
+        let start = Instant::now();
+        loop {
+            app.update();
+            serve(&mut server, &mut server_transport);
+            let client = app.world().get_resource::<RenetClient>();
+            // between two frames the connection is lent: look at it in the pump
+            let lent = app.world().resource::<NetworkPump>().lock();
+            let connected = client
+                .or(lent.link.as_ref().map(|(client, _)| client))
+                .is_some_and(|client| client.is_connected());
+            drop(lent);
+            if connected {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "never connected");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (app, server, server_transport, client_id)
+    }
+
+    fn serve(server: &mut RenetServer, transport: &mut NetcodeServerTransport) {
+        let step = Duration::from_millis(5);
+        server.update(step);
+        transport.update(step, server).unwrap();
+        transport.send_packets(server);
+    }
+
+    /// Frames stop for three times the timeout of netcode, as those of a minimized window:
+    /// the server keeps the player, and the client its connection once frames come back.
+    #[test]
+    fn the_connection_outlives_a_long_time_without_frames() {
+        let (mut app, mut server, mut server_transport, client_id) = connected(1);
+
+        let stalled = Instant::now();
+        while stalled.elapsed() < Duration::from_secs(3) {
+            serve(&mut server, &mut server_transport);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            server.clients_id().contains(&client_id),
+            "the server dropped the player"
+        );
+
+        for _ in 0..3 {
+            app.update();
+            serve(&mut server, &mut server_transport);
+        }
+        // the frame took the connection back from the pump, and then lent it again
+        let pump = app.world().resource::<NetworkPump>().clone();
+        let lent = pump.lock();
+        let (client, _) = lent.link.as_ref().expect("the connection is lent");
+        assert!(client.is_connected(), "the client dropped the server");
+        assert!(server.clients_id().contains(&client_id));
+    }
+
+    /// While the window has the focus, the connection stays in the world between frames.
+    #[test]
+    fn the_connection_is_lent_only_while_the_window_has_not_the_focus() {
+        let (mut app, ..) = connected(15);
+        let mut windows = app.world_mut().query::<&mut Window>();
+        windows.single_mut(app.world_mut()).unwrap().focused = true;
+        app.update();
+        assert!(app.world().contains_resource::<RenetClient>());
+        assert!(app.world().contains_resource::<NetcodeClientTransport>());
+        assert!(app.world().resource::<NetworkPump>().lock().link.is_none());
+    }
+
+    /// The connection is in the world during a frame, and lent between frames.
+    #[test]
+    fn a_frame_takes_the_connection_back_and_lends_it_again() {
+        let (mut app, ..) = connected(15);
+        assert!(!app.world().contains_resource::<RenetClient>());
+        app.world_mut()
+            .add_observer(|_: On<NetcodeErrorEvent>| panic!("no transport error"));
+        app.add_systems(Update, |client: Option<Res<RenetClient>>| {
+            assert!(client.is_some(), "the connection is in the world");
+        });
+        app.update();
+        assert!(!app.world().contains_resource::<NetcodeClientTransport>());
+        assert!(app.world().resource::<NetworkPump>().lock().link.is_some());
+    }
+}

@@ -13,6 +13,7 @@ pub mod hosted;
 mod inputs;
 pub mod leave;
 pub mod official;
+pub mod pump;
 pub mod save;
 pub mod session;
 mod setup;
