@@ -429,7 +429,9 @@ const HEIGHT: u32 = 900;
 
 /// The frames of a flight at 40 blocks a second, 150 blocks high, through the chunks the server
 /// sends at the render distance 32, nearest first, 160 a tick (what the bench machine's server
-/// generates), or diving and climbing between 100 and 200 high: the time the meshing takes in each frame to see which groups it may mesh
+/// generates), or diving and climbing between 100 and 200 high, or straight down into the Abyss
+/// and up again, between 150 and -235 high (the owner's dive, DV32 of the rim bench): the time
+/// the meshing takes in each frame to see which groups it may mesh
 /// (`client.meshing.requests`: the chunks that came, then `WaitingChunks::ready`). Every two
 /// seconds the client stops for a quarter of a second, and the chunks sent meanwhile come in
 /// one frame, as after a hitch. Over the plains the chunks under the player are stone, which
@@ -445,24 +447,28 @@ fn bench_waiting_chunks() {
     let offsets = render_distance_offsets(DISTANCE);
     let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
     let mut results = serde_json::Map::new();
-    for (scene, ground, diving) in [
-        ("plains", Some(4), false),
-        ("abyss", None, false),
-        ("plains-diving", Some(4), true),
+    for (scene, ground, diving, forward) in [
+        ("plains", Some(4), None, true),
+        ("abyss", None, None, true),
+        ("plains-diving", Some(4), Some((200.0, 100.0)), true),
+        ("abyss-diving", None, Some((150.0, -235.0)), false),
     ] {
         let chunk_at = |pos: IVec3| match ground {
             Some(top) if pos.y < top => Chunk::filled(stone),
             _ => Chunk::new(),
         };
-        // Diving, it goes down from 200 to 100 high and back up at 40 blocks a second
+        // Diving, it goes down from the first height to the second and back up at 40 blocks a
+        // second
         let player_at = |frame: u32| {
             let seconds = frame as f32 / 60.0;
-            let x = seconds * 40.0;
-            let y = if diving {
-                let phase = (seconds * 40.0) % 200.0;
-                200.0 - if phase < 100.0 { phase } else { 200.0 - phase }
-            } else {
-                150.0
+            let x = if forward { seconds * 40.0 } else { 0.0 };
+            let y = match diving {
+                Some((high, low)) => {
+                    let span = high - low;
+                    let phase = (seconds * 40.0) % (2.0 * span);
+                    high - if phase < span { phase } else { 2.0 * span - phase }
+                }
+                None => 150.0,
             };
             IVec3::new(x as i32, y as i32, 0).div_euclid(IVec3::splat(CHUNK_SIZE))
         };
