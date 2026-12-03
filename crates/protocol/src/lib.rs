@@ -1,11 +1,12 @@
 //! What the game and the hub share, with no Bevy: the identity certificates, the JSON types of
-//! the hub API and the status packet codec.
+//! the hub API, the status packet codec and the relay's packets.
 
 pub mod api;
 pub mod cosmetics;
 pub mod identity;
 pub mod netcode;
 pub mod progression;
+pub mod relay;
 pub mod season;
 pub mod status;
 

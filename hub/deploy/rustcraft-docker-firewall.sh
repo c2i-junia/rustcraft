@@ -1,5 +1,6 @@
 #!/bin/bash
-# Lets only the worlds' UDP ports in from the internet to the containers Docker publishes.
+# Lets only the worlds' UDP ports, and the hub's relay, in from the internet to the containers
+# Docker publishes.
 #
 # Docker publishes ports with NAT rules that UFW never sees, so a published port is open to the
 # world whatever UFW says. Docker leaves its DOCKER-USER chain to the administrator, and the
@@ -16,11 +17,13 @@
 # `rustcraft-docker-firewall.sh remove` takes the jump and the chain away again.
 #
 # Environment: WAN_IFACE (default eth0), WORLD_PORTS (default 25000:25039: the agent's base_port
-# to base_port + 2 * slots - 1).
+# to base_port + 2 * slots - 1), RELAY_PORTS (default 24000: the hub's HUB_RELAY_PORT, published
+# as it is; empty for none).
 set -euo pipefail
 
 wan=${WAN_IFACE:-eth0}
 ports=${WORLD_PORTS:-25000:25039}
+relay_ports=${RELAY_PORTS-24000}
 chain=RUSTCRAFT-WAN
 
 remove() {
@@ -45,6 +48,9 @@ apply() {
     "$ipt" -N "$chain" 2>/dev/null || "$ipt" -F "$chain"
     "$ipt" -A "$chain" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
     "$ipt" -A "$chain" -p udp -m conntrack --ctorigdstport "$ports" -j RETURN
+    if [ -n "$relay_ports" ]; then
+        "$ipt" -A "$chain" -p udp -m conntrack --ctorigdstport "$relay_ports" -j RETURN
+    fi
     "$ipt" -A "$chain" -j DROP
     "$ipt" -C DOCKER-USER -i "$wan" -j "$chain" 2>/dev/null ||
         "$ipt" -I DOCKER-USER 1 -i "$wan" -j "$chain"

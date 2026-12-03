@@ -1,7 +1,7 @@
 # Restricts what the internet reaches of Docker's published ports (see the script). Installed by
 # hub/README.md, "Deploy".
 [Unit]
-Description=Rustcraft: only the worlds' UDP ports are open to the internet in DOCKER-USER
+Description=Rustcraft: only the worlds' UDP ports and the relay are open to the internet in DOCKER-USER
 Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
 After=docker.service network-online.target
 Wants=network-online.target
@@ -15,6 +15,7 @@ RemainAfterExit=yes
 # The network interface of the internet; change it with `systemctl edit` on another machine
 Environment=WAN_IFACE=eth0
 Environment=WORLD_PORTS=25000:25039
+Environment=RELAY_PORTS=24000
 ExecStart=/usr/local/sbin/rustcraft-docker-firewall.sh
 ExecStop=/usr/local/sbin/rustcraft-docker-firewall.sh remove
 

@@ -7,6 +7,7 @@ use rustcraft_hub::{
     config::{self, Cli, Command, ServeArgs},
     connect,
     github::GitHub,
+    hosting::{self, Relay, RelayConfig},
     live, maintenance, network,
     realms::{
         agent::SocketAgent,
@@ -65,6 +66,20 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     if let Some(path) = &args.network_config {
         realms.games = network::Catalogue::load(path)?;
     }
+    let relay = match &args.relay_public {
+        Some(public) => Some(RelayConfig {
+            public: hosting::parse_public(public)?,
+            max_sessions: args.relay_max_sessions,
+        }),
+        None => {
+            tracing::info!("no --relay-public: worlds cannot be opened to friends");
+            None
+        }
+    };
+    let relay = Arc::new(Relay::new(relay));
+    if relay.public().is_some() {
+        hosting::server::spawn(relay.clone(), hosting::listen_address(args.relay_port)).await?;
+    }
     let state = AppState {
         db,
         name: args.name.as_str().into(),
@@ -84,6 +99,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         live: Default::default(),
         status: Arc::new(PublicStatus::new(args.status_origins)),
         github: Arc::new(GitHub::default()),
+        relay,
     };
     maintenance::spawn(state.clone());
     monitor::spawn(state.clone(), Timings::default());

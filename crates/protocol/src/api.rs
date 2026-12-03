@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::cosmetics::{CosmeticKind, Looks};
 use crate::identity::SignedCertificate;
+use crate::relay::RelayToken;
 
 /// The version of the API the well-known document announces.
 pub const API_VERSION: u32 = 1;
@@ -44,6 +45,8 @@ pub enum ErrorCode {
     /// The player is in a group led by someone else: only the leader takes the group into a
     /// game (`POST /v1/network/queue`).
     NotLeader,
+    /// The hub runs no relay for friends' worlds (`/v1/hosting`): it has no public address.
+    RelayUnavailable,
     Internal,
     #[serde(other)]
     Unknown,
@@ -364,6 +367,33 @@ pub struct StartRealmResponse {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetMemberRequest {
     pub role: MemberRole,
+}
+
+/// The answer to `POST /v1/hosting`: a world opened from solo to friends, through the relay.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostingSession {
+    /// The code friends type to join, as `XXX-XXX` (`relay::format_code`).
+    pub code: String,
+    /// The token of the host's packets (`relay::Packet`).
+    pub host_token: RelayToken,
+    /// Where the relay is, `host:port`.
+    pub relay: String,
+}
+
+/// `POST /v1/hosting/join`
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinHostingRequest {
+    /// The code, with or without its dash, in any case (`relay::parse_code`).
+    pub code: String,
+}
+
+/// The answer to `POST /v1/hosting/join`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostingGuest {
+    /// The token of this guest's packets, both ways.
+    pub guest_token: RelayToken,
+    /// Where the relay is, `host:port`.
+    pub relay: String,
 }
 
 /// What a realm is: a world hosted for its owner, or an instance of the official network,
@@ -1340,6 +1370,30 @@ mod tests {
             serde_json::from_value(json!({"error": "from_the_future", "message": "Hi."})).unwrap();
         assert_eq!(body.error, ErrorCode::Unknown);
         assert_eq!(body.message, "Hi.");
+    }
+
+    #[test]
+    fn hosting_answers_carry_their_tokens_in_hex() {
+        let host_token = RelayToken([0xab; 16]);
+        assert_eq!(
+            round_trip(&HostingSession {
+                code: "ABC-234".into(),
+                host_token,
+                relay: "relay.example:24000".into(),
+            }),
+            json!({"code": "ABC-234", "host_token": "ab".repeat(16), "relay": "relay.example:24000"})
+        );
+        assert_eq!(
+            round_trip(&HostingGuest {
+                guest_token: RelayToken([1; 16]),
+                relay: "relay.example:24000".into(),
+            }),
+            json!({"guest_token": "01".repeat(16), "relay": "relay.example:24000"})
+        );
+        assert_eq!(
+            serde_json::to_value(ErrorCode::RelayUnavailable).unwrap(),
+            "relay_unavailable"
+        );
     }
 
     #[test]

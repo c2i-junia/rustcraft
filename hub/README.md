@@ -140,6 +140,39 @@ themselves, reset their own password or end their own sessions there: the comman
 - The config of a world lists its active members only: a suspended member stays in the owner's
   list, to be removed, but not in the world's whitelist.
 
+## Friends' worlds
+
+A player opens a world of solo to friends ("Open to friends") and gives them a code; they join
+with it. As either side may be unable to take a connection in (a phone's 4G behind its carrier's
+NAT), the game's packets cross a UDP relay run by the hub. Its sessions are in memory only: a
+restart of the hub ends them all. The packets and the bridges of the game are in
+`docs/ARCHITECTURE.md`, "Network"; the code in `src/hosting/`.
+
+- `POST /v1/hosting` (logged in) opens a session for the account and answers
+  `{code, host_token, relay}`: the code, 6 characters of `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no
+  0, O, 1, I or L) shown as `XXX-XXX`, the host's token (16 random bytes, hex) and the relay's
+  `host:port` (`--relay-public`). An account has one session: opening again ends the old one.
+  At most `--relay-max-sessions` (50) on the hub, 503 `full` beyond.
+- `POST /v1/hosting/join` (logged in) `{code}`, the code with or without its dash, in any case,
+  answers `{guest_token, relay}`. An unknown code is 404 `not_found`; a session takes 4 guests,
+  tokens not used yet counted, 503 `full` beyond. 10 wrong codes per address (IPv4, or IPv6
+  /64) in 10 minutes, then 429.
+- `DELETE /v1/hosting` (logged in) ends the account's session: its tokens die, and the relay
+  sends a `Close` to its peers. 204, with a session or without.
+- Without `--relay-public` there is no relay, and the three answer 503 `relay_unavailable`.
+- The relay (`--relay-port`, UDP 24000) takes only packets of a live token. The host's address is
+  the source of its last `Hello` (sent every 10 s); a guest's, the source of its first packet,
+  for good. A guest's packets go to the host, and the host's packets naming a guest go to that
+  guest, only from the host's address; anything else is dropped without an answer. A session
+  without a `Hello` of its host for 60 s ends, a guest silent for 60 s (or a token unused for
+  60 s) is forgotten. Each session forwards 1 MiB/s at most, both ways together, with bursts of
+  512 KiB (`src/hosting/relay.rs`).
+- The relay is IPv4 only, as the worlds: the game must resolve the relay's host to its IPv4
+  address. Docker forwards the published UDP port with NAT, which keeps the players' addresses;
+  IPv6 would go through its userland proxy, where every peer has the proxy's address.
+- The relay only needs its socket and the hub's memory: to run it on another machine one day,
+  it is enough to move `src/hosting/` behind a service of its own and announce its address.
+
 ## Official network
 
 The official network is a lobby that every account joins, and the instances of its games, which
@@ -570,6 +603,9 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
 | `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |
 | `--status-origins` | `HUB_STATUS_ORIGINS` | `https://rustcraft.dev` (comma-separated: the pages that may read `GET /v1/status`) |
+| `--relay-public` | `HUB_RELAY_PUBLIC` | (none: no relay; `host:port` where players reach it, "Friends' worlds") |
+| `--relay-port` | `HUB_RELAY_PORT` | `24000` (the UDP port the relay listens on, on `0.0.0.0`) |
+| `--relay-max-sessions` | `HUB_RELAY_MAX_SESSIONS` | `50` (sessions of the relay at once) |
 
 ## Deploy
 
@@ -784,11 +820,13 @@ HTTP again, where a network could serve them a fake web admin login.
 
 UFW does not see the ports Docker publishes: Docker's NAT rules take the packets before UFW's, so
 a published port is open to the internet whatever UFW says. Only the worlds' ports must be
-(UDP 25000 to 25039: slot `n` has the game on `25000 + 2n` and its status on the next one).
+(UDP 25000 to 25039: slot `n` has the game on `25000 + 2n` and its status on the next one),
+and the hub's relay (UDP 24000, "Friends' worlds").
 `deploy/rustcraft-docker-firewall.sh` puts the rest of the policy in Docker's `DOCKER-USER`
 chain: for what comes in on the WAN interface, it lets through the replies
 of connections (`ESTABLISHED,RELATED`, so the containers' own traffic out and back works),
-the UDP packets that were addressed to a port from 25000 to 25039, and drops every other new
+the UDP packets that were addressed to a port from 25000 to 25039 or to 24000 (`RELAY_PORTS`
+in the unit; empty for none), and drops every other new
 connection to a container. The ports are matched with `--ctorigdstport`, the destination before
 NAT: in `DOCKER-USER` a `--dport` rule would see the container's port (8000, 8001), not the
 published one. The systemd unit makes the rules again at each boot and each time Docker

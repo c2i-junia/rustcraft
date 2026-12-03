@@ -232,6 +232,7 @@ impl TestHub {
             status: Default::default(),
             // never GitHub: the tests run offline
             github: Arc::new(GitHub::offline()),
+            relay: Default::default(),
         };
         Self {
             app: router(state.clone()),

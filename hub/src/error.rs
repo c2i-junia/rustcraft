@@ -51,7 +51,8 @@ impl AppError {
             ErrorCode::SignupsClosed
             | ErrorCode::NoFreeSlot
             | ErrorCode::Updating
-            | ErrorCode::Full => StatusCode::SERVICE_UNAVAILABLE,
+            | ErrorCode::Full
+            | ErrorCode::RelayUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

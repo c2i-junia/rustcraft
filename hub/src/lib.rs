@@ -9,6 +9,7 @@ pub mod config;
 pub mod error;
 pub mod feed;
 pub mod github;
+pub mod hosting;
 pub mod live;
 pub mod maintenance;
 pub mod network;
@@ -70,6 +71,8 @@ pub struct AppState {
     pub status: Arc<status::PublicStatus>,
     /// The repository on GitHub, for the Pulse.
     pub github: Arc<github::GitHub>,
+    /// The relay of worlds opened from solo to friends (`/v1/hosting`).
+    pub relay: Arc<hosting::Relay>,
 }
 
 /// Connects to the database and applies the migrations.

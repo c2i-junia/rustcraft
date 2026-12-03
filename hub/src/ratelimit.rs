@@ -426,6 +426,57 @@ impl AdminLoginLimiter {
     }
 }
 
+/// Failed joins of a friend's world (`POST /v1/hosting/join`) per address: 10 in 10 minutes, in
+/// memory, so that codes cannot be guessed. As [`LoginLimiter`], an attempt counts as failed
+/// from the start, and a success takes it back.
+pub struct HostingJoinLimiter {
+    failures: Mutex<SlidingWindow<IpAddr>>,
+}
+
+/// A join counted as failed until [`HostingJoinLimiter::forgive`] takes it back.
+pub struct HostingJoinAttempt {
+    ip: IpAddr,
+    at: Instant,
+}
+
+impl Default for HostingJoinLimiter {
+    fn default() -> Self {
+        Self {
+            failures: Mutex::new(SlidingWindow::new(10, Duration::from_secs(10 * 60))),
+        }
+    }
+}
+
+impl HostingJoinLimiter {
+    /// Counts an attempt from `ip` at `now` as failed, or refuses it once 10 failed.
+    pub fn attempt(&self, ip: IpAddr, now: Instant) -> Result<HostingJoinAttempt, AppError> {
+        let ip = subnet(ip);
+        let mut failures = self.failures.lock().unwrap();
+        if let Some(wait) = failures.retry_after(&ip, now) {
+            return Err(AppError::new(
+                ErrorCode::RateLimited,
+                "Too many wrong codes. Try again later.",
+            )
+            .retry_after(wait.as_secs_f64().ceil().max(1.0) as u64));
+        }
+        failures.record(ip, now);
+        Ok(HostingJoinAttempt { ip, at: now })
+    }
+
+    /// Takes back a successful attempt.
+    pub fn forgive(&self, attempt: HostingJoinAttempt) {
+        self.failures
+            .lock()
+            .unwrap()
+            .forget(&attempt.ip, attempt.at);
+    }
+
+    /// Forgets the addresses with no recent failure.
+    pub fn prune(&self, now: Instant) {
+        self.failures.lock().unwrap().prune(now);
+    }
+}
+
 /// The sign-ups in progress per address. Each takes a slot before its costly hashes, and there
 /// are no more slots than sign-ups left to the address, so parallel requests cannot all hash
 /// before the limit, checked again under a lock, refuses them.
@@ -636,6 +687,26 @@ mod tests {
         assert!(limiter.attempt("Sam", now).is_ok(), "per name");
         assert!(limiter
             .attempt("Alex", now + Duration::from_secs(3600))
+            .is_ok());
+    }
+
+    #[test]
+    fn failed_hosting_joins_are_limited_per_address() {
+        let limiter = HostingJoinLimiter::default();
+        let now = Instant::now();
+        let here = ip("203.0.113.1");
+        for _ in 0..20 {
+            limiter.forgive(limiter.attempt(here, now).unwrap());
+        }
+        for _ in 0..10 {
+            limiter.attempt(here, now).unwrap();
+        }
+        let error = limiter.attempt(here, now).err().unwrap();
+        assert_eq!(error.code, ErrorCode::RateLimited);
+        assert_eq!(error.retry_after, Some(600));
+        assert!(limiter.attempt(ip("203.0.113.2"), now).is_ok());
+        assert!(limiter
+            .attempt(here, now + Duration::from_secs(600))
             .is_ok());
     }
 

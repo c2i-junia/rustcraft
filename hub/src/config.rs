@@ -176,6 +176,16 @@ pub struct ServeArgs {
         default_value = crate::status::DEFAULT_ORIGINS
     )]
     pub status_origins: Vec<String>,
+    /// The address the relay of worlds opened to friends is announced at, `host:port` (its
+    /// port as players reach it). Without it, there is no relay and `/v1/hosting` refuses.
+    #[arg(long, env = "HUB_RELAY_PUBLIC")]
+    pub relay_public: Option<String>,
+    /// The UDP port the relay listens on, on every IPv4 address.
+    #[arg(long, env = "HUB_RELAY_PORT", default_value_t = 24000)]
+    pub relay_port: u16,
+    /// The most sessions the relay holds at once.
+    #[arg(long, env = "HUB_RELAY_MAX_SESSIONS", default_value_t = crate::hosting::relay::MAX_SESSIONS)]
+    pub relay_max_sessions: usize,
 }
 
 /// Reads a one-line secret file, without the trailing whitespace.
