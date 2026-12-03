@@ -2454,6 +2454,7 @@ dependencies = [
  "server",
  "shared",
  "sys-locale",
+ "sysinfo",
  "tempfile",
  "ureq",
  "uuid",

@@ -187,7 +187,7 @@ pub struct Second {
     pub rss_mib: f32,
     pub peak_mib: f32,
     /// The machine's CPU busy over the second, and the game's share of it, in percents of all
-    /// its cores (`info::CpuUse`).
+    /// its cores (`info::UsageSampler`).
     pub cpu_busy: f32,
     pub cpu_game: f32,
     pub player: Option<PlayerSecond>,

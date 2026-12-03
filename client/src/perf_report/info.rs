@@ -1,9 +1,27 @@
-//! What the report says of the machine and the build, read when a report is written.
+//! What the report and telemetry say of the machine and the build: the build's version, commit
+//! and profile, and the machine's OS, CPU, memory, GPU and screen, read through `sysinfo` on
+//! every platform. The game's memory and CPU use are sampled once a second (`Usage`).
 
-/// The build: the version, how it was built and the binary run.
-pub fn build() -> String {
+use std::sync::OnceLock;
+
+use bevy::render::renderer::RenderAdapterInfo;
+use bevy::window::Window;
+use rustcraft_protocol::telemetry::{Build, Display, Machine};
+use sysinfo::{
+    CpuRefreshKind, MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind,
+    System,
+};
+
+/// The commit the game was built from (`build.rs`), and whether its tree had changes.
+pub const COMMIT: &str = env!("RUSTCRAFT_COMMIT");
+pub fn dirty() -> bool {
+    env!("RUSTCRAFT_DIRTY") == "1"
+}
+
+/// The cargo profile of the binary run: `target/<profile>/client` (release, play, debug,
+/// bench), or `unknown`.
+fn profile() -> String {
     let exe = std::env::current_exe().ok();
-    // `target/<profile>/client`: release, play (release with fast rebuilds), debug
     // a test binary is in `target/<profile>/deps`
     let dir = exe
         .as_ref()
@@ -12,119 +30,192 @@ pub fn build() -> String {
             Some(name) if name == "deps" => dir.parent().unwrap_or(dir),
             _ => dir,
         });
-    let profile = dir
-        .and_then(|dir| dir.file_name())
+    dir.and_then(|dir| dir.file_name())
         .map(|dir| dir.to_string_lossy().into_owned())
-        .filter(|dir| ["debug", "release", "play", "bench"].contains(&dir.as_str()));
+        .filter(|dir| ["debug", "release", "play", "bench"].contains(&dir.as_str()))
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// The build, as telemetry sends it.
+pub fn build_info() -> Build {
+    Build {
+        version: env!("CARGO_PKG_VERSION").into(),
+        commit: COMMIT.into(),
+        dirty: dirty(),
+        profile: profile(),
+    }
+}
+
+/// The build: the version, the commit, how it was built and the binary run.
+pub fn build() -> String {
     let assertions = if cfg!(debug_assertions) {
         "debug assertions on (slow)"
     } else {
         "optimised"
     };
+    let changes = if dirty() { " with changes" } else { "" };
     format!(
-        "{} {}, profile {}, {assertions}",
+        "{} {}, commit {COMMIT}{changes}, profile {}, {assertions}",
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
-        profile.unwrap_or_else(|| "unknown".into()),
+        profile(),
     )
+}
+
+/// What does not change while the game runs, read once.
+struct Static {
+    os: String,
+    kernel: Option<String>,
+    cpu: String,
+    threads: u32,
+    ram_mib: u32,
+}
+
+fn read_static() -> &'static Static {
+    static STATIC: OnceLock<Static> = OnceLock::new();
+    STATIC.get_or_init(|| {
+        let system = System::new_with_specifics(
+            RefreshKind::nothing()
+                .with_cpu(CpuRefreshKind::nothing())
+                .with_memory(MemoryRefreshKind::nothing().with_ram()),
+        );
+        let os = System::long_os_version()
+            .or_else(System::name)
+            .unwrap_or_else(|| std::env::consts::OS.to_string());
+        let cpu = system
+            .cpus()
+            .first()
+            .map(|cpu| cpu.brand().trim().to_string())
+            .filter(|brand| !brand.is_empty())
+            .unwrap_or_else(|| std::env::consts::ARCH.to_string());
+        let threads = match system.cpus().len() {
+            0 => std::thread::available_parallelism().map_or(1, |n| n.get()),
+            n => n,
+        };
+        Static {
+            os,
+            kernel: System::kernel_version(),
+            cpu,
+            threads: threads as u32,
+            ram_mib: (system.total_memory() / (1024 * 1024)) as u32,
+        }
+    })
 }
 
 /// The system: the OS, the CPU and its threads, the memory.
 pub fn system() -> String {
-    let os = std::fs::read_to_string("/etc/os-release")
-        .ok()
-        .and_then(|release| {
-            release
-                .lines()
-                .find_map(|l| l.strip_prefix("PRETTY_NAME="))
-                .map(|name| name.trim_matches('"').to_string())
-        })
-        .unwrap_or_else(|| std::env::consts::OS.to_string());
-    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .map(|k| format!(" (kernel {})", k.trim()))
+    let s = read_static();
+    let kernel = s
+        .kernel
+        .as_ref()
+        .map(|k| format!(" (kernel {k})"))
         .unwrap_or_default();
-    let cpu = std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|info| {
-            info.lines()
-                .find_map(|l| l.strip_prefix("model name"))
-                .map(|l| l.trim_start_matches([' ', '\t', ':']).to_string())
-        })
-        .unwrap_or_else(|| std::env::consts::ARCH.to_string());
-    let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
-    let memory = proc_kib("/proc/meminfo", "MemTotal:")
-        .map(|kib| format!(", {:.1} GiB RAM", kib / 1024. / 1024.))
-        .unwrap_or_default();
-    format!("{os}{kernel}, {cpu}, {threads} threads{memory}")
+    format!(
+        "{}{kernel}, {}, {} threads, {:.1} GiB RAM",
+        s.os,
+        s.cpu,
+        s.threads,
+        s.ram_mib as f32 / 1024.
+    )
 }
 
-/// The game's memory, resident and its peak (MiB), on Linux.
-pub fn memory_mib() -> (f32, f32) {
-    let rss = proc_kib("/proc/self/status", "VmRSS:").unwrap_or(0.);
-    let peak = proc_kib("/proc/self/status", "VmHWM:").unwrap_or(0.);
-    ((rss / 1024.) as f32, (peak / 1024.) as f32)
-}
-
-/// The CPU time of the machine and of the game since the last sample, as percents of all the
-/// machine's cores: what every program used, and what the game used of it. On Linux, from
-/// `/proc/stat` and `/proc/self/stat`; zeros elsewhere and at the first sample.
-#[derive(Default)]
-pub struct CpuUse {
-    last: Option<(u64, u64, u64)>,
-}
-
-impl CpuUse {
-    pub fn sample(&mut self) -> (f32, f32) {
-        let Some(now) = cpu_ticks() else {
-            return (0., 0.);
-        };
-        let Some(last) = self.last.replace(now) else {
-            return (0., 0.);
-        };
-        cpu_percents(last, now)
+/// The machine, as telemetry sends it: the GPU from the render adapter, the screen from the
+/// window and the monitor, when there are.
+pub fn machine(
+    adapter: Option<&RenderAdapterInfo>,
+    window: Option<&Window>,
+    monitor_hz: Option<f32>,
+) -> Machine {
+    let s = read_static();
+    let (gpu, driver, backend) = adapter.map_or_else(
+        || ("unknown".into(), String::new(), String::new()),
+        |a| {
+            (
+                a.name.clone(),
+                format!("{} {}", a.driver, a.driver_info).trim().to_string(),
+                format!("{:?}", a.backend),
+            )
+        },
+    );
+    Machine {
+        os: s.os.clone(),
+        cpu: s.cpu.clone(),
+        cores: s.threads,
+        ram_mib: s.ram_mib,
+        gpu,
+        driver,
+        backend,
+        display: window.map(|w| Display {
+            width: w.physical_width(),
+            height: w.physical_height(),
+            refresh_hz: monitor_hz,
+            scale: w.scale_factor(),
+        }),
     }
 }
 
-/// The percents of the machine busy and used by the game between two samples of (all ticks,
-/// idle ticks, the game's ticks).
-fn cpu_percents(last: (u64, u64, u64), now: (u64, u64, u64)) -> (f32, f32) {
-    let total = now.0.saturating_sub(last.0);
-    if total == 0 {
-        return (0., 0.);
+/// What the game used over the last second: the machine's CPU busy and the game's share of it,
+/// in percents of all the machine's cores, and its memory, resident and the most seen (MiB).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Usage {
+    pub cpu_busy: f32,
+    pub cpu_game: f32,
+    pub rss_mib: f32,
+    pub peak_mib: f32,
+}
+
+/// Samples `Usage`: the CPU percents are over the time since the last sample, zeros at the first.
+pub struct UsageSampler {
+    system: System,
+    pid: Option<Pid>,
+    sampled: bool,
+    peak_mib: f32,
+}
+
+impl Default for UsageSampler {
+    fn default() -> Self {
+        Self {
+            system: System::new(),
+            pid: sysinfo::get_current_pid().ok(),
+            sampled: false,
+            peak_mib: 0.,
+        }
     }
-    let busy = total.saturating_sub(now.1.saturating_sub(last.1));
-    let game = now.2.saturating_sub(last.2).min(busy);
-    let percent = |ticks: u64| (ticks as f64 * 100. / total as f64) as f32;
-    (percent(busy), percent(game))
 }
 
-/// All the machine's CPU ticks, its idle ones, and the game's.
-fn cpu_ticks() -> Option<(u64, u64, u64)> {
-    let stat = std::fs::read_to_string("/proc/stat").ok()?;
-    let fields: Vec<u64> = stat
-        .lines()
-        .next()?
-        .strip_prefix("cpu ")?
-        .split_whitespace()
-        .filter_map(|f| f.parse().ok())
-        .collect();
-    // user nice system idle iowait irq softirq steal: guest time is counted in user already
-    let total: u64 = fields.iter().take(8).sum();
-    let idle = fields.get(3)? + fields.get(4).unwrap_or(&0);
-    let own = std::fs::read_to_string("/proc/self/stat").ok()?;
-    // after the name in parentheses, which may hold spaces: utime and stime are fields 14, 15
-    let after = own.rsplit_once(')')?.1;
-    let fields: Vec<&str> = after.split_whitespace().collect();
-    let game = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
-    Some((total, idle, game))
-}
-
-fn proc_kib(file: &str, field: &str) -> Option<f64> {
-    std::fs::read_to_string(file)
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix(field))
-        .and_then(|rest| rest.trim().trim_end_matches(" kB").parse().ok())
+impl UsageSampler {
+    pub fn sample(&mut self) -> Usage {
+        self.system.refresh_cpu_usage();
+        let Some(pid) = self.pid else {
+            return Usage::default();
+        };
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            false,
+            ProcessRefreshKind::nothing().with_cpu().with_memory(),
+        );
+        let (game, rss) = self
+            .system
+            .process(pid)
+            .map_or((0., 0), |p| (p.cpu_usage(), p.memory()));
+        let rss_mib = rss as f32 / (1024. * 1024.);
+        self.peak_mib = self.peak_mib.max(rss_mib);
+        let first = !std::mem::replace(&mut self.sampled, true);
+        let (cpu_busy, cpu_game) = if first {
+            (0., 0.)
+        } else {
+            let cores = self.system.cpus().len().max(1) as f32;
+            let busy = self.system.global_cpu_usage();
+            // the process's use is in percents of one core
+            (busy, (game / cores).min(busy))
+        };
+        Usage {
+            cpu_busy,
+            cpu_game,
+            rss_mib,
+            peak_mib: self.peak_mib,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -132,20 +223,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_machine_busy_and_the_game_s_share_are_percents_of_all_the_ticks() {
-        // 1000 ticks, 400 idle: 60 % busy, of which the game 25 %
-        assert_eq!(cpu_percents((0, 0, 0), (1000, 400, 250)), (60., 25.));
-        assert_eq!(cpu_percents((5, 5, 5), (5, 5, 5)), (0., 0.));
-        #[cfg(target_os = "linux")]
-        assert!(cpu_ticks().is_some());
+    fn the_build_and_the_system_are_told() {
+        assert!(build().starts_with("client "), "{}", build());
+        assert!(build().contains(COMMIT), "{}", build());
+        assert!(system().contains("threads"), "{}", system());
     }
 
     #[test]
-    fn the_build_and_the_system_are_told() {
-        assert!(build().starts_with("client "), "{}", build());
-        assert!(system().contains("threads"), "{}", system());
-        if cfg!(target_os = "linux") {
-            assert!(memory_mib().0 > 0.);
+    fn the_machine_is_known_without_a_gpu_or_a_window() {
+        let machine = machine(None, None, None);
+        assert!(!machine.os.is_empty());
+        assert!(!machine.cpu.is_empty());
+        assert!(machine.cores > 0);
+        assert!(machine.ram_mib > 0);
+        assert_eq!(machine.display, None);
+    }
+
+    #[test]
+    fn the_build_names_its_commit() {
+        let build = build_info();
+        assert_eq!(build.version, env!("CARGO_PKG_VERSION"));
+        // built from a git checkout, unless the environment named the commit
+        let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../.git")
+            .exists();
+        if checkout && std::env::var_os("RUSTCRAFT_COMMIT").is_none() {
+            assert!(build.commit.len() >= 7, "{}", build.commit);
+            assert!(
+                build.commit.chars().all(|c| c.is_ascii_hexdigit()),
+                "{}",
+                build.commit
+            );
         }
+    }
+
+    #[test]
+    fn the_game_s_memory_and_cpu_use_are_sampled() {
+        let mut sampler = UsageSampler::default();
+        let first = sampler.sample();
+        assert!(first.rss_mib > 0.);
+        assert_eq!((first.cpu_busy, first.cpu_game), (0., 0.));
+        // some work between the samples
+        let mut x = 0u64;
+        for i in 0..20_000_000u64 {
+            x = x.wrapping_add(i * i);
+        }
+        std::hint::black_box(x);
+        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+        let second = sampler.sample();
+        assert!((0. ..=100.).contains(&second.cpu_busy), "{second:?}");
+        assert!(second.cpu_game <= second.cpu_busy, "{second:?}");
+        assert!(second.peak_mib >= second.rss_mib);
     }
 }

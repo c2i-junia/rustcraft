@@ -1805,9 +1805,10 @@ const GLOSSARY: &str = "
 - threads (Session): Bevy's task pools (client/src/app.rs, task_pool_plugin), the server's
   (server/src/world/pool.rs, writer.rs: server::perf::threads).
 - network: renet's NetworkInfo of the client; messages by kind: client/src/network/world.rs.
-- rss: /proc/self/status (VmRSS, VmHWM).
+- rss: the game's resident memory, and its peak as sampled each second (sysinfo;
+  client/src/perf_report/info.rs, UsageSampler).
 - cpu / game: the machine's CPU busy and the game's share, in percents of all its cores, over
-  the second (/proc/stat, /proc/self/stat; client/src/perf_report/info.rs, CpuUse).
+  the second (sysinfo; client/src/perf_report/info.rs, UsageSampler).
 - log: client/src/perf_report/log.rs (a layer on Bevy's LogPlugin).
 - The bench probe (client/src/perf_probe.rs, RUSTCRAFT_PERF) and the rim bench
   (scripts/bench-rim/) measure the same clocks in a reproducible run: use them to compare a fix.

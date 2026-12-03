@@ -443,7 +443,7 @@ fn sample_second(
         Query<&MeshTriangles>,
     ),
     mut last: Local<(usize, usize, Option<Vec3>)>,
-    mut cpu: Local<info::CpuUse>,
+    mut usage: Local<info::UsageSampler>,
 ) {
     let now = Instant::now();
     let elapsed = now.saturating_duration_since(recorder.second_started);
@@ -605,8 +605,12 @@ fn sample_second(
         }
     });
     let (chunks_pending, messages_decoding) = pending.map_or((0, 0), |p| p.backlog());
-    let (rss_mib, peak_mib) = info::memory_mib();
-    let (cpu_busy, cpu_game) = cpu.sample();
+    let info::Usage {
+        cpu_busy,
+        cpu_game,
+        rss_mib,
+        peak_mib,
+    } = usage.sample();
 
     let second = Second {
         t,
