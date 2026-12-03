@@ -1658,6 +1658,16 @@ the other half with the open chest (`PlayerUpdateEvent::open_chest_half`). The s
 (`InventoryAction::Sort`) gathers the stacks of the open chest, or of the backpack, into full
 stacks lined up by category and item; both sides simulate it.
 
+The server counts the players who have each chest open, by the chest of its lid (the first half
+of a large chest, `container::chest_lid`), and tells each player the lids open within 64 blocks
+when they change (`world::chest_lids`, `ServerToClientMessage::ChestLids`): a player who closes
+the chest, walks away from it or leaves no longer counts. The client (`world::chest_lids`) draws
+such a chest as a model of its own, its body and its lid cut from its faces
+(`BlockLooks::chest_meshes`), with the chunk material in the light of its cell; its cells go into
+`ChunkMap::open_lids`, which the chunk meshes leave empty and see through, so its chunks are
+meshed again once as it opens and once after it shut, never while its lid swings (90° in 0.25 s,
+eased).
+
 ### The progress of a player
 
 `players/progress.rs` (shared) is what a player achieved in a world, `Player::progress`, kept in its

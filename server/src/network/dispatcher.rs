@@ -75,6 +75,7 @@ pub fn setup_resources_and_events(app: &mut App) {
         .init_resource::<world::flow::LiquidFlow>()
         .init_resource::<world::ticks::BlockTicks>()
         .init_resource::<world::cracks::Cracks>()
+        .init_resource::<world::chest_lids::ChestLids>()
         .init_resource::<world::signal::Signal>()
         .init_resource::<world::logistics::Logistics>()
         .init_resource::<Locator>()
@@ -238,6 +239,7 @@ pub fn register_systems(app: &mut App) {
                 broadcast_player_updates_system,
                 broadcast_world_state,
                 world::portals::broadcast_portals_system,
+                world::chest_lids::broadcast_chest_lids_system,
             ),
             // after every system of the tick that may send a player away
             send_transfers_system,

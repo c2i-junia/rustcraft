@@ -90,6 +90,13 @@ pub fn large_chest(world: &ChunkMap, pos: IVec3) -> Option<(IVec3, IVec3)> {
     })
 }
 
+/// The chest whose lid the chest at `pos` opens: the first half of a large chest, whose two
+/// halves share one lid, or `pos` itself. The server counts the players who have each lid open
+/// (`ServerToClientMessage::ChestLids`).
+pub fn chest_lid(world: &ChunkMap, pos: IVec3) -> IVec3 {
+    large_chest(world, pos).map_or(pos, |(first, _)| first)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +129,10 @@ mod tests {
         assert_eq!(large_chest(&world, at(1)), pair);
         assert_eq!(large_chest(&world, at(2)), None);
         assert_eq!(large_chest(&world, at(-1)), None);
+        // the two halves open one lid, the first's; a chest alone its own
+        assert_eq!(chest_lid(&world, at(1)), at(0));
+        assert_eq!(chest_lid(&world, at(0)), at(0));
+        assert_eq!(chest_lid(&world, at(2)), at(2));
         // a half gone, the other is a chest alone again, joined to nothing
         world.remove_block(at(1));
         assert_eq!(world.get_block(at(0)).unwrap().level, 0);

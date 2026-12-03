@@ -4,6 +4,7 @@ pub mod block_numbers;
 pub mod broadcast_world;
 pub mod cartography;
 mod caves;
+pub mod chest_lids;
 pub mod chunk_files;
 pub mod container_files;
 pub mod cracks;

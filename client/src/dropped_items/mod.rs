@@ -10,7 +10,7 @@ use crate::state::GameState;
 
 mod animate;
 pub(crate) mod glint;
-mod light;
+pub(crate) mod light;
 pub(crate) mod mesh;
 mod sync;
 

@@ -620,6 +620,17 @@ impl Neighbourhood {
                 }
             }
         }
+        // A chest drawn open as a model of its own hides nothing (`ChunkMap::open_lids`)
+        let origin = chunk_pos * CHUNK_SIZE;
+        for pos in &world_map.open_lids {
+            let local = *pos - origin;
+            if local.cmplt(IVec3::NEG_ONE).any() || local.cmpgt(IVec3::splat(CHUNK_SIZE)).any() {
+                continue;
+            }
+            if let Some(cell) = &mut cells[Self::index(local)] {
+                cell.1 = BlockTransparency::Decoration;
+            }
+        }
         Self { cells, unshown }
     }
 
@@ -710,6 +721,8 @@ pub(crate) struct BlockLooks {
     /// their holes (`CUTOUT_BUCKET`), which costs the GPU more on every pixel. None is, unless
     /// the textures were read.
     opaque: Vec<bool>,
+    /// The block textures of the inside of a chest drawn open (`chest_faces`), by name.
+    chest_insides: HashMap<String, u32>,
 }
 
 impl BlockLooks {
@@ -738,12 +751,18 @@ impl BlockLooks {
         let ambient = BlockId::all()
             .map(|id| id.props().ambience.is_some())
             .collect();
+        let chest_insides = CHEST_INSIDES
+            .iter()
+            .flat_map(|(_, body, lid)| [body, lid])
+            .filter_map(|name| Some((name.to_string(), *tiles.get(*name)?)))
+            .collect();
         Self {
             looks,
             states,
             cracks,
             ambient,
             opaque: Vec::new(),
+            chest_insides,
         }
     }
 
@@ -792,7 +811,111 @@ impl BlockLooks {
     pub(crate) fn shape(&self, id: BlockId) -> &VoxelShape {
         &self.get(id).shape
     }
+
+    /// The faces of the chest `block` drawn open (`chest_lids`), as it is drawn closed but cut
+    /// at `CHEST_LID_BOTTOM` and not turned: those of its body, its inside on top, then those
+    /// of its lid, its inside below, each with its block texture. A half of a large chest has
+    /// no face against the other half.
+    fn chest_faces(&self, block: &BlockData) -> (Vec<(Face, u32)>, Vec<(Face, u32)>) {
+        let look = self.of(block);
+        let against = shared::world::joined_side(block);
+        let (mut body, mut lid) = (Vec::new(), Vec::new());
+        // `face` from `low` to `high`: its texture is cut likewise, its top at the top of a side
+        let cut = |face: &Face, low: f32, high: f32| {
+            let mut face = face.clone();
+            for (vertex, uv) in face.vertices.iter_mut().zip(face.uvs.iter_mut()) {
+                let y = vertex[1].clamp(low, high);
+                uv[1] += vertex[1] - y;
+                vertex[1] = y;
+            }
+            face
+        };
+        // the inside of the chest under the lid, or of the lid, where `face` was
+        let inside = |face: &Face, body: bool| {
+            let (_, inside_body, inside_lid) = CHEST_INSIDES
+                .iter()
+                .find(|(top, _, _)| *top == face.texture)
+                .unwrap_or(&CHEST_INSIDES[0]);
+            let name = if body { inside_body } else { inside_lid };
+            let mut face = face.clone();
+            for vertex in &mut face.vertices {
+                vertex[1] = CHEST_LID_BOTTOM;
+            }
+            face.texture = name.to_string();
+            (face, self.chest_insides.get(*name).copied())
+        };
+        for (index, (face, tile)) in look.shape.faces.iter().zip(&look.tiles).enumerate() {
+            let Some(tile) = *tile else {
+                continue;
+            };
+            let normal = Vec3::from(face.normals[0]).round().as_ivec3();
+            if against == Some(normal) {
+                continue;
+            }
+            match index {
+                TOP_FACE => {
+                    lid.push((face.clone(), tile));
+                    let (face, inside) = inside(face, true);
+                    body.push((face, inside.unwrap_or(tile)));
+                }
+                BOTTOM_FACE => {
+                    body.push((face.clone(), tile));
+                    let (face, inside) = inside(face, false);
+                    lid.push((face, inside.unwrap_or(tile)));
+                }
+                _ => {
+                    body.push((cut(face, 0., CHEST_LID_BOTTOM), tile));
+                    lid.push((cut(face, CHEST_LID_BOTTOM, 1.), tile));
+                }
+            }
+        }
+        (body, lid)
+    }
+
+    /// The meshes of the body and of the lid of the chest `block` drawn open (`chest_faces`),
+    /// drawn with the chunk material, every face in `light` (`item_light`). Not turned: the
+    /// body has the middle of its bottom at the origin, the lid its hinge, the back edge of its
+    /// bottom (toward +Z), its front toward -Z.
+    pub(crate) fn chest_meshes(
+        &self,
+        block: &BlockData,
+        light: [u8; 4],
+    ) -> (Option<Mesh>, Option<Mesh>) {
+        let (body, lid) = self.chest_faces(block);
+        let mesh = |faces: Vec<(Face, u32)>, origin: Vec3| {
+            let mut mesh = MeshCreator::default();
+            for (face, tile) in faces {
+                let lights = vec![light; face.vertices.len()];
+                mesh.push_face(&face, tile, None, origin, &BlockDirection::Front, &lights);
+            }
+            mesh.build()
+        };
+        (
+            mesh(body, Vec3::new(-0.5, 0., -0.5)),
+            mesh(lid, Vec3::new(-0.5, -CHEST_LID_BOTTOM, -1.)),
+        )
+    }
 }
+
+/// The height in its cell where the lid of a chest drawn open meets its body, in blocks: the
+/// seam of its front.
+pub(crate) const CHEST_LID_BOTTOM: f32 = 9. / 16.;
+
+/// The faces of `VoxelShape::full_cube` that are the top and the bottom of a chest.
+const TOP_FACE: usize = 0;
+const BOTTOM_FACE: usize = 1;
+
+/// The inside of a chest drawn open, under the texture of its top (or of its bottom): that of
+/// its body, and that of its lid. A half of a large chest has no wall toward the other half.
+const CHEST_INSIDES: [(&str, &str, &str); 3] = [
+    ("ChestTop", "ChestInside", "ChestLidInside"),
+    ("ChestTopOpenLeft", "ChestInsideLeft", "ChestLidInsideLeft"),
+    (
+        "ChestTopOpenRight",
+        "ChestInsideRight",
+        "ChestLidInsideRight",
+    ),
+];
 
 impl std::fmt::Debug for BlockLooks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1565,6 +1688,14 @@ fn chunk_faces<O: FaceObserver>(
         let Some(kind) = blocks.cells[index] else {
             continue;
         };
+        // A chest drawn open as a model of its own (`chest_lids`)
+        if !world_map.open_lids.is_empty()
+            && world_map
+                .open_lids
+                .contains(&to_global_pos(chunk_pos, &local_block_pos))
+        {
+            continue;
+        }
         if looks.is_ambient(kind.0) {
             ambient.add(kind.0, local_block_pos);
         }
@@ -2137,6 +2268,142 @@ mod tests {
             &looks,
         );
         assert_eq!(group.ambient.len(), 2);
+    }
+
+    /// A chest drawn open is cut where its lid meets its body: the body keeps the bottom and
+    /// the lower part of the sides, the lid the top and the upper part, each with the inside
+    /// where it was cut. A half of a large chest has no face against the other half.
+    #[test]
+    fn a_chest_drawn_open_is_cut_into_its_body_and_its_lid() {
+        use shared::world::join_placed_chest;
+        let names = [
+            "ChestTop",
+            "Chest",
+            "ChestSide",
+            "ChestLeft",
+            "ChestRight",
+            "ChestTopOpenLeft",
+            "ChestTopOpenRight",
+            "ChestInside",
+            "ChestLidInside",
+            "ChestInsideLeft",
+            "ChestInsideRight",
+            "ChestLidInsideLeft",
+            "ChestLidInsideRight",
+        ];
+        let tiles: HashMap<String, u32> = names.iter().map(|n| n.to_string()).zip(0..).collect();
+        let looks = BlockLooks::new(&tiles);
+        // every texture is one of the textures of the game
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../data/graphics/base_textures/blocks");
+        for name in names {
+            assert!(folder.join(format!("{name}.png")).is_file(), "{name}");
+        }
+        let textures = |faces: &[(Face, u32)]| {
+            faces
+                .iter()
+                .map(|(face, tile)| {
+                    assert_eq!(names[*tile as usize], face.texture);
+                    face.texture.clone()
+                })
+                .collect::<Vec<_>>()
+        };
+        let heights = |faces: &[(Face, u32)]| {
+            let ys = faces
+                .iter()
+                .flat_map(|(face, _)| face.vertices.iter().map(|v| v[1]));
+            ys.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)))
+        };
+        let alone = BlockData::new(BlockId::Chest, BlockDirection::Front);
+        let (body, lid) = looks.chest_faces(&alone);
+        assert_eq!(
+            textures(&body),
+            [
+                "ChestInside",
+                "ChestTop",
+                "Chest",
+                "Chest",
+                "Chest",
+                "Chest"
+            ]
+        );
+        assert_eq!(
+            textures(&lid),
+            [
+                "ChestTop",
+                "ChestLidInside",
+                "Chest",
+                "Chest",
+                "Chest",
+                "Chest"
+            ]
+        );
+        assert_eq!(heights(&body), (0., CHEST_LID_BOTTOM));
+        assert_eq!(heights(&lid), (CHEST_LID_BOTTOM, 1.));
+        // the front of the body shows the lower part of the texture, of the lid the upper
+        let v = |face: &Face| {
+            let vs = face.uvs.iter().map(|uv| uv[1]);
+            vs.fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
+        };
+        assert_eq!(v(&body[2].0), (1. - CHEST_LID_BOTTOM, 1.));
+        assert_eq!(v(&lid[2].0), (0., 1. - CHEST_LID_BOTTOM));
+        // a large chest along x: the west half, its other half toward +X
+        let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        let (west, east) = (IVec3::new(1, 1, 1), IVec3::new(2, 1, 1));
+        for pos in [west, east] {
+            world.set_block(pos, alone);
+            join_placed_chest(&mut world, pos);
+        }
+        let (body, lid) = looks.chest_faces(world.get_block(west).unwrap());
+        assert_eq!(
+            textures(&body),
+            [
+                "ChestInsideRight",
+                "ChestTopOpenLeft",
+                "ChestRight",
+                "ChestLeft",
+                "ChestSide"
+            ]
+        );
+        assert_eq!(
+            textures(&lid),
+            [
+                "ChestTopOpenRight",
+                "ChestLidInsideLeft",
+                "ChestRight",
+                "ChestLeft",
+                "ChestSide"
+            ]
+        );
+        let (body, lid) = looks.chest_meshes(world.get_block(east).unwrap(), [255; 4]);
+        assert_eq!(body.unwrap().count_vertices(), 5 * 4);
+        assert_eq!(lid.unwrap().count_vertices(), 5 * 4);
+    }
+
+    /// The chunk mesh leaves out a chest drawn open as a model of its own, and draws the faces
+    /// of the blocks around it toward it.
+    #[test]
+    fn a_chest_drawn_open_is_left_out_of_the_chunk_mesh() {
+        let looks = engine_looks();
+        let mut chunk = Chunk::new();
+        let chest = IVec3::new(4, 4, 4);
+        chunk.set(chest, BlockData::new(BlockId::Chest, BlockDirection::Front));
+        chunk.set(
+            chest + IVec3::X,
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        let mut world = ChunkMap::default();
+        world.insert_chunk(IVec3::ZERO, chunk.clone());
+        let vertices = |world: &ChunkMap| {
+            generate_chunk_mesh(world, &chunk, &IVec3::ZERO, &looks)
+                .solid_mesh
+                .map_or(0, |mesh| mesh.count_vertices())
+        };
+        let closed = vertices(&world);
+        world.open_lids.insert(chest);
+        // the stone alone, whole, as if the chest were not there
+        assert_eq!(vertices(&world), 6 * 4);
+        assert_ne!(closed, 6 * 4);
     }
 
     fn cracked_stone_mesh(tiles: &HashMap<String, u32>, progress: u8) -> usize {

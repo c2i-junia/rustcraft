@@ -427,7 +427,7 @@ fn read_by_mesh() -> impl Iterator<Item = IVec3> {
 /// The chunk that holds the block at `block_pos`, then the neighbouring chunks whose meshes
 /// read it: a block on a face of its chunk touches the neighbour across that face, and a block
 /// on an edge or a corner the chunks around it too, as a liquid next to it slopes towards it.
-fn chunks_touched_by_block(block_pos: IVec3) -> Vec<IVec3> {
+pub(crate) fn chunks_touched_by_block(block_pos: IVec3) -> Vec<IVec3> {
     let chunk_pos = global_block_to_chunk_pos(&block_pos);
     let mut touched = vec![chunk_pos];
     for offset in read_by_mesh() {
@@ -1646,6 +1646,8 @@ pub(super) fn spawn_meshing_tasks(
     }
     // The faces the portals shown cover are not drawn
     *nearby.portals_mut() = portals.clone();
+    // and the chests drawn open, as models of their own, not at all
+    nearby.open_lids.clone_from(&blocks.open_lids);
     let shared_blocks = Arc::new(nearby);
 
     // The groups of the same columns are lit at once: the light of a group reads the chunks

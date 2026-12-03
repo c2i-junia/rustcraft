@@ -11,6 +11,7 @@ use time::{time_update_system, ClientTime};
 use weather::{ease_weather_system, ClientWeather};
 
 pub mod celestial;
+pub mod chest_lids;
 pub mod clouds;
 pub mod content;
 pub mod data;
@@ -82,6 +83,7 @@ pub fn world_plugin(app: &mut App) {
             lightning::lightning_plugin,
             celestial::celestial_material_plugin,
             decor::decor_plugin,
+            chest_lids::chest_lids_plugin,
             surface_modes::surface_modes_plugin,
             flock::flock_plugin,
         ))

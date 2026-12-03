@@ -32,6 +32,7 @@ use crate::ui::hud::{
 };
 use crate::ui::menus::pause::PauseMenu;
 use crate::ui::widgets::slot::SlotIcon;
+use crate::world::chest_lids::OpenLids;
 use crate::world::{ClientWorldMap, MaterialResource};
 
 /// A client in the game, in the world `world` of `folder`, with its hotbar on screen.
@@ -619,6 +620,15 @@ fn a_chest_keeps_what_is_put_in_it() {
     assert_eq!(aimed_cells(h.world(), camera, player).unwrap().0, chest);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
     h.wait_for(&L::text(CHEST_TITLE), SCREEN);
+    // Its lid opens: the chest is drawn as a model of its own, out of the chunk meshes
+    let lid_open = |w: &World| {
+        w.resource::<OpenLids>().0 == [chest]
+            && w.resource::<ClientWorldMap>()
+                .blocks
+                .open_lids
+                .contains(&chest)
+    };
+    h.wait_until("the lid open", SERVER, lid_open);
     h.wait_until("its empty slots", SERVER, |w| {
         w.resource::<ClientWorldMap>()
             .blocks
@@ -641,6 +651,16 @@ fn a_chest_keeps_what_is_put_in_it() {
     h.press(KeyCode::KeyE);
     h.frames(3);
     assert!(!h.is_visible(&L::text(CHEST_TITLE)));
+    // its lid shuts, and the chunk meshes draw the chest again
+    let lid_shut = |w: &World| {
+        w.resource::<OpenLids>().0.is_empty()
+            && !w
+                .resource::<ClientWorldMap>()
+                .blocks
+                .open_lids
+                .contains(&chest)
+    };
+    h.wait_until("the lid shut", SERVER, lid_shut);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
     h.wait_for(&L::text(CHEST_TITLE), SCREEN);
     h.click(&L::cell(CHEST_SLOT_START));
@@ -650,6 +670,41 @@ fn a_chest_keeps_what_is_put_in_it() {
     h.click(&L::cell(CHEST_SLOT_START + 26));
     h.frames(30);
     assert_eq!(in_chest(h.world(), chest, 26), Some((ItemId::Stone, 5)));
+
+    // For a human (`UI_SNAPSHOTS=1`): a chest and a large chest a few blocks ahead, drawn by
+    // this client alone, facing the player, shut, then open, then shut again
+    h.press(KeyCode::KeyE);
+    h.wait_until("the lid shut", SERVER, lid_shut);
+    if std::env::var_os("UI_SNAPSHOTS").is_some_and(|value| value == "1") {
+        let world = h.world_mut();
+        world.get_mut::<CameraController>(camera).unwrap().angle_y = 0.45;
+        let (alone, west, east) = (
+            chest + IVec3::new(-2, 0, -3),
+            chest + IVec3::new(1, 0, -3),
+            chest + IVec3::new(2, 0, -3),
+        );
+        let mut map = world.resource_mut::<ClientWorldMap>();
+        for pos in [alone, west, east] {
+            map.blocks.set_block(
+                pos,
+                shared::world::BlockData::new(
+                    shared::world::BlockId::Chest,
+                    shared::world::BlockDirection::Back,
+                ),
+            );
+            shared::world::join_placed_chest(&mut map.blocks, pos);
+        }
+        h.frames(30);
+        h.snapshot("chest_shut");
+        h.world_mut().insert_resource(OpenLids(vec![alone, west]));
+        h.frames(5);
+        h.snapshot("chest_opening");
+        h.frames(30);
+        h.snapshot("chest_open");
+        h.world_mut().insert_resource(OpenLids(vec![]));
+        h.frames(60);
+        h.snapshot("chest_shut_again");
+    }
 }
 
 #[test]

@@ -282,6 +282,9 @@ pub fn update_world_from_network(
             ServerToClientMessage::MobSlain(id) => {
                 mobs.slain(id);
             }
+            ServerToClientMessage::ChestLids(lids) => {
+                commands.insert_resource(crate::world::chest_lids::OpenLids(lids));
+            }
             ServerToClientMessage::MobOutOfView(id) => {
                 mobs.out_of_view(id);
             }

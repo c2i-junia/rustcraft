@@ -53,7 +53,7 @@ impl ChunkLights {
 
 /// The light of the cell an item whose centre is at `position` lies in, from `volume`: that of
 /// the cell above when its own is filled, as an item sunk into a block a little.
-pub(super) fn light_at(volume: &LightVolume, position: Vec3) -> Light {
+pub(crate) fn light_at(volume: &LightVolume, position: Vec3) -> Light {
     let cell = position.floor().as_ivec3();
     let (light, opaque) = volume.cell(cell);
     if opaque {
@@ -124,7 +124,7 @@ pub(super) fn light_dropped_items(
 
 /// Works out the light of the chunk at `chunk_pos` on the async compute pool, from a copy of
 /// the chunks of `blocks` it depends on, as the meshing does.
-fn light_chunk(
+pub(crate) fn light_chunk(
     blocks: &ChunkMap,
     chunk_pos: IVec3,
     surfaces: Option<Arc<crate::world::lighting::TerrainSurfaces>>,

@@ -65,7 +65,9 @@ pub mod status;
 /// 112: the uses of each hand of a player (`PlayerUpdateEvent::hand_uses`), so that the others
 /// see the hand used swing.
 /// 113: the death of a mob (`ServerToClientMessage::MobSlain`), which the clients draw falling.
-pub const PROTOCOL_ID: u64 = 113;
+/// 114: the chests open near a player (`ServerToClientMessage::ChestLids`), whose lids the
+/// clients draw open.
+pub const PROTOCOL_ID: u64 = 114;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

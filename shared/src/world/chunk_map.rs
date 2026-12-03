@@ -37,6 +37,10 @@ pub struct ChunkMap {
     /// while a player has one open: the server lends them here while it simulates the inputs
     /// of their player, a client keeps that of the pack its player has open.
     pub packs: HashMap<crate::world::MobId, Container>,
+    /// The chests a client draws open as models of their own (`client::world::chest_lids`), by
+    /// position, each half of a large chest: the chunk meshes leave their cells empty, and draw
+    /// the faces of the blocks around them. Empty on the server.
+    pub open_lids: HashSet<IVec3>,
     /// The chunks inserted since the last `take_loaded_chunks`, if the map keeps them: the
     /// server's signal evaluates the blocks of each chunk it loads (`signal::SignalSim`).
     loaded: Option<Vec<IVec3>>,

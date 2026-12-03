@@ -298,6 +298,10 @@ pub enum ServerToClientMessage {
     /// This mob was killed, and is gone from the world, as by `MobRemoved`: the client draws it
     /// falling on its side, red, a moment before it vanishes (`client::mob::dying`).
     MobSlain(MobId),
+    /// The chests open near the player of this client, each by the chest of its lid
+    /// (`world::chest_lid`): those some player has open, sent when they changed. The client
+    /// draws their lids opening, and closing once they are gone from the list.
+    ChestLids(Vec<IVec3>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -1141,6 +1145,7 @@ mod tests {
             (ServerToClientMessage::Spectating(None), 62),
             (ServerToClientMessage::CameraShot(None), 63),
             (ServerToClientMessage::MobSlain(0), 64),
+            (ServerToClientMessage::ChestLids(vec![]), 65),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

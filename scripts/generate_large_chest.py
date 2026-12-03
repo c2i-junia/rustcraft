@@ -18,8 +18,10 @@ BLOCKS = Path(__file__).resolve().parent.parent / "data" / "graphics" / "base_te
 
 
 def load(name):
-    """The rows of pixels (RGBA tuples) of an 8-bit RGBA PNG."""
-    data = (BLOCKS / f"{name}.png").read_bytes()
+    """The rows of pixels (RGBA tuples) of an 8-bit RGBA PNG: the block texture `name`, or the
+    file at the path `name`."""
+    path = name if isinstance(name, Path) else BLOCKS / f"{name}.png"
+    data = path.read_bytes()
     pos, idat, width, height = 8, b"", 0, 0
     while pos < len(data):
         (length,) = struct.unpack(">I", data[pos : pos + 4])

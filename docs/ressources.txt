@@ -44,7 +44,9 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    crafting table (blocks/CraftingTable*.png, items/CraftingTable.png) and of the chest
    (blocks/Chest*.png), cut from the pack's entity/chest/normal.png; the faces of the large
    chest (blocks/ChestLeft.png, ChestRight.png, ChestSide.png, ChestTopOpen*.png) are cut from
-   those by scripts/generate_large_chest.py.
+   those by scripts/generate_large_chest.py, and the inside of a chest drawn open
+   (blocks/ChestInside*.png, ChestLidInside*.png) from the same entity/chest/normal.png by
+   scripts/generate_chest_inside.py.
 -> The textures of the gravel (blocks/Gravel.png).
 -> The textures of the jungle wood (blocks/JungleLog.png, blocks/JungleLogTop.png,
    blocks/JunglePlanks.png, blocks/JungleLeaves.png).
