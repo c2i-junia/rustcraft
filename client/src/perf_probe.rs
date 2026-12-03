@@ -19,8 +19,9 @@
 //! takes the screenshot of that very frame: the first view of it, drawn while the frame before
 //! showed another (what occlusion culling must not drop).
 //!
-//! `RUSTCRAFT_PERF_FLY=SECS[,LOW,HIGH]` flies the player as one does with the keys (`fly`): a
-//! fast flight over land, with nothing the server has to correct.
+//! `RUSTCRAFT_PERF_FLY=SECS[,LOW,HIGH[,FORWARD]]` flies the player as one does with the keys
+//! (`fly`): a fast flight over land, with nothing the server has to correct, or a dive.
+//! `RUSTCRAFT_PERF_TP=X,Y,Z` takes the player there as the flight begins.
 
 use std::io::Write;
 use std::time::Instant;
@@ -776,7 +777,9 @@ fn walk(
 /// to 150 high, then flies forward sprinting, 40 blocks a second, where the camera looks
 /// (`RUSTCRAFT_PERF_LOOK`), for SECS seconds, and lets the keys go. With LOW and HIGH, it dives
 /// and climbs between them all the while (40 blocks a second up or down too): the layers of
-/// chunks under it come and go, as in a flight over hills or into the Abyss.
+/// chunks under it come and go, as in a flight over hills or into the Abyss. FORWARD `0` keeps
+/// it over the same column: a dive straight down and up again, as into the shaft of the Abyss,
+/// once `RUSTCRAFT_PERF_TP=X,Y,Z` (sent as `/tp X Y Z` with `/gamemode creative`) put it there.
 fn fly(
     game: Res<State<GameState>>,
     mut since: Local<Option<Instant>>,
@@ -794,7 +797,8 @@ fn fly(
     };
     let values: Vec<f32> = fly_env.split(',').filter_map(|v| v.parse().ok()).collect();
     let secs = f64::from(values[0]);
-    let zigzag = (values.len() == 3).then(|| (values[1], values[2]));
+    let zigzag = (values.len() >= 3).then(|| (values[1], values[2]));
+    let forward_on = values.get(3).is_none_or(|forward| *forward != 0.);
     let (Some(mut client), Ok(player)) = (client, player.single()) else {
         return;
     };
@@ -828,6 +832,13 @@ fn fly(
                     content: "/gamemode creative".into(),
                 },
             ));
+            if let Ok(tp) = std::env::var("RUSTCRAFT_PERF_TP") {
+                client.send_game_message(shared::messages::ClientToServerMessage::ChatMessage(
+                    shared::messages::ChatMessageRequest {
+                        content: format!("/tp {}", tp.replace(',', " ")),
+                    },
+                ));
+            }
             stage.0 = 1;
         }
         // the key again each second until the server lets it fly
@@ -848,7 +859,7 @@ fn fly(
                 .1
                 .is_some_and(|start| start.elapsed().as_secs_f64() < secs);
             for key in [forward, sprint] {
-                if flying {
+                if flying && forward_on {
                     keys.press(key);
                 } else {
                     keys.release(key);
