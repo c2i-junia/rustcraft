@@ -1149,6 +1149,9 @@ mod tests {
     fn a_mod_past_its_quotas_is_cut_and_the_operators_are_warned_once_a_minute() {
         use super::super::host::{MESSAGES_PER_TICK, TEXT_BYTES};
         let mut pack = load("gameplay.wasm").unwrap();
+        // The quotas, not the time: a flood of 1000 took over the 20 ms of a tick, measured on
+        // the wall clock, in the full suite on a loaded machine, which disabled the pack
+        pack.tick_ms = 1000;
         let mut world_map = ServerWorldMap::default();
         let player = shared::players::Player::new(
             1,

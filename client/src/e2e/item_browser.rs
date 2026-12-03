@@ -87,10 +87,11 @@ fn button(label: &str) -> L {
 
 impl Harness {
     /// Waits for the catalog to hold a slot per item: they come a few a frame as the browser
-    /// shows (`keep_catalog_slots`), then two frames for them to be filtered and laid out.
+    /// shows (`keep_catalog_slots`), then two frames for them to be filtered and laid out. Some
+    /// ten frames, which under the load of the full suite took longer than `SCREEN`.
     fn wait_for_catalog(&mut self) {
         let every = catalog::catalog().len();
-        self.wait_until("every slot of the catalog", SCREEN, |w| {
+        self.wait_until("every slot of the catalog", SERVER, |w| {
             let Some(mut slots) = w.try_query_filtered::<(), (
                 With<CatalogSlot>,
                 Without<BookmarkSlot>,

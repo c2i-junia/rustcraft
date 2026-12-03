@@ -206,7 +206,7 @@ fn mean_color(shot: &RgbImage, at: Vec2) -> Vec3 {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_view_through_a_portal_is_the_other_side() {
-    let mut h = enter_world(GameFolder::new().with_world("Portals"), "Portals");
+    let mut h = enter_world(GameFolder::new().with_peaceful_world("Portals"), "Portals");
     let scene = build_scene(&mut h);
     // The sand lit by the sun
     h.set_time("day");
@@ -283,7 +283,7 @@ fn the_view_through_a_portal_is_the_other_side() {
 /// picture is kept with `UI_SNAPSHOTS=1`. A test per quality, so that they run side by side.
 fn the_view_through_a_portal_looks_as_the_world_with(quality: ShaderQuality) {
     let mut h = enter_world_with(
-        GameFolder::new().with_world("Portals"),
+        GameFolder::new().with_peaceful_world("Portals"),
         "Portals",
         Options {
             width: 640,
@@ -387,7 +387,7 @@ const THROUGH_WALL: &str = "a_pair_through_a_thin_wall_shows_one_view";
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_pair_through_a_thin_wall_shows_one_view() {
-    let mut h = enter_world(GameFolder::new().with_world("Portals"), "Portals");
+    let mut h = enter_world(GameFolder::new().with_peaceful_world("Portals"), "Portals");
     let feet = settle(&mut h);
     {
         let world = h.world_mut();
@@ -676,7 +676,11 @@ fn bench_portal_frame_time() {
         shaders: Some(shaders),
         ..default()
     };
-    let mut h = enter_world_with(GameFolder::new().with_world("Portals"), "Portals", options);
+    let mut h = enter_world_with(
+        GameFolder::new().with_peaceful_world("Portals"),
+        "Portals",
+        options,
+    );
     let scene = build_scene(&mut h);
     // The window has no surface: the screen is drawn where the screenshots are taken from
     let target = h.target.clone();
@@ -897,7 +901,7 @@ fn portal_cameras(w: &mut World) -> usize {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_portal_gun_places_both_portals_and_a_blocked_one_goes() {
     let folder = GameFolder::new()
-        .with_world("Gun")
+        .with_peaceful_world("Gun")
         .with_items("Gun", "Tester", &[(0, ItemId::PortalGun, 1)])
         .with_probe();
     let mut h = enter_world(folder, "Gun");
@@ -1126,8 +1130,10 @@ fn walking_through_a_portal_is_seamless() {
             .iter()
             .all(|cell| blocks.get_block(*cell).is_some())
     });
-    // Down onto the platform
-    h.double_jump();
+    // Down onto the platform. F rather than a double jump, whose two presses come too far apart
+    // to count under lavapipe when frames are slow, as in
+    // `falling_through_a_floor_portal_comes_out_of_a_wall`
+    h.press(KeyCode::KeyF);
     h.wait_until("the player on the platform", SERVER, |w| {
         local_player(w).is_some_and(|player| player.on_ground)
     });
@@ -1910,7 +1916,9 @@ fn falling_out_of_a_ceiling_portal_the_eye_is_never_drawn_in_the_ceiling() {
     });
     let orange = own_portal(h.world(), PortalColor::Orange).unwrap();
     assert_eq!(orange.face, FaceDirection::MinusY);
-    h.double_jump();
+    // F rather than a double jump, whose two presses come too far apart to count under lavapipe
+    // when frames are slow (as in `falling_through_a_floor_portal_comes_out_of_a_wall`)
+    h.press(KeyCode::KeyF);
     h.wait_until("the player on the platform", SERVER, |w| {
         local_player(w).is_some_and(|player| player.on_ground && !player.is_flying)
     });
@@ -2171,8 +2179,10 @@ fn an_item_thrown_into_a_floor_portal_comes_out_of_a_wall() {
             .iter()
             .all(|cell| blocks.get_block(*cell).is_some())
     });
-    // Down onto the platform
-    h.double_jump();
+    // Down onto the platform. F rather than a double jump, whose two presses come too far apart
+    // to count under lavapipe when frames are slow, as in
+    // `falling_through_a_floor_portal_comes_out_of_a_wall`
+    h.press(KeyCode::KeyF);
     h.wait_until("the player on the platform", SERVER, |w| {
         local_player(w).is_some_and(|player| player.on_ground)
     });

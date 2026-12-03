@@ -26,6 +26,7 @@ use crate::state::GameState;
 use crate::ui::hud::chat::ChatRoot;
 use crate::ui::hud::debug::{Field, HudRoot, TargetIcon};
 use crate::ui::hud::hotbar::Hotbar;
+use crate::ui::hud::reticle::Reticle;
 use crate::ui::hud::{
     CraftResultCell, FloatingStack, InventoryCell, InventoryDialog, InventoryRoot, CHEST_TITLE,
 };
@@ -76,17 +77,20 @@ pub(super) fn floating(w: &World) -> Shown {
 }
 
 impl Harness {
-    /// The visible nodes drawn as the two bars of the reticle, 20 by 2 pixels and 2 by 20.
+    /// The visible nodes drawn as the two bars of the reticle, 20 by 2 pixels and 2 by 20. Only
+    /// those of the reticle: a bar of the frame times of the debug overlay, 2 pixels wide, is 20
+    /// high for a frame of some 13 ms.
     pub(super) fn reticle_bars(&mut self) -> usize {
         let world = self.world_mut();
         let bars: Vec<Entity> = world
-            .query::<(Entity, &ComputedNode)>()
+            .query::<(Entity, &ComputedNode, &ChildOf)>()
             .iter(world)
-            .filter(|(_, node)| {
+            .filter(|(_, node, parent)| {
                 let size = node.size();
-                size == Vec2::new(20., 2.) || size == Vec2::new(2., 20.)
+                (size == Vec2::new(20., 2.) || size == Vec2::new(2., 20.))
+                    && world.get::<Reticle>(parent.parent()).is_some()
             })
-            .map(|(entity, _)| entity)
+            .map(|(entity, _, _)| entity)
             .collect();
         bars.into_iter().filter(|&bar| is_shown(world, bar)).count()
     }

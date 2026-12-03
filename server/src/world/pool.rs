@@ -147,7 +147,10 @@ mod tests {
         }
         let threads = generation_pool().thread_num();
         let chunk = generation_pool().spawn(async { 42 });
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // A pool stuck waits forever: the deadline only ends the test. Other tests of the
+        // process keep threads of the pool busy meanwhile, at a lower priority in an integrated
+        // server, which a loaded machine left 10 s without a turn ("11 of 32 runs")
+        let deadline = Instant::now() + Duration::from_secs(90);
         while !chunk.is_finished() || ran.load(Ordering::Relaxed) < SERVERS * threads {
             assert!(
                 Instant::now() < deadline,

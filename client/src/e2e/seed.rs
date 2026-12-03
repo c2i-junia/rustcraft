@@ -81,6 +81,18 @@ impl GameFolder {
         self.with_played_world(name, 0, Duration::ZERO)
     }
 
+    /// Adds a saved world like `with_world`, with no hostile mob: in a test slowed down by the load
+    /// of the full suite, night falls and a Stumpling may kill the player, or stand in its view.
+    pub fn with_peaceful_world(self, name: &str) -> Self {
+        let folder = self.with_world(name);
+        let path = folder.path().join(SAVE_PATH).join(name).join("world.ron");
+        let meta = fs::read_to_string(&path).expect("a world.ron");
+        let peaceful = meta.replace(", mobs: {}", ", mobs: {}, difficulty: Peaceful");
+        assert_ne!(peaceful, meta, "the world.ron of `with_world` changed");
+        fs::write(&path, peaceful).expect("a world.ron");
+        folder
+    }
+
     /// Adds a saved world like `with_world`, at the game time `time`, last played `played_ago`:
     /// its `world.ron` was last modified then.
     pub fn with_played_world(self, name: &str, time: u64, played_ago: Duration) -> Self {
