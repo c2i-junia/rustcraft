@@ -74,6 +74,7 @@ The **Official server**, at the top of the *Servers* tab, is the network of mini
 | Rail Rush | Ride each circuit in turn, against the other's ghost. |
 | Trapline | One runs, the other fires the traps, then you swap; four rounds. |
 | The Descent | Go down into the Abyss together and climb back with the loot. |
+| The Hearths | Hold your Hearth together against waves of Cinderlings, and the Ember Mother. |
 
 ## Running your own server
 

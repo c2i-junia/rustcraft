@@ -74,6 +74,7 @@ Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le réseau des mi
 | Rail Rush | Chaque circuit à tour de rôle, contre le fantôme de l’autre. |
 | Traquenard | L’un court, l’autre déclenche les pièges, puis vous échangez ; quatre manches. |
 | La Descente | Descendez ensemble dans l’Abîme et remontez avec le butin. |
+| Les Foyers | Tenez votre Foyer ensemble face aux vagues de cinderlings, puis à la Mère des Braises. |
 
 ## Faire tourner ton propre serveur
 

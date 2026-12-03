@@ -1068,6 +1068,7 @@ best there.
 | Rail Rush | Each circuit in two heats: one rides while the other watches, then the other rides against the first one's ghost; the faster takes the circuit, two circuits win. |
 | Trapline (Traquenard) | Four rounds, the roles swapping each round: one runs the corridor of traps, the other fires them from the gallery; the lower total time wins. |
 | The Descent (La Descente) | Together against the Abyss: go down level by level, revive each other at the brazier for half the loot, and climb back with it before the ember dies. |
+| The Hearths (Les Foyers) | A siege together: hold your Hearth against eight waves of Cinderlings, trade with the Smith, feed it coal, and bring down the Ember Mother when she wakes with the fifth. |
 
 ## State
 

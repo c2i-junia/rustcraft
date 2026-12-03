@@ -70,6 +70,7 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "rail" => ("rail", "rail.intro.fork"),
         "trapline" => ("stone_button", "trapline.intro.button"),
         "descent" => ("campfire", "descent.intro.revive"),
+        "hearths" => ("coal", "hearths.intro.hearth"),
         _ => ("iron_sword", "arena.intro.knock"),
     }
 }
