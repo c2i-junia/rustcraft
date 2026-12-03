@@ -15,7 +15,7 @@
 //! than any wall can be to a player's eye (half of `PLAYER_WIDTH`), so it never sinks into one.
 
 use std::collections::HashMap;
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 use super::compass::{CompassNeedle, HomeNeedle};
 use bevy::{
@@ -841,6 +841,7 @@ pub fn draw_held_items(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f32::consts::FRAC_PI_2;
 
     const FRAME: f32 = 1.0 / 60.0;
 
