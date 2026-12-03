@@ -23,7 +23,7 @@ use shared::TICKS_PER_SECOND;
 
 use super::veil_noise;
 use super::{cloud_tint, overcast_cloud_color};
-use crate::camera::CameraController;
+use crate::portal::PortalCamera;
 use crate::state::{GameSet, GameState};
 use crate::world::celestial::{sky_rotation, smoothstep, sun_height};
 use crate::world::overcast::Overcast;
@@ -40,6 +40,10 @@ pub const SEA_CELL: i32 = 4;
 /// of the well (8 blocks): one sample per cell misses the air beside a wall or a spire that
 /// rises out of the sea, and over the cells that are not lowered, the sea hides in their rock.
 pub const SPREAD: i32 = 6;
+
+/// How many cells of the well past `SPREAD` the sea thins out over, in its field: its end is a
+/// slope, not a cliff, where the walls are too far to be drawn.
+const EDGE: f32 = 3.;
 
 /// The side of a texel of the field of a sea, in blocks.
 pub const FIELD_TEXEL: i32 = 2;
@@ -61,8 +65,7 @@ pub const GYRE_PERIOD: f64 = 430.;
 /// How long a phase of the rolling of the heads lasts, in seconds (`veil.wgsl`).
 pub const FLOW_CYCLE: f64 = 60.;
 
-/// How fast the noises of the tongues and of the erosion slide, in their texture per second.
-const TONGUE_SPEED: f64 = 0.012;
+/// How fast the noise of the erosion slides, in its texture per second.
 const EROSION_SPEED: f64 = 0.016;
 
 /// The colour of the fog inside a sea under the clear noon sky, `#e9eef2` in linear RGB, which
@@ -167,6 +170,25 @@ fn covers_cell(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
     })
 }
 
+/// How much of the sea of `veil` there is over the cell `cell` of `well` (from its first): 1
+/// over the cells it covers (`covers_cell`), thinning out to 0 over `EDGE` cells beyond.
+fn sea_amount(well: &SkyWell, veil: &Veil, cell: IVec2) -> f32 {
+    if cell.cmplt(IVec2::ZERO).any() || cell.cmpge(well.size).any() {
+        return 0.;
+    }
+    let reach = SPREAD + EDGE.ceil() as i32;
+    let mut nearest = f32::MAX;
+    for dx in -reach..=reach {
+        for dz in -reach..=reach {
+            if lowered(well, veil, cell + IVec2::new(dx, dz)) {
+                nearest = nearest.min(((dx * dx + dz * dz) as f32).sqrt());
+            }
+        }
+    }
+    let past = ((nearest - SPREAD as f32) / EDGE).clamp(0., 1.);
+    1. - past * past * (3. - 2. * past)
+}
+
 /// Whether the sea of `veil` covers the cell `cell` of the sea (`covers_cell`).
 fn covers(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
     covers_cell(well, veil, well_cell(well, cell))
@@ -203,8 +225,7 @@ pub struct SeaPlace {
 /// The field of the sea of `veil` over `well`: RGBA8 texels of `FIELD_TEXEL` blocks over the
 /// well, row after row along z, with
 ///
-/// - red, how much of the sea there is, 1 over the cells it covers (`covers_cell`), fading to 0
-///   over a cell beyond;
+/// - red, how much of the sea there is (`sea_amount`);
 /// - green, the distance to the rock that rises through the sea, over `FARTHEST` blocks: a cell
 ///   out of the well, or whose surface is at most `ROCK_UNDER_TOP` under the veil's top;
 /// - blue, the height of the rock from the veil's bottom, in blocks up to 255: a cell's surface,
@@ -221,7 +242,7 @@ pub fn sea_field(well: &SkyWell, veil: &Veil) -> (Vec<u8>, UVec2, SeaPlace) {
             .map(f)
             .collect()
     };
-    let covered = cells(&|cell| f32::from(u8::from(covers_cell(well, veil, cell))));
+    let covered = cells(&|cell| sea_amount(well, veil, cell));
     // the rim: most of the pack's surfaces that rise over the veil, the walls', not the
     // highest of them, which may be a spire's
     let mut high: Vec<i32> = well
@@ -356,7 +377,7 @@ pub struct VeilParams {
     /// in radians.
     pub gyre: Vec4,
     /// How far through its cycle the rolling of the heads is, from 0 to 1, the length of the
-    /// cycle in seconds, and how far the noises of the tongues and of the erosion have slid.
+    /// cycle in seconds, nothing, and how far the noise of the erosion has slid.
     pub flow: Vec4,
     /// The direction toward the light, the sun's or the moon's, and in `w` how much it shapes
     /// the clouds: none as it crosses the horizon.
@@ -367,7 +388,8 @@ pub struct VeilParams {
     /// The light of the sky, all around, on the tops and on the undersides.
     pub sky_top: Vec4,
     pub sky_under: Vec4,
-    /// The colour of the fog of distance, and in `w` whether there is one.
+    /// The colour of the fog of distance, and in `w` which: 0 none, 1 a linear fog, 2 the fade
+    /// of the chunks into the physical sky.
     pub fog_color: Vec4,
     /// Where the fog of distance starts and where it is whole, in blocks.
     pub fog: Vec4,
@@ -626,7 +648,7 @@ pub(crate) fn veil_uniforms_system(
     fixed: Option<Res<Time<Fixed>>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Option<Res<GraphicsSettings>>,
-    cameras: Query<&DistanceFog, With<CameraController>>,
+    cameras: Query<&DistanceFog, (With<Camera3d>, Without<PortalCamera>)>,
     mut draw: ResMut<VeilDraw>,
 ) {
     if draw.seas.is_empty() {
@@ -638,8 +660,13 @@ pub(crate) fn veil_uniforms_system(
     let (light, sun, sky_top, sky_under) = sea_light(time.0, overcast, graphics.as_deref());
     let (fog_color, fog) = match cameras.iter().next() {
         Some(fog) => match fog.falloff {
+            // With the physical sky the fog is clear and the chunks fade into the sky instead,
+            // over a smoothstep (`sky_fog`, `chunk.wgsl`): 2 in `w` says so
             FogFalloff::Linear { start, end } => (
-                fog.color.to_linear().to_vec3().extend(1.),
+                fog.color
+                    .to_linear()
+                    .to_vec3()
+                    .extend(if fog.color.alpha() == 0. { 2. } else { 1. }),
                 Vec4::new(start, end, 0., 0.),
             ),
             _ => (Vec4::ZERO, Vec4::ZERO),
@@ -656,7 +683,7 @@ pub(crate) fn veil_uniforms_system(
     let flow = Vec4::new(
         (seconds / FLOW_CYCLE).fract() as f32,
         FLOW_CYCLE as f32,
-        (seconds * TONGUE_SPEED).fract() as f32,
+        0.,
         (seconds * EROSION_SPEED).fract() as f32,
     );
     for (_, params) in &mut draw.seas {
@@ -721,6 +748,12 @@ mod tests {
         (0..3).contains(&cell.y) && cell.x >= 0 && cell.x <= if cell.y == 1 { 7 } else { 6 }
     }
 
+    /// The cells of `long_well` its sea reaches, thinning out: those less than `SPREAD` and
+    /// `EDGE` (9) cells from `(1, 1)`.
+    fn long_well_reaches(cell: IVec2) -> bool {
+        (0..3).contains(&cell.y) && cell.x >= 0 && cell.x <= 9
+    }
+
     /// The texel of the field of `long_well` in the middle of the cell `cell`.
     fn texel(data: &[u8], texels: UVec2, cell: IVec2) -> [u8; 4] {
         let per_cell = (SKY_WELL_STEP / FIELD_TEXEL) as u32;
@@ -738,7 +771,7 @@ mod tests {
         let (data, texels, place) = sea_field(&well, &VEIL);
         assert_eq!(texels, UVec2::new(16 * 4, 3 * 4));
         assert_eq!(data.len(), (texels.x * texels.y * 4) as usize);
-        // the sea over the covered cells, none over the others, smoothly between
+        // the sea over the covered cells, thinning out past them, none farther
         for cx in 0..16 {
             for cz in 0..3 {
                 let cell = IVec2::new(cx, cz);
@@ -746,11 +779,16 @@ mod tests {
                 // the middle of a cell is between two texels: within one step of the cell's own
                 if long_well_covers(cell) && long_well_covers(cell + IVec2::X) {
                     assert!(sea > 200, "{cell}: {sea}");
-                } else if !long_well_covers(cell) && !long_well_covers(cell - IVec2::X) {
+                } else if !long_well_reaches(cell) && !long_well_reaches(cell - IVec2::X) {
                     assert!(sea < 55, "{cell}: {sea}");
                 }
             }
         }
+        let thinning = |x: i32| texel(&data, texels, IVec2::new(x, 1))[0];
+        assert!(
+            thinning(7) > thinning(8) && thinning(8) > thinning(9) && thinning(9) > thinning(10)
+        );
+        assert!((60..200).contains(&thinning(8)), "{}", thinning(8));
         // the rock: the cells left to the engine, the spire, and not the cells under the top
         let distance = |cell: IVec2| f32::from(texel(&data, texels, cell)[1]) / 255. * FARTHEST;
         assert!(

@@ -50,6 +50,16 @@ const HEADS: f32 = 28.0;
 // How high the tongues of mist climb the rock, and how fast they fall off away from it
 const TONGUE: f32 = 20.0;
 const TONGUE_REACH: f32 = 10.0;
+// The size of the stretches of wall the tongues climb more or less, in blocks a texture
+const TONGUE_SCALE: f32 = 300.0;
+// The haze over the clouds far off: where it starts and is most, in blocks, how much it
+// hides then, and how bright it is under the physical sky, from the light of the sky
+const HAZE_START: f32 = 250.0;
+const HAZE_END: f32 = 1400.0;
+const HAZE_MOST: f32 = 0.65;
+const HAZE_SKY: f32 = 1.6;
+// The farthest end of a fog that hides all, in water, in lava or in the sea
+const SHORT_FOG: f32 = 16.0;
 // How dense the mist of the tongues is, as a part of the clouds'
 const MIST: f32 = 0.22;
 // The size of the masses and of the heads, in blocks a texture
@@ -124,11 +134,10 @@ fn billow_at(xz: vec2<f32>) -> f32 {
 }
 
 // How high the tongues of mist climb at `xz`, `distance` from the rock: more on some stretches
-// of the wall than others, which drift around the well.
+// of the wall than others, which turn with the gyre.
 fn tongues(xz: vec2<f32>, distance: f32) -> f32 {
-    let p = xz - veil.gyre.xy;
-    let around = atan2(p.y, p.x) / 6.28318 * 6.0;
-    let stretch = noise(vec2(around, veil.flow.z)).r;
+    let q = rotate(xz - veil.gyre.xy, -veil.gyre.w);
+    let stretch = noise(q / TONGUE_SCALE + vec2(0.61, 0.27)).r;
     return TONGUE * exp(-distance / TONGUE_REACH) * (0.35 + 0.65 * smoothstep(0.3, 0.75, stretch));
 }
 
@@ -137,6 +146,8 @@ struct Envelope {
     // they are the thin mist of a tongue
     top: f32,
     mist: f32,
+    // how much of the sea there is (`field`)
+    sea: f32,
 }
 
 // The base of the clouds at `xz`, without the heads: cheaper, for the search and the light. In
@@ -154,7 +165,7 @@ fn envelope(xz: vec2<f32>) -> Envelope {
     let base = base_at(xz);
     let heads = HEADS * (0.25 + 0.75 * base.y) * pow(billow_at(xz), 1.6) * step(0.01, base.y);
     let top = base.x + heads;
-    return Envelope(top, top - base.z);
+    return Envelope(top, top - base.z, field(xz).x);
 }
 
 // The highest the clouds can be at `xz` given their base: the heads at their tallest.
@@ -211,6 +222,18 @@ fn dither(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))));
 }
 
+// How much the chunks' fog hides what is `distance` away: 0 without fog.
+fn chunk_fog(distance: f32) -> f32 {
+    if veil.fog_color.w < 0.5 {
+        return 0.0;
+    }
+    if veil.fog_color.w > 1.5 {
+        // the physical sky's: the chunks fade into the sky (`chunk.wgsl`)
+        return smoothstep(veil.fog.x, veil.fog.y, distance);
+    }
+    return clamp((distance - veil.fog.x) / max(veil.fog.y - veil.fog.x, 1e-3), 0.0, 1.0);
+}
+
 // The point of the view at `ndc` and depth `depth`, in the world.
 fn world_at(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
     let p = view.world_from_clip * vec4(ndc, depth, 1.0);
@@ -239,19 +262,21 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let origin = view.world_position;
     let ray = Ray(origin, normalize(world_at(ndc, 1.0) - origin));
-    // How far the opaque world is along the ray; nothing past the fog's end shows
+    // How far the opaque world is along the ray, and how much of the clouds behind it show:
+    // the world drawn in the fog is the fog's colour, as the sky behind it, so the clouds show
+    // through it as much as it is fogged. A sea seen from far above needs it, its masses being
+    // farther than the chunks the fog ends with
+    let fogged = veil.fog_color.w > 0.5;
     var scene = 1e6;
+    var through = 1.0;
     if depth > 0.0 {
         scene = length(world_at(ndc, depth) - origin);
-    }
-    let fogged = veil.fog_color.w > 0.5;
-    if fogged {
-        scene = min(scene, veil.fog.y);
+        through = chunk_fog(scene);
     }
     let lo = vec3(veil.area.x, veil.heights.y, veil.area.y);
     let hi = vec3(veil.area.x + veil.area.z, veil.heights.z, veil.area.y + veil.area.w);
     let span = box_span(ray, lo, hi);
-    let end = min(span.y, scene);
+    let end = select(min(span.y, scene), span.y, through > 0.001);
     if span.x >= end {
         return vec4(0.0);
     }
@@ -291,7 +316,8 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let night = veil.sun.w;
     // The shadow of the rock and the slope of the clouds where the ray enters them
     let at_entry = ray.origin + ray.dir * (entry + 2.0);
-    let shadow = mix(1.0, rock_shadow(at_entry), shaping);
+    // (the rock hidden by the fog casts none)
+    let shadow = mix(1.0, rock_shadow(at_entry), shaping * (1.0 - chunk_fog(entry)));
     let e = 2.0;
     let normal = normalize(vec3(
         envelope(at_entry.xz - vec2(e, 0.0)).top - envelope(at_entry.xz + vec2(e, 0.0)).top,
@@ -324,7 +350,9 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
         let env = envelope(p.xz);
         let inside = env.top - p.y;
-        let deck = 1.0 - smoothstep(veil.heights.y + DECK_FULL, veil.heights.y + DECK_TOP, p.y);
+        // the deck lies under the sea only
+        let deck = (1.0 - smoothstep(veil.heights.y + DECK_FULL, veil.heights.y + DECK_TOP, p.y))
+            * env.sea;
         if inside < -1.0 && deck <= 0.0 {
             // Over the clouds: on toward them, by half the height above them at least
             t += clamp(-inside * 0.5, ds, 12.0 + t * 0.02);
@@ -342,8 +370,12 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         density *= mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y));
         density = clamp(density, 0.0, 1.0) * DENSITY;
         density += deck * DECK_DENSITY;
-        // A soft contact with the rock
-        density *= smoothstep(0.0, 3.0, scene - t);
+        // A soft contact with the rock in front, and behind it only what its fog lets through
+        if t < scene {
+            density *= smoothstep(0.0, 3.0, scene - t);
+        } else {
+            density *= through;
+        }
         if density > 0.001 {
             // The thickness of cloud toward the light
             var tau = DENSITY * max(inside, 0.0) * 0.35;
@@ -388,14 +420,29 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // Out of steps inside the clouds, short of the rock: the rest is as thick as the last
     // step, so that a thin mist stays thin however far the rock is behind it
     if dense >= veil.steps.x && t < end && ray.dir.y < 0.0 {
-        let rest = 1.0 - exp(-last_density * (end - t));
-        light += transmittance * rest * last;
-        transmittance *= 1.0 - rest;
+        let front = 1.0 - exp(-last_density * max(min(end, scene) - t, 0.0));
+        light += transmittance * front * last;
+        transmittance *= 1.0 - front;
+        let behind = (1.0 - exp(-last_density * max(end - max(t, scene), 0.0))) * through;
+        light += transmittance * behind * last;
+        transmittance *= 1.0 - behind;
     }
     if fogged {
-        // The fog of the chunks, as far as the clouds are
-        let fog = clamp((entry - veil.fog.x) / max(veil.fog.y - veil.fog.x, 1e-3), 0.0, 1.0);
-        light = mix(light, veil.fog_color.rgb * (1.0 - transmittance), fog);
+        var fog = 0.0;
+        var color = veil.fog_color.rgb;
+        if veil.fog.y <= SHORT_FOG {
+            // In water, in lava or in the sea itself, the fog hides all
+            fog = clamp((entry - veil.fog.x) / max(veil.fog.y - veil.fog.x, 1e-3), 0.0, 1.0);
+        } else {
+            // A haze of its own, whatever the render distance: the sea shows farther than
+            // the chunks, as the clouds of the sky do
+            fog = smoothstep(HAZE_START, HAZE_END, entry) * HAZE_MOST;
+            if veil.fog_color.w > 1.5 {
+                // the fog's colour is the old sky's: the physical sky's is about its light
+                color = veil.sky_top.rgb * HAZE_SKY;
+            }
+        }
+        light = mix(light, color * (1.0 - transmittance), fog);
     }
     return vec4(light, 1.0 - transmittance);
 }
