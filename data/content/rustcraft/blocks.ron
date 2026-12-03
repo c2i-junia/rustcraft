@@ -28,7 +28,7 @@
         "clay": (hardness: 0.6, tools: [Shovel]),
         "brick_wall": (hardness: 2.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
         "rammed_earth": (hardness: 1.0, tools: [Shovel]),
-        "thatch": (hardness: 0.5, tools: [Hoe, Sword]),
+        "thatch": (hardness: 0.5, tools: [Hoe]),
         "coal_block": (hardness: 5.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
         "copper_block": (hardness: 3.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
         "tin_block": (hardness: 3.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 1)),
