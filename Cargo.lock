@@ -6181,6 +6181,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "flate2",
  "hex",
  "postcard",
  "rand 0.8.6",

@@ -9,6 +9,7 @@ pub mod progression;
 pub mod relay;
 pub mod season;
 pub mod status;
+pub mod telemetry;
 
 /// Bump it whenever a network message or an enum sent in one (`BlockDirection`, `ItemType`, ...)
 /// changes, so that a client and a server of different builds refuse to talk instead of
