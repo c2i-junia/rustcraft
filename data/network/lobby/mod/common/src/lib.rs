@@ -129,17 +129,6 @@ const fn open(game: &'static str, name: &'static str, colour: u8, host: &'static
     }
 }
 
-const fn later(game: &'static str, name: &'static str, colour: u8, side: Side) -> Islet {
-    Islet {
-        game,
-        name,
-        colour,
-        open: false,
-        host: None,
-        side,
-    }
-}
-
 /// The islets, by their slot on the ring: the first north, then every 30 degrees towards the
 /// west, the south and the east. The modes on the network are on the side of Braise, The Pass,
 /// The Cage, Rail Rush and Trapline on that of Givre, and The Descent and The Hearths on the
