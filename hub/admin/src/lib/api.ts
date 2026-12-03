@@ -9,13 +9,15 @@ import { ask } from './confirm.ts';
 import { temporary } from './temporary.svelte.ts';
 
 export type Status = 'active' | 'suspended' | 'deleted';
-export type Role = 'admin' | 'host';
+export type Role = 'admin' | 'host' | 'moderator';
 export type RealmState = 'stopped' | 'starting' | 'running' | 'stopping' | 'failed' | 'archived';
 export type SessionKind = 'game' | 'admin_web';
 
 export interface Me {
 	id: string;
 	username: string;
+	/** A moderator reads the Pulse and the official server, and deals with the players. */
+	role: 'admin' | 'moderator';
 }
 
 export interface Overview {
@@ -148,6 +150,8 @@ export interface ReportItem {
 	created_at: number;
 	resolved_at: number | null;
 	resolved_by: string | null;
+	/** Whether its server joined the last lines of its chat. */
+	has_chat: boolean;
 }
 
 export interface MuteItem {
@@ -155,7 +159,77 @@ export interface MuteItem {
 	reason: string | null;
 	muted_by: string;
 	created_at: number;
+	/** None: until unmuted. */
+	expires_at: number | null;
 }
+
+export interface ChatLine {
+	author: string;
+	text: string;
+	/** Unix milliseconds. */
+	at_ms: number;
+}
+
+/** The open reports about one player. */
+export interface Case {
+	reported: AccountRef;
+	status: Status;
+	severity: 'high' | 'medium' | 'low';
+	/** The players who reported it, each once. */
+	reporters: number;
+	/** Its reports of the last 7 days, open or not. */
+	week: number;
+	latest_at: number;
+	mute: MuteItem | null;
+	/** Newest first. */
+	reports: ReportItem[];
+}
+
+export interface WarningItem {
+	id: number;
+	reason: string;
+	warned_by: string;
+	created_at: number;
+	/** When a server showed it to the player; none until then. */
+	delivered_at: number | null;
+}
+
+export interface TimelineItem {
+	at: number;
+	kind: 'audit' | 'report_received' | 'report_sent';
+	/** The actor of an audit row; the other player of a report. */
+	actor: string;
+	action: string | null;
+	details: Record<string, unknown>;
+}
+
+export interface PlayerFile {
+	profile: {
+		level: number;
+		xp: number;
+		/** The Workshop calls them shards. */
+		coins: number;
+		played: number;
+		wins: number;
+		nights_played: number;
+		nights_won: number;
+		trophies: string[];
+		cosmetics: string[];
+		/** What it wears, by kind. */
+		looks: Partial<Record<'trail' | 'aura' | 'feather' | 'title', string>>;
+		/** Its group now, the leader first. */
+		party: { id: string; username: string; leader: boolean }[];
+	};
+	mute: MuteItem | null;
+	warnings: WarningItem[];
+	reports_received: ReportItem[];
+	reports_sent: ReportItem[];
+	/** Newest first. */
+	timeline: TimelineItem[];
+}
+
+/** How long a mute lasts, in hours; null until unmuted. */
+export type MuteHours = 1 | 24 | 168 | null;
 
 export interface AccountItem {
 	id: string;
@@ -369,12 +443,30 @@ export const api = {
 		}),
 	resolveReport: (id: number) => request<void>('POST', `/network/reports/${id}/resolve`),
 	mutes: () => request<{ mutes: MuteItem[] }>('GET', '/network/mutes'),
-	/** `account` is an id or a username. */
-	mute: (account: string, reason: string) =>
+	/** `account` is an id or a username. With `resolve`, its open reports are dismissed too. */
+	mute: (account: string, reason: string, hours: MuteHours = null, resolve = false) =>
 		request<void>('PUT', `/network/mutes/${encodeURIComponent(account)}`, {
-			reason: reason || undefined
+			reason: reason || undefined,
+			hours: hours ?? undefined,
+			resolve: resolve || undefined
 		}),
 	unmute: (account: string) => request<void>('DELETE', `/network/mutes/${encodeURIComponent(account)}`),
+
+	inbox: () => request<{ cases: Case[]; mutes: MuteItem[] }>('GET', '/moderation/inbox'),
+	reportChat: (id: number) =>
+		request<{ chat: ChatLine[] }>('GET', `/moderation/reports/${id}/chat`),
+	warn: (account: string, reason: string, resolve = false) =>
+		request<{ id: number }>('POST', `/moderation/players/${encodeURIComponent(account)}/warn`, {
+			reason,
+			resolve: resolve || undefined
+		}),
+	/** Dismisses every open report about the account. */
+	dismissReports: (account: string) =>
+		request<{ resolved: number }>(
+			'POST',
+			`/moderation/players/${encodeURIComponent(account)}/resolve`
+		),
+	file: (id: string) => request<PlayerFile>('GET', `/accounts/${encodeURIComponent(id)}/file`),
 
 	audit: (query: { account?: string; action?: string; before?: number; limit?: number }) =>
 		request<{ entries: AuditItem[]; next_before: number | null }>('GET', '/audit', undefined, query)

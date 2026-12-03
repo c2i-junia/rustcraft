@@ -19,7 +19,7 @@
 	import Palette from '#lib/components/Palette.svelte';
 	import TemporaryPassword from '#lib/components/TemporaryPassword.svelte';
 	import { temporary } from '#lib/temporary.svelte.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { isAdmin, session } from '#lib/session.svelte.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import type { LayoutProps } from './$types';
@@ -36,6 +36,8 @@
 		label: string;
 		match: (id: string) => boolean;
 		keywords: string[];
+		/** Not shown to a moderator, whom the hub refuses there. */
+		adminOnly?: boolean;
 	}
 
 	const nav: { group: string; items: NavItem[] }[] = [
@@ -57,19 +59,20 @@
 					href: resolve('/network'),
 					label: 'Official server',
 					match: (id) => id === '/network',
-					keywords: ['network', 'lobby', 'games', 'reports', 'mutes']
+					keywords: ['network', 'lobby', 'games']
 				},
 				{
 					href: resolve('/accounts'),
 					label: 'Players',
 					match: (id) => id.startsWith('/accounts'),
-					keywords: ['accounts', 'users', 'roles']
+					keywords: ['accounts', 'users', 'roles', 'reports', 'mutes', 'moderation']
 				},
 				{
 					href: resolve('/worlds'),
 					label: 'Hosted worlds',
 					match: (id) => id === '/worlds',
-					keywords: ['worlds', 'realms']
+					keywords: ['worlds', 'realms'],
+					adminOnly: true
 				}
 			]
 		},
@@ -80,14 +83,25 @@
 					href: resolve('/audit'),
 					label: 'Log',
 					match: (id) => id === '/audit',
-					keywords: ['audit', 'history']
+					keywords: ['audit', 'history'],
+					adminOnly: true
 				}
 			]
 		}
 	];
 
+	/** The pages of the one logged in: a moderator's are fewer. */
+	const shownNav = $derived(
+		nav
+			.map((section) => ({
+				...section,
+				items: section.items.filter((item) => !item.adminOnly || isAdmin())
+			}))
+			.filter((section) => section.items.length > 0)
+	);
+
 	useCommands('navigation', () => [
-		...nav.flatMap(({ items }) =>
+		...shownNav.flatMap(({ items }) =>
 			items.map((item) => ({
 				id: `go:${item.href}`,
 				label: item.label,
@@ -164,7 +178,7 @@
 			</a>
 			<div class="search"><Palette /></div>
 			<nav aria-label="Main">
-				{#each nav as section (section.group)}
+				{#each shownNav as section (section.group)}
 					<div class="section">
 						<span class="section-label" aria-hidden="true">{section.group}</span>
 						<ul aria-label={section.group}>

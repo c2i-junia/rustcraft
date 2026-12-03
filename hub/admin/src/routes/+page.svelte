@@ -10,6 +10,7 @@
 	import { plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
+	import { isAdmin } from '#lib/session.svelte.ts';
 
 	let pulse = $state<Pulse | null>(null);
 	let error = $state<string | null>(null);
@@ -186,7 +187,12 @@
 				</Meter>
 			</a>
 
-			<a class="card brick link" href={resolve('/worlds')}>
+			<svelte:element
+				this={isAdmin() ? 'a' : 'div'}
+				class="card brick"
+				class:link={isAdmin()}
+				href={isAdmin() ? resolve('/worlds') : undefined}
+			>
 				<header>
 					<h2>Hosted worlds</h2>
 					{#if worlds.failed > 0}<Badge tone="danger">{worlds.failed} failed</Badge>{/if}
@@ -202,7 +208,7 @@
 						<MeterIndicator />
 					</MeterTrack>
 				</Meter>
-			</a>
+			</svelte:element>
 		</section>
 
 		<section class="card flush" aria-labelledby="attention-title">

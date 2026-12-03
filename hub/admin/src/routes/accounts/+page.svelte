@@ -16,6 +16,7 @@
 	} from '@ui-sdk/svelte/pagination';
 	import { api, messageOf, type AccountItem } from '#lib/api.ts';
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
+	import ReportInbox from '#lib/components/ReportInbox.svelte';
 	import RoleBadges from '#lib/components/RoleBadges.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
@@ -33,7 +34,8 @@
 	const roleItems = [
 		{ value: 'all', label: 'Any role' },
 		{ value: 'admin', label: 'Admin' },
-		{ value: 'host', label: 'Host' }
+		{ value: 'host', label: 'Host' },
+		{ value: 'moderator', label: 'Moderator' }
 	];
 
 	const q = $derived(page.url.searchParams.get('q') ?? '');
@@ -104,6 +106,8 @@
 	<div class="page-head">
 		<h1>Players</h1>
 	</div>
+
+	<ReportInbox />
 
 	<section class="card flush">
 		<form class="filters" role="search" onsubmit={(event) => event.preventDefault()}>

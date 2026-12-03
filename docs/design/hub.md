@@ -111,7 +111,7 @@ hub/                       separate cargo workspace and Cargo.lock
 ## Database (Postgres 17)
 
 Tables as in the proposal: `accounts` (with `citext` username, `display_name`, `status`,
-`realm_quota`), `account_roles` (`admin`, `host`), `account_identities` (`provider`, `subject`;
+`realm_quota`), `account_roles` (`admin`, `host`, and `moderator` since migration 0021), `account_identities` (`provider`, `subject`;
 v1 only `password`, `subject` = account id), `password_credentials` (`password_hash`,
 `recovery_hash`), `sessions`, `certificates`, `signups` (`ip_key` = HMAC-SHA256 of the IPv4
 address or of the IPv6 /64 with a hub secret, purged after 30 days), `audit_log`, `realms`,
@@ -163,8 +163,11 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `DELETE /v1/realms/{id}` | owner | archive |
 | `GET /v1/realms/{id}/config` | the world's server (realm token) | `{members: [{id, username, role}], owner}` |
 | `GET /v1/status` | public, no session | the official server as rustcraft.dev shows it: `{network: {lobby: asleep\|starting\|open, players, games}, season: {number, week, weeks, featured: {id, name}} \| null, whim: {id, name, text} \| null}`; reads the database only (never starts a lobby), kept 30 s (`Cache-Control: public, max-age=30`), `Access-Control-Allow-Origin` only for an origin of `HUB_STATUS_ORIGINS` |
-| `GET /v1/admin/pulse` | admin cookie | the bricks (hub and its commit, CI and lag on `main`; official server; hosted worlds), `attention` (gravest first, each with an `href`), the feed of the network (`admin_feed`) |
-| `GET /v1/admin/stream` | admin cookie | Server-Sent Events naming what changed: `pulse`, `network`, `realms`, `reports`, `accounts`, `update`, `config`, with `data: {}`; `: keepalive` every 25 s |
+| `GET /v1/admin/pulse` | admin or moderator cookie | the bricks (hub and its commit, CI and lag on `main`; official server; hosted worlds), `attention` (gravest first, each with an `href`), the feed of the network (`admin_feed`) |
+| `GET /v1/admin/moderation/inbox` | admin or moderator cookie | the open reports by player reported (`cases`, gravest first: players reporting, reports of 7 days), and the players muted now |
+| `GET /v1/admin/accounts/{id}/file` | admin or moderator cookie | a player's file: network profile, mute, warnings, reports received and sent, timeline (audit and reports) |
+| `POST /v1/admin/moderation/players/{id}/warn`, `…/resolve`; `PUT /v1/admin/network/mutes/{account}` `{reason?, hours?: 1\|24\|168, resolve?}` | admin or moderator cookie | sanctions: a warning kept for the game to deliver (`delivered_at`), a mute that ends, dismissing the reports; a moderator does not sanction an admin or a moderator |
+| `GET /v1/admin/stream` | admin or moderator cookie | Server-Sent Events naming what changed: `pulse`, `network`, `realms`, `reports`, `accounts`, `update`, `config`, with `data: {}`; `: keepalive` every 25 s |
 | `GET /v1/admin/network/overview` | admin cookie | the Official server page: the lobby (`asleep\|starting\|open\|stopping\|failed`, since, players, why it sleeps), slots, sleep settings, season with its six weeks, whim of the week (`forced` or its turn's), the games with `enabled` and their rounds of 7 days, the version in use |
 | `POST /v1/admin/network/lobby/wake` | admin cookie | starts a lobby with no player, under the slots' lock, unless one is up → `{started, realm_id}` |
 | `PUT /v1/admin/network/settings` | admin cookie | `{idle_seconds, ending_grace_seconds}`: when the network's lobbies and games sleep (`hub_settings`, read by the monitor at each check) |
@@ -175,7 +178,12 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `PUT /v1/admin/network/games/{id}/enabled` | admin cookie | `{enabled}`: a game's kill switch, published at once |
 | `PUT /v1/admin/network/whim` | admin cookie | `{whim: id\|"none"\|null}`: forces the whim of this week, published at once |
 
-Admin is the CLI, `rustcraft-hub admin grant <user> host [--realms N]`, `revoke <user> host`,
+A **moderator** logs in to the web admin, reads the Pulse, the official server and the players,
+and sanctions players; everything else under `/v1/admin` answers it 403 (see `hub/README.md`).
+A `/report` of a server of the network carries the last 20 lines of its chat (`ReportRequest.chat`,
+optional, cut by `chat_extract`), which the moderators read around the report.
+
+Admin is the CLI, `rustcraft-hub admin grant <user> <host [--realms N]|admin|moderator>`, `revoke <user> host`,
 `suspend <user> --reason`, `unsuspend <user>`, `reset-password <user>` (prints a temporary
 password), `realms`, `users`, and the web admin under `/admin/` with its API under `/v1/admin`
 (see `hub/README.md`).

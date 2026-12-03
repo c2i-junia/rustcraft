@@ -49,3 +49,9 @@ export function detailPairs(details: Record<string, unknown>): [string, string][
 export function plural(count: number, one: string, many = `${one}s`): string {
 	return `${count} ${count === 1 ? one : many}`;
 }
+
+/** Where a report was sent from: the lobby, or a game by its id. */
+export function place(where: string | null): string {
+	if (where === null) return '—';
+	return where === 'lobby' ? 'Lobby' : `Game “${where}”`;
+}

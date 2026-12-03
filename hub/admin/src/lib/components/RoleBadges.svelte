@@ -10,7 +10,7 @@
 {:else}
 	<span class="badges">
 		{#each roles as role (role)}
-			<Badge tone={role === 'admin' ? 'accent' : 'info'}>{role}</Badge>
+			<Badge tone={role === 'admin' ? 'accent' : role === 'moderator' ? 'warn' : 'info'}>{role}</Badge>
 		{/each}
 	</span>
 {/if}

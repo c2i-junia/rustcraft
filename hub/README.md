@@ -54,7 +54,8 @@ The design, with the routes and their limits, is in
 rustcraft-hub admin users
 rustcraft-hub admin grant <user> host [--realms N]   # 1 world by default
 rustcraft-hub admin grant <user> admin
-rustcraft-hub admin revoke <user> <host|admin>       # a host's quota is kept
+rustcraft-hub admin grant <user> moderator           # the web admin's Players page, see below
+rustcraft-hub admin revoke <user> <host|admin|moderator>  # a host's quota is kept
 rustcraft-hub admin suspend <user> --reason "<text>"
 rustcraft-hub admin unsuspend <user>
 rustcraft-hub admin reset-password <user>            # prints a 16-character password
@@ -65,13 +66,25 @@ rustcraft-hub admin realms                           # id, name, owner, state, s
 
 The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do. Its sidebar
 groups its pages: **Overview** → Pulse (`/`); **Game** → Official server (`/network`), Players
-(`/accounts`, with their sessions, worlds and audit rows), Hosted worlds (`/worlds`); **Project**
-→ Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the pages, the players by name,
-and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`, `useCommands`); a command
-that changes something asks first, as its button does.
-Log in with the username and password of an account that holds `admin`; give the first one with
-`rustcraft-hub admin grant <user> admin`. An admin cannot revoke their own `admin`, suspend
-themselves, reset their own password or end their own sessions there: the commands still can.
+(`/accounts`: the inbox of reports, then the accounts; each player's file), Hosted worlds
+(`/worlds`); **Project** → Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the
+pages, the players by name (`mute <name>` opens their file on the mute dialog, `open <name>`
+their file), and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`,
+`useCommands`); a command that changes something asks first, as its button does.
+Log in with the username and password of an account that holds `admin` or `moderator`; give the
+first admin with `rustcraft-hub admin grant <user> admin`. An admin cannot revoke their own
+`admin`, suspend themselves, reset their own password or end their own sessions there: the
+commands still can.
+
+- **Moderators** (`rustcraft-hub admin grant <user> moderator`, or Grant in a player's file, by
+  an admin only) read the Pulse (what needs attention keeps the reports and the official server),
+  the official server, and the Players page with the files, and sanction players: warn, mute,
+  suspend and unsuspend, dismiss reports. They do not sanction an admin or a moderator, and nobody
+  sanctions themselves (403). The rest is an admin's, and the hub refuses a moderator there with
+  403 `forbidden` ("Only an admin can do this.", the `AdminSession` extractor; the routes a
+  moderator may use take a `StaffSession`): the roles and quotas, passwords and sessions of
+  accounts, the hosted worlds, the log, the overview, stopping an instance; the admin's pages hide
+  it. A moderator's actions are written as `moderator:<username>`.
 
 - Its source is `hub/admin/`, a SvelteKit app built to static files (`bun install && bun run
   build` writes `hub/admin/build/`). The image builds it in its `admin-ui` stage and puts it in
@@ -300,10 +313,14 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
   "coins"}]}`. Unknown accounts are dropped; an account twice, a placement of 0 or more results
   than `max_players` are 400. Tables `network_rounds`, `network_results`, `network_profiles`
   and `network_stats` (migration `0005_network_profiles.sql`).
-- `POST /v1/network/reports {"reporter", "reported", "reason"}`: a player's `/report` of
+- `POST /v1/network/reports {"reporter", "reported", "reason", "chat"?}`: a player's `/report` of
   another, by their hub accounts, 201 once written in `network_reports` with the realm that sent
   it. The reason has 1 to 200 characters; reporting oneself is 400, an unknown account 404, and
-  an account sends 10 reports an hour at most (429 `rate_limited`).
+  an account sends 10 reports an hour at most (429 `rate_limited`). `chat` is the last lines of
+  the server's chat, `[{"author", "text", "at_ms"}]` oldest first: the server joins its last 20,
+  and the hub keeps them as `rustcraft_protocol::api::chat_extract` cuts them (20 lines, 256
+  characters a text, 40 an author, no control character, the oldest left out beyond 8 KiB). A
+  server older than it sends none.
 - `PUT /v1/network/parties {"accounts"}`, every few seconds: the accounts connected to the
   server now (256 at most). The answer, `{"players": [{"account", "party", "invited_by",
   "notices", "transfer"}]}`, names those in a group (`{"members": [{"account", "name", "leader",
@@ -416,17 +433,40 @@ The Hall of Records (migration `0017_hall.sql`, `src/network/hall.rs`, the desig
   together first: `{"account", "name", "rounds", "wins", "losses", "streak", "nemesis", "bests":
   [{"game", "mine", "theirs"}]}`, read from the results of the same rounds.
 
-Moderation (migration `0006_moderation.sql`, `src/network/moderation.rs`): the web admin's
-Network page lists the network's instances (kind, game, state, phase, players; Stop stops one
-as `/v1/admin/realms/{id}/stop` does), the open reports (Resolve, or Mute the reported), and the
-accounts muted (`network_mutes`), which an admin mutes by name, with an optional reason, and
-unmutes. A ban is the suspension of the account. Its API, under `/v1/admin`: `GET /network`
-(`?all=true` for the stopped instances too), `GET /network/reports` (`?all=true` for the
-resolved ones), `POST /network/reports/{id}/resolve`, `GET /network/mutes`, `PUT` and `DELETE
-/network/mutes/{account}` (an id or a username; `PUT` takes `{"reason"}`), written in the audit
-log as `network_report_resolved`, `network_muted` and `network_unmuted`. The Worlds page and
-`/v1/admin/realms` list the hosted worlds only, and the overview counts the slots of each budget
-apart (`running` of `max_running`, `network_running` of `network_max_running`).
+Moderation (migrations `0006_moderation.sql` and `0021_players.sql`, `src/network/moderation.rs`,
+`src/admin_web/players.rs`): the web admin's Official server page lists the network's instances
+(kind, game, state, phase, players; Stop, for an admin, stops one as `/v1/admin/realms/{id}/stop`
+does) and links to the Players page, which holds the moderation:
+
+- The inbox (`GET /v1/admin/moderation/inbox`): `cases`, the open reports by player reported,
+  `high` first (3 players reporting or 5 reports in 7 days), then `medium` (2 or 2), then `low`,
+  the most recent first within each, with the account's status, its mute, the players who
+  reported it, its reports of 7 days and its open reports; and `mutes`, the players muted now.
+  `GET /moderation/reports/{id}/chat` gives the chat joined to a report (`[]` when none).
+- Sanctions: `POST /moderation/players/{id}/warn {"reason", "resolve"?}` (201 `{"id"}`; the
+  reason 1 to 200 characters) keeps a warning in `network_warnings`, with `delivered_at` empty
+  until a server of the network shows it to the player (to come); `PUT /network/mutes/{account}
+  {"reason"?, "hours"?, "resolve"?}` mutes for 1, 24 or 168 hours, or until unmuted without
+  `hours` (`network_mutes.expires_at`): a mute past its end leaves the realms' config, so the
+  servers, which read it every minute, let the player chat again, and a new mute replaces it;
+  `DELETE /network/mutes/{account}` unmutes; `POST /accounts/{id}/suspend` suspends, as before;
+  `POST /moderation/players/{id}/resolve` dismisses every open report about the player (404 when
+  none), as `resolve: true` does with a warning or a mute, and `POST
+  /network/reports/{id}/resolve` one report. Written in the audit log as `network_warned`,
+  `network_muted` (with `hours`), `network_unmuted`, `suspended`, `network_reports_resolved`
+  (with the ids) and `network_report_resolved`, each followed by the `reports`, `accounts` and
+  `pulse` events of the stream.
+- The file of a player (`GET /v1/admin/accounts/{id}/file`, beside `GET /accounts/{id}`): its
+  profile on the network (Braise level and experience, coins, rounds and wins, Game Nights,
+  trophies unlocked, cosmetics owned and worn, its group now), its mute, its warnings, the 50
+  latest reports it received and sent, and a timeline of its last 100 events: the audit rows of
+  the account (sanctions among them) and its reports, newest first.
+- `GET /network/reports` (`?all=true` for the resolved ones) and `GET /network/mutes` stay, with
+  `has_chat` on each report and `expires_at` on each mute.
+
+A ban is the suspension of the account. The Worlds page and `/v1/admin/realms` list the hosted
+worlds only, and the overview counts the slots of each budget apart (`running` of `max_running`,
+`network_running` of `network_max_running`).
 
 Every server, of the network or not, takes 5 chat messages in 10 seconds from a player at most
 (commands are not counted, nor a solo world's player).

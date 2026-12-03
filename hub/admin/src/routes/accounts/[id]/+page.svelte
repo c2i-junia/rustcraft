@@ -22,22 +22,34 @@
 	} from '@ui-sdk/svelte/number-input';
 	import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/svelte/tabs';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { api, ApiError, messageOf, type AccountDetail } from '#lib/api.ts';
+	import {
+		api,
+		ApiError,
+		messageOf,
+		type AccountDetail,
+		type PlayerFile,
+		type ReportItem
+	} from '#lib/api.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import AuditTable from '#lib/components/AuditTable.svelte';
+	import Badge from '#lib/components/Badge.svelte';
+	import ChatExtract from '#lib/components/ChatExtract.svelte';
+	import SanctionDialog from '#lib/components/SanctionDialog.svelte';
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { plural } from '#lib/format.ts';
+	import { detailPairs, place, plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { isAdmin, session } from '#lib/session.svelte.ts';
 	import { temporary } from '#lib/temporary.svelte.ts';
+	import { setQuery } from '#lib/url.ts';
 
 	const id = $derived(page.params.id ?? '');
 
 	let account = $state<AccountDetail | null>(null);
+	let file = $state<PlayerFile | null>(null);
 	let missing = $state(false);
 	let error = $state<string | null>(null);
 
@@ -50,11 +62,13 @@
 		if (!alive) return;
 		const wanted = id;
 		try {
-			const next = await api.account(wanted);
+			const [next, nextFile] = await Promise.all([api.account(wanted), api.file(wanted)]);
 			if (!alive || wanted !== id) return;
 			account = next;
+			file = nextFile;
 			quota = next.realm_quota;
 			error = null;
+			openAsked();
 		} catch (failure) {
 			if (!alive || wanted !== id) return;
 			if (failure instanceof ApiError && failure.status === 404) missing = true;
@@ -65,20 +79,35 @@
 	$effect(() => {
 		void id;
 		account = null;
+		file = null;
 		missing = false;
 		error = null;
 		load();
 	});
 
-	onTopics(['accounts', 'realms'], load);
+	onTopics(['accounts', 'realms', 'reports'], load);
 
 	const self = $derived(account !== null && session.me?.id === account.id);
 	const deleted = $derived(account?.status === 'deleted');
-	const isAdmin = $derived(account?.roles.includes('admin') ?? false);
+	const isAdmin_ = $derived(account?.roles.includes('admin') ?? false);
 	const archivedWorlds = $derived(
 		account?.realms.filter((realm) => realm.state === 'archived').length ?? 0
 	);
 	const isHost = $derived(account?.roles.includes('host') ?? false);
+	const isModerator = $derived(account?.roles.includes('moderator') ?? false);
+	/** An admin changes roles, quotas, passwords and sessions; a moderator only sanctions. */
+	const admin = $derived(isAdmin());
+	/** Why the one logged in cannot sanction this player, if they cannot. */
+	const sanctionBlocked = $derived.by((): string | null => {
+		if (deleted) return 'This account is deleted: nothing can be changed.';
+		if (self) return 'You cannot sanction yourself.';
+		if (!admin && (isAdmin_ || isModerator))
+			return 'A moderator cannot sanction an admin or a moderator.';
+		return null;
+	});
+	const openReports = $derived(
+		file?.reports_received.filter((report) => report.resolved_at === null).length ?? 0
+	);
 
 	function blockedFor(selfReason: string | null): string | null {
 		if (deleted) return 'This account is deleted: nothing can be changed.';
@@ -113,21 +142,35 @@
 		);
 	}
 
-	function revoke(role: 'admin' | 'host') {
+	function revoke(role: 'admin' | 'host' | 'moderator') {
 		if (!account) return;
 		const { id, username } = account;
 		confirmThen(
 			{
 				title: `Revoke ${role} from ${username}?`,
 				description:
-					role === 'admin'
-						? `${username} loses access to this admin at once, sessions here included.`
-						: `${username} can no longer create or start hosted worlds. Existing worlds stay.`,
+					role === 'host'
+						? `${username} can no longer create or start hosted worlds. Existing worlds stay.`
+						: `${username} loses access to this admin at once, sessions here included.`,
 				confirmLabel: `Revoke ${role}`,
 				destructive: true,
 				run: () => api.revoke(id, role)
 			},
 			`${username} is no longer ${role}.`
+		);
+	}
+
+	function grantModerator() {
+		if (!account) return;
+		const { id, username } = account;
+		confirmThen(
+			{
+				title: `Make ${username} a moderator?`,
+				description: `${username} will be able to log in here, read the players and the official server, and warn, mute and suspend players.`,
+				confirmLabel: 'Grant moderator',
+				run: () => api.grant(id, 'moderator')
+			},
+			`${username} is now a moderator.`
 		);
 	}
 
@@ -169,11 +212,22 @@
 
 	let suspendOpen = $state(false);
 	let reason = $state('');
+	let typedName = $state('');
 	let suspendError = $state<string | null>(null);
+	const nameTyped = $derived(
+		account !== null && typedName.trim().toLowerCase() === account.username.toLowerCase()
+	);
+
+	function openSuspend() {
+		reason = '';
+		typedName = '';
+		suspendError = null;
+		suspendOpen = true;
+	}
 
 	async function suspend(event: SubmitEvent) {
 		event.preventDefault();
-		if (!account) return;
+		if (!account || !nameTyped) return;
 		suspendError = null;
 		try {
 			await api.suspend(account.id, reason.trim());
@@ -248,19 +302,94 @@
 		);
 	}
 
+	// Sanctions
+
+	let sanctionKind = $state<'warn' | 'mute'>('warn');
+	let sanctionOpen = $state(false);
+
+	function sanction(kind: 'warn' | 'mute') {
+		sanctionKind = kind;
+		sanctionOpen = true;
+	}
+
+	/** `?act=mute`, from the palette: the mute dialog opens once the file is read. */
+	function openAsked() {
+		if (page.url.searchParams.get('act') !== 'mute') return;
+		setQuery({ act: null });
+		if (!sanctionBlocked && !file?.mute) sanction('mute');
+	}
+
+	async function unmute() {
+		if (!account) return;
+		const { id, username } = account;
+		await confirmThen(
+			{
+				title: `Unmute ${username}?`,
+				description: 'They can chat on the official network again, within a minute.',
+				confirmLabel: 'Unmute',
+				run: () => api.unmute(id)
+			},
+			`${username} can chat again.`
+		);
+	}
+
+	async function dismissReports() {
+		if (!account) return;
+		const { id, username } = account;
+		await confirmThen(
+			{
+				title: `Dismiss the reports about ${username}?`,
+				description: `${plural(openReports, 'open report')} leave the inbox. They stay in this file.`,
+				confirmLabel: 'Dismiss',
+				run: () => api.dismissReports(id)
+			},
+			`The reports about ${username} are dismissed.`
+		);
+	}
+
+	/** A line of the timeline in words. */
+	function eventText(item: PlayerFile['timeline'][number]): string {
+		if (item.kind === 'report_received') return `Reported by ${item.actor}: “${item.details.reason}”`;
+		if (item.kind === 'report_sent') return `Reported ${item.actor}: “${item.details.reason}”`;
+		return (item.action ?? '').replaceAll('_', ' ');
+	}
+
+	const sanctionActions = new Set([
+		'network_warned',
+		'network_muted',
+		'network_unmuted',
+		'suspended',
+		'unsuspended',
+		'network_reports_resolved',
+		'network_report_resolved'
+	]);
+
+	function reportOther(report: ReportItem, received: boolean) {
+		return received ? report.reporter : report.reported;
+	}
+
 	// What changes the account asks first, as the buttons do.
 	useCommands('account', () => {
-		if (!account || deleted) return [];
+		if (!account || deleted || self) return [];
 		const group = account.username;
-		const commands = [
-			{ id: 'account:reset', label: 'Reset the password', group, run: resetPassword },
-			{ id: 'account:sessions', label: 'End every session', group, run: endSessions }
-		];
-		if (account.status === 'suspended')
-			commands.push({ id: 'account:unsuspend', label: 'Unsuspend', group, run: unsuspend });
-		if (!self && !isAdmin)
-			commands.push({ id: 'account:admin', label: 'Make admin', group, run: grantAdmin });
-		return self ? [] : commands;
+		const commands = [];
+		if (!sanctionBlocked) {
+			commands.push({ id: 'account:warn', label: `Warn ${group}`, group, run: () => sanction('warn') });
+			if (file?.mute)
+				commands.push({ id: 'account:unmute', label: `Unmute ${group}`, group, run: unmute });
+			else commands.push({ id: 'account:mute', label: `Mute ${group}`, group, run: () => sanction('mute') });
+			if (account.status === 'suspended')
+				commands.push({ id: 'account:unsuspend', label: 'Unsuspend', group, run: unsuspend });
+			else commands.push({ id: 'account:suspend', label: `Suspend ${group}…`, group, run: openSuspend });
+			if (openReports > 0)
+				commands.push({ id: 'account:dismiss', label: 'Dismiss the open reports', group, run: dismissReports });
+		}
+		if (admin) {
+			commands.push({ id: 'account:reset', label: 'Reset the password', group, run: resetPassword });
+			commands.push({ id: 'account:sessions', label: 'End every session', group, run: endSessions });
+			if (!isAdmin_) commands.push({ id: 'account:admin', label: 'Make admin', group, run: grantAdmin });
+		}
+		return commands;
 	});
 </script>
 
@@ -283,7 +412,9 @@
 				<h1>{account.username}</h1>
 				<StatusBadge status={account.status} />
 				{#each account.roles as role (role)}
-					<span class="badge" data-tone={role === 'admin' ? 'accent' : 'info'}>{role}</span>
+					<span class="badge" data-tone={role === 'admin' ? 'accent' : role === 'moderator' ? 'warn' : 'info'}
+						>{role}</span
+					>
 				{/each}
 				{#if self}<span class="faint">(you)</span>{/if}
 			</div>
@@ -305,7 +436,7 @@
 					<strong>Suspended.</strong>
 					{account.status_reason ?? 'No reason was given.'}
 				</div>
-				<ActionButton variant="solid" blocked={blockedFor(null)} onclick={unsuspend}>Unsuspend</ActionButton>
+				<ActionButton variant="solid" blocked={sanctionBlocked} onclick={unsuspend}>Unsuspend</ActionButton>
 			</div>
 		{:else if account.status === 'deleted'}
 			<div class="banner muted-banner" role="status">
@@ -318,6 +449,7 @@
 		{/if}
 
 		<div class="grid two">
+			{#if admin}
 			<section class="card" aria-labelledby="roles-title">
 				<header><h2 id="roles-title">Roles</h2></header>
 				<div class="role-row">
@@ -325,7 +457,7 @@
 						<div class="role-name">Admin</div>
 						<p class="muted small">Logs in here and changes everything.</p>
 					</div>
-					{#if isAdmin}
+					{#if isAdmin_}
 						<ActionButton
 							variant="destructive"
 							blocked={blockedFor('You cannot revoke your own admin role.')}
@@ -333,6 +465,19 @@
 						>
 					{:else}
 						<ActionButton blocked={blockedFor(null)} onclick={grantAdmin}>Grant</ActionButton>
+					{/if}
+				</div>
+				<div class="role-row">
+					<div>
+						<div class="role-name">Moderator</div>
+						<p class="muted small">Logs in here, reads the players and sanctions them.</p>
+					</div>
+					{#if isModerator}
+						<ActionButton variant="destructive" blocked={blockedFor(null)} onclick={() => revoke('moderator')}
+							>Revoke</ActionButton
+						>
+					{:else}
+						<ActionButton blocked={blockedFor(null)} onclick={grantModerator}>Grant</ActionButton>
 					{/if}
 				</div>
 				<div class="role-row">
@@ -382,6 +527,7 @@
 					</Field>
 				</form>
 			</section>
+			{/if}
 
 			<section class="card" aria-labelledby="security-title">
 				<header><h2 id="security-title">Access</h2></header>
@@ -395,39 +541,189 @@
 						{account.realms.length} owned{#if archivedWorlds > 0}, {archivedWorlds} of them archived{/if}
 					</dd>
 				</dl>
-				<div class="danger-zone">
-					{#if account.status !== 'suspended'}
+				{#if admin}
+					<div class="danger-zone">
 						<ActionButton
 							variant="destructive"
-							blocked={blockedFor('You cannot suspend yourself.')}
-							onclick={() => {
-								reason = '';
-								suspendError = null;
-								suspendOpen = true;
-							}}>Suspend…</ActionButton
+							blocked={blockedFor('You cannot reset your own password here.')}
+							onclick={resetPassword}>Reset password…</ActionButton
+						>
+						<ActionButton
+							variant="destructive"
+							blocked={blockedFor('You cannot end your own sessions here.')}
+							onclick={endSessions}>End all sessions…</ActionButton
+						>
+					</div>
+				{/if}
+			</section>
+
+			<section class="card" aria-labelledby="sanctions-title">
+				<header><h2 id="sanctions-title">Sanctions</h2></header>
+				<dl class="facts">
+					<dt>Chat</dt>
+					<dd>
+						{#if file?.mute}
+							<Badge tone="warn">muted</Badge>
+							{#if file.mute.expires_at}until <Time at={file.mute.expires_at} exact />{:else}until unmuted{/if}
+							{#if file.mute.reason}· “{file.mute.reason}”{/if}
+							<span class="faint">by {file.mute.muted_by}</span>
+						{:else}
+							free
+						{/if}
+					</dd>
+					<dt>Warnings</dt>
+					<dd>{file?.warnings.length ?? 0}</dd>
+					<dt>Open reports</dt>
+					<dd>{openReports}</dd>
+				</dl>
+				{#if file && file.warnings.length > 0}
+					<ul class="warnings" aria-label="Warnings">
+						{#each file.warnings as warning (warning.id)}
+							<li>
+								“{warning.reason}”
+								<span class="muted"
+									>· {warning.warned_by} · <Time at={warning.created_at} /> ·
+									{#if warning.delivered_at}seen <Time at={warning.delivered_at} />{:else}not seen yet{/if}</span
+								>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<div class="danger-zone">
+					<ActionButton blocked={sanctionBlocked} onclick={() => sanction('warn')}>Warn…</ActionButton>
+					{#if file?.mute}
+						<ActionButton blocked={sanctionBlocked} onclick={unmute}>Unmute</ActionButton>
+					{:else}
+						<ActionButton variant="destructive" blocked={sanctionBlocked} onclick={() => sanction('mute')}
+							>Mute…</ActionButton
 						>
 					{/if}
-					<ActionButton
-						variant="destructive"
-						blocked={blockedFor('You cannot reset your own password here.')}
-						onclick={resetPassword}>Reset password…</ActionButton
-					>
-					<ActionButton
-						variant="destructive"
-						blocked={blockedFor('You cannot end your own sessions here.')}
-						onclick={endSessions}>End all sessions…</ActionButton
-					>
+					{#if account.status !== 'suspended'}
+						<ActionButton variant="destructive" blocked={sanctionBlocked} onclick={openSuspend}
+							>Suspend…</ActionButton
+						>
+					{/if}
+					{#if openReports > 0}
+						<ActionButton blocked={sanctionBlocked} onclick={dismissReports}>Dismiss reports</ActionButton>
+					{/if}
 				</div>
 			</section>
+
+			{#if file}
+				{@const profile = file.profile}
+				<section class="card" aria-labelledby="profile-title">
+					<header><h2 id="profile-title">Official server</h2></header>
+					<dl class="facts">
+						<dt>Braise level</dt>
+						<dd>{profile.level} <span class="faint">({profile.xp} xp)</span></dd>
+						<dt>Coins</dt>
+						<dd>{profile.coins} <span class="faint">(the Workshop's shards)</span></dd>
+						<dt>Rounds</dt>
+						<dd>{profile.played} played, {profile.wins} won</dd>
+						<dt>Game Nights</dt>
+						<dd>{profile.nights_played} played, {profile.nights_won} won</dd>
+						<dt>Trophies</dt>
+						<dd>
+							{#if profile.trophies.length === 0}<span class="faint">none</span>{:else}<span class="ids"
+									>{profile.trophies.join(', ')}</span
+								>{/if}
+						</dd>
+						<dt>Cosmetics</dt>
+						<dd>
+							{#if profile.cosmetics.length === 0}<span class="faint">none</span>{:else}<span class="ids"
+									>{profile.cosmetics.join(', ')}</span
+								>{/if}
+						</dd>
+						<dt>Wears</dt>
+						<dd>
+							{#if Object.keys(profile.looks).length === 0}<span class="faint">nothing</span>{:else}<span
+									class="ids"
+									>{Object.entries(profile.looks)
+										.map(([kind, id]) => `${kind}: ${id}`)
+										.join(', ')}</span
+								>{/if}
+						</dd>
+						<dt>Group</dt>
+						<dd>
+							{#if profile.party.length === 0}<span class="faint">none</span>{:else}
+								{#each profile.party as member, index (member.id)}{#if index > 0},
+									{/if}<a href={resolve('/accounts/[id]', { id: member.id })}>{member.username}</a
+									>{#if member.leader}<span class="faint"> (leader)</span>{/if}{/each}
+							{/if}
+						</dd>
+					</dl>
+				</section>
+			{/if}
 		</div>
 
 		<section class="card flush">
-			<Tabs defaultValue="sessions">
+			<Tabs defaultValue="timeline">
 				<TabsList aria-label="Details of the account">
+					<TabsTab value="timeline">Timeline <span class="count">{file?.timeline.length ?? 0}</span></TabsTab>
+					<TabsTab value="reports"
+						>Reports <span class="count"
+							>{(file?.reports_received.length ?? 0) + (file?.reports_sent.length ?? 0)}</span
+						></TabsTab
+					>
 					<TabsTab value="sessions">Sessions <span class="count">{account.sessions_total}</span></TabsTab>
 					<TabsTab value="worlds">Worlds <span class="count">{account.realms.length}</span></TabsTab>
 					<TabsTab value="audit">Audit log <span class="count">{account.audit.length}</span></TabsTab>
 				</TabsList>
+				<TabsPanel value="timeline">
+					{#if !file || file.timeline.length === 0}
+						<p class="empty">Nothing yet.</p>
+					{:else}
+						<ol class="timeline" aria-label="Timeline of the player">
+							{#each file.timeline as item, index (index)}
+								<li
+									data-kind={item.kind}
+									data-sanction={item.action && sanctionActions.has(item.action) ? '' : undefined}
+								>
+									<span class="when nowrap"><Time at={item.at} /></span>
+									<span class="what">
+										{eventText(item)}
+										{#if item.kind === 'audit'}
+											<span class="faint">· {item.actor}</span>
+											{#each detailPairs(item.details) as [key, value] (key)}
+												<span class="pair"><span class="faint">{key}:</span> {value}</span>
+											{/each}
+										{:else}
+											<span class="faint">· {place((item.details.place as string | null) ?? null)}</span>
+										{/if}
+									</span>
+								</li>
+							{/each}
+						</ol>
+						<div class="table-foot"><span>The latest 100 events.</span></div>
+					{/if}
+				</TabsPanel>
+				<TabsPanel value="reports">
+					{#each [{ received: true, list: file?.reports_received ?? [] }, { received: false, list: file?.reports_sent ?? [] }] as side (side.received)}
+						<h3 class="sub-title">{side.received ? 'Received' : 'Sent'}</h3>
+						{#if side.list.length === 0}
+							<p class="empty">{side.received ? 'Nobody reported them.' : 'They reported nobody.'}</p>
+						{:else}
+							<ol class="report-list">
+								{#each side.list as report (report.id)}
+									{@const other = reportOther(report, side.received)}
+									<li>
+										<p>
+											{side.received ? 'By' : 'About'}
+											<a href={resolve('/accounts/[id]', { id: other.id })}>{other.username}</a>: “{report.reason}”
+											<span class="muted">· {place(report.place)} · <Time at={report.created_at} /></span>
+											{#if report.resolved_at === null}<Badge tone="warn">open</Badge>{:else}<span class="faint"
+													>· dismissed by {report.resolved_by}</span
+												>{/if}
+										</p>
+										{#if report.has_chat}
+											<ChatExtract reportId={report.id} reported={report.reported.username} />
+										{/if}
+									</li>
+								{/each}
+							</ol>
+						{/if}
+					{/each}
+				</TabsPanel>
 				<TabsPanel value="sessions">
 					{#if account.sessions.length === 0}
 						<p class="empty">No live session.</p>
@@ -512,6 +808,14 @@
 			</Tabs>
 		</section>
 
+		<SanctionDialog
+			bind:open={sanctionOpen}
+			kind={sanctionKind}
+			account={{ id: account.id, username: account.username }}
+			{openReports}
+			ondone={load}
+		/>
+
 		<!-- Grant host, with its quota -->
 		<Dialog bind:open={grantOpen}>
 			<DialogBackdrop />
@@ -565,9 +869,13 @@
 						<FieldError match="valueMissing">Give a reason.</FieldError>
 						{#if suspendError}<FieldError match>{suspendError}</FieldError>{/if}
 					</Field>
+					<Field>
+						<FieldLabel>Type {account.username} to confirm</FieldLabel>
+						<Input bind:value={typedName} required autocomplete="off" spellcheck={false} />
+					</Field>
 					<div class="dialog-actions">
 						<DialogClose>Cancel</DialogClose>
-						<Button type="submit" data-variant="destructive">Suspend</Button>
+						<Button type="submit" data-variant="destructive" disabled={!nameTyped}>Suspend</Button>
 					</div>
 				</form>
 			</DialogContent>
@@ -627,6 +935,63 @@
 		gap: 8px;
 		padding-top: 12px;
 		border-top: 1px solid var(--line);
+	}
+	.warnings {
+		margin: 0;
+		padding-inline-start: 18px;
+		font-size: 0.875rem;
+		overflow-wrap: anywhere;
+	}
+	.ids {
+		overflow-wrap: anywhere;
+		font-size: 0.875rem;
+	}
+	.timeline,
+	.report-list {
+		margin: 0;
+		padding: 8px 16px 12px;
+		list-style: none;
+	}
+	.timeline li {
+		display: grid;
+		grid-template-columns: 9ch 1fr;
+		gap: 10px;
+		padding: 6px 0;
+		border-bottom: 1px solid var(--line);
+		font-size: 0.875rem;
+	}
+	.timeline li[data-sanction] .what {
+		font-weight: 600;
+	}
+	.timeline li[data-kind='report_received'] .what {
+		color: var(--warn);
+	}
+	.when {
+		color: var(--muted);
+	}
+	.what {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.pair {
+		margin-inline-start: 6px;
+		font-weight: 400;
+	}
+	.report-list li {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 8px 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.report-list p {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.sub-title {
+		margin: 12px 16px 0;
+		font-size: 0.875rem;
+		color: var(--muted);
 	}
 	.count {
 		margin-inline-start: 4px;

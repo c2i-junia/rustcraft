@@ -41,10 +41,15 @@
 		return [...byGroup];
 	});
 
+	/** What is typed without a leading verb of the players' commands: `mute sam` searches `sam`. */
+	function nameOf(typed: string): string {
+		return typed.trim().replace(/^(mute|warn|open|file)\s+/i, '').trim();
+	}
+
 	// The accounts whose name holds what is typed, once typing pauses; a later search wins.
 	let ticket = 0;
 	$effect(() => {
-		const text = query.trim();
+		const text = nameOf(query);
 		const mine = ++ticket;
 		if (!palette.open || text.length < 2) {
 			accounts = [];
@@ -76,6 +81,12 @@
 		if (value.startsWith('account:')) {
 			palette.open = false;
 			goto(resolve('/accounts/[id]', { id: value.slice('account:'.length) }));
+			return;
+		}
+		// the file opens with its mute dialog, which asks the length and the reason
+		if (value.startsWith('mute:')) {
+			palette.open = false;
+			goto(`${resolve('/accounts/[id]', { id: value.slice('mute:'.length) })}?act=mute`);
 			return;
 		}
 		const command = byId(value);
@@ -122,12 +133,21 @@
 						{#each accounts as account (account.id)}
 							<CommandItem
 								value="account:{account.id}"
-								label={account.username}
-								keywords={[query.trim()]}
+								label="Open {account.username}'s file"
+								keywords={[query.trim(), account.username]}
 							>
-								<span class="label">{account.username}</span>
+								<span class="label">Open {account.username}'s file</span>
 								<span class="hint">{account.status}{account.roles.length ? ` · ${account.roles.join(', ')}` : ''}</span>
 							</CommandItem>
+							{#if account.status !== 'deleted'}
+								<CommandItem
+									value="mute:{account.id}"
+									label="Mute {account.username}"
+									keywords={[query.trim(), account.username]}
+								>
+									<span class="label">Mute {account.username}…</span>
+								</CommandItem>
+							{/if}
 						{/each}
 					</CommandGroup>
 				{/if}
