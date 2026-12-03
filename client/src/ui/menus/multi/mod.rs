@@ -1,12 +1,13 @@
 //! The Multiplayer screen: the saved servers as cards with their status, and a detail pane for
-//! the selected one with Join, Edit and Remove. Refresh (F5) and Add server (Ctrl+N) sit in the
-//! title bar, after the tabs Servers and Hosted worlds (`hosted`).
+//! the selected one with Join, Edit and Remove. Join with a code (`friends`), Refresh (F5) and
+//! Add server (Ctrl+N) sit in the title bar, after the tabs Servers and Hosted worlds (`hosted`).
 //!
 //! The cards are always built again from `servers.ron` once a server was added, edited or
 //! removed; their statuses live on the screen's root (`status::StatusBoard`), asked on threads,
 //! and never wait for the network on the frame. Joining resolves the address on a thread too.
 
 pub mod dialogs;
+pub mod friends;
 pub mod hosted;
 pub mod hosted_dialogs;
 pub mod status;
@@ -212,6 +213,7 @@ const UNREADABLE: &str = "servers.unreadable";
 /// The Multiplayer screen and its dialogs.
 pub fn multi_plugin(app: &mut App) {
     dialogs::plugin(app);
+    friends::plugin(app);
     hosted::plugin(app);
     status::plugin(app);
     app.init_resource::<StatusProbe>()
@@ -289,6 +291,12 @@ fn multi_setup(
             flex_grow: 1.0,
             ..default()
         },
+        ChildOf(title),
+    ));
+    commands.spawn((
+        button(tr("friends.join"), ButtonVariant::Default, font.clone()),
+        friends::JoinCodeButton,
+        observe(friends::open_join_code_dialog),
         ChildOf(title),
     ));
     commands.spawn((
