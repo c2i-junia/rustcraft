@@ -238,6 +238,7 @@ fn an_open_trade_shows_the_offers_above_the_backpack() {
             level: 3,
             experience: 52,
             opening: true,
+            own: Vec::new(),
         })));
     show_open_inventory(&mut golden, true);
     golden.run_system(style_buttons);

@@ -148,9 +148,9 @@ pub mod world {
 pub mod players {
     pub use crate::api::players::{
         account, add_effect, all, clear_effects, clear_inventory, count_item, equip, give_item,
-        health, launch, look, mode, name, nearest, position, respawn, select_slot, set_build_zones,
-        set_cooldown, set_game_mode, set_health, set_hunger, set_slot, set_spawn, set_team,
-        take_item, team, teleport, teleport_facing, tell, tell_lang, Effect,
+        health, launch, look, mode, name, nearest, open_trade, position, respawn, select_slot,
+        set_build_zones, set_cooldown, set_game_mode, set_health, set_hunger, set_slot, set_spawn,
+        set_team, take_item, team, teleport, teleport_facing, tell, tell_lang, Effect, TradeOffer,
     };
 }
 
@@ -162,7 +162,9 @@ pub mod rules {
 
 /// The mobs of the world.
 pub mod mobs {
-    pub use crate::api::mobs::{count, health, position, remove, ride, spawn, MobHealth};
+    pub use crate::api::mobs::{
+        count, health, position, remove, ride, spawn, summon_boss, MobHealth,
+    };
 }
 
 /// The saved maps of the pack (`maps/<name>.ron` in its folder): [`place`] lays one in the world,

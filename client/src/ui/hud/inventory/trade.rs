@@ -11,7 +11,7 @@ use bevy::ui_widgets::{observe, Activate, Button as UiButton};
 use bevy_renet::RenetClient;
 use shared::messages::ClientToServerMessage;
 use shared::players::Inventory;
-use shared::world::trade::{offers, Goods, TradeRefusal, LEVEL_EXPERIENCE, MAX_LEVEL, MAX_OFFERS};
+use shared::world::trade::{Goods, TradeRefusal, LEVEL_EXPERIENCE, MAX_LEVEL, MAX_OFFERS};
 use shared::world::{ItemId, MobId, TradeView};
 
 use super::setup::icon;
@@ -221,9 +221,12 @@ pub fn level_name(level: u8) -> String {
 }
 
 /// The title of the panel of `trade`: the profession and the level of the villager, and the
-/// experience it lacks for the next.
+/// experience it lacks for the next; the name alone of a merchant of a mod.
 pub fn trade_title(trade: &TradeView) -> String {
     let name = crate::i18n::mob_name(trade.kind);
+    if !trade.own.is_empty() {
+        return name.to_string();
+    }
     let level = level_name(trade.level);
     match LEVEL_EXPERIENCE.get(usize::from(trade.level)) {
         Some(&next) => trf(
@@ -268,8 +271,9 @@ pub fn display_trade(
     for (entity, &TradeOffer(index), mut tab, mut tooltip, label, disabled, children) in
         &mut buttons
     {
+        let own = trade.0.as_ref().is_some_and(|trade| !trade.own.is_empty());
         let offer = trade.0.as_ref().and_then(|trade| {
-            let offer = offers(trade.kind).get(index)?;
+            let offer = trade.offers().get(index).copied()?;
             Some((offer, trade.left.get(index).copied().unwrap_or(0)))
         });
         let Some((offer, left)) = offer else {
@@ -321,6 +325,8 @@ pub fn display_trade(
         for child in children.iter() {
             if let Ok(mut text) = lefts.get_mut(child) {
                 let shown = match left {
+                    // a merchant's offers are never sold out
+                    _ if own => String::new(),
                     _ if offer.level > level => level_name(offer.level),
                     0 => tr("trade.sold_out").to_string(),
                     left => trf("trade.left", &[("left", &left)]),

@@ -20,6 +20,8 @@
 //! A right click on a sheep goes to its `use_mob`, which `/probe events` lists; `time` sets the
 //! time of day, and `night` starts a Game Night.
 //! `bossbar` shows a boss bar to the caller, and `map-place` places a saved map of the pack.
+//! The right click on a sheep also opens a trade with it, a stick for two dirt, and `summon`
+//! summons the Ember Mother.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -43,7 +45,7 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      ghost-play <id> <start> <color> <viewer>... | ghost-stop <id> | \
                      ghost-forget <id> | ghost-save <id> <course> <ms> | \
                      ghost-load <course> [me] | time <tick> | night | bossbar <fraction> <colour> | \
-                     bossbar - | map-place <name> <x> <y> <z>";
+                     bossbar - | map-place <name> <x> <y> <z> | summon <x> <y> <z>";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -140,6 +142,14 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
     fn use_mob(&mut self, event: MobUseEvent) {
         let line = format!("use-mob {} {}", event.player, event.kind);
         self.events.push(line);
+        let offer = players::TradeOffer {
+            cost: item("stick"),
+            cost_count: 1,
+            goods: item("dirt"),
+            goods_count: 2,
+        };
+        let opened = players::open_trade(event.player, event.mob, &[offer]);
+        self.events.push(format!("trade {opened}"));
     }
 
     fn use_item(&mut self, event: ItemUseEvent) {
@@ -736,6 +746,15 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     z: number(z)?,
                 };
                 maps::place(name, at, 0).map(|placement| format!("placed {placement}"))
+            }
+            // The Ember Mother summoned standing there: her id, or none
+            ["summon", x, y, z] => {
+                let at = Vec3 {
+                    x: number(x)?,
+                    y: number(y)?,
+                    z: number(z)?,
+                };
+                Ok(mobs::summon_boss(at).map_or("none".to_owned(), |_| "summoned".to_owned()))
             }
             ["record-start"] => Ok(ghosts::record_start(player).to_string()),
             ["record-stop"] => Ok(ghosts::record_stop(player)

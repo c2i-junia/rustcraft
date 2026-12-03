@@ -343,6 +343,39 @@ pub struct TradeView {
     pub experience: u32,
     /// Whether the trade starts: an update of one the player has just closed opens nothing.
     pub opening: bool,
+    /// The offers of a merchant of a mod (`players.open-trade`), in place of those of the
+    /// profession of `kind`; none for a villager.
+    pub own: Vec<OwnOffer>,
+}
+
+impl TradeView {
+    /// The offers shown: the merchant's own, else those of the villager's profession.
+    pub fn offers(&self) -> Vec<Offer> {
+        match self.own.is_empty() {
+            true => offers(self.kind).to_vec(),
+            false => self.own.iter().map(|own| own.offer()).collect(),
+        }
+    }
+}
+
+/// An offer of a merchant of a mod (`players.open-trade`): its cost and its goods, made as
+/// often as the player can pay, at any level.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnOffer {
+    pub cost: (ItemId, u32),
+    pub goods: (ItemId, u32),
+}
+
+impl OwnOffer {
+    /// The offer, as a villager's.
+    pub fn offer(self) -> Offer {
+        Offer {
+            cost: self.cost,
+            goods: Goods::Items(self.goods.0, self.goods.1),
+            stock: u8::MAX,
+            level: 1,
+        }
+    }
 }
 
 #[cfg(test)]

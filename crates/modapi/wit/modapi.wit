@@ -171,7 +171,7 @@ interface %world {
 /// The players of the server. What a mod changes of a player is sent to its client with the
 /// next update of the player, at the end of the tick.
 interface players {
-  use types.{player-id, item-id, vec3, game-mode, region, lang-text};
+  use types.{player-id, item-id, mob-id, vec3, game-mode, region, lang-text};
 
   /// The players connected, in the order of their ids.
   all: func() -> list<player-id>;
@@ -271,6 +271,15 @@ interface players {
   /// The way `player` looks, a vector of length 1 from its eyes (`position` and 0.8 up), if it
   /// is connected: where a thing it throws goes.
   look: func(player: player-id) -> option<vec3>;
+  /// An offer of a merchant: `cost-count` of `cost` for `goods-count` of `goods`.
+  record trade-offer { cost: item-id, cost-count: u32, goods: item-id, goods-count: u32 }
+  /// Opens the trade screen of `player` with the mob `mob`, of any kind, showing `offers` (the
+  /// first 6) in place of a villager's: the server makes each offer the player clicks, as often
+  /// as it can pay, taking the cost from its inventory and giving the goods. The trade ends when
+  /// the player closes its screen, dies or goes 5 blocks from the mob, or the mob is gone; an
+  /// empty list ends it. False for a player not connected or dead, a mob not there, or an offer
+  /// of a number that is no item or a count of 0.
+  open-trade: func(player: player-id, mob: mob-id, offers: list<trade-offer>) -> bool;
 }
 
 /// The mobs of the world.
@@ -296,6 +305,14 @@ interface mobs {
   /// or the mob's removal. True once it sits there, already or now; false for a player not
   /// connected or dead, or a mob not there or with no seat for it.
   ride: func(mob: mob-id, player: player-id) -> bool;
+  /// Summons the Ember Mother, the boss `spawn` does not make, standing at `at`: she sleeps there
+  /// until a player she may hurt comes within 36 blocks, then fights around that spot as in her
+  /// lair, throwing embers, calling Cinderlings and, under half her health, going at the
+  /// players, more health for each of them but the first. Beaten, she leaves her loot and is
+  /// gone; `remove` sends her away, with the Cinderlings she called. Her bar is the mod's to show
+  /// (`client.set-boss-bar`). None in a world with a lair of its own, where the world is not
+  /// loaded, or while she is there.
+  summon-boss: func(at: vec3) -> option<mob-id>;
 }
 
 /// What the players see and hear.

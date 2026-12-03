@@ -6,6 +6,7 @@ use bevy::math::IVec3;
 use bevy::prelude::*;
 use shared::content::content;
 use shared::world::rails::RailShape;
+use shared::world::trade::OwnOffer;
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
     ItemStack, ItemType, MobId, ServerMob, SEA_LEVEL,
@@ -1108,6 +1109,36 @@ impl players::Host for HostState {
             z: forward.z,
         })
     }
+
+    fn open_trade(
+        &mut self,
+        player: PlayerId,
+        mob: types::MobId,
+        offers: Vec<players::TradeOffer>,
+    ) -> bool {
+        let id = mob_id(mob);
+        let customer = self.world.players.get(&player);
+        if customer.is_none_or(|customer| customer.is_dead()) || !self.world.mobs.contains_key(&id)
+        {
+            return false;
+        }
+        let own: Option<Vec<OwnOffer>> = offers
+            .into_iter()
+            .map(|offer| {
+                let counted =
+                    |item: u16, count: u32| Some((item_of(item)?, count)).filter(|_| count > 0);
+                Some(OwnOffer {
+                    cost: counted(offer.cost, offer.cost_count)?,
+                    goods: counted(offer.goods, offer.goods_count)?,
+                })
+            })
+            .collect();
+        let Some(own) = own else {
+            return false;
+        };
+        self.world.trades.open_own(player, id, own);
+        true
+    }
 }
 
 /// The effect of the engine that `kind` names.
@@ -1240,6 +1271,19 @@ impl mobs::Host for HostState {
             .filter(|mob| mob.position.distance(around) <= radius)
             .count();
         count as u32
+    }
+
+    fn summon_boss(&mut self, at: WitVec3) -> Option<types::MobId> {
+        let feet = point(at)?;
+        let has_lair = !self.terrain.reserved().is_empty();
+        if !self.spent.spend(Quota::Spawns) {
+            return None;
+        }
+        let id = crate::mob::boss::summon(&mut self.world, has_lair, feet)?;
+        Some(types::MobId {
+            hi: (id >> 64) as u64,
+            lo: id as u64,
+        })
     }
 
     fn ride(&mut self, mob: types::MobId, player: PlayerId) -> bool {

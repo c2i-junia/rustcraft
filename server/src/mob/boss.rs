@@ -7,6 +7,11 @@
 //! She is a hostile that `behavior`, the spawns, the pushes and the save leave alone: this system
 //! moves her, and puts her back asleep whenever her lair is loaded. Asleep, as in a peaceful
 //! world, where she never wakes, nothing hurts her.
+//!
+//! In a world without a lair (a pack's), a mod may summon her (`mobs.summon-boss`, [`summon`]):
+//! she fights around where she stands as in a lair, with no lake, and once beaten (her loot
+//! left, no victory told) or sent away (`mobs.remove`) she is gone, nothing saved. Her bar is
+//! the mod's to show (`client.set-boss-bar`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::f32::consts::TAU;
@@ -86,6 +91,11 @@ pub struct Boss {
     cooled: HashSet<IVec3>,
     /// The bar each player was last told of.
     told: HashMap<PlayerId, BossBar>,
+    /// The middle block of the ground where a mod summoned her ([`summon`]), while she is there.
+    summoned: Option<IVec3>,
+    /// The Cinderlings she called, summoned: the only ones that go with her, the others being
+    /// the mod's.
+    called: Vec<MobId>,
 }
 
 impl Boss {
@@ -103,6 +113,34 @@ impl Boss {
     }
 }
 
+/// Summons the Ember Mother standing at `feet`, awake once a player is within reach, in a world
+/// without a lair of its own (`has_lair` false): her id, none where the world is not loaded or
+/// while she is there.
+pub fn summon(map: &mut ServerWorldMap, has_lair: bool, feet: Vec3) -> Option<MobId> {
+    if has_lair || map.boss.id.is_some() || !feet.is_finite() {
+        return None;
+    }
+    let centre = feet.floor().as_ivec3() - IVec3::Y;
+    if !map
+        .chunks
+        .is_chunk_loaded(global_block_to_chunk_pos(&centre))
+    {
+        return None;
+    }
+    let mother = ServerMob {
+        // Nothing hurts her before she wakes
+        hurt_ticks: super::combat::MOB_INVULNERABILITY_TICKS,
+        ..ServerMob::new(MobKind::EmberMother, bed(centre))
+    };
+    let id = super::add_mob(&mut map.mobs, &mut map.changed_mobs, mother);
+    map.boss = Boss {
+        id: Some(id),
+        summoned: Some(centre),
+        ..Boss::default()
+    };
+    Some(id)
+}
+
 /// One tick of the boss. Runs after the blows and the arrows, so that a save of the tick that
 /// beat her keeps it.
 pub fn boss_system(
@@ -111,11 +149,15 @@ pub fn boss_system(
     mut server: ResMut<RenetServer>,
     time: Res<Time<Fixed>>,
 ) {
-    let Some(lair) = generator.as_ref().and_then(|made| made.0.lair()) else {
-        return;
+    let centre = match generator.as_ref().and_then(|made| made.0.lair()) {
+        Some(lair) => lair.centre,
+        None => match world_map.boss.summoned {
+            Some(centre) => centre,
+            None => return,
+        },
     };
     let map = &mut *world_map;
-    for (id, message) in step(map, lair.centre, time.delta_secs(), &mut rand::thread_rng()) {
+    for (id, message) in step(map, centre, time.delta_secs(), &mut rand::thread_rng()) {
         server.send_game_message(id, message);
     }
 }
@@ -128,16 +170,26 @@ fn step(
     rng: &mut impl Rng,
 ) -> Vec<(PlayerId, ServerToClientMessage)> {
     map.boss.lair = Some(centre);
-    if map.boss.defeated {
+    let summoned = map.boss.summoned.is_some();
+    if map.boss.defeated && !summoned {
         cool_lake(map, centre);
         return Vec::new();
     }
     let mut messages = Vec::new();
     match map.boss.id {
+        Some(id) if !map.mobs.contains_key(&id) && summoned => {
+            // Sent away: what she called and lit goes with her
+            clear(map, centre);
+            map.boss = Boss::default();
+        }
         Some(id) if !map.mobs.contains_key(&id) => {
             // Gone any other way than beaten: she sleeps anew
             fall_asleep(map, centre, id);
             map.boss.id = None;
+        }
+        Some(id) if map.boss.awake && is_slain(&map.mobs[&id]) && summoned => {
+            leave_loot(map, centre, id, rng);
+            map.boss = Boss::default();
         }
         Some(id) if map.boss.awake && is_slain(&map.mobs[&id]) => {
             beaten(map, centre, id, rng);
@@ -157,7 +209,9 @@ fn step(
         }
         None => {}
     }
-    tell(map, centre, &mut messages);
+    if !summoned {
+        tell(map, centre, &mut messages);
+    }
     messages
 }
 
@@ -183,10 +237,17 @@ fn fall_asleep(map: &mut ServerWorldMap, centre: IVec3, id: MobId) {
     }
 }
 
-/// Removes what she called, threw and lit.
+/// Removes what she called, threw and lit: summoned, the Cinderlings she called only.
 fn clear(map: &mut ServerWorldMap, centre: IVec3) {
-    map.mobs.retain(|_, mob| {
-        !(matches!(mob.kind, MobKind::Cinderling | MobKind::Ember) && holds(centre, mob.position))
+    let summoned = map.boss.summoned.is_some();
+    let called = std::mem::take(&mut map.boss.called);
+    map.mobs.retain(|id, mob| {
+        let hers = match mob.kind {
+            MobKind::Cinderling => !summoned || called.contains(id),
+            MobKind::Ember => true,
+            _ => false,
+        };
+        !(hers && holds(centre, mob.position))
     });
     for cell in std::mem::take(&mut map.boss.fires) {
         put_out(&mut map.chunks, cell);
@@ -210,15 +271,7 @@ fn is_slain(mother: &ServerMob) -> bool {
 /// She is beaten for good: she leaves her loot, and the lava of her lair turns to obsidian.
 fn beaten(map: &mut ServerWorldMap, centre: IVec3, id: MobId, rng: &mut impl Rng) {
     map.boss.defeated = true;
-    // The clients are told by the next broadcast, which no longer finds her
-    map.changed_mobs.remove(&id);
-    if let Some(mother) = map.mobs.remove(&id) {
-        let drops = loot(&mother, rng);
-        drop_loot(&mut map.dropped_items, drops, mother.position);
-        map.dropped_items
-            .drop_orb(mother.experience(), mother.position, rng);
-    }
-    clear(map, centre);
+    leave_loot(map, centre, id, rng);
     for x in -REACH..=REACH {
         for z in -REACH..=REACH {
             for y in -6..=1 {
@@ -234,6 +287,19 @@ fn beaten(map: &mut ServerWorldMap, centre: IVec3, id: MobId, rng: &mut impl Rng
             }
         }
     }
+}
+
+/// She falls: her loot where she was, and what she called and lit gone.
+fn leave_loot(map: &mut ServerWorldMap, centre: IVec3, id: MobId, rng: &mut impl Rng) {
+    // The clients are told by the next broadcast, which no longer finds her
+    map.changed_mobs.remove(&id);
+    if let Some(mother) = map.mobs.remove(&id) {
+        let drops = loot(&mother, rng);
+        drop_loot(&mut map.dropped_items, drops, mother.position);
+        map.dropped_items
+            .drop_orb(mother.experience(), mother.position, rng);
+    }
+    clear(map, centre);
 }
 
 /// Turns to obsidian the lava of the lake in the chunks that were not loaded as she was beaten,
@@ -538,10 +604,22 @@ fn call(
     prey: &Player,
     rng: &mut impl Rng,
 ) {
-    let there = map.mobs.values();
-    let there = there.filter(|m| m.kind == MobKind::Cinderling && holds(centre, m.position));
+    // Summoned, she counts hers only: the others are the mod's
+    let there = match map.boss.summoned {
+        Some(_) => map
+            .boss
+            .called
+            .iter()
+            .filter(|id| map.mobs.contains_key(id))
+            .count(),
+        None => map
+            .mobs
+            .values()
+            .filter(|m| m.kind == MobKind::Cinderling && holds(centre, m.position))
+            .count(),
+    };
     let most = (1 + map.boss.players as usize).min(MOST_CALLED);
-    if there.count() >= most {
+    if there >= most {
         return;
     }
     let angle = rng.gen_range(0.0..TAU);
@@ -552,7 +630,11 @@ fn call(
         rotation: mother.rotation,
         ..ServerMob::new(MobKind::Cinderling, at)
     };
-    super::add_mob(&mut map.mobs, &mut map.changed_mobs, child);
+    let id = super::add_mob(&mut map.mobs, &mut map.changed_mobs, child);
+    if map.boss.summoned.is_some() {
+        map.boss.called.retain(|id| map.mobs.contains_key(id));
+        map.boss.called.push(id);
+    }
 }
 
 /// She lights cells of the ground around her; the oldest of her fires go out.
@@ -769,5 +851,57 @@ mod tests {
         map.boss.defeated = data.boss_defeated;
         assert!(map.boss.defeated);
         assert!(run(&mut map, 10).is_empty() && map.mobs.is_empty());
+    }
+
+    #[test]
+    fn summoned_by_a_mod_she_fights_falls_with_her_loot_and_leaves_the_rest() {
+        let mut map = lair();
+        assert_eq!(
+            summon(&mut map, true, heart(CENTRE)),
+            None,
+            "a lair of its own"
+        );
+        // a Cinderling of the mod's, near
+        let theirs = ServerMob::new(
+            MobKind::Cinderling,
+            heart(CENTRE) + Vec3::new(5.0, 2.0, 0.0),
+        );
+        let theirs = crate::mob::add_mob(&mut map.mobs, &mut map.changed_mobs, theirs);
+        let id = summon(&mut map, false, heart(CENTRE)).expect("summoned");
+        assert_eq!(map.mobs[&id].position, bed(CENTRE));
+        assert_eq!(
+            summon(&mut map, false, heart(CENTRE)),
+            None,
+            "one at a time"
+        );
+
+        let told = run(&mut map, 600);
+        assert!(told.is_empty(), "her bar is the mod's");
+        assert!(map.boss.awake);
+        assert!(count(&map, MobKind::Cinderling) >= 2, "she called hers");
+
+        mother(&mut map).damage = 1000;
+        let told = run(&mut map, 1);
+        assert!(told.is_empty(), "no victory");
+        assert!(!map.boss.defeated && map.boss.id.is_none() && !map.mobs.contains_key(&id));
+        assert!(map.mobs.contains_key(&theirs), "the mod's Cinderling stays");
+        assert_eq!(count(&map, MobKind::Cinderling), 1, "hers went with her");
+        let embers: u32 = map
+            .dropped_items
+            .to_saved()
+            .iter()
+            .filter(|item| item.stack.item_id == ItemId::MotherEmber)
+            .map(|item| item.stack.nb)
+            .sum();
+        assert!(embers >= 10, "her loot: {embers}");
+        let pool = map.chunks.get_block(IVec3::new(8, FLOOR, 0)).unwrap().id;
+        assert_eq!(pool, BlockId::Lava, "no lake of hers cools");
+
+        // summoned again, then sent away
+        let again = summon(&mut map, false, heart(CENTRE)).expect("summoned again");
+        map.mobs.remove(&again);
+        run(&mut map, 1);
+        assert!(map.boss.id.is_none() && map.boss.summoned.is_none());
+        assert!(map.mobs.contains_key(&theirs));
     }
 }

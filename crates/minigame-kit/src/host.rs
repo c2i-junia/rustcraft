@@ -6,7 +6,7 @@ use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
 use rustcraft_modapi::mobs::MobHealth;
 use rustcraft_modapi::network::{GameResult, Phase, RoundStat};
-use rustcraft_modapi::players::Effect;
+use rustcraft_modapi::players::{Effect, TradeOffer};
 use rustcraft_modapi::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
 };
@@ -248,6 +248,18 @@ pub trait Host {
     fn mob_health(&self, mob: MobId) -> Option<MobHealth> {
         let _ = mob;
         None
+    }
+    /// Summons the Ember Mother standing at `at` (`mobs::summon_boss`): her id, none when she
+    /// could not come, and by default.
+    fn summon_boss(&mut self, at: Vec3) -> Option<MobId> {
+        let _ = at;
+        None
+    }
+    /// Opens the trade screen of `player` with `mob`, showing `offers` (`players::open_trade`);
+    /// false when it could not, and by default.
+    fn open_trade(&mut self, player: PlayerId, mob: MobId, offers: &[TradeOffer]) -> bool {
+        let _ = (player, mob, offers);
+        false
     }
     /// Places the saved map `name` of the pack, its lowest corner at `at`, turned by `turns`
     /// quarter turns (`maps::place`): its placement. Unavailable by default.
@@ -511,6 +523,14 @@ impl Host for ModHost {
 
     fn mob_health(&self, mob: MobId) -> Option<MobHealth> {
         rustcraft_modapi::mobs::health(mob)
+    }
+
+    fn summon_boss(&mut self, at: Vec3) -> Option<MobId> {
+        rustcraft_modapi::mobs::summon_boss(at)
+    }
+
+    fn open_trade(&mut self, player: PlayerId, mob: MobId, offers: &[TradeOffer]) -> bool {
+        rustcraft_modapi::players::open_trade(player, mob, offers)
     }
 
     fn place_map(&mut self, name: &str, at: BlockPos, turns: u8) -> Result<PlacementId, String> {

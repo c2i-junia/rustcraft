@@ -16,7 +16,9 @@ use shared::messages::{FullChatMessage, PlayerId, ServerToClientMessage};
 use shared::players::{progress::Achievement, Player};
 use shared::utils::unix_time_ms;
 use shared::world::hostiles::is_night;
-use shared::world::trade::{market_day, offers, Goods, TRADE_DISTANCE};
+use shared::world::trade::{
+    market_day, offers, Goods, OwnOffer, MAX_LEVEL, MAX_OFFERS, TRADE_DISTANCE,
+};
 use shared::world::{
     BlockHitbox, BlockId, BlockTransparency, ChunkMap, MobAction, MobId, MobTarget, ServerMob,
     TradeView,
@@ -306,6 +308,9 @@ pub struct Trades {
     asked: Vec<(PlayerId, MobId, u8)>,
     /// The players holding the right button.
     holding: HashSet<PlayerId>,
+    /// The offers of the trades a mod opened (`players.open-trade`), by player: the mob may be
+    /// of any kind, and they are made as often as the player can pay.
+    own: HashMap<PlayerId, Vec<OwnOffer>>,
 }
 
 impl Trades {
@@ -327,6 +332,18 @@ impl Trades {
     pub fn end(&mut self, player: PlayerId) {
         self.open.remove(&player);
         self.told.remove(&player);
+        self.own.remove(&player);
+    }
+
+    /// Opens the trade of `player` with `mob`, whatever its kind, with `offers` (`MAX_OFFERS` at
+    /// most) in place of a villager's; none ends its trade. Told at the next tick.
+    pub fn open_own(&mut self, player: PlayerId, mob: MobId, offers: Vec<OwnOffer>) {
+        self.end(player);
+        if !offers.is_empty() {
+            self.open.insert(player, mob);
+            self.own
+                .insert(player, offers.into_iter().take(MAX_OFFERS).collect());
+        }
     }
 }
 
@@ -377,7 +394,7 @@ fn may_trade(world_map: &ServerWorldMap, player: PlayerId, mob: MobId) -> bool {
         return false;
     };
     !player.is_dead()
-        && mob.villager.is_some()
+        && (mob.villager.is_some() || world_map.trades.own.contains_key(&player.id))
         && player.position.distance(mob.position) <= TRADE_DISTANCE
 }
 
@@ -393,10 +410,25 @@ fn make_trades(
         if world_map.trades.open.get(&player) != Some(&mob) || !may_trade(world_map, player, mob) {
             continue;
         }
-        let ServerWorldMap { players, mobs, .. } = &mut *world_map;
+        let ServerWorldMap {
+            players,
+            mobs,
+            trades,
+            ..
+        } = &mut *world_map;
         let (Some(customer), Some(mob)) = (players.get_mut(&player), mobs.get_mut(&mob)) else {
             continue;
         };
+        if let Some(own) = trades.own.get(&player) {
+            let Some(offer) = own.get(usize::from(index)).map(|own| own.offer()) else {
+                continue;
+            };
+            if let Ok(after) = offer.applied_to(&customer.inventory) {
+                customer.inventory = after;
+                given.push((player, Some(offer.goods)));
+            }
+            continue;
+        }
         let Some(offer) = offers(mob.kind).get(usize::from(index)) else {
             continue;
         };
@@ -440,6 +472,23 @@ fn tell_trades(world_map: &mut ServerWorldMap, day: u64) -> Vec<(PlayerId, Optio
         ..
     } = &mut *world_map;
     for (&player, id) in &trades.open {
+        if let (Some(own), Some(mob)) = (trades.own.get(&player), mobs.get(id)) {
+            // a merchant's offers do not change: told once
+            if trades.told.get(&player).is_none_or(|told| told.mob != *id) {
+                let view = TradeView {
+                    mob: *id,
+                    kind: mob.kind,
+                    left: vec![u8::MAX; own.len()],
+                    level: MAX_LEVEL,
+                    experience: 0,
+                    opening: true,
+                    own: own.clone(),
+                };
+                updates.push((player, Some(view.clone())));
+                trades.told.insert(player, view);
+            }
+            continue;
+        }
         let Some((mob, villager)) = mobs
             .get(id)
             .and_then(|mob| Some((mob, mob.villager.as_ref()?)))
@@ -459,6 +508,7 @@ fn tell_trades(world_map: &mut ServerWorldMap, day: u64) -> Vec<(PlayerId, Optio
                 level,
                 experience,
                 opening,
+                own: Vec::new(),
             };
             updates.push((player, Some(view.clone())));
             trades.told.insert(player, view);
@@ -583,5 +633,57 @@ mod tests {
         assert!(make_trades(&mut world, 0, |_| true).is_empty());
         assert_eq!(tell_trades(&mut world, 0), [(1, None)]);
         assert!(!world.mobs[&7].villager.as_ref().unwrap().trading);
+    }
+
+    #[test]
+    fn a_mod_opens_a_trade_of_its_own_offers_with_any_mob_made_as_often_as_it_is_paid() {
+        let mut world = ServerWorldMap::default();
+        let at = ServerMob::standing_at(MobKind::Sheep, 0.5, 1.0, 0.5);
+        world.mobs.insert(7, ServerMob::new(MobKind::Sheep, at));
+        let mut player = Player::new(1, "buyer".into(), at + Vec3::X * 2.0, Transform::default());
+        let iron = ItemStack {
+            item_id: ItemId::IronIngot,
+            item_type: ItemId::IronIngot.get_default_type(),
+            nb: 9,
+        };
+        player.inventory.inner.insert(0, iron);
+        world.players.insert(1, player);
+        let wool = OwnOffer {
+            cost: (ItemId::IronIngot, 4),
+            goods: (ItemId::OrangeWool, 16),
+        };
+        world.trades.open_own(1, 7, vec![wool]);
+        let updates = tell_trades(&mut world, 0);
+        assert!(
+            matches!(&updates[..], [(1, Some(view))] if view.opening && view.own == [wool]),
+            "{updates:?}"
+        );
+        assert_eq!(
+            updates[0].1.as_ref().unwrap().offers()[0].goods,
+            Goods::Items(ItemId::OrangeWool, 16)
+        );
+        // paid twice, refused the third time, and nothing else to tell
+        for offer in [0, 0, 0, 1] {
+            world.trades.ask(1, 7, offer);
+        }
+        assert_eq!(make_trades(&mut world, 0, |_| true).len(), 2);
+        let inventory = &world.players[&1].inventory;
+        assert_eq!(
+            shared::world::trade::held_count(inventory, ItemId::IronIngot),
+            1
+        );
+        assert_eq!(
+            shared::world::trade::held_count(inventory, ItemId::OrangeWool),
+            32
+        );
+        assert!(tell_trades(&mut world, 0).is_empty());
+        // far, it ends; the offers go with it
+        world.players.get_mut(&1).unwrap().position += Vec3::X * 5.0;
+        assert_eq!(tell_trades(&mut world, 0), [(1, None)]);
+        assert!(world.trades.own.is_empty());
+        // an empty list ends it at once
+        world.trades.open_own(1, 7, vec![wool]);
+        world.trades.open_own(1, 7, Vec::new());
+        assert!(world.trades.open.is_empty() && world.trades.own.is_empty());
     }
 }

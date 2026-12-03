@@ -153,6 +153,19 @@ impl BossFight {
         Some(Self::follow(mob, title, colour))
     }
 
+    /// Summons the Ember Mother standing at `at` and follows her, her bar titled `title`
+    /// (`mobs::summon_boss`: she wakes once a player comes near, and fights around that spot);
+    /// none when she could not come.
+    pub fn summon(
+        host: &mut dyn Host,
+        at: Vec3,
+        title: LangText,
+        colour: BarColour,
+    ) -> Option<Self> {
+        let mob = host.summon_boss(at)?;
+        Some(Self::follow(mob, title, colour))
+    }
+
     /// Follows `mob`, already in the world, its bar titled `title`. The music of the bosses
     /// plays while the bar shows (`with_music` changes it).
     pub fn follow(mob: MobId, title: LangText, colour: BarColour) -> Self {

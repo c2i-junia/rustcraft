@@ -1233,8 +1233,17 @@ fn a_mob_of_a_kind_of_a_mod_hands_it_its_right_clicks_and_a_mod_sets_the_time_of
     mods.use_mob(1, 10, &mut world_map);
     let events = heard(&mut mods, &mut world_map);
     let kind = shared::world::MobKind::Sheep.index();
-    assert!(events.ends_with(&format!("use-mob 1 {kind}")), "{events}");
+    assert!(
+        events.ends_with(&format!("use-mob 1 {kind}, trade true")),
+        "{events}"
+    );
     assert_eq!(events.matches("use-mob").count(), 1, "{events}");
+    // the mod opened a trade with it, which the trade system then tells the player
+    assert_eq!(world_map.trades.open.get(&1), Some(&9));
+
+    // a world with a lair of its own has its Ember Mother: none is summoned
+    let answer = mods.run_command("probe summon 2 2 2", 1, &mut world_map);
+    assert_eq!(answer.as_deref(), Some("none"));
 
     // the time of day, taken modulo a day, which the daylight system then sets
     let answer = mods.run_command("probe time 24500", 1, &mut world_map);

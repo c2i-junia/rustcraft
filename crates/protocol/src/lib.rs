@@ -51,8 +51,9 @@ pub mod status;
 /// players (`ServerToClientMessage::PlayerLevels`, `PartyPanelMember::level`), the experience of a
 /// round on its results (`RoundResultsView::progress`) and the profile
 /// (`ServerToClientMessage::Profile`). 102: the bar of a boss of a mod
-/// (`ServerToClientMessage::ModBossBar`).
-pub const PROTOCOL_ID: u64 = 102;
+/// (`ServerToClientMessage::ModBossBar`). 107: the offers of a merchant of a mod
+/// (`TradeView::own`).
+pub const PROTOCOL_ID: u64 = 107;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
