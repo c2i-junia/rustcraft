@@ -37,7 +37,7 @@ use bevy::{
         view::screenshot::{Screenshot, ScreenshotCaptured},
         RenderApp, RenderPlugin,
     },
-    tasks::{block_on, AsyncComputeTaskPool, TaskPool},
+    tasks::{block_on, AsyncComputeTaskPool, ComputeTaskPool, TaskPool, TaskPoolBuilder},
     window::ExitCondition,
     winit::WinitPlugin,
 };
@@ -444,6 +444,8 @@ fn bench_waiting_chunks() {
     const FRAMES: u32 = 1200;
     const FRAME: Duration = Duration::from_micros(16_667);
     const SENT_PER_TICK: usize = 160;
+    // the compute pool of the game on a machine of 16 threads, which looks at the waits
+    ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(8).build());
     let offsets = render_distance_offsets(DISTANCE);
     let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
     let mut results = serde_json::Map::new();
@@ -466,7 +468,11 @@ fn bench_waiting_chunks() {
                 Some((high, low)) => {
                     let span = high - low;
                     let phase = (seconds * 40.0) % (2.0 * span);
-                    high - if phase < span { phase } else { 2.0 * span - phase }
+                    high - if phase < span {
+                        phase
+                    } else {
+                        2.0 * span - phase
+                    }
                 }
                 None => 150.0,
             };

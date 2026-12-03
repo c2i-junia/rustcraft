@@ -26,7 +26,7 @@ use bevy::{
     math::IVec3,
     mesh::Indices,
     prelude::*,
-    tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task},
+    tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, ComputeTaskPool, Task},
 };
 use shared::world::{
     global_block_to_chunk_pos, vertical_render_distance, within_render_distance,
@@ -687,38 +687,59 @@ impl WaitingChunks {
             missing,
             ..
         } = self;
-        // Whether every chunk the group waits for within each reach is loaded (`Awaited`)
-        let mut complete: fast::HashMap<IVec3, bool> = fast::HashMap::default();
-        let mut group_complete = |group: IVec3| {
-            *complete.entry(group).or_insert_with(|| {
-                let awaited = || {
-                    reaches
-                        .iter()
-                        .map(|&(center, distance)| Awaited::new(group, center, distance))
-                };
-                // The chunk it was found waiting for last is most often still missing: as the
-                // player climbs, the groups under them all wait for the new layer at the top
-                if let Some(&chunk) = missing.get(&group) {
-                    if !blocks.is_chunk_loaded(chunk) && awaited().any(|a| a.contains(chunk)) {
-                        return false;
-                    }
-                }
-                match awaited().find_map(|awaited| awaited.first_missing(blocks)) {
-                    Some(chunk) => {
-                        missing.insert(group, chunk);
-                        false
-                    }
-                    None => {
-                        missing.remove(&group);
-                        true
-                    }
-                }
-            })
+        // Which have their neighbours, on every thread of the compute pool: thousands of chunks
+        // are asked for in a frame of a dive, each looking up its six neighbours
+        let requested: Vec<IVec3> = requested.collect();
+        let with_neighbours = if streaming {
+            on_the_compute_pool(&requested, 256, |chunk| has_neighbours(*chunk))
+        } else {
+            vec![false; requested.len()]
         };
-        let mut ready = Vec::new();
-        for chunk in requested {
+        let requested: Vec<(IVec3, bool)> = requested.into_iter().zip(with_neighbours).collect();
+        // Whether every chunk the group waits for within each reach is loaded (`Awaited`), for
+        // the groups of the chunks with their neighbours
+        let mut complete: fast::HashMap<IVec3, bool> = fast::HashMap::default();
+        let mut to_look_at = Vec::new();
+        for &(chunk, with_neighbours) in &requested {
             let group = group_of(chunk);
-            if !streaming || (has_neighbours(chunk) && group_complete(group)) {
+            if !with_neighbours || complete.contains_key(&group) {
+                continue;
+            }
+            // The chunk it was found waiting for last is most often still missing: as the
+            // player climbs, the groups under them all wait for the new layer at the top
+            let still_missing = missing.get(&group).is_some_and(|&chunk| {
+                !blocks.is_chunk_loaded(chunk)
+                    && reaches.iter().any(|&(center, distance)| {
+                        Awaited::new(group, center, distance).contains(chunk)
+                    })
+            });
+            complete.insert(group, false);
+            if !still_missing {
+                to_look_at.push(group);
+            }
+        }
+        // The others are looked at whole, on every thread of the compute pool: as the player
+        // dives into the Abyss, thousands of groups wait for each new layer, and looking at
+        // the columns of chunks around each took up to 53 ms of a frame on the main thread
+        for (group, first_missing) in
+            to_look_at
+                .iter()
+                .zip(first_missing_of(&to_look_at, blocks, reaches))
+        {
+            match first_missing {
+                Some(chunk) => {
+                    missing.insert(*group, chunk);
+                }
+                None => {
+                    missing.remove(group);
+                    complete.insert(*group, true);
+                }
+            }
+        }
+        let mut ready = Vec::new();
+        for (chunk, with_neighbours) in requested {
+            let group = group_of(chunk);
+            if !streaming || (with_neighbours && complete[&group]) {
                 // The whole group is meshed: the other chunks of it no longer wait
                 waiting.remove(&group);
                 ready.push(chunk);
@@ -732,6 +753,45 @@ impl WaitingChunks {
             missing.clear();
         }
         ready
+    }
+}
+
+/// Of each of `groups`, a chunk it waits for that is not loaded, within any of `reaches`
+/// (`Awaited::first_missing`), looked for on every thread of the compute pool, 32 groups a
+/// task: each looks up hundreds of chunks.
+fn first_missing_of(
+    groups: &[IVec3],
+    blocks: &ChunkMap,
+    reaches: &[(IVec3, i32)],
+) -> Vec<Option<IVec3>> {
+    on_the_compute_pool(groups, 32, |group| {
+        reaches.iter().find_map(|&(center, distance)| {
+            Awaited::new(*group, center, distance).first_missing(blocks)
+        })
+    })
+}
+
+/// `f` of each of `items`, in their order, on every thread of the compute pool, `batch` items
+/// a task: the main thread waits for them, and takes a share. Fewer items than a batch, or no
+/// pool (in tests), are done here.
+fn on_the_compute_pool<T: Sync, R: Send + 'static>(
+    items: &[T],
+    batch: usize,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    match ComputeTaskPool::try_get().filter(|_| items.len() > batch) {
+        Some(pool) => {
+            let f = &f;
+            pool.scope(|scope| {
+                for items in items.chunks(batch) {
+                    scope.spawn(async move { items.iter().map(f).collect::<Vec<_>>() });
+                }
+            })
+            .into_iter()
+            .flatten()
+            .collect()
+        }
+        None => items.iter().map(f).collect(),
     }
 }
 
