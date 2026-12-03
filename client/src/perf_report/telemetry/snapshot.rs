@@ -80,9 +80,8 @@ impl Triggers {
         let mut wanted: Option<(&'static str, f32)> = None;
         let mut want = |reason: &'static str, t: f32, rank: u8| {
             let ranks = ["mark", "stall", "frame", "low_fps"];
-            let better = wanted.is_none_or(|(r, _)| {
-                rank < ranks.iter().position(|x| *x == r).unwrap_or(9) as u8
-            });
+            let better = wanted
+                .is_none_or(|(r, _)| rank < ranks.iter().position(|x| *x == r).unwrap_or(9) as u8);
             if better {
                 wanted = Some((reason, t));
             }
@@ -107,7 +106,10 @@ impl Triggers {
                 want("low_fps", second.t, 3);
             }
         }
-        let settled = |t: f32| self.game_since.is_some_and(|since| t >= since + SETTLE_SECONDS);
+        let settled = |t: f32| {
+            self.game_since
+                .is_some_and(|since| t >= since + SETTLE_SECONDS)
+        };
         for event in events {
             match &event.kind {
                 EventKind::Mark => want("mark", event.t, 0),
@@ -163,7 +165,8 @@ pub fn count_one(folder: &Path, day: &str) {
     };
     if let Ok(text) = ron::ser::to_string(&day) {
         let _ = std::fs::create_dir_all(folder);
-        let _ = crate::atomic_write::write_atomically(&folder.join(DAY_FILE), text.as_bytes(), false);
+        let _ =
+            crate::atomic_write::write_atomically(&folder.join(DAY_FILE), text.as_bytes(), false);
     }
 }
 
@@ -235,7 +238,10 @@ mod tests {
             Some(("stall", 140.))
         );
         // the session took its three
-        assert_eq!(triggers.check(&[], &[event(300., EventKind::Mark)], 0), None);
+        assert_eq!(
+            triggers.check(&[], &[event(300., EventKind::Mark)], 0),
+            None
+        );
 
         // out of the world (loading, or in the menus), a long frame does not call for one
         let mut loading = Triggers::new(Caps::default());
@@ -243,7 +249,10 @@ mod tests {
             state: "PreGameLoading".into(),
             ..second(10., 5)
         };
-        assert_eq!(loading.check(&[second], &[event(9.5, hitch(2000.))], 0), None);
+        assert_eq!(
+            loading.check(&[second], &[event(9.5, hitch(2000.))], 0),
+            None
+        );
     }
 
     #[test]
@@ -280,7 +289,11 @@ mod tests {
         assert_eq!(taken_on(folder.path(), "2026-12-04"), 0);
         let mut triggers = Triggers::new(Caps::default());
         assert_eq!(
-            triggers.check(&[], &[event(1., EventKind::Mark)], taken_on(folder.path(), day)),
+            triggers.check(
+                &[],
+                &[event(1., EventKind::Mark)],
+                taken_on(folder.path(), day)
+            ),
             None
         );
         assert_eq!(

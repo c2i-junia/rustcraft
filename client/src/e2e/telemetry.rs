@@ -92,7 +92,10 @@ fn on_a_stay_in_a_world_goes_to_the_hub_in_batches() {
 
     let batches = batches(&hub);
     let first = &batches[0];
-    let header = first.header.as_ref().expect("the first batch has the header");
+    let header = first
+        .header
+        .as_ref()
+        .expect("the first batch has the header");
     assert_eq!(header.kind, SessionKind::Solo);
     assert!(!header.build.commit.is_empty());
     assert!(header.machine.cores > 0);
@@ -147,7 +150,9 @@ fn a_lag_marked_sends_the_report_of_the_moment_without_the_player_s_folder() {
             .filter(|r| r.path.starts_with("/v1/telemetry/snapshots"))
             .collect::<Vec<_>>()
     };
-    h.wait_until("the snapshot taken", SERVER, |_| !snapshots(&hub).is_empty());
+    h.wait_until("the snapshot taken", SERVER, |_| {
+        !snapshots(&hub).is_empty()
+    });
     // the mark, or a long frame of this slow build just before it (a minute apart at least)
     let request = snapshots(&hub).remove(0);
     let reason = ["mark", "frame", "stall"]
@@ -277,23 +282,27 @@ fn bench_telemetry_cost() {
         let at = |q: f64| frames[((count - 1) as f64 * q).round() as usize];
         let mean = frames.iter().sum::<f64>() / count as f64;
         // telemetry's own time on the main thread, as the report's zones measured it
-        let zone = h.world().get_resource::<Recorder>().zip(from).map(|(r, from)| {
-            let id = r.names.list.iter().position(|n| n == "report.telemetry");
-            let (mut total, mut calls, mut max) = (0f64, 0u64, 0f64);
-            for second in r.seconds.iter().filter(|s| s.t > from) {
-                for &(name, ms, n, longest) in &second.scopes {
-                    if Some(name as usize) == id {
-                        total += ms as f64;
-                        calls += n as u64;
-                        max = max.max(longest as f64);
+        let zone = h
+            .world()
+            .get_resource::<Recorder>()
+            .zip(from)
+            .map(|(r, from)| {
+                let id = r.names.list.iter().position(|n| n == "report.telemetry");
+                let (mut total, mut calls, mut max) = (0f64, 0u64, 0f64);
+                for second in r.seconds.iter().filter(|s| s.t > from) {
+                    for &(name, ms, n, longest) in &second.scopes {
+                        if Some(name as usize) == id {
+                            total += ms as f64;
+                            calls += n as u64;
+                            max = max.max(longest as f64);
+                        }
                     }
                 }
-            }
-            serde_json::json!({
-                "total_ms": total, "calls": calls,
-                "per_call_us": total * 1e3 / calls.max(1) as f64, "max_ms": max,
-            })
-        });
+                serde_json::json!({
+                    "total_ms": total, "calls": calls,
+                    "per_call_us": total * 1e3 / calls.max(1) as f64, "max_ms": max,
+                })
+            });
         let result = serde_json::json!({
             "telemetry": on, "frames": count, "mean": mean, "p50": at(0.5), "p95": at(0.95),
             "p99": at(0.99), "max": at(1.), "zone": zone,

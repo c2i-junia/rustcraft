@@ -523,7 +523,11 @@ pub fn spawn_video_tab(
         ))
         .id();
     commands.spawn((
-        button(tr("video.telemetry.erase"), ButtonVariant::Danger, font.clone()),
+        button(
+            tr("video.telemetry.erase"),
+            ButtonVariant::Danger,
+            font.clone(),
+        ),
         observe(erase_sent_data),
         ChildOf(row),
     ));

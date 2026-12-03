@@ -63,7 +63,10 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 
 /// The git folder of the checkout holding `dir`. In a worktree `.git` is a file that names it.
 fn git_dir(dir: &Path) -> Option<PathBuf> {
-    let dot_git = dir.ancestors().map(|d| d.join(".git")).find(|p| p.exists())?;
+    let dot_git = dir
+        .ancestors()
+        .map(|d| d.join(".git"))
+        .find(|p| p.exists())?;
     if dot_git.is_dir() {
         return Some(dot_git);
     }

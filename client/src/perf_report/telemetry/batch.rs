@@ -490,7 +490,11 @@ pub(super) mod tests {
             scopes: vec![],
             main_scopes: zones,
             systems: vec![
-                ("bevy_ecs::FixedMain::run_fixed_main".into(), 90., Place::Fixed),
+                (
+                    "bevy_ecs::FixedMain::run_fixed_main".into(),
+                    90.,
+                    Place::Fixed,
+                ),
                 ("client::portal::portal_image".into(), 60., Place::Update),
                 ("bevy_render::prepare_windows".into(), 70., Place::Render),
             ],
@@ -605,10 +609,7 @@ pub(super) mod tests {
                 Culprit::System("client::portal::portal_image".into()),
             ]
         );
-        assert_eq!(
-            culprit(50., 40., &[1., 1., 1.], &[], &[]),
-            Culprit::Unknown
-        );
+        assert_eq!(culprit(50., 40., &[1., 1., 1.], &[], &[]), Culprit::Unknown);
     }
 
     #[test]
@@ -617,7 +618,11 @@ pub(super) mod tests {
             main_scopes,
             systems,
             ..
-        } = hitch(90., [0.; OUTSIDE], vec![("client.meshing", 30.), ("report.frame", 99.)])
+        } = hitch(
+            90.,
+            [0.; OUTSIDE],
+            vec![("client.meshing", 30.), ("report.frame", 99.)],
+        )
         else {
             unreachable!()
         };
@@ -668,7 +673,9 @@ pub(super) mod tests {
         for t in 1..=60 {
             let mut s = second(&mut recorder, t as f32, 1.);
             for i in 0..1500 {
-                let id = recorder.names.id(&format!("bevy_render::system_number_{i}"));
+                let id = recorder
+                    .names
+                    .id(&format!("bevy_render::system_number_{i}"));
                 s.systems.push((id, 0.1, 60, 0.01));
             }
             recorder.push_second(s);

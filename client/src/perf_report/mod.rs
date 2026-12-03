@@ -980,7 +980,9 @@ fn tell_written_reports(
 /// finished before the process ends.
 fn write_on_exit(world: &mut World) {
     let dirty = world.get_resource::<Recorder>().is_some_and(|r| r.dirty)
-        && world.get_resource::<GraphicsSettings>().is_some_and(reports);
+        && world
+            .get_resource::<GraphicsSettings>()
+            .is_some_and(reports);
     if dirty {
         world.trigger(WriteReport("the game quit"));
     }

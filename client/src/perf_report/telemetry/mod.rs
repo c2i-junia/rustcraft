@@ -30,9 +30,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::{Monitor, PrimaryMonitor, PrimaryWindow};
-use rustcraft_protocol::telemetry::{
-    gzip, ClientBatch, EventKind, SessionHeader, SessionKind,
-};
+use rustcraft_protocol::telemetry::{gzip, ClientBatch, EventKind, SessionHeader, SessionKind};
 use shared::GameFolderPaths;
 use uuid::Uuid;
 
@@ -168,7 +166,11 @@ fn hub_link(hub: &HubUrl, account: &Account) -> HubLink {
 fn switch(
     graphics: Res<GraphicsSettings>,
     threads: Option<Res<Threads>>,
-    (paths, hub, account): (Res<GameFolderPaths>, Option<Res<HubUrl>>, Option<Res<Account>>),
+    (paths, hub, account): (
+        Res<GameFolderPaths>,
+        Option<Res<HubUrl>>,
+        Option<Res<Account>>,
+    ),
     config: Res<TelemetryConfig>,
     mut commands: Commands,
 ) {
@@ -186,11 +188,7 @@ fn switch(
                 .as_deref()
                 .zip(account.as_deref())
                 .map(|(hub, account)| hub_link(hub, account));
-            commands.insert_resource(start_threads(
-                &paths.game_folder_path,
-                link,
-                config.limits,
-            ));
+            commands.insert_resource(start_threads(&paths.game_folder_path, link, config.limits));
             // the machine is read once, off the main thread, before a session asks for it
             std::thread::spawn(|| drop(info::machine(None, None, None)));
         }
@@ -522,9 +520,9 @@ fn private_paths(game_folder: &Path) -> Vec<(String, &'static str)> {
 
 /// `text` with the private paths replaced.
 fn scrub(text: &str, private: &[(String, &'static str)]) -> String {
-    private
-        .iter()
-        .fold(text.to_string(), |text, (path, with)| text.replace(path.as_str(), with))
+    private.iter().fold(text.to_string(), |text, (path, with)| {
+        text.replace(path.as_str(), with)
+    })
 }
 
 /// `json` with the private paths replaced, as they are written in JSON too.

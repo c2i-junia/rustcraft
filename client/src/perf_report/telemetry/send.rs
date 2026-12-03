@@ -183,7 +183,6 @@ pub enum ToSend {
     Hub(HubLink),
     /// A file was added to the spool.
     Wake,
-    Stop,
 }
 
 fn agent() -> ureq::Agent {
@@ -208,10 +207,7 @@ pub fn register(agent: &ureq::Agent, folder: &Path, hub: &str) -> Result<Install
     if !(200..300).contains(&status) {
         return Err(format!("the hub answered {status}"));
     }
-    let registered: Registered = response
-        .body_mut()
-        .read_json()
-        .map_err(|e| e.to_string())?;
+    let registered: Registered = response.body_mut().read_json().map_err(|e| e.to_string())?;
     let installation = Installation {
         hub: hub.to_string(),
         id: registered.id,
@@ -274,11 +270,8 @@ fn write_last_batch(folder: &Path, gzipped: &[u8]) {
         return;
     };
     if let Ok(pretty) = serde_json::to_vec_pretty(&value) {
-        let _ = crate::atomic_write::write_atomically(
-            &folder.join(LAST_BATCH_FILE),
-            &pretty,
-            false,
-        );
+        let _ =
+            crate::atomic_write::write_atomically(&folder.join(LAST_BATCH_FILE), &pretty, false);
     }
 }
 
@@ -307,7 +300,7 @@ impl Quiet {
     }
 }
 
-/// The sender's loop: runs until `Stop`, or until the game drops its end of the channel.
+/// The sender's loop: runs until the game drops its end of the channel.
 pub fn run(
     commands: Receiver<ToSend>,
     folder: PathBuf,
@@ -352,7 +345,6 @@ pub fn run(
                     link = Some(new);
                 }
                 ToSend::Wake => {}
-                ToSend::Stop => return,
             }
             continue;
         }
@@ -449,7 +441,10 @@ pub fn run(
 pub fn erase(folder: &Path, hub: &str) -> Result<(), String> {
     if let Some(installation) = load_installation(folder, hub) {
         let response = agent()
-            .delete(url(hub, &format!("/v1/telemetry/installations/{}", installation.id)))
+            .delete(url(
+                hub,
+                &format!("/v1/telemetry/installations/{}", installation.id),
+            ))
             .header(TELEMETRY_HEADER, installation.header())
             .call()
             .map_err(|e| e.to_string())?;
@@ -550,7 +545,10 @@ mod tests {
     }
 
     fn registered(id: u128, key: &str) -> Canned {
-        Canned::ok(&format!(r#"{{"id":"{}","key":"{key}"}}"#, Uuid::from_u128(id)))
+        Canned::ok(&format!(
+            r#"{{"id":"{}","key":"{key}"}}"#,
+            Uuid::from_u128(id)
+        ))
     }
 
     /// Runs the sender over `spool` until it made `requests` requests to `hub`.
@@ -576,7 +574,7 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
-        tx.send(ToSend::Stop).unwrap();
+        drop(tx);
         thread.join().unwrap();
     }
 
@@ -615,7 +613,9 @@ mod tests {
             (
                 "POST",
                 "/v1/telemetry/snapshots".into(),
-                vec![Canned::ok(r#"{"id":"00000000-0000-0000-0000-000000000001"}"#)],
+                vec![Canned::ok(
+                    r#"{"id":"00000000-0000-0000-0000-000000000001"}"#,
+                )],
             ),
         ]);
         send_until(&hub, folder.path(), Some("game-session"), 8);
@@ -651,10 +651,9 @@ mod tests {
         );
         // all sent or dropped; the last batch taken is there in clear
         assert!(spool.files().is_empty());
-        let last: ClientBatch = serde_json::from_slice(
-            &std::fs::read(folder.path().join(LAST_BATCH_FILE)).unwrap(),
-        )
-        .unwrap();
+        let last: ClientBatch =
+            serde_json::from_slice(&std::fs::read(folder.path().join(LAST_BATCH_FILE)).unwrap())
+                .unwrap();
         assert_eq!(last.seq, 2);
         assert_eq!(
             load_installation(folder.path(), &hub.url).map(|i| i.key),
@@ -678,7 +677,7 @@ mod tests {
         let dir = folder.path().to_path_buf();
         let off = std::thread::spawn(move || run(rx, dir, Some(link), false, Limits::default()));
         std::thread::sleep(Duration::from_millis(200));
-        tx.send(ToSend::Stop).unwrap();
+        drop(tx);
         off.join().unwrap();
         assert!(hub.requests().is_empty());
 
