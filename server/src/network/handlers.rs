@@ -324,6 +324,7 @@ fn report(
     (client_id, reporter): (ClientId, Option<Uuid>),
     (name, reason): (String, String),
     realm: Option<&RealmEvents>,
+    chat: &ChatConversation,
 ) -> String {
     let (Some(realm), Some(reporter)) = (realm, reporter) else {
         return "/report is only available on the official server".to_string();
@@ -349,9 +350,26 @@ fn report(
             reporter,
             reported,
             reason,
+            chat: Some(report_chat(chat)),
         },
     );
     String::new()
+}
+
+/// The last lines of the chat of this server, joined to a report for the moderators.
+fn report_chat(chat: &ChatConversation) -> Vec<rustcraft_protocol::api::ReportChatLine> {
+    use rustcraft_protocol::api::{chat_extract, ReportChatLine, REPORT_CHAT_LINES};
+    let skip = chat.messages.len().saturating_sub(REPORT_CHAT_LINES);
+    chat_extract(
+        chat.messages[skip..]
+            .iter()
+            .map(|message| ReportChatLine {
+                author: message.author.clone(),
+                text: message.content.clone(),
+                at_ms: message.timestamp,
+            })
+            .collect(),
+    )
 }
 
 pub(super) fn chat_message(
@@ -486,6 +504,7 @@ pub(super) fn chat_message(
                 (client_id, author_account),
                 (name, reason),
                 realm.filter(|_| access.permissions.is_network()),
+                chat_conversation,
             ),
             Ok(Command::Party(command)) => match (parties, author_account) {
                 (Some(parties), Some(account)) => {
@@ -747,6 +766,31 @@ mod tests {
     use shared::players::game_mode::{DamageSource, MAX_HEALTH};
     use shared::players::{air::MAX_AIR, hunger::MAX_FOOD};
     use shared::world::{BlockData, BlockDirection, BlockId, ChunkMap};
+
+    #[test]
+    fn a_report_joins_the_last_lines_of_the_chat() {
+        let chat = ChatConversation {
+            messages: (0..25u64)
+                .map(|i| FullChatMessage {
+                    author: format!("P{i}"),
+                    content: format!("line {i}"),
+                    timestamp: 1_000 + i,
+                })
+                .collect(),
+        };
+        let lines = report_chat(&chat);
+        assert_eq!(lines.len(), rustcraft_protocol::api::REPORT_CHAT_LINES);
+        assert_eq!(
+            (
+                lines[0].author.as_str(),
+                lines[0].text.as_str(),
+                lines[0].at_ms
+            ),
+            ("P5", "line 5", 1_005)
+        );
+        assert_eq!(lines.last().unwrap().text, "line 24");
+        assert!(report_chat(&ChatConversation::default()).is_empty());
+    }
 
     #[test]
     fn a_respawn_in_the_tick_of_the_death_keeps_nothing() {

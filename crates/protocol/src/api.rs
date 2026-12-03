@@ -622,10 +622,66 @@ pub struct ReportRequest {
     pub reported: Uuid,
     /// Why, in the reporter's words: 1 to [`REPORT_REASON_LENGTH`] characters.
     pub reason: String,
+    /// The last lines of the chat of the server, oldest first, for the moderators to read around
+    /// what was reported ([`chat_extract`]). Left out by servers older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<Vec<ReportChatLine>>,
 }
 
 /// The longest reason of a report, in `char`s.
 pub const REPORT_REASON_LENGTH: usize = 200;
+
+/// A line of the chat joined to a report: who wrote it, what, and when (Unix milliseconds).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportChatLine {
+    pub author: String,
+    pub text: String,
+    pub at_ms: u64,
+}
+
+/// The most lines of chat a report carries.
+pub const REPORT_CHAT_LINES: usize = 20;
+/// The longest text of a line of a report's chat, in `char`s: the chat's own limit.
+pub const REPORT_CHAT_TEXT_LENGTH: usize = 256;
+/// The longest author of a line of a report's chat, in `char`s.
+pub const REPORT_CHAT_AUTHOR_LENGTH: usize = 40;
+/// The most bytes the texts and authors of a report's chat hold together, well under the hub's
+/// limit on the body of a request.
+pub const REPORT_CHAT_BYTES: usize = 8 * 1024;
+
+/// The chat a report carries, from `lines` oldest first: the last [`REPORT_CHAT_LINES`], each cut
+/// to [`REPORT_CHAT_TEXT_LENGTH`] and [`REPORT_CHAT_AUTHOR_LENGTH`] characters with its control
+/// characters made spaces, and the oldest left out until all of them fit in
+/// [`REPORT_CHAT_BYTES`]. The server builds it so; the hub applies it again to what it is sent.
+pub fn chat_extract(lines: Vec<ReportChatLine>) -> Vec<ReportChatLine> {
+    fn clean(text: &str, max: usize) -> String {
+        text.chars()
+            .take(max)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect()
+    }
+    let skip = lines.len().saturating_sub(REPORT_CHAT_LINES);
+    let mut kept: Vec<ReportChatLine> = lines
+        .into_iter()
+        .skip(skip)
+        .map(|line| ReportChatLine {
+            author: clean(&line.author, REPORT_CHAT_AUTHOR_LENGTH),
+            text: clean(&line.text, REPORT_CHAT_TEXT_LENGTH),
+            at_ms: line.at_ms,
+        })
+        .collect();
+    let mut bytes: usize = kept
+        .iter()
+        .map(|line| line.author.len() + line.text.len())
+        .sum();
+    let mut first = 0;
+    while bytes > REPORT_CHAT_BYTES && first < kept.len() {
+        bytes -= kept[first].author.len() + kept[first].text.len();
+        first += 1;
+    }
+    kept.drain(..first);
+    kept
+}
 
 /// The result of one player in a round of a game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1447,6 +1503,44 @@ mod tests {
         assert_eq!(running.step, Some(UpdateStep::SavingWorlds));
         let later: UpdateStatus = serde_json::from_str(r#"{"state":"paused"}"#).unwrap();
         assert_eq!(later.state, UpdateState::Unknown);
+    }
+
+    #[test]
+    fn a_report_s_chat_keeps_its_last_lines_within_its_limits() {
+        let line = |author: &str, text: &str, at_ms| ReportChatLine {
+            author: author.into(),
+            text: text.into(),
+            at_ms,
+        };
+        let lines: Vec<_> = (0..30).map(|i| line("Sam", &format!("m{i}"), i)).collect();
+        let kept = chat_extract(lines);
+        assert_eq!(kept.len(), REPORT_CHAT_LINES);
+        assert_eq!((kept[0].text.as_str(), kept[19].at_ms), ("m10", 29));
+        // cut, and without control characters
+        let long = chat_extract(vec![line(
+            &"a".repeat(99),
+            &format!("x\ny{}", "z".repeat(999)),
+            1,
+        )]);
+        assert_eq!(long[0].author.chars().count(), REPORT_CHAT_AUTHOR_LENGTH);
+        assert_eq!(long[0].text.chars().count(), REPORT_CHAT_TEXT_LENGTH);
+        assert!(long[0].text.starts_with("x y"));
+        // the oldest go first when the bytes run over
+        let wide: Vec<_> = (0..20).map(|i| line("Sam", &"é".repeat(256), i)).collect();
+        let kept = chat_extract(wide);
+        let bytes: usize = kept.iter().map(|l| l.author.len() + l.text.len()).sum();
+        assert!(
+            bytes <= REPORT_CHAT_BYTES && kept.len() < 20,
+            "{}",
+            kept.len()
+        );
+        assert_eq!(kept.last().unwrap().at_ms, 19);
+        // a report without it, from an older server, reads
+        let old: ReportRequest = serde_json::from_value(serde_json::json!({
+            "reporter": Uuid::nil(), "reported": Uuid::nil(), "reason": "spam"
+        }))
+        .unwrap();
+        assert_eq!(old.chat, None);
     }
 
     #[test]

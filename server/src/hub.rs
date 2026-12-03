@@ -824,9 +824,15 @@ mod tests {
             reporter: Uuid::from_u128(1),
             reported: Uuid::from_u128(2),
             reason: "spam".into(),
+            chat: Some(vec![rustcraft_protocol::api::ReportChatLine {
+                author: "Sam".into(),
+                text: "hello".into(),
+                at_ms: 7,
+            }]),
         };
         assert_eq!(send_report(&link(&url), &report), ReportOutcome::Sent);
         let request = requests.recv().unwrap();
+
         assert!(
             request.starts_with("POST /v1/network/reports HTTP/1.1"),
             "{request}"
