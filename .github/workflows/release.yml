@@ -21,8 +21,9 @@ jobs:
     - name: Check that the tag is the version of the crates and of the changelog
       run: |
         version="${GITHUB_REF_NAME#v}"
+        # a tag of two numbers (v0.26) names the crates' version x.y.0
         for crate in client server shared; do
-          grep -qx "version = \"$version\"" "$crate/Cargo.toml" || {
+          grep -qxE "version = \"($version|$version\.0)\"" "$crate/Cargo.toml" || {
             echo "::error::$crate/Cargo.toml is not at version $version"
             exit 1
           }
