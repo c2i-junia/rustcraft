@@ -1,7 +1,7 @@
 //! The sound effects. The gameplay never names a file: it sends a `PlaySound`, or a message
 //! that the triggers below turn into one.
 
-use bevy::audio::{DefaultSpatialScale, SpatialScale};
+use bevy::audio::{AddAudioSource, DefaultSpatialScale, SpatialScale};
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
@@ -16,6 +16,7 @@ pub mod ambience;
 mod blocks;
 mod creatures;
 mod cues;
+mod decoded;
 mod footsteps;
 mod inventory;
 pub mod music;
@@ -37,6 +38,8 @@ pub fn audio_plugin(app: &mut App) {
     app.insert_resource(DefaultSpatialScale(SpatialScale::new(SPATIAL_SCALE)))
         .add_message::<PlaySound>()
         .add_message::<PlayNamedSound>()
+        .add_audio_source::<decoded::DecodedSound>()
+        .init_resource::<decoded::DecodedSounds>()
         .init_resource::<sounds::NamedSounds>()
         .add_plugins((
             weather::weather_sound_plugin,
@@ -81,6 +84,7 @@ pub fn audio_plugin(app: &mut App) {
                     .run_if(in_state(GameState::Game)),
                 // The credits roll from the menu too
                 cues::credits_cue,
+                decoded::keep_decoded_sounds,
                 playback::play_sounds,
                 playback::play_named_sounds,
             )
