@@ -232,7 +232,9 @@ fn a_block_whose_file_is_gone_is_kept_under_its_name() {
     let world_dir = tmp.path().join("saves").join("kept");
     let mut meta = read_meta(&world_dir);
     let mut names = meta.block_names.take().expect("version 6 lists the blocks");
-    assert_eq!(names, LEGACY_BLOCK_NAMES);
+    // after them, the blocks of the content files that the world generated around (the
+    // structures' and the villages', by the seed)
+    assert_eq!(names[..LEGACY_BLOCK_NAMES.len()], LEGACY_BLOCK_NAMES);
     names.push("glow_moss".to_string());
     let saved_moss = BlockId::from_index((names.len() - 1) as u16);
     meta.block_names = Some(names);
@@ -260,7 +262,11 @@ fn a_block_whose_file_is_gone_is_kept_under_its_name() {
 
     // 4. Saved back under its name, in the chunk written again
     let names = read_meta(&world_dir).block_names.unwrap();
-    assert_eq!(names[LEGACY_BLOCK_NAMES.len()..], ["glow_moss"]);
+    assert!(
+        names[LEGACY_BLOCK_NAMES.len()..].contains(&"glow_moss".to_string()),
+        "{:?}",
+        &names[LEGACY_BLOCK_NAMES.len()..]
+    );
     let chunk = server::read_chunk(&chunks_dir, chunk_pos).unwrap();
     assert_eq!(
         chunk.get(to_local_pos(&stone_at)).map(|block| block.id),
