@@ -622,6 +622,23 @@ mod tests {
         }
     }
 
+    /// A key written twice in a file is read once, its last text hiding the first.
+    #[test]
+    fn no_language_file_writes_a_key_twice() {
+        for language in Language::ALL {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../data/lang/{}.ron", language.code()));
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut seen = BTreeSet::new();
+            let twice: Vec<&str> = source
+                .lines()
+                .filter_map(|line| line.trim_start().strip_prefix('"')?.split('"').next())
+                .filter(|key| !seen.insert(*key))
+                .collect();
+            assert!(twice.is_empty(), "{language:?} writes twice {twice:?}");
+        }
+    }
+
     #[test]
     fn every_item_has_a_name_in_every_language() {
         for language in Language::ALL {

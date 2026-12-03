@@ -41,7 +41,9 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
         w.resource::<RoundIntro>().0.is_some()
     });
     h.wait_for(&L::text("COLLAPSE"), SERVER);
-    assert!(h.is_visible(&L::text("Stay up: a point a second, 30 to the last one")));
+    assert!(h.is_visible(&L::text(
+        "Stay up: a point a second, 30 to the last one standing"
+    )));
     h.wait_until("the countdown", SERVER, |w| {
         w.resource::<RoundIntro>()
             .0

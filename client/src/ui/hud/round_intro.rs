@@ -342,7 +342,7 @@ mod tests {
             shown(&mut app),
             [
                 "COLLAPSE",
-                "Stay up: a point a second, 30 to the last one",
+                "Stay up: a point a second, 30 to the last one standing",
                 "Dig the snow under the others",
                 "Snow crumbles, floors fall in turn",
                 "Plain text",
