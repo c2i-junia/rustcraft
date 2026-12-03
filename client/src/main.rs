@@ -196,7 +196,7 @@ fn log_layers(app: &mut App) -> Option<bevy::log::BoxedLayer> {
 
 /// The log's filter. With the systems timed (`perf_report::systems`), the spans Bevy makes for
 /// them pass it whatever the level: the filter stands above every layer of the log, and a
-/// `RUST_LOG` that lowers Bevy's level under info, as `...,warn` or `bevy=warn` do (`run-play.sh`),
+/// `RUST_LOG` that lowers Bevy's level under info, as `...,warn` or `bevy=warn` do (`just client`),
 /// left every system out of the performance report, which timed only the spans of our crates.
 /// `RUST_LOG` is added after: only a directive for that very target would undo it.
 fn log_filter(spans_wanted: bool) -> String {

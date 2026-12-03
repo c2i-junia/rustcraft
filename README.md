@@ -336,7 +336,7 @@ The player's name is saved in `player.ron`, in the game folder. On the first lau
 
 # Command-line options
 
-Both executables print their options with `--help` and their version with `--version`. Under `cargo run`, the options go after `--`, as in `run1.sh`: `cargo run -p client --bin client -- --player-name PlayerOne`.
+Both executables print their options with `--help` and their version with `--version`. Under `cargo run`, the options go after `--`, as in the `client` recipe of the `Justfile`: `cargo run -p client --bin client -- --player-name PlayerOne`.
 
 The game folder holds the saves and the settings. By default it is `$XDG_DATA_HOME/rustcraft` (`~/.local/share/rustcraft`) on Linux, `%APPDATA%\rustcraft` on Windows and `~/Library/Application Support/rustcraft` on macOS.
 
@@ -346,7 +346,7 @@ The game folder holds the saves and the settings. By default it is `$XDG_DATA_HO
 
 | **Option** | **Description** |
 |------------|-----------------|
-| `-g`, `--game-folder-path <path>` | The game folder to use instead of the default one. Several clients on one machine each need their own, as in `run1.sh` and `run2.sh`. |
+| `-g`, `--game-folder-path <path>` | The game folder to use instead of the default one. Several clients on one machine each need their own, as `just client 1` and `just client 2` have. |
 | `-a`, `--assets-folder-path <path>` | The folder the textures are read from. By default, the `data` folder shipped with the game. |
 | `-p`, `--player-name <name>` | Plays under this name for one run, without saving it, instead of the one in `player.ron`. |
 | `--use-custom-textures` | Reads the block and item textures from `graphics/custom_textures/` of the assets folder instead of `graphics/base_textures/`. |
@@ -476,11 +476,16 @@ git clone https://github.com/c2i-junia/rustcraft
 cd rustcraft
 ```
 
-Debug mode:
-```sh
-./run1.sh        # this will compile the project and run the client 
+The commands are recipes of [just](https://github.com/casey/just) (`cargo install just`); `just --list` lists them all.
 
-./run-server.sh  # (optional) do this only to test multiplayer features
+```sh
+just play                    # the client at release speed, quick to rebuild: to play and test
+
+just client                  # the client in debug, with the debug logs of the game
+just client 2                # a second client, with its own game folder and name
+just server                  # (optional) a dedicated server on port 8000, to test multiplayer
+
+just profile=play client 2   # `client` and `server` in another profile: play or release
 ```
 
 Release mode:

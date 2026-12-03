@@ -28,6 +28,28 @@ play *args: create-game-folders build-mods
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
         --assets-folder-path {{justfile_directory()}}/data {{args}}
 
+# The cargo profile of `just client` and `just server`: `dev`, `play` (release speed, quick to
+# rebuild) or `release`, set before the recipe: `just profile=play client 2`.
+profile := "dev"
+
+# Runs client N, with its own game folder (appdata/client-N) and its own name (PlayerOne,
+# PlayerTwo, then PlayerN): two clients and `just server` test multiplayer on one machine. Extra
+# arguments go to the client. RUST_LOG replaces the debug logs of our crates.
+client n="1" *args: create-game-folders build-mods
+    mkdir -p {{justfile_directory()}}/appdata/client-{{n}}/saves
+    RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,warn}" \
+    cargo run --profile {{profile}} --package client --bin client -- \
+        --game-folder-path {{justfile_directory()}}/appdata/client-{{n}} \
+        --assets-folder-path {{justfile_directory()}}/data \
+        --player-name {{ if n == "1" { "PlayerOne" } else if n == "2" { "PlayerTwo" } else { "Player" + n } }} {{args}}
+
+# Runs a dedicated server on port 8000, with its game folder in appdata/server. Extra arguments
+# go to the server. RUST_LOG replaces the debug logs of our crates.
+server *args: create-game-folders build-mods
+    RUST_LOG="${RUST_LOG:-server=debug,shared=debug,warn}" \
+    cargo run --profile {{profile}} --package server --bin server -- \
+        --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server {{args}}
+
 generate-release-folder: build-mods
     cargo build --release --no-default-features
 
