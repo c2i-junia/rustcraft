@@ -368,6 +368,7 @@ fn beaten(map: &mut ServerWorldMap, id: MobId, place: GuardianPlace, rng: &mut i
     let Some(guardian) = map.mobs.remove(&id) else {
         return;
     };
+    map.slain_mobs.insert(id);
     let drops = loot(&guardian, rng);
     drop_loot(&mut map.dropped_items, drops, guardian.position);
     map.dropped_items

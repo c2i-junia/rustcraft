@@ -535,6 +535,7 @@ pub fn handle_player_inputs_system(
         let mob_world = MobWorld {
             mobs: &mut world_map.mobs,
             changed: &mut world_map.changed_mobs,
+            slain: &mut world_map.slain_mobs,
             items: dropped_items,
             chunks,
             recharges: &mut world_map.recharges,

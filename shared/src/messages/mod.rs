@@ -295,6 +295,9 @@ pub enum ServerToClientMessage {
     /// its camera leaves its eyes for it, the results of a round waiting until it ends; `None`
     /// ends one that plays. Sent to one player when it changed.
     CameraShot(Option<CameraShotView>),
+    /// This mob was killed, and is gone from the world, as by `MobRemoved`: the client draws it
+    /// falling on its side, red, a moment before it vanishes (`client::mob::dying`).
+    MobSlain(MobId),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -1137,6 +1140,7 @@ mod tests {
             (ServerToClientMessage::Figures(vec![]), 61),
             (ServerToClientMessage::Spectating(None), 62),
             (ServerToClientMessage::CameraShot(None), 63),
+            (ServerToClientMessage::MobSlain(0), 64),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

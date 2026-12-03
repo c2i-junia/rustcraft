@@ -27,14 +27,24 @@ const JUMP_DISTANCE: f32 = 4.0;
 const CLIP_TRANSITION: Duration = Duration::from_millis(250);
 
 /// The mobs the server told of and not drawn yet, with the server's tick of what it told, the
-/// motions it told of since (`MobMotions`), and those it took back: gone from the world (true),
-/// or only out of view (false). They are kept here from the loading screen on, when no mob is
-/// drawn yet.
+/// motions it told of since (`MobMotions`), and those it took back (`Removal`). They are kept
+/// here from the loading screen on, when no mob is drawn yet.
 #[derive(Resource, Default)]
 pub struct ClientMobs {
     updated: HashMap<MobId, (u64, ServerMob)>,
     motions: HashMap<MobId, Motion>,
-    removed: HashMap<MobId, bool>,
+    removed: HashMap<MobId, Removal>,
+}
+
+/// How a mob the server took back left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Removal {
+    /// Only out of the view of the client: it is forgotten, with no effect.
+    OutOfView,
+    /// Gone from the world: it ends with its effects, a float's reel or a potion's burst.
+    Gone,
+    /// Killed: it falls on its side before it vanishes (`dying`).
+    Slain,
 }
 
 /// Where the server said a mob is and how it is turned, on its tick `tick`.
@@ -85,14 +95,21 @@ impl ClientMobs {
     pub fn remove(&mut self, id: MobId) {
         self.updated.remove(&id);
         self.motions.remove(&id);
-        self.removed.insert(id, true);
+        self.removed.insert(id, Removal::Gone);
+    }
+
+    /// The mob `id` was killed: it is drawn falling a moment (`dying`), then vanishes.
+    pub fn slain(&mut self, id: MobId) {
+        self.updated.remove(&id);
+        self.motions.remove(&id);
+        self.removed.insert(id, Removal::Slain);
     }
 
     /// The mob `id` left the view of the client: it is forgotten, with no effect.
     pub fn out_of_view(&mut self, id: MobId) {
         self.updated.remove(&id);
         self.motions.remove(&id);
-        self.removed.insert(id, false);
+        self.removed.insert(id, Removal::OutOfView);
     }
 }
 
@@ -171,7 +188,7 @@ fn scale_of(server: &ServerMob) -> f32 {
 
 /// The transform of the model of a mob of `kind` drawn at `scale`: standing on the bottom of
 /// its hitbox; one that sits leans back on its hind legs, its rump lowered.
-fn model_transform(kind: MobKind, scale: f32, sitting: bool) -> Transform {
+pub(super) fn model_transform(kind: MobKind, scale: f32, sitting: bool) -> Transform {
     let standing = Transform::from_xyz(0.0, -(kind.size().y / 2.0 + model_lift(kind)) * scale, 0.0)
         .with_scale(Vec3::splat(scale));
     if !sitting {
@@ -246,6 +263,8 @@ pub fn apply_mob_updates(
     mut client_mobs: ResMut<ClientMobs>,
     mut entities: ResMut<MobEntities>,
     mut mobs: Query<(&mut Mob, &mut Transform)>,
+    models: Query<(), With<MobModel>>,
+    children: Query<&Children>,
     asset_server: Res<AssetServer>,
     mut hurts: MessageWriter<MobHurt>,
     mut sounds: MessageWriter<crate::audio::PlaySound>,
@@ -254,10 +273,29 @@ pub fn apply_mob_updates(
 ) {
     shared::perf_scope!("client.mobs.apply_updates");
     use crate::audio::{PlaySound, Sound};
-    for (id, gone) in std::mem::take(&mut client_mobs.removed) {
+    for (id, removal) in std::mem::take(&mut client_mobs.removed) {
         if let Some(entity) = entities.0.remove(&id) {
+            if removal == Removal::Slain {
+                // A boat or a minecart broken does not fall: it is gone at once
+                if let Some((mob, transform)) = mobs
+                    .get(entity)
+                    .ok()
+                    .filter(|(mob, _)| !mob.kind.is_vehicle())
+                {
+                    // The blow that killed it is heard, as the others
+                    hurts.write(MobHurt {
+                        kind: mob.kind,
+                        at: transform.translation,
+                        struck: None,
+                    });
+                    super::dying::fall(&mut commands, entity, mob, transform, (&children, &models));
+                    continue;
+                }
+            }
             // A float drawn in winds the reel
-            if let Some((mob, transform)) = mobs.get(entity).ok().filter(|_| gone) {
+            if let Some((mob, transform)) =
+                mobs.get(entity).ok().filter(|_| removal == Removal::Gone)
+            {
                 if mob.kind == MobKind::Bobber {
                     sounds.write(PlaySound::at(Sound::FishingReel, transform.translation));
                 }
@@ -646,6 +684,36 @@ mod tests {
         app.update();
         assert_eq!(effects(&mut app), (2, 1));
         assert!(app.world().resource::<MobEntities>().0.is_empty());
+    }
+
+    #[test]
+    fn a_mob_killed_leaves_a_corpse_and_its_blow_is_heard() {
+        let mut app = app_with_a_potion_and_a_float();
+        let server = ServerMob::new(MobKind::Pig, Vec3::Y);
+        let pig = app
+            .world_mut()
+            .spawn((Mob::of(3, &server), Transform::default()))
+            .id();
+        app.world_mut()
+            .resource_mut::<MobEntities>()
+            .0
+            .insert(3, pig);
+        app.world_mut().resource_mut::<ClientMobs>().slain(3);
+        app.update();
+        assert!(!app.world().resource::<MobEntities>().0.contains_key(&3));
+        assert!(app.world().get_entity(pig).is_err());
+        let corpses = app
+            .world_mut()
+            .query::<&super::super::dying::Corpse>()
+            .iter(app.world())
+            .count();
+        assert_eq!(corpses, 1);
+        let hurts = app
+            .world_mut()
+            .resource_mut::<Messages<MobHurt>>()
+            .drain()
+            .count();
+        assert_eq!(hurts, 1);
     }
 
     #[test]

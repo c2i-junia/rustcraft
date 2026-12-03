@@ -56,6 +56,8 @@ pub type Recharges = HashMap<PlayerId, Recharge>;
 pub struct MobWorld<'a> {
     pub mobs: &'a mut HashMap<MobId, ServerMob>,
     pub changed: &'a mut HashSet<MobId>,
+    /// The mobs killed, taken out of the world (`ServerWorldMap::slain_mobs`).
+    pub slain: &'a mut HashSet<MobId>,
     pub items: &'a mut DroppedItems,
     pub chunks: &'a mut ChunkMap,
     pub recharges: &'a mut Recharges,
@@ -678,8 +680,9 @@ fn defeat(
     }
     super::pack::drop_pack(world.items, &mob);
     world.items.drop_orb(mob.experience(), mob.position, rng);
-    // The clients are told by the next broadcast, which no longer finds it
+    // The clients are told by the next broadcast, which no longer finds it and says it died
     world.changed.remove(&id);
+    world.slain.insert(id);
 }
 
 /// The sweep of a full blow of a sword of `player` looking along `forward` on the mob `target`,
@@ -940,6 +943,7 @@ mod tests {
         items: DroppedItems,
         chunks: ChunkMap,
         changed: HashSet<MobId>,
+        slain: HashSet<MobId>,
         recharges: Recharges,
         feed_waits: BlowWaits,
         trades: Trades,
@@ -957,6 +961,7 @@ mod tests {
                 items: DroppedItems::default(),
                 chunks: ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15)),
                 changed: HashSet::new(),
+                slain: HashSet::new(),
                 recharges: Recharges::new(),
                 feed_waits: BlowWaits::new(),
                 trades: Trades::default(),
@@ -980,6 +985,7 @@ mod tests {
             let world = MobWorld {
                 mobs: &mut self.mobs,
                 changed: &mut self.changed,
+                slain: &mut self.slain,
                 items: &mut self.items,
                 chunks: &mut self.chunks,
                 recharges: &mut self.recharges,
@@ -1262,6 +1268,17 @@ mod tests {
         let (mobs, items) = click(NetworkAction::LeftClick, 8);
         assert!(mobs.is_empty());
         assert_eq!(items, [ItemId::RawMutton, ItemId::Wool]);
+    }
+
+    #[test]
+    fn a_mob_killed_is_told_slain_and_one_only_hurt_is_not() {
+        let mut arena = Arena::with(ServerMob::new(MobKind::Sheep, AHEAD));
+        let mut player = fighter(1, None);
+        arena.click(&mut player, NetworkAction::LeftClick, 7);
+        assert!(arena.slain.is_empty());
+        arena.click(&mut player, NetworkAction::LeftClick, 1);
+        assert!(arena.mobs.is_empty());
+        assert_eq!(arena.slain, HashSet::from([7]));
     }
 
     #[test]

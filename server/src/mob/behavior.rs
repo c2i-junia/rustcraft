@@ -141,6 +141,7 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
         chunks,
         players,
         changed_mobs,
+        slain_mobs,
         difficulty,
         dropped_items,
         awake_mobs: awake,
@@ -170,8 +171,23 @@ pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time
     );
     drop(step_span);
     let rng = &mut rand::thread_rng();
-    super::companions::apply_bites(pack.bites, mobs, changed_mobs, players, dropped_items, rng);
-    super::companions::bear_mount_blows(players, mobs, changed_mobs, dropped_items, rng);
+    super::companions::apply_bites(
+        pack.bites,
+        mobs,
+        changed_mobs,
+        slain_mobs,
+        players,
+        dropped_items,
+        rng,
+    );
+    super::companions::bear_mount_blows(
+        players,
+        mobs,
+        changed_mobs,
+        slain_mobs,
+        dropped_items,
+        rng,
+    );
     super::path::open_doors(chunks, &doors);
     super::bestiary::dig(chunks, &dug);
     let breed_span = bevy::log::info_span!("mobs::breed_eggs").entered();

@@ -279,6 +279,9 @@ pub fn update_world_from_network(
             ServerToClientMessage::MobRemoved(id) => {
                 mobs.remove(id);
             }
+            ServerToClientMessage::MobSlain(id) => {
+                mobs.slain(id);
+            }
             ServerToClientMessage::MobOutOfView(id) => {
                 mobs.out_of_view(id);
             }

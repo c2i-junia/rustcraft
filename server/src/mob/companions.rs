@@ -260,11 +260,13 @@ fn fall(mob: ServerMob, owner: Option<&mut Player>, items: &mut DroppedItems, rn
 
 /// Lands the bites of the step: each prey not hurt a moment ago takes `WOLF_BITE` and is
 /// thrown back; an animal flees from the wolf, a hostile that strikes in reach strikes the
-/// wolf back. A mob killed is taken out of the world with its loot (`fall`).
+/// wolf back. A mob killed is taken out of the world with its loot (`fall`), and added to
+/// `slain`.
 pub fn apply_bites(
     bites: Vec<(MobId, MobId)>,
     mobs: &mut HashMap<MobId, ServerMob>,
     changed: &mut HashSet<MobId>,
+    slain: &mut HashSet<MobId>,
     players: &mut HashMap<PlayerId, Player>,
     items: &mut DroppedItems,
     rng: &mut impl Rng,
@@ -306,6 +308,7 @@ pub fn apply_bites(
         if dies {
             let dead = mobs.remove(&prey_id).expect("the prey bitten");
             changed.remove(&prey_id);
+            slain.insert(prey_id);
             let owner = owner
                 .as_deref()
                 .and_then(|name| players.values_mut().find(|player| player.name == name));
@@ -322,6 +325,7 @@ pub fn apply_bites(
             if take_blow(wolf, back, -away * BITE_PUSH) {
                 mobs.remove(&wolf_id);
                 changed.remove(&wolf_id);
+                slain.insert(wolf_id);
             } else {
                 changed.insert(wolf_id);
             }
@@ -331,11 +335,12 @@ pub fn apply_bites(
 
 /// The steeds take the blows of the hostiles their riders were spared (`Player::mount_blows`),
 /// lessened by their armour; one killed so is taken out of the world with its loot, which
-/// throws its rider off.
+/// throws its rider off, and is added to `slain`.
 pub fn bear_mount_blows(
     players: &mut HashMap<PlayerId, Player>,
     mobs: &mut HashMap<MobId, ServerMob>,
     changed: &mut HashSet<MobId>,
+    slain: &mut HashSet<MobId>,
     items: &mut DroppedItems,
     rng: &mut impl Rng,
 ) {
@@ -354,6 +359,7 @@ pub fn bear_mount_blows(
         if steed.damage >= steed.max_health() {
             let dead = mobs.remove(&riding.mob).expect("the steed");
             changed.remove(&riding.mob);
+            slain.insert(riding.mob);
             super::combat::drop_loot(items, super::combat::loot(&dead, rng), dead.position);
         }
     }

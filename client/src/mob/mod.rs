@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use crate::state::GameState;
 
 mod attitude;
+mod dying;
 mod fishing;
 mod hearts;
 mod hurt;
@@ -20,7 +21,8 @@ pub use sync::*;
 pub struct MobRoot;
 
 /// The mobs shown by the client: drawn from the server updates, moving smoothly between them,
-/// playing the clip of what they do, flashing red when hurt, and sparking at a special blow.
+/// playing the clip of what they do, flashing red when hurt, sparking at a special blow, and
+/// falling on their side when killed.
 pub fn mob_plugin(app: &mut App) {
     app.add_message::<MobHurt>()
         .add_message::<fishing::BobberBite>()
@@ -31,6 +33,7 @@ pub fn mob_plugin(app: &mut App) {
         .init_resource::<MobEntities>()
         .init_resource::<models::MobAnimations>()
         .init_resource::<hurt::HurtMaterials>()
+        .init_resource::<dying::Smoke>()
         .init_resource::<hearts::Hearts>()
         .init_resource::<strikes::StrikeSparks>()
         .add_systems(
@@ -42,6 +45,7 @@ pub fn mob_plugin(app: &mut App) {
                 hearts::show_hearts,
                 hurt::flash_hurt_mobs,
                 hurt::flash_hurt_players,
+                dying::fall_corpses,
                 smooth_mob_motion,
                 attitude::tilt_flyers,
                 place_ridden_mount,

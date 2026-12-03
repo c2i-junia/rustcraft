@@ -144,7 +144,7 @@ pub fn flash_hurt_players(
 }
 
 /// Dresses the meshes under `entity` in red while `flashing`, else in their own materials again.
-fn dress(
+pub(super) fn dress(
     commands: &mut Commands,
     entity: Entity,
     flashing: bool,

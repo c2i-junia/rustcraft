@@ -64,7 +64,8 @@ pub mod status;
 /// the shots of the camera of a mod (`ServerToClientMessage::CameraShot`).
 /// 112: the uses of each hand of a player (`PlayerUpdateEvent::hand_uses`), so that the others
 /// see the hand used swing.
-pub const PROTOCOL_ID: u64 = 112;
+/// 113: the death of a mob (`ServerToClientMessage::MobSlain`), which the clients draw falling.
+pub const PROTOCOL_ID: u64 = 113;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

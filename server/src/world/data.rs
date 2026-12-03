@@ -48,6 +48,9 @@ pub struct ServerWorldMap {
     pub unborn: crate::mob::birth::Unborn,
     /// The mobs that appeared, moved or changed what they do since the last broadcast.
     pub changed_mobs: HashSet<MobId>,
+    /// The mobs killed since the last broadcast, taken out of the world: the clients are told
+    /// they died (`MobSlain`), and draw them falling, rather than only that they are gone.
+    pub slain_mobs: HashSet<MobId>,
     /// For each connected client, the mobs it has been sent and holds, with the look it was last
     /// sent of each and whether it owes its motion (`broadcast_world::SentMob`).
     pub sent_mobs: HashMap<PlayerId, HashMap<MobId, crate::world::broadcast_world::SentMob>>,

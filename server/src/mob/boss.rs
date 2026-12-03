@@ -294,6 +294,7 @@ fn leave_loot(map: &mut ServerWorldMap, centre: IVec3, id: MobId, rng: &mut impl
     // The clients are told by the next broadcast, which no longer finds her
     map.changed_mobs.remove(&id);
     if let Some(mother) = map.mobs.remove(&id) {
+        map.slain_mobs.insert(id);
         let drops = loot(&mother, rng);
         drop_loot(&mut map.dropped_items, drops, mother.position);
         map.dropped_items

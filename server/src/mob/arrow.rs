@@ -283,6 +283,7 @@ fn fly(
                         map.dropped_items.drop_orb(points, position, rng);
                         map.mobs.remove(id);
                         map.changed_mobs.remove(id);
+                        map.slain_mobs.insert(*id);
                     }
                 }
             }
@@ -372,6 +373,7 @@ fn burst(flight: &ArrowFlight, at: Vec3, map: &mut ServerWorldMap, rng: &mut imp
             map.dropped_items.drop_orb(points, position, rng);
             map.mobs.remove(&id);
             map.changed_mobs.remove(&id);
+            map.slain_mobs.insert(id);
         }
     }
 }

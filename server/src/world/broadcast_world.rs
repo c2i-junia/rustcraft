@@ -80,6 +80,7 @@ pub fn broadcast_world_state(
     );
     let (changed_items, removed_items) = world_map.dropped_items.take_changes();
     let changed_mobs = std::mem::take(&mut world_map.changed_mobs);
+    let slain_mobs = std::mem::take(&mut world_map.slain_mobs);
     // Those that came near a player wake with the next tick (`mob::sleep`)
     world_map.awake_mobs.note_changed(&changed_mobs);
     // Those that changed last tick and no more: their last motion is sent once more, should the
@@ -110,7 +111,7 @@ pub fn broadcast_world_state(
             },
             world_map.sent_mobs.entry(player.id).or_default(),
         );
-        for message in mob_messages(news, &world_map.mobs, *broadcasts) {
+        for message in mob_messages(news, &world_map.mobs, &slain_mobs, *broadcasts) {
             server.send_game_message(client, message);
         }
 
@@ -341,11 +342,12 @@ pub struct SentMob {
 
 /// The messages of `news` as of the server's broadcast `tick` (counted from its start): the states of the mobs in a few
 /// `MobStates`, their motions in `MobMotions` of one packet each, then one message for each mob
-/// out of view or removed. With `RUSTCRAFT_BENCH_MOB_BATCH=0` (to bench against), one whole
+/// out of view or removed, killed (`MobSlain`) or gone otherwise (`MobRemoved`). With `RUSTCRAFT_BENCH_MOB_BATCH=0` (to bench against), one whole
 /// `MobUpdate` for each mob sent, as before the batches.
 fn mob_messages(
     news: MobNews,
     mobs: &HashMap<MobId, ServerMob>,
+    slain: &HashSet<MobId>,
     tick: u64,
 ) -> Vec<ServerToClientMessage> {
     let mut messages = Vec::new();
@@ -385,11 +387,13 @@ fn mob_messages(
             .into_iter()
             .map(ServerToClientMessage::MobOutOfView),
     );
-    messages.extend(
-        news.removed
-            .into_iter()
-            .map(ServerToClientMessage::MobRemoved),
-    );
+    messages.extend(news.removed.into_iter().map(|id| {
+        if slain.contains(&id) {
+            ServerToClientMessage::MobSlain(id)
+        } else {
+            ServerToClientMessage::MobRemoved(id)
+        }
+    }));
     messages
 }
 
@@ -1340,6 +1344,25 @@ mod tests {
     }
 
     #[test]
+    fn a_mob_killed_is_told_slain_and_one_gone_otherwise_removed() {
+        let mut mobs = HashMap::from([(1, sheep(0.3, 0)), (2, sheep(0.6, 0))]);
+        let mut sent = HashMap::new();
+        let portals = Portals::default();
+        news_of(RENDER_DISTANCE, &portals, &mobs, &[1, 2], &[], &mut sent);
+        mobs.clear();
+        let news = news_of(RENDER_DISTANCE, &portals, &mobs, &[], &[], &mut sent);
+        let mut messages = mob_messages(news, &mobs, &HashSet::from([1]), 7);
+        messages.sort_by_key(|message| format!("{message:?}"));
+        assert!(matches!(
+            messages[..],
+            [
+                ServerToClientMessage::MobRemoved(2),
+                ServerToClientMessage::MobSlain(1)
+            ]
+        ));
+    }
+
+    #[test]
     fn mobs_are_sent_within_the_mob_view_distance_whatever_a_larger_render_distance() {
         let view = MOB_VIEW_DISTANCE as f32;
         let mobs = HashMap::from([
@@ -1535,7 +1558,7 @@ mod tests {
             &[],
             &mut sent,
         );
-        let messages = mob_messages(news, &mobs, 42);
+        let messages = mob_messages(news, &mobs, &HashSet::new(), 42);
         let batches: Vec<&MobMotions> = messages
             .iter()
             .map(|message| match message {
@@ -1573,7 +1596,7 @@ mod tests {
         while told.len() < count as usize {
             let news = news_of(32, &Portals::default(), &mobs, &[], &[], &mut sent);
             assert!(news.states.len() <= MAX_NEW_MOBS_PER_TICK);
-            let messages = mob_messages(news, &mobs, ticks);
+            let messages = mob_messages(news, &mobs, &HashSet::new(), ticks);
             for message in &messages {
                 let ServerToClientMessage::MobStates(states) = message else {
                     panic!("not states: {message:?}");

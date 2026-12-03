@@ -156,7 +156,9 @@ impl MobUnbatcher {
                     }))
                 })
                 .collect(),
-            ServerToClientMessage::MobRemoved(id) | ServerToClientMessage::MobOutOfView(id) => {
+            ServerToClientMessage::MobRemoved(id)
+            | ServerToClientMessage::MobSlain(id)
+            | ServerToClientMessage::MobOutOfView(id) => {
                 self.mobs.remove(&id);
                 vec![message]
             }
