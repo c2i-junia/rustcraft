@@ -295,9 +295,12 @@ mod tests {
         let file = paths.game_folder_path.join(VIDEO_SETTINGS_PATH);
         // a file saved before the vertical sync existed takes the default
         fs::write(&file, "(render_distance: 5)").unwrap();
-        assert_eq!(load_video_settings(&paths).3.vsync, VerticalSync::Adaptive);
+        assert_eq!(load_video_settings(&paths).3.vsync, VerticalSync::On);
         fs::write(&file, "(vsync: Off)").unwrap();
         assert_eq!(load_video_settings(&paths).3.vsync, VerticalSync::Off);
+        // a file saved while there was an adaptive choice
+        fs::write(&file, "(vsync: Adaptive)").unwrap();
+        assert_eq!(load_video_settings(&paths).3.vsync, VerticalSync::On);
         let mut graphics = GraphicsSettings::default();
         for vsync in VerticalSync::ALL {
             graphics.vsync = vsync;

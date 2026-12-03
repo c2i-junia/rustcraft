@@ -2387,7 +2387,6 @@
     "video.shadows": "Ombres",
     "video.smooth": "Lisse",
     "video.vsync": "Synchronisation verticale",
-    "video.vsync.adaptive": "Adaptative",
     "video.vsync.off": "Désactivée",
     "video.vsync.on": "Activée",
     "waiting_room.count": "{ready}/{players} prêts",

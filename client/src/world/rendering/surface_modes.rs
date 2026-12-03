@@ -1,6 +1,6 @@
-//! The present modes the surface of the window supports, among which the adaptive vertical sync
-//! chooses (`adaptive_present_mode`). wgpu tells them only for a surface, and the one Bevy draws
-//! on is private to it (bevy_render `view/window/mod.rs`, `WindowSurfaces`). So once per primary
+//! The present modes the surface of the window supports, from which the performance report
+//! tells the one Bevy took (`perf_report/render_trace.rs`). wgpu tells them only for a surface,
+//! and the one Bevy draws on is private to it (bevy_render `view/window/mod.rs`, `WindowSurfaces`). So once per primary
 //! window, during the extraction, the render world makes a surface of its own on that window,
 //! asks it, drops it, and leaves the list in the main world. A new primary window is asked again;
 //! a lost surface keeps its window, and so its list.
@@ -9,8 +9,6 @@ use bevy::prelude::*;
 use bevy::render::renderer::{RenderAdapter, RenderInstance};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use bevy::window::{PresentMode, PrimaryWindow, RawHandleWrapper};
-
-use super::adaptive_present_mode;
 
 /// The present modes of the primary window's surface, empty while they are not known (or
 /// without a renderer or a window, as in the tests).
@@ -26,8 +24,7 @@ pub fn surface_modes_plugin(app: &mut App) {
 
 type PrimaryWindowHandle = QueryState<(Entity, &'static RawHandleWrapper), With<PrimaryWindow>>;
 
-/// Asks the surface of a new primary window for its present modes, and logs them with the one the
-/// adaptive vertical sync takes.
+/// Asks the surface of a new primary window for its present modes, and logs them.
 fn read_supported_present_modes(
     mut main_world: ResMut<MainWorld>,
     renderer: Option<(Res<RenderInstance>, Res<RenderAdapter>)>,
@@ -66,10 +63,7 @@ fn read_supported_present_modes(
         .filter_map(from_wgpu)
         .collect();
     drop(surface);
-    info!(
-        "vertical sync: the surface supports {modes:?}; Adaptive presents with {:?}",
-        adaptive_present_mode(&modes)
-    );
+    info!("vertical sync: the surface supports {modes:?}");
     main_world.insert_resource(SupportedPresentModes(modes));
 }
 

@@ -14,7 +14,6 @@ use crate::world::weather::ClientWeather;
 use crate::world::{ChunkShading, GlobalMaterial, MaterialResource, WorldRenderRequestUpdateEvent};
 
 use super::render::respawn_every_group;
-use super::surface_modes::SupportedPresentModes;
 use super::ChunkMaterial;
 use crate::world::ClientWorldMap;
 
@@ -117,75 +116,41 @@ impl ShaderQuality {
     ];
 }
 
-/// How the frames are presented to the screen. With the plain vertical sync a frame that comes
-/// late waits for the next refresh, so a game that takes 18 ms a frame on a 60 Hz screen runs at
-/// 30 FPS; the adaptive one never makes a frame wait a whole refresh (`adaptive_present_mode`).
-/// Saved in `video.ron`.
+/// How the frames are presented to the screen. With the vertical sync the game renders no more
+/// frames than the screen shows, which spares the processor and the graphics card: a laptop
+/// that renders as fast as it can heats until it is throttled. Saved in `video.ron`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum VerticalSync {
-    On,
-    /// `FifoRelaxed`, else `Mailbox`, else `Fifo`: the first the surface supports.
+    /// A file saved while there was an adaptive choice, which no longer exists, reads as on.
     #[default]
-    Adaptive,
+    #[serde(alias = "Adaptive")]
+    On,
     Off,
 }
 
 impl VerticalSync {
     /// Every choice, in the order of the control.
-    pub const ALL: [VerticalSync; 3] =
-        [VerticalSync::On, VerticalSync::Adaptive, VerticalSync::Off];
+    pub const ALL: [VerticalSync; 2] = [VerticalSync::On, VerticalSync::Off];
 
-    /// The present mode of the window, on a surface that supports the modes `supported` (empty
-    /// while they are not known, `SupportedPresentModes`). Bevy falls back by itself when the
-    /// surface does not support the one asked: `AutoVsync` goes to `FifoRelaxed` then `Fifo`,
-    /// `AutoNoVsync` to `Immediate`, `Mailbox` then `Fifo`, and `FifoRelaxed` to `Fifo`
-    /// (bevy_render `view/window/mod.rs`, `present_mode`). That last one is why the adaptive
-    /// choice is made here, from the surface's list.
-    pub fn present_mode(self, supported: &[PresentMode]) -> PresentMode {
+    /// The present mode of the window. Bevy falls back by itself when the surface does not
+    /// support the one asked: `AutoVsync` goes to `FifoRelaxed` then `Fifo`, `AutoNoVsync` to
+    /// `Immediate`, `Mailbox` then `Fifo` (bevy_render `view/window/mod.rs`, `present_mode`).
+    pub fn present_mode(self) -> PresentMode {
         match self {
             VerticalSync::On => PresentMode::AutoVsync,
-            VerticalSync::Adaptive => adaptive_present_mode(supported),
             VerticalSync::Off => PresentMode::AutoNoVsync,
         }
     }
 }
 
-/// The adaptive vertical sync on a surface that supports `supported`: a frame that misses a
-/// refresh is never held back to the next one, so a game at 50 FPS on a 60 Hz screen shows about
-/// 50 frames a second, not 30.
-///
-/// 1. `FifoRelaxed` (AMD and lavapipe on Vulkan): a late frame is shown at once, with a tear.
-/// 2. `Mailbox` (NVIDIA, Wayland): at each refresh the screen shows the newest finished frame,
-///    and the game never waits for the screen, so it does not tear and a late frame waits only
-///    for the next refresh, not for a whole second one. The cost: above the refresh rate the
-///    game renders frames that are never shown (no cap, more power).
-/// 3. `Fifo`: the plain vertical sync, supported everywhere.
-///
-/// `FIFO_LATEST_READY` (Vulkan `VK_EXT_present_mode_fifo_latest_ready`) would show the newest
-/// ready frame at each refresh too, while keeping the cap, but wgpu 29 has no such present mode:
-/// it leaves it out of the surface's list (wgpu-hal `vulkan/conv.rs`) and cannot ask for it.
-///
-/// While the list is not known (no surface yet, or none at all in the tests), `FifoRelaxed`,
-/// which Bevy turns into `Fifo` where it is missing.
-pub fn adaptive_present_mode(supported: &[PresentMode]) -> PresentMode {
-    if supported.is_empty() {
-        return PresentMode::FifoRelaxed;
-    }
-    [PresentMode::FifoRelaxed, PresentMode::Mailbox]
-        .into_iter()
-        .find(|mode| supported.contains(mode))
-        .unwrap_or(PresentMode::Fifo)
-}
-
-/// Sets the present mode of the window to the chosen vertical sync, at the start, each time the
-/// graphics settings change and once the surface tells its present modes.
+/// Sets the present mode of the window to the chosen vertical sync, at the start and each time
+/// the graphics settings change.
 pub fn apply_vertical_sync_system(
     settings: Res<GraphicsSettings>,
-    supported: Res<SupportedPresentModes>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     for mut window in &mut windows {
-        let mode = settings.vsync.present_mode(&supported.0);
+        let mode = settings.vsync.present_mode();
         if window.present_mode != mode {
             window.present_mode = mode;
         }
@@ -366,50 +331,21 @@ mod tests {
 
     #[test]
     fn each_vertical_sync_maps_to_its_present_mode() {
-        let supported = [PresentMode::Mailbox, PresentMode::Fifo];
-        assert_eq!(
-            VerticalSync::On.present_mode(&supported),
-            PresentMode::AutoVsync
-        );
-        assert_eq!(
-            VerticalSync::Adaptive.present_mode(&supported),
-            PresentMode::Mailbox
-        );
-        assert_eq!(
-            VerticalSync::Off.present_mode(&supported),
-            PresentMode::AutoNoVsync
-        );
-        assert_eq!(VerticalSync::default(), VerticalSync::Adaptive);
-    }
-
-    #[test]
-    fn the_adaptive_vertical_sync_takes_relaxed_fifo_else_mailbox_else_fifo() {
-        use PresentMode::*;
-        assert_eq!(
-            adaptive_present_mode(&[Fifo, FifoRelaxed, Mailbox]),
-            FifoRelaxed
-        );
-        // the owner's NVIDIA surface on Wayland: MAILBOX, FIFO_LATEST_READY (which wgpu leaves
-        // out) and FIFO
-        assert_eq!(adaptive_present_mode(&[Mailbox, Fifo]), Mailbox);
-        assert_eq!(adaptive_present_mode(&[Immediate, Mailbox, Fifo]), Mailbox);
-        assert_eq!(adaptive_present_mode(&[Fifo]), Fifo);
-        assert_eq!(adaptive_present_mode(&[Immediate, Fifo]), Fifo);
-        // not known yet: Bevy turns it into Fifo where it is missing
-        assert_eq!(adaptive_present_mode(&[]), FifoRelaxed);
+        assert_eq!(VerticalSync::On.present_mode(), PresentMode::AutoVsync);
+        assert_eq!(VerticalSync::Off.present_mode(), PresentMode::AutoNoVsync);
+        assert_eq!(VerticalSync::default(), VerticalSync::On);
     }
 
     #[test]
     fn the_vertical_sync_is_applied_to_the_window_and_follows_the_setting() {
         let mut app = App::new();
         app.init_resource::<GraphicsSettings>()
-            .init_resource::<SupportedPresentModes>()
             .add_systems(Update, apply_vertical_sync_system);
         let window = app
             .world_mut()
             .spawn((
                 Window {
-                    present_mode: PresentMode::AutoVsync,
+                    present_mode: PresentMode::Immediate,
                     ..default()
                 },
                 PrimaryWindow,
@@ -417,20 +353,12 @@ mod tests {
             .id();
         app.update();
         let mode = |app: &App| app.world().get::<Window>(window).unwrap().present_mode;
-        assert_eq!(mode(&app), PresentMode::FifoRelaxed);
-        for vsync in VerticalSync::ALL {
+        assert_eq!(mode(&app), PresentMode::AutoVsync);
+        for vsync in [VerticalSync::Off, VerticalSync::On] {
             app.world_mut().resource_mut::<GraphicsSettings>().vsync = vsync;
             app.update();
-            assert_eq!(mode(&app), vsync.present_mode(&[]));
+            assert_eq!(mode(&app), vsync.present_mode());
         }
-        // the surface tells its modes: the adaptive one is chosen among them
-        app.world_mut().resource_mut::<GraphicsSettings>().vsync = VerticalSync::Adaptive;
-        app.insert_resource(SupportedPresentModes(vec![
-            PresentMode::Mailbox,
-            PresentMode::Fifo,
-        ]));
-        app.update();
-        assert_eq!(mode(&app), PresentMode::Mailbox);
     }
 
     #[test]

@@ -99,7 +99,6 @@ fn lighting_options() -> [&'static str; 2] {
 fn vsync_label(vsync: VerticalSync) -> &'static str {
     match vsync {
         VerticalSync::On => tr("video.vsync.on"),
-        VerticalSync::Adaptive => tr("video.vsync.adaptive"),
         VerticalSync::Off => tr("video.vsync.off"),
     }
 }
@@ -859,10 +858,7 @@ mod tests {
 
     #[test]
     fn each_vertical_sync_choice_has_its_label() {
-        assert_eq!(
-            VerticalSync::ALL.map(vsync_label),
-            ["On", "Adaptive", "Off"]
-        );
+        assert_eq!(VerticalSync::ALL.map(vsync_label), ["On", "Off"]);
     }
 
     #[test]

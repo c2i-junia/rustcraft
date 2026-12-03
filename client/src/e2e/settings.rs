@@ -579,14 +579,14 @@ fn the_vertical_sync_is_chosen_applied_to_the_window_and_saved() {
         w.iter_entities()
             .find_map(|entity| entity.get::<Window>().map(|window| window.present_mode))
     };
-    // a file saved before the vertical sync existed: the adaptive one
+    // a file saved before the vertical sync existed: it is on
     let folder = GameFolder::new().with_file(VIDEO_SETTINGS_PATH, "(render_distance: 5)");
     let mut h = settings_with(folder.clone(), Options::default());
     h.open_tab_showing("Video", &L::role(Role::RadioGroup, "Vertical sync"));
-    let adaptive = h.get(&vsync_option("Adaptive"));
-    assert!(h.world().get::<Checked>(adaptive).is_some());
-    h.wait_until("the window presents adaptively", SCREEN, |w| {
-        present_mode(w) == Some(PresentMode::FifoRelaxed)
+    let on = h.get(&vsync_option("On"));
+    assert!(h.world().get::<Checked>(on).is_some());
+    h.wait_until("the window presents with vsync", SCREEN, |w| {
+        present_mode(w) == Some(PresentMode::AutoVsync)
     });
 
     h.click_shown(&vsync_option("Off"));
