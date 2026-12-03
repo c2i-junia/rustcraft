@@ -749,7 +749,7 @@ where the frames stand:
 | `Islet::host_feet`, `NIGHT_HOST` | where the hosts stand: one per open islet, and the host of Game Night by the forge |
 | `flame_stage(rounds)`, `FLAME_STAGES`, `flame_cells(stage)` | the forge's flame: 5 stages from the rounds of the week (0, 1, 10, 30, 80), its lava closed in glass, laid again cell by cell when the stage changes |
 | `voie()`, `embers()`, `ember_at(feet)`, `EMBERS` | La Voie du Vertige: ledges along the cliffs of the Foyer from the north-west round the west to the south, down under the piers and back up, with 12 embers (orange lanterns) to find |
-| `place_near(feet)`, `Place` | the board of the daily challenges, the host of Game Night, the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge: built, their line shown near them (`lobby.place.*`), their content to come |
+| `place_near(feet)`, `Place` | the board of the daily challenges, the host of Game Night, the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge: built, their line shown near them (`lobby.place.*`); the Hall and the Workshop open (below), the others to come |
 | `Column::at(x, z).cell(y)`, `cell(x, y, z)`, `region()` | the whole map, which the worldgen lays a column at a time and the native tests check |
 
 Every arrival is emptied, healed, fed, put in adventure at `SPAWN`, which it respawns at; the rules
@@ -903,7 +903,7 @@ up beside them. The profile (key J, or `/profile`, on the network only) shows th
 shards, the rounds and wins, the crown, the challenges, the trophies by game and the records by
 game (`client/src/ui/menus/profile.rs`).
 
-Later, not built: a season pass, and a book of rivalries.
+Later, not built: a season pass. The Carnet des rivalités is in "The Hall of Records".
 
 ## The Workshop
 
@@ -941,6 +941,34 @@ players wear (`ServerToClientMessage::PlayerLooks`) when it changed. The clients
 block walked, the aura one every 0.1 s, a burst of 40 when the results of a round name its
 wearer first; the server names the shooter of each arrow (`ServerMob::owner`), whose feathers
 the arrow wears; the title is a second line of the name plate.
+
+## The Hall of Records
+
+The Hall of Records (Le Hall des Records), north-west of the Grand Foyer, shows who holds the
+records of the network. The record of a game is its shortest time, or else its best score, or
+else its most wins, read from the bests of every account (`network_stats`); the hub answers them
+with the players crowned by a Game Night, the last crowned first, three at most
+(`GET /v1/network/hall`, `hub/src/network/hall.rs`).
+
+The lobby lays a plinth for each game in two rows of six facing the aisle, and a plinth of gold
+for the last crowned at its west end, and tells the server where they are
+(`network::set_hall`, `common::hall_plinths`). The server asks the hub at once and every minute
+after, and sends its clients the statues (`ServerToClientMessage::Figures`): each holder stands
+still on its plinth in the skin of the game it wore in its last round (kept by the hub with its
+results; an imported skin is too large, and its statue wears the default), a crown of gold on the
+head of the crowned. The statue looked at, within 9 blocks, says its holder's name and record
+over it (`client/src/player/figures.rs`). A plinth whose game has no record yet stays bare.
+
+The Archivist (a librarian) at the entrance of the Hall opens the profile on its **Carnet des
+rivalités** (`network::open_screen(p, "rivals")`), the fourth tab of the profile, which `/profile`
+shows too. For each player met in a round, up to 8, those met most first: the rounds together,
+those won (placed better) and lost (placed worse), the streak running (two or more), the **bête
+noire** (the one lost to most, past what was won against it), and the bests of both in each game
+both played. It is read from the results of the rounds played together (`network_results` of the
+same run); nothing more is stored.
+
+Replaying the ghosts of the records from the Hall is not built: the ghosts are runs of a course
+of a game instance (`ghosts` of the mod API), and the lobby has no course to play them on.
 
 ## State
 

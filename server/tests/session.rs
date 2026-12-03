@@ -13,9 +13,9 @@ use rustcraft_protocol::identity::{
 use server::hub::{RealmEvent, RealmLink, RealmWatch};
 use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 use shared::messages::{
-    AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FullChatMessage,
+    AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FigureHolds, FullChatMessage,
     GameNightStage, JoinProof, NetworkAction, PartyPanelMember, PartyPanelPlace, PlayerFrameInput,
-    ServerToClientMessage,
+    RecordView, RivalView, ServerToClientMessage,
 };
 use shared::players::armour::{ArmourPiece, WornArmour};
 use shared::players::blocks::HIT_MS;
@@ -5095,4 +5095,97 @@ fn the_workshop_opens_for_every_player_and_the_others_see_what_it_wears() {
     });
     bob.send(chat_message("/probe screen nowhere"));
     command_answer(&mut bob, "there is no screen nowhere");
+}
+
+#[test]
+fn the_hall_of_records_stands_the_holders_for_everyone_and_opens_the_rivalries() {
+    let hall = format!(
+        r#"{{"records":[{{"game":"course","holder":{{"account":"{ALEX}","name":"Alex","skin":"Miner"}},
+            "value":{{"kind":"time","value":61000}}}}],
+            "crowns":[{{"account":"{BOB}","name":"Bob","skin":"Nobody"}}]}}"#
+    );
+    let rival = format!(
+        r#"{{"account":"{BOB}","name":"Bob","rounds":3,"wins":1,"losses":2,"streak":-2,"nemesis":true,
+            "bests":[{{"game":"course","mine":{{"kind":"time","value":61000}},
+            "theirs":{{"kind":"time","value":65000}}}}]}}"#
+    );
+    let profile = format!(r#"{{"coins":0,"played":3,"wins":1,"rivals":[{rival}]}}"#);
+    let hub_api = server::mods::testing::FakeHub::start(move |route| match route {
+        "PUT /v1/network/parties" => (200, r#"{"players":[]}"#.into()),
+        "GET /v1/network/hall" => (200, hall.clone()),
+        route if route.starts_with("GET /v1/network/profiles/") => (200, profile.clone()),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    with_probe(&tmp);
+    let hub = TestHub::new();
+    let lobby = RealmConfig {
+        public: true,
+        kind: rustcraft_protocol::api::RealmKind::Lobby,
+        ..alex_and_bob()
+    };
+    let (server, _hub_events) =
+        TestServer::start_hosted_in(tmp, hub.trust.clone(), lobby, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+
+    // the lobby sets its plinths: everyone sees the holders on them, a plinth with none bare
+    bob.send(chat_message("/probe hall"));
+    command_answer(&mut bob, "ok");
+    let figures = alex.wait_for("the statues", |m| match m {
+        ServerToClientMessage::Figures(figures) if !figures.is_empty() => Some(figures.clone()),
+        _ => None,
+    });
+    assert_eq!(figures.len(), 2, "{figures:?}");
+    let (record, crown) = (&figures[0], &figures[1]);
+    assert_eq!(record.name, "Alex");
+    assert_eq!(record.skin, PlayerSkin::BuiltIn("Miner".into()));
+    assert_eq!(
+        record.holds,
+        FigureHolds::Record {
+            game: "course".into(),
+            record: RecordView::Time(61_000),
+        }
+    );
+    assert_eq!(record.at, Vec3::new(0.5, 65.0, 0.5));
+    assert!((record.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+    // a skin the game does not ship is worn as the default
+    assert_eq!(
+        (crown.name.as_str(), &crown.skin, &crown.holds),
+        ("Bob", &PlayerSkin::default(), &FigureHolds::Crown)
+    );
+
+    // the Archivist opens the profile on its Carnet des rivalités (the fake hub answers one
+    // profile to every account)
+    bob.send(chat_message("/probe screen rivals"));
+    command_answer(&mut bob, "ok");
+    let profile = bob.wait_for("the profile", |m| match m {
+        ServerToClientMessage::Profile(view) => Some(view.clone()),
+        _ => None,
+    });
+    assert!(profile.open_rivals);
+    assert_eq!(
+        profile.rivals,
+        [RivalView {
+            name: "Bob".into(),
+            rounds: 3,
+            wins: 1,
+            losses: 2,
+            streak: -2,
+            nemesis: true,
+            bests: vec![(
+                "course".into(),
+                RecordView::Time(61_000),
+                RecordView::Time(65_000)
+            )],
+        }]
+    );
+
+    // the statues go with the plinths
+    bob.send(chat_message("/probe hall none"));
+    command_answer(&mut bob, "ok");
+    alex.wait_for("no statue", |m| match m {
+        ServerToClientMessage::Figures(figures) if figures.is_empty() => Some(()),
+        _ => None,
+    });
 }

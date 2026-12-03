@@ -36,28 +36,33 @@ use bevy::prelude::*;
 use bevy_renet::renet::ClientId;
 use bevy_renet::RenetServer;
 use rustcraft_protocol::api::{
-    NetworkProfile, NightStage, NightView, PartyCommand, PartyPlace, PartyPlayer,
+    HallView, NetworkProfile, NightStage, NightView, PartyCommand, PartyPlace, PartyPlayer,
     PartyPresenceResponse, PartyText, WorkshopAction, WorkshopView, NIGHT_GAMES,
 };
 use rustcraft_protocol::netcode::decode_token;
 use shared::messages::{
-    GameNightOption, GameNightRow, GameNightStage, GameNightView, LangText, LooksView,
-    PartyPanelMember, PartyPanelPlace, PartyPanelView, PlayerId, ServerToClientMessage,
+    FigureView, GameNightOption, GameNightRow, GameNightStage, GameNightView, LangText, LooksView,
+    PartyPanelMember, PartyPanelPlace, PartyPanelView, PlayerId, ProfileView,
+    ServerToClientMessage,
 };
 use uuid::Uuid;
 
 use super::extensions::SendGameMessageExtension;
-use super::progression::{looks_view, profile_view, workshop_view};
+use super::progression::{figures, looks_view, profile_view, workshop_view};
 use super::transfer::PendingTransfers;
-use crate::hub::{network_profile, network_workshop, party_command, party_presence, RealmLink};
+use crate::hub::{
+    network_hall, network_profile, network_workshop, party_command, party_presence, RealmLink,
+};
 use crate::init::ServerLobby;
-use crate::mods::Mods;
+use crate::mods::{HallPlinth, Mods};
 
 /// The glyph of the crown of a Game Night, before the name of its winner in the chat (the accents
 /// font of the client draws it).
 pub const CROWN: &str = "\u{265B}";
 /// How often the server tells the hub who is connected, and learns what they must.
 pub const POLL_EVERY: Duration = Duration::from_secs(2);
+/// How often the lobby asks the hub for the Hall of Records, while it shows one.
+const HALL_EVERY: Duration = Duration::from_secs(60);
 /// The longest name the panel shows, and the most members and invites.
 const NAME_CHARS: usize = 40;
 const PANEL_MEMBERS: usize = 8;
@@ -68,8 +73,11 @@ enum Event {
     Presence(PartyPresenceResponse),
     /// The lines of the `/party` of a player, or why the hub could not be asked.
     Answer(ClientId, Result<Vec<PartyText>, String>),
-    /// The profile a player asked for with `/profile`, or why the hub could not be asked.
-    Profile(ClientId, Result<NetworkProfile, String>),
+    /// The profile a player asked for with `/profile`, or from the Hall for its Carnet des
+    /// rivalités (`true`), or why the hub could not be asked.
+    Profile(ClientId, bool, Result<NetworkProfile, String>),
+    /// The Hall of Records, or why the hub could not be asked.
+    Hall(Result<HallView, String>),
     /// The Workshop as the player of the account asked it, or why the hub could not be asked.
     Workshop(ClientId, Uuid, Result<WorkshopView, String>),
 }
@@ -100,6 +108,12 @@ pub struct Parties {
     looks: HashMap<Uuid, LooksView>,
     /// The looks the clients were last sent (`ServerToClientMessage::PlayerLooks`).
     sent_looks: Vec<(PlayerId, LooksView)>,
+    /// The plinths of the Hall of Records the lobby set, the Hall the hub last told, when it
+    /// was asked last, and the statues the clients were last sent.
+    plinths: Vec<HallPlinth>,
+    hall: HallView,
+    hall_asked: Option<Instant>,
+    sent_figures: Vec<FigureView>,
 }
 
 impl Parties {
@@ -128,6 +142,10 @@ impl Parties {
             sent_levels: Vec::new(),
             looks: HashMap::new(),
             sent_looks: Vec::new(),
+            plinths: Vec::new(),
+            hall: HallView::default(),
+            hall_asked: None,
+            sent_figures: Vec::new(),
         }
     }
 
@@ -143,8 +161,9 @@ impl Parties {
     }
 
     /// Asks the hub for the profile of the player of `client`, of `account`, from a thread of
-    /// its own: its screen opens on a later tick (`/profile`).
-    pub fn profile(&self, client: ClientId, account: Uuid) {
+    /// its own: its screen opens on a later tick (`/profile`), on its Carnet des rivalités when
+    /// `rivals`.
+    pub fn profile(&self, client: ClientId, account: Uuid, rivals: bool) {
         let link = self.link.clone();
         let event = self
             .event
@@ -153,7 +172,21 @@ impl Parties {
             .clone();
         std::thread::spawn(move || {
             let profile = network_profile(&link, account);
-            let _ = event.send(Event::Profile(client, profile));
+            let _ = event.send(Event::Profile(client, rivals, profile));
+        });
+    }
+
+    /// Asks the hub for the Hall of Records, from a thread of its own.
+    fn ask_hall(&mut self) {
+        self.hall_asked = Some(Instant::now());
+        let link = self.link.clone();
+        let event = self
+            .event
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        std::thread::spawn(move || {
+            let _ = event.send(Event::Hall(network_hall(&link)));
         });
     }
 
@@ -374,10 +407,23 @@ pub fn party_system(
             continue;
         };
         match screen.as_str() {
-            "profile" => parties.profile(client, account),
+            "profile" => parties.profile(client, account, false),
+            "rivals" => parties.profile(client, account, true),
             "workshop" => parties.workshop(client, account, WorkshopAction::View),
             _ => {}
         }
+    }
+
+    // the Hall of Records the lobby set, asked for at once and every minute after
+    if let Some(plinths) = mods.hall.take() {
+        parties.plinths = plinths;
+        parties.hall_asked = None;
+    }
+    let due = parties
+        .hall_asked
+        .is_none_or(|asked| asked.elapsed() >= HALL_EVERY);
+    if !parties.plinths.is_empty() && due {
+        parties.ask_hall();
     }
 
     let events: Vec<Event> = parties
@@ -408,13 +454,16 @@ pub fn party_system(
                     ServerToClientMessage::ModLangChat(lang(text)),
                 );
             }
-            Event::Profile(client, _) if !lobby.players.contains_key(&client) => {}
-            Event::Profile(client, Ok(profile)) => {
+            Event::Profile(client, _, _) if !lobby.players.contains_key(&client) => {}
+            Event::Profile(client, rivals, Ok(profile)) => {
                 let name = &lobby.players[&client].name;
-                let view = profile_view(name, &profile);
+                let view = ProfileView {
+                    open_rivals: rivals,
+                    ..profile_view(name, &profile)
+                };
                 tell(&mut server, client, ServerToClientMessage::Profile(view));
             }
-            Event::Profile(client, Err(err)) => {
+            Event::Profile(client, _, Err(err)) => {
                 warn!("Could not ask the hub for a profile: {err}");
                 let text = PartyText::new("profile.unavailable", &[]);
                 tell(
@@ -452,6 +501,8 @@ pub fn party_system(
                     ServerToClientMessage::ModLangChat(lang(text)),
                 );
             }
+            Event::Hall(Ok(hall)) => parties.hall = hall,
+            Event::Hall(Err(err)) => warn!("Could not ask the hub for the Hall of Records: {err}"),
             Event::Presence(answer) => {
                 changed = true;
                 // those the hub did not name are in no group and invited to none
@@ -501,6 +552,7 @@ pub fn party_system(
     send_nights(parties, &clients, &mut server);
     send_levels(parties, &clients, &mut server, lobby.is_changed());
     send_looks(parties, &clients, &mut server, lobby.is_changed());
+    send_figures(parties, &clients, &mut server, lobby.is_changed());
     if !changed {
         return;
     }
@@ -564,6 +616,25 @@ fn send_looks(
         server.send_game_message(client, ServerToClientMessage::PlayerLooks(looks.clone()));
     }
     parties.sent_looks = looks;
+}
+
+/// Sends every player the statues of the Hall of Records when they changed, or when `joined` (a
+/// player came, who sees none yet).
+fn send_figures(
+    parties: &mut Parties,
+    clients: &HashMap<Uuid, ClientId>,
+    server: &mut RenetServer,
+    joined: bool,
+) {
+    let figures = figures(&parties.plinths, &parties.hall);
+    // a player who came sees none yet, and needs none when there are none
+    if figures == parties.sent_figures && (!joined || figures.is_empty()) {
+        return;
+    }
+    for &client in clients.values() {
+        server.send_game_message(client, ServerToClientMessage::Figures(figures.clone()));
+    }
+    parties.sent_figures = figures;
 }
 
 /// Sends each player its night when it changed: its countdown each second.

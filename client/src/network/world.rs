@@ -459,6 +459,9 @@ pub fn update_world_from_network(
             ServerToClientMessage::Workshop(workshop) => {
                 commands.insert_resource(crate::ui::menus::workshop::Workshop(Some(workshop)));
             }
+            ServerToClientMessage::Figures(figures) => {
+                commands.insert_resource(crate::player::figures::Figures(figures));
+            }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));
             }

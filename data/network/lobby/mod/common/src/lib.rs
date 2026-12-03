@@ -424,6 +424,75 @@ pub const WORKSHOP_HOST: [f32; 3] = [
 ];
 /// The kind of mob of the Artisan.
 pub const WORKSHOP_HOST_KIND: &str = "shepherd";
+/// Where the feet of the Archivist stand, the host of the Hall of Records, who opens the Carnet
+/// des rivalités: at the east end of the aisle, facing the spawn.
+pub const HALL_HOST: [f32; 3] = [
+    (HALL.0 + 3) as f32 + 0.5,
+    (SURFACE_Y + 1) as f32,
+    HALL.1 as f32 + 0.5,
+];
+/// The kind of mob of the Archivist.
+pub const HALL_HOST_KIND: &str = "librarian";
+
+/// What a plinth of the Hall of Records shows: the record of a game, or the last crowned of a
+/// Game Night.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HallSlot {
+    Record(&'static str),
+    Crown,
+}
+
+/// The games of the plinths of the Hall, in two rows of six facing the aisle: the back row
+/// (north) first, from the west.
+pub const HALL_GAMES: [&str; 12] = [
+    "floor",
+    "course",
+    "arena",
+    "replica",
+    "wall",
+    "firebrand",
+    "front",
+    "pass",
+    "rail",
+    "trapline",
+    "descent",
+    "hearths",
+];
+
+/// The plinths of the Hall: where the feet of each statue stand, the way it looks (in degrees,
+/// 0 toward -z, 90 toward -x, 180 toward +z), and what it shows. The records stand on the rows
+/// `z = ±2` of the Hall, the crowned at the west end of the aisle.
+pub fn hall_plinths() -> Vec<([f32; 3], f32, HallSlot)> {
+    let feet = |x: i32, z: i32| {
+        [
+            (HALL.0 + x) as f32 + 0.5,
+            (SURFACE_Y + 2) as f32,
+            (HALL.1 + z) as f32 + 0.5,
+        ]
+    };
+    let mut plinths: Vec<_> = HALL_GAMES
+        .iter()
+        .enumerate()
+        .map(|(i, game)| {
+            let x = HALL_PLINTH_XS[i % HALL_PLINTH_XS.len()];
+            // the back row looks south to the aisle, the front row north
+            let (z, yaw) = if i < HALL_PLINTH_XS.len() {
+                (-2, 180.0)
+            } else {
+                (2, 0.0)
+            };
+            (feet(x, z), yaw, HallSlot::Record(game))
+        })
+        .collect();
+    // the crowned looks east, down the aisle
+    plinths.push((feet(HALL_CROWN, 0), 270.0, HallSlot::Crown));
+    plinths
+}
+
+/// The columns of the plinths of the records, from the Hall's centre.
+const HALL_PLINTH_XS: [i32; 6] = [-5, -3, -1, 1, 3, 5];
+/// The column of the plinth of the crowned, on the aisle (`z = 0`).
+const HALL_CROWN: i32 = -5;
 
 /// The centres of the Hall of Records (north-west), of the Workshop (east) and of the Trial
 /// Forge (north-east), on the Foyer.
@@ -1104,32 +1173,25 @@ fn board(x: i32, h: i32, z: i32) -> Option<Cell> {
     }
 }
 
-/// The Hall of Records, `(x, z)` from its centre: four columns under beams, and three statues
-/// of Braise, gold and Givre on their plinths, waiting for the record holders.
+/// The Hall of Records, `(x, z)` from its centre: four columns under beams, the plinths of the
+/// records in two rows facing the aisle, and the plinth of gold of the crowned at its west end;
+/// the server stands the statues on them (`network::set_hall`).
 fn hall(x: i32, h: i32, z: i32) -> Option<Cell> {
-    if x.abs() > 4 || z.abs() > 3 {
+    if x.abs() > 6 || z.abs() > 3 {
         return None;
     }
-    let column = x.abs() == 4 && z.abs() == 3;
+    let column = x.abs() == 6 && z.abs() == 3;
     if column && (1..=4).contains(&h) {
         return Some(Cell::PolishedBasalt);
     }
-    if h == 5 && (z.abs() == 3 || x.abs() == 4) {
+    if h == 5 && (z.abs() == 3 || x.abs() == 6) {
         return Some(Cell::ChiseledGloomrock);
     }
-    if z == -2 && x.abs() <= 2 && x % 2 == 0 {
-        let (body, tall) = match x {
-            -2 => (ORANGE, false),
-            0 => (YELLOW, true),
-            _ => (LIGHT_BLUE, false),
-        };
-        let head = if tall { 4 } else { 3 };
-        return match h {
-            1 => Some(Cell::ChiseledGloomrock),
-            h if h < head => Some(Cell::Wool(body)),
-            h if h == head => Some(Cell::Wool(WHITE)),
-            _ => None,
-        };
+    if h == 1 && z.abs() == 2 && HALL_PLINTH_XS.contains(&x) {
+        return Some(Cell::ChiseledGloomrock);
+    }
+    if h == 1 && (x, z) == (HALL_CROWN, 0) {
+        return Some(Cell::Wool(YELLOW));
     }
     if h == 4 && x == 0 && z == 0 {
         return Some(Cell::ColouredLantern(YELLOW));
@@ -1450,10 +1512,11 @@ mod tests {
                 assert!(walked.contains(&(hx, hy, hz)), "the host of {}", islet.game);
             }
         }
-        for [hx, hy, hz] in [NIGHT_HOST, WORKSHOP_HOST] {
+        for [hx, hy, hz] in [NIGHT_HOST, WORKSHOP_HOST, HALL_HOST] {
             assert!(walked.contains(&(hx.floor() as i32, hy as i32, hz.floor() as i32)));
         }
         assert_eq!(place_near(WORKSHOP_HOST), Some(Place::Workshop));
+        assert_eq!(place_near(HALL_HOST), Some(Place::HallOfRecords));
     }
 
     #[test]
@@ -1583,8 +1646,20 @@ mod tests {
             assert_eq!(place_near(feet), Some(place), "{place:?}");
         }
         assert_eq!(place_near(SPAWN), None);
-        // the Hall of Records keeps its statues
-        assert_eq!(cell(HALL.0, SURFACE_Y + 3, HALL.1 - 2), Cell::Wool(YELLOW));
+        // the Hall of Records has a plinth under each statue, nothing over it
+        for (feet, _, slot) in hall_plinths() {
+            let (x, y, z) = (
+                feet[0].floor() as i32,
+                feet[1] as i32,
+                feet[2].floor() as i32,
+            );
+            let plinth = match slot {
+                HallSlot::Record(_) => Cell::ChiseledGloomrock,
+                HallSlot::Crown => Cell::Wool(YELLOW),
+            };
+            assert_eq!(cell(x, y - 1, z), plinth, "{slot:?}");
+            assert_eq!((cell(x, y, z), cell(x, y + 1, z)), (Cell::Keep, Cell::Keep));
+        }
     }
 
     #[test]

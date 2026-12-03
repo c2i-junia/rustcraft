@@ -587,6 +587,10 @@ pub struct GameResult {
     /// and `_`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stats: BTreeMap<String, i64>,
+    /// The skin of the game the player wears, by name, which its statue in the Hall of Records
+    /// wears; none for an imported one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<String>,
 }
 
 /// The most stats of a [`GameResult`].
@@ -727,6 +731,75 @@ pub struct NetworkProfile {
     /// What it wears.
     #[serde(default, skip_serializing_if = "Looks::is_empty")]
     pub looks: Looks,
+    /// Its Carnet des rivalités: the players it played the most rounds with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rivals: Vec<Rival>,
+}
+
+/// A rival of a player, in its Carnet des rivalités: the rounds they played together, those the
+/// player placed better in (`wins`) and worse (`losses`), the streak running (wins above 0,
+/// losses below), whether it is the player's bête noire (the rival it lost to most, past what it
+/// won), and their bests in the games both played.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rival {
+    pub account: Uuid,
+    pub name: String,
+    pub rounds: u32,
+    pub wins: u32,
+    pub losses: u32,
+    pub streak: i32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nemesis: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bests: Vec<SharedBest>,
+}
+
+/// The bests of a player and of its rival in a game both played.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedBest {
+    pub game: String,
+    pub mine: RecordValue,
+    pub theirs: RecordValue,
+}
+
+/// A record: a time in milliseconds (the shorter the better), a score or a number of wins (the
+/// more the better).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum RecordValue {
+    Time(u64),
+    Score(i64),
+    Wins(u32),
+}
+
+/// `GET /v1/network/hall`, by a server of the network: the Hall of Records, the holder of the
+/// record of each game of the catalogue that has one (its shortest time, or else its best score,
+/// or else its most wins), and the players wearing the crown of a Game Night, the last crowned
+/// first, three at most.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HallView {
+    #[serde(default)]
+    pub records: Vec<HallRecord>,
+    #[serde(default)]
+    pub crowns: Vec<HallFigure>,
+}
+
+/// The record of a game, and who holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HallRecord {
+    pub game: String,
+    pub holder: HallFigure,
+    pub value: RecordValue,
+}
+
+/// A player the Hall shows: its account, its name, and the skin of the game it wore in its last
+/// round (a name of `shared::players::skin::BUILT_IN_SKINS`), none for an imported one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HallFigure {
+    pub account: Uuid,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<String>,
 }
 
 /// `POST /v1/network/workshop`, by a server of the network: what a player does in the Workshop.
@@ -1527,6 +1600,7 @@ mod tests {
                 score: 0,
                 time_ms: None,
                 stats: BTreeMap::new(),
+                skin: None,
             }
         );
         let profile = round_trip(&NetworkProfile::default());

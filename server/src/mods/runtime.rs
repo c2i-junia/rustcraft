@@ -190,6 +190,8 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         screen: String,
     },
+    /// The plinths of the Hall of Records of the lobby (`super::Mods::hall`).
+    SetHall(Vec<super::HallPlinth>),
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.

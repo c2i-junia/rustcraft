@@ -20,6 +20,7 @@ use super::runtime::rustcraft::modapi::{
     types, world,
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
+use super::{HallPlinth, HallSlot};
 use crate::world::data::ServerWorldMap;
 use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase, RESULT_STATS};
 use shared::messages::{
@@ -31,6 +32,7 @@ use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::hunger::MAX_FOOD;
+use shared::players::skin::PlayerSkin;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
 use shared::world::WorldRules;
 
@@ -63,8 +65,11 @@ pub use shared::players::LAUNCH_SPEED;
 /// The longest an effect of `add-effect` and a recharge of `set-cooldown` last, in ticks: an
 /// hour.
 pub const EFFECT_TICKS: u32 = 72_000;
-/// The screens of the official network a mod opens for a player (`network.open-screen`).
-pub const SCREENS: [&str; 2] = ["profile", "workshop"];
+/// The screens of the official network a mod opens for a player (`network.open-screen`): the
+/// profile, the Workshop, and the profile on its Carnet des rivalités.
+pub const SCREENS: [&str; 3] = ["profile", "workshop", "rivals"];
+/// The most plinths of the Hall of Records (`network.set-hall`).
+pub const HALL_PLINTHS: usize = 16;
 /// The most boxes of `set-build-zones`; those past them are dropped.
 pub const BUILD_ZONES: usize = 32;
 /// A text of the language files: its key, its parameters at most and the bytes of each.
@@ -1584,6 +1589,7 @@ impl network::Host for HostState {
                     score: result.score,
                     time_ms: result.time_ms,
                     stats: Default::default(),
+                    skin: None,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -1605,6 +1611,17 @@ impl network::Host for HostState {
                 return Err(format!("{account} has more than {RESULT_STATS} stats"));
             }
             result.stats.insert(stat.name, stat.value);
+        }
+        // the skin each player still here wears, for its statue in the Hall of Records
+        for (player, account) in &self.world.accounts {
+            let Some(result) = results.iter_mut().find(|result| result.account == *account) else {
+                continue;
+            };
+            if let Some(PlayerSkin::BuiltIn(name)) =
+                self.world.players.get(player).map(|player| &player.skin)
+            {
+                result.skin = Some(name.clone());
+            }
         }
         handle.report(&self.pack, results)
     }
@@ -1670,6 +1687,33 @@ impl network::Host for HostState {
             return Err(format!("there is no screen {screen}"));
         }
         self.outbox.push(Outgoing::OpenScreen { player, screen });
+        Ok(())
+    }
+
+    fn set_hall(&mut self, plinths: Vec<network::Plinth>) -> Result<(), String> {
+        if self.network()?.instance() != &NetworkInstance::Lobby {
+            return Err("the Hall of Records stands in the lobby only".to_string());
+        }
+        if plinths.len() > HALL_PLINTHS {
+            return Err(format!("more than {HALL_PLINTHS} plinths"));
+        }
+        let plinths = plinths
+            .into_iter()
+            .map(|plinth| {
+                let (Some(at), true) = (point(plinth.at), plinth.yaw.is_finite()) else {
+                    return Err("a plinth is not finite".to_string());
+                };
+                Ok(HallPlinth {
+                    at,
+                    yaw: plinth.yaw.to_radians().rem_euclid(std::f32::consts::TAU),
+                    slot: match plinth.slot {
+                        network::HallSlot::GameRecord(game) => HallSlot::Record(game),
+                        network::HallSlot::Crown(rank) => HallSlot::Crown(rank),
+                    },
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.outbox.push(Outgoing::SetHall(plinths));
         Ok(())
     }
 }

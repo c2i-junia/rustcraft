@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use bevy::log::{info, warn};
 use ed25519_dalek::VerifyingKey;
+use rustcraft_protocol::api::HallView;
 use rustcraft_protocol::api::{
     Credit, ErrorBody, ErrorCode, GhostRun, GhostSaved, GhostUpload, HubKey, LobbyRequest,
     NetworkGameInfo, NetworkPhase, NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest,
@@ -488,6 +489,19 @@ pub fn send_results(link: &RealmLink, results: &ResultsRequest) -> ResultsAnswer
 pub fn network_profile(link: &RealmLink, account: Uuid) -> Result<NetworkProfile, String> {
     let request = network_agent()
         .get(format!("{}/v1/network/profiles/{account}", link.url))
+        .header("Authorization", realm_auth(link))
+        .call();
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// The Hall of Records of the network (`GET /v1/network/hall`): the holder of the record of each
+/// game, and the crowned. It blocks for as long as the call.
+pub fn network_hall(link: &RealmLink) -> Result<HallView, String> {
+    let request = network_agent()
+        .get(format!("{}/v1/network/hall", link.url))
         .header("Authorization", realm_auth(link))
         .call();
     match network_call(request)? {

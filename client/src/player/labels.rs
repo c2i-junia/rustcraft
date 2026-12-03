@@ -7,6 +7,7 @@ use crate::camera::CameraController;
 use crate::world::rendering::render_scale::to_window;
 
 use super::cosmetics::{colour, PlayerLooks};
+use super::figures::NearLabel;
 use super::ghost::GhostLabel;
 use super::PLAYER_LABEL_FONT_SIZE;
 use crate::i18n::tr;
@@ -27,6 +28,8 @@ pub fn player_labels_system(
         &mut Visibility,
         &PlayerLabel,
         Has<GhostLabel>,
+        Option<&NearLabel>,
+        Option<&ComputedNode>,
         Option<&Children>,
     )>,
     texts: Query<&Text>,
@@ -42,8 +45,19 @@ pub fn player_labels_system(
         Vec2::new(window.width(), window.height())
     });
 
+    // Of the statues', the one whose body is looked at most nearly reads, alone
+    let offset = Vec3::new(0.0, 1.2, 0.0);
+    let read = labels
+        .iter()
+        .filter_map(|(_, _, label, _, near, _, _)| {
+            let at = labeled.get(label.entity).ok()?.translation();
+            Some((label.entity, near?.looked(camera_global_transform, at)?))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(statue, _)| statue);
+
     // The labels are written only when they change, as a write marks them changed for the frame
-    for (mut node, mut vis, label, ghost, children) in &mut labels {
+    for (mut node, mut vis, label, ghost, near, computed, children) in &mut labels {
         // a ghost's shows in first person too: it is never the player's own
         if *view == ViewMode::FirstPerson && !ghost {
             vis.set_if_neq(Visibility::Hidden);
@@ -53,8 +67,11 @@ pub fn player_labels_system(
             warn!("Entity not found: {:?}", label);
             continue;
         };
-        let offset = Vec3::new(0.0, 1.2, 0.0);
         let world_position = entity.translation() + offset;
+        if near.is_some() && read != Some(label.entity) {
+            vis.set_if_neq(Visibility::Hidden);
+            continue;
+        }
 
         // A player behind the camera has no place on screen
         let Ok(viewport_position) =
@@ -73,7 +90,14 @@ pub fn player_labels_system(
         let name_px_size = PLAYER_LABEL_FONT_SIZE * shown as f32;
         // `Val::Px` is multiplied by the UI scale: the viewport position is divided by it
         let top = Val::Px(viewport_position.y / ui_scale.0);
-        let left = Val::Px((viewport_position.x - (name_px_size / 4.0)) / ui_scale.0);
+        let left = match (near, computed) {
+            // a statue's, of two lines, centred on its width as laid out
+            (Some(_), Some(computed)) => Val::Px(
+                viewport_position.x / ui_scale.0
+                    - computed.size().x * computed.inverse_scale_factor() / 2.0,
+            ),
+            _ => Val::Px((viewport_position.x - (name_px_size / 4.0)) / ui_scale.0),
+        };
         if node.top != top || node.left != left {
             node.top = top;
             node.left = left;

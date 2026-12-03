@@ -10,16 +10,16 @@ use axum::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rustcraft_protocol::{
     api::{
-        ErrorCode, GhostRun, GhostSaved, GhostUpload, LobbyRequest, NetworkGameInfo, NetworkPlace,
-        NetworkProfile, NetworkStatus, PartyCommandRequest, PartyCommandResponse, PartyPresence,
-        PartyPresenceResponse, PhaseRequest, QueueRequest, RealmKind, ReportRequest,
+        ErrorCode, GhostRun, GhostSaved, GhostUpload, HallView, LobbyRequest, NetworkGameInfo,
+        NetworkPlace, NetworkProfile, NetworkStatus, PartyCommandRequest, PartyCommandResponse,
+        PartyPresence, PartyPresenceResponse, PhaseRequest, QueueRequest, RealmKind, ReportRequest,
         ResultsRequest, ResultsResponse, WorkshopRequest, WorkshopView,
     },
     REALM_AUTH_SCHEME,
 };
 use uuid::Uuid;
 
-use super::{ghosts, moderation, nights, parties, profiles, workshop};
+use super::{ghosts, hall, moderation, nights, parties, profiles, workshop};
 use crate::{
     error::AppError,
     realms::{parse_kind, token_hash},
@@ -42,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/network/parties", put(party_presence))
         .route("/v1/network/parties/command", post(party_command))
         .route("/v1/network/workshop", post(workshop))
+        .route("/v1/network/hall", get(hall_of_records))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .merge(
             Router::new()
@@ -254,6 +255,16 @@ async fn workshop(
     Ok(Json(
         workshop::workshop(&state.db, request.account, &request.action).await?,
     ))
+}
+
+/// The Hall of Records: the record of each game of the catalogue, and the crowned.
+async fn hall_of_records(
+    State(state): State<AppState>,
+    _caller: Caller,
+) -> Result<Json<HallView>, AppError> {
+    let games = super::catalogue_ids(&state);
+    let mut conn = state.db.acquire().await?;
+    Ok(Json(hall::hall(&mut conn, &games).await?))
 }
 
 /// Keeps a run of a player on a course of the calling instance's game, when it is the player's

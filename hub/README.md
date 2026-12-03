@@ -254,7 +254,7 @@ Progression (migration `0012_progression.sql`, `src/network/progression.rs`, the
 - The presence answers `"levels": [{"account", "level"}]` for the accounts that played, and each
   member of a group its `"level"`, which the names show.
 
-Later, not built: a season pass, and a book of rivalries.
+Later, not built: a season pass.
 
 The Workshop (migration `0016_workshop.sql`, `src/network/workshop.rs`, the design in
 `docs/MINIGAMES.md`, "The Workshop"): the cosmetics of `rustcraft_protocol::cosmetics`, bought
@@ -271,6 +271,20 @@ with shards or earned by a level or a trophy.
   `network_equipped`, one of each kind; those earned follow from the experience and the trophies.
 - The profile adds `"cosmetics"` (owned) and `"looks"`; the presence answers `"looks":
   [{"account", "looks"}]` for the accounts connected that wear something.
+
+The Hall of Records (migration `0017_hall.sql`, `src/network/hall.rs`, the design in
+`docs/MINIGAMES.md`, "The Hall of Records"):
+
+- `GET /v1/network/hall`, by a server of the network: `{"records": [{"game", "holder":
+  {"account", "name", "skin"}, "value": {"kind": "time"|"score"|"wins", "value"}}], "crowns":
+  [{"account", "name", "skin"}]}`, the record of each game of the catalogue that has one (the
+  shortest time, or else the best score, or else the most wins) in the catalogue's order, and the
+  crowned, the last first, three at most.
+- A result may carry the `"skin"` the player wore (a name of the skins of the game), which the
+  hub keeps as `network_profiles.skin` for its statue.
+- The profile adds `"rivals"`, the Carnet des rivalités, up to 8, those of the most rounds
+  together first: `{"account", "name", "rounds", "wins", "losses", "streak", "nemesis", "bests":
+  [{"game", "mine", "theirs"}]}`, read from the results of the same rounds.
 
 Moderation (migration `0006_moderation.sql`, `src/network/moderation.rs`): the web admin's
 Network page lists the network's instances (kind, game, state, phase, players; Stop stops one

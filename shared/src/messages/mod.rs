@@ -284,6 +284,9 @@ pub enum ServerToClientMessage {
     /// The Workshop of the official network as the player of this client sees it, after what it
     /// asked of it (`/workshop`): its screen opens, or shows it.
     Workshop(WorkshopScreenView),
+    /// The statues of the Hall of Records of the official network's lobby, which the client
+    /// stands where they are: every one, in place of those before (none takes them away).
+    Figures(Vec<FigureView>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -294,6 +297,52 @@ pub struct LooksView {
     pub aura: Option<String>,
     pub feather: Option<String>,
     pub title: Option<String>,
+}
+
+/// A statue of the Hall of Records: where its feet stand, the way it looks (`yaw`, in radians,
+/// as `GhostFrame::yaw`), the skin it wears, the name of its player, and what it holds.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct FigureView {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub skin: crate::players::skin::PlayerSkin,
+    pub name: String,
+    pub holds: FigureHolds,
+}
+
+/// What a statue of the Hall holds: the record of a game (by its id, `<game>.name` of the
+/// language files names it), or the crown of a Game Night.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub enum FigureHolds {
+    Record {
+        game: String,
+        record: RecordView,
+    },
+    #[default]
+    Crown,
+}
+
+/// A record: a time in milliseconds, a score or a number of wins.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordView {
+    Time(u64),
+    Score(i64),
+    Wins(u32),
+}
+
+/// A rival in the Carnet des rivalités of a player: the rounds they played together, those the
+/// player placed better (`wins`) and worse (`losses`) in, the streak running (wins above 0,
+/// losses below), whether it is the player's bête noire, and their bests in the games both
+/// played: the game, the player's and the rival's.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct RivalView {
+    pub name: String,
+    pub rounds: u32,
+    pub wins: u32,
+    pub losses: u32,
+    pub streak: i32,
+    pub nemesis: bool,
+    pub bests: Vec<(String, RecordView, RecordView)>,
 }
 
 /// The Workshop as one player sees it: its shards, the cosmetics it owns (bought or earned), what
@@ -382,6 +431,10 @@ pub struct ProfileView {
     /// (`rustcraft_protocol::cosmetics::style_level`).
     pub cosmetics: Vec<String>,
     pub looks: LooksView,
+    /// Its Carnet des rivalités, those it played the most rounds with first.
+    pub rivals: Vec<RivalView>,
+    /// Whether the screen opens on the Carnet (asked from the Hall of Records).
+    pub open_rivals: bool,
 }
 
 /// The bar of a boss a mod shows: its title (a text of the language files), how full its gauge
@@ -1004,6 +1057,7 @@ mod tests {
                 ServerToClientMessage::Workshop(WorkshopScreenView::default()),
                 60,
             ),
+            (ServerToClientMessage::Figures(vec![]), 61),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

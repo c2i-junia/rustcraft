@@ -8,7 +8,9 @@
 //! how it went, and a placed player is sent by the host. The host of each islet, a villager,
 //! shows the card of its mode on a right click (`use_mob`); the host of Game Night, by the
 //! forge, starts one for the group of whoever talks to it (`network::start_night`); the Artisan
-//! of the Workshop opens its screen, its cosmetics to try and buy (`network::open_screen`). A
+//! of the Workshop opens its screen, its cosmetics to try and buy (`network::open_screen`), and
+//! the Archivist of the Hall of Records the Carnet des rivalités of the profile; the statues of
+//! the Hall stand on its plinths (`network::set_hall`). A
 //! right click goes to the host of its kind nearest the player, as two may share a kind. The jump pad
 //! of an islet launches whoever steps on it to the next islet. The twelve embers of La Voie du
 //! Vertige, the parkour round the cliffs of the Foyer, are kept per account while the lobby
@@ -159,6 +161,8 @@ enum Host {
     Night,
     /// Opens the Workshop.
     Workshop,
+    /// Opens the Carnet des rivalités of the Hall of Records.
+    Hall,
 }
 
 /// Every host: its kind of mob, what it does, and where its feet stand.
@@ -177,6 +181,7 @@ fn hosts() -> Vec<(MobKind, Host, [f32; 3])> {
         Host::Workshop,
         common::WORKSHOP_HOST,
     ));
+    hosts.push((mob(common::HALL_HOST_KIND), Host::Hall, common::HALL_HOST));
     hosts
 }
 
@@ -467,6 +472,19 @@ impl Gameplay for Lobby {
             rules::set(rule, value);
         }
         let _ = network::games();
+        // the statues of the Hall of Records, off the network none
+        let plinths: Vec<network::Plinth> = common::hall_plinths()
+            .into_iter()
+            .map(|(at, yaw, slot)| network::Plinth {
+                at: vec3(at),
+                yaw,
+                slot: match slot {
+                    common::HallSlot::Record(game) => network::HallSlot::GameRecord(game.into()),
+                    common::HallSlot::Crown => network::HallSlot::Crown(0),
+                },
+            })
+            .collect();
+        let _ = network::set_hall(&plinths);
         Self::default()
     }
 
@@ -544,6 +562,10 @@ impl Gameplay for Lobby {
                 // the screen opens once the hub answered
                 Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
                 Err(_) => client::action_bar(player, "lobby.workshop.offline"),
+            },
+            Host::Hall => match network::open_screen(player, "rivals") {
+                Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
+                Err(_) => client::action_bar(player, "lobby.hall.offline"),
             },
         }
     }

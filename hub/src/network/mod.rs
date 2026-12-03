@@ -13,6 +13,7 @@
 
 mod catalogue;
 pub mod ghosts;
+pub mod hall;
 pub mod moderation;
 pub mod netcode;
 pub mod nights;

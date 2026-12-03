@@ -9,6 +9,7 @@ pub mod compass;
 mod controller;
 pub mod cosmetics;
 pub mod eating;
+pub mod figures;
 pub mod ghost;
 pub mod hand;
 mod hurt;
@@ -38,6 +39,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<eating::Crumbs>()
         .init_resource::<cosmetics::PlayerLooks>()
         .init_resource::<cosmetics::MoteAssets>()
+        .init_resource::<figures::Figures>()
         .insert_resource(ViewMode::FirstPerson)
         .insert_resource(Inventory::new())
         .add_message::<PlayerSpawnEvent>()
@@ -142,6 +144,7 @@ pub fn player_plugin(app: &mut App) {
                 ghost::apply_ghost_updates,
                 ghost::unshade_ghosts,
                 ghost::move_ghosts,
+                figures::stand_figures.run_if(resource_changed::<figures::Figures>),
             )
                 .chain()
                 .after(GameSet::Reconciliation)

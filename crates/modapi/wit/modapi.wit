@@ -548,7 +548,7 @@ interface ghosts {
 /// whose answer comes on a later tick to an export (`registry.on-network`). Elsewhere every call
 /// returns `err("unavailable")`.
 interface network {
-  use types.{player-id};
+  use types.{player-id, vec3};
   use ghosts.{ghost-id};
 
   /// What this server is on the network.
@@ -625,6 +625,20 @@ interface network {
     /// It is the record of its course now.
     course-record: bool,
   }
+  /// What a plinth of the Hall of Records shows: the holder of the record of the game of this
+  /// id, or the player crowned by a Game Night of this rank, 0 for the last crowned (the hub
+  /// tells three at most).
+  variant hall-slot {
+    game-record(string),
+    crown(u32),
+  }
+  /// A plinth of the Hall of Records: where the feet of its statue stand, the way it looks (in
+  /// degrees, as `players.teleport-facing`), and what it shows.
+  record plinth {
+    at: vec3,
+    yaw: f32,
+    slot: hall-slot,
+  }
   /// A ghost of the hub, held by the server now (`ghosts`).
   record loaded-ghost {
     ghost: ghost-id,
@@ -675,10 +689,18 @@ interface network {
   /// account.
   start-night: func(player: player-id) -> result<_, string>;
   /// Opens a screen of the official network for `player`, as its command does: `profile` (its
-  /// progression, `/profile`) or `workshop` (the cosmetics of the Workshop, `/workshop`). The
-  /// server asks the hub, and the screen opens once it answered. An error when the player is not
+  /// progression, `/profile`), `rivals` (the profile on its Carnet des rivalités) or `workshop`
+  /// (the cosmetics of the Workshop, `/workshop`). The server asks the hub, and the screen opens
+  /// once it answered. An error when the player is not
   /// connected or has no account, or for another screen.
   open-screen: func(player: player-id, screen: string) -> result<_, string>;
+  /// Shows the Hall of Records on `plinths` (at most 16) to every player of this lobby, in
+  /// place of the plinths before. The server asks the hub for the records and the crowns at once
+  /// and every minute after, and stands on each plinth a statue of its holder, in the skin of the
+  /// game it wore in its last round, its name and record over it; a plinth with none stays bare.
+  /// An empty list takes the statues away. An error off the lobby of the network, for more than
+  /// 16 plinths, or for a plinth not finite.
+  set-hall: func(plinths: list<plinth>) -> result<_, string>;
 }
 
 /// The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room,

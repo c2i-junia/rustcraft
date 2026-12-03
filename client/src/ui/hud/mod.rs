@@ -398,6 +398,7 @@ pub fn hud_plugin(app: &mut App) {
             crate::ui::menus::round_results::forget_round_results,
             crate::ui::menus::profile::forget_progression,
             crate::player::cosmetics::forget_looks,
+            crate::player::figures::forget_figures,
             crate::ui::menus::workshop::forget_workshop,
             crate::ui::menus::game_night::forget_game_night,
             action_bar::forget_action_bar,

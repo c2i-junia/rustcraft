@@ -6,13 +6,17 @@
 //! players wear with the groups too.
 
 use rustcraft_protocol::api::{
-    Challenge, NetworkProfile, RoundProgress, Trophy, TrophyTier, WorkshopView,
+    Challenge, HallFigure, HallView, NetworkProfile, RecordValue, Rival, RoundProgress, Trophy,
+    TrophyTier, WorkshopView,
 };
 use rustcraft_protocol::cosmetics::Looks;
 use shared::messages::{
-    ChallengeView, GameBestView, LooksView, ProfileView, RoundProgressView, TrophyTierView,
-    TrophyView, WorkshopScreenView,
+    ChallengeView, FigureHolds, FigureView, GameBestView, LooksView, ProfileView, RecordView,
+    RivalView, RoundProgressView, TrophyTierView, TrophyView, WorkshopScreenView,
 };
+use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
+
+use crate::mods::{HallPlinth, HallSlot};
 
 pub fn trophy_view(trophy: &Trophy) -> TrophyView {
     TrophyView {
@@ -79,7 +83,75 @@ pub fn profile_view(name: &str, profile: &NetworkProfile) -> ProfileView {
             .collect(),
         cosmetics: profile.cosmetics.clone(),
         looks: looks_view(&profile.looks),
+        rivals: profile.rivals.iter().map(rival_view).collect(),
+        open_rivals: false,
     }
+}
+
+/// A record, as the clients show it.
+pub fn record_view(record: RecordValue) -> RecordView {
+    match record {
+        RecordValue::Time(ms) => RecordView::Time(ms),
+        RecordValue::Score(score) => RecordView::Score(score),
+        RecordValue::Wins(wins) => RecordView::Wins(wins),
+    }
+}
+
+/// A rival of the Carnet, as the profile shows it.
+fn rival_view(rival: &Rival) -> RivalView {
+    RivalView {
+        name: rival.name.clone(),
+        rounds: rival.rounds,
+        wins: rival.wins,
+        losses: rival.losses,
+        streak: rival.streak,
+        nemesis: rival.nemesis,
+        bests: rival
+            .bests
+            .iter()
+            .map(|best| {
+                (
+                    best.game.clone(),
+                    record_view(best.mine),
+                    record_view(best.theirs),
+                )
+            })
+            .collect(),
+    }
+}
+
+/// The statues of the Hall of Records on `plinths`, as the hub told it: a plinth whose game has
+/// no record, or whose crown no one wears, stays bare.
+pub fn figures(plinths: &[HallPlinth], hall: &HallView) -> Vec<FigureView> {
+    let figure = |plinth: &HallPlinth, holder: &HallFigure, holds: FigureHolds| FigureView {
+        at: plinth.at,
+        yaw: plinth.yaw,
+        skin: match &holder.skin {
+            Some(skin) if BUILT_IN_SKINS.contains(&skin.as_str()) => {
+                PlayerSkin::BuiltIn(skin.clone())
+            }
+            _ => PlayerSkin::default(),
+        },
+        name: holder.name.chars().take(40).collect(),
+        holds,
+    };
+    plinths
+        .iter()
+        .filter_map(|plinth| match &plinth.slot {
+            HallSlot::Record(game) => {
+                let record = hall.records.iter().find(|record| &record.game == game)?;
+                let holds = FigureHolds::Record {
+                    game: game.clone(),
+                    record: record_view(record.value),
+                };
+                Some(figure(plinth, &record.holder, holds))
+            }
+            HallSlot::Crown(rank) => {
+                let holder = hall.crowns.get(usize::try_from(*rank).ok()?)?;
+                Some(figure(plinth, holder, FigureHolds::Crown))
+            }
+        })
+        .collect()
 }
 
 /// What a player wears, as the clients draw it.

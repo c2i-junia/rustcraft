@@ -223,6 +223,26 @@ pub struct Mods {
     /// The screens a mod opened for a player (`network.open-screen`), for `network::party` to
     /// ask the hub as their commands: `profile` or `workshop` (`host::SCREENS`).
     pub screen_asks: Vec<(PlayerId, String)>,
+    /// The plinths of the Hall of Records a mod set last (`network.set-hall`), until
+    /// `network::party` takes them.
+    pub hall: Option<Vec<HallPlinth>>,
+}
+
+/// A plinth of the Hall of Records: where the feet of its statue stand, the way it looks (in
+/// radians, as `GhostFrame::yaw`), and what it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HallPlinth {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub slot: HallSlot,
+}
+
+/// What a plinth of the Hall shows: the record of the game of this id, or the player crowned
+/// by a Game Night of this rank, from 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HallSlot {
+    Record(String),
+    Crown(u32),
 }
 
 impl Mods {
@@ -304,6 +324,7 @@ impl Mods {
             progress: HashMap::new(),
             night_asks: Vec::new(),
             screen_asks: Vec::new(),
+            hall: None,
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -1542,6 +1563,7 @@ pub fn flush_system(
                 }
             }
             Outgoing::OpenScreen { player, screen } => mods.screen_asks.push((player, screen)),
+            Outgoing::SetHall(plinths) => mods.hall = Some(plinths),
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {

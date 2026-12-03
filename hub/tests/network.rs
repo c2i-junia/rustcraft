@@ -2295,3 +2295,142 @@ async fn the_workshop_sells_cosmetics_for_shards_and_players_wear_what_they_own(
     assert_eq!(view["looks"], json!({"title": "title_spark"}));
     assert_eq!(view["owned"], json!(["trail_frost", "title_spark"]));
 }
+
+#[tokio::test]
+async fn the_hall_shows_the_record_holders_in_their_skins_and_the_profile_its_rivals() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Bea").await;
+    new_account(&hub, "Cal").await;
+    let (alex_id, bea_id, cal_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Bea").await,
+        account_id(&hub, "Cal").await,
+    );
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 3).await;
+
+    // an empty Hall before any round
+    let (status, hall) = realm_call(&hub, "GET", "/v1/network/hall", lobby, None).await;
+    assert_eq!(status, 200, "{hall}");
+    assert_eq!(hall, json!({"records": [], "crowns": []}));
+
+    // Alex beats Bea on The Maze, then Bea beats Alex twice at Collapse; Cal plays Replica alone
+    let call = |realm: Uuid, method: &'static str, path: &'static str, body: Value| {
+        let hub = &hub;
+        async move {
+            let (status, answer) = realm_call(hub, method, path, realm, Some(body)).await;
+            assert!(status == 200 || status == 204, "{status} {answer}");
+        }
+    };
+    let instance = |game: &'static str| {
+        let hub = &hub;
+        async move {
+            network::start_instance(&hub.state, Some(game))
+                .await
+                .unwrap()
+                .0
+        }
+    };
+    let course = instance("course").await;
+    call(
+        course,
+        "POST",
+        "/v1/network/results",
+        json!({"results": [
+            {"account": alex_id, "placement": 1, "won": true, "time_ms": 61000, "skin": "Miner"},
+            {"account": bea_id, "placement": 2, "won": false, "time_ms": 65000, "skin": "Sailor"},
+        ]}),
+    )
+    .await;
+    let floor = instance("floor").await;
+    for (round, score) in [(0, 40), (1, 50)] {
+        if round > 0 {
+            let waiting = json!({"phase": "waiting", "players": 2});
+            call(floor, "PUT", "/v1/network/phase", waiting).await;
+        }
+        call(
+            floor,
+            "POST",
+            "/v1/network/results",
+            json!({"round": round, "results": [
+                {"account": bea_id, "placement": 1, "won": true, "score": score},
+                {"account": alex_id, "placement": 2, "won": false, "score": 20, "skin": "../x"},
+            ]}),
+        )
+        .await;
+    }
+    let replica = instance("replica").await;
+    call(
+        replica,
+        "POST",
+        "/v1/network/results",
+        json!({"results": [
+            {"account": cal_id, "placement": 1, "won": true, "score": 90},
+        ]}),
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO network_crowns (account_id, expires_at) VALUES ($1, now() + interval '1 day')",
+    )
+    .bind(bea_id)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+
+    // the holder of each record, in the order of the catalogue, in the skin of its last round
+    let (_, hall) = realm_call(&hub, "GET", "/v1/network/hall", lobby, None).await;
+    let figure = |account: Uuid, name: &str, skin: Option<&str>| match skin {
+        Some(skin) => json!({"account": account, "name": name, "skin": skin}),
+        None => json!({"account": account, "name": name}),
+    };
+    assert_eq!(
+        hall,
+        json!({
+            "records": [
+                {"game": "floor", "holder": figure(bea_id, "Bea", Some("Sailor")),
+                 "value": {"kind": "score", "value": 50}},
+                {"game": "course", "holder": figure(alex_id, "Alex", Some("Miner")),
+                 "value": {"kind": "time", "value": 61000}},
+                {"game": "replica", "holder": figure(cal_id, "Cal", None),
+                 "value": {"kind": "score", "value": 90}},
+            ],
+            "crowns": [figure(bea_id, "Bea", Some("Sailor"))],
+        })
+    );
+
+    // Alex's Carnet: three rounds with Bea, one won, the last two lost, and their bests
+    let (status, profile) = realm_call(
+        &hub,
+        "GET",
+        &format!("/v1/network/profiles/{alex_id}"),
+        lobby,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{profile}");
+    assert_eq!(
+        profile["rivals"],
+        json!([{
+            "account": bea_id, "name": "Bea", "rounds": 3, "wins": 1, "losses": 2, "streak": -2,
+            "nemesis": true,
+            "bests": [
+                {"game": "course", "mine": {"kind": "time", "value": 61000},
+                 "theirs": {"kind": "time", "value": 65000}},
+                {"game": "floor", "mine": {"kind": "score", "value": 20},
+                 "theirs": {"kind": "score", "value": 50}},
+            ],
+        }])
+    );
+    // Cal never played with anyone
+    let (_, profile) = realm_call(
+        &hub,
+        "GET",
+        &format!("/v1/network/profiles/{cal_id}"),
+        lobby,
+        None,
+    )
+    .await;
+    assert_eq!(profile.get("rivals"), None, "{profile}");
+}

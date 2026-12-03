@@ -161,6 +161,7 @@ mod tests {
             score,
             time_ms,
             stats: Default::default(),
+            skin: None,
         };
         let result = |won, time_ms| scored(won, 0, time_ms);
         let floor = catalogue.game("floor").unwrap();

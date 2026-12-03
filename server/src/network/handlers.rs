@@ -502,7 +502,7 @@ pub(super) fn chat_message(
             },
             Ok(Command::Profile) => match (parties, author_account) {
                 (Some(parties), Some(account)) => {
-                    parties.profile(client_id, account);
+                    parties.profile(client_id, account, false);
                     String::new()
                 }
                 _ => "/profile is only available on the official server".to_string(),

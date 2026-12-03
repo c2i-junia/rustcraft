@@ -13,7 +13,7 @@ use sqlx::{types::Json, PgPool};
 use uuid::Uuid;
 
 use super::progression::{self, TROPHIES};
-use super::workshop;
+use super::{hall, workshop};
 use crate::{error::AppError, AppState};
 
 /// Records the phase of the game instance `realm` and its players. The queue sends players to an
@@ -151,17 +151,19 @@ pub async fn report(
         .execute(&mut *tx)
         .await?;
         sqlx::query(
-            "INSERT INTO network_profiles (account_id, coins, played, wins) \
-             VALUES ($1, $2, 1, $3::int) \
+            "INSERT INTO network_profiles (account_id, coins, played, wins, skin) \
+             VALUES ($1, $2, 1, $3::int, $4) \
              ON CONFLICT (account_id) DO UPDATE SET \
                  coins = network_profiles.coins + EXCLUDED.coins, \
                  played = network_profiles.played + 1, \
                  wins = network_profiles.wins + EXCLUDED.wins, \
+                 skin = COALESCE(EXCLUDED.skin, network_profiles.skin), \
                  updated_at = now()",
         )
         .bind(result.account)
         .bind(i64::from(coins))
         .bind(result.won)
+        .bind(skin_of(result))
         .execute(&mut *tx)
         .await?;
         sqlx::query(
@@ -209,6 +211,14 @@ pub async fn report(
     }
     tx.commit().await?;
     Ok(ResultsResponse { credited })
+}
+
+/// The skin of a result as the Hall keeps it: a name of letters, of 1 to 32 (a skin of the game),
+/// none for another.
+fn skin_of(result: &GameResult) -> Option<&str> {
+    result.skin.as_deref().filter(|skin| {
+        (1..=32).contains(&skin.len()) && skin.bytes().all(|b| b.is_ascii_alphabetic())
+    })
 }
 
 /// Whether `name` names a stat of a result: 1 to 32 of `a-z` and `_`.
@@ -270,6 +280,7 @@ pub async fn profile(
     .await?;
     let mut conn = db.acquire().await?;
     let cosmetics = workshop::owned_by(&mut conn, account, u64::try_from(xp).unwrap_or(0)).await?;
+    let rivals = hall::rivals(&mut conn, account).await?;
     drop(conn);
     let count = |n: i32| u32::try_from(n).unwrap_or(0);
     Ok(NetworkProfile {
@@ -292,5 +303,6 @@ pub async fn profile(
         crown,
         cosmetics,
         looks,
+        rivals,
     })
 }

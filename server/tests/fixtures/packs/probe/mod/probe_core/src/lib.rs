@@ -632,6 +632,25 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             ["games"] => network::games().map(|()| "ok".to_owned()),
             ["night"] => network::start_night(player).map(|()| "ok".to_owned()),
             ["screen", screen] => network::open_screen(player, screen).map(|()| "ok".to_owned()),
+            // a Hall of the record of The Maze, of Collapse and of the last crowned, or of none
+            ["hall"] => {
+                let plinth = |x: f32, yaw: f32, slot: network::HallSlot| network::Plinth {
+                    at: Vec3 { x, y: 65.0, z: 0.5 },
+                    yaw,
+                    slot,
+                };
+                let plinths = [
+                    plinth(
+                        0.5,
+                        90.0,
+                        network::HallSlot::GameRecord("course".to_owned()),
+                    ),
+                    plinth(2.5, 0.0, network::HallSlot::GameRecord("floor".to_owned())),
+                    plinth(4.5, 0.0, network::HallSlot::Crown(0)),
+                ];
+                network::set_hall(&plinths).map(|()| "ok".to_owned())
+            }
+            ["hall", "none"] => network::set_hall(&[]).map(|()| "ok".to_owned()),
             ["time", tick] => {
                 world::set_time_of_day(number(tick)?);
                 Ok("ok".to_owned())

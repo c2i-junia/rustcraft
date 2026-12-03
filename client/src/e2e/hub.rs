@@ -203,3 +203,106 @@ fn snapshot_the_workshop() {
     h.frames(5);
     h.snapshot("workshop_worn");
 }
+
+/// The Hall of Records of the hub: the statues of the record holders on their plinths and the
+/// crowned at the end of the aisle, seen from its entrance, then the Carnet des rivalités its
+/// Archivist opens. The lobby runs off the network here: the statues and the profile are given
+/// to the client as the server would send them. Saved with `UI_SNAPSHOTS=1`, as `hall_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client --release e2e::hub -- --ignored"]
+fn snapshot_the_hall() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    use shared::messages::{FigureHolds, FigureView, ProfileView, RecordView};
+    use shared::players::skin::PlayerSkin;
+
+    use crate::player::figures::Figures;
+    use crate::ui::menus::profile::Profile;
+
+    // an operator, who moves itself to the Hall
+    let addr = super::waiting_room::spawn_pack_server_with_ops("lobby", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 6)")
+        .with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Lobby");
+    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for(&L::text("Games (/play <game>):"), SERVER);
+
+    // at the entrance of the Hall (centre -13, -11), looking down its aisle to the west; in
+    // creative, as the player catches fire on arriving here (it does off this lot too)
+    h.command("/gamemode creative");
+    h.command("/tp -5.5 65 -10.5");
+    h.frames(120);
+    let world = h.world_mut();
+    let mut cameras = world.query::<&mut CameraController>();
+    let mut camera = cameras.single_mut(world).unwrap();
+    camera.angle_x = FRAC_PI_2;
+    camera.angle_y = -0.08;
+
+    // the plinths of the lobby (`common::hall_plinths`): two rows of six records, the crowned
+    let holders: [(&str, &str, &str, RecordView); 12] = [
+        ("Miner", "Camille", "floor", RecordView::Score(48)),
+        ("Sailor", "Audran", "course", RecordView::Time(61_300)),
+        ("Ranger", "Bea", "arena", RecordView::Wins(12)),
+        ("Scholar", "Camille", "replica", RecordView::Score(9)),
+        ("Smith", "Audran", "wall", RecordView::Score(31)),
+        ("Miner", "Eli", "firebrand", RecordView::Wins(7)),
+        ("Healer", "Bea", "front", RecordView::Score(64)),
+        ("Guard", "Dani", "pass", RecordView::Score(5)),
+        ("Sailor", "Eli", "rail", RecordView::Time(47_800)),
+        ("Ranger", "Dani", "trapline", RecordView::Time(88_400)),
+        ("Scholar", "Bea", "descent", RecordView::Score(42)),
+        ("Smith", "Camille", "hearths", RecordView::Wins(9)),
+    ];
+    let mut figures: Vec<_> = holders
+        .into_iter()
+        .enumerate()
+        .map(|(i, (skin, name, game, record))| {
+            // the back row looks south, the front row north
+            let (z, yaw) = if i < 6 { (-12.5, PI) } else { (-8.5, 0.0) };
+            FigureView {
+                at: Vec3::new(-17.5 + 2.0 * (i % 6) as f32, 66.0, z),
+                yaw,
+                skin: PlayerSkin::BuiltIn(skin.into()),
+                name: name.into(),
+                holds: FigureHolds::Record {
+                    game: game.into(),
+                    record,
+                },
+            }
+        })
+        .collect();
+    figures.push(FigureView {
+        at: Vec3::new(-17.5, 66.0, -10.5),
+        yaw: 3.0 * FRAC_PI_2,
+        skin: PlayerSkin::BuiltIn("Gardener".into()),
+        name: "Audran".into(),
+        holds: FigureHolds::Crown,
+    });
+    h.world_mut().insert_resource(Figures(figures));
+    h.frames(120);
+    h.snapshot("hall_statues");
+
+    // in the aisle, before the record of The Cage: the statue looked at says who it is
+    h.command("/tp -13.5 65 -10.2");
+    h.frames(60);
+    let world = h.world_mut();
+    let mut cameras = world.query::<&mut CameraController>();
+    let mut camera = cameras.single_mut(world).unwrap();
+    camera.angle_x = 0.0;
+    camera.angle_y = -0.3;
+    h.frames(30);
+    h.snapshot("hall_record");
+
+    // the Archivist opens the profile on its Carnet des rivalités
+    h.world_mut().insert_resource(Profile(Some(ProfileView {
+        open_rivals: true,
+        ..crate::ui::menus::profile::tests::profile()
+    })));
+    h.wait_for(&L::text("Bête noire · 3 lost in a row"), SERVER);
+    h.frames(30);
+    h.snapshot("hall_rivals");
+}

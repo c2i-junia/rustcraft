@@ -871,6 +871,7 @@ mod tests {
             score: 0,
             time_ms,
             stats: BTreeMap::new(),
+            skin: None,
         }
     }
 
