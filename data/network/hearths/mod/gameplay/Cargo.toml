@@ -1,0 +1,13 @@
+[package]
+name = "gameplay"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+common.workspace = true
+rustcraft-minigame-kit.workspace = true
+rustcraft-modapi.workspace = true
+serde.workspace = true

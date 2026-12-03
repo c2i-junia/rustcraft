@@ -45,7 +45,7 @@ const HOST_REACH: f32 = 6.0;
 const SIDEBAR_TITLE: &str = "Official server";
 /// The usage of `/play`, and of `/forge`.
 const PLAY_USAGE: &str =
-    "/play <floor|course|arena|replica|wall|firebrand|front|pass|rail|trapline|descent>";
+    "/play <floor|course|arena|replica|wall|firebrand|front|pass|rail|trapline|descent|hearths>";
 const FORGE_USAGE: &str = "/forge <0-4|auto>";
 
 /// What the card of a mode shows besides its name and its goal (`<game>.intro.goal`): the rule

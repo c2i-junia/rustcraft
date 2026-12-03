@@ -1,7 +1,7 @@
 # Writing a mini-game
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`,
-`pass`, `descent`) is a network pack: a
+`pass`, `rail`, `trapline`, `descent`, `hearths`) is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -206,7 +206,8 @@ return `None`) on a host without them. Both are kept in the game's state:
   `is_laid(host)` is whether every chunk of its box has it; `mark(host, name)` the feet of a
   player or a mob in a marked cell, turned with it; `bounds` and `contains(host, at)` its box.
 - `BossFight::spawn(host, kind, at, title, colour)` makes the boss appear and follows it
-  (`follow(mob, title, colour)` follows a mob already there); `title` is a `LangText`, `colour`
+  (`follow(mob, title, colour)` follows a mob already there, `summon(host, at, title, colour)`
+  summons the Ember Mother, `mobs::summon_boss`); `title` is a `LangText`, `colour`
   a `BarColour` (`Braise`, `Givre` or `Neutral`), and the music of the bosses plays while its bar
   shows unless `with_music(false)`. `update(host, viewers)`, each tick, shows the bar to
   `viewers` (all the players, or one), its gauge the boss's health, takes it from those no longer
@@ -673,6 +674,60 @@ while it stands, beaten, the climb, the results and their stats, played again), 
 down the well to the second level until the ember goes out, and a run lost by its last player
 falling.
 
+## The Hearths
+
+The Hearths (`data/network/hearths/`, Les Foyers in French, 2 to 8 players) is a team game in the
+spirit of the bed defences: each team holds an island and its Hearth, a block of ember. While
+the Hearth burns, a player of its team who dies (or falls into the void) waits 4 s in the gallery
+over the forge and comes back to the island; once it is out, the next death is the end. The
+players mine the veins of their island (iron) and of the forge (gold), get an iron ingot from
+the bellows of their Hearth every 4 s, and trade with the Smith of their island, in his stall:
+wool of their colour to bridge, arrows, swords, a chestplate, coal. Coal given to one's own
+Hearth (a right click on it) heals it by 6. Its signature is the Ember Mother, who wakes at the
+central forge in the middle of the game: everyone must deal with her, and her embers, three to
+each player who fought her to her fall, heal a Hearth by 30.
+
+Two or three players play a siege, together on the island of Braise against eight waves of
+Cinderlings that come from the void around the Hearth and burn it while they hover near (a
+point each every 3 s); the waves grow with the players (3 at two, one more each wave, half as
+many more for each player past two), the next comes 12 s after one is beaten (or after 75 s),
+and the Ember Mother wakes with the fifth. The siege is won once the eighth wave and the Mother
+are beaten, lost when the Hearth goes out or after 14 minutes. Four to eight play in teams of
+two (one of three when they are odd; Braise, Givre, Moss, Amethyst, dealt in turn), on two to
+four of the islands: a block of another team's Hearth broken takes 10 of its 100, one's own
+cannot be broken, and the Mother wakes at 5:00 (the forge rumbles 30 s before). The last team
+standing wins, or after 15 minutes the teams still standing and then those put out last, by the
+health of their Hearth.
+
+| Item of `common` | What it is |
+|---|---|
+| `ISLANDS`, `Island`, `TEAMS` | four islands 24 blocks from the forge (south, north, east, west), a team each with its colour, wool, concrete and lantern; on each the Hearth (5 out from the middle, on a pedestal), the Smith's stall (enclosed, so that he stays), two veins of iron of two blocks, and where its players come in, looking at the forge |
+| `cell`, `map`, `marks`, `saved_map`, `build_zone` | the map, built in code and kept as the saved map `maps/hearths.ron` (a test checks the file is the code's, `UPDATE_MAP=1` writes it again): the islands and the forge of basalt and slate over a hanging underside, the bridges of the cardinal ways, the gold veins of the forge, and the glass gallery high over the forge (the waiting spawn, near the origin); its marks name the Mother's place, the gallery, and each island's Hearth, spawn and Smith |
+| `Mode`, `wave_size`, `placements`, `SHOP`, `KIT`, `sidebar` | two or three players a siege, more the teams; the waves; the ranking of the teams; the Smith's offers and the kit (a wooden sword, a stone pickaxe, a bow, 12 arrows, 16 wool); the side panel |
+
+The map is laid by the kit's `Arena` when the mod starts and put back before each round; the
+blocks the players place are theirs, given back when broken, and every other block broken is
+put back (nothing drops: the rules turn the drops off, and the game gives the ingots of a vein
+mined, spent as cobblestone until it grows back). Each second the Hearths in play stand again
+where the Mother melted them, the veins not mined are there, and a Smith killed comes back. The
+Smith is a villager whose right click the mod takes (`reg.on_use_mob`) to open his offers with
+`players::open_trade` (the villagers' trade screen, offers of the mod); the Mother comes with
+`BossFight::summon` (`mobs::summon_boss`), her bar to everyone. Its ceremony: the card's goal and
+rules (`hearths.intro.*`), a bar with each Hearth's health (and in a siege the wave and the
+Cinderlings left), its clock the time played (a siege) or left (teams, red in the last minute),
+and in the results the waves held or the Hearth left (`hearths.results.*`). Titles tell the
+waves, the Hearths put out, the Mother's waking and fall; the action bar the Hearth's health
+when it burns or is hit, and the seconds before coming back. `Game::stats` reports `waves`,
+`breaks` and `mother`. Its 8 native tests check the saved map against the code, the islands, the
+veins and the stall, the walkways, the wave spawns, the symmetry of the islands, the gallery,
+the modes and the waves, the ranking, the shop and the side panel; `server/tests/hearths_pack.rs`
+plays a siege of two (the map as saved, the kit, the Smith's trade, the bellows, a vein mined,
+a block placed and broken, the island put back, the first wave burning the Hearth and coal
+healing it, a fall into the void and the way back through the gallery, the eight waves, the
+Mother summoned at the forge and her embers, the results and stats, played again) and a game of
+four in two teams (the islands dealt, one's own Hearth refused, a death while the Hearth burns,
+a Hearth broken out in ten blows, its players put out for good, the results).
+
 ## The hub: Le Brasier
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
@@ -832,7 +887,8 @@ rounds). They are data in the hub, keyed by game, so that a new game adds its th
 read a stat of the round, which the game reports with `Game::stats` (`report-stats` of the mod
 API, `docs/MODS.md`): Replica's `perfect` copies, The Wall's `walls`, Firebrand's `flawless`
 win, Collapse's `rounds_won`, The Cage's `kills` (the players it put out), The Pass's `goals`
-(its `kills` too); The Front's are its wins. The thresholds are a first guess, to tune.
+(its `kills` too), The Hearths' `waves` held and `mother` (1 for fighting the Ember Mother to
+her fall; `breaks` of the others' Hearths too); The Front's are its wins. The thresholds are a first guess, to tune.
 
 **Challenges.** Each player has three of the day, drawn from a pool (play, win, play different
 games, play a drawn game, a stat of a game), the same all day (UTC), and two members of a group

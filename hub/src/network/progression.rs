@@ -159,6 +159,9 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("descent_climb", "descent", Bronze, Wins(1)),
     trophy("descent_rich", "descent", Silver, Stat("banked", 25)),
     trophy("descent_heart", "descent", Gold, Stat("guardians", 5)),
+    trophy("hearths_win", "hearths", Bronze, Wins(1)),
+    trophy("hearths_siege", "hearths", Silver, Stat("waves", 8)),
+    trophy("hearths_mother", "hearths", Gold, Stat("mother", 1)),
     trophy("night_played", NIGHT, Bronze, NightsPlayed(1)),
     trophy("night_won", NIGHT, Silver, NightsWon(1)),
     trophy("night_dynasty", NIGHT, Gold, NightsWon(5)),
@@ -307,6 +310,12 @@ pub const DAILY: &[ChallengeDef] = &[
         Some("descent"),
         3,
         Measure::Stat("guardians"),
+    ),
+    challenge(
+        "hearths_mother",
+        Some("hearths"),
+        1,
+        Measure::Stat("mother"),
     ),
 ];
 
@@ -882,6 +891,7 @@ mod tests {
             "rail",
             "trapline",
             "descent",
+            "hearths",
         ]
         .map(String::from)
         .to_vec()

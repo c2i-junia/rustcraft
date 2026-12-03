@@ -88,3 +88,10 @@ min_players = 1
 max_players = 4
 # the loot the cordée brought up is its score: a coin each, 60 at most
 rewards = { participation = 2, win = 5, score = 1, score_cap = 60 }
+
+[[games]]
+id = "hearths"
+name = "The Hearths"
+min_players = 2
+max_players = 8
+rewards = { participation = 2, win = 10 }

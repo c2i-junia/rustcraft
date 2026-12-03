@@ -145,7 +145,8 @@ mod tests {
                 "pass",
                 "rail",
                 "trapline",
-                "descent"
+                "descent",
+                "hearths"
             ]
         );
         // the default budget of the network runs a lobby and one of each game

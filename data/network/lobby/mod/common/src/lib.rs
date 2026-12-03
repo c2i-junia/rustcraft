@@ -86,6 +86,7 @@ const PINK: u8 = 6;
 const GRAY: u8 = 7;
 const CYAN: u8 = 9;
 const PURPLE: u8 = 10;
+const BLUE: u8 = 11;
 const BROWN: u8 = 12;
 const GREEN: u8 = 13;
 const RED: u8 = 14;
@@ -140,9 +141,9 @@ const fn later(game: &'static str, name: &'static str, colour: u8, side: Side) -
 }
 
 /// The islets, by their slot on the ring: the first north, then every 30 degrees towards the
-/// west, the south and the east. The modes on the network are on the side of Braise, and The
-/// Pass, The Cage, Rail Rush and Trapline on that of Givre, The Descent on the amethyst; The
-/// Hearths will come.
+/// west, the south and the east. The modes on the network are on the side of Braise, The Pass,
+/// The Cage, Rail Rush and Trapline on that of Givre, and The Descent and The Hearths on the
+/// Amethyst side.
 pub const ISLETS: [Islet; 12] = [
     open("replica", "Replica", YELLOW, "mason"),
     open("floor", "Collapse", LIGHT_BLUE, "farmer"),
@@ -170,7 +171,10 @@ pub const ISLETS: [Islet; 12] = [
         side: Side::Amethyst,
         ..open("descent", "The Descent", PURPLE, "cartographer")
     },
-    later("hearths", "The Hearths", GRAY, Side::Amethyst),
+    Islet {
+        side: Side::Amethyst,
+        ..open("hearths", "The Hearths", BLUE, "smith")
+    },
 ];
 
 /// The islet of `game` whose portal is open, if the hub has one.
@@ -1360,12 +1364,16 @@ mod tests {
                 "arena",
                 "rail",
                 "trapline",
-                "descent"
+                "descent",
+                "hearths"
             ]
         );
         assert_eq!(portal("course").map(|islet| islet.name), Some("The Maze"));
         assert_eq!(portal("pass").map(|islet| islet.host), Some(Some("mason")));
-        assert_eq!(portal("hearths"), None);
+        assert_eq!(
+            portal("hearths").map(|islet| islet.host),
+            Some(Some("smith"))
+        );
         assert_eq!(portal("nope"), None);
     }
 

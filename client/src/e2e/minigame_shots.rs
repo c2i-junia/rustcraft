@@ -1,9 +1,11 @@
-//! Pictures of Rail Rush, Trapline and The Descent (`data/network/rail/`,
-//! `data/network/trapline/`, `data/network/descent/`, built by `just build-mods rail trapline
-//! descent`), each on a server of its pack off the network, for a human to look at: the minecart
-//! at the start, a ride to the first fork and the circuit from above; the corridor from the pen,
-//! a trap fired from the gallery and the map from above; the camp, the card, the first level, its
-//! guardian awake, its brazier and cairn, and the results of a run lost.
+//! Pictures of Rail Rush, Trapline, The Descent and The Hearths (`data/network/rail/`,
+//! `data/network/trapline/`, `data/network/descent/`, `data/network/hearths/`, built by
+//! `just build-mods rail trapline descent hearths`), each on a server of its pack off the network,
+//! for a human to look at: the minecart at the start, a ride to the first fork and the circuit
+//! from above; the corridor from the pen, a trap fired from the gallery and the map from above;
+//! the camp, the card, the first level, its guardian awake, its brazier and cairn, and the results
+//! of a run lost; the island and its Hearth, the Smith's offers, the first wave of a siege and the
+//! map from above.
 
 use std::time::{Duration, Instant};
 
@@ -19,17 +21,21 @@ use super::raw_client::RawClient;
 use super::seed::GameFolder;
 use super::waiting_room::{spawn_pack_server, spawn_pack_server_with_ops};
 use crate::camera::CameraController;
+use crate::mob::Mob;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::hud::boss::ModBossBar;
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::round_intro::RoundIntro;
 use crate::ui::menus::round_results::RoundResults;
+use crate::ui::hud::OpenTrade;
 use crate::world::ClientWorldMap;
+use shared::world::MobKind;
 
 /// Joins the server of `pack` and readies the round with a friend, who joins first when
-/// `friend_first` (and so takes the first place of the round), and waits for the round's bar.
-fn play(pack: &str, friend_first: bool) -> (Harness, RawClient) {
+/// `friend_first` (and so takes the first place of the round), and waits for the round's bar and
+/// its `entries`.
+fn play(pack: &str, friend_first: bool, entries: usize) -> (Harness, RawClient) {
     let addr = spawn_pack_server(pack);
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 8)")
@@ -56,7 +62,7 @@ fn play(pack: &str, friend_first: bool) -> (Harness, RawClient) {
         w.resource::<RoundHud>()
             .0
             .as_ref()
-            .is_some_and(|hud| hud.entries.len() == 2)
+            .is_some_and(|hud| hud.entries.len() == entries)
     });
     (h, friend)
 }
@@ -165,7 +171,7 @@ fn block_at(h: &Harness, at: IVec3) -> Option<shared::world::BlockId> {
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
 fn snapshot_rail_rush() {
     // the player rides first, its friend watches from the stand
-    let (mut h, _friend) = play("rail", false);
+    let (mut h, _friend) = play("rail", false, 2);
     h.wait_until("on the minecart", SERVER, |w| {
         let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
         players
@@ -192,7 +198,7 @@ fn snapshot_rail_rush() {
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
 fn snapshot_trapline() {
     // the friend runs first, the player traps from the gallery
-    let (mut h, _friend) = play("trapline", true);
+    let (mut h, _friend) = play("trapline", true, 2);
     h.wait_until("in the gallery", SERVER, |w| {
         let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
         players
@@ -292,4 +298,72 @@ fn snapshot_the_descent() {
     });
     h.frames(60);
     h.snapshot("descent_results");
+}
+
+/// Where the mobs of `kind` are, as the client draws them.
+fn mobs_of(w: &World, kind: MobKind) -> Vec<Vec3> {
+    let Some(mut mobs) = w.try_query::<(&Mob, &Transform)>() else {
+        return Vec::new();
+    };
+    mobs.iter(w)
+        .filter(|(mob, _)| mob.kind == kind)
+        .map(|(_, transform)| transform.translation)
+        .collect()
+}
+
+/// A siege of two: the island of Braise and its Hearth as the round starts, the Smith's offers
+/// opened with a right click on him, the first wave of Cinderlings round the Hearth, and the map
+/// from above. Saved with `UI_SNAPSHOTS=1`, as `hearths_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_the_hearths() {
+    // a siege: the Hearth, the wave and the Cinderlings on the bar
+    let (mut h, _friend) = play("hearths", false, 3);
+    h.wait_until("on the island", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.y < 70. && at.translation.z > 20.)
+    });
+    settle(&mut h);
+    h.snapshot("hearths_island");
+    // the Hearth, 5 blocks out behind the spawn
+    look_at(&mut h, Vec3::new(0.5, 65.5, 29.5));
+    h.snapshot("hearths_hearth");
+    // to the Smith in his stall, then a right click on him
+    let smith = |w: &World| mobs_of(w, MobKind::Smith).first().copied();
+    h.wait_until("the Smith", SERVER, |w| smith(w).is_some());
+    let shown = |w: &World| w.resource::<OpenTrade>().0.is_some();
+    for _ in 0..10 {
+        if shown(h.world()) {
+            break;
+        }
+        let at = smith(h.world()).unwrap();
+        look_at(&mut h, at);
+        let start = Instant::now();
+        h.key_down(KeyCode::KeyW);
+        while centre(&mut h).distance(at) > 2.8 && start.elapsed() < Duration::from_secs(3) {
+            h.frames(1);
+        }
+        h.key_up(KeyCode::KeyW);
+        let at = smith(h.world()).unwrap();
+        look_at(&mut h, at);
+        right_click(&mut h);
+        h.frames(10);
+    }
+    h.wait_until("the Smith's offers", SERVER, shown);
+    h.frames(10);
+    h.snapshot("hearths_smith");
+    h.press(KeyCode::Escape);
+    h.frames(10);
+    // the first wave, 30 s in, round the Hearth
+    h.wait_until("the first wave", Duration::from_secs(40), |w| {
+        mobs_of(w, MobKind::Cinderling).len() >= 3
+    });
+    h.frames(40);
+    overview(&mut h, Vec3::new(-9., 72., 18.), Vec3::new(0.5, 66., 30.));
+    h.snapshot("hearths_wave");
+    overview(&mut h, Vec3::new(30., 100., 40.), Vec3::new(0., 62., 0.));
+    h.snapshot("hearths_overview");
 }
