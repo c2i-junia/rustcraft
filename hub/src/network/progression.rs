@@ -710,7 +710,7 @@ pub async fn credit_round(
     .collect();
     for (i, &a) in accounts.iter().enumerate() {
         for &b in &accounts[i + 1..] {
-            if parties.get(&a).is_none() || parties.get(&a) != parties.get(&b) {
+            if !parties.contains_key(&a) || parties.get(&a) != parties.get(&b) {
                 continue;
             }
             let Some(drawn) = weekly(a, b, week.to_julian_day(), games) else {
