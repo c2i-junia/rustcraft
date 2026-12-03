@@ -30,6 +30,11 @@ fn hub() -> TestHub {
             "/v1/telemetry/batches".into(),
             vec![Canned::empty(200)],
         ),
+        (
+            "POST",
+            "/v1/telemetry/snapshots".into(),
+            vec![Canned::empty(201)],
+        ),
     ])
 }
 
@@ -57,6 +62,7 @@ fn play(folder: GameFolder, hub: &TestHub, world: &str) -> Harness {
             per_minute: 100,
             ..send::Limits::default()
         },
+        ..TelemetryConfig::default()
     });
     h.wait_for(&L::text("Singleplayer"), STARTUP);
     h.click(&L::text("Singleplayer"));
@@ -70,9 +76,9 @@ fn play(folder: GameFolder, hub: &TestHub, world: &str) -> Harness {
 fn on_a_stay_in_a_world_goes_to_the_hub_in_batches() {
     let hub = hub();
     let folder = GameFolder::new()
-        .with_world("Sent")
+        .with_world("Wanderwood")
         .with_file("video.ron", "(telemetry: true)");
-    let mut h = play(folder, &hub, "Sent");
+    let mut h = play(folder, &hub, "Wanderwood");
     // the recorder runs for telemetry alone
     assert!(h.world().contains_resource::<Recorder>());
     h.wait_until("two batches taken", SERVER, |_| batches(&hub).len() >= 2);
@@ -106,6 +112,8 @@ fn on_a_stay_in_a_world_goes_to_the_hub_in_batches() {
         .flat_map(|b| &b.seconds)
         .any(|s| s.state == "Game" && s.frames > 0));
     assert!(batches.iter().any(|b| !b.minutes.is_empty()));
+    let sent = serde_json::to_string(&batches).unwrap();
+    assert!(!sent.contains("Wanderwood"), "the world's name is not sent");
 
     let request = hub
         .requests()
@@ -121,6 +129,51 @@ fn on_a_stay_in_a_world_goes_to_the_hub_in_batches() {
     let folder = h.folder().join(FOLDER);
     assert!(folder.join(send::LAST_BATCH_FILE).exists());
     assert!(!h.folder().join(REPORTS_FOLDER).exists());
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_lag_marked_sends_the_report_of_the_moment_without_the_player_s_folder() {
+    let hub = hub();
+    let folder = GameFolder::new()
+        .with_world("Marked")
+        .with_file("video.ron", "(telemetry: true)");
+    let mut h = play(folder, &hub, "Marked");
+    h.frames(30);
+    h.press(bevy::input::keyboard::KeyCode::F9);
+    let snapshots = |hub: &TestHub| {
+        hub.requests()
+            .into_iter()
+            .filter(|r| r.path.starts_with("/v1/telemetry/snapshots"))
+            .collect::<Vec<_>>()
+    };
+    h.wait_until("the snapshot taken", SERVER, |_| !snapshots(&hub).is_empty());
+    // the mark, or a long frame of this slow build just before it (a minute apart at least)
+    let request = snapshots(&hub).remove(0);
+    let reason = ["mark", "frame", "stall"]
+        .into_iter()
+        .find(|r| request.path.contains(&format!("reason={r}")))
+        .unwrap_or_else(|| panic!("{}", request.path));
+    assert_eq!(request.header("content-encoding"), Some("gzip"));
+    let json = String::from_utf8(gunzip_limited(&request.bytes, 64 << 20).unwrap()).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(report["reason"], reason);
+    let game_folder = h.folder().display().to_string();
+    assert!(!json.contains(&game_folder), "the game folder is not sent");
+    assert!(!json.contains("Marked"), "nor the world's name");
+    assert!(h.folder().join(FOLDER).join("snapshots.ron").exists());
+    // the batches say when it was taken, in the same session
+    h.wait_until("a batch with the snapshot", SERVER, |_| {
+        batches(&hub).iter().flat_map(|b| &b.events).any(|e| {
+            matches!(&e.kind, rustcraft_protocol::telemetry::EventKind::Snapshot { reason: r } if r == reason)
+        })
+    });
+    let session = batches(&hub)[0].session;
+    assert!(
+        request.path.contains(&format!("session={session}")),
+        "{}",
+        request.path
+    );
 }
 
 #[test]

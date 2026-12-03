@@ -373,7 +373,10 @@ fn watch_changes(
     let (old_settings, old_session) = before.get_or_insert_with(|| (Vec::new(), None));
     if session != *old_session {
         let text = session.clone().unwrap_or_else(|| "no session".into());
-        recorder.push_event(t, EventKind::State(format!("session: {text}")));
+        recorder.push_event(
+            t,
+            EventKind::State(format!("{}{text}", telemetry::batch::SESSION_STATE)),
+        );
         *old_session = session;
     }
     if settings_changed || old_settings.is_empty() {

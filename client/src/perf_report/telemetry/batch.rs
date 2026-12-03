@@ -106,8 +106,13 @@ impl Session {
         (t - self.origin).max(0.)
     }
 
-    /// Takes the seconds and the events the recorder added since the last pull.
-    pub fn pull(&mut self, recorder: &Recorder) {
+    /// Takes the seconds and the events the recorder added since the last pull; says where
+    /// they begin, for `fresh`.
+    pub fn pull(&mut self, recorder: &Recorder) -> Fresh {
+        let from = Fresh {
+            seconds: self.seconds.len(),
+            events: self.events.len(),
+        };
         let fresh = recorder
             .seconds
             .iter()
@@ -132,6 +137,17 @@ impl Session {
             }
         }
         self.events_seen = recorder.events_pushed;
+        from
+    }
+
+    /// The seconds and the events taken by the pull that returned `from`.
+    pub fn fresh(&self, from: Fresh) -> (&[SecondSample], &[EventSample]) {
+        (&self.seconds[from.seconds..], &self.events[from.events..])
+    }
+
+    /// Adds an event at `t` of the session (not of the recorder).
+    pub fn push_at(&mut self, t: f32, kind: EventKind) {
+        self.push(t + self.origin, kind);
     }
 
     /// Adds an event at `t` of the recorder.
@@ -233,6 +249,13 @@ impl Session {
     }
 }
 
+/// Where the seconds and the events a pull took begin.
+#[derive(Clone, Copy, Debug)]
+pub struct Fresh {
+    seconds: usize,
+    events: usize,
+}
+
 /// The sums of `by_id`, the longest in all first, `keep` at most, named by `name`.
 fn measures<K>(
     by_id: HashMap<K, Sum>,
@@ -316,6 +339,9 @@ fn server_sample(s: &ServerSecond) -> ServerSample {
 }
 
 /// An event of the recorder as telemetry sends it; none for those it does not send.
+/// How the recorder's event of a new session begins (`perf_report::sample_second`).
+pub const SESSION_STATE: &str = "session: ";
+
 fn event_kind(kind: &Recorded) -> Option<EventKind> {
     Some(match kind {
         Recorded::Hitch {
@@ -334,6 +360,8 @@ fn event_kind(kind: &Recorded) -> Option<EventKind> {
             top: top(main_scopes, systems),
         },
         Recorded::Mark => EventKind::Mark,
+        // the name of the world or of the server, and its address: the header says the kind
+        Recorded::State(to) if to.starts_with(SESSION_STATE) => return None,
         Recorded::State(to) => EventKind::State { to: to.clone() },
         Recorded::Setting(change) => EventKind::Setting {
             change: change.clone(),
@@ -400,13 +428,13 @@ fn top(main_zones: &[(&'static str, f32)], systems: &[FrameSystem]) -> Vec<(Stri
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::perf_report::recorder::{EventKind as Rec, Frame, Stats, PHASES};
     use rustcraft_protocol::telemetry::{Build, Machine, SessionKind};
     use std::collections::BTreeMap;
 
-    fn header() -> SessionHeader {
+    pub fn header() -> SessionHeader {
         SessionHeader {
             build: Build {
                 version: "0.26.0".into(),
@@ -600,6 +628,18 @@ mod tests {
                 ("client::portal::portal_image".to_string(), 60.),
                 ("client.meshing".to_string(), 30.),
             ]
+        );
+    }
+
+    #[test]
+    fn the_world_or_server_of_a_session_is_never_named() {
+        let named = Recorded::State(format!("{SESSION_STATE}server \"Ann's\" (1.2.3.4)"));
+        assert_eq!(event_kind(&named), None);
+        assert_eq!(
+            event_kind(&Recorded::State("game state Game".into())),
+            Some(EventKind::State {
+                to: "game state Game".into()
+            })
         );
     }
 
