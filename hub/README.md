@@ -1199,6 +1199,8 @@ Its binary comes from the Dockerfile (no Rust on the machine), then the unit:
 cd /srv/rustcraft-hub
 docker build --file hub/Dockerfile --target probe --output type=local,dest=/tmp/probe .
 install -m 755 /tmp/probe/rustcraft-probe /usr/local/bin/ && rm -r /tmp/probe
+# the unit runs in the group of the hub's container (65532), which systemd must find by name
+getent group 65532 || groupadd --system --gid 65532 rustcraft-probe
 install -m 644 hub/deploy/rustcraft-probe.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now rustcraft-probe.service

@@ -19,6 +19,8 @@ Restart=on-failure
 RestartSec=5
 EnvironmentFile=-/etc/default/rustcraft-probe
 User=root
+# The group of the hub's container: it must exist on the machine (README.md, "The machine's
+# probe": `groupadd --system --gid 65532 rustcraft-probe`), or the unit fails at step GROUP
 Group=65532
 # /run/rustcraft-probe, root:65532 0750, kept across restarts: the hub's container mounts it,
 # and a folder made again would be another one than the mounted one
