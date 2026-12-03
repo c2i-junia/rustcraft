@@ -153,11 +153,13 @@ jobs:
     - name: Install Rust
       run: rustup toolchain install
 
-    # A prebuilt binary, rather than building it at each run
+    # A prebuilt binary from Chocolatey: taiki-e/install-action fails on windows-latest when its
+    # bash does not start (actions/partner-runner-images#169)
     - name: Install just
-      uses: taiki-e/install-action@v2
-      with:
-        tool: just
+      shell: pwsh
+      run: |
+        choco install -y just
+        just --version
 
     - name: Install project dependencies
       run: cargo fetch
