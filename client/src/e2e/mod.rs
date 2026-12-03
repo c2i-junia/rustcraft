@@ -43,6 +43,7 @@ mod minimap;
 mod mobs;
 mod multi;
 mod official;
+mod panorama;
 mod party;
 mod pause;
 mod perf_report;

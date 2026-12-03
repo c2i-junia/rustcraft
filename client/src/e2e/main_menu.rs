@@ -17,6 +17,7 @@ use crate::player::skin::built_in_skin_path;
 use crate::ui::assets::TITLE_IMAGE_PATH;
 use crate::ui::credits::Credits;
 use crate::ui::menus::multi::SERVERS_TITLE;
+use crate::ui::menus::panorama::{Panorama, PanoramaBackground, PanoramaMaterial};
 use crate::ui::menus::player_name::{
     PlayerNameInput, CHOOSE_NAME_TITLE, DEFAULT_PLAYER_NAME, PLAYER_NAME_TITLE,
 };
@@ -142,6 +143,37 @@ fn the_skin_shows_beside_the_buttons_and_fits_every_window() {
         .get(&worn)
         .unwrap();
     assert_eq!(worn.base_color_texture.as_ref(), Some(&miner));
+}
+
+/// The panorama of a world turns under the main menu, and is gone from the other screens
+/// (#209).
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_panorama_turns_under_the_main_menu_only() {
+    let mut h = main_menu();
+    h.wait_until("the panorama", STARTUP, |w| {
+        let mut shown = w
+            .try_query_filtered::<(), With<MaterialNode<PanoramaMaterial>>>()
+            .unwrap();
+        shown.iter(w).next().is_some()
+    });
+    let yaw = h.world().resource::<Panorama>().yaw;
+    h.frames(10);
+    assert_ne!(
+        h.world().resource::<Panorama>().yaw,
+        yaw,
+        "the panorama turns"
+    );
+
+    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::text(WORLDS_TITLE), SCREEN);
+    h.frames(2);
+    let world = h.world_mut();
+    let panoramas = world
+        .query_filtered::<(), With<PanoramaBackground>>()
+        .iter(world)
+        .count();
+    assert_eq!(panoramas, 0);
 }
 
 #[test]

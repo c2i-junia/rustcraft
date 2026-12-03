@@ -7,6 +7,7 @@ pub mod game_night;
 pub mod home;
 pub mod hub_update;
 pub mod multi;
+pub mod panorama;
 pub mod pause;
 pub mod player_name;
 pub mod profile;
@@ -97,6 +98,7 @@ pub fn menu_plugin(app: &mut App) {
     solo::solo_plugin(app);
     multi::multi_plugin(app);
     skins::skins_plugin(app);
+    panorama::panorama_plugin(app);
     account::account_screen_plugin(app);
 }
 

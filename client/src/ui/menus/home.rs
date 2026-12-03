@@ -14,7 +14,7 @@ use bevy::{
 };
 
 use super::account::open_account_on_activate;
-use super::background::menu_background;
+use super::background::panorama_background;
 use super::player_name::PlayerNameButton;
 use super::skins::{spawn_home_preview, HomePreview, HOME_PREVIEW_WIDTH_VH, SKINS_TITLE};
 use super::MenuState;
@@ -103,7 +103,7 @@ pub fn home_setup(
 
     let root = commands
         .spawn((
-            menu_background(&asset_server),
+            panorama_background(),
             DespawnOnExit(MenuState::Main),
             TabGroup::new(0),
         ))

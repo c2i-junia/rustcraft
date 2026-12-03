@@ -17,9 +17,11 @@ use bevy::{
 };
 use image::RgbImage;
 
-use super::harness::{Harness, SCREEN};
+use super::harness::{Harness, SCREEN, STARTUP};
 use super::locator::is_shown;
 use crate::ui::golden::assert_image_matches;
+use crate::ui::menus::panorama::{Panorama, PanoramaBackground, PanoramaMaterial, PanoramaTurns};
+use crate::ui::menus::skins::SkinPreviewModel;
 use crate::ui::widgets::focus::FocusRing;
 
 /// The frames that capturing the screen may take.
@@ -133,6 +135,35 @@ impl Harness {
         });
     }
 
+    /// Holds still what turns on the main menu, for a golden: the model of the skin faces the
+    /// player, and the panorama behind looks where it starts, once it shows.
+    pub fn hold_the_main_menu_still(&mut self) {
+        let world = self.world_mut();
+        let mut models = world.query_filtered::<(Entity, &mut Transform), With<SkinPreviewModel>>();
+        if let Ok((model, mut transform)) = models.single_mut(world) {
+            transform.rotation = Quat::IDENTITY;
+            world.entity_mut(model).remove::<SkinPreviewModel>();
+        }
+        let mut backgrounds =
+            world.query_filtered::<Entity, (With<PanoramaBackground>, With<PanoramaTurns>)>();
+        let backgrounds: Vec<Entity> = backgrounds.iter(world).collect();
+        if backgrounds.is_empty() {
+            return;
+        }
+        for background in backgrounds {
+            world.entity_mut(background).remove::<PanoramaTurns>();
+        }
+        world.resource_mut::<Panorama>().yaw = 0.0;
+        self.wait_until("the panorama", STARTUP, |w| {
+            let mut shown = w
+                .try_query_filtered::<(), With<MaterialNode<PanoramaMaterial>>>()
+                .unwrap();
+            shown.iter(w).next().is_some()
+        });
+        // drawn with its material, and held where it starts
+        self.frames(2);
+    }
+
     /// Checks the menu screen against the golden `name`, once its images are loaded.
     #[track_caller]
     pub fn assert_screenshot(&mut self, name: &str) {
@@ -216,7 +247,6 @@ mod tests {
     use crate::e2e::harness::{Harness, Options, STARTUP};
     use crate::e2e::locator::Locator as L;
     use crate::e2e::seed::GameFolder;
-    use crate::ui::menus::skins::SkinPreviewModel;
     use crate::ui::menus::MenuState;
     use crate::ui::widgets::focus::FocusRing;
 
@@ -225,12 +255,7 @@ mod tests {
     fn the_main_menu_matches_its_golden() {
         let mut h = Harness::start(GameFolder::new(), Options::default());
         h.wait_for(&L::text("Multiplayer"), STARTUP);
-        // the model of the skin faces the player, rather than however far it turned
-        let world = h.world_mut();
-        let mut models = world.query_filtered::<(Entity, &mut Transform), With<SkinPreviewModel>>();
-        let (model, mut transform) = models.single_mut(world).expect("the model of the skin");
-        transform.rotation = Quat::IDENTITY;
-        world.entity_mut(model).remove::<SkinPreviewModel>();
+        h.hold_the_main_menu_still();
         h.assert_screenshot("menu_main");
     }
 

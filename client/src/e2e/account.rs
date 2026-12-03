@@ -20,7 +20,6 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::menus::account::{ACCOUNT_TITLE, RECOVERY_CODE_TITLE, RECOVER_TITLE};
 use crate::ui::menus::player_name::PLAYER_NAME_TITLE;
-use crate::ui::menus::skins::SkinPreviewModel;
 use rustcraft_protocol::api::AccountSummary;
 use rustcraft_protocol::identity::player_id;
 use shared::players::Player;
@@ -80,16 +79,11 @@ fn button(label: &str, title: &str) -> L {
     L::role(Role::Button, label).within(dialog(title))
 }
 
-/// Checks the screen against the golden `name`, the model of the skin facing the player rather
-/// than however far it turned.
+/// Checks the screen against the golden `name`, the main menu behind held still
+/// (`hold_the_main_menu_still`).
 #[track_caller]
 fn golden(h: &mut Harness, name: &str) {
-    let world = h.world_mut();
-    let mut models = world.query_filtered::<(Entity, &mut Transform), With<SkinPreviewModel>>();
-    if let Ok((model, mut transform)) = models.single_mut(world) {
-        transform.rotation = Quat::IDENTITY;
-        world.entity_mut(model).remove::<SkinPreviewModel>();
-    }
+    h.hold_the_main_menu_still();
     h.assert_screenshot(name);
 }
 

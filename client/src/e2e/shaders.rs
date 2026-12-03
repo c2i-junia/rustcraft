@@ -27,7 +27,7 @@ use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::camera::Hdr;
 use bevy::light::{Atmosphere, VolumetricFog};
 
-const SEED: u32 = 1;
+pub(super) const SEED: u32 = 1;
 /// The middle of the lake, forest and hills that `scout` found in the world of `SEED`.
 pub(super) const SITE: Vec3 = Vec3::new(-64., 110., -176.);
 const PLAYER: &str = "Tester";
