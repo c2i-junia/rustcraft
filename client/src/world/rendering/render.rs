@@ -1668,11 +1668,13 @@ pub(super) type GroupToMesh = (IVec3, Vec<IVec3>, Shading, u8);
 /// by the light of the groups of its columns among them (`LightVolume`), a task for them all,
 /// where the terrain `surfaces` say what the chunks that are not loaded hold, and smoothly if
 /// `smooth` (`Lighting`). The chunks of a group are
-/// meshed side by side if it is `alone`, the only mesh being made. The tasks share one copy of
-/// the chunks they read: theirs, those around each that `read_by_mesh` gives, as a mesh depends
-/// on the neighbours of its chunk, and those its light depends on. Copying the whole world
-/// instead would stall the frame once it is large. A loaded chunk beside them that `shown` says
-/// is not shown yet is drawn against as air by the solid faces (`meshing::Unshown`).
+/// meshed side by side if it is `alone`, the only mesh being made. The task of each column gets
+/// a copy of the chunks it reads: theirs, those around each that `read_by_mesh` gives, as a
+/// mesh depends on the neighbours of its chunk, and those its light depends on, up to the top
+/// of the loaded column over an open sky. Copying the whole world instead would stall the frame
+/// once it is large. The copies are made on every thread of the compute pool: over the Abyss,
+/// the columns read thousands of chunks in a frame. A loaded chunk beside them that `shown`
+/// says is not shown yet is drawn against as air by the solid faces (`meshing::Unshown`).
 pub(super) fn spawn_meshing_tasks(
     blocks: &ChunkMap,
     portals: &Portals,
@@ -1690,26 +1692,6 @@ pub(super) fn spawn_meshing_tasks(
             .filter(|neighbour| blocks.is_chunk_loaded(*neighbour) && !shown(*neighbour))
             .collect(),
     );
-    let mut nearby = ChunkMap::default();
-    let read = groups.iter().flat_map(|(_, chunks, _, _)| {
-        let around = chunks
-            .iter()
-            .flat_map(|chunk_pos| read_by_mesh().map(move |offset| *chunk_pos + offset));
-        around.chain(chunks_lighting(blocks, chunks))
-    });
-    for chunk_pos in read {
-        if let Some(chunk) = blocks.chunk(chunk_pos) {
-            if !nearby.is_chunk_loaded(chunk_pos) {
-                nearby.insert_chunk(chunk_pos, chunk.clone());
-            }
-        }
-    }
-    // The faces the portals shown cover are not drawn
-    *nearby.portals_mut() = portals.clone();
-    // and the chests drawn open, as models of their own, not at all
-    nearby.open_lids.clone_from(&blocks.open_lids);
-    let shared_blocks = Arc::new(nearby);
-
     // The groups of the same columns are lit at once: the light of a group reads the chunks
     // around it and above it, which those above and below it share
     let mut columns: Vec<Vec<GroupToMesh>> = Vec::new();
@@ -1722,11 +1704,35 @@ pub(super) fn spawn_meshing_tasks(
             None => columns.push(vec![group]),
         }
     }
+    let copies = {
+        shared::perf_scope!("client.meshing.start.copy");
+        on_the_compute_pool(&columns, 1, |column| {
+            let mut nearby = ChunkMap::default();
+            let read = column.iter().flat_map(|(_, chunks, _, _)| {
+                let around = chunks
+                    .iter()
+                    .flat_map(|chunk_pos| read_by_mesh().map(move |offset| *chunk_pos + offset));
+                around.chain(chunks_lighting(blocks, chunks))
+            });
+            for chunk_pos in read {
+                if let Some(chunk) = blocks.chunk(chunk_pos) {
+                    if !nearby.is_chunk_loaded(chunk_pos) {
+                        nearby.insert_chunk(chunk_pos, chunk.clone());
+                    }
+                }
+            }
+            // The faces the portals shown cover are not drawn
+            *nearby.portals_mut() = portals.clone();
+            // and the chests drawn open, as models of their own, not at all
+            nearby.open_lids.clone_from(&blocks.open_lids);
+            Arc::new(nearby)
+        })
+    };
     columns
         .into_iter()
-        .map(|column| {
+        .zip(copies)
+        .map(|(column, blocks)| {
             MESHES_STARTED.fetch_add(column.len(), std::sync::atomic::Ordering::Relaxed);
-            let blocks = Arc::clone(&shared_blocks);
             let looks = Arc::clone(looks);
             let surfaces = surfaces.clone();
             let unshown = Arc::clone(&unshown);
