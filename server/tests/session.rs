@@ -4474,10 +4474,23 @@ impl TestServer {
         initial: RealmConfig,
         url: &str,
     ) -> (Self, std::sync::mpsc::Sender<RealmEvent>) {
-        let lobby = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/lobby");
+        Self::start_network_pack("lobby", trust, initial, url)
+    }
+
+    /// A server of the official network running the network pack `pack` (the lobby, or a game
+    /// whose `initial` realm names it).
+    fn start_network_pack(
+        pack: &str,
+        trust: HubTrust,
+        initial: RealmConfig,
+        url: &str,
+    ) -> (Self, std::sync::mpsc::Sender<RealmEvent>) {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../data/network")
+            .join(pack);
         assert!(
-            lobby.join("gameplay.wasm").is_file() && lobby.join("worldgen.wasm").is_file(),
-            "the lobby pack is not built: run just build-mods lobby"
+            folder.join("gameplay.wasm").is_file() && folder.join("worldgen.wasm").is_file(),
+            "the {pack} pack is not built: run just build-mods {pack}"
         );
         server::set_profile_lookup(hub_profile);
         let tmp = tempfile::tempdir().unwrap();
@@ -4489,7 +4502,7 @@ impl TestServer {
             assets_folder_path: tmp.path().join("assets"),
         };
         let config = GameServerConfig {
-            world_name: "lobby".to_string(),
+            world_name: pack.to_string(),
             is_solo: false,
             saves: None,
             max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
@@ -4515,7 +4528,7 @@ impl TestServer {
             link: RealmLink::new(url, Uuid::nil(), "token".into()),
         };
         let options = server::ServerOptions {
-            network_packs: vec![("lobby".to_string(), lobby)],
+            network_packs: vec![(pack.to_string(), folder)],
             ephemeral: true,
         };
         let handle = thread::spawn(move || {
@@ -4835,6 +4848,31 @@ fn each_host_of_the_lobby_shows_the_card_of_its_own_islet() {
             ]
         );
     }
+}
+
+#[test]
+fn the_side_panel_of_the_maze_is_titled_with_a_key_its_players_read_in_their_language() {
+    let hub_api = server::mods::testing::FakeHub::start(|_| {
+        (404, r#"{"error":"not_found","message":"No."}"#.into())
+    });
+    let hub = TestHub::new();
+    let course = RealmConfig {
+        public: true,
+        kind: rustcraft_protocol::api::RealmKind::Game,
+        game: Some("course".into()),
+        ..Default::default()
+    };
+    let (server, _hub_events) =
+        TestServer::start_network_pack("course", hub.trust.clone(), course, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    // the waiting room's panel, as every game's: the key of its name, never English text
+    let title = alex.wait_for("the side panel", |m| match m {
+        ServerToClientMessage::ModSidebar { title, lines } if !lines.is_empty() => {
+            Some(title.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(title, "course.name");
 }
 
 #[test]

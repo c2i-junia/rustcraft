@@ -308,9 +308,8 @@ impl Game for Maze {
     fn settings(&self) -> Settings {
         // everyone waits in the box at the spawn, whatever the layout: the start of the round
         // takes them to the month's
-        let mut settings = Settings::new("The Maze", 1, 16, vec3(common::WAITING_SPAWN));
+        let mut settings = Settings::new("course.name", 1, 16, vec3(common::WAITING_SPAWN));
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
-        settings.display_name = "course.name".to_string();
         settings.intro_goal = "course.intro.goal".to_string();
         settings.intro_rules = vec![
             rule("light_blue_wool", "course.intro.checkpoints"),
