@@ -12,6 +12,7 @@
 	import { plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { networkApi, type ConfigPage, type NetworkOverview } from '#lib/network.ts';
+	import { realmContainer } from '#lib/machine.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
 	import ConfigCard from '#lib/components/network/ConfigCard.svelte';
@@ -172,6 +173,13 @@
 								<td class="num">{instance.players}</td>
 								<td class="hide-sm nowrap"><Time at={instance.state_changed_at} /></td>
 								<td class="actions">
+									{#if isAdmin()}
+										<a
+											class="logs-link"
+											href="{resolve('/machine')}?logs={realmContainer(instance.id)}#logs"
+											title="The log of its container">Logs</a
+										>
+									{/if}
 									{#if live.has(instance.state) && isAdmin()}
 										<ActionButton variant="destructive" onclick={() => stop(instance)}>Stop</ActionButton>
 									{/if}
@@ -196,6 +204,12 @@
 </div>
 
 <style>
+	.logs-link {
+		align-self: center;
+		padding: 4px 8px;
+		font-weight: 500;
+		white-space: nowrap;
+	}
 	.toggle {
 		display: inline-flex;
 		gap: 0.4em;

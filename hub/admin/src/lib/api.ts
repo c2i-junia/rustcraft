@@ -427,6 +427,7 @@ export const api = {
 		request<void>('DELETE', `/accounts/${encodeURIComponent(id)}/sessions`),
 
 	realms: (state?: string) => request<{ realms: RealmItem[] }>('GET', '/realms', undefined, { state }),
+	startRealm: (id: string) => request<void>('POST', `/realms/${encodeURIComponent(id)}/start`),
 	stopRealm: (id: string) => request<void>('POST', `/realms/${encodeURIComponent(id)}/stop`),
 	archiveRealm: (id: string) => request<void>('DELETE', `/realms/${encodeURIComponent(id)}`),
 

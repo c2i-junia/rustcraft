@@ -80,6 +80,13 @@
 			group: 'Project',
 			items: [
 				{
+					href: resolve('/machine'),
+					label: 'Machine',
+					match: (id) => id === '/machine',
+					keywords: ['deploy', 'update', 'roll back', 'logs', 'containers', 'disk', 'backups', 'ci'],
+					adminOnly: true
+				},
+				{
 					href: resolve('/audit'),
 					label: 'Log',
 					match: (id) => id === '/audit',

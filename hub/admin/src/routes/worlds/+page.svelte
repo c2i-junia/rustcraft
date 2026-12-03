@@ -7,9 +7,11 @@
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
+	import LogViewer from '#lib/components/LogViewer.svelte';
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { onTopics } from '#lib/live.svelte.ts';
+	import { bytes, machineApi, realmContainer } from '#lib/machine.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
 
@@ -26,6 +28,10 @@
 	const filter = $derived(page.url.searchParams.get('state') ?? 'all');
 
 	let realms = $state<RealmItem[]>([]);
+	/** The size of each world's volume, by its name, when the machine's probe tells it. */
+	let sizes = $state<Map<string, number | null> | null>(null);
+	/** The world whose log shows under its row. */
+	let logsOf = $state<string | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
@@ -35,9 +41,16 @@
 		const state = filter === 'all' ? undefined : filter;
 		loading = true;
 		try {
-			const result = await api.realms(state);
+			const [result, volumes] = await Promise.all([
+				api.realms(state),
+				// the sizes are a plus: the page shows without them
+				machineApi.volumes().catch(() => null)
+			]);
 			if (ticket !== latest) return;
 			realms = result.realms;
+			sizes = volumes?.overview
+				? new Map(volumes.overview.volumes.map((volume) => [volume.name, volume.size]))
+				: null;
 			error = null;
 		} catch (failure) {
 			if (ticket !== latest) return;
@@ -55,6 +68,20 @@
 	const live = new Set(['starting', 'running', 'stopping']);
 
 	onTopics(['realms'], load);
+
+	const startable = new Set(['stopped', 'failed']);
+
+	async function start(realm: RealmItem) {
+		try {
+			await api.startRealm(realm.id);
+			toast.success(`“${realm.name}” is starting.`, {
+				description: `As its owner ${realm.owner.username} would start it.`
+			});
+			await load();
+		} catch (failure) {
+			toast.error(`“${realm.name}” did not start`, { description: messageOf(failure) });
+		}
+	}
 
 	async function stop(realm: RealmItem) {
 		const ok = await ask({
@@ -87,6 +114,25 @@
 	// Stopping and archiving ask first, as the buttons do.
 	useCommands('worlds', () =>
 		realms.flatMap((realm) => [
+			...(startable.has(realm.state)
+				? [
+						{
+							id: `worlds:start:${realm.id}`,
+							label: `Start “${realm.name}”`,
+							group: 'Hosted worlds',
+							hint: realm.owner.username,
+							run: () => start(realm)
+						}
+					]
+				: []),
+			{
+				id: `worlds:logs:${realm.id}`,
+				label: `Logs of “${realm.name}”`,
+				group: 'Hosted worlds',
+				hint: realm.owner.username,
+				keywords: ['logs', 'journal'],
+				run: () => (logsOf = realm.id)
+			},
 			...(live.has(realm.state)
 				? [
 						{
@@ -149,6 +195,7 @@
 							<th scope="col">State</th>
 							<th scope="col" class="num hide-sm">Slot / port</th>
 							<th scope="col" class="num">Players</th>
+							<th scope="col" class="num hide-sm">Disk</th>
 							<th scope="col" class="hide-sm">Last played</th>
 							<th scope="col"><span class="visually-hidden">Actions</span></th>
 						</tr>
@@ -170,8 +217,17 @@
 									{#if realm.slot !== null}{realm.slot}{#if realm.port !== null}<span class="faint"> / {realm.port}</span>{/if}{:else}<span class="faint">—</span>{/if}
 								</td>
 								<td class="num">{realm.players}</td>
+								<td class="num hide-sm nowrap">
+									{#if sizes}{bytes(sizes.get(realmContainer(realm.id)))}{:else}<span class="faint">—</span>{/if}
+								</td>
 								<td class="hide-sm nowrap"><Time at={realm.last_played_at} /></td>
 								<td class="actions">
+									{#if startable.has(realm.state)}
+										<ActionButton variant="solid" onclick={() => start(realm)}>Start</ActionButton>
+									{/if}
+									<ActionButton onclick={() => (logsOf = logsOf === realm.id ? null : realm.id)}
+										>{logsOf === realm.id ? 'Hide logs' : 'Logs'}</ActionButton
+									>
 									{#if live.has(realm.state)}
 										<ActionButton variant="destructive" onclick={() => stop(realm)}>Stop</ActionButton>
 									{/if}
@@ -180,6 +236,13 @@
 									{/if}
 								</td>
 							</tr>
+							{#if logsOf === realm.id}
+								<tr class="logs-row">
+									<td colspan="8">
+										<LogViewer containers={[realmContainer(realm.id)]} compact />
+									</td>
+								</tr>
+							{/if}
 						{/each}
 					</tbody>
 				</table>
@@ -190,3 +253,10 @@
 		</footer>
 	</section>
 </div>
+
+<style>
+	.logs-row > td {
+		padding: 0;
+		background: var(--surface-2);
+	}
+</style>
