@@ -30,6 +30,8 @@
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { plural } from '#lib/format.ts';
+	import { onTopics } from '#lib/live.svelte.ts';
+	import { useCommands } from '#lib/palette.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { temporary } from '#lib/temporary.svelte.ts';
 
@@ -67,6 +69,8 @@
 		error = null;
 		load();
 	});
+
+	onTopics(['accounts', 'realms'], load);
 
 	const self = $derived(account !== null && session.me?.id === account.id);
 	const deleted = $derived(account?.status === 'deleted');
@@ -243,6 +247,21 @@
 			`Every session of ${username} ended.`
 		);
 	}
+
+	// What changes the account asks first, as the buttons do.
+	useCommands('account', () => {
+		if (!account || deleted) return [];
+		const group = account.username;
+		const commands = [
+			{ id: 'account:reset', label: 'Reset the password', group, run: resetPassword },
+			{ id: 'account:sessions', label: 'End every session', group, run: endSessions }
+		];
+		if (account.status === 'suspended')
+			commands.push({ id: 'account:unsuspend', label: 'Unsuspend', group, run: unsuspend });
+		if (!self && !isAdmin)
+			commands.push({ id: 'account:admin', label: 'Make admin', group, run: grantAdmin });
+		return self ? [] : commands;
+	});
 </script>
 
 <svelte:head>
@@ -250,7 +269,7 @@
 </svelte:head>
 
 <div class="page">
-	<nav class="crumb" aria-label="Breadcrumb"><a href={resolve('/accounts')}>Accounts</a> /</nav>
+	<nav class="crumb" aria-label="Breadcrumb"><a href={resolve('/accounts')}>Players</a> /</nav>
 
 	{#if missing}
 		<div class="card"><h1>No such account</h1><p class="muted">It may have been removed.</p></div>

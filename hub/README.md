@@ -63,8 +63,12 @@ rustcraft-hub admin realms                           # id, name, owner, state, s
 
 ## Web admin
 
-The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do, and shows the
-overview, the accounts with their sessions, worlds and audit rows, the worlds and the audit log.
+The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do. Its sidebar
+groups its pages: **Overview** → Pulse (`/`); **Game** → Official server (`/network`), Players
+(`/accounts`, with their sessions, worlds and audit rows), Hosted worlds (`/worlds`); **Project**
+→ Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the pages, the players by name,
+and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`, `useCommands`); a command
+that changes something asks first, as its button does.
 Log in with the username and password of an account that holds `admin`; give the first one with
 `rustcraft-hub admin grant <user> admin`. An admin cannot revoke their own `admin`, suspend
 themselves, reset their own password or end their own sessions there: the commands still can.
@@ -78,6 +82,22 @@ themselves, reset their own password or end their own sessions there: the comman
 - Its API is under `/v1/admin`, on a session cookie of its own (`__Host-rustcraft-admin`, 12 hours
   idle, 24 at most), and needs the header `X-Rustcraft-Admin: 1`. Its actions are written in
   `audit_log` as `admin:<username>`.
+- The Pulse (`GET /v1/admin/pulse`) shows each brick: the hub (the commit it was built from,
+  `RUSTCRAFT_HUB_COMMIT` at build time, which the updater and the CI pass to the Dockerfile; how
+  far it is behind `main`, and the CI of `main`, read from GitHub's public API without a token,
+  kept 5 minutes, nothing shown when GitHub does not answer), the official server (its lobby
+  asleep, starting or open, its slots, the players online and the peak of the day) and the hosted
+  worlds; then what needs attention, the gravest first, each with a button to the page that deals
+  with it; then the feed of the network (`admin_feed`: new records of the Hall, Game Nights over,
+  peaks of the day; kept 30 days).
+- The pages update by themselves: `GET /v1/admin/stream` is a stream of Server-Sent Events, on the
+  session cookie, that only names what changed (`event: pulse`, `network`, `realms`, `reports`,
+  `accounts`, `update` or `config`, `data: {}`), and the page reads it again
+  (`hub/admin/src/lib/live.svelte.ts`, `onTopics`). A comment `: keepalive` goes every 25 s, and
+  a stream ends after 15 minutes, which the browser opens again through the session check. In the
+  hub, `AppState::notify(Topic)` tells the streams (`src/live.rs`); what changes outside its
+  routes (the worlds' states and players, the feed, the reports) is seen by the realm monitor at
+  each of its checks.
 - Locally: `bun run build` in `hub/admin`, then `serve --admin-dir hub/admin/build --public-url
   http://localhost:<port>` and open `http://localhost:<port>/admin/` (a browser keeps the
   `Secure` cookie of `localhost`).
@@ -549,6 +569,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
 | `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
 | `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |
+| `--status-origins` | `HUB_STATUS_ORIGINS` | `https://rustcraft.dev` (comma-separated: the pages that may read `GET /v1/status`) |
 
 ## Deploy
 

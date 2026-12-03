@@ -86,12 +86,12 @@
 </script>
 
 <svelte:head>
-	<title>Audit log · Rustcraft hub admin</title>
+	<title>Log · Rustcraft hub admin</title>
 </svelte:head>
 
 <div class="page">
 	<div class="page-head">
-		<h1>Audit log</h1>
+		<h1>Log</h1>
 		<Button onclick={() => fetchPage()}>Refresh</Button>
 	</div>
 

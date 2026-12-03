@@ -16,9 +16,12 @@
 	} from '@ui-sdk/svelte/toast';
 	import { api, ApiError, messageOf } from '#lib/api.ts';
 	import ConfirmHost from '#lib/components/ConfirmHost.svelte';
+	import Palette from '#lib/components/Palette.svelte';
 	import TemporaryPassword from '#lib/components/TemporaryPassword.svelte';
 	import { temporary } from '#lib/temporary.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { live } from '#lib/live.svelte.ts';
+	import { useCommands } from '#lib/palette.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -28,13 +31,80 @@
 	let failure = $state<{ refused: boolean; message: string } | null>(null);
 	let attempt = $state(0);
 
-	const nav = [
-		{ href: resolve('/'), label: 'Overview', match: (id: string) => id === '/' },
-		{ href: resolve('/accounts'), label: 'Accounts', match: (id: string) => id.startsWith('/accounts') },
-		{ href: resolve('/worlds'), label: 'Worlds', match: (id: string) => id === '/worlds' },
-		{ href: resolve('/network'), label: 'Network', match: (id: string) => id === '/network' },
-		{ href: resolve('/audit'), label: 'Audit log', match: (id: string) => id === '/audit' }
+	interface NavItem {
+		href: string;
+		label: string;
+		match: (id: string) => boolean;
+		keywords: string[];
+	}
+
+	const nav: { group: string; items: NavItem[] }[] = [
+		{
+			group: 'Overview',
+			items: [
+				{
+					href: resolve('/'),
+					label: 'Pulse',
+					match: (id) => id === '/',
+					keywords: ['overview', 'home', 'attention', 'feed']
+				}
+			]
+		},
+		{
+			group: 'Game',
+			items: [
+				{
+					href: resolve('/network'),
+					label: 'Official server',
+					match: (id) => id === '/network',
+					keywords: ['network', 'lobby', 'games', 'reports', 'mutes']
+				},
+				{
+					href: resolve('/accounts'),
+					label: 'Players',
+					match: (id) => id.startsWith('/accounts'),
+					keywords: ['accounts', 'users', 'roles']
+				},
+				{
+					href: resolve('/worlds'),
+					label: 'Hosted worlds',
+					match: (id) => id === '/worlds',
+					keywords: ['worlds', 'realms']
+				}
+			]
+		},
+		{
+			group: 'Project',
+			items: [
+				{
+					href: resolve('/audit'),
+					label: 'Log',
+					match: (id) => id === '/audit',
+					keywords: ['audit', 'history']
+				}
+			]
+		}
 	];
+
+	useCommands('navigation', () => [
+		...nav.flatMap(({ items }) =>
+			items.map((item) => ({
+				id: `go:${item.href}`,
+				label: item.label,
+				group: 'Go to',
+				keywords: item.keywords,
+				run: () => goto(item.href)
+			}))
+		),
+		{ id: 'session:logout', label: 'Log out', group: 'Session', run: logout }
+	]);
+
+	// The live stream, while an admin is logged in.
+	$effect(() => {
+		if (onLogin || !session.me) return;
+		live.start();
+		return () => live.stop();
+	});
 
 	// Who is logged in, once per session of the page; a 401 sends to the login page.
 	$effect(() => {
@@ -85,32 +155,47 @@
 	{@render children()}
 {:else}
 	<a class="skip" href="#main">Skip to content</a>
-	<header class="bar">
-		<div class="inner">
+	<div class="shell">
+		<aside class="side">
 			<a class="brand" href={resolve('/')}>
 				<img class="mark" src={asset('favicon.svg')} alt="" width="18" height="18" />
 				<span class="name">Rustcraft hub</span>
 				<span class="tag">admin</span>
 			</a>
+			<div class="search"><Palette /></div>
 			<nav aria-label="Main">
-				{#each nav as item (item.href)}
-					<a
-						href={item.href}
-						aria-current={page.route.id && item.match(page.route.id) ? 'page' : undefined}
-						>{item.label}</a
-					>
+				{#each nav as section (section.group)}
+					<div class="section">
+						<span class="section-label" aria-hidden="true">{section.group}</span>
+						<ul aria-label={section.group}>
+							{#each section.items as item (item.href)}
+								<li>
+									<a
+										href={item.href}
+										aria-current={page.route.id && item.match(page.route.id) ? 'page' : undefined}
+										>{item.label}</a
+									>
+								</li>
+							{/each}
+						</ul>
+					</div>
 				{/each}
 			</nav>
 			<div class="who">
 				{#if session.me}
+					<span
+						class="live"
+						data-on={live.connected}
+						title={live.connected ? 'Live: pages update by themselves' : 'Not live: reconnecting'}
+						><span class="visually-hidden">{live.connected ? 'Live' : 'Not live'}</span></span
+					>
 					<span class="me" title="Logged in as {session.me.username}"
 						><span class="visually-hidden">Logged in as </span>{session.me.username}</span
 					>
 				{/if}
 				<Button onclick={logout}>Log out</Button>
 			</div>
-		</div>
-	</header>
+		</aside>
 
 	<main id="main" tabindex="-1">
 		{#if failure}
@@ -133,6 +218,7 @@
 			<div class="page"><p class="muted" aria-live="polite">Loading…</p></div>
 		{/if}
 	</main>
+	</div>
 {/if}
 
 <ConfirmHost />
@@ -165,27 +251,29 @@
 		top: 8px;
 	}
 
-	.bar {
+	.shell {
+		display: grid;
+		grid-template-columns: 248px minmax(0, 1fr);
+		min-height: 100dvh;
+	}
+	.side {
 		position: sticky;
 		top: 0;
-		z-index: 20;
-		background: color-mix(in oklab, var(--surface) 92%, transparent);
-		backdrop-filter: blur(8px);
-		border-bottom: 1px solid var(--line);
-	}
-	.inner {
-		max-width: 1200px;
-		margin: 0 auto;
-		padding: 0 max(16px, env(safe-area-inset-left));
+		height: 100dvh;
 		display: flex;
-		align-items: center;
-		gap: 8px 24px;
-		min-height: 56px;
+		flex-direction: column;
+		gap: 16px;
+		padding: 16px 12px;
+		border-inline-end: 1px solid var(--line);
+		background: var(--surface);
+		overflow-x: hidden;
+		overflow-y: auto;
 	}
 	.brand {
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
+		padding: 0 6px;
 		color: var(--fg);
 		text-decoration: none;
 		white-space: nowrap;
@@ -212,11 +300,29 @@
 	}
 	nav {
 		display: flex;
-		gap: 2px;
+		flex-direction: column;
+		gap: 14px;
 		flex: 1;
-		min-width: 0;
+	}
+	.section-label {
+		display: block;
+		padding: 0 10px 4px;
+		color: var(--faint);
+		font-size: 0.6875rem;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+	}
+	nav ul {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
 	}
 	nav a {
+		display: block;
 		padding: 6px 10px;
 		border-radius: 5px;
 		color: var(--muted);
@@ -231,21 +337,32 @@
 	nav a[aria-current='page'] {
 		color: var(--fg);
 		background: var(--surface-2);
-		box-shadow: inset 0 -2px 0 var(--accent);
+		box-shadow: inset 2px 0 0 var(--accent);
 	}
 	.who {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		margin-inline-start: auto;
+		gap: 8px;
+		padding: 0 4px;
 	}
 	.me {
+		flex: 1;
+		min-width: 0;
 		color: var(--muted);
 		font-weight: 500;
-		max-width: 16ch;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	.live {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--faint);
+	}
+	.live[data-on='true'] {
+		background: var(--ok);
 	}
 	main {
 		outline: none;
@@ -258,23 +375,63 @@
 	}
 
 	@media (max-width: 760px) {
-		.inner {
-			flex-wrap: wrap;
-			padding-top: 8px;
+		.shell {
+			display: block;
+		}
+		.side {
+			position: sticky;
+			z-index: 20;
+			height: auto;
+			display: grid;
+			grid-template-columns: auto 1fr auto;
+			grid-template-areas:
+				'brand search who'
+				'nav nav nav';
+			align-items: center;
+			gap: 8px 12px;
+			padding: 8px max(16px, env(safe-area-inset-left)) 0;
+			border-inline-end: none;
+			border-bottom: 1px solid var(--line);
+			background: color-mix(in oklab, var(--surface) 92%, transparent);
+			backdrop-filter: blur(8px);
+			overflow: visible;
+		}
+		.brand {
+			grid-area: brand;
+			padding: 0;
+		}
+		.search {
+			grid-area: search;
+			min-width: 0;
+		}
+		.who {
+			grid-area: who;
+			padding: 0;
 		}
 		nav {
-			order: 3;
-			flex-basis: 100%;
+			grid-area: nav;
+			flex-direction: row;
+			gap: 2px;
 			overflow-x: auto;
 			margin: 0 -6px;
 			padding-bottom: 6px;
 		}
+		nav ul {
+			flex-direction: row;
+		}
+		.section-label {
+			display: none;
+		}
+		nav a[aria-current='page'] {
+			box-shadow: inset 0 -2px 0 var(--accent);
+		}
 		.me {
-			max-width: 10ch;
+			display: none;
 		}
 	}
 	@media (max-width: 430px) {
-		.tag {
+		.tag,
+		.name {
 			display: none;
 		}
 	}

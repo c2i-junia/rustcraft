@@ -35,6 +35,85 @@ export interface Overview {
 	network_max_running: number;
 }
 
+export type LobbyState = 'asleep' | 'starting' | 'open';
+export type Severity = 'critical' | 'warning' | 'notice';
+
+export interface Commit {
+	sha: string;
+	title: string;
+	url: string;
+}
+
+export interface CiRun {
+	state: 'success' | 'failure' | 'running' | 'other';
+	/** The workflows of the state, comma-separated. */
+	name: string;
+	sha: string;
+	url: string;
+}
+
+export interface UpdateStatus {
+	state: 'idle' | 'running' | 'done' | 'failed' | 'unknown';
+	id?: string;
+	step?: string;
+	started_at?: number;
+	finished_at?: number;
+	from?: string;
+	to?: string;
+	error?: string;
+	log: string[];
+}
+
+export interface Attention {
+	severity: Severity;
+	kind: string;
+	title: string;
+	detail: string | null;
+	/** A path of this admin (`/worlds?state=failed`) or a page elsewhere (`https://…`). */
+	href: string;
+	action: string;
+}
+
+export interface FeedItem {
+	id: number;
+	at: number;
+	kind: 'record' | 'night' | 'peak' | string;
+	text: string;
+	data: Record<string, unknown>;
+}
+
+export interface Pulse {
+	hub: {
+		/** The commit the hub was built from, or `unknown`. */
+		commit: string;
+		main: Commit | null;
+		behind: number | null;
+		compare_url: string | null;
+		ci: CiRun | null;
+		update: UpdateStatus | null;
+	};
+	network: {
+		lobby: LobbyState;
+		slots_used: number;
+		slots: number;
+		players: number;
+		peak_today: number;
+		games: number;
+		failed: number;
+	};
+	worlds: {
+		running: number;
+		starting: number;
+		failed: number;
+		slots_used: number;
+		max_running: number;
+	};
+	/** The gravest first. */
+	attention: Attention[];
+	/** Newest first. */
+	feed: FeedItem[];
+}
+
 export type NetworkKind = 'lobby' | 'game';
 export type NetworkPhase = 'waiting' | 'playing' | 'ending';
 
@@ -234,6 +313,7 @@ export const api = {
 	logout: () => request<void>('DELETE', '/session'),
 	me: () => request<Me>('GET', '/me'),
 	overview: () => request<Overview>('GET', '/overview'),
+	pulse: () => request<Pulse>('GET', '/pulse'),
 
 	accounts: (query: { q?: string; status?: string; role?: string; offset?: number; limit?: number }) =>
 		request<{ total: number; accounts: AccountItem[] }>('GET', '/accounts', undefined, query),

@@ -1,129 +1,251 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from '@ui-sdk/svelte/meter';
-	import { api, messageOf, type AuditItem, type Overview, type RealmState } from '#lib/api.ts';
-	import AuditTable from '#lib/components/AuditTable.svelte';
+	import { api, messageOf, type Attention, type CiRun, type LobbyState, type Pulse } from '#lib/api.ts';
+	import Badge, { type Tone } from '#lib/components/Badge.svelte';
+	import Time from '#lib/components/Time.svelte';
+	import { plural } from '#lib/format.ts';
+	import { onTopics } from '#lib/live.svelte.ts';
+	import { useCommands } from '#lib/palette.svelte.ts';
 
-	let overview = $state<Overview | null>(null);
-	let recent = $state<AuditItem[]>([]);
+	let pulse = $state<Pulse | null>(null);
 	let error = $state<string | null>(null);
+	let loading = $state(false);
 
-	const worldStates: RealmState[] = ['running', 'starting', 'stopping', 'stopped', 'failed', 'archived'];
-
+	let latest = 0;
 	async function load() {
-		error = null;
+		const ticket = ++latest;
+		loading = true;
 		try {
-			const [next, audit] = await Promise.all([api.overview(), api.audit({ limit: 10 })]);
-			overview = next;
-			recent = audit.entries;
+			const next = await api.pulse();
+			if (ticket !== latest) return;
+			pulse = next;
+			error = null;
 		} catch (failure) {
+			if (ticket !== latest) return;
 			error = messageOf(failure);
+		} finally {
+			if (ticket === latest) loading = false;
 		}
 	}
 
 	onMount(load);
+	onTopics(['pulse', 'network', 'realms', 'reports', 'update'], load);
+
+	/** The pages of this admin an attention item may lead to, by path. */
+	const pages: Record<string, string> = {
+		'/': resolve('/'),
+		'/network': resolve('/network'),
+		'/accounts': resolve('/accounts'),
+		'/worlds': resolve('/worlds'),
+		'/audit': resolve('/audit')
+	};
+
+	function external(href: string): boolean {
+		return /^https?:\/\//.test(href);
+	}
+
+	/** An admin path (`/worlds?state=failed`) as a link of this app. */
+	function internal(href: string): string {
+		const at = href.indexOf('?');
+		const path = at < 0 ? href : href.slice(0, at);
+		const query = at < 0 ? '' : href.slice(at);
+		return (pages[path] ?? resolve('/')) + query;
+	}
+
+	function follow(item: Attention) {
+		if (external(item.href)) window.open(item.href, '_blank', 'noopener');
+		else goto(internal(item.href));
+	}
+
+	useCommands('pulse', () => [
+		{ id: 'pulse:refresh', label: 'Refresh the pulse', group: 'Pulse', run: load },
+		...(pulse?.attention ?? []).map((item, index) => ({
+			id: `pulse:attention:${index}`,
+			label: item.title,
+			group: 'Needs attention',
+			hint: item.action,
+			run: () => follow(item)
+		}))
+	]);
+
+	const severityTone: Record<Attention['severity'], Tone> = {
+		critical: 'danger',
+		warning: 'warn',
+		notice: 'info'
+	};
+
+	const lobbyLabel: Record<LobbyState, string> = {
+		asleep: 'Asleep',
+		starting: 'Starting',
+		open: 'Open'
+	};
+	const lobbyTone: Record<LobbyState, Tone> = { asleep: 'muted', starting: 'info', open: 'ok' };
+
+	const ciLabel: Record<CiRun['state'], string> = {
+		success: 'CI green',
+		failure: 'CI red',
+		running: 'CI running',
+		other: 'CI stopped'
+	};
+	const ciTone: Record<CiRun['state'], Tone> = {
+		success: 'ok',
+		failure: 'danger',
+		running: 'info',
+		other: 'muted'
+	};
+
+	const feedLabel: Record<string, string> = { record: 'Record', night: 'Game Night', peak: 'Peak' };
+	const feedTone: Record<string, Tone> = { record: 'accent', night: 'info', peak: 'ok' };
+
+	function short(sha: string): string {
+		return /^[0-9a-f]{7,}$/i.test(sha) ? sha.slice(0, 8) : sha;
+	}
 </script>
 
 <svelte:head>
-	<title>Overview · Rustcraft hub admin</title>
+	<title>Pulse · Rustcraft hub admin</title>
 </svelte:head>
 
 <div class="page">
 	<div class="page-head">
-		<h1>Overview</h1>
-		<Button onclick={load}>Refresh</Button>
+		<h1>Pulse</h1>
+		<Button onclick={load} disabled={loading}>Refresh</Button>
 	</div>
 
 	{#if error}
 		<p class="card form-error" role="alert">{error}</p>
 	{/if}
 
-	{#if overview}
-		<section class="grid" aria-label="Counts">
-			<a class="card stat link" href={resolve('/accounts')}>
-				<span class="label">Accounts</span>
-				<span class="value">{overview.accounts.active}</span>
-				<span class="parts">
-					<span>active</span>
-					<span><b>{overview.accounts.suspended}</b> suspended</span>
-					<span><b>{overview.accounts.deleted}</b> deleted</span>
-				</span>
-			</a>
-			<div class="card stat">
-				<span class="label">Roles</span>
-				<span class="value">{overview.admins}<span class="unit">admin{overview.admins === 1 ? '' : 's'}</span></span>
-				<span class="parts"><span><b>{overview.hosts}</b> host{overview.hosts === 1 ? '' : 's'}</span></span>
+	{#if pulse}
+		{@const hub = pulse.hub}
+		{@const network = pulse.network}
+		{@const worlds = pulse.worlds}
+		<section class="grid bricks" aria-label="Bricks">
+			<div class="card brick">
+				<header>
+					<h2>Hub</h2>
+					{#if hub.ci}
+						<a class="badge-link" href={hub.ci.url} target="_blank" rel="noopener noreferrer"
+							><Badge tone={ciTone[hub.ci.state]}>{ciLabel[hub.ci.state]}</Badge></a
+						>
+					{/if}
+				</header>
+				<p class="big mono">{short(hub.commit)}</p>
+				<p class="muted">
+					{#if hub.behind === null}
+						{hub.commit === 'unknown' ? 'Built without its commit.' : 'Not compared with main.'}
+					{:else if hub.behind === 0}
+						Up to date with main.
+					{:else if hub.compare_url}
+						<a href={hub.compare_url} target="_blank" rel="noopener noreferrer"
+							>{plural(hub.behind, 'commit')} behind main</a
+						>
+					{:else}
+						{plural(hub.behind, 'commit')} behind main
+					{/if}
+				</p>
+				{#if hub.main}
+					<p class="faint clip" title={hub.main.title}>
+						main: <a href={hub.main.url} target="_blank" rel="noopener noreferrer" class="mono"
+							>{short(hub.main.sha)}</a
+						>
+						{hub.main.title}
+					</p>
+				{/if}
+				{#if hub.update && (hub.update.state === 'running' || hub.update.state === 'failed')}
+					<p>
+						<Badge tone={hub.update.state === 'running' ? 'info' : 'danger'}
+							>{hub.update.state === 'running' ? 'Updating' : 'Update failed'}</Badge
+						>
+						{#if hub.update.step}<span class="muted">{hub.update.step.replaceAll('_', ' ')}</span>{/if}
+					</p>
+				{/if}
 			</div>
-			<div class="card stat">
-				<span class="label">Live sessions</span>
-				<span class="value">{overview.sessions.game}<span class="unit">in game</span></span>
-				<span class="parts"><span><b>{overview.sessions.admin_web}</b> on this admin</span></span>
-			</div>
-			<div class="card stat">
-				<span class="label">Sign-ups</span>
-				<span class="value">{overview.signups.last_24h}<span class="unit">in 24 h</span></span>
-				<span class="parts"><span><b>{overview.signups.last_7d}</b> in 7 days</span></span>
-			</div>
-			<a class="card stat link" href="{resolve('/audit')}?action=login_failed">
-				<span class="label">Failed logins</span>
-				<span class="value" class:alarm={overview.failed_logins_24h > 0}
-					>{overview.failed_logins_24h}<span class="unit">in 24 h</span></span
-				>
-				<span class="parts"><span>wrong passwords, any account</span></span>
-			</a>
-		</section>
 
-		<section class="grid two">
-			<a class="card worlds link" href={resolve('/worlds')}>
-				<header><h2>Worlds</h2></header>
-				<Meter
-					value={overview.running}
-					max={Math.max(overview.max_running, 1)}
-					format={{ style: 'decimal' }}
-				>
+			<a class="card brick link" href={resolve('/network')}>
+				<header>
+					<h2>Official server</h2>
+					<Badge tone={lobbyTone[network.lobby]}>{lobbyLabel[network.lobby]}</Badge>
+				</header>
+				<p class="big">{network.players}<span class="unit">online</span></p>
+				<p class="muted">
+					peak today <b>{network.peak_today}</b> · {plural(network.games, 'game')} under way
+				</p>
+				<Meter value={network.slots_used} max={Math.max(network.slots, 1)} format={{ style: 'decimal' }}>
 					<div class="meter-head">
 						<MeterLabel>Slots in use</MeterLabel>
-						<span class="meter-value"><MeterValue /> of {overview.max_running}</span>
+						<span class="meter-value"><MeterValue /> of {network.slots}</span>
 					</div>
 					<MeterTrack>
 						<MeterIndicator />
 					</MeterTrack>
 				</Meter>
-				<ul class="states">
-					{#each worldStates as state (state)}
-						<li data-state={state}>
-							<span class="n">{overview.realms[state]}</span>
-							<span class="muted">{state}</span>
+			</a>
+
+			<a class="card brick link" href={resolve('/worlds')}>
+				<header>
+					<h2>Hosted worlds</h2>
+					{#if worlds.failed > 0}<Badge tone="danger">{worlds.failed} failed</Badge>{/if}
+				</header>
+				<p class="big">{worlds.running}<span class="unit">running</span></p>
+				<p class="muted">{worlds.starting} starting</p>
+				<Meter value={worlds.slots_used} max={Math.max(worlds.max_running, 1)} format={{ style: 'decimal' }}>
+					<div class="meter-head">
+						<MeterLabel>Slots in use</MeterLabel>
+						<span class="meter-value"><MeterValue /> of {worlds.max_running}</span>
+					</div>
+					<MeterTrack>
+						<MeterIndicator />
+					</MeterTrack>
+				</Meter>
+			</a>
+		</section>
+
+		<section class="card flush" aria-labelledby="attention-title">
+			<header><h2 id="attention-title">Needs attention</h2></header>
+			{#if pulse.attention.length === 0}
+				<p class="empty">Nothing needs you now.</p>
+			{:else}
+				<ul class="rows">
+					{#each pulse.attention as item, index (index)}
+						<li data-severity={item.severity}>
+							<Badge tone={severityTone[item.severity]}>{item.severity}</Badge>
+							<div class="what">
+								<span class="title">{item.title}</span>
+								{#if item.detail}<span class="muted detail">{item.detail}</span>{/if}
+							</div>
+							{#if external(item.href)}
+								<a class="go" href={item.href} target="_blank" rel="noopener noreferrer"
+									>{item.action} ↗</a
+								>
+							{:else}
+								<a class="go" href={internal(item.href)}>{item.action}</a>
+							{/if}
 						</li>
 					{/each}
 				</ul>
-			</a>
-			<a class="card worlds link" href={resolve('/network')}>
-				<header><h2>Official network</h2></header>
-				<Meter
-					value={overview.network_running}
-					max={Math.max(overview.network_max_running, 1)}
-					format={{ style: 'decimal' }}
-				>
-					<div class="meter-head">
-						<MeterLabel>Lobbies and games running</MeterLabel>
-						<span class="meter-value"><MeterValue /> of {overview.network_max_running}</span>
-					</div>
-					<MeterTrack>
-						<MeterIndicator />
-					</MeterTrack>
-				</Meter>
-			</a>
+			{/if}
 		</section>
 
-		<section class="card flush">
-			<header>
-				<h2>Latest in the audit log</h2>
-				<a href={resolve('/audit')}>All entries</a>
-			</header>
-			<AuditTable entries={recent} label="Latest audit entries" />
+		<section class="card flush" aria-labelledby="feed-title">
+			<header><h2 id="feed-title">On the network</h2></header>
+			{#if pulse.feed.length === 0}
+				<p class="empty">Nothing yet: records, Game Nights and peaks of players show here.</p>
+			{:else}
+				<ul class="rows">
+					{#each pulse.feed as line (line.id)}
+						<li>
+							<Badge tone={feedTone[line.kind] ?? 'muted'}>{feedLabel[line.kind] ?? line.kind}</Badge>
+							<span class="what">{line.text}</span>
+							<span class="faint nowrap"><Time at={line.at} /></span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		</section>
 	{:else if !error}
 		<p class="muted" aria-live="polite">Loading…</p>
@@ -131,6 +253,21 @@
 </div>
 
 <style>
+	.bricks {
+		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	}
+	.brick {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+	}
+	.brick > header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
 	.link {
 		color: inherit;
 		text-decoration: none;
@@ -140,51 +277,83 @@
 		border-color: var(--line-strong);
 		text-decoration: none;
 	}
+	.badge-link:hover {
+		text-decoration: none;
+	}
+	.big {
+		font-size: 1.5rem;
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
+	}
+	.big.mono {
+		font-size: 1.25rem;
+	}
 	.unit {
 		margin-inline-start: 0.3em;
 		font-size: 0.875rem;
 		font-weight: 500;
 		color: var(--muted);
 	}
-	.alarm {
-		color: var(--warn);
+	.clip {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.meter-head {
 		display: flex;
 		justify-content: space-between;
 		align-items: baseline;
-		margin-bottom: 6px;
+		margin: 6px 0;
 		font-size: 0.8125rem;
 	}
 	.meter-value {
 		font-variant-numeric: tabular-nums;
 		color: var(--muted);
 	}
-	.states {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
-		gap: 8px;
+	.rows {
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
-	.states li {
+	.rows li {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 10px 16px;
+		border-top: 1px solid var(--line);
+	}
+	.rows li:first-child {
+		border-top: none;
+	}
+	.what {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		padding: 8px 10px;
-		border-radius: 5px;
-		background: var(--surface-2);
+	}
+	.title {
+		font-weight: 600;
+	}
+	.detail {
 		font-size: 0.8125rem;
+		overflow-wrap: anywhere;
 	}
-	.states .n {
-		font-size: 1.125rem;
-		font-weight: 650;
-		font-variant-numeric: tabular-nums;
+	.go {
+		flex: none;
+		padding: 4px 10px;
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		color: var(--fg);
+		font-weight: 500;
+		white-space: nowrap;
 	}
-	.states li[data-state='running'] .n {
-		color: var(--ok);
+	.go:hover {
+		background: var(--surface-2);
+		text-decoration: none;
 	}
-	.states li[data-state='failed'] .n {
-		color: var(--danger);
+	@media (max-width: 560px) {
+		.rows li {
+			flex-wrap: wrap;
+		}
 	}
 </style>

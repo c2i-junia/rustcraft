@@ -19,6 +19,8 @@
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { plural } from '#lib/format.ts';
+	import { onTopics } from '#lib/live.svelte.ts';
+	import { useCommands } from '#lib/palette.svelte.ts';
 
 	let instances = $state<InstanceItem[]>([]);
 	let running = $state(0);
@@ -56,6 +58,7 @@
 	}
 
 	onMount(load);
+	onTopics(['network', 'reports'], load);
 
 	const live = new Set(['starting', 'running', 'stopping']);
 
@@ -77,6 +80,29 @@
 			await load();
 		}
 	}
+
+	// Stopping asks first, as the button does.
+	useCommands('network', () => [
+		...instances
+			.filter((instance) => live.has(instance.state))
+			.map((instance) => ({
+				id: `network:stop:${instance.id}`,
+				label: `Stop ${instanceName(instance)}`,
+				group: 'Official server',
+				hint: plural(instance.players, 'player'),
+				keywords: ['instance', 'shut down'],
+				run: () => stop(instance)
+			})),
+		...reports
+			.filter((report) => report.resolved_at === null)
+			.map((report) => ({
+				id: `network:resolve:${report.id}`,
+				label: `Resolve the report about ${report.reported.username}`,
+				group: 'Official server',
+				hint: report.reason,
+				run: () => resolveReport(report)
+			}))
+	]);
 
 	async function resolveReport(report: ReportItem) {
 		try {
@@ -138,12 +164,12 @@
 </script>
 
 <svelte:head>
-	<title>Network · Rustcraft hub admin</title>
+	<title>Official server · Rustcraft hub admin</title>
 </svelte:head>
 
 <div class="page">
 	<div class="page-head">
-		<h1>Official network</h1>
+		<h1>Official server</h1>
 		<Button onclick={load}>Refresh</Button>
 	</div>
 

@@ -9,6 +9,8 @@
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
+	import { onTopics } from '#lib/live.svelte.ts';
+	import { useCommands } from '#lib/palette.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
 
 	const stateItems = [
@@ -52,6 +54,8 @@
 
 	const live = new Set(['starting', 'running', 'stopping']);
 
+	onTopics(['realms'], load);
+
 	async function stop(realm: RealmItem) {
 		const ok = await ask({
 			title: `Stop “${realm.name}”?`,
@@ -79,15 +83,43 @@
 			await load();
 		}
 	}
+
+	// Stopping and archiving ask first, as the buttons do.
+	useCommands('worlds', () =>
+		realms.flatMap((realm) => [
+			...(live.has(realm.state)
+				? [
+						{
+							id: `worlds:stop:${realm.id}`,
+							label: `Stop “${realm.name}”`,
+							group: 'Hosted worlds',
+							hint: realm.owner.username,
+							run: () => stop(realm)
+						}
+					]
+				: []),
+			...(realm.state !== 'archived'
+				? [
+						{
+							id: `worlds:archive:${realm.id}`,
+							label: `Archive “${realm.name}”`,
+							group: 'Hosted worlds',
+							hint: realm.owner.username,
+							run: () => archive(realm)
+						}
+					]
+				: [])
+		])
+	);
 </script>
 
 <svelte:head>
-	<title>Worlds · Rustcraft hub admin</title>
+	<title>Hosted worlds · Rustcraft hub admin</title>
 </svelte:head>
 
 <div class="page">
 	<div class="page-head">
-		<h1>Worlds</h1>
+		<h1>Hosted worlds</h1>
 		<Button onclick={load}>Refresh</Button>
 	</div>
 

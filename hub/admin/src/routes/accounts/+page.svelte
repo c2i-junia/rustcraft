@@ -19,6 +19,7 @@
 	import RoleBadges from '#lib/components/RoleBadges.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
+	import { onTopics } from '#lib/live.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
 
 	const PAGE_SIZE = 50;
@@ -49,7 +50,11 @@
 
 	// Each change of the query loads its page; a slower answer to an older query is dropped.
 	let latest = 0;
+	/** Bumped when an admin changes an account, to read the page again. */
+	let refresh = $state(0);
+	onTopics(['accounts'], () => refresh++);
 	$effect(() => {
+		void refresh;
 		const query = {
 			q,
 			status: status === 'all' ? undefined : status,
@@ -92,12 +97,12 @@
 </script>
 
 <svelte:head>
-	<title>Accounts · Rustcraft hub admin</title>
+	<title>Players · Rustcraft hub admin</title>
 </svelte:head>
 
 <div class="page">
 	<div class="page-head">
-		<h1>Accounts</h1>
+		<h1>Players</h1>
 	</div>
 
 	<section class="card flush">
