@@ -197,6 +197,11 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         view: Option<Vec<shared::messages::WatchedPlayerView>>,
     },
+    /// The shot of the camera of a player, likewise.
+    CameraShot {
+        player: PlayerId,
+        view: Option<shared::messages::CameraShotView>,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.

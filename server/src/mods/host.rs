@@ -24,9 +24,9 @@ use super::{HallPlinth, HallSlot};
 use crate::world::data::ServerWorldMap;
 use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase, RESULT_STATS};
 use shared::messages::{
-    BossBarColour, HudEntryView, IntroRuleView, LangText, ModBossBarView, ResultRowView,
-    RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict, WaitingRoomPlayer,
-    WaitingRoomView, WatchedPlayerView,
+    BossBarColour, CameraShotView, CameraSubjectView, HudEntryView, IntroRuleView, LangText,
+    ModBossBarView, ResultRowView, RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict,
+    WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
@@ -85,8 +85,8 @@ pub const MARKUP_BYTES: usize = 512;
 /// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar`,
 /// `action-bar`, `set-waiting-room`, `set-round-intro`, `set-round-hud`, `set-round-results`,
 /// and those of the second batch (`play-sound-for`, the texts of the language files,
-/// `teleport-facing`, `select-slot`, `set-build-zones`, `set-cooldown`, `set-boss-bar` and
-/// `set-spectating`). The
+/// `teleport-facing`, `select-slot`, `set-build-zones`, `set-cooldown`, `set-boss-bar`,
+/// `set-spectating` and `set-camera-shot`). The
 /// cells are those `fill` and `copy` write.
 pub const MESSAGES_PER_TICK: u32 = 128;
 pub const CELLS_PER_TICK: u32 = 131_072;
@@ -127,6 +127,11 @@ pub const RESULT_ROWS: usize = 8;
 /// The players a player who watches may follow (`set-spectating`), at most; their names are cut
 /// to `SIDEBAR_CHARS`.
 pub const WATCHED_PLAYERS: usize = 16;
+/// The keys of the path of a shot of the camera, and the players or the ghosts it turns about,
+/// at most.
+pub const SHOT_KEYS: usize = 64;
+/// How long a shot of the camera lasts, in seconds, at least and at most.
+pub const SHOT_SECONDS: (f32, f32) = (0.5, 30.0);
 pub const LOG_LINE_BYTES: usize = 1024;
 
 /// A quota of what a pack may push out of its sandbox in one tick.
@@ -238,6 +243,41 @@ fn clamped(pos: BlockPos) -> IVec3 {
 fn point(at: WitVec3) -> Option<Vec3> {
     let at = vec3(at);
     (at.is_finite() && at.abs().max_element() <= WORLD_EXTENT as f32).then_some(at)
+}
+
+/// The shot of the camera a mod gave, its keys cut to `SHOT_KEYS` and its length brought into
+/// `SHOT_SECONDS`; none when a point is out of the world or not finite, or a length or a
+/// distance is not finite.
+fn camera_shot(shot: client::CameraShot) -> Option<CameraShotView> {
+    let subject = match shot.subject {
+        client::CameraSubject::Orbit(orbit) => CameraSubjectView::Orbit {
+            centre: point(orbit.centre)?,
+            radius: Some(orbit.radius)
+                .filter(|r| r.is_finite())?
+                .clamp(1.0, 256.0),
+            height: Some(orbit.height)
+                .filter(|h| h.is_finite())?
+                .clamp(-256.0, 256.0),
+        },
+        client::CameraSubject::Path(keys) => CameraSubjectView::Path(
+            keys.into_iter()
+                .take(SHOT_KEYS)
+                .map(|key| Some((point(key.at)?, point(key.look_at)?)))
+                .collect::<Option<_>>()?,
+        ),
+        client::CameraSubject::Players(players) => {
+            CameraSubjectView::Players(players.into_iter().take(SHOT_KEYS).collect())
+        }
+        client::CameraSubject::Ghosts(playbacks) => {
+            CameraSubjectView::Ghosts(playbacks.into_iter().take(SHOT_KEYS).collect())
+        }
+    };
+    let seconds = Some(shot.seconds).filter(|s| s.is_finite())?;
+    Some(CameraShotView {
+        subject,
+        seconds: seconds.clamp(SHOT_SECONDS.0, SHOT_SECONDS.1),
+        caption: lang_text(shot.caption),
+    })
 }
 
 /// `value`, or `or` when it is not finite.
@@ -1527,6 +1567,13 @@ impl client::Host for HostState {
                     .collect()
             });
             self.outbox.push(Outgoing::Spectating { player, view });
+        }
+    }
+
+    fn set_camera_shot(&mut self, player: PlayerId, shot: Option<client::CameraShot>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = shot.and_then(camera_shot);
+            self.outbox.push(Outgoing::CameraShot { player, view });
         }
     }
 }

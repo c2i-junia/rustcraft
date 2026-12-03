@@ -37,8 +37,8 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
-    ModBossBarView, PlayerId, RoundHudView, RoundIntroView, RoundProgressView, RoundResultsView,
-    ServerToClientMessage, WaitingRoomView, WatchedPlayerView,
+    CameraShotView, ModBossBarView, PlayerId, RoundHudView, RoundIntroView, RoundProgressView,
+    RoundResultsView, ServerToClientMessage, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
@@ -1374,6 +1374,8 @@ struct Ceremonies {
     bosses: HashMap<PlayerId, ModBossBarView>,
     /// The players a player who watches may follow (`set-spectating`).
     spectating: HashMap<PlayerId, Vec<WatchedPlayerView>>,
+    /// The shots of the camera (`set-camera-shot`).
+    shots: HashMap<PlayerId, CameraShotView>,
 }
 
 impl Ceremonies {
@@ -1383,6 +1385,7 @@ impl Ceremonies {
         self.results.retain(|player, _| keep(player));
         self.bosses.retain(|player, _| keep(player));
         self.spectating.retain(|player, _| keep(player));
+        self.shots.retain(|player, _| keep(player));
     }
 }
 
@@ -1586,6 +1589,13 @@ pub fn flush_system(
                     && changed(&mut mods.ceremonies.spectating, player, &view)
                 {
                     server.send_game_message(player, ServerToClientMessage::Spectating(view));
+                }
+            }
+            Outgoing::CameraShot { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.shots, player, &view)
+                {
+                    server.send_game_message(player, ServerToClientMessage::CameraShot(view));
                 }
             }
             Outgoing::Sound { name, at, volume } => {

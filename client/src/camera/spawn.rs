@@ -7,6 +7,10 @@ use super::{
     ViewSettings, Zoom, SKY_COLOR,
 };
 
+use super::shot::{
+    forget_the_shot, hide_the_players_in_a_replay, play_the_shot, run_the_shot, take_the_shot,
+    Shot, ShotSent,
+};
 use super::staging::{
     drive_the_spectator_camera, follow_the_players_in_play, forget_spectating,
     give_the_staged_eye_back, stage_the_camera, watch_where_the_camera_is, watching, CameraAway,
@@ -73,14 +77,22 @@ pub fn camera_plugin(app: &mut App) {
         .init_resource::<Spectating>()
         .init_resource::<SpectatorCamera>()
         .init_resource::<CameraAway>()
+        .init_resource::<ShotSent>()
+        .init_resource::<Shot>()
         .add_systems(First, (give_the_staged_eye_back, give_the_eye_back).chain())
-        .add_systems(OnEnter(GameState::PreGameLoading), forget_spectating)
+        .add_systems(
+            OnEnter(GameState::PreGameLoading),
+            (forget_spectating, forget_the_shot),
+        )
         .add_systems(
             Update,
             (
                 follow_the_players_in_play,
                 drive_the_spectator_camera.run_if(watching),
+                take_the_shot,
+                run_the_shot,
                 watch_where_the_camera_is,
+                hide_the_players_in_a_replay,
             )
                 .chain()
                 .in_set(GameSet::Input)
@@ -92,6 +104,7 @@ pub fn camera_plugin(app: &mut App) {
                 camera_control_system,
                 draw_the_eye_through_portals,
                 stage_the_camera,
+                play_the_shot,
                 underwater_fog_system,
             )
                 .chain()

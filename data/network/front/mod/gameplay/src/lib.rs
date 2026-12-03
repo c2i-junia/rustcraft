@@ -571,6 +571,8 @@ impl Game for Fronts {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("front.name", 2, 8, vec3(common::WAITING_SPAWN));
+        settings.stage = MIDDLE;
+        settings.stage_radius = (MAX_HALF + 2) as f32;
         settings.teams = common::SIDE_NAMES.map(String::from).to_vec();
         settings.intro_goal = "front.intro.goal".to_string();
         settings.intro_rules = vec![

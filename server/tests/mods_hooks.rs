@@ -20,9 +20,10 @@ use server::PendingTransfers;
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
-    AuthRegisterRequest, BossBarColour, ChatMessageRequest, ClientToServerMessage, GhostFrame,
-    ModBossBarView, NetworkAction, PlayerFrameInput, RoundHudView, RoundIntroView,
-    RoundResultsView, RoundVerdict, ServerToClientMessage, WaitingRoomView,
+    AuthRegisterRequest, BossBarColour, CameraSubjectView, ChatMessageRequest,
+    ClientToServerMessage, GhostFrame, ModBossBarView, NetworkAction, PlayerFrameInput,
+    RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict, ServerToClientMessage,
+    WaitingRoomView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
@@ -2081,4 +2082,52 @@ fn a_ghost_is_kept_on_the_hub_and_loaded_back() {
         probe(&mut mods, &mut world_map, "ghost-load main"),
         "only a game instance has ghosts"
     );
+}
+
+#[test]
+fn a_shot_of_the_camera_is_sent_within_its_bounds_and_only_when_it_changed() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    // twice the same orbit, too long and too near; a path of too many keys; a point out of
+    // the world, then nothing twice; the players; a line over the hotbar after them tells
+    // they were all sent
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe shot orbit 100 0.2"), "ok");
+    }
+    assert_eq!(client.ask("/probe shot path 100 4"), "ok");
+    assert_eq!(client.ask("/probe shot lost"), "ok");
+    assert_eq!(client.ask("/probe shot -"), "ok");
+    assert_eq!(client.ask("/probe shot players 3 4"), "ok");
+    assert_eq!(client.ask("/probe actionbar done"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+        _ => None,
+    });
+    let mut sent = Vec::new();
+    client.inbox.retain(|m| match m {
+        ServerToClientMessage::CameraShot(shot) => {
+            sent.push(shot.clone());
+            false
+        }
+        _ => true,
+    });
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    let orbit = sent[0].as_ref().unwrap();
+    assert_eq!(orbit.seconds, 30.0, "30 seconds at most");
+    assert!(
+        matches!(orbit.subject, CameraSubjectView::Orbit { radius, .. } if radius == 1.0),
+        "a block from its centre at least: {orbit:?}"
+    );
+    assert_eq!(orbit.caption.key, "probe.caption");
+    match &sent[1].as_ref().unwrap().subject {
+        CameraSubjectView::Path(keys) => assert_eq!(keys.len(), 64, "64 keys at most"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(sent[2], None, "a point out of the world: no shot");
+    assert_eq!(
+        sent[3].as_ref().unwrap().subject,
+        CameraSubjectView::Players(vec![3, 4])
+    );
+    client.exit(server);
 }

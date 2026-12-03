@@ -59,6 +59,11 @@ impl Ghost {
         }
     }
 
+    /// Whether a frame of it came: until then it is hidden.
+    pub fn seen(&self) -> bool {
+        self.seen
+    }
+
     /// Where it is shown now, between its two frames.
     pub fn shown(&self) -> GhostFrame {
         let (from, to) = (self.from, self.to);

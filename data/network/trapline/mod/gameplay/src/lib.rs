@@ -14,7 +14,7 @@
 use common::{Kind, Mode, Phase, Row, TICKS_PER_SECOND, TRAPS};
 use rustcraft_minigame_kit::hud::clock_ms;
 use rustcraft_minigame_kit::{rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing};
-use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::client::{CameraKey, CameraSubject, HudEntry, RoundHud};
 use rustcraft_modapi::prelude::*;
 
 /// The height of a player, its position being the middle of its body.
@@ -550,6 +550,20 @@ impl Game for Trapline {
             rule(common::CHECKPOINT_BLOCK, "trapline.intro.caught"),
         ];
         settings
+    }
+
+    /// Along the corridor, from beside its start to its last traps, looking down the way.
+    fn intro_shot(&self, _: &Ctx) -> Option<CameraSubject> {
+        let keys = (0..4)
+            .map(|step| {
+                let x = (step * common::LENGTH / 4) as f32;
+                CameraKey {
+                    at: vec3([x - 4.0, common::FLOOR_TOP + 7.0, -9.0]),
+                    look_at: vec3([x + 14.0, common::FLOOR_TOP, 0.5]),
+                }
+            })
+            .collect();
+        Some(CameraSubject::Path(keys))
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {

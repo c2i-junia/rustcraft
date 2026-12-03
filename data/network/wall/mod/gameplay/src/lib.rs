@@ -444,6 +444,8 @@ impl Game for TheWall {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("wall.name", 1, 8, vec3(common::WAITING_SPAWN));
+        settings.stage = MIDDLE;
+        settings.stage_radius = (common::MAX_HALF_WIDTH + 4) as f32;
         settings.intro_goal = "wall.intro.goal".to_string();
         settings.intro_rules = vec![
             rule(Material::Braise.block(), "wall.intro.holes"),

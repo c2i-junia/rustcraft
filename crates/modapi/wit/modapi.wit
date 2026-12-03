@@ -486,6 +486,46 @@ interface client {
   /// its screen names whom it follows. None gives it back its own eyes. The names are cut to 40
   /// characters, the players to 16. Sent only when it changed.
   set-spectating: func(player: player-id, players: option<list<watched-player>>);
+
+  /// A place of the camera of a shot: where it is, and the point it looks at.
+  record camera-key {
+    at: vec3,
+    look-at: vec3,
+  }
+  /// A turn of the camera about `centre`, `radius` blocks from it and `height` blocks above it.
+  record camera-orbit {
+    centre: vec3,
+    radius: f32,
+    height: f32,
+  }
+  /// What the camera of a shot shows.
+  variant camera-subject {
+    /// A place, half a turn about it over the shot: an arena before its round.
+    orbit(camera-orbit),
+    /// A way through the keys, at an even pace over the shot, eased in and out: a flyover.
+    /// One key holds the camera still.
+    path(list<camera-key>),
+    /// The players, as the player sees them: the camera turns about them from in front of the
+    /// first, a winner on its podium. Those it does not see are left out; none ends the shot.
+    players(list<player-id>),
+    /// The ghosts of these playbacks (`ghosts.play`), as the player sees them, the camera
+    /// turning about them as about players: the replay of a decisive moment.
+    ghosts(list<u64>),
+  }
+  /// A shot of the camera, away from the player's eyes, the screen in bands like a film.
+  record camera-shot {
+    subject: camera-subject,
+    /// How long it lasts, from 0.5 to 30 seconds; then the player has its eyes back.
+    seconds: f32,
+    /// A line under it, a text of the language files with its parameters; none when its key is
+    /// empty.
+    caption: lang-text,
+  }
+  /// Plays `shot` to `player`: its camera leaves its eyes for the shot's, while its body stays
+  /// where it is and still moves; its jump key skips it. The results of a round
+  /// (`set-round-results`) wait until it ends. None ends a shot that plays. The keys are cut to
+  /// 64, the points out of the world or not finite make it none. Sent only when it changed.
+  set-camera-shot: func(player: player-id, shot: option<camera-shot>);
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,

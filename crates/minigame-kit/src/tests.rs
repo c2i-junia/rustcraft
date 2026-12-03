@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use rustcraft_modapi::client::{
-    HudEntry, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
-    WatchedPlayer,
+    CameraOrbit, CameraShot, CameraSubject, HudEntry, RoundHud, RoundIntro, RoundResults, Verdict,
+    WaitingPlayer, WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome, RoundStat};
 use rustcraft_modapi::players::Effect;
@@ -49,6 +49,9 @@ struct FakeHost {
     huds: Vec<(PlayerId, Option<RoundHud>)>,
     results: Vec<(PlayerId, Option<RoundResults>)>,
     spectating: Vec<(PlayerId, Option<Vec<WatchedPlayer>>)>,
+    shots: Vec<(PlayerId, Option<CameraShot>)>,
+    /// What of the ceremony was sent, in order: `shot` and `results`.
+    sent: Vec<&'static str>,
     cleared: Vec<PlayerId>,
     teams: HashMap<PlayerId, Option<String>>,
     /// The time of each ghost near any point, in milliseconds.
@@ -113,6 +116,10 @@ impl FakeHost {
         let (last, count) = Self::last_of(&self.spectating, player);
         let ids = last.map(|players| players.iter().map(|watched| watched.id).collect());
         (ids, count)
+    }
+
+    fn shot_of(&self, player: PlayerId) -> (Option<&CameraShot>, usize) {
+        Self::last_of(&self.shots, player)
     }
 
     fn last_phase(&self) -> NetworkPhase {
@@ -195,6 +202,12 @@ impl Host for FakeHost {
 
     fn set_round_results(&mut self, player: PlayerId, results: Option<&RoundResults>) {
         self.results.push((player, results.cloned()));
+        self.sent.push("results");
+    }
+
+    fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
+        self.shots.push((player, shot.cloned()));
+        self.sent.push("shot");
     }
 
     fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {
@@ -1615,4 +1628,70 @@ fn a_player_out_of_play_may_follow_those_in_play_until_the_round_ends() {
         );
     }
     assert_eq!(round.host.watching_of(2), (None, 0));
+}
+
+#[test]
+fn the_camera_turns_about_the_stage_in_the_intro_then_about_the_winner_before_the_results() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    while round.kit.phase() != (Phase::Intro { left: INTRO }) {
+        round.ticks(1);
+    }
+    // the intro: half a turn about the stage, the waiting spawn by default, for as long
+    let (x, y, z) = WAITING;
+    let orbit = CameraShot {
+        subject: CameraSubject::Orbit(CameraOrbit {
+            centre: v(x, y, z),
+            radius: 20.0,
+            height: 9.6,
+        }),
+        seconds: 5.0,
+        caption: rustcraft_modapi::client::lang("", &[]),
+    };
+    for player in [1, 2] {
+        assert_eq!(round.host.shot_of(player), (Some(&orbit), 1));
+    }
+    round.ticks(INTRO - 1);
+    assert_eq!(round.host.shot_of(1).1, 1, "sent once");
+    round.ticks(1);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(
+        round.host.shot_of(1),
+        (None, 2),
+        "the eyes back for the round"
+    );
+
+    // the last one standing: the camera turns about it, sent before the results
+    round.ticks(40);
+    round.kit.player_died(&mut round.host, 1, None);
+    round.host.sent.clear();
+    round.ticks(1);
+    assert_eq!(round.host.sent[..2], ["shot", "results"]);
+    let shot = round.host.shot_of(1).0.unwrap().clone();
+    assert_eq!(shot.subject, CameraSubject::Players(vec![2]));
+    assert_eq!(shot.seconds, 3.0);
+    assert_eq!(shot.caption.key, "minigame.shot.winner");
+    assert_eq!(shot.caption.args, ["P2"]);
+    assert_eq!(round.host.shot_of(2).0, Some(&shot));
+    // the results count the whole of the ending, the shot's time in it
+    assert_eq!(round.host.results_of(1).0.unwrap().seconds, 15);
+    round.ticks(3 * 20 - 2);
+    assert_eq!(round.host.shot_of(1).1, 3);
+    round.ticks(1);
+    assert_eq!(round.host.shot_of(1), (None, 4));
+    assert!(round.host.results_of(1).0.is_some());
+
+    // a round no one wins ends with no shot
+    let mut round = Round::playing(
+        &[1, 2],
+        Last {
+            draw: true,
+            ..Last::default()
+        },
+    );
+    round.kit.player_died(&mut round.host, 1, None);
+    round.ticks(5);
+    assert!(round.host.results_of(1).0.is_some());
+    assert_eq!(round.host.shot_of(1).1, 2, "the intro's and its end");
 }

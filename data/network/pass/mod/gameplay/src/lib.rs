@@ -319,6 +319,8 @@ impl Game for Passes {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("pass.name", 2, 8, vec3(common::WAITING_SPAWN));
+        settings.stage = MIDDLE;
+        settings.stage_radius = (common::BASE_FAR + 2) as f32;
         settings.teams = common::SIDE_NAMES.map(String::from).to_vec();
         settings.intro_goal = "pass.intro.goal".to_string();
         settings.intro_rules = vec![

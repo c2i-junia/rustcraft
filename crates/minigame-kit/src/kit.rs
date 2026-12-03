@@ -2,8 +2,8 @@
 //! round: [`MiniGame`].
 
 use rustcraft_modapi::client::{
-    ResultRow, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
-    WatchedPlayer,
+    lang, CameraShot, CameraSubject, ResultRow, RoundHud, RoundIntro, RoundResults, Verdict,
+    WaitingPlayer, WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::network::{
     Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, RoundStat, SavedGhost,
@@ -96,6 +96,8 @@ pub struct MiniGame<G: Game> {
     night: bool,
     /// The players each player who watches may follow, likewise.
     spectating: Vec<(PlayerId, Option<Vec<WatchedPlayer>>)>,
+    /// The shot of the camera each player plays, likewise.
+    shots: Vec<(PlayerId, Option<CameraShot>)>,
 }
 
 impl<G: Game> MiniGame<G> {
@@ -114,6 +116,7 @@ impl<G: Game> MiniGame<G> {
             whim: None,
             night: false,
             spectating: Vec::new(),
+            shots: Vec::new(),
         }
     }
 
@@ -155,6 +158,7 @@ impl<G: Game> MiniGame<G> {
             self.huds.clear();
             self.results.clear();
             self.spectating.clear();
+            self.shots.clear();
         }
     }
 
@@ -259,6 +263,7 @@ impl<G: Game> MiniGame<G> {
         self.huds.retain(|(id, _)| *id != player);
         self.results.retain(|(id, _)| *id != player);
         self.spectating.retain(|(id, _)| *id != player);
+        self.shots.retain(|(id, _)| *id != player);
         self.state.ready.retain(|&id| id != player);
         self.state.again.retain(|&id| id != player);
         self.state.leaving.retain(|&id| id != player);
@@ -921,7 +926,7 @@ impl<G: Game> MiniGame<G> {
         match self.state.phase {
             Phase::Waiting { .. } => {}
             Phase::Intro { .. } | Phase::Playing => {
-                return Err("The game has already started".to_string())
+                return Err("The game has already started".to_string());
             }
             Phase::Ending { .. } | Phase::Closed => {
                 return Err("The game is over".to_string());
@@ -1083,11 +1088,16 @@ impl<G: Game> MiniGame<G> {
     }
 
     /// Sends each connected player the intro card, the bar at the top and the results of the
-    /// phase, and to a player who watches the round the players it may follow, when they
-    /// changed, and takes them away after.
+    /// phase, the shot of the camera (before the results, which wait for it), and to a player
+    /// who watches the round the players it may follow, when they changed, and takes them away
+    /// after.
     fn refresh_ceremony(&mut self, host: &mut dyn Host) {
         let intro = self.intro();
+        let shot = self.shot(host);
         for player in self.connected() {
+            if changed(&mut self.shots, player, &shot) {
+                host.set_camera_shot(player, shot.as_ref());
+            }
             if changed(&mut self.intros, player, &intro) {
                 host.set_round_intro(player, intro.as_ref());
             }
@@ -1115,6 +1125,52 @@ impl<G: Game> MiniGame<G> {
             if changed(&mut self.spectating, player, &watching) {
                 host.set_spectating(player, watching.as_deref());
             }
+        }
+    }
+
+    /// The shot of the camera of the phase: in the intro, the game's ([`Game::intro_shot`]) for
+    /// as long as the card shows; at the end, a turn about the winners connected for
+    /// [`Settings::winners_secs`], before the results.
+    fn shot(&mut self, host: &mut dyn Host) -> Option<CameraShot> {
+        match self.state.phase {
+            Phase::Intro { .. } => {
+                let (game, ctx) = self.parts(host);
+                let subject = game.intro_shot(&ctx)?;
+                Some(CameraShot {
+                    subject,
+                    seconds: self.settings.intro_secs as f32,
+                    caption: lang("", &[]),
+                })
+            }
+            Phase::Ending { left } => {
+                let secs = self.settings.winners_secs;
+                let ending = (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1);
+                if ending.saturating_sub(left) >= u64::from(secs) * TICKS_PER_SECOND {
+                    return None;
+                }
+                let winners: Vec<&Member> = self
+                    .state
+                    .standings
+                    .iter()
+                    .filter(|standing| standing.won)
+                    .filter_map(|standing| self.state.roster.get(standing.player))
+                    .filter(|member| member.connected)
+                    .collect();
+                if winners.is_empty() {
+                    return None;
+                }
+                let names: Vec<&str> = winners.iter().map(|member| member.name.as_str()).collect();
+                let key = match winners.len() {
+                    1 => "minigame.shot.winner",
+                    _ => "minigame.shot.winners",
+                };
+                Some(CameraShot {
+                    subject: CameraSubject::Players(winners.iter().map(|m| m.id).collect()),
+                    seconds: secs as f32,
+                    caption: lang(key, &[&names.join(", ")]),
+                })
+            }
+            Phase::Waiting { .. } | Phase::Playing | Phase::Closed => None,
         }
     }
 

@@ -51,6 +51,7 @@ pub mod recharge;
 pub mod reticle;
 pub mod round_hud;
 pub mod round_intro;
+pub mod shot;
 pub mod sidebar;
 pub mod sign;
 pub mod spectator;
@@ -345,6 +346,7 @@ pub fn hud_plugin(app: &mut App) {
                 round_intro::spawn_round_intro,
                 round_hud::spawn_round_hud,
                 spectator::spawn_spectator_hint,
+                shot::spawn_shot_bands,
             ),
         )
         .add_systems(
@@ -354,12 +356,16 @@ pub fn hud_plugin(app: &mut App) {
                 round_intro::strike_the_beats,
                 round_hud::draw_round_hud,
                 spectator::draw_spectator_hint,
+                shot::draw_shot_bands,
+                // the results wait for the shot that plays, taken in the same frame
                 (
                     crate::ui::menus::round_results::show_round_results,
                     crate::ui::menus::round_results::show_round_progress,
                     crate::ui::menus::round_results::roll_round_progress,
                 )
-                    .chain(),
+                    .chain()
+                    .after(crate::camera::shot::take_the_shot)
+                    .run_if(not(crate::camera::shot::shot_plays)),
                 crate::ui::menus::game_night::show_game_night,
             )
                 .run_if(in_state(GameState::Game)),

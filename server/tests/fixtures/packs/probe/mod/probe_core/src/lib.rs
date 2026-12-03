@@ -20,7 +20,8 @@
 //! A right click on a sheep goes to its `use_mob`, which `/probe events` lists; `time` sets the
 //! time of day, and `night` starts a Game Night.
 //! `bossbar` shows a boss bar to the caller, and `map-place` places a saved map of the pack.
-//! `spectate` tells the caller it watches, its camera free to follow the players named.
+//! `spectate` tells the caller it watches, its camera free to follow the players named, and
+//! `shot` plays it a shot of the camera.
 //! The right click on a sheep also opens a trade with it, a stick for two dirt, and `summon`
 //! summons the Ember Mother.
 
@@ -47,7 +48,9 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      ghost-forget <id> | ghost-save <id> <course> <ms> | \
                      ghost-load <course> [me] | time <tick> | night | bossbar <fraction> <colour> | \
                      bossbar - | map-place <name> <x> <y> <z> | summon <x> <y> <z> | \
-                     spectate - | spectate <id>...";
+                     spectate - | spectate <id>... | shot - | shot orbit <seconds> <radius> | \
+                     shot path <keys> <seconds> | shot lost | shot players <id>... | \
+                     shot ghosts <playback>...";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -791,6 +794,62 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 client::set_spectating(player, Some(&players));
+                Ok("ok".to_owned())
+            }
+            ["shot", "-"] => {
+                client::set_camera_shot(player, None);
+                Ok("ok".to_owned())
+            }
+            ["shot", kind, ref rest @ ..] => {
+                let at = |x: f32| Vec3 { x, y: 70.0, z: 0.5 };
+                let (subject, seconds) = match (kind, rest) {
+                    ("orbit", [seconds, radius]) => (
+                        client::CameraSubject::Orbit(client::CameraOrbit {
+                            centre: at(0.5),
+                            radius: number(radius)?,
+                            height: 4.0,
+                        }),
+                        number(seconds)?,
+                    ),
+                    ("path", [keys, seconds]) => (
+                        client::CameraSubject::Path(
+                            (0..number::<u32>(keys)?)
+                                .map(|i| client::CameraKey {
+                                    at: at(i as f32),
+                                    look_at: at(i as f32 + 5.0),
+                                })
+                                .collect(),
+                        ),
+                        number(seconds)?,
+                    ),
+                    // a point out of the world: no shot
+                    ("lost", []) => (
+                        client::CameraSubject::Path(vec![client::CameraKey {
+                            at: at(f32::NAN),
+                            look_at: at(0.0),
+                        }]),
+                        3.0,
+                    ),
+                    ("players", ids) => (
+                        client::CameraSubject::Players(
+                            ids.iter().map(|id| number(id)).collect::<Result<_, _>>()?,
+                        ),
+                        3.0,
+                    ),
+                    ("ghosts", ids) => (
+                        client::CameraSubject::Ghosts(
+                            ids.iter().map(|id| number(id)).collect::<Result<_, _>>()?,
+                        ),
+                        3.0,
+                    ),
+                    _ => return Err(USAGE.to_owned()),
+                };
+                let shot = client::CameraShot {
+                    subject,
+                    seconds,
+                    caption: client::lang("probe.caption", &["a"]),
+                };
+                client::set_camera_shot(player, Some(&shot));
                 Ok("ok".to_owned())
             }
             // The saved map `name` of the pack placed at a corner: its placement, or why not

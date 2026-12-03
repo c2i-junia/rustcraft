@@ -41,6 +41,7 @@ phase, all three taken away after it:
 | The intro card (`RoundIntro`) | Intro, then the first second of the round (`GO_TICKS`) | `Host::set_round_intro`, `client::set_round_intro` | a band across the screen with the name, the goal and the rules (each after the icon of the item it names), then the countdown under it, struck like a hammer, higher each beat, and the start alone |
 | The bar at the top (`RoundHud`) | Playing | `Host::set_round_hud`, `client::set_round_hud` | the clock (red when `urgent`), up to 6 scores, each in its colour (the viewer's lit, those out greyed), and the objective |
 | The results (`RoundResults`) | Ending, Closed | `Host::set_round_results`, `client::set_round_results` | the verdict and the name, the standings with each one's score and stat (`Game::result_line`), the shards credited, the seconds left, Play again (`/again`, with how many chose it) and Back to lobby (`/lobby`), the cursor free |
+| The shots of the camera (`CameraShot`) | Intro (the game's, `Game::intro_shot`), then the first `winners_secs` of Ending (a turn about the winners) | `Host::set_camera_shot`, `client::set_camera_shot` | the camera away from the player's eyes, the screen in black bands with the line of the shot, the jump key to skip it; the results wait for it |
 
 **Watching.** During the round, each connected player not in play (`Game::in_play`: by default
 a participant out, or a spectator) is sent the players in play it may follow
@@ -54,6 +55,16 @@ Firebrand those out of the current round in the gallery, The Wall those out, The
 finishers, Trapline a runner done with its run (the trapper plays from its gallery), The Descent
 a fallen player waiting in the cairn. The Hearths keeps the default: a player back in the gallery
 for a few seconds after a death keeps its eyes.
+
+**Staging.** While the intro card shows, the camera of every connected player leaves its eyes for
+the game's shot (`Game::intro_shot`): by default half a turn about the stage
+(`Settings::stage`, the middle of the play area, and `stage_radius`, how far its sides are), from
+a quarter past its sides and above them; The Maze flies from checkpoint to checkpoint of the
+month's layout (those near the box alone, whose ground the players have), Trapline along its
+corridor; none leaves the players their eyes. At the end, a winner connected is turned about for
+`winners_secs` (3 s; 0 for none), its name under it, before the results show: they take the
+rest of `ending_secs`, whose countdown counts the whole of it. The screen is in bands meanwhile;
+the jump key skips a shot, the results at once. The body stays where it is and still moves.
 
 `Game::hud` makes the bar: by default the clock of the round, each participant when they are 6 or
 fewer (else how many are left), and with teams how many are left of each. A player's colour is
@@ -163,6 +174,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `sidebar(ctx, viewer)` | each tick of the round, per player | time, alive, teams |
 | `hud(ctx, viewer)` | each tick of the round, per player: the bar at the top (`None`: none) | `hud::default_hud`: clock, players or teams |
 | `in_play(ctx, player)` | each tick of the round, per connected player: whether a camera may follow it; a player not in play watches (below, "Watching") | `ctx.is_alive(player)` |
+| `intro_shot(ctx)` | as the intro opens: the subject of its shot of the camera (`CameraSubject`; `None`: none), held for `intro_secs` (above, "Staging") | half a turn about `Settings::stage` |
 | `result_line(ctx, standing)` | the results, per row: its score and stat | the time, else the score (`hud::default_result_line`); `hud::survival_line` gives the seconds survived |
 | `verdict(ctx, viewer)` | the results, per player: the verdict its screen shows | `None`: Victory for a winner, Draw when nobody won, else Defeat; a team against the world (The Descent) says Defeat when the world won |
 | `stats(ctx, standing)` | the results, per player: the stats the hub's trophies and challenges read (Progression), as `("walls", 12)`, sent with the results | none |
@@ -176,7 +188,7 @@ files, as `replica.name`: the client translates the titles of the side panel and
 room) gives a countdown of 20 s (5 s once full, 3 s once
 everyone is ready), an intro of 5 s, results of 15 s, no teams, and waiting and watching at `spawn` in Adventure; its fields change the rest
 (`teams: vec!["Red".into(), "Blue".into()]`, `spectator_spawn`, `idle_mode`, `intro_secs`,
-`ending_secs`). `display_name` (by default the title), `intro_goal` and `intro_rules` are the
+`ending_secs`, `stage` and `stage_radius`, the place the intro's shot turns about, `winners_secs`). `display_name` (by default the title), `intro_goal` and `intro_rules` are the
 card's, keys of `data/lang/*.ron` or plain text; each pack sets its own in English and French.
 
 ### The context

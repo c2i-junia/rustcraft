@@ -178,15 +178,16 @@ pub mod maps {
 
 /// What the players see and hear: sounds of the assets, titles, the side panel, the action bar,
 /// the waiting room, the intro card, the bar at the top and the results of a mini-game, the bar
-/// of a boss, and the camera of a player who watches a round. The
+/// of a boss, the camera of a player who watches a round, and the shots of the camera. The
 /// texts of `*_lang` are keys of the language files with parameters
 /// ([`LangText`](crate::LangText), made by [`lang`]), which each client shows in its language.
 pub mod client {
     pub use crate::api::client::{
-        action_bar, action_bar_lang, play_sound, play_sound_for, set_boss_bar, set_round_hud,
-        set_round_intro, set_round_results, set_sidebar, set_spectating, set_waiting_room,
-        show_title, show_title_lang, BossBar, BossColour, HudEntry, IntroRule, ResultRow, RoundHud,
-        RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom, WatchedPlayer,
+        action_bar, action_bar_lang, play_sound, play_sound_for, set_boss_bar, set_camera_shot,
+        set_round_hud, set_round_intro, set_round_results, set_sidebar, set_spectating,
+        set_waiting_room, show_title, show_title_lang, BossBar, BossColour, CameraKey, CameraOrbit,
+        CameraShot, CameraSubject, HudEntry, IntroRule, ResultRow, RoundHud, RoundIntro,
+        RoundResults, Verdict, WaitingPlayer, WaitingRoom, WatchedPlayer,
     };
 
     /// The text of the key `key` of the language files, its `{0}`, `{1}`... replaced by `args`.

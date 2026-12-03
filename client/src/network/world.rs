@@ -301,6 +301,9 @@ pub fn update_world_from_network(
             ServerToClientMessage::Spectating(players) => {
                 commands.insert_resource(crate::camera::staging::Spectating(players));
             }
+            ServerToClientMessage::CameraShot(shot) => {
+                commands.insert_resource(crate::camera::shot::ShotSent(shot));
+            }
             ServerToClientMessage::Victory => commands.insert_resource(CreditsDue(true)),
             ServerToClientMessage::Progress { progress, earned } => {
                 commands.queue(Earn { progress, earned });

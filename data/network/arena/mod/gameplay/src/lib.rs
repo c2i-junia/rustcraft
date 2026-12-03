@@ -559,6 +559,8 @@ impl Game for Cages {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("arena.name", 2, 8, vec3(common::WAITING_SPAWN));
+        settings.stage = MIDDLE;
+        settings.stage_radius = (common::HALF + 4) as f32;
         settings.intro_goal = "arena.intro.goal".to_string();
         settings.intro_rules = vec![
             rule(common::Kit::Frost.pedestal(), "arena.intro.kits"),

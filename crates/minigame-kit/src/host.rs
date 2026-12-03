@@ -2,7 +2,7 @@
 //! API, and the tests put a fake in its place.
 
 use rustcraft_modapi::client::{
-    BossBar, RoundHud, RoundIntro, RoundResults, WaitingRoom, WatchedPlayer,
+    BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
@@ -85,6 +85,11 @@ pub trait Host {
     /// play; none gives it back its own eyes (`client::set_spectating`). Nothing by default.
     fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {
         let _ = (player, players);
+    }
+    /// Plays `shot` to `player`, its camera away from its eyes; none ends one that plays
+    /// (`client::set_camera_shot`). Nothing by default.
+    fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
+        let _ = (player, shot);
     }
     /// Tells the hub the phase of this instance, with its players now.
     fn set_phase(&mut self, phase: Phase) -> Result<(), String>;
@@ -403,6 +408,10 @@ impl Host for ModHost {
 
     fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {
         rustcraft_modapi::client::set_spectating(player, players);
+    }
+
+    fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
+        rustcraft_modapi::client::set_camera_shot(player, shot);
     }
 
     fn set_phase(&mut self, phase: Phase) -> Result<(), String> {

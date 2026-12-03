@@ -85,10 +85,10 @@ impl SpectatorCamera {
     }
 }
 
-/// Whether the camera of a player who watches is away from its eyes: its body stands still
-/// meanwhile, and its clicks go through the views.
-pub fn camera_is_away(camera: Res<SpectatorCamera>) -> bool {
-    camera.mode != WatchMode::Own
+/// Whether the camera is away from the player's eyes (`CameraAway`): its clicks do not reach
+/// the world meanwhile.
+pub fn camera_is_away(away: Res<CameraAway>) -> bool {
+    away.0
 }
 
 /// Whether the camera is drawn from elsewhere than the player's eyes this frame, as the inputs
@@ -96,15 +96,20 @@ pub fn camera_is_away(camera: Res<SpectatorCamera>) -> bool {
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
 pub struct CameraAway(pub bool);
 
-/// Says whether the camera is away from the player's eyes this frame.
-pub fn watch_where_the_camera_is(camera: Res<SpectatorCamera>, mut away: ResMut<CameraAway>) {
-    away.set_if_neq(CameraAway(camera.mode != WatchMode::Own));
+/// Says whether the camera is away from the player's eyes this frame: it watches from elsewhere,
+/// or a shot plays (`camera::shot`).
+pub fn watch_where_the_camera_is(
+    camera: Res<SpectatorCamera>,
+    shot: Res<crate::camera::shot::Shot>,
+    mut away: ResMut<CameraAway>,
+) {
+    away.set_if_neq(CameraAway(camera.mode != WatchMode::Own || shot.plays()));
 }
 
 /// The camera as the simulation knows it, at the eyes of the player, while it is drawn from
 /// elsewhere this frame (`stage_the_camera`): given back at the start of the next frame.
 #[derive(Resource, Default)]
-pub struct StagedEye(Option<Transform>);
+pub struct StagedEye(pub(crate) Option<Transform>);
 
 /// Puts the camera back at the eyes of the player, if it was drawn from elsewhere the frame
 /// before. It runs before the camera drawn through a portal is given back, which was taken after.

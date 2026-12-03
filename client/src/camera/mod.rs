@@ -1,5 +1,6 @@
 mod controller;
 mod settings;
+pub mod shot;
 mod sky_fog;
 mod spawn;
 pub mod staging;

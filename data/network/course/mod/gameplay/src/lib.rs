@@ -20,7 +20,7 @@ use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
     ghost, rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
 };
-use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::client::{CameraKey, CameraSubject, HudEntry, RoundHud};
 use rustcraft_modapi::network::LoadedGhost;
 use rustcraft_modapi::prelude::*;
 
@@ -32,6 +32,10 @@ const URGENT_SECS: u64 = 30;
 fn ghost_course(layout: usize) -> String {
     format!("maze1-{layout:02}")
 }
+
+/// How far from the box the checkpoints the intro flies over may be, in blocks: within the
+/// ground a client has around a player who waits there.
+const SHOT_REACH: f32 = 88.0;
 
 /// The layout of this month, by the clock of the server.
 fn layout_now() -> usize {
@@ -317,6 +321,31 @@ impl Game for Maze {
             rule("gold_block", "course.intro.medals"),
         ];
         settings
+    }
+
+    /// From checkpoint to checkpoint of the month's layout, beside and above them, looking at
+    /// the next: those within `SHOT_REACH` of the box alone, whose ground the players have
+    /// (a layout farther off keeps the players' eyes).
+    fn intro_shot(&self, _: &Ctx) -> Option<CameraSubject> {
+        let [bx, _, bz] = common::WAITING_SPAWN;
+        let tops: Vec<[f32; 3]> = (0..common::CHECKPOINTS)
+            .map(|index| self.course.checkpoint(index).top())
+            .take_while(|[x, _, z]| (x - bx).hypot(z - bz) <= SHOT_REACH)
+            .collect();
+        if tops.len() < 2 {
+            return None;
+        }
+        let keys = tops
+            .windows(2)
+            .map(|pair| {
+                let [[x, y, z], next] = [pair[0], pair[1]];
+                CameraKey {
+                    at: vec3([x - 6.0, y + 6.0, z - 10.0]),
+                    look_at: vec3(next),
+                }
+            })
+            .collect();
+        Some(CameraSubject::Path(keys))
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {

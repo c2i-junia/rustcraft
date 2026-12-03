@@ -1,7 +1,9 @@
-//! The camera of a round of a mini-game away from the player's eyes, on a server of The Cage
-//! (`data/network/arena/`, built by `just build-mods arena`) off the network: out of a melee of
+//! The camera of a round of a mini-game away from the player's eyes, on servers of the official
+//! network's packs off the network (built by `just build-mods`). On The Cage, out of a melee of
 //! three, the player follows the two still in play, then flies free, then looks through its own
-//! eyes again, its body still in the gallery all along.
+//! eyes again, its body still in the gallery all along. On Collapse, the camera turns about the
+//! arena while the intro card shows, then about the winner before the results, which wait for
+//! it, until the jump key skips it.
 
 use std::time::Duration;
 
@@ -13,11 +15,16 @@ use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::spawn_pack_server_with_ops;
-use crate::camera::staging::{Spectating, SpectatorCamera, WatchMode, FOLLOW_DISTANCE};
+use super::waiting_room::{spawn_floor_server, spawn_pack_server_with_ops};
+use crate::camera::shot::Shot;
+use crate::camera::staging::{CameraAway, Spectating, SpectatorCamera, WatchMode, FOLLOW_DISTANCE};
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
+use crate::ui::hud::round_hud::RoundHud;
+use crate::ui::hud::UIMode;
+use crate::ui::menus::round_results::RoundResults;
+use shared::messages::CameraSubjectView;
 
 /// The local player's centre.
 fn centre(h: &mut Harness) -> Vec3 {
@@ -148,4 +155,84 @@ fn out_of_the_round_the_player_follows_those_in_play_or_flies_free() {
     let eyes = camera(&mut h).distance(centre(&mut h));
     assert!(eyes < 1.0, "the camera is {eyes} from the body");
     drop(friends);
+}
+
+/// Whether a shot of the camera plays.
+fn shot_plays(world: &World) -> bool {
+    world.resource::<Shot>().plays()
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the_results() {
+    let addr = spawn_floor_server();
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 6)")
+        .with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Floor");
+    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    friend.wait_ready(SERVER);
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    h.press(KeyCode::KeyG);
+    friend.run_command("/start", SERVER);
+
+    // the intro: half a turn about the arena, in bands, the body in the waiting box
+    h.wait_until("the flyover", SERVER, shot_plays);
+    let view = h.world().resource::<Shot>().view.clone().unwrap();
+    assert!(
+        matches!(view.subject, CameraSubjectView::Orbit { .. }),
+        "{view:?}"
+    );
+    assert_eq!(view.seconds, 5.0);
+    h.frames(30);
+    let away = camera(&mut h).distance(centre(&mut h));
+    assert!(away > 10.0, "the camera is {away} from the body");
+    assert!(h.world().resource::<CameraAway>().0);
+    assert!(h.is_visible(&L::text("Space: skip")));
+    h.snapshot("shot_intro");
+
+    // the round: the eyes back
+    h.wait_until("the round", SERVER, |w| {
+        w.resource::<RoundHud>().0.is_some()
+    });
+    h.wait_until("the flyover over", SERVER, |w| !shot_plays(w));
+    h.frames(30);
+    let eyes = camera(&mut h).distance(centre(&mut h));
+    assert!(eyes < 1.0, "the camera is {eyes} from the body");
+    assert!(!h.is_visible(&L::text("Space: skip")));
+
+    // the friend leaves: the camera turns about the winner, the results wait for it
+    friend.leave();
+    h.wait_until("the turn about the winner", SERVER, shot_plays);
+    let view = h.world().resource::<Shot>().view.clone().unwrap();
+    assert!(
+        matches!(&view.subject, CameraSubjectView::Players(ids) if ids.len() == 1),
+        "{view:?}"
+    );
+    h.wait_until("the results", SERVER, |w| {
+        w.resource::<RoundResults>().0.is_some()
+    });
+    h.wait_for(&L::text("Winner: Tester"), SERVER);
+    h.frames(20);
+    assert!(shot_plays(h.world()), "the shot lasts 3 seconds");
+    assert!(!h.is_visible(&L::text("Back to lobby")), "the results wait");
+    assert!(*h.world().resource::<UIMode>() != UIMode::Opened);
+    let near = camera(&mut h).distance(centre(&mut h));
+    assert!(
+        near > 2.0 && near < 8.0,
+        "the camera is {near} from the winner"
+    );
+    h.snapshot("shot_winner");
+
+    // the jump key skips it: the results at once
+    h.press(KeyCode::Space);
+    h.wait_until("the cursor free", SERVER, |w| {
+        *w.resource::<UIMode>() == UIMode::Opened
+    });
+    assert!(h.is_visible(&L::text("Back to lobby")));
+    assert!(!shot_plays(h.world()));
 }

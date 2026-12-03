@@ -475,6 +475,8 @@ impl Game for Firebrand {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("firebrand.name", 2, 4, vec3(common::WAITING_SPAWN));
+        settings.stage = MIDDLE;
+        settings.stage_radius = (MAX_RADIUS + 2) as f32;
         settings.intro_goal = "firebrand.intro.goal".to_string();
         settings.intro_rules = vec![
             rule(common::PAD_LOADED_BLOCK, "firebrand.intro.pad"),

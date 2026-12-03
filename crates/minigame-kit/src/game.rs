@@ -1,7 +1,7 @@
 //! What a mini-game is to the kit: [`Game`], its [`Settings`], its [`Standing`]s, and the
 //! [`Ctx`] the kit hands its hooks.
 
-use rustcraft_modapi::client::{IntroRule, RoundHud, Verdict};
+use rustcraft_modapi::client::{CameraOrbit, CameraSubject, IntroRule, RoundHud, Verdict};
 use rustcraft_modapi::network::{LoadedGhost, SavedGhost};
 use rustcraft_modapi::{BlockEvent, GameMode, PlayerId, Registry, Vec3};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -59,12 +59,21 @@ pub struct Settings {
     pub spectator_spawn: Vec3,
     /// The game mode of the players who wait, of the spectators and of everyone on the podium.
     pub idle_mode: GameMode,
+    /// The middle of where the round is played, and how far its sides are from it, in blocks:
+    /// the camera turns about it while the intro card shows ([`Game::intro_shot`]).
+    pub stage: Vec3,
+    pub stage_radius: f32,
+    /// How long the camera turns about the winners before the results show, in seconds; 0
+    /// shows them at once. Their time is the results', which show for the rest of
+    /// `ending_secs`.
+    pub winners_secs: u32,
 }
 
 impl Settings {
     /// Settings with the usual times (a countdown of 20 s, 5 s when full, an intro of 5 s,
-    /// results for 15 s), no intro texts, no teams, and everyone waiting and watching at `spawn`
-    /// in Adventure.
+    /// results for 15 s, the first 3 of them about the winners), no intro texts, no teams,
+    /// everyone waiting and watching at `spawn` in Adventure, and the stage there, 16 blocks
+    /// wide each way.
     pub fn new(title: &str, min_players: u32, max_players: u32, spawn: Vec3) -> Self {
         Self {
             title: title.to_string(),
@@ -81,6 +90,9 @@ impl Settings {
             waiting_spawn: spawn,
             spectator_spawn: spawn,
             idle_mode: GameMode::Adventure,
+            stage: spawn,
+            stage_radius: 16.0,
+            winners_secs: 3,
         }
     }
 }
@@ -459,6 +471,20 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     /// (The Cage, Firebrand) says they are not in play meanwhile.
     fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
         ctx.is_alive(player)
+    }
+
+    /// What the camera shows while the intro card does, asked each tick of the intro: by
+    /// default half a turn about the stage ([`Settings::stage`]), from a little past its sides
+    /// and above; a path through the round's way (The Maze), or none to leave the players their
+    /// eyes.
+    fn intro_shot(&self, ctx: &Ctx) -> Option<CameraSubject> {
+        let settings = ctx.settings();
+        let radius = settings.stage_radius.max(4.0);
+        Some(CameraSubject::Orbit(CameraOrbit {
+            centre: settings.stage,
+            radius: radius * 1.25,
+            height: radius * 0.6,
+        }))
     }
 
     /// How the line of `standing` reads in the results. By default its time when it has one,

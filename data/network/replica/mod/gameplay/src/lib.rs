@@ -383,6 +383,8 @@ impl Game for Replica {
             common::PLOTS as u32,
             vec3(common::WAITING_SPAWN),
         );
+        settings.stage = MIDDLE;
+        settings.stage_radius = 10.0;
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.intro_goal = "replica.intro.goal".to_string();
         settings.intro_rules = vec![

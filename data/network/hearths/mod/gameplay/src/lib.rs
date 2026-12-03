@@ -711,6 +711,8 @@ impl Game for Hearths {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("hearths.name", 2, 8, vec3(common::WAITING_SPAWN));
+        settings.stage = vec3([0.5, common::FEET_Y, 0.5]);
+        settings.stage_radius = common::ISLAND_DISTANCE as f32 + common::ISLAND_RADIUS;
         settings.intro_goal = "hearths.intro.goal".to_string();
         settings.intro_rules = vec![
             rule(common::HEARTH_BLOCK, "hearths.intro.hearth"),

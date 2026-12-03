@@ -661,6 +661,8 @@ impl Game for Floor {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("floor.name", 2, 12, vec3(common::WAITING_SPAWN));
+        settings.stage = MIDDLE;
+        settings.stage_radius = (common::FLOOR_RADIUS + 2) as f32;
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.display_name = "floor.name".to_string();
         settings.intro_goal = "floor.intro.goal".to_string();

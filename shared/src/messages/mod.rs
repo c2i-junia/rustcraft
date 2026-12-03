@@ -291,6 +291,10 @@ pub enum ServerToClientMessage {
     /// camera may follow one of these players, still in play, or fly free. `None` gives it back
     /// its own eyes. Sent to one player when it changed.
     Spectating(Option<Vec<WatchedPlayerView>>),
+    /// A shot of the camera of a mod for the player of this client (`client.set-camera-shot`):
+    /// its camera leaves its eyes for it, the results of a round waiting until it ends; `None`
+    /// ends one that plays. Sent to one player when it changed.
+    CameraShot(Option<CameraShotView>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -493,6 +497,30 @@ pub struct WatchedPlayerView {
     pub id: PlayerId,
     pub name: String,
     pub color: u32,
+}
+
+/// A shot of the camera a mod plays to a player: what it shows, how long it lasts in seconds,
+/// and the line under it (no line when its key is empty).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct CameraShotView {
+    pub subject: CameraSubjectView,
+    pub seconds: f32,
+    pub caption: LangText,
+}
+
+/// What a shot of the camera shows: half a turn about `centre`, `radius` blocks from it and
+/// `height` above it; a way through places of the camera, each with the point it looks at; or
+/// a turn about players, or about the ghosts of playbacks, from in front of the first.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub enum CameraSubjectView {
+    Orbit {
+        centre: Vec3,
+        radius: f32,
+        height: f32,
+    },
+    Path(Vec<(Vec3, Vec3)>),
+    Players(Vec<PlayerId>),
+    Ghosts(Vec<u64>),
 }
 
 /// The colour of the gauge of a bar of a boss: the Braise's orange, the Givre's cyan, or white.
@@ -1107,6 +1135,7 @@ mod tests {
             ),
             (ServerToClientMessage::Figures(vec![]), 61),
             (ServerToClientMessage::Spectating(None), 62),
+            (ServerToClientMessage::CameraShot(None), 63),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
