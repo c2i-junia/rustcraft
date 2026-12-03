@@ -1,7 +1,8 @@
 //! The official server, listed by default on the Multiplayer screen, against a stand-in for the
 //! hub: Join opens the Account dialog for a player not logged in, else the hub is asked where the
 //! lobby is until it started, and the session joins it as one of the official network; a refusal
-//! of the hub is said on the error card, which leads back to the server list.
+//! of the hub is said on the error card, which leads back to the server list. A lobby in another
+//! version offers an admin of a hub behind the game to update it, as a hosted world does.
 
 use accesskit::Role;
 use bevy::prelude::*;
@@ -14,6 +15,7 @@ use super::locator::Locator as L;
 use crate::account::test_hub::{Canned, TestHub};
 use crate::i18n::tr;
 use crate::network::session::{Hop, NetworkSession, SessionOrigin};
+use crate::network::status::{ServerStatus, StatusProbe};
 use crate::network::TargetServer;
 use crate::state::GameState;
 use crate::ui::menus::account::ACCOUNT_TITLE;
@@ -121,4 +123,89 @@ fn a_full_network_is_said_on_the_error_card_which_leads_back_to_the_server_list(
     h.click(&L::role(Role::Button, tr("connect.back_servers")));
     h.wait_for(&L::role(Role::ListItem, OFFICIAL), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Multi);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn an_admin_updates_a_hub_behind_the_game_from_the_official_server_then_joins_it_again() {
+    use bevy::input::keyboard::KeyCode;
+    use rustcraft_protocol::PROTOCOL_ID;
+
+    const ADMIN: &str = r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Steve","roles":["admin"],"realm_quota":0,"created_at":1}"#;
+    let well_known = |protocol_id: u64| {
+        Canned::ok(&format!(
+            r#"{{"name":"Rustcraft","url":"https://hub.example","api_version":1,"keys":[],"protocol_id":{protocol_id}}}"#
+        ))
+    };
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ADMIN)]),
+        (
+            "GET",
+            "/v1/network".into(),
+            vec![Canned::ok(
+                r#"{"lobby":{"host":"127.0.0.1","port":25007},"games":[]}"#,
+            )],
+        ),
+        (
+            "GET",
+            "/.well-known/rustcraft-hub".into(),
+            vec![well_known(PROTOCOL_ID - 1), well_known(PROTOCOL_ID)],
+        ),
+        (
+            "GET",
+            "/v1/update".into(),
+            vec![
+                Canned::ok(r#"{"state":"idle"}"#),
+                Canned::ok(r#"{"state":"done","id":"u1","log":[]}"#),
+            ],
+        ),
+        (
+            "POST",
+            "/v1/update".into(),
+            vec![Canned {
+                status: 202,
+                body: r#"{"id":"u1"}"#.into(),
+            }],
+        ),
+    ]);
+    let mut h = client(logged_in_folder(&hub.url), &hub.url);
+    // the lobby runs the hub's build, older than the game
+    h.world_mut()
+        .insert_resource(StatusProbe(|_| ServerStatus::Incompatible));
+    join_official(&mut h);
+
+    let incompatible = || L::role(Role::Dialog, "\"Official server\" runs another version");
+    let update = || L::role(Role::Button, "Update the Hub").within(incompatible());
+    h.wait_for(&incompatible(), SCREEN);
+    h.wait_for(&update(), SCREEN);
+    assert!(h.is_visible(&L::text("ADMIN").within(incompatible())));
+    assert!(h.is_visible(&L::text("The Hub is behind your game.")));
+    assert!(h.is_visible(&L::role(Role::Button, tr("connect.back_servers")).within(incompatible())));
+
+    h.click(&update());
+    let confirm = || L::role(Role::Dialog, "Update the Hub?");
+    h.wait_for(&confirm(), SCREEN);
+    h.click(&L::role(Role::Button, "Update now").within(confirm()));
+    h.wait_until("the update under way", SCREEN, |world| {
+        *world.resource::<State<MenuState>>().get() == MenuState::HubUpdate
+    });
+    assert!(hub
+        .requests()
+        .iter()
+        .any(|request| request.method == "POST" && request.path == "/v1/update"));
+
+    // done, and the hub now runs the game's version: Join asks it for the lobby again
+    h.wait_for(
+        &L::text("The Hub is up to date"),
+        std::time::Duration::from_secs(15),
+    );
+    let join = L::role(Role::Button, "Join \"Official server\"");
+    assert!(h.is_visible(&join));
+    h.frames(1);
+    assert_eq!(h.focus_label().as_deref(), Some("Join \"Official server\""));
+    h.press(KeyCode::Enter);
+    h.wait_until("the official server joined again", SCREEN, |_| {
+        network_requests(&hub) == 2
+    });
+    assert!(h.world().resource::<SessionOrigin>().network().is_some());
 }

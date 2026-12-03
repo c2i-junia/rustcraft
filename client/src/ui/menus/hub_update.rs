@@ -1,8 +1,9 @@
-//! The update of the hub from the error card of a hosted world in another version. When the
-//! hub runs an older build than the game and the player is one of its admins, the card says so
-//! and offers to update it (`UpdateOffer`); a confirmation takes the card's place, then the
-//! update shows on a screen of its own, `MenuState::HubUpdate`, step by step, until the hub runs
-//! the new build or went back to the one it ran.
+//! The update of the hub from the error card of a hosted world, or of the official server, in
+//! another version: both run the hub's build of the server. When the hub runs an older build than
+//! the game and the player is one of its admins, the card says so and offers to update it
+//! (`UpdateOffer`); a confirmation takes the card's place, then the update shows on a screen of
+//! its own, `MenuState::HubUpdate`, step by step, until the hub runs the new build or went back to
+//! the one it ran.
 //!
 //! Every call to the hub runs on a thread (`InFlight`): the check of the offer as the card
 //! opens, the start of the update, and its status, asked every `POLL_EVERY`. A check that fails
@@ -29,6 +30,7 @@ use crate::account::Account;
 use crate::i18n::{tr, trf};
 use crate::network::address::AddressResolver;
 use crate::network::hosted::{join_hosted_world, HostedJoin};
+use crate::network::official::join_official_network;
 use crate::network::session::{ConnectError, SessionEnd, SessionOrigin};
 use crate::network::status::{InFlight, StatusProbe};
 use crate::network::TargetServer;
@@ -352,8 +354,8 @@ fn logged_in(account: Option<&Account>) -> Option<&crate::account::file::Account
     }
 }
 
-/// Asks the hub whether to offer its update, when a hosted world runs another version and the
-/// player is logged in.
+/// Asks the hub whether to offer its update, when a hosted world or the official server runs
+/// another version and the player is logged in.
 fn check_for_an_offer(
     end: Option<Res<SessionEnd>>,
     account: Option<Res<Account>>,
@@ -366,7 +368,8 @@ fn check_for_an_offer(
     else {
         return;
     };
-    let Some(file) = logged_in(account.as_deref()).filter(|_| origin.realm().is_some()) else {
+    let of_the_hub = origin.realm().is_some() || origin.network().is_some();
+    let Some(file) = logged_in(account.as_deref()).filter(|_| of_the_hub) else {
         return;
     };
     let (client, session) = (HubClient::new(&file.hub), file.session.clone());
@@ -955,8 +958,8 @@ fn show_elapsed(run: Res<UpdateRun>, mut lines: Query<&mut Text, With<ElapsedLin
     }
 }
 
-/// Join joins the hosted world again, as the error card's Try again would; Back and Escape go
-/// to the hosted worlds, and the update goes on.
+/// Join joins the hosted world, or the official server, again, as the error card's Try again
+/// would; Back and Escape go to the list it came from, and the update goes on.
 #[allow(clippy::too_many_arguments)]
 fn act_on_update_card(
     closed: On<DialogClosed>,
@@ -972,10 +975,12 @@ fn act_on_update_card(
     let up_to_date = cards
         .get(closed.entity)
         .is_ok_and(|card| card.0 == UpdateView::Done(Some(true)));
-    let realm = end.as_deref().and_then(|end| end.origin.realm());
     let file = logged_in(account.as_deref());
-    let (Some(JOIN_ACTION), true, Some(realm), Some(file), Some(end)) =
-        (closed.action, up_to_date, realm, file, end.as_deref())
+    let joinable = end
+        .as_deref()
+        .is_some_and(|end| end.origin.realm().is_some() || end.origin.network().is_some());
+    let (Some(JOIN_ACTION), true, true, Some(file), Some(end)) =
+        (closed.action, up_to_date, joinable, file, end.as_deref())
     else {
         menu.set(back_to(end.as_deref()));
         return;
@@ -984,11 +989,21 @@ fn act_on_update_card(
     if !matches!(*game, NextState::Unchanged) {
         return;
     }
+    commands.remove_resource::<SessionEnd>();
+    let Some(realm) = end.origin.realm() else {
+        join_official_network(
+            file,
+            (*seams.0, *seams.1),
+            &mut target,
+            &mut commands,
+            (&mut game, &mut menu),
+        );
+        return;
+    };
     let join = HostedJoin {
         realm,
         name: end.origin.name().to_string(),
     };
-    commands.remove_resource::<SessionEnd>();
     join_hosted_world(
         &join,
         file,
