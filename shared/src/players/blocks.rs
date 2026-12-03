@@ -16,6 +16,7 @@ use crate::{
         furnace::smelting_result,
         global_block_to_chunk_pos,
         growth::{is_sapling, next_stage},
+        join_placed_chest,
         liquid::{is_source, Liquid, LAVA, WATER},
         palette::{double_door_partner, hinged_right_when_placed},
         rails, raycast,
@@ -1350,6 +1351,10 @@ fn place_block(
     if block_id.is_container() {
         world_map.insert_container(position, Container::default());
     }
+    // A chest beside a chest alone joins it: the two are a large chest
+    if block_id == BlockId::Chest {
+        join_placed_chest(world_map, position);
+    }
     if block_id == BlockId::Furnace || block_id == BlockId::Alembic {
         world_map.insert_furnace(position, Furnace::default());
     }
@@ -2017,6 +2022,122 @@ mod tests {
                 simulate_player_block_interactions(player, world, input, CallerType::Server).broken
             })
             .collect()
+    }
+
+    /// Two chests placed side by side on a floor, by a right click on the floor as a player
+    /// does, are one large chest of 54 slots from either half, and breaking a half drops what
+    /// it held only (#208).
+    #[test]
+    fn two_chests_placed_side_by_side_are_one_large_chest_until_a_half_breaks() {
+        use crate::players::inventory::{
+            opened_containers, simulate_inventory_actions, InventoryAction, SECOND_HALF_START,
+        };
+        use crate::world::large_chest;
+
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        world.fill_box(IVec3::new(-4, 0, -4), IVec3::new(4, 0, 4), BlockId::Stone);
+        let eye = Vec3::new(0.5, 2.6, 2.5);
+        let feet = Vec3::new(0.5, 1.0 + crate::players::PLAYER_HEIGHT / 2.0, 2.5);
+        let mut player = Player::new(
+            1,
+            "tester".to_string(),
+            feet,
+            Transform::from_translation(eye),
+        );
+        player.inventory.inner.insert(0, stack(ItemId::Chest, 4));
+        let click = |player: &mut Player, world: &mut ChunkMap, button, at: Vec3| {
+            let input = PlayerFrameInput {
+                delta_ms: HIT_MS,
+                inputs: [button].into(),
+                camera: Transform::from_translation(eye).looking_at(at, Vec3::Y),
+                ..Default::default()
+            };
+            player.place_wait_ms = 0;
+            simulate_player_block_interactions(player, world, &input, CallerType::Server)
+        };
+        // right clicks on the top of the floor, at x = 0 then 1, -1 and 2
+        let place = |player: &mut Player, world: &mut ChunkMap, x: i32| {
+            let floor_top = Vec3::new(x as f32 + 0.5, 1.0, -0.5);
+            click(player, world, NetworkAction::RightClick, floor_top);
+            IVec3::new(x, 1, -1)
+        };
+        let first = place(&mut player, &mut world, 0);
+        let second = place(&mut player, &mut world, 1);
+        assert_eq!(world.get_block(second).map(|b| b.id), Some(BlockId::Chest));
+        assert_eq!(large_chest(&world, first), Some((first, second)));
+        assert_eq!(large_chest(&world, second), Some((first, second)));
+        // drawn as one: each half knows the side of the other
+        assert_eq!(
+            crate::world::joined_side(world.get_block(first).unwrap()),
+            Some(IVec3::X)
+        );
+        // a third chest on either end stays a chest alone
+        for x in [-1, 2] {
+            let third = place(&mut player, &mut world, x);
+            assert_eq!(world.get_block(third).map(|b| b.id), Some(BlockId::Chest));
+            assert_eq!(large_chest(&world, third), None);
+            world.remove_block(third);
+        }
+        assert_eq!(large_chest(&world, first), Some((first, second)));
+
+        let mut contents = Container::default();
+        contents.slots[0] = Some(stack(ItemId::Stone, 10));
+        world.insert_container(first, contents.clone());
+        let mut other = Container::default();
+        other.slots[0] = Some(stack(ItemId::Dirt, 5));
+        world.insert_container(second, other.clone());
+        // opened from either half, the 54 slots of both, the first half first
+        for opened_at in [second, first] {
+            let input = PlayerFrameInput {
+                inventory_actions: vec![InventoryAction::OpenChest(opened_at)],
+                ..Default::default()
+            };
+            simulate_inventory_actions(&mut player, &mut world, &input, CallerType::Server);
+            assert_eq!(player.inventory.open_chest, Some(opened_at));
+            let opened = opened_containers(&world, opened_at).unwrap();
+            assert_eq!(
+                opened,
+                vec![(first, contents.clone()), (second, other.clone())]
+            );
+        }
+        let input = PlayerFrameInput {
+            inventory_actions: vec![InventoryAction::LeftClickSlot(SECOND_HALF_START)],
+            ..Default::default()
+        };
+        simulate_inventory_actions(&mut player, &mut world, &input, CallerType::Server);
+        assert_eq!(player.inventory.floating, Some(stack(ItemId::Dirt, 5)));
+        let input = PlayerFrameInput {
+            inventory_actions: vec![InventoryAction::LeftClickSlot(SECOND_HALF_START + 1)],
+            ..Default::default()
+        };
+        simulate_inventory_actions(&mut player, &mut world, &input, CallerType::Server);
+        let mut other = Container::default();
+        other.slots[1] = Some(stack(ItemId::Dirt, 5));
+        assert_eq!(world.container(second), Some(&other));
+
+        // the second half broken drops what it held, the first keeps its own, alone again
+        let front_of_second = Vec3::new(1.5, 1.5, 0.0);
+        let broken: Vec<BrokenBlock> = (0..hand_hits(BlockId::Chest) * 2)
+            .flat_map(|_| {
+                click(
+                    &mut player,
+                    &mut world,
+                    NetworkAction::LeftClick,
+                    front_of_second,
+                )
+                .broken
+            })
+            .collect();
+        assert_eq!(broken.len(), 1);
+        assert_eq!(broken[0].position, second);
+        assert_eq!(broken[0].contents, Some(other));
+        assert_eq!(world.get_block(second), None);
+        assert_eq!(world.get_block(first).map(|b| b.level), Some(0));
+        assert_eq!(large_chest(&world, first), None);
+        assert_eq!(
+            opened_containers(&world, first).unwrap(),
+            vec![(first, contents)]
+        );
     }
 
     #[test]

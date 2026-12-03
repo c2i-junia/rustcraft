@@ -150,6 +150,7 @@ fn a_large_chest_shows_its_two_halves_above_the_backpack() {
     let (first, second) = (IVec3::new(1, 2, 3), IVec3::new(2, 2, 3));
     let mut blocks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
     blocks.fill_box(first, second, shared::world::BlockId::Chest);
+    shared::world::join_placed_chest(&mut blocks, second);
     let mut contents = Container::default();
     contents.slots[0] = Some(stack(ItemId::Cobblestone, 64));
     blocks.insert_container(first, contents);

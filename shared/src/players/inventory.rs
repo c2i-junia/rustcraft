@@ -4032,6 +4032,7 @@ mod tests {
         assert_eq!(world.get_block(CHEST).unwrap().id, BlockId::Chest);
         let other = CHEST + IVec3::X;
         world.set_block(other, BlockData::new(BlockId::Chest, BlockDirection::Front));
+        crate::world::join_placed_chest(&mut world, other);
         world.insert_container(other, holding(0, stack(ItemId::Cobblestone, 5)));
         // the first half fills up, then the second
         let mut full = Container::default();

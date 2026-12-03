@@ -725,6 +725,8 @@ impl BlockLooks {
             .into_iter()
             .filter(|id| id.signal().is_some())
             .flat_map(|id| (1..32).map(move |level| (id, level)))
+            // and the halves of a large chest, by the side of the other half
+            .chain((1..=4).map(|level| (BlockId::Chest, level)))
             .map(|(id, level)| {
                 let block = BlockData {
                     level,
@@ -776,9 +778,9 @@ impl BlockLooks {
             .unwrap_or(&self.looks[BlockId::Debug.index()])
     }
 
-    /// The look of `block`, in its state for a block of the signal.
+    /// The look of `block`, in its state for a block of the signal or a half of a large chest.
     fn of(&self, block: &BlockData) -> &BlockLook {
-        if block.level != 0 && block.id.signal().is_some() {
+        if block.level != 0 && (block.id.signal().is_some() || block.id == BlockId::Chest) {
             if let Some(look) = self.states.get(&(block.id, block.level)) {
                 return look;
             }

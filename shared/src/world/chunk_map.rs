@@ -172,11 +172,15 @@ impl ChunkMap {
             return;
         };
         let local = to_local_pos(&pos);
-        if chunk.get(local) == Some(&block) {
+        let before = chunk.get(local).copied();
+        if before == Some(block) {
             return;
         }
         chunk.set(local, block);
         self.changed.insert(pos);
+        if before.is_some_and(|before| before.id != block.id || before.level != block.level) {
+            self.part_large_chest(pos, before);
+        }
         if !block.id.is_container() {
             self.containers.take(pos);
         }
@@ -195,7 +199,24 @@ impl ChunkMap {
         self.changed.insert(pos);
         self.containers.take(pos);
         self.furnaces.take(pos);
+        self.part_large_chest(pos, Some(removed));
         Some(removed)
+    }
+
+    /// The chest `before` at `pos` was replaced or removed: the chest it was joined to, if any
+    /// (`container::join_placed_chest`), is a chest alone again, keeping what it holds.
+    fn part_large_chest(&mut self, pos: IVec3, before: Option<BlockData>) {
+        let Some(step) = before.as_ref().and_then(super::container::joined_side) else {
+            return;
+        };
+        let other = pos + step;
+        let Some(mut half) = self.get_block(other).copied() else {
+            return;
+        };
+        if super::container::joined_side(&half) == Some(-step) {
+            half.level = 0;
+            self.set_block(other, half);
+        }
     }
 
     /// The contents of the chest at `pos`, if this map holds them.

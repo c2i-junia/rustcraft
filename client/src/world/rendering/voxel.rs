@@ -209,7 +209,11 @@ impl VoxelShape {
                 for (face, texture) in shape.faces.iter_mut().zip(&look.faces) {
                     face.texture.clone_from(texture);
                 }
-                shape
+                // A half of a large chest: the two are drawn as one chest
+                match shared::world::joined_side(block) {
+                    Some(step) => shape.joined_chest(step),
+                    None => shape,
+                }
             }
             Shape::Flora => Self::flora(block).textured(texture),
             Shape::Plate => Self::plate(block).textured(texture),
@@ -242,6 +246,50 @@ impl VoxelShape {
         } else {
             shape
         }
+    }
+
+    /// The faces of a chest drawn as the half of a large chest whose other half is a `step`
+    /// away: its long sides are halves of the front of a chest two blocks wide, its latch
+    /// astride the two (`ChestLeft` and `ChestRight`), its far end a side without a latch, and
+    /// its top and bottom lose their rim toward the other half. A face is told which half it
+    /// shows by the edge of its texture toward the other half.
+    fn joined_chest(mut self, step: IVec3) -> Self {
+        for face in self.faces.iter_mut() {
+            let normal = Vec3::from(face.normals[0]).round().as_ivec3();
+            if normal == -step {
+                face.texture = "ChestSide".into();
+                continue;
+            }
+            // against the other half, hidden
+            if normal == step {
+                continue;
+            }
+            // whether the edge of the texture where `edge` holds is toward the other half
+            let toward = |edge: fn(&[f32; 2]) -> bool| {
+                let corners: Vec<Vec3> = (face.vertices.iter().zip(&face.uvs))
+                    .filter(|(_, uv)| edge(uv))
+                    .map(|(vertex, _)| Vec3::from(*vertex))
+                    .collect();
+                !corners.is_empty()
+                    && corners
+                        .iter()
+                        .all(|c| (*c - 0.5).dot(step.as_vec3()) > 0.25)
+            };
+            let right = toward(|uv| uv[0] == 1.);
+            let left = toward(|uv| uv[0] == 0.);
+            if normal.y == 0 {
+                if right {
+                    face.texture = "ChestLeft".into();
+                } else if left {
+                    face.texture = "ChestRight".into();
+                }
+            } else if right {
+                face.texture = "ChestTopOpenRight".into();
+            } else if left {
+                face.texture = "ChestTopOpenLeft".into();
+            }
+        }
+        self
     }
 
     /// The collision box of a block of `id` in its cell, the whole cell if it has none.
@@ -1136,6 +1184,79 @@ mod tests {
         assert_eq!(shape.faces[TOP].texture, "ChestTop");
         assert_eq!(shape.faces[BOTTOM].texture, "ChestTop");
         assert_eq!(shape.faces[2].texture, "Chest");
+    }
+
+    #[test]
+    fn two_joined_chests_are_drawn_as_one_large_chest() {
+        use shared::world::{join_placed_chest, ChunkMap};
+        let textures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
+        let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        let (west, east) = (IVec3::new(1, 1, 1), IVec3::new(2, 1, 1));
+        let (north, south) = (IVec3::new(5, 1, 5), IVec3::new(5, 1, 6));
+        for pos in [west, east, north, south] {
+            world.set_block(pos, BlockData::new(BlockId::Chest, BlockDirection::Front));
+            join_placed_chest(&mut world, pos);
+        }
+        let faces = |pos| {
+            let shape = VoxelShape::create_from_block(world.get_block(pos).unwrap());
+            for face in &shape.faces {
+                let path = textures.join(format!("blocks/{}.png", face.texture));
+                assert!(path.is_file(), "{}", path.display());
+            }
+            // top, bottom, front (-Z), back (+Z), left (-X), right (+X)
+            shape
+                .faces
+                .into_iter()
+                .map(|face| face.texture)
+                .collect::<Vec<_>>()
+        };
+        // seen from the south, the west half is on the left; from the north, on the right
+        assert_eq!(
+            faces(west),
+            [
+                "ChestTopOpenRight",
+                "ChestTopOpenLeft",
+                "ChestRight",
+                "ChestLeft",
+                "ChestSide",
+                "Chest",
+            ]
+        );
+        assert_eq!(
+            faces(east),
+            [
+                "ChestTopOpenLeft",
+                "ChestTopOpenRight",
+                "ChestLeft",
+                "ChestRight",
+                "Chest",
+                "ChestSide",
+            ]
+        );
+        // along z, the rim of the top runs along the long sides: it stays whole
+        assert_eq!(
+            faces(north),
+            [
+                "ChestTop",
+                "ChestTop",
+                "ChestSide",
+                "Chest",
+                "ChestLeft",
+                "ChestRight"
+            ]
+        );
+        assert_eq!(
+            faces(south),
+            [
+                "ChestTop",
+                "ChestTop",
+                "Chest",
+                "ChestSide",
+                "ChestRight",
+                "ChestLeft"
+            ]
+        );
     }
 
     #[test]
