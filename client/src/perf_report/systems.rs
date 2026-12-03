@@ -160,6 +160,7 @@ struct Timing {
     calls: AtomicU32,
     max_ns: AtomicU64,
     frame_ns: AtomicU64,
+    render_stage: Option<usize>,
 }
 
 /// Whether the spans of the systems are made: set before the systems are added.
@@ -211,7 +212,8 @@ pub type FrameSystem = (String, f32, Place);
 /// Whether the spans of this call site are timed.
 fn timed(meta: &Metadata<'_>) -> bool {
     let target = meta.target();
-    (matches!(meta.name(), "system" | "system_commands") && target.starts_with("bevy_ecs"))
+    super::render_trace::stage(target, meta.name()).is_some()
+        || (matches!(meta.name(), "system" | "system_commands") && target.starts_with("bevy_ecs"))
         || ["client", "server", "shared"]
             .iter()
             .any(|own| target == *own || target.starts_with(&format!("{own}::")))
@@ -224,7 +226,7 @@ fn place_in(places: &HashMap<String, Place>, name: &str) -> Place {
 }
 
 /// The timing of the spans named `name`, those of another app (`elsewhere`) apart.
-fn timing_named(name: String, elsewhere: bool) -> Arc<Timing> {
+fn timing_named(name: String, elsewhere: bool, render_stage: Option<usize>) -> Arc<Timing> {
     let mut by_name = BY_NAME.lock().unwrap();
     let by_name = by_name.get_or_insert_with(HashMap::new);
     let key = (name, elsewhere);
@@ -233,6 +235,7 @@ fn timing_named(name: String, elsewhere: bool) -> Arc<Timing> {
     }
     let name = key.0.clone();
     let place = match elsewhere {
+        _ if render_stage.is_some() => Place::Render,
         true => Place::Elsewhere,
         false => PLACES
             .lock()
@@ -244,6 +247,7 @@ fn timing_named(name: String, elsewhere: bool) -> Arc<Timing> {
         name,
         place: AtomicU8::new(place as u8),
         elsewhere,
+        render_stage,
         ..Default::default()
     });
     by_name.insert(key, timing.clone());
@@ -294,7 +298,12 @@ pub fn systems_count(world: &World) -> usize {
 
 /// Sets where each system runs (`places_of`), for the names timed so far and to come.
 pub fn learn_places(places: HashMap<String, Place>) {
-    for timing in TIMINGS.lock().unwrap().iter().filter(|t| !t.elsewhere) {
+    for timing in TIMINGS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|t| !t.elsewhere && t.render_stage.is_none())
+    {
         let place = place_in(&places, &timing.name);
         timing.place.store(place as u8, Ordering::Relaxed);
     }
@@ -322,7 +331,10 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
 
     fn on_new_span(&self, attrs: &span::Attributes<'_>, id: &span::Id, ctx: Context<'_, S>) {
         let meta = attrs.metadata();
-        let name = if matches!(meta.name(), "system" | "system_commands") {
+        let render_stage = super::render_trace::stage(meta.target(), meta.name());
+        let name = if let Some(stage) = render_stage {
+            format!("wgpu.{}", super::render_trace::STAGES[stage])
+        } else if matches!(meta.name(), "system" | "system_commands") {
             struct Name(Option<String>);
             impl Visit for Name {
                 fn record_str(&mut self, field: &Field, value: &str) {
@@ -352,7 +364,8 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
             // a system is made with its app: off the main thread, in another app
             let system = matches!(meta.name(), "system" | "system_commands");
             let elsewhere = system && !on_main_thread();
-            span.extensions_mut().insert(timing_named(name, elsewhere));
+            span.extensions_mut()
+                .insert(timing_named(name, elsewhere, render_stage));
         }
     }
 
@@ -391,6 +404,9 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
         let ns = start.elapsed().as_nanos() as u64;
         if let Some(span) = ctx.span(id) {
             if let Some(timing) = span.extensions().get::<Arc<Timing>>() {
+                if let Some(stage) = timing.render_stage {
+                    super::render_trace::add_call(stage, ns);
+                }
                 timing.total_ns.fetch_add(ns, Ordering::Relaxed);
                 timing.calls.fetch_add(1, Ordering::Relaxed);
                 timing.max_ns.fetch_max(ns, Ordering::Relaxed);

@@ -49,6 +49,8 @@ pub fn broadcast_world_state(
     mut last_changed: Local<HashSet<MobId>>,
     mut broadcasts: Local<u64>,
 ) {
+    use crate::perf::{self, tick_work, TickWork};
+
     shared::perf_scope!("server.broadcast_world");
     // The mob messages are stamped with it, not the clock, which `/time set` moves back
     *broadcasts += 1;
@@ -149,13 +151,23 @@ pub fn broadcast_world_state(
         if !block_updates.is_empty() {
             server.send_game_message(client, ServerToClientMessage::BlockUpdates(block_updates));
         }
-        let encode_scope = shared::perf::scope("server.broadcast.encode");
         let sent_count = new_map.len();
-        let payloads = encode_world_updates(new_map, &reach, time.0, ts);
-        drop(encode_scope);
-        crate::perf::count_chunks_sent(sent_count, payloads.iter().map(Vec::len).sum());
-        for payload in payloads {
-            server.send_message(client, STC_CHUNK_DATA_CHANNEL, payload);
+        let payloads = {
+            let _work = tick_work(TickWork::Encode, true);
+            shared::perf_scope!("server.broadcast.encode");
+            encode_world_updates(new_map, &reach, time.0, ts)
+        };
+        {
+            let _work = tick_work(TickWork::Enqueue, true);
+            perf::count_chunks_sent(sent_count, payloads.iter().map(Vec::len).sum());
+            for payload in payloads {
+                server.send_message(client, STC_CHUNK_DATA_CHANNEL, payload);
+            }
+        }
+        if perf::enabled() {
+            let queued = shared::CHANNEL_MAX_MEMORY
+                .saturating_sub(server.channel_available_memory(client, STC_CHUNK_DATA_CHANNEL));
+            perf::note_chunk_channel(in_flight.max(queued));
         }
     }
     *last_changed = changed_mobs;

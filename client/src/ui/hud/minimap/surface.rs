@@ -132,13 +132,13 @@ impl MinimapSurface {
 
     /// The block at `position` changed in `map`: its cell is scanned again, unless its whole
     /// column is about to be.
-    pub fn block_changed(&mut self, map: &ChunkMap, position: IVec3) {
+    pub fn block_changed(&mut self, map: &ChunkMap, position: IVec3) -> bool {
         let (column, cell) = split(position.x, position.z);
         if self.dirty.contains(&column) {
-            return;
+            return false;
         }
         let Some(tile) = self.tiles.get_mut(&column) else {
-            return;
+            return false;
         };
         let chunks = column_chunks(map, column, &tile.chunks);
         let surface = scan_cell(&chunks, position.x, position.z);
@@ -147,11 +147,21 @@ impl MinimapSurface {
             self.revision += 1;
             self.near_revision += 1;
         }
+        true
     }
 
     /// Scans again at most `budget` dirty columns, the nearest to the column `near` first. Those
     /// within `reach` columns of it move `near_revision` too.
     pub fn scan_dirty(&mut self, map: &ChunkMap, near: IVec2, reach: i32, budget: usize) {
+        let dirty = self.select_dirty(near, budget);
+        self.scan_columns(map, near, reach, dirty);
+    }
+
+    pub(super) fn dirty_count(&self) -> usize {
+        self.dirty.len()
+    }
+
+    pub(super) fn select_dirty(&self, near: IVec2, budget: usize) -> Vec<IVec2> {
         let mut dirty: Vec<IVec2> = self.dirty.iter().copied().collect();
         let distance = |column: &IVec2| (*column - near).abs().max_element();
         // The nearest `budget`, without sorting the thousands of a large render distance
@@ -160,6 +170,16 @@ impl MinimapSurface {
             dirty.truncate(budget);
         }
         dirty.sort_by_key(distance);
+        dirty
+    }
+
+    pub(super) fn scan_columns(
+        &mut self,
+        map: &ChunkMap,
+        near: IVec2,
+        reach: i32,
+        dirty: Vec<IVec2>,
+    ) {
         for column in dirty {
             self.dirty.remove(&column);
             let Some(tile) = self.tiles.get_mut(&column) else {
@@ -177,7 +197,7 @@ impl MinimapSurface {
             }
             if changed {
                 self.revision += 1;
-                if distance(&column) <= reach {
+                if (column - near).abs().max_element() <= reach {
                     self.near_revision += 1;
                 }
             }

@@ -36,8 +36,13 @@ fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving(
         .with_file("video.ron", "(perf_report: true)");
     let mut h = enter_world(folder, "Perf");
     h.wait_until("a second of play recorded", SERVER, |w| {
-        w.get_resource::<Recorder>()
-            .is_some_and(|r| r.seconds.iter().any(|s| s.state == "Game"))
+        w.get_resource::<Recorder>().is_some_and(|r| {
+            r.seconds.iter().any(|s| {
+                s.state == "Game"
+                    && s.minimap.frames > 0
+                    && s.server.is_some_and(|server| server.fixed_ticks.is_some())
+            })
+        })
     });
 
     h.press(KeyCode::F9);
@@ -47,7 +52,8 @@ fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving(
     h.click(&L::role(Role::Button, tr("pause.perf_report")));
     let written = h.folder().join(REPORTS_FOLDER);
     h.wait_until("the report written", SERVER, |_| {
-        reports(&written).len() == 1
+        let reports = reports(&written);
+        reports.len() == 1 && reports[0].with_extension("json").exists()
     });
     let text = std::fs::read_to_string(&reports(&written)[0]).unwrap();
     for expected in [
@@ -57,6 +63,8 @@ fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving(
         "In game: ",
         "PLAYER MARK",
         "solo world \"Perf\"",
+        "## Minimap diagnostics",
+        "## Server tick diagnostics",
         "## Timeline",
         "## Integrated server",
         "## Glossary",
@@ -64,6 +72,25 @@ fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving(
         assert!(
             text.contains(expected),
             "{expected:?} missing from:\n{text}"
+        );
+    }
+    let data: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(reports(&written)[0].with_extension("json")).unwrap(),
+    )
+    .unwrap();
+    assert!(data["seconds"].as_array().unwrap().iter().any(|s| {
+        s["in_game"] == true
+            && s["minimap"]["frames"].as_u64().unwrap_or(0) > 0
+            && s["server"]["fixed_tick"]["n"].as_u64().unwrap_or(0) > 0
+    }));
+    if std::env::var_os("BENCH_SYSTEMS").is_some() {
+        assert!(
+            data["names"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|name| name == "wgpu.submit"),
+            "the renderer submitted work but its wgpu span was absent"
         );
     }
     // the integrated server's loop is measured, and some messages came from it

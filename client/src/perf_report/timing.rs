@@ -23,6 +23,7 @@ use bevy::render::renderer::{
 use bevy::render::{Render, RenderApp, RenderSystems};
 
 use super::recorder::PHASES;
+use super::render_trace::{self, RenderFrame};
 
 /// The render thread's time stamps of each frame: its start to before the render graph, the
 /// graph, and the whole (ms), until drained.
@@ -73,6 +74,7 @@ pub struct FrameStamps {
     pub marks: [Option<Instant>; PHASES - 1],
     pub end: Option<Instant>,
     pub extract: Option<(Instant, Instant)>,
+    pub preceding_render_id: Option<u64>,
 }
 
 impl FrameStamps {
@@ -134,7 +136,7 @@ pub fn plugin(app: &mut App) {
     }
 
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-        render_app.add_systems(
+        render_app.init_resource::<RenderFrame>().add_systems(
             Render,
             (
                 (|| *RENDER_START.lock().unwrap() = Some(Instant::now()))
@@ -154,7 +156,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(GpuRingPlugin);
 }
 
-fn stamp_render_end() {
+fn stamp_render_end(frame: Res<RenderFrame>) {
     let now = Instant::now();
     let start = RENDER_START.lock().unwrap().take();
     let graph = RENDER_GRAPH.lock().unwrap().take();
@@ -165,7 +167,10 @@ fn stamp_render_end() {
             times.clear();
         }
         times.push([ms(start, graph), ms(graph, now), ms(start, now)]);
-        LAST_RENDER_MS.store((ms(start, now) as f32).to_bits(), Ordering::Relaxed);
+        let total = ms(start, now) as f32;
+        LAST_RENDER_MS.store(total.to_bits(), Ordering::Relaxed);
+        drop(times);
+        render_trace::end(*frame, start, total);
     }
 }
 
@@ -173,6 +178,7 @@ const SLOTS: usize = 8;
 
 struct Slot {
     readback: wgpu::Buffer,
+    render_id: u64,
     /// Mapped and ready to read, once the map asked for completes.
     ready: Option<Arc<AtomicBool>>,
 }
@@ -209,16 +215,27 @@ fn stamp_extract(app: &mut App) {
     };
     // the systems of both worlds, when their places were last read (`systems::learn_places`)
     let mut known_systems = None;
-    let mut frames = 0u32;
+    let mut frames = 0u64;
+    let mut preceding_render_id = None;
+    let mut primary_window = None;
     render_app.set_extract(move |main, render| {
         let start = Instant::now();
         extract(main, render);
         if measuring() {
+            frames += 1;
+            let frame = if main.contains_resource::<super::recorder::Recorder>() {
+                render_trace::begin(main, &mut primary_window, frames)
+            } else {
+                RenderFrame::default()
+            };
+            *render.resource_mut::<RenderFrame>() = frame;
             if let Some(mut stamps) = main.get_resource_mut::<FrameStamps>() {
                 stamps.extract = Some((start, Instant::now()));
+                // Waiting before this extract was for the render of the previous extraction.
+                stamps.preceding_render_id = preceding_render_id;
             }
+            preceding_render_id = (frame.id != 0).then_some(frame.id);
             // Both worlds are at rest here: their schedules are all in place
-            frames = frames.wrapping_add(1);
             if frames % 60 == 1 {
                 let count =
                     super::systems::systems_count(main) + super::systems::systems_count(render);
@@ -230,6 +247,8 @@ fn stamp_extract(app: &mut App) {
                     super::systems::learn_places(places);
                 }
             }
+        } else {
+            preceding_render_id = None;
         }
     });
 }
@@ -266,6 +285,7 @@ fn gpu_ring(app: &mut App) {
                     mapped_at_creation: false,
                 }),
                 ready: None,
+                render_id: 0,
             })
             .collect(),
         frame: 0,
@@ -299,6 +319,7 @@ fn ring_begin(
     mut ring: ResMut<GpuRing>,
     device: Res<RenderDevice>,
     mut pending: ResMut<PendingCommandBuffers>,
+    frame: Res<RenderFrame>,
 ) {
     RING_COUNTS[0].fetch_add(1, Ordering::Relaxed);
     let _ = device.wgpu_device().poll(wgpu::PollType::Poll);
@@ -320,11 +341,17 @@ fn ring_begin(
             if frames.len() >= MAX_KEPT {
                 frames.clear();
             }
-            frames.push(b.saturating_sub(a) as f64 * period / 1e6);
+            let ms = b.saturating_sub(a) as f64 * period / 1e6;
+            frames.push(ms);
+            drop(frames);
+            if slot.render_id != 0 {
+                render_trace::finish_gpu(slot.render_id, ms as f32);
+            }
         }
         slot.readback.unmap();
         slot.ready = None;
     }
+    slot.render_id = frame.id;
     let mut encoder = device.wgpu_device().create_command_encoder(&default());
     stamp(&ring.queries, &mut encoder, 2 * i as u32);
     pending.push([encoder.finish()]);

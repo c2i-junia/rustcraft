@@ -16,14 +16,46 @@ use shared::messages::ServerToClientMessage;
 
 use crate::world::data::ServerWorldMap;
 
+mod tick;
+pub(crate) use tick::{note_chunk_channel, work as tick_work, Work as TickWork};
+pub use tick::{SlowLoop, SlowTick, WORK_NAMES as TICK_WORK_NAMES};
+
+/// A counter which can be read across a tick even if the client samples it mid-tick.
+struct ChunkCounter {
+    total: AtomicU64,
+    sampled: AtomicU64,
+}
+
+impl ChunkCounter {
+    const fn new() -> Self {
+        Self {
+            total: AtomicU64::new(0),
+            sampled: AtomicU64::new(0),
+        }
+    }
+
+    fn total(&self) -> u64 {
+        self.total.load(Ordering::Relaxed)
+    }
+
+    fn take(&self) -> u64 {
+        let total = self.total();
+        total.wrapping_sub(self.sampled.swap(total, Ordering::Relaxed))
+    }
+
+    fn add(&self, n: u64) {
+        self.total.fetch_add(n, Ordering::Relaxed);
+    }
+}
+
 static MOB_MESSAGES: AtomicU64 = AtomicU64::new(0);
 static MOB_BYTES: AtomicU64 = AtomicU64::new(0);
 static MOTION_MESSAGES: AtomicU64 = AtomicU64::new(0);
 static MOTION_BYTES: AtomicU64 = AtomicU64::new(0);
-static CHUNKS_GENERATED: AtomicU64 = AtomicU64::new(0);
-static CHUNKS_READ: AtomicU64 = AtomicU64::new(0);
+static CHUNKS_GENERATED: ChunkCounter = ChunkCounter::new();
+static CHUNKS_READ: ChunkCounter = ChunkCounter::new();
 static CHUNKS_DROPPED: AtomicU64 = AtomicU64::new(0);
-static CHUNKS_SENT: AtomicU64 = AtomicU64::new(0);
+static CHUNKS_SENT: ChunkCounter = ChunkCounter::new();
 static CHUNK_BYTES_SENT: AtomicU64 = AtomicU64::new(0);
 /// The chunks asked of the generation pool and not inserted yet, as the loader last counted.
 static GENERATION_IN_FLIGHT: AtomicU64 = AtomicU64::new(0);
@@ -37,6 +69,10 @@ const MAX_RUNS: usize = 10_000;
 pub struct ServerPerf {
     /// Each run of the loop: its time (ms) and the ticks (`FixedUpdate` runs) it ran.
     pub runs: Vec<(f64, u32)>,
+    pub fixed_ticks_ms: Vec<f32>,
+    pub slow_ticks_count: u32,
+    pub slow_ticks: Vec<SlowTick>,
+    pub slow_loops: Vec<SlowLoop>,
     /// The mobs the server holds at the last run, and those of them awake (`mob::sleep`).
     pub mobs: usize,
     pub awake_mobs: usize,
@@ -74,6 +110,10 @@ impl ServerPerf {
     const fn new() -> Self {
         Self {
             runs: Vec::new(),
+            fixed_ticks_ms: Vec::new(),
+            slow_ticks_count: 0,
+            slow_ticks: Vec::new(),
+            slow_loops: Vec::new(),
             mobs: 0,
             awake_mobs: 0,
             clients: 0,
@@ -103,21 +143,21 @@ pub fn enabled() -> bool {
 
 /// What was measured since the last call.
 pub fn take() -> ServerPerf {
-    let mut stats = std::mem::take(&mut *STATS.lock().unwrap());
+    let mut kept = STATS.lock().unwrap();
+    let mut stats = std::mem::take(&mut *kept);
     stats.mob_messages = MOB_MESSAGES.swap(0, Ordering::Relaxed);
     stats.mob_bytes = MOB_BYTES.swap(0, Ordering::Relaxed);
     stats.motion_messages = MOTION_MESSAGES.swap(0, Ordering::Relaxed);
     stats.motion_bytes = MOTION_BYTES.swap(0, Ordering::Relaxed);
-    stats.chunks_generated = CHUNKS_GENERATED.swap(0, Ordering::Relaxed);
-    stats.chunks_read = CHUNKS_READ.swap(0, Ordering::Relaxed);
+    stats.chunks_generated = CHUNKS_GENERATED.take();
+    stats.chunks_read = CHUNKS_READ.take();
     stats.chunks_dropped = CHUNKS_DROPPED.swap(0, Ordering::Relaxed);
-    stats.chunks_sent = CHUNKS_SENT.swap(0, Ordering::Relaxed);
+    stats.chunks_sent = CHUNKS_SENT.take();
     stats.chunk_bytes_sent = CHUNK_BYTES_SENT.swap(0, Ordering::Relaxed);
     stats.generation_in_flight = GENERATION_IN_FLIGHT.load(Ordering::Relaxed);
     stats.generation_threads = crate::world::pool::generation_threads();
     stats.generation_queue_limit = crate::world::simulation::chunks_in_flight();
     // the gauges stay until the next run sets them
-    let mut kept = STATS.lock().unwrap();
     kept.mobs = stats.mobs;
     kept.awake_mobs = stats.awake_mobs;
     kept.clients = stats.clients;
@@ -125,6 +165,11 @@ pub fn take() -> ServerPerf {
     kept.chunks_loaded = stats.chunks_loaded;
     kept.dirty_chunks = stats.dirty_chunks;
     stats
+}
+
+pub fn pending_slow_samples() -> (Vec<SlowTick>, Vec<SlowLoop>) {
+    let stats = STATS.lock().unwrap();
+    (stats.slow_ticks.clone(), stats.slow_loops.clone())
 }
 
 /// The threads of the server's own pools as an integrated server or a dedicated one makes them
@@ -155,7 +200,7 @@ pub(crate) fn count_chunk_made(read: bool) {
         } else {
             &CHUNKS_GENERATED
         };
-        counter.fetch_add(1, Ordering::Relaxed);
+        counter.add(1);
     }
 }
 
@@ -169,7 +214,7 @@ pub(crate) fn count_chunks_dropped(count: usize) {
 /// Counts `chunks` chunks sent in `WorldUpdate`s of `bytes` bytes in all.
 pub(crate) fn count_chunks_sent(chunks: usize, bytes: usize) {
     if enabled() {
-        CHUNKS_SENT.fetch_add(chunks as u64, Ordering::Relaxed);
+        CHUNKS_SENT.add(chunks as u64);
         CHUNK_BYTES_SENT.fetch_add(bytes as u64, Ordering::Relaxed);
     }
 }
@@ -213,6 +258,9 @@ struct RunEnd;
 struct Run {
     start: Instant,
     ticks: u32,
+    fixed_ms: f32,
+    send_start: Option<Instant>,
+    transport_send_ms: f32,
 }
 
 /// Times each run of the main schedule, from before `First` to after `Last`, while the measures
@@ -221,9 +269,13 @@ pub(crate) fn plugin(app: &mut App) {
     if std::env::var_os("RUSTCRAFT_PERF").is_some() {
         shared::perf::set_enabled(true);
     }
+    GENERATION_IN_FLIGHT.store(0, Ordering::Relaxed);
     app.insert_resource(Run {
         start: Instant::now(),
         ticks: 0,
+        fixed_ms: 0.,
+        send_start: None,
+        transport_send_ms: 0.,
     });
     app.init_schedule(RunStart).init_schedule(RunEnd);
     let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
@@ -233,8 +285,11 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(RunStart, |mut run: ResMut<Run>| {
         run.start = Instant::now();
         run.ticks = 0;
+        run.fixed_ms = 0.;
+        run.send_start = None;
+        run.transport_send_ms = 0.;
     });
-    app.add_systems(FixedFirst, |mut run: ResMut<Run>| run.ticks += 1);
+    tick::register(app);
     app.add_systems(
         RunEnd,
         (|run: Res<Run>, map: Res<ServerWorldMap>, server: Option<Res<RenetServer>>| {
@@ -244,6 +299,7 @@ pub(crate) fn plugin(app: &mut App) {
                 stats.runs.clear();
             }
             stats.runs.push((ms, run.ticks));
+            tick::note_slow_loop(&mut stats, &run, ms as f32);
             stats.mobs = map.mobs.len();
             stats.awake_mobs = map.awake_mobs.count(&map.mobs);
             stats.chunks_loaded = map.chunks.chunk_count();

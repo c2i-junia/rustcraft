@@ -52,6 +52,8 @@ opener = "0.8"
 notify = { version = "8", optional = true }
 
 # The GPU frame timer of the perf probe (study/perf)
+# Reuse wgpu's acquire/submit/present spans in the performance report.
+profiling = { version = "1.0", features = ["profile-with-tracing"] }
 wgpu = { version = "29", default-features = false }
 
 [features]

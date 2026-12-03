@@ -84,8 +84,15 @@ enum Made {
 pub(super) type Saved<'a> = Option<(&'a Path, &'a Arc<SavedNumbers>)>;
 
 /// The chunk at `chunk_pos`: from its file in the folder of the world `saved`, else generated.
-fn make_chunk(chunk_pos: IVec3, saved: Saved<'_>, generator: &WorldGenerator) -> Made {
+fn make_chunk(
+    chunk_pos: IVec3,
+    saved: Saved<'_>,
+    generator: &WorldGenerator,
+    on_tick: bool,
+) -> Made {
+    use crate::perf::{tick_work, TickWork};
     if let Some((dir, numbers)) = saved {
+        let _work = tick_work(TickWork::SyncRead, on_tick);
         shared::perf_scope!("server.chunks.read");
         if let Some(chunk) = read_chunk(&dir.join(CHUNKS_DIR), chunk_pos) {
             return Made::Read(
@@ -94,6 +101,7 @@ fn make_chunk(chunk_pos: IVec3, saved: Saved<'_>, generator: &WorldGenerator) ->
             );
         }
     }
+    let _work = tick_work(TickWork::SyncGenerate, on_tick);
     Made::Generated(
         generator.generate_chunk(chunk_pos),
         !generator.chunk_animals(chunk_pos).is_empty(),
@@ -155,7 +163,7 @@ pub(super) fn generate_missing_chunks<'a>(
         .filter(|c| !chunks.is_chunk_loaded(*c))
         .collect();
     for c in missing {
-        let made = make_chunk(c, saved, generator);
+        let made = make_chunk(c, saved, generator, true);
         insert_made(chunks, dirty_chunks, unborn, c, made);
     }
 }
@@ -231,6 +239,7 @@ impl ChunkLoader {
         unborn: &mut Unborn,
         wanted: impl Fn(IVec3) -> bool,
     ) {
+        let _work = crate::perf::tick_work(crate::perf::TickWork::CollectReady, true);
         let mut dropped = 0;
         for made in self.receiver.try_iter() {
             for (c, made) in made {
@@ -245,6 +254,7 @@ impl ChunkLoader {
                 }
             }
         }
+        crate::perf::set_generation_in_flight(self.in_flight.len());
         crate::perf::count_chunks_dropped(dropped);
     }
 
@@ -279,6 +289,7 @@ impl ChunkLoader {
         chunks: &ChunkMap,
         asked: &mut usize,
     ) -> bool {
+        let _work = crate::perf::tick_work(crate::perf::TickWork::RequestGeneration, true);
         let mut active = active_chunks_of(reaches, behind_portals).skip(*asked);
         let mut missing = Vec::new();
         let mut reached_all = false;
@@ -304,7 +315,7 @@ impl ChunkLoader {
                         .into_iter()
                         .map(|c| {
                             let saved = saved.as_ref().map(|(dir, blocks)| (dir.as_path(), blocks));
-                            let made = make_chunk(c, saved, &generator);
+                            let made = make_chunk(c, saved, &generator, false);
                             crate::perf::count_chunk_made(matches!(made, Made::Read(..)));
                             (c, made)
                         })

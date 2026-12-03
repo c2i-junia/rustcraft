@@ -59,6 +59,7 @@ fn second(s: &Second) -> Value {
         "zones": measures(&s.scopes),
         "systems": measures(&s.systems),
         "hitches": s.hitches,
+        "minimap": (s.minimap.frames > 0).then_some(s.minimap),
         "chunks": s.chunks,
         "groups": s.groups,
         "backlog": s.backlog,
@@ -95,6 +96,8 @@ fn second(s: &Second) -> Value {
             "runs": v.runs,
             "ticks": v.ticks,
             "tick": stats(&v.tick_runs),
+            "fixed_tick": stats(&v.fixed_ticks),
+            "fixed_ticks_over_50_ms": v.slow_ticks_count,
             "busy": r(v.busy),
             "mobs": v.mobs,
             "awake_mobs": v.awake_mobs,
@@ -212,6 +215,25 @@ pub fn json(rec: &Recording) -> Value {
         "frames": frames,
         "seconds": rec.seconds.iter().map(second).collect::<Value>(),
         "events": rec.events.iter().map(event).collect::<Value>(),
+        "frame_diagnostics": rec.frames.iter().filter(|f| f.frame >= 33.3).map(|f| json!({
+            "t": r(f.t),
+            "preceding_render_id": f.preceding_render_id,
+            "minimap": (f.minimap.frames > 0).then_some(f.minimap),
+        })).collect::<Value>(),
+        "render_call_columns": super::super::render_trace::STAGES,
+        "slow_render_frames": rec.render_traces.iter().map(|trace| json!({
+            "t": since(trace.at),
+            "sample": trace,
+        })).collect::<Value>(),
+        "server_tick_work_columns": server::perf::TICK_WORK_NAMES,
+        "slow_server_ticks": rec.slow_ticks().map(|s| json!({
+            "t": since(s.start),
+            "sample": s,
+        })).collect::<Value>(),
+        "slow_server_loops": rec.slow_loops().map(|s| json!({
+            "t": since(s.start),
+            "sample": s,
+        })).collect::<Value>(),
         "suspects": suspects(rec, &game, &worst),
         "log": {
             "problems": rec.log.problems.iter().map(|p| json!({

@@ -2444,6 +2444,7 @@ dependencies = [
  "log",
  "notify",
  "opener",
+ "profiling",
  "rand 0.8.6",
  "ron 0.6.6",
  "rustcraft-protocol",

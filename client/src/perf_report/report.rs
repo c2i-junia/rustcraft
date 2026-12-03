@@ -41,12 +41,41 @@ pub struct Recording {
     pub gpu_timing: bool,
     pub debug_build: bool,
     pub frames: Vec<Frame>,
+    pub(super) render_traces: Vec<super::render_trace::RenderTrace>,
+    pub pending_ticks: Vec<server::perf::SlowTick>,
+    pub pending_loops: Vec<server::perf::SlowLoop>,
     pub seconds: Vec<Second>,
     pub events: Vec<Event>,
     pub names: Vec<String>,
     /// Where each system of `Second::systems` runs, by its name's id.
     pub places: HashMap<u16, Place>,
     pub log: LogSnapshot,
+}
+
+impl Recording {
+    fn t(&self, at: Instant) -> f32 {
+        at.saturating_duration_since(self.origin).as_secs_f32()
+    }
+
+    fn includes(&self, at: Instant) -> bool {
+        at >= self.origin && self.t(at) >= (self.now - WINDOW_SECS).max(0.)
+    }
+
+    fn slow_ticks(&self) -> impl Iterator<Item = &server::perf::SlowTick> {
+        self.seconds
+            .iter()
+            .flat_map(|s| &s.slow_ticks)
+            .chain(&self.pending_ticks)
+            .filter(|s| self.includes(s.start))
+    }
+
+    fn slow_loops(&self) -> impl Iterator<Item = &server::perf::SlowLoop> {
+        self.seconds
+            .iter()
+            .flat_map(|s| &s.slow_loops)
+            .chain(&self.pending_loops)
+            .filter(|s| self.includes(s.start))
+    }
 }
 
 /// Seconds of the game, not of the menus or of the loading.
@@ -194,9 +223,9 @@ fn context_text(second: &Second) -> String {
     ];
     if let Some(server) = second.server {
         parts.push(format!(
-            "server tick max {}",
+            "server fixed tick max {}",
             server
-                .tick_runs
+                .fixed_ticks
                 .map_or("n/a".into(), |s| format!("{:.1}", s.max))
         ));
         parts.push(server_chunks_text(&server));
@@ -283,50 +312,39 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
             busy - own
         ));
     }
-    let count = |pred: &dyn Fn(&Second) -> bool| {
-        hitches
-            .iter()
-            .filter(|h| {
-                // the second of the hitch, or the one before it
-                rec.seconds
-                    .iter()
-                    .filter(|s| s.t > h.t && s.t - h.t <= 2.)
-                    .take(2)
-                    .any(pred)
-            })
-            .count()
-    };
     if !hitches.is_empty() {
         let n = hitches.len();
-        for (what, hits) in [
-            (
-                "20 or more chunks arrived",
-                count(&|s: &Second| s.chunks_received >= 20),
-            ),
-            (
-                "20 or more meshes were shown",
-                count(&|s: &Second| s.meshes_shown >= 20),
-            ),
-            (
-                "the server's generation queue was full",
-                count(&|s: &Second| s.server.as_ref().is_some_and(queue_full)),
-            ),
-            (
-                "1000 or more chunks received waited to be applied",
-                count(&|s: &Second| s.chunks_pending >= PENDING_BEHIND),
-            ),
-            (
-                "a server tick took over 50 ms",
-                count(&|s: &Second| {
-                    s.server
-                        .and_then(|s| s.tick_runs)
-                        .is_some_and(|r| r.max > 50.)
-                }),
-            ),
-        ] {
+        type Exposure = (&'static str, fn(&Second) -> bool);
+        let exposures: [Exposure; 5] = [
+            ("20 or more chunks arrived", |s| s.chunks_received >= 20),
+            ("20 or more meshes were shown", |s| s.meshes_shown >= 20),
+            ("the server's generation queue was full", |s| {
+                s.server.as_ref().is_some_and(queue_full)
+            }),
+            ("1000 or more chunks received waited to be applied", |s| {
+                s.chunks_pending >= PENDING_BEHIND
+            }),
+            ("a fixed server tick took over 50 ms", |s| {
+                s.server.is_some_and(|server| server.slow_ticks_count > 0)
+            }),
+        ];
+        for (what, applies) in exposures {
+            let hits = hitches
+                .iter()
+                .filter(|h| {
+                    rec.seconds
+                        .iter()
+                        .filter(|s| s.t > h.t && s.t - h.t <= 2.)
+                        .take(2)
+                        .any(applies)
+                })
+                .count();
             if hits * 3 >= n && hits > 0 {
+                let base = game.iter().filter(|s| applies(s)).count();
                 lines.push(format!(
-                    "{hits} of the {n} worst hitches came within 2 s of a second where {what}."
+                    "{hits} of the {n} worst hitches came within 2 s of a second where {what}. \
+                     Baseline: {base} of {} play intervals.",
+                    game.len()
                 ));
             }
         }
@@ -610,12 +628,12 @@ fn suspects(rec: &Recording, game: &[&Second], hitches: &[&Event]) -> Vec<String
         .iter()
         .filter(|s| {
             s.server
-                .is_some_and(|s| s.busy > 0.8 || s.tick_runs.is_some_and(|r| r.p99 > 50.))
+                .is_some_and(|s| s.busy > 0.8 || s.slow_ticks_count > 0)
         })
         .count();
     if slow_server > 0 {
         lines.push(format!(
-            "The integrated server was overloaded (busy over 80 % or ticks over 50 ms) in \
+            "The integrated server was overloaded (busy over 80 % or fixed ticks over 50 ms) in \
              {slow_server} seconds: the world lags behind, whatever the FPS."
         ));
     }
@@ -862,6 +880,85 @@ fn event_text(rec: &Recording, event: &Event) -> String {
     }
 }
 
+fn minimap_text(work: super::minimap::MinimapWork) -> String {
+    format!(
+        "chunk events {:.2} ms ({} loads, {} unloads); block changes {:.2} ms ({} events, {} cells rescanned); \
+         column selection {:.2} ms, scan {:.2} ms ({} columns); dirty before/after {}/{}",
+        work.chunk_events_ms, work.loads, work.unloads, work.block_changes_ms, work.block_changes,
+        work.cells_rescanned, work.select_columns_ms, work.scan_columns_ms, work.columns_scanned,
+        work.dirty_before, work.dirty_after
+    )
+}
+
+fn render_trace_text(trace: &super::render_trace::RenderTrace) -> String {
+    let calls = super::render_trace::STAGES
+        .iter()
+        .zip(trace.cpu_calls_ms)
+        .filter(|(_, ms)| *ms > 0.005)
+        .map(|(name, ms)| format!("{name} {ms:.2}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "#{} CPU {:.2} ms, matched GPU {}, window mode {:?}, mode resolved from capabilities {:?}; CPU calls ms: {}",
+        trace.id, trace.cpu_ms, trace.gpu_ms.map_or("unavailable".into(), |ms| format!("{ms:.2} ms")),
+        trace.window_mode, trace.resolved_mode, if calls.is_empty() { "none measured" } else { &calls },
+    )
+}
+
+fn server_diagnostics(out: &mut String, rec: &Recording, game: &[&Second]) {
+    let mut ticks: Vec<_> = rec.slow_ticks().collect();
+    let mut loops: Vec<_> = rec.slow_loops().collect();
+    ticks.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms));
+    loops.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms));
+    let measured: u32 = game
+        .iter()
+        .filter_map(|s| s.server?.fixed_ticks)
+        .map(|s| s.n)
+        .sum();
+    let slow: u32 = game
+        .iter()
+        .filter_map(|s| s.server)
+        .map(|s| s.slow_ticks_count)
+        .sum();
+    if measured == 0 && ticks.is_empty() && loops.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "\n## Server tick diagnostics\n");
+    let _ = writeln!(
+        out,
+        "{slow} of {measured} fixed ticks exceeded 50 ms in sampled play intervals."
+    );
+    for s in ticks.into_iter().take(10) {
+        let work = server::perf::TICK_WORK_NAMES
+            .iter()
+            .zip(s.work_ms)
+            .map(|(name, ms)| format!("{name} {ms:.2}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            out,
+            "- t={:.2} fixed tick {:.2} ms (receive {:.2}, simulate {:.2}, broadcast {:.2}, save/end {:.2}); \
+             tick work ms: {work}; generation queue {} → {}, background chunks {} generated / {} read; \
+             {} chunks queued for send, peak reliable chunk channel {} KiB",
+            rec.t(s.start), s.total_ms, s.receive_ms, s.simulate_ms, s.broadcast_ms, s.save_ms,
+            s.generation_before, s.generation_after, s.generated_in_background, s.read_in_background,
+            s.chunks_queued_for_send, s.peak_chunk_channel_bytes / 1024
+        );
+    }
+    for s in loops.into_iter().take(10) {
+        let _ = writeln!(
+            out,
+            "- t={:.2} server loop {:.2} ms, {} fixed ticks ({:.2} ms in fixed ticks), \
+             {:.2} ms around transport send",
+            rec.t(s.start),
+            s.total_ms,
+            s.ticks,
+            s.fixed_ms,
+            s.transport_send_ms
+        );
+    }
+}
+
 /// The report's text.
 pub fn render(rec: &Recording) -> String {
     let mut out = String::with_capacity(128 * 1024);
@@ -1065,6 +1162,21 @@ pub fn render(rec: &Recording) -> String {
             "   outside main: {}; the render thread's last frame {render:.1}",
             outside_text(outside)
         );
+        if let Some(sample) = rec.frames.iter().find(|f| f.t == hitch.t) {
+            if sample.minimap.frames > 0 {
+                let _ = writeln!(out, "   minimap: {}", minimap_text(sample.minimap));
+            }
+            if let Some(trace) = sample
+                .preceding_render_id
+                .and_then(|id| rec.render_traces.iter().find(|trace| trace.id == id))
+            {
+                let _ = writeln!(
+                    out,
+                    "   preceding render cycle: {}",
+                    render_trace_text(trace)
+                );
+            }
+        }
         let by_place = |keep: fn(Place) -> bool| systems_by_place(systems, keep);
         if let Some(main_systems) = by_place(Place::is_main) {
             let _ = writeln!(
@@ -1137,6 +1249,37 @@ pub fn render(rec: &Recording) -> String {
     }
 
     // Where the main thread's time goes
+    let mut minimap = super::minimap::MinimapWork::default();
+    for second in &game {
+        minimap.add(second.minimap);
+    }
+    if minimap.frames > 0 {
+        let _ = writeln!(out, "\n## Minimap diagnostics\n");
+        let _ = writeln!(
+            out,
+            "Totals over {} sampled play frames (dirty counts are maxima): {}",
+            minimap.frames,
+            minimap_text(minimap)
+        );
+    }
+    let mut render_traces: Vec<_> = rec.render_traces.iter().collect();
+    render_traces.sort_by(|a, b| b.cpu_ms.total_cmp(&a.cpu_ms));
+    if !render_traces.is_empty() {
+        let _ = writeln!(out, "\n## Slow render cycles\n");
+        let _ = writeln!(
+            out, "CPU wgpu calls include their nested Vulkan calls. GPU results may arrive after the report is written."
+        );
+        for trace in render_traces.into_iter().take(10) {
+            let _ = writeln!(
+                out,
+                "- t={:.2} {}",
+                rec.t(trace.at),
+                render_trace_text(trace)
+            );
+        }
+    }
+    server_diagnostics(&mut out, rec, &game);
+
     let _ = writeln!(out, "\n## Timed zones (seconds of play)\n");
     let zones = zone_totals(rec, true);
     if zones.is_empty() {
@@ -1316,14 +1459,14 @@ pub fn render(rec: &Recording) -> String {
     } else {
         let mut tick_p99: Vec<f32> = servers
             .iter()
-            .filter_map(|s| s.tick_runs.map(|r| r.p99))
+            .filter_map(|s| s.fixed_ticks.map(|r| r.p99))
             .collect();
         let ticks: u32 = servers.iter().map(|s| s.ticks).sum();
         let busy: f32 = servers.iter().map(|s| s.busy).sum::<f32>() / servers.len() as f32;
         let last = servers.last().unwrap();
         let _ = writeln!(
             out,
-            "{:.1} ticks/s (20 expected), busy {:.0} % of the time, tick time p99 by second: {}",
+            "{:.1} ticks/s (20 expected), busy {:.0} % of the time, fixed tick time p99 by second: {}",
             ticks as f32 / servers.len() as f32,
             busy * 100.,
             short_stats(Stats::of(&mut tick_p99))
@@ -1509,7 +1652,7 @@ pub fn render(rec: &Recording) -> String {
             f(second.gpu, |s| s.p50),
             f(second.render_total, |s| s.p50),
             f(second.render_total, |s| s.max),
-            f(second.server.and_then(|s| s.tick_runs), |s| s.p99),
+            f(second.server.and_then(|s| s.fixed_ticks), |s| s.p99),
             second.chunks,
             second.chunks_received,
             second.chunks_pending,
@@ -1599,7 +1742,8 @@ How to read this report:
   before the render graph) and graph (encoding and submitting the GPU's work). gpu: the GPU's own
   time for a frame, from timestamps.
 - server: the integrated server of a solo world, which runs in this process at 20 ticks a second
-  (a tick over 50 ms makes the world lag behind).
+  (a fixed tick over 50 ms can make the world lag behind). The server loop can run no tick,
+  one tick, or several catch-up ticks, and also runs the network transport.
 - A hitch is a frame over 33.3 ms and over twice the typical (p50) frame of the second before.
 - A player mark is a moment the player pressed the key that says \"this lags\": start there.
 - Timed zones are spans of code timed by `perf_scope!`; add more where this report points.
@@ -1649,7 +1793,11 @@ const GLOSSARY: &str = "
 - mesh / meshes shown, started, backlog: client/src/world/rendering/render.rs (MESHES_SHOWN,
   MESHES_STARTED, MeshBacklog).
 - mobs: client mob roots (client/src/mob/); server mobs: server/src/perf.rs.
-- server tick, busy, ticks/s: server/src/perf.rs (each run of the server's main schedule).
+- server loop and busy: server/src/perf.rs. Fixed ticks, stages, work and the send interval:
+  server/src/perf/tick.rs. Background chunk counts describe completions during the tick.
+- minimap: client/src/ui/hud/minimap/mod.rs (events, counters) and surface.rs (column work).
+- render cycle ID: assigned at extract, carried to the GPU query slot, and linked from the
+  next client's wait. CPU calls are wgpu profiling spans (client/src/perf_report/render_trace.rs).
 - server chunks (sLoadK, unsav, genQ, gen, drop, sent, sKiB): server/src/perf.rs, counted by
   the loader (server/src/world/simulation.rs: ChunkLoader::ask, insert_wanted) and the
   broadcast (server/src/world/broadcast_world.rs); the queue's limit is chunks_in_flight.
@@ -1689,6 +1837,7 @@ mod tests {
                     phases: [0.5, 0.5, 2., 0.8, 0.2],
                     outside: [v * 0.5, 0.3, 0.2],
                     render: v * 0.9,
+                    ..Default::default()
                 });
             }
             seconds.push(Second {
@@ -1727,6 +1876,7 @@ mod tests {
                     runs: 60,
                     ticks: 20,
                     tick_runs: Stats::of(&mut [3.; 20]),
+                    fixed_ticks: Stats::of(&mut [2.; 20]),
                     busy: 0.06,
                     chunks_loaded: 52_300,
                     dirty_chunks: 300,
@@ -1752,6 +1902,9 @@ mod tests {
             refresh_hz: Some(60.),
             gpu_timing: true,
             debug_build: false,
+            render_traces: Vec::new(),
+            pending_ticks: Vec::new(),
+            pending_loops: Vec::new(),
             frames,
             seconds,
             events: vec![
@@ -2078,6 +2231,60 @@ mod tests {
         let suspects = data["suspects"].as_array().unwrap();
         assert!(!suspects.is_empty());
         assert!(suspects.iter().all(|s| text.contains(s.as_str().unwrap())));
+    }
+
+    #[test]
+    fn diagnostics_link_the_hitch_to_the_render_cycle_and_export_pending_server_ticks() {
+        let mut rec = recording();
+        let sample = rec.frames.iter_mut().find(|f| f.t == 11.5).unwrap();
+        sample.preceding_render_id = Some(42);
+        sample.minimap.frames = 1;
+        sample.minimap.loads = 100;
+        sample.minimap.chunk_events_ms = 80.;
+        let start = rec.origin + std::time::Duration::from_secs(11);
+        rec.render_traces
+            .push(super::super::render_trace::RenderTrace {
+                at: start,
+                id: 42,
+                window_mode: Some(bevy::window::PresentMode::AutoVsync),
+                resolved_mode: Some(bevy::window::PresentMode::Fifo),
+                cpu_ms: 60.,
+                cpu_calls_ms: [55., 0., 1., 0., 50., 0., 0.],
+                gpu_ms: Some(4.),
+            });
+        rec.pending_ticks.push(server::perf::SlowTick {
+            start,
+            total_ms: 61.,
+            receive_ms: 1.,
+            simulate_ms: 51.,
+            broadcast_ms: 8.,
+            save_ms: 1.,
+            work_ms: [5., 0., 40., 0., 3., 1.],
+            generation_before: 500,
+            generation_after: 300,
+            generated_in_background: 70,
+            read_in_background: 130,
+            chunks_queued_for_send: 150,
+            peak_chunk_channel_bytes: 4096,
+        });
+        let data = json(&rec);
+        assert_eq!(data["frame_diagnostics"][0]["preceding_render_id"], 42);
+        assert_eq!(data["frame_diagnostics"][0]["minimap"]["loads"], 100);
+        assert_eq!(data["slow_render_frames"][0]["sample"]["gpu_ms"], 4.);
+        assert_eq!(data["slow_server_ticks"][0]["sample"]["work_ms"][2], 40.);
+        let text = render(&rec);
+        for expected in [
+            "100 loads",
+            "preceding render cycle: #42",
+            "matched GPU 4.00 ms",
+            "fixed tick 61.00 ms",
+            "sync_read 40.00",
+        ] {
+            assert!(
+                text.contains(expected),
+                "{expected:?} missing from the text report"
+            );
+        }
     }
 
     #[test]

@@ -202,7 +202,7 @@ fn log_layers(app: &mut App) -> Option<bevy::log::BoxedLayer> {
 fn log_filter(spans_wanted: bool) -> String {
     let mut filter = format!("{DEFAULT_FILTER},bevy_input_focus::tab_navigation=error");
     if spans_wanted {
-        filter += ",bevy_ecs::system::function_system=info";
+        filter += ",bevy_ecs::system::function_system=info,wgpu_core=info,wgpu_hal=info";
     }
     filter
 }

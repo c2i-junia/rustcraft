@@ -39,6 +39,8 @@ pub struct Frame {
     pub phases: [f32; PHASES],
     pub outside: [f32; OUTSIDE],
     pub render: f32,
+    pub minimap: super::minimap::MinimapWork,
+    pub preceding_render_id: Option<u64>,
 }
 
 /// Percentiles of some times (ms).
@@ -90,6 +92,8 @@ pub struct ServerSecond {
     pub runs: u32,
     pub ticks: u32,
     pub tick_runs: Option<Stats>,
+    pub fixed_ticks: Option<Stats>,
+    pub slow_ticks_count: u32,
     /// The share of the second its loop worked.
     pub busy: f32,
     pub mobs: u32,
@@ -165,6 +169,7 @@ pub struct Second {
     /// is in `Recorder::places`.
     pub systems: Vec<(u16, f32, u32, f32)>,
     pub hitches: u32,
+    pub minimap: super::minimap::MinimapWork,
     pub chunks: u32,
     pub groups: u32,
     pub backlog: u32,
@@ -190,6 +195,8 @@ pub struct Second {
     pub weather: Option<&'static str>,
     pub render_distance: u32,
     pub server: Option<ServerSecond>,
+    pub slow_ticks: Vec<server::perf::SlowTick>,
+    pub slow_loops: Vec<server::perf::SlowLoop>,
     pub net: Option<NetSecond>,
     /// The messages received from the server, by kind.
     pub messages: Vec<(u16, u32)>,
@@ -270,6 +277,7 @@ pub struct Recorder {
     pub second_phases: [f32; PHASES],
     pub second_outside: [f32; OUTSIDE],
     pub second_hitches: u32,
+    pub second_minimap: super::minimap::MinimapWork,
     pub second_started: Instant,
     /// The frame under way: when it began, and once its main schedule ended, that schedule's
     /// time and its steps'.
@@ -295,6 +303,7 @@ impl Recorder {
             second_phases: [0.; PHASES],
             second_outside: [0.; OUTSIDE],
             second_hitches: 0,
+            second_minimap: Default::default(),
             second_started: now,
             frame_start: None,
             frame_main: None,
@@ -309,6 +318,7 @@ impl Recorder {
     /// Adds a frame, and tells whether it is a hitch: longer than twice the typical frame of the
     /// last second, and than 33 ms (two frames at 60 Hz).
     pub fn push_frame(&mut self, frame: Frame) -> bool {
+        self.second_minimap.add(frame.minimap);
         self.second_frames.push(frame.frame);
         self.second_mains.push(frame.main);
         for (sum, phase) in self.second_phases.iter_mut().zip(frame.phases) {

@@ -547,25 +547,64 @@ fn follow_the_world(
     world_map: Res<ClientWorldMap>,
     surface: Option<ResMut<MinimapSurface>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
+    mut trace: Option<ResMut<crate::perf_report::minimap::MinimapWork>>,
 ) {
+    use std::time::Instant;
+
     let Some(mut surface) = surface else {
         return;
     };
+    let trace = trace.as_deref_mut().filter(|_| shared::perf::enabled());
+    let measuring = trace.is_some();
+    let mut work = crate::perf_report::minimap::MinimapWork::default();
+    let started = || measuring.then(Instant::now);
+    let elapsed = |at: Option<Instant>| at.map_or(0., |at| at.elapsed().as_secs_f32() * 1e3);
+
+    let start = started();
     for change in chunk_loads.read() {
         match *change {
-            ChunkLoadEvent::Loaded(chunk) => surface.chunk_loaded(chunk),
-            ChunkLoadEvent::Unloaded { chunk, .. } => surface.chunk_unloaded(chunk),
+            ChunkLoadEvent::Loaded(chunk) => {
+                work.loads += u32::from(measuring);
+                surface.chunk_loaded(chunk);
+            }
+            ChunkLoadEvent::Unloaded { chunk, .. } => {
+                work.unloads += u32::from(measuring);
+                surface.chunk_unloaded(chunk);
+            }
         }
     }
+    work.chunk_events_ms = elapsed(start);
+
+    let start = started();
     for change in block_changes.read() {
-        surface.block_changed(&world_map.blocks, change.position);
+        let rescanned = surface.block_changed(&world_map.blocks, change.position);
+        work.block_changes += u32::from(measuring);
+        work.cells_rescanned += u32::from(measuring && rescanned);
     }
+    work.block_changes_ms = elapsed(start);
+
     if surface.has_dirty() {
         let near = player
             .single()
             .map(|transform| column_of(transform.translation).div_euclid(IVec2::splat(16)))
             .unwrap_or_default();
-        surface.scan_dirty(&world_map.blocks, near, SHOWN_COLUMNS, COLUMNS_PER_FRAME);
+        if measuring {
+            work.dirty_before = surface.dirty_count() as u32;
+            let start = Instant::now();
+            let columns = surface.select_dirty(near, COLUMNS_PER_FRAME);
+            work.select_columns_ms = elapsed(Some(start));
+            work.columns_scanned = columns.len() as u32;
+            let start = Instant::now();
+            surface.scan_columns(&world_map.blocks, near, SHOWN_COLUMNS, columns);
+            work.scan_columns_ms = elapsed(Some(start));
+            work.dirty_after = surface.dirty_count() as u32;
+        } else {
+            surface.scan_dirty(&world_map.blocks, near, SHOWN_COLUMNS, COLUMNS_PER_FRAME);
+        }
+    }
+    if let Some(trace) = trace {
+        work.frames = 1;
+        *trace = work;
     }
 }
 

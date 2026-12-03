@@ -9,7 +9,9 @@
 
 pub mod info;
 pub mod log;
+pub(crate) mod minimap;
 pub mod recorder;
+mod render_trace;
 pub mod report;
 pub mod systems;
 pub mod timing;
@@ -123,6 +125,7 @@ pub fn plugin(app: &mut App) {
         app.add_plugins(RenderDiagnosticsPlugin);
     }
     app.init_resource::<Writing>()
+        .init_resource::<minimap::MinimapWork>()
         .add_observer(write_report)
         .add_systems(
             PreUpdate,
@@ -182,6 +185,7 @@ fn switch_recording(
 fn frame_start(
     mut recorder: ResMut<Recorder>,
     mut stamps: ResMut<FrameStamps>,
+    mut minimap: ResMut<minimap::MinimapWork>,
     state: Res<State<GameState>>,
 ) {
     shared::perf_scope!("report.frame");
@@ -195,6 +199,7 @@ fn frame_start(
         .map(|(name, ms)| (name, ms as f32))
         .collect();
     let systems = systems::take_frame(5);
+    let minimap = std::mem::take(&mut *minimap);
     if let Some(start) = recorder.frame_start.take() {
         let (main, phases) = recorder.frame_main.take().unwrap_or((0., [0.; PHASES]));
         let frame_ms = now.saturating_duration_since(start).as_secs_f32() * 1e3;
@@ -214,6 +219,8 @@ fn frame_start(
             phases,
             outside,
             render: timing::last_render_ms(),
+            minimap,
+            preceding_render_id: stamps.preceding_render_id.take(),
         };
         if recorder.push_frame(frame) {
             recorder.push_event(
@@ -456,6 +463,7 @@ fn sample_second(
     let outside_mean =
         std::mem::replace(&mut recorder.second_outside, [0.; OUTSIDE]).map(|p| p / count);
     let hitches = std::mem::take(&mut recorder.second_hitches);
+    let minimap = std::mem::take(&mut recorder.second_minimap);
 
     let render: Vec<[f64; 3]> = std::mem::take(&mut *timing::RENDER_TIMES.lock().unwrap());
     let column = |i: usize| -> Vec<f32> { render.iter().map(|r| r[i] as f32).collect() };
@@ -548,8 +556,11 @@ fn sample_second(
         }
     });
 
-    let server = server::perf::take();
-    let server = (!server.runs.is_empty()).then(|| {
+    let mut server = server::perf::take();
+    let slow_ticks = std::mem::take(&mut server.slow_ticks);
+    let slow_loops = std::mem::take(&mut server.slow_loops);
+    let fixed_ticks = Stats::of(&mut server.fixed_ticks_ms);
+    let server = (!server.runs.is_empty() || fixed_ticks.is_some()).then(|| {
         let ticks: u32 = server.runs.iter().map(|r| r.1).sum();
         let mut ticking: Vec<f32> = server
             .runs
@@ -563,6 +574,8 @@ fn sample_second(
             runs: server.runs.len() as u32,
             ticks,
             tick_runs: Stats::of(&mut ticking),
+            fixed_ticks,
+            slow_ticks_count: server.slow_ticks_count,
             busy: (busy / (secs as f64 * 1e3)) as f32,
             mobs: server.mobs as u32,
             awake_mobs: server.awake_mobs as u32,
@@ -615,6 +628,7 @@ fn sample_second(
         scopes,
         systems,
         hitches,
+        minimap,
         chunks: map.as_ref().map_or(0, |m| m.blocks.chunk_count() as u32),
         groups: map.as_ref().map_or(0, |m| m.render.len() as u32),
         backlog: backlog.map_or(0, |b| b.0 as u32),
@@ -635,6 +649,8 @@ fn sample_second(
         weather: weather.map(|w| w.kind.name()),
         render_distance: distance.map_or(0, |d| d.distance),
         server,
+        slow_ticks,
+        slow_loops,
         net,
         messages,
     };
@@ -831,11 +847,19 @@ fn snapshot(
     header: Vec<(&'static str, String)>,
     refresh_hz: Option<f32>,
 ) -> report::Recording {
+    let now = Instant::now();
+    let from = now
+        .checked_sub(std::time::Duration::from_secs_f32(recorder::WINDOW_SECS))
+        .unwrap_or(recorder.origin);
+    let (pending_ticks, pending_loops) = server::perf::pending_slow_samples();
     report::Recording {
         written_at: chrono::Local::now(),
         started_at: recorder.started_at,
         origin: recorder.origin,
-        now: recorder.t(Instant::now()),
+        now: recorder.t(now),
+        render_traces: render_trace::snapshot(recorder.origin, from),
+        pending_ticks,
+        pending_loops,
         reason: reason.into(),
         header,
         refresh_hz,
@@ -846,13 +870,7 @@ fn snapshot(
         events: recorder.events.iter().cloned().collect(),
         names: recorder.names.list.clone(),
         places: recorder.places.clone(),
-        log: log::snapshot(
-            recorder.origin.max(
-                Instant::now()
-                    .checked_sub(std::time::Duration::from_secs_f32(recorder::WINDOW_SECS))
-                    .unwrap_or(recorder.origin),
-            ),
-        ),
+        log: log::snapshot(recorder.origin.max(from)),
     }
 }
 
