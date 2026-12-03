@@ -60,6 +60,7 @@ pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf, ops: &[&str]) -> S
     let config = GameServerConfig {
         world_name: name.to_string(),
         is_solo: false,
+        solo_host: None,
         saves: None,
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
         max_players: shared::MAX_PLAYERS,

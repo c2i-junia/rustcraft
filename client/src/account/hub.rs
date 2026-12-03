@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use rustcraft_protocol::api::{
     CertificateRequest, CertificateResponse, CreateRealmRequest, ErrorBody, ErrorCode,
-    LoginRequest, Me, MemberRole, NetworkProfile, NetworkStatus, Realm, RealmList, RecoveryRequest,
-    SessionResponse, SessionWithRecovery, SetMemberRequest, SignUpRequest, StartRealmResponse,
-    StartUpdateResponse, UpdateStatus, WellKnown,
+    HostingGuest, HostingSession, JoinHostingRequest, LoginRequest, Me, MemberRole, NetworkProfile,
+    NetworkStatus, Realm, RealmList, RecoveryRequest, SessionResponse, SessionWithRecovery,
+    SetMemberRequest, SignUpRequest, StartRealmResponse, StartUpdateResponse, UpdateStatus,
+    WellKnown,
 };
 use rustcraft_protocol::identity::key_to_hex;
 use serde::de::DeserializeOwned;
@@ -252,6 +253,39 @@ impl HubClient {
         let response = self
             .agent
             .delete(self.url(&member_path(id, username)))
+            .header("Authorization", bearer(session))
+            .call();
+        self.check(response).map(|_| ())
+    }
+
+    /// `POST /v1/hosting`: opens the player's solo world to friends through the relay, ending
+    /// the session it had.
+    pub fn open_hosting(&self, session: &str) -> Result<HostingSession, HubError> {
+        self.read(
+            self.agent
+                .post(self.url("/v1/hosting"))
+                .header("Authorization", bearer(session))
+                .send_empty(),
+        )
+    }
+
+    /// `POST /v1/hosting/join`: a guest token for the world of a friend's code.
+    pub fn join_hosting(&self, session: &str, code: &str) -> Result<HostingGuest, HubError> {
+        self.read(
+            self.agent
+                .post(self.url("/v1/hosting/join"))
+                .header("Authorization", bearer(session))
+                .send_json(JoinHostingRequest {
+                    code: code.to_owned(),
+                }),
+        )
+    }
+
+    /// `DELETE /v1/hosting`: closes the player's world to friends.
+    pub fn close_hosting(&self, session: &str) -> Result<(), HubError> {
+        let response = self
+            .agent
+            .delete(self.url("/v1/hosting"))
             .header("Authorization", bearer(session))
             .call();
         self.check(response).map(|_| ())

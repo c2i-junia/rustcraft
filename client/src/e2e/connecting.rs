@@ -55,6 +55,7 @@ pub(super) fn spawn_test_server(world: &str) -> (SocketAddr, JoinHandle<Result<(
     let config = GameServerConfig {
         world_name: world.to_string(),
         is_solo: true,
+        solo_host: None,
         saves: None,
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
         max_players: shared::MAX_PLAYERS,
@@ -88,6 +89,7 @@ pub(super) fn spawn_dedicated_server(world: &str, lists: &[(&str, &str)]) -> Soc
     let config = GameServerConfig {
         world_name: world.to_string(),
         is_solo: false,
+        solo_host: None,
         saves: None,
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
         max_players: shared::MAX_PLAYERS,

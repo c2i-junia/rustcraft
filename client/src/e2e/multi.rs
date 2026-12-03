@@ -371,6 +371,7 @@ fn the_keyboard_alone_adds_a_server_sees_it_online_and_joins() {
     let config = GameServerConfig {
         world_name: "dedicated".to_string(),
         is_solo: false,
+        solo_host: None,
         saves: None,
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
         max_players: shared::MAX_PLAYERS,

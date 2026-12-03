@@ -420,9 +420,10 @@ impl Permissions {
         self.ops.iter().any(|op| op.is(name, account))
     }
 
-    /// Whether the player may run the commands of the operators: always in solo.
-    pub fn may_run(&self, name: &str, account: Option<Uuid>, is_solo: bool) -> bool {
-        is_solo || self.is_operator(name, account)
+    /// Whether the player may run the commands of the operators: always the player of a solo
+    /// world (`GameServerConfig::is_owner`), not its friends.
+    pub fn may_run(&self, name: &str, account: Option<Uuid>, is_owner: bool) -> bool {
+        is_owner || self.is_operator(name, account)
     }
 
     /// Whether the player may join, or the message it is refused with: a banned player never, a

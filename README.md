@@ -18,6 +18,7 @@ Minecraft game clone written in Rust, using the Bevy game engine.
     - [Manual](#manual)
 - [Controls](#controls)
 - [Multiplayer](#multiplayer)
+    - [Playing with friends from Singleplayer](#playing-with-friends-from-singleplayer)
     - [Operators, bans and the whitelist](#operators-bans-and-the-whitelist)
 - [Accounts](#accounts)
 - [Hosted worlds](#hosted-worlds)
@@ -239,6 +240,25 @@ Escape. When it fails, a card says why, with the way back to the list and, when 
   moment.
 - **Disconnected from "…"**: the server dismissed you, and the card gives its reason: an
   operator kicked or banned you, or the server keeps a whitelist you are not on.
+
+## Playing with friends from Singleplayer
+
+A world of Singleplayer can be opened to friends, even when neither of you can take a
+connection in, as on a phone's 4G: the game goes through a relay of the hub. Both players need
+an account on the hub ([Accounts](#accounts)).
+
+- **Open to friends**, in the game menu of your world, gives a code such as `K7Q-4PM`, shown
+  under the button with **Copy code**. Give it to your friends. **Close to friends** closes the
+  world again, and leaving the world closes it too.
+- Your friends click **Join with a code** on the Multiplayer screen and type it, with or without
+  the dash, in any case. The world is not added to their server list.
+- The packets of the game go through the hub's relay (UDP port 24000), which forwards them
+  between you without reading them; your world stays on your computer.
+- Limits: the packets are not encrypted, and the code is the key: anyone who has it joins while
+  the world is open, so give it only to your friends, and close the world when they have left.
+  A world takes 4 friends at once. They see at most 12 chunks around them; you keep your own
+  render distance. Your friends are not operators of your world and their chat has the limits
+  of any server; you keep the rights of Singleplayer.
 
 ## Operators, bans and the whitelist
 

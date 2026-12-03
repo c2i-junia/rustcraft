@@ -375,6 +375,7 @@ mod tests {
             let config = GameServerConfig {
                 world_name: name.to_string(),
                 is_solo: true,
+                solo_host: None,
                 saves: None,
                 max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
                 max_players: shared::MAX_PLAYERS,

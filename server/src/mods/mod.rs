@@ -1636,7 +1636,7 @@ pub fn flush_system(
         );
         mods.told_names = names;
     }
-    let told: Vec<PlayerId> = operators(&lobby, &permissions, config.is_solo).collect();
+    let told: Vec<PlayerId> = operators(&lobby, &permissions, |id| config.is_owner(id)).collect();
     for notice in mods.take_notices() {
         if !notice.operators_only {
             send_to_players(&mut server, &lobby, server_chat(notice.text));

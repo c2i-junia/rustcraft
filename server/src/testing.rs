@@ -36,6 +36,7 @@ pub fn tick_app(world_map: ServerWorldMap, time: u64) -> App {
         .insert_resource(GameServerConfig {
             world_name: world_map.name.clone(),
             is_solo: false,
+            solo_host: None,
             saves: None,
             max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
             max_players: shared::MAX_PLAYERS,

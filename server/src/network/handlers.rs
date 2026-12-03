@@ -62,7 +62,8 @@ pub(super) struct Join<'a> {
 pub(super) struct Access<'a> {
     pub permissions: &'a mut Permissions,
     pub dismissals: &'a mut Dismissals,
-    pub is_solo: bool,
+    /// Whether the author has the rights of the solo player (`GameServerConfig::is_owner`).
+    pub is_owner: bool,
     /// How the players are known: by their account in hub mode, whose names are asked to the hub.
     pub auth: &'a ServerAuth,
     pub lookups: &'a mut ProfileLookups,
@@ -392,7 +393,7 @@ pub(super) fn chat_message(
             || mods.command_names().iter().any(|command| command == name);
         let is_operator = access
             .permissions
-            .may_run(&author, author_account, access.is_solo);
+            .may_run(&author, author_account, access.is_owner);
         let refused = refusal(name, known, is_operator || mods.is_open_command(name));
         let mut overflow = Vec::new();
         // inside a Game Night, `/start` in its standings is the night's, and the next game comes
@@ -629,8 +630,8 @@ pub(super) fn chat_message(
 
     let refusal = if access.permissions.is_muted(author_account) {
         Some(CHAT_MUTED)
-    } else if !access.is_solo && !rate.allow(&author, Instant::now()) {
-        // a solo world's only player bothers nobody
+    } else if !access.is_owner && !rate.allow(&author, Instant::now()) {
+        // a solo world's player bothers nobody; its friends follow the rule of any server
         Some(CHAT_TOO_FAST)
     } else {
         None
@@ -674,9 +675,9 @@ pub(super) fn exit(
     // Save player data on exit
     ev_save_request.write(SaveRequestEvent::Player(client_id));
 
-    // The solo player owns its server: leaving stops it. On a dedicated server a player
-    // only leaves.
-    if config.is_solo {
+    // The solo player owns its server: leaving stops it. On a dedicated server, or as a friend
+    // in a solo world, a player only leaves.
+    if config.is_owner(client_id) {
         info!("Server is going down...");
         ev_app_exit.write(AppExit::Success);
     } else {
@@ -734,7 +735,7 @@ pub(super) fn save_world_request(
 
     // Only the solo player may ask for a save: a dedicated server has no notion of admin
     // yet and relies on its autosave.
-    if config.is_solo {
+    if config.is_owner(client_id) {
         ev_save_request.write(SaveRequestEvent::World);
         ev_save_request.write(SaveRequestEvent::Player(client_id));
     }
@@ -768,6 +769,44 @@ mod tests {
 
     /// A world whose spawn is at (0, 10, 0), with a bedroll at (20, 1, 0) for the player
     /// "sleeper", who died there starving, out of air and burning.
+    #[test]
+    fn friends_in_a_solo_world_have_the_rights_of_any_server() {
+        let host = shared::SoloHost::new(1);
+        let mut config = GameServerConfig {
+            world_name: "w".into(),
+            is_solo: true,
+            solo_host: Some(host.clone()),
+            saves: None,
+            max_render_distance: 32,
+            max_players: shared::MAX_PLAYERS,
+            new_world: Default::default(),
+            auth: Default::default(),
+            content: Default::default(),
+            mods: Default::default(),
+        };
+        assert!(config.is_owner(1));
+        assert!(!config.is_owner(2));
+        assert!(config.admits(1));
+        assert!(!config.admits(2), "closed to friends");
+        host.set_open(true);
+        assert!(config.admits(2));
+        assert!(!config.is_owner(2), "a friend is no operator");
+        assert_eq!(config.max_render_distance_of(1), 32);
+        assert_eq!(
+            config.max_render_distance_of(2),
+            shared::FRIEND_RENDER_DISTANCE
+        );
+        // a solo server that does not know its player, as in the tests: everyone is
+        config.solo_host = None;
+        assert!(config.is_owner(2) && config.admits(2));
+        assert_eq!(config.max_render_distance_of(2), 32);
+        // a dedicated server: no one
+        config.is_solo = false;
+        config.solo_host = Some(shared::SoloHost::new(1));
+        assert!(!config.is_owner(1) && config.admits(2));
+        assert_eq!(config.max_render_distance_of(2), 32);
+    }
+
     fn world_with_a_bedroll() -> ServerWorldMap {
         let bedroll = IVec3::new(20, 1, 0);
         let mut chunks =

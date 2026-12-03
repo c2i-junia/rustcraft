@@ -235,6 +235,11 @@ pub struct LocalServerAddress(pub SocketAddr);
 #[derive(Resource, Clone)]
 pub struct LocalSaves(pub SaveCounter);
 
+/// The player of the embedded solo server of the session, and whether its world is open to
+/// friends (`network::friends`): the server reads it.
+#[derive(Resource, Clone)]
+pub struct LocalSoloHost(pub shared::SoloHost);
+
 /// Forgets the saves of the embedded server once its thread is joined: a server session after a
 /// world has no saves to watch. Runs in `First`, before a world launched in the frame joins the
 /// last server and starts its own.
@@ -269,6 +274,7 @@ pub fn launch_local_server_system(
     exit_sent: Option<Res<ExitSent>>,
     closing: Option<Res<LastWorldClosing>>,
     hosted: Option<Res<HostedStart>>,
+    profile: Option<Res<CurrentPlayerProfile>>,
     mut game_state: ResMut<NextState<GameState>>,
 ) {
     // a hosted world has no address until the hub started it, and no local server
@@ -341,10 +347,17 @@ pub fn launch_local_server_system(
     let paths = paths.clone();
     let saves = SaveCounter::default();
     commands.insert_resource(LocalSaves(saves.clone()));
+    // the player of a world is known by the hash of its name (`CurrentPlayerProfile::id_in`)
+    let solo_host = profile.map(|profile| shared::SoloHost::new(hash_string_to_u64(&profile.name)));
+    match &solo_host {
+        Some(solo_host) => commands.insert_resource(LocalSoloHost(solo_host.clone())),
+        None => commands.remove_resource::<LocalSoloHost>(),
+    }
     let handle = thread::spawn(move || {
         let config = GameServerConfig {
             world_name,
             is_solo: true,
+            solo_host,
             saves: Some(saves),
             // the player's own world: whatever the player may choose
             max_render_distance: crate::constants::MAX_CHUNK_RENDER_DISTANCE_RADIUS,

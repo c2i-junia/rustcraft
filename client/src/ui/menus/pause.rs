@@ -1,14 +1,19 @@
 //! The pause menu, over the game, which goes on beneath it: back to the game, the settings,
 //! saving, and leaving. Escape opens it during gameplay and closes it.
 
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use std::time::{Duration, Instant};
 
 use accesskit::Role;
 use bevy::{
     a11y::AccessibilityNode,
     camera::visibility::VisibilitySystems,
-    input_focus::{tab_navigation::TabGroup, AutoFocus, InputFocus, InputFocusVisible},
+    clipboard::Clipboard,
+    ecs::system::SystemParam,
+    input_focus::{
+        tab_navigation::{TabGroup, TabIndex},
+        AutoFocus, InputFocus, InputFocusVisible,
+    },
     prelude::*,
     ui::InteractionDisabled,
     ui_widgets::{observe, Activate},
@@ -17,12 +22,14 @@ use bevy_renet::RenetClient;
 use shared::messages::WaitingRoomView;
 use shared::SaveCounter;
 
+use crate::account::Account;
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
+use crate::network::friends::{close_to_friends, open_to_friends, FriendsHosting};
 use crate::network::leave::{leaving, LeaveGame, Leaving};
 use crate::network::save::send_save_request_to_server;
 use crate::network::session::{end_session, SessionOrigin};
-use crate::network::LocalSaves;
+use crate::network::{LocalSaves, LocalServerAddress, LocalSoloHost};
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{load_font, FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::chat::fade_chat_messages_system;
@@ -100,6 +107,10 @@ pub enum PauseButton {
     Progress,
     Codex,
     Settings,
+    /// Opens the world to friends through the hub's relay, or closes it (`network::friends`).
+    Friends,
+    /// Copies the code of the world open to friends; shown while it is.
+    CopyCode,
     /// Writes the performance report, while it records (`perf_report`).
     PerfReport,
     SaveNow,
@@ -116,6 +127,8 @@ impl PauseButton {
             PauseButton::Progress => tr("progress.title"),
             PauseButton::Codex => tr("codex.title"),
             PauseButton::Settings => tr("settings.title"),
+            PauseButton::Friends => tr("friends.open"),
+            PauseButton::CopyCode => tr("friends.copy"),
             PauseButton::PerfReport => tr("pause.perf_report"),
             PauseButton::SaveNow => tr("pause.save_now"),
             PauseButton::SaveAndQuit => tr("pause.save_quit"),
@@ -176,6 +189,7 @@ pub fn pause_buttons(origin: Option<&SessionOrigin>) -> &'static [PauseButton] {
             PauseButton::Progress,
             PauseButton::Codex,
             PauseButton::Settings,
+            PauseButton::Friends,
             PauseButton::SaveNow,
             PauseButton::SaveAndQuit,
         ],
@@ -205,6 +219,10 @@ pub fn pause_plugin(app: &mut App) {
             .run_if(not(leaving)),
     )
     .add_systems(Update, show_leaving.run_if(leaving))
+    .add_systems(
+        Update,
+        show_friends_hosting.run_if(resource_exists::<FriendsHosting>),
+    )
     .add_systems(
         Update,
         label_ready_button
@@ -451,12 +469,156 @@ pub(crate) fn spawn_pause_menu(
                 .entry::<Node>()
                 .and_modify(|mut node| node.margin = UiRect::top(px(theme::space_l())));
         }
+        if action == PauseButton::Friends {
+            // the code and its copy, shown while the world is open (`show_friends_hosting`)
+            commands.spawn((
+                FriendsCode,
+                Text::new(""),
+                TextFont {
+                    font: font.clone().into(),
+                    font_size: px(theme::font_l()).into(),
+                    ..default()
+                },
+                TextColor(theme::accent()),
+                Node {
+                    display: Display::None,
+                    align_self: AlignSelf::Center,
+                    ..default()
+                },
+                ChildOf(column),
+            ));
+            commands
+                .spawn((
+                    button(
+                        PauseButton::CopyCode.label(),
+                        ButtonVariant::Default,
+                        font.clone(),
+                    ),
+                    PauseButton::CopyCode,
+                    observe(act_on_pause_button),
+                    ChildOf(column),
+                ))
+                .insert(TabIndex(-1))
+                .entry::<Node>()
+                .and_modify(|mut node| node.display = Display::None);
+        }
     }
     commands.spawn((
         hint_bar(&PAUSE_HINTS, font, assets.load(MONO_FONT_PATH)),
         ChildOf(root),
     ));
     keep_focus_inside(commands, root, first);
+}
+
+/// The line of the pause menu that shows the code of the world open to friends.
+#[derive(Component)]
+struct FriendsCode;
+
+/// What the buttons of the world open to friends work on.
+#[derive(SystemParam)]
+pub(crate) struct FriendsControls<'w> {
+    friends: Option<ResMut<'w, FriendsHosting>>,
+    account: Option<Res<'w, Account>>,
+    server: Option<Res<'w, LocalServerAddress>>,
+    solo: Option<Res<'w, LocalSoloHost>>,
+    clipboard: Option<ResMut<'w, Clipboard>>,
+}
+
+/// Opens the world to friends with the account, or closes it; copies its code.
+fn act_on_friends(
+    action: PauseButton,
+    controls: &mut FriendsControls,
+    commands: &mut Commands,
+    assets: &AssetServer,
+) {
+    let Some(friends) = controls.friends.as_deref_mut() else {
+        return;
+    };
+    let toast = |commands: &mut Commands, text: &str, kind| {
+        show_toast(commands, text, kind, assets.load(FONT_PATH));
+    };
+    match (action, &*friends) {
+        (PauseButton::Friends, FriendsHosting::Closed) => {
+            match (controls.account.as_deref(), controls.server.as_deref()) {
+                (Some(Account::LoggedIn(file)), Some(server)) => {
+                    open_to_friends(friends, file, server.0);
+                }
+                (Some(Account::LoggedIn(_)), None) => {}
+                _ => toast(commands, tr("friends.log_in"), ToastKind::Info),
+            }
+        }
+        (PauseButton::Friends, FriendsHosting::Open { .. }) => {
+            close_to_friends(
+                friends,
+                controls.solo.as_deref(),
+                controls.account.as_deref(),
+            );
+        }
+        (PauseButton::CopyCode, FriendsHosting::Open { code, .. }) => {
+            let copied = controls
+                .clipboard
+                .as_deref_mut()
+                .is_some_and(|clipboard| clipboard.set_text(code.clone()).is_ok());
+            if copied {
+                toast(commands, tr("friends.copied"), ToastKind::Info);
+            } else {
+                toast(commands, tr("friends.copy_failed"), ToastKind::Error);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Keeps the buttons of the world open to friends in step with it: the label of Open to
+/// friends, the code and its Copy button, shown while it is open.
+fn show_friends_hosting(
+    friends: Res<FriendsHosting>,
+    added: Query<(), Added<FriendsCode>>,
+    buttons: Query<(Entity, &PauseButton)>,
+    mut lines: Query<(&mut Text, &mut Node), With<FriendsCode>>,
+    mut nodes: Query<&mut Node, Without<FriendsCode>>,
+    mut commands: Commands,
+) {
+    if !friends.is_changed() && added.is_empty() {
+        return;
+    }
+    let code = friends.code();
+    for (mut text, mut node) in &mut lines {
+        text.0 = code
+            .map(|code| trf("friends.code", &[("code", &code)]))
+            .unwrap_or_default();
+        node.display = if code.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
+    for (entity, &action) in &buttons {
+        match action {
+            PauseButton::Friends => {
+                let label = match &*friends {
+                    FriendsHosting::Closed => tr("friends.open"),
+                    FriendsHosting::Opening(_) => tr("friends.opening"),
+                    FriendsHosting::Open { .. } => tr("friends.close"),
+                };
+                commands.entity(entity).queue(set_label(label));
+            }
+            PauseButton::CopyCode => {
+                if let Ok(mut node) = nodes.get_mut(entity) {
+                    node.display = if code.is_some() {
+                        Display::Flex
+                    } else {
+                        Display::None
+                    };
+                }
+                // a hidden button would still take Tab
+                commands
+                    .entity(entity)
+                    .insert(TabIndex(if code.is_some() { 0 } else { -1 }));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Carries out the button of the pause menu that was activated. The death screen has the
@@ -473,6 +635,7 @@ pub(crate) fn act_on_pause_button(
     saves: Option<Res<LocalSaves>>,
     mut client: ResMut<RenetClient>,
     mut game: ResMut<NextState<GameState>>,
+    mut friends: FriendsControls,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -480,6 +643,9 @@ pub(crate) fn act_on_pause_button(
         return;
     };
     match action {
+        PauseButton::Friends | PauseButton::CopyCode => {
+            act_on_friends(*action, &mut friends, &mut commands, &assets);
+        }
         PauseButton::BackToGame => {
             for menu in &menus {
                 commands.entity(menu).insert(ClosePause);
@@ -848,7 +1014,15 @@ mod tests {
             realm: None,
             network: None,
         };
-        let solo = [BackToGame, Progress, Codex, Settings, SaveNow, SaveAndQuit];
+        let solo = [
+            BackToGame,
+            Progress,
+            Codex,
+            Settings,
+            Friends,
+            SaveNow,
+            SaveAndQuit,
+        ];
         assert_eq!(pause_buttons(Some(&world)), solo);
         assert_eq!(pause_buttons(None), solo);
         assert_eq!(

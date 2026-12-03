@@ -12,6 +12,8 @@
 //! A hosting code is [`CODE_LENGTH`] characters of [`CODE_ALPHABET`], shown as `XXX-XXX`
 //! ([`format_code`]); [`parse_code`] takes it with or without the dash, in any case.
 
+pub mod bridge;
+
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

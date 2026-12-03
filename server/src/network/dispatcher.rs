@@ -435,9 +435,18 @@ fn handle_client_messages_system(
             // nothing more: an operator being banned could pardon itself. A solo player must
             // still be able to stop its server.
             if dismissals.contains(client_id)
-                && !(config.is_solo && matches!(message, ClientToServerMessage::Exit))
+                && !(config.is_owner(client_id) && matches!(message, ClientToServerMessage::Exit))
             {
                 continue;
+            }
+
+            // A solo world takes its friends only while it is open to them.
+            if matches!(message, ClientToServerMessage::AuthRegisterRequest(_))
+                && !config.admits(client_id)
+            {
+                warn!("Refusing client {client_id}: this world is not open to friends");
+                server.disconnect(client_id);
+                break;
             }
 
             let clients = Clients {
@@ -466,13 +475,13 @@ fn handle_client_messages_system(
                         &time,
                         (*seed, generation.as_deref().unwrap_or(&default_generation)),
                         &game_folder_paths,
-                        config.max_render_distance,
+                        config.max_render_distance_of(client_id),
                         &mods,
                         &weather,
                         Access {
                             permissions: &mut permissions,
                             dismissals: &mut dismissals,
-                            is_solo: config.is_solo,
+                            is_owner: config.is_owner(client_id),
                             auth: &config.auth,
                             lookups: &mut lookups,
                         },
@@ -505,7 +514,7 @@ fn handle_client_messages_system(
                         Access {
                             permissions: &mut permissions,
                             dismissals: &mut dismissals,
-                            is_solo: config.is_solo,
+                            is_owner: config.is_owner(client_id),
                             auth: &config.auth,
                             lookups: &mut lookups,
                         },
@@ -541,7 +550,7 @@ fn handle_client_messages_system(
                         client_id,
                         asked,
                         &mut world_map,
-                        config.max_render_distance,
+                        config.max_render_distance_of(client_id),
                     );
                 }
                 ClientToServerMessage::Respawn => {
@@ -592,9 +601,9 @@ fn may_send(
     config: &GameServerConfig,
 ) -> bool {
     let is_auth_request = matches!(message, ClientToServerMessage::AuthRegisterRequest(_));
-    // In solo mode the only client is the local player: it must be able to stop its
-    // server even before the authentication went through (cancelled connection).
-    let is_solo_exit = config.is_solo && matches!(message, ClientToServerMessage::Exit);
+    // In solo mode the local player must be able to stop its server even before the
+    // authentication went through (cancelled connection); its friends cannot.
+    let is_solo_exit = config.is_owner(client_id) && matches!(message, ClientToServerMessage::Exit);
     is_auth_request || is_solo_exit || lobby.players.contains_key(&client_id)
 }
 
@@ -649,6 +658,7 @@ mod tests {
             .insert_resource(GameServerConfig {
                 world_name: "w".into(),
                 is_solo: true,
+                solo_host: None,
                 saves: None,
                 max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
                 max_players: shared::MAX_PLAYERS,

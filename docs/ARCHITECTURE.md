@@ -326,6 +326,25 @@ keeps everything in memory (`hosting::relay::Sessions`, pure and tested without 
 session ends after 60 s without the host's `Hello`, a guest after 60 s of silence; each session
 forwards 1 MiB/s at most (bursts of 512 KiB), the hub holds 50 at most.
 
+The bridges are `rustcraft_protocol::relay::bridge`, in std alone (blocking sockets with a
+250 ms read timeout, a thread per socket) so that they are tested without the game:
+`HostBridge` (one socket to the relay, a socket on 127.0.0.1 per guest token, 4 at most,
+connected to the integrated server) and `GuestBridge` (a socket on 127.0.0.1 for the client, one
+to the relay, never changed). Both say `Hello` at once and every 10 s, end when the relay sends
+their token's `Close`, and send it when stopped; the relay's host is resolved to IPv4. The game
+(`client/src/network/friends.rs`) runs them: the pause menu of a world opens it to friends
+(`FriendsHosting`: the hub's `POST /v1/hosting`, then the host bridge, both on a thread), shows
+its code and closes it (the bridge's `Close`, then `DELETE /v1/hosting`), as leaving the game
+does; Join with a code on the Multiplayer screen (`ui/menus/multi/friends.rs`) turns a code into
+a guest token and a `GuestBridge` (`FriendBridge`, dropped back in the menus), and joins its local
+address as a server, without writing it to `servers.ron`. The integrated server knows its player
+by `GameServerConfig::solo_host` (`shared::SoloHost`, the hash of the player's name and a shared
+flag the client sets while the world is open, as `SaveCounter` nothing goes over the network):
+only that player has the rights of solo (`is_owner`: an operator, stops and saves the server, no
+chat limit), others join only while the world is open (`admits`) and get at most
+`FRIEND_RENDER_DISTANCE` (12) chunks (`max_render_distance_of`). A guest's `Exit` only
+disconnects it.
+
 While the connecting card shows (`GameState::PreGameLoading`), `ConnectWatch` holds the step of
 the session: Starting the world (the local server loads, then accepts the player) or Connecting
 (netcode, then the authentication), then Loading chunks `n / 27`, then Spawning (the textures

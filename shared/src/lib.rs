@@ -2,7 +2,7 @@
 //! world containers, and the player simulation both sides run.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use bevy_ecs::resource::Resource;
@@ -59,6 +59,37 @@ impl SaveCounter {
     }
 }
 
+/// The render distance a friend gets in a solo world opened to friends, in chunks: what crosses
+/// the hub's relay stays within its rate (`rustcraft_protocol::relay`). The host keeps its own.
+pub const FRIEND_RENDER_DISTANCE: u32 = 12;
+
+/// The player of a solo world, and whether the world is open to friends through the hub's
+/// relay. The client that runs the integrated server keeps a clone and opens or closes it; the
+/// server reads it, so nothing goes over the network.
+#[derive(Clone, Debug)]
+pub struct SoloHost {
+    /// The client id of the player whose world it is.
+    pub host: u64,
+    open: Arc<AtomicBool>,
+}
+
+impl SoloHost {
+    pub fn new(host: u64) -> Self {
+        Self {
+            host,
+            open: Arc::default(),
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.load(Ordering::Acquire)
+    }
+
+    pub fn set_open(&self, open: bool) {
+        self.open.store(open, Ordering::Release);
+    }
+}
+
 #[derive(Resource)]
 pub struct GameServerConfig {
     pub world_name: String,
@@ -66,6 +97,11 @@ pub struct GameServerConfig {
     /// Counts the saves written and failed, for the client that runs this server in its own
     /// process.
     pub saves: Option<SaveCounter>,
+    /// The player of a solo world, when the client knows it: then only that player has the
+    /// rights of the solo player (an operator, stopping and saving the server, no chat limit),
+    /// others join only while the world is open to friends, and see at most
+    /// [`FRIEND_RENDER_DISTANCE`]. `None`: every player of a solo server has them.
+    pub solo_host: Option<SoloHost>,
     /// The largest render distance a player may ask for, in chunks.
     pub max_render_distance: u32,
     /// The most players connected at once, at most `MAX_PLAYERS`.
@@ -80,6 +116,36 @@ pub struct GameServerConfig {
     pub content: ContentSource,
     /// Whether the server runs the mods of the packs.
     pub mods: ModSource,
+}
+
+impl GameServerConfig {
+    /// Whether `client` has the rights of the solo player: the player of a solo world.
+    pub fn is_owner(&self, client: u64) -> bool {
+        self.is_solo
+            && self
+                .solo_host
+                .as_ref()
+                .is_none_or(|solo| solo.host == client)
+    }
+
+    /// Whether `client` may join: anyone but on a solo world, which takes its player, and
+    /// friends while it is open to them.
+    pub fn admits(&self, client: u64) -> bool {
+        match &self.solo_host {
+            Some(solo) if self.is_solo => solo.host == client || solo.is_open(),
+            _ => true,
+        }
+    }
+
+    /// The largest render distance `client` may ask for.
+    pub fn max_render_distance_of(&self, client: u64) -> u32 {
+        match &self.solo_host {
+            Some(solo) if self.is_solo && solo.host != client => {
+                self.max_render_distance.min(FRIEND_RENDER_DISTANCE)
+            }
+            _ => self.max_render_distance,
+        }
+    }
 }
 
 /// Where a server takes the mods it runs from: the components (`gameplay.wasm`) of the packs.

@@ -222,16 +222,19 @@ fn install_if_new(new: Content) -> bool {
 }
 
 /// The players of `lobby` who may run the commands of the operators: those told what is wrong
-/// in a content file, whose errors name the paths of the server.
+/// in a content file, whose errors name the paths of the server. `is_owner` tells the player of
+/// a solo world (`GameServerConfig::is_owner`).
 pub(crate) fn operators<'a>(
     lobby: &'a ServerLobby,
     permissions: &'a Permissions,
-    is_solo: bool,
+    is_owner: impl Fn(PlayerId) -> bool + 'a,
 ) -> impl Iterator<Item = PlayerId> + 'a {
     lobby
         .players
         .iter()
-        .filter(move |(_, player)| permissions.may_run(&player.name, player.account, is_solo))
+        .filter(move |(id, player)| {
+            permissions.may_run(&player.name, player.account, is_owner(**id))
+        })
         .map(|(id, _)| *id)
 }
 
@@ -257,7 +260,8 @@ pub fn reload_content_system(
         return;
     };
     if files.untold.is_some() {
-        let told: Vec<PlayerId> = operators(&lobby, &permissions, config.is_solo).collect();
+        let told: Vec<PlayerId> =
+            operators(&lobby, &permissions, |id| config.is_owner(id)).collect();
         if !told.is_empty() {
             let message = server_chat(files.untold.take().unwrap_or_default());
             for id in told {
@@ -290,7 +294,7 @@ pub fn reload_content_system(
         Err(err) => {
             error!("The content files are not reloaded: {err}");
             let message = server_chat(format!("Content files not reloaded: {err}"));
-            for id in operators(&lobby, &permissions, config.is_solo) {
+            for id in operators(&lobby, &permissions, |id| config.is_owner(id)) {
                 server.send_game_message(id, message.clone());
             }
         }
@@ -413,9 +417,9 @@ mod tests {
             .players
             .insert(2, LobbyPlayer::new("guest".to_string()));
 
-        let told: Vec<PlayerId> = operators(&lobby, &permissions, false).collect();
+        let told: Vec<PlayerId> = operators(&lobby, &permissions, |_| false).collect();
         assert_eq!(told, [1]);
-        let mut solo: Vec<PlayerId> = operators(&lobby, &permissions, true).collect();
+        let mut solo: Vec<PlayerId> = operators(&lobby, &permissions, |_| true).collect();
         solo.sort();
         assert_eq!(solo, [1, 2], "a solo player is an operator");
     }

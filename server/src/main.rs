@@ -394,6 +394,7 @@ fn main() -> ExitCode {
     let config = GameServerConfig {
         world_name: args.world,
         is_solo: false,
+        solo_host: None,
         saves: None,
         max_render_distance: args.max_render_distance,
         max_players: args.max_players as usize,

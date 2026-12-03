@@ -9,6 +9,7 @@ pub mod buffered_client;
 mod chat;
 mod cleanup;
 pub mod extensions;
+pub mod friends;
 pub mod hosted;
 mod inputs;
 pub mod leave;
@@ -43,6 +44,7 @@ pub fn network_plugin(app: &mut App) {
     session::session_plugin(app);
     leave::leave_plugin(app);
     transfer::transfer_plugin(app);
+    friends::friends_plugin(app);
     app.init_resource::<CurrentPlayerProfile>()
         .init_resource::<DecodingChunkMessages>()
         .init_resource::<PlayerTickInputsBuffer>()
