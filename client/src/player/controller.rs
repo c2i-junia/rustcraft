@@ -250,7 +250,7 @@ pub fn first_and_third_person_view_system(
         for body in bodies.iter_many(children) {
             for entity in std::iter::once(body).chain(descendants.iter_descendants(body)) {
                 if current_layers.get(entity).ok().flatten() != Some(&layers) {
-                    commands.entity(entity).insert(layers.clone());
+                    commands.entity(entity).try_insert(layers.clone());
                 }
             }
         }

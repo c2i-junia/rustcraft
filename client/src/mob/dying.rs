@@ -221,7 +221,7 @@ mod tests {
         assert!(half > FRAC_PI_2 / 2.0 && half < FRAC_PI_2, "{half}");
         assert_eq!(Corpse::tilt(FALL_SECONDS), FRAC_PI_2);
         assert_eq!(Corpse::tilt(DEATH_SECONDS), FRAC_PI_2);
-        assert!(FALL_SECONDS < DEATH_SECONDS);
+        const { assert!(FALL_SECONDS < DEATH_SECONDS) };
 
         // Killed, it stands as it stood
         let standing = corpse.transform_at(0.0);
