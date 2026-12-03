@@ -208,8 +208,8 @@ pub mod client {
 /// [`network::save_ghost`]: crate::network::save_ghost
 pub mod ghosts {
     pub use crate::api::ghosts::{
-        forget, info, play, play_at_speed, record_last, record_start, record_stop, stop,
-        time_near, GhostId, GhostInfo, PlayOptions, PlaybackId,
+        forget, info, play, play_at_speed, record_last, record_start, record_stop, stop, time_near,
+        GhostId, GhostInfo, PlayOptions, PlaybackId,
     };
 }
 
