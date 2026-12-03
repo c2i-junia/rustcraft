@@ -3,15 +3,19 @@
 //! `game`) without an owner, which the agent runs with the profile of their kind, their network
 //! pack and nothing saved, on a budget of their own (`--network-max-running`). They live the life
 //! of a hosted world (`crate::realms`): the monitor makes them `running`, and stops them after
-//! 10 minutes without a player. A stopped instance's row is started again rather than a new
-//! one made.
+//! some time without a player (10 minutes unless the admins set another, [`settings`]). A
+//! stopped instance's row is started again rather than a new one made. An admin may wake the
+//! lobby ([`wake_lobby`]).
+//!
+//! Its games, seasons and forced whims are its configuration ([`Catalogue`]), kept in the
+//! database in versions ([`versions`]) that the admins publish while the hub runs.
 //!
 //! The servers of the network ask the hub, with their realm token, for a place in a game
 //! ([`queue`]) or a lobby ([`to_lobby`]), tell it their phase, and report the results of their
 //! rounds ([`profiles`]), which credit the players' coins. Its admins mute accounts and read
 //! the players' reports ([`moderation`]).
 
-mod catalogue;
+pub mod catalogue;
 pub mod ghosts;
 pub mod hall;
 pub mod moderation;
@@ -22,6 +26,8 @@ pub mod profiles;
 pub mod progression;
 mod routes;
 pub mod seasons;
+pub mod settings;
+pub mod versions;
 pub mod whims;
 pub mod workshop;
 
@@ -33,13 +39,14 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
+    admin::Actor,
     error::AppError,
     realms::{self, claim, launch, Claim, Hosting, SLOTS_LOCK},
     update::Updates,
     AppState,
 };
 
-pub use catalogue::{Catalogue, Game, Rewards, Season};
+pub use catalogue::{Catalogue, Game, LiveCatalogue, Problem, Rewards, Season, WhimWeek, NO_WHIM};
 pub use routes::routes;
 
 /// The hub's admins, active ones only: the operators of every realm of the network.
@@ -115,7 +122,7 @@ pub async fn start_instance(
     game: Option<&str>,
 ) -> Result<(Uuid, StartRealmResponse), AppError> {
     let kind = match game {
-        Some(game) if state.realms.games.game(game).is_none() => return Err(no_such_game()),
+        Some(game) if state.realms.games.get().game(game).is_none() => return Err(no_such_game()),
         Some(_) => RealmKind::Game,
         None => RealmKind::Lobby,
     };
@@ -180,17 +187,67 @@ pub async fn lobby(state: &AppState, account: Uuid) -> Result<NetworkLobby, AppE
     {
         return Ok(NetworkLobby::Pending(LobbyPending::Starting));
     }
+    start_lobby(state, tx, None).await?;
+    Ok(NetworkLobby::Pending(LobbyPending::Starting))
+}
+
+/// Starts a new lobby, in `tx`, which holds the slots' lock: takes its slot, commits, and asks
+/// the agent. Refused while the hub updates, and 503 `no_free_slot` when the network's budget is
+/// spent. An admin who wakes it is audited in `tx`. Its id.
+async fn start_lobby(
+    state: &AppState,
+    mut tx: Transaction<'_, Postgres>,
+    admin: Option<&Actor>,
+) -> Result<Uuid, AppError> {
     if state.updates.as_deref().is_some_and(Updates::busy) {
         return Err(crate::update::updating());
     }
-    let claim = claim_instance(&mut tx, hosting, RealmKind::Lobby, None).await?;
+    let claim = claim_instance(&mut tx, &state.realms, RealmKind::Lobby, None).await?;
+    let id = claim.id;
+    if let Some(admin) = admin {
+        admin
+            .record(
+                &mut tx,
+                "network_lobby_woken",
+                None,
+                serde_json::json!({"realm_id": id.to_string()}),
+            )
+            .await?;
+    }
     tx.commit().await?;
     let state = state.clone();
-    // the start runs to its end even if the player goes away
+    // the start runs to its end even if the one who asked goes away
     tokio::spawn(async move { launch(&state, claim).await })
         .await
         .map_err(|_| realms::internal())??;
-    Ok(NetworkLobby::Pending(LobbyPending::Starting))
+    Ok(id)
+}
+
+/// What waking the lobby did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wake {
+    /// A lobby started: its realm.
+    Started(Uuid),
+    /// A lobby was starting or running already: nothing started.
+    Awake,
+}
+
+/// Wakes the lobby for `admin`, with no player's account: a lobby starts unless one is starting
+/// or running already, under the slots' lock as for the players, so that a player arriving at
+/// once does not start a second one.
+pub async fn wake_lobby(state: &AppState, admin: &Actor) -> Result<Wake, AppError> {
+    let mut tx = state.db.begin().await?;
+    lock_slots(&mut tx).await?;
+    let awake: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM realms \
+             WHERE kind = 'lobby' AND state IN ('starting', 'running') AND slot IS NOT NULL)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if awake {
+        return Ok(Wake::Awake);
+    }
+    Ok(Wake::Started(start_lobby(state, tx, Some(admin)).await?))
 }
 
 /// The games that have instances starting or running, with their players, by id.
@@ -228,6 +285,14 @@ pub async fn rounds_week(db: &PgPool) -> Result<Vec<(String, u32)>, sqlx::Error>
 
 fn no_such_game() -> AppError {
     AppError::new(ErrorCode::InvalidRequest, "There is no such game.")
+}
+
+/// The answer of the queue for a game an admin turned off (`Game::enabled`).
+fn turned_off(name: &str) -> AppError {
+    AppError::new(
+        ErrorCode::InvalidRequest,
+        format!("{name} is closed for now. Try another game."),
+    )
 }
 
 /// The answer when the network cannot take a player: every instance is busy or full and the
@@ -279,12 +344,14 @@ type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>);
 /// them wait first; the followers get their places through their servers. A member of a group
 /// led by someone else gets 409 `not_leader`, and a group bigger than the game takes 400.
 pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<NetworkPlace, AppError> {
-    let max_players = state
-        .realms
-        .games
-        .game(game)
-        .ok_or_else(no_such_game)?
-        .max_players;
+    let max_players = {
+        let catalogue = state.realms.games.get();
+        let catalogued = catalogue.game(game).ok_or_else(no_such_game)?;
+        if !catalogued.enabled {
+            return Err(turned_off(&catalogued.name));
+        }
+        catalogued.max_players
+    };
     check_account(&state.db, account).await?;
     let hosting = &state.realms;
     let mut tx = state.db.begin().await?;
@@ -369,15 +436,18 @@ pub async fn to_lobby(state: &AppState, account: Uuid) -> Result<NetworkPlace, A
     )
 }
 
-/// The games of the catalogue, with their instances now and their rounds of the week.
+/// The games of the catalogue the queue takes players to, with their instances now and their
+/// rounds of the week; those turned off are left out.
 pub async fn catalogue(state: &AppState) -> Result<Vec<NetworkGameInfo>, sqlx::Error> {
     let live = games(&state.db).await?;
     let week = rounds_week(&state.db).await?;
     Ok(state
         .realms
         .games
+        .get()
         .games
         .iter()
+        .filter(|game| game.enabled)
         .map(|game| {
             let now = live.iter().find(|live| live.id == game.id);
             NetworkGameInfo {
@@ -401,6 +471,7 @@ pub fn catalogue_ids(state: &AppState) -> Vec<String> {
     state
         .realms
         .games
+        .get()
         .games
         .iter()
         .map(|game| game.id.clone())

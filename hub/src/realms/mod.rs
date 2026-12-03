@@ -49,8 +49,9 @@ pub struct Hosting {
     /// The players a lobby takes, as the agent's `[profiles.lobby]` `max_players`: a lobby
     /// that has as many sends the next players to another one.
     pub lobby_players: u32,
-    /// The games of the official network: `--network-config`.
-    pub games: crate::network::Catalogue,
+    /// The games of the official network: the published version of its configuration
+    /// (`network::versions`), first read from `--network-config`.
+    pub games: crate::network::LiveCatalogue,
     /// The addresses `host` names, which the connect tokens of the official network carry
     /// (`network::netcode`): resolved once, as the hub starts. None, and the servers of the
     /// network run without the authenticated transport.
@@ -185,7 +186,8 @@ pub(crate) async fn claim(
     OsRng.fill_bytes(&mut token);
     sqlx::query(
         "UPDATE realms SET state = 'starting', slot = $2, token_hash = $3, players = 0, \
-             state_changed_at = $4, last_empty_at = NULL, failed_reason = NULL, phase = NULL \
+             state_changed_at = $4, last_empty_at = NULL, failed_reason = NULL, phase = NULL, \
+             idle_stopped_after = NULL \
          WHERE id = $1",
     )
     .bind(id)

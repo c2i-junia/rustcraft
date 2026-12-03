@@ -63,7 +63,8 @@ pub async fn report(
     request: &ResultsRequest,
 ) -> Result<ResultsResponse, AppError> {
     let run = &round_run(start, request.round);
-    let catalogued = state.realms.games.game(game).ok_or_else(|| {
+    let catalogue = state.realms.games.get();
+    let catalogued = catalogue.game(game).ok_or_else(|| {
         AppError::new(
             ErrorCode::InvalidRequest,
             "This game is not in the network's catalogue.",
@@ -215,7 +216,7 @@ pub async fn report(
         feed::push(&mut tx, "record", &text, data).await?;
     }
     let games = super::catalogue_ids(state);
-    let season = seasons::on(&state.realms.games, seasons::today(&mut tx).await?);
+    let season = seasons::on(&state.realms.games.get(), seasons::today(&mut tx).await?);
     let mut gains =
         progression::credit_round(&mut tx, &games, season.as_ref(), game, run, &counted).await?;
     for credit in &mut credited {

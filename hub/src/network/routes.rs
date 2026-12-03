@@ -143,7 +143,7 @@ async fn own_profile(
     session: Session,
 ) -> Result<Json<NetworkProfile>, AppError> {
     Ok(Json(
-        profiles::profile(&state.db, &state.realms.games, session.account_id).await?,
+        profiles::profile(&state.db, &state.realms.games.get(), session.account_id).await?,
     ))
 }
 
@@ -155,7 +155,7 @@ async fn profile(
     let account = Uuid::parse_str(&account)
         .map_err(|_| AppError::new(ErrorCode::NotFound, "No account has that id."))?;
     Ok(Json(
-        profiles::profile(&state.db, &state.realms.games, account).await?,
+        profiles::profile(&state.db, &state.realms.games.get(), account).await?,
     ))
 }
 

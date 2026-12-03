@@ -139,6 +139,20 @@ themselves, reset their own password or end their own sessions there: the comman
   the probes reach the published ports without going out through the public address.
 - The config of a world lists its active members only: a suspended member stays in the owner's
   list, to be removed, but not in the world's whitelist.
+- The **Official server** page (`/network`, `src/admin_web/network.rs`) shows, above its slots,
+  reports and mutes: the card of the lobby (asleep, starting, open, stopping or failed, since
+  when, its players, the slots used of `--network-max-running`, and why it sleeps: "stopped at
+  13:33 after 10 min without a player"), with **Wake it now** (`POST
+  /v1/admin/network/lobby/wake`: a lobby starts with no player, under the slots' lock, unless
+  one is starting or running; audited `network_lobby_woken`) and when the network sleeps (`PUT
+  /v1/admin/network/settings {"idle_seconds", "ending_grace_seconds"}`, below); the season, its
+  six weeks with their featured mode, the whim of the week, which an admin forces for this week
+  or turns off (`PUT /v1/admin/network/whim {"whim": "night" | "swift" | "leap" | "none" |
+  null}`, null giving it back its turn's), and a season planned in the draft; the games, with
+  their kill switch (`PUT /v1/admin/network/games/{id}/enabled {"enabled"}`), players, coins and
+  rounds of the last 7 days, each edited in the draft; and the configuration below, its draft,
+  diff and history. `GET /v1/admin/network/overview` reads all of it. The palette wakes the
+  lobby, turns a game off or on, and publishes the draft.
 
 ## Friends' worlds
 
@@ -179,7 +193,8 @@ The official network is a lobby that every account joins, and the instances of i
 players reach from it (the plan: `docs/ARCHITECTURE.md`, "Hub"). Both are realms of their own
 kind (`realms.kind`: `hosted`, `lobby` or `game`, migration `0004_network.sql`), without an
 owner, with the `game` of a game instance and its `phase` (`waiting`, `playing`, `ending`). They
-live as hosted worlds do (the monitor, 10 minutes at 0 players stop them), but they are no one's:
+live as hosted worlds do (the monitor stops them after 10 minutes at 0 players, or the time the
+admins set, below), but they are no one's:
 `/v1/realms` never lists them, and a stopped instance is started again rather than a new one
 made. Their code is in `src/network/`.
 
@@ -198,8 +213,11 @@ made. Their code is in `src/network/`.
   revoked; it reads the config again every minute, and refuses the chat of a muted account.
 - That config also names the whim of the week (`src/network/whims.rs`, the design in
   `docs/MINIGAMES.md`, "Whims of the week"): `"whim": {"id", "games"}`, `night`, `swift` or
-  `leap` by the number of the week of UTC, with the games of the catalogue it plays in; the
-  server's mods read it with `network.whim()`.
+  `leap` by the number of the week of UTC, with the games of the catalogue it plays in, unless
+  the configuration forces another one on that week (`[[whims]] week = "2026-11-30", whim =
+  "night"`), or none (`whim = "none"`, and `"whim"` is left out); the server's mods read it with
+  `network.whim()`. A server reads it when it starts: a whim forced mid-week reaches the
+  instances started after it.
 - And, while a season runs (`[[seasons]]` of the catalogue, `src/network/seasons.rs`, the design
   in `docs/MINIGAMES.md`, "Seasons"), its week: `"season": {"number", "week", "featured"}`, the
   featured mode being the game of the catalogue whose rounds give twice their experience that
@@ -217,9 +235,43 @@ made. Their code is in `src/network/`.
   network's servers take any client, as hosted worlds do. Restart the hub when the address of
   `--realm-host` changes.
 
-The games are a catalogue, `network.example.toml` (built in) or the file of `--network-config`:
-each has an `id` (its network pack, `floor`, `course`, `arena`, `replica`, `wall`), a `name`, `min_players`,
-`max_players` and the coins of a round (`rewards`); its seasons follow the games (below). The network's servers call the hub with
+The games are a catalogue: each has an `id` (its network pack, `floor`, `course`, `arena`,
+`replica`, `wall`…), a `name`, `enabled` (true when left out), `min_players`, `max_players` and
+the coins of a round (`rewards`, 1000 at most each); its seasons follow the games (below), then
+the forced whims (`[[whims]]`). A game turned off (`enabled = false`) is left out of
+`GET /v1/network/games`, the queue refuses it (400 "… is closed for now"), and the Game Nights
+and the season's poster skip it (its week goes to the next game on); its instances running
+finish their rounds, and their results are credited as usual.
+
+### Configuration in the database, versioned
+
+The catalogue is kept in the database, in versions (`network_config_versions`: number, the whole
+catalogue in TOML as the file writes it, author, date, note; migration
+`0020_network_config.sql`, `src/network/versions.rs`). When there is none, the hub makes the
+first one from `network.example.toml` (built in) or the file of `--network-config`; after that
+the file is not read again, and the hub uses the last version. Publishing one puts it in use at
+once, without a restart: for the queue, the rewards of the rounds reported, the seasons, the Game
+Nights, and the servers of the network that start after it (those running keep the config they
+read). Each publication is audited (`network_config_published`, with its note and its diff) and
+tells the admin's pages (`config` and `network`).
+
+- `GET /v1/admin/network/config`: the version in use (`config` as JSON, `toml`), the draft with
+  its diff from the version in use (`stale` when a version was published since it was made), and
+  the history.
+- `PUT /v1/admin/network/config/draft {"config"}` or `{"toml"}`: writes the one draft, checked
+  as the file is (ids, names, players, rewards, seasons on Mondays one after the other, whims);
+  refused with 400 `{"error": "invalid_request", "message", "problems": [{"field", "message"}]}`,
+  `field` naming it as `games[2].max_players`. `DELETE` throws it away.
+- `POST /v1/admin/network/config/publish {"note"}`: the draft becomes the next version.
+- `GET /v1/admin/network/config/versions/{n}`: a version, with what it changed;
+  `POST …/versions/{n}/restore {"note"}` publishes a copy of it as the next version.
+- The kill switch of a game and the whim of the week are published at once, as a version of
+  their own, and made to the draft too when there is one.
+
+When the network sleeps: the lobbies and games stop after `idle_seconds` without a player (600 by
+default, 1 minute to 4 hours) and a game whose round ended after `ending_grace_seconds` (30, 5 to
+600), kept in `hub_settings` and read by the monitor at each check; hosted worlds keep their 10
+minutes. The network's servers call the hub with
 their realm token (`Authorization: Realm <token>`, which names the realm; a hosted world's gets
 403):
 
@@ -433,7 +485,8 @@ profiles (it knows no `[profiles]`), so they are added after the update.
    docker compose logs --tail 5 realm-agent           # "the realm agent is up"
    ```
 
-3. The games (optional): to change them, or their coins, without a commit,
+3. The games (optional): their first version, read once when the database has none (after that
+   they are changed on the web admin's Official server page),
 
    ```sh
    cd /srv/rustcraft-hub/hub
@@ -488,7 +541,7 @@ profiles (it knows no `[profiles]`), so they are added after the update.
    and the overview counts the network's slots apart (`network_running` of 6).
 
 An instance stops after 10 minutes without players, as a hosted world does (a game that ends
-empty, 30 s after its last player left), and the next player starts one again. Rolling back is that of the hub ("Update and roll back by hand"); before
+empty, 30 s after its last player left; both are set on the web admin), and the next player starts one again. Rolling back is that of the hub ("Update and roll back by hand"); before
 restarting an agent older than the network, remove the `[profiles.*]` tables from
 `realm-agent.toml`, which it would refuse. `network.toml` and `.env` can stay.
 
@@ -598,7 +651,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--max-running` | `HUB_MAX_RUNNING` | `3` (hosted worlds running at once) |
 | `--network-max-running` | `HUB_NETWORK_MAX_RUNNING` | `13` (realms of the official network running at once, besides) |
 | `--network-lobby-players` | `HUB_NETWORK_LOBBY_PLAYERS` | `40` (the players of a lobby: the agent's `[profiles.lobby]` `max_players`) |
-| `--network-config` | `HUB_NETWORK_CONFIG` | the games of the network; `network.example.toml`, built in, when not given |
+| `--network-config` | `HUB_NETWORK_CONFIG` | the first version of the network's configuration, when the database has none; `network.example.toml`, built in, when not given |
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
 | `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
 | `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |

@@ -212,8 +212,9 @@ async fn a_network_realm_s_config_is_public_with_the_admins_as_operators() {
         .await
         .unwrap();
     // with the whim of this week, the same for every realm of the network
-    let whim = network::whims::this_week(&hub.state.db, &hub.state.realms.games)
+    let whim = network::whims::this_week(&hub.state.db, &hub.state.realms.games.get())
         .await
+        .unwrap()
         .unwrap();
     assert!(["night", "swift", "leap"].contains(&whim.id.as_str()));
     assert!(whim.games.contains(&"arena".to_string()));
@@ -2453,7 +2454,7 @@ fn this_monday() -> time::Date {
 /// session of Alex, their accounts and the lobby.
 async fn season_hub(start: time::Date) -> (TestHub, String, Uuid, Uuid, Uuid) {
     let hub = TestHub::start_with(|hosting| {
-        hosting.games.seasons = vec![network::Season { number: 1, start }];
+        hosting.games.edit().seasons = vec![network::Season { number: 1, start }];
     })
     .await;
     let alex = new_account(&hub, "Alex").await;

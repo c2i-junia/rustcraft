@@ -165,6 +165,15 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `GET /v1/status` | public, no session | the official server as rustcraft.dev shows it: `{network: {lobby: asleep\|starting\|open, players, games}, season: {number, week, weeks, featured: {id, name}} \| null, whim: {id, name, text} \| null}`; reads the database only (never starts a lobby), kept 30 s (`Cache-Control: public, max-age=30`), `Access-Control-Allow-Origin` only for an origin of `HUB_STATUS_ORIGINS` |
 | `GET /v1/admin/pulse` | admin cookie | the bricks (hub and its commit, CI and lag on `main`; official server; hosted worlds), `attention` (gravest first, each with an `href`), the feed of the network (`admin_feed`) |
 | `GET /v1/admin/stream` | admin cookie | Server-Sent Events naming what changed: `pulse`, `network`, `realms`, `reports`, `accounts`, `update`, `config`, with `data: {}`; `: keepalive` every 25 s |
+| `GET /v1/admin/network/overview` | admin cookie | the Official server page: the lobby (`asleep\|starting\|open\|stopping\|failed`, since, players, why it sleeps), slots, sleep settings, season with its six weeks, whim of the week (`forced` or its turn's), the games with `enabled` and their rounds of 7 days, the version in use |
+| `POST /v1/admin/network/lobby/wake` | admin cookie | starts a lobby with no player, under the slots' lock, unless one is up → `{started, realm_id}` |
+| `PUT /v1/admin/network/settings` | admin cookie | `{idle_seconds, ending_grace_seconds}`: when the network's lobbies and games sleep (`hub_settings`, read by the monitor at each check) |
+| `GET /v1/admin/network/config` | admin cookie | the network's configuration in use (`network_config_versions`), its draft with its diff, its history |
+| `PUT\|DELETE /v1/admin/network/config/draft` | admin cookie | `{config}` or `{toml}`, checked as `network.toml` is; 400 with `problems: [{field, message}]` |
+| `POST /v1/admin/network/config/publish` | admin cookie | `{note}`: the draft becomes the next version, in use at once |
+| `POST /v1/admin/network/config/versions/{n}/restore` | admin cookie | publishes a copy of version `n` |
+| `PUT /v1/admin/network/games/{id}/enabled` | admin cookie | `{enabled}`: a game's kill switch, published at once |
+| `PUT /v1/admin/network/whim` | admin cookie | `{whim: id\|"none"\|null}`: forces the whim of this week, published at once |
 
 Admin is the CLI, `rustcraft-hub admin grant <user> host [--realms N]`, `revoke <user> host`,
 `suspend <user> --reason`, `unsuspend <user>`, `reset-password <user>` (prints a temporary
@@ -200,7 +209,8 @@ password), `realms`, `users`, and the web admin under `/admin/` with its API und
   without an answer on the status port, `archived` on delete (volume renamed, removed after
   30 days).
 - **Idle stop:** the hub probes each running world's status port every 30 s; 10 minutes at 0
-  players stops it.
+  players stops it. The lobbies and games of the official network take the time the admins set
+  on the web admin instead (10 minutes by default, 30 s for a game whose round ended).
 - **Agent:** the only component with `docker.sock`. It listens on a Unix socket shared with the
   hub and accepts newline-delimited JSON requests: `start {realm, slot, token, settings}`,
   `stop {realm}`, `status {realm}`, `archive {realm}`. It fixes the image, limits, ports and

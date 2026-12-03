@@ -2,7 +2,9 @@
 //! its status port, or `failed` after [`Timings::start_timeout`]; a running world stops after
 //! [`Timings::idle_timeout`] without a player (a network game that is `ending` after
 //! [`Timings::ending_grace`]), and ends `stopped` or `failed` when its server
-//! exits by itself. Each check takes the time it runs at, so that tests choose it.
+//! exits by itself. The lobbies and games of the network take the idle timeout and the grace
+//! the admins set (`network::settings`), read at each check, and these when none is set. Each
+//! check takes the time it runs at, so that tests choose it.
 
 use std::time::Duration;
 
@@ -12,7 +14,11 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{finish_stop, stop, SLOTS_LOCK};
-use crate::{live::Watch, AppState};
+use crate::{
+    live::Watch,
+    network::settings::{self, Sleep},
+    AppState,
+};
 
 /// How often the monitor looks, and how long it waits.
 #[derive(Clone, Debug)]
@@ -55,12 +61,16 @@ struct Active {
 }
 
 impl Active {
-    /// How long the world may have no player before it stops.
-    fn idle_timeout(&self, timings: &Timings) -> time::Duration {
+    /// How long the world may have no player before it stops: a hosted world after `timings`,
+    /// a realm of the network after `network`.
+    fn idle_timeout(&self, timings: &Timings, network: &Sleep) -> time::Duration {
+        if self.kind == "hosted" {
+            return timings.idle_timeout;
+        }
         if self.kind == "game" && self.phase.as_deref() == Some("ending") {
-            timings.ending_grace.min(timings.idle_timeout)
+            network.ending_grace.min(network.idle)
         } else {
-            timings.idle_timeout
+            network.idle
         }
     }
 }
@@ -188,6 +198,7 @@ pub async fn check_running(
     timings: &Timings,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
+    let network = settings::sleep(&state.db, timings).await?;
     for realm in active(state, &["running", "stopping"]).await? {
         let Some(container) = container(state, realm.id).await else {
             continue;
@@ -206,12 +217,15 @@ pub async fn check_running(
             continue;
         }
         let count = players(state, realm.slot).await;
-        if count.unwrap_or(0) == 0
-            && realm
-                .last_empty_at
-                .is_some_and(|since| now - since >= realm.idle_timeout(timings))
-        {
+        let idle = realm.idle_timeout(timings, &network);
+        if count.unwrap_or(0) == 0 && realm.last_empty_at.is_some_and(|since| now - since >= idle) {
             tracing::info!(id = %realm.id, "stopping a world without players");
+            // told on the web admin: why the lobby sleeps
+            sqlx::query("UPDATE realms SET idle_stopped_after = $2 WHERE id = $1")
+                .bind(realm.id)
+                .bind(i32::try_from(idle.whole_seconds()).unwrap_or(i32::MAX))
+                .execute(&state.db)
+                .await?;
             let _ = stop(state, realm.id, None).await;
             continue;
         }

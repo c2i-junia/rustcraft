@@ -421,7 +421,7 @@ pub async fn presence(
         let crowned = nights::crowned(&mut tx, &ids(&members)).await?;
         let levels = levels(&mut tx, &ids(&members)).await?;
         views.insert(*party, view(&members, &crowned, &levels));
-        let catalogue = &state.realms.games;
+        let catalogue = &state.realms.games.get();
         if let Some((seen, moving)) = nights::tick(&mut tx, catalogue, *party, &members).await? {
             nights.insert(*party, seen);
             if moving {
@@ -579,7 +579,7 @@ pub async fn command(
     let mut tx = state.db.begin().await?;
     lock_parties(&mut tx).await?;
     clean(&mut tx).await?;
-    let catalogue = &state.realms.games;
+    let catalogue = &state.realms.games.get();
     let night = |tx, night| nights::command(tx, catalogue, account, in_lobby, night);
     let lines = match command {
         PartyCommand::Invite { name } => invite(&mut tx, account, name).await?,

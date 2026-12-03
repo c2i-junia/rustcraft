@@ -64,7 +64,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     realms.network_max_running = args.network_max_running;
     realms.lobby_players = args.network_lobby_players;
     if let Some(path) = &args.network_config {
-        realms.games = network::Catalogue::load(path)?;
+        *realms.games.edit() = network::Catalogue::load(path)?;
     }
     let relay = match &args.relay_public {
         Some(public) => Some(RelayConfig {
@@ -101,6 +101,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         github: Arc::new(GitHub::default()),
         relay,
     };
+    // the network's configuration: its last version, or the file's as the first one
+    network::versions::init(&state).await?;
     maintenance::spawn(state.clone());
     monitor::spawn(state.clone(), Timings::default());
     live::spawn_update_watch(state.clone());

@@ -1,34 +1,61 @@
-//! The games of the official network, and its seasons, from `network.toml`
-//! (`--network-config`), or the built-in `network.example.toml`.
+//! The games of the official network, its seasons and the whims forced on some weeks. The hub
+//! keeps them in its database, versioned (`super::versions`); `network.toml`
+//! (`--network-config`), or the built-in `network.example.toml`, is only the first version. The
+//! one in use is a [`LiveCatalogue`], which a publication replaces without a restart.
 
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{Arc, RwLock},
+};
 
 use anyhow::{bail, Context};
 use rustcraft_protocol::api::{is_game_id, GameResult};
-use serde::{de::Error as _, Deserialize, Deserializer};
+use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use time::{Date, Month, Weekday};
 
 /// The most players a game may take.
 pub const MAX_PLAYERS: u32 = 64;
 
+/// The most coins a reward of a round may give.
+pub const MAX_REWARD: u32 = 1000;
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
 /// The coins of a round, added up for each player (see `network.example.toml`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Rewards {
+    #[serde(skip_serializing_if = "is_zero")]
     pub participation: u32,
+    #[serde(skip_serializing_if = "is_zero")]
     pub win: u32,
+    #[serde(skip_serializing_if = "is_zero")]
     pub finish: u32,
+    #[serde(skip_serializing_if = "is_zero")]
     pub best_time: u32,
     /// Coins for each point of a positive `score`, at most `score_cap` of them.
+    #[serde(skip_serializing_if = "is_zero")]
     pub score: u32,
+    #[serde(skip_serializing_if = "is_zero")]
     pub score_cap: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+fn enabled() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Game {
     pub id: String,
     pub name: String,
+    /// Whether the queue takes players to it, and the Game Nights and the poster of the seasons
+    /// may choose it: its kill switch. Its instances running when it is turned off end their
+    /// rounds as usual.
+    #[serde(default = "enabled")]
+    pub enabled: bool,
     pub min_players: u32,
     pub max_players: u32,
     #[serde(default)]
@@ -63,31 +90,54 @@ impl Game {
     }
 }
 
-/// The games of the network, by id, and its seasons, in their order.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// The games of the network, by id, its seasons, in their order, and the whims forced on some
+/// weeks.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalogue {
     pub games: Vec<Game>,
     #[serde(default)]
     pub seasons: Vec<Season>,
+    /// The weeks whose whim is not the one of their turn (`super::whims`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whims: Vec<WhimWeek>,
 }
 
 /// A season of the network (`super::seasons`): its number, from 1, and its first day, a Monday,
 /// written `"2026-12-07"`; it lasts `rustcraft_protocol::season::WEEKS` weeks.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Season {
     pub number: u32,
-    #[serde(deserialize_with = "monday")]
+    #[serde(deserialize_with = "day", serialize_with = "write_day")]
     pub start: Date,
 }
 
-/// A day written `YYYY-MM-DD`, which must be a Monday.
-fn monday<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
+/// The whim of one week, instead of the one of its turn: `week` is its Monday, written
+/// `"2026-12-07"`, and `whim` the id of a whim of `super::whims::WHIMS`, or [`NO_WHIM`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WhimWeek {
+    #[serde(deserialize_with = "day", serialize_with = "write_day")]
+    pub week: Date,
+    pub whim: String,
+}
+
+/// The `whim` of a [`WhimWeek`] without any whim.
+pub const NO_WHIM: &str = "none";
+
+/// A day written `YYYY-MM-DD`.
+fn day<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
     let text = String::deserialize(deserializer)?;
+    parse_day(&text)
+        .ok_or_else(|| D::Error::custom(format!("`{text}` is not a day written YYYY-MM-DD")))
+}
+
+/// A day written `YYYY-MM-DD`.
+pub fn parse_day(text: &str) -> Option<Date> {
     let parts: Vec<&str> = text.split('-').collect();
-    let date = match parts[..] {
-        [year, month, day] => year
+    match parts[..] {
+        [year, month, day] if year.len() == 4 => year
             .parse()
             .ok()
             .zip(
@@ -100,14 +150,27 @@ fn monday<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> 
             .and_then(|((year, month), day)| Date::from_calendar_date(year, month, day).ok()),
         _ => None,
     }
-    .ok_or_else(|| D::Error::custom(format!("`{text}` is not a day written YYYY-MM-DD")))?;
-    if date.weekday() != Weekday::Monday {
-        return Err(D::Error::custom(format!(
-            "a season begins on a Monday, and {text} is a {}",
-            date.weekday()
-        )));
+}
+
+fn write_day<S: Serializer>(date: &Date, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(date)
+}
+
+/// What is wrong with a field of a catalogue: `field` names it as the admin's forms do,
+/// `games[2].max_players`, `seasons[0].start`, `whims[1].whim`, or is empty for the whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Problem {
+    pub field: String,
+    pub message: String,
+}
+
+impl Problem {
+    fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            field: field.into(),
+            message: message.into(),
+        }
     }
-    Ok(date)
 }
 
 const EXAMPLE: &str = include_str!("../../network.example.toml");
@@ -119,57 +182,180 @@ impl Default for Catalogue {
     }
 }
 
+/// The longest name of a game, in `char`s.
+pub const NAME_LENGTH: usize = 40;
+
 impl Catalogue {
+    /// Reads a catalogue written in TOML, as `network.toml`, and checks it ([`Self::problems`]).
     pub fn parse(text: &str) -> anyhow::Result<Self> {
         let catalogue: Self = toml::from_str(text)?;
-        for (index, game) in catalogue.games.iter().enumerate() {
+        if let Some(problem) = catalogue.problems().into_iter().next() {
+            bail!("{}", problem.message);
+        }
+        Ok(catalogue)
+    }
+
+    /// The catalogue in TOML, as `network.toml` writes it.
+    pub fn to_toml(&self) -> String {
+        toml::to_string_pretty(self).expect("a catalogue is written in TOML")
+    }
+
+    /// What is wrong with it, field by field: the ids, names and players of the games, their
+    /// rewards, the seasons (each on a Monday, after the one before) and the forced whims.
+    pub fn problems(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        for (index, game) in self.games.iter().enumerate() {
+            let field = |name: &str| format!("games[{index}].{name}");
             if !is_game_id(&game.id) {
-                bail!(
-                    "`{}` is not a game id: [a-z][a-z0-9_-]*, 32 at most",
-                    game.id
-                );
+                problems.push(Problem::new(
+                    field("id"),
+                    format!(
+                        "`{}` is not a game id: [a-z][a-z0-9_-]*, 32 at most",
+                        game.id
+                    ),
+                ));
             }
-            if catalogue.games[..index]
-                .iter()
-                .any(|other| other.id == game.id)
-            {
-                bail!("the game `{}` is there twice", game.id);
+            if self.games[..index].iter().any(|other| other.id == game.id) {
+                problems.push(Problem::new(
+                    field("id"),
+                    format!("the game `{}` is there twice", game.id),
+                ));
             }
             if game.name.trim().is_empty() {
-                bail!("the game `{}` has no name", game.id);
+                problems.push(Problem::new(
+                    field("name"),
+                    format!("the game `{}` has no name", game.id),
+                ));
+            } else if game.name.chars().count() > NAME_LENGTH
+                || game.name.chars().any(char::is_control)
+            {
+                problems.push(Problem::new(
+                    field("name"),
+                    format!(
+                        "the name of `{}` has at most {NAME_LENGTH} characters, none of them a control",
+                        game.id
+                    ),
+                ));
             }
             if !(1..=game.max_players).contains(&game.min_players) || game.max_players > MAX_PLAYERS
             {
-                bail!(
-                    "the game `{}` must have 1 <= min_players <= max_players <= {MAX_PLAYERS}",
-                    game.id
-                );
+                problems.push(Problem::new(
+                    field(
+                        if game.min_players == 0 || game.min_players > game.max_players {
+                            "min_players"
+                        } else {
+                            "max_players"
+                        },
+                    ),
+                    format!(
+                        "the game `{}` must have 1 <= min_players <= max_players <= {MAX_PLAYERS}",
+                        game.id
+                    ),
+                ));
+            }
+            let rewards = &game.rewards;
+            for (name, coins) in [
+                ("participation", rewards.participation),
+                ("win", rewards.win),
+                ("finish", rewards.finish),
+                ("best_time", rewards.best_time),
+                ("score", rewards.score),
+                ("score_cap", rewards.score_cap),
+            ] {
+                if coins > MAX_REWARD {
+                    problems.push(Problem::new(
+                        field(&format!("rewards.{name}")),
+                        format!(
+                            "the reward `{name}` of `{}` is {MAX_REWARD} coins at most",
+                            game.id
+                        ),
+                    ));
+                }
+            }
+            if rewards.score > 0 && rewards.score_cap == 0 {
+                problems.push(Problem::new(
+                    field("rewards.score_cap"),
+                    format!("the coins of the score of `{}` need a cap above 0", game.id),
+                ));
             }
         }
         // the seasons follow one another, never at once
-        for (index, season) in catalogue.seasons.iter().enumerate() {
-            let Some(before) = index.checked_sub(1).map(|i| &catalogue.seasons[i]) else {
+        for (index, season) in self.seasons.iter().enumerate() {
+            let field = |name: &str| format!("seasons[{index}].{name}");
+            if season.number == 0 {
+                problems.push(Problem::new(
+                    field("number"),
+                    "the seasons are numbered from 1",
+                ));
+            }
+            if season.start.weekday() != Weekday::Monday {
+                problems.push(Problem::new(
+                    field("start"),
+                    format!(
+                        "a season begins on a Monday, and {} is a {}",
+                        season.start,
+                        season.start.weekday()
+                    ),
+                ));
+            }
+            let Some(before) = index.checked_sub(1).map(|i| &self.seasons[i]) else {
                 continue;
             };
             if season.number <= before.number {
-                bail!(
-                    "the season {} comes after the season {}: their numbers must grow",
-                    season.number,
-                    before.number
-                );
+                problems.push(Problem::new(
+                    field("number"),
+                    format!(
+                        "the season {} comes after the season {}: their numbers must grow",
+                        season.number, before.number
+                    ),
+                ));
             }
             if season.start < super::seasons::end(before) {
-                bail!(
-                    "the season {} begins before the season {} ends",
-                    season.number,
-                    before.number
-                );
+                problems.push(Problem::new(
+                    field("start"),
+                    format!(
+                        "the season {} begins before the season {} ends ({})",
+                        season.number,
+                        before.number,
+                        super::seasons::end(before)
+                    ),
+                ));
             }
         }
-        if catalogue.seasons.first().is_some_and(|s| s.number == 0) {
-            bail!("the seasons are numbered from 1");
+        for (index, forced) in self.whims.iter().enumerate() {
+            let field = |name: &str| format!("whims[{index}].{name}");
+            if forced.week.weekday() != Weekday::Monday {
+                problems.push(Problem::new(
+                    field("week"),
+                    format!(
+                        "a week is named by its Monday, and {} is a {}",
+                        forced.week,
+                        forced.week.weekday()
+                    ),
+                ));
+            }
+            if self.whims[..index]
+                .iter()
+                .any(|other| other.week == forced.week)
+            {
+                problems.push(Problem::new(
+                    field("week"),
+                    format!("the week of {} has two whims", forced.week),
+                ));
+            }
+            if forced.whim != NO_WHIM && super::whims::def(&forced.whim).is_none() {
+                let ids: Vec<&str> = super::whims::WHIMS.iter().map(|whim| whim.id).collect();
+                problems.push(Problem::new(
+                    field("whim"),
+                    format!(
+                        "`{}` is not a whim: {} or `{NO_WHIM}`",
+                        forced.whim,
+                        ids.join(", ")
+                    ),
+                ));
+            }
         }
-        Ok(catalogue)
+        problems
     }
 
     pub fn load(path: &Path) -> anyhow::Result<Self> {
@@ -180,6 +366,51 @@ impl Catalogue {
 
     pub fn game(&self, id: &str) -> Option<&Game> {
         self.games.iter().find(|game| game.id == id)
+    }
+
+    /// The game `id` when it is enabled: one the queue takes players to.
+    pub fn enabled_game(&self, id: &str) -> Option<&Game> {
+        self.game(id).filter(|game| game.enabled)
+    }
+}
+
+/// The catalogue in use, and the number of its version (0 before the database gave one): what
+/// a publication replaces, for what starts or is read after it.
+pub struct LiveCatalogue(RwLock<(i32, Arc<Catalogue>)>);
+
+impl LiveCatalogue {
+    pub fn new(catalogue: Catalogue) -> Self {
+        Self(RwLock::new((0, Arc::new(catalogue))))
+    }
+
+    /// The catalogue in use now.
+    pub fn get(&self) -> Arc<Catalogue> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).1.clone()
+    }
+
+    /// The number of its version, 0 before the database gave one.
+    pub fn version(&self) -> i32 {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).0
+    }
+
+    /// Puts version `version` in use, unless a later one is already.
+    pub fn set(&self, version: i32, catalogue: Catalogue) {
+        let mut live = self.0.write().unwrap_or_else(|e| e.into_inner());
+        if version >= live.0 {
+            *live = (version, Arc::new(catalogue));
+        }
+    }
+
+    /// The catalogue, to change before the hub serves (the tests' seasons, `--network-config`).
+    pub fn edit(&mut self) -> &mut Catalogue {
+        let live = self.0.get_mut().unwrap_or_else(|e| e.into_inner());
+        Arc::make_mut(&mut live.1)
+    }
+}
+
+impl Default for LiveCatalogue {
+    fn default() -> Self {
+        Self::new(Catalogue::default())
     }
 }
 

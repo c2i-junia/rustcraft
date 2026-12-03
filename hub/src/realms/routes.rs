@@ -419,12 +419,13 @@ async fn config(
             // its private key, of this start only, and the addresses the tokens name
             netcode: slot
                 .and_then(|slot| crate::network::netcode::config(&state.realms, &hash, slot)),
-            // the whim of the week, which its mods apply or announce
-            whim: Some(crate::network::whims::this_week(&state.db, &state.realms.games).await?),
+            // the whim of the week, which its mods apply or announce; none when an admin
+            // forced none
+            whim: crate::network::whims::this_week(&state.db, &state.realms.games.get()).await?,
             // the week of the season running, with its featured mode
             season: crate::network::seasons::this_week(
                 &mut *state.db.acquire().await?,
-                &state.realms.games,
+                &state.realms.games.get(),
             )
             .await?,
         }));

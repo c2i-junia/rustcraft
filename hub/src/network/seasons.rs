@@ -57,14 +57,19 @@ impl Now {
 }
 
 /// The featured mode of the week `week` (from 1) of the season `number`: the games of the
-/// catalogue take their turns in its order, six a season.
+/// catalogue take their turns in its order, six a season. A game turned off gives its turn to
+/// the next one on, so that the other weeks keep theirs.
 pub fn featured(catalogue: &Catalogue, number: u32, week: u32) -> Option<String> {
     let games = &catalogue.games;
     if games.is_empty() {
         return None;
     }
     let turn = u64::from(number.saturating_sub(1)) * u64::from(WEEKS) + u64::from(week.max(1) - 1);
-    Some(games[(turn % games.len() as u64) as usize].id.clone())
+    let first = (turn % games.len() as u64) as usize;
+    (0..games.len())
+        .map(|offset| &games[(first + offset) % games.len()])
+        .find(|game| game.enabled)
+        .map(|game| game.id.clone())
 }
 
 /// The season of the catalogue on `day`: the one running, else the last one over, else the next
@@ -284,6 +289,12 @@ mod tests {
         let mut small = Catalogue::default();
         small.games.truncate(4);
         assert_eq!(featured(&small, 1, 5).as_deref(), Some("floor"));
+        // a game turned off gives its week to the next one on, the others keep theirs
+        small.games[0].enabled = false;
+        assert_eq!(featured(&small, 1, 5).as_deref(), Some("course"));
+        assert_eq!(featured(&small, 1, 3).as_deref(), Some("arena"));
+        small.games.iter_mut().for_each(|game| game.enabled = false);
+        assert_eq!(featured(&small, 1, 1), None);
         small.games.clear();
         assert_eq!(featured(&small, 1, 1), None);
     }

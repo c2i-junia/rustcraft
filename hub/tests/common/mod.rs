@@ -207,7 +207,7 @@ impl TestHub {
         .unwrap();
         // no season, so that what a round gives does not hang on the day the tests run: the
         // tests of the seasons set their own
-        realms.games.seasons.clear();
+        realms.games.edit().seasons.clear();
         configure(&mut realms);
         let state = AppState {
             db,

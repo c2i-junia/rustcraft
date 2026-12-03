@@ -882,6 +882,7 @@ see it.
 them, those not played yet first. Five games are played, then the finale: Firebrand
 (`firebrand`), or, while it is not in the catalogue, the first duel of `floor`, `wall`, `replica`,
 or else any game for two. Only the two finalists go to the finale; the others wait in the lobby.
+A game an admin turned off (`enabled = false`) is never drawn, voted on or played as the finale.
 
 **The points.** The members of the group who played the round are ranked by their placements
 among them (a tie shares its rank; strangers in the same instance are left out): 100 points for
@@ -1038,7 +1039,9 @@ and pits). The Descent's rooms are closed under its camp, where the night does n
 
 The hub names it (`hub/src/network/whims.rs`): the whims turn in the order of `WHIMS`, by the
 number of the week, so every player sees the same one in the same week, and a whim names only the
-games of the catalogue it plays in. It reaches the servers of the network in the config of their
+games of the catalogue it plays in. An admin may force another whim on a week, or none, on the
+web admin's Official server page (`[[whims]]` of the network's configuration); a server reads it
+when it starts, so a whim changed mid-week reaches the instances started after it. It reaches the servers of the network in the config of their
 realm (`RealmConfig::whim`, asked again every minute), and their mods with `network::whim()`
 (`docs/MODS.md`).
 
@@ -1099,8 +1102,9 @@ best there.
 
 ## Seasons
 
-A season of the network lasts six weeks of UTC, from the Monday the hub is told: the catalogue
-(`hub/network.example.toml`, or the `network.toml` of the hub) lists them in `[[seasons]]`, each
+A season of the network lasts six weeks of UTC, from the Monday the hub is told: the network's
+configuration (kept by the hub in versions, first read from `hub/network.example.toml` or its
+`network.toml`, then planned on the web admin's Official server page) lists them in `[[seasons]]`, each
 with its `number` and its `start`, a Monday written `"2026-12-07"`; one begins once the one
 before is over. **Season 1** runs from Monday 7 December 2026 to Sunday 17 January 2027: the
 Monday after it was built, so that its first week is whole and every player starts it together
@@ -1110,7 +1114,7 @@ of them shows.
 | Part | What it is |
 |---|---|
 | The free track | 30 tiers of 200 experience each (`rustcraft_protocol::season`), climbed by all the experience the rounds give while the season runs (their own, the featured mode's, the challenges'), nothing to buy. Each tier gives 10 shards, with the coins of the round that reached it; every fifth a cosmetic of the Workshop too, earned (below). About 6000 experience in all: some 18 evenings of a pair, three a week, before the featured mode's |
-| The featured mode | each week one game of the catalogue is on the poster, and its rounds give their experience twice (a line `progress.xp.featured` as large as the round's own, before the challenges). The games take their turns in the catalogue's order, six a season: Season 1 puts Collapse, The Maze, The Cage, Replica, The Wall and Firebrand on the poster, Season 2 the next six, then round again, so that a small public plays the same mode together that week |
+| The featured mode | each week one game of the catalogue is on the poster, and its rounds give their experience twice (a line `progress.xp.featured` as large as the round's own, before the challenges). The games take their turns in the catalogue's order, six a season: Season 1 puts Collapse, The Maze, The Cage, Replica, The Wall and Firebrand on the poster, Season 2 the next six, then round again, so that a small public plays the same mode together that week. A game an admin turned off gives its week to the next game on, and the other weeks keep theirs |
 
 The cosmetics of Season 1's track, which a player owns as soon as it reaches their tier, for
 good:

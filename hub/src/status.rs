@@ -106,7 +106,8 @@ pub struct Status {
     pub network: NetworkNow,
     /// The season running, none between seasons.
     pub season: Option<SeasonNow>,
-    /// The whim of the week, none when it plays in no game of the catalogue.
+    /// The whim of the week, none when it plays in no game of the catalogue or an admin forced
+    /// none.
     pub whim: Option<WhimNow>,
 }
 
@@ -138,7 +139,7 @@ pub async fn network_now(state: &AppState) -> Result<NetworkNow, sqlx::Error> {
 }
 
 async fn read(state: &AppState) -> Result<Status, sqlx::Error> {
-    let catalogue = &state.realms.games;
+    let catalogue = &state.realms.games.get();
     let network = network_now(state).await?;
     let mut conn = state.db.acquire().await?;
     let season = seasons::this_week(&mut conn, catalogue)
@@ -156,14 +157,14 @@ async fn read(state: &AppState) -> Result<Status, sqlx::Error> {
             })
         });
     let monday = whims::this_monday(&state.db).await?;
-    let whim = (!whims::of_week(monday, catalogue).games.is_empty()).then(|| {
-        let def = whims::def_of_week(monday);
-        WhimNow {
+    let whim = whims::of_week(monday, catalogue)
+        .filter(|whim| !whim.games.is_empty())
+        .and_then(|_| whims::def_of_week(monday, catalogue))
+        .map(|def| WhimNow {
             id: def.id.to_owned(),
             name: def.name.to_owned(),
             text: def.text.to_owned(),
-        }
-    });
+        });
     Ok(Status {
         network,
         season,

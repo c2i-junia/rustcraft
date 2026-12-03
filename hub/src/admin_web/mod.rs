@@ -7,6 +7,7 @@
 //! cannot add without a CORS preflight that the hub never answers.
 
 pub mod files;
+mod network;
 mod pulse;
 
 use std::{fmt, sync::Arc, time::Instant};
@@ -96,6 +97,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/network/reports/{id}/resolve", post(resolve_report))
         .route("/network/mutes", get(network_mutes))
         .route("/network/mutes/{account}", put(mute).delete(unmute))
+        .merge(network::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
         .fallback(|| async { AppError::new(ErrorCode::NotFound, "There is no such endpoint.") })

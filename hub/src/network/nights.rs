@@ -95,23 +95,24 @@ pub fn ranks(results: &[(Uuid, u32)]) -> Vec<(Uuid, u32)> {
         .collect()
 }
 
-/// The games of `catalogue` a night of `players` may play, the finale's aside.
+/// The games of `catalogue` a night of `players` may play, the finale's and those turned off
+/// aside.
 pub fn eligible(catalogue: &Catalogue, players: u32) -> Vec<String> {
     catalogue
         .games
         .iter()
-        .filter(|game| game.id != FINALE)
+        .filter(|game| game.enabled && game.id != FINALE)
         .filter(|game| (game.min_players..=game.max_players).contains(&players))
         .map(|game| game.id.clone())
         .collect()
 }
 
 /// The game of the finale: [`FINALE`], or else the first of [`FINALE_FALLBACKS`], or else any
-/// game for two, of `catalogue`. None when no game takes two players.
+/// game for two, of `catalogue`, among those turned on. None when no game takes two players.
 pub fn finale_game(catalogue: &Catalogue) -> Option<String> {
     let duel = |id: &str| {
         catalogue
-            .game(id)
+            .enabled_game(id)
             .is_some_and(|game| (game.min_players..=game.max_players).contains(&2))
     };
     std::iter::once(FINALE)
@@ -986,7 +987,7 @@ pub async fn place(state: &AppState, party: Uuid) -> Result<(), AppError> {
     else {
         return Ok(());
     };
-    let Some(max_players) = hosting.games.game(&game).map(|game| game.max_players) else {
+    let Some(max_players) = hosting.games.get().game(&game).map(|game| game.max_players) else {
         return Ok(());
     };
     let members = parties::members(&mut tx, party).await?;
@@ -1106,7 +1107,7 @@ pub async fn results(
             let mut rng = rand::thread_rng();
             stored
                 .night
-                .score(&placements, &playing, &state.realms.games, &mut rng)
+                .score(&placements, &playing, &state.realms.games.get(), &mut rng)
         };
         stored.realm = None;
         apply(&mut tx, party, &members, &stored, &outcome).await?;
