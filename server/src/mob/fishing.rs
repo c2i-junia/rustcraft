@@ -88,7 +88,7 @@ pub fn use_rod(
         if let Some(float) = mobs.remove(&id) {
             changed.remove(&id);
             let wear = draw_in(&float, player, items, rng);
-            player.inventory.wear_tool(slot, wear);
+            player.wear_tool(slot, wear);
             return;
         }
     }

@@ -195,7 +195,7 @@ pub fn land(blow: &PlayerBlow, striker: &mut Player, target: &mut Player, duels:
         .unwrap_or(blow.away);
     let wear = |striker: &mut Player| {
         if let Some(item) = blow.held {
-            striker.inventory.wear_tool(blow.slot, item.blow_wear());
+            striker.wear_tool(blow.slot, item.blow_wear());
         }
     };
     if target
@@ -523,9 +523,7 @@ pub fn interact(
                 mob.parries = mob.parries.wrapping_add(1);
                 world.changed.insert(id);
                 if let Some(item) = held {
-                    player
-                        .inventory
-                        .wear_tool(input.hotbar_slot, item.blow_wear());
+                    player.wear_tool(input.hotbar_slot, item.blow_wear());
                 }
             } else if mob.hurt_ticks == 0 {
                 if guarded {
@@ -584,9 +582,7 @@ pub fn interact(
                 }
                 world.changed.insert(id);
                 if let Some(item) = held {
-                    player
-                        .inventory
-                        .wear_tool(input.hotbar_slot, item.blow_wear());
+                    player.wear_tool(input.hotbar_slot, item.blow_wear());
                 }
                 if dies {
                     defeat(player, id, &mut world, rng, &mut drops);

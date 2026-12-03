@@ -752,9 +752,7 @@ fn break_block(
     // Like in Minecraft, the plants that break at once do not wear a tool out
     if let Some(tool) = tool {
         if block.id.get_visibility() != BlockTransparency::Decoration {
-            player
-                .inventory
-                .wear_tool(action.hotbar_slot, tool.wear_per_block);
+            player.wear_tool(action.hotbar_slot, tool.wear_per_block);
         }
     }
     let contents = world_map.take_container(position);
@@ -948,7 +946,7 @@ fn use_block(
                 && world_map.get_block(pos + IVec3::Y).is_none() =>
         {
             become_block(world_map, pos, BlockId::TilledSoil);
-            player.inventory.wear_tool(slot, 1);
+            player.wear_tool(slot, 1);
         }
         // A carrot or a potato is planted rather than eaten
         (BlockId::TilledSoil, Some(seed @ (ItemId::Carrot | ItemId::Potato)))
@@ -1613,7 +1611,7 @@ fn light_fire(
         position,
         BlockData::new(BlockId::Fire, BlockDirection::Front),
     );
-    player.inventory.wear_tool(action.hotbar_slot, 1);
+    player.wear_tool(action.hotbar_slot, 1);
     Ok(())
 }
 
@@ -2720,6 +2718,23 @@ mod tests {
                 assert_eq!(sword.item_type, ItemType::Tool { wear: 0 });
             }
         }
+    }
+
+    #[test]
+    fn in_creative_breaking_a_block_wears_no_tool() {
+        let durability = ItemId::WoodenPickaxe.tool().unwrap().durability;
+        let worn = ItemStack {
+            item_type: ItemType::Tool {
+                wear: durability - 1,
+            },
+            ..stack(ItemId::WoodenPickaxe, 1)
+        };
+        let (mut player, mut world, input) = left_click_on(BlockId::Stone);
+        player.game_mode = GameMode::Creative;
+        player.inventory.inner.insert(input.hotbar_slot, worn);
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        assert!(world.get_block(TARGET).is_none());
+        assert_eq!(player.inventory.inner[&input.hotbar_slot], worn);
     }
 
     #[test]

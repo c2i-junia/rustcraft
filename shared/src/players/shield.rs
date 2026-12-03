@@ -120,9 +120,7 @@ impl Player {
             return None;
         }
         let slot = shield_slot(self, self.hotbar_slot)?;
-        if self.game_mode.takes_damage() {
-            self.inventory.wear_tool(slot, damage.max(1));
-        }
+        self.wear_tool(slot, damage.max(1));
         self.parries = self.parries.wrapping_add(1);
         if knocks_down {
             self.shield_ms = 0;

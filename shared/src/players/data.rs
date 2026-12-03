@@ -478,6 +478,12 @@ pub const PLAYER_HEIGHT: f32 = 1.8;
 pub const PLAYER_WIDTH: f32 = 0.8;
 
 impl Player {
+    /// Adds `wear` to the tool or weapon in `slot` by its use, as `Inventory::wear_tool`; in
+    /// creative nothing wears, and nothing breaks. Returns whether it broke.
+    pub fn wear_tool(&mut self, slot: u32, wear: u32) -> bool {
+        !self.game_mode.is_creative() && self.inventory.wear_tool(slot, wear)
+    }
+
     pub fn movement_state(&self) -> MovementState {
         MovementState {
             position: self.position,
@@ -1157,6 +1163,27 @@ mod tests {
         }
         assert!(inventory.wear_tool(2, 1));
         assert!(inventory.inner.is_empty());
+    }
+
+    #[test]
+    fn in_creative_a_tool_never_wears_nor_breaks() {
+        let durability = ItemId::WoodenSword.tool().unwrap().durability;
+        let mut player = Player {
+            game_mode: GameMode::Creative,
+            ..Default::default()
+        };
+        player
+            .inventory
+            .inner
+            .insert(0, stack(ItemId::WoodenSword, 1));
+        assert!(!player.wear_tool(0, durability));
+        assert_eq!(
+            player.inventory.inner[&0].item_type,
+            ItemType::Tool { wear: 0 }
+        );
+        player.game_mode = GameMode::Survival;
+        assert!(player.wear_tool(0, durability));
+        assert!(player.inventory.inner.is_empty());
     }
 
     #[test]
