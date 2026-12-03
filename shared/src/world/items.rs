@@ -1029,6 +1029,14 @@ pub struct Tool {
     pub wear_per_block: u32,
 }
 
+impl Tool {
+    /// Whether a left click with the tool breaks blocks: a sword only strikes, and leaves the
+    /// block it aims at as it is.
+    pub fn breaks_blocks(&self) -> bool {
+        self.kind != ToolKind::Sword
+    }
+}
+
 /// Type of item. Append only, like `ItemId`: chest files and network messages store the
 /// position of the variant (bincode).
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]

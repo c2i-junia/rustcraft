@@ -270,6 +270,12 @@ pub fn simulate_player_block_interactions(
                     predicted_at: None,
                 }),
             ),
+            // A sword strikes the mobs and players only: it starts no break, nor its cracks
+            NetworkAction::LeftClick
+                if held_tool(player, action).is_some_and(|tool| !tool.breaks_blocks()) =>
+            {
+                continue
+            }
             NetworkAction::LeftClick => (
                 "break a block",
                 break_block(player, world_map, action, hits).map(|block| broken.extend(block)),
@@ -2581,7 +2587,6 @@ mod tests {
             (BlockId::OakLog, ItemId::WoodenAxe),
             (BlockId::Dirt, ItemId::WoodenShovel),
             (BlockId::OakLeaves, ItemId::WoodenHoe),
-            (BlockId::SpruceLeaves, ItemId::WoodenSword),
         ] {
             let (by_hand, ..) = break_holding(block, None);
             let (with_tool, ..) = break_holding(block, tool(item));
@@ -2677,7 +2682,7 @@ mod tests {
             (BlockId::Stone, ItemId::WoodenPickaxe, 1),
             // A tool wears out on any block, not only on those it is made for
             (BlockId::Stone, ItemId::WoodenShovel, 1),
-            (BlockId::OakLeaves, ItemId::WoodenSword, 2),
+            (BlockId::OakLeaves, ItemId::WoodenHoe, 1),
             // but not on the plants that break at once
             (BlockId::Poppy, ItemId::WoodenAxe, 0),
         ] {
@@ -2687,6 +2692,33 @@ mod tests {
                 ItemType::Tool { wear },
                 "{block:?} with {item:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_sword_breaks_no_block_nor_starts_its_cracks() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            for block in [BlockId::OakLeaves, BlockId::Stone] {
+                let (mut player, mut world, input) = left_click_on(block);
+                player.game_mode = mode;
+                player
+                    .inventory
+                    .inner
+                    .insert(input.hotbar_slot, stack(ItemId::IronSword, 1));
+                for _ in 0..=hand_hits(block) {
+                    let done = simulate_player_block_interactions(
+                        &mut player,
+                        &mut world,
+                        &input,
+                        CallerType::Server,
+                    );
+                    assert!(done.broken.is_empty(), "{block:?} in {mode:?}");
+                }
+                let left = world.get_block(TARGET).copied();
+                assert_eq!(left.map(|b| (b.id, b.breaking_progress)), Some((block, 0)));
+                let sword = player.inventory.inner[&input.hotbar_slot];
+                assert_eq!(sword.item_type, ItemType::Tool { wear: 0 });
+            }
         }
     }
 
