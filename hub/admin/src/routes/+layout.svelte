@@ -87,6 +87,13 @@
 					adminOnly: true
 				},
 				{
+					href: resolve('/performance'),
+					label: 'Performance',
+					match: (id) => id.startsWith('/performance'),
+					keywords: ['performance', 'telemetry', 'fps', 'hitches', 'lag', 'gpu', 'ticks'],
+					adminOnly: true
+				},
+				{
 					href: resolve('/audit'),
 					label: 'Log',
 					match: (id) => id === '/audit',

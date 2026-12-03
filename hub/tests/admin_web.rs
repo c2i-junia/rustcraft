@@ -1479,6 +1479,9 @@ fn admin_dir() -> (PathBuf, PathBuf) {
     std::fs::write(dir.join("_app/immutable/entry/app.js"), "console.log(1)").unwrap();
     std::fs::write(dir.join("_app/version.json"), "{}").unwrap();
     std::fs::write(dir.join("favicon.png"), [0x89, b'P', b'N', b'G']).unwrap();
+    std::fs::create_dir_all(dir.join("perf-viewer")).unwrap();
+    std::fs::write(dir.join("perf-viewer/index.html"), "<p>viewer</p>").unwrap();
+    std::fs::write(dir.join("perf-viewer/app.js"), "view()").unwrap();
     std::fs::write(root.join("secret.txt"), "top secret").unwrap();
     std::fs::write(dir.join(".env"), "hidden").unwrap();
     std::fs::create_dir_all(dir.join("_app/.cache")).unwrap();
@@ -1534,6 +1537,19 @@ async fn the_interface_is_served_with_its_headers_and_routing() {
     let redirect = fetch("/admin").await;
     assert_eq!(redirect.status(), 308);
     assert_eq!(redirect.headers()[header::LOCATION], "/admin/");
+
+    // The perf viewer is a page of its own, with its scripts beside it.
+    let viewer = fetch("/admin/perf-viewer/?url=%2Fv1%2Fadmin%2Ftelemetry%2Fsnapshots%2Fx").await;
+    assert_eq!(viewer.status(), 200);
+    assert_eq!(
+        viewer.headers()[header::CONTENT_SECURITY_POLICY],
+        csp.as_str()
+    );
+    assert_eq!(text(viewer).await, "<p>viewer</p>");
+    assert_eq!(
+        text(fetch("/admin/perf-viewer/app.js").await).await,
+        "view()"
+    );
 
     let asset = fetch("/admin/_app/immutable/entry/app.js").await;
     assert_eq!(asset.status(), 200);

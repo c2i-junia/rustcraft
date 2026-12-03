@@ -5,6 +5,8 @@
 // Each test file uses some of the helpers only.
 #![allow(dead_code)]
 
+pub mod seed;
+
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -248,6 +250,29 @@ impl TestHub {
             admin_options,
             database,
         }
+    }
+
+    /// Keeps the database as `name` (dropping an older one of that name) and the snapshots in
+    /// their folder, instead of dropping them: to serve them with a hub run by hand.
+    pub async fn keep_as(self, name: &str) -> std::path::PathBuf {
+        let dir = self.state.telemetry.dir.clone().unwrap();
+        self.state.db.close().await;
+        let mut admin = PgConnection::connect_with(&self.admin_options)
+            .await
+            .unwrap();
+        sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(&format!(
+            "ALTER DATABASE {} RENAME TO {name}",
+            self.database
+        ))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        std::mem::forget(self);
+        dir
     }
 
     pub async fn get(&self, path: &str) -> Response<Body> {

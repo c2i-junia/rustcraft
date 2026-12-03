@@ -4,10 +4,12 @@
 //! The hub keeps the seconds 30 days in daily partitions, the minutes and events 90 days, the
 //! snapshots 14 days, and a daily rollup forever ([`retention`]).
 
+pub mod admin;
 mod auth;
 mod ingest;
 pub mod retention;
 pub mod rollup;
+pub mod stats;
 
 use std::{
     collections::HashSet,

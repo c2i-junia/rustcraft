@@ -68,7 +68,8 @@ rustcraft-hub admin realms                           # id, name, owner, state, s
 The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do. Its sidebar
 groups its pages: **Overview** → Pulse (`/`); **Game** → Official server (`/network`), Players
 (`/accounts`: the inbox of reports, then the accounts; each player's file), Realms
-(`/worlds`); **Project** → Machine (`/machine`, admins only), Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the
+(`/worlds`); **Project** → Machine (`/machine`, admins only), Performance (`/performance`, admins
+only, "Performance telemetry"), Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the
 pages, the players by name (`mute <name>` opens their file on the mute dialog, `open <name>`
 their file), and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`,
 `useCommands`); a command that changes something asks first, as its button does.
@@ -759,6 +760,36 @@ sessions after 90 days and the snapshots after 14 days or past 5 GiB in all (the
 and sums each finished day into `telemetry_daily` (per day, commit, GPU and kind of session: hours,
 sessions, players, median frame, 95th percentile, share of seconds under 30 FPS, hitches per
 minute), kept forever: the last 3 days again at each run, for late batches.
+
+The web admin's **Performance** pages read it (admins only, `GET /v1/admin/telemetry/...`,
+`src/telemetry/admin.rs`; `?days=` 1 to 90, 14 by default; the charts are uPlot,
+`hub/admin/src/lib/components/TimeChart.svelte`):
+
+- Overview (`overview`): the totals of the period, each day, and each commit against the one
+  played before it on the same GPUs and kinds of world (`src/telemetry/stats.rs`): a commit is
+  worse when its frame p95, time under 30 FPS or hitches a minute are over 10 % worse, with half
+  an hour played on each side at least. Finished days come from `telemetry_daily`, today live.
+- Sessions (`sessions?player=&gpu=&commit=&kind=`, the latest 200) and a session
+  (`sessions/{id}`): its timeline (frames, GPU, the server's ticks, hitches, the player's marks,
+  its full reports, loading shaded), a click opening its minute (`sessions/{id}/minute?at=`: the
+  systems, zones and GPU passes of that minute), its machine and settings, its events.
+- Hitches (`culprits`): what made the hitches, ranked by the time they cost past 16.7 ms, over
+  all players: hitches, players, sessions, GPUs, the first commit seen, the worst ones, and the
+  full reports sent near one.
+- Machines (`machines`): each GPU and system in game; "behind" over 20 % of the time under 30 FPS
+  or a typical frame slower than 45 FPS.
+- Servers (`servers`, `servers/{id}`): the servers' runs, their ticks, slow ticks (over 50 ms)
+  and their work, their systems, their mods' hooks.
+- A full report (`snapshots/{id}`, its gzip with `Content-Encoding: gzip` to a client that takes
+  it) opens in the perf viewer, `tools/perf-viewer/` copied into the image as
+  `/admin/perf-viewer/`, at `/admin/perf-viewer/?url=/v1/admin/telemetry/snapshots/<id>` (the
+  viewer reads a report of the same site given by `?url=`).
+
+To look at the pages without players, `scripts/seed-telemetry.sh` fills a database of the test
+Postgres with a week of made-up telemetry (six players, five GPUs, two commits, a cluster of
+`portal_image` hitches on the newer one, `collect_ready` slow ticks on the lobby; with
+a report's `.json` as its argument its full reports are that report) and prints how to serve it
+(copy `tools/perf-viewer/` to `admin/build/perf-viewer/` to open them locally).
 
 The nightly backup leaves out the data of the telemetry's tables but `telemetry_installations`
 and `telemetry_daily` ("Backups"): a restored hub starts its telemetry empty, the installations'
