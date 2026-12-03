@@ -330,7 +330,7 @@ fn hovering_a_button_lightens_it() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_main_menu_shows_the_version_and_the_key_hints() {
     let mut h = main_menu();
-    let version = L::text(&format!("v{}", env!("CARGO_PKG_VERSION")));
+    let version = L::text(&crate::ui::menus::home::version_label(env!("CARGO_PKG_VERSION")));
     assert!(h.is_visible(&version));
     let center = h.center_of(&version);
     // at the right end of the bar of the key hints

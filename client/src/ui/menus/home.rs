@@ -76,6 +76,12 @@ fn button_gap() -> f32 {
     theme::space_s()
 }
 /// The least space between the column and the skin beside it.
+/// The version of the game as its release is tagged: `v0.26` for 0.26.0, the patch only when
+/// there is one (`v0.26.1`), and a pre-release in full (`v0.27.0-rc1`).
+pub fn version_label(version: &str) -> String {
+    format!("v{}", version.strip_suffix(".0").unwrap_or(version))
+}
+
 pub fn side_gap() -> f32 {
     theme::space_xxl()
 }
@@ -278,7 +284,7 @@ pub fn home_setup(
         Pickable::IGNORE,
         ChildOf(root),
         children![(
-            Text(format!("v{}", env!("CARGO_PKG_VERSION"))),
+            Text(version_label(env!("CARGO_PKG_VERSION"))),
             TextFont {
                 font: font.into(),
                 font_size: px(theme::font_s()).into(),
@@ -375,4 +381,18 @@ fn open_quit_dialog(commands: &mut Commands, asset_server: &Res<AssetServer>, fo
                 commands.trigger(QuitRequested);
             }
         });
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::version_label;
+
+    #[test]
+    fn the_version_reads_as_the_tag_of_its_release() {
+        assert_eq!(version_label("0.26.0"), "v0.26");
+        assert_eq!(version_label("0.10.0"), "v0.10");
+        assert_eq!(version_label("1.0.0"), "v1.0");
+        assert_eq!(version_label("0.26.1"), "v0.26.1");
+        assert_eq!(version_label("0.27.0-rc1"), "v0.27.0-rc1");
+    }
 }
