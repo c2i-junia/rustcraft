@@ -35,7 +35,7 @@ profile := "dev"
 # Runs client N, with its own game folder (appdata/client-N) and its own name (PlayerOne,
 # PlayerTwo, then PlayerN): two clients and `just server` test multiplayer on one machine. Extra
 # arguments go to the client. RUST_LOG replaces the debug logs of our crates.
-client n="1" *args: create-game-folders build-mods
+client n="1" *args="": create-game-folders build-mods
     mkdir -p {{justfile_directory()}}/appdata/client-{{n}}/saves
     RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,warn}" \
     cargo run --profile {{profile}} --package client --bin client -- \
