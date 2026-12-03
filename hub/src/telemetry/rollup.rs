@@ -19,7 +19,7 @@ const DAILY_SELECT: &str = "\
         avg((x.frames < 30)::int)::real AS under30_share, \
         (sum(x.hitches) * 60.0 / count(*))::real AS hitches_per_min \
     FROM telemetry_seconds x JOIN telemetry_sessions s ON s.id = x.session_id \
-    WHERE x.at >= $2 AND x.at < $3 \
+    WHERE x.at >= $2 AND x.at < $3 AND s.build_profile <> 'debug' \
     GROUP BY s.build_commit, s.gpu, s.kind";
 
 /// A row of `telemetry_daily`.

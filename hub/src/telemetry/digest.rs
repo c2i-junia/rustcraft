@@ -79,7 +79,16 @@ pub async fn write(
     // the header: who played, how long, on which builds
     let (players, accounts, sessions): (i64, i64, i64) = sqlx::query_as(
         "SELECT count(DISTINCT installation_id), count(DISTINCT account_id), count(*) \
-         FROM telemetry_sessions WHERE last_at >= $1 AND started_at < $2",
+         FROM telemetry_sessions WHERE last_at >= $1 AND started_at < $2 \
+             AND build_profile <> 'debug'",
+    )
+    .bind(from)
+    .bind(now)
+    .fetch_one(db)
+    .await?;
+    let left_out: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM telemetry_sessions WHERE last_at >= $1 AND started_at < $2 \
+             AND build_profile = 'debug'",
     )
     .bind(from)
     .bind(now)
@@ -125,6 +134,14 @@ pub async fn write(
             .map(|(commit, h)| format!("{commit} ({})", hours(*h)))
             .collect();
         let _ = writeln!(out, "Builds: {}.", list.join(", "));
+    }
+    if left_out > 0 {
+        let _ = writeln!(
+            out,
+            "Left out: {left_out} {} of a debug build (slow by design; see them in the admin's \
+             sessions).",
+            plural(left_out, "session", "sessions"),
+        );
     }
     let _ = writeln!(out);
     out += HOW_TO_READ;
@@ -181,7 +198,11 @@ pub async fn write(
     // the levers in the game: the causes of the hitches
     let culprits = culprit_rows(db, from).await?;
     let first_ever = first_hitches(db).await?;
-    let newest = builds_by_age(db).await?.last().cloned();
+    // a cause first seen in the newest build is its regression, when an older build was played
+    let builds_seen = builds_by_age(db).await?;
+    let newest = (builds_seen.len() > 1)
+        .then(|| builds_seen.last().cloned())
+        .flatten();
     let mut glossary: Vec<(String, String)> = Vec::new();
     let _ = writeln!(out, "\n## Levers in the game: the causes of the hitches\n");
     if culprits.is_empty() {
@@ -574,7 +595,8 @@ async fn first_hitches(
     let rows: Vec<(String, String, OffsetDateTime)> = sqlx::query_as(
         "SELECT DISTINCT ON (e.culprit) e.culprit, s.build_commit, e.at \
          FROM telemetry_events e JOIN telemetry_sessions s ON s.id = e.session_id \
-         WHERE e.kind = 'hitch' AND e.culprit IS NOT NULL ORDER BY e.culprit, e.at",
+         WHERE e.kind = 'hitch' AND e.culprit IS NOT NULL AND s.build_profile <> 'debug' \
+         ORDER BY e.culprit, e.at",
     )
     .fetch_all(db)
     .await?;
@@ -587,7 +609,8 @@ async fn first_hitches(
 /// The builds, the oldest first, by their first session.
 async fn builds_by_age(db: &PgPool) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT build_commit FROM telemetry_sessions WHERE build_commit <> 'unknown' \
+        "SELECT build_commit FROM telemetry_sessions \
+         WHERE build_commit <> 'unknown' AND build_profile <> 'debug' \
          GROUP BY build_commit ORDER BY min(started_at)",
     )
     .fetch_all(db)

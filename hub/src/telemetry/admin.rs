@@ -97,7 +97,8 @@ struct DayFigures {
 /// When each commit was first seen in a session, in unix seconds.
 pub async fn first_seen(db: &PgPool) -> Result<HashMap<String, i64>, sqlx::Error> {
     let rows: Vec<(String, OffsetDateTime)> = sqlx::query_as(
-        "SELECT build_commit, min(started_at) FROM telemetry_sessions GROUP BY build_commit",
+        "SELECT build_commit, min(started_at) FROM telemetry_sessions \
+         WHERE build_profile <> 'debug' GROUP BY build_commit",
     )
     .fetch_all(db)
     .await?;
@@ -550,6 +551,7 @@ pub async fn culprit_rows(db: &PgPool, from: OffsetDateTime) -> Result<Vec<Value
                  't', extract(epoch FROM e.at - s.started_at), 'ms', e.ms) ORDER BY e.ms DESC) \
          FROM telemetry_events e JOIN telemetry_sessions s ON s.id = e.session_id \
          WHERE e.kind = 'hitch' AND e.at >= $1 AND e.culprit IS NOT NULL \
+             AND s.build_profile <> 'debug' \
          GROUP BY e.culprit ORDER BY 5 DESC",
     )
     .bind(from)
@@ -660,7 +662,7 @@ pub async fn machine_rows(db: &PgPool, from: OffsetDateTime) -> Result<Vec<Value
              avg((x.frames < 30)::int)::float8, (sum(x.hitches) * 60.0 / count(*))::float8, \
              max(s.cores), max(s.ram_mib) \
          FROM telemetry_seconds x JOIN telemetry_sessions s ON s.id = x.session_id \
-         WHERE x.at >= $1 AND x.state = 'Game' \
+         WHERE x.at >= $1 AND x.state = 'Game' AND s.build_profile <> 'debug' \
          GROUP BY s.gpu, s.os, s.backend ORDER BY 9 DESC",
     )
     .bind(from)

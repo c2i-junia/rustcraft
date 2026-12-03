@@ -386,6 +386,94 @@ async fn the_digest_ranks_the_seeded_culprits_first() {
     assert_eq!(response.status(), 400);
 }
 
+/// A session of a debug build: slow by design, so its hitches would rank above every real cause.
+fn debug_batch(started_at_ms: i64) -> rustcraft_protocol::telemetry::ClientBatch {
+    use rustcraft_protocol::telemetry::*;
+    let hitch = |t: f32| EventSample {
+        t,
+        kind: EventKind::Hitch {
+            frame_ms: 400.,
+            main_ms: 390.,
+            render_ms: 5.,
+            culprit: Culprit::System(DEBUG_ONLY.into()),
+            top: vec![(DEBUG_ONLY.into(), 380.)],
+        },
+    };
+    ClientBatch {
+        schema: TELEMETRY_SCHEMA,
+        session: uuid::Uuid::new_v4(),
+        seq: 0,
+        started_at_ms,
+        header: Some(SessionHeader {
+            build: Build {
+                version: "0.1.0".into(),
+                commit: "0debug00".into(),
+                dirty: true,
+                profile: "debug".into(),
+            },
+            machine: Machine {
+                os: "Arch Linux".into(),
+                cpu: "Ryzen".into(),
+                cores: 32,
+                ram_mib: 32_000,
+                gpu: "NVIDIA GeForce RTX 5060 Ti".into(),
+                driver: "620".into(),
+                backend: "Vulkan".into(),
+                display: None,
+            },
+            kind: SessionKind::Solo,
+            realm: None,
+            game: None,
+            port: None,
+            settings: Default::default(),
+        }),
+        seconds: (1..=60)
+            .map(|t| SecondSample {
+                t: t as f32,
+                frames: 8,
+                frame_p50: 120.,
+                frame_p95: 300.,
+                frame_p99: 400.,
+                frame_max: 400.,
+                state: "InGame".into(),
+                ..Default::default()
+            })
+            .collect(),
+        minutes: vec![],
+        events: (0..20).map(|i| hitch(2. + i as f32)).collect(),
+        ended: true,
+    }
+}
+
+const DEBUG_ONLY: &str = "client::debug_only_system";
+
+#[tokio::test]
+async fn a_debug_build_stays_out_of_the_levers() {
+    let hub = TestHub::start().await;
+    seed::seed(&hub.state, Size::TEST, None).await.unwrap();
+    let installation: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM telemetry_installations LIMIT 1")
+            .fetch_one(&hub.state.db)
+            .await
+            .unwrap();
+    let started =
+        (time::OffsetDateTime::now_utc() - time::Duration::hours(2)).unix_timestamp() * 1000;
+    rustcraft_hub::telemetry::store_batch(&hub.state, installation, None, &debug_batch(started))
+        .await
+        .unwrap();
+    let cookie = staff_cookie(&hub, "Boss", RoleArg::Admin).await;
+    let digest =
+        text(request(&hub, "/v1/admin/telemetry/digest", &[("cookie", &cookie)]).await).await;
+    assert!(!digest.contains(DEBUG_ONLY), "{digest}");
+    assert!(!digest.contains("0debug00"), "{digest}");
+    assert!(
+        digest.contains("Left out: 1 session of a debug build"),
+        "{digest}"
+    );
+    let culprits = get(&hub, "/v1/admin/telemetry/culprits?days=7", &cookie).await;
+    assert!(!culprits.to_string().contains(DEBUG_ONLY), "{culprits}");
+}
+
 #[tokio::test]
 async fn the_export_holds_a_day_line_by_line() {
     let hub = TestHub::start().await;
