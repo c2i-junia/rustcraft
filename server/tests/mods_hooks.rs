@@ -2131,3 +2131,61 @@ fn a_shot_of_the_camera_is_sent_within_its_bounds_and_only_when_it_changed() {
     );
     client.exit(server);
 }
+
+/// The last seconds of a player, for a replay: a recording that keeps its last ticks alone, played
+/// at half speed, twice as long, eased between its samples.
+#[test]
+fn a_mod_records_the_last_ticks_of_a_player_and_plays_them_in_slow_motion() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let probe = |mods: &mut Mods, world_map: &mut ServerWorldMap, line: &str| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(probe(&mut mods, &mut world_map, "record-last 10"), "true");
+    for tick in 0..30 {
+        world_map.players.get_mut(&1).unwrap().position.x = 1.5 + tick as f32 * 0.25;
+        world_map.ghosts.tick(&world_map.players);
+    }
+    // where it stands as the recording stops is its last sample
+    world_map.players.get_mut(&1).unwrap().position.x = 1.5 + 30.0 * 0.25;
+    let stopped = probe(&mut mods, &mut world_map, "record-stop");
+    let ghost = stopped.strip_prefix("ghost ").unwrap().to_string();
+    let info = probe(&mut mods, &mut world_map, &format!("ghost-info {ghost}"));
+    assert_eq!(
+        info.split(' ').nth(1),
+        Some("10"),
+        "its last 10 ticks: {info}"
+    );
+
+    let viewer = Player::new(2, "alex".into(), Vec3::ZERO, Default::default());
+    world_map.players.insert(2, viewer);
+    let played = probe(
+        &mut mods,
+        &mut world_map,
+        &format!("ghost-play-at {ghost} 0 0.5 0 2"),
+    );
+    assert!(played.starts_with("playback "), "{played}");
+    let mut seen = Vec::new();
+    for _ in 0..19 {
+        for (player, message) in world_map.ghosts.tick(&world_map.players) {
+            assert_eq!(player, 2);
+            if let ServerToClientMessage::GhostFrames(frames) = message {
+                seen.push(frames[0].position.x);
+            }
+        }
+    }
+    // from where the last 10 ticks set off, an eighth of a block a tick
+    let first = 1.5 + 21.0 * 0.25;
+    assert_eq!(seen.len(), 19);
+    for (tick, x) in seen.iter().enumerate() {
+        assert!((x - (first + tick as f32 * 0.125)).abs() < 1e-3, "{seen:?}");
+    }
+    assert_eq!(
+        probe(
+            &mut mods,
+            &mut world_map,
+            &format!("ghost-play-at {ghost} 0 fast 0 2")
+        ),
+        "fast is no speed"
+    );
+}

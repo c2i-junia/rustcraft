@@ -10,7 +10,7 @@
 //! GhostFrames`), which their clients ease between.
 
 use std::collections::{BTreeMap, HashMap};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
 use bevy::math::{IVec3, Vec3};
@@ -35,6 +35,10 @@ pub const MAX_VIEWERS: usize = 16;
 pub const LINGER_TICKS: i64 = 40;
 /// How far from a ghost's way `time_near` looks for its nearest sample, in blocks.
 pub const NEAR_RADIUS: f32 = 8.0;
+/// The speeds a ghost plays at, ticks of it a tick, at least and at most.
+pub const SPEEDS: (f32, f32) = (0.1, 4.0);
+/// A move longer than this between two samples is a teleport: a ghost played slower jumps.
+const TELEPORT: f32 = 4.0;
 /// The longest name a ghost keeps, in bytes.
 const NAME_BYTES: usize = 32;
 /// The milliseconds of a tick, which a sample stands for.
@@ -303,8 +307,11 @@ struct Held {
 struct Playback {
     ghost: Arc<Ghost>,
     viewers: Vec<PlayerId>,
-    /// The tick of the ghost the next frame shows: below 0 it waits at its first sample.
-    cursor: i64,
+    /// The tick of the ghost the next frame shows, between two samples when it plays slower:
+    /// below 0 it waits at its first sample.
+    cursor: f64,
+    /// The ticks of the ghost a tick of the server plays: 1 as it ran, 0.5 slowed down.
+    speed: f64,
     color: u32,
     /// Whether its viewers were told of it (`GhostStart`).
     started: bool,
@@ -317,6 +324,8 @@ pub struct Ghosts {
     held: BTreeMap<u64, Held>,
     last_ghost: u64,
     recordings: HashMap<PlayerId, Ghost>,
+    /// The recordings that keep their last samples alone, and how many (`record_last`).
+    windows: HashMap<PlayerId, usize>,
     playbacks: BTreeMap<u64, Playback>,
     last_playback: u64,
     /// The playbacks stopped since the last tick, with the viewers they were told to.
@@ -326,6 +335,7 @@ pub struct Ghosts {
 impl Ghosts {
     /// Starts recording `player`, over a recording of it running.
     pub fn record_start(&mut self, player: &Player) {
+        self.windows.remove(&player.id);
         self.recordings.insert(
             player.id,
             Ghost {
@@ -336,12 +346,27 @@ impl Ghosts {
         );
     }
 
+    /// Starts recording `player` as `record_start` does, keeping its last `ticks` samples alone
+    /// (1 to `MAX_GHOST_TICKS`): the seconds before a moment, for its replay.
+    pub fn record_last(&mut self, player: &Player, ticks: u32) {
+        self.record_start(player);
+        let window = ticks.clamp(1, MAX_GHOST_TICKS) as usize;
+        self.windows.insert(player.id, window);
+    }
+
     /// Stops recording `player`: the id of the ghost it made, none when it was not recorded.
     /// `now`, the player as it is, is its last sample: a run stopped on the finish ends there.
     pub fn record_stop(&mut self, player: PlayerId, now: Option<&Player>) -> Option<u64> {
         let mut ghost = self.recordings.remove(&player)?;
-        if let Some(now) = now.filter(|_| ghost.samples.len() < MAX_GHOST_TICKS as usize) {
-            ghost.samples.push(Sample::of(now));
+        let window = self.windows.remove(&player);
+        if let Some(now) = now {
+            if window.is_some() || ghost.samples.len() < MAX_GHOST_TICKS as usize {
+                ghost.samples.push(Sample::of(now));
+            }
+        }
+        if let Some(window) = window {
+            let over = ghost.samples.len().saturating_sub(window);
+            ghost.samples.drain(..over);
         }
         Some(self.hold(ghost))
     }
@@ -392,6 +417,19 @@ impl Ghosts {
     /// Plays the ghost `id` to `viewers`, from its tick `start`: the id of the playback, none
     /// for no ghost, a ghost of no sample or no viewer.
     pub fn play(&mut self, viewers: &[PlayerId], id: u64, start: i32, color: u32) -> Option<u64> {
+        self.play_at_speed(viewers, id, start, color, 1.0)
+    }
+
+    /// `play`, `speed` ticks of the ghost a tick (`SPEEDS`, 1 as it ran): slowed down, its
+    /// frames are eased between its samples.
+    pub fn play_at_speed(
+        &mut self,
+        viewers: &[PlayerId],
+        id: u64,
+        start: i32,
+        color: u32,
+        speed: f32,
+    ) -> Option<u64> {
         let ghost = self.held.get(&id)?.ghost.clone();
         let mut viewers: Vec<PlayerId> = viewers.to_vec();
         viewers.sort_unstable();
@@ -406,7 +444,8 @@ impl Ghosts {
             Playback {
                 ghost,
                 viewers,
-                cursor: i64::from(start),
+                cursor: f64::from(start),
+                speed: f64::from(speed.clamp(SPEEDS.0, SPEEDS.1)),
                 color: color & 0xFF_FFFF,
                 started: false,
             },
@@ -435,12 +474,23 @@ impl Ghosts {
         &mut self,
         players: &HashMap<PlayerId, Player>,
     ) -> Vec<(PlayerId, ServerToClientMessage)> {
+        let windows = &mut self.windows;
         self.recordings.retain(|id, recording| {
             let Some(player) = players.get(id) else {
+                windows.remove(id);
                 return false;
             };
-            if recording.samples.len() < MAX_GHOST_TICKS as usize {
-                recording.samples.push(Sample::of(player));
+            match windows.get(id) {
+                Some(&window) => {
+                    if recording.samples.len() >= window {
+                        recording.samples.remove(0);
+                    }
+                    recording.samples.push(Sample::of(player));
+                }
+                None if recording.samples.len() < MAX_GHOST_TICKS as usize => {
+                    recording.samples.push(Sample::of(player));
+                }
+                None => {}
             }
             true
         });
@@ -461,8 +511,8 @@ impl Ghosts {
             if playback.viewers.is_empty() {
                 return false;
             }
-            let last = playback.ghost.samples.len() as i64 - 1;
-            if playback.cursor > last + LINGER_TICKS {
+            let last = playback.ghost.samples.len() as f64 - 1.0;
+            if playback.cursor > last + LINGER_TICKS as f64 * playback.speed {
                 for &viewer in &playback.viewers {
                     messages.push((viewer, ServerToClientMessage::GhostStop(id)));
                 }
@@ -486,18 +536,43 @@ impl Ghosts {
                     messages.push((viewer, ServerToClientMessage::GhostStart(view.clone())));
                 }
             }
-            let index = playback.cursor.clamp(0, last) as usize;
-            let frame = playback.ghost.samples[index].frame(id);
+            let frame = frame_at(
+                &playback.ghost.samples,
+                playback.cursor.clamp(0.0, last),
+                id,
+            );
             for &viewer in &playback.viewers {
                 frames.entry(viewer).or_default().push(frame);
             }
-            playback.cursor += 1;
+            playback.cursor += playback.speed;
             true
         });
         for (viewer, frames) in frames {
             messages.push((viewer, ServerToClientMessage::GhostFrames(frames)));
         }
         messages
+    }
+}
+
+/// The frame of `samples` at the tick `at` (within them), for the playback `id`: between two
+/// samples, eased from the one to the other, a jump of a teleport left as it is.
+fn frame_at(samples: &[Sample], at: f64, id: u64) -> GhostFrame {
+    let index = at.floor() as usize;
+    let from = samples[index].frame(id);
+    let t = (at - index as f64) as f32;
+    let Some(next) = samples.get(index + 1).filter(|_| t > 1e-4) else {
+        return from;
+    };
+    let to = next.frame(id);
+    if from.position.distance(to.position) > TELEPORT {
+        return from;
+    }
+    let turn = (to.yaw - from.yaw + PI).rem_euclid(TAU) - PI;
+    GhostFrame {
+        position: from.position.lerp(to.position, t),
+        yaw: (from.yaw + turn * t).rem_euclid(TAU),
+        pitch: from.pitch + (to.pitch - from.pitch) * t,
+        ..from
     }
 }
 
@@ -719,6 +794,78 @@ mod tests {
         assert_eq!(ghosts.play(&[1], empty, 0, 0), None);
         assert_eq!(ghosts.play(&[], ghost, 0, 0), None);
         assert_eq!(ghosts.play(&[1], 999, 0, 0), None);
+    }
+
+    #[test]
+    fn a_recording_of_the_last_ticks_keeps_them_alone() {
+        let mut ghosts = Ghosts::default();
+        let mut players = HashMap::new();
+        players.insert(1, player(1, "Alice", Vec3::new(0.5, 65.9, 0.5)));
+        ghosts.record_last(&players[&1], 4);
+        for tick in 0..10 {
+            players.get_mut(&1).unwrap().position.x = tick as f32;
+            ghosts.tick(&players);
+        }
+        // the last 4, where it stands now the last of them
+        players.get_mut(&1).unwrap().position.x = 10.0;
+        let id = ghosts.record_stop(1, Some(&players[&1])).unwrap();
+        let xs: Vec<f32> = ghosts
+            .get(id)
+            .unwrap()
+            .0
+            .samples
+            .iter()
+            .map(|s| s.position().x)
+            .collect();
+        assert_eq!(xs, [7.0, 8.0, 9.0, 10.0]);
+        // a recording started over keeps everything again
+        ghosts.record_last(&players[&1], 4);
+        ghosts.record_start(&players[&1]);
+        for _ in 0..10 {
+            ghosts.tick(&players);
+        }
+        let id = ghosts.record_stop(1, None).unwrap();
+        assert_eq!(ghosts.get(id).unwrap().0.samples.len(), 10);
+    }
+
+    #[test]
+    fn a_ghost_played_at_half_speed_eases_between_its_samples_for_twice_as_long() {
+        let mut ghosts = Ghosts::default();
+        let mut players = HashMap::new();
+        players.insert(1, player(1, "Alice", Vec3::ZERO));
+        let ghost = ghosts.hold(run(10));
+        let playback = ghosts.play_at_speed(&[1], ghost, 0, 0, 0.5).unwrap();
+        let mut frames = Vec::new();
+        let mut ticks = 0;
+        loop {
+            let messages = ghosts.tick(&players);
+            ticks += 1;
+            for (_, message) in &messages {
+                if let ServerToClientMessage::GhostFrames(sent) = message {
+                    frames.push(sent[0]);
+                }
+            }
+            if messages
+                .iter()
+                .any(|(_, m)| matches!(m, ServerToClientMessage::GhostStop(id) if *id == playback))
+            {
+                break;
+            }
+            assert!(ticks < 200, "it never ended");
+        }
+        let samples = run(10).samples;
+        assert_eq!(frames[0], samples[0].frame(playback));
+        assert_eq!(frames[2], samples[1].frame(playback));
+        // halfway between two samples
+        let (a, b) = (samples[1].position(), samples[2].position());
+        assert!(
+            frames[3].position.distance((a + b) / 2.0) < 1e-4,
+            "{:?}",
+            frames[3]
+        );
+        assert_eq!(frames[18], samples[9].frame(playback));
+        // its linger is as long as at full speed
+        assert_eq!(frames.len(), 19 + LINGER_TICKS as usize);
     }
 
     #[test]

@@ -1815,6 +1815,17 @@ impl ghosts::Host for HostState {
         }
     }
 
+    fn record_last(&mut self, player: PlayerId, ticks: u32) -> bool {
+        let world = &mut self.world;
+        match world.players.get(&player) {
+            Some(player) => {
+                world.ghosts.record_last(player, ticks);
+                true
+            }
+            None => false,
+        }
+    }
+
     fn record_stop(&mut self, player: PlayerId) -> Option<u64> {
         let world = &mut self.world;
         world.ghosts.record_stop(player, world.players.get(&player))
@@ -1851,6 +1862,24 @@ impl ghosts::Host for HostState {
         self.world
             .ghosts
             .play(&viewers, ghost, start_tick, options.color)
+    }
+
+    /// As `play`; a speed not finite plays at 1.
+    fn play_at_speed(
+        &mut self,
+        viewers: Vec<PlayerId>,
+        ghost: u64,
+        start_tick: i32,
+        options: ghosts::PlayOptions,
+        speed: f32,
+    ) -> Option<u64> {
+        if !self.spent.spend(Quota::Messages) {
+            return None;
+        }
+        let speed = finite_or(speed, 1.0);
+        self.world
+            .ghosts
+            .play_at_speed(&viewers, ghost, start_tick, options.color, speed)
     }
 
     fn stop(&mut self, playback: u64) {

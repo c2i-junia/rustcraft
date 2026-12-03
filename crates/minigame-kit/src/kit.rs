@@ -5,6 +5,7 @@ use rustcraft_modapi::client::{
     lang, CameraShot, CameraSubject, ResultRow, RoundHud, RoundIntro, RoundResults, Verdict,
     WaitingPlayer, WaitingRoom, WatchedPlayer,
 };
+use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
 use rustcraft_modapi::network::{
     Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, RoundStat, SavedGhost,
 };
@@ -24,6 +25,11 @@ pub const READY_COUNTDOWN_SECS: u32 = 3;
 
 /// The ticks the start (the 0 of the intro's countdown) stays on the screen once the round runs.
 pub const GO_TICKS: u64 = TICKS_PER_SECOND;
+
+/// How old the moment of a death may be at the end of the round to be the one replayed.
+pub const MOMENT_FRESH_TICKS: u64 = 2 * TICKS_PER_SECOND;
+/// The speed of the replay of the end: half the speed of the round.
+pub const REPLAY_SPEED: f32 = 0.5;
 
 /// The beats of the intro's countdown: 3, 2, 1 over its last seconds.
 const INTRO_BEATS: u64 = 3;
@@ -53,6 +59,31 @@ pub struct KitState {
     pub leaving: Vec<PlayerId>,
     /// The shards the hub credited for the round, by account.
     pub credits: Vec<(String, u32)>,
+    /// The last seconds of the round as ghosts, kept at each death for the replay of the end
+    /// ([`Settings::replay_secs`]).
+    #[serde(default)]
+    pub moment: Option<Moment>,
+    /// The replay of the end, while it plays.
+    #[serde(default)]
+    pub replay: Option<Replay>,
+}
+
+/// The last seconds of a round as ghosts: the tick they end at, the ghost of each participant
+/// in play, and the players its replay shows first (the one who died and its killer, or the
+/// winners).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Moment {
+    pub at: u64,
+    pub ghosts: Vec<(PlayerId, GhostId)>,
+    pub focus: Vec<PlayerId>,
+}
+
+/// The replay of the end: its playbacks, those of the focus first, and how long it lasts, in
+/// ticks of the server.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Replay {
+    pub playbacks: Vec<PlaybackId>,
+    pub ticks: u64,
 }
 
 impl Default for KitState {
@@ -70,6 +101,8 @@ impl Default for KitState {
             again: Vec::new(),
             leaving: Vec::new(),
             credits: Vec::new(),
+            moment: None,
+            replay: None,
         }
     }
 }
@@ -311,6 +344,7 @@ impl<G: Game> MiniGame<G> {
         };
         member.dead = true;
         if self.state.phase == Phase::Playing && member.alive() {
+            self.keep_moment(host, std::iter::once(player).chain(killer).collect());
             let (game, mut ctx) = self.parts(host);
             game.on_death(&mut ctx, player, killer);
             self.check_over(host);
@@ -397,6 +431,14 @@ impl<G: Game> MiniGame<G> {
             }
             Phase::Ending { left } => {
                 let rest = left.saturating_sub(delta);
+                let ending = (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1);
+                if let Some(replay) = &mut self.state.replay {
+                    if ending.saturating_sub(rest) >= replay.ticks {
+                        for playback in replay.playbacks.drain(..) {
+                            host.stop_ghost(playback);
+                        }
+                    }
+                }
                 if rest == 0 || self.everyone_chose() {
                     self.close(host);
                 } else {
@@ -531,6 +573,8 @@ impl<G: Game> MiniGame<G> {
         self.state.roster.elapsed = 0;
         self.state.roster.outs = 0;
         self.take_whim(host);
+        self.forget_moment(host);
+        self.state.replay = None;
         let intro = u64::from(self.settings.intro_secs) * TICKS_PER_SECOND;
         if intro == 0 {
             for &player in &players {
@@ -560,6 +604,11 @@ impl<G: Game> MiniGame<G> {
             let (_, ctx) = self.parts(host);
             for player in ctx.alive() {
                 whim.apply(host, player);
+            }
+        }
+        if let Some(ticks) = self.replay_ticks() {
+            for player in self.in_play() {
+                host.record_last(player, ticks);
             }
         }
         self.check_over(host);
@@ -609,6 +658,7 @@ impl<G: Game> MiniGame<G> {
         }
         standings.sort_by_key(|standing| standing.placement);
         self.state.standings = standings;
+        self.play_the_replay(host);
         self.state.phase = Phase::Ending {
             left: (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1),
         };
@@ -1145,7 +1195,16 @@ impl<G: Game> MiniGame<G> {
             Phase::Ending { left } => {
                 let secs = self.settings.winners_secs;
                 let ending = (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1);
-                if ending.saturating_sub(left) >= u64::from(secs) * TICKS_PER_SECOND {
+                let elapsed = ending.saturating_sub(left);
+                let replay = self.state.replay.as_ref().map_or(0, |replay| replay.ticks);
+                if let Some(replay) = self.state.replay.as_ref().filter(|_| elapsed < replay) {
+                    return Some(CameraShot {
+                        subject: CameraSubject::Ghosts(replay.playbacks.clone()),
+                        seconds: replay.ticks as f32 / TICKS_PER_SECOND as f32,
+                        caption: lang("minigame.shot.replay", &[]),
+                    });
+                }
+                if elapsed - replay >= u64::from(secs) * TICKS_PER_SECOND {
                     return None;
                 }
                 let winners: Vec<&Member> = self
@@ -1172,6 +1231,108 @@ impl<G: Game> MiniGame<G> {
             }
             Phase::Waiting { .. } | Phase::Playing | Phase::Closed => None,
         }
+    }
+
+    /// The ticks of the last seconds a replay plays again, as a recording keeps them; none
+    /// without a replay.
+    fn replay_ticks(&self) -> Option<u32> {
+        let ticks = self
+            .settings
+            .replay_secs
+            .saturating_mul(TICKS_PER_SECOND as u32);
+        (ticks > 0).then_some(ticks)
+    }
+
+    /// The participants in play, all of them connected.
+    fn in_play(&self) -> Vec<PlayerId> {
+        let members = self.state.roster.members.iter();
+        members.filter(|m| m.alive()).map(|m| m.id).collect()
+    }
+
+    /// With a replay, keeps the last seconds of the participants in play as ghosts, the moment
+    /// `focus` shows first, and records them again; the moment kept before goes.
+    fn keep_moment(&mut self, host: &mut dyn Host, focus: Vec<PlayerId>) {
+        let Some(ticks) = self.replay_ticks() else {
+            return;
+        };
+        self.forget_moment(host);
+        let mut ghosts = Vec::new();
+        for player in self.in_play() {
+            if let Some(ghost) = host.record_stop(player) {
+                ghosts.push((player, ghost));
+            }
+            host.record_last(player, ticks);
+        }
+        let at = self.state.last_now.unwrap_or(0);
+        self.state.moment = Some(Moment { at, ghosts, focus });
+    }
+
+    /// Lets the server drop the ghosts of the moment kept.
+    fn forget_moment(&mut self, host: &mut dyn Host) {
+        if let Some(moment) = self.state.moment.take() {
+            for (_, ghost) in moment.ghosts {
+                host.forget_ghost(ghost);
+            }
+        }
+    }
+
+    /// With a replay, the round over: plays the decisive moment at half speed to everyone
+    /// connected, the last death when it came within `MOMENT_FRESH_TICKS`, else the last
+    /// seconds now, the winners first; every ghost ends at once with the others.
+    fn play_the_replay(&mut self, host: &mut dyn Host) {
+        if self.replay_ticks().is_none() {
+            return;
+        }
+        let now = self.state.last_now.unwrap_or(0);
+        let fresh = self
+            .state
+            .moment
+            .as_ref()
+            .is_some_and(|moment| now.saturating_sub(moment.at) <= MOMENT_FRESH_TICKS);
+        if !fresh {
+            let winners = self.state.standings.iter().filter(|s| s.won);
+            let focus = winners.map(|standing| standing.player).collect();
+            self.keep_moment(host, focus);
+        }
+        // the recordings end with the round
+        for member in &self.state.roster.members {
+            if let Some(ghost) = host.record_stop(member.id) {
+                host.forget_ghost(ghost);
+            }
+        }
+        let Some(mut moment) = self.state.moment.take() else {
+            return;
+        };
+        let rank = |player: &PlayerId| moment.focus.iter().position(|p| p == player);
+        moment
+            .ghosts
+            .sort_by_key(|(player, _)| rank(player).unwrap_or(usize::MAX));
+        let lengths: Vec<u32> = moment
+            .ghosts
+            .iter()
+            .map(|&(_, ghost)| host.ghost_ticks(ghost).unwrap_or(0))
+            .collect();
+        let longest = lengths.iter().copied().max().unwrap_or(0);
+        let viewers = self.connected();
+        let mut playbacks = Vec::new();
+        for (&(player, ghost), length) in moment.ghosts.iter().zip(lengths) {
+            let colour = {
+                let (_, ctx) = self.parts(host);
+                ctx.colour_of(player)
+            };
+            let start = -((longest - length) as i32);
+            if let Some(playback) =
+                host.play_ghost_at_speed(&viewers, ghost, start, colour, REPLAY_SPEED)
+            {
+                playbacks.push(playback);
+            }
+            host.forget_ghost(ghost);
+        }
+        if playbacks.is_empty() || longest == 0 {
+            return;
+        }
+        let ticks = (longest as f32 / REPLAY_SPEED).ceil() as u64;
+        self.state.replay = Some(Replay { playbacks, ticks });
     }
 
     /// The players `viewer` may follow with its camera, while it is not in play

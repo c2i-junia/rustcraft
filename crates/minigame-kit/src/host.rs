@@ -194,6 +194,12 @@ pub trait Host {
         let _ = player;
         false
     }
+    /// Starts recording `player`'s way, keeping its last `ticks` alone (`ghosts::record_last`);
+    /// false when it could not, and by default.
+    fn record_last(&mut self, player: PlayerId, ticks: u32) -> bool {
+        let _ = (player, ticks);
+        false
+    }
     /// Stops recording `player`: the ghost it made (`ghosts::record_stop`); none when nothing
     /// recorded it, and by default.
     fn record_stop(&mut self, player: PlayerId) -> Option<GhostId> {
@@ -210,6 +216,24 @@ pub trait Host {
         color: u32,
     ) -> Option<PlaybackId> {
         let _ = (viewers, ghost, start_tick, color);
+        None
+    }
+    /// [`play_ghost`](Host::play_ghost) at `speed`, 0.5 at half speed
+    /// (`ghosts::play_at_speed`): the playback, none when it could not, and by default.
+    fn play_ghost_at_speed(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: GhostId,
+        start_tick: i32,
+        color: u32,
+        speed: f32,
+    ) -> Option<PlaybackId> {
+        let _ = (viewers, ghost, start_tick, color, speed);
+        None
+    }
+    /// The samples of `ghost`, a tick each (`ghosts::info`); none for no ghost, and by default.
+    fn ghost_ticks(&self, ghost: GhostId) -> Option<u32> {
+        let _ = ghost;
         None
     }
     /// Stops `playback` (`ghosts::stop`). Nothing by default.
@@ -511,6 +535,10 @@ impl Host for ModHost {
         rustcraft_modapi::ghosts::record_start(player)
     }
 
+    fn record_last(&mut self, player: PlayerId, ticks: u32) -> bool {
+        rustcraft_modapi::ghosts::record_last(player, ticks)
+    }
+
     fn record_stop(&mut self, player: PlayerId) -> Option<GhostId> {
         rustcraft_modapi::ghosts::record_stop(player)
     }
@@ -523,6 +551,22 @@ impl Host for ModHost {
         color: u32,
     ) -> Option<PlaybackId> {
         rustcraft_modapi::ghosts::play(viewers, ghost, start_tick, PlayOptions { color })
+    }
+
+    fn play_ghost_at_speed(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: GhostId,
+        start_tick: i32,
+        color: u32,
+        speed: f32,
+    ) -> Option<PlaybackId> {
+        let options = PlayOptions { color };
+        rustcraft_modapi::ghosts::play_at_speed(viewers, ghost, start_tick, options, speed)
+    }
+
+    fn ghost_ticks(&self, ghost: GhostId) -> Option<u32> {
+        rustcraft_modapi::ghosts::info(ghost).map(|info| info.ticks)
     }
 
     fn stop_ghost(&mut self, playback: PlaybackId) {

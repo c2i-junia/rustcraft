@@ -63,6 +63,14 @@ struct FakeHost {
     effects_cleared: Vec<PlayerId>,
     /// The times of day set.
     times: Vec<u32>,
+    /// The players recorded, with the ticks they keep; the ghosts made, by player, and the
+    /// samples each holds; the ghosts let go; the playbacks, at their speed, and those stopped.
+    recording: HashMap<PlayerId, u32>,
+    ghosts_made: Vec<(PlayerId, u64)>,
+    ghost_lengths: HashMap<u64, u32>,
+    forgotten: Vec<u64>,
+    playbacks: Vec<(Vec<PlayerId>, u64, i32, u32, f32)>,
+    stopped: Vec<u64>,
 }
 
 impl FakeHost {
@@ -205,6 +213,47 @@ impl Host for FakeHost {
         self.sent.push("results");
     }
 
+    fn record_last(&mut self, player: PlayerId, ticks: u32) -> bool {
+        self.recording.insert(player, ticks);
+        true
+    }
+
+    fn record_stop(&mut self, player: PlayerId) -> Option<u64> {
+        let ticks = self.recording.remove(&player)?;
+        let ghost = 500 + self.ghosts_made.len() as u64;
+        self.ghosts_made.push((player, ghost));
+        // the player recorded first holds a little less
+        let length = if player == 1 { ticks - 10 } else { ticks };
+        self.ghost_lengths.insert(ghost, length);
+        Some(ghost)
+    }
+
+    fn ghost_ticks(&self, ghost: u64) -> Option<u32> {
+        self.ghost_lengths.get(&ghost).copied()
+    }
+
+    fn forget_ghost(&mut self, ghost: u64) {
+        self.forgotten.push(ghost);
+    }
+
+    fn play_ghost_at_speed(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: u64,
+        start_tick: i32,
+        color: u32,
+        speed: f32,
+    ) -> Option<u64> {
+        let playback = 900 + self.playbacks.len() as u64;
+        self.playbacks
+            .push((viewers.to_vec(), ghost, start_tick, color, speed));
+        Some(playback)
+    }
+
+    fn stop_ghost(&mut self, playback: u64) {
+        self.stopped.push(playback);
+    }
+
     fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
         self.shots.push((player, shot.cloned()));
         self.sent.push("shot");
@@ -282,6 +331,8 @@ struct Last {
     saved: Vec<String>,
     /// The players waiting in the gallery, out of play though not out (`Game::in_play`).
     gallery: Vec<PlayerId>,
+    /// The last seconds replayed at the end, when set.
+    replay_secs: Option<u32>,
 }
 
 impl Game for Last {
@@ -306,6 +357,9 @@ impl Game for Last {
         ];
         if let Some(secs) = self.intro_secs {
             settings.intro_secs = secs;
+        }
+        if let Some(secs) = self.replay_secs {
+            settings.replay_secs = secs;
         }
         settings
     }
@@ -1694,4 +1748,100 @@ fn the_camera_turns_about_the_stage_in_the_intro_then_about_the_winner_before_th
     round.ticks(5);
     assert!(round.host.results_of(1).0.is_some());
     assert_eq!(round.host.shot_of(1).1, 2, "the intro's and its end");
+}
+
+#[test]
+fn the_last_blow_plays_again_at_half_speed_then_the_winner_then_the_results() {
+    let mut round = Round::playing(
+        &[1, 2, 3],
+        Last {
+            replay_secs: Some(3),
+            ..Last::default()
+        },
+    );
+    // the participants' last 3 seconds are recorded from the start
+    let mut recorded: Vec<_> = round.host.recording.iter().map(|(&p, &t)| (p, t)).collect();
+    recorded.sort();
+    assert_eq!(recorded, [(1, 60), (2, 60), (3, 60)]);
+    // a death keeps the moment, and records the others again; another replaces it
+    round.ticks(100);
+    round.kit.player_died(&mut round.host, 3, Some(2));
+    assert_eq!(round.host.ghosts_made.len(), 3);
+    assert_eq!(round.host.recording.len(), 3, "recorded again");
+    round.ticks(100);
+    round.kit.player_died(&mut round.host, 1, Some(2));
+    assert_eq!(
+        round.host.forgotten[..3],
+        [500, 501, 502],
+        "the moment before goes"
+    );
+    // the last blow, the round over at once: its moment plays, the one who died first, then
+    // its killer; every ghost ends at once with the longest
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    let played: Vec<_> = round
+        .host
+        .playbacks
+        .iter()
+        .map(|(_, ghost, start, colour, speed)| (*ghost, *start, *colour, *speed))
+        .collect();
+    let ghost_of = |player| {
+        round.host.ghosts_made[3..]
+            .iter()
+            .find(|(p, _)| *p == player)
+            .unwrap()
+            .1
+    };
+    assert_eq!(
+        played,
+        [
+            (ghost_of(1), -10, COLOURS[0], 0.5),
+            (ghost_of(2), 0, COLOURS[1], 0.5),
+        ]
+    );
+    assert!(
+        round.host.recording.is_empty(),
+        "the recordings end with the round"
+    );
+    assert!(round.host.forgotten.contains(&ghost_of(1)));
+    round.ticks(1);
+    let shot = round.host.shot_of(1).0.unwrap().clone();
+    assert_eq!(shot.subject, CameraSubject::Ghosts(vec![900, 901]));
+    assert_eq!(shot.seconds, 6.0);
+    assert_eq!(shot.caption.key, "minigame.shot.replay");
+    // 6 seconds on, the playbacks stop and the camera turns about the winner
+    round.ticks(6 * 20 - 2);
+    assert!(round.host.stopped.is_empty());
+    round.ticks(1);
+    assert_eq!(round.host.stopped, [900, 901]);
+    let shot = round.host.shot_of(1).0.unwrap().clone();
+    assert_eq!(shot.subject, CameraSubject::Players(vec![2]));
+    round.ticks(3 * 20);
+    assert_eq!(round.host.shot_of(1).0, None);
+}
+
+#[test]
+fn a_round_that_ends_long_after_its_last_death_replays_its_end_the_winners_first() {
+    let mut round = Round::playing(
+        &[1, 2],
+        Last {
+            replay_secs: Some(2),
+            ..Last::default()
+        },
+    );
+    round.ticks(200);
+    // player 1 leaves: out, the round over with no death; its end plays, the winner first
+    round.leave(1);
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    let ghosts: Vec<u64> = round.host.playbacks.iter().map(|p| p.1).collect();
+    let winner = round
+        .host
+        .ghosts_made
+        .iter()
+        .find(|(p, _)| *p == 2)
+        .unwrap()
+        .1;
+    assert_eq!(ghosts, [winner]);
+    // without a replay, nothing is recorded
+    let round = Round::playing(&[1, 2], Last::default());
+    assert!(round.host.recording.is_empty());
 }

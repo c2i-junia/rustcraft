@@ -14,7 +14,7 @@ use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
     rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
 };
-use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::client::{CameraShot, CameraSubject, HudEntry, RoundHud};
 use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
 use rustcraft_modapi::prelude::*;
 
@@ -193,9 +193,12 @@ impl Passes {
         let (scorer, side) = (self.fighters[index].player, self.fighters[index].side);
         self.goals[side] += 1;
         self.fighters[index].goals += 1;
-        // the replay: the way of each player, from a little before the goal
+        // the replay: the way of each player, from a little before the goal, at half speed,
+        // the scorer's first, the camera turning about them
         let viewers: Vec<PlayerId> = ctx.connected().into_iter().take(MAX_VIEWERS).collect();
-        for fighter in &self.fighters {
+        let mut order: Vec<usize> = (0..self.fighters.len()).collect();
+        order.sort_by_key(|&i| i != index);
+        for fighter in order.iter().map(|&i| &self.fighters[i]) {
             if !ctx.is_alive(fighter.player) {
                 continue;
             }
@@ -207,8 +210,23 @@ impl Passes {
                 continue;
             };
             let colour = COLOURS[fighter.side];
-            if let Some(playback) = ctx.host.play_ghost(&viewers, ghost, from, colour) {
+            let speed = common::REPLAY_SPEED;
+            if let Some(playback) = ctx
+                .host
+                .play_ghost_at_speed(&viewers, ghost, from, colour, speed)
+            {
                 self.playbacks.push(playback);
+            }
+        }
+        let name = ctx.name(scorer);
+        if !self.playbacks.is_empty() {
+            let shot = CameraShot {
+                subject: CameraSubject::Ghosts(self.playbacks.clone()),
+                seconds: common::REPLAY_SECS as f32 / common::REPLAY_SPEED,
+                caption: client::lang("pass.replay", &[&name]),
+            };
+            for &player in &viewers {
+                ctx.host.set_camera_shot(player, Some(&shot));
             }
         }
         let until = now + common::GOAL_SECS * TICKS_PER_SECOND;
@@ -218,7 +236,6 @@ impl Passes {
             }
         }
         self.step = Step::Goal(until);
-        let name = ctx.name(scorer);
         let [braise, givre] = self.goals.map(|g| g.to_string());
         let title = client::lang("pass.goal", &[]);
         let score = client::lang("pass.goal.score", &[&name, &braise, &givre]);
@@ -235,8 +252,11 @@ impl Passes {
         ctx.tell_all(&format!("Goal by {name}: Braise {braise} - {givre} Givre"));
     }
 
-    /// The replay is over: its ghosts go.
+    /// The replay is over: its ghosts go, and the players have their eyes back.
     fn end_replay(&mut self, ctx: &mut Ctx) {
+        for player in ctx.connected() {
+            ctx.host.set_camera_shot(player, None);
+        }
         for playback in self.playbacks.drain(..) {
             ctx.host.stop_ghost(playback);
         }

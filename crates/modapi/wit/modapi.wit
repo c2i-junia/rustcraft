@@ -574,6 +574,10 @@ interface ghosts {
   /// (5 minutes), past which the ghost keeps its first 6000. A recording of the player already
   /// running starts over. False when it is not connected.
   record-start: func(player: player-id) -> bool;
+  /// Starts recording `player` as `record-start` does, keeping its last `ticks` samples alone
+  /// (1 to 6000), the older dropped as it goes: the last seconds before a moment, for its
+  /// replay. False when it is not connected.
+  record-last: func(player: player-id, ticks: u32) -> bool;
   /// Stops recording `player`, and keeps what was recorded, with where it stands now as its last
   /// sample, as a ghost: its id, none when nothing recorded it. A player who leaves loses its
   /// recording.
@@ -591,6 +595,11 @@ interface ghosts {
   /// then goes. The id of the playback; none for a ghost of no sample, an id of no ghost held, or
   /// no viewer.
   play: func(viewers: list<player-id>, ghost: ghost-id, start-tick: s32, options: play-options) -> option<playback-id>;
+  /// `play` at `speed` ticks of the ghost a tick (0.1 to 4; 1 is `play`): at 0.5 a replay in
+  /// slow motion, twice as long, each frame eased between two samples. A negative `start-tick`
+  /// holds it at its first sample that many ticks of the ghost, and it stands at its end for 2
+  /// seconds, as `play`.
+  play-at-speed: func(viewers: list<player-id>, ghost: ghost-id, start-tick: s32, options: play-options, speed: f32) -> option<playback-id>;
   /// Stops `playback`: its ghost goes at the end of the tick. Nothing for one that ended.
   stop: func(playback: playback-id);
   /// Lets the server drop `ghost`; a playback of it goes on.

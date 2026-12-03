@@ -67,6 +67,11 @@ pub struct Settings {
     /// shows them at once. Their time is the results', which show for the rest of
     /// `ending_secs`.
     pub winners_secs: u32,
+    /// The last seconds of the round played again at half speed before the turn about the
+    /// winners, from the ways of the participants: the decisive moment, the last death when it
+    /// came within 2 seconds of the end, else the end itself. 0, by default, plays none; a game
+    /// that records its players' ways itself (`Host::record_start`) keeps it 0.
+    pub replay_secs: u32,
 }
 
 impl Settings {
@@ -93,6 +98,7 @@ impl Settings {
             stage: spawn,
             stage_radius: 16.0,
             winners_secs: 3,
+            replay_secs: 0,
         }
     }
 }

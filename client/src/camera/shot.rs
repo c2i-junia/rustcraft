@@ -281,16 +281,17 @@ pub fn hide_the_players_in_a_replay(
             shot.view.as_ref().map(|view| &view.subject),
             Some(CameraSubjectView::Ghosts(_))
         );
-    if replay == *hidden {
+    // each frame while it plays, for a player who comes meanwhile
+    if !replay && !*hidden {
         return;
     }
     *hidden = replay;
     for mut visibility in &mut bodies {
-        *visibility = if replay {
+        visibility.set_if_neq(if replay {
             Visibility::Hidden
         } else {
             Visibility::Inherited
-        };
+        });
     }
 }
 

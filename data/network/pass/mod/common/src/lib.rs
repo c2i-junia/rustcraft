@@ -75,9 +75,10 @@ pub const TIME_LIMIT_SECS: u64 = 600;
 /// The seconds a player waits in its pen after a fall or a death.
 pub const RESPAWN_SECS: u64 = 2;
 /// The seconds everyone waits in its pen after a goal, while its replay plays, and the seconds
-/// of the replay: the last of the point.
-pub const GOAL_SECS: u64 = 4;
+/// of the replay: the last of the point, played at `REPLAY_SPEED`, half speed (6 seconds).
+pub const GOAL_SECS: u64 = 7;
 pub const REPLAY_SECS: u64 = 3;
+pub const REPLAY_SPEED: f32 = 0.5;
 /// The seconds from which the clock of the bar shows red.
 pub const URGENT_SECS: u64 = 60;
 

@@ -15,6 +15,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::messages::ServerToClientMessage;
 use shared::players::game_mode::{DamageSource, GameMode};
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
@@ -134,6 +135,8 @@ struct Game {
     mods: Mods,
     world_map: ServerWorldMap,
     now: u64,
+    /// The ghosts that started to show, to each player: (viewer, the ghost's name).
+    ghosts_started: Vec<(u64, String)>,
 }
 
 impl Game {
@@ -201,6 +204,7 @@ impl Game {
             mods,
             world_map,
             now: 0,
+            ghosts_started: Vec::new(),
         }
     }
 
@@ -208,6 +212,13 @@ impl Game {
         for _ in 0..ticks {
             self.now += 1;
             self.mods.tick(self.now, &mut self.world_map);
+            self.mods.end_tick();
+            // the recordings and the playbacks of the ghosts, as `ghosts_system` takes them
+            for (viewer, message) in self.world_map.ghosts.tick(&self.world_map.players) {
+                if let ServerToClientMessage::GhostStart(view) = message {
+                    self.ghosts_started.push((viewer, view.name));
+                }
+            }
         }
     }
 
@@ -385,6 +396,17 @@ fn a_duel_of_firebrand_from_the_waiting_to_the_lobby() {
             (account(1).to_string(), 1, true, 3),
             (account(2).to_string(), 2, false, 0),
         ]
+    );
+    // the last shot plays again to both at half speed, as a ghost of each (`replay_secs`)
+    let mut started = std::mem::take(&mut game.ghosts_started);
+    assert_eq!(started.len(), 4, "{started:?}");
+    started.sort();
+    assert_eq!(
+        started
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["ann", "bob", "ann", "bob"]
     );
 
     // The results for 15 s, then everyone goes back to the lobby

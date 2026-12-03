@@ -3,7 +3,8 @@
 //! three, the player follows the two still in play, then flies free, then looks through its own
 //! eyes again, its body still in the gallery all along. On Collapse, the camera turns about the
 //! arena while the intro card shows, then about the winner before the results, which wait for
-//! it, until the jump key skips it.
+//! it, until the jump key skips it. In a world of its own, a replay turns about the ghosts it
+//! plays, the players' bodies hidden meanwhile.
 
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
 use super::waiting_room::{spawn_floor_server, spawn_pack_server_with_ops};
-use crate::camera::shot::Shot;
+use crate::camera::shot::{Shot, ShotSent};
 use crate::camera::staging::{CameraAway, Spectating, SpectatorCamera, WatchMode, FOLLOW_DISTANCE};
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
@@ -24,7 +25,7 @@ use crate::state::GameState;
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::UIMode;
 use crate::ui::menus::round_results::RoundResults;
-use shared::messages::CameraSubjectView;
+use shared::messages::{CameraShotView, CameraSubjectView, GhostFrame, GhostView, LangText};
 
 /// The local player's centre.
 fn centre(h: &mut Harness) -> Vec3 {
@@ -235,4 +236,80 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     });
     assert!(h.is_visible(&L::text("Back to lobby")));
     assert!(!shot_plays(h.world()));
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_replay_turns_about_its_ghosts_the_bodies_of_the_players_hidden() {
+    use super::game::enter_world;
+    use super::harness::SCREEN;
+    use crate::player::ghost::GhostUpdate;
+    use crate::player::PlayerBody;
+
+    let mut h = enter_world(GameFolder::new().with_world("Replay"), "Replay");
+    h.wait_until("the player on the ground", SERVER, |w| {
+        let mut players = w
+            .try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
+            .unwrap();
+        players.single(w).is_ok_and(|player| player.on_ground)
+    });
+    let bodies = |h: &mut Harness| -> Vec<Visibility> {
+        let w = h.world_mut();
+        let mut bodies = w.query_filtered::<&Visibility, With<PlayerBody>>();
+        bodies.iter(w).copied().collect()
+    };
+    assert!(!bodies(&mut h).is_empty(), "the player's body");
+
+    // A ghost five blocks away, played back, and the replay of it
+    let at = centre(&mut h) + Vec3::new(5.0, 0.0, 0.0);
+    let w = h.world_mut();
+    w.write_message(GhostUpdate::Start(GhostView {
+        id: 7,
+        name: "Alice".into(),
+        color: 0xFF6A1A,
+        ..default()
+    }));
+    h.frames(2);
+    h.world_mut()
+        .write_message(GhostUpdate::Frames(vec![GhostFrame {
+            id: 7,
+            position: at - Vec3::Y * 0.9,
+            yaw: 0.0,
+            pitch: 0.0,
+            pose: GhostFrame::ON_GROUND,
+        }]));
+    h.frames(5);
+    h.world_mut().insert_resource(ShotSent(Some(CameraShotView {
+        subject: CameraSubjectView::Ghosts(vec![7]),
+        seconds: 6.0,
+        caption: LangText {
+            key: "minigame.shot.replay".into(),
+            args: Vec::new(),
+        },
+    })));
+    h.wait_until("the replay", SCREEN, shot_plays);
+    h.wait_for(&L::text("The decisive moment, slowed down"), SCREEN);
+    h.frames(30);
+    assert!(h.world().resource::<CameraAway>().0);
+    let far = camera(&mut h).distance(at);
+    assert!(
+        (2.0..8.0).contains(&far),
+        "the camera is {far} from the ghost"
+    );
+    assert!(
+        bodies(&mut h).iter().all(|v| *v == Visibility::Hidden),
+        "the bodies hidden"
+    );
+    h.snapshot("replay");
+
+    // Over: the bodies and the eyes come back
+    h.world_mut().insert_resource(ShotSent(None));
+    h.wait_until("the replay over", SCREEN, |w| !shot_plays(w));
+    h.frames(30);
+    assert!(
+        bodies(&mut h).iter().all(|v| *v == Visibility::Inherited),
+        "the bodies shown again"
+    );
+    let eyes = camera(&mut h).distance(centre(&mut h));
+    assert!(eyes < 1.0, "the camera is {eyes} from the body");
 }

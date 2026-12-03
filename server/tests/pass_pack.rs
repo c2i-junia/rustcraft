@@ -396,7 +396,8 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
     assert_eq!(feet(&game.world_map, 2), BOB_START);
 
     // Ann drops into Givre's goal: a goal. Both go to their pens while the last seconds of the
-    // point play again, as a ghost of each, to each of them; the bridge stays for the replay
+    // point play again at half speed, as a ghost of each, to each of them; the bridge stays for
+    // the replay
     game.tick(3 * 20);
     game.ghosts_started = 0;
     game.drop_into(1, IN_GIVRE_GOAL);
@@ -405,9 +406,9 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
     game.tick(1);
     assert_eq!(game.ghosts_started, 4, "two ghosts, to each player");
     assert_eq!(game.block(-9, 64, 0), named("orange_wool"));
-    // 4 s later the bridge is gone, the keystone stays, and the next point starts from the bases,
+    // 7 s later the bridge is gone, the keystone stays, and the next point starts from the bases,
     // everyone armed again
-    game.tick(4 * 20);
+    game.tick(7 * 20);
     assert_eq!(game.block(-9, 64, 0), None, "the corridor cleared");
     assert_eq!(game.block(0, 64, 0), named("gold_block"));
     assert_eq!(feet(&game.world_map, 1), ANN_START);
@@ -416,14 +417,14 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
 
     // Bob answers in Braise's goal, then Ann scores four more: five take the game
     game.drop_into(2, IN_BRAISE_GOAL);
-    game.tick(4 * 20 + 1);
+    game.tick(7 * 20 + 1);
     for _ in 0..3 {
         game.drop_into(1, IN_GIVRE_GOAL);
-        game.tick(4 * 20 + 1);
+        game.tick(7 * 20 + 1);
         assert_eq!(feet(&game.world_map, 1), ANN_START, "a point more");
     }
     game.drop_into(1, IN_GIVRE_GOAL);
-    let standings = game.results(&hub, 4 * 20 + 2);
+    let standings = game.results(&hub, 7 * 20 + 2);
     assert_eq!(
         standings,
         [

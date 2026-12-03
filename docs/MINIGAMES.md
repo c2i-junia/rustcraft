@@ -65,6 +65,15 @@ corridor; none leaves the players their eyes. At the end, a winner connected is 
 `winners_secs` (3 s; 0 for none), its name under it, before the results show: they take the
 rest of `ending_secs`, whose countdown counts the whole of it. The screen is in bands meanwhile;
 the jump key skips a shot, the results at once. The body stays where it is and still moves.
+A game may replay the decisive moment first (`Settings::replay_secs`, 0 by default; 3 in The
+Cage and Firebrand): the kit records the last seconds of every participant in play
+(`Host::record_last`), keeps them as ghosts at each death, and at the end plays them again to
+everyone at half speed (`Host::play_ghost_at_speed`, `REPLAY_SPEED`), the camera turning about
+them, the bodies of the players hidden, under `minigame.shot.replay`: the last death with the one
+who died and its killer first when it came at most 2 s before the end (`MOMENT_FRESH_TICKS`),
+else the last seconds with the winners first, every ghost ending with the others. The turn about
+the winners follows it. A game that records its players itself (The Maze, Trapline, The Pass)
+keeps it 0.
 
 `Game::hud` makes the bar: by default the clock of the round, each participant when they are 6 or
 fewer (else how many are left), and with teams how many are left of each. A player's colour is
@@ -188,7 +197,8 @@ files, as `replica.name`: the client translates the titles of the side panel and
 room) gives a countdown of 20 s (5 s once full, 3 s once
 everyone is ready), an intro of 5 s, results of 15 s, no teams, and waiting and watching at `spawn` in Adventure; its fields change the rest
 (`teams: vec!["Red".into(), "Blue".into()]`, `spectator_spawn`, `idle_mode`, `intro_secs`,
-`ending_secs`, `stage` and `stage_radius`, the place the intro's shot turns about, `winners_secs`). `display_name` (by default the title), `intro_goal` and `intro_rules` are the
+`ending_secs`, `stage` and `stage_radius`, the place the intro's shot turns about, `winners_secs`,
+`replay_secs`). `display_name` (by default the title), `intro_goal` and `intro_rules` are the
 card's, keys of `data/lang/*.ron` or plain text; each pack sets its own in English and French.
 
 ### The context
@@ -210,9 +220,10 @@ registers them in its `Gameplay::init` (`reg.on_use_item`) and gets their clicks
 the kit does not pass them to `Game`.
 
 **Ghosts.** The ghosts of the races (`docs/MODS.md`, "Ghosts") are `Host` methods too, that do
-nothing on a host without them: `record_start(p)`, `record_stop(p)` (the ghost of the run),
-`play_ghost(viewers, ghost, start_tick, colour)` (`ctx.colour_of(owner)` tints it as its
-owner's place), `stop_ghost(playback)`, `forget_ghost(ghost)`, `ghost_time_near(ghost, at)`,
+nothing on a host without them: `record_start(p)`, `record_last(p, ticks)` (its last ticks
+alone), `record_stop(p)` (the ghost of the run), `play_ghost(viewers, ghost, start_tick, colour)`
+(`ctx.colour_of(owner)` tints it as its owner's place), `play_ghost_at_speed(.., speed)`,
+`ghost_ticks(ghost)`, `stop_ghost(playback)`, `forget_ghost(ghost)`, `ghost_time_near(ghost, at)`,
 and on the hub `save_ghost(ghost, course, account, time_ms)` and `load_ghost(course, account)`
 (`None` for the course's record), answered in `on_ghost_saved` and `on_ghost_loaded`.
 `ghost::gap(player_ms, ghost_ms)` words a gap to the tenth, "+1.2 s" behind, "-0.4 s" ahead;
@@ -516,10 +527,12 @@ a drop into one's own goal (`pass.fell`, `pass.own_goal`) puts the player in its
 `RESPAWN_SECS` (2 s) with nothing in hand, in adventure, then back at its start armed again; a
 death does the same: `on_death` brings it back at once (`Host::respawn`) where it respawns, its
 place in the pen, and counts a kill for a killer of the other side. A drop into the other goal
-scores: everyone goes to its pen for `GOAL_SECS` (4 s), each sees the title `pass.goal` over
+scores: everyone goes to its pen for `GOAL_SECS` (7 s), each sees the title `pass.goal` over
 `pass.goal.score` (the scorer, the goals of each side), its side hears `ui/victory` and the other
-`ui/refused`, and the last 3 s of the point play again to every player as a ghost of each player
-in its side's colour (`ghosts::record_stop`, `ghosts::play`), over the bridges still standing.
+`ui/refused`, and the last 3 s of the point play again to every player at half speed
+(`REPLAY_SPEED`, 6 s), as a ghost of each player in its side's colour (`ghosts::record_stop`,
+`ghosts::play_at_speed`), over the bridges still standing, the camera turning about them, the
+scorer's first, under `pass.replay` (`client::set_camera_shot`).
 Then the ghosts go, the corridor goes to air and its keystone is laid again (one `world::fill` of
 2 277 cells and one of one), and the next point starts from the bases with `minigame.go`. Its
 ceremony: the card's goal and rules (`pass.intro.*`: the wool in the corridor, the goals and the

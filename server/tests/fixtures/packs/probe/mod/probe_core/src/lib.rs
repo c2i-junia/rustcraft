@@ -871,6 +871,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 Ok(mobs::summon_boss(at).map_or("none".to_owned(), |_| "summoned".to_owned()))
             }
             ["record-start"] => Ok(ghosts::record_start(player).to_string()),
+            ["record-last", ticks] => Ok(ghosts::record_last(player, number(ticks)?).to_string()),
             ["record-stop"] => Ok(ghosts::record_stop(player)
                 .map_or("none".to_owned(), |ghost| format!("ghost {ghost}"))),
             ["ghost-info", ghost] => Ok(ghosts::info(number(ghost)?)
@@ -889,6 +890,20 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 };
                 Ok(
                     ghosts::play(&viewers, number(ghost)?, number(start)?, options)
+                        .map_or("none".to_owned(), |playback| format!("playback {playback}")),
+                )
+            }
+            ["ghost-play-at", ghost, start, speed, color, ref viewers @ ..] => {
+                let viewers = viewers
+                    .iter()
+                    .map(|viewer| number(viewer))
+                    .collect::<Result<Vec<PlayerId>, String>>()?;
+                let options = ghosts::PlayOptions {
+                    color: number(color)?,
+                };
+                let speed: f32 = speed.parse().map_err(|_| format!("{speed} is no speed"))?;
+                Ok(
+                    ghosts::play_at_speed(&viewers, number(ghost)?, number(start)?, options, speed)
                         .map_or("none".to_owned(), |playback| format!("playback {playback}")),
                 )
             }
