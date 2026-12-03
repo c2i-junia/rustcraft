@@ -1,9 +1,11 @@
 name: Dev Build
 
+# The archives of main for testing: by hand (Actions > Dev Build > Run workflow), and each night
+# when main changed since the last build that succeeded.
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
   # release.yml builds the archives of a release with it
   workflow_call:
     inputs:
@@ -12,13 +14,47 @@ on:
         required: true
         type: string
 
+# A new run cancels the run of the same branch still in progress, never that of a release
+concurrency:
+  group: dev-build-${{ github.ref }}
+  cancel-in-progress: ${{ !inputs.version }}
+
 jobs:
+  # Whether to build: always, but at night when main is the commit of the last build that succeeded
+  changes:
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: read
+
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+
+    steps:
+    - name: Compare main with the last build
+      id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if [ "${{ github.event_name }}" = schedule ]; then
+          last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dev-build.yml --branch main \
+            --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "main has not changed since the build of ${last:0:7}"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        fi
+        echo "build=true" >> "$GITHUB_OUTPUT"
+
   build-linux:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Install Linux dependencies
       run: |
@@ -47,15 +83,18 @@ jobs:
           mold
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v7
       with:
         python-version: '3.x'
 
     - name: Install Rust
       run: rustup toolchain install
 
+    # A prebuilt binary, rather than building it at each run
     - name: Install just
-      run: cargo install just
+      uses: taiki-e/install-action@v2
+      with:
+        tool: just
 
     - name: Install project dependencies
       run: cargo fetch
@@ -75,7 +114,7 @@ jobs:
 
     - name: Upload the archive of a release
       if: ${{ inputs.version }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: release-linux
         path: rustcraft-${{ inputs.version }}-linux-x86_64.tar.gz
@@ -83,18 +122,20 @@ jobs:
 
     - name: Upload artifact
       if: ${{ !inputs.version }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: rustcraft-linux-dev-${{ env.SHORT_SHA }}-x86_64
         path: rustcraft-*-linux-x86_64/*
         retention-days: 7
 
   build-windows:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: windows-latest
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Install Windows dependencies
       run: |
@@ -105,15 +146,18 @@ jobs:
         choco install -y git
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v7
       with:
         python-version: '3.x'
 
     - name: Install Rust
       run: rustup toolchain install
 
+    # A prebuilt binary, rather than building it at each run
     - name: Install just
-      run: cargo install just
+      uses: taiki-e/install-action@v2
+      with:
+        tool: just
 
     - name: Install project dependencies
       run: cargo fetch
@@ -136,7 +180,7 @@ jobs:
 
     - name: Upload the archive of a release
       if: ${{ inputs.version }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: release-windows
         path: rustcraft-${{ inputs.version }}-windows-x86_64.zip
@@ -144,7 +188,7 @@ jobs:
 
     - name: Upload artifact
       if: ${{ !inputs.version }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: rustcraft-windows-dev-${{ env.SHORT_SHA }}-x86_64
         path: rustcraft-*-windows-x86_64/*

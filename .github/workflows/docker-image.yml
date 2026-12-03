@@ -4,6 +4,25 @@ on:
   push:
     branches:
       - main
+    # What the image is built from: the server, what it embeds (data/lang, data/codex) and the
+    # packs; client/Cargo.toml for the workspace
+    paths:
+      - 'server/**'
+      - 'shared/**'
+      - 'crates/**'
+      - 'client/Cargo.toml'
+      - 'data/content/**'
+      - 'data/network/**'
+      - 'data/lang/**'
+      - 'data/codex/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain.toml'
+      - 'scripts/build-mods.sh'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/docker-image.yml'
   # release.yml publishes the server image of a release with it
   workflow_call:
     inputs:
@@ -11,6 +30,11 @@ on:
         description: The version of the release, as its tag
         required: true
         type: string
+
+# A new push cancels the build of the same branch still in progress, never that of a release
+concurrency:
+  group: docker-image-${{ github.ref }}
+  cancel-in-progress: ${{ !inputs.version }}
 
 jobs:
   build-and-publish:
@@ -22,10 +46,10 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Log in to GitHub Container Registry
-      uses: docker/login-action@v2
+      uses: docker/login-action@v4
       with:
         registry: ghcr.io
         username: ${{ github.actor }}

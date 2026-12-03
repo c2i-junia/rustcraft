@@ -391,7 +391,7 @@ Both executables also read the `RUST_LOG` environment variable to choose what th
 ## Running a server with Docker
 
 The image `ghcr.io/<owner>/rustcraft/rustcraft-server` (built from the `Dockerfile`; `:latest` and
-`:<version>` for a release, `:dev-<commit>` for `main`) runs the dedicated server as the user
+`:<version>` for a release, `:dev-<commit>` for the commits of `main` that change the server) runs the dedicated server as the user
 `rustcraft` (uid 10001). Everything it writes goes to the volume `/data`, so the container can
 run with a read-only root filesystem:
 

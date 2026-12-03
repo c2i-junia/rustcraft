@@ -16,7 +16,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Check that the tag is the version of the crates and of the changelog
       run: |
@@ -34,6 +34,10 @@ jobs:
 
   archives:
     needs: check-version
+    # actions: read for its job `changes`, which reads the runs of Dev Build
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/dev-build.yml
     with:
       version: ${{ github.ref_name }}
@@ -56,10 +60,10 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Download the archives
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         pattern: release-*
         path: dist
