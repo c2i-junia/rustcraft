@@ -11,8 +11,12 @@
 //! it builds, is taken away and given back, and a block broken elsewhere is put back
 //! (`on_block_placed`, `on_block_broken`). With the rule `item_drops` off, a block broken on the
 //! pad drops nothing: the game gives it back.
+//!
+//! Nobody is ever stuck (`unstick`): a player who fell off the plots, who stands on or in a model,
+//! on a copy that is not its own to build now, or who stays walled in, whatever walls it, is taken
+//! back onto its plot.
 
-use common::{Colour, Plot, Row, Stage, Tally, MODELS, ROUNDS};
+use common::{Colour, Pad, Plot, Row, Stage, Tally, MODELS, ROUNDS};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
@@ -25,6 +29,8 @@ use rustcraft_modapi::prelude::*;
 const URGENT_SECS: u64 = 10;
 /// The ticks the feedback of a block stays in the action bar before the clock comes back.
 const FEEDBACK_TICKS: u64 = 30;
+/// How often a player is looked at for walls all around it, in ticks.
+const WALLED_CHECK_TICKS: u64 = 10;
 /// Where the sounds of the round are played from: over the plots, heard by every player
 /// (`client::play_sound` reaches 48 blocks).
 const MIDDLE: Vec3 = Vec3 {
@@ -62,6 +68,9 @@ struct Builder {
     perfect: u32,
     /// The tick of the round until which its action bar shows the feedback of a block.
     feedback_until: u64,
+    /// The tick of the round since which it is walled in (`common::walled_in`), if it is.
+    #[serde(default)]
+    walled_since: Option<u64>,
 }
 
 impl Builder {
@@ -333,6 +342,46 @@ impl Replica {
         }
     }
 
+    /// Takes back onto their plots the players who fell off them, stand on or in a model, on a
+    /// copy that is not theirs to build now, or stayed walled in for `WALLED_SECS`: nobody falls
+    /// into a hollow build, a model or a copy, and stays there.
+    fn unstick(&mut self, ctx: &mut Ctx) {
+        let now = ctx.elapsed_ticks();
+        let step = self.step;
+        for builder in &mut self.builders {
+            let player = builder.player;
+            if !ctx.is_alive(player) {
+                continue;
+            }
+            let Some(centre) = ctx.host.position(player) else {
+                continue;
+            };
+            let feet = [centre.x, centre.y - 0.9, centre.z];
+            let builds = matches!(step, Step::Look | Step::Build) && builder.finished.is_none();
+            let misplaced = match common::pad_under(feet) {
+                Some(Pad::Model(_)) => true,
+                Some(Pad::Copy(plot)) => plot != builder.plot() || !builds,
+                None => false,
+            };
+            if now.is_multiple_of(WALLED_CHECK_TICKS) {
+                let cell = feet.map(|v| v.floor() as i32);
+                let walled = common::walled_in(cell, |cell| world::get_block(pos(cell)) != AIR);
+                builder.walled_since = walled.then(|| builder.walled_since.unwrap_or(now));
+            }
+            let walled = builder
+                .walled_since
+                .is_some_and(|since| now >= since + common::WALLED_SECS * TICKS_PER_SECOND);
+            if common::fallen(feet) || misplaced || walled {
+                ctx.host.teleport(player, vec3(builder.plot().stand()));
+                builder.walled_since = None;
+            }
+            if misplaced || walled {
+                ctx.host
+                    .action_bar_lang(player, &client::lang("replica.unstuck", &[]));
+            }
+        }
+    }
+
     /// The cell of the copy of `player` at `at`, if it builds now and `at` is on its pad.
     fn building_at(&self, ctx: &Ctx, player: PlayerId, at: [i32; 3]) -> Option<[usize; 3]> {
         if self.step != Step::Build || !ctx.is_alive(player) {
@@ -409,6 +458,7 @@ impl Game for Replica {
                 finished: None,
                 perfect: 0,
                 feedback_until: 0,
+                walled_since: None,
             })
             .collect();
         for builder in &self.builders {
@@ -421,20 +471,7 @@ impl Game for Replica {
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
         let now = ctx.elapsed_ticks();
-        // a fall off a plot takes back onto it
-        for builder in &self.builders {
-            let player = builder.player;
-            if !ctx.is_alive(player) {
-                continue;
-            }
-            let Some(centre) = ctx.host.position(player) else {
-                continue;
-            };
-            let feet = [centre.x, centre.y - 0.9, centre.z];
-            if common::fallen(feet) {
-                ctx.host.teleport(player, vec3(builder.plot().stand()));
-            }
-        }
+        self.unstick(ctx);
         match self.step {
             Step::Look if now >= self.until => self.start_building(ctx),
             Step::Build => {

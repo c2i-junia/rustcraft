@@ -2173,6 +2173,7 @@
     "replica.name": "Réplique",
     "replica.perfect": "Copie parfaite !",
     "replica.results.points": "points",
+    "replica.unstuck": "De retour sur ta parcelle",
     "server.already_op": "{name} est déjà opérateur",
     "server.ban": "{name} a été banni",
     "server.banned": "Vous êtes banni de ce serveur.",

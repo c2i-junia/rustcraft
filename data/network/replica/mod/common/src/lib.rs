@@ -186,6 +186,89 @@ pub fn fallen(feet: [f32; 3]) -> bool {
     feet[1] < FALL_Y
 }
 
+/// The seconds a player stays walled in (`walled_in`) before it is taken back onto its plot.
+pub const WALLED_SECS: u64 = 2;
+
+/// A pad of a plot, as the feet of a player over it find it: the place its copy is built in, or
+/// the pad its model stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pad {
+    Copy(Plot),
+    Model(Plot),
+}
+
+/// The pad feet at `feet` are over, from the pad itself to a block over the top of a copy one
+/// layer too high, if any. A model is never a place to stand, nor a copy but its builder's while
+/// it builds: the gameplay takes a player found there back onto its plot, so that nobody falls
+/// into a hollow build and stays there.
+pub fn pad_under(feet: [f32; 3]) -> Option<Pad> {
+    let [x, y, z] = feet.map(|v| v.floor() as i32);
+    if y <= PAD_Y || y > PAD_Y + 1 + BUILD_LAYERS as i32 {
+        return None;
+    }
+    let plot = (0..PLOTS)
+        .map(Plot)
+        .find(|plot| (x - plot.centre_x()).abs() <= PAD_HALF)?;
+    if (z - BUILD_Z).abs() <= PAD_HALF {
+        Some(Pad::Copy(plot))
+    } else if (z - MODEL_Z).abs() <= PAD_HALF {
+        Some(Pad::Model(plot))
+    } else {
+        None
+    }
+}
+
+/// How far a player walled in can walk, on x, on z and up: one that walks further is not.
+const WALLED_REACH: i32 = SIDE as i32;
+
+/// Whether a player whose feet are in the cell `feet` is walled in, whatever walls it, a model,
+/// a copy or anything else: walking and jumping onto steps of a block (with room over its head),
+/// it reaches no edge to drop from, and no cell `WALLED_REACH` away. Pillaring up is not counted:
+/// a player walled in has no wool to spare, or none at all once its round is over. `solid`
+/// tells whether a cell holds a block.
+pub fn walled_in(feet: [i32; 3], solid: impl Fn([i32; 3]) -> bool) -> bool {
+    let mut known: Vec<([i32; 3], bool)> = Vec::new();
+    let mut solid = |cell: [i32; 3]| match known.iter().find(|(at, _)| *at == cell) {
+        Some(&(_, is)) => is,
+        None => {
+            let is = solid(cell);
+            known.push((cell, is));
+            is
+        }
+    };
+    let mut seen = vec![feet];
+    let mut todo = vec![feet];
+    while let Some([x, y, z]) = todo.pop() {
+        for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            let (nx, nz) = (x + dx, z + dz);
+            let next = if !solid([nx, y, nz]) && !solid([nx, y + 1, nz]) {
+                // an edge: the drop is a way out
+                if !solid([nx, y - 1, nz]) {
+                    return false;
+                }
+                [nx, y, nz]
+            } else if solid([nx, y, nz])
+                && !solid([nx, y + 1, nz])
+                && !solid([nx, y + 2, nz])
+                && !solid([x, y + 2, z])
+            {
+                [nx, y + 1, nz]
+            } else {
+                continue;
+            };
+            let far = (next[0] - feet[0]).abs().max((next[2] - feet[2]).abs());
+            if far > WALLED_REACH || next[1] - feet[1] > WALLED_REACH {
+                return false;
+            }
+            if !seen.contains(&next) {
+                seen.push(next);
+                todo.push(next);
+            }
+        }
+    }
+    true
+}
+
 /// The colours of the blocks of the models: the wool of each, which the players get.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Colour {
@@ -699,6 +782,62 @@ pub fn feedback(wanted: Option<Colour>, placed: Option<Colour>, tally: &Tally) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The feet of a player standing in the cell `[x, y, z]`.
+    fn standing([x, y, z]: [i32; 3]) -> [f32; 3] {
+        [x as f32 + 0.5, y as f32, z as f32 + 0.5]
+    }
+
+    #[test]
+    fn the_pads_are_found_under_the_feet_and_the_plots_are_not() {
+        let plot = Plot(1);
+        let [x, y, z] = plot.build_origin();
+        assert_eq!(pad_under(standing([x, y, z])), Some(Pad::Copy(plot)));
+        // on top of a copy one layer too high
+        let top = y + BUILD_LAYERS as i32;
+        assert_eq!(
+            pad_under(standing([x + 4, top, z + 4])),
+            Some(Pad::Copy(plot))
+        );
+        let [mx, my, mz] = plot.model_origin();
+        assert_eq!(
+            pad_under(standing([mx + 2, my, mz + 2])),
+            Some(Pad::Model(plot))
+        );
+        // the floor of the plot, where its player stands, its rim, the box, the void below
+        let [sx, sy, sz] = plot.stand();
+        assert_eq!(pad_under([sx, sy, sz]), None);
+        assert_eq!(pad_under(standing([mx - 1, FLOOR_Y + 1, mz])), None);
+        assert_eq!(pad_under(standing([0, BOX_Y + 1, 0])), None);
+        assert_eq!(pad_under(standing([x, PAD_Y - 3, z])), None);
+    }
+
+    #[test]
+    fn a_player_in_a_hollow_model_is_walled_in_and_one_beside_it_is_not() {
+        let castle = MODELS.iter().find(|model| model.name == "Castle").unwrap();
+        let solid = |[x, y, z]: [i32; 3]| {
+            y == -1
+                || (x >= 0 && y >= 0 && z >= 0)
+                    && castle.at([x as usize, y as usize, z as usize]).is_some()
+        };
+        // in the courtyard of the castle, on its pad, and in its corner
+        assert!(walled_in([2, 0, 2], solid));
+        assert!(walled_in([1, 0, 1], solid));
+        // outside it, on its pad
+        assert!(!walled_in([2, 0, 6], solid));
+        assert!(!walled_in([-1, 0, 2], solid));
+        // the Well's middle: a step under a roof
+        let well = MODELS.iter().find(|model| model.name == "Well").unwrap();
+        let solid = |[x, y, z]: [i32; 3]| {
+            y == -1
+                || (x >= 0 && y >= 0 && z >= 0)
+                    && well.at([x as usize, y as usize, z as usize]).is_some()
+        };
+        assert!(walled_in([2, 0, 2], solid));
+        // a step alone is no wall: it is jumped onto
+        let step = |[x, y, z]: [i32; 3]| y == -1 || (y == 0 && (x, z) != (0, 0));
+        assert!(!walled_in([0, 0, 0], step));
+    }
 
     #[test]
     fn the_plots_are_apart_and_the_first_two_side_by_side() {

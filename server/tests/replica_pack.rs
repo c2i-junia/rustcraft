@@ -641,3 +641,98 @@ fn alone_replica_plays_again_on_cleared_plots_and_both_games_are_reported() {
     assert_eq!(results[1]["round"], 1);
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }
+
+/// Nobody stays stuck in a build: Ann falls into a hollow model (the owners' Castle, its
+/// courtyard walled two blocks high), walks onto the copy of another plot, and is walled in by a
+/// ring of wool on her own plot's floor; each time she is taken back onto her plot. Standing on
+/// her plot, or on her own pad while the round is hers to build, she stays where she is.
+#[test]
+fn replica_takes_back_a_player_fallen_into_a_hollow_build() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = replica_server(content.path(), &hub);
+    mods.events(&mut world_map);
+    let player = Player::new(
+        1,
+        "ann".into(),
+        Vec3::new(0.5, 66.0, 0.5),
+        Default::default(),
+    );
+    world_map.players.insert(1, player);
+    world_map.accounts.insert(1, account(1));
+    world_map.mod_events.push(ModEvent::Joined(1));
+    mods.events(&mut world_map);
+    assert_eq!(
+        mods.run_command("start", 1, &mut world_map).as_deref(),
+        Some("")
+    );
+    let mut now = 0;
+    let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
+        for _ in 0..ticks {
+            now += 1;
+            mods.tick(now, world_map);
+        }
+    };
+    tick((3 + 5) * 20 + 1, &mut mods, &mut world_map);
+    let stand = Vec3::new(-5.5, 65.0, 23.5);
+    assert_eq!(feet(&world_map, 1), stand, "on her plot, the model shown");
+    let go = |world_map: &mut ServerWorldMap, at: Vec3| {
+        world_map.players.get_mut(&1).unwrap().position = at + Vec3::Y * PLAYER_HEIGHT / 2.0;
+    };
+    let wool = BlockId::from_name("red_wool").unwrap();
+    let lay = |world_map: &mut ServerWorldMap, at: IVec3| {
+        world_map
+            .chunks
+            .set_block(at, BlockData::new(wool, BlockDirection::Front));
+    };
+
+    // The model becomes a castle, its courtyard of 3 by 3 walled 2 blocks high; Ann falls into it
+    for y in 0..2 {
+        for z in 0..5 {
+            for x in 0..5 {
+                let wall = x == 0 || x == 4 || z == 0 || z == 4;
+                if wall {
+                    lay(&mut world_map, MODEL + IVec3::new(x, y, z));
+                }
+            }
+        }
+    }
+    let courtyard = (MODEL + IVec3::new(2, 0, 2)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    go(&mut world_map, courtyard);
+    tick(1, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), stand, "out of the model at once");
+
+    // The copy of the plot next to hers is not hers
+    go(
+        &mut world_map,
+        (BUILD + NEXT_PLOT + IVec3::new(2, 0, 2)).as_vec3() + Vec3::new(0.5, 0.0, 0.5),
+    );
+    tick(1, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), stand, "off the other's copy");
+
+    // Her own pad is hers while the round is: she stays on it
+    let own = (BUILD + IVec3::new(2, 0, 2)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    go(&mut world_map, own);
+    tick(20, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), own, "on her own pad");
+
+    // Walled in on the floor of her plot, by a ring of wool two blocks high: taken back once
+    // she stayed there 2 seconds
+    let cell = IVec3::new(-3, 65, 23);
+    for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+        for y in 0..2 {
+            lay(&mut world_map, cell + side + IVec3::Y * y);
+        }
+    }
+    let walled = cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    go(&mut world_map, walled);
+    tick(20, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), walled, "not at once: she may be busy");
+    tick(2 * 20, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), stand, "out of the ring");
+
+    // On her plot, in the open, she stays where she is
+    tick(4 * 20, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), stand);
+    assert!(mods.take_notices().is_empty(), "the pack still runs");
+}

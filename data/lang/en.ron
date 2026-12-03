@@ -2173,6 +2173,7 @@
     "replica.name": "Replica",
     "replica.perfect": "Perfect copy!",
     "replica.results.points": "points",
+    "replica.unstuck": "Back on your plot",
     "server.already_op": "{name} is already an operator",
     "server.ban": "Banned {name}",
     "server.banned": "You are banned from this server.",
