@@ -227,6 +227,14 @@ export interface ServerDetail extends ServerItem {
 	work: WorkItem[];
 }
 
+export interface TelemetryToken {
+	id: string;
+	name: string;
+	created_by: string | null;
+	created_at: number;
+	last_used: number | null;
+}
+
 export const telemetryApi = {
 	overview: (days: number) => request<Overview>('GET', '/telemetry/overview', undefined, { days }),
 	sessions: (query: { days: number; player?: string; gpu?: string; commit?: string; kind?: string }) =>
@@ -244,7 +252,11 @@ export const telemetryApi = {
 	machines: (days: number) =>
 		request<{ days: number; machines: MachineItem[] }>('GET', '/telemetry/machines', undefined, { days }),
 	servers: (days: number) => request<ServerList>('GET', '/telemetry/servers', undefined, { days }),
-	server: (id: string) => request<ServerDetail>('GET', `/telemetry/servers/${encodeURIComponent(id)}`)
+	server: (id: string) => request<ServerDetail>('GET', `/telemetry/servers/${encodeURIComponent(id)}`),
+	tokens: () => request<{ tokens: TelemetryToken[] }>('GET', '/telemetry/tokens'),
+	createToken: (name: string) =>
+		request<TelemetryToken & { token: string }>('POST', '/telemetry/tokens', { name }),
+	revokeToken: (id: string) => request<void>('DELETE', `/telemetry/tokens/${encodeURIComponent(id)}`)
 };
 
 /** The periods a page looks back over, in days. */

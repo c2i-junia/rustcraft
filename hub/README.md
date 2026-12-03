@@ -785,6 +785,27 @@ The web admin's **Performance** pages read it (admins only, `GET /v1/admin/telem
   `/admin/perf-viewer/`, at `/admin/perf-viewer/?url=/v1/admin/telemetry/snapshots/<id>` (the
   viewer reads a report of the same site given by `?url=`).
 
+For an agent, `GET /v1/admin/telemetry/digest?since=<RFC 3339>` (the last 24 hours by default;
+`src/telemetry/digest.rs`) is the period in English text: how to read it; the verdict against
+the period as long before it, on the GPUs and kinds of world both had; the levers in the game
+(the causes of the hitches, ranked by the time they took past the 16.7 ms frame over all
+players) and on the servers (the work that took most of each tick over 50 ms, ranked by the ms
+past 50 times the players online), each with who it hit, the machines, the first build it was
+seen in, the worst moments, the full reports near one and where it is in the code; the builds
+worse than the one before; the machines left behind; the servers. `GET
+/v1/admin/telemetry/export?day=YYYY-MM-DD` (yesterday by default) streams that day's sessions
+(without their account), seconds, minutes and events, of the games and of the servers, as JSON
+lines with a `type`.
+
+The Performance page makes read-only tokens for that (`rct_...`, shown once; the hub keeps their
+SHA-256 in `telemetry_api_tokens`; `GET`, `POST {"name"}` and `DELETE
+/v1/admin/telemetry/tokens[/{id}]`, admins only, audited `telemetry_token_created` and
+`telemetry_token_revoked`). With `Authorization: Bearer rct_...` a token reads the telemetry's
+GET routes, and nothing else of the hub (401; a revoked token too). `just telemetry-digest
+[YYYY-MM-DD]` at the root of the repository prints the digest, everything since that day, with
+the token in `RUSTCRAFT_TELEMETRY_TOKEN` from `RUSTCRAFT_HUB` (`https://hub.rustcraft.dev` by
+default). The tokens are kept by the backups.
+
 To look at the pages without players, `scripts/seed-telemetry.sh` fills a database of the test
 Postgres with a week of made-up telemetry (six players, five GPUs, two commits, a cluster of
 `portal_image` hitches on the newer one, `collect_ready` slow ticks on the lobby; with

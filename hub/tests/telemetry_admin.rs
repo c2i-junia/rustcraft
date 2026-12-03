@@ -283,6 +283,265 @@ async fn the_pages_show_the_seeded_week() {
     );
 }
 
+async fn text(response: Response<Body>) -> String {
+    String::from_utf8(bytes(response).await).unwrap()
+}
+
+/// The lines of a section of the digest, from its `## ` title to the next.
+fn section<'a>(digest: &'a str, title: &str) -> Vec<&'a str> {
+    let mut lines = digest
+        .lines()
+        .skip_while(|line| !line.starts_with(&format!("## {title}")));
+    lines
+        .next()
+        .unwrap_or_else(|| panic!("no section {title} in:\n{digest}"));
+    lines.take_while(|line| !line.starts_with("## ")).collect()
+}
+
+/// The names of the levers of a list, in their order: the lines `<n>. <what>`.
+fn levers(lines: &[&str]) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|line| {
+            line.split_once(". ").is_some_and(|(rank, _)| {
+                !rank.is_empty() && rank.chars().all(|c| c.is_ascii_digit())
+            })
+        })
+        .map(|line| line.to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_digest_ranks_the_seeded_culprits_first() {
+    let hub = TestHub::start().await;
+    seed::seed(&hub.state, Size::TEST, None).await.unwrap();
+    let cookie = staff_cookie(&hub, "Boss", RoleArg::Admin).await;
+    let since = (time::OffsetDateTime::now_utc() - time::Duration::days(7))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let response = request(
+        &hub,
+        &format!(
+            "/v1/admin/telemetry/digest?since={}",
+            since.replace('+', "%2B")
+        ),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    assert!(response.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .starts_with("text/plain"));
+    let digest = text(response).await;
+    assert!(digest.contains("How to read"), "{digest}");
+    assert!(digest.contains("6 players"), "{digest}");
+
+    // lever 1 of the game: the portals, 41 hitches over 3 players, new in the newer commit
+    let game = levers(&section(&digest, "Levers in the game"));
+    assert!(game[0].contains(PORTAL), "{digest}");
+    let portal = section(&digest, "Levers in the game").join("\n");
+    assert!(
+        portal.contains(&format!("{PORTAL_HITCHES} hitches")),
+        "{portal}"
+    );
+    assert!(portal.contains("3 players"), "{portal}");
+    assert!(
+        portal.contains(&format!("first seen in {NEW_COMMIT}")),
+        "{portal}"
+    );
+    assert!(portal.contains("client/src/portal/camera.rs"), "{portal}");
+    // lever 1 of the servers: collecting the chunks read
+    let servers = levers(&section(&digest, "Levers on the servers"));
+    assert!(servers[0].contains(COLLECT_READY), "{digest}");
+    assert!(section(&digest, "Levers on the servers")
+        .join("\n")
+        .contains("server/src/world/simulation.rs"));
+
+    // the newer commit is worse than the older, on the same GPUs
+    let regressions = section(&digest, "Regressions").join("\n");
+    assert!(
+        regressions.contains(&format!("{NEW_COMMIT} is worse than {OLD_COMMIT}")),
+        "{regressions}"
+    );
+    assert!(regressions.contains("hitches a minute"), "{regressions}");
+    // the laptop is left behind
+    let behind = section(&digest, "Machines left behind").join("\n");
+    assert!(behind.contains("Intel(R) UHD Graphics 620"), "{behind}");
+    assert!(!behind.contains("RTX 4070"), "{behind}");
+    let servers = section(&digest, "Servers").join("\n");
+    assert!(servers.contains("Lobby"), "{servers}");
+    assert!(servers.contains("lobby.tick"), "{servers}");
+
+    // by default, the last 24 hours; a since that is no time is refused
+    let response = request(&hub, "/v1/admin/telemetry/digest", &[("cookie", &cookie)]).await;
+    assert_eq!(response.status(), 200);
+    assert!(text(response).await.contains("last 24 hours"));
+    let response = request(
+        &hub,
+        "/v1/admin/telemetry/digest?since=yesterday",
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(response.status(), 400);
+}
+
+#[tokio::test]
+async fn the_export_holds_a_day_line_by_line() {
+    let hub = TestHub::start().await;
+    seed::seed(&hub.state, Size::TEST, None).await.unwrap();
+    let cookie = staff_cookie(&hub, "Boss", RoleArg::Admin).await;
+    let day = time::OffsetDateTime::now_utc().date() - time::Duration::days(1);
+    let response = request(
+        &hub,
+        &format!("/v1/admin/telemetry/export?day={day}"),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    let lines = text(response).await;
+    let mut kinds = std::collections::BTreeMap::<String, usize>::new();
+    for line in lines.lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        *kinds
+            .entry(row["type"].as_str().unwrap().to_owned())
+            .or_default() += 1;
+        assert!(row.get("account_id").is_none(), "{line}");
+    }
+    for kind in [
+        "session",
+        "second",
+        "minute",
+        "event",
+        "server_session",
+        "server_second",
+    ] {
+        assert!(kinds.get(kind).is_some_and(|n| *n > 0), "{kind}: {kinds:?}");
+    }
+    let response = request(
+        &hub,
+        "/v1/admin/telemetry/export?day=12/02",
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(response.status(), 400);
+}
+
+#[tokio::test]
+async fn a_token_reads_the_telemetry_and_nothing_else() {
+    let hub = TestHub::start().await;
+    seed::seed(&hub.state, Size::TEST, None).await.unwrap();
+    let cookie = staff_cookie(&hub, "Boss", RoleArg::Admin).await;
+    let moderator = staff_cookie(&hub, "Moddy", RoleArg::Moderator).await;
+    let send = |method: &'static str,
+                path: &'static str,
+                headers: Vec<(&'static str, String)>,
+                body: Option<Value>| {
+        let app = hub.app.clone();
+        async move {
+            let mut request = Request::builder().method(method).uri(path);
+            for (name, value) in headers {
+                request = request.header(name, value);
+            }
+            let mut request = match body {
+                Some(body) => request
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.to_string())),
+                None => request.body(Body::empty()),
+            }
+            .unwrap();
+            request
+                .extensions_mut()
+                .insert(ConnectInfo(PEER.parse::<SocketAddr>().unwrap()));
+            app.oneshot(request).await.unwrap()
+        }
+    };
+    let as_admin = || {
+        vec![
+            ("cookie", cookie.clone()),
+            ("x-rustcraft-admin", "1".to_owned()),
+        ]
+    };
+
+    // an admin makes one: shown once
+    let made = send(
+        "POST",
+        "/v1/admin/telemetry/tokens",
+        as_admin(),
+        Some(json!({"name": "nightly agent"})),
+    )
+    .await;
+    assert_eq!(made.status(), 201);
+    let made = body(made).await;
+    let token = made["token"].as_str().unwrap().to_owned();
+    assert!(token.starts_with("rct_"), "{token}");
+    let id = made["id"].as_str().unwrap().to_owned();
+    // nameless, refused; a moderator cannot make one
+    let nameless = send(
+        "POST",
+        "/v1/admin/telemetry/tokens",
+        as_admin(),
+        Some(json!({"name": " "})),
+    )
+    .await;
+    assert_eq!(nameless.status(), 400);
+    let refused = send(
+        "POST",
+        "/v1/admin/telemetry/tokens",
+        vec![
+            ("cookie", moderator.clone()),
+            ("x-rustcraft-admin", "1".to_owned()),
+        ],
+        Some(json!({"name": "mine"})),
+    )
+    .await;
+    assert_eq!(refused.status(), 403);
+
+    // it reads the telemetry's GET routes
+    let bearer = || vec![("authorization", format!("Bearer {token}"))];
+    for path in [
+        "/v1/admin/telemetry/digest",
+        "/v1/admin/telemetry/overview",
+        "/v1/admin/telemetry/culprits",
+        "/v1/admin/telemetry/sessions",
+        "/v1/admin/telemetry/export",
+    ] {
+        let response = send("GET", path, bearer(), None).await;
+        assert_eq!(response.status(), 200, "{path}");
+    }
+    // and nothing else: not the tokens, not the rest of the admin, not as a game session
+    for (method, path) in [
+        ("GET", "/v1/admin/telemetry/tokens"),
+        ("POST", "/v1/admin/telemetry/tokens"),
+        ("GET", "/v1/admin/accounts"),
+        ("GET", "/v1/admin/pulse"),
+        ("GET", "/v1/me"),
+    ] {
+        let mut headers = bearer();
+        headers.push(("x-rustcraft-admin", "1".to_owned()));
+        let body = (method == "POST").then(|| json!({"name": "more"}));
+        let response = send(method, path, headers, body).await;
+        assert_eq!(response.status(), 401, "{method} {path}");
+    }
+
+    // the list says when it was last used, never the token
+    let list = send("GET", "/v1/admin/telemetry/tokens", as_admin(), None).await;
+    assert_eq!(list.status(), 200);
+    let list = body(list).await;
+    assert_eq!(list["tokens"][0]["name"], "nightly agent");
+    assert!(list["tokens"][0]["last_used"].is_number());
+    assert!(!list.to_string().contains(&token));
+
+    // revoked, it reads nothing
+    let path: &'static str = Box::leak(format!("/v1/admin/telemetry/tokens/{id}").into_boxed_str());
+    let revoked = send("DELETE", path, as_admin(), None).await;
+    assert_eq!(revoked.status(), 204);
+    let response = send("GET", "/v1/admin/telemetry/digest", bearer(), None).await;
+    assert_eq!(response.status(), 401);
+    let again = send("DELETE", path, as_admin(), None).await;
+    assert_eq!(again.status(), 404);
+}
+
 /// Seeds a week into a database kept as `telemetry_seed`, to look at the pages:
 /// `scripts/seed-telemetry.sh`.
 #[tokio::test]

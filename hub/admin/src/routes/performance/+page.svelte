@@ -5,6 +5,7 @@
 	import { messageOf } from '#lib/api.ts';
 	import Badge from '#lib/components/Badge.svelte';
 	import PerfNav from '#lib/components/PerfNav.svelte';
+	import TelemetryTokens from '#lib/components/TelemetryTokens.svelte';
 	import TimeChart from '#lib/components/TimeChart.svelte';
 	import {
 		changeText,
@@ -242,6 +243,8 @@
 	{:else}
 		<p class="muted" aria-live="polite">Loading…</p>
 	{/if}
+
+	<TelemetryTokens />
 </div>
 
 <style>

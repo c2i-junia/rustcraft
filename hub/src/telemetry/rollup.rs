@@ -61,6 +61,21 @@ pub async fn roll_up_day(db: &PgPool, day: Date) -> Result<u64, sqlx::Error> {
     Ok(rows)
 }
 
+/// The seconds from `from` to `to` summed as a day's rows are (their `day` is `from`'s), from
+/// the seconds themselves: within the 30 days they are kept.
+pub async fn rows_between(
+    db: &PgPool,
+    from: OffsetDateTime,
+    to: OffsetDateTime,
+) -> Result<Vec<DailyRow>, sqlx::Error> {
+    sqlx::query_as(DAILY_SELECT)
+        .bind(from.date())
+        .bind(from)
+        .bind(to)
+        .fetch_all(db)
+        .await
+}
+
 /// The rows of the days from `first` to `now`'s: those rolled up, and today's summed now.
 pub async fn daily_rows(
     db: &PgPool,

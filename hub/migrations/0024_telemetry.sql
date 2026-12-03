@@ -203,3 +203,14 @@ CREATE TABLE telemetry_daily (
     hitches_per_min real NOT NULL,
     PRIMARY KEY (day, build_commit, gpu, kind)
 );
+
+-- A read-only token of the telemetry's API, made by an admin for an agent (`rct_...`): the hub
+-- keeps the SHA-256 of it. Revoking it deletes the row.
+CREATE TABLE telemetry_api_tokens (
+    id         uuid PRIMARY KEY,
+    name       text NOT NULL CHECK (length(name) BETWEEN 1 AND 64),
+    token_hash bytea NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+    created_by uuid REFERENCES accounts (id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used  timestamptz
+);

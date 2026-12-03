@@ -108,6 +108,52 @@ pub fn changes(before: &Figures, after: &Figures) -> Vec<Change> {
         .collect()
 }
 
+/// The figures of `older` and `newer` (in that order) on the GPUs and kinds of session both
+/// were played on, each group weighted by `newer`'s hours in it; none when either has less
+/// than [`MIN_HOURS`] there.
+pub fn matched(newer: &[&DailyRow], older: &[&DailyRow]) -> Option<(Figures, Figures)> {
+    let group = |row: &DailyRow| (row.gpu.clone(), row.kind.clone());
+    let mut newer_groups: HashMap<(String, String), Vec<&DailyRow>> = HashMap::new();
+    for row in newer {
+        newer_groups.entry(group(row)).or_default().push(row);
+    }
+    let mut older_groups: HashMap<(String, String), Vec<&DailyRow>> = HashMap::new();
+    for row in older {
+        older_groups.entry(group(row)).or_default().push(row);
+    }
+    let mut before = Figures::default();
+    let mut after = Figures::default();
+    let mut weight = 0.;
+    for (key, newer_rows) in &newer_groups {
+        let Some(older_rows) = older_groups.get(key) else {
+            continue;
+        };
+        let (a, b) = (
+            figures(newer_rows.iter().copied()),
+            figures(older_rows.iter().copied()),
+        );
+        let w = a.hours;
+        weight += w;
+        for (sum, one) in [(&mut after, &a), (&mut before, &b)] {
+            sum.hours += one.hours;
+            sum.frame_p50 += one.frame_p50 * w;
+            sum.frame_p95 += one.frame_p95 * w;
+            sum.under30_share += one.under30_share * w;
+            sum.hitches_per_min += one.hitches_per_min * w;
+        }
+    }
+    if weight <= 0. || after.hours < MIN_HOURS || before.hours < MIN_HOURS {
+        return None;
+    }
+    for sum in [&mut after, &mut before] {
+        sum.frame_p50 /= weight;
+        sum.frame_p95 /= weight;
+        sum.under30_share /= weight;
+        sum.hitches_per_min /= weight;
+    }
+    Some((before, after))
+}
+
 /// The commits of `rows` in the order of `first_seen` (the earliest session of each), with
 /// their figures, and each compared with the one before it of at least [`MIN_HOURS`]: on the
 /// GPUs and kinds of session both were played on, each weighted by the newer commit's hours.
@@ -128,46 +174,7 @@ pub fn by_commit(rows: &[DailyRow], first_seen: &HashMap<String, i64>) -> Vec<Co
     for (commit, rows) in &order {
         let figures = figures(rows.iter().copied());
         let regression = previous.and_then(|(before_commit, before_rows)| {
-            // the groups both have, weighted by the newer commit's hours in each
-            let group = |row: &DailyRow| (row.gpu.clone(), row.kind.clone());
-            let mut newer: HashMap<(String, String), Vec<&DailyRow>> = HashMap::new();
-            for row in rows {
-                newer.entry(group(row)).or_default().push(row);
-            }
-            let mut older: HashMap<(String, String), Vec<&DailyRow>> = HashMap::new();
-            for row in before_rows.iter() {
-                older.entry(group(row)).or_default().push(row);
-            }
-            let mut before = Figures::default();
-            let mut after = Figures::default();
-            let mut weight = 0.;
-            for (key, newer_rows) in &newer {
-                let Some(older_rows) = older.get(key) else {
-                    continue;
-                };
-                let (a, b) = (
-                    self::figures(newer_rows.iter().copied()),
-                    self::figures(older_rows.iter().copied()),
-                );
-                let w = a.hours;
-                weight += w;
-                for (sum, one) in [(&mut after, &a), (&mut before, &b)] {
-                    sum.hours += one.hours;
-                    sum.frame_p50 += one.frame_p50 * w;
-                    sum.frame_p95 += one.frame_p95 * w;
-                    sum.under30_share += one.under30_share * w;
-                    sum.hitches_per_min += one.hitches_per_min * w;
-                }
-            }
-            if weight <= 0. || after.hours < MIN_HOURS || before.hours < MIN_HOURS {
-                return None;
-            }
-            for sum in [&mut after, &mut before] {
-                sum.frame_p50 /= weight;
-                sum.frame_p95 /= weight;
-                sum.under30_share /= weight;
-                sum.hitches_per_min /= weight;
-            }
+            let (before, after) = matched(rows, before_rows)?;
             let changes = changes(&before, &after);
             (!changes.is_empty()).then(|| Regression {
                 against: before_commit.to_owned(),

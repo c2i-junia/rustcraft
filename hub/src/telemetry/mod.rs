@@ -6,10 +6,12 @@
 
 pub mod admin;
 mod auth;
+pub mod digest;
 mod ingest;
 pub mod retention;
 pub mod rollup;
 pub mod stats;
+pub mod tokens;
 
 use std::{
     collections::HashSet,
@@ -100,19 +102,25 @@ pub async fn create_partition(
     table: &'static str,
     day: Date,
 ) -> Result<(), sqlx::Error> {
+    let name = format!("{table}_p{}", day_suffix(day));
+    let exists = || async {
+        sqlx::query_scalar::<_, bool>("SELECT to_regclass($1) IS NOT NULL")
+            .bind(&name)
+            .fetch_one(db)
+            .await
+    };
+    // checked first, so that a hub starting does not log a notice for each partition it has
+    if exists().await? {
+        return Ok(());
+    }
     let next = day.next_day().expect("a day of this era has a next one");
     let sql = format!(
-        "CREATE TABLE IF NOT EXISTS {table}_p{} PARTITION OF {table} \
-         FOR VALUES FROM ('{day} 00:00:00+00') TO ('{next} 00:00:00+00')",
-        day_suffix(day)
+        "CREATE TABLE IF NOT EXISTS {name} PARTITION OF {table} \
+         FOR VALUES FROM ('{day} 00:00:00+00') TO ('{next} 00:00:00+00')"
     );
     if let Err(error) = sqlx::query(&sql).execute(db).await {
         // two batches of a new day may make it together: one of them fails, and it is there
-        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!("{table}_p{}", day_suffix(day)))
-            .fetch_one(db)
-            .await?;
-        if !exists {
+        if !exists().await? {
             return Err(error);
         }
     }

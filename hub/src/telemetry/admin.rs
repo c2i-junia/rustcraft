@@ -25,8 +25,9 @@ use uuid::Uuid;
 use super::{
     rollup::daily_rows,
     stats::{by_commit, figures, CommitFigures, Figures},
+    tokens::Reader,
 };
-use crate::{admin_web::ApiQuery, error::AppError, sessions::AdminSession as Reader, AppState};
+use crate::{admin_web::ApiQuery, error::AppError, AppState};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -39,6 +40,9 @@ pub fn routes() -> Router<AppState> {
         .route("/telemetry/servers", get(servers))
         .route("/telemetry/servers/{id}", get(server))
         .route("/telemetry/snapshots/{id}", get(snapshot))
+        .route("/telemetry/export", get(export))
+        .route("/telemetry/digest", get(super::digest::digest))
+        .merge(super::tokens::routes())
 }
 
 /// The most days a page looks back.
@@ -391,6 +395,7 @@ async fn session(
         "tick_p50": column(&|s| json!(s.tick_p50)),
         "tick_max": column(&|s| json!(s.tick_max)),
     });
+    #[allow(clippy::type_complexity)]
     let events: Vec<(f64, String, Option<f32>, Option<String>, Value)> = sqlx::query_as(
         "SELECT extract(epoch FROM e.at - s.started_at)::float8, e.kind, e.ms, e.culprit, \
              e.detail \
@@ -521,6 +526,7 @@ async fn minute(
 /// The causes of hitches across players, the costliest first: the time over the 60 FPS frame
 /// summed over their hitches.
 pub async fn culprit_rows(db: &PgPool, from: OffsetDateTime) -> Result<Vec<Value>, sqlx::Error> {
+    #[allow(clippy::type_complexity)]
     let rows: Vec<(
         String,
         i64,
@@ -876,6 +882,7 @@ async fn server(
     let db = &state.db;
     let mut rows = server_rows(db, OffsetDateTime::UNIX_EPOCH, Some(id)).await?;
     let mut out = rows.pop().ok_or_else(not_found)?;
+    #[allow(clippy::type_complexity)]
     let seconds: Vec<(f32, f32, f32, f32, f32, i32, i32, i32, i32, f32)> = sqlx::query_as(
         "SELECT x.t, x.tick_p50, x.tick_p95, x.tick_max, x.busy, x.slow_ticks, x.players, \
              x.mobs, x.generation_queue, x.read_s \
@@ -969,4 +976,88 @@ async fn snapshot(
     .and_then(Result::ok)
     .ok_or_else(|| AppError::new(ErrorCode::Internal, "This snapshot could not be read."))?;
     Ok(([(CONTENT_TYPE, json)], Body::from(plain)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportQuery {
+    day: Option<String>,
+}
+
+/// The rows of a day, each a JSON object with its `type`, as `export` writes them.
+const EXPORT: [&str; 7] = [
+    "SELECT (jsonb_build_object('type', 'session') || (to_jsonb(s) - 'account_id'))::text \
+     FROM telemetry_sessions s WHERE s.started_at < $2 AND s.last_at >= $1 ORDER BY s.started_at",
+    "SELECT (jsonb_build_object('type', 'second') || to_jsonb(x))::text \
+     FROM telemetry_seconds x WHERE x.at >= $1 AND x.at < $2 ORDER BY x.session_id, x.at",
+    "SELECT (jsonb_build_object('type', 'minute') || to_jsonb(x))::text \
+     FROM telemetry_minutes x WHERE x.at >= $1 AND x.at < $2 ORDER BY x.session_id, x.at",
+    "SELECT (jsonb_build_object('type', 'event') || to_jsonb(x))::text \
+     FROM telemetry_events x WHERE x.at >= $1 AND x.at < $2 ORDER BY x.session_id, x.at",
+    "SELECT (jsonb_build_object('type', 'server_session') || to_jsonb(s))::text \
+     FROM server_telemetry_sessions s WHERE s.started_at < $2 AND s.last_at >= $1 \
+     ORDER BY s.started_at",
+    "SELECT (jsonb_build_object('type', 'server_second') || to_jsonb(x))::text \
+     FROM server_telemetry_seconds x WHERE x.at >= $1 AND x.at < $2 ORDER BY x.session_id, x.at",
+    "SELECT (jsonb_build_object('type', 'server_minute') || to_jsonb(x))::text \
+     FROM server_telemetry_minutes x WHERE x.at >= $1 AND x.at < $2 ORDER BY x.session_id, x.at",
+];
+
+/// A day written `YYYY-MM-DD`.
+pub fn parse_day(text: &str) -> Option<Date> {
+    let mut parts = text.splitn(3, '-');
+    let year = parts.next()?.parse().ok()?;
+    let month: u8 = parts.next()?.parse().ok()?;
+    let day = parts.next()?.parse().ok()?;
+    Date::from_calendar_date(year, time::Month::try_from(month).ok()?, day).ok()
+}
+
+/// `GET /v1/admin/telemetry/export?day=YYYY-MM-DD` (yesterday by default, UTC): the day's
+/// sessions, seconds, minutes and events, of the games and of the servers, as JSON lines
+/// (`type` says which), streamed. The sessions leave out the account.
+async fn export(
+    State(state): State<AppState>,
+    _reader: Reader,
+    ApiQuery(query): ApiQuery<ExportQuery>,
+) -> Result<Response, AppError> {
+    let day = match query.day.as_deref() {
+        None | Some("") => OffsetDateTime::now_utc()
+            .date()
+            .previous_day()
+            .unwrap_or(Date::MIN),
+        Some(text) => parse_day(text).ok_or_else(|| {
+            AppError::new(ErrorCode::InvalidRequest, "day is a date: YYYY-MM-DD.")
+        })?,
+    };
+    let from = super::midnight(day);
+    let to = from + time::Duration::days(1);
+    let (sender, receiver) =
+        tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(64);
+    let db = state.db.clone();
+    tokio::spawn(async move {
+        use futures_util::StreamExt;
+        for query in EXPORT {
+            let mut rows = sqlx::query_scalar::<_, String>(query)
+                .bind(from)
+                .bind(to)
+                .fetch(&db);
+            while let Some(row) = rows.next().await {
+                let line = row
+                    .map(|line| axum::body::Bytes::from(line + "\n"))
+                    .map_err(std::io::Error::other);
+                let failed = line.is_err();
+                if sender.send(line).await.is_err() || failed {
+                    return;
+                }
+            }
+        }
+    });
+    let lines = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|line| (line, receiver))
+    });
+    Ok((
+        [(CONTENT_TYPE, "application/x-ndjson")],
+        Body::from_stream(lines),
+    )
+        .into_response())
 }

@@ -92,6 +92,7 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "server_telemetry_sessions",
             "sessions",
             "signups",
+            "telemetry_api_tokens",
             "telemetry_batches",
             "telemetry_daily",
             "telemetry_events",

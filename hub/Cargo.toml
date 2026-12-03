@@ -33,7 +33,7 @@ serde_urlencoded = "0.7"
 sha2 = "0.10"
 # `macros` is on only for `sqlx::migrate!`; the queries are checked at runtime.
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls", "uuid", "time", "json", "migrate", "macros"] }
-time = "0.3"
+time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["full"] }
 toml = "1"
 tower = { version = "0.5", features = ["util"] }

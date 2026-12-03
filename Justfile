@@ -158,6 +158,19 @@ bench-rim *args:
 perf-viewer *folders:
     python3 scripts/perf-viewer.py {{folders}}
 
+# The digest of the players' performance telemetry for an agent (hub/README.md, "Performance
+# telemetry"): everything since DAY (YYYY-MM-DD, UTC), or the last 24 hours. Reads a token of the
+# web admin's Performance page from RUSTCRAFT_TELEMETRY_TOKEN, from the hub RUSTCRAFT_HUB.
+telemetry-digest day="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${RUSTCRAFT_TELEMETRY_TOKEN:?set RUSTCRAFT_TELEMETRY_TOKEN to a token made in the web admin}"
+    hub="${RUSTCRAFT_HUB:-https://hub.rustcraft.dev}"
+    since=""
+    if [ -n "{{day}}" ]; then since="?since={{day}}T00:00:00Z"; fi
+    curl -sS --fail-with-body -H "Authorization: Bearer $RUSTCRAFT_TELEMETRY_TOKEN" \
+        "$hub/v1/admin/telemetry/digest$since"
+
 # Fmt, clippy and the whole suite; returns at once when the tree already passed.
 # `just check --force` runs it anyway.
 check *args:
