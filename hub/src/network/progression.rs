@@ -137,20 +137,9 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("wall_ten", "wall", Bronze, Stat("walls", 10)),
     trophy("wall_duel", "wall", Silver, Wins(1)),
     trophy("wall_forty", "wall", Gold, Stat("walls", 40)),
-    trophy("firebrand_win", "firebrand", Bronze, Wins(1)),
-    trophy(
-        "firebrand_flawless",
-        "firebrand",
-        Silver,
-        Stat("flawless", 1),
-    ),
-    trophy("firebrand_veteran", "firebrand", Gold, Wins(10)),
     trophy("floor_win", "floor", Bronze, Wins(1)),
     trophy("floor_sweep", "floor", Silver, Stat("rounds_won", 3)),
     trophy("floor_veteran", "floor", Gold, Wins(10)),
-    trophy("front_win", "front", Bronze, Wins(1)),
-    trophy("front_five", "front", Silver, Wins(5)),
-    trophy("front_veteran", "front", Gold, Wins(10)),
     trophy("course_finish", "course", Bronze, Finish),
     trophy("course_fast", "course", Silver, FinishUnder(120_000)),
     trophy("course_blazing", "course", Gold, FinishUnder(60_000)),
@@ -161,9 +150,6 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("pass_win", "pass", Bronze, Wins(1)),
     trophy("pass_hat_trick", "pass", Silver, Stat("goals", 3)),
     trophy("pass_veteran", "pass", Gold, Wins(10)),
-    trophy("rail_win", "rail", Bronze, Wins(1)),
-    trophy("rail_daredevil", "rail", Silver, Stat("shortcuts", 3)),
-    trophy("rail_veteran", "rail", Gold, Wins(10)),
     trophy("trapline_win", "trapline", Bronze, Wins(1)),
     trophy("trapline_clean", "trapline", Silver, Stat("clean_runs", 1)),
     trophy("trapline_hunter", "trapline", Gold, Stat("catches", 8)),
@@ -251,9 +237,8 @@ pub enum Measure {
     Rounds,
     Wins,
     Games,
-    /// Rounds played, and won, of its game.
+    /// Rounds played of its game.
     GameRounds,
-    GameWins,
     /// Races of its game finished.
     Finishes,
     /// The sum of a stat over the rounds of its game.
@@ -315,7 +300,6 @@ pub const DAILY: &[ChallengeDef] = &[
         3,
         Measure::Stat("rounds_won"),
     ),
-    challenge("firebrand_win", Some("firebrand"), 1, Measure::GameWins),
     challenge("pass_goals", Some("pass"), 3, Measure::Stat("goals")),
     challenge(
         "descent_guardians",
@@ -425,7 +409,6 @@ pub fn daily_progress(drawn: &Drawn, rounds: &[Round]) -> u32 {
             count(games.len())
         }
         Measure::GameRounds => count(of_game().count()),
-        Measure::GameWins => count(of_game().filter(|round| round.won).count()),
         Measure::Finishes => count(of_game().filter(|round| round.finished).count()),
         Measure::Stat(name) => {
             let sum: i64 = of_game()
@@ -908,18 +891,7 @@ mod tests {
 
     fn games() -> Vec<String> {
         [
-            "floor",
-            "course",
-            "arena",
-            "replica",
-            "wall",
-            "firebrand",
-            "front",
-            "pass",
-            "rail",
-            "trapline",
-            "descent",
-            "bedwars",
+            "floor", "course", "arena", "replica", "wall", "pass", "trapline", "descent", "bedwars",
         ]
         .map(String::from)
         .to_vec()
@@ -954,13 +926,13 @@ mod tests {
 
     #[test]
     fn the_trophies_of_a_game_out_of_the_catalogue_do_not_show() {
-        let without_front: Vec<String> = games().into_iter().filter(|g| g != "front").collect();
+        let without_pass: Vec<String> = games().into_iter().filter(|g| g != "pass").collect();
         let shown: Vec<&str> = TROPHIES
             .iter()
-            .filter(|trophy| trophy.shown(&without_front))
+            .filter(|trophy| trophy.shown(&without_pass))
             .map(|trophy| trophy.game)
             .collect();
-        assert!(!shown.contains(&"front"));
+        assert!(!shown.contains(&"pass"));
         assert!(shown.contains(&NIGHT) && shown.contains(&NETWORK) && shown.contains(&"wall"));
         let all = TROPHIES.iter().filter(|trophy| trophy.shown(&games()));
         assert_eq!(all.count(), TROPHIES.len());

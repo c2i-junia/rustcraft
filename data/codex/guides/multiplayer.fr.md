@@ -82,13 +82,10 @@ Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le serveur public
 |---|---|
 | Réplique | Recopiez cinq modèles, chacun sur son socle ; le meilleur total gagne. |
 | Le Mur | Esquivez les murs côte à côte ; deux manches gagnées emportent la partie. |
-| Brûlot | Une flèche à la fois, un tir élimine ; le premier à 3 manches. |
 | Effondrement | Restez debout sur des étages de neige qui s’effritent sous vos pieds, en trois manches. |
-| Le Front | Peignez plus de terrain que l’autre, en trois manches. |
 | Le Dédale | Courez le parcours du mois contre le fantôme de l’autre. |
 | La Passe | Construisez un pont au-dessus du vide et sautez dans le but adverse ; le premier à 5. |
 | La Cage | Faites tomber l’autre, ou tenez le centre ; au meilleur des 7 manches. |
-| Rail Rush | Chaque circuit à tour de rôle, contre le fantôme de l’autre. |
 | Traquenard | L’un court, l’autre déclenche les pièges, puis vous échangez ; quatre manches. |
 | La Descente | Descendez ensemble dans l’Abîme et remontez avec le butin. |
 | Guerre des lits | Gardez votre lit, achetez chez votre marchand, construisez un pont et cassez le sien (à la main ou avec un outil : une épée ne casse aucun bloc) ; un duel base contre base. |

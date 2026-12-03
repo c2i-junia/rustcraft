@@ -26,9 +26,9 @@ pub struct WhimDef {
 /// Every whim, in the order of their weeks. The Maze takes only the night: its records are
 /// times, which faster feet or higher jumps over its walls would spoil. Replica builds by its
 /// colours, which the night hides; The Wall's holes come too fast to be seen in the dark, and
-/// the walls are jumped over with great leaps. Rail Rush and Trapline take none: their riders sit
-/// in minecarts and their runners race the clock, and both are read by the colours of their
-/// signals and lights, which the night hides (and great leaps clear Trapline's flames and pits).
+/// the walls are jumped over with great leaps. Trapline takes none: its runners race the clock
+/// and read it by the colours of its lights, which the night hides (and great leaps clear its
+/// flames and pits).
 /// The Descent's rooms are closed under its camp, which the night does not reach.
 pub const WHIMS: [WhimDef; 3] = [
     // Pitch-black night: the round is played at midnight
@@ -36,15 +36,7 @@ pub const WHIMS: [WhimDef; 3] = [
         id: "night",
         name: "Pitch-black night",
         text: "Every round at midnight",
-        games: &[
-            "floor",
-            "course",
-            "arena",
-            "firebrand",
-            "front",
-            "pass",
-            "bedwars",
-        ],
+        games: &["floor", "course", "arena", "pass", "bedwars"],
     },
     // Light feet: everyone runs faster (Swiftness II)
     WhimDef {
@@ -52,15 +44,7 @@ pub const WHIMS: [WhimDef; 3] = [
         name: "Light feet",
         text: "Everyone runs faster",
         games: &[
-            "floor",
-            "arena",
-            "replica",
-            "wall",
-            "firebrand",
-            "front",
-            "pass",
-            "descent",
-            "bedwars",
+            "floor", "arena", "replica", "wall", "pass", "descent", "bedwars",
         ],
     },
     // Great leaps: everyone jumps higher (Jump Boost II)
@@ -68,16 +52,7 @@ pub const WHIMS: [WhimDef; 3] = [
         id: "leap",
         name: "Great leaps",
         text: "Everyone jumps higher",
-        games: &[
-            "floor",
-            "arena",
-            "replica",
-            "firebrand",
-            "front",
-            "pass",
-            "descent",
-            "bedwars",
-        ],
+        games: &["floor", "arena", "replica", "pass", "descent", "bedwars"],
     },
 ];
 

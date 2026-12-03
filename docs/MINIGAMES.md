@@ -1,7 +1,7 @@
 # Writing a mini-game
 
-A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`,
-`pass`, `rail`, `trapline`, `descent`, `bedwars`) is a network pack: a
+A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `trapline`,
+`descent`, `bedwars`) is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -82,8 +82,8 @@ they change, and taken away once it plays again or the round ends. Its camera fo
 of them, turning about it with the mouse; a left click goes to the next, a right click to the one
 before, through a free camera that the movement keys fly and the player's own eyes, its body
 standing still meanwhile, and a line at the bottom of its screen names whom it follows. A game
-whose players wait out a part of the round says they are not in play meanwhile: The Cage and
-Firebrand those out of the current round in the gallery, The Wall those out, The Maze its
+whose players wait out a part of the round says they are not in play meanwhile: The Cage
+those out of the current round in the gallery, The Wall those out, The Maze its
 finishers, Trapline a runner done with its run (the trapper plays from its catwalk), The Descent
 a fallen player waiting in the cairn, Bed Wars a player waiting 4 s in the gallery to come back.
 
@@ -490,81 +490,6 @@ replay of the last fall over the floor as it was; a game played again on the flo
 and a best of 3 with the walls in every round, its second game begun by itself, each game
 reported.
 
-## Firebrand
-
-Firebrand (`data/network/firebrand/`, 2 to 4 players) is a duel of bows on a field split by a
-line of void nobody can cross: a bow each and no arrow, two arrows on a pad at the centre, and one
-hit is out.
-
-| Item of `common` | What it is |
-|---|---|
-| `Mode`, `field`, `cell`, `region()` | two players, Braise (orange) against Givre (cyan) on the two halves of a disk; four, the same two sides of two; three, every archer for themselves on three sectors. The lines between them are bands of void 3 wide (`BAND` either side), and the gold pad (`PAD_LOADED_BLOCK`) at the centre is everyone's. The worldgen lays the field of two at its widest and a glass gallery south of it, where the players wait and those out watch |
-| `keep_in_side`, `LINE_KEEP` | the game keeps a player on its side: feet past the line are put back on it (`firebrand.line`), so that two sides stay farther apart than a blow reaches (`PLAYER_HALF_WIDTH`, the server's reach) and only arrows hit |
-| `start`, `start_radius` | each player on its side's bisector, facing the centre, 3 apart for teams; the field 21 wide for two, 23 for three, 25 for four |
-| `radius_at`, `closing`, `in_ring` | after `GRACE_SECS` (15 s), the border closes in a ring every `SHRINK_EVERY_SECS` (8 s) down to `MIN_RADIUS` (5), the ring red `WARN_SECS` (3 s) before (`firebrand.border`) |
-| `missing_arrows`, `round_winner`, `decided`, `placements`, `sidebar` | the two arrows in play (on the pad, held, or flying and stuck); a round won by the last side standing; the game won by the first side to `WINS_NEEDED` (3), or the most after `MAX_ROUNDS` (5); the side panel with the score of Braise and Givre, the round, the arrows on the pad and held, the border and its warning |
-
-A round lays the field, puts each player at its start in adventure with a bow and 1 health
-(`natural_regen` off, so any arrow kills), titles it (`firebrand.round`, `firebrand.you_braise`,
-`firebrand.you_givre`, `firebrand.you_free`), and 3 s later loads the pad (`firebrand.arrows`). A
-player with no arrow who steps on the loaded pad takes one; an arrow that misses sticks where it
-lands and is picked up again by walking over it (the engine's arrows), and one lost for
-`REDROP_SECS` (4 s, in the void or past the border) comes back to the pad
-(`firebrand.arrow_back`). A hit is out (`firebrand.shot`, with the shooter's name; the shooter
-hears `bow/hit_player` and reads `firebrand.hit`), as is a fall (`firebrand.fell`); the last side
-standing wins the round (`firebrand.round_won`, `firebrand.round_lost`), and nobody hit after
-`ROUND_CAP_SECS` (120 s) is a draw (`firebrand.round_draw`). The field goes to air between rounds
-so that every arrow falls, and is laid again 5 s later (`Firebrand::lay_field`, the one place a
-round is reset; `reset`, on Play again, lays the field of two whole as the worldgen did). The
-intro card gives the goal and three rules (`firebrand.intro.*`), the bar at the top the time
-of the round (red while the border closes in) and the rounds won of Braise and Givre (of each
-archer for themselves at three), and the results the rounds won (`firebrand.results.rounds`).
-Its 8 native tests check the map, the line's sides, the reach across it, the starts, the border
-and the scoring; `server/tests/firebrand_pack.rs` plays a duel (the line, the pad, a shot that
-ends the round and the score that advances, three rounds and the results), a round where the
-border closes and a lost arrow comes back, and a game played again on the field laid again.
-
-## The Front
-
-The Front (`data/network/front/`, 2 to 8 players) is a game of ground: Braise against Givre on a
-square over the void, each side starting with its half, and the side that holds more ground when
-the time is up wins. Its balls paint; a hit only knocks back, so that a player can lose every
-fight and still win the map.
-
-| Item of `common` | What it is |
-|---|---|
-| `half_for`, `arena`, `pillar`, `cell`, `region()` | the ground at `FLOOR_Y` (64), `-half..half` on both axes: 24 across for two, 30 for three or four, 36 for more, its west half Braise (`orange_concrete`) and its east half Givre (`light_blue_concrete`), six pillars of basalt 2 by 2 to hide behind (one a quarter, two on the line between the sides), glass walls 3 high around it, and the glass gallery south of it where the players wait and the spectators watch. The map mirrors itself across the line. The worldgen lays the map of two; the game lays its players' at each round (`Fronts::lay_map`, with `world::fill`) |
-| `Ground`, `Tile`, `splash`, `SPLASH` | each cell's side, and whether it counts double; a ball paints the cells of the other side within `SPLASH` (2.5) of where it lands, pillars left out; `percents` is each side's share of the ground, a cell taken in the last `DOUBLE_SECS` (30 s) counting for two (`yellow_concrete` for Braise, `white_concrete` for Givre) |
-| `Ball`, `Body`, `Flight` | a ball leaves the eyes the way the player looks (`players::look`) at `BALL_SPEED` (1.1 blocks a tick) and falls by `GRAVITY` (0.04): about 10 blocks thrown level, 28 thrown 30 degrees up. Each tick it moves by steps of a quarter of a block: it hits the first player of the other side whose box it touches, or lands on the first cell of the map (the ground, a pillar, a wall); over the walls it is lost |
-| `start`, `throw_ticks`, `in_peril`, `double`, `round_winner`, `decided`, `placements`, `sidebar` | the starts near each side's wall, facing the other; a throw every `THROW_TICKS` (8), faster in proportion for a side outnumbered; the side `PERIL_GAP` (10) points behind; the last 30 s; the round to the side with more ground (none at a tie); two players play the best of three rounds (`DUEL_WINS` 2), more one round; the side panel with the round, the shares, the time left, each player's cells painted and hits |
-
-The mod is a `Front` around the `MiniGame<Fronts>`, which takes the right clicks of the balls
-(`mother_ember` for Braise, `snowball` for Givre, `reg.on_use_item`) and forwards every other
-hook. The kit deals the teams Braise and Givre in turn. A round lays the map whole and puts each
-player at its start in adventure, its ball in hand; the first runs at once, after the kit's intro,
-the next after a countdown of 3 s (`front.round`, `front.you_braise`, `front.you_givre`). A throw
-recharges the ball (`players::set_cooldown`); in flight the ball shows as a block of `magma` or
-`ice` in the cells it passes, away from the players, and lands with a sound of its side. A ball
-that hits a player of the other side launches it along its way and up (`players::launch`,
-`front.hit`, `front.hit_by`) and paints under its feet. Nothing hurts (no fight, hunger nor fall
-damage); a fall off the map puts back at the start (`front.fell`). The ground under each player
-gives it `Swiftness` on its colour and `Slowness` on the other's, given again each second while
-it stays. A side that falls `PERIL_GAP` behind gets a title (`front.peril`, `front.peril.behind`
-with the gap) and the other side's players read `front.peril.ahead`, once until the gap closes
-under `PERIL_CLEAR_GAP` (5); the last 30 s open with a title to everyone (`front.double`). At 3
-minutes the round goes to the side with more ground (`front.round_won`, `front.round_lost`,
-`front.round_draw`, with the shares), and the next starts 5 s later. Its ceremony: the card's goal
-and rules (`front.intro.*`: the throw, the ground's speed, the double), a bar of the time left (red
-in the last 30 s) and of each side's share of the ground (`front.hud.duel`, `front.hud.teams`,
-`front.hud.double`), and in the results the rounds won of a duel (`front.results.rounds`), or the
-share of the ground of a team (`front.results.ground`). `Game::reset` lays the map of two whole,
-as the worldgen did. Its 8 native tests check the map and its symmetry, the ground's count and
-its double, the splashes, the flight of a ball (its reach, the pillars, the walls, the players of
-each side), the starts and the scoring; `server/tests/front_pack.rs` plays a duel (a ball that
-paints 21 cells, the speed and the slowness, a knock back, a fall, two rounds won on the ground,
-the double, the results and the way back to the lobby) and a round of two teams of two on the
-map of four, then played again on the map of two laid again.
-
 ## The Pass
 
 The Pass (`data/network/pass/`, La Passe in French, 2 to 8 players) is the duel of the bridges:
@@ -633,7 +558,7 @@ The engine tells a mod no hit: each tick the game reads each player's health
 within 24 blocks (an arrow's included): its hits grow by the striker's kit's weight and
 `players::launch` throws it by `knock`. The frost's and the ember's right clicks come through
 `reg.on_use_item`, which the kit does not pass on: the mod is a `Cage` around the
-`MiniGame<Cages>`, as The Front is. Feet under `FALL_Y` (58) or a death put the player out
+`MiniGame<Cages>`. Feet under `FALL_Y` (58) or a death put the player out
 (`arena.out`), credited to the last one who hit it or its killer (`arena.knocked`), in the gallery.
 A round ends with a title to each (`arena.round_won`, `arena.round_lost`, `arena.round_draw`,
 `arena.round_over` to the spectators, over `arena.by_capture` or `arena.by_knockout`) and starts
@@ -647,47 +572,6 @@ symmetry, the pedestals, the starts, the knock back, the capture, the outcomes a
 base, hits that throw farther each time, a blow too weak to count, the frost's cone, the centre
 held 8 s and contested, falls, four rounds and the results, the way back to the lobby) and a melee
 of three (the bases of their parity, the ring, the ember's dash, a kill and a fall, three rounds).
-
-## Rail Rush
-
-Rail Rush (`data/network/rail/`, 1 to 8 players) races minecarts over three circuits of rails in
-the sky. It rides the engine's own minecarts and rails (`shared::world::rails`): the game lays
-the rails, seats the riders and reads where they are; the engine rolls them, its powered rails
-speed them up, and a minecart that leaves its rails falls. Its signature is the shortcut chosen
-live: at each fork the rider looks toward the signal to take it, and it may close under them.
-
-| Item of `common` | What it is |
-|---|---|
-| `Piece`, `PIECES`, `ForkSpec`, `circuit`, `Circuit` | each circuit as a list of pieces from its start, east along +x: straights, boosters (a powered rail over an `inverter` facing north, which powers it), curves, slopes and two forks, whose shortcut leaves the main line at a junction and joins it again at a merge. `circuit(index, lane)` lays them into rails, checkpoints (the start, a station `STATION_BACK` rails before each fork, each merge, the finish) and buffers, at `origin` (circuit `CIRCUIT_GAP` 200 apart on z, lanes `LANE_GAP` 18 apart) |
-| `Cycle`, `Gate`, `Fork` | each shortcut opens and closes on its cycle from the go (`open`, `closed`, `offset` in seconds): its signal, two blocks beside the junction, is `lime_concrete` while open, `yellow_concrete` in the last `WARN_SECS` (2) before it closes, `red_concrete` while closed; closed, its gap (three rails and their `yellow_terracotta` beds) is gone |
-| `takes_shortcut`, `locked`, `Circuit::fallen`, `Circuit::passes`, `Circuit::seat` | a rider takes the shortcut while it looks more than `LOOK_SIDE` toward the signal's side, until it is within `LOCK_REACH` of the junction; it fell `FALL_DEPTH` (8) under the lowest rail; a checkpoint is passed within `PASS_REACH`; a minecart is put at a checkpoint facing the way |
-| `Cell`, `lane_cells`, `stand_cells`, `map`, `region`, `stand_spot` | the map the worldgen lays: the beds of the rails (`spruce_planks`, `orange_concrete` under a shortcut), the inverters, the signals, the gold start, the chequered finish, the buffers, and a glass stand per circuit over its lanes' start where the players wait and watch, the waiting spawn on the first one near the origin |
-| `Mode`, `heats`, `duel_winner`, `duel_decided`, `prix_points`, `placements`, `sidebar` | alone, practice; two, a duel: each circuit in two heats, one rider then the other (the first alternates), the faster finisher takes the circuit, `DUEL_WINS` (2) circuits win; three or more, a grand prix: everyone at once on their own lane, `PRIX_POINTS` (10, 8, 6, 5, 4, 3, 2, 1) by place at the finish of each circuit; the side panel with the circuit, each rider's times and score |
-
-The gameplay lays the rails of a circuit (`world::set_rail`) as their chunks load, the start a
-powered rail with no signal (a brake) until the go. A heat seats its riders on new minecarts at
-the start (`mobs::spawn`, `mobs::ride`), the others on the stand, and tells who rides
-(`rail.turn.*`); after a countdown of 3 s the brakes become plain rails, the runs are recorded
-(`ghosts::record_start`) and the ghosts start: in a duel the first rider's run to everyone while
-the second rides, alone one's best run of the circuit (kept by the hub as the course
-`rail1-<circuit>`, saved on a better time, loaded at the start). Each tick it reads each rider:
-a sneak off the minecart seats it again (`rail.back`), a fall (`rail.fell`) or `STUCK_SECS` (6)
-without moving (`rail.stuck`) puts it on a new minecart at its last station, and the switches
-of its fork turn as it looks (the action bar tells `rail.fork.<side>.<open|closing|closed>`).
-Each merge shows the run's time and its gap to the ghost; the finish shows the time
-(`rail.finish`) and puts the rider on the stand. After `RUN_LIMIT_SECS` (75) a run ends without a
-finish (`rail.dnf`). A circuit ends with its winner (`rail.circuit_won`, `rail.circuit_draw`) and
-the next starts 5 s later. Its ceremony: the card's goal and rules (`rail.intro.*`: the boosters,
-the forks, the gaps), a bar of the run's time (red in its last 10 s) with the circuit's name, and
-in the results the circuits finished, the circuits won or the points (`rail.results.*`).
-`Game::stats` reports `circuits_won` and `shortcuts`, which the trophies read. Nothing hurts (no
-fight, hunger nor fall damage). Its 10 native tests roll a minecart's way through every rail and
-every fork, check the shortcuts, the boosters' inverters, the lanes kept apart, the waiting spawn,
-the look, the cycles and the scores; `server/tests/rail_pack.rs` plays a duel (the brake, a
-sneak, the switches turning with the look, a fall through a closed gap, the gap closing and
-opening, the ghost of the first rider, the results and the way back to the lobby) and a grand
-prix of three played again, and rolls the engine's minecart over the first circuit the game laid:
-about 18 s by the main line, 14.5 s through both shortcuts.
 
 ## Trapline
 
@@ -1101,9 +985,9 @@ see it.
 | Podium | The winner of the finale wins the night, and wears its crown for 7 days | after 30 s, or when everyone is ready; then the night is over |
 
 **The games.** The first is drawn among the games of the catalogue whose `min_players` and
-`max_players` take the group's size (members online), Firebrand aside; each vote offers three of
-them, those not played yet first. Five games are played, then the finale: Firebrand
-(`firebrand`), or, while it is not in the catalogue, the first duel of `floor`, `wall`, `replica`,
+`max_players` take the group's size (members online), The Cage aside; each vote offers three of
+them, those not played yet first. Five games are played, then the finale: The Cage
+(`arena`), or, while it is not in the catalogue, the first duel of `floor`, `wall`, `replica`,
 or else any game for two. Only the two finalists go to the finale; the others wait in the lobby.
 A game an admin turned off (`enabled = false`) is never drawn, voted on or played as the finale.
 
@@ -1150,10 +1034,9 @@ them roll in, the profile their balance. They buy looks in the Workshop, below.
 its own (a first round, six different games played, levels 10 and 25, a duo challenge done, 100
 rounds). They are data in the hub, keyed by game, so that a new game adds its three there; most
 read a stat of the round, which the game reports with `Game::stats` (`report-stats` of the mod
-API, `docs/MODS.md`): Replica's `perfect` copies, The Wall's `walls`, Firebrand's `flawless`
-win, Collapse's `rounds_won`, The Cage's `kills` (the players it put out), The Pass's `goals`
+API, `docs/MODS.md`): Replica's `perfect` copies, The Wall's `walls`, Collapse's `rounds_won`, The Cage's `kills` (the players it put out), The Pass's `goals`
 (its `kills` too), Bed Wars' `kills` (5 in a round for its silver; `final_kills` and `beds`
-too, which its weekly challenge `bedwars_beds` counts); The Front's are its wins. The thresholds are a first guess, to tune.
+too, which its weekly challenge `bedwars_beds` counts). The thresholds are a first guess, to tune.
 
 **Challenges.** Each player has three of the day, drawn from a pool (play, win, play different
 games, play a drawn game, a stat of a game), the same all day (UTC), and two members of a group
@@ -1186,7 +1069,7 @@ earns it), and two colours.
 |---|---|---|
 | Trail | motes left behind a player who moves | Embers, Frost (150 shards), Ash (level 5), Gilded Steps (trophy `six_games`) |
 | Aura | motes that wind round a player as they rise, and burst when it wins a round (first of the results) | Hearth, Rime (300), Crowned (trophy `night_won`) |
-| Feather | the colour of the fletching of the arrows it shoots, with a faint trail while they fly | Ember, Frost (80), Gold (trophy `firebrand_win`) |
+| Feather | the colour of the fletching of the arrows it shoots, with a faint trail while they fly | Ember, Frost (80), Gold (trophy `pass_win`) |
 | Title | a word under its name, in its colour | Duelist (60), Keeper of the Flame (150), Spark (level 2), Architect (trophy `replica_perfect`), Reveler (trophy `night_played`), Legend (level 25) |
 
 Season 1's track adds six earned at its tiers ("Seasons"): Stoker, Cinder Feathers, First Sparks,
@@ -1249,16 +1132,15 @@ it plays in: new for almost nothing, and fun at two.
 
 | Whim | Id | What it does | Its games |
 |---|---|---|---|
-| Pitch-Black Night (Nuit Noire) | `night` | the round is played at midnight, from its intro; the next round without it is played in the morning again | Collapse, The Maze, The Cage, Firebrand, The Front, The Pass, Bed Wars |
-| Light Feet (Pieds Légers) | `swift` | every participant runs faster (Swiftness II) from the start, and again after each respawn | Collapse, The Cage, Replica, The Wall, Firebrand, The Front, The Pass, The Descent, Bed Wars |
-| Great Leaps (Grands Bonds) | `leap` | every participant jumps higher (Jump Boost II), likewise | Collapse, The Cage, Replica, Firebrand, The Front, The Pass, The Descent, Bed Wars |
+| Pitch-Black Night (Nuit Noire) | `night` | the round is played at midnight, from its intro; the next round without it is played in the morning again | Collapse, The Maze, The Cage, The Pass, Bed Wars |
+| Light Feet (Pieds Légers) | `swift` | every participant runs faster (Swiftness II) from the start, and again after each respawn | Collapse, The Cage, Replica, The Wall, The Pass, The Descent, Bed Wars |
+| Great Leaps (Grands Bonds) | `leap` | every participant jumps higher (Jump Boost II), likewise | Collapse, The Cage, Replica, The Pass, The Descent, Bed Wars |
 
 The Maze takes only the night: its records are times, which faster feet or higher jumps over its
 walls would spoil. Replica builds by its colours, which the night hides; The Wall's holes come too
-fast to see in the dark, and its walls would be jumped over. Rail Rush and Trapline take none:
-their riders sit in minecarts and their runners race the clock, and both are read by the colours
-of their signals and lights, which the night hides (great leaps would also clear Trapline's flames
-and pits). The Descent's rooms are closed under its camp, where the night does not reach.
+fast to see in the dark, and its walls would be jumped over. Trapline takes none: its runners
+race the clock and read it by the colours of its lights, which the night hides (great leaps would
+also clear its flames and pits). The Descent's rooms are closed under its camp, where the night does not reach.
 
 The hub names it (`hub/src/network/whims.rs`): the whims turn in the order of `WHIMS`, by the
 number of the week, so every player sees the same one in the same week, and a whim names only the
@@ -1300,7 +1182,7 @@ in the lobby, you stay grouped.
 
 **A Game Night.** The leader right-clicks the host of the stage by the spawn (or types `/night`): five games
 drawn for two, a vote between three after each (`/night vote <n>` or a click), then a finale of
-Firebrand between the first two, and the winner wears the crown for a week. `/night stop` ends it.
+The Cage between the first two, and the winner wears the crown for a week. `/night stop` ends it.
 
 **The profile.** Press J (or type `/profile`) anywhere on the network: your level, shards, the
 daily challenges and the duo challenge of the week you share with your friend, the trophies and
@@ -1313,13 +1195,10 @@ best there.
 |---|---|
 | Replica (Réplique) | Five models, each copied on your own pad against the clock; a perfect copy earns a bonus for the time left, the best total wins. |
 | The Wall (Le Mur) | Side by side on a narrow platform as the walls sweep it; the last one standing takes the round, two rounds win. |
-| Firebrand (Brûlot) | Braise against Givre across a line of void, one arrow at a time from the gold pad, one hit is out; first to 3 rounds. |
 | Collapse (Effondrement) | Three rounds on floors of snow that crumble under your feet, each with a hazard and a modifier; a point a second up, 30 to the last one standing. |
-| The Front (Le Front) | One against one, best of three rounds of 3 minutes: paint the ground with your ball, which only knocks the other back; the last 30 s count double. |
 | The Maze (Le Dédale) | Both race the month's layout at once, each against the other's best ghost; the faster finisher wins. |
 | The Pass (La Passe) | Build a bridge of wool across the void and drop into the other's goal, sword and bow in hand; first to 5 goals. |
 | The Cage (La Cage) | A duel, best of 7 rounds: pick a kit on a pedestal, then knock the other off the floor, or hold the gold centre for 8 s. |
-| Rail Rush | Each circuit in two heats: one rides while the other watches, then the other rides against the first one's ghost; the faster takes the circuit, two circuits win. |
 | Trapline (Traquenard) | Four heats, the roles swapping each heat: one runs the corridor of traps with a dash and a ward, the other fires its deck at the plates from the catwalk; the lower total time wins, a sudden death when close. |
 | The Descent (La Descente) | Together against the Abyss: go down level by level, revive each other at the brazier for half the loot, and climb back with it before the ember dies. |
 | Bed Wars (Guerre des lits) | Base against base over the void: buy at your shopkeeper with the iron and gold of your forge, bridge to the other bed and break it, then finish them before they finish you. |
@@ -1338,7 +1217,7 @@ of them shows.
 | Part | What it is |
 |---|---|
 | The free track | 30 tiers of 200 experience each (`rustcraft_protocol::season`), climbed by all the experience the rounds give while the season runs (their own, the featured mode's, the challenges'), nothing to buy. Each tier gives 10 shards, with the coins of the round that reached it; every fifth a cosmetic of the Workshop too, earned (below). About 6000 experience in all: some 18 evenings of a pair, three a week, before the featured mode's |
-| The featured mode | each week one game of the catalogue is on the poster, and its rounds give their experience twice (a line `progress.xp.featured` as large as the round's own, before the challenges). The games take their turns in the catalogue's order, six a season: Season 1 puts Collapse, The Maze, The Cage, Replica, The Wall and Firebrand on the poster, Season 2 the next six, then round again, so that a small public plays the same mode together that week. A game an admin turned off gives its week to the next game on, and the other weeks keep theirs |
+| The featured mode | each week one game of the catalogue is on the poster, and its rounds give their experience twice (a line `progress.xp.featured` as large as the round's own, before the challenges). The games take their turns in the catalogue's order, six a season: Season 1 puts Collapse, The Maze, The Cage, Replica, The Wall and The Pass on the poster, Season 2 the next six, then round again, so that a small public plays the same mode together that week. A game an admin turned off gives its week to the next game on, and the other weeks keep theirs |
 
 The cosmetics of Season 1's track, which a player owns as soon as it reaches their tier, for
 good:

@@ -89,16 +89,8 @@ const PIP_GAP: f32 = 3.0;
 const DONE_MARK: &str = "√";
 /// The games, in the order the trophies and records show: those of the network, then the Game
 /// Night and the trophies of the whole network; a game not here comes after them.
-const GAME_ORDER: [&str; 9] = [
-    "replica",
-    "wall",
-    "firebrand",
-    "floor",
-    "front",
-    "course",
-    "arena",
-    "night",
-    "network",
+const GAME_ORDER: [&str; 7] = [
+    "replica", "wall", "floor", "course", "arena", "night", "network",
 ];
 
 /// The Braise level of each player the server knows one of: the players of the official

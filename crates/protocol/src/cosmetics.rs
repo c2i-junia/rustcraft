@@ -106,7 +106,7 @@ pub const COSMETICS: &[Cosmetic] = &[
     cosmetic(
         "feather_gold",
         Feather,
-        Trophy("firebrand_win"),
+        Trophy("pass_win"),
         [GOLD, 0xFFF1C9],
     ),
     cosmetic("title_spark", Title, Level(2), [GOLD, GOLD]),

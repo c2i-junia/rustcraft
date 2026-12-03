@@ -1,9 +1,8 @@
-//! Pictures of Rail Rush, Trapline, The Descent and Bed Wars (`data/network/rail/`,
-//! `data/network/trapline/`, `data/network/descent/`, `data/network/bedwars/`, built by
-//! `just build-mods rail trapline descent bedwars`), each on a server of its pack off the network,
-//! for a human to look at: the minecart at the start, a ride to the first fork and the circuit
-//! from above; the corridor from the catwalk, traps fired at its plates, a runner's view and the
-//! map from above;
+//! Pictures of Trapline, The Descent and Bed Wars (`data/network/trapline/`,
+//! `data/network/descent/`, `data/network/bedwars/`, built by
+//! `just build-mods trapline descent bedwars`), each on a server of its pack off the network,
+//! for a human to look at: the corridor from the catwalk, traps fired at its plates, a runner's
+//! view and the map from above;
 //! the camp, the card, the first level, its guardian awake, its brazier and cairn, and the results
 //! of a run lost; a base and its bed, the shop, the middle, an enemy bed broken and the map from
 //! above.
@@ -168,32 +167,6 @@ fn click(h: &mut Harness, button: MouseButton, held: usize) {
             .write_message(WindowEvent::MouseButtonInput(input));
         h.frames(held);
     }
-}
-
-/// The minecart held at the start of a duel, a ride to the first fork with its signal, past it,
-/// and the first circuit from above. Saved with `UI_SNAPSHOTS=1`, as `rail_*`.
-#[test]
-#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
-fn snapshot_rail_rush() {
-    // the player rides first, its friend watches from the stand
-    let (mut h, _friend) = play("rail", false, 2);
-    h.wait_until("on the minecart", SERVER, |w| {
-        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
-        players
-            .as_mut()
-            .and_then(|q| q.single(w).ok())
-            .is_some_and(|at| at.translation.y < 67. && at.translation.x > -1.)
-    });
-    settle(&mut h);
-    h.snapshot("rail_start");
-    // the go, then forward: the boosters speed it to the first fork
-    h.frames(80);
-    forward_until(&mut h, 5.5, Duration::from_secs(20));
-    h.snapshot("rail_fork");
-    forward_until(&mut h, 24.0, Duration::from_secs(30));
-    h.snapshot("rail_ride");
-    overview(&mut h, Vec3::new(34., 98., 38.), Vec3::new(34., 64., 0.));
-    h.snapshot("rail_overview");
 }
 
 /// The corridor from the catwalk as the player, the trapper, sees it with its deck; the flames

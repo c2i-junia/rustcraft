@@ -1645,11 +1645,8 @@ async fn a_game_night_of_two_plays_five_games_and_a_finale_and_crowns_its_winner
     assert_eq!(blair["night"]["multiplier"], json!(100));
     let first = blair["night"]["current"].as_str().unwrap().to_string();
     assert!(
-        [
-            "floor", "course", "arena", "replica", "wall", "front", "pass", "rail", "trapline",
-            "descent", "bedwars"
-        ]
-        .contains(&first.as_str()),
+        ["floor", "course", "replica", "wall", "pass", "trapline", "descent", "bedwars"]
+            .contains(&first.as_str()),
         "{first}"
     );
     assert_eq!(
@@ -1720,9 +1717,9 @@ async fn a_game_night_of_two_plays_five_games_and_a_finale_and_crowns_its_winner
         let told = presence(&hub, lobby, &both).await;
         let night = player_in(&told, blair_id)["night"].clone();
         if number == 5 {
-            // the finale, between the first two, in Firebrand
+            // the finale, between the first two, in The Cage
             assert_eq!(night["stage"], json!("finale"));
-            assert_eq!(night["finale"], json!("firebrand"));
+            assert_eq!(night["finale"], json!("arena"));
             assert_eq!(night["finalists"], json!(["Blair", "Alex"]));
             age_nights(&hub, 15.0).await;
             let told = presence(&hub, lobby, &both).await;

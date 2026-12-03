@@ -58,30 +58,9 @@ max_players = 8
 rewards = { participation = 2, win = 10 }
 
 [[games]]
-id = "firebrand"
-name = "Firebrand"
-min_players = 2
-max_players = 4
-rewards = { participation = 2, win = 10 }
-
-[[games]]
-id = "front"
-name = "The Front"
-min_players = 2
-max_players = 8
-rewards = { participation = 2, win = 10 }
-
-[[games]]
 id = "pass"
 name = "The Pass"
 min_players = 2
-max_players = 8
-rewards = { participation = 2, win = 10 }
-
-[[games]]
-id = "rail"
-name = "Rail Rush"
-min_players = 1
 max_players = 8
 rewards = { participation = 2, win = 10 }
 

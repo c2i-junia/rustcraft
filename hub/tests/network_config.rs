@@ -16,6 +16,7 @@ use rustcraft_agent_protocol::Request as AgentRequest;
 use rustcraft_hub::{
     admin,
     config::RoleArg,
+    network::{Catalogue, Game, Rewards},
     realms::monitor::{self, Timings},
 };
 use rustcraft_protocol::api::RealmKind;
@@ -874,4 +875,69 @@ async fn the_economy_counts_the_coins_held_and_the_cosmetics_bought() {
     let entries = log["entries"].as_array().unwrap();
     assert!(!entries.is_empty());
     assert!(entries.iter().all(|entry| entry["actor"] == "admin:Sam"));
+}
+
+/// The migration that takes the removed games out of a configuration already in the database: a
+/// new version without them, and the draft pruned too. A hub without them gets no version.
+#[tokio::test]
+async fn the_removed_games_leave_the_configuration_of_the_database() {
+    let hub = TestHub::start().await;
+    let db = &hub.state.db;
+    let migration = include_str!("../migrations/0029_network_prune_games.sql");
+    sqlx::query("DELETE FROM network_config_versions")
+        .execute(db)
+        .await
+        .unwrap();
+    // as a hub deployed before had it: the games among the others, one of them last
+    let mut before = Catalogue::default();
+    let removed = |id: &str| Game {
+        id: id.to_string(),
+        name: id.to_string(),
+        enabled: true,
+        min_players: 2,
+        max_players: 8,
+        rewards: Rewards {
+            win: 10,
+            ..Rewards::default()
+        },
+    };
+    before.games.insert(5, removed("firebrand"));
+    before.games.insert(6, removed("front"));
+    before.games.push(removed("rail"));
+    sqlx::query(
+        "INSERT INTO network_config_versions (version, content, author) VALUES (1, $1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO network_config_draft (content, base_version, author) VALUES ($1, 1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+
+    // twice: the second finds nothing to take out
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(db).await.unwrap();
+    }
+
+    let versions: Vec<(i32, String)> =
+        sqlx::query_as("SELECT version, content FROM network_config_versions ORDER BY version")
+            .fetch_all(db)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    assert_eq!(versions[1].0, 2);
+    assert_eq!(
+        Catalogue::parse(&versions[1].1).unwrap(),
+        Catalogue::default()
+    );
+    let draft: String = sqlx::query_scalar("SELECT content FROM network_config_draft")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
 }

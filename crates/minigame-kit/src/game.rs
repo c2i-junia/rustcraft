@@ -495,7 +495,7 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     /// (`client::set_spectating`), its camera following one of those in play, or flying free.
     /// Asked each tick of the round, for every connected player. By default a participant not
     /// out ([`Ctx::is_alive`]); a game whose players wait out a part of the round in a gallery
-    /// (The Cage, Firebrand) says they are not in play meanwhile.
+    /// (The Cage) says they are not in play meanwhile.
     fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
         ctx.is_alive(player)
     }

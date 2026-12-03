@@ -268,7 +268,7 @@ mod tests {
             .collect();
         assert_eq!(
             weeks,
-            ["floor", "course", "arena", "replica", "wall", "firebrand"]
+            ["floor", "course", "arena", "replica", "wall", "pass"]
         );
         let week = week_on(&catalogue, day(Month::December, 16)).unwrap();
         assert_eq!(
@@ -283,9 +283,9 @@ mod tests {
             .unwrap()
             .features("course"));
         // the next season the next six, then round the catalogue
-        assert_eq!(featured(&catalogue, 2, 1).as_deref(), Some("front"));
-        assert_eq!(featured(&catalogue, 2, 6).as_deref(), Some("bedwars"));
-        assert_eq!(featured(&catalogue, 3, 1).as_deref(), Some("floor"));
+        assert_eq!(featured(&catalogue, 2, 1).as_deref(), Some("trapline"));
+        assert_eq!(featured(&catalogue, 2, 6).as_deref(), Some("arena"));
+        assert_eq!(featured(&catalogue, 3, 1).as_deref(), Some("replica"));
         let mut small = Catalogue::default();
         small.games.truncate(4);
         assert_eq!(featured(&small, 1, 5).as_deref(), Some("floor"));

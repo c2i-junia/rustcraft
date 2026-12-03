@@ -82,13 +82,10 @@ The **Official server**, at the top of the *Servers* tab, is the public server o
 |---|---|
 | Replica | Copy five models on your own pad; the best total wins. |
 | The Wall | Dodge the walls side by side; two rounds won take the game. |
-| Firebrand | One arrow at a time, one hit is out; first to 3 rounds. |
 | Collapse | Stay up on floors of snow that crumble under your feet, three rounds. |
-| The Front | Paint more ground than the other, best of three rounds. |
 | The Maze | Race the month's course against each other's ghost. |
 | The Pass | Bridge the void and drop into the other's goal; first to 5. |
 | The Cage | Knock the other off, or hold the centre; best of 7 rounds. |
-| Rail Rush | Ride each circuit in turn, against the other's ghost. |
 | Trapline | One runs, the other fires the traps, then you swap; four rounds. |
 | The Descent | Go down into the Abyss together and climb back with the loot. |
 | Bed Wars | Guard your bed, buy at your shopkeeper, bridge over and break theirs (by hand or with a tool: a sword breaks no block); a duel base against base. |

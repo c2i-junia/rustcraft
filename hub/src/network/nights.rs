@@ -29,7 +29,7 @@ use super::progression;
 use crate::{error::AppError, realms, AppState};
 
 /// The game of the finale.
-pub const FINALE: &str = "firebrand";
+pub const FINALE: &str = "arena";
 /// The duels the finale is played in when [`FINALE`] is not in the catalogue, the best first.
 pub const FINALE_FALLBACKS: &[&str] = &["floor", "wall", "replica"];
 /// The options of a vote.
@@ -1175,12 +1175,12 @@ mod tests {
         let catalogue = catalogue(&[
             ("floor", 2, 12),
             ("course", 1, 16),
-            ("arena", 4, 16),
-            ("firebrand", 2, 4),
+            ("wall", 4, 16),
+            ("arena", 2, 8),
         ]);
-        // at two, the arena (four at least) and the finale's game are left out
+        // at two, the wall (four at least here) and the finale's game are left out
         assert_eq!(eligible(&catalogue, 2), ["floor", "course"]);
-        assert_eq!(eligible(&catalogue, 4), ["floor", "course", "arena"]);
+        assert_eq!(eligible(&catalogue, 4), ["floor", "course", "wall"]);
         assert_eq!(eligible(&catalogue, 1), ["course"]);
         // the games not played yet first, three at most
         let many = ["a", "b", "c", "d"].map(String::from);
@@ -1194,9 +1194,9 @@ mod tests {
     }
 
     #[test]
-    fn the_finale_is_firebrand_or_the_best_duel_there_is() {
-        let with = catalogue(&[("floor", 2, 12), ("firebrand", 2, 4)]);
-        assert_eq!(finale_game(&with).as_deref(), Some("firebrand"));
+    fn the_finale_is_the_cage_or_the_best_duel_there_is() {
+        let with = catalogue(&[("floor", 2, 12), ("arena", 2, 8)]);
+        assert_eq!(finale_game(&with).as_deref(), Some("arena"));
         let without = catalogue(&[("course", 1, 16), ("wall", 1, 8), ("floor", 2, 12)]);
         assert_eq!(finale_game(&without).as_deref(), Some("floor"));
         let other = catalogue(&[("arena", 4, 16), ("course", 1, 16)]);
@@ -1294,7 +1294,7 @@ mod tests {
         assert_eq!(
             night.finale.as_deref(),
             Some("floor"),
-            "no firebrand: the best duel"
+            "no arena for two: the best duel"
         );
         night.advance(RESULTS_SECS, &everyone, false, &catalogue, &mut rng);
         assert_eq!(night.stage, NightStage::Finale);

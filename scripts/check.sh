@@ -99,19 +99,8 @@ CARGO_TARGET_DIR=target/mods/network-replica cargo test --manifest-path data/net
 # The platform, the walls and their holes, the waves and the scoring of The Wall, likewise
 CARGO_TARGET_DIR=target/mods/network-wall cargo test --manifest-path data/network/wall/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
-# The field, its line and its border, the arrows and the scoring of Firebrand, likewise
-CARGO_TARGET_DIR=target/mods/network-firebrand cargo test --manifest-path data/network/firebrand/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The map, the ground and its count, the balls and their splashes and the scoring of The Front,
-# likewise
-CARGO_TARGET_DIR=target/mods/network-front cargo test --manifest-path data/network/front/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
 # The map, the goals, the corridor and its zones, the starts and the scoring of The Pass, likewise
 CARGO_TARGET_DIR=target/mods/network-pass cargo test --manifest-path data/network/pass/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The circuits, their forks, gaps and boosters, the stands, the look and the scoring of Rail
-# Rush, likewise
-CARGO_TARGET_DIR=target/mods/network-rail cargo test --manifest-path data/network/rail/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
 # The corridor, its traps and their cycles, the gallery, the roles and the scoring of Trapline,
 # likewise
