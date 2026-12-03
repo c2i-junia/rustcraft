@@ -42,7 +42,7 @@ pub const WHITELIST_FILE: &str = "whitelist.ron";
 
 /// The answer to the commands that change the lists, on a hosted world.
 pub const HOSTED_REFUSAL: &str =
-    "Manage the members of a hosted world from the game's Hosted worlds tab.";
+    "Manage the members of a realm from the game's Realms tab.";
 
 /// What a player is dismissed with when the hub no longer lists it among the members.
 pub const REMOVED: &str = "You were removed from this world.";

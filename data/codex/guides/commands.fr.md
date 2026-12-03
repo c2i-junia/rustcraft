@@ -121,4 +121,4 @@ Elles gèrent qui peut jouer sur un serveur dédié.
 - */ban Alex griefing* : déconnecte Alex et le refuse dorénavant, avec le motif. */pardon Alex* lève le bannissement.
 - */whitelist on* et */whitelist off* : quand elle est activée, seuls les joueurs de la liste blanche et les opérateurs peuvent rejoindre. */whitelist add Alex*, */whitelist remove Alex* et */whitelist list* la gèrent.
 
-Les noms sont comparés sans tenir compte de la casse. Sauf pour */kick*, le joueur n’a pas besoin d’être en ligne. Un nom qui contient des espaces se met entre guillemets : */ban "Bad Guy"*. Sur un monde hébergé, les membres se gèrent plutôt depuis l’onglet Mondes hébergés, et seule */kick* fonctionne.
+Les noms sont comparés sans tenir compte de la casse. Sauf pour */kick*, le joueur n’a pas besoin d’être en ligne. Un nom qui contient des espaces se met entre guillemets : */ban "Bad Guy"*. Sur un realm, les membres se gèrent plutôt depuis l’onglet Realms, et seule */kick* fonctionne.

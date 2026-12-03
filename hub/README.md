@@ -2,7 +2,8 @@
 
 The hub is the central service of Rustcraft, served at `https://hub.rustcraft.dev` and
 replaceable by any other. It keeps the players' accounts, signs the short-lived certificates
-that let a game server recognise a player without calling the hub, and starts hosted worlds. It is a separate Cargo project: its own workspace and `Cargo.lock`, excluded
+that let a game server recognise a player without calling the hub, and starts hosted worlds
+(**realms** in the game and in the web admin; `docs/MULTIPLAYER.md` says who is what). It is a separate Cargo project: its own workspace and `Cargo.lock`, excluded
 from the game's workspace, but it builds with the repository's nightly toolchain and
 `.cargo/config.toml`, and it uses the `crates/protocol` crate shared with the game.
 
@@ -66,7 +67,7 @@ rustcraft-hub admin realms                           # id, name, owner, state, s
 
 The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do. Its sidebar
 groups its pages: **Overview** → Pulse (`/`); **Game** → Official server (`/network`), Players
-(`/accounts`: the inbox of reports, then the accounts; each player's file), Hosted worlds
+(`/accounts`: the inbox of reports, then the accounts; each player's file), Realms
 (`/worlds`); **Project** → Machine (`/machine`, admins only), Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the
 pages, the players by name (`mute <name>` opens their file on the mute dialog, `open <name>`
 their file), and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`,
@@ -119,7 +120,7 @@ commands still can.
   containers of the project with their memory, a viewer of their logs (`GET
   /v1/admin/machine/logs/<container>?tail=&level=&q=`: 200 lines by default, 2000 at most, a
   level or a text), and the backups. Without the probe, the page says so and shows the rest. The
-  palette deploys, rolls back, and opens the logs of a container. Hosted worlds shows each world's
+  palette deploys, rolls back, and opens the logs of a container. Realms shows each world's
   size on the disk (`GET /v1/admin/machine/volumes`), its logs, and **Start** for a stopped or
   failed world (`POST /v1/admin/realms/<id>/start`, as its owner would, audited
   `realm_started`); the slots of the Official server link to the logs of their containers.
@@ -1034,7 +1035,7 @@ curl -fsS https://hub.rustcraft.dev/.well-known/rustcraft-hub      # the hub's d
 curl -m 5 http://<ipv4 of the machine>:8080/healthz                 # must time out or be refused
 ```
 
-Then, as the account of step 10, create a world in the Hosted worlds tab and join it: the first
+Then, as the account of step 10, create a realm in the Realms tab and join it: the first
 start can take a minute, and the tab says when the world is `running`. **Do not announce hosted
 worlds before a world has reached `running` in the tab**: a world the hub cannot probe is
 `failed` after 60 s. Meanwhile, on the machine, probe the world from inside the hub's container

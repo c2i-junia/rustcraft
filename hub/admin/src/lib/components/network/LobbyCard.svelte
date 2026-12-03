@@ -150,7 +150,7 @@
 					<Button type="button" onclick={() => (editing = false)}>Cancel</Button>
 				</form>
 				<span class="faint"
-					>Defaults: {duration(sleep.default_idle_seconds)}, {sleep.default_ending_grace_seconds} s. Hosted worlds
+					>Defaults: {duration(sleep.default_idle_seconds)}, {sleep.default_ending_grace_seconds} s. Realms
 					keep theirs.</span
 				>
 			{:else}

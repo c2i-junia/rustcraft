@@ -121,4 +121,4 @@ These manage who may play on a dedicated server.
 - */ban Alex griefing*: disconnects Alex and refuses them from then on, with the reason. */pardon Alex* lifts the ban.
 - */whitelist on* and */whitelist off*: when on, only the players on the whitelist and the operators can join. */whitelist add Alex*, */whitelist remove Alex* and */whitelist list* manage it.
 
-Names are compared without their case. Except for */kick*, the player need not be online. A name that holds spaces goes between quotes: */ban "Bad Guy"*. On a hosted world, members are managed from the Hosted worlds tab instead, and only */kick* works.
+Names are compared without their case. Except for */kick*, the player need not be online. A name that holds spaces goes between quotes: */ban "Bad Guy"*. On a realm, members are managed from the Realms tab instead, and only */kick* works.

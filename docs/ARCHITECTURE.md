@@ -4,6 +4,10 @@ Rustcraft is a workspace of four crates. This page says what each one holds, how
 a server talk, and in which order things happen. The details live in the doc comments of the
 files named here.
 
+The ways to play with others (inviting friends, servers, realms, the official server), the hub
+behind them and the names the code gives them (`realm`, `network`, `hosting`) are laid out in
+[MULTIPLAYER.md](./MULTIPLAYER.md). A realm is what this page calls a hosted world.
+
 ## The crates
 
 | Crate | Role | Depends on |

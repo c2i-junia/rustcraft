@@ -1,6 +1,15 @@
 # Multiplayer
 
-Rustcraft is played with others on a **dedicated server** that someone runs, or on a **hosted world** that the hub runs for you. Both are reached from **Multiplayer** on the main menu, which has two tabs: *Servers* and *Hosted worlds*.
+There are four ways to play with others. What tells them apart is the machine the world runs on:
+
+| Way to play | Where the world runs | How others join |
+|---|---|---|
+| **Invite friends** | Your computer | A code |
+| **Server** | The machine of whoever runs it | An address |
+| **Realm** | Rustcraft's machines, for you and your members | The owner adds you |
+| **Official server** | Rustcraft's machines, for everyone | One click |
+
+All but the first are reached from **Multiplayer** on the main menu, which has two tabs: *Servers* and *Realms*. Servers that take anyone need no account; the three others need a Rustcraft account.
 
 ## Your name and skin
 
@@ -32,28 +41,36 @@ Servers are reached over IPv4 only.
 
 ## Accounts
 
-You do not need an account to play alone or on a server that takes anyone. An account on the hub reserves your name on the servers that ask for accounts, and is needed for hosted worlds. Open it from the name button of the main menu:
+You do not need an account to play alone or on a server that takes anyone. A Rustcraft account reserves your name on the servers that ask for accounts, and is needed to invite friends, for realms and for the official server. Open it from the name button of the main menu:
 
-- **Create account**: a username of 3 to 20 characters and a password of at least 10. The hub then shows a **recovery code, once**. Write it down: it is the only way back into the account if you forget the password.
+- **Create account**: a username of 3 to 20 characters and a password of at least 10. The game then shows a **recovery code, once**. Write it down: it is the only way back into the account if you forget the password.
 - **Log in**: a session lasts 90 days after its last use.
 - **Recover account**: your username, the recovery code and a new password.
 - **Play offline as...** changes the name you play under without an account.
 
 On a server that takes anyone, you are a different player logged in and logged out, each with its own inventory and position.
 
-## Hosted worlds
+## Inviting friends
 
-The *Hosted worlds* tab, once you are logged in, lists the worlds of the hub you own or are a member of. You need neither a server nor an open port.
+A world of Singleplayer takes up to 4 friends, even when neither of you can open a port, as on a phone's 4G.
 
-- **Join** starts a stopped world, waits up to a minute for it, and joins. Any member can start a world.
+- **Invite friends**, in the game menu of your world, gives a code such as K7Q-4PM. **Copy code** copies it. **Stop inviting**, or leaving the world, ends it.
+- Your friends press **Join a friend** on the Multiplayer screen and type the code.
+- The world stays on your computer: it is there only while you play. Anyone who has the code can join, so give it to friends only.
+
+## Realms
+
+A realm is a world that Rustcraft keeps running for you and your members: it is there even when you are away. The *Realms* tab, once you are logged in, lists the realms you own or are a member of. You need neither a server nor an open port.
+
+- **Join** starts a stopped realm, waits up to a minute for it, and joins. Any member can start a realm.
 - Only the owner, the operators and the members can join. The owner adds players by username (**Members**), makes them operators or members again, and removes them.
-- **Create a world** (name, optional seed, game mode, difficulty, world type) is only for accounts given the host role by whoever runs the hub.
-- **Stop** saves and stops the world. **Delete** takes it off your list; the hub keeps its files for 30 days.
-- A world nobody plays for 10 minutes saves and stops by itself. The official hub runs 3 worlds at a time: when they are all taken, try again later.
+- **Create a realm** (name, optional seed, game mode, difficulty, world type) is only for accounts that were given the right to; ask whoever runs Rustcraft's servers.
+- **Stop** saves and stops the realm. **Delete** takes it off your list; its files are kept for 30 days.
+- A realm nobody plays for 10 minutes saves and stops by itself. Rustcraft runs 3 realms at a time: when they are all taken, try again later.
 
-## The official network
+## The official server
 
-The **Official server**, at the top of the *Servers* tab, is the network of mini-games: log in to a hub account first. You arrive in **Le Brasier**, a lobby of islands over the clouds; each islet holds the portal of a game, and its host shows the game's card with a right click. Walk through a portal, or type */play <game>*.
+The **Official server**, at the top of the *Servers* tab, is the public server of mini-games: log in to your Rustcraft account first. You arrive in **Le Brasier**, a lobby of islands over the clouds; each islet holds the portal of a game, and its host shows the game's card with a right click. Walk through a portal, or type */play <game>*.
 
 **With a friend.** Type */party invite <name>*; your friend types */party accept*. Whoever invited leads: when the leader takes a portal, the whole group goes to the same game. In the waiting room, */start* from everyone skips the countdown, and **Play again** on the results keeps you together.
 
@@ -102,7 +119,7 @@ rustcraft-server --help lists them all. The seed, world type, game mode and diff
 | --max-players <count> | 64 | The most players at once, from 1 to 64. |
 | --max-render-distance <chunks> | 64 | The largest render distance a player may ask for. High values cost the server memory. |
 | --op <name> | | Makes this player an operator before the server starts. May be repeated. |
-| --auth <mode> | offline | offline takes anyone under the name they give; hub takes only players logged in to a hub account. |
+| --auth <mode> | offline | offline takes anyone under the name they give; hub takes only players logged in to a Rustcraft account. |
 | --public-address <host[:port]> | | The address players type to join. Needed with --auth hub. |
 | --game-folder-path <path> | see below | Where the server keeps its saves and lists. |
 
@@ -126,7 +143,7 @@ On a dedicated server, every command but /list is for operators, the commands of
 
 Names are compared without their case. A name with spaces goes between quotes: /kick "Bad Guy". The server keeps the lists in its game folder as ops.ron, banned.ron and whitelist.ron. You can also make an operator by writing ["name"] in ops.ron while the server is stopped.
 
-On a server started with --auth hub, the lists hold accounts rather than names: an operator stays one after changing their name. On a **hosted world** the owner manages members and operators from the Hosted worlds tab; there, /op, /deop, /ban, /pardon and /whitelist only answer so. /kick still works.
+On a server started with --auth hub, the lists hold accounts rather than names: an operator stays one after changing their name. On a **realm** the owner manages members and operators from the Realms tab; there, /op, /deop, /ban, /pardon and /whitelist only answer so. /kick still works.
 
 ## What players share
 
@@ -134,7 +151,7 @@ On a server started with --auth hub, the lists hold accounts rather than names: 
 - **The difficulty** belongs to the world.
 - **The game mode** belongs to each player: /gamemode changes only your own. New players start in the world's game mode.
 - **Sleeping**: a night is skipped only once every living player online (spectators of a mini-game aside) sleeps in a [[Bedroll]] at the same time; the chat counts the sleepers, and any of them can get up before the morning by jumping or sneaking. Each player has their own respawn point.
-- **Inventory, position, experience and achievements** are each player's own, kept by the world under their name (or their account on a hub server).
+- **Inventory, position, experience and achievements** are each player's own, kept by the world under their name (or their account on a server that asks for accounts).
 - **Fighting other players**: arrows, crossbow bolts and thrown axes hurt other players; melee blows only reach creatures.
 - **Chat**: press T, type, and press Enter. Every player online reads it; the answer to a command goes only to whoever typed it.
 

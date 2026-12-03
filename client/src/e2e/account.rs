@@ -235,7 +235,7 @@ fn a_hub_that_cannot_be_reached_is_said_in_a_toast() {
     h.press(KeyCode::Enter);
 
     h.wait_for(
-        &L::text(&format!("Cannot reach the hub at 127.0.0.1:{port}.")),
+        &L::text(&format!("Cannot reach the Rustcraft account service at 127.0.0.1:{port}.")),
         SCREEN,
     );
     assert!(h.is_visible(&dialog(ACCOUNT_TITLE)));

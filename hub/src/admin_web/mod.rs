@@ -198,7 +198,7 @@ impl From<AdminError> for AppError {
             AdminError::Refused(message) => AppError::new(ErrorCode::Forbidden, message),
             AdminError::Internal(error) => {
                 tracing::error!(%error, "an admin operation failed");
-                AppError::new(ErrorCode::Internal, "Something went wrong on the hub.")
+                AppError::new(ErrorCode::Internal, "Something went wrong on Rustcraft's side.")
             }
         }
     }

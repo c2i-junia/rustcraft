@@ -207,7 +207,7 @@ pub(super) async fn pulse(
             kind: "worlds_failed",
             title: format!(
                 "{} failed",
-                plural(worlds.failed, "hosted world", "hosted worlds")
+                plural(worlds.failed, "realm", "realms")
             ),
             detail: None,
             href: "/worlds?state=failed".into(),
@@ -244,7 +244,7 @@ pub(super) async fn pulse(
         attention.push(Attention {
             severity: Severity::Notice,
             kind: "worlds_full",
-            title: "Hosted worlds use all their slots".into(),
+            title: "Realms use all their slots".into(),
             detail: Some(format!("{} of {}", worlds.slots_used, worlds.max_running)),
             href: "/worlds".into(),
             action: "Open them",

@@ -42,7 +42,7 @@ async fn open(
     let (code, host_token) = opened.map_err(|TooManySessions| {
         AppError::new(
             ErrorCode::Full,
-            "The hub relays as many worlds as it can. Try again later.",
+            "Too many players are inviting friends right now. Try again later.",
         )
     })?;
     Ok(Json(HostingSession {

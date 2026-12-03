@@ -119,7 +119,7 @@
 						{
 							id: `worlds:start:${realm.id}`,
 							label: `Start “${realm.name}”`,
-							group: 'Hosted worlds',
+							group: 'Realms',
 							hint: realm.owner.username,
 							run: () => start(realm)
 						}
@@ -128,7 +128,7 @@
 			{
 				id: `worlds:logs:${realm.id}`,
 				label: `Logs of “${realm.name}”`,
-				group: 'Hosted worlds',
+				group: 'Realms',
 				hint: realm.owner.username,
 				keywords: ['logs', 'journal'],
 				run: () => (logsOf = realm.id)
@@ -138,7 +138,7 @@
 						{
 							id: `worlds:stop:${realm.id}`,
 							label: `Stop “${realm.name}”`,
-							group: 'Hosted worlds',
+							group: 'Realms',
 							hint: realm.owner.username,
 							run: () => stop(realm)
 						}
@@ -149,7 +149,7 @@
 						{
 							id: `worlds:archive:${realm.id}`,
 							label: `Archive “${realm.name}”`,
-							group: 'Hosted worlds',
+							group: 'Realms',
 							hint: realm.owner.username,
 							run: () => archive(realm)
 						}
@@ -160,12 +160,12 @@
 </script>
 
 <svelte:head>
-	<title>Hosted worlds · Rustcraft hub admin</title>
+	<title>Realms · Rustcraft hub admin</title>
 </svelte:head>
 
 <div class="page">
 	<div class="page-head">
-		<h1>Hosted worlds</h1>
+		<h1>Realms</h1>
 		<Button onclick={load}>Refresh</Button>
 	</div>
 
@@ -183,7 +183,7 @@
 			<p class="empty form-error" role="alert">{error}</p>
 		{:else if !loading && realms.length === 0}
 			<p class="empty">
-				{filter === 'all' ? 'No hosted world yet.' : `No world is ${filter}.`}
+				{filter === 'all' ? 'No realm yet.' : `No realm is ${filter}.`}
 			</p>
 		{:else}
 			<div class="table-wrap" aria-busy={loading}>

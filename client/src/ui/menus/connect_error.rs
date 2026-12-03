@@ -609,21 +609,21 @@ mod tests {
             network: None,
         };
         says(
-            ConnectError::HostedWorldFailed("The hub runs as many worlds as it can.".into()),
+            ConnectError::HostedWorldFailed("All the realms that can run at once are running.".into()),
             &hosted,
             "Cannot start \"Castle\"",
-            "The hub runs as many worlds as it can.",
+            "All the realms that can run at once are running.",
         );
         assert!(can_try_again(&ConnectError::HostedWorldFailed(
             String::new()
         )));
-        assert_eq!(back_label(&hosted), "Back to Hosted worlds");
+        assert_eq!(back_label(&hosted), "Back to Realms");
         // the account is logged out: there is nothing to try again with
         says(
             ConnectError::HubSessionEnded,
             &hosted,
             "Cannot start \"Castle\"",
-            "Your session ended. Log in again to join your hosted worlds.",
+            "Your session ended. Log in again to join your realms.",
         );
         assert!(!can_try_again(&ConnectError::HubSessionEnded));
     }

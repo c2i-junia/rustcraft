@@ -34,7 +34,7 @@ use crate::ui::widgets::text_field::{set_text, spawn_text_field, value_of, Field
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 
 /// The title of the form of a new world.
-pub const CREATE_TITLE: &str = "Create a world";
+pub const CREATE_TITLE: &str = "Create a realm";
 /// The longest name of a world, in characters, as the hub takes it.
 const NAME_LENGTH: usize = 32;
 /// The most digits a seed has: the hub takes a `u32`.
@@ -185,7 +185,7 @@ pub fn open_create_dialog(commands: &mut Commands, assets: &AssetServer, focus: 
         .insert(EditableTextFilter::new(|c: char| c.is_ascii_digit()));
     let dialog = Dialog {
         title: CREATE_TITLE,
-        body: "The hub hosts it: your friends join it even when you are away.",
+        body: "Rustcraft keeps it running: your friends join it even when you are away.",
         actions: &[
             ("Cancel", ButtonVariant::Default),
             ("Create", ButtonVariant::Primary),

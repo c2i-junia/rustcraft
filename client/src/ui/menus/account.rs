@@ -676,7 +676,7 @@ fn failure(error: &HubError, kind: FormKind, host: &str) -> Failure {
                 None => Failure::Toast(message.clone()),
             }
         }
-        HubError::Unreachable(_) => Failure::Toast(format!("Cannot reach the hub at {host}.")),
+        HubError::Unreachable(_) => Failure::Toast(format!("Cannot reach the Rustcraft account service at {host}.")),
         HubError::Malformed(_) => Failure::Toast(error.to_string()),
     }
 }
@@ -1220,7 +1220,7 @@ mod tests {
                 FormKind::LogIn,
                 "hub.example"
             ),
-            Failure::Toast("Cannot reach the hub at hub.example.".into())
+            Failure::Toast("Cannot reach the Rustcraft account service at hub.example.".into())
         );
     }
 }

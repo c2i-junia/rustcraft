@@ -123,7 +123,7 @@ pub(crate) fn token_hash(token: &[u8]) -> [u8; 32] {
 }
 
 pub(crate) fn internal() -> AppError {
-    AppError::new(ErrorCode::Internal, "Something went wrong on the hub.")
+    AppError::new(ErrorCode::Internal, "Something went wrong on Rustcraft's side.")
 }
 
 fn not_found() -> AppError {
@@ -133,7 +133,7 @@ fn not_found() -> AppError {
 pub(crate) fn no_free_slot() -> AppError {
     AppError::new(
         ErrorCode::NoFreeSlot,
-        "The hub runs as many worlds as it can. Try again later.",
+        "All the realms that can run at once are running. Try again later.",
     )
 }
 

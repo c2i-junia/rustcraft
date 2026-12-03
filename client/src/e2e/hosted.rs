@@ -113,7 +113,7 @@ fn hosted_tab(hub: &TestHub, probe: StatusProbe) -> Harness {
     h.click(&L::text("Multiplayer"));
     h.wait_for(&L::role(Role::Tab, HOSTED_TITLE), SCREEN);
     h.click(&L::role(Role::Tab, HOSTED_TITLE));
-    h.wait_until("the Hosted worlds tab", SCREEN, |world| {
+    h.wait_until("the Realms tab", SCREEN, |world| {
         *world.resource::<bevy::prelude::State<MenuState>>().get() == MenuState::Hosted
     });
     h
@@ -157,7 +157,7 @@ fn the_hosted_worlds_match_their_golden() {
         assert!(h.is_visible(&pane_button(label)), "{label}");
     }
     assert!(h.is_visible(&L::role(Role::Button, CREATE_WORLD)));
-    assert!(h.is_visible(&L::text("Your world")));
+    assert!(h.is_visible(&L::text("Your realm")));
     assert!(h.is_visible(&L::text("by Alex \u{b7} operator")));
     // the cursor in a corner, so that it hovers nothing
     h.hover_at(Vec2::ZERO);
@@ -300,7 +300,7 @@ fn a_world_the_hub_cannot_start_says_why_on_the_error_card() {
         vec![Canned::error(
             503,
             "no_free_slot",
-            "The hub runs as many worlds as it can. Try again later.",
+            "All the realms that can run at once are running. Try again later.",
         )],
     );
     let hub = hub_with(vec![list(&[home(), castle()])], vec![start]);
@@ -311,10 +311,10 @@ fn a_world_the_hub_cannot_start_says_why_on_the_error_card() {
 
     h.wait_for(&L::text("Cannot start \"Castle\""), SCREEN);
     assert!(h.is_visible(&L::text(
-        "The hub runs as many worlds as it can. Try again later."
+        "All the realms that can run at once are running. Try again later."
     )));
     assert_eq!(h.menu_state(), MenuState::ConnectError);
-    h.click(&L::role(Role::Button, "Back to Hosted worlds"));
+    h.click(&L::role(Role::Button, "Back to Realms"));
     h.wait_for(&card("Castle"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Hosted);
 }
@@ -519,7 +519,7 @@ fn a_session_the_hub_refuses_at_the_start_of_a_world_offers_no_try_again() {
         h.world().resource::<Account>(),
         Account::LoggedOut
     ));
-    h.click(&L::role(Role::Button, "Back to Hosted worlds"));
+    h.click(&L::role(Role::Button, "Back to Realms"));
     h.wait_for(&L::text(LOGGED_OUT), SCREEN);
 }
 

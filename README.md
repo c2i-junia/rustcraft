@@ -18,10 +18,10 @@ Minecraft game clone written in Rust, using the Bevy game engine.
     - [Manual](#manual)
 - [Controls](#controls)
 - [Multiplayer](#multiplayer)
-    - [Playing with friends from Singleplayer](#playing-with-friends-from-singleplayer)
+    - [Inviting friends to a world of Singleplayer](#inviting-friends-to-a-world-of-singleplayer)
     - [Operators, bans and the whitelist](#operators-bans-and-the-whitelist)
 - [Accounts](#accounts)
-- [Hosted worlds](#hosted-worlds)
+- [Realms](#realms)
 - [Saves](#saves)
 - [Command-line options](#command-line-options)
     - [Client](#client)
@@ -190,18 +190,33 @@ paru -S rustcraft
 
 # Multiplayer
 
+There are four ways to play with others. What tells them apart is the machine the world runs on:
+
+| Way to play | Where the world runs | How others join | Who must be online |
+|---|---|---|---|
+| **Invite friends** | Your computer: a world of Singleplayer | A code, typed in **Join a friend** | You, the whole time |
+| **Server** | The machine of whoever runs `rustcraft-server` | An address, added with **Add server** | That machine |
+| **Realm** | Rustcraft's machines, for you and your members | The owner adds you as a member | Nobody: it starts when a member joins |
+| **Official server** | Rustcraft's machines, for everyone | One click, with a Rustcraft account | Nobody: its lobby starts when a player joins |
+
+Behind them is the **hub** (`https://hub.rustcraft.dev` by default). It is a service, not a place
+to play: it keeps the Rustcraft accounts, starts the realms and the official server, and relays
+the packets of **Invite friends**. The game says "Rustcraft account" where this document says
+"an account on the hub". [docs/MULTIPLAYER.md](./docs/MULTIPLAYER.md) has the full picture and
+the names the code uses.
+
 The Multiplayer screen lists your servers with their status: players, latency, or why they
 cannot be joined. An address is a host name or an IPv4 address, with or without a port
 (`play.example.com`, `10.0.0.2:8000`); the port is 8000 when it is left out.
 
-The Hosted worlds tab lists the worlds of the hub, see [Hosted worlds](#hosted-worlds).
+The Realms tab lists your realms, the worlds that the hub runs for you, see [Realms](#realms).
 
 A dedicated server (`rustcraft-server --port 8000`) listens for the game on UDP port `port`
 (8000 by default), and answers the status requests of the server list on UDP port `port + 1`.
 Open both in a firewall or a router: a server whose status port cannot be reached, or an older
 server that has none, shows as "Offline" in the list, and can still be joined.
 
-Servers, hosted worlds included, listen on IPv4 only, and the game joins them over IPv4 only:
+Servers, realms included, listen on IPv4 only, and the game joins them over IPv4 only:
 IPv6 is for a later version.
 
 Stopping a dedicated server with Ctrl-C or SIGTERM (what `docker stop` sends) saves the world and
@@ -241,16 +256,16 @@ Escape. When it fails, a card says why, with the way back to the list and, when 
 - **Disconnected from "…"**: the server dismissed you, and the card gives its reason: an
   operator kicked or banned you, or the server keeps a whitelist you are not on.
 
-## Playing with friends from Singleplayer
+## Inviting friends to a world of Singleplayer
 
-A world of Singleplayer can be opened to friends, even when neither of you can take a
+You can invite friends to a world of Singleplayer, even when neither of you can take a
 connection in, as on a phone's 4G: the game goes through a relay of the hub. Both players need
 an account on the hub ([Accounts](#accounts)).
 
-- **Open to friends**, in the game menu of your world, gives a code such as `K7Q-4PM`, shown
-  under the button with **Copy code**. Give it to your friends. **Close to friends** closes the
+- **Invite friends**, in the game menu of your world, gives a code such as `K7Q-4PM`, shown
+  under the button with **Copy code**. Give it to your friends. **Stop inviting** closes the
   world again, and leaving the world closes it too.
-- Your friends click **Join with a code** on the Multiplayer screen and type it, with or without
+- Your friends click **Join a friend** on the Multiplayer screen and type it, with or without
   the dash, in any case. The world is not added to their server list.
 - The packets of the game go through the hub's relay (UDP port 24000), which forwards them
   between you without reading them; your world stays on your computer.
@@ -322,23 +337,23 @@ of the recovery code, and when you signed up or logged in, with no address (it c
 only a keyed hash). Too many sign-ups or failed logins from one address in a short while are
 refused for a time.
 
-# Hosted worlds
+# Realms
 
-The hub also runs worlds for you, so that you need neither a server of your own nor an open
-port. They are on the Hosted worlds tab of the Multiplayer screen, when you are logged in:
+A realm is a world that the hub runs for you, so that you need neither a server of your own nor
+an open port. Realms are on the Realms tab of the Multiplayer screen, when you are logged in:
 
-- The list shows the worlds you own and those you are a member of, with their state (stopped,
-  starting, running) and your role. **Join** starts a stopped world, waits for it, up to a minute,
-  and joins it. Any member can start a world.
-- A world has an **owner**, **operators** and **members**. Only they can join; the owner adds
+- The list shows the realms you own and those you are a member of, with their state (stopped,
+  starting, running) and your role. **Join** starts a stopped realm, waits for it, up to a minute,
+  and joins it. Any member can start a realm.
+- A realm has an **owner**, **operators** and **members**. Only they can join; the owner adds
   players by their username (**Members**), makes them operators or members again and removes
   them. Operators have the commands of an operator, as on any server. The owner changes the
   members from the game, not with `/op`, `/ban` or `/whitelist`.
-- **Create a world** (a name, an optional seed, a game mode, a difficulty and a world type) is for
-  accounts that have been given the **host** role, up to their quota of worlds; ask whoever runs the
-  hub. **Stop** has the world save and stop, and **Delete** archives it: it leaves your list, and
+- **Create a realm** (a name, an optional seed, a game mode, a difficulty and a world type) is for
+  accounts that have been given the **host** role ("Realm creator" in the web admin), up to their quota of realms; ask whoever runs the
+  hub. **Stop** has the realm save and stop, and **Delete** archives it: it leaves your list, and
   the hub keeps its files for 30 days before it removes them.
-- A world that nobody plays for 10 minutes stops by itself, after saving, and the hub runs a
+- A realm that nobody plays for 10 minutes stops by itself, after saving, and the hub runs a
   few at a time (3 on the official one): if they are all taken, starting another says so; try again
   later.
 
@@ -391,7 +406,7 @@ The game folder holds the saves and the settings. By default it is `$XDG_DATA_HO
 | `--auth <mode>` | `offline` | Who may join: `offline` takes anyone under the name they give; `hub` takes only the players logged in to an account of the hub, under its name. |
 | `--hub <url>` | `https://hub.rustcraft.dev` | The hub whose accounts join with `--auth hub`: an `https://` URL, or `http://` to this computer only. |
 | `--public-address <host[:port]>` | | An address players join this server at, as they type it (port 8000 when left out). Needed with `--auth hub`, may be given several times: a player's proof is made for the address they dialed, and one made for another is refused. |
-| `--realm <uuid>` | | Runs the hosted world of this id of the hub, with `--auth hub`; its token is read from the environment variable `RUSTCRAFT_REALM_TOKEN`, never from an option. Not with `--op`. |
+| `--realm <uuid>` | | Runs the realm of this id of the hub, with `--auth hub`; its token is read from the environment variable `RUSTCRAFT_REALM_TOKEN`, never from an option. Not with `--op`. |
 
 The options about the seed, type, game mode and difficulty apply only to a world that is created: a world that already exists keeps its own, and the server logs a warning.
 

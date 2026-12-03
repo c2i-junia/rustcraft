@@ -1,6 +1,15 @@
 # Multijoueur
 
-Rustcraft se joue à plusieurs sur un **serveur dédié** que quelqu’un fait tourner, ou sur un **monde hébergé** que le hub fait tourner pour toi. On y accède par **Multijoueur** dans le menu principal, qui a deux onglets : *Serveurs* et *Mondes hébergés*.
+Il y a quatre façons de jouer à plusieurs. Ce qui les distingue, c’est la machine sur laquelle tourne le monde :
+
+| Façon de jouer | Où tourne le monde | Comment on rejoint |
+|---|---|---|
+| **Inviter des amis** | Ton ordinateur | Un code |
+| **Serveur** | La machine de celui qui le fait tourner | Une adresse |
+| **Realm** | Les machines de Rustcraft, pour toi et tes membres | Le propriétaire t’ajoute |
+| **Serveur officiel** | Les machines de Rustcraft, pour tout le monde | Un clic |
+
+Toutes sauf la première passent par **Multijoueur** dans le menu principal, qui a deux onglets : *Serveurs* et *Realms*. Les serveurs qui acceptent tout le monde ne demandent pas de compte ; les trois autres demandent un compte Rustcraft.
 
 ## Ton nom et ton apparence
 
@@ -32,28 +41,36 @@ Les serveurs ne sont joignables qu’en IPv4.
 
 ## Comptes
 
-Tu n’as pas besoin de compte pour jouer seul ou sur un serveur qui accepte tout le monde. Un compte sur le hub réserve ton nom sur les serveurs qui demandent des comptes, et il est nécessaire pour les mondes hébergés. Ouvre-le depuis le bouton de nom du menu principal :
+Tu n’as pas besoin de compte pour jouer seul ou sur un serveur qui accepte tout le monde. Un compte Rustcraft réserve ton nom sur les serveurs qui demandent des comptes, et il est nécessaire pour inviter des amis, pour les realms et pour le serveur officiel. Ouvre-le depuis le bouton de nom du menu principal :
 
-- **Créer un compte** : un nom d’utilisateur de 3 à 20 caractères et un mot de passe d’au moins 10. Le hub affiche alors un **code de récupération, une seule fois**. Note-le : c’est le seul moyen de retrouver le compte si tu oublies ton mot de passe.
+- **Créer un compte** : un nom d’utilisateur de 3 à 20 caractères et un mot de passe d’au moins 10. Le jeu affiche alors un **code de récupération, une seule fois**. Note-le : c’est le seul moyen de retrouver le compte si tu oublies ton mot de passe.
 - **Se connecter** : une session dure 90 jours après sa dernière utilisation.
 - **Récupérer un compte** : ton nom d’utilisateur, le code de récupération et un nouveau mot de passe.
 - **Jouer hors ligne en tant que…** change le nom sous lequel tu joues, sans compte.
 
 Sur un serveur qui accepte tout le monde, tu es un joueur différent connecté et déconnecté, chacun avec son propre inventaire et sa propre position.
 
-## Mondes hébergés
+## Inviter des amis
 
-L’onglet *Mondes hébergés*, une fois connecté, liste les mondes du hub dont tu es propriétaire ou membre. Tu n’as besoin ni d’un serveur ni d’un port ouvert.
+Un monde solo accepte jusqu’à 4 amis, même quand aucun de vous ne peut ouvrir de port, comme en 4G sur un téléphone.
 
-- **Rejoindre** démarre un monde arrêté, l’attend jusqu’à une minute, et te connecte. N’importe quel membre peut démarrer un monde.
+- **Inviter des amis**, dans le menu du jeu de ton monde, donne un code comme K7Q-4PM. **Copier le code** le copie. **Arrêter l’invitation**, ou quitter le monde, y met fin.
+- Tes amis appuient sur **Rejoindre un ami** dans l’écran Multijoueur et tapent le code.
+- Le monde reste sur ton ordinateur : il n’est là que pendant que tu joues. Quiconque a le code peut rejoindre : ne le donne qu’à tes amis.
+
+## Realms
+
+Un realm est un monde que Rustcraft fait tourner pour toi et tes membres : il est là même quand tu n’y es pas. L’onglet *Realms*, une fois connecté, liste les realms dont tu es propriétaire ou membre. Tu n’as besoin ni d’un serveur ni d’un port ouvert.
+
+- **Rejoindre** démarre un realm arrêté, l’attend jusqu’à une minute, et te connecte. N’importe quel membre peut démarrer un realm.
 - Seuls le propriétaire, les opérateurs et les membres peuvent rejoindre. Le propriétaire ajoute des joueurs par nom d’utilisateur (**Membres**), les fait opérateurs ou de nouveau membres, et les retire.
-- **Créer un monde** (nom, graine facultative, mode de jeu, difficulté, type de monde) est réservé aux comptes à qui celui qui gère le hub a donné le rôle d’hôte.
-- **Arrêter** sauvegarde et arrête le monde. **Supprimer** le retire de ta liste ; le hub garde ses fichiers 30 jours.
-- Un monde où personne ne joue pendant 10 minutes se sauvegarde et s’arrête de lui-même. Le hub officiel fait tourner 3 mondes à la fois : quand ils sont tous pris, réessaie plus tard.
+- **Create a realm** (nom, graine facultative, mode de jeu, difficulté, type de monde) est réservé aux comptes qui en ont reçu le droit ; demande à ceux qui gèrent les serveurs de Rustcraft.
+- **Arrêter** sauvegarde et arrête le realm. **Supprimer** le retire de ta liste ; ses fichiers sont gardés 30 jours.
+- Un realm où personne ne joue pendant 10 minutes se sauvegarde et s’arrête de lui-même. Rustcraft fait tourner 3 realms à la fois : quand ils sont tous pris, réessaie plus tard.
 
 ## Le serveur officiel
 
-Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le réseau des mini-jeux : connecte-toi d’abord à un compte du hub. Tu arrives au **Brasier**, un lobby d’îles au-dessus des nuages ; chaque îlot porte le portail d’un jeu, et son hôte montre la carte du jeu d’un clic droit. Passe un portail, ou tape */play <jeu>*.
+Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le serveur public des mini-jeux : connecte-toi d’abord à ton compte Rustcraft. Tu arrives au **Brasier**, un lobby d’îles au-dessus des nuages ; chaque îlot porte le portail d’un jeu, et son hôte montre la carte du jeu d’un clic droit. Passe un portail, ou tape */play <jeu>*.
 
 **Avec un ami.** Tape */party invite <nom>* ; ton ami tape */party accept*. Celui qui invite mène le groupe : quand il prend un portail, tout le groupe va dans la même partie. Dans la salle d’attente, */start* de chacun saute le compte à rebours, et **Rejouer** sur les résultats vous garde ensemble.
 
@@ -102,7 +119,7 @@ rustcraft-server --help les liste toutes. La graine, le type de monde, le mode d
 | --max-players <count> | 64 | Le nombre maximal de joueurs en même temps, de 1 à 64. |
 | --max-render-distance <chunks> | 64 | La plus grande distance d’affichage qu’un joueur peut demander. Les valeurs élevées coûtent de la mémoire au serveur. |
 | --op <name> | | Fait de ce joueur un opérateur avant le démarrage du serveur. Peut être répétée. |
-| --auth <mode> | offline | offline accepte n’importe qui sous le nom qu’il donne ; hub n’accepte que les joueurs connectés à un compte du hub. |
+| --auth <mode> | offline | offline accepte n’importe qui sous le nom qu’il donne ; hub n’accepte que les joueurs connectés à un compte Rustcraft. |
 | --public-address <host[:port]> | | L’adresse que les joueurs saisissent pour rejoindre. Nécessaire avec --auth hub. |
 | --game-folder-path <path> | voir plus bas | L’endroit où le serveur garde ses sauvegardes et ses listes. |
 
@@ -126,7 +143,7 @@ Sur un serveur dédié, toutes les commandes sauf /list sont réservées aux op�
 
 Les noms se comparent sans tenir compte de la casse. Un nom avec des espaces se met entre guillemets : /kick "Bad Guy". Le serveur garde les listes dans son dossier de jeu, sous les noms ops.ron, banned.ron et whitelist.ron. Tu peux aussi créer un opérateur en écrivant ["name"] dans ops.ron pendant que le serveur est arrêté.
 
-Sur un serveur lancé avec --auth hub, les listes contiennent des comptes plutôt que des noms : un opérateur le reste après avoir changé de nom. Sur un **monde hébergé**, le propriétaire gère les membres et les opérateurs depuis l’onglet Mondes hébergés ; là, /op, /deop, /ban, /pardon et /whitelist ne font que le dire. /kick fonctionne toujours.
+Sur un serveur lancé avec --auth hub, les listes contiennent des comptes plutôt que des noms : un opérateur le reste après avoir changé de nom. Sur un **realm**, le propriétaire gère les membres et les opérateurs depuis l’onglet Realms ; là, /op, /deop, /ban, /pardon et /whitelist ne font que le dire. /kick fonctionne toujours.
 
 ## Ce que les joueurs partagent
 
@@ -134,7 +151,7 @@ Sur un serveur lancé avec --auth hub, les listes contiennent des comptes plutô
 - **La difficulté** appartient au monde.
 - **Le mode de jeu** appartient à chaque joueur : /gamemode ne change que le tien. Les nouveaux joueurs commencent dans le mode de jeu du monde.
 - **Dormir** : une nuit n’est passée que lorsque tous les joueurs vivants en ligne (hors spectateurs d’un mini-jeu) dorment en même temps dans un [[Bedroll|couchage]], le chat comptant les dormeurs ; chacun peut se lever avant le matin en sautant ou en s’accroupissant. Chaque joueur a son propre point de réapparition.
-- **L’inventaire, la position, l’expérience et les succès** sont propres à chaque joueur, gardés par le monde sous son nom (ou son compte sur un serveur de hub).
+- **L’inventaire, la position, l’expérience et les succès** sont propres à chaque joueur, gardés par le monde sous son nom (ou son compte sur un serveur qui demande des comptes).
 - **Se battre contre d’autres joueurs** : les flèches, les carreaux d’arbalète et les haches lancées blessent les autres joueurs ; les coups de mêlée n’atteignent que les créatures.
 - **Discussion** : appuie sur T, écris, puis appuie sur Entrée. Tous les joueurs en ligne la lisent ; la réponse à une commande ne va qu’à celui qui l’a tapée.
 

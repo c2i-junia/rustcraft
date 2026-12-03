@@ -58,11 +58,11 @@ use crate::ui::widgets::text_field::text_field_focused;
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 
 /// The title of the tab.
-pub const HOSTED_TITLE: &str = "Hosted worlds";
+pub const HOSTED_TITLE: &str = "Realms";
 /// What the tab says while the player is logged out.
-pub const LOGGED_OUT: &str = "Log in to see your hosted worlds.";
+pub const LOGGED_OUT: &str = "Log in to see your realms.";
 /// The button of the title bar that opens the form of a new world.
-pub const CREATE_WORLD: &str = "Create a world";
+pub const CREATE_WORLD: &str = "Create a realm";
 
 /// How long the answer of the hub is waited for. The hub client gives up after 10 s, so a call
 /// still there after this one has lost its thread.
@@ -254,7 +254,7 @@ pub fn joinable(state: RealmState) -> bool {
 /// The line under the name of a world: whose it is, and what the player is to it.
 pub fn owner_line(realm: &Realm, standing: Standing) -> String {
     match standing {
-        Standing::Owner => "Your world".to_string(),
+        Standing::Owner => "Your realm".to_string(),
         Standing::Operator => format!("by {} \u{b7} operator", realm.owner.username),
         Standing::Member => format!("by {} \u{b7} member", realm.owner.username),
     }
@@ -541,7 +541,7 @@ fn show_logged_out_or_loading(
             show_notice(
                 commands,
                 body,
-                ("Asking the hub...", "", theme::muted()),
+                ("Loading your realms...", "", theme::muted()),
                 font,
             );
         }
@@ -785,21 +785,21 @@ fn show_board(
         show_notice(
             commands,
             parts.body,
-            ("Cannot list your hosted worlds", error, theme::danger()),
+            ("Cannot list your realms", error, theme::danger()),
             font,
         );
         return;
     }
     if board.realms.is_empty() {
         let line = if creatable {
-            "Create one with Create a world."
+            "Create one with Create a realm."
         } else {
-            "When a friend adds you to a world, it shows here."
+            "When a friend adds you to a realm, it shows here."
         };
         show_notice(
             commands,
             parts.body,
-            ("No hosted worlds yet", line, theme::muted()),
+            ("No realms yet", line, theme::muted()),
             font,
         );
         return;
@@ -1210,7 +1210,7 @@ mod tests {
         assert_eq!(standing(&realm, Uuid::from_u128(1)), Standing::Owner);
         assert_eq!(standing(&realm, Uuid::from_u128(2)), Standing::Operator);
         assert_eq!(standing(&realm, Uuid::from_u128(3)), Standing::Member);
-        assert_eq!(owner_line(&realm, Standing::Owner), "Your world");
+        assert_eq!(owner_line(&realm, Standing::Owner), "Your realm");
         assert_eq!(
             owner_line(&realm, Standing::Operator),
             "by Alex \u{b7} operator"

@@ -69,7 +69,7 @@
 				},
 				{
 					href: resolve('/worlds'),
-					label: 'Hosted worlds',
+					label: 'Realms',
 					match: (id) => id === '/worlds',
 					keywords: ['worlds', 'realms'],
 					adminOnly: true

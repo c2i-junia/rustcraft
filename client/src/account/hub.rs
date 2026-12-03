@@ -65,7 +65,7 @@ pub fn hub_message(error: &HubError, hub: &str) -> String {
         HubError::Api { message, .. } => message.clone(),
         HubError::Unreachable(_) => {
             let host = hub.split_once("://").map_or(hub, |(_, rest)| rest);
-            format!("Cannot reach the hub at {}.", host.trim_end_matches('/'))
+            format!("Cannot reach the Rustcraft account service at {}.", host.trim_end_matches('/'))
         }
         HubError::Malformed(_) => error.to_string(),
     }
@@ -638,7 +638,7 @@ mod tests {
         let hub = TestHub::start(vec![Canned::error(
             503,
             "no_free_slot",
-            "The hub runs as many worlds as it can. Try again later.",
+            "All the realms that can run at once are running. Try again later.",
         )]);
         let error = HubClient::new(&hub.url)
             .start_realm("tok", Uuid::from_u128(10))
@@ -647,7 +647,7 @@ mod tests {
             error,
             HubError::Api {
                 code: ErrorCode::NoFreeSlot,
-                message: "The hub runs as many worlds as it can. Try again later.".into()
+                message: "All the realms that can run at once are running. Try again later.".into()
             }
         );
     }

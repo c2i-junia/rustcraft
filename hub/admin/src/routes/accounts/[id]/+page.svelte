@@ -150,7 +150,7 @@
 				title: `Revoke ${role} from ${username}?`,
 				description:
 					role === 'host'
-						? `${username} can no longer create or start hosted worlds. Existing worlds stay.`
+						? `${username} can no longer create or start realms. Existing realms stay.`
 						: `${username} loses access to this admin at once, sessions here included.`,
 				confirmLabel: `Revoke ${role}`,
 				destructive: true,
@@ -482,8 +482,8 @@
 				</div>
 				<div class="role-row">
 					<div>
-						<div class="role-name">Host</div>
-						<p class="muted small">Creates and runs hosted worlds, up to a quota.</p>
+						<div class="role-name">Realm creator</div>
+						<p class="muted small">Creates and runs realms, up to a quota.</p>
 					</div>
 					{#if isHost}
 						<ActionButton variant="destructive" blocked={blockedFor(null)} onclick={() => revoke('host')}

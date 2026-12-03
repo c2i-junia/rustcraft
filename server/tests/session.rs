@@ -225,6 +225,7 @@ impl TestServer {
         let config = GameServerConfig {
             world_name: world_name.to_string(),
             is_solo,
+            solo_host: None,
             saves: None,
             max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
             max_players,
@@ -988,6 +989,7 @@ fn corrupt_world_file_stops_the_server_without_touching_it() {
     let config = GameServerConfig {
         world_name: WORLD_NAME.to_string(),
         is_solo: true,
+        solo_host: None,
         saves: None,
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
         max_players: shared::MAX_PLAYERS,
@@ -4085,7 +4087,7 @@ fn a_player_banned_through_the_hub_is_dismissed_whatever_its_name_online() {
     // the name of its certificate is not the one the hub gives it now
     let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Robert"));
     alex.send(chat_message("/ban Bob"));
-    command_answer(&mut alex, "Asking the hub for Bob...");
+    command_answer(&mut alex, "Looking up Bob...");
     command_answer(&mut alex, "Banned Bob");
     assert_eq!(dismissed(&mut bob), "You are banned from this server.");
 }
@@ -4168,7 +4170,7 @@ fn a_hosted_world_leaves_its_members_to_the_hub() {
         bob.send(chat_message(command));
         command_answer(
             &mut bob,
-            "Manage the members of a hosted world from the game's Hosted worlds tab.",
+            "Manage the members of a realm from the game's Realms tab.",
         );
     }
     // it is still the hub's list, and nothing is written
@@ -4506,6 +4508,7 @@ impl TestServer {
         let config = GameServerConfig {
             world_name: pack.to_string(),
             is_solo: false,
+            solo_host: None,
             saves: None,
             max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
             max_players: shared::MAX_PLAYERS,

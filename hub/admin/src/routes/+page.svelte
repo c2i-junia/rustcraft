@@ -196,7 +196,7 @@
 				href={isAdmin() ? resolve('/worlds') : undefined}
 			>
 				<header>
-					<h2>Hosted worlds</h2>
+					<h2>Realms</h2>
 					{#if worlds.failed > 0}<Badge tone="danger">{worlds.failed} failed</Badge>{/if}
 				</header>
 				<p class="big">{worlds.running}<span class="unit">running</span></p>
