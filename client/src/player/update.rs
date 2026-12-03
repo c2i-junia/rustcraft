@@ -8,6 +8,7 @@ use crate::{
     player::{
         armour::Worn,
         hand::{HeldItem, SkinMaterial},
+        interpolation::{RemoteClock, RemoteMotion, Snapshot},
         model::{skin_material, spawn_player_model, PlayerAnimation},
         off_hand::OffHandItem,
         skin::skin_texture,
@@ -112,6 +113,9 @@ pub fn spawn_players_system(
                 *transform = event.data.camera_transform;
                 *controller = event.data.camera_transform.rotation.into();
             }
+        } else {
+            // Drawn between the states the server sends (`interpolation`)
+            entity.insert(RemoteMotion::default());
         }
 
         let player_entity = entity.id();
@@ -168,8 +172,10 @@ fn spawn_player_label(commands: &mut Commands, assets: &AssetServer, player: Ent
         });
 }
 
-/// Applies the states the server sends: the other players are placed where it says, and the
-/// local player's prediction is checked against it and corrected if they differ.
+/// Applies the states the server sends: the other players take them, and are drawn between
+/// them (`interpolation::interpolate_remote_players`), and the local player's prediction is
+/// checked against it and corrected if they differ.
+#[allow(clippy::type_complexity)]
 pub fn update_players_system(
     mut players: Query<(
         &mut Player,
@@ -177,7 +183,9 @@ pub fn update_players_system(
         Option<&mut HeldItem>,
         Option<&mut Worn>,
         Option<&mut OffHandItem>,
+        Option<&mut RemoteMotion>,
     )>,
+    (real_time, mut remote_clock): (Option<Res<Time<Real>>>, Option<ResMut<RemoteClock>>),
     mut ev_player_update: MessageReader<PlayerUpdateEvent>,
     mut unacknowledged_inputs: ResMut<UnacknowledgedInputs>,
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
@@ -191,7 +199,7 @@ pub fn update_players_system(
     };
 
     for event in ev_player_update.read() {
-        let Some((mut player, mut transform, held, worn, off_hand)) = players
+        let Some((mut player, mut transform, held, worn, off_hand, remote)) = players
             .iter_mut()
             .find(|(player, ..)| player.id == event.id)
         else {
@@ -222,7 +230,23 @@ pub fn update_players_system(
             if let Some(mut off_hand) = off_hand {
                 off_hand.set_if_neq(OffHandItem(event.off_hand));
             }
-            transform.translation = event.movement.position;
+            // `Player::position` is the server's latest, for the game; the body drawn follows
+            // a little behind, between the states of the ticks around
+            match remote {
+                Some(mut remote) => {
+                    let taken = remote.push(Snapshot {
+                        tick: event.tick,
+                        position: event.movement.position,
+                        orientation: event.orientation,
+                    });
+                    if let (true, Some(clock), Some(time)) =
+                        (taken, remote_clock.as_deref_mut(), real_time.as_deref())
+                    {
+                        clock.observe(time.elapsed_secs_f64(), event.tick);
+                    }
+                }
+                None => transform.translation = event.movement.position,
+            }
             continue;
         }
 
@@ -450,6 +474,7 @@ mod tests {
         for held in [Some(pickaxe), None] {
             app.world_mut().write_message(PlayerUpdateEvent {
                 id: PLAYER_ID + 1,
+                tick: 0,
                 movement: MovementState::default(),
                 orientation: Quat::IDENTITY,
                 last_ack_time: 0,
@@ -511,6 +536,7 @@ mod tests {
         server.knock_back(Vec3::X, 6.0);
         let update = |server: &Player, last_ack_time| PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: server.movement_state(),
             orientation: Quat::IDENTITY,
             last_ack_time,
@@ -607,6 +633,7 @@ mod tests {
         let grabbed_at = server.position.y;
         let update = PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: server.movement_state(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
@@ -683,6 +710,7 @@ mod tests {
             vec![sprint(10), sprint(20), sprint(30)];
         app.world_mut().write_message(PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: server.movement_state(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
@@ -720,6 +748,7 @@ mod tests {
 
         app.world_mut().write_message(PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: MovementState {
                 position: server_position,
                 ..default()
@@ -774,6 +803,7 @@ mod tests {
 
         app.world_mut().write_message(PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
@@ -821,6 +851,7 @@ mod tests {
 
         app.world_mut().write_message(PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
@@ -878,6 +909,7 @@ mod tests {
 
         app.world_mut().write_message(PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
@@ -946,6 +978,7 @@ mod tests {
 
         app.world_mut().write_message(PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
@@ -1252,6 +1285,7 @@ mod tests {
 
         app.world_mut().write_message(PlayerUpdateEvent {
             id: PLAYER_ID,
+            tick: 0,
             movement: server,
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
@@ -1414,6 +1448,7 @@ mod tests {
             }
             let update = PlayerUpdateEvent {
                 id: PLAYER_ID,
+                tick: 0,
                 movement: self.server_player.movement_state(),
                 orientation: Quat::IDENTITY,
                 last_ack_time: self.server_player.last_input_processed,

@@ -882,6 +882,7 @@ pub fn metabolism_system(
 pub fn broadcast_player_updates_system(
     world_map: Res<ServerWorldMap>,
     mut server: ResMut<RenetServer>,
+    time: Res<ServerTime>,
 ) {
     shared::perf_scope!("server.broadcast_players");
     for player in world_map.players.values() {
@@ -890,6 +891,7 @@ pub fn broadcast_player_updates_system(
                 id: player.id,
                 movement: player.movement_state(),
                 orientation: player.camera_transform.rotation,
+                tick: time.0,
                 last_ack_time: player.last_input_processed,
                 inventory,
                 open_chest,

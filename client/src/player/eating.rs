@@ -75,7 +75,12 @@ const CRUMB: [u8; 3] = [150, 110, 70];
 #[allow(clippy::type_complexity)]
 pub fn throw_crumbs(
     mut commands: Commands,
-    players: Query<(&Player, Option<&HeldItem>, Has<CurrentPlayerMarker>)>,
+    players: Query<(
+        &Player,
+        &Transform,
+        Option<&HeldItem>,
+        Has<CurrentPlayerMarker>,
+    )>,
     camera: Query<&GlobalTransform, With<crate::camera::CameraController>>,
     view_mode: Res<ViewMode>,
     mut seen: Local<HashMap<PlayerId, u32>>,
@@ -92,7 +97,7 @@ pub fn throw_crumbs(
     };
     let mut rng = rand::thread_rng();
     seen.retain(|id, _| players.iter().any(|(player, ..)| player.id == *id));
-    for (player, held, local) in &players {
+    for (player, drawn, held, local) in &players {
         let now = bites(player.eat_ms);
         let before = seen.insert(player.id, now).unwrap_or(0);
         if now <= before {
@@ -114,7 +119,8 @@ pub fn throw_crumbs(
             ),
             _ => {
                 let forward = player.camera_transform.forward().as_vec3();
-                let head = player.position + Vec3::Y * (EYE_HEIGHT - 0.15);
+                // Where the head is drawn, a little behind the server's for the others
+                let head = drawn.translation + Vec3::Y * (EYE_HEIGHT - 0.15);
                 (head + forward * 0.35, forward)
             }
         };

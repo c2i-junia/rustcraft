@@ -414,6 +414,7 @@ fn bench_player_updates() {
     let size = |inventory| {
         game_message_to_payload(ServerToClientMessage::PlayerUpdate(PlayerUpdateEvent {
             id: player.id,
+            tick: 0,
             movement: player.movement_state(),
             orientation: player.camera_transform.rotation,
             last_ack_time: 1234,

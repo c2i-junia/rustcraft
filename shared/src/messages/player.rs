@@ -51,6 +51,9 @@ pub struct PlayerUpdateEvent {
     /// The state of the player once the server has simulated the input `last_ack_time`.
     pub movement: MovementState,
     pub orientation: Quat,
+    /// The server's tick this state is of: the others draw the player a little in the past,
+    /// between the states of the ticks around it, and drop a state older than the last one.
+    pub tick: u64,
     pub last_ack_time: u64,
     /// The inventory of the player, sent to that player only: the others never show it.
     pub inventory: Option<Inventory>,

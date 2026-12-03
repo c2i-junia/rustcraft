@@ -14,18 +14,23 @@ const LEAD_SEGMENTS: usize = 12;
 const LEAD_COLOUR: Color = Color::srgb(0.55, 0.42, 0.26);
 
 /// Where the lead of a mob is held: the hand of its player, the top of its post.
-pub fn lead_end(leash: &Leash, players: &Query<&Player>) -> Option<Vec3> {
+pub fn lead_end(leash: &Leash, players: &Query<(&Player, &Transform)>) -> Option<Vec3> {
     match leash {
+        // Where the player is drawn, which the others' is a little behind the server's
         Leash::Player(name) => players
             .iter()
-            .find(|player| &player.name == name)
-            .map(|player| player.position + Vec3::Y * 0.2),
+            .find(|(player, _)| &player.name == name)
+            .map(|(_, drawn)| drawn.translation + Vec3::Y * 0.2),
         Leash::Post(cell) => Some(cell.as_vec3() + Vec3::new(0.5, 0.9, 0.5)),
     }
 }
 
 /// Draws the lead of each leashed mob.
-pub fn draw_leads(mut gizmos: Gizmos, mobs: Query<(&Mob, &Transform)>, players: Query<&Player>) {
+pub fn draw_leads(
+    mut gizmos: Gizmos,
+    mobs: Query<(&Mob, &Transform)>,
+    players: Query<(&Player, &Transform)>,
+) {
     for (mob, transform) in &mobs {
         let Some(end) = mob
             .leash

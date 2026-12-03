@@ -937,6 +937,7 @@ mod tests {
         };
         let update = PlayerUpdateEvent {
             id: 0,
+            tick: 0,
             movement: Default::default(),
             orientation: Default::default(),
             last_ack_time: 0,

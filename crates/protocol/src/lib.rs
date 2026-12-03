@@ -69,7 +69,9 @@ pub mod status;
 /// 114: the chests open near a player (`ServerToClientMessage::ChestLids`), whose lids the
 /// clients draw open.
 /// 115: the bed a player sleeps in (`MovementState::sleeping`), which the others see it lying in.
-pub const PROTOCOL_ID: u64 = 115;
+/// 116: the server's tick of the update of a player (`PlayerUpdateEvent::tick`), which the
+/// others interpolate it by.
+pub const PROTOCOL_ID: u64 = 116;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

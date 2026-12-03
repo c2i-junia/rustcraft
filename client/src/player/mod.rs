@@ -13,6 +13,7 @@ pub mod figures;
 pub mod ghost;
 pub mod hand;
 mod hurt;
+pub mod interpolation;
 mod interactions;
 mod labels;
 pub mod mod_rules;
@@ -47,6 +48,11 @@ pub fn player_plugin(app: &mut App) {
         .add_message::<LocalPlayerMoved>()
         .add_message::<InventoryActionPredicted>()
         .add_message::<ghost::GhostUpdate>()
+        .init_resource::<interpolation::RemoteClock>()
+        .add_systems(
+            OnEnter(GameState::PreGameLoading),
+            interpolation::forget_remote_clock,
+        )
         .add_systems(
             Update,
             spawn_players_system.run_if(in_state(GameState::PreGameLoading)),
@@ -132,6 +138,7 @@ pub fn player_plugin(app: &mut App) {
             (
                 crouch_bodies_system,
                 fov_system,
+                interpolation::interpolate_remote_players.before(model::animate_players_system),
                 model::animate_players_system,
             )
                 .after(GameSet::Reconciliation)

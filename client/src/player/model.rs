@@ -29,6 +29,7 @@ use crate::camera::{CameraController, EyeThroughPortal};
 use crate::ui::hud::UIMode;
 
 use super::hand::{mirrored, Grip, HeldItem, ItemHolder};
+use super::interpolation::RemoteMotion;
 use super::off_hand::{OffHandHolder, OffHandItem};
 use super::CurrentPlayerMarker;
 
@@ -692,6 +693,7 @@ pub fn animate_players_system(
         &Children,
         Has<CurrentPlayerMarker>,
         (Option<&HeldItem>, Option<&OffHandItem>),
+        Option<&RemoteMotion>,
     )>,
     camera: Query<&CameraController>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -701,13 +703,18 @@ pub fn animate_players_system(
     mut parts: Query<(&BodyPart, &mut Transform), Without<PlayerModelRoot>>,
 ) {
     let delta = time.delta_secs();
-    for (player, mut animation, player_children, local, (held, off_hand)) in &mut players {
+    for (player, mut animation, player_children, local, (held, off_hand), remote) in &mut players {
+        // The others as drawn, a little behind the server's latest (`interpolation`)
+        let shown = remote.and_then(RemoteMotion::shown);
+        let position = shown.map_or(player.position, |shown| shown.position);
         let look = match (local, camera.single()) {
             (true, Ok(controller)) => Look {
                 yaw: controller.angle_x,
                 pitch: controller.angle_y,
             },
-            _ => Look::of_rotation(player.camera_transform.rotation),
+            _ => Look::of_rotation(
+                shown.map_or(player.camera_transform.rotation, |shown| shown.orientation),
+            ),
         };
         let is_swinging = if local {
             *ui_mode == UIMode::Closed && mouse.pressed(MouseButton::Left) && !player.is_dead()
@@ -716,7 +723,7 @@ pub fn animate_players_system(
         };
         let motion = Motion {
             look,
-            velocity: animation.measure(player.position, delta),
+            velocity: animation.measure(position, delta),
             on_ground: player.on_ground,
             is_sneaking: player.is_sneaking,
             is_swimming: player.is_swimming,
@@ -737,7 +744,7 @@ pub fn animate_players_system(
         };
         let mut pose = animation.advance(motion, delta, time.elapsed_secs());
         if let Some(rest) = player.sleeping {
-            pose.feet = Some(lying_feet(&rest, player.height) - player.position);
+            pose.feet = Some(lying_feet(&rest, player.height) - position);
         }
         apply_pose(
             &pose,
