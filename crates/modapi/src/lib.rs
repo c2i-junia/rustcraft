@@ -200,6 +200,18 @@ pub mod client {
     }
 }
 
+/// Things of the world that only the clients draw, seen by every player of the server, those
+/// who join later included: floating texts ([`set_label`]), the films of light of the portals
+/// ([`set_portal_film`]), and the marks on the mobs and blocks a right click uses
+/// ([`set_mob_interactable`], [`set_block_interactable`]). They go away when the mod stops or
+/// reloads.
+pub mod scenery {
+    pub use crate::api::scenery::{
+        set_block_interactable, set_label, set_mob_interactable, set_portal_film, FilmStyle, Label,
+        PortalFilm,
+    };
+}
+
 /// The ghosts of the races: [`record_start`] and [`record_stop`] record a player's way
 /// ([`record_last`] its last seconds alone, for a replay), [`play`] plays a ghost to chosen
 /// players as a translucent player ([`play_at_speed`] slowed down), [`time_near`] gives its
@@ -245,10 +257,10 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        cell_index, client, ghosts, log, maps, mobs, network, players, rules, state, terrain,
-        world, BlockEvent, BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId, ItemUseEvent,
-        LangText, MobId, MobKind, MobUseEvent, MobView, PlayerId, Region, Registry, TickEvent,
-        UseEvent, Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
+        cell_index, client, ghosts, log, maps, mobs, network, players, rules, scenery, state,
+        terrain, world, BlockEvent, BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId,
+        ItemUseEvent, LangText, MobId, MobKind, MobUseEvent, MobView, PlayerId, Region, Registry,
+        TickEvent, UseEvent, Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

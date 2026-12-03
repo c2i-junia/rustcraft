@@ -837,6 +837,60 @@ interface maps {
   forget: func(placement: placement-id);
 }
 
+/// Things of the world that only the clients draw, seen by every player of the server (those who
+/// join later included): floating texts, portal films, marks on what can be used. The server
+/// keeps them for the world of the mod and sends them to each client at its join and when they
+/// change; a mod that stops or reloads takes its own away.
+interface scenery {
+  use types.{vec3, block-pos, mob-id, lang-text};
+
+  /// A text floating in the world, always facing the camera, drawn unlit (readable at night)
+  /// with a dark outline, in the pixel font, readable from `max-distance` blocks (up to 256),
+  /// fading out before it.
+  record label {
+    /// The centre of the text.
+    pos: vec3,
+    /// Shown in each client's language.
+    text: lang-text,
+    /// Its colour, as `0xRRGGBB`.
+    color: u32,
+    /// The height of a line, in blocks (2.5 for the title of an islet), from 0.1 to 16.
+    size: f32,
+    /// The distance it is seen from, in blocks, from 1 to 256.
+    max-distance: f32,
+    /// A smaller line under it (`2-8 players`).
+    subtitle: option<lang-text>,
+  }
+  /// Sets the label `id` (a name of the mod's choice, at most 64 bytes), or takes it away with
+  /// none. At most 256 labels a mod.
+  set-label: func(id: string, label: option<label>);
+
+  /// The look of a portal film.
+  enum film-style { ember, frost, aurora, verdant, prism, abyss, storm, gold }
+  /// A film of light filling the opening of a portal: translucent, animated (swirling flow,
+  /// shimmer, glowing edge), with drifting particles and a low hum near it, lit by itself.
+  record portal-film {
+    /// The box of the opening, in blocks; its thinnest axis is the film's normal.
+    min: vec3,
+    max: vec3,
+    /// Its main tint, as `0xRRGGBB`.
+    color: u32,
+    style: film-style,
+  }
+  /// Sets the film `id` (a name of the mod's choice, at most 64 bytes), or takes it away with
+  /// none. At most 64 films a mod; a box wider than 64 blocks on a side is cut to it.
+  set-portal-film: func(id: string, film: option<portal-film>);
+
+  /// Marks a mob as something to use with a right click: a soft glow and outline when the
+  /// crosshair is on it within reach, a hint under the crosshair (`[Right click] {prompt}`), and
+  /// an idle cue above its head (a small bobbing mark of `color`) seen from afar. None unmarks.
+  /// A mark goes with its mob when it is removed.
+  set-mob-interactable: func(mob: mob-id, prompt: option<lang-text>, color: u32);
+  /// The same for a block (a lever, a board, a chest of the hub): glow of its faces when aimed,
+  /// the hint, the idle cue above it. At most 1024 marks a mod, mobs and blocks together.
+  set-block-interactable: func(pos: block-pos, prompt: option<lang-text>, color: u32);
+}
+
 /// The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate,
 /// what the mobs of its kinds do, and a state kept across reloads.
 world gameplay {
@@ -852,6 +906,7 @@ world gameplay {
   import ghosts;
   import network;
   import maps;
+  import scenery;
 
   use network.{queue-outcome, credit, network-profile, game-info, saved-ghost, loaded-ghost};
   use types.{block-pos, block-id, item-id, player-id, mob-id, mob-kind, vec3};

@@ -22,6 +22,7 @@ mod maps;
 mod network;
 mod reload;
 mod runtime;
+mod scenery;
 #[doc(hidden)]
 pub mod testing;
 mod worldgen;
