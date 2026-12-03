@@ -33,9 +33,9 @@ pub const GOAL_HALF: i32 = 1;
 /// behind them, the corridor ahead.
 pub const START_U: i32 = 14;
 
-/// The pen over a base: a glass floor at `PEN_Y`, from `PEN_NEAR` to `PEN_FAR` in `u` and
-/// `-PEN_HALF_Z..=PEN_HALF_Z` on z, walled 2 high around.
-pub const PEN_Y: i32 = FLOOR_Y + 5;
+/// The pen over a base: a glass floor at `PEN_Y`, a block over the top of the corridor, from
+/// `PEN_NEAR` to `PEN_FAR` in `u` and `-PEN_HALF_Z..=PEN_HALF_Z` on z, walled 2 high around.
+pub const PEN_Y: i32 = FLOOR_Y + CORRIDOR_UP + 1;
 pub const PEN_NEAR: i32 = 12;
 pub const PEN_FAR: i32 = 16;
 pub const PEN_HALF_Z: i32 = 5;
@@ -43,18 +43,19 @@ pub const PEN_WALL: i32 = 2;
 
 /// The corridor between the bases, where the players build: `-CORRIDOR_U..=CORRIDOR_U` on x,
 /// `-CORRIDOR_HALF_Z..=CORRIDOR_HALF_Z` on z, `CORRIDOR_DOWN` under the floor and `CORRIDOR_UP`
-/// over it. Its top is under the pens' floor, so that no tower reaches over their walls.
+/// over it: the towers go high. Its top is under the pens' floor and the gallery's, so that no
+/// tower reaches over their walls, nor a fall from one into them.
 pub const CORRIDOR_U: i32 = BASE_NEAR - 1;
 pub const CORRIDOR_HALF_Z: i32 = 5;
 pub const CORRIDOR_DOWN: i32 = 4;
-pub const CORRIDOR_UP: i32 = 4;
+pub const CORRIDOR_UP: i32 = 24;
 /// The keystone, the one block of the corridor the map lays: at its middle, on the floor's
 /// height, nobody's, unbreakable.
 pub const KEYSTONE: [i32; 3] = [0, FLOOR_Y, 0];
 
-/// The glass gallery, south of the corridor: its floor's height, its centre on z and its half
-/// side; its walls are 2 high.
-pub const GALLERY_Y: i32 = FLOOR_Y + 8;
+/// The glass gallery, south of the corridor: its floor's height, over the top of the corridor,
+/// its centre on z and its half side; its walls are 2 high.
+pub const GALLERY_Y: i32 = FLOOR_Y + CORRIDOR_UP + 4;
 pub const GALLERY_Z: i32 = 16;
 pub const GALLERY_HALF: i32 = 4;
 pub const GALLERY_WALL: i32 = 2;
@@ -512,6 +513,8 @@ mod tests {
         let ([x0, y0, z0], [x1, y1, z1]) = corridor();
         assert_eq!((x0, x1), (-11, 11));
         assert!(y1 < PEN_Y, "under the pens");
+        assert!(y1 < GALLERY_Y, "under the gallery");
+        assert_eq!(y1 - FLOOR_Y, 24, "the towers go high");
         let mut cells = 0;
         for x in x0 - 2..=x1 + 2 {
             for y in y0 - 2..=y1 + 2 {

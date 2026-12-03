@@ -525,7 +525,7 @@ scores by building to the other base and dropping into its goal.
 | Item of `common` | What it is |
 |---|---|
 | `cell`, `region()`, `toward`, `u_of`, `x_of` | two bases of 11 by 9 (`BASE_NEAR` 12 to `BASE_FAR` 22 from the middle, 4 layers deep, the floor `orange_concrete` for Braise west, `light_blue_concrete` for Givre east, `polished_basalt` under it), their goal a hole of 3 by 3 at the back (`in_goal`) through every layer down to the void, ringed with `gold_block`; the gold keystone at the middle of the corridor; over each base the glass pen its players wait in; south of the corridor the glass gallery where the players wait and the spectators watch, near the origin. The map mirrors itself across `x = 0.5`: a base is laid in `u`, the distance from the keystone toward it. The worldgen lays all of it; the game never changes it but the corridor |
-| `corridor`, `build_zones`, `can_build` | the corridor, `-11..=11` on x, 11 wide, 4 under and over the floor (under the pens' floor, so that no tower reaches over their walls), where the players build: `players::set_build_zones` with six boxes, the keystone's cell left out. The bases, their goals and the pens take no block |
+| `corridor`, `build_zones`, `can_build` | the corridor, `-11..=11` on x, 11 wide, 4 under the floor and 24 over it (`CORRIDOR_UP`: the towers go high, under the floors of the pens and of the gallery, raised over its top, so that no tower reaches over their walls nor a fall from one into them), where the players build: `players::set_build_zones` with six boxes, the keystone's cell left out. The bases, their goals and the pens take no block |
 | `start`, `pen` | the starts of a point at the front of a base (four places 2 apart, facing the corridor), and the places over them in the pen |
 | `check` | what the feet of a player mean: a block down into a goal's hole (which only its opening leads to, the shaft walled by the base) scores for its side when it is the other side's goal (`Scored`), and nothing when it is its own (`OwnGoal`); under `FALL_Y` it fell (`Fell`) |
 | `decided`, `placements`, `won`, `replay_from`, `sidebar` | the first side to `GOALS_TO_WIN` (5) wins, or the side with more after `TIME_LIMIT_SECS` (10 minutes), a tie being a draw; the replay plays the last `REPLAY_SECS` (3) of the point; the side panel with the goals of each side, the time left and each player's goals and kills |
@@ -545,7 +545,7 @@ scores: everyone goes to its pen for `GOAL_SECS` (7 s), each sees the title `pas
 `ghosts::play_at_speed`), over the bridges still standing, the camera turning about them, the
 scorer's first, under `pass.replay` (`client::set_camera_shot`).
 Then the ghosts go, the corridor goes to air and its keystone is laid again (one `world::fill` of
-2 277 cells and one of one), and the next point starts from the bases with `minigame.go`. Its
+7 337 cells and one of one), and the next point starts from the bases with `minigame.go`. Its
 ceremony: the card's goal and rules (`pass.intro.*`: the wool in the corridor, the goals and the
 first to 5, the pen), a bar of the time left (red in the last minute) and of the goals of Braise
 and Givre (`pass.hud.objective`), and in the results the goals of the player's side

@@ -144,12 +144,12 @@ fn stand(world_map: &mut ServerWorldMap, player: u64, feet: Vec3) {
 }
 
 /// Where the gallery's floor has the players wait, and those out watch (`common::WAITING_SPAWN`).
-const GALLERY: Vec3 = Vec3::new(0.5, 73.0, 16.5);
+const GALLERY: Vec3 = Vec3::new(0.5, 93.0, 16.5);
 /// The starts of a duel, at the front of each base, and the places over them in the pens.
 const ANN_START: Vec3 = Vec3::new(-13.5, 65.0, 0.5);
 const BOB_START: Vec3 = Vec3::new(14.5, 65.0, 0.5);
-const ANN_PEN: Vec3 = Vec3::new(-13.5, 70.0, 0.5);
-const BOB_PEN: Vec3 = Vec3::new(14.5, 70.0, 0.5);
+const ANN_PEN: Vec3 = Vec3::new(-13.5, 90.0, 0.5);
+const BOB_PEN: Vec3 = Vec3::new(14.5, 90.0, 0.5);
 /// A block down into the goal of Givre (east) and of Braise (west).
 const IN_GIVRE_GOAL: Vec3 = Vec3::new(19.5, 63.0, 0.5);
 const IN_BRAISE_GOAL: Vec3 = Vec3::new(-18.5, 63.0, 0.5);
@@ -201,7 +201,7 @@ impl Game {
             ..Default::default()
         };
         for x in -2..=1 {
-            for y in 3..=4 {
+            for y in 3..=5 {
                 for z in -1..=1 {
                     let at = IVec3::new(x, y, z);
                     world_map
@@ -215,7 +215,7 @@ impl Game {
             let player = Player::new(
                 id,
                 name.into(),
-                Vec3::new(0.5, 74.0, 16.5),
+                Vec3::new(0.5, 94.0, 16.5),
                 Default::default(),
             );
             world_map.players.insert(id, player);
@@ -338,8 +338,8 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
     assert_eq!(game.block(19, 61, 0), None, "down to the void");
     assert_eq!(game.block(0, 64, 0), named("gold_block"), "the keystone");
     assert_eq!(game.block(5, 64, 0), None, "the corridor");
-    assert_eq!(game.block(14, 69, 0), named("glass"), "a pen");
-    assert_eq!(game.block(0, 72, 16), named("glass"), "the gallery");
+    assert_eq!(game.block(14, 89, 0), named("glass"), "a pen");
+    assert_eq!(game.block(0, 92, 16), named("glass"), "the gallery");
     let mut rules = WorldRules::default();
     game.mods.sync_rules(&mut rules);
     for (rule, value) in [("pvp", true), ("hunger", false), ("fall_damage", false)] {
@@ -363,6 +363,9 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
         // they build in the corridor only: never on a base, nor on the keystone
         assert!(player.may_build_at(IVec3::new(-11, 64, 0)));
         assert!(player.may_build_at(IVec3::new(3, 66, -2)));
+        // high: 24 blocks over the floor, under the pens and the gallery
+        assert!(player.may_build_at(IVec3::new(3, 88, -2)));
+        assert!(!player.may_build_at(IVec3::new(3, 89, -2)), "too high");
         assert!(!player.may_build_at(IVec3::new(12, 65, 0)), "a base");
         assert!(!player.may_build_at(IVec3::new(0, 64, 0)), "the keystone");
         assert!(!player.may_build_at(IVec3::new(0, 64, 9)), "aside");
@@ -471,7 +474,7 @@ fn two_teams_of_two_then_played_again_on_a_clear_corridor() {
     // Dan builds, then leaves the game to Givre's other player; Cid's own goal counts nothing
     game.put(4, IVec3::new(10, 64, 1), named("light_blue_wool").unwrap());
     game.drop_into(3, IN_BRAISE_GOAL);
-    assert!(feet(&game.world_map, 3).y >= 70.0, "in the pen");
+    assert!(feet(&game.world_map, 3).y >= 90.0, "in the pen");
     game.tick(2 * 20 + 1);
     assert!((feet(&game.world_map, 3).y - 65.0).abs() < 1e-3);
 
@@ -484,7 +487,7 @@ fn two_teams_of_two_then_played_again_on_a_clear_corridor() {
         .hurt(100, DamageSource::Player(1));
     game.tick(2);
     assert!(!game.world_map.players[&2].is_dead(), "brought back");
-    assert!(feet(&game.world_map, 2).y >= 70.0, "in the pen");
+    assert!(feet(&game.world_map, 2).y >= 90.0, "in the pen");
     game.tick(2 * 20);
     assert_eq!(feet(&game.world_map, 2), bob);
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
