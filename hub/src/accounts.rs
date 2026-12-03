@@ -25,7 +25,7 @@ use crate::{
     realms::{self, MARK_ARCHIVED},
     routes::ApiJson,
     sessions::{self, revoke_access, Session},
-    AppState,
+    telemetry, AppState,
 };
 
 /// The longest device name, in `char`s.
@@ -474,6 +474,7 @@ async fn delete_account(
         .bind(account.id)
         .execute(&mut *tx)
         .await?;
+    let snapshots = telemetry::erase_account(&mut tx, account.id).await?;
     audit::record(
         &mut tx,
         audit::SELF,
@@ -483,6 +484,7 @@ async fn delete_account(
     )
     .await?;
     tx.commit().await?;
+    telemetry::remove_files(state.telemetry.dir.as_deref(), snapshots).await;
     realms::archive_volumes(state, archived);
     Ok(StatusCode::NO_CONTENT)
 }

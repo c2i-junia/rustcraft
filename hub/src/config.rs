@@ -193,6 +193,10 @@ pub struct ServeArgs {
     /// The most sessions the relay holds at once.
     #[arg(long, env = "HUB_RELAY_MAX_SESSIONS", default_value_t = crate::hosting::relay::MAX_SESSIONS)]
     pub relay_max_sessions: usize,
+    /// The folder of the performance telemetry's snapshots (full reports of the game). Without
+    /// it, the hub takes no snapshot, and the rest of the telemetry still.
+    #[arg(long, env = "HUB_TELEMETRY_DIR")]
+    pub telemetry_dir: Option<PathBuf>,
 }
 
 /// Reads a one-line secret file, without the trailing whitespace.

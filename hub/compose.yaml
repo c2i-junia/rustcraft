@@ -79,6 +79,9 @@ services:
       # listens on HUB_RELAY_PORT (24000) and is announced at this address; without it, there is
       # no relay. The port published below and the firewall's RELAY_PORTS must match it.
       HUB_RELAY_PUBLIC: play.rustcraft.dev:24000
+      # The full reports the games send (README.md, "Performance telemetry"): 14 days, 5 GiB at
+      # most, in the volume below
+      HUB_TELEMETRY_DIR: /var/lib/rustcraft-hub/telemetry
     configs:
       - source: network_games
         target: /etc/rustcraft/network.toml
@@ -92,6 +95,8 @@ services:
       - /var/lib/rustcraft-update/request:/run/rustcraft-update/request
       # the probe's folder (root:65532, 0750), which Docker makes empty when it is not there yet
       - /run/rustcraft-probe:/run/rustcraft-probe:ro
+      # the telemetry's snapshots; the image's folder gives the volume to the hub's user
+      - telemetry-snapshots:/var/lib/rustcraft-hub/telemetry
     # Only Caddy, on this machine, reaches the hub. Docker's proxy makes every connection come
     # from the gateway of the `default` network (below), which is therefore the trusted proxy.
     ports:
@@ -142,6 +147,7 @@ networks:
 volumes:
   db-data:
   agent-socket:
+  telemetry-snapshots:
 
 configs:
   realm_agent:

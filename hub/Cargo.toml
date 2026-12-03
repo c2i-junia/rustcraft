@@ -13,6 +13,8 @@ anyhow = "1"
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
+# Checking the snapshots of the performance telemetry, gzip, without holding them decompressed.
+flate2 = "1"
 clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "rand_core"] }
 futures-util = "0.3"

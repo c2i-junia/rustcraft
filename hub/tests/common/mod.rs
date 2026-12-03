@@ -235,6 +235,10 @@ impl TestHub {
             relay: Default::default(),
             // no probe: the machine says it is not installed
             probe: Default::default(),
+            // the snapshots in a folder of this test's own, removed with it
+            telemetry: Arc::new(rustcraft_hub::telemetry::Telemetry::new(Some(
+                std::env::temp_dir().join(format!("{database}-telemetry")),
+            ))),
         };
         Self {
             app: router(state.clone()),
@@ -309,6 +313,9 @@ async fn drop_stale_databases(admin: &mut PgConnection, ours: &str) {
 
 impl Drop for TestHub {
     fn drop(&mut self) {
+        if let Some(dir) = &self.state.telemetry.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
         let options = self.admin_options.clone();
         let sql = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.database);
         // A thread of its own, because a test's runtime cannot block on this.

@@ -719,6 +719,51 @@ uses ports 47310 to 47313 and a random world, and removes all it made:
 cargo test -p rustcraft-realm-agent --test docker -- --ignored
 ```
 
+## Performance telemetry
+
+The games whose player turned Video → "Send performance data" on, and the servers of the hub,
+send what the performance report measures to the hub each minute (the design:
+`docs/superpowers/specs/2026-12-03-perf-telemetry-design.md`; the shared types:
+`crates/protocol/src/telemetry.rs`; the code: `src/telemetry/`, tables of migration
+`0024_telemetry.sql`). A session is one stay in a world; its batches are numbered from 0 and the
+first carries its header (build, machine, kind of world, settings).
+
+- `POST /v1/telemetry/installations` registers an anonymous installation: 201 `{"id", "key"}`, 10
+  an hour per address (IPv4, or IPv6 /64; 429 beyond). The hub keeps the SHA-256 of the key. The
+  other requests of the game carry `X-Rustcraft-Telemetry: <id>:<key>` (401 without a valid one).
+- `POST /v1/telemetry/batches`: a `ClientBatch`, JSON with `Content-Encoding: gzip`, 512 KiB at most
+  once decompressed (413 `invalid_request` beyond), of the schema the hub reads
+  (`TELEMETRY_SCHEMA`, 400 with a message naming both otherwise, as for any batch that does not
+  parse), 4 a minute per installation (429 with `Retry-After`). The answer is 200 `{"stored":
+  true}`, or `false` for a batch already stored (the same session and `seq`): a batch sent again
+  after a timeout is stored once. A session belongs to the installation that sent it first (403
+  to another). With the game session of a logged-in player (`Authorization: Bearer`), the session
+  and the installation are linked to the account; a bearer that is no session is ignored.
+- `POST /v1/telemetry/snapshots?session=&t=&reason=`: a full report of the game (the report's
+  JSON, gzip), 8 MiB at most as sent, 10 per installation in 24 hours (429), written as
+  `<id>.json.gz` in `--telemetry-dir` (`HUB_TELEMETRY_DIR`; without it, 503: the hub takes none).
+  201 `{"id"}`.
+- `DELETE /v1/telemetry/installations/{id}`, with that installation's key: erases everything it
+  sent, snapshots' files included, and the installation (204). Deleting an account erases the
+  sessions linked to it, and unlinks its installations.
+- `POST /v1/telemetry/server-batches`: a `ServerBatch` of a server of the hub, with the token of
+  its realm (`Authorization: Realm <token>`) of any kind, hosted or of the network, starting or
+  running; the same limits, 4 a minute per realm. The hub never stores an IP address.
+
+The seconds (`telemetry_seconds`, `server_telemetry_seconds`, `at` = the session's start + `t`)
+are partitioned by day (`<table>_pYYYYMMDD`, UTC): a batch makes the partitions of its days when
+they are missing, and a second older than 29 days or more than 3 days ahead (a clock far off) is
+left out. Every hour, the retention (`telemetry::run_retention`) makes the partitions of the
+last 30 days and the next 3, drops the older ones (30 days kept), deletes the minutes, events and
+sessions after 90 days and the snapshots after 14 days or past 5 GiB in all (the oldest first),
+and sums each finished day into `telemetry_daily` (per day, commit, GPU and kind of session: hours,
+sessions, players, median frame, 95th percentile, share of seconds under 30 FPS, hitches per
+minute), kept forever: the last 3 days again at each run, for late batches.
+
+The nightly backup leaves out the data of the telemetry's tables but `telemetry_installations`
+and `telemetry_daily` ("Backups"): a restored hub starts its telemetry empty, the installations'
+keys still good.
+
 ## Running it locally
 
 You need Postgres 17 (the extension `citext` comes with it). The test database script starts
@@ -765,6 +810,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--relay-public` | `HUB_RELAY_PUBLIC` | (none: no relay; `host:port` where players reach it, "Friends' worlds") |
 | `--relay-port` | `HUB_RELAY_PORT` | `24000` (the UDP port the relay listens on, on `0.0.0.0`) |
 | `--relay-max-sessions` | `HUB_RELAY_MAX_SESSIONS` | `50` (sessions of the relay at once) |
+| `--telemetry-dir` | `HUB_TELEMETRY_DIR` | (none: no snapshot taken; the folder of the telemetry's snapshots, "Performance telemetry") |
 
 ## Deploy
 
@@ -1070,7 +1116,10 @@ private), and the signing key, copied once as step 6 says. `deploy/rustcraft-bac
 renamed, and removes the older ones; `rustcraft-backup.timer` starts it at 03:17 (a night missed
 while the machine was off runs at its next boot). The updater's `hub-before-update.dump` beside
 them is not counted. The machine's probe lists them on the Machine page, and the Pulse warns
-when the last is more than 36 hours old.
+when the last is more than 36 hours old. The data of the performance telemetry is left out
+(`--exclude-table-data`), but the installations and the daily rollup: it would make the dumps
+large, and is worth less than their size; the snapshots' volume, `telemetry-snapshots`, is not
+copied either.
 
 ```sh
 cd /srv/rustcraft-hub/hub

@@ -6,7 +6,9 @@
 # hub-YYYY-MM-DD.dump in the backups folder, private (it holds password hashes). A second run of
 # the same day replaces that day's. The updater's own dump, hub-before-update.dump, is not
 # counted. The machine's probe lists them for the web admin, whose Pulse warns when the last is
-# more than 36 hours old. Restoring one: hub/README.md, "Backups".
+# more than 36 hours old. Restoring one: hub/README.md, "Backups". The data of the performance
+# telemetry is left out, but its installations and daily rollup (README.md, "Performance
+# telemetry"); the patterns take the daily partitions of the seconds too.
 #
 # Environment (/etc/default/rustcraft-backup): REPO (/srv/rustcraft-hub), BACKUPS
 # (/var/backups/rustcraft-hub), KEEP (7).
@@ -19,7 +21,12 @@ keep=${KEEP:-7}
 umask 077
 install -d -m 700 "$backups"
 dump=$backups/hub-$(date +%F).dump
-docker compose -f "$repo/hub/compose.yaml" exec -T db pg_dump -U hub -Fc hub > "$dump.part"
+docker compose -f "$repo/hub/compose.yaml" exec -T db pg_dump -U hub -Fc \
+    --exclude-table-data='telemetry_sessions' --exclude-table-data='telemetry_batches' \
+    --exclude-table-data='telemetry_seconds*' --exclude-table-data='telemetry_minutes' \
+    --exclude-table-data='telemetry_events' --exclude-table-data='telemetry_snapshots' \
+    --exclude-table-data='server_telemetry_*' \
+    hub > "$dump.part"
 mv "$dump.part" "$dump"
 echo "rustcraft-backup: wrote $dump ($(stat -c %s "$dump") bytes)"
 

@@ -86,8 +86,20 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "password_credentials",
             "realm_members",
             "realms",
+            "server_telemetry_batches",
+            "server_telemetry_minutes",
+            "server_telemetry_seconds",
+            "server_telemetry_sessions",
             "sessions",
-            "signups"
+            "signups",
+            "telemetry_batches",
+            "telemetry_daily",
+            "telemetry_events",
+            "telemetry_installations",
+            "telemetry_minutes",
+            "telemetry_seconds",
+            "telemetry_sessions",
+            "telemetry_snapshots"
         ]
     );
 }

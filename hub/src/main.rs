@@ -19,6 +19,7 @@ use rustcraft_hub::{
     },
     router,
     status::PublicStatus,
+    telemetry::{self, Telemetry},
     update::Updates,
     AppState,
 };
@@ -103,11 +104,13 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         github: Arc::new(GitHub::default()),
         relay,
         probe: Arc::new(Probe::new(args.probe_socket)),
+        telemetry: Arc::new(Telemetry::new(args.telemetry_dir)),
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;
     maintenance::spawn(state.clone());
     monitor::spawn(state.clone(), Timings::default());
+    telemetry::spawn(state.clone());
     live::spawn_update_watch(state.clone());
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!(listen = %args.listen, "the hub is up");

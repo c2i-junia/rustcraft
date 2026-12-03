@@ -477,6 +477,71 @@ impl HostingJoinLimiter {
     }
 }
 
+/// The performance telemetry's limits, in memory: new installations per address (10 an hour),
+/// and batches per installation, or per realm for a server's (4 a minute).
+pub struct TelemetryLimiter {
+    registrations: Mutex<SlidingWindow<IpAddr>>,
+    batches: Mutex<SlidingWindow<Uuid>>,
+}
+
+/// New installations an address registers in an hour.
+pub const TELEMETRY_REGISTRATIONS: usize = 10;
+/// Batches an installation, or a realm, sends in a minute.
+pub const TELEMETRY_BATCHES: usize = 4;
+
+impl Default for TelemetryLimiter {
+    fn default() -> Self {
+        Self {
+            registrations: Mutex::new(SlidingWindow::new(
+                TELEMETRY_REGISTRATIONS,
+                Duration::from_secs(60 * 60),
+            )),
+            batches: Mutex::new(SlidingWindow::new(
+                TELEMETRY_BATCHES,
+                Duration::from_secs(60),
+            )),
+        }
+    }
+}
+
+impl TelemetryLimiter {
+    /// Counts a new installation from `ip` at `now`, or refuses it past the limit.
+    pub fn register(&self, ip: IpAddr, now: Instant) -> Result<(), AppError> {
+        let ip = subnet(ip);
+        let mut registrations = self.registrations.lock().unwrap();
+        if let Some(wait) = registrations.retry_after(&ip, now) {
+            return Err(AppError::new(
+                ErrorCode::RateLimited,
+                "Too many installations were registered from your address. Try again later.",
+            )
+            .retry_after(wait.as_secs_f64().ceil().max(1.0) as u64));
+        }
+        registrations.record(ip, now);
+        Ok(())
+    }
+
+    /// Counts a batch of `sender` (an installation or a realm) at `now`, or refuses it past
+    /// the limit.
+    pub fn batch(&self, sender: Uuid, now: Instant) -> Result<(), AppError> {
+        let mut batches = self.batches.lock().unwrap();
+        if let Some(wait) = batches.retry_after(&sender, now) {
+            return Err(AppError::new(
+                ErrorCode::RateLimited,
+                "Too many batches in a minute. Send it again later.",
+            )
+            .retry_after(wait.as_secs_f64().ceil().max(1.0) as u64));
+        }
+        batches.record(sender, now);
+        Ok(())
+    }
+
+    /// Forgets the senders with nothing in their window.
+    pub fn prune(&self, now: Instant) {
+        self.registrations.lock().unwrap().prune(now);
+        self.batches.lock().unwrap().prune(now);
+    }
+}
+
 /// The sign-ups in progress per address. Each takes a slot before its costly hashes, and there
 /// are no more slots than sign-ups left to the address, so parallel requests cannot all hash
 /// before the limit, checked again under a lock, refuses them.
