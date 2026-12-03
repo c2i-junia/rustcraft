@@ -231,9 +231,7 @@ fn snapshot_the_hall() {
     h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
 
-    // at the entrance of the Hall (centre -13, -11), looking down its aisle to the west; in
-    // creative, as the player catches fire on arriving here (it does off this lot too)
-    h.command("/gamemode creative");
+    // at the entrance of the Hall (centre -13, -11), looking down its aisle to the west
     h.command("/tp -5.5 65 -10.5");
     h.frames(120);
     let world = h.world_mut();

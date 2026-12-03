@@ -767,12 +767,21 @@ pub fn breathe_system(mut world_map: ResMut<ServerWorldMap>) {
 /// Each player in lava is hurt by it and set burning, each player in a fire catches it, and a
 /// burning player burns for a tick, unless water or the rain under the open sky puts it out,
 /// which they do not while it is in lava. Runs once the inputs of the tick moved the players.
+/// A player who joined in the tick, which a mod is yet to be told of, is left alone: it stands
+/// where the server put it, over the origin in a void world, until the mod moves it to its
+/// spawn, and the lobby's origin is the lava of its forge.
 pub fn burn_system(mut world_map: ResMut<ServerWorldMap>, weather: Res<ServerWeather>) {
     let raining = weather.kind != WeatherKind::Clear;
     let ServerWorldMap {
-        chunks, players, ..
+        chunks,
+        players,
+        mod_events,
+        ..
     } = &mut *world_map;
-    for player in players.values_mut() {
+    for (id, player) in players.iter_mut() {
+        if mod_events.queue.contains(&ModEvent::Joined(*id)) {
+            continue;
+        }
         let in_lava = body_in_lava(chunks, player);
         player.bathe_in_lava(in_lava);
         let in_fire = body_in_fire(chunks, player) || stands_on_magma(chunks, player);
@@ -1117,6 +1126,45 @@ mod tests {
         let player = &app.world().resource::<ServerWorldMap>().players[&1];
         assert!(player.is_burning());
         assert_eq!(player.health, MAX_HEALTH - 12);
+    }
+
+    #[test]
+    fn a_player_put_in_lava_by_its_join_is_left_alone_until_the_mods_are_told_of_it() {
+        let mut world_map = ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15)),
+            ..Default::default()
+        };
+        world_map
+            .chunks
+            .fill_box(IVec3::new(1, 1, 1), IVec3::new(1, 2, 1), BlockId::Lava);
+        let player = Player {
+            id: 1,
+            position: Vec3::new(1.5, 1.0 + PLAYER_HEIGHT / 2.0, 1.5),
+            ..Default::default()
+        };
+        world_map.players.insert(1, player);
+        world_map.mod_events.players = true;
+        world_map.mod_events.push(ModEvent::Joined(1));
+        let mut app = App::new();
+        app.insert_resource(world_map)
+            .insert_resource(ServerWeather::new(&mut rand::thread_rng()))
+            .add_systems(Update, burn_system);
+
+        app.update();
+        let player = &app.world().resource::<ServerWorldMap>().players[&1];
+        assert!(!player.is_burning());
+        assert_eq!(player.health, MAX_HEALTH);
+
+        // told, a mod could have moved it: still in lava, it burns
+        app.world_mut()
+            .resource_mut::<ServerWorldMap>()
+            .mod_events
+            .queue
+            .clear();
+        app.update();
+        let player = &app.world().resource::<ServerWorldMap>().players[&1];
+        assert!(player.is_burning());
+        assert_eq!(player.health, MAX_HEALTH - 4);
     }
 
     #[test]

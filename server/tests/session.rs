@@ -5493,3 +5493,26 @@ fn the_lobby_tells_the_whim_of_the_week_to_every_arrival_and_by_its_board() {
     });
     assert_eq!(board, ["whim.leap.name"]);
 }
+
+#[test]
+fn an_arrival_at_the_lobby_does_not_catch_fire_in_the_forge_at_the_origin() {
+    let hub_api = server::mods::testing::FakeHub::start(|_| {
+        (404, r#"{"error":"not_found","message":"No."}"#.into())
+    });
+    let hub = TestHub::new();
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby_config(false), &hub_api.url);
+
+    // The server puts a newcomer of a void world over the origin, in the lava of the forge,
+    // before the lobby moves it to its spawn: it must not have burnt there
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    in_adventure_at(&mut alex, LOBBY_SPAWN);
+    let idle: &[NetworkAction] = &[];
+    let update = play(&mut alex, 1, &[idle; 20]);
+    assert_eq!(update.burning_ticks, 0, "Alex burns at the spawn");
+    assert_eq!(update.health, shared::players::game_mode::MAX_HEALTH);
+    let burnt = alex.inbox.iter().any(|m| {
+        matches!(m, ServerToClientMessage::PlayerUpdate(u) if u.id == alex.id && u.burning_ticks > 0)
+    });
+    assert!(!burnt, "Alex burnt on its arrival");
+}
