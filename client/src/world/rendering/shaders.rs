@@ -50,7 +50,6 @@ use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot, SkyLight};
 use crate::world::clouds::cloud_uniforms_system;
 use crate::world::clouds::material::CloudMaterial;
-use crate::world::clouds::veil::{veil_uniforms_system, VeilDrawing};
 use crate::world::lightning::{flash_ambient, flash_exposure, Lightning};
 use crate::world::overcast::Overcast;
 use crate::world::weather::ClientWeather;
@@ -227,9 +226,7 @@ pub fn shaders_plugin(app: &mut App) {
                 follow_camera_with_horizon,
                 apply_water_features,
                 sky_fog.after(underwater_fog_system),
-                brighten_clouds
-                    .after(cloud_uniforms_system)
-                    .after(veil_uniforms_system),
+                brighten_clouds.after(cloud_uniforms_system),
                 scale_sky_light
                     .after(celestial_light_system)
                     .after(daylight_ambient_system),
@@ -1028,10 +1025,10 @@ pub(crate) fn cloud_brightness(graphics: Option<&GraphicsSettings>) -> f32 {
 
 /// With the physical sky, the clouds of the sky are as bright as the sky around them
 /// (`cloud_brightness`). The seas of the veils are brightened by their own uniforms
-/// (`veil_uniforms_system`, which runs first), so that the two never undo each other.
+/// (`veil_uniforms_system`).
 pub(crate) fn brighten_clouds(
     graphics: Res<GraphicsSettings>,
-    clouds: Query<&MeshMaterial3d<CloudMaterial>, Without<VeilDrawing>>,
+    clouds: Query<&MeshMaterial3d<CloudMaterial>>,
     materials: Option<ResMut<Assets<CloudMaterial>>>,
 ) {
     let brightness = cloud_brightness(Some(&graphics));

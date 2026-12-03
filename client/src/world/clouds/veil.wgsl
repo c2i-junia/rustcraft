@@ -1,0 +1,401 @@
+// The sea of clouds of a veil (`veil.rs`, `veil_render.rs`): a triangle over the screen whose
+// rays march through the clouds up to the depth of the opaque world. The clouds are a height
+// field: the masses (a low noise turned around the well, the gyre), the heads on them (a
+// billowing noise rolled by a flow map), the tongues of mist against the rock (from the
+// distance to it in the field of the well); under it all, a darker deck. A ray first looks for
+// the envelope by large steps, then integrates small ones, lit by the sun or the moon through
+// the thickness of the clouds above the step. The colour comes premultiplied by how much the
+// clouds hide what is behind. `docs/design/living-veil.md` says what it is for.
+
+#import bevy_render::view::View
+#import bevy_render::globals::Globals
+
+// Keep in sync with `VeilParams`
+struct VeilParams {
+    area: vec4<f32>,
+    heights: vec4<f32>,
+    gyre: vec4<f32>,
+    flow: vec4<f32>,
+    light: vec4<f32>,
+    sun: vec4<f32>,
+    sky_top: vec4<f32>,
+    sky_under: vec4<f32>,
+    fog_color: vec4<f32>,
+    fog: vec4<f32>,
+    steps: vec4<u32>,
+}
+
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<uniform> globals: Globals;
+@group(0) @binding(2) var<uniform> veil: VeilParams;
+@group(0) @binding(3) var noise_texture: texture_2d<f32>;
+@group(0) @binding(4) var noise_sampler: sampler;
+@group(0) @binding(5) var cube_texture: texture_3d<f32>;
+@group(0) @binding(6) var cube_sampler: sampler;
+@group(0) @binding(7) var field_texture: texture_2d<f32>;
+@group(0) @binding(8) var field_sampler: sampler;
+#ifdef MULTISAMPLED
+@group(0) @binding(9) var depth_texture: texture_depth_multisampled_2d;
+#else
+@group(0) @binding(9) var depth_texture: texture_depth_2d;
+#endif
+
+// How dense the clouds are, per block
+const DENSITY: f32 = 0.2;
+// How far the masses rise over the veil's top and sink under it, in blocks, and how high their
+// heads billow
+const MASS_HIGH: f32 = 6.0;
+const MASS_LOW: f32 = -19.0;
+const HEADS: f32 = 28.0;
+// How high the tongues of mist climb the rock, and how fast they fall off away from it
+const TONGUE: f32 = 20.0;
+const TONGUE_REACH: f32 = 10.0;
+// How dense the mist of the tongues is, as a part of the clouds'
+const MIST: f32 = 0.22;
+// The size of the masses and of the heads, in blocks a texture
+const MASS_SCALE: f32 = 420.0;
+const HEAD_SCALE: f32 = 140.0;
+const HEAD_FINE_SCALE: f32 = 55.0;
+// The size of the eroding noise, in blocks a texture, and how far from the eye it erodes
+const EROSION_SCALE: f32 = 22.0;
+const EROSION_NEAR: f32 = 160.0;
+const EROSION_FAR: f32 = 260.0;
+// The deck under the sea: from this far over the veil's bottom down, this dense
+const DECK_TOP: f32 = 24.0;
+const DECK_FULL: f32 = 12.0;
+const DECK_DENSITY: f32 = 0.11;
+// The faint glow of the depths through the deck at night
+const NIGHT_GLOW: vec3<f32> = vec3(0.10, 0.75, 0.60);
+
+struct Ray {
+    origin: vec3<f32>,
+    dir: vec3<f32>,
+}
+
+@vertex
+fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2(f32((index << 1u) & 2u), f32(index & 2u));
+    return vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+}
+
+fn rotate(p: vec2<f32>, angle: f32) -> vec2<f32> {
+    let c = cos(angle);
+    let s = sin(angle);
+    return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+fn noise(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(noise_texture, noise_sampler, uv, 0.0);
+}
+
+// The field of the well at the column `xz`: how much of the sea there is, the distance to the
+// rock, the height of the rock.
+fn field(xz: vec2<f32>) -> vec3<f32> {
+    let uv = (xz - veil.area.xy) / veil.area.zw;
+    let f = textureSampleLevel(field_texture, field_sampler, uv, 0.0);
+    return vec3(f.r, f.g * veil.heights.w, veil.heights.y + f.b * 255.0);
+}
+
+// The masses at `xz`, turned around the well with the gyre: from 0 in the valleys to 1 on
+// the masses.
+fn cover_at(xz: vec2<f32>) -> f32 {
+    let q = rotate(xz - veil.gyre.xy, -veil.gyre.w);
+    let mass = noise(q / MASS_SCALE + vec2(0.37, 0.11)).b;
+    return smoothstep(0.3, 0.72, mass);
+}
+
+// The heads at `xz`: a billowing noise turned faster near the middle of the well than at its
+// walls, in two phases half a cycle apart, each faded in and out so that neither wraps around
+// while seen.
+fn billow_at(xz: vec2<f32>) -> f32 {
+    let p = xz - veil.gyre.xy;
+    let r = length(p);
+    let radius = max(veil.gyre.z, 1.0);
+    let spin = 2.0 * sin(3.14159 * clamp(r, 0.0, radius) / radius) / max(r, 24.0);
+    let cycle = veil.flow.y;
+    let a = veil.flow.x;
+    let b = fract(a + 0.5);
+    let weight = 1.0 - abs(2.0 * a - 1.0);
+    let qa = rotate(p, -spin * a * cycle) + vec2(13.0, 7.0);
+    let qb = rotate(p, -spin * b * cycle) + vec2(-29.0, 41.0);
+    let ga = noise(qa / HEAD_SCALE).g * 0.65 + noise(qa / HEAD_FINE_SCALE + 0.5).g * 0.35;
+    let gb = noise(qb / HEAD_SCALE).g * 0.65 + noise(qb / HEAD_FINE_SCALE + 0.5).g * 0.35;
+    return mix(gb, ga, weight);
+}
+
+// How high the tongues of mist climb at `xz`, `distance` from the rock: more on some stretches
+// of the wall than others, which drift around the well.
+fn tongues(xz: vec2<f32>, distance: f32) -> f32 {
+    let p = xz - veil.gyre.xy;
+    let around = atan2(p.y, p.x) / 6.28318 * 6.0;
+    let stretch = noise(vec2(around, veil.flow.z)).r;
+    return TONGUE * exp(-distance / TONGUE_REACH) * (0.35 + 0.65 * smoothstep(0.3, 0.75, stretch));
+}
+
+struct Envelope {
+    // The top of the clouds, the heads on the masses and the tongues, and the height over which
+    // they are the thin mist of a tongue
+    top: f32,
+    mist: f32,
+}
+
+// The base of the clouds at `xz`, without the heads: cheaper, for the search and the light. In
+// `z`, how much of it the tongues raised.
+fn base_at(xz: vec2<f32>) -> vec3<f32> {
+    let f = field(xz);
+    let cover = cover_at(xz);
+    let tongue = tongues(xz, f.y) * f.x;
+    let base = veil.heights.x + mix(MASS_LOW, MASS_HIGH, cover) + tongue;
+    // Out of the sea, the clouds sink under its bottom
+    return vec3(mix(veil.heights.y - 8.0, base, f.x), cover * f.x, tongue);
+}
+
+fn envelope(xz: vec2<f32>) -> Envelope {
+    let base = base_at(xz);
+    let heads = HEADS * (0.25 + 0.75 * base.y) * pow(billow_at(xz), 1.6) * step(0.01, base.y);
+    let top = base.x + heads;
+    return Envelope(top, top - base.z);
+}
+
+// The highest the clouds can be at `xz` given their base: the heads at their tallest.
+fn ceiling_at(base: vec3<f32>) -> f32 {
+    return base.x + HEADS * (0.25 + 0.75 * base.y) + 4.0;
+}
+
+// The thickness of cloud `w` blocks long around `s` blocks from `p` toward the light `l`, from
+// the base of the clouds there and a part of their heads.
+fn light_tap(p: vec3<f32>, l: vec3<f32>, s: f32, w: f32) -> f32 {
+    let q = p + l * s;
+    let b = base_at(q.xz);
+    let thick = b.x + HEADS * (0.25 + 0.75 * b.y) * 0.4 - q.y;
+    return DENSITY * w * smoothstep(0.0, 6.0, thick);
+}
+
+fn hg(mu: f32, g: f32) -> f32 {
+    let g2 = g * g;
+    return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * mu, 1.5);
+}
+
+// A strong lobe forward and a weak one back.
+fn phase(mu: f32, g: f32) -> f32 {
+    return mix(hg(mu, g), hg(mu, -0.2), 0.3);
+}
+
+// How much light reaches `p` past the rock, toward the light: the heights of the rock in the
+// field, marched at growing steps; soft, the more the farther the rock.
+fn rock_shadow(p: vec3<f32>) -> f32 {
+    let l = veil.light.xyz;
+    if l.y <= 0.02 {
+        return 1.0;
+    }
+    var shade = 0.0;
+    for (var i = 1; i <= 12; i++) {
+        let s = f32(i * i) * 1.6;
+        let q = p + l * s;
+        if q.y > veil.heights.z + 260.0 {
+            break;
+        }
+        let rock = field(q.xz).z;
+        shade = max(shade, (rock - q.y) / (2.0 + s * 0.08));
+    }
+    return 1.0 - smoothstep(0.0, 1.0, shade);
+}
+
+// A number in [0, 1) for the pixel, the same each frame without TAA, scattered over the
+// frames with it.
+fn dither(pixel: vec2<f32>) -> f32 {
+    var at = pixel;
+    if (veil.steps.w & 2u) != 0u {
+        at += 5.588238 * f32(globals.frame_count % 64u);
+    }
+    return fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))));
+}
+
+// The point of the view at `ndc` and depth `depth`, in the world.
+fn world_at(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
+    let p = view.world_from_clip * vec4(ndc, depth, 1.0);
+    return p.xyz / p.w;
+}
+
+// Where `ray` enters and leaves the box from `lo` to `hi`, if it does.
+fn box_span(ray: Ray, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
+    let inv = 1.0 / select(ray.dir, vec3(1e-6), abs(ray.dir) < vec3(1e-6));
+    let a = (lo - ray.origin) * inv;
+    let b = (hi - ray.origin) * inv;
+    let near = min(a, b);
+    let far = max(a, b);
+    return vec2(max(max(near.x, near.y), max(near.z, 0.0)), min(min(far.x, far.y), far.z));
+}
+
+@fragment
+fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(position.xy);
+#ifdef MULTISAMPLED
+    let depth = textureLoad(depth_texture, pixel, 0);
+#else
+    let depth = textureLoad(depth_texture, pixel, 0);
+#endif
+    let uv = (position.xy - view.viewport.xy) / view.viewport.zw;
+    let ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let origin = view.world_position;
+    let ray = Ray(origin, normalize(world_at(ndc, 1.0) - origin));
+    // How far the opaque world is along the ray; nothing past the fog's end shows
+    var scene = 1e6;
+    if depth > 0.0 {
+        scene = length(world_at(ndc, depth) - origin);
+    }
+    let fogged = veil.fog_color.w > 0.5;
+    if fogged {
+        scene = min(scene, veil.fog.y);
+    }
+    let lo = vec3(veil.area.x, veil.heights.y, veil.area.y);
+    let hi = vec3(veil.area.x + veil.area.z, veil.heights.z, veil.area.y + veil.area.w);
+    let span = box_span(ray, lo, hi);
+    let end = min(span.y, scene);
+    if span.x >= end {
+        return vec4(0.0);
+    }
+    let jitter = dither(position.xy);
+
+    // The envelope, by large steps over the ceiling of the heads
+    var t = span.x + jitter * 2.0;
+    var before = span.x;
+    var found = false;
+    for (var i = 0u; i < veil.steps.y; i++) {
+        if t > end {
+            break;
+        }
+        let p = ray.origin + ray.dir * t;
+        let gap = p.y - ceiling_at(base_at(p.xz));
+        if gap < 0.0 {
+            found = true;
+            break;
+        }
+        before = t;
+        t += clamp(gap * 0.6, 1.0, 10.0 + t * 0.03);
+    }
+    if !found && before < end {
+        // the search ran out of steps before the end: march what is left
+        found = true;
+    }
+    if !found {
+        return vec4(0.0);
+    }
+
+    // The volume, from just before the envelope
+    let entry = before;
+    t = entry + jitter * (1.5 + entry * 0.006);
+    let l = veil.light.xyz;
+    let mu = dot(ray.dir, l);
+    let shaping = veil.light.w;
+    let night = veil.sun.w;
+    // The shadow of the rock and the slope of the clouds where the ray enters them
+    let at_entry = ray.origin + ray.dir * (entry + 2.0);
+    let shadow = mix(1.0, rock_shadow(at_entry), shaping);
+    let e = 2.0;
+    let normal = normalize(vec3(
+        envelope(at_entry.xz - vec2(e, 0.0)).top - envelope(at_entry.xz + vec2(e, 0.0)).top,
+        2.0 * e,
+        envelope(at_entry.xz - vec2(0.0, e)).top - envelope(at_entry.xz + vec2(0.0, e)).top,
+    ));
+    // The warm light the lit walls throw back on the clouds near them
+    let out_from = normalize(at_entry.xz - veil.gyre.xy + 1e-3);
+    let wall_lit = max(0.0, dot(out_from, -normalize(l.xz + 1e-4)))
+        * smoothstep(0.35, 0.8, length(at_entry.xz - veil.gyre.xy) / max(veil.gyre.z, 1.0));
+    let bounce = veil.sun.rgb * vec3(0.35, 0.28, 0.22) * 0.28 * wall_lit * shaping;
+    let erode = (veil.steps.w & 1u) != 0u;
+    let taps = veil.steps.z;
+
+    var transmittance = 1.0;
+    var light = vec3(0.0);
+    var last = vec3(0.0);
+    var last_density = 0.0;
+    // The steps in the clouds are counted, those through the air between them are not, up to
+    // a few times as many: a ray over a valley still reaches the clouds beyond it
+    var dense = 0u;
+    for (var k = 0u; k < veil.steps.x * 4u; k++) {
+        if t > end || transmittance < 0.02 || dense >= veil.steps.x {
+            break;
+        }
+        let p = ray.origin + ray.dir * t;
+        var ds = 1.5 + t * 0.006;
+        if dense > 8u {
+            ds *= 1.4;
+        }
+        let env = envelope(p.xz);
+        let inside = env.top - p.y;
+        let deck = 1.0 - smoothstep(veil.heights.y + DECK_FULL, veil.heights.y + DECK_TOP, p.y);
+        if inside < -1.0 && deck <= 0.0 {
+            // Over the clouds: on toward them, by half the height above them at least
+            t += clamp(-inside * 0.5, ds, 12.0 + t * 0.02);
+            continue;
+        }
+        dense++;
+        var density = smoothstep(0.0, 3.5, inside);
+        if erode && t < EROSION_FAR {
+            let worn = 1.0 - textureSampleLevel(cube_texture, cube_sampler,
+                p / EROSION_SCALE + vec3(0.0, veil.flow.w, 0.0), 0.0).r;
+            let near = 1.0 - smoothstep(EROSION_NEAR, EROSION_FAR, t);
+            density -= worn * near * (1.0 - smoothstep(0.0, 10.0, inside)) * 1.1;
+        }
+        // the tongues are a thin mist over the clouds they rise from
+        density *= mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y));
+        density = clamp(density, 0.0, 1.0) * DENSITY;
+        density += deck * DECK_DENSITY;
+        // A soft contact with the rock
+        density *= smoothstep(0.0, 3.0, scene - t);
+        if density > 0.001 {
+            // The thickness of cloud toward the light
+            var tau = DENSITY * max(inside, 0.0) * 0.35;
+            if taps >= 3u && transmittance > 0.25 {
+                tau += light_tap(p, l, 4.0, 8.0) + light_tap(p, l, 12.0, 12.0)
+                    + light_tap(p, l, 30.0, 20.0);
+            } else {
+                tau += DENSITY * max(inside, 0.0) * 1.5;
+            }
+            // Light scattered several times: each octave less dimmed and less forward
+            var scattered = 0.0;
+            var a = 1.0;
+            var b = 1.0;
+            var g = 0.75;
+            for (var o = 0; o < 3; o++) {
+                scattered += a * exp(-b * tau) * phase(mu, g);
+                a *= 0.5;
+                b *= 0.5;
+                g *= 0.5;
+            }
+            // The edges facing away from the light are darker
+            let powder = mix(1.0 - 0.55 * exp(-0.3 * max(inside, 0.0)), 1.0, smoothstep(0.2, 0.9, mu));
+            let high = clamp((p.y - (env.top - 30.0)) / 30.0, 0.0, 1.0);
+            let sky = mix(veil.sky_under.rgb, veil.sky_top.rgb, 0.5 + 0.5 * normal.y) * (0.35 + 0.65 * high);
+            var c = veil.sun.rgb * shadow * scattered * powder * 0.8 * shaping + sky * 0.85
+                + bounce * (0.4 + 0.6 * high);
+            c = mix(c, veil.sky_under.rgb * 1.1 + sky * 0.3, deck);
+            // the depths glow faintly through the windows at night
+            c += NIGHT_GLOW * 0.035 * night * deck
+                * (0.5 + 0.5 * sin(globals.time * 0.25 + noise(p.xz / 600.0).r * 12.0));
+            // a warmer light at the edge of the shadows
+            let edge = shadow * (1.0 - shadow) * 4.0;
+            c = mix(c, c * vec3(1.15, 0.95, 0.8), edge * 0.5 * shaping);
+            let alpha = 1.0 - exp(-density * ds);
+            light += transmittance * alpha * c;
+            transmittance *= 1.0 - alpha;
+            last = c;
+            last_density = density;
+        }
+        t += ds;
+    }
+    // Out of steps inside the clouds, short of the rock: the rest is as thick as the last
+    // step, so that a thin mist stays thin however far the rock is behind it
+    if dense >= veil.steps.x && t < end && ray.dir.y < 0.0 {
+        let rest = 1.0 - exp(-last_density * (end - t));
+        light += transmittance * rest * last;
+        transmittance *= 1.0 - rest;
+    }
+    if fogged {
+        // The fog of the chunks, as far as the clouds are
+        let fog = clamp((entry - veil.fog.x) / max(veil.fog.y - veil.fog.x, 1e-3), 0.0, 1.0);
+        light = mix(light, veil.fog_color.rgb * (1.0 - transmittance), fog);
+    }
+    return vec4(light, 1.0 - transmittance);
+}

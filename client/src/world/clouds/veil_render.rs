@@ -1,0 +1,396 @@
+//! The pass that draws the seas of clouds of the veils (`veil.wgsl`): one triangle over the
+//! screen per sea, which marches the rays of the eye through the clouds up to the depth of the
+//! opaque world and blends their colour over it.
+//!
+//! It runs in Bevy's `Core3d` schedule after the opaque pass and the physical sky, which paints
+//! the sky and hazes the world where the depth says (so the clouds must come after it, or the
+//! sky would paint over them), and before the transparent pass: the water, drawn after, shows
+//! over the clouds behind it. The pass of the sky is private to Bevy, so it is found in the
+//! schedule by its name (`order_after_the_sky`).
+
+use bevy::asset::load_embedded_asset;
+use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
+use bevy::core_pipeline::schedule::Core3d;
+use bevy::ecs::schedule::{InternedSystemSet, Schedules};
+use bevy::prelude::*;
+use bevy::render::{
+    camera::ExtractedCamera,
+    diagnostic::RecordDiagnostics,
+    extract_component::{ExtractComponent, ExtractComponentPlugin},
+    extract_resource::ExtractResourcePlugin,
+    globals::GlobalsBuffer,
+    render_asset::RenderAssets,
+    render_resource::{
+        binding_types::{
+            sampler, texture_2d, texture_3d, texture_depth_2d, texture_depth_2d_multisampled,
+            uniform_buffer,
+        },
+        BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
+        CachedRenderPipelineId, ColorTargetState, ColorWrites, FragmentState, MultisampleState,
+        PipelineCache, PrimitiveState, RenderPassDescriptor, RenderPipelineDescriptor,
+        SamplerBindingType, ShaderStages, SpecializedRenderPipeline, SpecializedRenderPipelines,
+        TextureFormat, TextureSampleType, UniformBuffer, VertexState,
+    },
+    renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery},
+    texture::GpuImage,
+    view::{ExtractedView, Msaa, ViewDepthTexture, ViewTarget, ViewUniformOffset, ViewUniforms},
+    GpuResourceAppExt, Render, RenderApp, RenderSystems,
+};
+use bevy::shader::Shader;
+
+use super::veil::{VeilDraw, VeilParams};
+use crate::shader_assets::embed_shader;
+
+/// Marks the cameras the seas are drawn for: the camera of the player and the cameras of the
+/// portals, whose depth textures are readable.
+#[derive(Component, Clone, Copy, Default, ExtractComponent)]
+pub struct VeilView;
+
+/// The pass of the seas, in the render world.
+pub struct VeilRenderPlugin;
+
+impl Plugin for VeilRenderPlugin {
+    fn build(&self, app: &mut App) {
+        embed_shader!(app, "veil.wgsl");
+        app.add_plugins((
+            ExtractResourcePlugin::<VeilDraw>::default(),
+            ExtractComponentPlugin::<VeilView>::default(),
+        ));
+        let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        render_app
+            .init_gpu_resource::<SpecializedRenderPipelines<VeilPipeline>>()
+            .init_gpu_resource::<VeilPipeline>()
+            .init_resource::<VeilUniforms>()
+            .add_systems(
+                Render,
+                (
+                    prepare_veil_pipelines.in_set(RenderSystems::Prepare),
+                    prepare_veil_bind_groups.in_set(RenderSystems::PrepareBindGroups),
+                    forget_views_no_longer_veiled.in_set(RenderSystems::PrepareBindGroups),
+                ),
+            );
+    }
+
+    /// The pass goes in once every plugin has put its passes in, the sky's among them.
+    fn finish(&self, app: &mut App) {
+        let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        let sky = render_app
+            .world()
+            .get_resource::<Schedules>()
+            .and_then(|schedules| schedules.get(Core3d))
+            .and_then(sky_pass_set);
+        let draw = draw_veil
+            .after(main_opaque_pass_3d)
+            .before(main_transparent_pass_3d);
+        match sky {
+            Some(sky) => render_app.add_systems(Core3d, draw.after(sky)),
+            None => {
+                warn!("The pass of the sky was not found: the veils may be drawn under the sky");
+                render_app.add_systems(Core3d, draw)
+            }
+        };
+    }
+}
+
+/// The set of the pass of Bevy's physical sky in the schedule `schedule`, found by the name of
+/// its system, `bevy_pbr::atmosphere::node::render_sky` in Bevy 0.19.1.
+pub fn sky_pass_set(schedule: &bevy::ecs::schedule::Schedule) -> Option<InternedSystemSet> {
+    schedule
+        .graph()
+        .systems
+        .iter()
+        .find(|(_, system, _)| {
+            let name = system.name().as_string();
+            name.contains("atmosphere") && name.ends_with("::render_sky")
+        })
+        .and_then(|(_, system, _)| system.default_system_sets().into_iter().next())
+}
+
+/// The layouts of the bind group of the pass, with the depth of a view drawn without MSAA and
+/// with it, and the pipelines made from them.
+#[derive(Resource)]
+pub struct VeilPipeline {
+    layout: BindGroupLayoutDescriptor,
+    multisampled_layout: BindGroupLayoutDescriptor,
+    shader: Handle<Shader>,
+}
+
+impl FromWorld for VeilPipeline {
+    fn from_world(world: &mut World) -> Self {
+        let layout = |multisampled: bool| {
+            let depth = if multisampled {
+                texture_depth_2d_multisampled()
+            } else {
+                texture_depth_2d()
+            };
+            let filtered = TextureSampleType::Float { filterable: true };
+            BindGroupLayoutDescriptor::new(
+                "veil_bind_group_layout",
+                &BindGroupLayoutEntries::sequential(
+                    ShaderStages::FRAGMENT,
+                    (
+                        uniform_buffer::<bevy::render::view::ViewUniform>(true),
+                        uniform_buffer::<bevy::render::globals::GlobalsUniform>(false),
+                        uniform_buffer::<VeilParams>(false),
+                        texture_2d(filtered),
+                        sampler(SamplerBindingType::Filtering),
+                        texture_3d(filtered),
+                        sampler(SamplerBindingType::Filtering),
+                        texture_2d(filtered),
+                        sampler(SamplerBindingType::Filtering),
+                        depth,
+                    ),
+                ),
+            )
+        };
+        Self {
+            layout: layout(false),
+            multisampled_layout: layout(true),
+            shader: load_embedded_asset!(world, "veil.wgsl"),
+        }
+    }
+}
+
+/// What makes two pipelines of the pass differ.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VeilKey {
+    format: TextureFormat,
+    samples: u32,
+}
+
+impl SpecializedRenderPipeline for VeilPipeline {
+    type Key = VeilKey;
+
+    fn specialize(&self, key: Self::Key) -> RenderPipelineDescriptor {
+        let (layout, shader_defs) = if key.samples > 1 {
+            (
+                self.multisampled_layout.clone(),
+                vec!["MULTISAMPLED".into()],
+            )
+        } else {
+            (self.layout.clone(), vec![])
+        };
+        RenderPipelineDescriptor {
+            label: Some("veil_pipeline".into()),
+            layout: vec![layout],
+            vertex: VertexState {
+                shader: self.shader.clone(),
+                shader_defs: shader_defs.clone(),
+                entry_point: Some("vertex".into()),
+                buffers: vec![],
+            },
+            fragment: Some(FragmentState {
+                shader: self.shader.clone(),
+                shader_defs,
+                entry_point: Some("fragment".into()),
+                targets: vec![Some(ColorTargetState {
+                    format: key.format,
+                    // The colour of the clouds comes premultiplied by how much they hide
+                    blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: ColorWrites::COLOR,
+                })],
+            }),
+            primitive: PrimitiveState::default(),
+            multisample: MultisampleState {
+                count: key.samples,
+                ..default()
+            },
+            ..default()
+        }
+    }
+}
+
+#[derive(Component)]
+pub struct VeilPipelineId(CachedRenderPipelineId);
+
+fn prepare_veil_pipelines(
+    mut commands: Commands,
+    pipeline_cache: Res<PipelineCache>,
+    mut pipelines: ResMut<SpecializedRenderPipelines<VeilPipeline>>,
+    pipeline: Res<VeilPipeline>,
+    views: Query<(Entity, &ExtractedView, &Msaa), With<VeilView>>,
+) {
+    for (entity, view, msaa) in &views {
+        let id = pipelines.specialize(
+            &pipeline_cache,
+            &pipeline,
+            VeilKey {
+                format: view.target_format,
+                samples: msaa.samples(),
+            },
+        );
+        commands.entity(entity).insert(VeilPipelineId(id));
+    }
+}
+
+/// The uniforms of each sea, on the GPU.
+#[derive(Resource, Default)]
+pub struct VeilUniforms(Vec<UniformBuffer<VeilParams>>);
+
+/// The bind groups a view draws its seas with, one per sea.
+#[derive(Component)]
+pub struct VeilBindGroups(Vec<BindGroup>);
+
+fn prepare_veil_bind_groups(
+    mut commands: Commands,
+    draw: Option<Res<VeilDraw>>,
+    pipeline: Res<VeilPipeline>,
+    pipeline_cache: Res<PipelineCache>,
+    mut uniforms: ResMut<VeilUniforms>,
+    view_uniforms: Res<ViewUniforms>,
+    globals: Res<GlobalsBuffer>,
+    images: Res<RenderAssets<GpuImage>>,
+    render_device: Res<RenderDevice>,
+    render_queue: Res<RenderQueue>,
+    views: Query<(Entity, &ViewDepthTexture, &Msaa), With<VeilView>>,
+) {
+    let seas = draw.as_ref().map_or(&[][..], |draw| &draw.seas[..]);
+    let textures = draw.as_ref().and_then(|draw| {
+        Some((
+            images.get(&draw.noise)?,
+            images.get(&draw.cube)?,
+            view_uniforms.uniforms.binding()?,
+            globals.buffer.binding()?,
+        ))
+    });
+    let Some((noise, cube, view, globals)) = textures.filter(|_| !seas.is_empty()) else {
+        for (entity, ..) in &views {
+            commands.entity(entity).remove::<VeilBindGroups>();
+        }
+        return;
+    };
+    uniforms.0.resize_with(seas.len(), UniformBuffer::default);
+    for ((_, params), buffer) in seas.iter().zip(&mut uniforms.0) {
+        buffer.set(*params);
+        buffer.write_buffer(&render_device, &render_queue);
+    }
+    for (entity, depth, msaa) in &views {
+        let layout = if msaa.samples() > 1 {
+            &pipeline.multisampled_layout
+        } else {
+            &pipeline.layout
+        };
+        let layout = pipeline_cache.get_bind_group_layout(layout);
+        let groups: Option<Vec<BindGroup>> = seas
+            .iter()
+            .zip(&uniforms.0)
+            .map(|((field, _), params)| {
+                let field = images.get(field)?;
+                Some(render_device.create_bind_group(
+                    "veil_bind_group",
+                    &layout,
+                    &BindGroupEntries::sequential((
+                        view.clone(),
+                        globals.clone(),
+                        params.binding()?,
+                        &noise.texture_view,
+                        &noise.sampler,
+                        &cube.texture_view,
+                        &cube.sampler,
+                        &field.texture_view,
+                        &field.sampler,
+                        depth.view(),
+                    )),
+                ))
+            })
+            .collect();
+        match groups {
+            Some(groups) => commands.entity(entity).insert(VeilBindGroups(groups)),
+            // a field not on the GPU yet: no sea this frame
+            None => commands.entity(entity).remove::<VeilBindGroups>(),
+        };
+    }
+}
+
+/// Takes the bind groups from the views that are no longer `VeilView`s: Bevy keeps a view's
+/// render entity from frame to frame, and the pass would go on drawing with the last ones.
+fn forget_views_no_longer_veiled(
+    stale: Query<Entity, (With<VeilBindGroups>, Without<VeilView>)>,
+    mut commands: Commands,
+) {
+    for view in &stale {
+        commands.entity(view).remove::<VeilBindGroups>();
+    }
+}
+
+/// Draws the seas over the opaque world and the sky.
+fn draw_veil(
+    view: ViewQuery<(
+        &ExtractedCamera,
+        &ViewTarget,
+        &ViewUniformOffset,
+        &VeilPipelineId,
+        &VeilBindGroups,
+    )>,
+    pipeline_cache: Res<PipelineCache>,
+    mut ctx: RenderContext,
+) {
+    let (camera, target, offset, pipeline, groups) = view.into_inner();
+    let Some(pipeline) = pipeline_cache.get_render_pipeline(pipeline.0) else {
+        return;
+    };
+    if groups.0.is_empty() {
+        return;
+    }
+    let diagnostics = ctx.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+    let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("veil"),
+        color_attachments: &[Some(target.get_color_attachment())],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    // timed on the GPU with `RUSTCRAFT_GPU_TIMINGS`, as `render/veil/elapsed_gpu`
+    let span = diagnostics.pass_span(&mut pass, "veil");
+    pass.set_render_pipeline(pipeline);
+    if let Some(viewport) = camera.viewport.as_ref() {
+        pass.set_camera_viewport(viewport);
+    }
+    for group in &groups.0 {
+        pass.set_bind_group(0, group, &[offset.offset]);
+        pass.draw(0..3, 0..1);
+    }
+    span.end(&mut pass);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::schedule::{Schedule, ScheduleLabel};
+
+    /// A system of the same name as Bevy's pass of the sky.
+    mod atmosphere {
+        pub mod node {
+            pub fn render_sky() {}
+        }
+    }
+
+    fn other_pass() {}
+
+    #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+    struct Passes;
+
+    /// The pass of the sky is found by its name, and the seas can be ordered after it.
+    #[test]
+    fn the_pass_of_the_sky_is_found_by_its_name() {
+        let lock = include_str!("../../../../Cargo.lock");
+        assert!(
+            lock.contains("name = \"bevy_pbr\"\nversion = \"0.19.1\""),
+            "Bevy is no longer 0.19.1: check that its pass of the sky is still \
+             `bevy_pbr::atmosphere::node::render_sky`, then update this test"
+        );
+        let mut schedule = Schedule::new(Passes);
+        schedule.add_systems((other_pass, atmosphere::node::render_sky));
+        let set = sky_pass_set(&schedule).expect("the pass of the sky");
+        assert_eq!(set, atmosphere::node::render_sky.into_system_set().intern());
+        let mut alone = Schedule::new(Passes);
+        alone.add_systems(other_pass);
+        assert!(sky_pass_set(&alone).is_none());
+    }
+}

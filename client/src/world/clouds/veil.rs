@@ -1,83 +1,135 @@
 //! The seas of clouds of the veils: a worldgen may lay a veil in its sky well (`SkyWell::veil`),
-//! a band of clouds the client draws over the cells of the well whose surface is under its
-//! bottom and over those within `SPREAD` cells of them, as one mesh per well built when the
-//! wells change. A camera inside it sees a fog of
-//! the colour of its clouds, white by day (`underwater_fog_system`, `white_out_color`).
+//! a sea of clouds the client draws over the cells of the well whose surface is under its
+//! bottom and over those within `SPREAD` cells of them. It is a volume, drawn by a pass of its
+//! own (`veil_render.rs`, `veil.wgsl`) that marches the rays of the eye through it up to the
+//! rock: no face, so nothing to fight with the rock's. It turns slowly around the well with the
+//! world clock, the same for every player (`docs/design/living-veil.md`). A camera inside it
+//! sees a fog of the colour of its clouds, white by day (`underwater_fog_system`,
+//! `white_out_color`).
 
 use bevy::{
-    light::{NotShadowCaster, NotShadowReceiver},
+    asset::RenderAssetUsages,
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     prelude::*,
+    render::{
+        extract_resource::ExtractResource,
+        render_resource::{Extent3d, ShaderType, TextureDimension, TextureFormat},
+    },
 };
 use std::sync::Arc;
 
-use shared::world::{splitmix64, SkyWell, Veil, SKY_WELL_STEP};
-use shared::CHUNK_SIZE;
+use shared::world::{SkyWell, Veil, SKY_WELL_STEP};
+use shared::TICKS_PER_SECOND;
 
-use super::field::{ALWAYS, NEVER};
-use super::material::{CloudMaterial, CloudParams};
-use super::mesh::{quads_mesh, Quad};
+use super::veil_noise;
 use super::{cloud_tint, overcast_cloud_color};
+use crate::camera::CameraController;
 use crate::state::{GameSet, GameState};
-use crate::world::celestial::sun_height;
+use crate::world::celestial::{sky_rotation, smoothstep, sun_height};
 use crate::world::overcast::Overcast;
-use crate::world::shaders::cloud_brightness;
-use crate::world::shaders::ShaderFeatures;
+use crate::world::shaders::{cloud_brightness, Antialiasing, ShaderFeatures};
 use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
-use crate::world::{
-    granted_render_distance, GraphicsSettings, MaterialResource, RenderDistance,
-    ServerRenderDistanceLimit, WorldSkyWells,
-};
+use crate::world::{GraphicsSettings, ShaderQuality, WorldSkyWells};
 
-/// The side of a cell of the sea, in blocks: a cell of a well holds 2 by 2 of them.
+/// The side of a cell of the sea, in blocks: a cell of a well holds 2 by 2 of them. The white
+/// inside the sea is found by these cells (`in_veil`).
 pub const SEA_CELL: i32 = 4;
-
-/// How far the top of a cell of the sea rises over the veil's top or sinks under it, at most,
-/// in blocks, by steps of `SWELL_STEP`.
-pub const SWELL: i32 = 6;
-const SWELL_STEP: i32 = 2;
 
 /// How far the sea spreads from the cells of its well lowered under the veil's bottom, in cells
 /// of the well (8 blocks): one sample per cell misses the air beside a wall or a spire that
 /// rises out of the sea, and over the cells that are not lowered, the sea hides in their rock.
 pub const SPREAD: i32 = 6;
 
-/// The cells of the sea along a side of a swell of its tops.
-const SWELL_WIDTH: i32 = 3;
+/// The side of a texel of the field of a sea, in blocks.
+pub const FIELD_TEXEL: i32 = 2;
 
-/// The seed of the tops of the sea.
-const SEED: u64 = 0x5EA0_F0C1_0D5E_A000;
+/// How far the heads of the clouds, the tongues against the rock and the plumes rise over the
+/// veil's top at most, in blocks: the ceiling of the volume the rays march through.
+pub const HEADROOM: f32 = 60.;
 
-/// How opaque the sea is.
-const OPACITY: f32 = 0.96;
+/// The farthest from the rock the field measures, in blocks.
+pub const FARTHEST: f32 = 63.;
 
-/// Where the sea starts to fade out, as a part of the edge of the render distance, where it is
-/// gone.
-const FADE_START: f32 = 0.9;
+/// How far under the veil's top the surface of a cell may be and still count as rock that rises
+/// through the sea, which the mist climbs.
+const ROCK_UNDER_TOP: i32 = 8;
+
+/// How long the masses of the sea take to turn once around the well, in seconds.
+pub const GYRE_PERIOD: f64 = 430.;
+
+/// How long a phase of the rolling of the heads lasts, in seconds (`veil.wgsl`).
+pub const FLOW_CYCLE: f64 = 60.;
+
+/// How fast the noises of the tongues and of the erosion slide, in their texture per second.
+const TONGUE_SPEED: f64 = 0.012;
+const EROSION_SPEED: f64 = 0.016;
 
 /// The colour of the fog inside a sea under the clear noon sky, `#e9eef2` in linear RGB, which
 /// darkens and greys as its clouds do.
 pub const WHITE_OUT: Vec3 = Vec3::new(0xe9 as f32 / 255., 0xee as f32 / 255., 0xf2 as f32 / 255.);
 
-/// A sea of clouds, one per well with a veil, drawn in colour, with a child that draws its depth
-/// first (see `CloudMaterial`).
-#[derive(Component)]
-pub struct VeilSea;
+/// The light of the sea by the height of the sun, in degrees: the colour of the sun (or of the
+/// moon, the first) times its strength, and the light of the sky on the tops and on the
+/// undersides, as on screen for clouds whose lit tops are white at 1.
+struct LightKey {
+    height: f32,
+    sun: Vec3,
+    top: Vec3,
+    under: Vec3,
+}
 
-/// The entities that draw a sea, its colour and its depth, whose uniforms the clouds of the sky
-/// leave alone.
-#[derive(Component)]
-pub(crate) struct VeilDrawing;
+const LIGHT_KEYS: [LightKey; 5] = [
+    LightKey {
+        height: -10.,
+        sun: Vec3::new(0.158, 0.203, 0.333),
+        top: Vec3::new(0.020, 0.030, 0.070),
+        under: Vec3::new(0.010, 0.016, 0.040),
+    },
+    LightKey {
+        height: -2.,
+        sun: Vec3::new(0.225, 0.125, 0.100),
+        top: Vec3::new(0.10, 0.10, 0.20),
+        under: Vec3::new(0.05, 0.05, 0.11),
+    },
+    LightKey {
+        height: 4.,
+        sun: Vec3::new(1.80, 0.86, 0.50),
+        top: Vec3::new(0.26, 0.26, 0.48),
+        under: Vec3::new(0.12, 0.11, 0.26),
+    },
+    LightKey {
+        height: 26.,
+        sun: Vec3::new(2.50, 1.40, 0.68),
+        top: Vec3::new(0.24, 0.26, 0.48),
+        under: Vec3::new(0.12, 0.11, 0.28),
+    },
+    LightKey {
+        height: 62.,
+        sun: Vec3::new(2.60, 2.50, 2.34),
+        top: Vec3::new(0.30, 0.42, 0.68),
+        under: Vec3::new(0.20, 0.27, 0.42),
+    },
+];
+
+/// How bright the keys are drawn, for lit tops as bright as the sky clouds' at noon.
+const LIGHT_SCALE: f32 = 0.62;
+
+/// How much brighter the night is drawn, as the eye adapts.
+const NIGHT_BOOST: f32 = 2.2;
 
 /// The seas of the veils, drawn while in game.
 pub fn veil_sea_plugin(app: &mut App) {
-    app.add_systems(
-        Update,
-        (veil_sea_system, veil_uniforms_system)
-            .chain()
-            .after(GameSet::Camera)
-            .run_if(in_state(GameState::Game)),
-    );
+    app.init_resource::<VeilDraw>()
+        .add_plugins(super::veil_render::VeilRenderPlugin)
+        .add_systems(
+            Update,
+            (veil_sea_system, veil_uniforms_system)
+                .chain()
+                .after(GameSet::Camera)
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(OnExit(GameState::Game), forget_the_seas);
 }
 
 /// The cell of the sea that holds the column `(x, z)`.
@@ -90,12 +142,16 @@ fn well_cell(well: &SkyWell, cell: IVec2) -> IVec2 {
     (cell * SEA_CELL - well.min).div_euclid(IVec2::splat(SKY_WELL_STEP))
 }
 
+/// The surface of the cell `cell` of `well` (from its first), if the pack set it.
+fn cell_surface(well: &SkyWell, cell: IVec2) -> Option<i32> {
+    let at = well.min + cell * SKY_WELL_STEP;
+    well.surface(at.x, at.y)
+}
+
 /// Whether the cell `cell` of `well` (from its first) is in the well and lowered under the
 /// bottom of `veil`.
 fn lowered(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
-    let at = well.min + cell * SKY_WELL_STEP;
-    well.surface(at.x, at.y)
-        .is_some_and(|surface| surface < i32::from(veil.bottom))
+    cell_surface(well, cell).is_some_and(|surface| surface < i32::from(veil.bottom))
 }
 
 /// Whether the sea of `veil` covers the cell `cell` of `well` (from its first): a cell of the
@@ -116,204 +172,379 @@ fn covers(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
     covers_cell(well, veil, well_cell(well, cell))
 }
 
-/// A number in `[0, 1)` for the point `at`, one series per `seed`.
-fn unit(seed: u64, at: IVec2) -> f32 {
-    let hash = splitmix64(splitmix64(seed ^ at.x as u32 as u64) ^ at.y as u32 as u64);
-    (hash >> 40) as f32 / (1u64 << 24) as f32
-}
-
-/// The height of the top of the cell `cell` of the sea of `veil`: the veil's top, risen or sunk
-/// by up to `SWELL` blocks by steps of `SWELL_STEP`, along swells `SWELL_WIDTH` cells wide; at
-/// least a block over the bottom.
-fn top_of(veil: &Veil, cell: IVec2) -> i32 {
-    let base = cell.div_euclid(IVec2::splat(SWELL_WIDTH));
-    let f = (cell - base * SWELL_WIDTH).as_vec2() / SWELL_WIDTH as f32;
-    let corner = |dx: i32, dz: i32| unit(SEED, base + IVec2::new(dx, dz));
-    let row = |dz: i32| corner(0, dz).lerp(corner(1, dz), f.x);
-    // the swells, roughened cell by cell
-    let swell = 0.75 * row(0).lerp(row(1), f.y) + 0.25 * unit(!SEED, cell);
-    let steps = 2 * SWELL / SWELL_STEP + 1;
-    let step = ((swell * steps as f32) as i32).min(steps - 1);
-    (i32::from(veil.top) - SWELL + step * SWELL_STEP).max(i32::from(veil.bottom) + 1)
-}
-
-/// Where the sea of `veil` over `well` stands, in blocks of the world: the middle of the well,
-/// halfway between the veil's bottom and its top. Its mesh is laid out around it.
-pub fn sea_centre(well: &SkyWell, veil: &Veil) -> Vec3 {
-    let middle = well.min.as_vec2() + well.size.as_vec2() * SKY_WELL_STEP as f32 / 2.;
-    let height = (f32::from(veil.top) + f32::from(veil.bottom)) / 2.;
-    Vec3::new(middle.x, height, middle.y)
-}
-
-/// The faces of the sea of `veil` over `well`, around `sea_centre`: the top of each cell it
-/// covers (`covers_cell`), sides down to the top of a lower neighbour or to the bottom where the neighbour is
-/// not covered, and an underside at the bottom.
-fn sea_quads(well: &SkyWell, veil: &Veil) -> Vec<Quad> {
-    let per_well_cell = SKY_WELL_STEP / SEA_CELL;
-    let first = well.min.div_euclid(IVec2::splat(SEA_CELL));
-    let bottom = i32::from(veil.bottom);
-    let centre = sea_centre(well, veil);
-    // `covers_cell` of each cell of the well, once
-    let covered: Vec<bool> = (0..well.size.x)
-        .flat_map(|cx| (0..well.size.y).map(move |cz| IVec2::new(cx, cz)))
-        .map(|cell| covers_cell(well, veil, cell))
-        .collect();
-    let height = |cell: IVec2| {
-        let at = well_cell(well, cell);
-        let inside = at.cmpge(IVec2::ZERO).all() && at.cmplt(well.size).all();
-        (inside && covered[(at.x * well.size.y + at.y) as usize]).then(|| top_of(veil, cell))
-    };
-    let face = |min: Vec3, max: Vec3, normal: IVec3| Quad {
-        min: min - centre,
-        max: max - centre,
-        normal,
-        high: ALWAYS,
-        low: NEVER,
-    };
-    let mut quads = Vec::new();
-    for i in 0..well.size.x * per_well_cell {
-        for j in 0..well.size.y * per_well_cell {
-            let cell = first + IVec2::new(i, j);
-            let Some(top) = height(cell) else {
-                continue;
-            };
-            let (x0, z0) = ((cell.x * SEA_CELL) as f32, (cell.y * SEA_CELL) as f32);
-            let (x1, z1) = (x0 + SEA_CELL as f32, z0 + SEA_CELL as f32);
-            let y = |height: i32| height as f32;
-            quads.push(face(
-                Vec3::new(x0, y(top), z0),
-                Vec3::new(x1, y(top), z1),
-                IVec3::Y,
-            ));
-            quads.push(face(
-                Vec3::new(x0, y(bottom), z0),
-                Vec3::new(x1, y(bottom), z1),
-                IVec3::NEG_Y,
-            ));
-            for normal in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
-                let low = height(cell + normal.xz()).unwrap_or(bottom);
-                if low >= top {
-                    continue;
-                }
-                let (min, max) = match normal {
-                    IVec3::X => (Vec3::new(x1, y(low), z0), Vec3::new(x1, y(top), z1)),
-                    IVec3::NEG_X => (Vec3::new(x0, y(low), z0), Vec3::new(x0, y(top), z1)),
-                    IVec3::Z => (Vec3::new(x0, y(low), z1), Vec3::new(x1, y(top), z1)),
-                    _ => (Vec3::new(x0, y(low), z0), Vec3::new(x1, y(top), z0)),
-                };
-                quads.push(face(min, max, normal));
-            }
-        }
-    }
-    quads
-}
-
-/// The mesh of the sea of `veil` over `well`, in blocks from `sea_centre`, for `CloudMaterial`.
-pub fn veil_sea_mesh(well: &SkyWell, veil: &Veil) -> Mesh {
-    quads_mesh(&sea_quads(well, veil))
-}
-
-/// Whether `at` is inside the sea of a veil of `wells`: over a cell it covers (`covers_cell`, as
-/// its mesh), between the veil's bottom and the top of that cell.
+/// Whether `at` is inside the sea of a veil of `wells`: over a cell it covers (`covers_cell`),
+/// between the veil's bottom and a little under its top, under the valleys' floors.
 pub fn in_veil(wells: &WorldSkyWells, at: Vec3) -> bool {
     let cell = sea_cell(at.x, at.z);
     wells.0.iter().any(|well| {
         well.veil.as_ref().is_some_and(|veil| {
             covers(well, veil, cell)
                 && at.y >= f32::from(veil.bottom)
-                && at.y <= top_of(veil, cell) as f32
+                && at.y <= f32::from(veil.top) - 2.
         })
     })
 }
 
-/// The meshes of the seas of a world, with its wells and the centre of each sea.
-struct SeaMeshes {
-    wells: Arc<[SkyWell]>,
-    seas: Vec<(Handle<Mesh>, Vec3)>,
+/// What the pass knows of the sea of a well that does not change with the time: where its field
+/// lies and the heights of the veil, where it turns around (`VeilParams`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeaPlace {
+    /// The first column of the field and its size, in blocks.
+    pub min: Vec2,
+    pub size: Vec2,
+    pub top: f32,
+    pub bottom: f32,
+    /// The middle of the cells lowered under the veil's bottom, around which the sea turns,
+    /// and the radius of a disc of their area.
+    pub centre: Vec2,
+    pub radius: f32,
 }
 
-/// The worlds whose seas are kept built: building them takes 5-9 ms of the frame a world
-/// shows, which entering one of the last worlds again, as a transfer back to a lobby, need not
-/// pay.
+/// The field of the sea of `veil` over `well`: RGBA8 texels of `FIELD_TEXEL` blocks over the
+/// well, row after row along z, with
+///
+/// - red, how much of the sea there is, 1 over the cells it covers (`covers_cell`), fading to 0
+///   over a cell beyond;
+/// - green, the distance to the rock that rises through the sea, over `FARTHEST` blocks: a cell
+///   out of the well, or whose surface is at most `ROCK_UNDER_TOP` under the veil's top;
+/// - blue, the height of the rock from the veil's bottom, in blocks up to 255: a cell's surface,
+///   or for one whose surface is the engine's, the rim's (`rim` below);
+///
+/// with its width and its depth in texels, and where it lies.
+pub fn sea_field(well: &SkyWell, veil: &Veil) -> (Vec<u8>, UVec2, SeaPlace) {
+    let per_cell = SKY_WELL_STEP / FIELD_TEXEL;
+    let texels = (well.size * per_cell).as_uvec2();
+    let (top, bottom) = (i32::from(veil.top), i32::from(veil.bottom));
+    let cells = |f: &dyn Fn(IVec2) -> f32| -> Vec<f32> {
+        (0..well.size.y)
+            .flat_map(|cz| (0..well.size.x).map(move |cx| IVec2::new(cx, cz)))
+            .map(f)
+            .collect()
+    };
+    let covered = cells(&|cell| f32::from(u8::from(covers_cell(well, veil, cell))));
+    // the rim: most of the pack's surfaces that rise over the veil, the walls', not the
+    // highest of them, which may be a spire's
+    let mut high: Vec<i32> = well
+        .surfaces
+        .iter()
+        .filter(|&&s| s != SkyWell::KEEP && i32::from(s) >= top)
+        .map(|&s| i32::from(s))
+        .collect();
+    high.sort_unstable();
+    let rim = high.get(high.len() * 3 / 4).copied().unwrap_or(top + 40);
+    let heights =
+        cells(&|cell| (cell_surface(well, cell).unwrap_or(rim) - bottom).clamp(0, 255) as f32);
+    let rock: Vec<bool> = cells(&|cell| {
+        let surface = cell_surface(well, cell).unwrap_or(i32::MAX);
+        f32::from(u8::from(surface > top - ROCK_UNDER_TOP))
+    })
+    .into_iter()
+    .map(|rock| rock > 0.5)
+    .collect();
+    // A value of the cells at the texel `(x, z)`, from the middles of the cells around it
+    let bilinear = |values: &[f32], x: u32, z: u32| {
+        let at = (Vec2::new(x as f32, z as f32) + 0.5) / per_cell as f32 - 0.5;
+        let base = at.floor();
+        let f = at - base;
+        let value = |dx: i32, dz: i32| {
+            let cell = (base.as_ivec2() + IVec2::new(dx, dz)).clamp(IVec2::ZERO, well.size - 1);
+            values[(cell.y * well.size.x + cell.x) as usize]
+        };
+        let row = |dz: i32| value(0, dz) + (value(1, dz) - value(0, dz)) * f.x;
+        row(0) + (row(1) - row(0)) * f.y
+    };
+    let distances = rock_distances(texels, |x, z| {
+        let cell = UVec2::new(x, z) / per_cell as u32;
+        rock[(cell.y * well.size.x as u32 + cell.x) as usize]
+    });
+    let mut data = Vec::with_capacity((texels.x * texels.y * 4) as usize);
+    for z in 0..texels.y {
+        for x in 0..texels.x {
+            let distance = distances[(z * texels.x + x) as usize] * FIELD_TEXEL as f32;
+            data.extend([
+                (bilinear(&covered, x, z) * 255.).round() as u8,
+                (distance.min(FARTHEST) / FARTHEST * 255.).round() as u8,
+                bilinear(&heights, x, z).round() as u8,
+                255,
+            ]);
+        }
+    }
+    let lowered: Vec<Vec2> = (0..well.size.x)
+        .flat_map(|cx| (0..well.size.y).map(move |cz| IVec2::new(cx, cz)))
+        .filter(|&cell| lowered(well, veil, cell))
+        .map(|cell| (well.min + cell * SKY_WELL_STEP).as_vec2() + SKY_WELL_STEP as f32 / 2.)
+        .collect();
+    let (centre, radius) = if lowered.is_empty() {
+        (
+            well.min.as_vec2() + (well.size * SKY_WELL_STEP).as_vec2() / 2.,
+            1.,
+        )
+    } else {
+        let centre = lowered.iter().sum::<Vec2>() / lowered.len() as f32;
+        let area = lowered.len() as f32 * (SKY_WELL_STEP * SKY_WELL_STEP) as f32;
+        (centre, (area / std::f32::consts::PI).sqrt())
+    };
+    let place = SeaPlace {
+        min: well.min.as_vec2(),
+        size: (well.size * SKY_WELL_STEP).as_vec2(),
+        top: top as f32,
+        bottom: bottom as f32,
+        centre,
+        radius,
+    };
+    (data, texels, place)
+}
+
+/// The distance of each texel of a grid of `size` to the nearest texel `rock` says is rock, in
+/// texels, by two sweeps of chamfer distances (1 along, √2 across): within a few hundredths of
+/// the true one. Without rock, every texel is far.
+fn rock_distances(size: UVec2, rock: impl Fn(u32, u32) -> bool) -> Vec<f32> {
+    const FAR: f32 = 1e6;
+    let (w, h) = (size.x as usize, size.y as usize);
+    let mut d: Vec<f32> = (0..h)
+        .flat_map(|z| (0..w).map(move |x| (x, z)))
+        .map(|(x, z)| if rock(x as u32, z as u32) { 0. } else { FAR })
+        .collect();
+    let diagonal = std::f32::consts::SQRT_2;
+    for z in 0..h {
+        for x in 0..w {
+            let mut best = d[z * w + x];
+            if x > 0 {
+                best = best.min(d[z * w + x - 1] + 1.);
+            }
+            if z > 0 {
+                best = best.min(d[(z - 1) * w + x] + 1.);
+                if x > 0 {
+                    best = best.min(d[(z - 1) * w + x - 1] + diagonal);
+                }
+                if x + 1 < w {
+                    best = best.min(d[(z - 1) * w + x + 1] + diagonal);
+                }
+            }
+            d[z * w + x] = best;
+        }
+    }
+    for z in (0..h).rev() {
+        for x in (0..w).rev() {
+            let mut best = d[z * w + x];
+            if x + 1 < w {
+                best = best.min(d[z * w + x + 1] + 1.);
+            }
+            if z + 1 < h {
+                best = best.min(d[(z + 1) * w + x] + 1.);
+                if x + 1 < w {
+                    best = best.min(d[(z + 1) * w + x + 1] + diagonal);
+                }
+                if x > 0 {
+                    best = best.min(d[(z + 1) * w + x - 1] + diagonal);
+                }
+            }
+            d[z * w + x] = best;
+        }
+    }
+    d
+}
+
+/// The uniforms of `veil.wgsl` for the sea of a well.
+#[derive(ShaderType, Clone, Copy, Debug, Default, PartialEq)]
+pub struct VeilParams {
+    /// The first column of the field and its size, in blocks.
+    pub area: Vec4,
+    /// The veil's top and bottom, the ceiling of the volume (`HEADROOM`), and `FARTHEST`.
+    pub heights: Vec4,
+    /// Where the sea turns around, the radius of the well, and how far the masses have turned,
+    /// in radians.
+    pub gyre: Vec4,
+    /// How far through its cycle the rolling of the heads is, from 0 to 1, the length of the
+    /// cycle in seconds, and how far the noises of the tongues and of the erosion have slid.
+    pub flow: Vec4,
+    /// The direction toward the light, the sun's or the moon's, and in `w` how much it shapes
+    /// the clouds: none as it crosses the horizon.
+    pub light: Vec4,
+    /// The colour of the light on the tops, as on screen, and in `w` how much of the night it
+    /// is, from 0 to 1.
+    pub sun: Vec4,
+    /// The light of the sky, all around, on the tops and on the undersides.
+    pub sky_top: Vec4,
+    pub sky_under: Vec4,
+    /// The colour of the fog of distance, and in `w` whether there is one.
+    pub fog_color: Vec4,
+    /// Where the fog of distance starts and where it is whole, in blocks.
+    pub fog: Vec4,
+    /// The steps of the march through the clouds, of the search for their envelope, the taps
+    /// toward the light, and the flags: 1 the erosion near the eye, 2 the steps scattered from
+    /// frame to frame (smoothed by TAA).
+    pub steps: UVec4,
+}
+
+/// How finely the quality `quality` draws the sea: the steps through the clouds, the steps of
+/// the search for their envelope, the taps toward the light, and the erosion.
+pub fn veil_steps(quality: ShaderQuality) -> (u32, u32, u32, bool) {
+    match quality {
+        ShaderQuality::Off | ShaderQuality::Low => (16, 40, 1, false),
+        ShaderQuality::Medium => (22, 48, 3, true),
+        ShaderQuality::High => (26, 56, 3, true),
+        ShaderQuality::Ultra => (32, 64, 3, true),
+    }
+}
+
+/// What the pass draws: the noises, and the field and the uniforms of each sea, in the main
+/// world and handed to the render world. No sea while the world has no veil.
+#[derive(Resource, Clone, Default, ExtractResource)]
+pub struct VeilDraw {
+    pub noise: Handle<Image>,
+    pub cube: Handle<Image>,
+    pub seas: Vec<(Handle<Image>, VeilParams)>,
+}
+
+/// The seas of a world: its wells, and the field and the place of each sea.
+struct SeaFields {
+    wells: Arc<[SkyWell]>,
+    seas: Vec<(Handle<Image>, SeaPlace)>,
+}
+
+/// The worlds whose seas are kept built, as entering one of the last worlds again, as a
+/// transfer back to a lobby, need not build them again.
 const SEAS_KEPT: usize = 4;
 
-/// Draws a sea for each well of the world with a veil, built again when the wells change, and
-/// none where the world has no veil.
+/// A texture that repeats, smoothed between its texels.
+fn repeating(image: &mut Image) {
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        address_mode_w: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+}
+
+/// The noises of the seas, made the first time a world has one.
+fn noise_images(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
+    let side = veil_noise::PLANE as u32;
+    let mut plane = Image::new(
+        Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        veil_noise::plane(),
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    repeating(&mut plane);
+    let side = veil_noise::CUBE as u32;
+    let mut cube = Image::new(
+        Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: side,
+        },
+        TextureDimension::D3,
+        veil_noise::cube(),
+        TextureFormat::R8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    repeating(&mut cube);
+    (images.add(plane), images.add(cube))
+}
+
+/// The field of a sea as a texture, smoothed between its texels, its edges stretched beyond.
+fn field_image(data: Vec<u8>, texels: UVec2) -> Image {
+    let mut image = Image::new(
+        Extent3d {
+            width: texels.x,
+            height: texels.y,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
+    image
+}
+
+/// The fields of the seas of the last worlds entered, and the noises.
+#[derive(Default)]
+struct BuiltSeas {
+    worlds: Vec<SeaFields>,
+    noise: Option<(Handle<Image>, Handle<Image>)>,
+}
+
+/// The uniforms of the sea at `place` that do not change with the time.
+fn placed_params(place: &SeaPlace) -> VeilParams {
+    VeilParams {
+        area: Vec4::new(place.min.x, place.min.y, place.size.x, place.size.y),
+        heights: Vec4::new(place.top, place.bottom, place.top + HEADROOM, FARTHEST),
+        gyre: Vec4::new(place.centre.x, place.centre.y, place.radius, 0.),
+        ..default()
+    }
+}
+
+/// Builds the field of each sea of the world when the wells change, and none where the world
+/// has no veil.
 fn veil_sea_system(
     wells: Option<Res<WorldSkyWells>>,
-    seas: Query<Entity, With<VeilSea>>,
-    resources: Option<Res<MaterialResource>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<CloudMaterial>>,
-    mut built: Local<Vec<SeaMeshes>>,
-    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut draw: ResMut<VeilDraw>,
+    mut built: Local<BuiltSeas>,
 ) {
-    if wells.as_ref().is_some_and(|wells| !wells.is_changed()) {
+    let Some(wells) = wells else {
+        if !draw.seas.is_empty() {
+            draw.seas.clear();
+        }
+        return;
+    };
+    if !wells.is_changed() {
         return;
     }
     shared::perf_scope!("client.clouds.veil_sea");
-    for sea in &seas {
-        commands.entity(sea).despawn();
-    }
-    let Some(wells) = wells else {
-        return;
-    };
-    let kept = built.iter().position(|world| {
-        *world.wells == *wells.0 && world.seas.iter().all(|(mesh, _)| meshes.contains(mesh))
+    let kept = built.worlds.iter().position(|world| {
+        *world.wells == *wells.0 && world.seas.iter().all(|(field, _)| images.contains(field))
     });
     let world = match kept {
-        Some(index) => built.remove(index),
-        None => SeaMeshes {
+        Some(index) => built.worlds.remove(index),
+        None => SeaFields {
             wells: wells.0.clone(),
             seas: wells
                 .0
                 .iter()
                 .filter_map(|well| {
                     let veil = well.veil.as_ref()?;
-                    let mesh = veil_sea_mesh(well, veil);
-                    (mesh.count_vertices() > 0).then(|| (meshes.add(mesh), sea_centre(well, veil)))
+                    let (data, texels, place) = sea_field(well, veil);
+                    (place.radius > 1.).then(|| (images.add(field_image(data, texels)), place))
                 })
                 .collect(),
         },
     };
     // the last world entered last, the oldest forgotten
-    built.push(world);
-    if built.len() > SEAS_KEPT {
-        built.remove(0);
+    built.worlds.push(world);
+    if built.worlds.len() > SEAS_KEPT {
+        built.worlds.remove(0);
     }
-    let built = built.last().expect("just pushed");
-    let weather = resources.map(|resources| resources.weather.clone());
-    let weather = weather.unwrap_or_default();
-    for (mesh, centre) in &built.seas {
-        commands
-            .spawn((
-                Name::new("Veil sea"),
-                VeilSea,
-                VeilDrawing,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(materials.add(CloudMaterial {
-                    weather: weather.clone(),
-                    ..default()
-                })),
-                Transform::from_translation(*centre),
-                Visibility::default(),
-                NotShadowCaster,
-                NotShadowReceiver,
-                DespawnOnExit(GameState::Game),
-            ))
-            .with_child((
-                Name::new("Veil sea depth"),
-                VeilDrawing,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(materials.add(CloudMaterial {
-                    depth_only: true,
-                    weather: weather.clone(),
-                    ..default()
-                })),
-                NotShadowCaster,
-                NotShadowReceiver,
-            ));
+    let has_seas = built
+        .worlds
+        .last()
+        .is_some_and(|world| !world.seas.is_empty());
+    if has_seas && built.noise.is_none() {
+        built.noise = Some(noise_images(&mut images));
     }
+    let world = built.worlds.last().expect("just pushed");
+    let (noise, cube) = built.noise.clone().unwrap_or_default();
+    let seas = world
+        .seas
+        .iter()
+        .map(|(field, place)| (field.clone(), placed_params(place)))
+        .collect();
+    *draw = VeilDraw { noise, cube, seas };
+}
+
+/// No sea out of the game.
+fn forget_the_seas(mut draw: ResMut<VeilDraw>) {
+    draw.seas.clear();
 }
 
 /// The colours of the seas at the world clock `tick` under `overcast`, in linear RGB: the tint
@@ -339,39 +570,105 @@ pub fn white_out_color(
     Color::linear_rgb(color.x, color.y, color.z)
 }
 
-/// Gives the materials of the seas the tint of the clouds at the hour and in the weather,
-/// brightened here as `brighten_clouds` brightens the sky clouds' (which leaves the seas
-/// alone), nearly opaque, faded out at the edge of the render distance. A material is written
-/// only when its uniforms change.
+/// The light of the seas at the world clock `tick` under `overcast`: the direction toward the
+/// sun by day and the moon by night, how much it shapes the clouds, its colour on the tops, how
+/// much of the night it is, and the light of the sky on the tops and the undersides. By the
+/// height of the sun (`LIGHT_KEYS`), as bright as the sky clouds (`cloud_brightness`), and grey
+/// under the overcast.
+fn sea_light(
+    tick: u64,
+    overcast: Overcast,
+    graphics: Option<&GraphicsSettings>,
+) -> (Vec4, Vec4, Vec4, Vec4) {
+    let (_, grey) = sea_colors(tick, overcast, graphics);
+    let sun = sky_rotation(tick) * Vec3::Z;
+    let height = sun.y.clamp(-1., 1.).asin().to_degrees();
+    let i = (0..LIGHT_KEYS.len() - 2)
+        .find(|&i| height <= LIGHT_KEYS[i + 1].height)
+        .unwrap_or(LIGHT_KEYS.len() - 2);
+    let (a, b) = (&LIGHT_KEYS[i], &LIGHT_KEYS[i + 1]);
+    let k = ((height - a.height) / (b.height - a.height)).clamp(0., 1.);
+    let night = smoothstep(2., -8., height);
+    let scale = LIGHT_SCALE * cloud_brightness(graphics) * (1. + (NIGHT_BOOST - 1.) * night);
+    // the moon once the sun is 2° down, faded in from the horizon
+    let moon = height < -2.;
+    let toward = if moon { -sun } else { sun };
+    let mut light = if moon {
+        LIGHT_KEYS[0].sun * smoothstep(-2., -8., height)
+    } else {
+        a.sun.lerp(b.sun, k)
+    } * scale;
+    let mut top = a.top.lerp(b.top, k) * scale;
+    let mut under = a.under.lerp(b.under, k) * scale;
+    // the light shapes nothing while it crosses the horizon
+    let mut shaping = if moon {
+        smoothstep(-2., -8., height)
+    } else {
+        smoothstep(-2., 3., height)
+    };
+    // under the overcast, the sun fades and the sky goes grey
+    light *= 1. - 0.85 * overcast.level;
+    shaping *= 1. - 0.6 * overcast.level;
+    top = top.lerp(grey * 0.8, overcast.level);
+    under = under.lerp(grey * 0.45, overcast.level);
+    (
+        toward.extend(shaping),
+        light.extend(night),
+        top.extend(1.),
+        under.extend(1.),
+    )
+}
+
+/// Gives each sea the uniforms of the frame: the time of the world clock, the light of the hour
+/// and the weather, the fog of the player's camera, and the steps of the quality.
 pub(crate) fn veil_uniforms_system(
     time: Res<ClientTime>,
+    fixed: Option<Res<Time<Fixed>>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Option<Res<GraphicsSettings>>,
-    render_distance: Option<Res<RenderDistance>>,
-    server_limit: Option<Res<ServerRenderDistanceLimit>>,
-    drawings: Query<&MeshMaterial3d<CloudMaterial>, With<VeilDrawing>>,
-    mut materials: ResMut<Assets<CloudMaterial>>,
+    cameras: Query<&DistanceFog, With<CameraController>>,
+    mut draw: ResMut<VeilDraw>,
 ) {
+    if draw.seas.is_empty() {
+        return;
+    }
     let overcast = Overcast::current(weather.as_deref());
-    let (tint, grey) = sea_colors(time.0, overcast, graphics.as_deref());
-    let distance = granted_render_distance(render_distance.as_deref(), server_limit.as_deref());
-    let edge = (distance * CHUNK_SIZE as u32) as f32;
-    let params = CloudParams {
-        tint: tint.extend(1.),
-        opacity: OPACITY,
-        fade_start: FADE_START * edge,
-        fade_end: edge,
-        // every face of the sea shows
-        threshold: 0.,
-        overcast: grey.extend(overcast.level),
+    let fraction = fixed.map_or(0., |fixed| fixed.overstep_fraction()) as f64;
+    let seconds = (time.0 as f64 + fraction) / TICKS_PER_SECOND as f64;
+    let (light, sun, sky_top, sky_under) = sea_light(time.0, overcast, graphics.as_deref());
+    let (fog_color, fog) = match cameras.iter().next() {
+        Some(fog) => match fog.falloff {
+            FogFalloff::Linear { start, end } => (
+                fog.color.to_linear().to_vec3().extend(1.),
+                Vec4::new(start, end, 0., 0.),
+            ),
+            _ => (Vec4::ZERO, Vec4::ZERO),
+        },
+        None => (Vec4::ZERO, Vec4::ZERO),
     };
-    for material in &drawings {
-        // Only a changed material is sent to the GPU again
-        if materials.get(material).is_some_and(|m| m.params != params) {
-            if let Some(mut material) = materials.get_mut(material) {
-                material.params = params;
-            }
-        }
+    let quality = graphics
+        .as_deref()
+        .map_or(ShaderQuality::Off, |g| g.shaders);
+    let (march, search, taps, erosion) = veil_steps(quality);
+    let taa = ShaderFeatures::of(quality).antialiasing == Antialiasing::Taa;
+    let flags = u32::from(erosion) | (u32::from(taa) << 1);
+    let gyre = (seconds / GYRE_PERIOD).fract() * std::f64::consts::TAU;
+    let flow = Vec4::new(
+        (seconds / FLOW_CYCLE).fract() as f32,
+        FLOW_CYCLE as f32,
+        (seconds * TONGUE_SPEED).fract() as f32,
+        (seconds * EROSION_SPEED).fract() as f32,
+    );
+    for (_, params) in &mut draw.seas {
+        params.flow = flow;
+        params.gyre.w = gyre as f32;
+        params.light = light;
+        params.sun = sun;
+        params.sky_top = sky_top;
+        params.sky_under = sky_under;
+        params.fog_color = fog_color;
+        params.fog = fog;
+        params.steps = UVec4::new(march, search, taps, flags);
     }
 }
 
@@ -404,11 +701,12 @@ mod tests {
     }
 
     /// A well of 16 by 3 cells from `(-16, 8)`, the cell `(1, 1)` lowered to -200 and `(2, 1)`
-    /// to -60 (over the bottom), with `VEIL`.
+    /// to -60 (over the bottom), the cell `(12, 1)` a spire up to 30, with `VEIL`.
     fn long_well() -> SkyWell {
         let mut surfaces = vec![SkyWell::KEEP; 16 * 3];
         surfaces[3 + 1] = -200;
         surfaces[2 * 3 + 1] = -60;
+        surfaces[12 * 3 + 1] = 30;
         SkyWell {
             min: IVec2::new(-16, 8),
             size: IVec2::new(16, 3),
@@ -423,155 +721,113 @@ mod tests {
         (0..3).contains(&cell.y) && cell.x >= 0 && cell.x <= if cell.y == 1 { 7 } else { 6 }
     }
 
+    /// The texel of the field of `long_well` in the middle of the cell `cell`.
+    fn texel(data: &[u8], texels: UVec2, cell: IVec2) -> [u8; 4] {
+        let per_cell = (SKY_WELL_STEP / FIELD_TEXEL) as u32;
+        let (x, z) = (
+            cell.x as u32 * per_cell + per_cell / 2,
+            cell.y as u32 * per_cell + per_cell / 2,
+        );
+        let i = ((z * texels.x + x) * 4) as usize;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    }
+
     #[test]
-    fn veil_sea_mesh_covers_the_lowered_cells_and_those_within_its_spread() {
+    fn the_field_holds_the_sea_the_distance_to_the_rock_and_its_height() {
         let well = long_well();
-        let mesh = veil_sea_mesh(&well, &VEIL);
-        // in blocks of the world: the mesh is laid out around the centre of the sea
-        let centre = sea_centre(&well, &VEIL);
-        let positions: Vec<[f32; 3]> = mesh
-            .attribute(Mesh::ATTRIBUTE_POSITION)
-            .unwrap()
-            .as_float3()
-            .unwrap()
-            .iter()
-            .map(|p| (Vec3::from(*p) + centre).to_array())
-            .collect();
-        assert!(!positions.is_empty());
-        let (top, bottom) = (f32::from(VEIL.top), f32::from(VEIL.bottom));
-        for p in &positions {
-            assert!(
-                p[1] == bottom || (top - 6.0..=top + 6.0).contains(&p[1]),
-                "{p:?}"
-            );
-        }
-        // Tops and undersides, flat at the bottom, over the covered cells and none other
-        let horizontal: Vec<_> = positions
-            .chunks(4)
-            .filter(|quad| quad.iter().all(|p| p[1] == quad[0][1]))
-            .collect();
-        let (undersides, tops): (Vec<_>, Vec<_>) =
-            horizontal.iter().partition(|quad| quad[0][1] == bottom);
-        let cells = |quads: &[&&[[f32; 3]]]| {
-            let mut cells = std::collections::BTreeMap::<[i32; 2], f32>::new();
-            for quad in quads {
-                let min = |i: usize| quad.iter().map(|p| p[i]).fold(f32::MAX, f32::min);
-                let max = |i: usize| quad.iter().map(|p| p[i]).fold(f32::MIN, f32::max);
-                let cell = (IVec2::new(min(0) as i32, min(2) as i32) - well.min)
-                    .div_euclid(IVec2::splat(SKY_WELL_STEP));
-                *cells.entry(cell.to_array()).or_default() += (max(0) - min(0)) * (max(2) - min(2));
-            }
-            cells
-        };
-        let expected: std::collections::BTreeMap<[i32; 2], f32> = (0..16)
-            .flat_map(|cx| (0..3).map(move |cz| IVec2::new(cx, cz)))
-            .filter(|cell| long_well_covers(*cell))
-            .map(|cell| (cell.to_array(), 64.))
-            .collect();
-        assert_eq!(expected.len(), 8 + 7 + 7);
-        assert_eq!(cells(&undersides), expected);
-        assert_eq!(cells(&tops), expected);
-        // the spread ends 6 cells from the lowered one: (7, 1) is covered, (8, 1) is not
-        assert!(covers_cell(&well, &VEIL, IVec2::new(7, 1)));
-        assert!(!covers_cell(&well, &VEIL, IVec2::new(8, 1)));
-        // the tops step by 2 around the top
-        assert!(tops.iter().all(|quad| (quad[0][1] - top) % 2. == 0.));
-        let heights: std::collections::BTreeSet<i32> =
-            tops.iter().map(|quad| quad[0][1] as i32).collect();
-        assert!(heights.len() > 1, "{heights:?}");
-    }
-
-    /// The cell of the sea a side looks out of, in blocks of the world from `centre`.
-    fn side_cell(quad: &Quad, centre: Vec3) -> IVec2 {
-        let min = quad.min + centre;
-        let cell = |v: f32| (v.round() as i32).div_euclid(SEA_CELL);
-        let (x, z) = (cell(min.x), cell(min.z));
-        match quad.normal {
-            IVec3::X => IVec2::new(x - 1, z),
-            IVec3::Z => IVec2::new(x, z - 1),
-            _ => IVec2::new(x, z),
-        }
-    }
-
-    /// Every covered cell has a side towards each neighbour lower than its top: down to the
-    /// bottom towards a cell not covered (the well's edge included), down to the neighbour's
-    /// top towards a covered one, and none towards a neighbour as high or higher.
-    #[test]
-    fn the_sides_close_the_sea_at_its_edges_and_step_down_to_a_lower_neighbour() {
-        // the cells (1, 2) and (2, 2) lowered side by side, (3, 0) on the well's edge: the sea
-        // spreads over the whole well, and its edges are the well's
-        let mut well = well(Some(VEIL));
-        well.surfaces[2 * 4 + 2] = -200;
-        let centre = sea_centre(&well, &VEIL);
-        let bottom = i32::from(VEIL.bottom);
-        let covered = |cell: IVec2| covers(&well, &VEIL, cell);
-        let mut found = std::collections::BTreeMap::new();
-        for quad in sea_quads(&well, &VEIL) {
-            if quad.normal.y != 0 {
-                continue;
-            }
-            let cell = side_cell(&quad, centre);
-            let heights = (
-                (quad.min.y + centre.y) as i32,
-                (quad.max.y + centre.y) as i32,
-            );
-            let normal = quad.normal.xz();
-            assert!(
-                found
-                    .insert((cell.to_array(), normal.to_array()), heights)
-                    .is_none(),
-                "two sides of {cell} towards {normal}"
-            );
-        }
-        let mut expected = std::collections::BTreeMap::new();
-        let first = well.min / SEA_CELL;
-        for i in 0..well.size.x * 2 {
-            for j in 0..well.size.y * 2 {
-                let cell = first + IVec2::new(i, j);
-                if !covered(cell) {
-                    continue;
-                }
-                let top = top_of(&VEIL, cell);
-                for normal in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
-                    let next = cell + normal;
-                    let low = if covered(next) {
-                        top_of(&VEIL, next)
-                    } else {
-                        bottom
-                    };
-                    if low < top {
-                        expected.insert((cell.to_array(), normal.to_array()), (low, top));
-                    }
+        let (data, texels, place) = sea_field(&well, &VEIL);
+        assert_eq!(texels, UVec2::new(16 * 4, 3 * 4));
+        assert_eq!(data.len(), (texels.x * texels.y * 4) as usize);
+        // the sea over the covered cells, none over the others, smoothly between
+        for cx in 0..16 {
+            for cz in 0..3 {
+                let cell = IVec2::new(cx, cz);
+                let [sea, ..] = texel(&data, texels, cell);
+                // the middle of a cell is between two texels: within one step of the cell's own
+                if long_well_covers(cell) && long_well_covers(cell + IVec2::X) {
+                    assert!(sea > 200, "{cell}: {sea}");
+                } else if !long_well_covers(cell) && !long_well_covers(cell - IVec2::X) {
+                    assert!(sea < 55, "{cell}: {sea}");
                 }
             }
         }
-        assert_eq!(found, expected);
-        // the edges are closed from the bottom: around the well's 8 by 8 sea cells
-        let closing = expected.values().filter(|(low, _)| *low == bottom).count();
-        assert_eq!(closing, 2 * (8 + 8));
-        // and inside, a side steps down to a lower neighbour's top
-        assert!(expected.values().any(|(low, _)| *low > bottom));
+        // the rock: the cells left to the engine, the spire, and not the cells under the top
+        let distance = |cell: IVec2| f32::from(texel(&data, texels, cell)[1]) / 255. * FARTHEST;
+        assert!(
+            distance(IVec2::new(12, 1)) < 3.,
+            "{}",
+            distance(IVec2::new(12, 1))
+        );
+        assert!(distance(IVec2::new(0, 0)) < 3.);
+        // (1, 1) is lowered, the cells over and under it are the engine's: rock 4 blocks from
+        // its middle
+        assert!(
+            (3.5..=4.5).contains(&distance(IVec2::new(1, 1))),
+            "{}",
+            distance(IVec2::new(1, 1))
+        );
+        // the height of the rock from the bottom: the spire, the lowered cell at the bottom
+        let height =
+            |cell: IVec2| i32::from(texel(&data, texels, cell)[2]) + i32::from(VEIL.bottom);
+        assert!(
+            (height(IVec2::new(12, 1)) - 30).abs() <= 25,
+            "{}",
+            height(IVec2::new(12, 1))
+        );
+        // (the texel in the middle of a cell takes an eighth of its neighbours')
+        assert!(height(IVec2::new(1, 1)) < i32::from(VEIL.bottom) + 25);
+        // the engine's cells are at the rim: of the pack's surfaces over the veil, the spire
+        assert_eq!(height(IVec2::new(15, 0)), 30);
+        // the sea turns around the lowered cell, of the area of one cell
+        assert_eq!(place.centre, Vec2::new(-16. + 8. + 4., 8. + 8. + 4.));
+        assert!((place.radius - (64. / std::f32::consts::PI).sqrt()).abs() < 1e-4);
+        assert_eq!((place.top, place.bottom), (-40., -90.));
+        assert_eq!(
+            (place.min, place.size),
+            (Vec2::new(-16., 8.), Vec2::new(128., 24.))
+        );
     }
 
     #[test]
-    fn in_veil_is_true_between_bottom_and_top_over_a_covered_cell() {
+    fn the_distance_to_the_rock_is_near_the_true_one() {
+        let size = UVec2::new(40, 30);
+        let rocks = [UVec2::new(3, 4), UVec2::new(30, 25), UVec2::new(20, 2)];
+        let distances = rock_distances(size, |x, z| rocks.contains(&UVec2::new(x, z)));
+        for z in 0..size.y {
+            for x in 0..size.x {
+                let truth = rocks
+                    .iter()
+                    .map(|rock| rock.as_vec2().distance(Vec2::new(x as f32, z as f32)))
+                    .fold(f32::MAX, f32::min);
+                let found = distances[(z * size.x + x) as usize];
+                assert!(
+                    found >= truth - 1e-3 && found <= truth * 1.09 + 1e-3,
+                    "{x} {z}: {found} {truth}"
+                );
+            }
+        }
+        // without rock, all is far
+        assert!(rock_distances(size, |_, _| false).iter().all(|&d| d > 1e5));
+    }
+
+    #[test]
+    fn in_veil_is_true_between_bottom_and_under_the_top_over_a_covered_cell() {
         let wells = WorldSkyWells(Arc::from(vec![long_well()]));
         // the middle of the lowered cell (1, 1)
         let (x, z) = (-16. + 12., 8. + 12.);
         let at = |y: f32| Vec3::new(x, y, z);
         assert!(in_veil(&wells, at(-90.)));
         assert!(in_veil(&wells, at(-65.)));
-        assert!(in_veil(&wells, at(-46.)));
+        assert!(in_veil(&wells, at(-42.)));
         assert!(!in_veil(&wells, at(-90.5)));
-        assert!(!in_veil(&wells, at(-33.5)));
-        // as its mesh: over a cell within the spread, lowered or not, and not over one 7 cells
-        // away, nor out of the well
+        assert!(!in_veil(&wells, at(-41.5)));
+        // over a cell within the spread, lowered or not, and not over one 7 cells away, nor out
+        // of the well
         for cx in 0..16 {
             for cz in 0..3 {
                 let (x, z) = (-16. + 8. * cx as f32 + 4., 8. + 8. * cz as f32 + 4.);
                 let covered = long_well_covers(IVec2::new(cx, cz));
-                let y = top_of(&VEIL, sea_cell(x, z)) as f32 - 0.5;
-                assert_eq!(in_veil(&wells, Vec3::new(x, y, z)), covered, "{cx} {cz}");
+                assert_eq!(in_veil(&wells, Vec3::new(x, -60., z)), covered, "{cx} {cz}");
             }
         }
         assert!(!in_veil(&wells, Vec3::new(-20., -65., 20.)));
@@ -582,14 +838,49 @@ mod tests {
         assert!(!in_veil(&bare, at(-65.)));
     }
 
+    #[test]
+    fn the_quality_sets_the_steps_from_the_fewest_to_the_most() {
+        let steps: Vec<u32> = [
+            ShaderQuality::Off,
+            ShaderQuality::Low,
+            ShaderQuality::Medium,
+            ShaderQuality::High,
+            ShaderQuality::Ultra,
+        ]
+        .into_iter()
+        .map(|quality| veil_steps(quality).0)
+        .collect();
+        assert!(steps.windows(2).all(|pair| pair[0] <= pair[1]), "{steps:?}");
+        assert!(!veil_steps(ShaderQuality::Low).3 && veil_steps(ShaderQuality::Ultra).3);
+    }
+
+    #[test]
+    fn the_light_comes_from_the_sun_by_day_and_the_moon_by_night() {
+        use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
+        let clear = Overcast::default();
+        let (light, sun, ..) = sea_light(NOON_IN_DAY, clear, None);
+        // the sun's path leans: it is 60° high at noon
+        assert!(light.y > 0.85 && light.w > 0.9, "{light}");
+        assert!(sun.w < 0.01);
+        // a white sun at noon
+        assert!(sun.x > 1. && sun.z / sun.x > 0.85, "{sun}");
+        // a warm one low in the sky
+        let evening = NOON_IN_DAY + DAY_DURATION_IN_TICKS * 5 / 24;
+        let (light, low, ..) = sea_light(evening, clear, None);
+        assert!(light.y > 0.05 && light.y < 0.4, "{light}");
+        assert!(low.z / low.x < 0.4, "{low}");
+        let (light, sun, ..) = sea_light(DAY_DURATION_IN_TICKS + MIDNIGHT_IN_DAY, clear, None);
+        assert!(light.y > 0.5, "the moon is up: {light}");
+        assert!(sun.w > 0.99);
+    }
+
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default()))
-            .init_asset::<Mesh>()
-            .init_asset::<CloudMaterial>()
+            .init_asset::<Image>()
+            .init_resource::<VeilDraw>()
             .insert_state(GameState::Game)
             .insert_resource(ClientTime(0))
-            .insert_resource(RenderDistance { distance: 8 })
             .add_systems(
                 Update,
                 (veil_sea_system, veil_uniforms_system)
@@ -599,157 +890,99 @@ mod tests {
         app
     }
 
-    fn seas(app: &mut App) -> usize {
-        app.world_mut()
-            .query_filtered::<Entity, With<VeilSea>>()
-            .iter(app.world())
-            .count()
-    }
-
-    /// With the physical sky, the sea is as bright as the sky clouds, brightened once, however
-    /// its uniforms and `brighten_clouds` are ordered, and its material is left alone while
-    /// nothing changes.
-    #[test]
-    fn the_sea_is_brightened_once_with_the_physical_sky_whatever_the_order() {
-        use crate::world::shaders::{brighten_clouds, cloud_brightness};
-
-        for brighten_first in [true, false] {
-            let mut app = App::new();
-            app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default()))
-                .init_asset::<Mesh>()
-                .init_asset::<CloudMaterial>()
-                .insert_state(GameState::Game)
-                .insert_resource(ClientTime(0))
-                .insert_resource(RenderDistance { distance: 8 })
-                .insert_resource(GraphicsSettings::default())
-                .insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
-            if brighten_first {
-                app.add_systems(
-                    Update,
-                    (brighten_clouds, veil_sea_system, veil_uniforms_system).chain(),
-                );
-            } else {
-                app.add_systems(
-                    Update,
-                    (veil_sea_system, veil_uniforms_system, brighten_clouds).chain(),
-                );
-            }
-            let brightness = cloud_brightness(Some(&GraphicsSettings::default()));
-            assert!(brightness > 1.);
-            let expected = cloud_tint(0).to_linear().to_vec3() * brightness;
-            for frame in 0..4 {
-                app.update();
-                let world = app.world_mut();
-                let handles: Vec<_> = world
-                    .query_filtered::<&MeshMaterial3d<CloudMaterial>, With<VeilDrawing>>()
-                    .iter(world)
-                    .map(|material| material.0.clone())
-                    .collect();
-                assert_eq!(handles.len(), 2);
-                let materials = world.resource::<Assets<CloudMaterial>>();
-                for handle in &handles {
-                    let tint = materials.get(handle).unwrap().params.tint.truncate();
-                    assert!(
-                        tint.abs_diff_eq(expected, 1e-5),
-                        "{brighten_first} {frame}: {tint}"
-                    );
-                }
-                // written once, then left alone
-                if frame > 1 {
-                    let mut changed = world.resource_mut::<Messages<AssetEvent<CloudMaterial>>>();
-                    let modified = changed
-                        .drain()
-                        .filter(|event| matches!(event, AssetEvent::Modified { .. }))
-                        .count();
-                    assert_eq!(modified, 0, "{brighten_first} {frame}");
-                } else {
-                    world
-                        .resource_mut::<Messages<AssetEvent<CloudMaterial>>>()
-                        .clear();
-                }
-            }
-        }
+    fn seas(app: &App) -> Vec<(Handle<Image>, VeilParams)> {
+        app.world().resource::<VeilDraw>().seas.clone()
     }
 
     #[test]
-    fn the_same_wells_again_draw_their_sea_with_the_mesh_built_for_them() {
-        let mut app = app();
-        let mesh_of_the_sea = |app: &mut App| {
-            let world = app.world_mut();
-            world
-                .query_filtered::<&Mesh3d, With<VeilSea>>()
-                .single(world)
-                .unwrap()
-                .0
-                .clone()
-        };
-        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
-        app.update();
-        let first = mesh_of_the_sea(&mut app);
-        // another world, then the first one again, as its own new resource
-        app.insert_resource(WorldSkyWells(Arc::from(vec![well(None)])));
-        app.update();
-        assert_eq!(seas(&mut app), 0);
-        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
-        app.update();
-        assert_eq!(mesh_of_the_sea(&mut app), first);
-        assert_eq!(seas(&mut app), 1);
-    }
-
-    #[test]
-    fn no_veil_draws_no_cloud_sea() {
+    fn no_veil_draws_no_sea() {
         let mut app = app();
         app.update();
-        assert_eq!(seas(&mut app), 0);
+        assert!(seas(&app).is_empty());
         app.insert_resource(WorldSkyWells(Arc::from(vec![well(None)])));
         app.update();
         app.update();
-        assert_eq!(seas(&mut app), 0);
+        assert!(seas(&app).is_empty());
     }
 
     #[test]
-    fn a_veil_draws_a_sea_rebuilt_when_the_wells_change_and_gone_with_the_veil() {
+    fn a_veil_draws_a_sea_built_again_when_the_wells_change_and_gone_with_the_veil() {
         let mut app = app();
         app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
         app.update();
-        let sea = app
-            .world_mut()
-            .query_filtered::<Entity, With<VeilSea>>()
-            .single(app.world())
-            .unwrap();
-        // kept while the wells stay, where the sea is
-        app.update();
-        assert!(app.world().get_entity(sea).is_ok());
+        let first = seas(&app);
+        assert_eq!(first.len(), 1);
+        let draw = app.world().resource::<VeilDraw>().clone();
+        let images = app.world().resource::<Assets<Image>>();
+        assert!(images.contains(&draw.noise) && images.contains(&draw.cube));
+        assert!(images.contains(&first[0].0));
+        // where the field lies, and the steps of the quality
+        let params = first[0].1;
+        assert_eq!(params.area, Vec4::new(-16., 8., 32., 32.));
         assert_eq!(
-            app.world().get::<Transform>(sea).unwrap().translation,
-            sea_centre(&well(Some(VEIL)), &VEIL)
+            params.heights,
+            Vec4::new(-40., -90., -40. + HEADROOM, FARTHEST)
         );
-        // nearly opaque, faded out at the edge of the render distance
-        let handle = app
-            .world()
-            .get::<MeshMaterial3d<CloudMaterial>>(sea)
-            .unwrap()
-            .0
-            .clone();
-        let params = app
-            .world()
-            .resource::<Assets<CloudMaterial>>()
-            .get(&handle)
-            .unwrap()
-            .params;
-        assert_eq!(params.opacity, 0.96);
-        assert_eq!((params.fade_start, params.fade_end), (0.9 * 128., 128.));
-
+        assert_eq!(params.steps.x, veil_steps(ShaderQuality::Off).0);
+        // kept while the wells stay
+        app.update();
+        assert_eq!(seas(&app)[0].0, first[0].0);
+        // two veils, two seas
         app.insert_resource(WorldSkyWells(Arc::from(vec![
             well(Some(VEIL)),
             well(Some(VEIL)),
         ])));
         app.update();
-        assert!(app.world().get_entity(sea).is_err());
-        assert_eq!(seas(&mut app), 2);
-
+        assert_eq!(seas(&app).len(), 2);
+        // gone with the veil, and the first world's field again when it comes back
         app.insert_resource(WorldSkyWells(Arc::from(vec![well(None)])));
         app.update();
-        assert_eq!(seas(&mut app), 0);
+        assert!(seas(&app).is_empty());
+        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
+        app.update();
+        assert_eq!(seas(&app)[0].0, first[0].0);
+    }
+
+    /// The sea turns with the world clock: the same at the same tick for every player, a full
+    /// turn every `GYRE_PERIOD` seconds.
+    #[test]
+    fn the_sea_turns_with_the_world_clock() {
+        let mut app = app();
+        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
+        let at = |app: &mut App, tick: u64| {
+            app.insert_resource(ClientTime(tick));
+            app.update();
+            seas(app)[0].1
+        };
+        let quarter = (GYRE_PERIOD / 4.) as u64 * TICKS_PER_SECOND;
+        let start = at(&mut app, 0);
+        let later = at(&mut app, quarter);
+        assert!(
+            (later.gyre.w - std::f32::consts::FRAC_PI_2).abs() < 0.05,
+            "{}",
+            later.gyre.w
+        );
+        assert!(start.gyre.w < 0.01);
+        // the same tick, the same sea, but for the part of a tick the frame is into
+        assert!(at(&mut app, quarter).flow.abs_diff_eq(later.flow, 0.01));
+        // the cycle of the heads wraps around in `FLOW_CYCLE` seconds
+        let cycle = FLOW_CYCLE as u64 * TICKS_PER_SECOND;
+        assert!((at(&mut app, cycle + cycle / 4).flow.x - 0.25).abs() < 0.01);
+    }
+
+    /// With the physical sky, the tops are as bright as the sky clouds, brightened once.
+    #[test]
+    fn the_sea_is_as_bright_as_the_sky_clouds_with_the_physical_sky() {
+        use crate::world::shaders::cloud_brightness;
+        let mut app = app();
+        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
+        app.update();
+        let plain = seas(&app)[0].1.sun.truncate();
+        app.insert_resource(GraphicsSettings::default());
+        app.update();
+        let brightness = cloud_brightness(Some(&GraphicsSettings::default()));
+        assert!(brightness > 1.);
+        let sun = seas(&app)[0].1.sun.truncate();
+        assert!(sun.abs_diff_eq(plain * brightness, 1e-4), "{sun} {plain}");
     }
 }

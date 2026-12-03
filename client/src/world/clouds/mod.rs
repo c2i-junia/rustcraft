@@ -20,12 +20,14 @@ use crate::world::{GraphicsSettings, MaterialResource, RenderDistance, ServerRen
 use field::{drift, threshold};
 use material::{cloud_material_plugin, CloudMaterial, CloudParams};
 use mesh::{cloud_mesh_around, CloudStyle};
-use veil::{veil_sea_plugin, VeilDrawing};
+use veil::veil_sea_plugin;
 
 pub mod field;
 pub mod material;
 pub mod mesh;
 pub mod veil;
+pub mod veil_noise;
+pub mod veil_render;
 
 /// The width of a cell of the pattern along X and Z, in blocks.
 pub const CELL: i32 = 12;
@@ -293,7 +295,7 @@ pub(crate) fn cloud_uniforms_system(
     graphics: Option<Res<GraphicsSettings>>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
-    clouds: Query<&MeshMaterial3d<CloudMaterial>, Without<VeilDrawing>>,
+    clouds: Query<&MeshMaterial3d<CloudMaterial>>,
     mut materials: ResMut<Assets<CloudMaterial>>,
 ) {
     let overcast = Overcast::current(weather.as_deref());

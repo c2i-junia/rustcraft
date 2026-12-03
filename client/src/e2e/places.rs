@@ -196,6 +196,82 @@ fn snapshot_the_places_of_a_file() {
     }
 }
 
+/// What the passes cost the GPU at each shot of the file `RUSTCRAFT_PLACES` names, at 1920 by
+/// 1080, on the GPU (`BENCH_GPU=1`): the mean over 120 frames of the pass of the seas of the
+/// veils (`veil_render.rs`), of the opaque pass and of the whole frame, printed.
+#[test]
+#[ignore = "benchmark: BENCH_GPU=1 RUSTCRAFT_PLACES=<file> cargo test --release -p client e2e::places::bench -- --ignored --nocapture"]
+fn bench_the_passes_at_the_places_of_a_file() {
+    // SAFETY: a benchmark runs alone
+    unsafe { std::env::set_var("RUSTCRAFT_GPU_TIMINGS", "1") };
+    // Each frame waits for the GPU, which reads back the times of the passes too
+    unsafe { std::env::set_var("BENCH_GPU_TIMES", "1") };
+    let file = std::env::var("RUSTCRAFT_PLACES").expect("RUSTCRAFT_PLACES names a file");
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|err| panic!("{file}: {err}"));
+    let places = parse(&text).unwrap_or_else(|err| panic!("{file}: {err}"));
+    let frames_ms = &crate::world::rendering::bench::GPU_FRAMES_MS;
+    let from_centre = |at: Vec3| places.centre + at;
+    for (i, stand) in places.stands.iter().enumerate() {
+        let mut h = enter_at(
+            &format!("Bench{i}"),
+            places.seed,
+            &places.packs,
+            places.render,
+            from_centre(stand.at),
+            stand.hour,
+        );
+        h.resize(1920, 1080);
+        settle_frames(&mut h, 20.);
+        for (shot, hour) in stand.shots.iter().zip(hours_to_set(stand)) {
+            if let Some(hour) = hour {
+                set_hour(&mut h, hour);
+            }
+            shoot(
+                &mut h,
+                &shot.name,
+                from_centre(shot.from),
+                from_centre(shot.to),
+            );
+            // The cameras draw only into an image: drawing into the window, which has no
+            // surface, they draw nothing
+            h.set_camera_targets(bevy::camera::RenderTarget::Image(h.target.clone().into()));
+            h.frames(30);
+            frames_ms.lock().unwrap().clear();
+            let mut sums = std::collections::BTreeMap::<String, (f64, u32)>::new();
+            for _ in 0..120 {
+                h.frames(1);
+                let store = h.world().resource::<bevy::diagnostic::DiagnosticsStore>();
+                for diagnostic in store.iter() {
+                    let path = diagnostic.path().as_str();
+                    if let (Some(pass), Some(value)) =
+                        (path.strip_suffix("/elapsed_gpu"), diagnostic.value())
+                    {
+                        let entry = sums.entry(pass.to_string()).or_default();
+                        entry.0 += value;
+                        entry.1 += 1;
+                    }
+                }
+            }
+            let mean = |pass: &str| {
+                sums.get(pass)
+                    .map_or(f64::NAN, |(sum, n)| sum / f64::from(*n))
+            };
+            h.set_camera_targets(bevy::camera::RenderTarget::Window(
+                bevy::window::WindowRef::Primary,
+            ));
+            let mut frames = frames_ms.lock().unwrap().clone();
+            frames.sort_by(f64::total_cmp);
+            println!(
+                "{}: veil {:.2} ms, opaque {:.2} ms, frame {:.2} ms on the GPU (median)",
+                shot.name,
+                mean("render/veil"),
+                mean("render/main_opaque_pass_3d"),
+                frames.get(frames.len() / 2).copied().unwrap_or(f64::NAN),
+            );
+        }
+    }
+}
+
 /// For each shot of `stand`, the hour to set the sky's clock at before it, if it is not at it
 /// already: the clock is the one the last `time` line set, or the stand's start.
 fn hours_to_set(stand: &Stand) -> Vec<Option<f32>> {

@@ -20,6 +20,7 @@ use super::staging::{
 };
 use crate::portal::{SURFACE_LAYER, VIEW_MODEL_LAYER};
 use crate::state::{GameSet, GameState};
+use crate::world::clouds::veil_render::VeilView;
 use crate::world::precipitation::render::PrecipitationView;
 use bevy::render::render_resource::TextureUsages;
 
@@ -142,13 +143,15 @@ pub fn camera_plugin(app: &mut App) {
 fn spawn_camera(mut commands: Commands, settings: Res<ViewSettings>) {
     commands.spawn((
         Camera3d {
-            // Read by the pass of the rain and the snow, which draws after the TAA
+            // Read by the pass of the rain and the snow, which draws after the TAA, and by the
+            // pass of the seas of the veils
             depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT
                 | TextureUsages::TEXTURE_BINDING)
                 .into(),
             ..default()
         },
         PrecipitationView,
+        VeilView,
         Camera {
             clear_color: ClearColorConfig::Custom(SKY_COLOR),
             ..default()

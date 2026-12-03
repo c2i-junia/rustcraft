@@ -26,6 +26,7 @@ use super::{
 use crate::camera::{CameraController, SKY_COLOR};
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
+use crate::world::clouds::veil_render::VeilView;
 use crate::world::overcast::Overcast;
 use crate::world::precipitation::render::PrecipitationView;
 use crate::world::weather::ClientWeather;
@@ -59,6 +60,8 @@ pub(super) fn spawn_portal_camera(
             },
             // The rain, the snow and the bolts around it, as around the player's camera
             PrecipitationView,
+            // and the seas of the veils
+            VeilView,
             Camera {
                 // Before the level above, which shows its image the same frame, the player's
                 // camera, of order 0, last
