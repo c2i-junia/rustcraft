@@ -73,6 +73,7 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "network_reports",
             "network_results",
             "network_rounds",
+            "network_seasons",
             "network_stats",
             "network_trophies",
             "password_credentials",

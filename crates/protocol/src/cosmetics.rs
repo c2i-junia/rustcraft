@@ -1,7 +1,8 @@
 //! The cosmetics of the official network, which the Workshop (L'Atelier) of the hub sells for
 //! shards or hands to the players who earned them: trails behind a player who moves, auras around
 //! it, feathers on its arrows and titles under its name. They change nothing but the looks, and
-//! none is drawn at random: each is bought at its price, or earned by a level or a trophy.
+//! none is drawn at random: each is bought at its price, or earned by a level, a trophy or a tier
+//! of the track of a season (`crate::season`).
 //!
 //! The catalogue is here, so that the hub (which keeps what each account owns and wears,
 //! `hub/src/network/workshop.rs`), the server and the client read the same: the client draws a
@@ -52,6 +53,8 @@ pub enum Unlock {
     Level(u32),
     /// Earned with this trophy (an id of the hub's trophies, `trophy.<id>` of the language files).
     Trophy(&'static str),
+    /// Earned at this tier of the track of this season (`crate::season`), and kept after it.
+    Season { season: u32, tier: u32 },
 }
 
 /// A cosmetic: its id, what it dresses, how it is had, and its two colours (`0xRRGGBB`), the main
@@ -79,7 +82,7 @@ const fn cosmetic(
 }
 
 use CosmeticKind::{Aura, Feather, Title, Trail};
-use Unlock::{Level, Shards, Trophy};
+use Unlock::{Level, Season, Shards, Trophy};
 
 /// The ember orange and gold of Braise, the frost cyan of Givre.
 const EMBER: u32 = 0xFF6A1A;
@@ -88,7 +91,8 @@ const FROST: u32 = 0x5FE1FF;
 const SNOW: u32 = 0xF2FBFF;
 
 /// The catalogue, by kind. A round gives about 2 shards, a win 10 more, a challenge of the day
-/// 10, the duo challenge of the week 30: an evening of a pair buys about one trail.
+/// 10, the duo challenge of the week 30: an evening of a pair buys about one trail. Those of
+/// Season 1 come at the end, one every fifth tier of its track.
 pub const COSMETICS: &[Cosmetic] = &[
     cosmetic("trail_embers", Trail, Shards(150), [EMBER, GOLD]),
     cosmetic("trail_frost", Trail, Shards(150), [FROST, SNOW]),
@@ -121,6 +125,58 @@ pub const COSMETICS: &[Cosmetic] = &[
     ),
     cosmetic("title_firekeeper", Title, Shards(150), [EMBER, GOLD]),
     cosmetic("title_legend", Title, Level(25), [GOLD, GOLD]),
+    // the track of Season 1
+    cosmetic(
+        "title_stoker",
+        Title,
+        Season { season: 1, tier: 5 },
+        [EMBER, EMBER],
+    ),
+    cosmetic(
+        "feather_cinder",
+        Feather,
+        Season {
+            season: 1,
+            tier: 10,
+        },
+        [0xFF8A3D, 0x6B6670],
+    ),
+    cosmetic(
+        "trail_sparks",
+        Trail,
+        Season {
+            season: 1,
+            tier: 15,
+        },
+        [GOLD, EMBER],
+    ),
+    cosmetic(
+        "aura_twin_flames",
+        Aura,
+        Season {
+            season: 1,
+            tier: 20,
+        },
+        [EMBER, FROST],
+    ),
+    cosmetic(
+        "trail_aurora",
+        Trail,
+        Season {
+            season: 1,
+            tier: 25,
+        },
+        [FROST, 0xB48CFF],
+    ),
+    cosmetic(
+        "title_first_flame",
+        Title,
+        Season {
+            season: 1,
+            tier: 30,
+        },
+        [GOLD, EMBER],
+    ),
 ];
 
 /// The cosmetic of this id.
@@ -204,7 +260,7 @@ mod tests {
         let count = |kind| COSMETICS.iter().filter(|c| c.kind == kind).count();
         assert_eq!(
             (count(Trail), count(Aura), count(Feather), count(Title)),
-            (4, 3, 3, 6)
+            (6, 4, 4, 8)
         );
         let earned = COSMETICS
             .iter()

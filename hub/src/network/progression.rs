@@ -6,9 +6,11 @@
 //! it is bought: the shards buy only looks, later.
 //!
 //! A round ([`credit_round`]) gives experience for taking part, for its placement among several
-//! players, for a finish and for a win ([`round_xp`]), then for the challenges it completed; the
-//! trophies follow from the round, from the records of the player and from its level. A Game
-//! Night ([`credit_night`]) gives its own when its podium shows. The days and the weeks of the
+//! players, for a finish and for a win ([`round_xp`]), as much again when its game is the
+//! featured mode of the week of a season ([`super::seasons`]), then for the challenges it
+//! completed; all of it climbs the track of the season running too. The trophies follow from the
+//! round, from the records of the player and from its level. A Game Night ([`credit_night`])
+//! gives its own when its podium shows. The days and the weeks of the
 //! challenges are those of UTC, a week from its Monday; which ones a player gets is drawn from
 //! its account and the day, the same for the whole day, so that nothing of it is stored until it
 //! is completed.
@@ -16,13 +18,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rustcraft_protocol::{
-    api::{Challenge, GameResult, RoundProgress, Trophy, TrophyTier, XpLine},
+    api::{Challenge, GameResult, RoundProgress, SeasonProgress, Trophy, TrophyTier, XpLine},
     progression::level_of,
+    season::shards_between,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{types::Json, PgConnection};
 use time::Date;
 use uuid::Uuid;
+
+use super::seasons::{self, Now};
 
 /// The experience of a round: for taking part, for the placement (the first of several gets it
 /// all, the last none, those between a share), for finishing a race, and for a win.
@@ -44,6 +49,11 @@ pub const DUO_SHARDS: u32 = 30;
 /// The `game` of the trophies of the network itself, and of those of the Game Night.
 pub const NETWORK: &str = "network";
 pub const NIGHT: &str = "night";
+
+/// The experience of `lines`, all together.
+fn total_xp(lines: &[XpLine]) -> u32 {
+    lines.iter().map(|line| line.xp).sum()
+}
 
 fn line(reason: &str, xp: u32) -> XpLine {
     XpLine {
@@ -658,15 +668,24 @@ pub struct Gain {
 pub async fn credit_round(
     db: &mut PgConnection,
     games: &[String],
+    season: Option<&Now>,
     game: &str,
     run: &[u8],
     results: &[&GameResult],
 ) -> Result<HashMap<Uuid, Gain>, sqlx::Error> {
     let (day, week) = periods(&mut *db).await?;
+    let season = season.filter(|season| season.running());
     let mut gains: HashMap<Uuid, Gain> = HashMap::new();
     for result in results {
         let gain = gains.entry(result.account).or_default();
         gain.progress.xp_lines = round_xp(result, results.len());
+        // the featured mode of the week gives the round's experience twice
+        if season.is_some_and(|season| season.features(game)) {
+            let xp = total_xp(&gain.progress.xp_lines);
+            gain.progress
+                .xp_lines
+                .push(line("progress.xp.featured", xp));
+        }
         let rounds = rounds_since(&mut *db, result.account, day).await?;
         let before: Vec<Round> = rounds.iter().filter(|r| r.run != run).cloned().collect();
         for drawn in daily(result.account, day.to_julian_day(), games) {
@@ -753,8 +772,19 @@ pub async fn credit_round(
 
     for result in results {
         let gain = gains.entry(result.account).or_default();
-        let xp: u32 = gain.progress.xp_lines.iter().map(|line| line.xp).sum();
+        let xp = total_xp(&gain.progress.xp_lines);
         let after = add_xp(&mut *db, result.account, xp).await?;
+        // all of it climbs the track of the season too, whose tiers give their shards
+        if let Some(season) = season {
+            let (before, now) =
+                seasons::add_xp(&mut *db, season.number, result.account, xp).await?;
+            gain.shards += shards_between(before, now);
+            gain.progress.season = Some(SeasonProgress {
+                number: season.number,
+                xp_before: before,
+                xp_after: now,
+            });
+        }
         sqlx::query("UPDATE network_results SET xp = $3 WHERE run = $1 AND account_id = $2")
             .bind(run)
             .bind(result.account)

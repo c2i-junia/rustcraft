@@ -421,7 +421,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 let intro = client::RoundIntro {
                     title: long('t'),
                     goal: "probe.goal".to_owned(),
-                    rules: (0..5)
+                    rules: (0..6)
                         .map(|i| client::IntroRule {
                             icon: "iron_sword".to_owned(),
                             text: format!("{i}{}", long('r')),
@@ -655,6 +655,14 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             ["whim"] => Ok(match network::whim() {
                 Some(whim) => format!("{}: {}", whim.id, whim.games.join(",")),
                 None => "none".to_owned(),
+            }),
+            // the week of the season, and its featured mode
+            ["season"] => Ok(match network::season() {
+                Some(season) => format!(
+                    "season {} week {}: {}",
+                    season.number, season.week, season.featured
+                ),
+                None => "no season".to_owned(),
             }),
             ["time", tick] => {
                 world::set_time_of_day(number(tick)?);

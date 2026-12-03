@@ -13,7 +13,7 @@ use sqlx::{types::Json, PgPool};
 use uuid::Uuid;
 
 use super::progression::{self, TROPHIES};
-use super::{hall, workshop};
+use super::{hall, seasons, workshop, Catalogue};
 use crate::{error::AppError, AppState};
 
 /// Records the phase of the game instance `realm` and its players. The queue sends players to an
@@ -194,7 +194,9 @@ pub async fn report(
         .filter(|result| known.contains(&result.account))
         .collect();
     let games = super::catalogue_ids(state);
-    let mut gains = progression::credit_round(&mut tx, &games, game, run, &counted).await?;
+    let season = seasons::on(&state.realms.games, seasons::today(&mut tx).await?);
+    let mut gains =
+        progression::credit_round(&mut tx, &games, season.as_ref(), game, run, &counted).await?;
     for credit in &mut credited {
         let Some(gain) = gains.remove(&credit.account) else {
             continue;
@@ -229,15 +231,18 @@ fn stat_name_is_valid(name: &str) -> bool {
 /// A row of `network_stats`: game, played, wins, best score and best time.
 type StatsRow = (String, i32, i32, Option<i64>, Option<i64>);
 
-/// The coins, wins, records and progression of `account`, the ids of the games of the catalogue
-/// being `games`: its experience, its trophies, its challenges and its crown. All zero before its
-/// first round, but for the trophies to unlock and the challenges of the day.
+/// The coins, wins, records and progression of `account` on the network of `catalogue`: its
+/// experience, its trophies, its challenges, its crown and its season. All zero before its first
+/// round, but for the trophies to unlock, the challenges of the day and the season.
 pub async fn profile(
     db: &PgPool,
-    games: &[String],
+    catalogue: &Catalogue,
     account: Uuid,
 ) -> Result<NetworkProfile, sqlx::Error> {
+    let games: Vec<String> = catalogue.games.iter().map(|game| game.id.clone()).collect();
+    let games = &games[..];
     let mut conn = db.acquire().await?;
+    let season = seasons::standing(&mut conn, catalogue, account).await?;
     let unlocked = progression::unlocked(&mut conn, account).await?;
     let trophies = TROPHIES
         .iter()
@@ -268,6 +273,7 @@ pub async fn profile(
             challenges,
             crown,
             looks,
+            season,
             ..NetworkProfile::default()
         });
     };
@@ -304,5 +310,6 @@ pub async fn profile(
         cosmetics,
         looks,
         rivals,
+        season,
     })
 }

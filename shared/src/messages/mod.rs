@@ -366,6 +366,39 @@ pub struct RoundProgressView {
     pub lines: Vec<(String, u32)>,
     pub trophies: Vec<TrophyView>,
     pub challenges: Vec<ChallengeView>,
+    /// The experience of the season running, before and after the round: its tier follows.
+    pub season: Option<SeasonProgressView>,
+}
+
+/// The experience of a season of the network before and after a round
+/// (`rustcraft_protocol::season`): its tier follows.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SeasonProgressView {
+    pub number: u32,
+    pub xp_before: u64,
+    pub xp_after: u64,
+}
+
+/// A season of the network as the profile shows it: its number, whether it is to come, running
+/// or over, its week (from 1 while it runs), the days before it begins or ends, the featured mode
+/// of the week while it runs, and the experience the player earned in it, which climbs its track.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SeasonView {
+    pub number: u32,
+    pub phase: SeasonPhaseView,
+    pub week: u32,
+    pub days: u32,
+    pub featured: Option<String>,
+    pub xp: u64,
+}
+
+/// Whether a season is to come, running, or over (its track frozen).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SeasonPhaseView {
+    Upcoming,
+    #[default]
+    Running,
+    Over,
 }
 
 /// The tier of a trophy.
@@ -435,6 +468,8 @@ pub struct ProfileView {
     pub rivals: Vec<RivalView>,
     /// Whether the screen opens on the Carnet (asked from the Hall of Records).
     pub open_rivals: bool,
+    /// The season of the network: the one running, else the last one over, else the next one.
+    pub season: Option<SeasonView>,
 }
 
 /// The bar of a boss a mod shows: its title (a text of the language files), how full its gauge

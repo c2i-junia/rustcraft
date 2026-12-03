@@ -9,7 +9,9 @@
 //! On the official network, the experience of the round comes with the shards
 //! (`RoundResultsView::progress`): the Braise level, its bar filling from the experience before
 //! the round to the one after, the experience and the shards counting up, a flourish and a sound
-//! when the bar passes a level, and a toast for each trophy unlocked and challenge done.
+//! when the bar passes a level, and a toast for each trophy unlocked and challenge done. While a
+//! season runs, the tier of its track and its bar fill along, a toast telling each cosmetic of
+//! the track reached; the featured mode of the week shows as a line of the experience.
 //!
 //! In a Game Night, the next game comes from the night: there is no Play again, and the
 //! standings of the night (`game_night`) take the place of the results once they show, for the
@@ -23,6 +25,7 @@ use bevy::{
     ui_widgets::{observe, Activate},
 };
 use rustcraft_protocol::progression::LevelProgress;
+use rustcraft_protocol::season::{cosmetic_of_tier, tier_of, TierProgress, TIERS};
 use shared::messages::{RoundProgressView, RoundResultsView, RoundVerdict};
 
 use crate::audio::{PlaySound, Sound};
@@ -76,12 +79,13 @@ pub struct ResultsButton(pub WaitingRoomCommand);
 pub struct ProgressSection;
 
 /// The experience and the shards of the round rolling in: from the experience before the round
-/// to the one after, the level shown, how long ago the last level up was, and whether all of it
-/// settled.
+/// to the one after, and that of the season's track (its number, before and after), the level
+/// shown, how long ago the last level up was, and whether all of it settled.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct XpRoll {
     pub from: u64,
     pub to: u64,
+    pub season: Option<(u32, u64, u64)>,
     pub elapsed: f32,
     pub level: u32,
     pub flourish: Option<f32>,
@@ -97,6 +101,11 @@ pub struct XpGainText;
 pub struct LevelUpText;
 #[derive(Component)]
 pub struct XpBar;
+/// The tier of the season's track, and its bar.
+#[derive(Component)]
+pub struct SeasonTierText;
+#[derive(Component)]
+pub struct SeasonBar;
 
 /// Forgets the results of an earlier session.
 pub fn forget_round_results(mut results: ResMut<RoundResults>) {
@@ -423,8 +432,20 @@ pub fn xp_lines(progress: &RoundProgressView) -> String {
         .join(" · ")
 }
 
+/// The line of the season in the results: `Season 1 · Tier 7 / 30`.
+pub fn season_line(number: u32, xp: u64) -> String {
+    trf(
+        "progress.season_tier",
+        &[
+            ("number", &number),
+            ("tier", &tier_of(xp)),
+            ("tiers", &TIERS),
+        ],
+    )
+}
+
 /// Fills the section of the experience once the hub's progress came, and tells each trophy
-/// unlocked and each challenge done in a toast.
+/// unlocked, each challenge done and each cosmetic of the season's track reached in a toast.
 pub fn show_round_progress(
     results: Res<RoundResults>,
     sections: Query<Entity, (With<ProgressSection>, Without<XpRoll>)>,
@@ -465,6 +486,13 @@ pub fn show_round_progress(
     commands.entity(section).insert(XpRoll {
         from: progress.xp_before,
         to: progress.xp_after.max(progress.xp_before),
+        season: progress.season.as_ref().map(|season| {
+            (
+                season.number,
+                season.xp_before,
+                season.xp_after.max(season.xp_before),
+            )
+        }),
         elapsed: 0.0,
         level: level.level,
         flourish: None,
@@ -519,6 +547,32 @@ pub fn show_round_progress(
         text(xp_lines(progress), theme::font_s(), theme::muted()),
         ChildOf(section),
     ));
+    // the track of the season, filling along
+    if let Some(season) = &progress.season {
+        commands.spawn((
+            text(
+                season_line(season.number, season.xp_before),
+                theme::font_s(),
+                FROST,
+            ),
+            SeasonTierText,
+            ChildOf(section),
+        ));
+        commands
+            .spawn((
+                progress_bar_filled(tr("profile.season.bar"), FROST),
+                SeasonBar,
+                ChildOf(section),
+            ))
+            .insert(ProgressBar(TierProgress::of(season.xp_before).fraction()));
+        for tier in tier_of(season.xp_before) + 1..=tier_of(season.xp_after) {
+            if let Some(cosmetic) = cosmetic_of_tier(season.number, tier) {
+                let name = tr(&format!("cosmetic.{}", cosmetic.id)).to_string();
+                let line = trf("progress.season_toast", &[("cosmetic", &name)]);
+                show_toast(&mut commands, &line, ToastKind::Achievement, font.clone());
+            }
+        }
+    }
     for trophy in &progress.trophies {
         let name = tr(&format!("trophy.{}", trophy.id)).to_string();
         let line = trf("progress.trophy_toast", &[("trophy", &name)]);
@@ -545,10 +599,12 @@ pub fn roll_round_progress(
     results: Res<RoundResults>,
     mut rolls: Query<&mut XpRoll>,
     mut bars: Query<&mut ProgressBar, With<XpBar>>,
+    mut season_bars: Query<&mut ProgressBar, (With<SeasonBar>, Without<XpBar>)>,
     mut texts: ParamSet<(
         Query<&mut Text, With<LevelText>>,
         Query<&mut Text, With<XpGainText>>,
         Query<&mut Text, With<ShardsText>>,
+        Query<&mut Text, With<SeasonTierText>>,
     )>,
     mut flourish: Query<(&mut Visibility, &mut UiTransform), With<LevelUpText>>,
     mut sounds: MessageWriter<PlaySound>,
@@ -579,6 +635,15 @@ pub fn roll_round_progress(
         }
         for mut text in &mut texts.p1() {
             text.0 = trf("progress.xp_gain", &[("xp", &(xp - roll.from))]);
+        }
+        if let Some((number, from, to)) = roll.season {
+            let xp = from + ((to - from) as f32 * eased).round() as u64;
+            for mut bar in &mut season_bars {
+                bar.0 = TierProgress::of(xp).fraction();
+            }
+            for mut text in &mut texts.p3() {
+                text.0 = season_line(number, xp);
+            }
         }
         if let Some(shards) = view.shards {
             let shown = (shards as f32 * eased).round() as u32;
@@ -611,7 +676,7 @@ fn act_on_results_button(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use bevy::ecs::message::MessageCursor;
     use shared::messages::ResultRowView;
 
@@ -668,6 +733,37 @@ mod tests {
                     unlocked: true,
                 }],
                 challenges: vec![challenge("wins", None, 2, 2)],
+                season: None,
+            }),
+            ..results(Some(22), 1, false)
+        }
+    }
+
+    /// The results of a round of the featured mode of the week, its experience doubled, which
+    /// passes the fifth tier of Season 1 and its cosmetic.
+    pub(crate) fn with_season() -> RoundResultsView {
+        use shared::messages::SeasonProgressView;
+        let lines = [
+            ("progress.xp.participation", 20),
+            ("progress.xp.placement", 20),
+            ("progress.xp.win", 30),
+            ("progress.xp.featured", 70),
+        ];
+        RoundResultsView {
+            progress: Some(RoundProgressView {
+                xp_before: 1_200,
+                xp_after: 1_340,
+                lines: lines
+                    .iter()
+                    .map(|(reason, xp)| (reason.to_string(), *xp))
+                    .collect(),
+                trophies: Vec::new(),
+                challenges: Vec::new(),
+                season: Some(SeasonProgressView {
+                    number: 1,
+                    xp_before: 920,
+                    xp_after: 1_060,
+                }),
             }),
             ..results(Some(22), 1, false)
         }
@@ -750,6 +846,82 @@ mod tests {
         }
         golden.wait_for_fonts();
         golden.assert_matches("round_results_progress");
+    }
+
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_golden_of_the_season_on_the_results() {
+        let mut golden = crate::ui::golden::UiGolden::new();
+        golden.world_mut().init_resource::<InputFocus>();
+        golden.world_mut().init_resource::<Messages<PlaySound>>();
+        golden.world_mut().init_resource::<GameNight>();
+        golden
+            .world_mut()
+            .insert_resource(RoundResults(Some(with_season())));
+        golden.run_system(show_round_results);
+        golden.run_system(show_round_progress);
+        end_the_roll(golden.world_mut());
+        golden.run_system(roll_round_progress);
+        // the flourish of the level up settled
+        let world = golden.world_mut();
+        for mut roll in world.query::<&mut XpRoll>().iter_mut(world) {
+            roll.flourish = Some(FLOURISH_SECONDS);
+            roll.settled = false;
+        }
+        golden.run_system(roll_round_progress);
+        golden.run_system(crate::ui::widgets::progress::fill_progress_bars);
+        let world = golden.world_mut();
+        let toasts: Vec<Entity> = world
+            .query_filtered::<Entity, With<crate::ui::widgets::toast::Toast>>()
+            .iter(world)
+            .collect();
+        for toast in toasts {
+            world.entity_mut(toast).insert(Visibility::Hidden);
+        }
+        golden.wait_for_fonts();
+        golden.assert_matches("round_results_season");
+    }
+
+    #[test]
+    fn the_featured_mode_doubles_the_experience_and_the_season_climbs_a_tier() {
+        let mut app = app();
+        app.insert_resource(RoundResults(Some(with_season())));
+        app.update();
+        let texts = shown(&mut app);
+        assert!(
+            texts.contains(
+                &"Participation +20 · Placement +20 · Win +30 · Featured mode ×2 +70".to_string()
+            ),
+            "{texts:?}"
+        );
+        assert!(
+            texts.contains(&"Season 1 · Tier 4 / 30".to_string()),
+            "{texts:?}"
+        );
+        let world = app.world_mut();
+        let toasts: Vec<String> = world
+            .query::<&Text>()
+            .iter(world)
+            .map(|text| text.0.clone())
+            .collect();
+        assert!(
+            toasts.contains(&"Season reward: Stoker".to_string()),
+            "{toasts:?}"
+        );
+        end_the_roll(app.world_mut());
+        app.update();
+        let texts = shown(&mut app);
+        assert!(
+            texts.contains(&"Season 1 · Tier 5 / 30".to_string()),
+            "{texts:?}"
+        );
+        let world = app.world_mut();
+        let bar = world
+            .query_filtered::<&ProgressBar, With<SeasonBar>>()
+            .single(world)
+            .unwrap();
+        // 60 of the 200 of the tier
+        assert!((bar.0 - 0.3).abs() < 1e-4, "{}", bar.0);
     }
 
     #[test]

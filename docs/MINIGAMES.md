@@ -764,7 +764,7 @@ host is the one standing nearest the mob clicked) shows the card of the mode (th
 card, `client::set_round_intro`: its goal, one of its rules, and what it is at 2 and at 6,
 `lobby.card.<game>.two`/`.six`) until the player walks away, and its best in the chat
 (`lobby.card.best`, from the profile), with the rule of the whim of the week when it plays in the
-mode; one on the host of Game Night starts one for the group
+mode and the double experience of the featured mode of the season when it is this one; one on the host of Game Night starts one for the group
 (`network::start_night`, as `/night`). The hosts are spawned again when they are not where they
 stand. An ember is found by passing by it, once per account (`#<player>` for one with none),
 kept in the mod's state: since the lobby is ephemeral, the embers last until it stops. The side
@@ -902,29 +902,13 @@ group's panel. The results of a round show the level and its bar filling from th
 before the round to the one after, with a flourish and a sound at each level passed, where the
 experience came from, and a toast for each trophy unlocked and challenge done; the shards count
 up beside them. The profile (key J, or `/profile`, on the network only) shows the level, the
-shards, the rounds and wins, the crown, the challenges, the trophies by game and the records by
-game (`client/src/ui/menus/profile.rs`).
+shards, the rounds and wins, the crown, the challenges, the track of the season, the trophies by
+game and the records by game (`client/src/ui/menus/profile.rs`).
 
 The Carnet des rivalités is in "The Hall of Records".
 
-**Next: Season 1, not built.** A season of six weeks of UTC, from a Monday the hub is told
-(`network.toml`), with two parts:
-
-- *A free track*: 30 tiers, each a fixed amount of the experience earned in the season (as the
-  level, nothing to buy), its rewards a few shards and, every fifth tier, a cosmetic of the
-  Workshop earned rather than bought (`rustcraft_protocol::cosmetics`, as those of a level); kept
-  by account in a table of the hub (`network_seasons`: account, season, experience), credited
-  where `credit_round` credits the level.
-- *A featured mode*: each week of the season one game of the catalogue is on the poster, its
-  rounds giving twice the experience (in `credit_round`, before the season's share is counted),
-  turning in the catalogue's order as the whims of the week do, so that a small public plays
-  the same mode together. The hub would send it with the whim in the realm's config, the lobby
-  would show it on the board and its card, and the results of its rounds the doubled
-  experience.
-
-The client would show the track as a tab of the profile, the tier and its bar on the results of
-a round. Nothing of it exists yet; the whims of the week ("Whims of the week") laid the way it
-reaches the games.
+**Seasons** climb on the same experience: a free track of thirty tiers, and a featured mode each
+week whose rounds give it twice, in "Seasons".
 
 ## The Workshop
 
@@ -932,7 +916,8 @@ The Workshop (L'Atelier) sells cosmetics for shards: looks only, nothing that ch
 and nothing drawn at random. Its catalogue is data shared by the hub, the server and the client
 (`rustcraft_protocol::cosmetics::COSMETICS`): each cosmetic has an id (its name and description
 are the keys `cosmetic.<id>` and `cosmetic.<id>.desc` of `data/lang/*.ron`), a kind, how it is
-had (its price in shards, or the Braise level or the trophy that earns it), and two colours.
+had (its price in shards, or the Braise level, the trophy or the tier of a season's track that
+earns it), and two colours.
 
 | Kind | What it is | The first catalogue |
 |---|---|---|
@@ -940,6 +925,9 @@ had (its price in shards, or the Braise level or the trophy that earns it), and 
 | Aura | motes that wind round a player as they rise, and burst when it wins a round (first of the results) | Hearth, Rime (300), Crowned (trophy `night_won`) |
 | Feather | the colour of the fletching of the arrows it shoots, with a faint trail while they fly | Ember, Frost (80), Gold (trophy `firebrand_win`) |
 | Title | a word under its name, in its colour | Duelist (60), Keeper of the Flame (150), Spark (level 2), Architect (trophy `replica_perfect`), Reveler (trophy `night_played`), Legend (level 25) |
+
+Season 1's track adds six earned at its tiers ("Seasons"): Stoker, Cinder Feathers, First Sparks,
+Twin Flames, Aurora and First Flame.
 
 A player wears one of each kind at most. The hub keeps what each account bought and wears
 (`hub/src/network/workshop.rs`); those earned are owned as soon as their level or trophy is,
@@ -1050,7 +1038,7 @@ Firebrand between the first two, and the winner wears the crown for a week. `/ni
 
 **The profile.** Press J (or type `/profile`) anywhere on the network: your level, shards, the
 daily challenges and the duo challenge of the week you share with your friend, the trophies and
-the records of each game. A right click on the host of an islet shows its mode's card and your
+the records of each game, and the Season tab: the free track and the mode on the poster. A right click on the host of an islet shows its mode's card and your
 best there.
 
 **Each mode at two.**
@@ -1069,6 +1057,64 @@ best there.
 | Trapline (Traquenard) | Four rounds, the roles swapping each round: one runs the corridor of traps, the other fires them from the gallery; the lower total time wins. |
 | The Descent (La Descente) | Together against the Abyss: go down level by level, revive each other at the brazier for half the loot, and climb back with it before the ember dies. |
 | The Hearths (Les Foyers) | A siege together: hold your Hearth against eight waves of Cinderlings, trade with the Smith, feed it coal, and bring down the Ember Mother when she wakes with the fifth. |
+
+## Seasons
+
+A season of the network lasts six weeks of UTC, from the Monday the hub is told: the catalogue
+(`hub/network.example.toml`, or the `network.toml` of the hub) lists them in `[[seasons]]`, each
+with its `number` and its `start`, a Monday written `"2026-12-07"`; one begins once the one
+before is over. **Season 1** runs from Monday 7 December 2026 to Sunday 17 January 2027: the
+Monday after it was built, so that its first week is whole and every player starts it together
+(until then the profile says when it begins). A catalogue without seasons has none, and nothing
+of them shows.
+
+| Part | What it is |
+|---|---|
+| The free track | 30 tiers of 200 experience each (`rustcraft_protocol::season`), climbed by all the experience the rounds give while the season runs (their own, the featured mode's, the challenges'), nothing to buy. Each tier gives 10 shards, with the coins of the round that reached it; every fifth a cosmetic of the Workshop too, earned (below). About 6000 experience in all: some 18 evenings of a pair, three a week, before the featured mode's |
+| The featured mode | each week one game of the catalogue is on the poster, and its rounds give their experience twice (a line `progress.xp.featured` as large as the round's own, before the challenges). The games take their turns in the catalogue's order, six a season: Season 1 puts Collapse, The Maze, The Cage, Replica, The Wall and Firebrand on the poster, Season 2 the next six, then round again, so that a small public plays the same mode together that week |
+
+The cosmetics of Season 1's track, which a player owns as soon as it reaches their tier, for
+good:
+
+| Tier | Cosmetic |
+|---|---|
+| 5 | the title Stoker (Tisonnier) |
+| 10 | Cinder Feathers (Plumes d'escarbille), smouldering fletching |
+| 15 | the trail First Sparks (Premières étincelles), gold and ember |
+| 20 | the aura Twin Flames (Flammes jumelles), ember and frost, for a pair |
+| 25 | the trail Aurora (Aurore), frost and violet |
+| 30 | the title First Flame (Première Flamme) |
+
+The hub counts it (`hub/src/network/seasons.rs`): the experience of each account in each season
+(`network_seasons`), added where `credit_round` adds the level's, which the round's progress
+tells (`RoundProgress::season`); the profile tells the season as it stands (`SeasonStanding`:
+the one running, else the last one over, else the next one). The week of the season running goes
+to the servers of the network with the whim, in the config of their realm
+(`RealmConfig::season`), and their mods read it with `network::season()` (`docs/MODS.md`). A
+Game Night's own experience (`credit_night`) does not climb the track; its rounds do.
+
+**What the players see.** The profile (key J) has a tab Season: the season and its week with
+the days left (or the days before it begins), the mode on the poster, the tier and its bar, then
+the track, a pip by tier lit once reached, every fifth gold, and the cards of its six cosmetics
+(`client/src/ui/menus/profile.rs`). The results of a round show the doubled experience as a line
+of where it came from, then the tier of the season and its bar, filling with the level's, and a
+toast for each cosmetic of the track reached (`round_results.rs`); the shards of the tiers count
+up with the round's. The lobby says which mode is on the poster: a line in the chat of every
+arrival (`lobby.featured`), the board of the Grand Foyer (`lobby.place.board_featured` with the
+whim, `board_season` without), and a fifth rule on the card of its islet
+(`lobby.card.featured`).
+
+**After the season.** The track freezes: the profile shows it over, as it ended, and the
+cosmetics it gave stay; no round climbs it any more and no mode is on the poster, until the next
+season begins.
+
+A new season is an entry of `[[seasons]]`, and its six cosmetics in
+`rustcraft_protocol::cosmetics` (`Unlock::Season`) with their keys `cosmetic.<id>`. Tested by the
+protocol's unit tests (the tiers), the hub's (the weeks, the turn of the featured mode, the
+catalogue) and its `network` tests (`a_season_...`: the doubled experience, the shards of the
+tiers, the cosmetics, the config, a season over, none), the client's goldens (`profile_season`,
+`round_results_season`) and `server/tests/session.rs` (`..._season_...`: the mods read the week,
+the lobby tells the featured mode).
 
 ## State
 

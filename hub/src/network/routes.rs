@@ -141,9 +141,8 @@ async fn own_profile(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<NetworkProfile>, AppError> {
-    let games = super::catalogue_ids(&state);
     Ok(Json(
-        profiles::profile(&state.db, &games, session.account_id).await?,
+        profiles::profile(&state.db, &state.realms.games, session.account_id).await?,
     ))
 }
 
@@ -154,8 +153,9 @@ async fn profile(
 ) -> Result<Json<NetworkProfile>, AppError> {
     let account = Uuid::parse_str(&account)
         .map_err(|_| AppError::new(ErrorCode::NotFound, "No account has that id."))?;
-    let games = super::catalogue_ids(&state);
-    Ok(Json(profiles::profile(&state.db, &games, account).await?))
+    Ok(Json(
+        profiles::profile(&state.db, &state.realms.games, account).await?,
+    ))
 }
 
 async fn games(

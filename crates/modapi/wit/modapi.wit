@@ -374,7 +374,8 @@ interface client {
     title: string,
     /// What the round asks, in one line.
     goal: string,
-    /// At most 4 rules: a game's own three, and the whim of the week (`network.whim`).
+    /// At most 5 rules: a game's own three, the whim of the week (`network.whim`), and the
+    /// featured mode of the season (`network.season`) on the lobby's cards.
     rules: list<intro-rule>,
     /// The beat of the countdown that ends it: none while the card shows alone, then 3, 2, 1,
     /// and 0 for the start.
@@ -382,7 +383,7 @@ interface client {
   }
   /// Shows the intro card `intro` to `player`; none takes it away. The texts that are keys of
   /// the language files are translated; the title and the goal are cut to 80 characters, a rule
-  /// to 40, the rules to 4. Each beat of the countdown is heard, higher each time. Sent only when
+  /// to 40, the rules to 5. Each beat of the countdown is heard, higher each time. Sent only when
   /// it changed.
   set-round-intro: func(player: player-id, intro: option<round-intro>);
 
@@ -648,6 +649,14 @@ interface network {
     id: string,
     games: list<string>,
   }
+  /// The week of the season of the network running: its number (from 1), the week (1 to 6),
+  /// and the featured mode of the week, the id of the game whose rounds give twice the
+  /// experience. The hub counts the experience; a mod only shows it.
+  record season-week {
+    number: u32,
+    week: u32,
+    featured: string,
+  }
   /// A ghost of the hub, held by the server now (`ghosts`).
   record loaded-ghost {
     ghost: ghost-id,
@@ -713,6 +722,10 @@ interface network {
   /// The whim of this week, as the hub last told it (the server asks it again every minute):
   /// the same on the lobby and on every instance. None off the network.
   whim: func() -> option<week-whim>;
+  /// The week of the season running, as the hub last told it with the whim (asked again every
+  /// minute): the same on the lobby and on every instance. None off the network, and while no
+  /// season runs.
+  season: func() -> option<season-week>;
 }
 
 /// The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room,

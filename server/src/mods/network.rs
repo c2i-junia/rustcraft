@@ -20,7 +20,7 @@ use std::time::Duration;
 use bevy::log::{info, warn};
 use rustcraft_protocol::api::{
     ghost_data, Credit, GameResult, GhostRun, GhostSaved, GhostUpload, NetworkGameInfo,
-    NetworkPhase, NetworkProfile, RealmConfig, RealmKind, ResultsRequest, Whim,
+    NetworkPhase, NetworkProfile, RealmConfig, RealmKind, ResultsRequest, SeasonWeek, Whim,
 };
 use shared::messages::PlayerId;
 use uuid::Uuid;
@@ -66,6 +66,8 @@ pub(crate) struct Answer {
     pub(crate) kind: AnswerKind,
 }
 
+// a few answers a second at most, the profile's with its season: not worth a box
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum AnswerKind {
     /// How a `queue` (`game`) or a `to-lobby` (none) went: `Starting` the first time an
     /// instance starts, and the last answer once more. `ticket` names the request.
@@ -132,6 +134,8 @@ struct Inner {
     retry_every: Duration,
     /// The whim of the week, as the hub last told it in the realm's config.
     whim: Mutex<Option<Whim>>,
+    /// The week of the season running, likewise.
+    season: Mutex<Option<SeasonWeek>>,
 }
 
 /// The link of the mods to the hub of their server, shared by every instance of every pack, so
@@ -182,6 +186,7 @@ impl NetworkHandle {
             requests: Mutex::new(Requests::default()),
             retry_every,
             whim: Mutex::new(None),
+            season: Mutex::new(None),
         });
         let worker = Arc::downgrade(&inner);
         std::thread::Builder::new()
@@ -207,6 +212,20 @@ impl NetworkHandle {
     /// Keeps the whim of the week of the last config the hub sent.
     pub fn set_whim(&self, whim: Option<Whim>) {
         *self.0.whim.lock().unwrap_or_else(PoisonError::into_inner) = whim;
+    }
+
+    /// The week of the season running, as the hub last told it (`RealmConfig::season`).
+    pub fn season(&self) -> Option<SeasonWeek> {
+        self.0
+            .season
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Keeps the week of the season of the last config the hub sent.
+    pub fn set_season(&self, season: Option<SeasonWeek>) {
+        *self.0.season.lock().unwrap_or_else(PoisonError::into_inner) = season;
     }
 
     /// Starts a request of the pack `pack`: an error when too many wait already.

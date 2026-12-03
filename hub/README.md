@@ -147,6 +147,11 @@ made. Their code is in `src/network/`.
   `docs/MINIGAMES.md`, "Whims of the week"): `"whim": {"id", "games"}`, `night`, `swift` or
   `leap` by the number of the week of UTC, with the games of the catalogue it plays in; the
   server's mods read it with `network.whim()`.
+- And, while a season runs (`[[seasons]]` of the catalogue, `src/network/seasons.rs`, the design
+  in `docs/MINIGAMES.md`, "Seasons"), its week: `"season": {"number", "week", "featured"}`, the
+  featured mode being the game of the catalogue whose rounds give twice their experience that
+  week; the server's mods read it with `network.season()`. The experience of each round climbs
+  the season's track too (`network_seasons`), whose tiers credit their shards with the round's.
 - The authenticated transport: that config also holds `"netcode": {"private_key", "addresses"}`,
   a netcode private key of this start of the realm (derived from the hash of its realm token,
   stored nowhere) and the `ip:port` its players reach it at; the server then lets in only the
@@ -161,7 +166,7 @@ made. Their code is in `src/network/`.
 
 The games are a catalogue, `network.example.toml` (built in) or the file of `--network-config`:
 each has an `id` (its network pack, `floor`, `course`, `arena`, `replica`, `wall`), a `name`, `min_players`,
-`max_players` and the coins of a round (`rewards`). The network's servers call the hub with
+`max_players` and the coins of a round (`rewards`); its seasons follow the games (below). The network's servers call the hub with
 their realm token (`Authorization: Realm <token>`, which names the realm; a hosted world's gets
 403):
 
@@ -258,7 +263,22 @@ Progression (migration `0012_progression.sql`, `src/network/progression.rs`, the
 - The presence answers `"levels": [{"account", "level"}]` for the accounts that played, and each
   member of a group its `"level"`, which the names show.
 
-Later, not built: a season pass.
+Seasons (migration `0018_seasons.sql`, `src/network/seasons.rs`, the design in
+`docs/MINIGAMES.md`, "Seasons"): six weeks of UTC each, from the Monday of a `[[seasons]]`
+entry of the catalogue (`number`, `start = "YYYY-MM-DD"`); the example has Season 1 from
+2026-12-07. Without any, nothing of them shows.
+
+- While one runs, the experience of each round, all its lines together, is added to the
+  account's in the season (`network_seasons`), and the credit carries `"season": {"number",
+  "xp_before", "xp_after"}` in its progress. Each tier of 200 passed (30 at most,
+  `rustcraft_protocol::season`) adds its 10 shards to the round's coins; every fifth tier earns
+  a cosmetic (`Unlock::Season`), owned as soon as it is reached, for good.
+- The featured mode of the week, the games of the catalogue in its order, six a season, gives
+  its rounds a line `progress.xp.featured` as large as the round's own experience, before the
+  challenges.
+- The profile adds `"season": {"number", "phase": "upcoming"|"running"|"over", "week", "days",
+  "featured", "xp"}`: the season running, else the last one over (its track frozen), else the
+  next one.
 
 The Workshop (migration `0016_workshop.sql`, `src/network/workshop.rs`, the design in
 `docs/MINIGAMES.md`, "The Workshop"): the cosmetics of `rustcraft_protocol::cosmetics`, bought
@@ -272,7 +292,8 @@ with shards or earned by a level or a trophy.
   (`workshop.refused.shards`, `owned`, `earned`, `locked`); 404 for an unknown account or
   cosmetic. A buy takes the shards only when there are enough, in the same transaction.
 - What was bought is kept in `network_cosmetics` (with its price), what is worn in
-  `network_equipped`, one of each kind; those earned follow from the experience and the trophies.
+  `network_equipped`, one of each kind; those earned follow from the experience, the trophies and
+  the tiers of the seasons.
 - The profile adds `"cosmetics"` (owned) and `"looks"`; the presence answers `"looks":
   [{"account", "looks"}]` for the accounts connected that wear something.
 

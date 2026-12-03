@@ -73,7 +73,7 @@ impl RealmEvents {
 }
 
 /// Applies the last members the hub sent, and dismisses the connected players that are no
-/// longer let in; the mods get the whim of the week of the config. A hub that does not know the world any more stops the server: it saves, then
+/// longer let in; the mods get the whim of the week and the week of the season of the config. A hub that does not know the world any more stops the server: it saves, then
 /// exits, and the hub starts it again, with a new token, if it must.
 pub fn realm_system(
     events: Res<RealmEvents>,
@@ -126,6 +126,7 @@ pub fn realm_system(
     permissions.follow(&config);
     if let Some(mods) = &mods {
         mods.set_whim(config.whim.clone());
+        mods.set_season(config.season.clone());
     }
     let removed: Vec<_> = lobby
         .players

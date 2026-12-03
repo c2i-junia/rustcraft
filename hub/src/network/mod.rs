@@ -21,6 +21,7 @@ pub mod parties;
 pub mod profiles;
 pub mod progression;
 mod routes;
+pub mod seasons;
 pub mod whims;
 pub mod workshop;
 
@@ -38,7 +39,7 @@ use crate::{
     AppState,
 };
 
-pub use catalogue::{Catalogue, Game, Rewards};
+pub use catalogue::{Catalogue, Game, Rewards, Season};
 pub use routes::routes;
 
 /// The hub's admins, active ones only: the operators of every realm of the network.

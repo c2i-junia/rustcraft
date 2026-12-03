@@ -833,7 +833,7 @@ fn the_ceremony_of_a_round_is_sent_cut_and_only_when_it_changed() {
     let intro: &RoundIntroView = intros[0].as_ref().unwrap();
     assert_eq!(intro.title.chars().count(), 80);
     assert_eq!(intro.goal, "probe.goal");
-    assert_eq!(intro.rules.len(), 4, "cut to 4 rules");
+    assert_eq!(intro.rules.len(), 5, "cut to 5 rules");
     assert_eq!(intro.rules[0].text.chars().count(), 40);
     assert_eq!(intro.rules[0].icon, "iron_sword");
     assert_eq!(intro.countdown, Some(3));

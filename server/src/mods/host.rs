@@ -113,7 +113,7 @@ pub const WAITING_ROOM_PLAYERS: usize = 32;
 /// its rules at most.
 pub const INTRO_CHARS: usize = 80;
 pub const INTRO_RULE_CHARS: usize = 40;
-pub const INTRO_RULES: usize = 4;
+pub const INTRO_RULES: usize = 5;
 /// The bar at the top of a round (`set-round-hud`): its clock and a value, in characters, its
 /// scores at most; a label, a name or a key of the lang files, is cut to `SIDEBAR_CHARS`, its
 /// objective to `INTRO_CHARS`.
@@ -1722,6 +1722,15 @@ impl network::Host for HostState {
         Some(network::WeekWhim {
             id: whim.id,
             games: whim.games,
+        })
+    }
+
+    fn season(&mut self) -> Option<network::SeasonWeek> {
+        let season = self.network.as_ref()?.season()?;
+        Some(network::SeasonWeek {
+            number: season.number,
+            week: season.week,
+            featured: season.featured,
         })
     }
 }

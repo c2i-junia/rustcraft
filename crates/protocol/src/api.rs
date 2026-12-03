@@ -461,6 +461,20 @@ pub struct RealmConfig {
     /// apply to their rounds or announce: only a public realm gets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whim: Option<Whim>,
+    /// The week of the season of the official network running now, with its featured mode: only
+    /// a public realm gets one, and only while a season runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<SeasonWeek>,
+}
+
+/// A week of a season of the official network ([`crate::season`]), in [`RealmConfig`]: the
+/// season's number, the week (1 to [`crate::season::WEEKS`]), and the featured mode of the week,
+/// the game whose rounds give twice the experience.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeasonWeek {
+    pub number: u32,
+    pub week: u32,
+    pub featured: String,
 }
 
 /// A whim of the week of the official network, in [`RealmConfig`]: a variant of the rules that
@@ -647,6 +661,18 @@ pub struct RoundProgress {
     pub trophies: Vec<Trophy>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub challenges: Vec<Challenge>,
+    /// The experience of the season running, before and after the round: its tier follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<SeasonProgress>,
+}
+
+/// The experience of a season of the network an account had before a round and has after it
+/// ([`crate::season`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeasonProgress {
+    pub number: u32,
+    pub xp_before: u64,
+    pub xp_after: u64,
 }
 
 /// A part of the experience of a round: why (a key of the language files, `progress.xp.win`) and
@@ -748,6 +774,37 @@ pub struct NetworkProfile {
     /// Its Carnet des rivalités: the players it played the most rounds with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rivals: Vec<Rival>,
+    /// The season of the network as it stands for the account: the one running, else the last
+    /// one over (its track frozen), else the next one; none when no season is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<SeasonStanding>,
+}
+
+/// Where a season of the network stands for an account: its number, whether it is to come,
+/// running or over, its week (1 to [`crate::season::WEEKS`] while it runs, else 0), the days
+/// before it begins or ends (0 once over), the featured mode of the week while it runs, and the
+/// experience the account earned in it, which climbs its track.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeasonStanding {
+    pub number: u32,
+    pub phase: SeasonPhase,
+    #[serde(default)]
+    pub week: u32,
+    #[serde(default)]
+    pub days: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub featured: Option<String>,
+    #[serde(default)]
+    pub xp: u64,
+}
+
+/// Whether a season is to come, running, or over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeasonPhase {
+    Upcoming,
+    Running,
+    Over,
 }
 
 /// A rival of a player, in its Carnet des rivalités: the rounds they played together, those the

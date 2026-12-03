@@ -6,6 +6,7 @@ pub mod cosmetics;
 pub mod identity;
 pub mod netcode;
 pub mod progression;
+pub mod season;
 pub mod status;
 
 /// Bump it whenever a network message or an enum sent in one (`BlockDirection`, `ItemType`, ...)
@@ -57,7 +58,9 @@ pub mod status;
 /// 108: the Workshop, the Hall of Records and the rivals of the official network: what the
 /// players wear (`ServerToClientMessage::PlayerLooks`), the Workshop's screen (`Workshop`), the
 /// statues of the Hall (`Figures`) and the cosmetics and rivals of the profile (`ProfileView`).
-pub const PROTOCOL_ID: u64 = 108;
+/// 110: Season 1, its track on the profile (`ProfileView::season`) and its tier on the results
+/// of a round (`RoundProgressView::season`).
+pub const PROTOCOL_ID: u64 = 110;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

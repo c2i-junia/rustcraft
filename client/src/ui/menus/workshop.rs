@@ -183,6 +183,10 @@ pub fn unlock_line(cosmetic: &Cosmetic) -> String {
             "workshop.unlock.trophy",
             &[("trophy", &tr(&format!("trophy.{trophy}")))],
         ),
+        Unlock::Season { season, tier } => trf(
+            "workshop.unlock.season",
+            &[("season", &season), ("tier", &tier)],
+        ),
     }
 }
 

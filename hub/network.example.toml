@@ -10,6 +10,11 @@
 #     `participation` for every player reported, `win` for a winner (`won`), `finish` for a
 #     player who finished (`time_ms` given), `best_time` for the shortest `time_ms` of the round,
 #     `score` for each point of a positive `score`, at most `score_cap` of them.
+#
+# Then the seasons (`[[seasons]]`, docs/MINIGAMES.md, "Seasons"), in their order: `number`, from 1,
+# and `start`, its first day, a Monday of UTC written "YYYY-MM-DD". A season lasts six weeks; the
+# next one may begin once it is over. The featured mode of each week takes the games above in
+# their order, six a season. Without any, there is no season.
 
 [[games]]
 id = "floor"
@@ -95,3 +100,8 @@ name = "The Hearths"
 min_players = 2
 max_players = 8
 rewards = { participation = 2, win = 10 }
+
+# Season 1: the six weeks from Monday 7 December 2026 to Sunday 17 January 2027
+[[seasons]]
+number = 1
+start = "2026-12-07"

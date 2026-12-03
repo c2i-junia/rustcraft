@@ -6,13 +6,14 @@
 //! players wear with the groups too.
 
 use rustcraft_protocol::api::{
-    Challenge, HallFigure, HallView, NetworkProfile, RecordValue, Rival, RoundProgress, Trophy,
-    TrophyTier, WorkshopView,
+    Challenge, HallFigure, HallView, NetworkProfile, RecordValue, Rival, RoundProgress,
+    SeasonPhase, SeasonStanding, Trophy, TrophyTier, WorkshopView,
 };
 use rustcraft_protocol::cosmetics::Looks;
 use shared::messages::{
     ChallengeView, FigureHolds, FigureView, GameBestView, LooksView, ProfileView, RecordView,
-    RivalView, RoundProgressView, TrophyTierView, TrophyView, WorkshopScreenView,
+    RivalView, RoundProgressView, SeasonPhaseView, SeasonProgressView, SeasonView, TrophyTierView,
+    TrophyView, WorkshopScreenView,
 };
 use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
 
@@ -56,6 +57,27 @@ pub fn progress_view(progress: &RoundProgress) -> RoundProgressView {
             .collect(),
         trophies: progress.trophies.iter().map(trophy_view).collect(),
         challenges: progress.challenges.iter().map(challenge_view).collect(),
+        season: progress.season.as_ref().map(|season| SeasonProgressView {
+            number: season.number,
+            xp_before: season.xp_before,
+            xp_after: season.xp_after,
+        }),
+    }
+}
+
+/// The season of a profile, as its track shows it.
+pub fn season_view(season: &SeasonStanding) -> SeasonView {
+    SeasonView {
+        number: season.number,
+        phase: match season.phase {
+            SeasonPhase::Upcoming => SeasonPhaseView::Upcoming,
+            SeasonPhase::Running => SeasonPhaseView::Running,
+            SeasonPhase::Over => SeasonPhaseView::Over,
+        },
+        week: season.week,
+        days: season.days,
+        featured: season.featured.clone(),
+        xp: season.xp,
     }
 }
 
@@ -85,6 +107,7 @@ pub fn profile_view(name: &str, profile: &NetworkProfile) -> ProfileView {
         looks: looks_view(&profile.looks),
         rivals: profile.rivals.iter().map(rival_view).collect(),
         open_rivals: false,
+        season: profile.season.as_ref().map(season_view),
     }
 }
 

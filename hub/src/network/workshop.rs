@@ -1,8 +1,9 @@
 //! The Workshop of the official network (L'Atelier): the cosmetics of
-//! [`rustcraft_protocol::cosmetics`], bought with shards or earned by a level or a trophy, and
-//! what each account wears, one of each kind. Only the bought ones are stored
-//! (`network_cosmetics`): those earned follow from the experience and the trophies, so that a
-//! player has them as soon as it earned them. What a player wears (`network_equipped`) comes to
+//! [`rustcraft_protocol::cosmetics`], bought with shards or earned by a level, a trophy or a tier
+//! of a season, and what each account wears, one of each kind. Only the bought ones are stored
+//! (`network_cosmetics`): those earned follow from the experience, the trophies and the
+//! experience of each season (`network_seasons`), so that a player has them as soon as it earned
+//! them. What a player wears (`network_equipped`) comes to
 //! the servers with the presence of their players (`parties::presence`), for the others to see.
 //!
 //! An action that cannot be done (too few shards, a cosmetic not owned) is not an error: the
@@ -15,22 +16,32 @@ use rustcraft_protocol::{
     api::{ErrorCode, WorkshopAction, WorkshopView},
     cosmetics::{cosmetic_of, CosmeticKind, Looks, Unlock, COSMETICS},
     progression::level_of,
+    season::tier_of,
 };
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::progression;
+use super::{progression, seasons};
 use crate::error::AppError;
 
 /// The ids of the cosmetics `account` owns, in the order of the catalogue: those it bought, and
-/// those its `level` and its trophies `unlocked` earned it.
-pub fn owned(bought: &HashSet<String>, level: u32, unlocked: &HashSet<String>) -> Vec<String> {
+/// those its `level`, its trophies `unlocked` and the tiers its experience of each season reached
+/// (`seasons`, by number) earned it.
+pub fn owned(
+    bought: &HashSet<String>,
+    level: u32,
+    unlocked: &HashSet<String>,
+    seasons: &HashMap<u32, u64>,
+) -> Vec<String> {
     COSMETICS
         .iter()
         .filter(|cosmetic| match cosmetic.unlock {
             Unlock::Shards(_) => bought.contains(cosmetic.id),
             Unlock::Level(at) => level >= at,
             Unlock::Trophy(trophy) => unlocked.contains(trophy),
+            Unlock::Season { season, tier } => {
+                seasons.get(&season).is_some_and(|&xp| tier_of(xp) >= tier)
+            }
         })
         .map(|cosmetic| cosmetic.id.to_string())
         .collect()
@@ -64,7 +75,8 @@ pub async fn owned_by(
             .into_iter()
             .collect();
     let unlocked = progression::unlocked(&mut *db, account).await?;
-    Ok(owned(&bought, level_of(xp), &unlocked))
+    let seasons = seasons::xp_by_season(&mut *db, account).await?;
+    Ok(owned(&bought, level_of(xp), &unlocked, &seasons))
 }
 
 /// What each account of `accounts` wears; those that wear nothing are left out.
@@ -227,10 +239,17 @@ mod tests {
     fn a_player_owns_what_it_bought_and_what_it_earned() {
         let bought: HashSet<String> = ["trail_frost".to_string()].into();
         let unlocked: HashSet<String> = ["night_played".to_string()].into();
+        let none = HashMap::new();
         assert_eq!(
-            owned(&bought, 5, &unlocked),
+            owned(&bought, 5, &unlocked, &none),
             ["trail_frost", "trail_ash", "title_spark", "title_reveler"]
         );
-        assert!(owned(&HashSet::new(), 1, &HashSet::new()).is_empty());
+        assert!(owned(&HashSet::new(), 1, &HashSet::new(), &none).is_empty());
+        // the tiers of Season 1 reached, the 10th and not the 15th, for good
+        let season_one = HashMap::from([(1, 2_900), (2, 9_000)]);
+        assert_eq!(
+            owned(&HashSet::new(), 1, &HashSet::new(), &season_one),
+            ["title_stoker", "feather_cinder"]
+        );
     }
 }

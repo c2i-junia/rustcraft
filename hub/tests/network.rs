@@ -2442,3 +2442,224 @@ async fn the_hall_shows_the_record_holders_in_their_skins_and_the_profile_its_ri
     .await;
     assert_eq!(profile.get("rivals"), None, "{profile}");
 }
+
+/// The Monday of this week of UTC.
+fn this_monday() -> time::Date {
+    let today = OffsetDateTime::now_utc().date();
+    today - time::Duration::days(i64::from(today.weekday().number_days_from_monday()))
+}
+
+/// Two players, Alex and Bea, on a hub whose catalogue has a Season 1 from `start`: the hub, the
+/// session of Alex, their accounts and the lobby.
+async fn season_hub(start: time::Date) -> (TestHub, String, Uuid, Uuid, Uuid) {
+    let hub = TestHub::start_with(|hosting| {
+        hosting.games.seasons = vec![network::Season { number: 1, start }];
+    })
+    .await;
+    let alex = new_account(&hub, "Alex").await;
+    new_account(&hub, "Bea").await;
+    let (alex_id, bea_id) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Bea").await,
+    );
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 2).await;
+    (hub, alex, alex_id, bea_id, lobby)
+}
+
+/// A round of `game` that Alex wins against Bea, in a new instance: the credit of each.
+async fn alex_wins(hub: &TestHub, game: &str, alex_id: Uuid, bea_id: Uuid) -> (Value, Value) {
+    let (realm, _) = network::start_instance(&hub.state, Some(game))
+        .await
+        .unwrap();
+    let round = json!({"results": [
+        {"account": alex_id, "placement": 1, "won": true},
+        {"account": bea_id, "placement": 2, "won": false},
+    ]});
+    let (status, credited) =
+        realm_call(hub, "POST", "/v1/network/results", realm, Some(round)).await;
+    assert_eq!(status, 200, "{credited}");
+    let credits = credited["credited"].as_array().unwrap();
+    (credits[0].clone(), credits[1].clone())
+}
+
+/// The experience of a line of a round's progress, by its reason.
+fn xp_line(progress: &Value, reason: &str) -> Option<u64> {
+    progress["xp_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|line| line["reason"] == reason)
+        .map(|line| line["xp"].as_u64().unwrap())
+}
+
+#[tokio::test]
+async fn a_season_doubles_its_featured_mode_and_its_track_gives_shards_and_cosmetics() {
+    use rustcraft_protocol::season::shards_between;
+    let (hub, alex, alex_id, bea_id, lobby) = season_hub(this_monday()).await;
+
+    // the servers of the network learn the week and its featured mode: the first game of the
+    // catalogue in the first week of Season 1
+    let token = token_of(&hub, lobby);
+    let config = body(
+        hub.get_with(
+            &format!("/v1/realms/{lobby}/config"),
+            &format!("Realm {token}"),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        config["season"],
+        json!({"number": 1, "week": 1, "featured": "floor"})
+    );
+
+    // Alex wins a round of Collapse, on the poster: the experience of the round twice, all of it
+    // in the season too, whose tiers passed give their shards
+    let (alex_credit, bea_credit) = alex_wins(&hub, "floor", alex_id, bea_id).await;
+    let progress = &alex_credit["progress"];
+    assert_eq!(
+        xp_line(progress, "progress.xp.featured"),
+        Some(20 + 20 + 30)
+    );
+    assert_eq!(
+        xp_line(&bea_credit["progress"], "progress.xp.featured"),
+        Some(20)
+    );
+    let xp = progress["xp_after"].as_u64().unwrap();
+    assert!(xp >= 140, "{progress}");
+    assert_eq!(
+        progress["season"],
+        json!({"number": 1, "xp_before": 0, "xp_after": xp})
+    );
+    assert_eq!(
+        alex_credit["coins"].as_u64().unwrap(),
+        12 + challenge_shards(&alex_credit) + u64::from(shards_between(0, xp))
+    );
+
+    // a round of a game off the poster gives its experience once, and climbs on
+    let (alex_credit, _) = alex_wins(&hub, "arena", alex_id, bea_id).await;
+    let progress = &alex_credit["progress"];
+    assert_eq!(xp_line(progress, "progress.xp.featured"), None);
+    let gained = progress["xp_after"].as_u64().unwrap() - progress["xp_before"].as_u64().unwrap();
+    let season_xp = xp + gained;
+    assert_eq!(
+        progress["season"],
+        json!({"number": 1, "xp_before": xp, "xp_after": season_xp})
+    );
+
+    // the profile shows the season running, its week, its featured mode and the experience
+    let profile = body(
+        hub.send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+            .await,
+    )
+    .await;
+    let into_the_week = OffsetDateTime::now_utc()
+        .date()
+        .weekday()
+        .number_days_from_monday();
+    assert_eq!(
+        profile["season"],
+        json!({
+            "number": 1,
+            "phase": "running",
+            "week": 1,
+            "days": 42 - u32::from(into_the_week),
+            "featured": "floor",
+            "xp": season_xp,
+        })
+    );
+
+    // the fifth tier gives the first cosmetic of the track, for good, worn as any other
+    sqlx::query("UPDATE network_seasons SET xp = 1000 WHERE account_id = $1")
+        .bind(alex_id)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let profile = body(
+        hub.send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+            .await,
+    )
+    .await;
+    assert_eq!(profile["season"]["xp"], 1000);
+    let cosmetics = profile["cosmetics"].as_array().unwrap();
+    assert!(cosmetics.contains(&json!("title_stoker")), "{cosmetics:?}");
+    assert!(
+        !cosmetics.contains(&json!("feather_cinder")),
+        "{cosmetics:?}"
+    );
+    let (_, view) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "equip", "cosmetic": "title_stoker"}),
+    )
+    .await;
+    assert_eq!(view["refused"], Value::Null, "{view}");
+    assert_eq!(view["looks"]["title"], "title_stoker");
+    let (_, view) = workshop(
+        &hub,
+        lobby,
+        alex_id,
+        json!({"action": "buy", "cosmetic": "trail_sparks"}),
+    )
+    .await;
+    assert_eq!(view["refused"], "workshop.refused.earned");
+}
+
+#[tokio::test]
+async fn a_season_over_keeps_its_track_frozen_and_without_one_nothing_shows() {
+    // Season 1 ended last Monday
+    let start = this_monday() - time::Duration::weeks(7);
+    let (hub, alex, alex_id, bea_id, lobby) = season_hub(start).await;
+    sqlx::query("INSERT INTO network_seasons (account_id, season, xp) VALUES ($1, 1, 2050)")
+        .bind(alex_id)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let token = token_of(&hub, lobby);
+    let config = body(
+        hub.get_with(
+            &format!("/v1/realms/{lobby}/config"),
+            &format!("Realm {token}"),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(config.get("season"), None, "{config}");
+
+    // a round gives its experience once, and none to the season
+    let (alex_credit, _) = alex_wins(&hub, "floor", alex_id, bea_id).await;
+    let progress = &alex_credit["progress"];
+    assert_eq!(xp_line(progress, "progress.xp.featured"), None);
+    assert_eq!(progress.get("season"), None, "{progress}");
+    assert_eq!(
+        alex_credit["coins"].as_u64().unwrap(),
+        12 + challenge_shards(&alex_credit)
+    );
+
+    // the profile shows it over, its track where it stopped, and its cosmetics kept
+    let profile = body(
+        hub.send("GET", "/v1/network/profile", PEER, Some(&alex), None)
+            .await,
+    )
+    .await;
+    assert_eq!(
+        profile["season"],
+        json!({"number": 1, "phase": "over", "week": 0, "days": 0, "xp": 2050})
+    );
+    let cosmetics = profile["cosmetics"].as_array().unwrap();
+    assert!(cosmetics.contains(&json!("title_stoker")));
+    assert!(cosmetics.contains(&json!("feather_cinder")));
+
+    // with no season at all, the profile has none, and Bea none either
+    let hub = TestHub::start().await;
+    let bea = new_account(&hub, "Bea").await;
+    let profile = body(
+        hub.send("GET", "/v1/network/profile", PEER, Some(&bea), None)
+            .await,
+    )
+    .await;
+    assert_eq!(profile.get("season"), None, "{profile}");
+}

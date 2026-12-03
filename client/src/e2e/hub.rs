@@ -206,7 +206,8 @@ fn snapshot_the_workshop() {
 
 /// The Hall of Records of the hub: the statues of the record holders on their plinths and the
 /// crowned at the end of the aisle, seen from its entrance, then the Carnet des rivalités its
-/// Archivist opens. The lobby runs off the network here: the statues and the profile are given
+/// Archivist opens; then the cards of the whim and of the featured mode of the season, the
+/// season's track in the profile and a round's results that climb it. The lobby runs off the network here: the statues and the profile are given
 /// to the client as the server would send them. Saved with `UI_SNAPSHOTS=1`, as `hall_*`.
 #[test]
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client --release e2e::hub -- --ignored"]
@@ -336,4 +337,47 @@ fn snapshot_the_hall() {
     h.wait_for(&L::text("Whim of the week: everyone jumps higher"), SERVER);
     h.frames(30);
     h.snapshot("whim_card");
+
+    // the card of the featured mode of the season, with the whim: its rounds give double
+    // experience
+    h.world_mut()
+        .insert_resource(crate::ui::hud::round_intro::RoundIntro(Some(
+            shared::messages::RoundIntroView {
+                title: "arena.name".into(),
+                goal: "arena.intro.goal".into(),
+                rules: vec![
+                    rule("iron_sword", "arena.intro.knock"),
+                    rule("orange_wool", "lobby.card.arena.two"),
+                    rule("light_blue_wool", "lobby.card.arena.six"),
+                    rule("leather_boots", "whim.leap.rule"),
+                    rule("gold_ingot", "lobby.card.featured"),
+                ],
+                countdown: None,
+            },
+        )));
+    h.wait_for(&L::text("On the poster: double experience"), SERVER);
+    h.frames(30);
+    h.snapshot("season_card");
+    h.world_mut()
+        .insert_resource(crate::ui::hud::round_intro::RoundIntro(None));
+
+    // the track of the season, a tab of the profile
+    h.world_mut()
+        .insert_resource(Profile(Some(crate::ui::menus::profile::tests::profile())));
+    h.wait_for(&L::text("Season"), SERVER);
+    h.click(&L::text("Season"));
+    h.wait_for(&L::text("Tier 12 / 30"), SERVER);
+    h.frames(30);
+    h.snapshot("season_track");
+    h.press(KeyCode::Escape);
+    h.frames(10);
+
+    // the results of a round of the featured mode: its experience doubled, the tier of the track
+    h.world_mut()
+        .insert_resource(crate::ui::menus::round_results::RoundResults(Some(
+            crate::ui::menus::round_results::tests::with_season(),
+        )));
+    h.wait_for(&L::text("Season 1 · Tier 5 / 30"), SERVER);
+    h.frames(30);
+    h.snapshot("season_results");
 }

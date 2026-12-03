@@ -994,6 +994,13 @@ impl Mods {
         }
     }
 
+    /// Keeps the week of the season of the last config of the realm (`network.season`).
+    pub fn set_season(&self, season: Option<rustcraft_protocol::api::SeasonWeek>) {
+        if let Some(hub) = &self.hub {
+            hub.set_season(season);
+        }
+    }
+
     /// Hands the answers of the hub come since the last call to the packs that asked: a place
     /// found sends its player there (`transfers`), then the pack is told, if it registered
     /// `on-network`. The places asked for the players gone are forgotten first.

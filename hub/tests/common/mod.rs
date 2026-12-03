@@ -170,7 +170,8 @@ impl TestHub {
         Self::start_with(|_| {}).await
     }
 
-    /// As [`TestHub::start`], with the hosting `configure` changes, such as the network's budget.
+    /// As [`TestHub::start`], with the hosting `configure` changes, such as the network's budget
+    /// or its seasons (none by default).
     pub async fn start_with(configure: impl FnOnce(&mut Hosting)) -> Self {
         let url = std::env::var("HUB_TEST_DATABASE_URL")
             .expect("HUB_TEST_DATABASE_URL is not set: run hub/scripts/test-db.sh start");
@@ -203,6 +204,9 @@ impl TestHub {
             MAX_RUNNING,
         )
         .unwrap();
+        // no season, so that what a round gives does not hang on the day the tests run: the
+        // tests of the seasons set their own
+        realms.games.seasons.clear();
         configure(&mut realms);
         let state = AppState {
             db,

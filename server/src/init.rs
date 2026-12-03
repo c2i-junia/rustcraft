@@ -365,6 +365,7 @@ fn run_with(
         NetworkInstance::of(&realm.initial).map(|instance| {
             let handle = NetworkHandle::new(realm.link.clone(), instance, PLACE_RETRY_EVERY);
             handle.set_whim(realm.initial.whim.clone());
+            handle.set_season(realm.initial.season.clone());
             handle
         })
     });

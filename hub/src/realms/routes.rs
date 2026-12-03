@@ -375,8 +375,9 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 
 /// The members of the world, for its server, which shows its realm token; for a realm of the
 /// official network, `public`, the hub's admins as its operators, the accounts muted, its
-/// netcode key (`network::netcode`) and the whim of the week (`network::whims`). A wrong token
-/// and a world that does not exist, or no longer runs, get the same 401.
+/// netcode key (`network::netcode`), the whim of the week (`network::whims`) and the week of the
+/// season (`network::seasons`). A wrong token and a world that does not exist, or no longer runs,
+/// get the same 401.
 async fn config(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -420,6 +421,12 @@ async fn config(
                 .and_then(|slot| crate::network::netcode::config(&state.realms, &hash, slot)),
             // the whim of the week, which its mods apply or announce
             whim: Some(crate::network::whims::this_week(&state.db, &state.realms.games).await?),
+            // the week of the season running, with its featured mode
+            season: crate::network::seasons::this_week(
+                &mut *state.db.acquire().await?,
+                &state.realms.games,
+            )
+            .await?,
         }));
     }
     let owner = owner_id.zip(owner_name).ok_or_else(super::internal)?;

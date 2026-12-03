@@ -1,6 +1,7 @@
 //! The profile of the player on the official network (`ServerToClientMessage::Profile`): its
 //! Braise level and experience, its shards, its rounds and wins, the crown of a Game Night, its
-//! challenges, its trophies by game and its records by game. The key of
+//! challenges, the free track of the season, its trophies by game, its records by game and its
+//! rivals. The key of
 //! `GameAction::OpenProfile` (J) asks the server for it (`/profile`, which the chat takes too),
 //! and the answer opens the screen; the key, Escape or Back close it.
 //!
@@ -16,11 +17,14 @@ use bevy::{
     prelude::*,
     ui_widgets::{observe, Activate},
 };
-use rustcraft_protocol::cosmetics::style_level;
+use rustcraft_protocol::cosmetics::{style_level, Cosmetic};
 use rustcraft_protocol::progression::LevelProgress;
+use rustcraft_protocol::season::{
+    cosmetic_of_tier, TierProgress, REWARD_EVERY, TIERS, TIER_SHARDS, WEEKS,
+};
 use shared::messages::{
-    ChallengeView, GameBestView, PlayerId, ProfileView, RecordView, RivalView, TrophyTierView,
-    TrophyView,
+    ChallengeView, GameBestView, PlayerId, ProfileView, RecordView, RivalView, SeasonPhaseView,
+    SeasonView, TrophyTierView, TrophyView,
 };
 
 use crate::i18n::{tr, trf};
@@ -29,6 +33,7 @@ use crate::input::keyboard::is_action_just_pressed;
 use crate::network::session::SessionOrigin;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::hud::round_hud::rgb;
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
 use crate::ui::hud::waiting_room::WaitingRoomCommand;
 use crate::ui::hud::{UIMode, UiDialog};
@@ -77,6 +82,9 @@ const BRONZE: Color = Color::srgb_u8(0xD8, 0x8A, 0x4E);
 const SILVER: Color = Color::srgb_u8(0xC9, 0xD3, 0xDE);
 /// The side of the medal of a trophy.
 const MEDAL: f32 = 10.0;
+/// The height of a pip of the season's track, and the gap between two.
+const PIP: f32 = 14.0;
+const PIP_GAP: f32 = 3.0;
 /// The mark of a challenge done, as that of a choice made.
 const DONE_MARK: &str = "√";
 /// The games, in the order the trophies and records show: those of the network, then the Game
@@ -179,14 +187,16 @@ pub fn forget_progression(mut levels: ResMut<PlayerLevels>, mut profile: ResMut<
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ProfileTab {
     Overview,
+    Season,
     Trophies,
     Records,
     Rivals,
 }
 
 impl ProfileTab {
-    pub const ALL: [ProfileTab; 4] = [
+    pub const ALL: [ProfileTab; 5] = [
         ProfileTab::Overview,
+        ProfileTab::Season,
         ProfileTab::Trophies,
         ProfileTab::Records,
         ProfileTab::Rivals,
@@ -195,6 +205,7 @@ impl ProfileTab {
     pub fn label(self) -> &'static str {
         match self {
             ProfileTab::Overview => tr("profile.overview"),
+            ProfileTab::Season => tr("profile.season"),
             ProfileTab::Trophies => tr("profile.trophies"),
             ProfileTab::Records => tr("profile.records"),
             ProfileTab::Rivals => tr("profile.rivals"),
@@ -454,6 +465,7 @@ fn fill(
     let font: Handle<Font> = assets.load(FONT_PATH);
     match tab {
         ProfileTab::Overview => spawn_overview(commands, panel, view, &font),
+        ProfileTab::Season => spawn_season(commands, panel, view.season.as_ref(), &font),
         ProfileTab::Trophies => spawn_trophies(commands, panel, view, &font),
         ProfileTab::Records => spawn_records(commands, panel, view, &font),
         ProfileTab::Rivals => spawn_rivals(commands, panel, view, &font),
@@ -637,6 +649,237 @@ fn spawn_overview(commands: &mut Commands, panel: Entity, view: &ProfileView, fo
     for challenge in &view.challenges {
         spawn_challenge(commands, panel, challenge, font);
     }
+}
+
+/// The title of a season: `Season 1`.
+pub fn season_title(number: u32) -> String {
+    trf("profile.season.title", &[("number", &number)])
+}
+
+/// Where a season stands: its week and the days left, the days before it begins, or that it is
+/// over.
+pub fn season_state(season: &SeasonView) -> String {
+    match season.phase {
+        SeasonPhaseView::Upcoming if season.days <= 1 => {
+            tr("profile.season.upcoming_tomorrow").to_string()
+        }
+        SeasonPhaseView::Upcoming => trf("profile.season.upcoming", &[("days", &season.days)]),
+        SeasonPhaseView::Running => trf(
+            if season.days <= 1 {
+                "profile.season.running_last"
+            } else {
+                "profile.season.running"
+            },
+            &[
+                ("week", &season.week),
+                ("weeks", &WEEKS),
+                ("days", &season.days),
+            ],
+        ),
+        SeasonPhaseView::Over => tr("profile.season.over").to_string(),
+    }
+}
+
+/// The tier of the experience `xp` of a season: `Tier 7 / 30`.
+pub fn tier_line(xp: u64) -> String {
+    trf(
+        "profile.season.tier",
+        &[("tier", &TierProgress::of(xp).tier), ("tiers", &TIERS)],
+    )
+}
+
+/// The season: where it stands, the featured mode of the week, the tier and its bar, and the
+/// track, a pip by tier, lit once reached, every [`REWARD_EVERY`]th gold, then the cosmetics of
+/// those. Over, it shows as it ended; with no season, a line says so.
+fn spawn_season(
+    commands: &mut Commands,
+    panel: Entity,
+    season: Option<&SeasonView>,
+    font: &Handle<Font>,
+) {
+    let Some(season) = season else {
+        commands.spawn((
+            text(
+                tr("profile.season.none"),
+                theme::font_m(),
+                theme::muted(),
+                font,
+            ),
+            ChildOf(panel),
+        ));
+        return;
+    };
+    let over = season.phase == SeasonPhaseView::Over;
+    commands.spawn((
+        Node {
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Baseline,
+            ..default()
+        },
+        ChildOf(panel),
+        children![
+            text(
+                season_title(season.number),
+                theme::font_l(),
+                if over { theme::muted() } else { EMBER },
+                font
+            ),
+            text(season_state(season), theme::font_s(), theme::muted(), font),
+        ],
+    ));
+    if let Some(game) = season.featured.as_deref() {
+        spawn_row(
+            commands,
+            panel,
+            tr("profile.season.featured"),
+            trf(
+                "profile.season.featured_value",
+                &[("game", &game_name(game))],
+            ),
+            GOLD,
+            font,
+        );
+    }
+    let tier = TierProgress::of(season.xp);
+    commands.spawn((
+        Node {
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Baseline,
+            ..default()
+        },
+        ChildOf(panel),
+        children![
+            text(tier_line(season.xp), theme::font_m(), FROST, font),
+            text(
+                if tier.tier >= TIERS {
+                    tr("profile.season.done").to_string()
+                } else {
+                    trf("profile.xp", &[("into", &tier.into), ("step", &tier.step)])
+                },
+                theme::font_s(),
+                theme::muted(),
+                font
+            ),
+        ],
+    ));
+    commands
+        .spawn((
+            progress_bar_filled(tr("profile.season.bar"), FROST),
+            ChildOf(panel),
+        ))
+        .insert(ProgressBar(tier.fraction()));
+    // the track: a pip by tier, every fifth gold, then the cosmetics of those
+    commands.spawn((
+        text(
+            trf("profile.season.rewards", &[("shards", &TIER_SHARDS)]),
+            theme::font_s(),
+            theme::muted(),
+            font,
+        ),
+        ChildOf(panel),
+    ));
+    let pips = commands
+        .spawn((
+            Node {
+                column_gap: px(PIP_GAP),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            AccessibilityNode(accesskit::Node::new(Role::ProgressIndicator)),
+            AccessibleLabel::new(tr("profile.season.track")),
+            ChildOf(panel),
+        ))
+        .id();
+    for number in 1..=TIERS {
+        let done = number <= tier.tier;
+        let fifth = number % REWARD_EVERY == 0;
+        let colour = if fifth { GOLD } else { FROST };
+        commands.spawn((
+            Node {
+                flex_grow: 1.0,
+                height: px(if fifth { PIP * 1.5 } else { PIP }),
+                border: UiRect::all(px(theme::bevel_width())),
+                ..default()
+            },
+            BackgroundColor(if done { colour } else { theme::slot() }),
+            BorderColor::all(if done { colour } else { colour.with_alpha(0.4) }),
+            ChildOf(pips),
+        ));
+    }
+    let rewards = commands
+        .spawn((
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(theme::space_s()),
+                row_gap: px(theme::space_s()),
+                ..default()
+            },
+            AccessibilityNode(accesskit::Node::new(Role::List)),
+            AccessibleLabel::new(tr("profile.season.track")),
+            ChildOf(panel),
+        ))
+        .id();
+    for number in (REWARD_EVERY..=TIERS).step_by(REWARD_EVERY as usize) {
+        if let Some(cosmetic) = cosmetic_of_tier(season.number, number) {
+            spawn_reward(
+                commands,
+                rewards,
+                number,
+                cosmetic,
+                number <= tier.tier,
+                font,
+            );
+        }
+    }
+}
+
+/// A cosmetic of the track: the tier that gives it, marked once reached, and its name in its
+/// colour.
+fn spawn_reward(
+    commands: &mut Commands,
+    parent: Entity,
+    number: u32,
+    cosmetic: &Cosmetic,
+    done: bool,
+    font: &Handle<Font>,
+) {
+    let name = tr(&format!("cosmetic.{}", cosmetic.id)).to_string();
+    let tier = trf("profile.season.reward_tier", &[("tier", &number)]);
+    let head = if done {
+        format!("{DONE_MARK} {tier}")
+    } else {
+        tier
+    };
+    let colour = rgb(cosmetic.colours[0]);
+    commands.spawn((
+        Node {
+            flex_direction: FlexDirection::Column,
+            width: percent(32),
+            row_gap: px(theme::space_xs()),
+            padding: UiRect::axes(px(theme::space_m()), px(theme::space_s())),
+            border: UiRect::all(px(theme::bevel_width())),
+            ..default()
+        },
+        BackgroundColor(if done { theme::panel() } else { theme::slot() }),
+        if done { raised_bevel() } else { sunken_bevel() },
+        AccessibilityNode(accesskit::Node::new(Role::ListItem)),
+        AccessibleLabel::new(format!("{head}: {name}")),
+        ChildOf(parent),
+        children![
+            text(
+                head,
+                theme::font_s(),
+                if done { theme::ok() } else { theme::muted() },
+                font
+            ),
+            text(
+                name,
+                theme::font_m(),
+                if done { colour } else { colour.with_alpha(0.6) },
+                font
+            ),
+        ],
+    ));
 }
 
 /// A challenge: what it asks, with whom for the challenge of the week, what it gives, and how
@@ -1087,6 +1330,15 @@ pub(crate) mod tests {
                 },
             ],
             open_rivals: false,
+            // in the third week of Season 1, The Cage on the poster, at the 12th tier
+            season: Some(SeasonView {
+                number: 1,
+                phase: SeasonPhaseView::Running,
+                week: 3,
+                days: 23,
+                featured: Some("arena".to_string()),
+                xp: 2_480,
+            }),
         }
     }
 
@@ -1107,6 +1359,76 @@ pub(crate) mod tests {
             assert_eq!(rival_line(nemesis), "Bête noire · 3 lost in a row");
             assert_eq!(rival_line(friend), "2 won in a row");
             assert_eq!(record_text(RecordView::Score(5)), "5 points");
+            let season = profile().season.unwrap();
+            assert_eq!(season_title(1), "Season 1");
+            assert_eq!(season_state(&season), "Week 3 of 6 · 23 days left");
+            assert_eq!(tier_line(season.xp), "Tier 12 / 30");
+            let upcoming = SeasonView {
+                phase: SeasonPhaseView::Upcoming,
+                week: 0,
+                days: 4,
+                featured: None,
+                xp: 0,
+                ..season.clone()
+            };
+            assert_eq!(season_state(&upcoming), "Begins in 4 days");
+            let over = SeasonView {
+                phase: SeasonPhaseView::Over,
+                ..upcoming
+            };
+            assert_eq!(season_state(&over), "Over: its track is frozen");
+        });
+    }
+
+    /// The texts of the Season tab of `view`.
+    fn season_texts(view: ProfileView) -> Vec<String> {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .insert_resource(Profile(Some(view)));
+        crate::i18n::on_the_test_thread(&mut app);
+        app.world_mut().commands().queue(|world: &mut World| {
+            let assets = world.resource::<AssetServer>().clone();
+            let view = world.resource::<Profile>().0.clone().unwrap();
+            spawn_profile(&mut world.commands(), &assets, &view, 1);
+            world.flush();
+        });
+        app.update();
+        crate::ui::hud::texts_under::<ProfileRoot>(app.world_mut())
+    }
+
+    #[test]
+    fn the_season_tab_shows_the_track_its_featured_mode_and_nothing_without_a_season() {
+        crate::i18n::in_language(crate::i18n::Language::English, || {
+            let texts = season_texts(profile());
+            for shown in [
+                "Season 1",
+                "Week 3 of 6 · 23 days left",
+                "The Cage · experience ×2",
+                "Tier 12 / 30",
+                "80 / 200 XP",
+                "Each tier gives 10 shards; every fifth, a cosmetic:",
+                "√ Tier 10",
+                "Tier 15",
+                "Stoker",
+                "First Flame",
+            ] {
+                assert!(texts.iter().any(|text| text == shown), "{shown}: {texts:?}");
+            }
+            // the track done, then no season at all
+            let mut done = profile();
+            done.season.as_mut().unwrap().xp = 7_000;
+            assert!(season_texts(done)
+                .iter()
+                .any(|text| text == "Track complete"));
+            let none = ProfileView {
+                season: None,
+                ..profile()
+            };
+            assert!(season_texts(none)
+                .iter()
+                .any(|text| text == "No season is running."));
         });
     }
 
@@ -1115,9 +1437,10 @@ pub(crate) mod tests {
     fn the_golden_of_the_profile() {
         for (tab, name) in [
             (0, "profile_overview"),
-            (1, "profile_trophies"),
-            (2, "profile_records"),
-            (3, "profile_rivals"),
+            (1, "profile_season"),
+            (2, "profile_trophies"),
+            (3, "profile_records"),
+            (4, "profile_rivals"),
         ] {
             let mut golden = crate::ui::golden::UiGolden::new();
             golden.world_mut().init_resource::<InputFocus>();

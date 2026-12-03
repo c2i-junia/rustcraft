@@ -1,11 +1,12 @@
-//! The games of the official network, from `network.toml` (`--network-config`), or the
-//! built-in `network.example.toml`.
+//! The games of the official network, and its seasons, from `network.toml`
+//! (`--network-config`), or the built-in `network.example.toml`.
 
 use std::path::Path;
 
 use anyhow::{bail, Context};
 use rustcraft_protocol::api::{is_game_id, GameResult};
-use serde::Deserialize;
+use serde::{de::Error as _, Deserialize, Deserializer};
+use time::{Date, Month, Weekday};
 
 /// The most players a game may take.
 pub const MAX_PLAYERS: u32 = 64;
@@ -62,11 +63,51 @@ impl Game {
     }
 }
 
-/// The games of the network, by id.
+/// The games of the network, by id, and its seasons, in their order.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalogue {
     pub games: Vec<Game>,
+    #[serde(default)]
+    pub seasons: Vec<Season>,
+}
+
+/// A season of the network (`super::seasons`): its number, from 1, and its first day, a Monday,
+/// written `"2026-12-07"`; it lasts `rustcraft_protocol::season::WEEKS` weeks.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Season {
+    pub number: u32,
+    #[serde(deserialize_with = "monday")]
+    pub start: Date,
+}
+
+/// A day written `YYYY-MM-DD`, which must be a Monday.
+fn monday<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let parts: Vec<&str> = text.split('-').collect();
+    let date = match parts[..] {
+        [year, month, day] => year
+            .parse()
+            .ok()
+            .zip(
+                month
+                    .parse::<u8>()
+                    .ok()
+                    .and_then(|m| Month::try_from(m).ok()),
+            )
+            .zip(day.parse().ok())
+            .and_then(|((year, month), day)| Date::from_calendar_date(year, month, day).ok()),
+        _ => None,
+    }
+    .ok_or_else(|| D::Error::custom(format!("`{text}` is not a day written YYYY-MM-DD")))?;
+    if date.weekday() != Weekday::Monday {
+        return Err(D::Error::custom(format!(
+            "a season begins on a Monday, and {text} is a {}",
+            date.weekday()
+        )));
+    }
+    Ok(date)
 }
 
 const EXAMPLE: &str = include_str!("../../network.example.toml");
@@ -104,6 +145,29 @@ impl Catalogue {
                     game.id
                 );
             }
+        }
+        // the seasons follow one another, never at once
+        for (index, season) in catalogue.seasons.iter().enumerate() {
+            let Some(before) = index.checked_sub(1).map(|i| &catalogue.seasons[i]) else {
+                continue;
+            };
+            if season.number <= before.number {
+                bail!(
+                    "the season {} comes after the season {}: their numbers must grow",
+                    season.number,
+                    before.number
+                );
+            }
+            if season.start < super::seasons::end(before) {
+                bail!(
+                    "the season {} begins before the season {} ends",
+                    season.number,
+                    before.number
+                );
+            }
+        }
+        if catalogue.seasons.first().is_some_and(|s| s.number == 0) {
+            bail!("the seasons are numbered from 1");
         }
         Ok(catalogue)
     }
