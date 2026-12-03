@@ -651,6 +651,11 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 network::set_hall(&plinths).map(|()| "ok".to_owned())
             }
             ["hall", "none"] => network::set_hall(&[]).map(|()| "ok".to_owned()),
+            // the whim of the week, and the games it plays in
+            ["whim"] => Ok(match network::whim() {
+                Some(whim) => format!("{}: {}", whim.id, whim.games.join(",")),
+                None => "none".to_owned(),
+            }),
             ["time", tick] => {
                 world::set_time_of_day(number(tick)?);
                 Ok("ok".to_owned())

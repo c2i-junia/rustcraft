@@ -315,6 +315,23 @@ mod tests {
         golden.assert_matches("round_intro");
     }
 
+    /// The card of a round with the whim of the week, whose rule comes after the game's three.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_golden_of_the_card_with_a_whim_of_the_week() {
+        let mut card = card(None);
+        card.rules.push(IntroRuleView {
+            icon: "leather_boots".to_string(),
+            text: "whim.leap.rule".to_string(),
+        });
+        let mut golden = crate::ui::golden::UiGolden::new();
+        golden.world_mut().insert_resource(RoundIntro(Some(card)));
+        golden.run_system(spawn_round_intro);
+        golden.run_system(draw_round_intro);
+        golden.wait_for_fonts();
+        golden.assert_matches("round_intro_whim");
+    }
+
     #[test]
     fn the_card_shows_what_the_server_sent_translated_then_the_start_alone() {
         let mut app = app();

@@ -362,8 +362,11 @@ fn run_with(
 
     // The mods of a lobby or of a game instance reach its hub (`network`)
     let mods_network = realm.as_ref().and_then(|realm| {
-        NetworkInstance::of(&realm.initial)
-            .map(|instance| NetworkHandle::new(realm.link.clone(), instance, PLACE_RETRY_EVERY))
+        NetworkInstance::of(&realm.initial).map(|instance| {
+            let handle = NetworkHandle::new(realm.link.clone(), instance, PLACE_RETRY_EVERY);
+            handle.set_whim(realm.initial.whim.clone());
+            handle
+        })
     });
 
     // The players of a lobby or of a game instance play in groups, which the hub keeps

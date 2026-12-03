@@ -21,6 +21,7 @@ pub mod parties;
 pub mod profiles;
 pub mod progression;
 mod routes;
+pub mod whims;
 pub mod workshop;
 
 use rustcraft_protocol::api::{

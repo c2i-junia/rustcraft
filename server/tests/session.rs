@@ -5189,3 +5189,117 @@ fn the_hall_of_records_stands_the_holders_for_everyone_and_opens_the_rivalries()
         _ => None,
     });
 }
+
+/// The whim of the week a mod reads (`network.whim`), as the probe answers `/probe whim` of
+/// `client`.
+fn whim_read(client: &mut TestClient) -> String {
+    client.send(chat_message("/probe whim"));
+    client.wait_for("the whim", |m| match m {
+        ServerToClientMessage::ChatMessage(c)
+            if c.author == "Server" && (c.content == "none" || c.content.contains(": ")) =>
+        {
+            Some(c.content.clone())
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn the_mods_of_the_network_read_the_whim_of_the_week_of_the_last_config() {
+    let whim = |id: &str, games: &[&str]| rustcraft_protocol::api::Whim {
+        id: id.into(),
+        games: games.iter().map(|game| game.to_string()).collect(),
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    with_probe(&tmp);
+    let hub = TestHub::new();
+    let lobby = |whim| RealmConfig {
+        public: true,
+        kind: rustcraft_protocol::api::RealmKind::Lobby,
+        whim,
+        ..alex_and_bob()
+    };
+    let (server, hub_events) = TestServer::start_hosted_in(
+        tmp,
+        hub.trust.clone(),
+        lobby(Some(whim("night", &["floor", "course"]))),
+        "http://127.0.0.1:9",
+    );
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+    assert_eq!(whim_read(&mut bob), "night: floor,course");
+
+    // a new week: the next config names another whim, then none
+    for (next, read) in [
+        (Some(whim("swift", &["arena"])), "swift: arena"),
+        (None, "none"),
+    ] {
+        hub_events.send(RealmEvent::Config(lobby(next))).unwrap();
+        let start = Instant::now();
+        while whim_read(&mut bob) != read {
+            assert!(start.elapsed() < WAIT_TIMEOUT, "the whim is not {read}");
+        }
+    }
+}
+
+#[test]
+fn off_the_network_there_is_no_whim() {
+    let tmp = tempfile::tempdir().unwrap();
+    with_probe(&tmp);
+    let hub = TestHub::new();
+    let (server, _hub_events) = TestServer::start_hosted_in(
+        tmp,
+        hub.trust.clone(),
+        RealmConfig {
+            // a hosted world, though its config names one
+            whim: Some(rustcraft_protocol::api::Whim {
+                id: "night".into(),
+                games: Vec::new(),
+            }),
+            ..alex_and_bob()
+        },
+        "http://127.0.0.1:9",
+    );
+    let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
+    assert_eq!(whim_read(&mut bob), "none");
+}
+
+#[test]
+fn the_lobby_tells_the_whim_of_the_week_to_every_arrival_and_by_its_board() {
+    let hub_api = server::mods::testing::FakeHub::start(|route| match route {
+        "PUT /v1/network/parties" => (200, r#"{"players":[]}"#.into()),
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    });
+    let hub = TestHub::new();
+    let lobby = RealmConfig {
+        members: vec![RealmMember {
+            id: ALEX,
+            username: "Alex".into(),
+            role: MemberRole::Operator,
+        }],
+        whim: Some(rustcraft_protocol::api::Whim {
+            id: "leap".into(),
+            games: vec!["floor".into(), "arena".into()],
+        }),
+        ..lobby_config(false)
+    };
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let told = alex.wait_for("the whim told", |m| match m {
+        ServerToClientMessage::ModLangChat(text) if text.key == "lobby.whim" => {
+            Some(text.args.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(told, ["whim.leap.name"]);
+    // the board of the Grand Foyer says it, before the daily challenges to come
+    in_adventure_at(&mut alex, LOBBY_SPAWN);
+    alex.send(chat_message("/tp 8.5 65 5.5"));
+    let board = alex.wait_for("the board's line", |m| match m {
+        ServerToClientMessage::ModLangActionBar(text) if text.key == "lobby.place.board_whim" => {
+            Some(text.args.clone())
+        }
+        _ => None,
+    });
+    assert_eq!(board, ["whim.leap.name"]);
+}

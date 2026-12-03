@@ -143,6 +143,10 @@ made. Their code is in `src/network/`.
   and `muted` the accounts muted on the network (left out when none is). The server then keeps
   no whitelist: every account of the hub may join, but the suspended, whose certificates are
   revoked; it reads the config again every minute, and refuses the chat of a muted account.
+- That config also names the whim of the week (`src/network/whims.rs`, the design in
+  `docs/MINIGAMES.md`, "Whims of the week"): `"whim": {"id", "games"}`, `night`, `swift` or
+  `leap` by the number of the week of UTC, with the games of the catalogue it plays in; the
+  server's mods read it with `network.whim()`.
 - The authenticated transport: that config also holds `"netcode": {"private_key", "addresses"}`,
   a netcode private key of this start of the realm (derived from the hash of its realm token,
   stored nowhere) and the `ip:port` its players reach it at; the server then lets in only the

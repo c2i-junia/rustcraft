@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::game::{Ctx, Game, Member, Phase, Role, Roster, Settings, Standing, TICKS_PER_SECOND};
 use crate::host::Host;
 use crate::sidebar;
+use crate::whim::{Whim, MIDNIGHT, MORNING};
 
 /// The ticks before a player the hub could not send to a lobby is asked for again.
 pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
@@ -87,6 +88,11 @@ pub struct MiniGame<G: Game> {
     intros: Vec<(PlayerId, Option<RoundIntro>)>,
     huds: Vec<(PlayerId, Option<RoundHud>)>,
     results: Vec<(PlayerId, Option<RoundResults>)>,
+    /// The whim of the week this round plays with (`crate::whim`), from its intro.
+    whim: Option<Whim>,
+    /// Whether the kit made it night, for a whim: the next round without one is played in the
+    /// morning again.
+    night: bool,
 }
 
 impl<G: Game> MiniGame<G> {
@@ -102,6 +108,8 @@ impl<G: Game> MiniGame<G> {
             intros: Vec::new(),
             huds: Vec::new(),
             results: Vec::new(),
+            whim: None,
+            night: false,
         }
     }
 
@@ -314,6 +322,9 @@ impl<G: Game> MiniGame<G> {
             Phase::Playing if alive => {
                 let (game, mut ctx) = self.parts(host);
                 game.on_respawn(&mut ctx, player);
+                if let Some(whim) = self.whim {
+                    whim.apply(host, player);
+                }
                 self.check_over(host);
             }
             Phase::Waiting { .. }
@@ -508,6 +519,7 @@ impl<G: Game> MiniGame<G> {
         }
         self.state.roster.elapsed = 0;
         self.state.roster.outs = 0;
+        self.take_whim(host);
         let intro = u64::from(self.settings.intro_secs) * TICKS_PER_SECOND;
         if intro == 0 {
             for &player in &players {
@@ -533,7 +545,26 @@ impl<G: Game> MiniGame<G> {
         self.tell_phase(host);
         let (game, mut ctx) = self.parts(host);
         game.on_start(&mut ctx);
+        if let Some(whim) = self.whim {
+            let (_, ctx) = self.parts(host);
+            for player in ctx.alive() {
+                whim.apply(host, player);
+            }
+        }
         self.check_over(host);
+    }
+
+    /// The whim of the week of the round that begins, if it plays in this game: the night falls
+    /// now, for its intro; a night of an earlier round ends.
+    fn take_whim(&mut self, host: &mut dyn Host) {
+        self.whim = host.whim().and_then(|id| Whim::of(&id));
+        let night = self.whim == Some(Whim::Night);
+        if night {
+            host.set_time_of_day(MIDNIGHT);
+        } else if self.night {
+            host.set_time_of_day(MORNING);
+        }
+        self.night = night;
     }
 
     /// Ends the round once the game says it is over, or no participant is left.
@@ -600,9 +631,13 @@ impl<G: Game> MiniGame<G> {
             }
         }
         // the verdict shows on the results, which the next tick sends
+        let whim_effect = self.whim.is_some_and(Whim::has_effect);
         for player in self.connected() {
             host.set_game_mode(player, self.settings.idle_mode);
             host.set_health(player, 20);
+            if whim_effect {
+                host.clear_effects(player);
+            }
             for line in &podium {
                 host.tell(player, line);
             }
@@ -970,10 +1005,13 @@ impl<G: Game> MiniGame<G> {
             }
             _ => return None,
         };
+        // the game's three rules at most, and the whim of the week's
+        let mut rules: Vec<_> = self.settings.intro_rules.iter().take(3).cloned().collect();
+        rules.extend(self.whim.map(Whim::rule));
         Some(RoundIntro {
             title: self.settings.display_name.clone(),
             goal: self.settings.intro_goal.clone(),
-            rules: self.settings.intro_rules.iter().take(3).cloned().collect(),
+            rules,
             countdown,
         })
     }

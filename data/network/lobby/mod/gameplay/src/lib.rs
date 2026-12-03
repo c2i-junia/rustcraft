@@ -10,9 +10,10 @@
 //! forge, starts one for the group of whoever talks to it (`network::start_night`); the Artisan
 //! of the Workshop opens its screen, its cosmetics to try and buy (`network::open_screen`), and
 //! the Archivist of the Hall of Records the Carnet des rivalités of the profile; the statues of
-//! the Hall stand on its plinths (`network::set_hall`). A
-//! right click goes to the host of its kind nearest the player, as two may share a kind. The jump pad
-//! of an islet launches whoever steps on it to the next islet. The twelve embers of La Voie du
+//! the Hall stand on its plinths (`network::set_hall`). A right click goes to the host of its
+//! kind nearest the player, as two may share a kind. The whim of the week (`network::whim`) is
+//! told to every arrival, by the board of the Foyer, and on the cards of the modes it plays in.
+//! The jump pad of an islet launches whoever steps on it to the next islet. The twelve embers of La Voie du
 //! Vertige, the parkour round the cliffs of the Foyer, are kept per account while the lobby
 //! runs. The forge's flame grows with the rounds of the week, all games together, from the
 //! catalogue (`network::games`); `/forge <stage>` shows a stage, for an operator. A player who
@@ -25,7 +26,7 @@
 
 use std::collections::BTreeMap;
 
-use common::{Cell, Islet, EMBERS, ISLETS};
+use common::{Cell, Islet, Place, EMBERS, ISLETS};
 use rustcraft_modapi::client::{lang, IntroRule, RoundIntro};
 use rustcraft_modapi::network::{self, QueueOutcome};
 use rustcraft_modapi::prelude::*;
@@ -36,6 +37,9 @@ const GAMES_TICKS: u64 = 200;
 /// The ticks after which the name of the place a player is near is shown again (the action bar
 /// fades after 3 s).
 const HINT_TICKS: u64 = 50;
+/// The line of the board of the Foyer while a whim of the week plays: its name, then the daily
+/// challenges still to come.
+const BOARD_WHIM: &str = "lobby.place.board_whim";
 /// The ticks between two checks of the hosts, and of the flame where it could not be laid.
 const CARE_TICKS: u64 = 40;
 /// The ticks a card of a mode stays, and how far from its host a player may walk before it goes.
@@ -66,6 +70,26 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "descent" => ("campfire", "descent.intro.revive"),
         _ => ("iron_sword", "arena.intro.knock"),
     }
+}
+
+/// The rule of the whim of the week on the card of a mode it plays in, with its icon: the line
+/// the intro of its rounds adds (`rustcraft_minigame_kit::whim`). None for a whim unknown.
+fn whim_rule(id: &str) -> Option<IntroRule> {
+    let icon = match id {
+        "night" => "black_wool",
+        "swift" => "feather",
+        "leap" => "leather_boots",
+        _ => return None,
+    };
+    Some(IntroRule {
+        icon: icon.to_string(),
+        text: format!("whim.{id}.rule"),
+    })
+}
+
+/// The whim of the week, when the hub named one.
+fn whim() -> Option<network::WeekWhim> {
+    network::whim()
 }
 
 /// What the lobby knows of a player.
@@ -317,9 +341,12 @@ impl Lobby {
     /// `HINT_TICKS`.
     fn hint(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
         let visitor = self.visitors.entry(player).or_default();
+        let whim = whim();
         let key = match (common::islet_near(feet), common::place_near(feet)) {
             (Some(islet), _) if islet.open => format!("lobby.portal.{}", islet.game),
             (Some(islet), _) => format!("lobby.soon.{}", islet.game),
+            // the board of the Foyer announces the whim of the week
+            (None, Some(Place::Board)) if whim.is_some() => BOARD_WHIM.to_string(),
             (None, Some(place)) => place.key().to_string(),
             (None, None) => {
                 visitor.hint = None;
@@ -334,7 +361,13 @@ impl Lobby {
             None => true,
         };
         if stale {
-            client::action_bar(player, &key);
+            match whim.filter(|_| key == BOARD_WHIM) {
+                Some(whim) => client::action_bar_lang(
+                    player,
+                    &lang(BOARD_WHIM, &[&format!("whim.{}.name", whim.id)]),
+                ),
+                None => client::action_bar(player, &key),
+            }
             visitor.hint = Some((key, now));
         }
     }
@@ -432,7 +465,15 @@ impl Lobby {
                     icon: "light_blue_wool".to_string(),
                     text: format!("lobby.card.{}.six", islet.game),
                 },
-            ],
+            ]
+            .into_iter()
+            // and the whim of the week, when it plays in the mode
+            .chain(
+                whim()
+                    .filter(|whim| whim.games.iter().any(|game| game == islet.game))
+                    .and_then(|whim| whim_rule(&whim.id)),
+            )
+            .collect(),
             countdown: None,
         };
         client::set_round_intro(player, Some(&card));
@@ -496,6 +537,12 @@ impl Gameplay for Lobby {
         players::set_health(player, 20);
         players::set_hunger(player, 20);
         client::show_title(player, "lobby.welcome", "lobby.welcome_hint");
+        if let Some(whim) = whim() {
+            players::tell_lang(
+                player,
+                &lang("lobby.whim", &[&format!("whim.{}.name", whim.id)]),
+            );
+        }
         let profile = match network::profile(player) {
             Ok(()) => None,
             // off the network, or a player with no account: nothing will come

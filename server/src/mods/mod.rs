@@ -987,6 +987,13 @@ impl Mods {
         }
     }
 
+    /// Keeps the whim of the week of the last config of the realm (`network.whim`).
+    pub fn set_whim(&self, whim: Option<rustcraft_protocol::api::Whim>) {
+        if let Some(hub) = &self.hub {
+            hub.set_whim(whim);
+        }
+    }
+
     /// Hands the answers of the hub come since the last call to the packs that asked: a place
     /// found sends its player there (`transfers`), then the pack is told, if it registered
     /// `on-network`. The places asked for the players gone are forgotten first.

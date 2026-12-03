@@ -211,18 +211,26 @@ async fn a_network_realm_s_config_is_public_with_the_admins_as_operators() {
         .fetch_one(&hub.state.db)
         .await
         .unwrap();
+    // with the whim of this week, the same for every realm of the network
+    let whim = network::whims::this_week(&hub.state.db, &hub.state.realms.games)
+        .await
+        .unwrap();
+    assert!(["night", "swift", "leap"].contains(&whim.id.as_str()));
+    assert!(whim.games.contains(&"arena".to_string()));
     assert_eq!(
         lobby_config,
         json!({
             "members": [{"id": ada, "username": "Ada", "role": "operator"}],
             "public": true,
             "kind": "lobby",
+            "whim": {"id": whim.id, "games": whim.games},
         })
     );
     let game_config = body(config(game).await).await;
     assert_eq!(game_config["public"], true);
     assert_eq!(game_config["kind"], "game");
     assert_eq!(game_config["game"], "arena");
+    assert_eq!(game_config["whim"], lobby_config["whim"]);
     assert!(game_config.get("owner").is_none());
 
     // A wrong token is refused as for a hosted world

@@ -17,6 +17,9 @@
 //!   to play again wait for the next round in the same instance ([`Game::reset`] puts the map
 //!   back), and the others are sent back to the lobby (`network::to_lobby`).
 //!
+//! The whim of the week of the network ([`whim`]), when it plays in the game, adds its rule to
+//! the intro card and is applied to the round by the kit itself.
+//!
 //! The side panel of each player shows the phase; while waiting, each participant also gets its
 //! waiting room ([`Host::set_waiting_room`]), which the client shows in its place. The server is
 //! reached through [`Host`], whose [`ModHost`] calls the mod API, so that a round is tested
@@ -46,6 +49,7 @@ mod host;
 pub mod hud;
 mod kit;
 pub mod sidebar;
+pub mod whim;
 
 #[cfg(test)]
 mod tests;

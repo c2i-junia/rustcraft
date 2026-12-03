@@ -305,4 +305,37 @@ fn snapshot_the_hall() {
     h.wait_for(&L::text("Bête noire · 3 lost in a row"), SERVER);
     h.frames(30);
     h.snapshot("hall_rivals");
+    h.press(KeyCode::Escape);
+    h.frames(10);
+
+    // the card of a mode the whim of the week plays in, as its host shows it, by the board of
+    // the Foyer (a lobby off the network has no whim: the card is the one it would send)
+    h.command("/tp 8.5 65 5.5");
+    h.frames(60);
+    let world = h.world_mut();
+    let mut cameras = world.query::<&mut CameraController>();
+    let mut camera = cameras.single_mut(world).unwrap();
+    camera.angle_x = FRAC_PI_2;
+    camera.angle_y = 0.05;
+    let rule = |icon: &str, text: &str| shared::messages::IntroRuleView {
+        icon: icon.into(),
+        text: text.into(),
+    };
+    h.world_mut()
+        .insert_resource(crate::ui::hud::round_intro::RoundIntro(Some(
+            shared::messages::RoundIntroView {
+                title: "floor.name".into(),
+                goal: "floor.intro.goal".into(),
+                rules: vec![
+                    rule("snow", "floor.intro.crumble"),
+                    rule("orange_wool", "lobby.card.floor.two"),
+                    rule("light_blue_wool", "lobby.card.floor.six"),
+                    rule("leather_boots", "whim.leap.rule"),
+                ],
+                countdown: None,
+            },
+        )));
+    h.wait_for(&L::text("Whim of the week: everyone jumps higher"), SERVER);
+    h.frames(30);
+    h.snapshot("whim_card");
 }

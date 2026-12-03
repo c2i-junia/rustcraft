@@ -240,6 +240,8 @@ impl std::fmt::Debug for RealmLink {
 }
 
 /// What the hub told a hosted world after its first read.
+// one a minute at most: a config is not worth a box
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum RealmEvent {
     /// The members now.

@@ -457,6 +457,20 @@ pub struct RealmConfig {
     /// on a hub that does not know the addresses of its realms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netcode: Option<NetcodeConfig>,
+    /// The whim of the week of the official network (`Caprices de la semaine`), which its mods
+    /// apply to their rounds or announce: only a public realm gets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whim: Option<Whim>,
+}
+
+/// A whim of the week of the official network, in [`RealmConfig`]: a variant of the rules that
+/// plays this week in the games `games`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Whim {
+    /// `night`, `swift` or `leap`; a mod ignores one it does not know.
+    pub id: String,
+    /// The ids of the games it plays in.
+    pub games: Vec<String>,
 }
 
 /// The netcode setup of a server of the official network, in its [`RealmConfig`].

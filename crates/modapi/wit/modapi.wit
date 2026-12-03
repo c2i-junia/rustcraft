@@ -374,7 +374,7 @@ interface client {
     title: string,
     /// What the round asks, in one line.
     goal: string,
-    /// At most 3 rules.
+    /// At most 4 rules: a game's own three, and the whim of the week (`network.whim`).
     rules: list<intro-rule>,
     /// The beat of the countdown that ends it: none while the card shows alone, then 3, 2, 1,
     /// and 0 for the start.
@@ -382,7 +382,7 @@ interface client {
   }
   /// Shows the intro card `intro` to `player`; none takes it away. The texts that are keys of
   /// the language files are translated; the title and the goal are cut to 80 characters, a rule
-  /// to 40, the rules to 3. Each beat of the countdown is heard, higher each time. Sent only when
+  /// to 40, the rules to 4. Each beat of the countdown is heard, higher each time. Sent only when
   /// it changed.
   set-round-intro: func(player: player-id, intro: option<round-intro>);
 
@@ -639,6 +639,15 @@ interface network {
     yaw: f32,
     slot: hall-slot,
   }
+  /// The whim of the week of the network (`Caprices de la semaine`): a variant of the rules that
+  /// plays this week in the games of the ids `games`. `id` is `night` (the round is played at
+  /// midnight), `swift` (Swiftness II for every player) or `leap` (Jump Boost II); a mod skips
+  /// one it does not know. Its name and its rule are `whim.<id>.name` and `whim.<id>.rule` in
+  /// the language files.
+  record week-whim {
+    id: string,
+    games: list<string>,
+  }
   /// A ghost of the hub, held by the server now (`ghosts`).
   record loaded-ghost {
     ghost: ghost-id,
@@ -701,6 +710,9 @@ interface network {
   /// An empty list takes the statues away. An error off the lobby of the network, for more than
   /// 16 plinths, or for a plinth not finite.
   set-hall: func(plinths: list<plinth>) -> result<_, string>;
+  /// The whim of this week, as the hub last told it (the server asks it again every minute):
+  /// the same on the lobby and on every instance. None off the network.
+  whim: func() -> option<week-whim>;
 }
 
 /// The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room,
