@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::progression::{self, TROPHIES};
 use super::{hall, seasons, workshop, Catalogue};
-use crate::{error::AppError, AppState};
+use crate::{error::AppError, feed, AppState};
 
 /// Records the phase of the game instance `realm` and its players. The queue sends players to an
 /// instance only while it is `waiting` and not full.
@@ -129,6 +129,14 @@ pub async fn report(
         .await?
         .into_iter()
         .collect();
+    // the record of the game before the round, for the feed of the web admin
+    let before: (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT min(best_time_ms), max(best_score) FILTER (WHERE best_score > 0) \
+         FROM network_stats WHERE game = $1",
+    )
+    .bind(game)
+    .fetch_one(&mut *tx)
+    .await?;
     let mut credited = Vec::new();
     for (result, coins) in results.iter().zip(coins) {
         if !known.contains(&result.account) {
@@ -193,6 +201,19 @@ pub async fn report(
         .iter()
         .filter(|result| known.contains(&result.account))
         .collect();
+    if let Some((holder, record)) = new_record(before, &counted) {
+        let name: String = sqlx::query_scalar("SELECT display_name FROM accounts WHERE id = $1")
+            .bind(holder)
+            .fetch_one(&mut *tx)
+            .await?;
+        let value = match record {
+            Record::Time(ms) => feed::record_time(ms),
+            Record::Score(score) => format!("{score} points"),
+        };
+        let text = format!("New record in {}: {name}, {value}", catalogued.name);
+        let data = serde_json::json!({ "game": game, "account": holder, "name": name });
+        feed::push(&mut tx, "record", &text, data).await?;
+    }
     let games = super::catalogue_ids(state);
     let season = seasons::on(&state.realms.games, seasons::today(&mut tx).await?);
     let mut gains =
@@ -213,6 +234,42 @@ pub async fn report(
     }
     tx.commit().await?;
     Ok(ResultsResponse { credited })
+}
+
+/// A record of a game, as the Hall reads it: its shortest time, or else its best score.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Record {
+    Time(u64),
+    Score(i64),
+}
+
+/// The record `results` beat, and who holds it now, when they beat the record of their game
+/// `before` (its shortest time, its best positive score): a time beats the time, a score the
+/// score of a game that has no time.
+pub fn new_record(
+    (time, score): (Option<i64>, Option<i64>),
+    results: &[&GameResult],
+) -> Option<(Uuid, Record)> {
+    let fastest = results
+        .iter()
+        .filter_map(|result| Some((result.time_ms?, result.account)))
+        .min();
+    if let Some((ms, account)) = fastest {
+        return time
+            .is_none_or(|time| (ms as i64) < time)
+            .then_some((account, Record::Time(ms)));
+    }
+    if time.is_some() {
+        return None;
+    }
+    let best = results
+        .iter()
+        .filter(|result| result.score > 0)
+        .map(|result| (result.score, std::cmp::Reverse(result.account)))
+        .max()?;
+    score
+        .is_none_or(|score| best.0 > score)
+        .then_some((best.1 .0, Record::Score(best.0)))
 }
 
 /// The skin of a result as the Hall keeps it: a name of letters, of 1 to 32 (a skin of the game),
@@ -312,4 +369,41 @@ pub async fn profile(
         rivals,
         season,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(account: u128, score: i64, time_ms: Option<u64>) -> GameResult {
+        GameResult {
+            account: Uuid::from_u128(account),
+            placement: 1,
+            won: false,
+            score,
+            time_ms,
+            stats: Default::default(),
+            skin: None,
+        }
+    }
+
+    #[test]
+    fn a_round_makes_a_record_when_it_beats_its_game_s() {
+        let (fast, slow) = (result(1, 0, Some(9_000)), result(2, 0, Some(12_000)));
+        let round = [&fast, &slow];
+        let record = Some((Uuid::from_u128(1), Record::Time(9_000)));
+        assert_eq!(new_record((None, None), &round), record);
+        assert_eq!(new_record((Some(10_000), None), &round), record);
+        assert_eq!(new_record((Some(9_000), None), &round), None);
+        // a score counts only in a game without times
+        let (high, low) = (result(3, 40, None), result(4, 12, None));
+        let round = [&low, &high];
+        let record = Some((Uuid::from_u128(3), Record::Score(40)));
+        assert_eq!(new_record((None, Some(39)), &round), record);
+        assert_eq!(new_record((None, None), &round), record);
+        assert_eq!(new_record((None, Some(40)), &round), None);
+        assert_eq!(new_record((Some(5_000), None), &round), None);
+        let nothing = result(5, 0, None);
+        assert_eq!(new_record((None, None), &[&nothing]), None);
+    }
 }

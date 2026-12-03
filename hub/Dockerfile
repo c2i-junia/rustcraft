@@ -40,6 +40,9 @@ WORKDIR /app/hub
 # How many jobs cargo runs at once (`--build-arg CARGO_BUILD_JOBS=2`, as the updater builds on
 # the hub's machine); left unset, as many as the builder has cores
 ARG CARGO_BUILD_JOBS
+# The commit the hub is built from, which its admin's Pulse shows and compares with main
+# (`--build-arg RUSTCRAFT_HUB_COMMIT=$(git rev-parse HEAD)`); `unknown` when not given
+ARG RUSTCRAFT_HUB_COMMIT
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/root/.cargo/git \
     --mount=type=cache,target=/app/hub/target \

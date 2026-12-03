@@ -1,12 +1,12 @@
 //! The periodic tasks: forgetting old sign-ups, expired sessions and the names of deleted
-//! accounts, and archiving and purging hosted worlds.
+//! accounts and the old lines of the admin's feed, and archiving and purging hosted worlds.
 
 use std::time::{Duration, Instant};
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use crate::{ratelimit::purge_signups, realms, sessions, AppState};
+use crate::{feed, ratelimit::purge_signups, realms, sessions, AppState};
 
 /// How long a deleted account keeps its name.
 pub const DELETED_NAME_HOLD: time::Duration = time::Duration::days(30);
@@ -49,6 +49,8 @@ async fn daily(state: &AppState) -> Result<(), sqlx::Error> {
     let mut conn = state.db.acquire().await?;
     let names = purge_deleted_accounts(&mut conn, OffsetDateTime::now_utc()).await?;
     tracing::info!(names, "freed the names of deleted accounts");
+    let lines = feed::purge(&mut conn, OffsetDateTime::now_utc()).await?;
+    tracing::info!(lines, "forgot the old lines of the admin's feed");
     // Archives can take minutes: the pool gets its connection back before
     drop(conn);
     realms::daily(state).await

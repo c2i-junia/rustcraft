@@ -15,6 +15,10 @@ use super::catalogue::Catalogue;
 pub struct WhimDef {
     /// Its id, which the mods know it by: `whim.<id>.name` in `data/lang/*.ron`.
     pub id: &'static str,
+    /// Its English name and rule, as the public status of the hub tells them (`GET /v1/status`);
+    /// the game reads its own from `data/lang/*.ron`.
+    pub name: &'static str,
+    pub text: &'static str,
     pub games: &'static [&'static str],
 }
 
@@ -29,6 +33,8 @@ pub const WHIMS: [WhimDef; 3] = [
     // Pitch-black night: the round is played at midnight
     WhimDef {
         id: "night",
+        name: "Pitch-black night",
+        text: "Every round at midnight",
         games: &[
             "floor",
             "course",
@@ -42,6 +48,8 @@ pub const WHIMS: [WhimDef; 3] = [
     // Light feet: everyone runs faster (Swiftness II)
     WhimDef {
         id: "swift",
+        name: "Light feet",
+        text: "Everyone runs faster",
         games: &[
             "floor",
             "arena",
@@ -57,6 +65,8 @@ pub const WHIMS: [WhimDef; 3] = [
     // Great leaps: everyone jumps higher (Jump Boost II)
     WhimDef {
         id: "leap",
+        name: "Great leaps",
+        text: "Everyone jumps higher",
         games: &[
             "floor",
             "arena",
@@ -70,11 +80,16 @@ pub const WHIMS: [WhimDef; 3] = [
     },
 ];
 
-/// The whim of the week whose Monday is `monday`, with the games of `catalogue` it plays in.
-pub fn of_week(monday: Date, catalogue: &Catalogue) -> Whim {
+/// The whim of the week whose Monday is `monday`.
+pub fn def_of_week(monday: Date) -> &'static WhimDef {
     // a Julian day of a Monday is a multiple of 7
     let week = monday.to_julian_day().div_euclid(7);
-    let whim = &WHIMS[week.rem_euclid(WHIMS.len() as i32) as usize];
+    &WHIMS[week.rem_euclid(WHIMS.len() as i32) as usize]
+}
+
+/// The whim of the week whose Monday is `monday`, with the games of `catalogue` it plays in.
+pub fn of_week(monday: Date, catalogue: &Catalogue) -> Whim {
+    let whim = def_of_week(monday);
     Whim {
         id: whim.id.to_string(),
         games: catalogue
@@ -86,13 +101,16 @@ pub fn of_week(monday: Date, catalogue: &Catalogue) -> Whim {
     }
 }
 
+/// The Monday of this week of UTC, as the database sees it.
+pub async fn this_monday(db: &PgPool) -> Result<Date, sqlx::Error> {
+    sqlx::query_scalar("SELECT date_trunc('week', now() AT TIME ZONE 'utc')::date")
+        .fetch_one(db)
+        .await
+}
+
 /// The whim of this week of UTC.
 pub async fn this_week(db: &PgPool, catalogue: &Catalogue) -> Result<Whim, sqlx::Error> {
-    let (monday,): (Date,) =
-        sqlx::query_as("SELECT date_trunc('week', now() AT TIME ZONE 'utc')::date")
-            .fetch_one(db)
-            .await?;
-    Ok(of_week(monday, catalogue))
+    Ok(of_week(this_monday(db).await?, catalogue))
 }
 
 #[cfg(test)]

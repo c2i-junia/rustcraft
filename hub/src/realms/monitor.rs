@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{finish_stop, stop, SLOTS_LOCK};
-use crate::AppState;
+use crate::{live::Watch, AppState};
 
 /// How often the monitor looks, and how long it waits.
 #[derive(Clone, Debug)]
@@ -300,6 +300,8 @@ pub fn spawn(state: AppState, timings: Timings) {
         let mut starting = tokio::time::interval(timings.starting_every);
         let mut running = tokio::time::interval(timings.running_every);
         let now = OffsetDateTime::now_utc;
+        // what the checks changed, told to the web admin's pages
+        let mut watch = Watch::default();
         loop {
             let result = tokio::select! {
                 _ = starting.tick() => check_starting(&state, &timings, now()).await,
@@ -307,6 +309,9 @@ pub fn spawn(state: AppState, timings: Timings) {
             };
             if let Err(error) = result {
                 tracing::warn!(%error, "could not check the worlds");
+            }
+            if let Err(error) = watch.look(&state).await {
+                tracing::warn!(%error, "could not look for changes for the web admin");
             }
         }
     });

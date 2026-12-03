@@ -24,6 +24,7 @@ use ed25519_dalek::SigningKey;
 use rand::rngs::OsRng;
 use rustcraft_agent_protocol::{RealmState, Request as AgentRequest, Response as AgentResponse};
 use rustcraft_hub::{
+    github::GitHub,
     migrate,
     realms::{
         agent::{AgentFuture, RealmAgent},
@@ -227,6 +228,10 @@ impl TestHub {
             realms: Arc::new(realms),
             admin_ui: None,
             updates: None,
+            live: Default::default(),
+            status: Default::default(),
+            // never GitHub: the tests run offline
+            github: Arc::new(GitHub::offline()),
         };
         Self {
             app: router(state.clone()),

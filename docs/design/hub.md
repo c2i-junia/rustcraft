@@ -162,10 +162,14 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `DELETE /v1/realms/{id}/members/{username}` | owner | |
 | `DELETE /v1/realms/{id}` | owner | archive |
 | `GET /v1/realms/{id}/config` | the world's server (realm token) | `{members: [{id, username, role}], owner}` |
+| `GET /v1/status` | public, no session | the official server as rustcraft.dev shows it: `{network: {lobby: asleep\|starting\|open, players, games}, season: {number, week, weeks, featured: {id, name}} \| null, whim: {id, name, text} \| null}`; reads the database only (never starts a lobby), kept 30 s (`Cache-Control: public, max-age=30`), `Access-Control-Allow-Origin` only for an origin of `HUB_STATUS_ORIGINS` |
+| `GET /v1/admin/pulse` | admin cookie | the bricks (hub and its commit, CI and lag on `main`; official server; hosted worlds), `attention` (gravest first, each with an `href`), the feed of the network (`admin_feed`) |
+| `GET /v1/admin/stream` | admin cookie | Server-Sent Events naming what changed: `pulse`, `network`, `realms`, `reports`, `accounts`, `update`, `config`, with `data: {}`; `: keepalive` every 25 s |
 
-Admin is a CLI only: `rustcraft-hub admin grant <user> host [--realms N]`, `revoke <user> host`,
+Admin is the CLI, `rustcraft-hub admin grant <user> host [--realms N]`, `revoke <user> host`,
 `suspend <user> --reason`, `unsuspend <user>`, `reset-password <user>` (prints a temporary
-password), `realms`, `users`.
+password), `realms`, `users`, and the web admin under `/admin/` with its API under `/v1/admin`
+(see `hub/README.md`).
 
 ## Game changes
 

@@ -217,8 +217,11 @@ main() {
     local build=(docker build --progress=plain --build-arg "CARGO_BUILD_JOBS=$jobs")
     "${build[@]}" -t rustcraft-server:next "$repo" >> "$log" 2>&1
     fail_with "Building the hub failed."
-    "${build[@]}" -f "$repo/hub/Dockerfile" --target hub -t rustcraft-hub:next "$repo" >> "$log" 2>&1
-    "${build[@]}" -f "$repo/hub/Dockerfile" --target realm-agent -t rustcraft-realm-agent:next \
+    # the commit the hub tells on the admin's Pulse; both targets share the builder stage, so
+    # both get it, or the agent's build would build the hub again
+    local hub_build=("${build[@]}" --build-arg "RUSTCRAFT_HUB_COMMIT=$(git -C "$repo" rev-parse HEAD)")
+    "${hub_build[@]}" -f "$repo/hub/Dockerfile" --target hub -t rustcraft-hub:next "$repo" >> "$log" 2>&1
+    "${hub_build[@]}" -f "$repo/hub/Dockerfile" --target realm-agent -t rustcraft-realm-agent:next \
         "$repo" >> "$log" 2>&1
 
     step restarting

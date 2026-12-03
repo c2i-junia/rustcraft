@@ -750,6 +750,25 @@ async fn apply(
         }
     }
     if outcome.ended {
+        // told on the web admin's feed, with the size of the group
+        let winner: Option<String> = match outcome.crown {
+            Some(winner) => {
+                sqlx::query_scalar("SELECT display_name FROM accounts WHERE id = $1")
+                    .bind(winner)
+                    .fetch_optional(&mut **tx)
+                    .await?
+            }
+            None => None,
+        };
+        let text = match &winner {
+            Some(name) => format!(
+                "Game Night over: {name} wins the crown, among {} players",
+                members.len()
+            ),
+            None => format!("Game Night over, among {} players", members.len()),
+        };
+        let data = serde_json::json!({ "party": party, "winner": outcome.crown, "players": members.len() });
+        crate::feed::push(tx, "night", &text, data).await?;
         sqlx::query("DELETE FROM network_nights WHERE party_id = $1")
             .bind(party)
             .execute(&mut **tx)

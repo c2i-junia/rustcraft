@@ -7,6 +7,7 @@
 //! cannot add without a CORS preflight that the hub never answers.
 
 pub mod files;
+mod pulse;
 
 use std::{fmt, sync::Arc, time::Instant};
 
@@ -37,6 +38,7 @@ use crate::{
     audit,
     config::RoleArg,
     error::AppError,
+    live::{self, Topic},
     network::moderation,
     password::check_username,
     ratelimit::ClientIp,
@@ -72,6 +74,8 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/session", post(log_in).delete(log_out))
         .route("/me", get(me))
         .route("/overview", get(overview))
+        .route("/pulse", get(pulse::pulse))
+        .route("/stream", get(live::stream))
         .route("/accounts", get(accounts))
         .route("/accounts/{id}", get(account))
         .route(
@@ -870,6 +874,7 @@ async fn grant_role(
         request.realm_quota,
     )
     .await?;
+    state.notify(Topic::Accounts);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -881,6 +886,7 @@ async fn revoke_role(
     let target = Target::Id(account_id(&id)?);
     let role = parse_role(&role)?;
     admin::revoke_role(&state.db, &actor(&session), target, role).await?;
+    state.notify(Topic::Accounts);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -899,6 +905,7 @@ async fn set_quota(
 ) -> Result<StatusCode, AppError> {
     let target = Target::Id(account_id(&id)?);
     admin::set_realm_quota(&state.db, &actor(&session), target, request.realm_quota).await?;
+    state.notify(Topic::Accounts);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -923,6 +930,7 @@ async fn suspend(
         )));
     }
     admin::suspend_account(&state.db, &actor(&session), target, &request.reason).await?;
+    state.notify(Topic::Accounts);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -933,6 +941,7 @@ async fn unsuspend(
 ) -> Result<StatusCode, AppError> {
     let target = Target::Id(account_id(&id)?);
     admin::unsuspend_account(&state.db, &actor(&session), target).await?;
+    state.notify(Topic::Accounts);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -958,6 +967,7 @@ async fn reset_password(
     let target = Target::Id(account_id(&id)?);
     let reset =
         admin::reset_account_password(&state.db, &state.hasher, &actor(&session), target).await?;
+    state.notify(Topic::Accounts);
     Ok(Json(ResetResponse {
         password: reset.password,
     }))
@@ -970,6 +980,7 @@ async fn end_sessions(
 ) -> Result<StatusCode, AppError> {
     let target = Target::Id(account_id(&id)?);
     admin::end_sessions(&state.db, &actor(&session), target).await?;
+    state.notify(Topic::Accounts);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1021,6 +1032,9 @@ async fn stop_realm(
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
     admin::stop_realm(&state, &actor(&session), realm_id(&id)?).await?;
+    // a world or an instance of the network: the pages of both read again
+    state.notify(Topic::Realms);
+    state.notify(Topic::Network);
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -1030,6 +1044,8 @@ async fn archive_realm(
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
     admin::archive_realm(&state, &actor(&session), realm_id(&id)?).await?;
+    state.notify(Topic::Realms);
+    state.notify(Topic::Pulse);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1091,6 +1107,8 @@ async fn resolve_report(
         .parse()
         .map_err(|_| AppError::new(ErrorCode::NotFound, "No open report has that id."))?;
     moderation::resolve_report(&state.db, &actor(&session), id).await?;
+    state.notify(Topic::Reports);
+    state.notify(Topic::Pulse);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1138,6 +1156,7 @@ async fn mute(
         request.reason.as_deref(),
     )
     .await?;
+    state.notify(Topic::Reports);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1148,6 +1167,7 @@ async fn unmute(
 ) -> Result<StatusCode, AppError> {
     let account = path_account(&state.db, &account).await?;
     moderation::unmute(&state.db, &actor(&session), account).await?;
+    state.notify(Topic::Reports);
     Ok(StatusCode::NO_CONTENT)
 }
 

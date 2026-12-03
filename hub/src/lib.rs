@@ -7,6 +7,9 @@ pub mod audit;
 pub mod certificates;
 pub mod config;
 pub mod error;
+pub mod feed;
+pub mod github;
+pub mod live;
 pub mod maintenance;
 pub mod network;
 pub mod password;
@@ -14,6 +17,7 @@ pub mod ratelimit;
 pub mod realms;
 pub mod routes;
 pub mod sessions;
+pub mod status;
 pub mod update;
 
 use std::{sync::Arc, time::Duration};
@@ -25,6 +29,13 @@ use sqlx::{postgres::PgPoolOptions, PgPool};
 use password::Hasher;
 use ratelimit::{AdminLoginLimiter, CertificateLimiter, LoginLimiter, SignupGate};
 pub use routes::router;
+
+/// The commit the hub was built from: `RUSTCRAFT_HUB_COMMIT` at build time, which the Dockerfile
+/// sets, or `unknown`.
+pub const HUB_COMMIT: &str = match option_env!("RUSTCRAFT_HUB_COMMIT") {
+    Some(commit) if !commit.is_empty() => commit,
+    _ => "unknown",
+};
 
 /// The id of the signing key in certificates; there is one key for now.
 pub const SIGNING_KEY_ID: u8 = 1;
@@ -53,6 +64,12 @@ pub struct AppState {
     pub admin_ui: Option<Arc<admin_web::files::AdminUi>>,
     /// The folder shared with the machine's updater, when `--update-dir` is given.
     pub updates: Option<Arc<update::Updates>>,
+    /// The live feed of the web admin's pages: [`AppState::notify`].
+    pub live: Arc<live::Live>,
+    /// `GET /v1/status`: who may read it, and its cache.
+    pub status: Arc<status::PublicStatus>,
+    /// The repository on GitHub, for the Pulse.
+    pub github: Arc<github::GitHub>,
 }
 
 /// Connects to the database and applies the migrations.

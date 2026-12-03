@@ -5,7 +5,9 @@ use rustcraft_hub::{
     admin,
     admin_web::files::AdminUi,
     config::{self, Cli, Command, ServeArgs},
-    connect, maintenance, network,
+    connect,
+    github::GitHub,
+    live, maintenance, network,
     realms::{
         agent::SocketAgent,
         monitor::{self, Timings},
@@ -13,6 +15,7 @@ use rustcraft_hub::{
         Hosting,
     },
     router,
+    status::PublicStatus,
     update::Updates,
     AppState,
 };
@@ -78,9 +81,13 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         realms: Arc::new(realms),
         admin_ui: admin_ui.map(Arc::new),
         updates: args.update_dir.map(|dir| Arc::new(Updates::new(dir))),
+        live: Default::default(),
+        status: Arc::new(PublicStatus::new(args.status_origins)),
+        github: Arc::new(GitHub::default()),
     };
     maintenance::spawn(state.clone());
     monitor::spawn(state.clone(), Timings::default());
+    live::spawn_update_watch(state.clone());
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!(listen = %args.listen, "the hub is up");
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();

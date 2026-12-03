@@ -22,6 +22,7 @@ use uuid::Uuid;
 use super::{ghosts, hall, moderation, nights, parties, profiles, workshop};
 use crate::{
     error::AppError,
+    live::Topic,
     realms::{parse_kind, token_hash},
     routes::ApiJson,
     sessions::Session,
@@ -218,6 +219,8 @@ async fn report(
     ApiJson(request): ApiJson<ReportRequest>,
 ) -> Result<StatusCode, AppError> {
     moderation::report(&state.db, caller.id, &request).await?;
+    state.notify(Topic::Reports);
+    state.notify(Topic::Pulse);
     Ok(StatusCode::CREATED)
 }
 

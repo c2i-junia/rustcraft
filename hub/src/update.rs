@@ -16,7 +16,7 @@ use rand::RngCore;
 use rustcraft_protocol::api::{ErrorCode, StartUpdateResponse, UpdateState, UpdateStatus};
 use serde_json::json;
 
-use crate::{audit, error::AppError, sessions::Session, AppState};
+use crate::{audit, error::AppError, live::Topic, sessions::Session, AppState};
 
 /// The file the updater writes its progress to, in the update folder.
 pub const STATUS_FILE: &str = "status.json";
@@ -169,6 +169,7 @@ async fn start(
     )
     .await?;
     tracing::info!(%id, account = %session.account_id, "an update of the hub was asked for");
+    state.notify(Topic::Update);
     Ok((StatusCode::ACCEPTED, Json(StartUpdateResponse { id })))
 }
 

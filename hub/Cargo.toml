@@ -15,10 +15,13 @@ axum = "0.8"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "rand_core"] }
+futures-util = "0.3"
 hex = "0.4"
 hmac = "0.12"
 ipnet = "2"
 rand = "0.8"
+# The public API of GitHub, for the state of main and of its CI on the admin's pulse.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 rustcraft-agent-protocol = { path = "agent-protocol" }
 rustcraft-protocol = { path = "../crates/protocol", features = ["netcode"] }
 serde = { version = "1", features = ["derive"] }

@@ -168,6 +168,14 @@ pub struct ServeArgs {
     /// does not update itself.
     #[arg(long, env = "HUB_UPDATE_DIR")]
     pub update_dir: Option<PathBuf>,
+    /// The origins (comma-separated) whose pages may read `GET /v1/status`, such as the site's.
+    #[arg(
+        long,
+        env = "HUB_STATUS_ORIGINS",
+        value_delimiter = ',',
+        default_value = crate::status::DEFAULT_ORIGINS
+    )]
+    pub status_origins: Vec<String>,
 }
 
 /// Reads a one-line secret file, without the trailing whitespace.
