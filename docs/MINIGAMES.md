@@ -1,7 +1,7 @@
 # Writing a mini-game
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`,
-`pass`) is a network pack: a
+`pass`, `descent`) is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -150,6 +150,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `sidebar(ctx, viewer)` | each tick of the round, per player | time, alive, teams |
 | `hud(ctx, viewer)` | each tick of the round, per player: the bar at the top (`None`: none) | `hud::default_hud`: clock, players or teams |
 | `result_line(ctx, standing)` | the results, per row: its score and stat | the time, else the score (`hud::default_result_line`); `hud::survival_line` gives the seconds survived |
+| `verdict(ctx, viewer)` | the results, per player: the verdict its screen shows | `None`: Victory for a winner, Draw when nobody won, else Defeat; a team against the world (The Descent) says Defeat when the world won |
 | `stats(ctx, standing)` | the results, per player: the stats the hub's trophies and challenges read (Progression), as `("walls", 12)`, sent with the results | none |
 | `reset(ctx)` | before the intro of each round, and when the instance waits again after Play again: put back what a round changed (Collapse's floors, the scores) | nothing |
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
@@ -626,6 +627,51 @@ fall, a gate's push, the swap of the roles, two rounds out of time, the results 
 to the lobby) and a hunt of three (the first finisher trapping next, rounds nobody crosses, the
 results, played again), and lights a lamp with a press of its button through the engine's
 `SignalSim`.
+
+## The Descent
+
+The Descent (`data/network/descent/`, La Descente in French, 1 to 4 players) is the network's
+co-op: a cordée goes down into the Abyss, level by level, under a shared ember that burns down.
+Each level deeper pays more, a guardian keeps the way down, and its signature is the choice at
+the bottom of each level: climb back with the loot, or risk it for one more level. Nothing
+counts until the cordée climbs back: the ember out, or everyone down, and the loot is lost.
+
+| Item of `common` | What it is |
+|---|---|
+| `camp`, `room`, `Map`, `LEVEL_DEFS` | the saved maps of `maps/`, built by `common` and checked equal to it (`UPDATE_MAPS=1` writes them): the camp (`CAMP_AT`, the waiting spawn on it, near the origin) and five rooms of 21 by 10 by 37 stacked under it every `LEVEL_STEP` (16) blocks, from the Rim's hollows (stone, Stumplings) through the Glass Galleries (Shardlings), the Drowned Nave (pools, Drowners), the Ember Forge (Slagcrawlers) to the Heart (magma, Cinderlings). Each has its blocks, its guardian (the Hollow King, the Thornwarden, the Obsidian Sentinel, each met twice but the Thornwarden, with an escort that grows with the cordée), its relics (`crystal_cluster`, worth 1 to 3 each level) and ember hearts (`ember_heart`), its hall's mobs, and its guardian's hoard (2 to 6) |
+| `ENTRY`, `BOSS`, `THRESHOLD_Z`, `ROPE`, `WELL`, `BRAZIER`, `CAIRN`, `on_pad`, `past_threshold`, `reaches` | the places of a room from its corner: the entry (south), the hall, the threshold (pillars and a lintel) the guardian wakes at once a player crosses it, the arena north of it, the rope (`gold_block`, back to the camp) and the well (`obsidian`, the next level; a sealed altar on the last), the brazier (`copper_block` round a campfire) and the glass cairn beside it where the fallen wait |
+| `EMBER_*`, `rekindle`, `revive_cost`, `hall_mobs`, `escort`, `sidebar` | the ember: 240 s at the start, 20 s more for each heart, 30 for each guardian beaten, 300 at most; a revive costs half the loot, rounded up; one hall mob more per player past the first, one escort more too, at most four; the side panel: the level and its depth, the ember, the loot, the revive's cost, each member up or fallen |
+
+A run arms the cordée (an iron sword, a bow and arrows, an iron chestplate and helmet, in
+Adventure; Strength I alone) and takes it down to the first level's entry. Walking near a relic
+or a heart takes it (`descent.relic`, `descent.ember_found`), the block gone. Crossing the
+threshold wakes the guardian (`descent.wakes`, with its name `descent.guardian.<level>`), a
+`BossFight` of the kit (`mobs::spawn` lets a mod spawn a guardian, never the boss) with its bar;
+outside a fight the bar is the ember (`descent.ember`), red under 30 s (`descent.ember_low`).
+The guardian beaten, its hoard joins the loot (`descent.hoard`), the ember is rekindled, the
+escort and the hall's mobs go, and the living are healed: the cordée chooses, everyone standing
+on the rope or on the well for 3 s (`descent.choose`, `descent.choice`); a pad before its
+guardian is beaten refuses (`descent.barred`). A player who falls (`descent.fell`) respawns in
+the cairn with nothing in hand (`descent.down`); another standing on the brazier for 3 s revives
+it for half the loot (`descent.reviving`, `descent.revived`), and it stands up armed beside the
+brazier. The fallen go down a well with the cordée, and climb the rope with it: they win too.
+The last one standing falling ends the run (`descent.wiped`), and so does the ember going out
+(`descent.ember_out`). Its ceremony: the card's goal and rules (`descent.intro.*`: the loot, the
+revive, the choice), a bar with the ember as its clock, the level, the loot and each member, an
+objective by step (`descent.hud.*`), and in the results the loot banked or the level reached
+(`descent.results.*`). The verdict (`Game::verdict`) is Victory for a cordée that climbed back,
+Defeat otherwise. `Game::stats` reports `guardians`, `depth`, `banked` and `revives`, which the
+trophies and the daily challenge `descent_guardians` read; the loot banked is the score, which
+the catalogue's `score` reward turns into shards (1 each, at most 60). Nothing but the mobs hurts
+(no fight between players, hunger nor fall damage; no drops, no natural spawning). Its 9 native
+tests check the saved maps against `common`, the rooms under the camp, every pickup, pad and the
+threshold reached from the entry, the cairn closed by the brazier, the ember, the loot, the
+revives and the danger by size; `server/tests/descent_pack.rs` plays a run of two (the maps laid
+as saved, the entry, two relics and a heart taken, a fall to the cairn and a revive at the
+brazier for half the loot, the Hollow King and its escort at the threshold, the rope refused
+while it stands, beaten, the climb, the results and their stats, played again), a run alone
+down the well to the second level until the ember goes out, and a run lost by its last player
+falling.
 
 ## The hub: Le Brasier
 

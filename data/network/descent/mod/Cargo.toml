@@ -1,0 +1,31 @@
+# The mods of The Descent (`descent`), a game of the official network. `common` holds the camp, the
+# five levels of the Abyss under it (built into the saved maps of `maps/`), and the rules of the
+# ember, the loot, the revives and the choice, a plain library tested natively
+# (`--target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does); `gameplay`
+# (`gameplay.wasm`) places the maps and plays the run with the kit of the mini-games
+# (`docs/MINIGAMES.md`). The world is a void one: the pack has no worldgen.
+[workspace]
+resolver = "2"
+members = ["common", "gameplay"]
+
+[workspace.dependencies]
+common = { path = "common" }
+rustcraft-modapi = { path = "../../../../crates/modapi" }
+rustcraft-minigame-kit = { path = "../../../../crates/minigame-kit" }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Built at each save while a mod is worked on: `scripts/build-mods.sh --dev`.
+[profile.mod-dev]
+inherits = "release"
+opt-level = 1
+lto = false
+codegen-units = 256
+incremental = true
+strip = false

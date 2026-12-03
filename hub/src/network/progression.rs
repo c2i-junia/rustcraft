@@ -156,6 +156,9 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("trapline_win", "trapline", Bronze, Wins(1)),
     trophy("trapline_clean", "trapline", Silver, Stat("clean_runs", 1)),
     trophy("trapline_hunter", "trapline", Gold, Stat("catches", 8)),
+    trophy("descent_climb", "descent", Bronze, Wins(1)),
+    trophy("descent_rich", "descent", Silver, Stat("banked", 25)),
+    trophy("descent_heart", "descent", Gold, Stat("guardians", 5)),
     trophy("night_played", NIGHT, Bronze, NightsPlayed(1)),
     trophy("night_won", NIGHT, Silver, NightsWon(1)),
     trophy("night_dynasty", NIGHT, Gold, NightsWon(5)),
@@ -299,6 +302,12 @@ pub const DAILY: &[ChallengeDef] = &[
     ),
     challenge("firebrand_win", Some("firebrand"), 1, Measure::GameWins),
     challenge("pass_goals", Some("pass"), 3, Measure::Stat("goals")),
+    challenge(
+        "descent_guardians",
+        Some("descent"),
+        3,
+        Measure::Stat("guardians"),
+    ),
 ];
 
 /// The challenges of the week of two members of a group, one of which they get.
@@ -872,6 +881,7 @@ mod tests {
             "pass",
             "rail",
             "trapline",
+            "descent",
         ]
         .map(String::from)
         .to_vec()

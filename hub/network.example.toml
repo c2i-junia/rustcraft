@@ -8,7 +8,8 @@
 # - `max_players`: the most an instance takes; the queue sends no more to a full one.
 # - `[games.rewards]`: the coins of each player of a round, added up:
 #     `participation` for every player reported, `win` for a winner (`won`), `finish` for a
-#     player who finished (`time_ms` given), `best_time` for the shortest `time_ms` of the round.
+#     player who finished (`time_ms` given), `best_time` for the shortest `time_ms` of the round,
+#     `score` for each point of a positive `score`, at most `score_cap` of them.
 
 [[games]]
 id = "floor"
@@ -79,3 +80,11 @@ name = "Trapline"
 min_players = 2
 max_players = 8
 rewards = { participation = 2, win = 10 }
+
+[[games]]
+id = "descent"
+name = "The Descent"
+min_players = 1
+max_players = 4
+# the loot the cordée brought up is its score: a coin each, 60 at most
+rewards = { participation = 2, win = 5, score = 1, score_cap = 60 }

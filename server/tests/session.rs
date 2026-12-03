@@ -4629,7 +4629,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     alex.send(chat_message("/play"));
     command_answer(
         &mut alex,
-        "Usage: /play <floor|course|arena|replica|wall|firebrand|front|pass|rail|trapline>",
+        "Usage: /play <floor|course|arena|replica|wall|firebrand|front|pass|rail|trapline|descent>",
     );
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, "Looking for a game of The Maze...");

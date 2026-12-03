@@ -1,7 +1,9 @@
-//! Pictures of Rail Rush and Trapline (`data/network/rail/`, `data/network/trapline/`, built by
-//! `just build-mods rail trapline`), each on a server of its pack off the network with a friend,
-//! for a human to look at: the minecart at the start, a ride to the first fork and the circuit
-//! from above; the corridor from the pen, a trap fired from the gallery and the map from above.
+//! Pictures of Rail Rush, Trapline and The Descent (`data/network/rail/`,
+//! `data/network/trapline/`, `data/network/descent/`, built by `just build-mods rail trapline
+//! descent`), each on a server of its pack off the network, for a human to look at: the minecart
+//! at the start, a ride to the first fork and the circuit from above; the corridor from the pen,
+//! a trap fired from the gallery and the map from above; the camp, the card, the first level, its
+//! guardian awake, its brazier and cairn, and the results of a run lost.
 
 use std::time::{Duration, Instant};
 
@@ -15,11 +17,14 @@ use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::spawn_pack_server;
+use super::waiting_room::{spawn_pack_server, spawn_pack_server_with_ops};
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
+use crate::ui::hud::boss::ModBossBar;
 use crate::ui::hud::round_hud::RoundHud;
+use crate::ui::hud::round_intro::RoundIntro;
+use crate::ui::menus::round_results::RoundResults;
 use crate::world::ClientWorldMap;
 
 /// Joins the server of `pack` and readies the round with a friend, who joins first when
@@ -218,4 +223,73 @@ fn snapshot_trapline() {
     h.snapshot("trapline_overview");
     overview(&mut h, Vec3::new(-6., 67.5, 0.5), Vec3::new(20., 65., 0.5));
     h.snapshot("trapline_corridor");
+}
+
+/// Alone in The Descent: the camp where the cordée waits, the card of the run, the first level
+/// from its entry with the ember's bar, its guardian awake past the threshold, the brazier and
+/// the cairn from above the hall, and the results of the run lost (a fall out of the world, the
+/// last one standing). Saved with `UI_SNAPSHOTS=1`, as `descent_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_the_descent() {
+    // the player an operator, to put itself where a picture needs it (`/tp`)
+    let addr = spawn_pack_server_with_ops("descent", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 8)")
+        .with_servers(&[("Descent", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Descent");
+    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    settle(&mut h);
+    h.snapshot("descent_camp");
+
+    // ready alone: the card, then the first level from its entry, the ember's bar at the top
+    h.press(KeyCode::KeyG);
+    h.wait_until("the card", SERVER, |w| {
+        w.resource::<RoundIntro>().0.is_some()
+    });
+    h.frames(30);
+    h.snapshot("descent_intro");
+    h.wait_until("the run", Duration::from_secs(30), |w| {
+        w.resource::<RoundHud>().0.is_some() && w.resource::<RoundIntro>().0.is_none()
+    });
+    h.wait_until("the ember", SERVER, |w| {
+        w.resource::<ModBossBar>()
+            .0
+            .as_ref()
+            .is_some_and(|bar| bar.title.key == "descent.ember")
+    });
+    settle(&mut h);
+    h.snapshot("descent_entry");
+
+    // past the threshold: the Hollow King wakes, its bar in place of the ember's
+    h.command("/tp 0.5 81 -5.5");
+    h.wait_until("the guardian", SERVER, |w| {
+        w.resource::<ModBossBar>()
+            .0
+            .as_ref()
+            .is_some_and(|bar| bar.title.key == "descent.guardian.1")
+    });
+    h.frames(20);
+    look_at(&mut h, Vec3::new(0.5, 82.0, -10.5));
+    h.snapshot("descent_guardian");
+
+    // the hall from above its entry: the brazier, the cairn, the relics, the threshold
+    overview(
+        &mut h,
+        Vec3::new(-8.5, 86.5, 16.0),
+        Vec3::new(3.0, 80.0, 0.0),
+    );
+    h.snapshot("descent_hall");
+
+    // out of the world, the last one standing: the run is lost, its loot with it
+    h.command("/tp 0.5 -400 0.5");
+    h.wait_until("the results", Duration::from_secs(30), |w| {
+        w.resource::<RoundResults>().0.is_some()
+    });
+    h.frames(60);
+    h.snapshot("descent_results");
 }

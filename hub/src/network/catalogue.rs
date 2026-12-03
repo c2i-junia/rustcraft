@@ -18,6 +18,9 @@ pub struct Rewards {
     pub win: u32,
     pub finish: u32,
     pub best_time: u32,
+    /// Coins for each point of a positive `score`, at most `score_cap` of them.
+    pub score: u32,
+    pub score_cap: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -33,7 +36,8 @@ pub struct Game {
 
 impl Game {
     /// The coins of each of `results`, in their order: `best_time` goes to every player who has
-    /// the shortest time of the round.
+    /// the shortest time of the round, `score` to each point of a positive score, up to
+    /// `score_cap`.
     pub fn coins(&self, results: &[GameResult]) -> Vec<u32> {
         let best = results.iter().filter_map(|result| result.time_ms).min();
         let rewards = &self.rewards;
@@ -50,6 +54,8 @@ impl Game {
                         coins += rewards.best_time;
                     }
                 }
+                let points = u32::try_from(result.score.max(0)).unwrap_or(u32::MAX);
+                coins += points.saturating_mul(rewards.score).min(rewards.score_cap);
                 coins
             })
             .collect()
@@ -119,7 +125,7 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn the_example_has_the_ten_games_and_the_coins_of_the_plan() {
+    fn the_example_has_the_eleven_games_and_the_coins_of_the_plan() {
         let catalogue = Catalogue::default();
         let ids: Vec<&str> = catalogue
             .games
@@ -138,7 +144,8 @@ mod tests {
                 "front",
                 "pass",
                 "rail",
-                "trapline"
+                "trapline",
+                "descent"
             ]
         );
         // the default budget of the network runs a lobby and one of each game
@@ -146,14 +153,15 @@ mod tests {
             usize::from(crate::realms::NETWORK_MAX_RUNNING),
             1 + catalogue.games.len()
         );
-        let result = |won, time_ms| GameResult {
+        let scored = |won, score, time_ms| GameResult {
             account: Uuid::new_v4(),
             placement: 1,
             won,
-            score: 0,
+            score,
             time_ms,
             stats: Default::default(),
         };
+        let result = |won, time_ms| scored(won, 0, time_ms);
         let floor = catalogue.game("floor").unwrap();
         assert_eq!(
             floor.coins(&[result(true, None), result(false, None)]),
@@ -167,6 +175,17 @@ mod tests {
                 result(false, None)
             ]),
             [7, 17, 2]
+        );
+        // the loot brought up from The Descent, up to its cap; none for a run lost
+        let descent = catalogue.game("descent").unwrap();
+        assert_eq!(
+            descent.coins(&[
+                scored(true, 23, None),
+                scored(true, 80, None),
+                scored(false, 0, None),
+                scored(false, -4, None)
+            ]),
+            [30, 67, 2, 2]
         );
     }
 
