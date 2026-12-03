@@ -519,9 +519,14 @@ fn load_textures(asset_server: &AssetServer, folder: &Path) -> Vec<(Handle<Image
         }
     };
 
-    let textures: Vec<_> = files
-        .filter_map(|file| {
-            let path = file.ok()?.path();
+    // In the order of their names, not of the folder's listing, which differs from one checkout
+    // to another: the atlas lays the textures out in that order, and the same textures must make
+    // the same atlas
+    let mut paths: Vec<_> = files.filter_map(|file| Some(file.ok()?.path())).collect();
+    paths.sort();
+    let textures: Vec<_> = paths
+        .into_iter()
+        .filter_map(|path| {
             if path.extension()? != "png" {
                 return None;
             }
