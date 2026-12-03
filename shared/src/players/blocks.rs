@@ -55,6 +55,9 @@ pub const INTERACTION_DISTANCE: f32 = 5.0;
 pub const PORTAL_GUN_REACH: f32 = 32.0;
 /// Time the left button must be held on a block for one mining hit, a server tick.
 pub const HIT_MS: u64 = 50;
+/// The pause after a fire put out before the left button held hits again, five server ticks
+/// as in Minecraft: a click puts out the fire and does not go on into the block behind it.
+pub const BREAK_DELAY_MS: u64 = 250;
 /// Time between two blocks placed while the right button is held, four server ticks.
 pub const PLACE_REPEAT_MS: u64 = 200;
 /// The wait after a bucket was used: none ends but the release of the button, so that a bucket
@@ -279,6 +282,8 @@ pub fn simulate_player_block_interactions(
                     predicted_at: None,
                 }),
             ),
+            // A hit puts out the fire aimed at, whatever is held, before it reaches a block
+            NetworkAction::LeftClick if put_out_fire(player, world_map, action) => continue,
             // A sword strikes the mobs and players only: it starts no break, nor its cracks
             NetworkAction::LeftClick
                 if held_tool(player, action).is_some_and(|tool| !tool.breaks_blocks()) =>
@@ -490,19 +495,54 @@ fn used_item(player: &Player, world_map: &ChunkMap, action: &PlayerFrameInput) -
 }
 
 /// Mining hits the time held in `action` adds up to; what is left of it is kept for the next
-/// input. Releasing the left button drops the time held.
+/// input. The hits of a pause (`Player::mining_wait_ms`) are lost. Releasing the left button
+/// drops the time held and the pause.
 fn mining_hits(player: &mut Player, action: &PlayerFrameInput) -> u8 {
     if !action.is_pressed(NetworkAction::LeftClick) {
         player.mining_carry_ms = 0;
         player.mining_at = None;
         player.mining_carry_steps = 0;
+        player.mining_wait_ms = 0;
         return 0;
     }
-    player.mining_carry_ms += action.delta_ms.min(MAX_FRAME_DELTA_MS);
+    let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS);
+    player.mining_carry_ms += delta_ms;
     let hits = player.mining_carry_ms / HIT_MS;
     player.mining_carry_ms %= HIT_MS;
+    player.mining_wait_ms = player.mining_wait_ms.saturating_sub(delta_ms);
+    if player.mining_wait_ms > 0 {
+        return 0;
+    }
     // At most (HIT_MS - 1 + MAX_FRAME_DELTA_MS) / HIT_MS, 2 hits
     hits as u8
+}
+
+/// Puts out the fire the player aims at, or the one burning against the aimed face of the
+/// block it aims at, as in Minecraft: one hit does, whatever is held, in survival as in
+/// creative. It drops nothing, wears no tool, and the block behind it takes no hit: the button
+/// held hits again after `BREAK_DELAY_MS`. Returns whether it put one out.
+fn put_out_fire(player: &mut Player, world_map: &mut ChunkMap, action: &PlayerFrameInput) -> bool {
+    let Ok(target) = aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
+        target.position
+    }) else {
+        return false;
+    };
+    let burning = |at: IVec3| {
+        world_map
+            .get_block(at)
+            .is_some_and(|block| block.id == BlockId::Fire)
+    };
+    let Some(fire) = [target.position, target.position + target.face.to_ivec3()]
+        .into_iter()
+        .find(|&at| burning(at) && player.may_build_at(at))
+    else {
+        return false;
+    };
+    world_map.remove_block(fire);
+    player.mining_at = None;
+    player.mining_carry_steps = 0;
+    player.mining_wait_ms = BREAK_DELAY_MS;
+    true
 }
 
 /// Whether the right button in `action` may place a block: at once when pressed, then once per
@@ -3222,6 +3262,126 @@ mod tests {
         right_click(&mut player, &mut world, &input);
         assert_eq!(world.get_block(IN_FRONT).map(|b| b.id), Some(BlockId::Fire));
         assert_eq!(player.inventory.inner.get(&0), None);
+    }
+
+    /// A player at the centre of block (0,0,0) left-clicking, in `mode`, holding `held`, with
+    /// stone at `UNDER_IN_FRONT` and a fire on it, at `IN_FRONT`; it looks at the fire if
+    /// `at_the_fire`, else straight down -Z at the stone at `TARGET`, over the fire.
+    fn hitting_a_fire(
+        mode: GameMode,
+        held: Option<ItemStack>,
+        at_the_fire: bool,
+    ) -> (Player, ChunkMap, PlayerFrameInput) {
+        let (mut player, mut world, mut input) = left_click_on(BlockId::Stone);
+        player.game_mode = mode;
+        if let Some(held) = held {
+            player.inventory.inner.insert(input.hotbar_slot, held);
+        }
+        let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        world.set_block(UNDER_IN_FRONT, stone);
+        world.set_block(
+            IN_FRONT,
+            BlockData::new(BlockId::Fire, BlockDirection::Front),
+        );
+        world.take_changed_blocks();
+        if at_the_fire {
+            let eye = input.camera.translation;
+            input.camera = Transform::from_translation(eye)
+                .looking_at(IN_FRONT.as_vec3() + Vec3::new(0.5, 0.2, 0.5), Vec3::Y);
+        }
+        (player, world, input)
+    }
+
+    #[test]
+    fn a_hit_puts_out_a_fire_dropping_nothing_and_leaving_the_block_under_it() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let (mut player, mut world, input) = hitting_a_fire(mode, None, true);
+            let aimed = aimed_block(&player, &world, &input, INTERACTION_DISTANCE, |t| {
+                t.position
+            });
+            assert_eq!(
+                aimed.map(|t| t.block.id).ok(),
+                Some(BlockId::Fire),
+                "{mode:?}"
+            );
+
+            let done = simulate_player_block_interactions(
+                &mut player,
+                &mut world,
+                &input,
+                CallerType::Server,
+            );
+
+            assert_eq!(world.get_block(IN_FRONT), None, "{mode:?}");
+            assert!(
+                done.broken.is_empty() && done.dropped.is_empty(),
+                "{mode:?}"
+            );
+            assert_eq!(world.take_changed_blocks(), vec![IN_FRONT], "{mode:?}");
+            // The stone under it takes no hit, nor while the button is held a moment longer
+            for _ in 0..(BREAK_DELAY_MS / HIT_MS - 1) {
+                simulate_player_block_interactions(
+                    &mut player,
+                    &mut world,
+                    &input,
+                    CallerType::Server,
+                );
+            }
+            let under = world.get_block(UNDER_IN_FRONT).copied();
+            assert_eq!(
+                under.map(|b| (b.id, b.breaking_progress)),
+                Some((BlockId::Stone, 0))
+            );
+            assert!(world.take_changed_blocks().is_empty(), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_hit_on_a_block_puts_out_the_fire_against_the_aimed_face_first() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let (mut player, mut world, input) = hitting_a_fire(mode, None, false);
+            let aimed = aimed_block(&player, &world, &input, INTERACTION_DISTANCE, |t| {
+                t.position
+            });
+            assert_eq!(aimed.map(|t| t.position).ok(), Some(TARGET), "{mode:?}");
+
+            simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+
+            assert_eq!(world.get_block(IN_FRONT), None, "{mode:?}");
+            let target = world.get_block(TARGET).copied();
+            assert_eq!(
+                target.map(|b| (b.id, b.breaking_progress)),
+                Some((BlockId::Stone, 0))
+            );
+        }
+    }
+
+    #[test]
+    fn putting_out_a_fire_wears_no_tool_whatever_is_held() {
+        for item in [
+            ItemId::WoodenPickaxe,
+            ItemId::IronSword,
+            ItemId::FlintAndSteel,
+        ] {
+            for mode in [GameMode::Survival, GameMode::Creative] {
+                let held = ItemStack {
+                    item_type: ItemType::Tool { wear: 1 },
+                    ..stack(item, 1)
+                };
+                let (mut player, mut world, input) = hitting_a_fire(mode, Some(held), true);
+
+                simulate_player_block_interactions(
+                    &mut player,
+                    &mut world,
+                    &input,
+                    CallerType::Server,
+                );
+
+                assert_eq!(world.get_block(IN_FRONT), None, "{item:?} in {mode:?}");
+                let kept = player.inventory.inner.get(&input.hotbar_slot).copied();
+                assert_eq!(kept, Some(held), "{item:?} in {mode:?}");
+            }
+        }
     }
 
     #[test]

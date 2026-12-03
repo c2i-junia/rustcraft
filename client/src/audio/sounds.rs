@@ -291,6 +291,8 @@ pub enum Sound {
     Wind,
     /// A portal opens: its twin was placed, or it was placed with its twin there.
     PortalOpen,
+    /// The local player puts out a fire with a hit: a puff of air.
+    Extinguish,
     /// An arrow let fly.
     BowLoose,
     /// The local player goes through a portal.
@@ -429,6 +431,7 @@ impl Sound {
                 Sound::Refused,
                 Sound::PortalOpen,
                 Sound::PortalPass,
+                Sound::Extinguish,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -583,6 +586,8 @@ impl Sound {
             Sound::Wind => vec!["sounds/ambient/wind.ogg".to_string()],
             // No sound of their own: a knock and a glassy ring, and a short rising pop
             Sound::PortalOpen => vec!["sounds/place/glass.ogg".to_string()],
+            // No sound of its own: the puff of a blade through the air blows the flames out
+            Sound::Extinguish => one("combat/sweep"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

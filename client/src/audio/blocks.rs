@@ -31,6 +31,11 @@ fn block_sound(
     if let Some(sound) = signal_sound(before, after) {
         return sound;
     }
+    // A fire the local player puts out puffs out; one that burns out, or that another player
+    // puts out, goes silently, as it always did
+    if before.is_some_and(|b| b.id == BlockId::Fire) && after.is_none() {
+        return by_local_player.then_some(Sound::Extinguish);
+    }
     let water_or_air = |block: Option<BlockData>| block.is_none_or(|b| b.id == BlockId::Water);
     let source = |block: Option<BlockData>| block.is_some_and(|b| is_source(&b));
     if water_or_air(before) && water_or_air(after) && source(before) != source(after) {
@@ -163,6 +168,13 @@ mod tests {
         let wood = SoundMaterial::Wood;
         assert_eq!(block_sound(before, after, true), Some(Sound::Dig(wood)));
         assert_eq!(block_sound(before, after, false), None);
+    }
+
+    #[test]
+    fn a_fire_put_out_by_the_local_player_puffs_and_one_burnt_out_is_silent() {
+        let fire = block(BlockId::Fire, 0);
+        assert_eq!(block_sound(fire, None, true), Some(Sound::Extinguish));
+        assert_eq!(block_sound(fire, None, false), None);
     }
 
     #[test]

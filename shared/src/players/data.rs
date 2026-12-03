@@ -317,6 +317,10 @@ pub struct Player {
     pub mining_at: Option<IVec3>,
     #[serde(skip)]
     pub mining_carry_steps: u32,
+    /// Time the left button must still be held before its hits count again, in ms: the pause
+    /// after a fire put out (`players::blocks::BREAK_DELAY_MS`). Releasing it drops the wait.
+    #[serde(skip)]
+    pub mining_wait_ms: u64,
     /// Time the right button must still be held before the next block is placed, in ms.
     #[serde(skip)]
     pub place_wait_ms: u64,
@@ -703,6 +707,7 @@ impl Player {
             mining_carry_ms: 0,
             mining_at: None,
             mining_carry_steps: 0,
+            mining_wait_ms: 0,
             place_wait_ms: 0,
             eat_ms: 0,
             eat_slot: 0,
