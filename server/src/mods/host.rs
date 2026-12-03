@@ -26,7 +26,7 @@ use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase
 use shared::messages::{
     BossBarColour, HudEntryView, IntroRuleView, LangText, ModBossBarView, ResultRowView,
     RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict, WaitingRoomPlayer,
-    WaitingRoomView,
+    WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
@@ -85,7 +85,8 @@ pub const MARKUP_BYTES: usize = 512;
 /// messages are those to the players: `tell`, `show-title`, `play-sound`, `set-sidebar`,
 /// `action-bar`, `set-waiting-room`, `set-round-intro`, `set-round-hud`, `set-round-results`,
 /// and those of the second batch (`play-sound-for`, the texts of the language files,
-/// `teleport-facing`, `select-slot`, `set-build-zones`, `set-cooldown` and `set-boss-bar`). The
+/// `teleport-facing`, `select-slot`, `set-build-zones`, `set-cooldown`, `set-boss-bar` and
+/// `set-spectating`). The
 /// cells are those `fill` and `copy` write.
 pub const MESSAGES_PER_TICK: u32 = 128;
 pub const CELLS_PER_TICK: u32 = 131_072;
@@ -123,6 +124,9 @@ pub const HUD_ENTRIES: usize = 6;
 /// the title, the names and the stats (keys of the lang files) are cut to `SIDEBAR_CHARS`.
 pub const RESULT_CHARS: usize = 24;
 pub const RESULT_ROWS: usize = 8;
+/// The players a player who watches may follow (`set-spectating`), at most; their names are cut
+/// to `SIDEBAR_CHARS`.
+pub const WATCHED_PLAYERS: usize = 16;
 pub const LOG_LINE_BYTES: usize = 1024;
 
 /// A quota of what a pack may push out of its sandbox in one tick.
@@ -1506,6 +1510,23 @@ impl client::Host for HostState {
                 music: bar.music,
             });
             self.outbox.push(Outgoing::BossBar { player, view });
+        }
+    }
+
+    fn set_spectating(&mut self, player: PlayerId, players: Option<Vec<client::WatchedPlayer>>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = players.map(|players| {
+                players
+                    .into_iter()
+                    .take(WATCHED_PLAYERS)
+                    .map(|watched| WatchedPlayerView {
+                        id: watched.id,
+                        name: cut_chars(watched.name, SIDEBAR_CHARS),
+                        color: watched.color & 0xFF_FFFF,
+                    })
+                    .collect()
+            });
+            self.outbox.push(Outgoing::Spectating { player, view });
         }
     }
 }

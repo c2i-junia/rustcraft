@@ -452,6 +452,15 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
         crate::hud::default_hud(ctx, viewer)
     }
 
+    /// Whether `player` is in play now: a camera may follow it, and a player not in play watches
+    /// (`client::set_spectating`), its camera following one of those in play, or flying free.
+    /// Asked each tick of the round, for every connected player. By default a participant not
+    /// out ([`Ctx::is_alive`]); a game whose players wait out a part of the round in a gallery
+    /// (The Cage, Firebrand) says they are not in play meanwhile.
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        ctx.is_alive(player)
+    }
+
     /// How the line of `standing` reads in the results. By default its time when it has one,
     /// else its score.
     fn result_line(&self, ctx: &Ctx, standing: &Standing) -> ResultLine {

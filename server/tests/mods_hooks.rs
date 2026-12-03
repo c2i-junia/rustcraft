@@ -649,6 +649,47 @@ fn the_boss_bar_of_a_mod_is_sent_only_when_it_changed_and_a_map_it_lacks_is_refu
 }
 
 #[test]
+fn the_players_a_spectator_may_follow_are_sent_cut_and_only_when_they_changed() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    // twice the same players, then 20 of them, then its eyes back twice; a line over the
+    // hotbar after them tells they were all sent
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe spectate 7 8"), "ok");
+    }
+    let many: Vec<String> = (1..=20).map(|id| id.to_string()).collect();
+    assert_eq!(
+        client.ask(&format!("/probe spectate {}", many.join(" "))),
+        "ok"
+    );
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe spectate -"), "ok");
+    }
+    assert_eq!(client.ask("/probe actionbar done"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+        _ => None,
+    });
+    let mut sent = Vec::new();
+    client.inbox.retain(|m| match m {
+        ServerToClientMessage::Spectating(players) => {
+            sent.push(players.clone());
+            false
+        }
+        _ => true,
+    });
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    let first = sent[0].as_ref().unwrap();
+    assert_eq!(first.iter().map(|p| p.id).collect::<Vec<_>>(), [7, 8]);
+    assert_eq!(first[0].name.chars().count(), 40, "cut to 40 characters");
+    assert_eq!(first[0].color, 0x5F_E1FF, "a colour is 0xRRGGBB");
+    assert_eq!(sent[1].as_ref().unwrap().len(), 16, "16 players at most");
+    assert_eq!(sent[2], None, "its eyes back, once");
+    client.exit(server);
+}
+
+#[test]
 fn the_texts_sounds_looks_slots_zones_and_cooldowns_of_a_mod_reach_its_player() {
     let (_tmp, paths) = game_folder();
     let (addr, server) = start_server(&paths);

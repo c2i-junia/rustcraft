@@ -552,11 +552,12 @@ pub fn spawn_view_model(
 pub fn move_the_hand(
     time: Res<Time>,
     player: Query<(&Player, &PlayerAnimation, &HeldItem), With<CurrentPlayerMarker>>,
-    (inventory, hotbar, needle, home): (
+    (inventory, hotbar, needle, home, away): (
         Res<Inventory>,
         Query<&Hotbar>,
         Res<CompassNeedle>,
         Res<HomeNeedle>,
+        Res<crate::camera::staging::CameraAway>,
     ),
     mut last_stack: Local<Option<(u32, Option<ItemStack>)>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -583,7 +584,8 @@ pub fn move_the_hand(
     let alive = !player.is_dead();
     used &= alive && *ui_mode == UIMode::Closed && mouse.pressed(MouseButton::Right);
     for (mut motion, mut transform, mut visibility, children) in &mut roots {
-        visibility.set_if_neq(if alive && *view_mode == ViewMode::FirstPerson {
+        // away from the eyes, the camera has no hand
+        visibility.set_if_neq(if alive && *view_mode == ViewMode::FirstPerson && !away.0 {
             Visibility::Inherited
         } else {
             Visibility::Hidden

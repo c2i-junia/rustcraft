@@ -908,6 +908,7 @@ mod tests {
                 map: BTreeMap::from([(GameAction::Escape, vec![KeyCode::Escape])]),
             })
             .insert_resource(UIMode::Closed)
+            .init_resource::<crate::camera::staging::CameraAway>()
             .insert_resource(LocalSaves(saves.clone()))
             .insert_resource(SaveNow {
                 from: saves.get(),

@@ -470,6 +470,12 @@ impl Game for Maze {
                 .all(|player| self.progress(player).finished_ms.is_some())
     }
 
+    /// A finisher, free at the finish, watches the others race, its camera following one of
+    /// them.
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        ctx.is_alive(player) && self.progress(player).finished_ms.is_none()
+    }
+
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {
         self.ranking(ctx)
             .into_iter()

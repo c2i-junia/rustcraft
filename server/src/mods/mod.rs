@@ -38,7 +38,7 @@ use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
     ModBossBarView, PlayerId, RoundHudView, RoundIntroView, RoundProgressView, RoundResultsView,
-    ServerToClientMessage, WaitingRoomView,
+    ServerToClientMessage, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
@@ -1372,6 +1372,8 @@ struct Ceremonies {
     results: HashMap<PlayerId, RoundResultsView>,
     /// The bars of the bosses (`set-boss-bar`).
     bosses: HashMap<PlayerId, ModBossBarView>,
+    /// The players a player who watches may follow (`set-spectating`).
+    spectating: HashMap<PlayerId, Vec<WatchedPlayerView>>,
 }
 
 impl Ceremonies {
@@ -1380,6 +1382,7 @@ impl Ceremonies {
         self.huds.retain(|player, _| keep(player));
         self.results.retain(|player, _| keep(player));
         self.bosses.retain(|player, _| keep(player));
+        self.spectating.retain(|player, _| keep(player));
     }
 }
 
@@ -1578,6 +1581,13 @@ pub fn flush_system(
             }
             Outgoing::OpenScreen { player, screen } => mods.screen_asks.push((player, screen)),
             Outgoing::SetHall(plinths) => mods.hall = Some(plinths),
+            Outgoing::Spectating { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.spectating, player, &view)
+                {
+                    server.send_game_message(player, ServerToClientMessage::Spectating(view));
+                }
+            }
             Outgoing::Sound { name, at, volume } => {
                 let message = ServerToClientMessage::ModSound { name, at, volume };
                 for &id in lobby.players.keys() {

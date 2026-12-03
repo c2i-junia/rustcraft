@@ -764,6 +764,12 @@ impl Game for Descent {
         self.step == Step::Over && self.outcome.is_some()
     }
 
+    /// A fallen player waits in the cairn for a revive, its camera following one of the cordée
+    /// still on its feet.
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        ctx.is_alive(player) && !self.is_fallen(player)
+    }
+
     /// The cordée shares its fate: all first, all won when it climbed back; the loot brought up
     /// is the score. One who left before the end comes after.
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {

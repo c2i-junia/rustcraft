@@ -100,7 +100,7 @@ pub fn player_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                handle_block_interactions,
+                handle_block_interactions.run_if(not(crate::camera::staging::camera_is_away)),
                 predict_inventory_system,
                 player_movement_system,
             )

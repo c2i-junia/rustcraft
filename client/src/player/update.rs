@@ -985,6 +985,7 @@ mod tests {
             .init_resource::<CurrentFrameInputs>()
             .init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(UIMode::Closed)
+            .init_resource::<crate::camera::staging::SpectatorCamera>()
             .insert_resource(KeyMap {
                 map: BTreeMap::new(),
             })
@@ -1107,6 +1108,7 @@ mod tests {
             .init_resource::<CurrentFrameInputs>()
             .init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(UIMode::Closed)
+            .init_resource::<crate::camera::staging::SpectatorCamera>()
             .insert_resource(KeyMap {
                 map: BTreeMap::from([(GameAction::MoveForward, vec![KeyCode::KeyW])]),
             })
@@ -1180,6 +1182,7 @@ mod tests {
             .init_resource::<CurrentFrameInputs>()
             .init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(UIMode::Closed)
+            .init_resource::<crate::camera::staging::SpectatorCamera>()
             .insert_resource(KeyMap {
                 map: BTreeMap::new(),
             })
@@ -1304,6 +1307,7 @@ mod tests {
                 .init_resource::<Script>()
                 .init_resource::<ButtonInput<KeyCode>>()
                 .insert_resource(UIMode::Closed)
+                .init_resource::<crate::camera::staging::SpectatorCamera>()
                 .insert_resource(KeyMap {
                     map: BTreeMap::from([
                         (GameAction::MoveForward, vec![KeyCode::KeyW]),

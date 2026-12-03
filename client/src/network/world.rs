@@ -298,6 +298,9 @@ pub fn update_world_from_network(
             }
             ServerToClientMessage::BossBar(bar) => commands.insert_resource(NearBoss(bar)),
             ServerToClientMessage::ModBossBar(bar) => commands.insert_resource(ModBossBar(bar)),
+            ServerToClientMessage::Spectating(players) => {
+                commands.insert_resource(crate::camera::staging::Spectating(players));
+            }
             ServerToClientMessage::Victory => commands.insert_resource(CreditsDue(true)),
             ServerToClientMessage::Progress { progress, earned } => {
                 commands.queue(Earn { progress, earned });

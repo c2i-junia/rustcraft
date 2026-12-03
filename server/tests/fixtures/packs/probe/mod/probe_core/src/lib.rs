@@ -20,6 +20,7 @@
 //! A right click on a sheep goes to its `use_mob`, which `/probe events` lists; `time` sets the
 //! time of day, and `night` starts a Game Night.
 //! `bossbar` shows a boss bar to the caller, and `map-place` places a saved map of the pack.
+//! `spectate` tells the caller it watches, its camera free to follow the players named.
 //! The right click on a sheep also opens a trade with it, a stick for two dirt, and `summon`
 //! summons the Ember Mother.
 
@@ -45,7 +46,8 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      ghost-play <id> <start> <color> <viewer>... | ghost-stop <id> | \
                      ghost-forget <id> | ghost-save <id> <course> <ms> | \
                      ghost-load <course> [me] | time <tick> | night | bossbar <fraction> <colour> | \
-                     bossbar - | map-place <name> <x> <y> <z> | summon <x> <y> <z>";
+                     bossbar - | map-place <name> <x> <y> <z> | summon <x> <y> <z> | \
+                     spectate - | spectate <id>...";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -769,6 +771,26 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     music: true,
                 };
                 client::set_boss_bar(player, Some(&bar));
+                Ok("ok".to_owned())
+            }
+            // The caller watches: its camera may follow the players of these ids, each named
+            // with a long name and coloured past `0xRRGGBB`; `spectate -` gives it its eyes back
+            ["spectate", "-"] => {
+                client::set_spectating(player, None);
+                Ok("ok".to_owned())
+            }
+            ["spectate", ref ids @ ..] => {
+                let players = ids
+                    .iter()
+                    .map(|id| {
+                        Ok(client::WatchedPlayer {
+                            id: number(id)?,
+                            name: format!("Player {id} {}", "x".repeat(60)),
+                            color: 0xAB5F_E1FF,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                client::set_spectating(player, Some(&players));
                 Ok("ok".to_owned())
             }
             // The saved map `name` of the pack placed at a corner: its placement, or why not

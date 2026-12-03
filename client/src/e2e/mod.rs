@@ -58,6 +58,7 @@ mod settings;
 mod shaders;
 mod skins;
 mod solo;
+mod staging;
 mod survival;
 mod transfer;
 mod vines;

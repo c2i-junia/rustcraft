@@ -1,7 +1,9 @@
 //! What the kit asks of the server, behind a trait: [`ModHost`] calls the imports of the mod
 //! API, and the tests put a fake in its place.
 
-use rustcraft_modapi::client::{BossBar, RoundHud, RoundIntro, RoundResults, WaitingRoom};
+use rustcraft_modapi::client::{
+    BossBar, RoundHud, RoundIntro, RoundResults, WaitingRoom, WatchedPlayer,
+};
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
 use rustcraft_modapi::mobs::MobHealth;
@@ -78,6 +80,11 @@ pub trait Host {
     /// Shows the results of the round to `player`; none takes them away. Nothing by default.
     fn set_round_results(&mut self, player: PlayerId, results: Option<&RoundResults>) {
         let _ = (player, results);
+    }
+    /// Tells `player` it watches the round, its camera free to follow one of `players`, those in
+    /// play; none gives it back its own eyes (`client::set_spectating`). Nothing by default.
+    fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {
+        let _ = (player, players);
     }
     /// Tells the hub the phase of this instance, with its players now.
     fn set_phase(&mut self, phase: Phase) -> Result<(), String>;
@@ -392,6 +399,10 @@ impl Host for ModHost {
 
     fn set_round_results(&mut self, player: PlayerId, results: Option<&RoundResults>) {
         rustcraft_modapi::client::set_round_results(player, results);
+    }
+
+    fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {
+        rustcraft_modapi::client::set_spectating(player, players);
     }
 
     fn set_phase(&mut self, phase: Phase) -> Result<(), String> {

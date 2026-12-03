@@ -64,14 +64,16 @@ pub fn spawn_reticle(mut commands: Commands) {
 
 /// Hides the reticle while the inventory or an overlay (the pause menu, the settings, the card
 /// shown while quitting) is open, from the frame they show to the frame they are gone: there is
-/// nothing to aim at, and it would show through the panel. The chat leaves it.
+/// nothing to aim at, and it would show through the panel. The chat leaves it. A camera away from
+/// the player's eyes (`camera::staging`) aims at nothing either.
 pub fn show_reticle(
     inventory: Query<&Visibility, (With<InventoryRoot>, Without<Reticle>)>,
     overlays: Overlays,
+    away: Res<crate::camera::staging::CameraAway>,
     mut reticle: Query<&mut Visibility, With<Reticle>>,
 ) {
     let inventory_open = inventory.iter().any(|v| *v == Visibility::Visible);
-    let shown = if inventory_open || overlay_open(overlays) {
+    let shown = if inventory_open || overlay_open(overlays) || away.0 {
         Visibility::Hidden
     } else {
         Visibility::Inherited

@@ -53,6 +53,7 @@ pub mod round_hud;
 pub mod round_intro;
 pub mod sidebar;
 pub mod sign;
+pub mod spectator;
 pub mod title;
 mod ui_mode;
 pub mod waiting_room;
@@ -340,7 +341,11 @@ pub fn hud_plugin(app: &mut App) {
         .init_resource::<crate::ui::menus::game_night::GameNight>()
         .add_systems(
             SpawnHud,
-            (round_intro::spawn_round_intro, round_hud::spawn_round_hud),
+            (
+                round_intro::spawn_round_intro,
+                round_hud::spawn_round_hud,
+                spectator::spawn_spectator_hint,
+            ),
         )
         .add_systems(
             Update,
@@ -348,6 +353,7 @@ pub fn hud_plugin(app: &mut App) {
                 round_intro::draw_round_intro,
                 round_intro::strike_the_beats,
                 round_hud::draw_round_hud,
+                spectator::draw_spectator_hint,
                 (
                     crate::ui::menus::round_results::show_round_results,
                     crate::ui::menus::round_results::show_round_progress,

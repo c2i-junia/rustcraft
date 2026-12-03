@@ -42,6 +42,19 @@ phase, all three taken away after it:
 | The bar at the top (`RoundHud`) | Playing | `Host::set_round_hud`, `client::set_round_hud` | the clock (red when `urgent`), up to 6 scores, each in its colour (the viewer's lit, those out greyed), and the objective |
 | The results (`RoundResults`) | Ending, Closed | `Host::set_round_results`, `client::set_round_results` | the verdict and the name, the standings with each one's score and stat (`Game::result_line`), the shards credited, the seconds left, Play again (`/again`, with how many chose it) and Back to lobby (`/lobby`), the cursor free |
 
+**Watching.** During the round, each connected player not in play (`Game::in_play`: by default
+a participant out, or a spectator) is sent the players in play it may follow
+(`Host::set_spectating`, `client::set_spectating`, each with its name and colour), again when
+they change, and taken away once it plays again or the round ends. Its camera follows the first
+of them, turning about it with the mouse; a left click goes to the next, a right click to the one
+before, through a free camera that the movement keys fly and the player's own eyes, its body
+standing still meanwhile, and a line at the bottom of its screen names whom it follows. A game
+whose players wait out a part of the round says they are not in play meanwhile: The Cage and
+Firebrand those out of the current round in the gallery, The Wall those out, The Maze its
+finishers, Trapline a runner done with its run (the trapper plays from its gallery), The Descent
+a fallen player waiting in the cairn. The Hearths keeps the default: a player back in the gallery
+for a few seconds after a death keeps its eyes.
+
 `Game::hud` makes the bar: by default the clock of the round, each participant when they are 6 or
 fewer (else how many are left), and with teams how many are left of each. A player's colour is
 `Ctx::colour_of` (the kit's `COLOURS`, in the order of arrival, or of its team); its texts may be
@@ -149,6 +162,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `results(ctx)` | once, when the round is over | required |
 | `sidebar(ctx, viewer)` | each tick of the round, per player | time, alive, teams |
 | `hud(ctx, viewer)` | each tick of the round, per player: the bar at the top (`None`: none) | `hud::default_hud`: clock, players or teams |
+| `in_play(ctx, player)` | each tick of the round, per connected player: whether a camera may follow it; a player not in play watches (below, "Watching") | `ctx.is_alive(player)` |
 | `result_line(ctx, standing)` | the results, per row: its score and stat | the time, else the score (`hud::default_result_line`); `hud::survival_line` gives the seconds survived |
 | `verdict(ctx, viewer)` | the results, per player: the verdict its screen shows | `None`: Victory for a winner, Draw when nobody won, else Defeat; a team against the world (The Descent) says Defeat when the world won |
 | `stats(ctx, standing)` | the results, per player: the stats the hub's trophies and challenges read (Progression), as `("walls", 12)`, sent with the results | none |

@@ -586,6 +586,15 @@ impl Game for Firebrand {
         self.step == Step::Over || self.sides_present(ctx).iter().filter(|&&p| p).count() < 2
     }
 
+    /// An archer out of the round watches it from the gallery, its camera following one still
+    /// in it.
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        match self.archers.iter().position(|a| a.player == player) {
+            Some(index) => self.standing(ctx, index),
+            None => ctx.is_alive(player),
+        }
+    }
+
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {
         // a side whose players all left ranks after those still there
         let present = self.sides_present(ctx);

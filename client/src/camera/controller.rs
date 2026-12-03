@@ -14,7 +14,7 @@ const THIRD_PERSON_DISTANCE: f32 = 10.0;
 /// the corners of the near plane (0.18 from the camera at most, with the default near plane and
 /// the field of view on a 21:9 screen), so that the plane never cuts through a block, even when
 /// the camera grazes one.
-const CAMERA_CLEARANCE: f32 = 0.25;
+pub(crate) const CAMERA_CLEARANCE: f32 = 0.25;
 /// Step by which the camera's box moves away from the player while looking for room: smaller
 /// than the box, so that it never steps over a block.
 const CAMERA_PROBE_STEP: f32 = 0.1;
@@ -25,7 +25,12 @@ const CAMERA_PROBE_REFINEMENTS: u32 = 12;
 /// How far from `target` the third-person camera can be along `direction`: the full
 /// `distance`, or less when a block stands in the way, so that the camera never ends up
 /// inside, behind or against the terrain.
-fn unobstructed_distance(blocks: &ChunkMap, target: Vec3, direction: Vec3, distance: f32) -> f32 {
+pub(crate) fn unobstructed_distance(
+    blocks: &ChunkMap,
+    target: Vec3,
+    direction: Vec3,
+    distance: f32,
+) -> f32 {
     let Some(direction) = direction.try_normalize() else {
         return distance;
     };

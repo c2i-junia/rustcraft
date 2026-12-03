@@ -7,6 +7,11 @@ use super::{
     ViewSettings, Zoom, SKY_COLOR,
 };
 
+use super::staging::{
+    drive_the_spectator_camera, follow_the_players_in_play, forget_spectating,
+    give_the_staged_eye_back, stage_the_camera, watch_where_the_camera_is, watching, CameraAway,
+    Spectating, SpectatorCamera, StagedEye,
+};
 use crate::portal::{SURFACE_LAYER, VIEW_MODEL_LAYER};
 use crate::state::{GameSet, GameState};
 use crate::world::precipitation::render::PrecipitationView;
@@ -64,12 +69,29 @@ pub fn camera_plugin(app: &mut App) {
                 .run_if(in_state(GameState::Game)),
         )
         .init_resource::<EyeThroughPortal>()
-        .add_systems(First, give_the_eye_back)
+        .init_resource::<StagedEye>()
+        .init_resource::<Spectating>()
+        .init_resource::<SpectatorCamera>()
+        .init_resource::<CameraAway>()
+        .add_systems(First, (give_the_staged_eye_back, give_the_eye_back).chain())
+        .add_systems(OnEnter(GameState::PreGameLoading), forget_spectating)
+        .add_systems(
+            Update,
+            (
+                follow_the_players_in_play,
+                drive_the_spectator_camera.run_if(watching),
+                watch_where_the_camera_is,
+            )
+                .chain()
+                .in_set(GameSet::Input)
+                .run_if(in_state(GameState::Game)),
+        )
         .add_systems(
             Update,
             (
                 camera_control_system,
                 draw_the_eye_through_portals,
+                stage_the_camera,
                 underwater_fog_system,
             )
                 .chain()

@@ -1,3 +1,4 @@
+use crate::camera::staging::{SpectatorCamera, WatchMode};
 use crate::camera::CameraController;
 use crate::input::data::GameAction;
 use crate::input::keyboard::*;
@@ -134,7 +135,12 @@ pub fn player_movement_system(
         (&mut Player, &mut Transform),
         (With<CurrentPlayerMarker>, Without<Camera>),
     >,
-    (keyboard_input, ui_mode, key_map): (Res<ButtonInput<KeyCode>>, Res<UIMode>, Res<KeyMap>),
+    (keyboard_input, ui_mode, key_map, spectator): (
+        Res<ButtonInput<KeyCode>>,
+        Res<UIMode>,
+        Res<KeyMap>,
+        Res<SpectatorCamera>,
+    ),
     mut frame_inputs: ResMut<CurrentFrameInputs>,
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
     world_map: Res<ClientWorldMap>,
@@ -151,8 +157,10 @@ pub fn player_movement_system(
         return;
     };
 
-    // Gameplay keys are ignored while a dialog is open or something is being typed
-    if *ui_mode == UIMode::Closed {
+    // Gameplay keys are ignored while a dialog is open or something is being typed, and drive
+    // the camera of a player who watches a round from elsewhere than its eyes
+    let keys_move = *ui_mode == UIMode::Closed && spectator.mode == WatchMode::Own;
+    if keys_move {
         if is_action_just_pressed(GameAction::ToggleFlyMode, &keyboard_input, &key_map) {
             frame_inputs.0.inputs.insert(NetworkAction::ToggleFlyMode);
         }
@@ -177,7 +185,7 @@ pub fn player_movement_system(
         frame_inputs.0.is_pressed(NetworkAction::MoveForward),
         frame_inputs.0.time_ms,
     );
-    let sprint_key = *ui_mode == UIMode::Closed
+    let sprint_key = keys_move
         && (double_tap || is_action_pressed(GameAction::Sprint, &keyboard_input, &key_map));
     *sprinting = keeps_sprinting(*sprinting, sprint_key, &frame_inputs.0, player.is_flying);
     if *sprinting {
@@ -219,6 +227,7 @@ pub fn first_and_third_person_view_system(
     bodies: Query<Entity, With<PlayerBody>>,
     descendants: Query<&Children>,
     current_layers: Query<Option<&RenderLayers>>,
+    away: Res<crate::camera::staging::CameraAway>,
     key_map: Res<KeyMap>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     ui_mode: Res<UIMode>,
@@ -230,7 +239,8 @@ pub fn first_and_third_person_view_system(
         view_mode.toggle();
     }
 
-    let layers = if view_mode.is_first_person() {
+    // a camera away from the eyes sees the body, as in third person
+    let layers = if view_mode.is_first_person() && !away.0 {
         RenderLayers::layer(BODY_LAYER)
     } else {
         RenderLayers::layer(0)
@@ -265,6 +275,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(view)
             .insert_resource(UIMode::Closed)
+            .init_resource::<crate::camera::staging::CameraAway>()
             .insert_resource(crate::input::keyboard::default_bindings())
             .init_resource::<ButtonInput<KeyCode>>()
             .add_systems(Update, first_and_third_person_view_system);

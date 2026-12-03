@@ -626,6 +626,15 @@ impl Game for Trapline {
         self.step == Step::Over || self.present(ctx) < 2
     }
 
+    /// A runner done with its run watches the others, its camera following one of them; the
+    /// trapper, in its gallery, plays.
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        ctx.is_alive(player)
+            && self
+                .index_of(player)
+                .is_none_or(|i| !(self.racers[i].running && self.racers[i].done))
+    }
+
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {
         let keys: Vec<(u32, i64)> = self
             .racers

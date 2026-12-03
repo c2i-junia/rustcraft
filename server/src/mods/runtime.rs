@@ -192,6 +192,11 @@ pub(crate) enum Outgoing {
     },
     /// The plinths of the Hall of Records of the lobby (`super::Mods::hall`).
     SetHall(Vec<super::HallPlinth>),
+    /// The players a player who watches may follow, likewise.
+    Spectating {
+        player: PlayerId,
+        view: Option<Vec<shared::messages::WatchedPlayerView>>,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.

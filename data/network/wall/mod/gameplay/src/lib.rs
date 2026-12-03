@@ -552,6 +552,12 @@ impl Game for TheWall {
         self.step == Step::Over
     }
 
+    /// A runner out of the round watches it from the gallery, its camera following one still
+    /// in it.
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        ctx.is_alive(player) && !self.runners.iter().any(|r| r.player == player && r.out)
+    }
+
     fn results(&self, _: &Ctx) -> Vec<Standing> {
         let scores: Vec<Score> = self.runners.iter().map(|r| r.score).collect();
         self.runners

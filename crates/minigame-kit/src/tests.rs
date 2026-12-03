@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use rustcraft_modapi::client::{
     HudEntry, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
+    WatchedPlayer,
 };
 use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome, RoundStat};
 use rustcraft_modapi::players::Effect;
@@ -47,6 +48,7 @@ struct FakeHost {
     intros: Vec<(PlayerId, Option<RoundIntro>)>,
     huds: Vec<(PlayerId, Option<RoundHud>)>,
     results: Vec<(PlayerId, Option<RoundResults>)>,
+    spectating: Vec<(PlayerId, Option<Vec<WatchedPlayer>>)>,
     cleared: Vec<PlayerId>,
     teams: HashMap<PlayerId, Option<String>>,
     /// The time of each ghost near any point, in milliseconds.
@@ -103,6 +105,14 @@ impl FakeHost {
 
     fn results_of(&self, player: PlayerId) -> (Option<&RoundResults>, usize) {
         Self::last_of(&self.results, player)
+    }
+
+    /// The ids of the players `player` was last told it may follow, and how many times it was
+    /// told.
+    fn watching_of(&self, player: PlayerId) -> (Option<Vec<PlayerId>>, usize) {
+        let (last, count) = Self::last_of(&self.spectating, player);
+        let ids = last.map(|players| players.iter().map(|watched| watched.id).collect());
+        (ids, count)
     }
 
     fn last_phase(&self) -> NetworkPhase {
@@ -187,6 +197,10 @@ impl Host for FakeHost {
         self.results.push((player, results.cloned()));
     }
 
+    fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {
+        self.spectating.push((player, players.map(<[_]>::to_vec)));
+    }
+
     fn set_phase(&mut self, phase: NetworkPhase) -> Result<(), String> {
         self.phases.push(phase);
         Ok(())
@@ -253,6 +267,8 @@ struct Last {
     /// The ghosts that came (the request and the ghost), and the courses of those saved.
     ghosts: Vec<(u64, Option<u64>)>,
     saved: Vec<String>,
+    /// The players waiting in the gallery, out of play though not out (`Game::in_play`).
+    gallery: Vec<PlayerId>,
 }
 
 impl Game for Last {
@@ -304,6 +320,10 @@ impl Game for Last {
 
     fn is_over(&self, ctx: &Ctx) -> bool {
         ctx.alive().len() <= 1
+    }
+
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        ctx.is_alive(player) && !self.gallery.contains(&player)
     }
 
     fn on_ghost_loaded(
@@ -1549,4 +1569,50 @@ fn without_a_whim_or_with_one_unknown_the_round_is_as_ever() {
         assert!(round.host.times.is_empty());
         assert!(round.host.effects_cleared.is_empty());
     }
+}
+
+#[test]
+fn a_player_out_of_play_may_follow_those_in_play_until_the_round_ends() {
+    let mut round = Round::playing(&[1, 2, 3], Last::default());
+    round.ticks(1);
+    // everyone plays: nobody watches, and nothing is sent to take away what was never shown
+    for player in [1, 2, 3] {
+        assert_eq!(round.host.watching_of(player), (None, 0));
+    }
+
+    // out, a player may follow the two still in play, with their names and colours
+    round.kit.player_died(&mut round.host, 1, Some(2));
+    round.ticks(1);
+    assert_eq!(round.host.watching_of(1), (Some(vec![2, 3]), 1));
+    let (players, _) = FakeHost::last_of(&round.host.spectating, 1);
+    let second = &players.unwrap()[0];
+    assert_eq!((second.name.as_str(), second.color), ("P2", COLOURS[1]));
+    round.ticks(5);
+    assert_eq!(round.host.watching_of(1).1, 1, "sent once while it holds");
+
+    // a late arrival watches too, every player in play
+    round.join(4);
+    round.ticks(1);
+    assert_eq!(round.host.watching_of(4), (Some(vec![2, 3]), 1));
+
+    // a game that holds a player in its gallery says it is out of play: the others no longer
+    // follow it, and it may follow the last one
+    round.kit.game_mut().gallery.push(3);
+    round.ticks(1);
+    assert_eq!(round.host.watching_of(1), (Some(vec![2]), 2));
+    assert_eq!(round.host.watching_of(3), (Some(vec![2]), 1));
+    assert_eq!(round.host.watching_of(2), (None, 0));
+
+    // the round ends: everyone gets its own eyes back, once
+    round.kit.player_died(&mut round.host, 3, None);
+    round.ticks(2);
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    for (player, sent) in [(1, 3), (3, 2), (4, 3)] {
+        assert_eq!(
+            round.host.watching_of(player),
+            (None, sent),
+            "player {player}"
+        );
+    }
+    assert_eq!(round.host.watching_of(2), (None, 0));
 }

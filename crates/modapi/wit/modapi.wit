@@ -472,6 +472,20 @@ interface client {
   /// shows; none takes it away. A fraction out of 0 to 1 is brought into it, one not finite is 0.
   /// Sent only when it changed.
   set-boss-bar: func(player: player-id, bar: option<boss-bar>);
+
+  /// A player still in play, whom a player who watches may follow with its camera.
+  record watched-player {
+    id: player-id,
+    name: string,
+    /// Its colour, as `0xRRGGBB`.
+    color: u32,
+  }
+  /// Tells `player` it watches the round (out of it, in a gallery, a spectator): its camera
+  /// follows one of `players`, those still in play, or flies free, as it chooses (left and right
+  /// click go through them, the view of its own eyes among them); a small line at the bottom of
+  /// its screen names whom it follows. None gives it back its own eyes. The names are cut to 40
+  /// characters, the players to 16. Sent only when it changed.
+  set-spectating: func(player: player-id, players: option<list<watched-player>>);
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,

@@ -660,6 +660,12 @@ impl Game for Cages {
         self.step == Step::Over || self.sides_present(ctx) < 2
     }
 
+    /// A player out of the round watches it from the gallery, its camera following one still in
+    /// it.
+    fn in_play(&self, ctx: &Ctx, player: PlayerId) -> bool {
+        ctx.is_alive(player) && self.index_of(player).is_none_or(|i| !self.fighters[i].down)
+    }
+
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {
         // a side whose players all left ranks after the others
         let mut present = vec![false; self.sides()];

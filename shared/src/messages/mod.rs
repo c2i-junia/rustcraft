@@ -287,6 +287,10 @@ pub enum ServerToClientMessage {
     /// The statues of the Hall of Records of the official network's lobby, which the client
     /// stands where they are: every one, in place of those before (none takes them away).
     Figures(Vec<FigureView>),
+    /// The player of this client watches the round of a mini-game (`client.set-spectating`): its
+    /// camera may follow one of these players, still in play, or fly free. `None` gives it back
+    /// its own eyes. Sent to one player when it changed.
+    Spectating(Option<Vec<WatchedPlayerView>>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -480,6 +484,15 @@ pub struct ModBossBarView {
     pub fraction: f32,
     pub colour: BossBarColour,
     pub music: bool,
+}
+
+/// A player still in play of a round, whom a player who watches may follow with its camera: its
+/// id, its name and its colour (`0xRRGGBB`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct WatchedPlayerView {
+    pub id: PlayerId,
+    pub name: String,
+    pub color: u32,
 }
 
 /// The colour of the gauge of a bar of a boss: the Braise's orange, the Givre's cyan, or white.
@@ -1093,6 +1106,7 @@ mod tests {
                 60,
             ),
             (ServerToClientMessage::Figures(vec![]), 61),
+            (ServerToClientMessage::Spectating(None), 62),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

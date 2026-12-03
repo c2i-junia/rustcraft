@@ -3,6 +3,7 @@
 
 use rustcraft_modapi::client::{
     ResultRow, RoundHud, RoundIntro, RoundResults, Verdict, WaitingPlayer, WaitingRoom,
+    WatchedPlayer,
 };
 use rustcraft_modapi::network::{
     Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, RoundStat, SavedGhost,
@@ -93,6 +94,8 @@ pub struct MiniGame<G: Game> {
     /// Whether the kit made it night, for a whim: the next round without one is played in the
     /// morning again.
     night: bool,
+    /// The players each player who watches may follow, likewise.
+    spectating: Vec<(PlayerId, Option<Vec<WatchedPlayer>>)>,
 }
 
 impl<G: Game> MiniGame<G> {
@@ -110,6 +113,7 @@ impl<G: Game> MiniGame<G> {
             results: Vec::new(),
             whim: None,
             night: false,
+            spectating: Vec::new(),
         }
     }
 
@@ -150,6 +154,7 @@ impl<G: Game> MiniGame<G> {
             self.intros.clear();
             self.huds.clear();
             self.results.clear();
+            self.spectating.clear();
         }
     }
 
@@ -253,6 +258,7 @@ impl<G: Game> MiniGame<G> {
         self.intros.retain(|(id, _)| *id != player);
         self.huds.retain(|(id, _)| *id != player);
         self.results.retain(|(id, _)| *id != player);
+        self.spectating.retain(|(id, _)| *id != player);
         self.state.ready.retain(|&id| id != player);
         self.state.again.retain(|&id| id != player);
         self.state.leaving.retain(|&id| id != player);
@@ -1077,7 +1083,8 @@ impl<G: Game> MiniGame<G> {
     }
 
     /// Sends each connected player the intro card, the bar at the top and the results of the
-    /// phase, when they changed, and takes them away after.
+    /// phase, and to a player who watches the round the players it may follow, when they
+    /// changed, and takes them away after.
     fn refresh_ceremony(&mut self, host: &mut dyn Host) {
         let intro = self.intro();
         for player in self.connected() {
@@ -1101,7 +1108,34 @@ impl<G: Game> MiniGame<G> {
             if changed(&mut self.results, player, &results) {
                 host.set_round_results(player, results.as_ref());
             }
+            let watching = match self.state.phase {
+                Phase::Playing => self.watched(host, player),
+                _ => None,
+            };
+            if changed(&mut self.spectating, player, &watching) {
+                host.set_spectating(player, watching.as_deref());
+            }
         }
+    }
+
+    /// The players `viewer` may follow with its camera, while it is not in play
+    /// ([`Game::in_play`]): those connected who are; none while it plays.
+    fn watched(&mut self, host: &mut dyn Host, viewer: PlayerId) -> Option<Vec<WatchedPlayer>> {
+        let (game, ctx) = self.parts(host);
+        if game.in_play(&ctx, viewer) {
+            return None;
+        }
+        let players = ctx
+            .connected()
+            .into_iter()
+            .filter(|&player| player != viewer && game.in_play(&ctx, player))
+            .map(|player| WatchedPlayer {
+                id: player,
+                name: ctx.name(player),
+                color: ctx.colour_of(player),
+            })
+            .collect();
+        Some(players)
     }
 
     /// The waiting room as `viewer` sees it.

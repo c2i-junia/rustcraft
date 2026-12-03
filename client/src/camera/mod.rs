@@ -2,6 +2,7 @@ mod controller;
 mod settings;
 mod sky_fog;
 mod spawn;
+pub mod staging;
 mod underwater;
 mod zoom;
 
