@@ -55,6 +55,7 @@ fn start_server(ops: &str) -> (tempfile::TempDir, SocketAddr) {
     let config = GameServerConfig {
         world_name: "lobby".to_string(),
         is_solo: false,
+        solo_host: None,
         saves: None,
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
         max_players: shared::MAX_PLAYERS,

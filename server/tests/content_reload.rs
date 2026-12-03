@@ -167,6 +167,7 @@ fn serve_and_join(
     let config = GameServerConfig {
         world_name: "content".to_string(),
         is_solo: true,
+        solo_host: None,
         saves: None,
         max_render_distance: 2,
         max_players: shared::MAX_PLAYERS,

@@ -186,6 +186,7 @@ fn a_mod_over_its_budget_goes_on_and_the_operators_are_warned() {
     let config = GameServerConfig {
         world_name: "slow".to_string(),
         is_solo: true,
+        solo_host: None,
         saves: None,
         max_render_distance: 2,
         max_players: shared::MAX_PLAYERS,

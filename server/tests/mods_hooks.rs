@@ -332,6 +332,7 @@ fn start_server_with(
     let config = GameServerConfig {
         world_name: "hooked".to_string(),
         is_solo: true,
+        solo_host: None,
         saves: None,
         max_render_distance: 2,
         max_players: shared::MAX_PLAYERS,
@@ -1572,6 +1573,7 @@ fn a_player_who_is_no_operator_runs_the_commands_for_all_only() {
     let config = GameServerConfig {
         world_name: "hooked".to_string(),
         is_solo: false,
+        solo_host: None,
         saves: None,
         max_render_distance: 2,
         max_players: shared::MAX_PLAYERS,

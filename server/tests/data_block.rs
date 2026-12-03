@@ -180,6 +180,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
     let config = GameServerConfig {
         world_name: "moss".to_string(),
         is_solo: true,
+        solo_host: None,
         saves: None,
         max_render_distance: 2,
         max_players: shared::MAX_PLAYERS,
