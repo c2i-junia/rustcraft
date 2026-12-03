@@ -1030,6 +1030,45 @@ network's realms), the kit's (`a_whim_of_the_week_...`, `a_night_of_the_week_...
 `server/tests/session.rs` (`..._whim_...`: the mods read the whim of the last config, the lobby
 tells it).
 
+## Playing with a friend
+
+A short guide for two players, as the network plays at two.
+
+**Getting there.** Log in to a hub account (the name button of the main menu), then open
+Multiplayer: the *Official server* is the first card of the Servers tab. You arrive in Le
+Brasier, on the gold block of the Grand Foyer. Your friend does the same.
+
+**Grouping up.** One of you types `/party invite <name>`, the other `/party accept`. The inviter
+leads; the group's panel shows at the top left in the lobby. When the leader walks through a
+portal (or types `/play <game>`), both go to the same game; in its waiting room, `/start` from
+both of you skips the countdown. The results offer Play again, which keeps you together; back
+in the lobby, you stay grouped.
+
+**A Game Night.** The leader right-clicks the host by the forge (or types `/night`): five games
+drawn for two, a vote between three after each (`/night vote <n>` or a click), then a finale of
+Firebrand between the first two, and the winner wears the crown for a week. `/night stop` ends it.
+
+**The profile.** Press J (or type `/profile`) anywhere on the network: your level, shards, the
+daily challenges and the duo challenge of the week you share with your friend, the trophies and
+the records of each game. A right click on the host of an islet shows its mode's card and your
+best there.
+
+**Each mode at two.**
+
+| Mode | At two |
+|---|---|
+| Replica (Réplique) | Five models, each copied on your own pad against the clock; a perfect copy earns a bonus for the time left, the best total wins. |
+| The Wall (Le Mur) | Side by side on a narrow platform as the walls sweep it; the last one standing takes the round, two rounds win. |
+| Firebrand (Brûlot) | Braise against Givre across a line of void, one arrow at a time from the gold pad, one hit is out; first to 3 rounds. |
+| Collapse (Effondrement) | Three rounds on floors of snow that crumble under your feet, each with a hazard and a modifier; a point a second up, 30 to the last one standing. |
+| The Front (Le Front) | One against one, best of three rounds of 3 minutes: paint the ground with your ball, which only knocks the other back; the last 30 s count double. |
+| The Maze (Le Dédale) | Both race the month's layout at once, each against the other's best ghost; the faster finisher wins. |
+| The Pass (La Passe) | Build a bridge of wool across the void and drop into the other's goal, sword and bow in hand; first to 5 goals. |
+| The Cage (La Cage) | A duel, best of 7 rounds: pick a kit on a pedestal, then knock the other off the floor, or hold the gold centre for 8 s. |
+| Rail Rush | Each circuit in two heats: one rides while the other watches, then the other rides against the first one's ghost; the faster takes the circuit, two circuits win. |
+| Trapline (Traquenard) | Four rounds, the roles swapping each round: one runs the corridor of traps, the other fires them from the gallery; the lower total time wins. |
+| The Descent (La Descente) | Together against the Abyss: go down level by level, revive each other at the brazier for half the loot, and climb back with it before the ember dies. |
+
 ## State
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the

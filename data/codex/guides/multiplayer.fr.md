@@ -51,6 +51,30 @@ L’onglet *Mondes hébergés*, une fois connecté, liste les mondes du hub dont
 - **Arrêter** sauvegarde et arrête le monde. **Supprimer** le retire de ta liste ; le hub garde ses fichiers 30 jours.
 - Un monde où personne ne joue pendant 10 minutes se sauvegarde et s’arrête de lui-même. Le hub officiel fait tourner 3 mondes à la fois : quand ils sont tous pris, réessaie plus tard.
 
+## Le serveur officiel
+
+Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le réseau des mini-jeux : connecte-toi d’abord à un compte du hub. Tu arrives au **Brasier**, un lobby d’îles au-dessus des nuages ; chaque îlot porte le portail d’un jeu, et son hôte montre la carte du jeu d’un clic droit. Passe un portail, ou tape */play <jeu>*.
+
+**Avec un ami.** Tape */party invite <nom>* ; ton ami tape */party accept*. Celui qui invite mène le groupe : quand il prend un portail, tout le groupe va dans la même partie. Dans la salle d’attente, */start* de chacun saute le compte à rebours, et **Rejouer** sur les résultats vous garde ensemble.
+
+**La Soirée.** Le chef du groupe fait un clic droit sur l’hôte près de la forge, ou tape */night* : cinq jeux pour le groupe, un vote pour le suivant après chacun, puis une finale entre les deux premiers. Le gagnant porte une couronne pendant une semaine.
+
+**Ton profil.** Appuie sur **J**, ou tape */profile* : ton niveau, tes éclats, les défis du jour, le défi en duo de la semaine, les trophées et tes records.
+
+| Jeu | À deux |
+|---|---|
+| Réplique | Recopiez cinq modèles, chacun sur son socle ; le meilleur total gagne. |
+| Le Mur | Esquivez les murs côte à côte ; deux manches gagnées emportent la partie. |
+| Brûlot | Une flèche à la fois, un tir élimine ; le premier à 3 manches. |
+| Effondrement | Restez debout sur des étages de neige qui s’effritent sous vos pieds, en trois manches. |
+| Le Front | Peignez plus de terrain que l’autre, en trois manches. |
+| Le Dédale | Courez le parcours du mois contre le fantôme de l’autre. |
+| La Passe | Construisez un pont au-dessus du vide et sautez dans le but adverse ; le premier à 5. |
+| La Cage | Faites tomber l’autre, ou tenez le centre ; au meilleur des 7 manches. |
+| Rail Rush | Chaque circuit à tour de rôle, contre le fantôme de l’autre. |
+| Traquenard | L’un court, l’autre déclenche les pièges, puis vous échangez ; quatre manches. |
+| La Descente | Descendez ensemble dans l’Abîme et remontez avec le butin. |
+
 ## Faire tourner ton propre serveur
 
 L’archive de la version pour Windows et Linux contient le jeu et le serveur dédié côte à côte : bin/rustcraft-server (bin\rustcraft-server.exe sous Windows). Garde le dossier data à côté de bin. Lance-le depuis un terminal :

@@ -51,6 +51,30 @@ The *Hosted worlds* tab, once you are logged in, lists the worlds of the hub you
 - **Stop** saves and stops the world. **Delete** takes it off your list; the hub keeps its files for 30 days.
 - A world nobody plays for 10 minutes saves and stops by itself. The official hub runs 3 worlds at a time: when they are all taken, try again later.
 
+## The official network
+
+The **Official server**, at the top of the *Servers* tab, is the network of mini-games: log in to a hub account first. You arrive in **Le Brasier**, a lobby of islands over the clouds; each islet holds the portal of a game, and its host shows the game's card with a right click. Walk through a portal, or type */play <game>*.
+
+**With a friend.** Type */party invite <name>*; your friend types */party accept*. Whoever invited leads: when the leader takes a portal, the whole group goes to the same game. In the waiting room, */start* from everyone skips the countdown, and **Play again** on the results keeps you together.
+
+**Game Night.** The leader right-clicks the host by the forge, or types */night*: five games for the group, a vote for the next one after each, then a finale between the first two. The winner wears a crown for a week.
+
+**Your profile.** Press **J**, or type */profile*: your level, your shards, the daily challenges, the duo challenge of the week, the trophies and your records.
+
+| Game | At two |
+|---|---|
+| Replica | Copy five models on your own pad; the best total wins. |
+| The Wall | Dodge the walls side by side; two rounds won take the game. |
+| Firebrand | One arrow at a time, one hit is out; first to 3 rounds. |
+| Collapse | Stay up on floors of snow that crumble under your feet, three rounds. |
+| The Front | Paint more ground than the other, best of three rounds. |
+| The Maze | Race the month's course against each other's ghost. |
+| The Pass | Bridge the void and drop into the other's goal; first to 5. |
+| The Cage | Knock the other off, or hold the centre; best of 7 rounds. |
+| Rail Rush | Ride each circuit in turn, against the other's ghost. |
+| Trapline | One runs, the other fires the traps, then you swap; four rounds. |
+| The Descent | Go down into the Abyss together and climb back with the loot. |
+
 ## Running your own server
 
 The release archive for Windows and Linux holds the game and the dedicated server side by side: bin/rustcraft-server (bin\rustcraft-server.exe on Windows). Keep the data folder next to bin. Start it from a terminal:
