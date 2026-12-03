@@ -4,6 +4,7 @@ Version: Unreleased
   Changes: 
     - Beds look like beds: two blocks, a mattress on four short legs at 9/16 of a block, the white pillow at the head and the blanket of its colour, turned the way you look as you place it, with the faces and the icons of Pixel Perfection's beds. Sleeping is no longer a jump to the morning: you lie down in the bed, your eyes on the pillow and the others seeing you lying there, the screen fades to black, and once everyone sleeps the night passes and you get up beside the bed in the morning as the screen comes back. Jump or sneak to get up before; a hit wakes you. Protocol 115.
     - The main menu shows a world of the game behind it instead of the dirt: a lake between a forest and hills, all around, blurred and darkened under the buttons, turning slowly (a turn in two and a half minutes), as on Minecraft's title screen. Six pictures taken in the game (scripts/panorama.sh takes them again), so nothing is generated at launch and it costs one texture read a pixel.
+    - rustcraft.dev has an Admin button in its bar, next to the links (which go into a menu on phones), to the hub's web admin. Beside it, a pill says whether the official server is open and how many play, and a band under the title tells its lobby, the week of the season with its game, and the whim of the week, read from the hub's /v1/status when the page opens; when the hub does not answer, the page shows neither.
 
 ----------------------------------------------------------------------------------------------------
 Version: 0.26

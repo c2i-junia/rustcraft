@@ -1,6 +1,50 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { count, fetchStatus, type Status } from '#lib/status.ts';
+
 	const repo = 'https://github.com/c2i-junia/rustcraft';
 	const wiki = 'https://wiki.rustcraft.dev';
+	const admin = 'https://hub.rustcraft.dev/admin/';
+	// The hub caches its status for 30 s; reading it again each minute is plenty.
+	const REFRESH_MS = 60_000;
+
+	let menuOpen = $state(false);
+	let status = $state<Status | null>(null);
+
+	onMount(() => {
+		let alive = true;
+		const refresh = async () => {
+			const fresh = await fetchStatus();
+			// A later failure keeps what was shown rather than removing it under the reader.
+			if (alive && (fresh || !status)) status = fresh;
+		};
+		refresh();
+		const timer = setInterval(() => {
+			if (document.visibilityState === 'visible') refresh();
+		}, REFRESH_MS);
+		return () => {
+			alive = false;
+			clearInterval(timer);
+		};
+	});
+
+	const lobby = $derived(status?.network.lobby);
+	const pillState = $derived(
+		!status
+			? ''
+			: status.network.lobby === 'open'
+				? `${status.network.players} playing`
+				: status.network.lobby
+	);
+	const serverLine = $derived(
+		!status
+			? ''
+			: status.network.lobby === 'open'
+				? `Lobby open · ${count(status.network.players, 'player', 'players')} · ${count(status.network.games, 'game', 'games')} running`
+				: status.network.lobby === 'asleep'
+					? 'Asleep, wakes up when you join'
+					: 'Starting up, open in a moment'
+	);
 	// Link previews (Discord, Mastodon…) need absolute URLs.
 	const site = 'https://rustcraft.dev';
 	const description =
@@ -51,14 +95,50 @@
 	<meta name="twitter:card" content="summary_large_image" />
 </svelte:head>
 
+<svelte:window onkeydown={(event) => event.key === 'Escape' && (menuOpen = false)} />
+
 <header class="bar">
 	<div class="inner">
 		<a class="brand" href="/">Rustcraft</a>
-		<nav aria-label="Main">
-			<a href="#download">Download</a>
-			<a href={wiki}>Wiki</a>
-			<a href={repo}>GitHub</a>
-		</nav>
+		<div class="end">
+			<button
+				class="menu-toggle"
+				type="button"
+				aria-expanded={menuOpen}
+				aria-controls="main-nav"
+				onclick={() => (menuOpen = !menuOpen)}
+			>
+				Menu
+			</button>
+			<nav id="main-nav" aria-label="Main" class:open={menuOpen}>
+				<a href="#download" onclick={() => (menuOpen = false)}>Download</a>
+				<a href={wiki}>Wiki</a>
+				<a href={repo}>GitHub</a>
+			</nav>
+			<span class="pill-slot" aria-live="polite"
+				>{#if status}<span class="pill"
+						><span class="dot {lobby}" aria-hidden="true"></span><span
+							>Official server<span class="state">{` · ${pillState}`}</span></span
+						></span
+					>{/if}</span
+			>
+			<a class="admin" href={admin}>
+				<svg
+					viewBox="0 0 16 16"
+					width="16"
+					height="16"
+					aria-hidden="true"
+					fill="currentColor"
+					shape-rendering="crispEdges"
+				>
+					<path
+						d="M3 4h4v1h1v1h7v2h-1v2h-2V8h-1v2H9V9H8v1H7v1H3v-1H2V5h1zM4 6v3h2V6z"
+						fill-rule="evenodd"
+					/>
+				</svg>
+				Admin
+			</a>
+		</div>
 	</div>
 </header>
 
@@ -83,6 +163,29 @@
 			</div>
 		</div>
 	</section>
+
+	{#if status}
+		<section class="inner server" aria-label="The official server">
+			<div>
+				<h2 class="kicker"><span class="dot {lobby}" aria-hidden="true"></span>Official server</h2>
+				<p>{serverLine}</p>
+			</div>
+			{#if status.season}
+				<div>
+					<h2 class="kicker">
+						Season {status.season.number} · week {status.season.week} of {status.season.weeks}
+					</h2>
+					<p>{status.season.featured.name} is the game of the week, for double experience.</p>
+				</div>
+			{/if}
+			{#if status.whim}
+				<div>
+					<h2 class="kicker">This week's whim</h2>
+					<p><strong>{status.whim.name}</strong> · {status.whim.text}</p>
+				</div>
+			{/if}
+		</section>
+	{/if}
 
 	<section class="inner features" aria-labelledby="features-title">
 		<h2 id="features-title">What's in the game</h2>
@@ -147,6 +250,7 @@ paru -S rustcraft-bin</code></pre>
 		z-index: 1;
 	}
 	.bar .inner {
+		position: relative;
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
@@ -170,6 +274,150 @@ paru -S rustcraft-bin</code></pre>
 	}
 	nav a:hover {
 		color: var(--rust);
+	}
+	.end {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 22px;
+	}
+	.menu-toggle {
+		display: none;
+	}
+
+	.pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 0.9rem;
+		white-space: nowrap;
+		padding: 4px 12px;
+		background: rgb(22 19 15 / 0.6);
+		border: 1px solid var(--line);
+		animation: appear 300ms ease-out;
+	}
+	.pill-slot:empty {
+		display: none;
+	}
+	.dot {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		background: var(--muted);
+		box-shadow: 0 0 0 2px rgb(0 0 0 / 0.35);
+	}
+	.dot.open {
+		background: #7ccf5a;
+	}
+	.dot.starting {
+		background: #e8c14a;
+	}
+
+	.admin {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		font-family: var(--display);
+		font-weight: 500;
+		font-size: 1rem;
+		color: var(--fg);
+		text-decoration: none;
+		padding: 6px 14px;
+		border: 2px solid var(--rust);
+		background: rgb(22 19 15 / 0.6);
+		box-shadow: 3px 3px 0 rgb(0 0 0 / 0.5);
+		transition: transform 80ms;
+	}
+	.admin svg {
+		color: var(--rust);
+	}
+	.admin:hover {
+		transform: translate(-2px, -2px);
+	}
+	.admin:active {
+		transform: translate(2px, 2px);
+		box-shadow: 1px 1px 0 rgb(0 0 0 / 0.5);
+	}
+
+	/* On narrower screens the pill gets a row of its own under the bar, so the Admin button
+	   always fits; on phones the links go into a menu. */
+	@media (max-width: 900px) {
+		.bar .inner {
+			flex-wrap: wrap;
+			row-gap: 10px;
+		}
+		.brand {
+			margin-right: auto;
+		}
+		.end {
+			display: contents;
+		}
+		nav {
+			margin-right: 22px;
+		}
+		.pill-slot {
+			order: 3;
+			flex-basis: 100%;
+			display: flex;
+			justify-content: flex-end;
+		}
+	}
+	@media (max-width: 640px) {
+		.brand {
+			font-size: 1.15rem;
+		}
+		.menu-toggle {
+			display: block;
+			font: 500 0.95rem var(--body);
+			color: var(--fg);
+			background: rgb(22 19 15 / 0.6);
+			border: 1px solid var(--line);
+			padding: 5px 10px;
+			cursor: pointer;
+			order: 1;
+		}
+		.admin {
+			order: 2;
+			margin-left: 10px;
+			padding: 5px 10px;
+		}
+		nav {
+			display: none;
+			position: absolute;
+			top: 62px;
+			right: max(20px, env(safe-area-inset-right, 0px));
+			flex-direction: column;
+			gap: 0;
+			margin-right: 0;
+			min-width: 10rem;
+			background: var(--surface);
+			border: 1px solid var(--line);
+			box-shadow: 4px 4px 0 rgb(0 0 0 / 0.5);
+		}
+		nav.open {
+			display: flex;
+		}
+		nav a {
+			padding: 10px 16px;
+		}
+		.pill {
+			padding: 3px 8px;
+			font-size: 0.85rem;
+		}
+		/* Only the dot and the name stay; the state is still read out. */
+		.pill .state {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+	}
+	@keyframes appear {
+		from {
+			opacity: 0;
+		}
 	}
 
 	.hero {
@@ -264,6 +512,44 @@ paru -S rustcraft-bin</code></pre>
 		color: var(--rust);
 	}
 
+	.server {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
+		gap: 16px;
+		padding-block: 8px 0;
+		animation: appear 300ms ease-out;
+	}
+	.server > div {
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-top: 3px solid var(--rust);
+		padding: 14px 18px;
+		min-width: 0;
+	}
+	.server .kicker {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-weight: 500;
+		font-size: 1.1rem;
+		margin: 0 0 4px;
+		color: var(--fg);
+	}
+	.server p {
+		margin: 0;
+		color: var(--muted);
+	}
+	.server strong {
+		color: var(--fg);
+		font-weight: 600;
+	}
+	@media (max-width: 640px) {
+		.server {
+			grid-auto-flow: row;
+		}
+	}
+
 	.features {
 		padding-block: 48px;
 	}
@@ -322,8 +608,13 @@ paru -S rustcraft-bin</code></pre>
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.button {
+		.button,
+		.admin {
 			transition: none;
+		}
+		.pill,
+		.server {
+			animation: none;
 		}
 	}
 </style>
