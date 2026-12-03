@@ -1126,7 +1126,7 @@ impl players::Host for HostState {
             .into_iter()
             .map(|offer| {
                 let counted =
-                    |item: u16, count: u32| Some((item_of(item)?, count)).filter(|_| count > 0);
+                    |item: u16, count: u32| (count > 0).then_some((item_of(item)?, count));
                 Some(OwnOffer {
                     cost: counted(offer.cost, offer.cost_count)?,
                     goods: counted(offer.goods, offer.goods_count)?,
