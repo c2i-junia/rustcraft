@@ -1,3 +1,7 @@
+# Lists the recipes (bare `just` must never do anything destructive).
+default:
+    @just --list
+
 remove-game-folders:
     rm -rf appdata
 
