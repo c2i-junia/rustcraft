@@ -673,8 +673,9 @@ pub fn move_the_hand(
     used &= alive && *ui_mode == UIMode::Closed && mouse.pressed(MouseButton::Right);
     used |= animation.used(Hand::Main);
     for (mut motion, mut transform, mut visibility, children) in &mut roots {
-        // away from the eyes, the camera has no hand
-        visibility.set_if_neq(if alive && *view_mode == ViewMode::FirstPerson && !away.0 {
+        // away from the eyes, the camera has no hand, nor in bed
+        let shown = alive && player.sleeping.is_none() && !away.0;
+        visibility.set_if_neq(if shown && *view_mode == ViewMode::FirstPerson {
             Visibility::Inherited
         } else {
             Visibility::Hidden

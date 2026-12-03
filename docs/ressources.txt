@@ -47,6 +47,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    those by scripts/generate_large_chest.py, and the inside of a chest drawn open
    (blocks/ChestInside*.png, ChestLidInside*.png) from the same entity/chest/normal.png by
    scripts/generate_chest_inside.py.
+-> The beds: the faces of each half of a bed (blocks/<Bedroll>HeadTop.png, ...FootTop,
+   ...HeadSides, ...FootSides, BedBottom.png, BedLeg.png) cut from the pack's
+   entity/bed/<colour>.png by scripts/generate_beds.py, and the icons of the bedrolls
+   (items/<Bedroll>.png), the pack's item/<colour>_bed.png.
 -> The textures of the gravel (blocks/Gravel.png).
 -> The textures of the jungle wood (blocks/JungleLog.png, blocks/JungleLogTop.png,
    blocks/JunglePlanks.png, blocks/JungleLeaves.png).

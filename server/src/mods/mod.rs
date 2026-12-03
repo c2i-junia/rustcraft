@@ -246,6 +246,12 @@ pub enum HallSlot {
 }
 
 impl Mods {
+    /// Whether a mod made `player` a spectator, who watches the round of a mini-game
+    /// (`set-spectating`).
+    pub fn is_spectating(&self, player: PlayerId) -> bool {
+        self.ceremonies.spectating.contains_key(&player)
+    }
+
     /// Loads the mod of every pack of `packs_dir`, a folder of packs, in the order of their
     /// names: each folder with a `gameplay.wasm`. A pack that fails to load, or that has the
     /// sources of a mod (`mod/Cargo.toml`) and no `gameplay.wasm`, is told to the operators.

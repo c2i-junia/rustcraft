@@ -139,6 +139,10 @@ pub fn simulate_player_movement(
         );
         return MovementOutcome::default();
     }
+    // A sleeper stays in its bed
+    if player.sleeping.is_some() {
+        return super::sleeping::simulate_sleeping(player, world_map, action);
+    }
     // A seated player stays on its chair
     if player.sitting.is_some() {
         return super::sitting::simulate_sitting(player, world_map, action);

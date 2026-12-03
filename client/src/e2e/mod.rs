@@ -3,6 +3,7 @@
 mod account;
 mod armour;
 mod bench;
+mod beds;
 mod boss_bar;
 mod bow;
 mod bucket;

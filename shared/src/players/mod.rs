@@ -22,5 +22,6 @@ pub mod shield;
 pub mod simulation;
 pub mod sitting;
 pub mod skin;
+pub mod sleeping;
 
 pub use data::*;

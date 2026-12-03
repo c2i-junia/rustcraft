@@ -216,6 +216,10 @@ pub fn simulate_player_block_interactions(
     action: &PlayerFrameInput,
     caller_type: CallerType,
 ) -> BlockInteractions {
+    // A sleeper touches nothing
+    if player.sleeping.is_some() {
+        return BlockInteractions::default();
+    }
     let shots = portal_shots(player, action);
     if held_item(player, action) == Some(ItemId::PortalGun) && player.game_mode.may_build() {
         let mut fired = Vec::new();

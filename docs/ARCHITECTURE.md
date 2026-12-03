@@ -1530,12 +1530,23 @@ builder's blocks; the hitboxes, the visibility, the drops and the shapes (`clien
 (`BlockId::is_bedroll`). A bedroll placed is a bed of two blocks (`decor::BED_HEAD`, the bit of
 `level` that marks its head, one block beyond the foot away from the player, both turned toward the
 foot): the simulation refuses it when the head has no room and breaks both halves together, dropping
-one item; the client draws a mattress and, on the head, a pillow of white wool. A lone bedroll, of
-the villages or of older worlds, is a bed of one block. `server/src/world/home.rs` keeps the beds:
-a click on either half makes its foot the player's home at any time; at night or in a thunderstorm
-the player also sleeps, unless a monster is within 8 blocks (5 up or down) or another sleeps in it,
-until it walks away, dies or leaves; once every living player sleeps, the time goes to the next dawn
-and the storm clears, and each sleeper is told to all with the count. A chair, a bedroll, a pot, a
+one item; the client draws each half as Minecraft does (`VoxelShape::bed`, the look of the head
+in `BlockLooks::states`): a mattress 6/16 thick on two legs 3/16 high at its end, 9/16 high in all
+(`decor::BED_HEIGHT`), the pillow on the head and no face where the halves meet, its faces cut from
+the bed sheets of Pixel Perfection by `scripts/generate_beds.py`. A lone bedroll, of older worlds,
+is a bed of one block. `server/src/world/home.rs` keeps the beds: a click on either half makes its
+foot the player's home at any time; at night or in a thunderstorm the player also lies down in it,
+unless a monster is within 8 blocks (5 up or down) or another sleeps in it. Sleeping
+(`players/sleeping.rs`) is a state of the movement, as sitting: `Player::sleeping`, a `Rest` (the
+bed, and how long the player slept, counted by its inputs), part of the `MovementState`, so the
+others see the player lying on its back in the bed (`model::lying_feet`) and its own camera is on
+the pillow; the client darkens its screen as it falls asleep (`hud::sleep`, black in
+`FALL_ASLEEP_MS`) and lights it again once it is up. It gets up beside the bed with the jump or the
+sneak key or once the bed is broken (the simulation, predicted), when hurt or at the end of the
+night or the storm (the server); a dead player is up. Once every player of the world sleeps, but the
+dead and the spectators of a mini-game (`Mods::is_spectating`), and each has slept `SLEEP_MS`
+(2.5 s), the time goes to the next dawn, the storm clears and all get up; each sleeper is told to
+all with the count. A chair, a bedroll, a pot, a
 frame and a canvas are used by a right click; a frame, a canvas and a banner hang on the side of a cell, as a vine, toward the wall they
 were placed against. A canvas is a block per picture, one of four of one block or one of three of
 two blocks (`SMALL_CANVASES`, `WIDE_CANVASES`): the simulation places the right half beside the left

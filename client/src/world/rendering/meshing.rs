@@ -709,7 +709,8 @@ impl BlockLook {
 pub(crate) struct BlockLooks {
     /// By `BlockId::index`.
     looks: Vec<BlockLook>,
-    /// The looks of the blocks of the signal in each state (`BlockData::level`) but the first.
+    /// The looks of the blocks of the signal in each state (`BlockData::level`) but the first,
+    /// of the halves of large chests and of the heads of beds.
     states: HashMap<(BlockId, u8), BlockLook>,
     /// The block texture of the cracks of each breaking stage, `None` where the pack lacks it.
     cracks: [Option<u32>; MAX_BREAKING_LEVEL as usize + 1],
@@ -740,6 +741,12 @@ impl BlockLooks {
             .flat_map(|id| (1..32).map(move |level| (id, level)))
             // and the halves of a large chest, by the side of the other half
             .chain((1..=4).map(|level| (BlockId::Chest, level)))
+            // and the heads of the beds
+            .chain(
+                BlockId::all()
+                    .filter(|id| id.is_bedroll())
+                    .map(|id| (id, shared::world::decor::BED_HEAD)),
+            )
             .map(|(id, level)| {
                 let block = BlockData {
                     level,
@@ -797,9 +804,10 @@ impl BlockLooks {
             .unwrap_or(&self.looks[BlockId::Debug.index()])
     }
 
-    /// The look of `block`, in its state for a block of the signal or a half of a large chest.
+    /// The look of `block`, in its state for a block of the signal, a half of a large chest or the
+    /// head of a bed.
     fn of(&self, block: &BlockData) -> &BlockLook {
-        if block.level != 0 && block.id.signal().is_some() {
+        if block.level != 0 && (block.id.signal().is_some() || block.id.is_bedroll()) {
             if let Some(look) = self.states.get(&(block.id, block.level)) {
                 return look;
             }

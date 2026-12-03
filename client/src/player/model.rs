@@ -8,7 +8,7 @@
 //! the ground, the head follows the look of the player and the body follows the head, an arm
 //! that holds an item is raised a little to hold it out, the right arm strikes while the player
 //! swings, the arm of the hand used by a right click strikes once (`hands::HandUses`), the torso
-//! leans while it sneaks, and a swimmer lies flat. The left arm moves as the mirror of the right
+//! leans while it sneaks, a swimmer lies flat, and a sleeper lies on its back in its bed. The left arm moves as the mirror of the right
 //! one (`mirrored_angles`).
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -21,7 +21,9 @@ use bevy::{
 };
 use shared::players::hands::{Hand, HandUses};
 use shared::players::hunger::{BITE_MS, FIRST_BITE_MS};
+use shared::players::sleeping::Rest;
 use shared::players::{Player, ViewMode};
+use shared::world::decor::BED_HEIGHT;
 
 use crate::camera::{CameraController, EyeThroughPortal};
 use crate::ui::hud::UIMode;
@@ -313,6 +315,9 @@ pub struct Motion {
     /// The heading of the mount the player rides (`Riding::heading`), if it rides one: it sits
     /// facing where the mount goes.
     pub mount_heading: Option<f32>,
+    /// The heading of the sleeper (`Rest::heading`), if it lies in a bed: on its back, its head
+    /// that way.
+    pub lying: Option<f32>,
     /// Whether each hand (`Hand::index`) holds an item.
     pub holds: [bool; 2],
     /// Whether each hand (`Hand::index`) was used since the frame before.
@@ -331,8 +336,11 @@ pub struct Pose {
     pub left_leg: Vec3,
     /// The yaw of the whole body.
     pub body_yaw: f32,
-    /// The pitch of the whole body, lying forward while it swims.
+    /// The pitch of the whole body, lying forward while it swims, back while it sleeps.
     pub body_pitch: f32,
+    /// Where the feet of the model are from the player, in place of under its box: those of a
+    /// sleeper (`lying_feet`).
+    pub feet: Option<Vec3>,
 }
 
 impl Pose {
@@ -494,6 +502,7 @@ impl PlayerAnimation {
             torso: Vec3::ZERO,
             body_yaw: self.body_yaw,
             body_pitch: 0.0,
+            feet: None,
         };
 
         // An arm that holds an item holds it out ahead
@@ -526,6 +535,19 @@ impl PlayerAnimation {
             pose.left_leg = Vec3::new(-1.4, 0.0, -0.18);
             pose.right_arm = Vec3::new(-0.5, 0.0, 0.05);
             pose.left_arm = Vec3::new(-0.5, 0.0, -0.05);
+        }
+
+        if let Some(heading) = motion.lying {
+            // On its back, still, its head toward the pillow: turned up, the model's top goes
+            // to its back, +Z, which the yaw turns to the heading
+            self.body_yaw = heading.rem_euclid(TAU);
+            return Pose {
+                right_arm: Vec3::new(0.0, 0.0, 0.05),
+                left_arm: Vec3::new(0.0, 0.0, -0.05),
+                body_yaw: self.body_yaw,
+                body_pitch: FRAC_PI_2,
+                ..default()
+            };
         }
 
         if motion.is_drawing {
@@ -706,13 +728,17 @@ pub fn animate_players_system(
                 .riding
                 .map(|riding| riding.heading)
                 .or(player.sitting.map(|seat| seat.heading)),
+            lying: player.sleeping.map(|rest| rest.heading()),
             holds: [
                 held.is_some_and(|held| held.0.is_some()),
                 off_hand.is_some_and(|held| held.0.is_some()),
             ],
             used: animation.see_uses(player.hand_uses),
         };
-        let pose = animation.advance(motion, delta, time.elapsed_secs());
+        let mut pose = animation.advance(motion, delta, time.elapsed_secs());
+        if let Some(rest) = player.sleeping {
+            pose.feet = Some(lying_feet(&rest, player.height) - player.position);
+        }
         apply_pose(
             &pose,
             player.height,
@@ -722,6 +748,24 @@ pub fn animate_players_system(
             &mut parts,
         );
     }
+}
+
+/// How far the middle of the head of the model is from its soles, for a body 1 high.
+const HEAD_FROM_FEET: f32 = 28.0 / MODEL_PIXELS;
+/// How far above the mattress the middle of a sleeper's body is: its head sinks into the pillow.
+const LYING_HEIGHT: f32 = 0.2;
+/// How far toward the head board from the middle of the head of a bed the head of its sleeper is:
+/// on the pillow.
+const PILLOW_FROM_MIDDLE: f32 = 0.25;
+
+/// Where the feet of the model of a player `height` high are as it lies in the bed `rest`, its
+/// head on the pillow: the whole model is then in the bed, turned about them (`Pose::feet`).
+pub fn lying_feet(rest: &Rest, height: f32) -> Vec3 {
+    let toward = rest.toward_head();
+    let head = rest.head.as_vec3()
+        + Vec3::new(0.5, BED_HEIGHT + LYING_HEIGHT, 0.5)
+        + toward * PILLOW_FROM_MIDDLE;
+    head - toward * HEAD_FROM_FEET * height
 }
 
 /// Turns the model under `model_children`, the children of a player or of a ghost, to `pose`,
@@ -741,8 +785,10 @@ pub fn apply_pose(
                     Quat::from_rotation_y(pose.body_yaw) * Quat::from_rotation_x(pose.body_pitch);
                 // Lying down, the swimmer turns about its middle
                 let lift = height / 2.0 * (pose.body_pitch.abs() / FRAC_PI_2);
-                root.translation.y = -height / 2.0 + lift * 0.5;
-                root.translation.z = 0.0;
+                root.translation = match pose.feet {
+                    Some(feet) => feet,
+                    None => Vec3::new(0.0, -height / 2.0 + lift * 0.5, 0.0),
+                };
             }
             if let Ok((part, mut transform)) = parts.get_mut(descendant) {
                 let angles = pose.of(*part);
@@ -883,6 +929,50 @@ mod tests {
         assert_eq!(pose.right_leg.x, pose.left_leg.x);
         assert!(pose.right_leg.x < -1.0, "{pose:?}");
         assert!((pose.body_yaw - PI).abs() < 1e-4, "{pose:?}");
+    }
+
+    #[test]
+    fn a_sleeper_lies_on_its_back_in_its_bed_its_head_on_the_pillow_whichever_way_it_is_turned() {
+        use shared::world::BlockDirection;
+        let height = shared::players::PLAYER_HEIGHT;
+        for direction in [
+            BlockDirection::Front,
+            BlockDirection::Right,
+            BlockDirection::Back,
+            BlockDirection::Left,
+        ] {
+            let toward = shared::world::decor::bed_head_step(direction);
+            let rest = Rest {
+                foot: IVec3::new(10, 4, -3),
+                head: IVec3::new(10, 4, -3) + toward,
+                direction,
+                slept_ms: 0,
+            };
+            let mut animation = PlayerAnimation::default();
+            let motion = Motion {
+                lying: Some(rest.heading()),
+                ..default()
+            };
+            let pose = walk(&mut animation, motion, 0.2);
+            assert_eq!(pose.body_pitch, FRAC_PI_2);
+            let root =
+                Quat::from_rotation_y(pose.body_yaw) * Quat::from_rotation_x(pose.body_pitch);
+            // the top of the model toward the head of the bed, its face up
+            assert!(
+                (root * Vec3::Y).distance(toward.as_vec3()) < 1e-5,
+                "{direction:?}"
+            );
+            assert!(
+                (root * Vec3::NEG_Z).distance(Vec3::Y) < 1e-5,
+                "{direction:?}"
+            );
+            // its head on the pillow of the head of the bed, its feet in the foot
+            let feet = lying_feet(&rest, height);
+            let head = feet + root * Vec3::Y * HEAD_FROM_FEET * height;
+            assert_eq!(head.floor().as_ivec3(), rest.head, "{direction:?} {head}");
+            assert_eq!(feet.floor().as_ivec3(), rest.foot, "{direction:?} {feet}");
+            assert!(head.y > rest.head.y as f32 + BED_HEIGHT, "{head}");
+        }
     }
 
     #[test]

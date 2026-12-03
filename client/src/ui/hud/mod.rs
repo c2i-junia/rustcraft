@@ -54,6 +54,7 @@ pub mod round_intro;
 pub mod shot;
 pub mod sidebar;
 pub mod sign;
+pub mod sleep;
 pub mod spectator;
 pub mod title;
 mod ui_mode;
@@ -140,6 +141,7 @@ pub fn hud_plugin(app: &mut App) {
         )
         .add_systems(SpawnHud, setup_chunk_ghost)
         .add_systems(SpawnHud, burning::spawn_burning_flames)
+        .add_systems(SpawnHud, sleep::spawn_sleep_veil)
         .add_systems(SpawnHud, mount::spawn_mount_line)
         .add_systems(
             Update,
@@ -294,6 +296,7 @@ pub fn hud_plugin(app: &mut App) {
             food::update_food_bar,
             air::update_air_bar,
             burning::update_burning_flames,
+            sleep::update_sleep_veil,
         )
             .chain()
             .after(GameSet::Reconciliation)

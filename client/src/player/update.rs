@@ -309,11 +309,15 @@ fn reconcile_prediction(
     if predicted == Some(update.movement) {
         return;
     }
-    // A passenger is carried by the server, which no prediction foresees
+    // A passenger is carried by the server, which no prediction foresees, nor that the server
+    // lies the player down in a bed or wakes it
     let carried = update
         .movement
         .riding
-        .is_some_and(|riding| riding.is_carried());
+        .is_some_and(|riding| riding.is_carried())
+        || predicted.is_some_and(|predicted| {
+            predicted.sleeping.is_some() != update.movement.sleeping.is_some()
+        });
     if let Some(predicted) = predicted.filter(|_| !carried) {
         warn!(
             "Player position mismatch: Client({predicted:?}) != Server({:?}) at t={acknowledged} (id={})",

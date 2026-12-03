@@ -604,6 +604,10 @@ impl BlockId {
 /// of older worlds, is a bed of one block, slept on all the same.
 pub const BED_HEAD: u8 = 1;
 
+/// How high a bed is, the top of its mattress, in blocks: 9/16, as in Minecraft. Its frame stands
+/// on four legs 3/16 high (`blocks::BEDROLL` is its box).
+pub const BED_HEIGHT: f32 = 9.0 / 16.0;
+
 /// The step from the foot of a bed turned to `direction` to its head.
 pub fn bed_head_step(direction: BlockDirection) -> IVec3 {
     -direction.offset()

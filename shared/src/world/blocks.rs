@@ -762,9 +762,10 @@ pub const HANGING_LANTERN: Aabb3d = Aabb3d {
     min: Vec3A::new(5.0 / 16.0, 6.0 / 16.0, 5.0 / 16.0),
     max: Vec3A::new(11.0 / 16.0, 1.0, 11.0 / 16.0),
 };
+/// The box of a half of a bed, its whole cell up to `decor::BED_HEIGHT`.
 pub const BEDROLL: Aabb3d = Aabb3d {
-    min: Vec3A::new(1.0 / 16.0, 0.0, 0.0),
-    max: Vec3A::new(15.0 / 16.0, 6.0 / 16.0, 1.0),
+    min: Vec3A::new(0.0, 0.0, 0.0),
+    max: Vec3A::new(1.0, 9.0 / 16.0, 1.0),
 };
 pub const CAMPFIRE: Aabb3d = Aabb3d {
     min: Vec3A::new(1.0 / 16.0, 0.0, 1.0 / 16.0),

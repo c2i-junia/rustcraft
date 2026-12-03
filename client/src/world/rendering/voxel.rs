@@ -182,7 +182,7 @@ impl VoxelShape {
     /// Creates a VoxelShape based on the given BlockData, as its look says
     /// (`shared::content::Look`): the shape and the textures, then their tint and their sway.
     pub fn create_from_block(block: &BlockData) -> VoxelShape {
-        // A bedroll is a bed: its mattress, and a pillow on its head (`bed`)
+        // A bedroll is a half of a bed, its head or its foot (`bed`)
         if block.id.is_bedroll() {
             return Self::bed(block);
         }
@@ -384,19 +384,54 @@ impl VoxelShape {
         }
     }
 
-    /// A half of a bed (`decor::BED_HEAD`): the mattress, of the bedroll's texture, and on the
-    /// head a pillow of white wool, at the end away from the foot (+Z, the back of the cell).
+    /// A half of a bed (`decor::BED_HEAD`), as Minecraft draws it: a mattress 6/16 thick on two
+    /// legs 3/16 high at the corners of its end, its top `decor::BED_HEIGHT` high. The head is
+    /// toward +Z (the back of the cell, `decor::bed_head_step`), the foot toward -Z: the head
+    /// shows the pillow on its top and the head board at its end, the foot the end of the
+    /// blanket. Neither has a face where the two halves meet. Its faces are cut from the bed
+    /// sheet of its colour (`scripts/generate_beds.py`).
     fn bed(block: &BlockData) -> VoxelShape {
-        let own = format!("{:?}", block.id);
-        let mut shape = Self::boxes(&own, &[BEDROLL]);
-        if block.level & shared::world::decor::BED_HEAD != 0 {
-            let pillow = Aabb3d {
-                min: (Vec3::new(3., 6., 9.) / 16.).to_vec3a(),
-                max: (Vec3::new(13., 8., 15.) / 16.).to_vec3a(),
-            };
-            shape.faces.extend(Self::boxes("Wool", &[pillow]).faces);
+        let head = block.level & shared::world::decor::BED_HEAD != 0;
+        let half = if head { "Head" } else { "Foot" };
+        let top = format!("{:?}{half}Top", block.id);
+        let sides = format!("{:?}{half}Sides", block.id);
+        let sixteenths = |v: [f32; 3]| Vec3::from(v) / 16.;
+        let (from, to) = (sixteenths([0., 3., 0.]), sixteenths([16., 9., 16.]));
+        // the side seen from the west is in the first six rows of `sides`, the east one its
+        // mirror; the end in the next six
+        let end = if head { Vec3::Z } else { Vec3::NEG_Z };
+        let mut faces = vec![
+            Face::of_model(&top, from, to, Vec3::Y, [0., 0., 1., 1.]),
+            Face::of_model("BedBottom", from, to, Vec3::NEG_Y, [0., 0., 1., 1.]),
+            Face::of_model(&sides, from, to, Vec3::NEG_X, [0., 0., 1., 6. / 16.]),
+            Face::of_model(&sides, from, to, Vec3::X, [1., 0., 0., 6. / 16.]),
+            Face::of_model(&sides, from, to, end, [0., 6. / 16., 1., 12. / 16.]),
+        ];
+        // The legs, at the corners of the end: their four sides side by side in `BedLeg`, their
+        // bottom below the first
+        let z = if head { 13. } else { 0. };
+        for x in [0., 13.] {
+            let (from, to) = (sixteenths([x, 0., z]), sixteenths([x + 3., 3., z + 3.]));
+            let leg_sides = [Vec3::NEG_Z, Vec3::X, Vec3::Z, Vec3::NEG_X];
+            for (k, normal) in leg_sides.into_iter().enumerate() {
+                let u = 3. * k as f32 / 16.;
+                faces.push(Face::of_model(
+                    "BedLeg",
+                    from,
+                    to,
+                    normal,
+                    [u, 0., u + 3. / 16., 3. / 16.],
+                ));
+            }
+            faces.push(Face::of_model(
+                "BedLeg",
+                from,
+                to,
+                Vec3::NEG_Y,
+                [0., 3. / 16., 3. / 16., 6. / 16.],
+            ));
         }
-        shape
+        VoxelShape { faces }
     }
 
     /// A block of the furniture: a bedroll, a carpet, a pot, a frame, a canvas, a banner or a
@@ -1101,25 +1136,72 @@ mod tests {
     use super::*;
     use shared::world::{BlockDirection, VINE_GAP};
 
-    #[test]
-    fn the_head_of_a_bed_has_a_white_pillow_and_its_foot_none() {
-        let foot = BlockData::new(BlockId::GreenBedroll, BlockDirection::Front);
-        let head = BlockData {
-            level: shared::world::decor::BED_HEAD,
-            ..foot
+    /// The faces of a half of a bed turned to `direction`, as the chunk meshes turn them
+    /// (`meshing::rotate_vertices`): each with its texture, its normal and the middle of its
+    /// vertices in the cell.
+    fn turned_bed(id: BlockId, direction: BlockDirection, head: bool) -> Vec<(String, Vec3, Vec3)> {
+        let block = BlockData {
+            level: if head {
+                shared::world::decor::BED_HEAD
+            } else {
+                0
+            },
+            ..BlockData::new(id, direction)
         };
-        let foot = VoxelShape::create_from_block(&foot);
-        let head = VoxelShape::create_from_block(&head);
-        assert_eq!(foot.faces.len(), 6);
-        assert_eq!(head.faces.len(), 12);
-        assert!(foot.faces.iter().all(|face| face.texture == "GreenBedroll"));
-        assert_eq!(
-            head.faces
-                .iter()
-                .filter(|face| face.texture == "Wool")
-                .count(),
-            6
-        );
+        VoxelShape::create_from_block(&block)
+            .faces
+            .into_iter()
+            .map(|face| {
+                let turn = |v: [f32; 3]| {
+                    let [x, z] = direction.turn([v[0] - 0.5, v[2] - 0.5]);
+                    Vec3::new(x + 0.5, v[1], z + 0.5)
+                };
+                let middle = face.vertices.iter().map(|&v| turn(v)).sum::<Vec3>() / 4.;
+                let n = face.normals[0];
+                let [x, z] = direction.turn([n[0], n[2]]);
+                (face.texture, Vec3::new(x, n[1], z), middle)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_bed_is_a_mattress_on_legs_its_halves_meeting_without_a_face_in_every_direction() {
+        for direction in [
+            BlockDirection::Front,
+            BlockDirection::Right,
+            BlockDirection::Back,
+            BlockDirection::Left,
+        ] {
+            // the head is a step from the foot, away from where the bed is turned
+            let toward_head = shared::world::decor::bed_head_step(direction).as_vec3();
+            let foot = turned_bed(BlockId::GreenBedroll, direction, false);
+            let head = turned_bed(BlockId::GreenBedroll, direction, true);
+            // the end of each half away from the other: -1 toward the foot, 1 toward the head
+            for (faces, name, half) in [(foot, "Foot", -1.), (head, "Head", 1.)] {
+                let top = faces.iter().find(|(_, n, _)| *n == Vec3::Y).unwrap();
+                assert_eq!(top.0, format!("GreenBedroll{name}Top"));
+                assert!((top.2.y - shared::world::decor::BED_HEIGHT).abs() < 1e-5);
+                // one end, the outer one: no face where the halves meet
+                let ends: Vec<_> = faces
+                    .iter()
+                    .filter(|(texture, n, _)| {
+                        texture.ends_with("Sides") && n.dot(toward_head) != 0.
+                    })
+                    .collect();
+                assert_eq!(ends.len(), 1, "{direction:?} {name}");
+                assert_eq!(ends[0].1, toward_head * half, "{direction:?} {name}");
+                // two legs, at that end
+                let legs: Vec<_> = faces
+                    .iter()
+                    .filter(|(texture, n, _)| texture == "BedLeg" && *n == Vec3::NEG_Y)
+                    .collect();
+                assert_eq!(legs.len(), 2);
+                for (_, _, middle) in legs {
+                    let along = (*middle - Vec3::splat(0.5)).dot(toward_head) * half;
+                    assert!(along > 0.3, "{direction:?} {name} {middle}");
+                }
+            }
+        }
     }
 
     fn shape_of(id: BlockId) -> VoxelShape {

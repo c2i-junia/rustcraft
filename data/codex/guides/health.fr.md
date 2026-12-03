@@ -112,7 +112,7 @@ Tu reviens avec la santé pleine, la nourriture pleine, 5 de saturation et l’a
 
 Tu réapparais à ton [[Bedroll|couchage]] si tu en as utilisé un, sinon au point d’apparition du monde. Un couchage est un lit de deux blocs de long, son oreiller loin de toi. L’utiliser, de jour comme de nuit, en fait ton point de réapparition. S’il a été cassé depuis, tu retournes au point d’apparition du monde, et on te le dit.
 
-La nuit ou pendant un orage, utiliser un couchage t’endort aussi, sauf si un monstre est proche ou qu’un autre joueur y dort ; t’en éloigner te réveille. Quand tous les joueurs vivants en ligne dorment, le temps saute jusqu’au lever du soleil et l’orage cesse. Une nuit passée à dormir ne compte pas pour le succès « Toujours là à l’aube ».
+La nuit ou pendant un orage, utiliser un couchage t’y allonge aussi, sauf si un monstre est proche ou qu’un autre joueur y dort, et l’écran s’assombrit à mesure que tu t’endors. Saute ou accroupis-toi pour te lever avant le matin ; un coup reçu te réveille aussi. Quand tous les joueurs vivants en ligne dorment, le temps passe jusqu’au lever du soleil, l’orage cesse et chacun se lève à côté de son lit. Une nuit passée à dormir ne compte pas pour le succès « Toujours là à l’aube ».
 
 ## Conseils
 

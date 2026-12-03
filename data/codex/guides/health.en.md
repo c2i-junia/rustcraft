@@ -112,7 +112,7 @@ You come back with full health, full food, 5 saturation and full air, no longer 
 
 You respawn at your [[Bedroll]] if you have used one, or else at the world spawn. A bedroll is a bed two blocks long, its pillow away from you. Using it, by day or by night, makes it your respawn point ("Respawn point set"). If it has been broken since, you go back to the world spawn, and are told so.
 
-At night or in a thunderstorm, using a bedroll also puts you to sleep, unless a monster is near or another player sleeps in it; walking away gets you up. Once every living player online sleeps, the time jumps to sunrise and the storm clears. A night slept away does not count for the "Still Here at Dawn" achievement.
+At night or in a thunderstorm, using a bedroll also lays you down in it, unless a monster is near or another player sleeps in it, and the screen fades to black as you fall asleep. Jump or sneak to get up before the morning; getting hurt wakes you too. Once every living player online sleeps, the time goes to sunrise, the storm clears and everyone gets up beside their bed. A night slept away does not count for the "Still Here at Dawn" achievement.
 
 ## Tips
 

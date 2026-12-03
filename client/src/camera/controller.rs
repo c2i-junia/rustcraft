@@ -67,7 +67,10 @@ pub fn camera_control_system(
         (&mut Transform, &mut CameraController),
         (With<Camera>, Without<CurrentPlayerMarker>),
     >,
-    player_query: Query<(&Transform, &Children), With<CurrentPlayerMarker>>,
+    player_query: Query<
+        (&Transform, &Children, &shared::players::Player),
+        With<CurrentPlayerMarker>,
+    >,
     bodies: Query<
         &Transform,
         (
@@ -82,18 +85,22 @@ pub fn camera_control_system(
     world_map: Res<ClientWorldMap>,
 ) {
     // The window can be missing while the app is closing, the player while it is spawning
-    let (Ok(window), Ok((player_transform, children))) = (windows.single(), player_query.single())
+    let (Ok(window), Ok((player_transform, children, player))) =
+        (windows.single(), player_query.single())
     else {
         return;
     };
     let player_position = player_transform.translation;
-    // The eyes go down with the body of a sneaking player
-    let eyes = bodies
-        .iter_many(children)
-        .next()
-        .map_or(Vec3::Y * EYE_HEIGHT, |body| {
-            body.translation + Vec3::Y * EYE_HEIGHT * body.scale.y
-        });
+    // The eyes go down with the body of a sneaking player, and lie on the pillow of a sleeper
+    let eyes = match player.sleeping {
+        Some(rest) => rest.eyes() - player_position,
+        None => bodies
+            .iter_many(children)
+            .next()
+            .map_or(Vec3::Y * EYE_HEIGHT, |body| {
+                body.translation + Vec3::Y * EYE_HEIGHT * body.scale.y
+            }),
+    };
 
     // if the window is not focused, ignore camera movement
     if !window.focused || *ui_mode != UIMode::Closed {

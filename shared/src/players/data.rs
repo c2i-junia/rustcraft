@@ -387,6 +387,10 @@ pub struct Player {
     /// The chair the player sits on (`sitting`). Part of the `MovementState`; not saved.
     #[serde(skip)]
     pub sitting: Option<super::sitting::Seat>,
+    /// The bed the player lies in (`sleeping`). Part of the `MovementState`; not saved: a player
+    /// who joins is up.
+    #[serde(skip)]
+    pub sleeping: Option<super::sleeping::Rest>,
     /// The status effects on the player (`effects`). Only the server changes them; saved.
     #[serde(default)]
     pub effects: StatusEffects,
@@ -465,6 +469,8 @@ pub struct MovementState {
     pub shield_disabled_ms: u32,
     /// `Player::sitting`: the others see the player seated.
     pub sitting: Option<super::sitting::Seat>,
+    /// `Player::sleeping`: the others see the player lying in its bed.
+    pub sleeping: Option<super::sleeping::Rest>,
 }
 
 /// The fastest a launch of a mod (`Player::launch`) leaves a player, in blocks/s.
@@ -508,6 +514,7 @@ impl Player {
             shield_ms: self.shield_ms,
             shield_disabled_ms: self.shield_disabled_ms,
             sitting: self.sitting,
+            sleeping: self.sleeping,
         }
     }
 
@@ -530,6 +537,7 @@ impl Player {
         self.shield_ms = state.shield_ms;
         self.shield_disabled_ms = state.shield_disabled_ms;
         self.sitting = state.sitting;
+        self.sleeping = state.sleeping;
     }
 
     /// What the portals know of the player going through them: its box, and the floor portal it
@@ -714,6 +722,7 @@ impl Player {
             skin: PlayerSkin::default(),
             riding: None,
             sitting: None,
+            sleeping: None,
             effects: StatusEffects::default(),
             slowness: 0,
             swiftness: 0,

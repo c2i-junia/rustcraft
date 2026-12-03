@@ -2,18 +2,27 @@
 //! and the night they sleep through. Both are kept in `places.ron`, in the folder of the world.
 //!
 //! A right click on a bed, either half of it, makes it the player's home (its foot,
-//! `decor::bed_foot`), at any time. At night or in a thunderstorm the player also lies down,
-//! unless a monster is near (`MONSTERS_NEAR`) or another player sleeps in it; it sleeps until it
-//! walks away from the bed (`LEFT_BED`), dies or leaves. Once every living player sleeps, the
-//! night is skipped to the dawn and the storm cleared; each one who lies down is told to all with
-//! how many sleep. A player whose bed is gone comes back at the spawn, and is told so.
+//! `decor::bed_foot`), at any time. At night or in a thunderstorm the player also lies down in it
+//! (`sleeping::lie_down`), unless a monster is near (`MONSTERS_NEAR`) or another player sleeps in
+//! it; each one who lies down is told to all with how many sleep. A sleeper gets up beside the
+//! bed with the jump or the sneak key (`sleeping::simulate_sleeping`), once its bed is broken,
+//! when it is hurt, and at the end of the night or of the storm; it is gone once dead or left.
+//!
+//! The night passes once every player of the world sleeps, but the dead and the spectators of a
+//! mini-game (`Mods::is_spectating`), and has slept for `SLEEP_MS`, their screens dark by then:
+//! the time goes to the next dawn, the storm clears, they all get up and are wished a good
+//! morning. A player whose bed is gone comes back at the spawn, and is told so.
 
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use serde::{Deserialize, Serialize};
 use shared::{
     messages::{FullChatMessage, PlayerId, ServerToClientMessage, SIGN_LINES, SIGN_LINE_LENGTH},
-    players::{blocks::aim, Player},
+    players::{
+        blocks::aim,
+        sleeping::{get_up, lie_down, Rest, SLEEP_MS},
+        Player,
+    },
     world::{decor::bed_foot, BlockId, WeatherKind},
     DAY_DURATION_IN_TICKS,
 };
@@ -24,6 +33,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::data::ServerWorldMap;
 use super::weather::ServerWeather;
 use crate::init::{ServerLobby, ServerTime};
+use crate::mods::Mods;
 use crate::network::{commands::SERVER_AUTHOR, extensions::SendGameMessageExtension};
 
 const PLACES_FILE: &str = "places.ron";
@@ -95,16 +105,15 @@ pub struct HomeEvents {
     pub sent_decorations: HashSet<PlayerId>,
     /// What to tell a player in the chat, at the next tick (a bed gone at its respawn).
     pub notices: Vec<(PlayerId, String)>,
-    /// The players asleep, and the foot of the bed each sleeps in.
-    sleeping: HashMap<PlayerId, IVec3>,
+    /// The players asleep (`Player::sleeping`), and their health the tick before: one who lost
+    /// some was hurt, and wakes up.
+    sleepers: HashMap<PlayerId, u32>,
 }
 
 /// How near a monster keeps a player from sleeping, along the ground and up or down, as in
 /// Minecraft.
 const MONSTERS_NEAR: f32 = 8.0;
 const MONSTERS_ABOVE_OR_BELOW: f32 = 5.0;
-/// How far from the middle of the foot of its bed a sleeper may be before it is up again.
-const LEFT_BED: f32 = 2.5;
 
 /// Why a player who clicked a bed does not lie down in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,10 +148,9 @@ pub fn unrest(
         return Some(Unrest::NotTired);
     }
     if world_map
-        .home
-        .sleeping
-        .iter()
-        .any(|(&other, &bed)| other != id && bed == foot)
+        .players
+        .values()
+        .any(|other| other.id != id && other.sleeping.is_some_and(|rest| rest.foot == foot))
     {
         return Some(Unrest::Occupied);
     }
@@ -153,17 +161,6 @@ pub fn unrest(
             && (mob.position.y - centre.y).abs() <= MONSTERS_ABOVE_OR_BELOW
     });
     monster.then_some(Unrest::Monsters)
-}
-
-/// Whether `player` is still in its bed, whose foot is `foot`: alive, near it, and the bed there.
-fn still_in_bed(world_map: &ServerWorldMap, player: &Player, foot: IVec3) -> bool {
-    let centre = foot.as_vec3() + Vec3::splat(0.5);
-    !player.is_dead()
-        && player.position.distance(centre) <= LEFT_BED
-        && world_map
-            .chunks
-            .get_block(foot)
-            .is_some_and(|block| block.id.is_bedroll())
 }
 
 /// Where `player` comes back to: where a mod asked (`ServerWorldMap::mod_spawns`), else its
@@ -184,7 +181,12 @@ pub fn respawn_position(world_map: &ServerWorldMap, player: &Player) -> Vec3 {
     if gone {
         return world_map.spawn;
     }
-    pos.as_vec3() + Vec3::new(0.5, 0.4 + player.height / 2.0, 0.5)
+    pos.as_vec3()
+        + Vec3::new(
+            0.5,
+            shared::world::decor::BED_HEIGHT + 0.025 + player.height / 2.0,
+            0.5,
+        )
 }
 
 /// Brings the dead player `id` back where it respawns (`respawn_position`), as its click on
@@ -328,7 +330,7 @@ pub fn home_system(
     mut time: ResMut<ServerTime>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    mut weather: Option<ResMut<ServerWeather>>,
+    (mut weather, mods): (Option<ResMut<ServerWeather>>, Option<Res<Mods>>),
 ) {
     let world_map = world_map.as_mut();
     let mut notices = std::mem::take(&mut world_map.home.notices);
@@ -351,6 +353,9 @@ pub fn home_system(
         let Some(block) = world_map.chunks.get_block(pos).copied() else {
             continue;
         };
+        if player.sleeping.is_some() {
+            continue;
+        }
         let foot = bed_foot(pos, &block, |at| world_map.chunks.get_block(at).copied());
         let name = player.name.clone();
         let mut notice = String::new();
@@ -361,12 +366,20 @@ pub fn home_system(
         match unrest(world_map, id, foot, may_rest) {
             Some(why) => notice.push_str(why.notice()),
             None => {
-                world_map.home.sleeping.insert(id, foot);
-                lay_down.push(name);
-                notice.push_str("Sleeping...");
+                let rest = Rest::of_bed(&world_map.chunks, pos);
+                let player = world_map.players.get_mut(&id);
+                if let Some((player, rest)) = player.zip(rest) {
+                    if lie_down(player, rest) {
+                        world_map.home.sleepers.insert(id, player.health);
+                        lay_down.push(name);
+                        notice.push_str("Sleeping...");
+                    }
+                }
             }
         }
-        notices.push((id, notice));
+        if !notice.is_empty() {
+            notices.push((id, notice.trim_end().to_string()));
+        }
     }
     // A sign broken since, and another put in its place, starts empty
     let chunks = &world_map.chunks;
@@ -375,32 +388,46 @@ pub fn home_system(
             world_map.places.signs.remove(&pos);
         }
     }
-    // Up again: gone, dead, away from the bed, or the bed broken; and everyone at dawn
-    let mut sleeping = std::mem::take(&mut world_map.home.sleeping);
-    sleeping.retain(|id, foot| {
-        may_rest
-            && lobby.players.contains_key(id)
-            && world_map
-                .players
-                .get(id)
-                .is_some_and(|player| still_in_bed(world_map, player, *foot))
+    // Up again: hurt, or by day without a storm; gone once dead, left, or up by itself
+    let mut sleepers = std::mem::take(&mut world_map.home.sleepers);
+    let ServerWorldMap {
+        players, chunks, ..
+    } = world_map;
+    sleepers.retain(|id, health| {
+        let Some(player) = players.get_mut(id) else {
+            return false;
+        };
+        if player.is_dead() {
+            player.sleeping = None;
+        }
+        if player.sleeping.is_none() {
+            return false;
+        }
+        let hurt = player.health < *health;
+        *health = player.health;
+        if hurt || !may_rest {
+            get_up(player, chunks);
+            return false;
+        }
+        true
     });
-    world_map.home.sleeping = sleeping;
-    // Every living player must sleep
-    let awake_needed = lobby
+    world_map.home.sleepers = sleepers;
+    // Every player must sleep, but the dead and the spectators
+    let needed = lobby
         .players
         .keys()
-        .filter(|id| world_map.players.get(id).is_some_and(|p| !p.is_dead()))
+        .filter(|&&id| !mods.as_ref().is_some_and(|mods| mods.is_spectating(id)))
+        .filter_map(|id| world_map.players.get(id))
+        .filter(|player| !player.is_dead())
         .count();
-    let asleep = world_map.home.sleeping.len();
+    let asleep = world_map.home.sleepers.len();
     for name in lay_down {
-        let line = format!("{name} is sleeping ({asleep}/{awake_needed})");
+        let line = format!("{name} is sleeping ({asleep}/{needed})");
         for &id in lobby.players.keys() {
             notices.push((id, line.clone()));
         }
     }
-    if asleep > 0
-        && asleep >= awake_needed
+    if night_passes(world_map, needed)
         // a night that stands still is not slept away
         && world_map.day_frozen_at.is_none()
     {
@@ -413,7 +440,18 @@ pub fn home_system(
             DAY_DURATION_IN_TICKS
         };
         time.0 = time.0 - into_day + skip + DAY_DURATION_IN_TICKS / 2;
-        world_map.home.sleeping.clear();
+        // All get up beside their beds
+        let ServerWorldMap {
+            players,
+            chunks,
+            home,
+            ..
+        } = world_map;
+        for id in std::mem::take(&mut home.sleepers).into_keys() {
+            if let Some(player) = players.get_mut(&id) {
+                get_up(player, chunks);
+            }
+        }
         // A night slept away is not lived through
         for player in world_map.players.values_mut() {
             player.progress.night = None;
@@ -441,6 +479,21 @@ pub fn home_system(
         };
         server.send_game_message(id, ServerToClientMessage::ChatMessage(message));
     }
+}
+
+/// Whether the night passes: some sleep, as many as the `needed` players, and every one of them
+/// has slept `SLEEP_MS`, its screen dark.
+fn night_passes(world_map: &ServerWorldMap, needed: usize) -> bool {
+    let sleepers = &world_map.home.sleepers;
+    !sleepers.is_empty()
+        && sleepers.len() >= needed
+        && sleepers.keys().all(|id| {
+            world_map
+                .players
+                .get(id)
+                .and_then(|player| player.sleeping)
+                .is_some_and(|rest| rest.slept_ms >= SLEEP_MS)
+        })
 }
 
 fn is_night(tick: u64) -> bool {
@@ -540,8 +593,24 @@ mod tests {
 
     const NIGHT: u64 = 100;
 
+    /// Each sleeper sleeps `ms` more, as its inputs would have it, then a tick passes.
+    fn doze(world: &mut World, ms: u32) {
+        for player in world.resource_mut::<ServerWorldMap>().players.values_mut() {
+            if let Some(rest) = &mut player.sleeping {
+                rest.slept_ms += ms;
+            }
+        }
+        world.run_system_once(home_system).unwrap();
+    }
+
+    fn asleep(world: &World, id: PlayerId) -> bool {
+        world.resource::<ServerWorldMap>().players[&id]
+            .sleeping
+            .is_some()
+    }
+
     #[test]
-    fn a_night_slept_away_is_skipped_and_is_not_one_lived_through() {
+    fn a_night_slept_away_passes_once_slept_long_enough_and_is_not_one_lived_through() {
         let mut world = bedroom(&[1], NIGHT);
         world
             .resource_mut::<ServerWorldMap>()
@@ -551,12 +620,38 @@ mod tests {
             .watch_the_night(0);
         // the head of the bed sleeps as its foot, which becomes the home
         sleep(&mut world, 1, FOOT + IVec3::NEG_Z);
+        assert!(asleep(&world, 1));
+        {
+            let world_map = world.resource::<ServerWorldMap>();
+            let rest = world_map.players[&1].sleeping.unwrap();
+            assert_eq!((rest.foot, rest.head), (FOOT, FOOT + IVec3::NEG_Z));
+            // lying on the head of the bed
+            let player = &world_map.players[&1];
+            assert_eq!(
+                player.position.floor().as_ivec3(),
+                FOOT + IVec3::new(0, 1, -1)
+            );
+        }
+        // the screen goes dark first: the night is still there
+        doze(&mut world, SLEEP_MS - 100);
+        assert_eq!(time(&world), NIGHT);
+        assert!(asleep(&world, 1));
+        doze(&mut world, 100);
 
         let dawn = time(&world);
         assert_eq!(dawn, DAY_DURATION_IN_TICKS / 2);
+        assert!(!asleep(&world, 1), "up in the morning");
         let mut world_map = world.resource_mut::<ServerWorldMap>();
+        assert!(world_map.home.sleepers.is_empty());
         assert_eq!(world_map.places.bedrolls["sleeper 1"], FOOT);
         let player = world_map.players.get_mut(&1).unwrap();
+        // beside the bed, on the floor
+        assert_eq!(
+            player.position.y.floor() as i32,
+            FOOT.y,
+            "{}",
+            player.position
+        );
         player.watch_the_night(dawn);
         assert!(!player.progress.has(Achievement::Night));
     }
@@ -569,29 +664,31 @@ mod tests {
         assert_eq!(time(&world), day);
         let world_map = world.resource::<ServerWorldMap>();
         assert_eq!(world_map.places.bedrolls["sleeper 1"], FOOT);
-        assert!(world_map.home.sleeping.is_empty());
+        assert!(world_map.home.sleepers.is_empty());
+        assert!(!asleep(&world, 1));
         assert_eq!(unrest(world_map, 1, FOOT, false), Some(Unrest::NotTired));
     }
 
     #[test]
-    fn every_living_player_must_sleep_and_one_who_walks_away_is_up_again() {
+    fn every_living_player_must_sleep_and_one_who_gets_up_keeps_the_night() {
         let mut world = bedroom(&[1, 2], NIGHT);
         sleep(&mut world, 1, FOOT);
+        doze(&mut world, SLEEP_MS * 2);
         assert_eq!(time(&world), NIGHT, "one of two asleep");
+        assert!(asleep(&world, 1));
         // the second one in the same bed: it is taken
         assert_eq!(
             unrest(world.resource::<ServerWorldMap>(), 2, FOOT, true),
             Some(Unrest::Occupied)
         );
-        // the first one walks away: up again
-        world
-            .resource_mut::<ServerWorldMap>()
-            .players
-            .get_mut(&1)
-            .unwrap()
-            .position += Vec3::X * 10.0;
+        // the first one gets up by itself, as with the jump key
+        {
+            let mut world_map = world.resource_mut::<ServerWorldMap>();
+            let world_map = world_map.as_mut();
+            get_up(world_map.players.get_mut(&1).unwrap(), &world_map.chunks);
+        }
         world.run_system_once(home_system).unwrap();
-        assert!(world.resource::<ServerWorldMap>().home.sleeping.is_empty());
+        assert!(world.resource::<ServerWorldMap>().home.sleepers.is_empty());
 
         // a dead player does not keep the others awake
         world
@@ -601,7 +698,34 @@ mod tests {
             .unwrap()
             .health = 0;
         sleep(&mut world, 2, FOOT);
+        doze(&mut world, SLEEP_MS);
         assert_eq!(time(&world), DAY_DURATION_IN_TICKS / 2);
+    }
+
+    #[test]
+    fn a_sleeper_hurt_wakes_up() {
+        let mut world = bedroom(&[1, 2], NIGHT);
+        sleep(&mut world, 1, FOOT);
+        doze(&mut world, 100);
+        assert!(asleep(&world, 1));
+        world
+            .resource_mut::<ServerWorldMap>()
+            .players
+            .get_mut(&1)
+            .unwrap()
+            .hurt(2, shared::players::game_mode::DamageSource::Starvation);
+        world.run_system_once(home_system).unwrap();
+        assert!(!asleep(&world, 1));
+        assert!(world.resource::<ServerWorldMap>().home.sleepers.is_empty());
+    }
+
+    #[test]
+    fn the_morning_wakes_a_sleeper_who_slept_alone() {
+        let mut world = bedroom(&[1, 2], NIGHT);
+        sleep(&mut world, 1, FOOT);
+        world.resource_mut::<ServerTime>().0 = DAY_DURATION_IN_TICKS / 2 + 1;
+        world.run_system_once(home_system).unwrap();
+        assert!(!asleep(&world, 1));
     }
 
     #[test]
