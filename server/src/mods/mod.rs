@@ -1,9 +1,9 @@
 //! The mods of the packs (`docs/design/wasm-mods.md`): the `gameplay.wasm` of each folder of
-//! packs, a wasm component the server runs on its own thread, within a budget of time and
-//! memory (`ModLimits`). A mod reads and changes the world through its imports
-//! (`crates/modapi/wit/modapi.wit`); what it asks of the network is sent once the tick's calls
-//! are done (`flush_system`). A mod that traps or runs over its budget is disabled, and the
-//! operators are told. A `gameplay.wasm` saved again is loaded in place of the running one,
+//! packs, a wasm component the server runs on its own thread, within a budget of memory, and
+//! of time the operators are warned past (`ModLimits`). A mod reads and changes the world
+//! through its imports (`crates/modapi/wit/modapi.wit`); what it asks of the network is sent
+//! once the tick's calls are done (`flush_system`). A mod that traps (a panic, a refused
+//! allocation) is disabled, and the operators are told; one that runs long never is. A `gameplay.wasm` saved again is loaded in place of the running one,
 //! with its state, which is also kept with the world (`reload`).
 //!
 //! A pack's `worldgen.wasm` changes the chunks of its regions once the engine made them, on the

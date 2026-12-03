@@ -1,16 +1,16 @@
 //! The worldgen mods (`docs/design/wasm-mods.md`, 7): the `worldgen.wasm` of a pack, a pure
 //! component that changes the chunks of its regions once the engine made them. One compiled
 //! component per pack is shared; each thread that generates chunks makes its own instance on
-//! first use, and makes it again when the pack's component was replaced. A trap or a call past
-//! `ModLimits::generate_ms` disables the pack's worldgen: the chunk stays as the engine made
-//! it, and the operators are told once.
+//! first use, and makes it again when the pack's component was replaced. A trap disables the
+//! pack's worldgen: the chunk stays as the engine made it, and the operators are told once. A
+//! call is never cut short: one past `ModLimits::generate_ms` is told once, and goes on.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use shared::content::content;
@@ -28,7 +28,10 @@ use wasmtime_wasi::{
 use super::host::{Spent, AIR};
 use super::runtime::rustcraft::modapi::log::Level;
 use super::runtime::rustcraft::modapi::types::BlockPos;
-use super::runtime::{reason_of, source_hash, Runtime, SharedImports, Terrain, Ticker};
+use super::runtime::{
+    over_budget, reason_of, source_hash, watch, Runtime, SharedImports, Terrain, Ticker,
+    STILL_RUNNING_EPOCHS,
+};
 use super::{ModLimits, Notice};
 
 mod bindings {
@@ -120,8 +123,10 @@ struct WorldgenPack {
     /// Where it lowered the surface, as its `surface` told at load, with its `veil`; none where
     /// it lowered none.
     well: Option<SkyWell>,
-    /// Set by a trap or an overrun: it changes no chunk any more.
+    /// Set by a trap: it changes no chunk any more.
     disabled: AtomicBool,
+    /// Whether the operators were told a `generate` went over `ModLimits::generate_ms`.
+    told_slow: AtomicBool,
     /// Whether the operators were told it gave numbers of no block.
     told_unknown: AtomicBool,
     /// Whether the operators were told it logged more lines in a chunk than it may.
@@ -145,7 +150,7 @@ impl WorldgenPack {
 /// chunks its generator makes (`WorldGenerator::with_mods`), on any thread.
 pub struct WorldgenMods {
     engine: Engine,
-    /// Keeps the epoch moving, which interrupts a `generate` past its time.
+    /// Keeps the epoch moving, which logs a call that does not return (`runtime::watch`).
     _ticker: Arc<Ticker>,
     linker: Linker<WorldgenState>,
     /// The ground the mods read: the generator's.
@@ -293,10 +298,22 @@ impl WorldgenMods {
                 y: chunk_pos.y,
                 z: chunk_pos.z,
             };
-            store.set_epoch_deadline(self.limits.generate_ms);
+            store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
             store.data_mut().last_error = None;
             store.data_mut().spent = Spent::default();
+            let start = Instant::now();
             let generated = worldgen.call_generate(&mut *store, at, &cells);
+            let took = start.elapsed();
+            if took > Duration::from_millis(self.limits.generate_ms)
+                && !pack.told_slow.swap(true, Ordering::Relaxed)
+            {
+                self.tell(format!(
+                    "Mod {}: its generate took {} ms in chunk {chunk_pos}, over its {} ms",
+                    pack.name,
+                    took.as_millis(),
+                    self.limits.generate_ms
+                ));
+            }
             let spent = std::mem::take(&mut store.data_mut().spent);
             if let Some(over) = spent.over() {
                 if !pack.told_lines.swap(true, Ordering::Relaxed) {
@@ -323,16 +340,11 @@ impl WorldgenMods {
                     let panic = store.data_mut().last_error.take();
                     // an instance that trapped cannot be entered again
                     instances.remove(&pack.name);
-                    let reason = match reason_of(&err, panic) {
-                        Some(reason) => {
-                            format!("its generate failed in chunk {chunk_pos}: {reason}")
-                        }
-                        None => format!(
-                            "its generate ran over {} ms in chunk {chunk_pos}",
-                            self.limits.generate_ms
-                        ),
-                    };
-                    self.disable(pack, reason);
+                    let reason = reason_of(&err, panic);
+                    self.disable(
+                        pack,
+                        format!("its generate failed in chunk {chunk_pos}: {reason}"),
+                    );
                 }
             }
         });
@@ -438,9 +450,11 @@ impl WorldgenMods {
             regions: Vec::new(),
             well: None,
             disabled: AtomicBool::new(false),
+            told_slow: AtomicBool::new(false),
             told_unknown: AtomicBool::new(false),
             told_lines: AtomicBool::new(false),
         };
+        let start = Instant::now();
         let (mut store, worldgen) = self.make_instance(&pack)?;
         let regions = worldgen
             .call_init(&mut store)
@@ -454,14 +468,19 @@ impl WorldgenMods {
             .collect();
         pack.well = self.sample_well(&pack.regions, &worldgen, &mut store)?;
         if let Some(well) = pack.well.as_mut() {
-            well.veil = ask_veil(&worldgen, &mut store, self.limits.load_ms)?;
+            store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+            well.veil = ask_veil(&worldgen, &mut store)?;
+        }
+        let took = start.elapsed();
+        if let Some(over) = over_budget(&pack.name, "worldgen load", took, self.limits.load_ms) {
+            self.tell(over);
         }
         Ok(pack)
     }
 
     /// The sky well of a worldgen whose regions are `regions`: its `surface` at the middle of
     /// each cell of `SKY_WELL_STEP` blocks over the x-z box of the regions, grown to whole cells,
-    /// under one deadline of `ModLimits::load_ms`. None without a region, over more than
+    /// timed with the load of the worldgen (`ModLimits::load_ms`). None without a region, over more than
     /// `MOST_WELL_CELLS` cells along an axis, or where every cell keeps the engine's surface.
     fn sample_well(
         &self,
@@ -482,20 +501,17 @@ impl WorldgenMods {
         if size.cmpgt(IVec2::splat(MOST_WELL_CELLS)).any() {
             return Ok(None);
         }
-        store.set_epoch_deadline(self.limits.load_ms);
+        store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
         let mut surfaces = Vec::with_capacity((size.x * size.y) as usize);
         for cx in 0..size.x {
             for cz in 0..size.y {
                 let at = min + IVec2::new(cx, cz) * step + SKY_WELL_STEP / 2;
-                let surface =
-                    worldgen.call_surface(&mut *store, at.x, at.y).map_err(
-                        |err| match reason_of(&err, store.data_mut().last_error.take()) {
-                            Some(reason) => format!("its worldgen surface failed: {reason}"),
-                            None => {
-                                format!("its worldgen surface ran over {} ms", self.limits.load_ms)
-                            }
-                        },
-                    )?;
+                let surface = worldgen
+                    .call_surface(&mut *store, at.x, at.y)
+                    .map_err(|err| {
+                        let reason = reason_of(&err, store.data_mut().last_error.take());
+                        format!("its worldgen surface failed: {reason}")
+                    })?;
                 surfaces.push(surface.map_or(SkyWell::KEEP, |height| {
                     height.clamp(i32::from(i16::MIN), i32::from(SkyWell::KEEP) - 1) as i16
                 }));
@@ -545,7 +561,7 @@ impl WorldgenMods {
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limits);
-        store.set_epoch_deadline(self.limits.load_ms);
+        watch(&mut store, &pack.name);
         let worldgen = pack
             .pre
             .instantiate(&mut store)
@@ -555,10 +571,8 @@ impl WorldgenMods {
 
     /// Why the `init` of a worldgen instance failed with `err`.
     fn init_failure(&self, err: &wasmtime::Error, store: &mut Store<WorldgenState>) -> String {
-        match reason_of(err, store.data_mut().last_error.take()) {
-            Some(reason) => format!("its worldgen init failed: {reason}"),
-            None => format!("its worldgen init ran over {} ms", self.limits.load_ms),
-        }
+        let reason = reason_of(err, store.data_mut().last_error.take());
+        format!("its worldgen init failed: {reason}")
     }
 
     /// Disables the worldgen mod of `pack`, and tells the operators why, once.
@@ -574,18 +588,11 @@ impl WorldgenMods {
     }
 }
 
-/// The veil of a worldgen that has a sky well, under what is left of the deadline of its
-/// `surface` calls, `load_ms`, made one the clients draw (`normalised`).
-fn ask_veil(
-    worldgen: &Worldgen,
-    store: &mut Store<WorldgenState>,
-    load_ms: u64,
-) -> Result<Option<Veil>, String> {
+/// The veil of a worldgen that has a sky well, made one the clients draw (`normalised`).
+fn ask_veil(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Option<Veil>, String> {
     let veil = worldgen.call_veil(&mut *store).map_err(|err| {
-        match reason_of(&err, store.data_mut().last_error.take()) {
-            Some(reason) => format!("its worldgen veil failed: {reason}"),
-            None => format!("its worldgen veil ran over {load_ms} ms"),
-        }
+        let reason = reason_of(&err, store.data_mut().last_error.take());
+        format!("its worldgen veil failed: {reason}")
     })?;
     Ok(veil.map(|veil| normalised(veil.top, veil.bottom, veil.flock)))
 }

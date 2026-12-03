@@ -31,7 +31,7 @@ use rustcraft_modapi::prelude::*;
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
                      <dx1> <dy1> <dz1> <block>... | where | show | spawn | thinks | quiet | ticks | \
-                     timer | loop | panic | panic-on-save | alloc <MiB> | register | flood <n> | \
+                     timer | spin <turns> | panic | panic-on-save | alloc <MiB> | register | flood <n> | \
                      ground | events | account | tp <x> <y> <z> | health | set-health <n> | \
                      hunger <n> | clear | mode [<mode>] | spawn-at <x> <y> <z> | spawn-at none | \
                      team [<name> | none] | equip <item> | respawn | rule <name> [<value>] | net | queue <game> | lobby | \
@@ -493,9 +493,15 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 let at = block_of(player)?;
                 Ok(format!("{} {} {}", at.x, at.y, at.z))
             }
-            ["loop"] => loop {
-                std::hint::spin_loop();
-            },
+            ["spin", turns] => {
+                // a long call, which returns
+                let turns: u64 = number(turns)?;
+                let mut turn: u64 = 0;
+                while std::hint::black_box(turn) < turns {
+                    turn += 1;
+                }
+                Ok("ok".to_owned())
+            }
             ["panic"] => panic!("probe panicked"),
             ["panic-on-save"] => {
                 self.panic_on_save = true;

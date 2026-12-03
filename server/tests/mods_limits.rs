@@ -1,6 +1,7 @@
-//! The budget of the mods: a mod that runs too long, panics or allocates too much is disabled,
-//! told to the operators, and the server goes on. The probe pack (`fixtures/packs/probe`)
-//! misbehaves on demand: `/probe loop`, `/probe panic`, `/probe alloc <MiB>`.
+//! The budget of the mods: a mod that runs too long goes on, and the operators are warned; one
+//! that panics or allocates too much is disabled, told to the operators, and the server goes on.
+//! The probe pack (`fixtures/packs/probe`) misbehaves on demand: `/probe spin <turns>`,
+//! `/probe panic`, `/probe alloc <MiB>`.
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::thread;
@@ -169,7 +170,7 @@ fn probe_mods(limits: ModLimits) -> Mods {
 }
 
 #[test]
-fn a_mod_that_never_returns_is_disabled_and_the_server_goes_on() {
+fn a_mod_over_its_budget_goes_on_and_the_operators_are_warned() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = GameFolderPaths {
         game_folder_path: tmp.path().to_path_buf(),
@@ -183,7 +184,7 @@ fn a_mod_that_never_returns_is_disabled_and_the_server_goes_on() {
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
     let config = GameServerConfig {
-        world_name: "looped".to_string(),
+        world_name: "slow".to_string(),
         is_solo: true,
         saves: None,
         max_render_distance: 2,
@@ -195,16 +196,23 @@ fn a_mod_that_never_returns_is_disabled_and_the_server_goes_on() {
     };
     assert_eq!(ModLimits::default().tick_ms, 20);
     let server = thread::spawn(move || server::init(socket, config, paths).unwrap());
-    let mut client = TestClient::join(addr, "looper");
+    let mut client = TestClient::join(addr, "slowpoke");
     assert_eq!(client.ask("/probe count"), "1");
 
-    client.chat("/probe loop");
-    assert_eq!(
-        client.wait_for_chat(Duration::from_secs(2)),
-        "Mod probe disabled: it ran over 20 ms in a tick"
+    // a hundred million turns: a tenth of a second or more
+    client.chat("/probe spin 100000000");
+    let mut lines = [
+        client.wait_for_chat(WAIT_TIMEOUT),
+        client.wait_for_chat(WAIT_TIMEOUT),
+    ];
+    lines.sort();
+    assert!(
+        lines[0].starts_with("Mod probe took ")
+            && lines[0].ends_with(" ms in a tick, over its 20 ms"),
+        "{lines:?}"
     );
-    assert_eq!(client.ask("/list"), "1 player online: looper");
-    assert_eq!(client.ask("/probe count"), "Unknown command: /probe count");
+    assert_eq!(lines[1], "ok", "its answer");
+    assert_eq!(client.ask("/probe count"), "3", "it still runs");
     client.exit(server);
 }
 

@@ -736,14 +736,19 @@ impl Gameplay for ProbeV3 {
 
 | Limit | Value | Past it |
 |---|---|---|
-| Calls of a gameplay mod in one tick | 20 ms in all (each call gets what is left) | the call traps; the mod is disabled |
+| Calls of a gameplay mod in one tick | 20 ms in all | a warning to the operators, at most one a minute |
 | Average of a gameplay mod | 2 ms per tick over 200 ticks | a warning to the operators, at most one a minute |
-| `init`, `load`, `save` | 1000 ms each | the load or reload fails; a `save` that fails disables the mod |
-| `generate` | 100 ms per chunk | the pack's worldgen is disabled; the chunk stays as the engine made it |
-| The `surface` calls of a worldgen's sky well, and its `veil` | 1000 ms in all, at load | the worldgen is not loaded |
+| `init`, `load`, `save` | 1000 ms each | a warning to the operators |
+| `generate` | 100 ms per chunk | a warning to the operators, once per load of the worldgen |
+| The load of a worldgen: its `init`, the `surface` calls of its sky well, its `veil` | 1000 ms in all | a warning to the operators |
 | The birds of a `veil` | 256 | cut to 256 |
 | Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance | the allocation fails, and the mod traps |
 | State | 1 MiB | refused |
+
+Time never cuts a call nor disables a mod: a call cut in the middle would leave what it changed
+half done. A mod that never returns holds its thread (the server's tick, or a thread that
+generates chunks), and the log reads `Mod <pack>: a call has run 10 s more without returning;
+its thread waits for it` every 10 s.
 
 What leaves the sandbox is bounded too, per pack and per tick. Past a quota the rest of the
 tick's is dropped (the call goes on, and the mod is not disabled), and the operators read
@@ -765,7 +770,7 @@ minute. A longer text is cut, on a character's boundary.
 | A text of the language files: its key; its arguments | 128 bytes; at most 8, of 128 bytes each | `LANG_KEY_BYTES`, `LANG_ARGS`, `LANG_ARG_BYTES` |
 | A line of `log` | 1024 bytes | `LOG_LINE_BYTES` |
 
-A mod is **disabled** when a call traps (a panic, an allocation refused) or overruns: its hooks are skipped, its commands and places are no longer its, and its blocks
+A mod is **disabled** when a call traps (a panic, an allocation refused): its hooks are skipped, its commands and places are no longer its, and its blocks
 and mobs stay, inert. A trap keeps what the call had changed of the world: there is no rollback.
 The rest of the server goes on. `/reload`, or a save of its own `.wasm` with other bytes,
 starts it again.
@@ -788,8 +793,11 @@ the first who joins.
 | `Mod <pack>: its worldgen reloaded` | a reload of its worldgen (the log only) |
 | `Mod <pack>: the state was dropped: it does not decode (<error>)` | a state of another layout |
 | `Mod <pack>: its state is not saved: <reason>` | the save of the world, which keeps the state saved before |
-| `Mod <pack> disabled: <reason>` | a trap or an overrun |
+| `Mod <pack> disabled: <reason>` | a trap |
+| `Mod <pack> took <x> ms in a tick, over its 20 ms` | the budget of a tick, at most once a minute |
 | `Mod <pack> is slow: <x> ms per tick over the last 200 ticks` | the average budget |
+| `Mod <pack>: its <call> took <x> ms, over its 1000 ms` | `init`, `load-state`, `save-state` or `worldgen load` over its budget |
+| `Mod <pack>: its generate took <x> ms in chunk <pos>, over its 100 ms` | a chunk over its budget, once per worldgen mod |
 | `Mod <pack> went past its quota in a tick: <quotas>; the rest was dropped` | a quota of what leaves the sandbox, at most once a minute (`<quotas>` as `128 messages, 100 log lines`) |
 | `Mod <pack> went past its quota in chunk <pos>: 100 log lines; the rest was dropped` | the lines of a worldgen, once per worldgen mod |
 | `Mod <pack>: its generate gave <n> numbers of no block in chunk <pos>, left as they were` | once per worldgen mod |
@@ -800,15 +808,13 @@ The reasons:
 - of a load: `cannot read <file>: <error>`, `<file> is not a component: <error>`, `built for
   another version of the mod API: rebuild it`, `it is not a worldgen component: <error>`, `its
   worldgen cannot be instantiated: <error>`, the message of a panic in `init` with its place
-  (`no block is named <name> (at <file>:<line>:<column>)`), `its init ran over 1000 ms`,
-  `its worldgen init failed: <panic>`, `its worldgen init ran over 1000 ms`, and the
-  registrations above;
-- of a state: `its load-state failed: <panic>`, `its load-state ran over 1000 ms`, `its state is
-  <n> bytes, over the 1048576 allowed`, `cannot read <world>/mods/<pack>.state: <error>`;
-- of a disabling: the message of the panic with its place, `it ran over 20 ms in a tick`, `its
-  save-state failed: <panic>`, `its save-state ran over 1000 ms`, `its generate failed in chunk
-  <pos>: <panic>`, `its generate ran over 100 ms in chunk <pos>`, `the registry is open during
-  init only`.
+  (`no block is named <name> (at <file>:<line>:<column>)`), `its worldgen init failed:
+  <panic>`, `its worldgen surface failed: <panic>`, `its worldgen veil failed: <panic>`, and
+  the registrations above;
+- of a state: `its load-state failed: <panic>`, `its state is <n> bytes, over the 1048576
+  allowed`, `cannot read <world>/mods/<pack>.state: <error>`;
+- of a disabling: the message of the panic with its place, `its save-state failed: <panic>`,
+  `its generate failed in chunk <pos>: <panic>`, `the registry is open during init only`.
 
 `/locate <place>` of a mod answers `The nearest <place> is at <x> <y> <z>, <d> blocks away`, or
 `No <place> was found`. The chat suggests the commands and the places of the mods that run: the

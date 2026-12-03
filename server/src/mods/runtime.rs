@@ -1,6 +1,7 @@
 //! The engine that runs the mods (`docs/design/wasm-mods.md`, 3 and 10): one `Engine` and the
-//! thread that ticks its epoch, and for each pack its `Store` and instance, called within the
-//! budget of `ModLimits`.
+//! thread that ticks its epoch, and for each pack its `Store` and instance, whose calls are
+//! timed against the budget of `ModLimits`. A call is never cut short, whatever it takes: one
+//! cut in the middle would leave what it changed half done.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ use shared::world::{
     WorldGenSettings, WorldRules,
 };
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
+use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::host::Spent;
@@ -36,22 +37,32 @@ wasmtime::component::bindgen!({
     imports: { "rustcraft:modapi/registry": trappable },
 });
 
-/// How often the epoch of the engine moves on: the unit of the deadlines of the calls.
+/// How often the epoch of the engine moves on.
 const EPOCH_TICK: Duration = Duration::from_millis(1);
 
+/// How long a call of a mod runs before the log says it has not returned, and again each time
+/// as long goes by: nothing interrupts it, so a mod that never returns holds its thread, and
+/// the log names it.
+const STILL_RUNNING_EVERY: Duration = Duration::from_secs(10);
+pub(super) const STILL_RUNNING_EPOCHS: u64 =
+    (STILL_RUNNING_EVERY.as_millis() / EPOCH_TICK.as_millis()) as u64;
+
 /// The budget of the mods. Each field is a limit of `docs/design/wasm-mods.md`, 10; the tests
-/// tighten or loosen them.
+/// tighten or loosen them. A time over its budget is told to the operators: the call is never
+/// cut, and the pack never disabled for it.
 #[derive(Clone, Copy, Debug)]
 pub struct ModLimits {
-    /// The time the calls to a pack may take in one tick, in milliseconds; past it, the call
-    /// traps and the pack is disabled.
+    /// The time the calls to a pack may take in one tick, in milliseconds; past it, the
+    /// operators are warned, at most once a minute.
     pub tick_ms: u64,
     /// The time the calls to a pack may take per tick on average, over `AVERAGE_TICKS` ticks, in
     /// milliseconds; past it, the operators are warned, at most once a minute.
     pub average_ms: f64,
-    /// The time `init`, `load-state` and `save-state` may take, in milliseconds.
+    /// The time `init`, `load-state` and `save-state` may take, in milliseconds; past it, the
+    /// operators are warned.
     pub load_ms: u64,
-    /// The time the worldgen of a pack may take per chunk, in milliseconds.
+    /// The time the worldgen of a pack may take per chunk, in milliseconds; past it, the
+    /// operators are warned, once per load of the pack.
     pub generate_ms: u64,
     /// The memory of the gameplay instance of a pack, in bytes.
     pub gameplay_bytes: usize,
@@ -78,7 +89,8 @@ impl Default for ModLimits {
 /// The ticks the average of `ModLimits::average_ms` is taken over.
 pub const AVERAGE_TICKS: usize = 200;
 
-/// How long the operators are not warned again of a slow pack, or of one past a quota.
+/// How long the operators are not warned again of a slow pack, of one over the budget of a
+/// tick, or of one past a quota.
 const SLOW_WARNING_EVERY: Duration = Duration::from_secs(60);
 
 /// What a mod asks of the network, sent once the system that called it is done
@@ -535,7 +547,7 @@ pub(crate) struct Pack {
     pub(super) used_items: Vec<Item>,
     /// The kinds of mobs whose right clicks it gets (`on-use-mob`).
     pub(super) used_mobs: Vec<Kind>,
-    /// Set by a trap or an overrun: its hooks are skipped.
+    /// Set by a trap: its hooks are skipped.
     pub(super) disabled: bool,
     /// A hash of the `gameplay.wasm` it was made from, which a reload compares.
     pub(super) source: u64,
@@ -549,6 +561,8 @@ pub(crate) struct Pack {
     recent: std::collections::VecDeque<Duration>,
     /// When the operators were last warned it is slow.
     warned: Option<Instant>,
+    /// When the operators were last warned its calls went over the budget of a tick.
+    warned_over: Option<Instant>,
     /// When the operators were last warned it went past a quota (`host::Quota`).
     warned_quota: Option<Instant>,
     /// What is to be told of it.
@@ -580,7 +594,8 @@ impl Pack {
         state.dir = Some(dir.to_path_buf());
         let mut store = Store::new(&runtime.engine, state);
         store.limiter(|state| &mut state.limits);
-        store.set_epoch_deadline(limits.load_ms);
+        watch(&mut store, name);
+        let start = Instant::now();
         let gameplay =
             Gameplay::instantiate(&mut store, &component, &runtime.linker).map_err(|err| {
                 let err = format!("{err:#}");
@@ -595,11 +610,9 @@ impl Pack {
         let init = gameplay.call_init(&mut store);
         store.data_mut().registering = false;
         if let Err(err) = init {
-            return Err(match trap_reason(&err, store.data_mut()) {
-                Some(reason) => reason,
-                None => format!("its init ran over {} ms", limits.load_ms),
-            });
+            return Err(trap_reason(&err, store.data_mut()));
         }
+        let over = over_budget(name, "init", start.elapsed(), limits.load_ms);
 
         let registered = std::mem::take(&mut store.data_mut().registered);
         let mut commands = Vec::new();
@@ -706,16 +719,16 @@ impl Pack {
             used: Duration::ZERO,
             recent: Default::default(),
             warned: None,
+            warned_over: None,
             warned_quota: None,
-            notices: Vec::new(),
+            notices: over.into_iter().map(Notice::operators).collect(),
         })
     }
 
     /// Calls the mod through `f` on `world_map`, which the store holds for the time of the call,
-    /// with what is left of the tick's budget. Returns what `f` returned, or `None` when the pack
-    /// is disabled, or when the call trapped, which disables it. A pack whose calls of the tick
-    /// went past the budget is disabled too: before the call when the budget is already spent,
-    /// or after it, whose value is still returned. What the call had changed of the world stays.
+    /// and adds its time to the tick's (`end_tick`). Returns what `f` returned, or `None` when
+    /// the pack is disabled, or when the call trapped, which disables it. What the call had
+    /// changed of the world stays.
     pub(crate) fn call<R>(
         &mut self,
         world_map: &mut ServerWorldMap,
@@ -724,13 +737,7 @@ impl Pack {
         if self.disabled {
             return None;
         }
-        let budget = Duration::from_millis(self.tick_ms);
-        let Some(left) = budget.checked_sub(self.used).filter(|left| !left.is_zero()) else {
-            self.disable_overrun();
-            return None;
-        };
-        let ticks = left.as_micros().div_ceil(EPOCH_TICK.as_micros()).max(1);
-        self.store.get().set_epoch_deadline(ticks as u64);
+        self.store.get().set_epoch_deadline(STILL_RUNNING_EPOCHS);
         self.store.get().data_mut().last_error = None;
         std::mem::swap(world_map, &mut self.store.get().data_mut().world);
         // the saved maps the mod placed in its `init`, on the empty world the store held then
@@ -744,25 +751,17 @@ impl Pack {
         self.used += start.elapsed();
         std::mem::swap(world_map, &mut self.store.get().data_mut().world);
         match result {
-            Ok(value) => {
-                // the epoch only interrupts the guest's own code, at its granularity
-                if self.used > budget {
-                    self.disable_overrun();
-                }
-                Some(value)
-            }
+            Ok(value) => Some(value),
             Err(err) => {
-                match trap_reason(&err, self.store.get().data_mut()) {
-                    Some(reason) => self.disable(&reason),
-                    None => self.disable_overrun(),
-                }
+                let reason = trap_reason(&err, self.store.get().data_mut());
+                self.disable(&reason);
                 None
             }
         }
     }
 
-    /// The state of the mod (`save-state`), within `ModLimits::load_ms`. Why it could not be
-    /// had: the call failed, which disables the pack (an instance that trapped cannot be
+    /// The state of the mod (`save-state`), timed against `ModLimits::load_ms`. Why it could
+    /// not be had: the call failed, which disables the pack (an instance that trapped cannot be
     /// entered again), or the state is over `ModLimits::state_bytes`.
     pub(super) fn save_state(&mut self, world_map: &mut ServerWorldMap) -> Result<Vec<u8>, String> {
         let state = self
@@ -774,7 +773,7 @@ impl Pack {
         Ok(state)
     }
 
-    /// Hands `state` to the mod (`load-state`), within `ModLimits::load_ms`. Returns the
+    /// Hands `state` to the mod (`load-state`), timed against `ModLimits::load_ms`. Returns the
     /// warning the mod logged meanwhile, such as why it dropped a state it could not read. Why
     /// it could not be handed: the call failed, or `state` is over `ModLimits::state_bytes`.
     pub(super) fn load_state(
@@ -801,22 +800,27 @@ impl Pack {
     }
 
     /// Calls the mod through `f` on `world_map`, as `call` does but outside the budget of the
-    /// tick, within `ModLimits::load_ms`. A failure, named after the `export` called, does not
-    /// disable the pack: the caller decides.
+    /// tick: past `ModLimits::load_ms`, the operators are warned. A failure, named after the
+    /// `export` called, does not disable the pack: the caller decides.
     fn call_unbudgeted<R>(
         &mut self,
         world_map: &mut ServerWorldMap,
         export: &str,
         f: impl FnOnce(&Gameplay, &mut Store<HostState>) -> wasmtime::Result<R>,
     ) -> Result<R, String> {
-        self.store.get().set_epoch_deadline(self.load_ms);
+        self.store.get().set_epoch_deadline(STILL_RUNNING_EPOCHS);
         self.store.get().data_mut().last_error = None;
         std::mem::swap(world_map, &mut self.store.get().data_mut().world);
+        let start = Instant::now();
         let result = f(&self.gameplay, self.store.get());
+        let took = start.elapsed();
         std::mem::swap(world_map, &mut self.store.get().data_mut().world);
-        result.map_err(|err| match trap_reason(&err, self.store.get().data_mut()) {
-            Some(reason) => format!("its {export} failed: {reason}"),
-            None => format!("its {export} ran over {} ms", self.load_ms),
+        if let Some(over) = over_budget(&self.name, export, took, self.load_ms) {
+            self.notices.push(Notice::operators(over));
+        }
+        result.map_err(|err| {
+            let reason = trap_reason(&err, self.store.get().data_mut());
+            format!("its {export} failed: {reason}")
         })
     }
 
@@ -829,14 +833,10 @@ impl Pack {
         )));
     }
 
-    /// Disables the pack, whose calls ran over the budget of a tick.
-    fn disable_overrun(&mut self) {
-        self.disable(&format!("it ran over {} ms in a tick", self.tick_ms));
-    }
-
     /// Closes the tick of `now`: what the calls took is added to the average, and the
-    /// operators are warned when it is over the budget, or when the tick went past a quota of
-    /// what the mod may push out of its sandbox, at most once a minute each.
+    /// operators are warned when it is over the budget of a tick, when the average is over its
+    /// own, or when the tick went past a quota of what the mod may push out of its sandbox, at
+    /// most once a minute each.
     pub(super) fn end_tick(&mut self, now: Instant) {
         let spent = std::mem::take(&mut self.store.get().data_mut().spent);
         let warned_lately = |warned: Option<Instant>| {
@@ -850,6 +850,15 @@ impl Pack {
                     self.name
                 )));
             }
+        }
+        if self.used > Duration::from_millis(self.tick_ms) && !warned_lately(self.warned_over) {
+            self.warned_over = Some(now);
+            self.notices.push(Notice::operators(format!(
+                "Mod {} took {} ms in a tick, over its {} ms",
+                self.name,
+                self.used.as_millis(),
+                self.tick_ms
+            )));
         }
         if self.recent.len() == AVERAGE_TICKS {
             self.recent.pop_front();
@@ -931,24 +940,53 @@ pub(super) fn source_hash(bytes: &[u8]) -> u64 {
 
 /// Why a call that failed with `err` failed, from the panic the mod logged when there is one:
 /// `None` when it was interrupted, having run past its deadline.
-fn trap_reason(err: &wasmtime::Error, state: &mut HostState) -> Option<String> {
+fn trap_reason(err: &wasmtime::Error, state: &mut HostState) -> String {
     reason_of(err, state.last_error.take())
 }
 
 /// Why a call that failed with `err` failed: `panic`, the panic the mod logged, when there is
-/// one; `None` when it was interrupted, having run past its deadline.
-pub(super) fn reason_of(err: &wasmtime::Error, panic: Option<String>) -> Option<String> {
-    if err.downcast_ref::<Trap>() == Some(&Trap::Interrupt) {
-        return None;
-    }
+/// one.
+pub(super) fn reason_of(err: &wasmtime::Error, panic: Option<String>) -> String {
     // the root cause, without the backtrace of the guest the error carries
-    Some(panic.unwrap_or_else(|| err.root_cause().to_string()))
+    panic.unwrap_or_else(|| err.root_cause().to_string())
+}
+
+/// The warning to the operators of a call of `what` of the mod of `pack` that took `took`, if
+/// that is over its budget of `budget_ms`.
+pub(super) fn over_budget(
+    pack: &str,
+    what: &str,
+    took: Duration,
+    budget_ms: u64,
+) -> Option<String> {
+    (took > Duration::from_millis(budget_ms)).then(|| {
+        format!(
+            "Mod {pack}: its {what} took {} ms, over its {budget_ms} ms",
+            took.as_millis()
+        )
+    })
+}
+
+/// Makes the calls into `store`, of the mod of `pack`, log that they have not returned after
+/// each `STILL_RUNNING_EVERY` (from the deadline set before each), where the epoch would
+/// interrupt them.
+pub(super) fn watch<T>(store: &mut Store<T>, pack: &str) {
+    let pack = pack.to_string();
+    store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+    store.epoch_deadline_callback(move |_| {
+        warn!(
+            "Mod {pack}: a call has run {} s more without returning; its thread waits for it",
+            STILL_RUNNING_EVERY.as_secs()
+        );
+        Ok(UpdateDeadline::Continue(STILL_RUNNING_EPOCHS))
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mods::testing::fixture;
+    use wasmtime::Trap;
 
     fn load(file: &str) -> Result<Pack, String> {
         let dir = tempfile::tempdir().unwrap();
@@ -1033,36 +1071,26 @@ mod tests {
     }
 
     #[test]
-    fn a_pack_whose_budget_of_the_tick_is_spent_is_disabled_before_its_call() {
+    fn a_pack_over_the_budget_of_a_tick_goes_on_and_the_operators_are_warned() {
         let mut pack = load("gameplay.wasm").unwrap();
-        pack.used = Duration::from_millis(pack.tick_ms);
+        let over = Duration::from_millis(pack.tick_ms + 5);
+        assert_eq!(count(&mut pack), Some(Ok("1".to_string())));
+        pack.used = over;
 
-        assert_eq!(count(&mut pack), None);
-        assert!(pack.disabled);
-        assert_eq!(
-            pack.notices[0].text,
-            "Mod probe disabled: it ran over 20 ms in a tick"
-        );
-        assert_eq!(count(&mut pack), None, "disabled, it is not called");
+        let now = Instant::now();
+        pack.end_tick(now);
+        assert!(!pack.disabled);
+        let texts: Vec<&str> = pack.notices.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(texts, ["Mod probe took 25 ms in a tick, over its 20 ms"]);
+
+        // not again within a minute, then again
+        pack.used = over;
+        pack.end_tick(now + Duration::from_secs(1));
         assert_eq!(pack.notices.len(), 1);
-    }
-
-    #[test]
-    fn a_call_that_ends_past_the_budget_of_the_tick_disables_the_pack() {
-        let mut pack = load("gameplay.wasm").unwrap();
-        // less than any call takes: the epoch, a millisecond, cannot catch it
-        pack.used = Duration::from_millis(pack.tick_ms) - Duration::from_nanos(1);
-
-        assert_eq!(
-            count(&mut pack),
-            Some(Ok("1".to_string())),
-            "its answer stays"
-        );
-        assert!(pack.disabled);
-        assert_eq!(
-            pack.notices[0].text,
-            "Mod probe disabled: it ran over 20 ms in a tick"
-        );
+        pack.used = over;
+        pack.end_tick(now + SLOW_WARNING_EVERY);
+        assert_eq!(pack.notices.len(), 2);
+        assert_eq!(count(&mut pack), Some(Ok("2".to_string())), "it still runs");
     }
 
     #[test]

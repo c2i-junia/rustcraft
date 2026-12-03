@@ -39,7 +39,7 @@ content, a stable public API, pack-local assets, other guest languages.
 | D9 | The API is coarse: bulk queries run in the engine, `think` and random ticks are batched | A boundary crossing costs 60-140 ns; a loop over cells in the guest would cost a call per cell |
 | D10 | Ids, not WIT resources, for everything a mod may keep (mobs, players, blocks) | A resource handle dies with its instance; an id survives a reload |
 | D11 | Mod state is an opaque blob: `save-state` / `load-state`, carried across a reload and saved with the world | The seal's count of keys and the moths' memory must survive a reload *and* a restart |
-| D12 | A mod that traps or overruns its hard deadline is disabled until its next reload; the server goes on | Robustness first. The 2 ms average budget only warns: wall time is unreliable on a loaded machine |
+| D12 | A mod that traps is disabled until its next reload; the server goes on. A mod over its time budget is never cut nor disabled: the operators are warned | A call cut in the middle leaves what it changed half done, and a pack disabled mid-session leaves its world half run; wall time is unreliable on a loaded machine (December 2026: the Abyss's worldgen was disabled on a busy machine). A mod that never returns holds its thread, and the log names it every 10 s |
 | D13 | One `PROTOCOL_ID` bump (64 to 65) and one `FORMAT_VERSION` bump (7 to 8) for the whole feature | The branch is unreleased: the first task that changes the wire bumps, the next ones do not |
 
 ## 3. Architecture
@@ -57,7 +57,8 @@ crates/modapi/
 ```
 
 - **Engine and ticker**: one `wasmtime::Engine` per server, and one thread that calls
-  `increment_epoch()` every millisecond while the server lives.
+  `increment_epoch()` every millisecond while the server lives; past a deadline, a call is not
+  interrupted, the log says it still runs (`runtime::watch`).
 - **Gameplay**: one `Store` and one instance per pack, owned by the `Mods` resource, called
   only from systems of the server's `FixedUpdate`, on its thread, with exclusive access to
   the world.
@@ -402,21 +403,22 @@ world and is given to `load-state` when the server starts. A state above 1 MiB i
 | Limit | Value | Effect |
 |---|---|---|
 | Epoch tick | 1 ms | |
-| Hard deadline, gameplay | 20 ms of calls per pack per tick (each call gets what is left) | trap: the pack is disabled |
+| Calls of a gameplay mod in a tick | 20 ms per pack | a warning to the operators, at most one a minute |
 | Average, gameplay | 2 ms per tick over 200 ticks | a warning to the operators, at most one a minute |
-| `init`, `load-state`, `save-state` | 1000 ms | the load fails |
-| `generate` | 100 ms per chunk | the pack's worldgen is disabled |
+| `init`, `load-state`, `save-state`, a worldgen's load | 1000 ms | a warning to the operators |
+| `generate` | 100 ms per chunk | a warning to the operators, once per load of the pack |
+| A call that has not returned | every 10 s | a line in the log; the call goes on |
 | Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance (`StoreLimits`) | the allocation fails, the guest traps |
 
-The limits are fields of `ModLimits`, so that tests can tighten or loosen them.
+The limits are fields of `ModLimits`, so that tests can tighten or loosen them. No time limit
+cuts a call or disables a mod (D12).
 
 **Errors**, worded like the content's (`server/src/content.rs`), to the log and to the chat
 of the operators only:
 
 - `Mod abyss not loaded: <reason>` (start; kept for the first operator who joins, as
   `ContentFiles::untold`), `Mod abyss not reloaded: <reason>` (the old one keeps running);
-- `Mod abyss disabled: <trap, with the guest's panic message>` or `Mod abyss disabled: it ran
-  over 20 ms in a tick`; a disabled pack's hooks are skipped, its blocks and mobs stay, inert, and the next
+- `Mod abyss disabled: <trap, with the guest's panic message>`; a disabled pack's hooks are skipped, its blocks and mobs stay, inert, and the next
   reload of its `.wasm` (or `/reload`) starts it again from `init`, without its state;
 - `Mod abyss is not built: run just build-mods` when a pack has `mod/Cargo.toml` and no
   `.wasm`;
@@ -540,7 +542,7 @@ Small on purpose; every part of the API is used once.
 |---|---|
 | wasmtime adds build time and size to the client | Measured in the lab (155 s, 12 MB); features cut to runtime, Cranelift and components. Accepted |
 | `MobKind::Pack` touches many matches (844 lines name `MobKind`) | Pack kinds are scripted only; most code matches engine variants and falls to a wildcard. The task lists the functions to revisit, and the compiler finds the exhaustive ones |
-| Wall-time budgets misfire on a loaded machine | Only the hard deadline disables; tests use `ModLimits` of their own |
+| Wall-time budgets misfire on a loaded machine | They only warn; tests use `ModLimits` of their own |
 | A worldgen mod that is not pure breaks the "same seed, same world" rule | Canonical NaNs, no host state in its world, a test that generates twice; WASI's clock and random are reachable and only forbidden by the docs |
 | A reload compiles on the server's thread (12 ms for the Abyss, more for a large mod) | Accepted for v0; compiling off-thread is a later change inside `reload.rs` |
 | The shaft cuts a village, a dungeon or a cave | Accepted for the test pack; candidates only avoid the sea and the peaks |

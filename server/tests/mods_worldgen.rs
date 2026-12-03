@@ -1,9 +1,8 @@
 //! The worldgen mods: the probe pack's `worldgen.wasm` (`fixtures/packs/probe`) claims the
 //! region of the chunk (4, 4, 4) and the columns `0..16` down to -100, which it says it lowered,
 //! and puts `probe_block` in the cells of the chunk where `x == z`; its `worldgen_v2` puts
-//! `probe_seal` there, its `worldgen_loop` never returns, and the `surface` of its
-//! `worldgen_slow_surface` never returns. Every test
-//! installs the same content (the game's and `probe.ron`), so that they can share their process.
+//! `probe_seal` there. Every test installs the same content (the game's and `probe.ron`), so
+//! that they can share their process.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -157,27 +156,32 @@ fn a_cell_the_mod_leaves_keeps_its_direction() {
 }
 
 #[test]
-fn a_worldgen_mod_that_loops_is_disabled_and_the_chunk_is_the_engines() {
+fn a_worldgen_mod_over_its_budget_goes_on_and_is_told_once() {
     let _content = content();
     let runtime = Runtime::new().unwrap();
+    // no time at all: every chunk is over
     let limits = ModLimits {
-        generate_ms: 20,
+        generate_ms: 0,
         ..Default::default()
     };
     let generator = WorldGenerator::new(SEED);
-    let mods = probe_mods(&runtime, &generator, "worldgen_loop.wasm", &limits);
+    let mods = probe_mods(&runtime, &generator, "worldgen.wasm", &limits);
     let modded = WorldGenerator::new(SEED).with_mods(mods.clone());
+    let changed = with_probe(&runtime, "worldgen.wasm", &ModLimits::default());
 
-    assert!(modded.generate_chunk(CLAIMED) == generator.generate_chunk(CLAIMED));
-    assert!(mods.is_disabled("probe"));
+    assert!(modded.generate_chunk(CLAIMED) == changed.generate_chunk(CLAIMED));
+    assert!(modded.generate_chunk(CLAIMED) != generator.generate_chunk(CLAIMED));
+    assert!(!mods.is_disabled("probe"));
     let texts: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
-    assert_eq!(
-        texts,
-        ["Mod probe disabled: its generate ran over 20 ms in chunk [4, 4, 4]"]
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(
+        texts[0].starts_with("Mod probe: its generate took ")
+            && texts[0].ends_with(" ms in chunk [4, 4, 4], over its 0 ms"),
+        "{texts:?}"
     );
 
-    // disabled, it is not called again, nor told again
-    assert!(modded.generate_chunk(CLAIMED) == generator.generate_chunk(CLAIMED));
+    // told once, and it goes on
+    assert!(modded.generate_chunk(CLAIMED) == changed.generate_chunk(CLAIMED));
     assert!(mods.take_notices().is_empty());
 }
 
@@ -317,14 +321,15 @@ fn the_sky_well_of_a_worldgen_samples_its_surface_every_eight_blocks_over_its_re
 }
 
 #[test]
-fn a_worldgen_whose_surface_never_returns_is_not_loaded() {
+fn a_worldgen_whose_load_is_over_its_budget_is_loaded_and_told() {
     let _content = content();
     let runtime = Runtime::new().unwrap();
     let generator = WorldGenerator::new(SEED);
-    let packs = [(
-        "probe".to_string(),
-        fixture("probe", "worldgen_slow_surface.wasm"),
-    )];
+    let packs = [("probe".to_string(), fixture("probe", "worldgen.wasm"))];
+    let limits = ModLimits {
+        load_ms: 0,
+        ..Default::default()
+    };
     let (mods, notices) = WorldgenMods::load(
         &runtime,
         &packs,
@@ -332,15 +337,17 @@ fn a_worldgen_whose_surface_never_returns_is_not_loaded() {
         SEED,
         generator.underground().bottom(),
         Vec::new(),
-        &ModLimits::default(),
+        &limits,
     );
-    let texts: Vec<String> = notices.into_iter().map(|n| n.text).collect();
-    assert_eq!(
-        texts,
-        ["Mod probe not loaded: its worldgen surface ran over 1000 ms"]
+    assert!(notices.is_empty(), "loaded: {notices:?}");
+    let texts: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(
+        texts[0].starts_with("Mod probe: its worldgen load took ")
+            && texts[0].ends_with(" ms, over its 0 ms"),
+        "{texts:?}"
     );
-    assert!(mods.sky_wells().is_empty());
-    assert!(generator.generate_chunk(CLAIMED) == WorldGenerator::new(SEED).generate_chunk(CLAIMED));
+    assert_eq!(mods.sky_wells().len(), 1, "its well, from its surface");
 }
 
 /// The probe's worldgen writes how many boxes `terrain::reserved` gave its `init` in the cells
