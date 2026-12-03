@@ -5,7 +5,7 @@
 //! and moderators read on the web admin's Players page.
 
 use rustcraft_protocol::api::{
-    chat_extract, ErrorCode, ReportChatLine, ReportRequest, REPORT_REASON_LENGTH,
+    chat_extract, ErrorCode, PlayerWarning, ReportChatLine, ReportRequest, REPORT_REASON_LENGTH,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -564,6 +564,53 @@ pub async fn warnings(db: &PgPool, account: Uuid) -> Result<Vec<WarningItem>, sq
             },
         )
         .collect())
+}
+
+/// The most warnings a realm's config carries.
+pub const UNDELIVERED_PER_CONFIG: i64 = 50;
+/// The most warnings a server marks delivered at once.
+pub const MAX_DELIVERED: usize = 100;
+
+/// The warnings no server showed yet of the accounts connected to the realm `realm` (as its
+/// presence tells), the oldest first, for its config: the server shows each to its player, then
+/// marks it delivered ([`delivered`]).
+pub async fn undelivered(db: &PgPool, realm: Uuid) -> Result<Vec<PlayerWarning>, sqlx::Error> {
+    let rows: Vec<(i64, Uuid, String)> = sqlx::query_as(
+        "SELECT w.id, w.account_id, w.reason FROM network_warnings w \
+         JOIN network_presence p ON p.account_id = w.account_id AND p.realm_id = $1 \
+         WHERE w.delivered_at IS NULL ORDER BY w.id LIMIT $2",
+    )
+    .bind(realm)
+    .bind(UNDELIVERED_PER_CONFIG)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, account, reason)| PlayerWarning {
+            id,
+            account,
+            reason,
+        })
+        .collect())
+}
+
+/// Marks the warnings `ids` delivered, those not marked yet: a server of the network showed them
+/// to their players. How many it marked.
+pub async fn delivered(db: &PgPool, ids: &[i64]) -> Result<u64, AppError> {
+    if ids.len() > MAX_DELIVERED {
+        return Err(AppError::new(
+            ErrorCode::InvalidRequest,
+            format!("{MAX_DELIVERED} warnings at most at once."),
+        ));
+    }
+    Ok(sqlx::query(
+        "UPDATE network_warnings SET delivered_at = now() \
+         WHERE id = ANY($1) AND delivered_at IS NULL",
+    )
+    .bind(ids.to_vec())
+    .execute(db)
+    .await?
+    .rows_affected())
 }
 
 /// A realm of the network, as the web admin lists it.

@@ -17,7 +17,7 @@ use rustcraft_protocol::api::{
     NetworkGameInfo, NetworkPhase, NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest,
     PartyCommandResponse, PartyPresence, PartyPresenceResponse, PartyText, PhaseRequest, Profile,
     QueueRequest, RealmAddress, RealmConfig, ReportRequest, ResultsRequest, ResultsResponse,
-    Revoked, WellKnown, WorkshopAction, WorkshopRequest, WorkshopView,
+    Revoked, WarningsDelivered, WellKnown, WorkshopAction, WorkshopRequest, WorkshopView,
 };
 use rustcraft_protocol::identity::key_from_hex;
 use rustcraft_protocol::{hub_base, REALM_AUTH_SCHEME};
@@ -538,6 +538,20 @@ pub fn party_presence(
         .send_json(PartyPresence { accounts });
     match network_call(request)? {
         (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
+/// Tells the hub of the server of the network `link` that it showed the warnings `ids` of its
+/// config to their players (`POST /v1/network/warnings/delivered`). It blocks for as long as the
+/// call: never from a tick.
+pub fn warnings_delivered(link: &RealmLink, ids: Vec<i64>) -> Result<(), String> {
+    let request = network_agent()
+        .post(format!("{}/v1/network/warnings/delivered", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(WarningsDelivered { ids });
+    match network_call(request)? {
+        (200..=299, _) => Ok(()),
         (status, body) => Err(error_text(status, &body).1),
     }
 }

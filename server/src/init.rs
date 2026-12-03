@@ -8,7 +8,7 @@ use crate::{
         join::ServerKey,
         party::{Parties, POLL_EVERY as PARTY_POLL_EVERY},
         permissions::Permissions,
-        realm::RealmEvents,
+        realm::{RealmEvents, RealmNotices},
         status::{publish_player_count, spawn_status_responder, StatusCounter},
         transfer::PendingTransfers,
     },
@@ -381,6 +381,7 @@ fn run_with(
     // A hosted world has the members of its hub, and no list of its own
     if let Some(realm) = realm {
         app.insert_resource(Permissions::hosted(&realm.initial));
+        app.insert_resource(RealmNotices::new(&realm.initial));
         app.insert_resource(RealmEvents::new(realm));
     } else if !is_solo {
         // A solo world keeps no lists: its player is an operator

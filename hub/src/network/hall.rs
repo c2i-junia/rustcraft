@@ -91,6 +91,57 @@ pub async fn hall(db: &mut PgConnection, games: &[String]) -> Result<HallView, s
     })
 }
 
+/// A best of `network_stats` an admin takes out of the Hall, when a record is suspect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Best {
+    Time,
+    Score,
+}
+
+/// Takes the best `best` of `account` in `game` out of `network_stats`, in `conn`, and for a
+/// time the account's ghosts on the game's courses: the Hall then shows the next best (or the
+/// next kind of record), and a later round of the account sets its best again. The value taken
+/// and the ghosts thrown away; none when the account has no such best.
+pub async fn remove_best(
+    conn: &mut PgConnection,
+    game: &str,
+    account: Uuid,
+    best: Best,
+) -> Result<Option<(i64, u64)>, sqlx::Error> {
+    let column = match best {
+        Best::Time => "best_time_ms",
+        Best::Score => "best_score",
+    };
+    let value: Option<i64> = sqlx::query_scalar(&format!(
+        "SELECT {column} FROM network_stats \
+         WHERE account_id = $1 AND game = $2 AND {column} IS NOT NULL FOR UPDATE"
+    ))
+    .bind(account)
+    .bind(game)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    sqlx::query(&format!(
+        "UPDATE network_stats SET {column} = NULL WHERE account_id = $1 AND game = $2"
+    ))
+    .bind(account)
+    .bind(game)
+    .execute(&mut *conn)
+    .await?;
+    let ghosts = match best {
+        Best::Time => sqlx::query("DELETE FROM network_ghosts WHERE game = $1 AND account_id = $2")
+            .bind(game)
+            .bind(account)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected(),
+        Best::Score => 0,
+    };
+    Ok(Some((value, ghosts)))
+}
+
 /// A rival as the rounds together count it, before its bests are read.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Tally {

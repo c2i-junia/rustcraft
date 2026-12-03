@@ -9,6 +9,7 @@
 pub mod files;
 mod machine;
 mod network;
+mod official;
 mod players;
 mod pulse;
 
@@ -96,12 +97,14 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/realms/{id}/start", post(start_realm))
         .route("/realms/{id}/stop", post(stop_realm))
         .route("/audit", get(audit_log))
+        .route("/audit/facets", get(audit_facets))
         .route("/network", get(network_instances))
         .route("/network/reports", get(network_reports))
         .route("/network/reports/{id}/resolve", post(resolve_report))
         .route("/network/mutes", get(network_mutes))
         .route("/network/mutes/{account}", put(mute).delete(unmute))
         .merge(network::routes())
+        .merge(official::routes())
         .merge(players::routes())
         .merge(machine::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -1224,6 +1227,8 @@ struct AuditQuery {
     /// An account id, or a username.
     account: Option<String>,
     action: Option<String>,
+    /// Who did it, as the log writes it: `admin:<username>`, `admin-cli`, `self`…
+    actor: Option<String>,
     /// Only rows of a lower id.
     before: Option<i64>,
     limit: Option<i64>,
@@ -1269,16 +1274,19 @@ async fn audit_log(
         None => None,
     };
     let action = filter(query.action)?;
+    let actor = filter(query.actor)?;
     let rows: Vec<AuditRow> = sqlx::query_as(&format!(
         "{AUDIT_ROW} WHERE ($1::uuid IS NULL OR l.account_id = $1) \
              AND ($2::text IS NULL OR l.action = $2) \
              AND ($3::bigint IS NULL OR l.id < $3) \
+             AND ($5::text IS NULL OR l.actor = $5) \
          ORDER BY l.id DESC LIMIT $4"
     ))
     .bind(account)
     .bind(&action)
     .bind(query.before)
     .bind(limit)
+    .bind(&actor)
     .fetch_all(&state.db)
     .await?;
     let next_before = (rows.len() as i64 == limit)
@@ -1288,6 +1296,34 @@ async fn audit_log(
         entries: rows.into_iter().map(AuditRow::item).collect(),
         next_before,
     }))
+}
+
+/// The most actors the filters of the log offer.
+const AUDIT_ACTORS: i64 = 100;
+
+#[derive(Debug, Serialize)]
+struct AuditFacets {
+    /// Every action the log holds, by name.
+    actions: Vec<String>,
+    /// The actors of the log, the latest to act first.
+    actors: Vec<String>,
+}
+
+/// What the log's filters offer: its actions and its actors.
+async fn audit_facets(
+    State(state): State<AppState>,
+    _session: AdminSession,
+) -> Result<Json<AuditFacets>, AppError> {
+    let actions = sqlx::query_scalar("SELECT DISTINCT action FROM audit_log ORDER BY action")
+        .fetch_all(&state.db)
+        .await?;
+    let actors = sqlx::query_scalar(
+        "SELECT actor FROM audit_log GROUP BY actor ORDER BY max(id) DESC LIMIT $1",
+    )
+    .bind(AUDIT_ACTORS)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(AuditFacets { actions, actors }))
 }
 
 #[cfg(test)]

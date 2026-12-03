@@ -13,7 +13,7 @@ use rustcraft_protocol::{
         ErrorCode, GhostRun, GhostSaved, GhostUpload, HallView, LobbyRequest, NetworkGameInfo,
         NetworkPlace, NetworkProfile, NetworkStatus, PartyCommandRequest, PartyCommandResponse,
         PartyPresence, PartyPresenceResponse, PhaseRequest, QueueRequest, RealmKind, ReportRequest,
-        ResultsRequest, ResultsResponse, WorkshopRequest, WorkshopView,
+        ResultsRequest, ResultsResponse, WarningsDelivered, WorkshopRequest, WorkshopView,
     },
     REALM_AUTH_SCHEME,
 };
@@ -40,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/network/phase", put(phase))
         .route("/v1/network/results", post(results))
         .route("/v1/network/reports", post(report))
+        .route("/v1/network/warnings/delivered", post(warnings_delivered))
         .route("/v1/network/parties", put(party_presence))
         .route("/v1/network/parties/command", post(party_command))
         .route("/v1/network/workshop", post(workshop))
@@ -222,6 +223,19 @@ async fn report(
     state.notify(Topic::Reports);
     state.notify(Topic::Pulse);
     Ok(StatusCode::CREATED)
+}
+
+/// A server of the network showed warnings of its config to their players: they are delivered.
+async fn warnings_delivered(
+    State(state): State<AppState>,
+    _caller: Caller,
+    ApiJson(request): ApiJson<WarningsDelivered>,
+) -> Result<StatusCode, AppError> {
+    if moderation::delivered(&state.db, &request.ids).await? > 0 {
+        // the files say when the player saw it
+        state.notify(Topic::Accounts);
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A server of the network tells who is connected to it, and learns what they must of their

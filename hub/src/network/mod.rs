@@ -15,6 +15,7 @@
 //! rounds ([`profiles`]), which credit the players' coins. Its admins mute accounts and read
 //! the players' reports ([`moderation`]).
 
+pub mod announcements;
 pub mod catalogue;
 pub mod ghosts;
 pub mod hall;

@@ -584,3 +584,294 @@ async fn an_admin_forces_the_whim_of_the_week() {
     assert_eq!(version["version"], 4);
     assert_eq!(version["config"].get("whims"), None);
 }
+
+#[tokio::test]
+async fn an_announcement_reaches_the_config_of_the_network_while_it_runs() {
+    let hub = TestHub::start().await;
+    let cookie = admin_cookie(&hub, "Sam").await;
+    let (_, player) = new_account(&hub, "Alex").await;
+    hub.send("GET", "/v1/network", PEER, Some(&player), None)
+        .await;
+    let lobby = lobby_starts(&hub)[0];
+    let path = "/v1/admin/network/announcements";
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+
+    for wrong in [
+        json!({"text": "  "}),
+        json!({"text": "x".repeat(201)}),
+        json!({"text": "Two\nlines"}),
+        json!({"text": "Soon", "starts_at": now + 3600, "ends_at": now + 60}),
+        json!({"text": "Later", "starts_at": now + 40 * 86_400}),
+    ] {
+        let (status, _) = admin(&hub, &cookie, "POST", path, Some(wrong)).await;
+        assert_eq!(status, 400);
+    }
+    let (status, running) = admin(
+        &hub,
+        &cookie,
+        "POST",
+        path,
+        Some(json!({"text": " Maintenance at 21:00 "})),
+    )
+    .await;
+    assert_eq!(status, 201);
+    assert_eq!(running["state"], "running");
+    assert_eq!(running["ends_at"], Value::Null);
+    let (status, later) = admin(
+        &hub,
+        &cookie,
+        "POST",
+        path,
+        Some(
+            json!({"text": "Tonight: Game Night", "starts_at": now + 3600, "ends_at": now + 7200}),
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+    assert_eq!(later["state"], "scheduled");
+
+    // only the one running reaches the servers
+    let (status, config) = realm_call(
+        &hub,
+        lobby,
+        "GET",
+        &format!("/v1/realms/{lobby}/config"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        config["announcements"],
+        json!([{"id": running["id"], "text": "Maintenance at 21:00"}])
+    );
+    let (_, list) = admin(&hub, &cookie, "GET", path, None).await;
+    assert_eq!(list["announcements"].as_array().unwrap().len(), 2);
+
+    // stopped, it leaves the config, and is not stopped twice
+    let stop = format!("{path}/{}/stop", running["id"]);
+    let (status, _) = admin(&hub, &cookie, "POST", &stop, None).await;
+    assert_eq!(status, 204);
+    let (status, _) = admin(&hub, &cookie, "POST", &stop, None).await;
+    assert_eq!(status, 404);
+    let (_, config) = realm_call(
+        &hub,
+        lobby,
+        "GET",
+        &format!("/v1/realms/{lobby}/config"),
+        None,
+    )
+    .await;
+    assert_eq!(config.get("announcements"), None);
+    // a scheduled one may be stopped before it starts
+    let (status, _) = admin(
+        &hub,
+        &cookie,
+        "POST",
+        &format!("{path}/{}/stop", later["id"]),
+        None,
+    )
+    .await;
+    assert_eq!(status, 204);
+    let (_, list) = admin(&hub, &cookie, "GET", path, None).await;
+    assert!(list["announcements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|item| item["state"] == "over" && item["stopped_by"] == "admin:Sam"));
+    assert_eq!(audited(&hub, "network_announcement_created").await.len(), 2);
+    assert_eq!(audited(&hub, "network_announcement_stopped").await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_warning_goes_to_the_server_of_its_player_until_it_is_delivered() {
+    let hub = TestHub::start().await;
+    let cookie = admin_cookie(&hub, "Sam").await;
+    let (alex, player) = new_account(&hub, "Alex").await;
+    hub.send("GET", "/v1/network", PEER, Some(&player), None)
+        .await;
+    let lobby = lobby_starts(&hub)[0];
+    let (status, warned) = admin(
+        &hub,
+        &cookie,
+        "POST",
+        &format!("/v1/admin/moderation/players/{alex}/warn"),
+        Some(json!({"reason": "mind your words"})),
+    )
+    .await;
+    assert_eq!(status, 201);
+    let config_path = format!("/v1/realms/{lobby}/config");
+
+    // not before the server says Alex is connected to it
+    let (_, config) = realm_call(&hub, lobby, "GET", &config_path, None).await;
+    assert_eq!(config.get("warnings"), None);
+    let (status, _) = realm_call(
+        &hub,
+        lobby,
+        "PUT",
+        "/v1/network/parties",
+        Some(json!({"accounts": [alex]})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (_, config) = realm_call(&hub, lobby, "GET", &config_path, None).await;
+    assert_eq!(
+        config["warnings"],
+        json!([{"id": warned["id"], "account": alex, "reason": "mind your words"}])
+    );
+
+    let (status, _) = realm_call(
+        &hub,
+        lobby,
+        "POST",
+        "/v1/network/warnings/delivered",
+        Some(json!({"ids": [warned["id"]]})),
+    )
+    .await;
+    assert_eq!(status, 204);
+    let (_, config) = realm_call(&hub, lobby, "GET", &config_path, None).await;
+    assert_eq!(config.get("warnings"), None);
+    let (_, file) = admin(
+        &hub,
+        &cookie,
+        "GET",
+        &format!("/v1/admin/accounts/{alex}/file"),
+        None,
+    )
+    .await;
+    assert!(file["warnings"][0]["delivered_at"].is_i64());
+}
+
+#[tokio::test]
+async fn a_suspect_record_leaves_the_hall_with_its_ghosts() {
+    let hub = TestHub::start().await;
+    let cookie = admin_cookie(&hub, "Sam").await;
+    let (alex, _) = new_account(&hub, "Alex").await;
+    let (bob, _) = new_account(&hub, "Bob").await;
+    for (account, time) in [(alex, 50_000_i64), (bob, 60_000)] {
+        sqlx::query(
+            "INSERT INTO network_stats (account_id, game, played, wins, best_score, best_time_ms) \
+             VALUES ($1, 'course', 1, 0, 3, $2)",
+        )
+        .bind(account)
+        .bind(time)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO network_ghosts (game, course, account_id, time_ms, data) \
+         VALUES ('course', 'main', $1, 50000, '\\x00')",
+    )
+    .bind(alex)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    let record = |hall: &Value| {
+        hall["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["game"] == "course")
+            .cloned()
+            .unwrap()
+    };
+    let (status, hall) = admin(&hub, &cookie, "GET", "/v1/admin/network/hall", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(record(&hall)["holder"]["account"], json!(alex));
+    assert_eq!(
+        record(&hall)["value"],
+        json!({"kind": "time", "value": 50000})
+    );
+
+    let path = "/v1/admin/network/hall/remove";
+    let (status, _) = admin(
+        &hub,
+        &cookie,
+        "POST",
+        path,
+        Some(json!({"game": "course", "account": alex, "kind": "wins"})),
+    )
+    .await;
+    assert_eq!(status, 400);
+    let remove = json!({"game": "course", "account": alex, "kind": "time"});
+    let (status, removed) = admin(&hub, &cookie, "POST", path, Some(remove.clone())).await;
+    assert_eq!(status, 200);
+    assert_eq!(removed, json!({"value": 50000, "ghosts": 1}));
+    let (status, _) = admin(&hub, &cookie, "POST", path, Some(remove)).await;
+    assert_eq!(status, 404);
+
+    // the next best holds it now
+    let (_, hall) = admin(&hub, &cookie, "GET", "/v1/admin/network/hall", None).await;
+    assert_eq!(record(&hall)["holder"]["account"], json!(bob));
+    let ghosts: i64 = sqlx::query_scalar("SELECT count(*) FROM network_ghosts")
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(ghosts, 0);
+    let details = audited(&hub, "network_record_removed").await;
+    assert_eq!(details.len(), 1);
+    assert_eq!(details[0]["game"], "course");
+    assert_eq!(details[0]["value"], 50000);
+}
+
+#[tokio::test]
+async fn the_economy_counts_the_coins_held_and_the_cosmetics_bought() {
+    let hub = TestHub::start().await;
+    let cookie = admin_cookie(&hub, "Sam").await;
+    let (alex, _) = new_account(&hub, "Alex").await;
+    sqlx::query("INSERT INTO network_profiles (account_id, coins) VALUES ($1, 120)")
+        .bind(alex)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO network_cosmetics (account_id, cosmetic, price) \
+         VALUES ($1, 'trail_embers', 150)",
+    )
+    .bind(alex)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+
+    let (status, economy) = admin(&hub, &cookie, "GET", "/v1/admin/network/economy", None).await;
+    assert_eq!(status, 200);
+    let days = economy["days"].as_array().unwrap();
+    assert_eq!(days.len(), 14);
+    assert!(days.iter().all(|day| day["coins"] == 0));
+    assert_eq!(
+        (
+            &economy["circulation"],
+            &economy["holders"],
+            &economy["bought"],
+            &economy["spent"]
+        ),
+        (&json!(120), &json!(1), &json!(1), &json!(150))
+    );
+    assert_eq!(
+        economy["top"],
+        json!([{"cosmetic": "trail_embers", "kind": "trail", "bought": 1, "coins": 150}])
+    );
+
+    // the log offers its actions and actors to filter by
+    let (status, facets) = admin(&hub, &cookie, "GET", "/v1/admin/audit/facets", None).await;
+    assert_eq!(status, 200);
+    assert!(facets["actions"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("admin_login")));
+    assert!(facets["actors"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("admin:Sam")));
+    let (_, log) = admin(
+        &hub,
+        &cookie,
+        "GET",
+        "/v1/admin/audit?actor=admin:Sam",
+        None,
+    )
+    .await;
+    let entries = log["entries"].as_array().unwrap();
+    assert!(!entries.is_empty());
+    assert!(entries.iter().all(|entry| entry["actor"] == "admin:Sam"));
+}

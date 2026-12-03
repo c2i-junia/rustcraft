@@ -495,6 +495,46 @@ pub struct RealmConfig {
     /// a public realm gets one, and only while a season runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<SeasonWeek>,
+    /// The announcements of the network's admins running now, which the server tells every
+    /// player once in the chat, and each player who joins while they run: only a public realm
+    /// gets any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub announcements: Vec<Announcement>,
+    /// The warnings given to players connected to this server that no server showed yet: the
+    /// server shows each to its player, then tells the hub (`POST
+    /// /v1/network/warnings/delivered`). Only a public realm gets any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<PlayerWarning>,
+}
+
+/// The longest announcement of the network's admins, in `char`s.
+pub const ANNOUNCEMENT_LENGTH: usize = 200;
+
+/// An announcement of the official network's admins, in [`RealmConfig`], such as "Maintenance at
+/// 21:00".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Announcement {
+    /// Its id on the hub: a server tells each one once to each player.
+    pub id: i64,
+    /// 1 to [`ANNOUNCEMENT_LENGTH`] characters, on one line.
+    pub text: String,
+}
+
+/// A warning a moderator gave a player of the official network, in [`RealmConfig`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerWarning {
+    /// Its id on the hub, which the server sends back once it showed it.
+    pub id: i64,
+    pub account: Uuid,
+    /// Why, in the moderator's words: 1 to 200 characters.
+    pub reason: String,
+}
+
+/// `POST /v1/network/warnings/delivered`, by a server of the network: the warnings of its
+/// config it showed to their players.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WarningsDelivered {
+    pub ids: Vec<i64>,
 }
 
 /// A week of a season of the official network ([`crate::season`]), in [`RealmConfig`]: the
@@ -1751,6 +1791,17 @@ mod tests {
             secure["netcode"],
             json!({"private_key": "ab".repeat(32), "addresses": ["203.0.113.5:25000"]})
         );
+        // the announcements and the warnings are left out when there is none, and read when
+        // a newer hub sends them
+        assert!(secure.get("announcements").is_none() && secure.get("warnings").is_none());
+        let told: RealmConfig = serde_json::from_value(json!({
+            "members": [],
+            "announcements": [{"id": 3, "text": "Maintenance at 21:00"}],
+            "warnings": [{"id": 7, "account": Uuid::nil(), "reason": "Spam"}]
+        }))
+        .unwrap();
+        assert_eq!(told.announcements[0].text, "Maintenance at 21:00");
+        assert_eq!(told.warnings[0].id, 7);
     }
 
     #[test]
