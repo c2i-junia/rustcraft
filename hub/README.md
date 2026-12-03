@@ -12,7 +12,7 @@ certificates, the list of revoked ones, public profiles and hosted worlds, which
 runs in Docker containers. Its admins update it from the game (`/v1/update`, "Updates from the
 game" below).
 The design, with the routes and their limits, is in
-`docs/superpowers/specs/2026-11-25-hub-design.md`.
+`docs/design/hub.md`.
 
 ## Accounts
 

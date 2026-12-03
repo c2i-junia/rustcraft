@@ -1,7 +1,6 @@
 # Wasm mods: content behaviour as Rust compiled to WebAssembly
 
 Status: design approved by the owner, 2026-11-28. Branch `feat/wasm-mods`, from `main` d69b9dd3.
-Plan: `docs/plans/wasm-mods.md`.
 
 ## 1. Goal and scope
 

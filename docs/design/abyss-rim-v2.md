@@ -2,7 +2,7 @@
 
 Spec of the redesign of the Abyss's first layer (the Rim, la Margelle). It replaces the Rim of
 `docs/design/abyss-act1.md` and moves the Hanging Woods under a cloud sea. Checked against
-`main` 10bf0cd5. The plan is `docs/plans/abyss-rim-v2.md`; the vision the owner approved is the
+`main` 10bf0cd5. The vision the owner approved is the
 artifact https://claude.ai/artifact/5vKGFa1pzYqV4NdSMM5bKL (renders of a voxel prototype, its
 scripts in `scripts/abyss_concept/`).
 

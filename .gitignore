@@ -116,3 +116,6 @@ fabric.properties
 
 # Claude Code worktrees
 .claude/
+
+# Python caches of the scripts
+__pycache__/
