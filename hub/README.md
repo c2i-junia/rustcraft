@@ -71,6 +71,10 @@ groups its pages: **Overview** → Pulse (`/`); **Game** → Official server (`/
 pages, the players by name (`mute <name>` opens their file on the mute dialog, `open <name>`
 their file), and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`,
 `useCommands`); a command that changes something asks first, as its button does.
+The Log (`GET /v1/admin/audit`, `?account=`, `?action=`, `?actor=`, `?before=`) holds every
+action written in `audit_log`; `GET /v1/admin/audit/facets` gives the actions it holds and its
+actors, the latest to act first, for its filters, and a publication of the network's
+configuration shows its diff (`details.diff`, a unified diff) in a row that opens.
 Log in with the username and password of an account that holds `admin` or `moderator`; give the
 first admin with `rustcraft-hub admin grant <user> admin`. An admin cannot revoke their own
 `admin`, suspend themselves, reset their own password or end their own sessions there: the
@@ -236,7 +240,8 @@ made. Their code is in `src/network/`.
 - The network's realms take slots (`--realm-slots`) on a budget of their own,
   `--network-max-running`, which `--max-running` does not count, nor they it.
 - `GET /v1/realms/{id}/config` of a lobby or a game answers `{"public": true, "kind", "game",
-  "members", "muted"}` with no `owner`: the members are the hub's active admins, as operators,
+  "members", "muted", "announcements", "warnings"}` with no `owner` (the last two below,
+  "Moderation" and "Announcements"): the members are the hub's active admins, as operators,
   and `muted` the accounts muted on the network (left out when none is). The server then keeps
   no whitelist: every account of the hub may join, but the suspended, whose certificates are
   revoked; it reads the config again every minute, and refuses the chat of a muted account.
@@ -461,7 +466,7 @@ does) and links to the Players page, which holds the moderation:
   `GET /moderation/reports/{id}/chat` gives the chat joined to a report (`[]` when none).
 - Sanctions: `POST /moderation/players/{id}/warn {"reason", "resolve"?}` (201 `{"id"}`; the
   reason 1 to 200 characters) keeps a warning in `network_warnings`, with `delivered_at` empty
-  until a server of the network shows it to the player (to come); `PUT /network/mutes/{account}
+  until a server of the network shows it to the player (below); `PUT /network/mutes/{account}
   {"reason"?, "hours"?, "resolve"?}` mutes for 1, 24 or 168 hours, or until unmuted without
   `hours` (`network_mutes.expires_at`): a mute past its end leaves the realms' config, so the
   servers, which read it every minute, let the player chat again, and a new mute replaces it;
@@ -479,6 +484,49 @@ does) and links to the Players page, which holds the moderation:
   the account (sanctions among them) and its reports, newest first.
 - `GET /network/reports` (`?all=true` for the resolved ones) and `GET /network/mutes` stay, with
   `has_chat` on each report and `expires_at` on each mute.
+- Delivering a warning: the config of a realm of the network carries `"warnings": [{"id",
+  "account", "reason"}]`, those not delivered of the accounts its presence says are connected to
+  it (50 at most, left out when none is). The server, which reads it every minute, shows each to
+  its player in the chat, as a private message of the server (`[Warning] A moderator warns you:
+  …`), once, then calls `POST /v1/network/warnings/delivered {"ids"}` with its realm token (204;
+  100 ids at most), which fills `delivered_at` of those not delivered yet and sends the `accounts`
+  event: the file then says when the player saw it. A call that fails is only logged by the
+  server, which does not show them again; the next server the player joins does.
+
+Announcements (migration `0023_announcements.sql`, `src/network/announcements.rs`, the
+Announcements card of the Official server page, admins only): a short text of the admins, such
+as "Maintenance at 21:00", told in the chat of every server of the network while it runs.
+
+- `POST /v1/admin/network/announcements {"text", "starts_at"?, "ends_at"?}` (unix seconds; 201
+  with the announcement): 1 to 200 characters on one line; from now when no start is given (or a
+  start past), until stopped when no end is; a start within 30 days, and 30 days long at most.
+  `GET /v1/admin/network/announcements` lists those running or to come, then the latest over (50
+  in all), each with its `state` (`scheduled`, `running`, `over`), who made it and who stopped it;
+  `POST …/announcements/{id}/stop` ends one now, running or to come (404 when it is over).
+  Audited as `network_announcement_created` and `network_announcement_stopped`, followed by the
+  `network` event.
+- The config of the realms of the network carries those running, `"announcements": [{"id",
+  "text"}]` (5 at most, the oldest first, left out when none runs). The server tells each once to
+  every player connected, as a message of the server, `[Announcement] …`, then to each player
+  who joins while it runs, again to one who left and came back; it reads the config every
+  minute, so an announcement starts and stops within a minute of its times. It is not kept in
+  the chat's history.
+
+The Hall of Records and the economy, on the Official server page, for admins only:
+
+- `GET /v1/admin/network/hall` answers the Hall as the servers read it. `POST
+  /v1/admin/network/hall/remove {"game", "account", "kind": "time"|"score"}` takes a suspect
+  record out of it: the account's best of that kind in the game (`network_stats.best_time_ms` or
+  `best_score`), and for a time the account's ghosts of the game's courses (`network_ghosts`);
+  it answers `{"value", "ghosts"}`, 404 when the account has no such best, 400 for `wins`, which
+  only a suspension takes out. The Hall then shows the next best, as `network::hall` reads it,
+  and a later round of the account sets its best again. Audited as `network_record_removed`
+  (with the game, the kind and the value), followed by the `network` and `accounts` events.
+- `GET /v1/admin/network/economy`: `days`, the coins the rounds reported credited each of the
+  last 14 days of UTC (`network_results.coins`), `circulation` and `holders` (the coins of
+  `network_profiles` and the accounts that hold some), `bought` and `spent` (the cosmetics of
+  `network_cosmetics` and their price), and `top`, the 10 cosmetics bought the most, `{"cosmetic",
+  "kind", "bought", "coins"}`. Read only.
 
 A ban is the suspension of the account. The Worlds page and `/v1/admin/realms` list the hosted
 worlds only, and the overview counts the slots of each budget apart (`running` of `max_running`,

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Field, FieldLabel } from '@ui-sdk/svelte/field';
@@ -7,11 +7,14 @@
 	import { api, messageOf, type AuditItem } from '#lib/api.ts';
 	import AuditTable from '#lib/components/AuditTable.svelte';
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
+	import { onTopics } from '#lib/live.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
 
 	const PAGE_SIZE = 50;
 
-	const actions = [
+	// The actions known here, then those the log holds (`/audit/facets`): the lots after these
+	// (the official server, the players, the machine) add theirs.
+	const known = [
 		'signup',
 		'login',
 		'login_failed',
@@ -30,15 +33,42 @@
 		'password_reset',
 		'sessions_ended',
 		'realm_stopped',
-		'realm_archived'
+		'realm_archived',
+		'network_config_published',
+		'network_lobby_woken',
+		'network_warned',
+		'network_muted',
+		'network_announcement_created',
+		'network_announcement_stopped',
+		'network_record_removed'
 	];
-	const actionItems = [
-		{ value: 'all', label: 'Any action' },
-		...actions.map((action) => ({ value: action, label: action }))
-	];
+
+	let facets = $state<{ actions: string[]; actors: string[] }>({ actions: [], actors: [] });
+	async function loadFacets() {
+		try {
+			facets = await api.auditFacets();
+		} catch {
+			// the filters keep the actions known here
+		}
+	}
 
 	const accountFilter = $derived(page.url.searchParams.get('account') ?? '');
 	const action = $derived(page.url.searchParams.get('action') ?? 'all');
+	const actor = $derived(page.url.searchParams.get('actor') ?? 'all');
+
+	const actionItems = $derived.by(() => {
+		const all = new Set([...known, ...facets.actions]);
+		if (action !== 'all') all.add(action);
+		return [
+			{ value: 'all', label: 'Any action' },
+			...[...all].sort().map((name) => ({ value: name, label: name }))
+		];
+	});
+	const actorItems = $derived.by(() => {
+		const all = [...facets.actors];
+		if (actor !== 'all' && !all.includes(actor)) all.push(actor);
+		return [{ value: 'all', label: 'Anyone' }, ...all.map((name) => ({ value: name, label: name }))];
+	});
 
 	// svelte-ignore state_referenced_locally
 	let accountText = $state(accountFilter);
@@ -55,6 +85,7 @@
 			const result = await api.audit({
 				account: accountFilter || undefined,
 				action: action === 'all' ? undefined : action,
+				actor: actor === 'all' ? undefined : actor,
 				before,
 				limit: PAGE_SIZE
 			});
@@ -73,7 +104,15 @@
 	$effect(() => {
 		void accountFilter;
 		void action;
+		void actor;
 		fetchPage();
+	});
+
+	onMount(loadFacets);
+	// what an admin does elsewhere comes in at once
+	onTopics(['accounts', 'network', 'config', 'realms', 'reports', 'update'], () => {
+		fetchPage();
+		loadFacets();
 	});
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,6 +155,12 @@
 				items={actionItems}
 				value={action}
 				onchange={(next) => setQuery({ action: next === 'all' ? null : next })}
+			/>
+			<FilterSelect
+				label="By"
+				items={actorItems}
+				value={actor}
+				onchange={(next) => setQuery({ actor: next === 'all' ? null : next })}
 			/>
 		</form>
 

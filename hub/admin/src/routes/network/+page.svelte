@@ -15,8 +15,11 @@
 	import { realmContainer } from '#lib/machine.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
+	import AnnouncementsCard from '#lib/components/network/AnnouncementsCard.svelte';
 	import ConfigCard from '#lib/components/network/ConfigCard.svelte';
+	import EconomyCard from '#lib/components/network/EconomyCard.svelte';
 	import GamesTable from '#lib/components/network/GamesTable.svelte';
+	import HallCard from '#lib/components/network/HallCard.svelte';
 	import LobbyCard from '#lib/components/network/LobbyCard.svelte';
 	import SeasonCard from '#lib/components/network/SeasonCard.svelte';
 
@@ -116,8 +119,13 @@
 				<LobbyCard {overview} reload={load} />
 				<SeasonCard {overview} {config} reload={load} />
 			</div>
+			<AnnouncementsCard />
 			<GamesTable {overview} {config} reload={load} />
 			<ConfigCard {config} reload={load} />
+			<div class="grid two">
+				<HallCard games={overview.games} />
+				<EconomyCard />
+			</div>
 		{:else}
 			<!-- a moderator reads them, without their controls, which the hub refuses it -->
 			<div class="readonly" inert>

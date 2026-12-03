@@ -151,6 +151,41 @@ export interface ConfigPage {
 	whims: string[];
 }
 
+export type AnnouncementState = 'scheduled' | 'running' | 'over';
+
+export interface AnnouncementItem {
+	id: number;
+	text: string;
+	starts_at: number;
+	/** None: until an admin stops it. */
+	ends_at: number | null;
+	state: AnnouncementState;
+	created_by: string;
+	created_at: number;
+	stopped_by: string | null;
+}
+
+export type RecordValue =
+	| { kind: 'time'; value: number }
+	| { kind: 'score'; value: number }
+	| { kind: 'wins'; value: number };
+
+export interface HallRecord {
+	game: string;
+	holder: { account: string; name: string; skin?: string };
+	value: RecordValue;
+}
+
+export interface Economy {
+	/** The last 14 days of UTC, today the last. */
+	days: { day: string; coins: number }[];
+	circulation: number;
+	holders: number;
+	bought: number;
+	spent: number;
+	top: { cosmetic: string; kind: string | null; bought: number; coins: number }[];
+}
+
 export const networkApi = {
 	overview: () => request<NetworkOverview>('GET', '/network/overview'),
 	wake: () => request<{ started: boolean; realm_id: string | null }>('POST', '/network/lobby/wake'),
@@ -168,7 +203,16 @@ export const networkApi = {
 	version: (version: number) =>
 		request<ConfigVersion & { diff: Hunk[] }>('GET', `/network/config/versions/${version}`),
 	restore: (version: number, note = '') =>
-		request<ConfigVersion>('POST', `/network/config/versions/${version}/restore`, { note })
+		request<ConfigVersion>('POST', `/network/config/versions/${version}/restore`, { note }),
+	announcements: () => request<{ announcements: AnnouncementItem[] }>('GET', '/network/announcements'),
+	/** Unix seconds; now and until stopped when left out. */
+	announce: (text: string, starts_at?: number, ends_at?: number) =>
+		request<AnnouncementItem>('POST', '/network/announcements', { text, starts_at, ends_at }),
+	stopAnnouncement: (id: number) => request<void>('POST', `/network/announcements/${id}/stop`),
+	hall: () => request<{ records: HallRecord[] }>('GET', '/network/hall'),
+	removeRecord: (game: string, account: string, kind: 'time' | 'score') =>
+		request<{ value: number; ghosts: number }>('POST', '/network/hall/remove', { game, account, kind }),
+	economy: () => request<Economy>('GET', '/network/economy')
 };
 
 /** "10 min", "1 h 30 min", "45 s". */
@@ -209,4 +253,26 @@ export function rewardText(rewards: Rewards): string {
 /** The configuration the next draft starts from: the draft's, else the one in use, as a copy. */
 export function draftBase(page: ConfigPage): NetworkConfig {
 	return JSON.parse(JSON.stringify(page.draft?.config ?? page.current.config)) as NetworkConfig;
+}
+
+/** The hunks of a unified diff as the hub writes it in the log (`details.diff` of
+ * `network_config_published`): `@@ place`, then each line after its sign. */
+export function hunksOf(text: string): Hunk[] {
+	const hunks: Hunk[] = [];
+	for (const line of text.split('\n')) {
+		if (line.startsWith('@@')) {
+			const place = line.slice(2).trim();
+			hunks.push({ place: place || null, lines: [] });
+		} else if (line.length > 0) {
+			const op = line.charAt(0) as DiffLine['op'];
+			if (op !== '+' && op !== '-' && op !== ' ') continue;
+			let hunk = hunks.at(-1);
+			if (!hunk) {
+				hunk = { place: null, lines: [] };
+				hunks.push(hunk);
+			}
+			hunk.lines.push({ op, text: line.slice(1) });
+		}
+	}
+	return hunks;
 }

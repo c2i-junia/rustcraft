@@ -164,7 +164,7 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `PUT /v1/realms/{id}/members/{username}` | owner | `{role: member|operator}` |
 | `DELETE /v1/realms/{id}/members/{username}` | owner | |
 | `DELETE /v1/realms/{id}` | owner | archive |
-| `GET /v1/realms/{id}/config` | the world's server (realm token) | `{members: [{id, username, role}], owner}` |
+| `GET /v1/realms/{id}/config` | the world's server (realm token) | `{members: [{id, username, role}], owner}`; for a realm of the network, also `muted`, `whim`, `season`, `netcode`, `announcements` and `warnings` (optional fields: older servers ignore them) |
 | `GET /v1/status` | public, no session | the official server as rustcraft.dev shows it: `{network: {lobby: asleep\|starting\|open, players, games}, season: {number, week, weeks, featured: {id, name}} \| null, whim: {id, name, text} \| null}`; reads the database only (never starts a lobby), kept 30 s (`Cache-Control: public, max-age=30`), `Access-Control-Allow-Origin` only for an origin of `HUB_STATUS_ORIGINS` |
 | `GET /v1/admin/pulse` | admin or moderator cookie | the bricks (hub and its commit, CI and lag on `main`; official server; hosted worlds), `attention` (gravest first, each with an `href`), the feed of the network (`admin_feed`) |
 | `GET /v1/admin/moderation/inbox` | admin or moderator cookie | the open reports by player reported (`cases`, gravest first: players reporting, reports of 7 days), and the players muted now |
@@ -180,6 +180,11 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `POST /v1/admin/network/config/versions/{n}/restore` | admin cookie | publishes a copy of version `n` |
 | `PUT /v1/admin/network/games/{id}/enabled` | admin cookie | `{enabled}`: a game's kill switch, published at once |
 | `PUT /v1/admin/network/whim` | admin cookie | `{whim: id\|"none"\|null}`: forces the whim of this week, published at once |
+| `GET\|POST /v1/admin/network/announcements`, `POST …/{id}/stop` | admin cookie | the admins' announcements (`network_announcements`): `{text, starts_at?, ends_at?}`, told in the chat of the network's servers while they run, read in their config (`announcements`) every minute |
+| `GET /v1/admin/network/hall`, `POST /v1/admin/network/hall/remove` | admin cookie | the Hall of Records; `{game, account, kind: time\|score}` takes a suspect record out (and the account's ghosts of the game, for a time), the next best takes its place |
+| `GET /v1/admin/network/economy` | admin cookie | coins earned in rounds each day for 14 days, held, and spent in the Workshop (the 10 cosmetics bought most) |
+| `GET /v1/admin/audit`, `GET /v1/admin/audit/facets` | admin cookie | the Log, filtered by account, action and actor; the actions and actors it holds |
+| `POST /v1/network/warnings/delivered` | a server of the network (realm token) | `{ids}`: the warnings of its config (`warnings`, those of its players connected) it showed to their players |
 
 A **moderator** logs in to the web admin, reads the Pulse, the official server and the players,
 and sanctions players; everything else under `/v1/admin` answers it 403 (see `hub/README.md`).

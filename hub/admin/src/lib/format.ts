@@ -36,10 +36,11 @@ export function waitFor(seconds: number): string {
 	return `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
 
-/** The details of an audit row as short "key: value" pairs, without the admin's id. */
+/** The details of an audit row as short "key: value" pairs, without the admin's id, nor the diff
+ * of a publication, which the log shows apart. */
 export function detailPairs(details: Record<string, unknown>): [string, string][] {
 	return Object.entries(details)
-		.filter(([key]) => key !== 'admin_id')
+		.filter(([key]) => key !== 'admin_id' && key !== 'diff')
 		.map(([key, value]) => [
 			key.replaceAll('_', ' '),
 			typeof value === 'string' ? value : JSON.stringify(value)

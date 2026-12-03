@@ -469,8 +469,10 @@ export const api = {
 		),
 	file: (id: string) => request<PlayerFile>('GET', `/accounts/${encodeURIComponent(id)}/file`),
 
-	audit: (query: { account?: string; action?: string; before?: number; limit?: number }) =>
-		request<{ entries: AuditItem[]; next_before: number | null }>('GET', '/audit', undefined, query)
+	audit: (query: { account?: string; action?: string; actor?: string; before?: number; limit?: number }) =>
+		request<{ entries: AuditItem[]; next_before: number | null }>('GET', '/audit', undefined, query),
+	/** The actions of the log, and its actors, the latest to act first. */
+	auditFacets: () => request<{ actions: string[]; actors: string[] }>('GET', '/audit/facets')
 };
 
 /** The message to show for a failed call. */

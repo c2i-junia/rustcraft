@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import type { AuditItem } from '#lib/api.ts';
 	import { detailPairs } from '#lib/format.ts';
+	import { hunksOf } from '#lib/network.ts';
+	import Diff from './network/Diff.svelte';
 	import Time from './Time.svelte';
 
 	let {
@@ -19,8 +22,26 @@
 		'realm_stopped',
 		'account_deleted',
 		'login_failed',
-		'admin_login_refused'
+		'admin_login_refused',
+		'network_muted',
+		'network_record_removed'
 	]);
+
+	/** The rows whose diff is shown. */
+	const expanded = new SvelteSet<number>();
+
+	/** The unified diff of a row: a publication of the network's configuration. */
+	function diffOf(entry: AuditItem): string | null {
+		const diff = entry.details.diff;
+		return typeof diff === 'string' && diff.length > 0 ? diff : null;
+	}
+
+	function toggle(id: number) {
+		if (expanded.has(id)) expanded.delete(id);
+		else expanded.add(id);
+	}
+
+	const columns = $derived(showAccount ? 5 : 4);
 </script>
 
 {#if entries.length === 0}
@@ -39,6 +60,7 @@
 			</thead>
 			<tbody>
 				{#each entries as entry (entry.id)}
+					{@const diff = diffOf(entry)}
 					<tr>
 						<td class="when nowrap"><Time at={entry.at} /></td>
 						<td class="act">
@@ -60,10 +82,36 @@
 							{#each detailPairs(entry.details) as [key, value] (key)}
 								<span class="pair"><span class="faint">{key}</span> {value}</span>
 							{/each}
+							{#if diff}
+								<button
+									type="button"
+									class="diff-toggle"
+									aria-expanded={expanded.has(entry.id)}
+									onclick={() => toggle(entry.id)}
+									>{expanded.has(entry.id) ? 'Hide the diff' : 'Show the diff'}</button
+								>
+							{/if}
 						</td>
 					</tr>
+					{#if diff && expanded.has(entry.id)}
+						<tr class="diff-row">
+							<td colspan={columns}><Diff hunks={hunksOf(diff)} /></td>
+						</tr>
+					{/if}
 				{/each}
 			</tbody>
 		</table>
 	</div>
 {/if}
+
+<style>
+	.diff-toggle {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--info);
+		font: inherit;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+</style>
