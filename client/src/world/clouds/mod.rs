@@ -4,6 +4,7 @@
 use bevy::{
     light::{NotShadowCaster, NotShadowReceiver},
     prelude::*,
+    tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task},
 };
 use shared::{CHUNK_SIZE, TICKS_PER_SECOND};
 
@@ -85,8 +86,17 @@ const STORM_SHADE: Vec3 = Vec3::new(0.7, 0.74, 0.82);
 pub struct Clouds {
     /// The style, the centre cells and the radius, in cells, of the window the mesh holds, and
     /// whether it holds the cells of every weather (`cloud_mesh_around`).
-    window: Option<(CloudStyle, Vec<IVec2>, i32, bool)>,
+    window: Option<CloudWindow>,
+    /// The mesh of the window to show next, being built on the async compute pool: a mesh of
+    /// a large reach took up to 6.6 ms, which held back the frame each time the camera changed
+    /// cell. The mesh shown stays until it is done, a frame or two later, which the window's
+    /// margin of a cell covers.
+    building: Option<(CloudWindow, Task<Option<Mesh>>)>,
 }
+
+/// The style, the centre cells and the radius, in cells, of a window of the clouds, and whether
+/// it holds the cells of every weather (`cloud_mesh_around`).
+type CloudWindow = (CloudStyle, Vec<IVec2>, i32, bool);
 
 /// The clouds, drawn while in game.
 pub fn clouds_plugin(app: &mut App) {
@@ -237,10 +247,29 @@ fn rebuild_clouds_system(
         }
         let window = (*style, centres, radius, banded);
         if clouds.window.as_ref() == Some(&window) {
+            // back in the window shown before the one being built was done
+            clouds.building = None;
             continue;
         }
-        let mesh =
-            cloud_mesh_around(window.0, &window.1, window.2, window.3).map(|m| meshes.add(m));
+        if clouds
+            .building
+            .as_ref()
+            .is_none_or(|(building, _)| *building != window)
+        {
+            let (style, centres, radius, banded) = window.clone();
+            let task = AsyncComputeTaskPool::get()
+                .spawn(async move { cloud_mesh_around(style, &centres, radius, banded) });
+            clouds.building = Some((window.clone(), task));
+        }
+        let Some(built) = clouds
+            .building
+            .as_mut()
+            .and_then(|(_, task)| block_on(future::poll_once(task)))
+        else {
+            continue;
+        };
+        clouds.building = None;
+        let mesh = built.map(|m| meshes.add(m));
         clouds.window = Some(window);
         // the depth is drawn with the same mesh
         let depth = children.iter().filter(|_| *style == CloudStyle::Fancy);
@@ -359,7 +388,7 @@ mod tests {
     fn the_clouds_thicken_and_close_in_with_the_weather() {
         let mut app = app();
         app.insert_resource(ClientWeather::settled(WeatherKind::Thunder));
-        app.update();
+        update(&mut app);
         let params = params(&mut app);
         assert_eq!(params.overcast.w, 1.);
         assert_eq!(params.threshold, STORM_THRESHOLD);
@@ -427,8 +456,26 @@ mod tests {
             CameraController::default(),
             Transform::from_xyz(1., 70., 1.),
         ));
-        app.update();
+        update(&mut app);
         app
+    }
+
+    /// Runs the app's systems, again until the mesh of the clouds being built is shown.
+    fn update(app: &mut App) {
+        app.update();
+        for _ in 0..1000 {
+            let world = app.world_mut();
+            let building = world
+                .query::<&Clouds>()
+                .iter(world)
+                .any(|clouds| clouds.building.is_some());
+            if !building {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            app.update();
+        }
+        panic!("the mesh of the clouds was never built");
     }
 
     fn clouds(app: &mut App) -> Option<Entity> {
@@ -450,7 +497,7 @@ mod tests {
             .single_mut(world)
             .unwrap();
         camera.translation = to;
-        app.update();
+        update(app);
     }
 
     #[test]
@@ -460,7 +507,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Menu);
-        app.update();
+        update(&mut app);
         assert!(clouds(&mut app).is_none());
     }
 
@@ -483,7 +530,7 @@ mod tests {
         assert_ne!(second, first);
         // and when the reach changes
         app.insert_resource(ServerRenderDistanceLimit(2));
-        app.update();
+        update(&mut app);
         assert_ne!(mesh(&mut app), second);
     }
 
@@ -499,19 +546,19 @@ mod tests {
         let clear = quads_of_the_mesh(&mut app);
         let mut weather = ClientWeather::settled(WeatherKind::Clear);
         app.insert_resource(weather.clone());
-        app.update();
+        update(&mut app);
         assert_eq!(quads_of_the_mesh(&mut app), clear);
         // the first wisp of overcast brings the cells of every weather in
         weather.rain = 0.01;
         app.insert_resource(weather.clone());
-        app.update();
+        update(&mut app);
         let overcast = quads_of_the_mesh(&mut app);
         assert!(overcast > 3 * clear, "{overcast} {clear}");
         app.insert_resource(ClientWeather::settled(WeatherKind::Thunder));
-        app.update();
+        update(&mut app);
         assert_eq!(quads_of_the_mesh(&mut app), overcast);
         app.insert_resource(ClientWeather::settled(WeatherKind::Clear));
-        app.update();
+        update(&mut app);
         assert_eq!(quads_of_the_mesh(&mut app), clear);
     }
 
@@ -530,7 +577,7 @@ mod tests {
     fn the_mesh_also_holds_the_clouds_around_the_twin_of_a_portal_approached() {
         let mut app = app();
         app.init_resource::<Approach>();
-        app.update();
+        update(&mut app);
         let window = |app: &mut App| {
             let clouds = clouds(app).unwrap();
             app.world()
@@ -545,14 +592,14 @@ mod tests {
         // The player approaches a portal whose twin is 30 chunks east
         let first = mesh(&mut app);
         app.world_mut().resource_mut::<Approach>().twins = vec![IVec3::new(30, 4, 0)];
-        app.update();
+        update(&mut app);
         let centres = window(&mut app);
         assert_eq!(centres.len(), 2);
         assert_eq!(centres[1].x, (30 * CHUNK_SIZE + CHUNK_SIZE / 2) / CELL);
         assert_ne!(mesh(&mut app), first);
         // Left, the twin's clouds go
         app.world_mut().resource_mut::<Approach>().twins.clear();
-        app.update();
+        update(&mut app);
         assert_eq!(window(&mut app).len(), 1);
     }
 
@@ -561,7 +608,7 @@ mod tests {
         let mut app = app();
         let first = mesh(&mut app);
         app.insert_resource(ClientTime(10 * TICKS_PER_SECOND));
-        app.update();
+        update(&mut app);
         let clouds = clouds(&mut app).unwrap();
         let x = app.world().get::<Transform>(clouds).unwrap().translation.x;
         // and on by the part of a tick elapsed since
@@ -610,7 +657,7 @@ mod tests {
         move_camera(&mut app, Vec3::new(CELL as f32 + 1., 70., 1.));
         assert_eq!(mesh_of(&app, depth), mesh_of(&app, colour));
         // both fade out alike
-        app.update();
+        update(&mut app);
         let [(_, depth_material), (_, colour_material)] = drawings(&mut app).try_into().unwrap();
         assert_eq!(depth_material.params, colour_material.params);
         assert!(app.world().get::<NotShadowCaster>(depth).is_some());
@@ -642,7 +689,7 @@ mod tests {
     fn the_uniforms_follow_the_reach_and_the_hour() {
         let mut app = app();
         app.insert_resource(ClientTime(NOON_IN_DAY));
-        app.update();
+        update(&mut app);
         let params = params(&mut app);
         let reach = reach(4, None);
         assert_eq!(params.fade_end, reach);
@@ -667,7 +714,7 @@ mod tests {
 
         // a flat layer, drawn without its depth
         *app.world_mut().resource_mut::<CloudStyle>() = CloudStyle::Fast;
-        app.update();
+        update(&mut app);
         let (depth, fast) = meshes_of_the_drawings(&mut app);
         assert_eq!(depth, None);
         let fast = fast.unwrap();
@@ -681,11 +728,11 @@ mod tests {
         assert!(positions.unwrap().iter().all(|p| p[1] == middle));
 
         *app.world_mut().resource_mut::<CloudStyle>() = CloudStyle::Off;
-        app.update();
+        update(&mut app);
         assert_eq!(meshes_of_the_drawings(&mut app), (None, None));
 
         *app.world_mut().resource_mut::<CloudStyle>() = CloudStyle::Fancy;
-        app.update();
+        update(&mut app);
         let (depth, fancy) = meshes_of_the_drawings(&mut app);
         assert!(fancy.is_some() && depth == fancy);
     }
