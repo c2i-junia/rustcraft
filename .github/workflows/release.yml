@@ -83,8 +83,9 @@ jobs:
 
     - name: Write the notes
       run: |
-        # what the changelog says of the version for the players: between Summary and Changes
-        awk '/^  Summary:/ { on = 1; next } /^  Changes:/ { exit } on { sub(/^    /, ""); print }' CHANGELOG.txt > notes.md
+        # what the changelog says of the version for the players: between its Summary and its
+        # Changes, the first Summary of the file (the Unreleased section above has none)
+        awk '/^  Summary:/ { on = 1; next } on && /^  Changes:/ { exit } on { sub(/^    /, ""); print }' CHANGELOG.txt > notes.md
         test -s notes.md
         {
           echo
