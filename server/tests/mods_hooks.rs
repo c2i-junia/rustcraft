@@ -1871,7 +1871,12 @@ fn a_ghost_recorded_by_a_mod_plays_to_its_viewer_alone() {
         _ => None,
     });
 
-    // A walk forward, a few inputs at a time, so that the ticks see it go
+    // A walk forward (toward -z), a few inputs at a time, so that the ticks see it go, down a
+    // corridor: the spawn of each new world differs, and a tree or a slope ahead stopped it
+    assert_eq!(
+        runner.ask("/probe fill -1 0 -16 1 3 -1 air -1 -1 -16 1 -1 -1 stone"),
+        "ok"
+    );
     assert_eq!(runner.ask("/probe record-start"), "true");
     let mut walked = 0;
     for _ in 0..30 {
