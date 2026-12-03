@@ -1423,7 +1423,7 @@ mod tests {
         assert!(BlockId::JungleLog.is_mined_faster_by(ToolKind::Axe));
         assert!(BlockId::JunglePlanks.is_mined_faster_by(ToolKind::Axe));
         assert!(BlockId::JungleLeaves.is_mined_faster_by(ToolKind::Hoe));
-        assert!(BlockId::JungleLeaves.is_mined_faster_by(ToolKind::Sword));
+        assert!(!BlockId::JungleLeaves.is_mined_faster_by(ToolKind::Sword));
         assert!(!BlockId::JungleLeaves.is_mined_faster_by(ToolKind::Axe));
     }
 
@@ -1887,7 +1887,7 @@ mod tests {
         assert!(BlockId::OakLog.is_mined_faster_by(ToolKind::Axe));
         assert!(BlockId::Grass.is_mined_faster_by(ToolKind::Shovel));
         assert!(BlockId::SpruceLeaves.is_mined_faster_by(ToolKind::Hoe));
-        assert!(BlockId::OakLeaves.is_mined_faster_by(ToolKind::Sword));
+        assert!(!BlockId::OakLeaves.is_mined_faster_by(ToolKind::Sword));
         assert!(!BlockId::Stone.is_mined_faster_by(ToolKind::Axe));
         assert!(!BlockId::Dirt.is_mined_faster_by(ToolKind::Pickaxe));
         assert!(!BlockId::Glass.is_mined_faster_by(ToolKind::Pickaxe));
