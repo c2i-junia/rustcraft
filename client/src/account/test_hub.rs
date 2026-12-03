@@ -14,6 +14,8 @@ pub struct Recorded {
     /// The headers, names in lower case.
     pub headers: Vec<(String, String)>,
     pub body: String,
+    /// The body as sent, for one that is not text (gzip).
+    pub bytes: Vec<u8>,
 }
 
 impl Recorded {
@@ -88,9 +90,9 @@ impl TestHub {
         Self { url, requests }
     }
 
-    /// Answers each request by its method and path, with the next answer of its route, the last
-    /// one once they were all given; a request of no route gets a 404. Runs until the process
-    /// ends.
+    /// Answers each request by its method and path (its query left out), with the next answer
+    /// of its route, the last one once they were all given; a request of no route gets a 404.
+    /// Runs until the process ends.
     pub fn routes(routes: Vec<Route>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -109,7 +111,8 @@ impl TestHub {
                 let answer = routes
                     .iter_mut()
                     .find(|(method, path, answers, _)| {
-                        *method == request.method && *path == request.path && !answers.is_empty()
+                        let without_query = request.path.split('?').next().unwrap_or_default();
+                        *method == request.method && *path == without_query && !answers.is_empty()
                     })
                     .map_or(not_found.clone(), |(_, _, answers, next)| {
                         let answer = answers[(*next).min(answers.len() - 1)].clone();
@@ -179,5 +182,6 @@ fn read_request(stream: &mut TcpStream) -> Option<Recorded> {
         path,
         headers,
         body: String::from_utf8_lossy(&body).into_owned(),
+        bytes: body,
     })
 }

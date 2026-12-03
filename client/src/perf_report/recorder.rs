@@ -256,7 +256,7 @@ impl Names {
     }
 }
 
-/// The recording, present while the report is on.
+/// The recording, present while the report or telemetry is on.
 #[derive(Resource)]
 pub struct Recorder {
     pub origin: Instant,
@@ -264,6 +264,8 @@ pub struct Recorder {
     pub frames: VecDeque<Frame>,
     pub seconds: VecDeque<Second>,
     pub events: VecDeque<Event>,
+    /// Every event pushed since the recording began: telemetry takes those it has not seen yet.
+    pub events_pushed: u64,
     pub names: Names,
     /// Where each system of `Second::systems` runs, by its name's id.
     pub places: HashMap<u16, Place>,
@@ -294,6 +296,7 @@ impl Recorder {
             frames: VecDeque::new(),
             seconds: VecDeque::new(),
             events: VecDeque::new(),
+            events_pushed: 0,
             names: Names::default(),
             places: HashMap::new(),
             dirty: false,
@@ -339,6 +342,7 @@ impl Recorder {
 
     pub fn push_event(&mut self, t: f32, kind: EventKind) {
         self.events.push_back(Event { t, kind });
+        self.events_pushed += 1;
         if self.events.len() > MAX_EVENTS {
             self.events.pop_front();
         }

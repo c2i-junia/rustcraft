@@ -21,6 +21,10 @@ When rules differ, a `CLAUDE.md` above the checkout wins over this file, and thi
 - Performance reports: `<game folder>/perf-reports/<date>.txt` (`client/src/perf_report/`), drawn
   by `just perf-viewer`. A report given to you says how to read it. Time a span of code for it
   with `shared::perf_scope!("client.name")`.
+- Telemetry (Video → "Send performance data"): the game sends each minute of a stay in a world
+  to the hub (`client/src/perf_report/telemetry/`, types in `crates/protocol/src/telemetry.rs`,
+  the hub's side in `hub/src/telemetry/`); servers with a realm send theirs
+  (`server/src/perf/telemetry.rs`). The nightly digest for an agent: `just telemetry-digest`.
 
 ## Git
 

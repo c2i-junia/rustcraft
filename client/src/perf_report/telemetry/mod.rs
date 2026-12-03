@@ -1,0 +1,509 @@
+//! Performance telemetry: with Video → "Send performance data" on, the report's recorder runs
+//! even when the report is off, and each minute of a stay in a world (a session, from loading
+//! it to leaving it) goes to the hub as a batch: the seconds in short, the minute's times of the
+//! systems, zones and passes, and the events (hitches and what made them, marks, states,
+//! settings, the window, the log's warnings and errors).
+//!
+//! On the main thread the session only copies what the recorder added (`batch::Session`, a
+//! few microseconds a frame). A thread of its own serialises and compresses each batch into the
+//! spool (`spool`), another sends the spool (`send`); neither ever holds a frame back, and a hub
+//! that is down only makes them wait. Off, or while the bench probe runs, nothing is recorded
+//! for it, and the spool waits for the setting to be on again. "Erase my sent data" asks the hub
+//! to forget the installation, then forgets the spool and the installation's key.
+
+pub mod batch;
+pub mod send;
+pub mod spool;
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::render::renderer::RenderAdapterInfo;
+use bevy::window::{Monitor, PrimaryMonitor, PrimaryWindow};
+use rustcraft_protocol::telemetry::{
+    gzip, ClientBatch, EventKind, SessionHeader, SessionKind,
+};
+use shared::GameFolderPaths;
+use uuid::Uuid;
+
+use super::recorder::Recorder;
+use super::{info, settings_words};
+use crate::account::{Account, HubUrl};
+use crate::camera::ViewSettings;
+use crate::i18n::{tr, trf};
+use crate::network::friends::FriendBridge;
+use crate::network::session::SessionOrigin;
+use crate::network::status::InFlight;
+use crate::state::GameState;
+use crate::ui::assets::FONT_PATH;
+use crate::ui::widgets::toast::{show_toast, ToastKind};
+use crate::world::clouds::mesh::CloudStyle;
+use crate::world::rendering::render_distance::ServerRenderDistanceLimit;
+use crate::world::{BiomeBlend, GraphicsSettings, RenderDistance};
+use send::{HubLink, ToSend};
+use spool::{Item, Spool};
+
+/// The folder of telemetry, in the game folder: the spool, the installation, the last batch.
+pub const FOLDER: &str = "telemetry";
+
+/// How often a batch goes, and how fast the sender may go: quicker in tests.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct TelemetryConfig {
+    pub batch_every: Duration,
+    pub limits: send::Limits,
+}
+
+impl Default for TelemetryConfig {
+    fn default() -> Self {
+        Self {
+            batch_every: Duration::from_secs(60),
+            limits: send::Limits::default(),
+        }
+    }
+}
+
+/// The session under way, and when its last batch went.
+struct Live {
+    session: batch::Session,
+    last_batch: Instant,
+    /// The log's lines from this moment on are the next batch's.
+    log_since: Instant,
+}
+
+/// The session of an app, shared with its threads.
+type Shared = Arc<Mutex<Option<Live>>>;
+
+/// What the spooling thread is given.
+enum ToSpool {
+    Batch(Box<ClientBatch>),
+    Stop,
+}
+
+/// The threads of telemetry, made when it is first turned on.
+#[derive(Resource)]
+struct Threads {
+    live: Shared,
+    spool: Sender<ToSpool>,
+    send: Sender<ToSend>,
+    spooler: Option<JoinHandle<()>>,
+}
+
+/// A request to erase the data sent, under way.
+#[derive(Resource)]
+struct Erasing(InFlight<Result<(), String>>);
+
+/// Whether telemetry records and sends: on in the settings, and the bench probe not running,
+/// which drains the same clocks.
+pub fn active(graphics: &GraphicsSettings) -> bool {
+    graphics.telemetry && !super::probe_runs()
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<TelemetryConfig>()
+        .add_systems(
+            PreUpdate,
+            switch.run_if(resource_changed::<GraphicsSettings>),
+        )
+        .add_systems(
+            Update,
+            (
+                tell_hub.run_if(
+                    resource_exists::<Threads>
+                        .and_then(resource_changed::<Account>.or_else(resource_changed::<HubUrl>)),
+                ),
+                tell_erased.run_if(resource_exists::<Erasing>),
+            ),
+        )
+        .add_systems(
+            Last,
+            follow_session
+                .after(super::sample_second)
+                .run_if(resource_exists::<Recorder>.and_then(resource_exists::<Threads>)),
+        )
+        .add_systems(
+            Last,
+            end_on_exit
+                .run_if(on_message::<AppExit>)
+                .after(bevy::window::ExitSystems),
+        );
+}
+
+fn hub_link(hub: &HubUrl, account: &Account) -> HubLink {
+    let bearer = match account {
+        Account::LoggedIn(file) if account.other_hub(&hub.0).is_none() => {
+            Some(file.session.clone())
+        }
+        _ => None,
+    };
+    HubLink {
+        url: hub.0.clone(),
+        bearer,
+    }
+}
+
+/// Starts the threads when telemetry is first on, and tells the sender whether it is. Off, the
+/// session under way ends without a word: nothing more is sent.
+fn switch(
+    graphics: Res<GraphicsSettings>,
+    threads: Option<Res<Threads>>,
+    (paths, hub, account): (Res<GameFolderPaths>, Option<Res<HubUrl>>, Option<Res<Account>>),
+    config: Res<TelemetryConfig>,
+    mut commands: Commands,
+) {
+    let on = active(&graphics);
+    match threads {
+        Some(threads) => {
+            if !on {
+                threads.live.lock().unwrap().take();
+            }
+            let _ = threads.send.send(ToSend::Enable(on));
+        }
+        None if on => {
+            info!("Telemetry is on: the game sends its measures to the hub");
+            let link = hub
+                .as_deref()
+                .zip(account.as_deref())
+                .map(|(hub, account)| hub_link(hub, account));
+            commands.insert_resource(start_threads(
+                paths.game_folder_path.join(FOLDER),
+                link,
+                config.limits,
+            ));
+            // the machine is read once, off the main thread, before a session asks for it
+            std::thread::spawn(|| drop(info::machine(None, None, None)));
+        }
+        None => {}
+    }
+}
+
+fn start_threads(folder: PathBuf, link: Option<HubLink>, limits: send::Limits) -> Threads {
+    let (send, commands) = channel();
+    let sender_folder = folder.clone();
+    let spawned = std::thread::Builder::new()
+        .name("telemetry send".into())
+        .spawn(move || send::run(commands, sender_folder, link, true, limits));
+    if let Err(error) = spawned {
+        warn!("Telemetry: cannot start its thread: {error}");
+    }
+    let (spool, batches) = channel::<ToSpool>();
+    let wake = send.clone();
+    let spool_dir = Spool::new(folder.join("spool"));
+    let spooler = std::thread::Builder::new()
+        .name("telemetry spool".into())
+        .spawn(move || {
+            for message in batches {
+                match message {
+                    ToSpool::Batch(batch) => {
+                        spool_batch(&spool_dir, &batch);
+                        let _ = wake.send(ToSend::Wake);
+                    }
+                    ToSpool::Stop => return,
+                }
+            }
+        })
+        .map_err(|error| warn!("Telemetry: cannot start its thread: {error}"))
+        .ok();
+    Threads {
+        live: Shared::default(),
+        spool,
+        send,
+        spooler,
+    }
+}
+
+/// Writes `batch` compressed into the spool.
+fn spool_batch(spool: &Spool, batch: &ClientBatch) {
+    let written = serde_json::to_vec(batch)
+        .map_err(|e| e.to_string())
+        .and_then(|json| {
+            spool
+                .push(&Item::Batch, &gzip(&json))
+                .map_err(|e| e.to_string())
+        });
+    if let Err(error) = written {
+        warn!("Telemetry: a batch could not be spooled: {error}");
+    }
+}
+
+fn tell_hub(threads: Res<Threads>, hub: Option<Res<HubUrl>>, account: Option<Res<Account>>) {
+    if let (Some(hub), Some(account)) = (hub, account) {
+        let _ = threads.send.send(ToSend::Hub(hub_link(&hub, &account)));
+    }
+}
+
+/// What the header of a session is made of.
+#[derive(SystemParam)]
+struct HeaderParams<'w, 's> {
+    adapter: Option<Res<'w, RenderAdapterInfo>>,
+    window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    monitor: Query<'w, 's, &'static Monitor, With<PrimaryMonitor>>,
+    distance: Res<'w, RenderDistance>,
+    limit: Option<Res<'w, ServerRenderDistanceLimit>>,
+    clouds: Res<'w, CloudStyle>,
+    blend: Res<'w, BiomeBlend>,
+    view: Res<'w, ViewSettings>,
+    origin: Option<Res<'w, SessionOrigin>>,
+    friend: Option<Res<'w, FriendBridge>>,
+}
+
+impl HeaderParams<'_, '_> {
+    fn header(&self, graphics: &GraphicsSettings) -> SessionHeader {
+        let refresh_hz = self
+            .monitor
+            .single()
+            .ok()
+            .and_then(|m| m.refresh_rate_millihertz)
+            .map(|mhz| mhz as f32 / 1000.);
+        let settings = settings_words(
+            graphics,
+            &self.distance,
+            self.limit.as_deref(),
+            *self.clouds,
+            &self.blend,
+            &self.view,
+        )
+        .into_iter()
+        .map(|(name, value)| (name.replace(' ', "_").replace('\'', ""), value))
+        .collect();
+        let (kind, realm) = session_kind(self.origin.as_deref(), self.friend.is_some());
+        SessionHeader {
+            build: info::build_info(),
+            machine: info::machine(
+                self.adapter.as_deref(),
+                self.window.single().ok(),
+                refresh_hz,
+            ),
+            kind,
+            realm,
+            game: None,
+            settings,
+        }
+    }
+}
+
+/// Where the world of a session runs, and the realm of the hub it is, if one.
+fn session_kind(origin: Option<&SessionOrigin>, friend: bool) -> (SessionKind, Option<Uuid>) {
+    match origin {
+        None | Some(SessionOrigin::World { .. }) => (SessionKind::Solo, None),
+        Some(SessionOrigin::Server { realm, network, .. }) => {
+            let kind = if network.is_some() {
+                SessionKind::Official
+            } else if realm.is_some() {
+                SessionKind::Realm
+            } else if friend {
+                SessionKind::Friend
+            } else {
+                SessionKind::Direct
+            };
+            (kind, *realm)
+        }
+    }
+}
+
+/// Begins a session when the game enters a world, takes what the recorder adds at each frame,
+/// hands a batch to the spool each `batch_every`, and the last one when the player leaves.
+#[allow(clippy::too_many_arguments)]
+fn follow_session(
+    recorder: Res<Recorder>,
+    state: Res<State<GameState>>,
+    graphics: Res<GraphicsSettings>,
+    config: Res<TelemetryConfig>,
+    threads: Res<Threads>,
+    paths: Res<GameFolderPaths>,
+    header: HeaderParams,
+) {
+    if !active(&graphics) {
+        return;
+    }
+    shared::perf_scope!("report.telemetry");
+    let in_world = *state.get() != GameState::Menu;
+    let mut live = threads.live.lock().unwrap();
+    let now = Instant::now();
+    match (in_world, live.as_mut()) {
+        (true, None) => {
+            let started_at_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as i64);
+            let session = batch::Session::new(
+                Uuid::new_v4(),
+                &recorder,
+                recorder.t(now),
+                started_at_ms,
+                header.header(&graphics),
+            );
+            *live = Some(Live {
+                session,
+                last_batch: now,
+                log_since: now,
+            });
+        }
+        (true, Some(current)) => {
+            current.session.pull(&recorder);
+            if now.saturating_duration_since(current.last_batch) >= config.batch_every {
+                let batch = make_batch(current, &recorder, &paths, false);
+                let _ = threads.spool.send(ToSpool::Batch(Box::new(batch)));
+            }
+        }
+        (false, Some(_)) => {
+            let mut ended = live.take().expect("matched");
+            ended.session.pull(&recorder);
+            let batch = make_batch(&mut ended, &recorder, &paths, true);
+            let _ = threads.spool.send(ToSpool::Batch(Box::new(batch)));
+        }
+        (false, None) => {}
+    }
+}
+
+/// The batch of `live` now: what it took, and the log's warnings and errors since the last.
+fn make_batch(
+    live: &mut Live,
+    recorder: &Recorder,
+    paths: &GameFolderPaths,
+    ended: bool,
+) -> ClientBatch {
+    let now = Instant::now();
+    let log = super::log::snapshot(live.log_since);
+    let private = private_paths(&paths.game_folder_path);
+    for problem in log.problems.iter().take(50) {
+        live.session.push(
+            recorder.t(problem.last),
+            EventKind::Log {
+                level: problem.level.to_string(),
+                target: problem.target.clone(),
+                message: scrub(&problem.message, &private),
+            },
+        );
+    }
+    live.log_since = now;
+    live.last_batch = now;
+    live.session
+        .batch(&recorder.names.list, &recorder.places, ended)
+}
+
+/// The paths a log line may hold that say who the player is: the game folder, the home folder.
+fn private_paths(game_folder: &Path) -> Vec<(String, &'static str)> {
+    let mut paths = vec![(game_folder.display().to_string(), "<game folder>")];
+    for home in ["HOME", "USERPROFILE"] {
+        if let Some(home) = std::env::var_os(home) {
+            paths.push((home.to_string_lossy().into_owned(), "~"));
+        }
+    }
+    paths.retain(|(path, _)| path.len() > 1);
+    paths
+}
+
+/// `text` with the private paths replaced.
+fn scrub(text: &str, private: &[(String, &'static str)]) -> String {
+    private
+        .iter()
+        .fold(text.to_string(), |text, (path, with)| text.replace(path.as_str(), with))
+}
+
+/// On exit: the last batch of the session under way, spooled before the process ends (the
+/// spooling thread only writes a file; the sender is left to die).
+fn end_on_exit(
+    recorder: Option<Res<Recorder>>,
+    graphics: Res<GraphicsSettings>,
+    threads: Option<ResMut<Threads>>,
+    paths: Res<GameFolderPaths>,
+) {
+    let Some(mut threads) = threads else {
+        return;
+    };
+    let ended = threads.live.lock().unwrap().take();
+    if let (Some(mut ended), Some(recorder), true) = (ended, recorder, active(&graphics)) {
+        ended.session.pull(&recorder);
+        let batch = make_batch(&mut ended, &recorder, &paths, true);
+        let _ = threads.spool.send(ToSpool::Batch(Box::new(batch)));
+    }
+    let _ = threads.spool.send(ToSpool::Stop);
+    if let Some(spooler) = threads.spooler.take() {
+        let _ = spooler.join();
+    }
+}
+
+/// "Erase my sent data": asks the hub to forget this installation, on a thread.
+pub fn erase_sent_data(commands: &mut Commands, paths: &GameFolderPaths, hub: &HubUrl) {
+    let folder = paths.game_folder_path.join(FOLDER);
+    let hub = hub.0.clone();
+    commands.insert_resource(Erasing(InFlight::spawn(
+        Err("no thread".into()),
+        move || send::erase(&folder, &hub),
+    )));
+}
+
+/// Says how the erasing went.
+fn tell_erased(erasing: Res<Erasing>, assets: Res<AssetServer>, mut commands: Commands) {
+    let Some(result) = erasing.0.take() else {
+        return;
+    };
+    commands.remove_resource::<Erasing>();
+    let font = assets.load(FONT_PATH);
+    match result {
+        Ok(()) => {
+            info!("Telemetry: the data sent was erased from the hub");
+            show_toast(
+                &mut commands,
+                tr("video.telemetry.erased"),
+                ToastKind::Info,
+                font,
+            );
+        }
+        Err(error) => {
+            warn!("Telemetry: the data sent could not be erased: {error}");
+            let text = trf("video.telemetry.erase_failed", &[("error", &error)]);
+            show_toast(&mut commands, &text, ToastKind::Error, font);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_says_where_its_world_runs() {
+        let server = |realm: Option<Uuid>| SessionOrigin::Server {
+            name: "s".into(),
+            ip: String::new(),
+            address: "127.0.0.1:1".parse().unwrap(),
+            realm,
+            network: None,
+        };
+        let world = SessionOrigin::World { name: "w".into() };
+        assert_eq!(session_kind(Some(&world), false), (SessionKind::Solo, None));
+        assert_eq!(
+            session_kind(Some(&server(None)), false),
+            (SessionKind::Direct, None)
+        );
+        assert_eq!(
+            session_kind(Some(&server(None)), true),
+            (SessionKind::Friend, None)
+        );
+        let realm = Uuid::from_u128(4);
+        assert_eq!(
+            session_kind(Some(&server(Some(realm))), false),
+            (SessionKind::Realm, Some(realm))
+        );
+    }
+
+    #[test]
+    fn the_log_lines_sent_lose_the_player_s_paths() {
+        let private = vec![
+            ("/home/ann/.rustcraft".to_string(), "<game folder>"),
+            ("/home/ann".to_string(), "~"),
+        ];
+        assert_eq!(
+            scrub(
+                "Cannot read \"/home/ann/.rustcraft/account.ron\" nor /home/ann/x",
+                &private
+            ),
+            "Cannot read \"<game folder>/account.ron\" nor ~/x"
+        );
+    }
+}

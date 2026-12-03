@@ -47,6 +47,7 @@ mod panorama;
 mod party;
 mod pause;
 mod perf_report;
+mod telemetry;
 mod places;
 mod player_model;
 mod portal_seam;

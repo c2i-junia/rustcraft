@@ -5,14 +5,19 @@
 //! and the lighting, the brightness, the shadows and the effects.
 
 use crate::i18n::{tr, trf};
-use bevy::{prelude::*, ui_widgets::ValueChange};
+use bevy::{
+    prelude::*,
+    ui_widgets::{observe, Activate, ValueChange},
+};
 use shared::{GameFolderPaths, MIN_RENDER_DISTANCE};
 
 use super::interface::spawn_row;
 use super::{SettingsContext, SettingsRoot};
+use crate::account::HubUrl;
 use crate::camera::{write_view_settings, ViewSettings, MAX_FOV_DEGREES, MIN_FOV_DEGREES};
 use crate::constants::MAX_CHUNK_RENDER_DISTANCE_RADIUS;
 use crate::ui::theme;
+use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::list::spawn_scroll_page;
 use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
 use crate::ui::widgets::slider::{spawn_slider, SliderField, SliderScale, LABEL_WIDTH};
@@ -493,6 +498,35 @@ pub fn spawn_video_tab(
         note_node(),
         ChildOf(graphics_column),
     ));
+
+    // What the game sends of its performance to the hub, and the way to erase it there
+    spawn_choice(
+        commands,
+        (graphics_column, &font),
+        (tr("video.telemetry"), &on_off(), !graphics.telemetry),
+    )
+    .observe(choose_telemetry);
+    commands.spawn((
+        Text::new(tr("video.telemetry.note")),
+        note_font(&font),
+        TextColor(theme::muted()),
+        note_node(),
+        ChildOf(graphics_column),
+    ));
+    let row = commands
+        .spawn((
+            Node {
+                justify_content: JustifyContent::FlexStart,
+                ..default()
+            },
+            ChildOf(graphics_column),
+        ))
+        .id();
+    commands.spawn((
+        button(tr("video.telemetry.erase"), ButtonVariant::Danger, font.clone()),
+        observe(erase_sent_data),
+        ChildOf(row),
+    ));
 }
 
 /// Spawns a row of `parent` with the segmented control `label` of two `options`, the second
@@ -670,6 +704,35 @@ fn choose_perf_report(
     graphics.perf_report = change.index == 0;
     let (render_distance, clouds, biome_blend, paths) = video;
     write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+}
+
+/// Applies and saves whether the game sends its measures to the hub (`perf_report::telemetry`):
+/// it starts or stops at once.
+fn choose_telemetry(
+    change: On<SegmentChange>,
+    mut graphics: ResMut<GraphicsSettings>,
+    video: (
+        Res<RenderDistance>,
+        Res<CloudStyle>,
+        Res<BiomeBlend>,
+        Res<GameFolderPaths>,
+    ),
+) {
+    graphics.telemetry = change.index == 0;
+    let (render_distance, clouds, biome_blend, paths) = video;
+    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+}
+
+/// "Erase my sent data": the hub forgets what this game sent, then the game what it kept.
+fn erase_sent_data(
+    _: On<Activate>,
+    paths: Res<GameFolderPaths>,
+    hub: Option<Res<HubUrl>>,
+    mut commands: Commands,
+) {
+    if let Some(hub) = hub {
+        crate::perf_report::telemetry::erase_sent_data(&mut commands, &paths, &hub);
+    }
 }
 
 /// Applies and saves whether the plants sway and the water ripples.

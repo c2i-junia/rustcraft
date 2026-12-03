@@ -87,6 +87,7 @@ pub struct VideoSettings {
     pub shaders: ShaderQuality,
     pub vsync: VerticalSync,
     pub perf_report: bool,
+    pub telemetry: bool,
     pub msaa: Multisampling,
     pub render_scale: u32,
 }
@@ -105,6 +106,7 @@ impl Default for VideoSettings {
             shaders: graphics.shaders,
             vsync: graphics.vsync,
             perf_report: graphics.perf_report,
+            telemetry: graphics.telemetry,
             msaa: graphics.msaa,
             render_scale: graphics.render_scale,
         }
@@ -133,6 +135,7 @@ pub fn load_video_settings(
         shaders: saved.shaders,
         vsync: saved.vsync,
         perf_report: saved.perf_report,
+        telemetry: saved.telemetry,
         msaa: saved.msaa,
         ..default()
     };
@@ -162,6 +165,7 @@ pub fn write_video_settings(
         shaders: graphics.shaders,
         vsync: graphics.vsync,
         perf_report: graphics.perf_report,
+        telemetry: graphics.telemetry,
         msaa: graphics.msaa,
         render_scale: graphics.render_scale,
     };
@@ -348,6 +352,7 @@ mod tests {
             shaders: ShaderQuality::Ultra,
             vsync: VerticalSync::Off,
             perf_report: true,
+            telemetry: true,
             msaa: Multisampling::Off,
             render_scale: 75,
         };
