@@ -30,7 +30,7 @@ use crate::{
         whims, Catalogue, Problem, Rewards, Wake, WhimWeek, NO_WHIM,
     },
     routes::ApiJson,
-    sessions::AdminSession,
+    sessions::{AdminSession, StaffSession},
     AppState,
 };
 
@@ -341,7 +341,7 @@ struct Overview {
 /// `GET /v1/admin/network/overview`: what the Official server page shows above its instances.
 async fn overview(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
 ) -> Result<Json<Overview>, AppError> {
     let version = versions::current(&state).await?;
     let catalogue = state.realms.games.get();
@@ -616,7 +616,7 @@ struct ConfigPage {
 /// `GET /v1/admin/network/config`: the version in use, the draft with its diff, the history.
 async fn config(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
 ) -> Result<Json<ConfigPage>, AppError> {
     let current = versions::current(&state).await?;
     let draft = versions::draft(&state.db).await?;
@@ -646,7 +646,7 @@ fn version_number(text: &str) -> Result<i32, AppError> {
 /// `GET /v1/admin/network/config/versions/{version}`, with what it changed.
 async fn version(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
     Path(number): Path<String>,
 ) -> Result<Json<VersionPage>, AppError> {
     let number = version_number(&number)?;

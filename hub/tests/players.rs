@@ -511,6 +511,8 @@ async fn a_moderator_deals_with_players_and_nothing_else() {
         "/v1/admin/network".to_owned(),
         "/v1/admin/network/reports".to_owned(),
         "/v1/admin/network/mutes".to_owned(),
+        "/v1/admin/network/overview".to_owned(),
+        "/v1/admin/network/config".to_owned(),
     ] {
         let (status, _) = admin_call(&hub, "GET", &path, Some(&cookie), None).await;
         assert_eq!(status, 200, "GET {path}");
@@ -551,6 +553,12 @@ async fn a_moderator_deals_with_players_and_nothing_else() {
         ("DELETE", format!("/v1/admin/accounts/{sam}/sessions"), None),
         ("POST", format!("/v1/admin/realms/{lobby}/stop"), None),
         ("DELETE", format!("/v1/admin/realms/{world}"), None),
+        ("POST", "/v1/admin/network/lobby/wake".to_owned(), None),
+        (
+            "PUT",
+            "/v1/admin/network/whim".to_owned(),
+            Some(json!({"whim": null})),
+        ),
     ] {
         let (status, _) = admin_call(&hub, method, &path, Some(&cookie), json).await;
         assert_eq!(status, 403, "{method} {path}");
