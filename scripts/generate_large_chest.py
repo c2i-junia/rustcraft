@@ -4,6 +4,8 @@ from Pixel Perfection CE), so that two chests side by side are drawn as one:
 - ChestLeft and ChestRight, the two halves of its long side: the front of the chest stretched
   to two blocks, its latch in the middle, astride the two;
 - ChestSide, its short side: the front of the chest without its latch;
+- ChestBackLeft and ChestBackRight, the two halves of its back: its short side stretched to two
+  blocks, without a latch;
 - ChestTopOpenLeft and ChestTopOpenRight, the top of a half: the top of the chest without its
   rim on the side of the other half.
 
@@ -76,7 +78,11 @@ def columns(rows, picked):
 def main():
     front, top = load("Chest"), load("ChestTop")
     # the latch is in columns 6 to 9; the planks either side of it, 4 and 5, 10 and 11
-    save("ChestSide", columns(front, [*range(6), 4, 5, 10, 11, *range(10, 16)]))
+    side = columns(front, [*range(6), 4, 5, 10, 11, *range(10, 16)])
+    save("ChestSide", side)
+    # the back: the side stretched to two blocks, without a latch
+    save("ChestBackLeft", columns(side, [*range(6), *[4, 5] * 5]))
+    save("ChestBackRight", columns(side, [*[10, 11] * 5, *range(10, 16)]))
     save("ChestLeft", columns(front, [*range(6), *[4, 5] * 4, 6, 7]))
     save("ChestRight", columns(front, [8, 9, *[10, 11] * 4, *range(10, 16)]))
     # the rim of the top is three columns on the left and on the right

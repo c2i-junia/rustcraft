@@ -209,8 +209,9 @@ impl VoxelShape {
                 for (face, texture) in shape.faces.iter_mut().zip(&look.faces) {
                     face.texture.clone_from(texture);
                 }
-                // A half of a large chest: the two are drawn as one chest
-                match shared::world::joined_side(block) {
+                // A half of a large chest: the two are drawn as one chest, unturned as its
+                // faces are, then turned with them
+                match shared::world::joined_side_unturned(block) {
                     Some(step) => shape.joined_chest(step),
                     None => shape,
                 }
@@ -249,10 +250,13 @@ impl VoxelShape {
     }
 
     /// The faces of a chest drawn as the half of a large chest whose other half is a `step`
-    /// away: its long sides are halves of the front of a chest two blocks wide, its latch
-    /// astride the two (`ChestLeft` and `ChestRight`), its far end a side without a latch, and
-    /// its top and bottom lose their rim toward the other half. A face is told which half it
-    /// shows by the edge of its texture toward the other half.
+    /// away, unturned (`joined_side_unturned`): its front (-Z) is a half of the front of a chest
+    /// two blocks wide, its latch astride the two (`ChestLeft` and `ChestRight`), its back a
+    /// half of a back without a latch (`ChestBackLeft` and `ChestBackRight`), its far end a side
+    /// without a latch, and its top and bottom lose their rim toward the other half. A face is
+    /// told which half it shows by the edge of its texture toward the other half. Two chests
+    /// joined front to back, as before the joins asked for chests side by side, show their
+    /// latches on their long sides.
     fn joined_chest(mut self, step: IVec3) -> Self {
         for face in self.faces.iter_mut() {
             let normal = Vec3::from(face.normals[0]).round().as_ivec3();
@@ -277,7 +281,13 @@ impl VoxelShape {
             };
             let right = toward(|uv| uv[0] == 1.);
             let left = toward(|uv| uv[0] == 0.);
-            if normal.y == 0 {
+            if normal == IVec3::Z && step.z == 0 {
+                if right {
+                    face.texture = "ChestBackLeft".into();
+                } else if left {
+                    face.texture = "ChestBackRight".into();
+                }
+            } else if normal.y == 0 {
                 if right {
                     face.texture = "ChestLeft".into();
                 } else if left {
@@ -1186,77 +1196,98 @@ mod tests {
         assert_eq!(shape.faces[2].texture, "Chest");
     }
 
+    /// Two chests joined side by side are drawn as one chest two blocks wide, whatever way they
+    /// face and on whichever side of the first the second stands: seen from the front, the
+    /// left half shows `ChestLeft` and the right half `ChestRight`, the latch astride the two;
+    /// the back is a wide back without a latch, the ends sides without a latch, and the tops
+    /// lose their rim between the halves. Checked on the faces turned as the meshes turn them.
     #[test]
-    fn two_joined_chests_are_drawn_as_one_large_chest() {
+    fn two_joined_chests_are_drawn_as_one_large_chest_whatever_way_they_face() {
+        use crate::world::meshing::rotate_vertices;
         use shared::world::{join_placed_chest, ChunkMap};
         let textures =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
-        let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
-        let (west, east) = (IVec3::new(1, 1, 1), IVec3::new(2, 1, 1));
-        let (north, south) = (IVec3::new(5, 1, 5), IVec3::new(5, 1, 6));
-        for pos in [west, east, north, south] {
-            world.set_block(pos, BlockData::new(BlockId::Chest, BlockDirection::Front));
-            join_placed_chest(&mut world, pos);
-        }
-        let faces = |pos| {
-            let shape = VoxelShape::create_from_block(world.get_block(pos).unwrap());
-            for face in &shape.faces {
-                let path = textures.join(format!("blocks/{}.png", face.texture));
-                assert!(path.is_file(), "{}", path.display());
+        let directions = [
+            BlockDirection::Front,
+            BlockDirection::Right,
+            BlockDirection::Back,
+            BlockDirection::Left,
+        ];
+        for direction in directions {
+            let front = direction.offset();
+            let along = IVec3::new(-front.z, 0, front.x);
+            for side in [along, -along] {
+                let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+                let first = IVec3::new(5, 1, 5);
+                for pos in [first, first + side] {
+                    world.set_block(pos, BlockData::new(BlockId::Chest, direction));
+                    join_placed_chest(&mut world, pos);
+                }
+                for (pos, step) in [(first, side), (first + side, -side)] {
+                    let block = world.get_block(pos).unwrap();
+                    let shape = VoxelShape::create_from_block(block);
+                    let case = format!("{direction:?}, other half {step}");
+                    let mut seen = Vec::new();
+                    for face in &shape.faces {
+                        let path = textures.join(format!("blocks/{}.png", face.texture));
+                        assert!(path.is_file(), "{}", path.display());
+                        // turned as the meshes turn it, about the centre of its cell
+                        let world_normal = {
+                            let n = face.normals[0];
+                            let [x, z] = direction.turn([n[0], n[2]]);
+                            Vec3::new(x, n[1], z).round().as_ivec3()
+                        };
+                        // whether the corners at the edge `u` of the texture lie toward the
+                        // other half
+                        let toward = |u: f32| {
+                            face.vertices
+                                .iter()
+                                .zip(&face.uvs)
+                                .filter(|(_, uv)| uv[0] == u)
+                                .all(|(v, _)| {
+                                    let v = Vec3::from(rotate_vertices(v, &direction));
+                                    (v - 0.5).dot(step.as_vec3()) > 0.25
+                                })
+                        };
+                        let texture = face.texture.as_str();
+                        if world_normal == step {
+                            continue;
+                        }
+                        seen.push(texture.to_string());
+                        if world_normal == -step {
+                            assert_eq!(texture, "ChestSide", "{case}: the end");
+                        } else if world_normal == front {
+                            // seen from the front, the viewer's right
+                            let right = (-world_normal.as_vec3()).cross(Vec3::Y);
+                            let left_half = step.as_vec3().dot(right) > 0.;
+                            let (expected, latch) = if left_half {
+                                ("ChestLeft", 1.)
+                            } else {
+                                ("ChestRight", 0.)
+                            };
+                            assert_eq!(texture, expected, "{case}: the front");
+                            assert!(toward(latch), "{case}: the latch in the middle");
+                        } else if world_normal == -front {
+                            let latch = match texture {
+                                "ChestBackLeft" => 1.,
+                                "ChestBackRight" => 0.,
+                                _ => panic!("{case}: the back is {texture}"),
+                            };
+                            assert!(toward(latch), "{case}: the back's halves");
+                        } else {
+                            // the top and the bottom, without their rim toward the other half
+                            let rimless = match texture {
+                                "ChestTopOpenRight" => 1.,
+                                "ChestTopOpenLeft" => 0.,
+                                _ => panic!("{case}: a top is {texture}"),
+                            };
+                            assert!(toward(rimless), "{case}: the rim of the top");
+                        }
+                    }
+                    assert_eq!(seen.len(), 5, "{case}");
+                }
             }
-            // top, bottom, front (-Z), back (+Z), left (-X), right (+X)
-            shape
-                .faces
-                .into_iter()
-                .map(|face| face.texture)
-                .collect::<Vec<_>>()
-        };
-        // seen from the south, the west half is on the left; from the north, on the right
-        assert_eq!(
-            faces(west),
-            [
-                "ChestTopOpenRight",
-                "ChestTopOpenLeft",
-                "ChestRight",
-                "ChestLeft",
-                "ChestSide",
-                "Chest",
-            ]
-        );
-        assert_eq!(
-            faces(east),
-            [
-                "ChestTopOpenLeft",
-                "ChestTopOpenRight",
-                "ChestLeft",
-                "ChestRight",
-                "Chest",
-                "ChestSide",
-            ]
-        );
-        // along z, the rim of the top runs along the long sides: it stays whole
-        assert_eq!(
-            faces(north),
-            [
-                "ChestTop",
-                "ChestTop",
-                "ChestSide",
-                "Chest",
-                "ChestLeft",
-                "ChestRight"
-            ]
-        );
-        assert_eq!(
-            faces(south),
-            [
-                "ChestTop",
-                "ChestTop",
-                "Chest",
-                "ChestSide",
-                "ChestRight",
-                "ChestLeft"
-            ]
-        );
+        }
     }
 
     #[test]

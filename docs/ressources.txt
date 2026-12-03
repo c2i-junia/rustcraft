@@ -43,7 +43,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> The textures of the wooden tools (data/graphics/base_textures/items/Wooden*.png), of the
    crafting table (blocks/CraftingTable*.png, items/CraftingTable.png) and of the chest
    (blocks/Chest*.png), cut from the pack's entity/chest/normal.png; the faces of the large
-   chest (blocks/ChestLeft.png, ChestRight.png, ChestSide.png, ChestTopOpen*.png) are cut from
+   chest (blocks/ChestLeft.png, ChestRight.png, ChestSide.png, ChestBack*.png, ChestTopOpen*.png) are cut from
    those by scripts/generate_large_chest.py, and the inside of a chest drawn open
    (blocks/ChestInside*.png, ChestLidInside*.png) from the same entity/chest/normal.png by
    scripts/generate_chest_inside.py.

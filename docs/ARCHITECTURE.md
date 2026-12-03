@@ -1647,10 +1647,11 @@ world, and the client draws each block in its state (`voxel.rs`, `of_signal`).
   then wants a mate or grows up sooner; an animal not tamed is never tamed so.
 
 The server notes where the funnels and the conveyors are (`Logistics`) from the chunks the signal
-takes as loaded and the blocks changed in the tick. A chest placed beside a chest alone joins it
-(`container::join_placed_chest`, in the placing of a block): the `level` of each holds the side of
-the other (`container::joined_side`), which the client draws as one chest two blocks wide
-(`VoxelShape::joined_chest`), and a half removed or replaced leaves the other alone again
+takes as loaded and the blocks changed in the tick. A chest placed beside a chest alone that faces
+the same way, on its left or its right, joins it (`container::join_placed_chest`, in the placing
+of a block): the `level` of each holds the side of the other (`container::joined_side`), which the
+client draws as one chest two blocks wide, from the side as the chest sees it unturned
+(`joined_side_unturned`, `VoxelShape::joined_chest`, then turned with the block), and a half removed or replaced leaves the other alone again
 (`ChunkMap::set_block`, `remove_block`). The two are a large chest (`container::large_chest`):
 they keep a container each, the player who opens either uses both, the first half in the slots
 of a chest and the second in `second_half_slots` (after those of the anvil), and the server sends

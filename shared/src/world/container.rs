@@ -4,7 +4,7 @@
 use bevy::math::IVec3;
 use serde::{Deserialize, Serialize};
 
-use crate::world::{BlockData, BlockId, ChunkMap, ItemStack};
+use crate::world::{BlockData, BlockDirection, BlockId, ChunkMap, ItemStack};
 
 /// Number of slots of a chest: three rows of nine.
 pub const CHEST_SLOTS: u32 = 27;
@@ -42,15 +42,37 @@ pub fn joined_side(block: &BlockData) -> Option<IVec3> {
     JOINED_SIDES.get(usize::from(block.level) - 1).copied()
 }
 
-/// The `level` of a chest joined to the one a `step` away.
-fn joined_level(step: IVec3) -> u8 {
+/// `step`, a step to a neighbouring cell, as the block turned to `direction` sees it unturned
+/// (`BlockDirection::turn` undone): its front toward -Z, its sides along X.
+pub fn unturned_step(direction: BlockDirection, step: IVec3) -> IVec3 {
+    JOINED_SIDES
+        .into_iter()
+        .find(|local| {
+            let [x, z] = direction.turn([local.x as f32, local.z as f32]);
+            IVec3::new(x.round() as i32, 0, z.round() as i32) == step
+        })
+        .unwrap_or(step)
+}
+
+/// The side toward the chest `block` is joined to, as the chest sees it unturned
+/// (`unturned_step`): -X or +X for two chests side by side, as `join_placed_chest` joins them.
+/// The client draws a half of a large chest from it, its front toward -Z, then turns it.
+pub fn joined_side_unturned(block: &BlockData) -> Option<IVec3> {
+    joined_side(block).map(|step| unturned_step(block.direction, step))
+}
+
+/// The `level` of a chest joined to the one a `step` away; also, for a chest unturned, the
+/// `level` that names the side `step` of `joined_side_unturned`.
+pub fn joined_level(step: IVec3) -> u8 {
     let side = JOINED_SIDES.iter().position(|side| *side == step);
     side.map_or(0, |side| side as u8 + 1)
 }
 
 /// Joins the chest just placed at `pos` to the first chest alone beside it, looking along -X,
-/// +X, -Z then +Z, as in Minecraft: the two make a large chest (`large_chest`), drawn as one. A
-/// chest beside a large chest stays alone.
+/// +X, -Z then +Z, as in Minecraft: the two make a large chest (`large_chest`), drawn as one,
+/// its front two blocks wide. Only a chest that faces the same way and stands on its left or its
+/// right is joined, not one behind or in front of it: a chest beside a large chest, or turned
+/// otherwise, stays alone.
 pub fn join_placed_chest(world: &mut ChunkMap, pos: IVec3) {
     let Some(placed) = world.get_block(pos).copied() else {
         return;
@@ -58,11 +80,19 @@ pub fn join_placed_chest(world: &mut ChunkMap, pos: IVec3) {
     if placed.id != BlockId::Chest || placed.level != 0 {
         return;
     }
-    let alone = |block: &&BlockData| block.id == BlockId::Chest && block.level == 0;
-    let Some((step, beside)) = JOINED_SIDES.into_iter().find_map(|step| {
-        let beside = world.get_block(pos + step).filter(alone)?;
-        Some((step, *beside))
-    }) else {
+    // along the front, which an unturned chest has toward -Z
+    let lateral = |step| unturned_step(placed.direction, step).z == 0;
+    let alone = |block: &&BlockData| {
+        block.id == BlockId::Chest && block.level == 0 && block.direction == placed.direction
+    };
+    let Some((step, beside)) = JOINED_SIDES
+        .into_iter()
+        .filter(|step| lateral(*step))
+        .find_map(|step| {
+            let beside = world.get_block(pos + step).filter(alone)?;
+            Some((step, *beside))
+        })
+    else {
         return;
     };
     let join = |block: BlockData, step| BlockData {
@@ -100,7 +130,55 @@ pub fn chest_lid(world: &ChunkMap, pos: IVec3) -> IVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{BlockData, BlockDirection};
+    use crate::world::BlockData;
+
+    const DIRECTIONS: [BlockDirection; 4] = [
+        BlockDirection::Front,
+        BlockDirection::Right,
+        BlockDirection::Back,
+        BlockDirection::Left,
+    ];
+
+    /// Only two chests facing alike, side by side along their fronts, are joined: whatever way
+    /// they face, on either side, and seen unturned the other half is on their left or right.
+    #[test]
+    fn only_chests_facing_alike_side_by_side_are_joined() {
+        for direction in DIRECTIONS {
+            let front = direction.offset();
+            let along = IVec3::new(-front.z, 0, front.x);
+            for side in [along, -along] {
+                let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(16));
+                let first = IVec3::new(0, 1, 0);
+                let chest = BlockData::new(BlockId::Chest, direction);
+                let other =
+                    DIRECTIONS[(DIRECTIONS.iter().position(|d| *d == direction).unwrap() + 1) % 4];
+                // in front and behind, and beside but turned otherwise: alone
+                world.set_block(first, chest);
+                join_placed_chest(&mut world, first);
+                for (pos, block) in [
+                    (first + front, chest),
+                    (first - front, chest),
+                    (first + side, BlockData::new(BlockId::Chest, other)),
+                ] {
+                    world.set_block(pos, block);
+                    join_placed_chest(&mut world, pos);
+                    assert_eq!(large_chest(&world, first), None, "{direction:?} {pos}");
+                    world.remove_block(pos);
+                }
+                // beside and facing alike: joined, each to the other
+                world.set_block(first + side, chest);
+                join_placed_chest(&mut world, first + side);
+                assert!(large_chest(&world, first).is_some(), "{direction:?} {side}");
+                let unturned = |pos| joined_side_unturned(world.get_block(pos).unwrap());
+                let local = unturned(first).unwrap();
+                assert_eq!(local.z, 0, "{direction:?} {side}");
+                assert_eq!(unturned(first + side), Some(-local));
+                // the unturned side, turned back, is the step to the other half
+                let [x, z] = direction.turn([local.x as f32, local.z as f32]);
+                assert_eq!(IVec3::new(x as i32, 0, z as i32), side);
+            }
+        }
+    }
 
     #[test]
     fn a_chest_placed_beside_one_alone_joins_it_and_a_third_stays_alone() {

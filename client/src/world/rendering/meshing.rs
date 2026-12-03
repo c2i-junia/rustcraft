@@ -799,8 +799,16 @@ impl BlockLooks {
 
     /// The look of `block`, in its state for a block of the signal or a half of a large chest.
     fn of(&self, block: &BlockData) -> &BlockLook {
-        if block.level != 0 && (block.id.signal().is_some() || block.id == BlockId::Chest) {
+        if block.level != 0 && block.id.signal().is_some() {
             if let Some(look) = self.states.get(&(block.id, block.level)) {
+                return look;
+            }
+        }
+        // a half of a large chest, by the side of the other half as it sees it unturned: its
+        // look is unturned, and turned with the block
+        if let Some(side) = shared::world::joined_side_unturned(block) {
+            let level = shared::world::joined_level(side);
+            if let Some(look) = self.states.get(&(block.id, level)) {
                 return look;
             }
         }
@@ -818,7 +826,7 @@ impl BlockLooks {
     /// no face against the other half.
     fn chest_faces(&self, block: &BlockData) -> (Vec<(Face, u32)>, Vec<(Face, u32)>) {
         let look = self.of(block);
-        let against = shared::world::joined_side(block);
+        let against = shared::world::joined_side_unturned(block);
         let (mut body, mut lid) = (Vec::new(), Vec::new());
         // `face` from `low` to `high`: its texture is cut likewise, its top at the top of a side
         let cut = |face: &Face, low: f32, high: f32| {
@@ -2290,6 +2298,8 @@ mod tests {
             "ChestInsideRight",
             "ChestLidInsideLeft",
             "ChestLidInsideRight",
+            "ChestBackLeft",
+            "ChestBackRight",
         ];
         let tiles: HashMap<String, u32> = names.iter().map(|n| n.to_string()).zip(0..).collect();
         let looks = BlockLooks::new(&tiles);
@@ -2361,7 +2371,7 @@ mod tests {
                 "ChestInsideRight",
                 "ChestTopOpenLeft",
                 "ChestRight",
-                "ChestLeft",
+                "ChestBackLeft",
                 "ChestSide"
             ]
         );
@@ -2371,13 +2381,54 @@ mod tests {
                 "ChestTopOpenRight",
                 "ChestLidInsideLeft",
                 "ChestRight",
-                "ChestLeft",
+                "ChestBackLeft",
                 "ChestSide"
             ]
         );
         let (body, lid) = looks.chest_meshes(world.get_block(east).unwrap(), [255; 4]);
         assert_eq!(body.unwrap().count_vertices(), 5 * 4);
         assert_eq!(lid.unwrap().count_vertices(), 5 * 4);
+    }
+
+    /// A half of a large chest turned any way is drawn with the look of its unturned side
+    /// (`joined_side_unturned`), the same as `VoxelShape::create_from_block` gives it, which the
+    /// meshes and the model of a chest open then turn.
+    #[test]
+    fn a_turned_half_of_a_large_chest_takes_the_look_of_its_unturned_side() {
+        use shared::world::join_placed_chest;
+        let looks = engine_looks();
+        for direction in [
+            BlockDirection::Front,
+            BlockDirection::Right,
+            BlockDirection::Back,
+            BlockDirection::Left,
+        ] {
+            let front = direction.offset();
+            let along = IVec3::new(-front.z, 0, front.x);
+            for side in [along, -along] {
+                let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+                let first = IVec3::new(5, 1, 5);
+                for pos in [first, first + side] {
+                    world.set_block(pos, BlockData::new(BlockId::Chest, direction));
+                    join_placed_chest(&mut world, pos);
+                }
+                for pos in [first, first + side] {
+                    let block = world.get_block(pos).unwrap();
+                    let names = |shape: &VoxelShape| {
+                        shape
+                            .faces
+                            .iter()
+                            .map(|f| f.texture.clone())
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(
+                        names(&looks.of(block).shape),
+                        names(&VoxelShape::create_from_block(block)),
+                        "{direction:?} {side}"
+                    );
+                }
+            }
+        }
     }
 
     /// The chunk mesh leaves out a chest drawn open as a model of its own, and draws the faces

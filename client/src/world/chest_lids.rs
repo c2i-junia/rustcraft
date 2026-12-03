@@ -342,6 +342,44 @@ mod tests {
     }
 
     #[test]
+    fn the_halves_of_a_large_chest_turned_any_way_share_one_hinge() {
+        for direction in [
+            BlockDirection::Front,
+            BlockDirection::Right,
+            BlockDirection::Back,
+            BlockDirection::Left,
+        ] {
+            let front = direction.offset();
+            let along = IVec3::new(-front.z, 0, front.x);
+            for side in [along, -along] {
+                let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(16));
+                let first = IVec3::new(0, 1, 0);
+                for pos in [first, first + side] {
+                    world.set_block(pos, BlockData::new(BlockId::Chest, direction));
+                    join_placed_chest(&mut world, pos);
+                }
+                let lid = shared::world::chest_lid(&world, first + side);
+                let cells = lid_cells(&world, lid);
+                assert_eq!(cells.len(), 2, "{direction:?} {side}");
+                // each hinge at the back of its half, the two on one line along the front
+                let hinge = |cell: IVec3| {
+                    let block = world.get_block(cell).unwrap();
+                    cell.as_vec3()
+                        + Vec3::new(0.5, 0.0, 0.5)
+                        + turn_of(block) * Vec3::new(0.0, CHEST_LID_BOTTOM, 0.5)
+                };
+                let (a, b) = (hinge(cells[0]), hinge(cells[1]));
+                assert!(((b - a) - (cells[1] - cells[0]).as_vec3()).length() < 1e-5);
+                let centre = cells[0].as_vec3() + Vec3::new(0.5, CHEST_LID_BOTTOM, 0.5);
+                assert!(
+                    ((a - centre) + front.as_vec3() * 0.5).length() < 1e-5,
+                    "{direction:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_chest_is_turned_as_the_chunk_meshes_turn_it() {
         for direction in [
             BlockDirection::Front,

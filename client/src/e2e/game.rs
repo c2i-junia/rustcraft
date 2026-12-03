@@ -672,31 +672,34 @@ fn a_chest_keeps_what_is_put_in_it() {
     assert_eq!(in_chest(h.world(), chest, 26), Some((ItemId::Stone, 5)));
 
     // For a human (`UI_SNAPSHOTS=1`): a chest and a large chest a few blocks ahead, drawn by
-    // this client alone, facing the player, shut, then open, then shut again
+    // this client alone, facing the player, and a large chest on the left facing right, along the view, shut,
+    // then open, then shut again
     h.press(KeyCode::KeyE);
     h.wait_until("the lid shut", SERVER, lid_shut);
     if std::env::var_os("UI_SNAPSHOTS").is_some_and(|value| value == "1") {
+        use shared::world::{BlockData, BlockDirection, BlockId};
         let world = h.world_mut();
         world.get_mut::<CameraController>(camera).unwrap().angle_y = 0.45;
-        let (alone, west, east) = (
-            chest + IVec3::new(-2, 0, -3),
-            chest + IVec3::new(1, 0, -3),
-            chest + IVec3::new(2, 0, -3),
-        );
+        let at = |x, z| chest + IVec3::new(x, 0, z);
+        let placed = [
+            (at(-2, -3), BlockDirection::Back),
+            (at(1, -3), BlockDirection::Back),
+            (at(2, -3), BlockDirection::Back),
+            (at(-2, -1), BlockDirection::Right),
+            (at(-2, 0), BlockDirection::Right),
+        ];
         let mut map = world.resource_mut::<ClientWorldMap>();
-        for pos in [alone, west, east] {
-            map.blocks.set_block(
-                pos,
-                shared::world::BlockData::new(
-                    shared::world::BlockId::Chest,
-                    shared::world::BlockDirection::Back,
-                ),
-            );
+        for (pos, direction) in placed {
+            map.blocks
+                .set_block(pos, BlockData::new(BlockId::Chest, direction));
             shared::world::join_placed_chest(&mut map.blocks, pos);
         }
+        let lids: Vec<IVec3> = [at(-2, -3), at(1, -3), at(-2, -1)]
+            .map(|pos| shared::world::chest_lid(&map.blocks, pos))
+            .into();
         h.frames(30);
         h.snapshot("chest_shut");
-        h.world_mut().insert_resource(OpenLids(vec![alone, west]));
+        h.world_mut().insert_resource(OpenLids(lids));
         h.frames(5);
         h.snapshot("chest_opening");
         h.frames(30);
