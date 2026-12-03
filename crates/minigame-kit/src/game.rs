@@ -1,7 +1,7 @@
 //! What a mini-game is to the kit: [`Game`], its [`Settings`], its [`Standing`]s, and the
 //! [`Ctx`] the kit hands its hooks.
 
-use rustcraft_modapi::client::{IntroRule, RoundHud};
+use rustcraft_modapi::client::{IntroRule, RoundHud, Verdict};
 use rustcraft_modapi::network::{LoadedGhost, SavedGhost};
 use rustcraft_modapi::{BlockEvent, GameMode, PlayerId, Registry, Vec3};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -457,6 +457,15 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     fn result_line(&self, ctx: &Ctx, standing: &Standing) -> ResultLine {
         let _ = ctx;
         crate::hud::default_result_line(standing)
+    }
+
+    /// How the round ended for `viewer`, as its results say it; none, by default, for the kit's
+    /// own: a victory for a winner, a draw when nobody won, else a defeat, and over for a player
+    /// who did not play. A game of a team against the world (all won or all lost) says a defeat
+    /// when the world won.
+    fn verdict(&self, ctx: &Ctx, viewer: PlayerId) -> Option<Verdict> {
+        let _ = (ctx, viewer);
+        None
     }
 
     /// What the game counted of the round of the player of `standing`, by name (`kills`,

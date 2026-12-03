@@ -997,12 +997,14 @@ impl<G: Game> MiniGame<G> {
                 }
             })
             .collect();
-        let verdict = match standings.iter().find(|standing| standing.player == viewer) {
-            None => Verdict::Over,
-            Some(standing) if standing.won => Verdict::Victory,
-            Some(_) if standings.iter().all(|standing| !standing.won) => Verdict::Draw,
-            Some(_) => Verdict::Defeat,
-        };
+        let verdict = game.verdict(&ctx, viewer).unwrap_or_else(|| {
+            match standings.iter().find(|standing| standing.player == viewer) {
+                None => Verdict::Over,
+                Some(standing) if standing.won => Verdict::Victory,
+                Some(_) if standings.iter().all(|standing| !standing.won) => Verdict::Draw,
+                Some(_) => Verdict::Defeat,
+            }
+        });
         self.state.standings = standings;
         let account = self
             .state

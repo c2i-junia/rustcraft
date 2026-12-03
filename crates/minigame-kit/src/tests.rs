@@ -224,6 +224,8 @@ struct Last {
     intro_secs: Option<u32>,
     /// No one wins.
     draw: bool,
+    /// The world won: a defeat for those who played (`Game::verdict`).
+    lost: bool,
     /// The ghosts that came (the request and the ghost), and the courses of those saved.
     ghosts: Vec<(u64, Option<u64>)>,
     saved: Vec<String>,
@@ -312,6 +314,14 @@ impl Game for Last {
             }
         }
         standings
+    }
+
+    fn verdict(&self, ctx: &Ctx, viewer: PlayerId) -> Option<Verdict> {
+        (self.lost
+            && ctx
+                .member(viewer)
+                .is_some_and(|m| m.role == Role::Participant))
+        .then_some(Verdict::Defeat)
     }
 
     /// The placement, as a stat the hub would read.
@@ -1276,6 +1286,30 @@ fn a_round_no_one_won_is_a_draw() {
             Verdict::Draw
         );
     }
+}
+
+#[test]
+fn a_round_the_world_won_is_a_defeat_when_the_game_says_so() {
+    let mut round = Round::playing(
+        &[1, 2],
+        Last {
+            draw: true,
+            lost: true,
+            ..Last::default()
+        },
+    );
+    round.kit.player_died(&mut round.host, 1, None);
+    round.ticks(1);
+    for player in [1, 2] {
+        assert_eq!(
+            round.host.results_of(player).0.unwrap().verdict,
+            Verdict::Defeat
+        );
+    }
+    // a late spectator still played no part in it
+    round.join(3);
+    round.ticks(1);
+    assert_eq!(round.host.results_of(3).0.unwrap().verdict, Verdict::Over);
 }
 
 #[test]
