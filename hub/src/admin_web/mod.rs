@@ -8,6 +8,7 @@
 
 pub mod files;
 mod network;
+mod players;
 mod pulse;
 
 use std::{fmt, sync::Arc, time::Instant};
@@ -45,7 +46,8 @@ use crate::{
     ratelimit::ClientIp,
     routes::ApiJson,
     sessions::{
-        self, admin_cookie, not_an_admin, AdminSession, ADMIN_COOKIE, ADMIN_LIFETIME_HOURS,
+        self, admin_cookie, not_an_admin, AdminSession, StaffSession, ADMIN_COOKIE,
+        ADMIN_LIFETIME_HOURS,
     },
     AppState,
 };
@@ -98,6 +100,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/network/mutes", get(network_mutes))
         .route("/network/mutes/{account}", put(mute).delete(unmute))
         .merge(network::routes())
+        .merge(players::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
         .fallback(|| async { AppError::new(ErrorCode::NotFound, "There is no such endpoint.") })
@@ -199,6 +202,15 @@ fn actor(session: &AdminSession) -> Actor {
     Actor::web(session.account_id, &session.username)
 }
 
+/// The actor of an admin or a moderator: `admin:<username>` or `moderator:<username>`.
+fn staff_actor(session: &StaffSession) -> Actor {
+    if session.admin {
+        Actor::web(session.account_id, &session.username)
+    } else {
+        Actor::moderator(session.account_id, &session.username)
+    }
+}
+
 fn unix(at: OffsetDateTime) -> i64 {
     at.unix_timestamp()
 }
@@ -220,6 +232,7 @@ fn parse_role(text: &str) -> Result<RoleArg, AppError> {
     match text {
         "admin" => Ok(RoleArg::Admin),
         "host" => Ok(RoleArg::Host),
+        "moderator" => Ok(RoleArg::Moderator),
         _ => Err(AppError::new(ErrorCode::NotFound, "There is no such role.")),
     }
 }
@@ -274,8 +287,8 @@ struct LoginResponse {
     username: String,
 }
 
-/// Logs in an admin with their password, through the limits on failed logins of the game's
-/// login, and sets the session cookie. A correct password of an account without the `admin`
+/// Logs in an admin or a moderator with their password, through the limits on failed logins of
+/// the game's login, and sets the session cookie. A correct password of an account with neither
 /// role is refused, and written in the audit log as `admin_login_refused`.
 async fn log_in(
     State(state): State<AppState>,
@@ -303,7 +316,8 @@ async fn log_in(
     state.admin_logins.forgive(attempt);
     let mut tx = state.db.begin().await?;
     let admin: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = 'admin')",
+        "SELECT EXISTS (SELECT 1 FROM account_roles \
+         WHERE account_id = $1 AND role IN ('admin', 'moderator'))",
     )
     .bind(account.id)
     .fetch_one(&mut *tx)
@@ -369,11 +383,14 @@ async fn log_out(
 struct MeResponse {
     id: Uuid,
     username: String,
+    /// `admin`, or `moderator`, whose pages are fewer.
+    role: &'static str,
 }
 
-async fn me(session: AdminSession) -> Json<MeResponse> {
+async fn me(session: StaffSession) -> Json<MeResponse> {
     Json(MeResponse {
         id: session.account_id,
+        role: session.role(),
         username: session.username,
     })
 }
@@ -576,7 +593,7 @@ struct AccountPage {
 /// A page of the accounts, newest first.
 async fn accounts(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
     ApiQuery(query): ApiQuery<AccountsQuery>,
 ) -> Result<Json<AccountPage>, AppError> {
     let pattern = filter(query.q)?.map(|q| {
@@ -596,9 +613,9 @@ async fn accounts(
     let role = filter(query.role)?;
     if role
         .as_deref()
-        .is_some_and(|role| !matches!(role, "admin" | "host"))
+        .is_some_and(|role| !matches!(role, "admin" | "host" | "moderator"))
     {
-        return Err(invalid("The role is admin or host."));
+        return Err(invalid("The role is admin, host or moderator."));
     }
     let limit = limit(query.limit, DEFAULT_ACCOUNTS, MAX_ACCOUNTS)?;
     let offset = query.offset.unwrap_or(0);
@@ -765,7 +782,7 @@ struct AccountDetail {
 
 async fn account(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
     Path(id): Path<String>,
 ) -> Result<Json<AccountDetail>, AppError> {
     let id = account_id(&id)?;
@@ -920,30 +937,35 @@ struct SuspendRequest {
 
 async fn suspend(
     State(state): State<AppState>,
-    session: AdminSession,
+    session: StaffSession,
     Path(id): Path<String>,
     ApiJson(request): ApiJson<SuspendRequest>,
 ) -> Result<StatusCode, AppError> {
-    let target = Target::Id(account_id(&id)?);
+    let id = account_id(&id)?;
+    players::moderator_may_sanction(&state.db, &session, id).await?;
+    let target = Target::Id(id);
     let length = request.reason.trim().chars().count();
     if !(1..=REASON_LENGTH).contains(&length) {
         return Err(invalid(format!(
             "The reason has 1 to {REASON_LENGTH} characters."
         )));
     }
-    admin::suspend_account(&state.db, &actor(&session), target, &request.reason).await?;
+    admin::suspend_account(&state.db, &staff_actor(&session), target, &request.reason).await?;
     state.notify(Topic::Accounts);
+    state.notify(Topic::Reports);
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn unsuspend(
     State(state): State<AppState>,
-    session: AdminSession,
+    session: StaffSession,
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    let target = Target::Id(account_id(&id)?);
-    admin::unsuspend_account(&state.db, &actor(&session), target).await?;
+    let id = account_id(&id)?;
+    players::moderator_may_sanction(&state.db, &session, id).await?;
+    admin::unsuspend_account(&state.db, &staff_actor(&session), Target::Id(id)).await?;
     state.notify(Topic::Accounts);
+    state.notify(Topic::Reports);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1070,7 +1092,7 @@ struct NetworkPage {
 /// The lobbies and game instances of the official network: those not stopped, or all.
 async fn network_instances(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
     ApiQuery(query): ApiQuery<NetworkQuery>,
 ) -> Result<Json<NetworkPage>, AppError> {
     let hosting = &state.realms;
@@ -1092,7 +1114,7 @@ struct ReportPage {
 /// The reports of the network's players, newest first: the open ones, or all.
 async fn network_reports(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
     ApiQuery(query): ApiQuery<NetworkQuery>,
 ) -> Result<Json<ReportPage>, AppError> {
     Ok(Json(ReportPage {
@@ -1102,13 +1124,13 @@ async fn network_reports(
 
 async fn resolve_report(
     State(state): State<AppState>,
-    session: AdminSession,
+    session: StaffSession,
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
     let id: i64 = id
         .parse()
         .map_err(|_| AppError::new(ErrorCode::NotFound, "No open report has that id."))?;
-    moderation::resolve_report(&state.db, &actor(&session), id).await?;
+    moderation::resolve_report(&state.db, &staff_actor(&session), id).await?;
     state.notify(Topic::Reports);
     state.notify(Topic::Pulse);
     Ok(StatusCode::NO_CONTENT)
@@ -1121,7 +1143,7 @@ struct MutePage {
 
 async fn network_mutes(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
 ) -> Result<Json<MutePage>, AppError> {
     Ok(Json(MutePage {
         mutes: moderation::mutes(&state.db).await?,
@@ -1134,6 +1156,12 @@ async fn network_mutes(
 struct MuteRequest {
     #[serde(default)]
     reason: Option<String>,
+    /// 1, 24 or 168; none until unmuted.
+    #[serde(default)]
+    hours: Option<i32>,
+    /// Also marks the open reports about the account as dealt with.
+    #[serde(default)]
+    resolve: bool,
 }
 
 /// The account a path names, by id or by username.
@@ -1143,33 +1171,35 @@ async fn path_account(db: &PgPool, given: &str) -> Result<Uuid, AppError> {
         .ok_or_else(|| AppError::new(ErrorCode::NotFound, "No account has that name or id."))
 }
 
-/// Mutes an account, named by id or username, on the official network.
+/// Mutes an account, named by id or username, on the official network, for a time or until
+/// unmuted.
 async fn mute(
     State(state): State<AppState>,
-    session: AdminSession,
+    session: StaffSession,
     Path(account): Path<String>,
     ApiJson(request): ApiJson<MuteRequest>,
 ) -> Result<StatusCode, AppError> {
     let account = path_account(&state.db, &account).await?;
-    moderation::mute(
-        &state.db,
-        &actor(&session),
-        account,
-        request.reason.as_deref(),
-    )
-    .await?;
-    state.notify(Topic::Reports);
+    players::may_sanction(&state.db, &session, account).await?;
+    let sanction = moderation::Sanction {
+        reason: request.reason.as_deref(),
+        hours: request.hours,
+        resolve: request.resolve,
+    };
+    moderation::mute(&state.db, &staff_actor(&session), account, sanction).await?;
+    players::notify_sanction(&state);
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn unmute(
     State(state): State<AppState>,
-    session: AdminSession,
+    session: StaffSession,
     Path(account): Path<String>,
 ) -> Result<StatusCode, AppError> {
     let account = path_account(&state.db, &account).await?;
-    moderation::unmute(&state.db, &actor(&session), account).await?;
-    state.notify(Topic::Reports);
+    players::moderator_may_sanction(&state.db, &session, account).await?;
+    moderation::unmute(&state.db, &staff_actor(&session), account).await?;
+    players::notify_sanction(&state);
     Ok(StatusCode::NO_CONTENT)
 }
 

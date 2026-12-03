@@ -44,7 +44,7 @@ pub enum Command {
 pub enum AdminCommand {
     /// Lists the accounts.
     Users,
-    /// Gives a role: `host` with a quota of worlds, or `admin`.
+    /// Gives a role: `host` with a quota of worlds, `admin`, or `moderator`.
     Grant {
         user: String,
         role: RoleArg,
@@ -74,6 +74,8 @@ pub enum AdminCommand {
 pub enum RoleArg {
     Admin,
     Host,
+    /// Logs in to the web admin to read the players and sanction them, and nothing else.
+    Moderator,
 }
 
 /// Where the database is.

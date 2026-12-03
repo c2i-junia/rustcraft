@@ -186,7 +186,7 @@ async fn an_admin_logs_in_with_a_secure_cookie_and_out() {
     assert_eq!(me.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     assert_eq!(
         body(me).await,
-        json!({"id": id.to_string(), "username": "Alex"})
+        json!({"id": id.to_string(), "username": "Alex", "role": "admin"})
     );
     let kind: String = sqlx::query_scalar(
         "SELECT kind FROM sessions WHERE account_id = $1 \

@@ -100,16 +100,30 @@ fn token_hash(token: &[u8; 32]) -> [u8; 32] {
 }
 
 /// The session of the web admin, from its [`ADMIN_COOKIE`], of an active account that holds
-/// the `admin` role at the time of the request. Using it extends it by [`ADMIN_IDLE_HOURS`],
-/// never beyond [`ADMIN_LIFETIME_HOURS`] after its creation.
+/// the `admin` or the `moderator` role at the time of the request. Using it extends it by
+/// [`ADMIN_IDLE_HOURS`], never beyond [`ADMIN_LIFETIME_HOURS`] after its creation. The routes a
+/// moderator may use take it; the others take [`AdminSession`].
 #[derive(Clone, Debug, sqlx::FromRow)]
-pub struct AdminSession {
+pub struct StaffSession {
     pub id: Uuid,
     pub account_id: Uuid,
     pub username: String,
+    /// Whether the account holds `admin`; else it is a moderator only.
+    pub admin: bool,
 }
 
-impl FromRequestParts<AppState> for AdminSession {
+impl StaffSession {
+    /// `admin` or `moderator`, as `GET /v1/admin/me` tells the page.
+    pub fn role(&self) -> &'static str {
+        if self.admin {
+            "admin"
+        } else {
+            "moderator"
+        }
+    }
+}
+
+impl FromRequestParts<AppState> for StaffSession {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
@@ -125,8 +139,10 @@ impl FromRequestParts<AppState> for AdminSession {
                  AND s.created_at + make_interval(hours => $3) > now() \
                  AND a.id = s.account_id AND a.status = 'active' \
                  AND EXISTS (SELECT 1 FROM account_roles r \
-                     WHERE r.account_id = a.id AND r.role = 'admin') \
-             RETURNING s.id, s.account_id, a.username::text AS username",
+                     WHERE r.account_id = a.id AND r.role IN ('admin', 'moderator')) \
+             RETURNING s.id, s.account_id, a.username::text AS username, \
+                 EXISTS (SELECT 1 FROM account_roles r \
+                     WHERE r.account_id = a.id AND r.role = 'admin') AS admin",
         )
         .bind(&hash[..])
         .bind(ADMIN_IDLE_HOURS)
@@ -155,7 +171,37 @@ impl FromRequestParts<AppState> for AdminSession {
     }
 }
 
-/// The refusal of an account without the `admin` role.
+/// A [`StaffSession`] of an account that holds the `admin` role: a moderator gets 403
+/// `forbidden`.
+#[derive(Clone, Debug)]
+pub struct AdminSession {
+    pub id: Uuid,
+    pub account_id: Uuid,
+    pub username: String,
+}
+
+impl FromRequestParts<AppState> for AdminSession {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let staff = StaffSession::from_request_parts(parts, state).await?;
+        if !staff.admin {
+            return Err(admins_only());
+        }
+        Ok(Self {
+            id: staff.id,
+            account_id: staff.account_id,
+            username: staff.username,
+        })
+    }
+}
+
+/// The refusal of a moderator on what only an admin does.
+pub fn admins_only() -> AppError {
+    AppError::new(ErrorCode::Forbidden, "Only an admin can do this.")
+}
+
+/// The refusal of an account with neither the `admin` nor the `moderator` role.
 pub fn not_an_admin() -> AppError {
     AppError::new(ErrorCode::Forbidden, "This account is not an admin.")
 }

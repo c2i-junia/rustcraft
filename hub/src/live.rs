@@ -16,7 +16,7 @@ use axum::{
 use futures_util::{stream, Stream, StreamExt};
 use tokio::sync::broadcast::{self, error::RecvError};
 
-use crate::{feed, sessions::AdminSession, AppState};
+use crate::{feed, sessions::StaffSession, AppState};
 
 /// What a page of the web admin reads again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -120,7 +120,7 @@ fn events(receiver: broadcast::Receiver<Topic>) -> impl Stream<Item = Result<Eve
 /// `GET /v1/admin/stream`
 pub async fn stream(
     State(state): State<AppState>,
-    _session: AdminSession,
+    _session: StaffSession,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let events = events(state.live.subscribe()).take_until(tokio::time::sleep(STREAM_LIFETIME));
     Sse::new(events).keep_alive(KeepAlive::new().interval(KEEPALIVE).text("keepalive"))

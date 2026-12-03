@@ -1,6 +1,7 @@
 //! `GET /v1/admin/pulse`: the first page of the web admin. The state of each brick (the hub and
 //! its repository, the official server, the hosted worlds), what needs an admin's attention, the
-//! gravest first, and the feed of the network ([`crate::feed`]).
+//! gravest first, and the feed of the network ([`crate::feed`]). A moderator reads it too, with
+//! only what it deals with or may look at among what needs attention.
 
 use axum::{extract::State, Json};
 use rustcraft_protocol::api::{UpdateState, UpdateStatus};
@@ -10,7 +11,7 @@ use crate::{
     error::AppError,
     feed::{self, FeedItem, FEED_LINES},
     github::{CiRun, Commit},
-    sessions::AdminSession,
+    sessions::StaffSession,
     status::{network_now, LobbyState},
     AppState, HUB_COMMIT,
 };
@@ -88,6 +89,10 @@ pub(super) struct Pulse {
     feed: Vec<FeedItem>,
 }
 
+/// What needs attention that a moderator sees: the reports, and the official server, which it
+/// reads.
+const MODERATOR_ATTENTION: [&str; 3] = ["reports", "network_failed", "network_full"];
+
 fn count(n: i64) -> u32 {
     u32::try_from(n).unwrap_or(0)
 }
@@ -98,7 +103,7 @@ fn plural(n: u32, one: &str, many: &str) -> String {
 
 pub(super) async fn pulse(
     State(state): State<AppState>,
-    _session: AdminSession,
+    session: StaffSession,
 ) -> Result<Json<Pulse>, AppError> {
     let db = &state.db;
     let repo = state.github.state(HUB_COMMIT).await;
@@ -178,7 +183,7 @@ pub(super) async fn pulse(
             kind: "reports",
             title: format!("{} to read", plural(reports, "open report", "open reports")),
             detail: None,
-            href: "/network".into(),
+            href: "/accounts".into(),
             action: "Read them",
         });
     }
@@ -246,6 +251,9 @@ pub(super) async fn pulse(
     }
     // stable: in the order above within a severity
     attention.sort_by_key(|item| item.severity);
+    if !session.admin {
+        attention.retain(|item| MODERATOR_ATTENTION.contains(&item.kind));
+    }
 
     Ok(Json(Pulse {
         hub: HubBrick {

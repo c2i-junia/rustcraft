@@ -1,12 +1,15 @@
-//! The moderation of the official network: the accounts muted, whose chat its servers refuse
-//! (they read them in their realm config, every minute), and the reports its players send with
-//! `/report`, which the servers pass on with their realm token and the admins read on the
-//! web admin's Network page.
+//! The moderation of the official network: the accounts muted, for a time or until unmuted,
+//! whose chat its servers refuse (they read them in their realm config, every minute), the
+//! warnings given to players, and the reports its players send with `/report`, with the last
+//! lines of the server's chat, which the servers pass on with their realm token and the admins
+//! and moderators read on the web admin's Players page.
 
-use rustcraft_protocol::api::{ErrorCode, ReportRequest, REPORT_REASON_LENGTH};
+use rustcraft_protocol::api::{
+    chat_extract, ErrorCode, ReportChatLine, ReportRequest, REPORT_REASON_LENGTH,
+};
 use serde::Serialize;
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -19,12 +22,22 @@ use crate::{
 pub const REPORTS_PER_HOUR: i64 = 10;
 /// The longest reason of a mute, in `char`s.
 pub const MUTE_REASON_LENGTH: usize = 200;
+/// The longest reason of a warning, in `char`s.
+pub const WARNING_REASON_LENGTH: usize = 200;
+/// The lengths a mute may have, in hours: an hour, a day, a week. None is until unmuted.
+pub const MUTE_HOURS: [i32; 3] = [1, 24, 24 * 7];
 
-/// The accounts muted on the network, for the config of its realms.
+/// The condition of a mute `m` that holds now: with no end, or one to come.
+const MUTE_HOLDS: &str = "(m.expires_at IS NULL OR m.expires_at > now())";
+
+/// The accounts muted on the network now, for the config of its realms: a mute past its end is
+/// left out, so that the servers, which read it every minute, let the account chat again.
 pub async fn muted(db: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar("SELECT account_id FROM network_mutes ORDER BY account_id")
-        .fetch_all(db)
-        .await
+    sqlx::query_scalar(&format!(
+        "SELECT m.account_id FROM network_mutes m WHERE {MUTE_HOLDS} ORDER BY m.account_id"
+    ))
+    .fetch_all(db)
+    .await
 }
 
 /// A reason as a report or a mute keeps it: trimmed, with no control character, at most `max`
@@ -39,6 +52,7 @@ fn clean_reason(reason: &str, max: usize) -> Option<String> {
 /// Writes the report of `request`, sent by the server of `realm`. The reporter is an active
 /// account, the reported any account but the reporter, and the reason 1 to
 /// [`REPORT_REASON_LENGTH`] characters; an account sends [`REPORTS_PER_HOUR`] reports at most.
+/// The chat it carries is kept as [`chat_extract`] cuts it.
 pub async fn report(db: &PgPool, realm: Uuid, request: &ReportRequest) -> Result<i64, AppError> {
     let reason = clean_reason(&request.reason, REPORT_REASON_LENGTH).ok_or_else(|| {
         AppError::new(
@@ -85,21 +99,27 @@ pub async fn report(db: &PgPool, realm: Uuid, request: &ReportRequest) -> Result
         )
         .retry_after(3600));
     }
+    let chat = request
+        .chat
+        .clone()
+        .map(chat_extract)
+        .map(|lines| serde_json::to_value(lines).unwrap_or_default());
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO network_reports (reporter_id, reported_id, realm_id, reason) \
-         VALUES ($1, $2, $3, $4) RETURNING id",
+        "INSERT INTO network_reports (reporter_id, reported_id, realm_id, reason, chat) \
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
     .bind(request.reporter)
     .bind(request.reported)
     .bind(realm)
     .bind(&reason)
+    .bind(chat)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(id)
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct AccountRef {
     pub id: Uuid,
     pub username: String,
@@ -120,6 +140,19 @@ pub struct ReportItem {
     pub created_at: i64,
     pub resolved_at: Option<i64>,
     pub resolved_by: Option<String>,
+    /// Whether the server joined the last lines of its chat ([`report_chat`]).
+    pub has_chat: bool,
+}
+
+/// Which reports [`reports_where`] lists.
+#[derive(Clone, Copy, Debug)]
+pub enum Reports {
+    /// The open ones, or all when `true`.
+    Open(bool),
+    /// Those about the account, open or not.
+    About(Uuid),
+    /// Those the account sent, open or not.
+    By(Uuid),
 }
 
 type ReportRow = (
@@ -135,23 +168,43 @@ type ReportRow = (
     OffsetDateTime,
     Option<OffsetDateTime>,
     Option<String>,
+    bool,
 );
 
 /// The reports, newest first: the open ones only unless `all`, `limit` at most.
 pub async fn reports(db: &PgPool, all: bool, limit: i64) -> Result<Vec<ReportItem>, sqlx::Error> {
-    let rows: Vec<ReportRow> = sqlx::query_as(
+    reports_where(db, Reports::Open(all), limit).await
+}
+
+/// The reports `which` names, newest first, `limit` at most.
+pub async fn reports_where(
+    db: &PgPool,
+    which: Reports,
+    limit: i64,
+) -> Result<Vec<ReportItem>, sqlx::Error> {
+    let (all, about, by) = match which {
+        Reports::Open(all) => (all, None, None),
+        Reports::About(account) => (true, Some(account), None),
+        Reports::By(account) => (true, None, Some(account)),
+    };
+    let rows: Vec<ReportRow> = sqlx::query_as(&format!(
         "SELECT n.id, n.reporter_id, a.username::text, n.reported_id, b.username::text, \
-             EXISTS (SELECT 1 FROM network_mutes m WHERE m.account_id = n.reported_id), \
+             EXISTS (SELECT 1 FROM network_mutes m \
+                 WHERE m.account_id = n.reported_id AND {MUTE_HOLDS}), \
              n.realm_id, COALESCE(r.game, r.kind), n.reason, n.created_at, n.resolved_at, \
-             n.resolved_by \
+             n.resolved_by, n.chat IS NOT NULL \
          FROM network_reports n \
          JOIN accounts a ON a.id = n.reporter_id \
          JOIN accounts b ON b.id = n.reported_id \
          LEFT JOIN realms r ON r.id = n.realm_id \
-         WHERE $1 OR n.resolved_at IS NULL \
-         ORDER BY n.id DESC LIMIT $2",
-    )
+         WHERE ($1 OR n.resolved_at IS NULL) \
+             AND ($2::uuid IS NULL OR n.reported_id = $2) \
+             AND ($3::uuid IS NULL OR n.reporter_id = $3) \
+         ORDER BY n.id DESC LIMIT $4"
+    ))
     .bind(all)
+    .bind(about)
+    .bind(by)
     .bind(limit)
     .fetch_all(db)
     .await?;
@@ -171,6 +224,7 @@ pub async fn reports(db: &PgPool, all: bool, limit: i64) -> Result<Vec<ReportIte
                 created_at,
                 resolved_at,
                 resolved_by,
+                has_chat,
             )| ReportItem {
                 id,
                 reporter: AccountRef {
@@ -188,9 +242,65 @@ pub async fn reports(db: &PgPool, all: bool, limit: i64) -> Result<Vec<ReportIte
                 created_at: created_at.unix_timestamp(),
                 resolved_at: resolved_at.map(OffsetDateTime::unix_timestamp),
                 resolved_by,
+                has_chat,
             },
         )
         .collect())
+}
+
+/// The lines of chat joined to the report `id`, oldest first: none when it has no such report,
+/// empty when its server joined none.
+pub async fn report_chat(db: &PgPool, id: i64) -> Result<Option<Vec<ReportChatLine>>, sqlx::Error> {
+    let chat: Option<Option<serde_json::Value>> =
+        sqlx::query_scalar("SELECT chat FROM network_reports WHERE id = $1")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    Ok(chat.map(|chat| {
+        chat.and_then(|chat| serde_json::from_value(chat).ok())
+            .unwrap_or_default()
+    }))
+}
+
+/// Marks every open report about `account` as dealt with, in `tx`, and writes
+/// `network_reports_resolved` with their ids when there were some. Returns how many.
+pub async fn resolve_about(
+    tx: &mut PgConnection,
+    actor: &Actor,
+    account: Uuid,
+) -> Result<usize, sqlx::Error> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "UPDATE network_reports SET resolved_at = now(), resolved_by = $2 \
+         WHERE reported_id = $1 AND resolved_at IS NULL RETURNING id",
+    )
+    .bind(account)
+    .bind(actor.name())
+    .fetch_all(&mut *tx)
+    .await?;
+    if !ids.is_empty() {
+        actor
+            .record(
+                tx,
+                "network_reports_resolved",
+                Some(account),
+                json!({"report_ids": ids}),
+            )
+            .await?;
+    }
+    Ok(ids.len())
+}
+
+/// Marks every open report about `account` as dealt with (Dismiss on the Players page).
+pub async fn resolve_all(db: &PgPool, actor: &Actor, account: Uuid) -> Result<usize, AdminError> {
+    let mut tx = db.begin().await?;
+    let count = resolve_about(&mut tx, actor, account).await?;
+    if count == 0 {
+        return Err(AdminError::NotFound(
+            "No open report is about that account.".to_owned(),
+        ));
+    }
+    tx.commit().await?;
+    Ok(count)
 }
 
 /// Marks the open report `id` as dealt with. Writes `network_report_resolved` on the reported.
@@ -222,50 +332,97 @@ pub async fn resolve_report(db: &PgPool, actor: &Actor, id: i64) -> Result<(), A
 }
 
 /// A muted account, as the web admin lists it.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct MuteItem {
     pub account: AccountRef,
     pub reason: Option<String>,
     pub muted_by: String,
     pub created_at: i64,
+    /// When it ends; none until unmuted.
+    pub expires_at: Option<i64>,
 }
 
-/// The muted accounts, the latest first.
-pub async fn mutes(db: &PgPool) -> Result<Vec<MuteItem>, sqlx::Error> {
-    let rows: Vec<(Uuid, String, Option<String>, String, OffsetDateTime)> = sqlx::query_as(
-        "SELECT m.account_id, a.username::text, m.reason, m.muted_by, m.created_at \
+type MuteRow = (
+    Uuid,
+    String,
+    Option<String>,
+    String,
+    OffsetDateTime,
+    Option<OffsetDateTime>,
+);
+
+/// The accounts muted now, `account` only when given, the latest first.
+pub async fn mutes_of(db: &PgPool, account: Option<Uuid>) -> Result<Vec<MuteItem>, sqlx::Error> {
+    let rows: Vec<MuteRow> = sqlx::query_as(&format!(
+        "SELECT m.account_id, a.username::text, m.reason, m.muted_by, m.created_at, \
+             m.expires_at \
          FROM network_mutes m JOIN accounts a ON a.id = m.account_id \
-         ORDER BY m.created_at DESC, a.username",
-    )
+         WHERE {MUTE_HOLDS} AND ($1::uuid IS NULL OR m.account_id = $1) \
+         ORDER BY m.created_at DESC, a.username"
+    ))
+    .bind(account)
     .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, username, reason, muted_by, created_at)| MuteItem {
-            account: AccountRef { id, username },
-            reason,
-            muted_by,
-            created_at: created_at.unix_timestamp(),
-        })
+        .map(
+            |(id, username, reason, muted_by, created_at, expires_at)| MuteItem {
+                account: AccountRef { id, username },
+                reason,
+                muted_by,
+                created_at: created_at.unix_timestamp(),
+                expires_at: expires_at.map(OffsetDateTime::unix_timestamp),
+            },
+        )
         .collect())
 }
 
-/// Mutes `account` on the network, with an optional reason: its servers refuse its chat within
-/// a minute. Writes `network_muted`.
+/// The accounts muted now, the latest first.
+pub async fn mutes(db: &PgPool) -> Result<Vec<MuteItem>, sqlx::Error> {
+    mutes_of(db, None).await
+}
+
+/// An optional reason, trimmed: none when empty, refused beyond `max` characters.
+fn optional_reason(reason: Option<&str>, max: usize) -> Result<Option<String>, AdminError> {
+    match reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+        Some(reason) => Ok(Some(clean_reason(reason, max).ok_or_else(|| {
+            AdminError::Invalid(format!(
+                "The reason has at most {max} characters, none of them a control character."
+            ))
+        })?)),
+        None => Ok(None),
+    }
+}
+
+/// A sanction of [`mute`] or [`warn`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sanction<'a> {
+    pub reason: Option<&'a str>,
+    /// How long a mute lasts, one of [`MUTE_HOURS`]; none until unmuted.
+    pub hours: Option<i32>,
+    /// Also marks the open reports about the account as dealt with.
+    pub resolve: bool,
+}
+
+/// Mutes `account` on the network, with an optional reason, for one of [`MUTE_HOURS`] or until
+/// unmuted: its servers refuse its chat within a minute, and let it chat again within a minute
+/// of its end. A mute past its end is replaced. Writes `network_muted`.
 pub async fn mute(
     db: &PgPool,
     actor: &Actor,
     account: Uuid,
-    reason: Option<&str>,
+    sanction: Sanction<'_>,
 ) -> Result<(), AdminError> {
-    let reason = match reason.map(str::trim).filter(|reason| !reason.is_empty()) {
-        Some(reason) => Some(clean_reason(reason, MUTE_REASON_LENGTH).ok_or_else(|| {
-            AdminError::Invalid(format!(
-                "The reason has at most {MUTE_REASON_LENGTH} characters, none of them a control character."
-            ))
-        })?),
-        None => None,
-    };
+    let reason = sanction.reason;
+    if sanction
+        .hours
+        .is_some_and(|hours| !MUTE_HOURS.contains(&hours))
+    {
+        return Err(AdminError::Invalid(
+            "A mute lasts 1 hour, 24 hours, 7 days, or until unmuted.".to_owned(),
+        ));
+    }
+    let reason = optional_reason(reason, MUTE_REASON_LENGTH)?;
     let mut tx = db.begin().await?;
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND status <> 'deleted')",
@@ -276,13 +433,19 @@ pub async fn mute(
     if !exists {
         return Err(AdminError::NotFound("No account has that id.".to_owned()));
     }
+    // a mute past its end gives way to the new one
     let inserted = sqlx::query(
-        "INSERT INTO network_mutes (account_id, reason, muted_by) VALUES ($1, $2, $3) \
-         ON CONFLICT (account_id) DO NOTHING",
+        "INSERT INTO network_mutes (account_id, reason, muted_by, expires_at) \
+         VALUES ($1, $2, $3, now() + make_interval(hours => $4)) \
+         ON CONFLICT (account_id) DO UPDATE SET reason = EXCLUDED.reason, \
+             muted_by = EXCLUDED.muted_by, created_at = now(), \
+             expires_at = EXCLUDED.expires_at \
+         WHERE network_mutes.expires_at IS NOT NULL AND network_mutes.expires_at <= now()",
     )
     .bind(account)
     .bind(&reason)
     .bind(actor.name())
+    .bind(sanction.hours)
     .execute(&mut *tx)
     .await?;
     if inserted.rows_affected() == 0 {
@@ -295,9 +458,12 @@ pub async fn mute(
             &mut tx,
             "network_muted",
             Some(account),
-            json!({"reason": reason}),
+            json!({"reason": reason, "hours": sanction.hours}),
         )
         .await?;
+    if sanction.resolve {
+        resolve_about(&mut tx, actor, account).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -305,10 +471,12 @@ pub async fn mute(
 /// Lets `account` chat on the network again. Writes `network_unmuted`.
 pub async fn unmute(db: &PgPool, actor: &Actor, account: Uuid) -> Result<(), AdminError> {
     let mut tx = db.begin().await?;
-    let removed = sqlx::query("DELETE FROM network_mutes WHERE account_id = $1")
-        .bind(account)
-        .execute(&mut *tx)
-        .await?;
+    let removed = sqlx::query(&format!(
+        "DELETE FROM network_mutes m WHERE m.account_id = $1 AND {MUTE_HOLDS}"
+    ))
+    .bind(account)
+    .execute(&mut *tx)
+    .await?;
     if removed.rows_affected() == 0 {
         return Err(AdminError::NotFound("The account is not muted.".to_owned()));
     }
@@ -317,6 +485,85 @@ pub async fn unmute(db: &PgPool, actor: &Actor, account: Uuid) -> Result<(), Adm
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// A warning given to a player.
+#[derive(Debug, Serialize)]
+pub struct WarningItem {
+    pub id: i64,
+    pub reason: String,
+    pub warned_by: String,
+    pub created_at: i64,
+    /// When a server of the network showed it to the player; none until then.
+    pub delivered_at: Option<i64>,
+}
+
+/// Warns `account`, which must not be deleted, with a reason of 1 to [`WARNING_REASON_LENGTH`]
+/// characters. The warning is kept, for its file; a server of the network shows it to the player
+/// later, and marks it delivered. Writes `network_warned`, and returns its id.
+pub async fn warn(
+    db: &PgPool,
+    actor: &Actor,
+    account: Uuid,
+    sanction: Sanction<'_>,
+) -> Result<i64, AdminError> {
+    let reason = optional_reason(sanction.reason, WARNING_REASON_LENGTH)?
+        .ok_or_else(|| AdminError::Invalid("Give a reason.".to_owned()))?;
+    let mut tx = db.begin().await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND status <> 'deleted')",
+    )
+    .bind(account)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        return Err(AdminError::NotFound("No account has that id.".to_owned()));
+    }
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO network_warnings (account_id, reason, warned_by) VALUES ($1, $2, $3) \
+         RETURNING id",
+    )
+    .bind(account)
+    .bind(&reason)
+    .bind(actor.name())
+    .fetch_one(&mut *tx)
+    .await?;
+    actor
+        .record(
+            &mut tx,
+            "network_warned",
+            Some(account),
+            json!({"reason": reason, "warning_id": id}),
+        )
+        .await?;
+    if sanction.resolve {
+        resolve_about(&mut tx, actor, account).await?;
+    }
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// The warnings of `account`, the latest first.
+pub async fn warnings(db: &PgPool, account: Uuid) -> Result<Vec<WarningItem>, sqlx::Error> {
+    let rows: Vec<(i64, String, String, OffsetDateTime, Option<OffsetDateTime>)> = sqlx::query_as(
+        "SELECT id, reason, warned_by, created_at, delivered_at FROM network_warnings \
+             WHERE account_id = $1 ORDER BY id DESC",
+    )
+    .bind(account)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, reason, warned_by, created_at, delivered_at)| WarningItem {
+                id,
+                reason,
+                warned_by,
+                created_at: created_at.unix_timestamp(),
+                delivered_at: delivered_at.map(OffsetDateTime::unix_timestamp),
+            },
+        )
+        .collect())
 }
 
 /// A realm of the network, as the web admin lists it.

@@ -40,6 +40,7 @@ pub fn role_name(role: RoleArg) -> &'static str {
     match role {
         RoleArg::Admin => "admin",
         RoleArg::Host => "host",
+        RoleArg::Moderator => "moderator",
     }
 }
 
@@ -68,7 +69,21 @@ impl Actor {
         }
     }
 
-    /// Its name in the audit log: `admin-cli` or `admin:<username>`.
+    /// The moderator `username` of the web interface, `moderator:<username>` in the audit log,
+    /// whose rows also hold `details.admin_id`.
+    pub fn moderator(id: Uuid, username: &str) -> Self {
+        Self {
+            name: format!("moderator:{username}"),
+            admin_id: Some(id),
+        }
+    }
+
+    /// Its account, for an actor of the web interface.
+    pub fn account(&self) -> Option<Uuid> {
+        self.admin_id
+    }
+
+    /// Its name in the audit log: `admin-cli`, `admin:<username>` or `moderator:<username>`.
     pub fn name(&self) -> &str {
         &self.name
     }
