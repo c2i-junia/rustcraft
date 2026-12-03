@@ -103,29 +103,17 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     h.join_server_card("Floor");
     h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
 
-    // A second player: the usual countdown of 20 s runs. The room shows in place of the panel
-    let friend = RawClient::join(addr, 77, Some("Friend"));
-    friend.wait_ready(SERVER);
-    h.wait_until("the friend in the room", SERVER, |w| {
-        w.resource::<WaitingRoom>()
-            .0
-            .as_ref()
-            .is_some_and(|room| room.players.len() == 2)
-    });
+    // Alone, short of the 2 players of Collapse, no countdown runs: a slow machine has all the
+    // time it needs to say ready, where the 20 s of two players once started the round
     h.wait_for(&L::text("[G] Ready"), SERVER);
     assert!(h.is_visible(&L::text("Collapse")));
-    assert!(h.is_visible(&L::text("0/2 ready")));
+    assert!(h.is_visible(&L::text("0/1 ready")));
     assert!(h.is_visible(&L::text("Back to lobby")));
-    assert!(
-        !h.is_visible(&L::text("Players: 2/12")),
-        "the side panel gives way to the room"
-    );
 
     // The key says ready, and again takes it back
     h.press(KeyCode::KeyG);
     h.wait_for(&L::text("[G] Not ready"), SERVER);
-    assert!(h.is_visible(&L::text("1/2 ready")));
-    h.snapshot("waiting_room");
+    assert!(h.is_visible(&L::text("1/1 ready")));
     h.press(KeyCode::KeyG);
     h.wait_for(&L::text("[G] Ready"), SERVER);
 
@@ -134,6 +122,23 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     h.click(&L::text("[G] Ready"));
     h.wait_for(&L::text("[G] Not ready"), SERVER);
     assert!(room(&h).is_some_and(|room| room.ready));
+
+    // A second player: the room, still in place of the panel, has both, the first still ready
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    friend.wait_ready(SERVER);
+    h.wait_until("the friend in the room", SERVER, |w| {
+        w.resource::<WaitingRoom>()
+            .0
+            .as_ref()
+            .is_some_and(|room| room.players.len() == 2)
+    });
+    h.wait_for(&L::text("1/2 ready"), SERVER);
+    assert!(h.is_visible(&L::text("[G] Not ready")));
+    assert!(
+        !h.is_visible(&L::text("Players: 2/12")),
+        "the side panel gives way to the room"
+    );
+    h.snapshot("waiting_room");
 
     // The friend is ready too: the round starts 3 s later, and the room goes
     friend.run_command("/start", SERVER);
