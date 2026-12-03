@@ -26,6 +26,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 uuid = { version = "1", default-features = false, features = ["serde"] }
 # The Docker image has no CA bundle: the roots of webpki come with rustls
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 # The answers of the official network's calls, read whatever their status (`hub.rs`)
 serde_json = "1"
 

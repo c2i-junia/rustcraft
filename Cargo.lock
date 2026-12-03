@@ -6404,6 +6404,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shared",
+ "sysinfo",
  "tempfile",
  "ulid",
  "ureq",

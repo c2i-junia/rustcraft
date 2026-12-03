@@ -500,7 +500,7 @@ impl Mods {
             .iter_mut()
             .find(|pack| !pack.disabled && pack.commands.iter().any(|known| known == name))?;
         let args: Vec<String> = words.map(String::from).collect();
-        let answer = pack.call(world_map, |gameplay, store| {
+        let answer = pack.call(world_map, "command", |gameplay, store| {
             gameplay.call_command(store, name, &args, player)
         });
         Some(match answer {
@@ -534,7 +534,7 @@ impl Mods {
             player,
             held,
         };
-        pack.call(world_map, |gameplay, store| {
+        pack.call(world_map, "use_block", |gameplay, store| {
             gameplay.call_use_block(store, event)
         });
     }
@@ -563,7 +563,7 @@ impl Mods {
             target: used.target.map(block_pos),
             against: used.against.map(block_pos),
         };
-        pack.call(world_map, |gameplay, store| {
+        pack.call(world_map, "use_item", |gameplay, store| {
             gameplay.call_use_item(store, event)
         });
     }
@@ -591,7 +591,7 @@ impl Mods {
             mob: wit_mob_id(mob),
             kind: kind.index() as u16,
         };
-        pack.call(world_map, |gameplay, store| {
+        pack.call(world_map, "use_mob", |gameplay, store| {
             gameplay.call_use_mob(store, event)
         });
     }
@@ -618,7 +618,7 @@ impl Mods {
             if events.is_empty() {
                 continue;
             }
-            pack.call(world_map, |gameplay, store| {
+            pack.call(world_map, "random_ticks", |gameplay, store| {
                 gameplay.call_random_ticks(store, &events)
             });
         }
@@ -631,7 +631,9 @@ impl Mods {
                 .every
                 .is_some_and(|every| now.is_multiple_of(u64::from(every)))
             {
-                pack.call(world_map, |gameplay, store| gameplay.call_tick(store, now));
+                pack.call(world_map, "tick", |gameplay, store| {
+                    gameplay.call_tick(store, now)
+                });
             }
         }
     }
@@ -694,7 +696,7 @@ impl Mods {
                     continue;
                 };
                 let number = kind.index() as u16;
-                let Some(answer) = pack.call(world_map, |gameplay, store| {
+                let Some(answer) = pack.call(world_map, "think", |gameplay, store| {
                     gameplay.call_think(store, number, views)
                 }) else {
                     break;
@@ -727,7 +729,7 @@ impl Mods {
             .packs
             .iter_mut()
             .find(|pack| !pack.disabled && pack.places.iter().any(|known| known == place))?;
-        let found = pack.call(world_map, |gameplay, store| {
+        let found = pack.call(world_map, "locate", |gameplay, store| {
             gameplay.call_locate(store, place, block_pos(from))
         });
         Some(found.flatten().and_then(host::in_world))
@@ -870,34 +872,34 @@ impl Mods {
         for pack in self.packs.iter_mut().filter(|pack| !pack.disabled) {
             match event {
                 ModEvent::Joined(player) if pack.players => {
-                    pack.call(world_map, |gameplay, store| {
+                    pack.call(world_map, "player_joined", |gameplay, store| {
                         gameplay.call_player_joined(store, player)
                     });
                 }
                 ModEvent::Left(player) if pack.players => {
-                    pack.call(world_map, |gameplay, store| {
+                    pack.call(world_map, "player_left", |gameplay, store| {
                         gameplay.call_player_left(store, player)
                     });
                 }
                 ModEvent::Died { player, killer } if pack.players => {
-                    pack.call(world_map, |gameplay, store| {
+                    pack.call(world_map, "player_died", |gameplay, store| {
                         gameplay.call_player_died(store, player, killer)
                     });
                 }
                 ModEvent::Respawned(player) if pack.players => {
-                    pack.call(world_map, |gameplay, store| {
+                    pack.call(world_map, "player_respawned", |gameplay, store| {
                         gameplay.call_player_respawned(store, player)
                     });
                 }
                 ModEvent::BlockBroken { player, pos, block } if pack.blocks => {
                     let event = block_event(player, pos, block);
-                    pack.call(world_map, |gameplay, store| {
+                    pack.call(world_map, "block_broken", |gameplay, store| {
                         gameplay.call_block_broken(store, event)
                     });
                 }
                 ModEvent::BlockPlaced { player, pos, block } if pack.blocks => {
                     let event = block_event(player, pos, block);
-                    pack.call(world_map, |gameplay, store| {
+                    pack.call(world_map, "block_placed", |gameplay, store| {
                         gameplay.call_block_placed(store, event)
                     });
                 }
@@ -1098,7 +1100,7 @@ impl Mods {
             else {
                 continue;
             };
-            pack.call(world_map, |gameplay, store| match &call {
+            pack.call(world_map, "network", |gameplay, store| match &call {
                 NetworkCall::Queue(player, outcome) => {
                     gameplay.call_queue_result(store, *player, outcome)
                 }

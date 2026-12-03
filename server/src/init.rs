@@ -206,6 +206,9 @@ pub struct ServerOptions {
     /// Nothing is written (`--ephemeral`): neither the world, nor its players, nor the states of
     /// the mods; a world saved under its name is not read, and a player joins with nothing.
     pub ephemeral: bool,
+    /// With a realm, the server sends its measures to the hub each minute (`perf::telemetry`):
+    /// the `server` binary turns it on unless `RUSTCRAFT_TELEMETRY=0`.
+    pub telemetry: bool,
 }
 
 /// The folder of the network packs of the data folder of `paths`: `network/` beside the
@@ -379,6 +382,13 @@ fn run_with(
     }
 
     // A hosted world has the members of its hub, and no list of its own
+    let telemetry = realm.as_ref().filter(|_| options.telemetry).map(|realm| {
+        let game = NetworkInstance::of(&realm.initial).map(|instance| match instance {
+            NetworkInstance::Lobby => "lobby".to_string(),
+            NetworkInstance::Game(game) => game,
+        });
+        (realm.link.clone(), game)
+    });
     if let Some(realm) = realm {
         app.insert_resource(Permissions::hosted(&realm.initial));
         app.insert_resource(RealmNotices::new(&realm.initial));
@@ -479,6 +489,9 @@ fn run_with(
 
     dispatcher::register_systems(&mut app);
     crate::perf::plugin(&mut app);
+    if let Some((link, game)) = telemetry {
+        crate::perf::telemetry::plugin(&mut app, link, game);
+    }
 
     if let Some(status) = status {
         let players = Arc::new(AtomicU32::new(0));

@@ -80,6 +80,7 @@ pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf, ops: &[&str]) -> S
     let options = server::ServerOptions {
         network_packs: vec![(name.to_string(), pack)],
         ephemeral: true,
+        telemetry: false,
     };
     std::thread::spawn(move || {
         let _folder = folder;

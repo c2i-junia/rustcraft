@@ -414,6 +414,30 @@ fn realm_auth(link: &RealmLink) -> String {
     format!("{REALM_AUTH_SCHEME} {}", link.token)
 }
 
+/// Sends the hub of the realm `link` a gzipped `ServerBatch` of telemetry
+/// (`POST /v1/telemetry/server-batches`): the status of its answer, none when the call did not go
+/// through, and the wait its `Retry-After` asks for. It blocks for as long as the call.
+pub fn send_telemetry(link: &RealmLink, gzipped: Vec<u8>) -> (Option<u16>, Option<Duration>) {
+    let answer = network_agent()
+        .post(format!("{}/v1/telemetry/server-batches", link.url))
+        .header("Authorization", realm_auth(link))
+        .header("Content-Type", "application/json")
+        .header("Content-Encoding", "gzip")
+        .send(&gzipped[..]);
+    match answer {
+        Ok(response) => {
+            let retry_after = response
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse().ok())
+                .map(Duration::from_secs);
+            (Some(response.status().as_u16()), retry_after)
+        }
+        Err(_) => (None, None),
+    }
+}
+
 /// Asks the hub of the realm `link` for a place for an account: in an instance of `game`
 /// (`POST /v1/network/queue`), or in a lobby when `game` is none (`/lobby`). It blocks for as
 /// long as the call: never from a tick.

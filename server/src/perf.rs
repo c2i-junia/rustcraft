@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
@@ -16,9 +16,12 @@ use shared::messages::ServerToClientMessage;
 
 use crate::world::data::ServerWorldMap;
 
+pub mod telemetry;
 mod tick;
 pub(crate) use tick::{note_chunk_channel, work as tick_work, Work as TickWork};
-pub use tick::{SlowLoop, SlowTick, WORK_NAMES as TICK_WORK_NAMES};
+pub use tick::{
+    SlowLoop, SlowTick, WorkSum, PART_NAMES as TICK_PART_NAMES, WORK_NAMES as TICK_WORK_NAMES,
+};
 
 /// A counter which can be read across a tick even if the client samples it mid-tick.
 struct ChunkCounter {
@@ -104,6 +107,8 @@ pub struct ServerPerf {
     pub chunks_dropped: u64,
     pub chunks_sent: u64,
     pub chunk_bytes_sent: u64,
+    /// Each part of the ticks (`TICK_PART_NAMES`), summed: for telemetry.
+    pub tick_work: [WorkSum; TICK_PART_NAMES.len()],
 }
 
 impl ServerPerf {
@@ -132,6 +137,7 @@ impl ServerPerf {
             chunks_dropped: 0,
             chunks_sent: 0,
             chunk_bytes_sent: 0,
+            tick_work: [WorkSum::ZERO; TICK_PART_NAMES.len()],
         }
     }
 }
@@ -190,6 +196,48 @@ pub fn threads() -> ServerThreads {
         encode: crate::world::pool::pool_threads(),
         save_writer: crate::world::writer::writer_threads(),
     }
+}
+
+/// The time of each hook of each mod (its pack, the hook) since the last `take_mod_times`.
+static MOD_TIMES: Mutex<Vec<(String, &'static str, WorkSum)>> = Mutex::new(Vec::new());
+
+/// Notes a call of the hook `hook` of the mod of `pack` that took `elapsed`. Off, nothing.
+pub(crate) fn note_mod_call(pack: &str, hook: &'static str, elapsed: Duration) {
+    if !enabled() {
+        return;
+    }
+    add_mod_time(
+        &mut MOD_TIMES.lock().unwrap(),
+        pack,
+        hook,
+        elapsed.as_secs_f32() * 1e3,
+    );
+}
+
+type ModTimes = Vec<(String, &'static str, WorkSum)>;
+
+fn add_mod_time(times: &mut ModTimes, pack: &str, hook: &'static str, ms: f32) {
+    match times.iter_mut().find(|(p, h, _)| p == pack && *h == hook) {
+        Some((_, _, sum)) => sum.add(ms),
+        None => {
+            let mut sum = WorkSum::ZERO;
+            sum.add(ms);
+            times.push((pack.to_string(), hook, sum));
+        }
+    }
+}
+
+/// The time of each hook of each mod since the last call, as `<pack>.<hook>`.
+pub fn take_mod_times() -> Vec<(String, WorkSum)> {
+    take_from(&mut MOD_TIMES.lock().unwrap())
+}
+
+fn take_from(times: &mut ModTimes) -> Vec<(String, WorkSum)> {
+    times
+        .iter_mut()
+        .filter(|(_, _, sum)| sum.runs > 0)
+        .map(|(pack, hook, sum)| (format!("{pack}.{hook}"), std::mem::take(sum)))
+        .collect()
 }
 
 /// Counts a chunk made by the loader: read from its file, else generated. Off, nothing.
@@ -316,4 +364,51 @@ pub(crate) fn plugin(app: &mut App) {
         })
         .run_if(enabled),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hooks_of_the_mods_are_timed_by_pack_and_hook() {
+        let mut times = ModTimes::new();
+        add_mod_time(&mut times, "abyss", "tick", 2.);
+        add_mod_time(&mut times, "abyss", "tick", 3.);
+        add_mod_time(&mut times, "abyss", "think", 1.);
+        add_mod_time(&mut times, "arena", "tick", 0.5);
+        let mut taken = take_from(&mut times);
+        taken.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            taken,
+            vec![
+                (
+                    "abyss.think".to_string(),
+                    WorkSum {
+                        total_ms: 1.,
+                        runs: 1,
+                        max_ms: 1.
+                    }
+                ),
+                (
+                    "abyss.tick".to_string(),
+                    WorkSum {
+                        total_ms: 5.,
+                        runs: 2,
+                        max_ms: 3.
+                    }
+                ),
+                (
+                    "arena.tick".to_string(),
+                    WorkSum {
+                        total_ms: 0.5,
+                        runs: 1,
+                        max_ms: 0.5
+                    }
+                ),
+            ]
+        );
+        // taken: the next minute begins at zero
+        assert!(take_from(&mut times).is_empty());
+    }
 }

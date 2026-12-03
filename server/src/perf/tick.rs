@@ -49,6 +49,46 @@ pub const WORK_NAMES: [&str; 6] = [
     "enqueue",
 ];
 
+/// The parts of a tick that telemetry sums over a minute (`ServerPerf::tick_work`): its steps,
+/// then the work timed in them (`WORK_NAMES`).
+pub const PART_NAMES: [&str; 10] = [
+    "receive",
+    "simulate",
+    "broadcast",
+    "save",
+    "collect_ready",
+    "request_generation",
+    "sync_read",
+    "sync_generate",
+    "encode",
+    "enqueue",
+];
+
+/// A part of the ticks summed since the last `take`: its time, the ticks it took time in, and
+/// its longest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WorkSum {
+    pub total_ms: f32,
+    pub runs: u32,
+    pub max_ms: f32,
+}
+
+impl WorkSum {
+    pub(super) const ZERO: Self = Self {
+        total_ms: 0.,
+        runs: 0,
+        max_ms: 0.,
+    };
+
+    pub(crate) fn add(&mut self, ms: f32) {
+        if ms > 0. {
+            self.total_ms += ms;
+            self.runs += 1;
+            self.max_ms = self.max_ms.max(ms);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Work {
     CollectReady,
@@ -126,13 +166,29 @@ fn end(mut tick: ResMut<Tick>, mut run: ResMut<super::Run>) {
         stats.fixed_ticks_ms.clear();
     }
     stats.fixed_ticks_ms.push(total_ms);
-    if total_ms <= SLOW_MS {
-        return;
-    }
     let [receive, simulate, broadcast] = tick.marks;
     let receive = receive.unwrap_or(start);
     let simulate = simulate.unwrap_or(receive);
     let broadcast = broadcast.unwrap_or(simulate);
+    let steps = [
+        ms(start, receive),
+        ms(receive, simulate),
+        ms(simulate, broadcast),
+        ms(broadcast, end),
+    ];
+    let work_ms = WORK_NS
+        .each_ref()
+        .map(|ns| ns.load(Ordering::Relaxed) as f32 / 1e6);
+    for (sum, ms) in stats
+        .tick_work
+        .iter_mut()
+        .zip(steps.into_iter().chain(work_ms))
+    {
+        sum.add(ms);
+    }
+    if total_ms <= SLOW_MS {
+        return;
+    }
     let after = chunk_counters();
     let [generated_in_background, read_in_background, chunks_queued_for_send] =
         std::array::from_fn(|i| after[i].wrapping_sub(tick.counters[i]));
@@ -142,13 +198,11 @@ fn end(mut tick: ResMut<Tick>, mut run: ResMut<super::Run>) {
         SlowTick {
             start,
             total_ms,
-            receive_ms: ms(start, receive),
-            simulate_ms: ms(receive, simulate),
-            broadcast_ms: ms(simulate, broadcast),
-            save_ms: ms(broadcast, end),
-            work_ms: WORK_NS
-                .each_ref()
-                .map(|ns| ns.load(Ordering::Relaxed) as f32 / 1e6),
+            receive_ms: steps[0],
+            simulate_ms: steps[1],
+            broadcast_ms: steps[2],
+            save_ms: steps[3],
+            work_ms,
             generation_before: tick.generation_before,
             generation_after: GENERATION_IN_FLIGHT.load(Ordering::Relaxed),
             generated_in_background,
