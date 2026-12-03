@@ -67,6 +67,8 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "firebrand" => ("bow", "firebrand.intro.pad"),
         "front" => ("snowball", "front.intro.paint"),
         "pass" => ("orange_wool", "pass.intro.goal_hole"),
+        "rail" => ("rail", "rail.intro.fork"),
+        "trapline" => ("stone_button", "trapline.intro.button"),
         "descent" => ("campfire", "descent.intro.revive"),
         _ => ("iron_sword", "arena.intro.knock"),
     }

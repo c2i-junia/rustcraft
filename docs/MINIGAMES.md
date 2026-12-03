@@ -759,7 +759,8 @@ Walking into a portal's zone, or `/play <game>` (a command for all), asks the hu
 `QueueOutcome` is told in the action bar (keys `lobby.queue.*` of `data/lang/*.ron`) and in the
 chat (in English, with the hub's reason for `Failed`); the name of an islet near shows in the
 action bar (`lobby.portal.<game>`, or `lobby.soon.<game>` for a mode to come). A right click on
-the host of an islet (`Registry::on_use_mob` for its kind) shows the card of the mode (the intro
+the host of an islet (`Registry::on_use_mob` for its kind; two islets may share a kind, so the
+host is the one standing nearest the mob clicked) shows the card of the mode (the intro
 card, `client::set_round_intro`: its goal, one of its rules, and what it is at 2 and at 6,
 `lobby.card.<game>.two`/`.six`) until the player walks away, and its best in the chat
 (`lobby.card.best`, from the profile), with the rule of the whim of the week when it plays in the

@@ -4686,6 +4686,158 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
 }
 
 #[test]
+fn each_host_of_the_lobby_shows_the_card_of_its_own_islet() {
+    let hub_api = server::mods::testing::FakeHub::start(|_| {
+        (404, r#"{"error":"not_found","message":"No."}"#.into())
+    });
+    let hub = TestHub::new();
+    let lobby = RealmConfig {
+        members: vec![RealmMember {
+            id: ALEX,
+            username: "Alex".into(),
+            role: MemberRole::Operator,
+        }],
+        ..lobby_config(false)
+    };
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    in_adventure_at(&mut alex, LOBBY_SPAWN);
+
+    // two islets share each kind of host but the librarian: each shows its own mode, with the
+    // rule of that mode first; the centre of the islet is where the host faces
+    let mut time_ms = 1;
+    for (game, kind, host, centre, rule) in [
+        (
+            "replica",
+            "mason",
+            [5.5, -61.5],
+            [0.5, -61.5],
+            "replica.intro.copy",
+        ),
+        (
+            "pass",
+            "mason",
+            [-4.5, 62.5],
+            [0.5, 62.5],
+            "pass.intro.goal_hole",
+        ),
+        (
+            "firebrand",
+            "smith",
+            [-35.5, 54.5],
+            [-30.5, 54.5],
+            "firebrand.intro.pad",
+        ),
+        (
+            "rail",
+            "smith",
+            [54.5, 36.5],
+            [54.5, 31.5],
+            "rail.intro.fork",
+        ),
+        (
+            "course",
+            "cartographer",
+            [-53.5, -35.5],
+            [-53.5, -30.5],
+            "course.intro.checkpoints",
+        ),
+        (
+            "descent",
+            "cartographer",
+            [54.5, -25.5],
+            [54.5, -30.5],
+            "descent.intro.revive",
+        ),
+        (
+            "trapline",
+            "librarian",
+            [62.5, 5.5],
+            [62.5, 0.5],
+            "trapline.intro.button",
+        ),
+    ] {
+        let kind = MobKind::named(kind).unwrap();
+        let host = Vec3::new(host[0], 65.0, host[1]);
+        let inward = (Vec3::new(centre[0], 65.0, centre[1]) - host).normalize();
+        let feet = host + inward * 2.0;
+        alex.send(chat_message(&format!("/tp {} 65 {}", feet.x, feet.z)));
+        in_adventure_at(&mut alex, feet);
+        let start = Instant::now();
+        let card = loop {
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "no card from the host of {game}"
+            );
+            alex.pump();
+            // the host may have wandered a little: Alex stands 2 blocks from it, toward the
+            // centre, and right-clicks it
+            let Some(mob) = known_mobs(&alex)
+                .into_values()
+                .filter(|mob| mob.kind == kind && mob.position.distance(host) < 8.0)
+                .min_by(|a, b| {
+                    a.position
+                        .distance(host)
+                        .total_cmp(&b.position.distance(host))
+                })
+            else {
+                continue;
+            };
+            let feet = Vec3::new(mob.position.x, 65.0, mob.position.z) + inward * 2.0;
+            alex.send(chat_message(&format!("/tp {} 65 {}", feet.x, feet.z)));
+            in_adventure_at(&mut alex, feet);
+            let eye = feet + Vec3::Y * 1.62;
+            let camera = Transform::from_translation(eye).looking_at(mob.position, Vec3::Y);
+            let frame = |time_ms, pressed: bool| PlayerFrameInput {
+                time_ms,
+                delta_ms: 100,
+                inputs: if pressed {
+                    [NetworkAction::RightClick].into()
+                } else {
+                    Default::default()
+                },
+                camera,
+                ..Default::default()
+            };
+            alex.send(ClientToServerMessage::PlayerInputs(vec![
+                frame(time_ms, true),
+                frame(time_ms + 1, false),
+            ]));
+            time_ms += 2;
+            let waited = Instant::now();
+            let card = loop {
+                alex.pump();
+                if let Some(index) = alex
+                    .inbox
+                    .iter()
+                    .position(|m| matches!(m, ServerToClientMessage::RoundIntro(Some(_))))
+                {
+                    break Some(alex.inbox.remove(index));
+                }
+                if waited.elapsed() > Duration::from_secs(1) {
+                    break None;
+                }
+            };
+            if let Some(ServerToClientMessage::RoundIntro(Some(card))) = card {
+                break card;
+            }
+        };
+        assert_eq!(card.title, format!("{game}.name"));
+        assert_eq!(card.goal, format!("{game}.intro.goal"));
+        let rules: Vec<&str> = card.rules.iter().map(|rule| rule.text.as_str()).collect();
+        assert_eq!(
+            rules,
+            [
+                rule,
+                &format!("lobby.card.{game}.two"),
+                &format!("lobby.card.{game}.six")
+            ]
+        );
+    }
+}
+
+#[test]
 fn the_lobby_shows_each_player_its_group_and_sends_a_member_after_its_leader() {
     let token = rustcraft_protocol::netcode::encode_token(&[7, 8, 9]);
     // what the hub says of the groups, which the test changes as the players act
