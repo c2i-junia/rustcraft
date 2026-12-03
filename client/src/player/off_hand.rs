@@ -1,16 +1,20 @@
 //! The off hand, the left one (`inventory::OFFHAND_SLOT`): what it holds is drawn in the left
-//! hand of the model of every player, and in first person in the lower left of the screen, the
-//! mirror of the right hand's view model (`hand`), without the arm. The local player's follows
-//! its inventory, the others' the server (`PlayerUpdateEvent::off_hand`).
+//! hand of the model of every player, and in first person in the lower left of the screen with
+//! the left arm, the mirror of the right hand's view model (`hand`). The left arm is seen while
+//! the off hand holds an item, and pushes forward when that item is used, as a torch placed
+//! (`PlayerAnimation::used`). The local player's follows its inventory, the others' the server
+//! (`PlayerUpdateEvent::off_hand`).
 
 use bevy::{camera::visibility::RenderLayers, prelude::*};
+use shared::players::hands::Hand;
 use shared::players::{Held, Inventory, Player, ViewMode};
 use shared::world::ItemId;
 
 use super::hand::{
-    bob, lowering, view_model_transform, Grip, HandMotion, HandOffset, ItemHolder, ViewModelFrame,
+    arm_transform, hand_offset, lowering, mirrored, view_model_arm, view_model_transform, Grip,
+    HandMotion, HandOffset, ItemHolder, SkinMaterial, ViewModelFrame, ViewModelMaterials,
 };
-use super::model::PlayerAnimation;
+use super::model::{BodyPart, PlayerAnimation};
 use super::CurrentPlayerMarker;
 use crate::camera::{CameraController, FOV_DEGREES};
 use crate::portal::VIEW_MODEL_LAYER;
@@ -34,6 +38,10 @@ pub struct OffHandHolder;
 /// The root of the off hand's view model, moved by its `HandMotion` as the right hand's.
 #[derive(Component, Debug)]
 pub struct OffHandViewModel;
+
+/// The left arm of the off hand's view model.
+#[derive(Component, Debug)]
+pub struct OffHandArm;
 
 /// The local player holds in its off hand what its inventory predicts there.
 pub fn track_the_local_off_hand(
@@ -66,30 +74,38 @@ pub fn hold_items_in_off_hands(
     }
 }
 
-/// The mirror of `offset` across the middle of the screen: the left hand moves as the right
-/// one, the other way across.
-pub fn mirrored(offset: HandOffset) -> Transform {
-    let mut transform = view_model_transform(offset);
-    transform.translation.x = -transform.translation.x;
-    let rotation = transform.rotation;
-    transform.rotation = Quat::from_xyzw(rotation.x, -rotation.y, -rotation.z, rotation.w);
-    transform
+/// The place of the off hand's view model, moved by `offset`: the mirror of the right hand's
+/// across the middle of the screen, which moves the same, the other way across.
+pub fn off_hand_transform(offset: HandOffset) -> Transform {
+    mirrored(view_model_transform(offset))
 }
 
-/// Gives the player's camera the view model of the off hand, beside the right hand's.
+/// Gives the player's camera the view model of the off hand, beside the right hand's: the left
+/// arm, cut from the left arm of the skin, and the item.
 pub fn spawn_off_hand_view_model(
     mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut unlit: ResMut<ViewModelMaterials>,
     existing: Query<(), With<OffHandViewModel>>,
     camera: Query<Entity, With<CameraController>>,
-    player: Query<(), With<CurrentPlayerMarker>>,
+    player: Query<&SkinMaterial, With<CurrentPlayerMarker>>,
 ) {
-    if !existing.is_empty() || player.is_empty() {
+    if !existing.is_empty() {
         return;
     }
-    let Ok(camera) = camera.single() else {
+    let (Ok(camera), Ok(skin)) = (camera.single(), player.single()) else {
         return;
     };
+    let skin = unlit.unlit(&skin.0, &mut materials);
     let layers = RenderLayers::layer(VIEW_MODEL_LAYER);
+    let arm = view_model_arm(
+        BodyPart::LeftArm,
+        mirrored(arm_transform()),
+        &mut meshes,
+        &skin,
+        &layers,
+    );
     let frame = commands
         .spawn((
             ViewModelFrame,
@@ -104,26 +120,31 @@ pub fn spawn_off_hand_view_model(
             .spawn((
                 OffHandViewModel,
                 HandMotion::default(),
-                mirrored(lowering(1.0)),
+                off_hand_transform(lowering(1.0)),
                 Visibility::Hidden,
                 layers.clone(),
             ))
-            .with_child((
-                ItemHolder::new(Grip::FirstPerson),
-                OffHandHolder,
-                Transform::default(),
-                Visibility::default(),
-                layers.clone(),
-            ));
+            .with_children(|root| {
+                root.spawn((OffHandArm, arm));
+                root.spawn((
+                    ItemHolder::new(Grip::FirstPerson),
+                    OffHandHolder,
+                    Transform::default(),
+                    Visibility::default(),
+                    layers.clone(),
+                ));
+            });
     });
 }
 
-/// Moves the off hand's view model: down and up to change the item, and with the walk. Seen in
-/// first person only, while the player lives.
+/// Moves the off hand's view model: down and up to change the item, with the walk, and pushed
+/// forward by a use of the off hand. Seen in first person only, while the player lives and its
+/// off hand holds an item: an empty left hand stays out of sight.
 pub fn move_the_off_hand(
     time: Res<Time>,
     player: Query<(&Player, &PlayerAnimation, &OffHandItem), With<CurrentPlayerMarker>>,
     view_mode: Res<ViewMode>,
+    away: Res<crate::camera::staging::CameraAway>,
     mut roots: Query<
         (&mut HandMotion, &mut Transform, &mut Visibility, &Children),
         With<OffHandViewModel>,
@@ -135,19 +156,19 @@ pub fn move_the_off_hand(
     };
     let alive = !player.is_dead();
     for (mut motion, mut transform, mut visibility, children) in &mut roots {
-        visibility.set_if_neq(if alive && *view_mode == ViewMode::FirstPerson {
+        let used = alive && animation.used(Hand::Off);
+        motion.advance(held.item(), used, time.delta_secs());
+        visibility.set_if_neq(if off_hand_shown(alive, *view_mode, away.0, motion.shown) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
-        motion.advance(held.item(), false, time.delta_secs());
         if let Some(held) = held.0.filter(|held| Some(held.item) == motion.shown) {
             motion.enchanted = held.enchanted;
         }
-        let offset = HandOffset::NONE
-            .then(lowering(motion.lowered))
-            .then(bob(animation.walk_phase, animation.walk_amount));
-        let moved = mirrored(offset);
+        // It strikes only with the main hand
+        let offset = hand_offset(&motion, None, animation.walk_phase, animation.walk_amount);
+        let moved = off_hand_transform(offset);
         if *transform != moved {
             *transform = moved;
         }
@@ -161,6 +182,13 @@ pub fn move_the_off_hand(
     }
 }
 
+/// Whether the off hand's view model is seen: in first person, while the player lives, the
+/// camera at its eyes, and the hand holds an item (`shown`, which it keeps while it goes down
+/// to change it).
+fn off_hand_shown(alive: bool, view_mode: ViewMode, away: bool, shown: Option<ItemId>) -> bool {
+    alive && view_mode == ViewMode::FirstPerson && !away && shown.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,7 +197,7 @@ mod tests {
     #[test]
     fn the_off_hand_rests_in_the_lower_left_as_the_right_hand_in_the_lower_right() {
         let right = view_model_transform(HandOffset::NONE);
-        let left = mirrored(HandOffset::NONE);
+        let left = off_hand_transform(HandOffset::NONE);
         assert!(right.translation.x > 0.0);
         assert_eq!(left.translation.x, -right.translation.x);
         assert_eq!(left.translation.y, right.translation.y);
@@ -179,9 +207,63 @@ mod tests {
             translation: Vec3::X,
             rotation: Quat::from_rotation_y(0.3),
         };
-        let (axis, angle) = mirrored(turned).rotation.to_axis_angle();
+        let (axis, angle) = off_hand_transform(turned).rotation.to_axis_angle();
         assert!((axis.y * angle + 0.3).abs() < 1e-5, "{axis} {angle}");
-        assert!(mirrored(turned).translation.x < left.translation.x);
+        assert!(off_hand_transform(turned).translation.x < left.translation.x);
+    }
+
+    #[test]
+    fn the_left_arm_is_seen_in_first_person_while_the_off_hand_holds_an_item() {
+        let torch = Some(ItemId::Torch);
+        assert!(off_hand_shown(true, ViewMode::FirstPerson, false, torch));
+        assert!(!off_hand_shown(true, ViewMode::FirstPerson, false, None));
+        assert!(!off_hand_shown(false, ViewMode::FirstPerson, false, torch));
+        assert!(!off_hand_shown(true, ViewMode::FirstPerson, true, torch));
+        for third in [ViewMode::ThirdPerson, ViewMode::ThirdPersonFront] {
+            assert!(!off_hand_shown(true, third, false, torch));
+        }
+    }
+
+    #[test]
+    fn a_use_of_the_off_hand_pushes_the_left_hand_and_not_the_right_one() {
+        use crate::player::model::{Motion, PlayerAnimation};
+        use shared::players::hands::HandUses;
+        let mut animation = PlayerAnimation::default();
+        let mut uses = HandUses::default();
+        assert_eq!(animation.see_uses(uses), [false, false], "nothing seen yet");
+        uses.count(Hand::Off);
+        let used = animation.see_uses(uses);
+        assert_eq!(used, [false, true]);
+        let pose = animation.advance(
+            Motion {
+                used,
+                holds: [false, true],
+                ..default()
+            },
+            1.0 / 60.0,
+            0.0,
+        );
+        assert!(animation.used(Hand::Off) && !animation.used(Hand::Main));
+        assert!(animation.swing.is_none(), "the right arm does not strike");
+        assert!(animation.use_swings[Hand::Off.index()].is_some());
+        assert!(animation.use_swings[Hand::Main.index()].is_none());
+        // In first person, the left hand pushes and the right one does not
+        let mut left = HandMotion::default();
+        let mut right = HandMotion::default();
+        left.advance(None, animation.used(Hand::Off), 1.0 / 60.0);
+        right.advance(None, animation.used(Hand::Main), 1.0 / 60.0);
+        assert!(left.using.is_some() && right.using.is_none());
+        // Halfway, the left arm is up ahead and the right one at rest
+        let motion = Motion {
+            holds: [false, true],
+            ..default()
+        };
+        let mut pose = pose;
+        for frame in 0..9 {
+            pose = animation.advance(motion, 1.0 / 60.0, frame as f32 / 60.0);
+        }
+        assert!(pose.left_arm.x < -1.0, "{pose:?}");
+        assert!(pose.right_arm.x.abs() < 0.2, "{pose:?}");
     }
 
     #[test]

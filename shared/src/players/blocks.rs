@@ -4,6 +4,7 @@ use crate::{
     content::Behaviour,
     messages::{NetworkAction, PlayerFrameInput},
     players::{
+        hands::Hand,
         hunger::{EAT_MS, MAX_FOOD},
         inventory::OFFHAND_SLOT,
         movement::MAX_FRAME_DELTA_MS,
@@ -262,6 +263,9 @@ pub fn simulate_player_block_interactions(
         player.eat_ms = 0;
     }
     for network_action in &action.inputs {
+        // The hand whose item a right click uses: the main one, but for a block placed from the
+        // off hand (`placing_slot`)
+        let mut hand = Hand::Main;
         let (verb, outcome) = match network_action {
             NetworkAction::LeftClick if hits == 0 => continue,
             NetworkAction::LeftClick if !player.game_mode.may_build() => (
@@ -292,6 +296,7 @@ pub fn simulate_player_block_interactions(
             {
                 used_items.extend(used_item(player, world_map, action));
                 player.place_wait_ms = UNTIL_RELEASED_MS;
+                player.hand_uses.count(Hand::Main);
                 continue;
             }
             NetworkAction::RightClick
@@ -309,6 +314,7 @@ pub fn simulate_player_block_interactions(
                 ) =>
             {
                 player.place_wait_ms = UNTIL_RELEASED_MS;
+                player.hand_uses.count(Hand::Main);
                 continue;
             }
             NetworkAction::RightClick => match held_item(player, action) {
@@ -382,6 +388,7 @@ pub fn simulate_player_block_interactions(
                 Some(ItemId::EmptyMap) => {
                     drawn_maps.push(action.hotbar_slot);
                     player.place_wait_ms = UNTIL_RELEASED_MS;
+                    player.hand_uses.count(Hand::Main);
                     continue;
                 }
                 Some(ItemId::FlintAndSteel) => (
@@ -395,6 +402,7 @@ pub fn simulate_player_block_interactions(
                 }
                 _ => {
                     let slot = placing_slot(player, action);
+                    hand = Hand::of_slot(slot);
                     let stack = player.inventory.inner.get(&slot);
                     let held = stack.map(|stack| stack.item_id);
                     let held_type = stack.map(|stack| stack.item_type);
@@ -426,6 +434,9 @@ pub fn simulate_player_block_interactions(
             },
             _ => continue,
         };
+        if *network_action == NetworkAction::RightClick && outcome.is_ok() {
+            player.hand_uses.count(hand);
+        }
         let Err(refused) = outcome else {
             continue;
         };
@@ -1661,6 +1672,7 @@ fn block_overlaps_player(block: &BlockData, block_position: IVec3, player: &Play
 mod tests {
     use super::*;
     use crate::players::game_mode::GameMode;
+    use crate::players::hands::HandUses;
     use crate::world::FaceDirection;
     use crate::world::{BlockId, Furnace, ItemId, ItemStack, PortalColor};
     use bevy::math::IVec3;
@@ -2384,10 +2396,13 @@ mod tests {
             assert_eq!(placed, Some(BlockId::WallTorch), "{main:?}");
             assert_eq!(player.inventory.inner[&OFFHAND_SLOT].nb, 1, "{main:?}");
             assert_eq!(done.placed, vec![ItemId::Torch]);
+            // The left hand placed it: it is the one the others see swing (#216)
+            assert_eq!(player.hand_uses, HandUses { main: 0, off: 1 }, "{main:?}");
         }
         let (placed, player, _) = place(Some(ItemId::Dirt));
         assert_eq!(placed, Some(BlockId::Dirt));
         assert_eq!(player.inventory.inner[&OFFHAND_SLOT].nb, 2);
+        assert_eq!(player.hand_uses, HandUses { main: 1, off: 0 });
     }
 
     /// A player south of a stone at the origin, right-clicking its top with `item`.

@@ -179,6 +179,8 @@ pub fn player_plugin(app: &mut App) {
             )
                 .chain()
                 .after(model::animate_players_system)
+                // After the right hand's, which empties the unlit materials of a session before
+                .after(hand::spawn_view_model)
                 .before(hand::stretch_the_view_model)
                 .before(hand::draw_held_items)
                 .run_if(in_state(GameState::Game)),

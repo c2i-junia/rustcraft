@@ -1,7 +1,8 @@
 //! The item in the hand: in first person the player sees its arm and the item of its selected
 //! hotbar slot in the lower right of the screen, which strikes with the left button; in third
-//! person its model holds the item in its right hand. An enchanted item glints in either, and on
-//! the ground.
+//! person its model holds the item in its right hand. The off hand's item is held in the left
+//! hand, with the left arm, and the hand that places a block is the one that pushes. An
+//! enchanted item glints in either, and on the ground.
 
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use crate::player::hand::{
     view_model_transform, Grip, HandMotion, HandOffset, HeldItemMesh, ItemHolder, ViewModel,
     ViewModelArm,
 };
-use crate::player::off_hand::OffHandHolder;
+use crate::player::off_hand::{OffHandArm, OffHandHolder, OffHandViewModel};
 use crate::player::CurrentPlayerMarker;
 use crate::portal::{BODY_LAYER, VIEW_MODEL_LAYER};
 
@@ -417,4 +418,92 @@ fn a_torch_in_the_hand_lights_the_ground_around_the_player_at_night() {
         lit > dark * 2.0 && lit > dark + 20.0,
         "the torch does not light the ground: {lit} with it, {dark} without"
     );
+}
+
+fn off_hand(w: &World) -> (HandMotion, Visibility) {
+    let mut roots = w
+        .try_query_filtered::<(&HandMotion, &Visibility), With<OffHandViewModel>>()
+        .unwrap();
+    let (motion, visibility) = roots.single(w).unwrap();
+    (motion.clone(), *visibility)
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_left_arm_holds_the_off_hand_item_and_pushes_when_it_places_it() {
+    use shared::players::inventory::OFFHAND_SLOT;
+    let folder = GameFolder::new().with_world("Hands").with_items(
+        "Hands",
+        "Tester",
+        &[
+            (0, ItemId::WoodenPickaxe, 1),
+            (OFFHAND_SLOT, ItemId::Torch, 4),
+        ],
+    );
+    let mut h = enter_world(folder, "Hands");
+    h.wait_until("the saved inventory", SERVER, |w| {
+        slot(w, OFFHAND_SLOT) == Some((ItemId::Torch, 4))
+    });
+    h.wait_until("the player on the ground", SERVER, |w| player(w).on_ground);
+    h.set_time("day");
+    h.frames(30);
+
+    // The pickaxe in the right hand, the torch in the left one, with its arm
+    h.wait_until("the torch in the left hand", SERVER, |w| {
+        let (motion, visibility) = off_hand(w);
+        motion.shown == Some(ItemId::Torch)
+            && motion.lowered == 0.0
+            && visibility == Visibility::Inherited
+            && holds(w, Some(ItemId::WoodenPickaxe))
+    });
+    let w = h.world_mut();
+    assert_eq!(w.query::<&OffHandArm>().iter(w).count(), 1);
+    h.frames(10);
+    h.snapshot("both_hands");
+
+    // Placing the torch on the ground ahead pushes the left hand, not the right one (#216)
+    let w = h.world_mut();
+    let mut controllers = w.query::<&mut CameraController>();
+    controllers.single_mut(w).unwrap().angle_y = 0.7;
+    h.frames(5);
+    h.button_down(MouseButton::Right);
+    h.wait_until("the left hand pushing the torch placed", SERVER, |w| {
+        off_hand(w).0.using.is_some()
+    });
+    assert!(hand(h.world()).0.using.is_none(), "the right hand pushed");
+    h.snapshot("left_hand_pushing");
+    h.button_up(MouseButton::Right);
+    h.wait_until("the torch placed", SERVER, |w| {
+        slot(w, OFFHAND_SLOT).is_some_and(|(_, count)| count < 4)
+    });
+    h.wait_until("the left hand back at rest", SERVER, |w| {
+        off_hand(w).0.using.is_none()
+    });
+    assert!(hand(h.world()).0.using.is_none(), "the right hand pushed");
+
+    // In third person, the model holds both, seen from the front, then from its left
+    h.key_down(KeyCode::F5);
+    h.frames(1);
+    h.key_up(KeyCode::F5);
+    h.frames(10);
+    assert_eq!(off_hand(h.world()).1, Visibility::Hidden);
+    let at = player(h.world()).position;
+    let w = h.world_mut();
+    let (camera, transform) = w
+        .query_filtered::<(Entity, &Transform), With<CameraController>>()
+        .single(w)
+        .map(|(camera, transform)| (camera, *transform))
+        .unwrap();
+    let front = at + transform.forward() * 2.5 + Vec3::Y * 0.3;
+    w.entity_mut(camera)
+        .remove::<CameraController>()
+        .insert(Transform::from_translation(front).looking_at(at, Vec3::Y));
+    h.frames(10);
+    h.snapshot("third_person_front");
+    let left = at - transform.right() * 2.5 + transform.forward() * 1.5 + Vec3::Y * 0.5;
+    h.world_mut()
+        .entity_mut(camera)
+        .insert(Transform::from_translation(left).looking_at(at, Vec3::Y));
+    h.frames(10);
+    h.snapshot("third_person_left");
 }

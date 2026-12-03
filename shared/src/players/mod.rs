@@ -11,6 +11,7 @@ pub mod enchanting;
 pub mod experience;
 pub mod fire;
 pub mod game_mode;
+pub mod hands;
 pub mod hunger;
 pub mod inventory;
 pub mod melee;

@@ -412,6 +412,10 @@ pub struct Player {
     /// saved.
     #[serde(skip)]
     pub parries: u8,
+    /// How many times each hand of the player was used by a right click, wrapping: the clients
+    /// swing the hand used (`hands`). Not saved.
+    #[serde(skip)]
+    pub hand_uses: super::hands::HandUses,
     /// The points of health the blows of hostiles struck at the player while it rode a steed
     /// took from the steed instead, which the server takes from it (`companions`). Not saved.
     #[serde(skip)]
@@ -717,6 +721,7 @@ impl Player {
             shield_ms: 0,
             shield_disabled_ms: 0,
             parries: 0,
+            hand_uses: Default::default(),
             mount_blows: 0,
             build_zones: None,
             scripted_items: Vec::new(),

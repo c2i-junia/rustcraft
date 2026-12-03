@@ -94,6 +94,9 @@ pub struct PlayerUpdateEvent {
     pub effects: StatusEffects,
     /// The hits the shield of the player parried (`Player::parries`): each one is heard.
     pub parries: u8,
+    /// How many times each hand of the player was used (`Player::hand_uses`): the others see
+    /// the hand used swing.
+    pub hand_uses: crate::players::hands::HandUses,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

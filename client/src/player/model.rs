@@ -5,8 +5,11 @@
 //! empty.
 //!
 //! The animation is computed, not played from clips: the legs and arms swing with the speed on
-//! the ground, the head follows the look of the player and the body follows the head, the arm
-//! strikes while the player swings, the torso leans while it sneaks, and a swimmer lies flat.
+//! the ground, the head follows the look of the player and the body follows the head, an arm
+//! that holds an item is raised a little to hold it out, the right arm strikes while the player
+//! swings, the arm of the hand used by a right click strikes once (`hands::HandUses`), the torso
+//! leans while it sneaks, and a swimmer lies flat. The left arm moves as the mirror of the right
+//! one (`mirrored_angles`).
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -16,14 +19,15 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
+use shared::players::hands::{Hand, HandUses};
 use shared::players::hunger::{BITE_MS, FIRST_BITE_MS};
 use shared::players::{Player, ViewMode};
 
 use crate::camera::{CameraController, EyeThroughPortal};
 use crate::ui::hud::UIMode;
 
-use super::hand::{Grip, ItemHolder};
-use super::off_hand::OffHandHolder;
+use super::hand::{mirrored, Grip, HeldItem, ItemHolder};
+use super::off_hand::{OffHandHolder, OffHandItem};
 use super::CurrentPlayerMarker;
 
 /// Size of a skin, in pixels.
@@ -248,8 +252,15 @@ pub struct PlayerAnimation {
     pub walk_amount: f32,
     /// The way the body faces, as a yaw: it follows the head.
     pub body_yaw: f32,
-    /// Where the arm is in its strike, from 0 to 1, while it strikes.
+    /// Where the right arm is in its strike, from 0 to 1, while it strikes with the left button.
     pub swing: Option<f32>,
+    /// Where the arm of each hand (`Hand::index`) is in the strike of a use, from 0 to 1, while
+    /// it strikes.
+    pub use_swings: [Option<f32>; 2],
+    /// The uses of the hands of the player last seen (`Player::hand_uses`).
+    pub uses_seen: Option<HandUses>,
+    /// Which hands (`Hand::index`) were used since the frame before.
+    pub used: [bool; 2],
     /// From 0, standing, to 1, lying flat to swim.
     pub swim: f32,
     /// Where the player was the frame before, which its speed is read from.
@@ -302,6 +313,10 @@ pub struct Motion {
     /// The heading of the mount the player rides (`Riding::heading`), if it rides one: it sits
     /// facing where the mount goes.
     pub mount_heading: Option<f32>,
+    /// Whether each hand (`Hand::index`) holds an item.
+    pub holds: [bool; 2],
+    /// Whether each hand (`Hand::index`) was used since the frame before.
+    pub used: [bool; 2],
 }
 
 /// The angles of each joint, in radians, as Euler angles (X, Y, Z), and the lean of the whole
@@ -349,6 +364,46 @@ const SWING_SECONDS: f32 = 0.3;
 const POSE_EASING: f32 = 10.0;
 /// How far the torso leans forward while sneaking, in radians.
 const SNEAK_LEAN: f32 = 0.5;
+/// How far forward an arm that holds an item is raised, in radians: the item is held out ahead
+/// of the body, as in Minecraft (π/10).
+pub const HOLD_RAISE: f32 = PI / 10.0;
+/// How much of the swing of the walk an arm that holds an item keeps.
+const HOLD_SWAY: f32 = 0.5;
+/// How far forward the right arm is raised at the top of a strike, in radians, and how far it
+/// is turned in across the body.
+const STRIKE_RAISE: f32 = 1.4;
+const STRIKE_ACROSS: f32 = 0.4;
+/// How far the torso turns with a strike of the right arm, in radians.
+const STRIKE_TORSO_TURN: f32 = 0.25;
+
+/// The mirror of the angles (X, Y, Z, as in `Pose`) of a joint across the middle plane of the
+/// body: the angles of the left arm doing what the right one does with `angles`.
+pub fn mirrored_angles(angles: Vec3) -> Vec3 {
+    Vec3::new(angles.x, -angles.y, -angles.z)
+}
+
+/// The right arm at `t`, from 0 to 1, of a strike of a player looking `pitch` up or down:
+/// raised forward and brought down across the body. Its angles, and the turn of the torso.
+fn strike(t: f32, pitch: f32) -> (Vec3, f32) {
+    let arc = (t * PI).sin();
+    let arm = Vec3::new(
+        -STRIKE_RAISE * arc - 0.3 * pitch.min(0.0),
+        STRIKE_ACROSS * arc,
+        0.0,
+    );
+    (arm, STRIKE_TORSO_TURN * arc)
+}
+
+/// A strike `swing` that goes on `delta` seconds: to its end, started again by a `used` hand at
+/// once, or by a button `held` once it ended.
+fn advance_swing(swing: Option<f32>, held: bool, used: bool, delta: f32) -> Option<f32> {
+    match swing {
+        _ if used => Some(0.0),
+        Some(t) if t + delta / SWING_SECONDS < 1.0 => Some(t + delta / SWING_SECONDS),
+        _ if held => Some(0.0),
+        _ => None,
+    }
+}
 
 /// The angle from `a` to `b`, between -π and π.
 fn angle_between(a: f32, b: f32) -> f32 {
@@ -367,6 +422,18 @@ impl PlayerAnimation {
             }
         }
         self.velocity
+    }
+
+    /// Whether `hand` was used since the frame before.
+    pub fn used(&self, hand: Hand) -> bool {
+        self.used[hand.index()]
+    }
+
+    /// Takes the uses of the hands of the player this frame, and gives which were used since the
+    /// last (none the first time they are seen).
+    pub fn see_uses(&mut self, uses: HandUses) -> [bool; 2] {
+        let seen = self.uses_seen.replace(uses);
+        Hand::BOTH.map(|hand| seen.is_some_and(|seen| uses.used_since(seen, hand)))
     }
 
     /// Moves the animation `delta` seconds forward for a player doing `motion`, and gives its
@@ -402,12 +469,14 @@ impl PlayerAnimation {
         }
         self.body_yaw = self.body_yaw.rem_euclid(TAU);
 
-        // A strike runs to its end, and another starts while the button is held
-        self.swing = match self.swing {
-            Some(t) if t + delta / SWING_SECONDS < 1.0 => Some(t + delta / SWING_SECONDS),
-            _ if motion.is_swinging => Some(0.0),
-            _ => None,
-        };
+        // A strike runs to its end, and another starts while the button is held; a use strikes
+        // with the arm of the hand used
+        self.swing = advance_swing(self.swing, motion.is_swinging, false, delta);
+        self.used = motion.used;
+        for hand in Hand::BOTH {
+            let i = hand.index();
+            self.use_swings[i] = advance_swing(self.use_swings[i], false, motion.used[i], delta);
+        }
 
         let swing = self.walk_phase.sin() * LEG_SWING * self.walk_amount;
         // The arms sway a little at rest
@@ -426,6 +495,14 @@ impl PlayerAnimation {
             body_yaw: self.body_yaw,
             body_pitch: 0.0,
         };
+
+        // An arm that holds an item holds it out ahead
+        let [right, left] = motion.holds;
+        for (arm, holds) in [(&mut pose.right_arm, right), (&mut pose.left_arm, left)] {
+            if holds {
+                arm.x = arm.x * HOLD_SWAY - HOLD_RAISE;
+            }
+        }
 
         if motion.is_sneaking && !motion.is_flying {
             pose.torso.x = -SNEAK_LEAN;
@@ -466,12 +543,17 @@ impl PlayerAnimation {
             pose.right_arm = Vec3::new(aim * 0.85 - bob, pose.head.y + 0.5, 0.0);
         }
 
-        if let Some(t) = self.swing {
-            // Raised forward and brought down across the body
-            let arc = (t * PI).sin();
-            pose.right_arm.x = -1.4 * arc - 0.3 * motion.look.pitch.min(0.0);
-            pose.right_arm.y = 0.4 * arc;
-            pose.torso.y += 0.25 * arc;
+        if let Some(t) = self.swing.or(self.use_swings[Hand::Main.index()]) {
+            let (arm, turn) = strike(t, motion.look.pitch);
+            (pose.right_arm.x, pose.right_arm.y) = (arm.x, arm.y);
+            pose.torso.y += turn;
+        }
+        if let Some(t) = self.use_swings[Hand::Off.index()] {
+            // The mirror of the right arm's
+            let (arm, turn) = strike(t, motion.look.pitch);
+            let arm = mirrored_angles(arm);
+            (pose.left_arm.x, pose.left_arm.y) = (arm.x, arm.y);
+            pose.torso.y -= turn;
         }
         pose
     }
@@ -515,7 +597,8 @@ pub fn spawn_player_model(
                     upper_part.with_child((
                         ItemHolder::new(Grip::ThirdPerson),
                         OffHandHolder,
-                        Transform::from_translation(HAND * scale),
+                        // The mirror of the right hand's
+                        mirrored(Transform::from_translation(HAND * scale)),
                         Visibility::default(),
                         layers.clone(),
                     ));
@@ -526,7 +609,7 @@ pub fn spawn_player_model(
 }
 
 /// Where the right hand holds an item, in pixels from the joint of the arm: near the end of the
-/// arm, at its front.
+/// arm, at its front. The left hand holds one at its mirror.
 const HAND: Vec3 = Vec3::new(0.0, -10.0, -1.0);
 
 /// A part of the model at its joint, with the boxes of its two layers.
@@ -586,6 +669,7 @@ pub fn animate_players_system(
         &mut PlayerAnimation,
         &Children,
         Has<CurrentPlayerMarker>,
+        (Option<&HeldItem>, Option<&OffHandItem>),
     )>,
     camera: Query<&CameraController>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -595,7 +679,7 @@ pub fn animate_players_system(
     mut parts: Query<(&BodyPart, &mut Transform), Without<PlayerModelRoot>>,
 ) {
     let delta = time.delta_secs();
-    for (player, mut animation, player_children, local) in &mut players {
+    for (player, mut animation, player_children, local, (held, off_hand)) in &mut players {
         let look = match (local, camera.single()) {
             (true, Ok(controller)) => Look {
                 yaw: controller.angle_x,
@@ -622,6 +706,11 @@ pub fn animate_players_system(
                 .riding
                 .map(|riding| riding.heading)
                 .or(player.sitting.map(|seat| seat.heading)),
+            holds: [
+                held.is_some_and(|held| held.0.is_some()),
+                off_hand.is_some_and(|held| held.0.is_some()),
+            ],
+            used: animation.see_uses(player.hand_uses),
         };
         let pose = animation.advance(motion, delta, time.elapsed_secs());
         apply_pose(
@@ -873,6 +962,56 @@ mod tests {
         let pose = walk(&mut animation, Motion::default(), SWING_SECONDS);
         assert!(animation.swing.is_none());
         assert!(pose.right_arm.x.abs() < 0.1, "{pose:?}");
+    }
+
+    #[test]
+    fn a_use_strikes_with_the_arm_of_the_hand_used_the_left_one_as_the_mirror_of_the_right() {
+        let pose_after_a_use_of = |hand: Hand| {
+            let mut animation = PlayerAnimation::default();
+            let mut used = [false; 2];
+            used[hand.index()] = true;
+            let holds = [true, true];
+            animation.advance(
+                Motion {
+                    used,
+                    holds,
+                    ..default()
+                },
+                1.0 / 60.0,
+                0.0,
+            );
+            walk(
+                &mut animation,
+                Motion { holds, ..default() },
+                SWING_SECONDS / 2.0,
+            )
+        };
+        let right = pose_after_a_use_of(Hand::Main);
+        let left = pose_after_a_use_of(Hand::Off);
+        assert!(right.right_arm.x < -1.0, "{right:?}");
+        assert!(left.left_arm.x < -1.0, "{left:?}");
+        assert_eq!(left.left_arm, mirrored_angles(right.right_arm));
+        assert_eq!(left.right_arm, mirrored_angles(right.left_arm));
+        assert_eq!(left.torso.y, -right.torso.y);
+        // The mirrored angles turn the arm as the mirror of the right one's turn
+        let turn = |angles: Vec3| Quat::from_euler(EulerRot::YXZ, angles.y, angles.x, angles.z);
+        let (r, l) = (turn(right.right_arm), turn(left.left_arm));
+        assert!(l.angle_between(Quat::from_xyzw(r.x, -r.y, -r.z, r.w)) < 1e-5);
+    }
+
+    #[test]
+    fn an_arm_that_holds_an_item_holds_it_out_ahead() {
+        let mut animation = PlayerAnimation::default();
+        let pose = animation.advance(
+            Motion {
+                holds: [false, true],
+                ..default()
+            },
+            1.0 / 60.0,
+            0.0,
+        );
+        assert!((pose.left_arm.x + HOLD_RAISE).abs() < 1e-6, "{pose:?}");
+        assert_eq!(pose.right_arm.x, 0.0);
     }
 
     #[test]

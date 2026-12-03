@@ -897,6 +897,7 @@ pub fn broadcast_player_updates_system(
                 off_hand: player.inventory.off_hand(),
                 effects: player.effects.clone(),
                 parries: player.parries,
+                hand_uses: player.hand_uses,
             })
         };
         let open_chest = player

@@ -1,9 +1,14 @@
 //! What a player holds in its hand. In first person the player sees, in the lower right of the
 //! screen, its right arm and the item of its selected hotbar slot (the view model): they bob
-//! while it walks, strike while the left button is held, push forward when a block is placed
-//! or an item used, and go down and up again when the item in the hand changes. The others, and
-//! the player itself in third person, see the item in the right hand of its model, which
-//! follows the arm. An enchanted item glints in either (`dropped_items::glint`).
+//! while it walks, strike while the left button is held, push forward when the right hand places
+//! a block or uses an item (`hands::HandUses`), and go down and up again when the item in the
+//! hand changes. The others, and the player itself in third person, see the item in the right
+//! hand of its model, which follows the arm. An enchanted item glints in either
+//! (`dropped_items::glint`).
+//!
+//! Everything here is placed for the right hand; the left one, which holds the off hand's item
+//! (`off_hand`), is its mirror across the middle of the body or of the screen (`mirrored`,
+//! `mirrored_item`), never a placement of its own.
 //!
 //! The view model is a child of the player's camera, on a layer that only that camera draws
 //! (`VIEW_MODEL_LAYER`): no portal shows it. It is drawn small and close to the eye, nearer
@@ -20,6 +25,7 @@ use bevy::{
     prelude::*,
 };
 use shared::players::bow::{full_draw_ms, power_of};
+use shared::players::hands::Hand;
 use shared::players::{Held, Inventory, Player, ViewMode};
 use shared::world::{ItemId, ItemStack};
 
@@ -29,7 +35,7 @@ use crate::dropped_items::mesh::{ItemLook, ItemLooks};
 use crate::portal::VIEW_MODEL_LAYER;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::UIMode;
-use crate::world::{BlockChanged, MaterialResource};
+use crate::world::MaterialResource;
 
 use super::model::{box_mesh, BodyPart, PlayerAnimation, LAYER_INFLATE, MODEL_PIXELS};
 use super::CurrentPlayerMarker;
@@ -42,7 +48,7 @@ pub struct ViewModelMaterials(HashMap<AssetId<StandardMaterial>, Handle<Standard
 
 impl ViewModelMaterials {
     /// The unlit copy of `material`, made the first time it is asked for.
-    fn unlit(
+    pub(super) fn unlit(
         &mut self,
         material: &Handle<StandardMaterial>,
         materials: &mut Assets<StandardMaterial>,
@@ -83,7 +89,7 @@ pub struct SkinMaterial(pub Handle<StandardMaterial>);
 pub enum Grip {
     /// In the view model, seen from the eye.
     FirstPerson,
-    /// In the right hand of a player's model.
+    /// In a hand of a player's model.
     ThirdPerson,
 }
 
@@ -281,8 +287,10 @@ pub fn hand_offset(
 /// How much smaller than the arm of the player the view model is drawn, and as much nearer to
 /// the eye: it looks the same, and stays nearer than a wall.
 pub const VIEW_MODEL_SCALE: f32 = 0.1;
-/// Where the hand rests in the space of the camera, before it is shrunk: in the lower right.
-pub const HAND_REST: Vec3 = Vec3::new(1.0, -0.95, -2.2);
+/// Where the hand rests in the space of the camera, before it is shrunk: in the lower right,
+/// the fist above the hotbar's height, as in Minecraft (lower, it held the item by the bottom
+/// edge of the screen, #186).
+pub const HAND_REST: Vec3 = Vec3::new(1.0, -0.8, -2.2);
 
 /// The place of the view model's root, the hand, moved by `offset`.
 pub fn view_model_transform(offset: HandOffset) -> Transform {
@@ -293,6 +301,32 @@ pub fn view_model_transform(offset: HandOffset) -> Transform {
     }
 }
 
+/// The mirror of `transform` across the plane x = 0: the middle plane of the body for a part of
+/// a model, the middle of the screen for the view model. A frame placed for the right hand,
+/// mirrored, is the left hand's. Nothing is scaled by -1, which would turn the meshes inside
+/// out: the turn is mirrored instead (its axis keeps its x and flips its y and z).
+pub fn mirrored(transform: Transform) -> Transform {
+    let Transform {
+        translation,
+        rotation,
+        scale,
+    } = transform;
+    Transform {
+        translation: Vec3::new(-translation.x, translation.y, translation.z),
+        rotation: Quat::from_xyzw(rotation.x, -rotation.y, -rotation.z, rotation.w),
+        scale,
+    }
+}
+
+/// The mirror of an item drawn at `transform` in the right hand, for the left hand. An item is
+/// drawn the same in either hand, unlike a part of the skin, so it is first turned half about
+/// its vertical: its front and its back trade places, which a picture one pixel thick or a
+/// cube centred on the origin does not show, and the handle of a tool is back in the fist.
+pub fn mirrored_item(transform: Transform) -> Transform {
+    let mirror = mirrored(transform);
+    mirror.with_rotation(mirror.rotation * Quat::from_rotation_y(PI))
+}
+
 /// What the view model is stretched by, across the view, for a camera whose field of view is
 /// `fov` radians to show it as it does at `FOV_DEGREES`.
 pub fn frame_scale(fov: f32) -> Vec3 {
@@ -300,18 +334,10 @@ pub fn frame_scale(fov: f32) -> Vec3 {
     Vec3::new(across, across, 1.0)
 }
 
-/// Whether a change of block by the local player, its right button down, is a use of its hand:
-/// a block placed or turned, as a door opened, but not one it is breaking with the other button.
-fn is_use(change: &BlockChanged) -> bool {
-    let progress =
-        |block: Option<shared::world::BlockData>| block.map_or(0, |block| block.breaking_progress);
-    change.by_local_player
-        && change.after.is_some()
-        && progress(change.after) <= progress(change.before)
-}
-
 /// Whether the stack in the hand went from `before` to `after` by a use: some of it gone, as a
-/// food eaten, or another item in its place, as a bucket filled.
+/// potion thrown, or another item in its place. The uses the simulation counts
+/// (`Player::hand_uses`) are seen by the hand they were made with; this one, of the selected
+/// slot, is the right hand's.
 fn is_used_up(before: Option<&ItemStack>, after: Option<&ItemStack>) -> bool {
     let Some(before) = before else {
         return false;
@@ -332,9 +358,9 @@ const ARM_TO_SHOULDER: Vec3 = Vec3::new(0.5, -0.95, 0.55);
 /// out of the screen wherever a strike takes the hand.
 const ARM_STRETCH: f32 = 1.8;
 
-/// The arm of the view model, its hand at the root: the joint of the arm is at the shoulder, and
-/// the end of the arm 10 pixels below it.
-fn arm_transform() -> Transform {
+/// The arm of the right hand's view model, its hand at the root: the joint of the arm is at the
+/// shoulder, and the end of the arm 10 pixels below it. The left hand's is its mirror.
+pub fn arm_transform() -> Transform {
     let rotation = Quat::from_rotation_arc(Vec3::Y, ARM_TO_SHOULDER.normalize())
         * Quat::from_rotation_y(-FRAC_PI_4);
     let scale = Vec3::new(1.0, ARM_STRETCH, 1.0);
@@ -344,27 +370,68 @@ fn arm_transform() -> Transform {
         .with_scale(scale)
 }
 
+/// The point of a picture one block wide where the hand holds it: low on the handle, which the
+/// pictures of the tools draw from their bottom left corner up to their head at the top right.
+const HANDLE: Vec3 = Vec3::new(-0.3, -0.3, 0.0);
+
 /// How wide the picture of an item held in the hand of a model is, in blocks: about as
 /// Minecraft draws it, a sword longer than the arm. At 0.5 a tool was a stub in the fist.
 const THIRD_PERSON_SIZE: f32 = 0.8;
-/// How far above the level a tool held in the hand of a model points, in radians.
-const THIRD_PERSON_RAISE: f32 = 0.6;
-/// How far a tool held in the hand of a model is rolled about its length, in radians, so that
-/// its picture faces the players behind and beside it a little (#186).
-const THIRD_PERSON_ROLL: f32 = 0.8;
+/// How far above the forward direction of the hand of a model its tool points, in radians: with
+/// the arm raised to hold it (`model::HOLD_RAISE`), about 30° above the level, as Minecraft's.
+const THIRD_PERSON_TILT: f32 = 0.85;
+/// How wide a block held in the hand of a model is, in blocks.
+const THIRD_PERSON_BLOCK_SIZE: f32 = 0.3;
+/// Where the middle of a block held in the hand of a model is, from the hand: in the fist,
+/// ahead of the end of the arm.
+const THIRD_PERSON_BLOCK_AT: Vec3 = Vec3::new(0.0, -0.06, -0.14);
+/// How far a block held in the hand of a model is tipped toward the front, in radians, after
+/// being turned a corner forward: a small tilted cube, as in Minecraft.
+const THIRD_PERSON_BLOCK_TIP: f32 = 0.35;
 
-/// How an item is placed in a hand held by `grip`, from the hand, as `look` draws it: a block
-/// as a small cube, anything else as its picture, held by the bottom left of it, where the
-/// pictures of the tools have their handle. In the left hand of a model (`left`, the off hand),
-/// a tool is the mirror of the right hand's: rolled the other way, outward too.
-fn grip_transform(grip: Grip, item: ItemId, look: &ItemLook, left: bool) -> Transform {
-    // The point of a picture one wide where the hand holds it
-    const HANDLE: Vec3 = Vec3::new(-0.3, -0.3, 0.0);
-    let held_by_the_handle = |rotation: Quat, size: f32, hand: Vec3| {
-        Transform::from_translation(hand - rotation * (HANDLE * size))
-            .with_rotation(rotation)
-            .with_scale(Vec3::splat(size))
-    };
+/// How wide the picture of an item held in the view model is, in its metres.
+const FIRST_PERSON_SIZE: f32 = 0.8;
+/// Where the view model's hand holds a tool, from the end of the arm: a little back in the fist.
+const FIRST_PERSON_GRIP: Vec3 = Vec3::new(0.02, -0.04, 0.02);
+/// How far above the forward direction the tool in the view model points, in radians: its head
+/// up and away from the eye.
+const FIRST_PERSON_TILT: f32 = 0.7;
+/// How far the tool in the view model is turned in toward the middle of the screen, in
+/// radians: its head leans toward the crosshair, and its picture turns to the eye, seen from
+/// its side rather than edge on.
+const FIRST_PERSON_YAW: f32 = 0.55;
+/// How wide a block held in the view model is.
+const FIRST_PERSON_BLOCK_SIZE: f32 = 0.4;
+/// Where the middle of a block held in the view model is, from the end of the arm: on the fist.
+const FIRST_PERSON_BLOCK_AT: Vec3 = Vec3::new(-0.05, 0.12, -0.12);
+/// How far a block held in the view model is tipped toward the eye, in radians, after being
+/// turned a corner toward it (`FRAC_PI_4`): its top and two of its sides seen.
+const FIRST_PERSON_BLOCK_TIP: f32 = 0.3;
+
+/// The turn of a tool on its side, as a hand holds it: its picture upright in the plane of the
+/// arm, its front outward (+X, to the right), and its blade (the diagonal from its handle to its
+/// head) pointing forward (-Z), `tilt` radians up from the level; then turned `yaw` radians in
+/// toward -X. A tool on its side seen from the outside of the right hand points its head
+/// forward, as its picture draws it to the right.
+fn on_its_side(tilt: f32, yaw: f32) -> Quat {
+    // The angle of the picture's x axis from the forward direction, up: its blade is at 45°
+    let phi = tilt - FRAC_PI_4;
+    let x = Vec3::new(0.0, phi.sin(), -phi.cos());
+    let y = Vec3::new(0.0, phi.cos(), phi.sin());
+    Quat::from_rotation_y(yaw) * Quat::from_mat3(&Mat3::from_cols(x, y, Vec3::X))
+}
+
+/// A picture `size` wide turned by `rotation`, its handle (`HANDLE`) at `hand`.
+fn held_by_the_handle(rotation: Quat, size: f32, hand: Vec3) -> Transform {
+    Transform::from_translation(hand - rotation * (HANDLE * size))
+        .with_rotation(rotation)
+        .with_scale(Vec3::splat(size))
+}
+
+/// How an item is placed in the right hand when held by `grip`, from the hand, as `look` draws
+/// it: a block as a small tilted cube, anything else as its picture on its side, held by its
+/// handle (`HANDLE`).
+fn right_grip(grip: Grip, item: ItemId, look: &ItemLook) -> Transform {
     if item == ItemId::Bow {
         // Held by the middle of its stave, which its picture has ahead, to the right
         let stave = Vec3::new(0.2, 0.0, 0.0);
@@ -383,38 +450,43 @@ fn grip_transform(grip: Grip, item: ItemId, look: &ItemLook, left: bool) -> Tran
     }
     match (grip, look) {
         (Grip::FirstPerson, ItemLook::Cube(..)) => {
-            Transform::from_translation(Vec3::new(-0.05, 0.12, -0.12))
-                .with_rotation(Quat::from_rotation_y(FRAC_PI_4) * Quat::from_rotation_x(0.2))
-                .with_scale(Vec3::splat(0.4))
+            Transform::from_translation(FIRST_PERSON_BLOCK_AT)
+                .with_rotation(
+                    Quat::from_rotation_x(FIRST_PERSON_BLOCK_TIP)
+                        * Quat::from_rotation_y(FRAC_PI_4),
+                )
+                .with_scale(Vec3::splat(FIRST_PERSON_BLOCK_SIZE))
         }
-        // Turned to the eye, its back seen, the head of a tool up and to the left
         (Grip::FirstPerson, ItemLook::Sprite(..)) => held_by_the_handle(
-            Quat::from_rotation_y(PI * 0.8) * Quat::from_rotation_z(-0.15),
-            0.8,
-            Vec3::new(0.0, 0.05, -0.05),
+            on_its_side(FIRST_PERSON_TILT, FIRST_PERSON_YAW),
+            FIRST_PERSON_SIZE,
+            FIRST_PERSON_GRIP,
         ),
         (Grip::ThirdPerson, ItemLook::Cube(..)) => {
-            Transform::from_translation(Vec3::new(0.0, -0.06, -0.14)).with_scale(Vec3::splat(0.25))
+            Transform::from_translation(THIRD_PERSON_BLOCK_AT)
+                .with_rotation(
+                    Quat::from_rotation_x(-THIRD_PERSON_BLOCK_TIP)
+                        * Quat::from_rotation_y(FRAC_PI_4),
+                )
+                .with_scale(Vec3::splat(THIRD_PERSON_BLOCK_SIZE))
         }
-        // On its side, pointing forward and up from the hand, as a tool is held, and rolled
-        // outward: level and flat on its side, it showed only its edge to the players behind
-        (Grip::ThirdPerson, ItemLook::Sprite(..)) => {
-            let level = Quat::from_rotation_x(-FRAC_PI_4) * Quat::from_rotation_y(FRAC_PI_2);
-            let raised = Quat::from_rotation_x(THIRD_PERSON_RAISE) * level;
-            let blade = raised * Vec3::new(1.0, 1.0, 0.0).normalize();
-            // The blade lies in the middle plane of the arm and the picture's face is across
-            // it: rolled the other way, it is the mirror of the right hand's across that plane
-            let roll = if left {
-                -THIRD_PERSON_ROLL
-            } else {
-                THIRD_PERSON_ROLL
-            };
-            held_by_the_handle(
-                Quat::from_axis_angle(blade, roll) * raised,
-                THIRD_PERSON_SIZE,
-                Vec3::ZERO,
-            )
-        }
+        // Pointing forward and up from the fist, as a tool is held, its picture seen whole by
+        // the players beside it: one pixel thick, it shows its edge only from behind and ahead
+        (Grip::ThirdPerson, ItemLook::Sprite(..)) => held_by_the_handle(
+            on_its_side(THIRD_PERSON_TILT, 0.0),
+            THIRD_PERSON_SIZE,
+            Vec3::ZERO,
+        ),
+    }
+}
+
+/// How an item is placed in `hand` when held by `grip`, from the hand, as `look` draws it: the
+/// left hand's is the mirror of the right one's (`mirrored_item`).
+fn grip_transform(grip: Grip, item: ItemId, look: &ItemLook, hand: Hand) -> Transform {
+    let right = right_grip(grip, item, look);
+    match hand {
+        Hand::Main => right,
+        Hand::Off => mirrored_item(right),
     }
 }
 
@@ -492,13 +564,13 @@ pub fn spawn_view_model(
     unlit.0.clear();
     let skin = unlit.unlit(&skin.0, &mut materials);
     let layers = RenderLayers::layer(VIEW_MODEL_LAYER);
-    let (first, second) = BodyPart::RightArm.skin_origins();
-    let size = BodyPart::RightArm.size();
-    let centre = Transform::from_translation(Vec3::new(0.0, -4.0, 0.0) * pixel());
-    let boxes = [
-        meshes.add(box_mesh(first, size, 0.0, pixel())),
-        meshes.add(box_mesh(second, size, LAYER_INFLATE, pixel())),
-    ];
+    let arm = view_model_arm(
+        BodyPart::RightArm,
+        arm_transform(),
+        &mut meshes,
+        &skin,
+        &layers,
+    );
     let frame = commands
         .spawn((
             ViewModelFrame,
@@ -518,24 +590,7 @@ pub fn spawn_view_model(
                 layers.clone(),
             ))
             .with_children(|root| {
-                root.spawn((
-                    ViewModelArm,
-                    arm_transform(),
-                    Visibility::default(),
-                    layers.clone(),
-                ))
-                .with_children(|arm| {
-                    for mesh in boxes {
-                        arm.spawn((
-                            Mesh3d(mesh),
-                            MeshMaterial3d(skin.clone()),
-                            centre,
-                            layers.clone(),
-                            NotShadowCaster,
-                            NotShadowReceiver,
-                        ));
-                    }
-                });
+                root.spawn((ViewModelArm, arm));
                 root.spawn((
                     ItemHolder::new(Grip::FirstPerson),
                     Transform::default(),
@@ -546,8 +601,42 @@ pub fn spawn_view_model(
     });
 }
 
+/// The arm of a view model at `transform` from its hand, with the two layers of `part` of the
+/// skin, drawn with `skin` on `layers`.
+pub fn view_model_arm(
+    part: BodyPart,
+    transform: Transform,
+    meshes: &mut Assets<Mesh>,
+    skin: &Handle<StandardMaterial>,
+    layers: &RenderLayers,
+) -> impl Bundle {
+    let (first, second) = part.skin_origins();
+    let size = part.size();
+    let centre = Transform::from_translation(Vec3::new(0.0, -4.0, 0.0) * pixel());
+    let mut layer = |mesh: Mesh| {
+        (
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(skin.clone()),
+            centre,
+            layers.clone(),
+            NotShadowCaster,
+            NotShadowReceiver,
+        )
+    };
+    let inner = layer(box_mesh(first, size, 0.0, pixel()));
+    let outer = layer(box_mesh(second, size, LAYER_INFLATE, pixel()));
+    (
+        transform,
+        Visibility::default(),
+        layers.clone(),
+        children![inner, outer],
+    )
+}
+
 /// Moves the view model: down and up to change the item, with the walk, the strike of the arm
-/// and the push of a use. It is seen in first person only, while the player lives.
+/// and the push of a use of the right hand (`PlayerAnimation::used`): a block placed from the
+/// off hand pushes the left one (`off_hand`). It is seen in first person only, while the player
+/// lives.
 #[allow(clippy::too_many_arguments)]
 pub fn move_the_hand(
     time: Res<Time>,
@@ -563,14 +652,13 @@ pub fn move_the_hand(
     mouse: Res<ButtonInput<MouseButton>>,
     ui_mode: Res<UIMode>,
     view_mode: Res<ViewMode>,
-    mut block_changes: MessageReader<BlockChanged>,
     mut roots: Query<
         (&mut HandMotion, &mut Transform, &mut Visibility, &Children),
         With<ViewModel>,
     >,
     mut holders: Query<&mut ItemHolder>,
 ) {
-    let mut used = block_changes.read().any(is_use);
+    let mut used = false;
     if let Ok(hotbar) = hotbar.single() {
         let stack = inventory.inner.get(&hotbar.selected);
         if let Some((slot, before)) = &*last_stack {
@@ -583,6 +671,7 @@ pub fn move_the_hand(
     };
     let alive = !player.is_dead();
     used &= alive && *ui_mode == UIMode::Closed && mouse.pressed(MouseButton::Right);
+    used |= animation.used(Hand::Main);
     for (mut motion, mut transform, mut visibility, children) in &mut roots {
         // away from the eyes, the camera has no hand
         visibility.set_if_neq(if alive && *view_mode == ViewMode::FirstPerson && !away.0 {
@@ -716,7 +805,8 @@ pub fn draw_held_items(
             continue;
         };
         let layers = layers.cloned().unwrap_or_default();
-        let transform = grip_transform(holder.grip, shown.0, &look, left);
+        let hand = if left { Hand::Off } else { Hand::Main };
+        let transform = grip_transform(holder.grip, shown.0, &look, hand);
         let glint = shown
             .2
             .then(|| glints.of(&look, layers.clone(), &mut standard_materials))
@@ -850,22 +940,7 @@ mod tests {
     }
 
     #[test]
-    fn placing_a_block_or_using_up_an_item_is_a_use_and_mining_is_not() {
-        use shared::world::{BlockData, BlockDirection, BlockId};
-        let block = BlockData::new(BlockId::Dirt, BlockDirection::Front);
-        let mut mined = block;
-        mined.breaking_progress = 2;
-        let change = |before, after, by_local_player| BlockChanged {
-            position: IVec3::ZERO,
-            before,
-            after,
-            by_local_player,
-        };
-        assert!(is_use(&change(None, Some(block), true)));
-        assert!(!is_use(&change(None, Some(block), false)), "another player");
-        assert!(!is_use(&change(Some(block), Some(mined), true)), "mining");
-        assert!(!is_use(&change(Some(mined), None, true)), "broken");
-
+    fn using_up_some_of_the_stack_in_the_hand_is_a_use_and_picking_up_is_not() {
         let stack = |item_id: ItemId, nb| ItemStack {
             item_id,
             item_type: item_id.get_default_type(),
@@ -969,45 +1044,127 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_tool_is_held_by_its_handle_and_a_block_as_a_small_cube() {
-        let sprite = ItemLook::Sprite(Handle::default(), Handle::default());
-        for grip in [Grip::FirstPerson, Grip::ThirdPerson] {
-            let transform = grip_transform(grip, ItemId::Stick, &sprite, false);
-            let handle = transform.transform_point(Vec3::new(-0.3, -0.3, 0.0));
-            let hand = match grip {
-                Grip::FirstPerson => Vec3::new(0.0, 0.05, -0.05),
-                Grip::ThirdPerson => Vec3::ZERO,
-            };
-            assert!((handle - hand).length() < 1e-5, "{grip:?}: {handle}");
-        }
-        // In the hand of a model, a tool points forward and up, and its picture is seen from
-        // behind, not only its edge (#186)
-        let transform = grip_transform(Grip::ThirdPerson, ItemId::Stick, &sprite, false);
-        let head = transform.transform_point(Vec3::new(0.4, 0.4, 0.0));
-        assert!(head.z < -0.2 && head.y > 0.1, "{head}");
-        let facing = transform.rotation * Vec3::Z;
-        assert!(facing.z.abs() > 0.3, "{facing}");
-        // In the left hand (the off hand), the mirror of it across the middle plane of the arm
-        let left = grip_transform(Grip::ThirdPerson, ItemId::Stick, &sprite, true);
-        let mirror = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
-        for point in [
-            Vec3::new(-0.3, -0.3, 0.0),
-            Vec3::new(0.4, 0.4, 0.0),
-            Vec3::X,
-            Vec3::Y,
-        ] {
-            let right = mirror(transform.transform_point(point));
-            let left = left.transform_point(point);
-            assert!((right - left).length() < 1e-5, "{point}: {right} {left}");
-        }
+    /// The mirror of a point across the plane x = 0.
+    fn mirror(point: Vec3) -> Vec3 {
+        Vec3::new(-point.x, point.y, point.z)
+    }
 
+    fn near(a: Vec3, b: Vec3) -> bool {
+        (a - b).length() < 1e-5
+    }
+
+    #[test]
+    fn a_tool_is_held_by_its_handle_on_its_side_pointing_forward_and_up() {
+        let sprite = ItemLook::Sprite(Handle::default(), Handle::default());
+        let head = Vec3::new(0.4, 0.4, 0.0);
+        for (grip, hand) in [
+            (Grip::FirstPerson, FIRST_PERSON_GRIP),
+            (Grip::ThirdPerson, Vec3::ZERO),
+        ] {
+            let transform = grip_transform(grip, ItemId::Stick, &sprite, Hand::Main);
+            let handle = transform.transform_point(HANDLE);
+            assert!(near(handle, hand), "{grip:?}: the handle at {handle}");
+            // The head ahead of the fist and above it
+            let to_head = transform.transform_point(head) - handle;
+            assert!(to_head.z < -0.1 && to_head.y > 0.1, "{grip:?}: {to_head}");
+        }
+        // On the model, the picture stands upright in the plane of the arm, its face outward:
+        // seen whole from beside the player (#186)
+        let third = grip_transform(Grip::ThirdPerson, ItemId::Stick, &sprite, Hand::Main);
+        let facing = third.rotation * Vec3::Z;
+        assert!(near(facing, Vec3::X), "{facing}");
+        let blade = third.rotation * Vec3::new(1.0, 1.0, 0.0).normalize();
+        let raised = blade.y.atan2(-blade.z);
+        assert!((raised - THIRD_PERSON_TILT).abs() < 1e-4, "{raised}");
+        // In the view model, the head leans in toward the crosshair, and the picture turns
+        // toward the eye rather than its edge
+        let first = grip_transform(Grip::FirstPerson, ItemId::Stick, &sprite, Hand::Main);
+        let to_head = first.transform_point(head) - first.transform_point(HANDLE);
+        assert!(to_head.x < 0.0, "{to_head}");
+        let to_eye = -(HAND_REST + FIRST_PERSON_GRIP).normalize();
+        let seen = (first.rotation * Vec3::Z).dot(to_eye).abs();
+        assert!(seen > 0.4, "the picture seen edge on: {seen}");
+    }
+
+    #[test]
+    fn a_block_is_held_as_a_small_tilted_cube() {
         let cube = ItemLook::Cube(Handle::default(), Handle::default());
-        assert!(
-            grip_transform(Grip::ThirdPerson, ItemId::Stick, &cube, false)
-                .scale
-                .x
-                < 0.3
-        );
+        for grip in [Grip::FirstPerson, Grip::ThirdPerson] {
+            let transform = grip_transform(grip, ItemId::Dirt, &cube, Hand::Main);
+            assert!(transform.scale.x < 0.5, "{grip:?}: {transform:?}");
+            // A corner forward, and its top tipped: no face square to the eye or level
+            let top = transform.rotation * Vec3::Y;
+            let side = transform.rotation * Vec3::X;
+            assert!(top.y < 0.99 && top.y > 0.8, "{grip:?}: {top}");
+            assert!(side.x.abs() < 0.9, "{grip:?}: {side}");
+        }
+    }
+
+    #[test]
+    fn the_left_hand_holds_its_item_as_the_mirror_of_the_right_hand() {
+        let sprite = ItemLook::Sprite(Handle::default(), Handle::default());
+        let cube = ItemLook::Cube(Handle::default(), Handle::default());
+        let points = [
+            HANDLE,
+            Vec3::new(0.4, 0.4, 0.0),
+            Vec3::new(0.5, -0.5, 0.03),
+            Vec3::new(-0.5, 0.5, -0.5),
+            Vec3::ONE * 0.5,
+        ];
+        for grip in [Grip::FirstPerson, Grip::ThirdPerson] {
+            for (item, look) in [
+                (ItemId::Stick, &sprite),
+                (ItemId::Dirt, &cube),
+                (ItemId::Bow, &sprite),
+            ] {
+                let right = grip_transform(grip, item, look, Hand::Main);
+                let left = grip_transform(grip, item, look, Hand::Off);
+                assert_eq!(left.scale, right.scale, "never scaled by -1");
+                for point in points {
+                    // Its front and back traded places: a picture, centred on its middle plane,
+                    // or a cube shows the same
+                    let back = Vec3::new(point.x, point.y, -point.z);
+                    let mirrored = mirror(right.transform_point(back));
+                    let held = left.transform_point(point);
+                    assert!(near(mirrored, held), "{grip:?} {item:?} {point}: {held}");
+                }
+            }
+        }
+        // The handle of a tool in the left fist, as in the right one
+        for (grip, hand) in [
+            (Grip::FirstPerson, FIRST_PERSON_GRIP),
+            (Grip::ThirdPerson, Vec3::ZERO),
+        ] {
+            let left = grip_transform(grip, ItemId::Stick, &sprite, Hand::Off);
+            assert!(near(left.transform_point(HANDLE), mirror(hand)), "{grip:?}");
+        }
+    }
+
+    #[test]
+    fn a_frame_mirrored_places_everything_at_the_mirror_of_where_it_placed_it() {
+        let frames = [
+            view_model_transform(strike(0.3)),
+            arm_transform(),
+            Transform::from_xyz(0.3, -0.2, 0.7).with_rotation(Quat::from_euler(
+                EulerRot::YXZ,
+                0.4,
+                -1.1,
+                0.25,
+            )),
+        ];
+        for frame in frames {
+            assert_eq!(mirrored(mirrored(frame)), frame);
+            for point in [
+                Vec3::X,
+                Vec3::new(0.2, -0.7, 0.4),
+                Vec3::new(-1.0, 0.5, -2.0),
+            ] {
+                let there = mirrored(frame).transform_point(mirror(point));
+                assert!(
+                    near(there, mirror(frame.transform_point(point))),
+                    "{frame:?}"
+                );
+            }
+        }
     }
 }

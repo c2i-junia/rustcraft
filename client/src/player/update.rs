@@ -211,6 +211,7 @@ pub fn update_players_system(
             player.set_movement_state(event.movement);
             player.camera_transform.rotation = event.orientation;
             player.is_swinging = event.swinging;
+            player.hand_uses = event.hand_uses;
             player.eat_ms = event.eat_ms;
             if let Some(mut held) = held {
                 held.set_if_neq(HeldItem(event.held));
@@ -466,6 +467,7 @@ mod tests {
                 off_hand: held.map(|_| torch),
                 effects: Default::default(),
                 parries: 0,
+                hand_uses: Default::default(),
             });
             app.update();
             assert_eq!(app.world().get::<HeldItem>(other), Some(&HeldItem(held)));
@@ -526,6 +528,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         };
         reconcile_prediction(
             &mut client,
@@ -621,6 +624,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         };
         reconcile_prediction(&mut client, &update, &mut sent, &mut [], &blocks);
 
@@ -696,6 +700,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         });
         app.update();
 
@@ -735,6 +740,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         });
         app.update();
 
@@ -785,6 +791,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         });
         app.update();
 
@@ -831,6 +838,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         });
         app.update();
 
@@ -887,6 +895,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         });
         app.update();
 
@@ -954,6 +963,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         });
         app.update();
 
@@ -1259,6 +1269,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         });
         app.update();
 
@@ -1420,6 +1431,7 @@ mod tests {
                 off_hand: None,
                 effects: Default::default(),
                 parries: 0,
+                hand_uses: Default::default(),
             };
             for _ in 0..=u32::from(self.repeats_updates) {
                 self.to_client

@@ -951,6 +951,7 @@ mod tests {
             off_hand: None,
             effects: Default::default(),
             parries: 0,
+            hand_uses: Default::default(),
         };
         for (message, expected) in [
             (ServerToClientMessage::AuthRegisterResponse(response), 0),
