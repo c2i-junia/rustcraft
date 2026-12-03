@@ -125,7 +125,7 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn the_example_has_the_eleven_games_and_the_coins_of_the_plan() {
+    fn the_example_has_the_twelve_games_and_the_coins_of_the_plan() {
         let catalogue = Catalogue::default();
         let ids: Vec<&str> = catalogue
             .games
