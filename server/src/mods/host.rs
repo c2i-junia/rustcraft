@@ -1181,7 +1181,9 @@ pub(super) fn mob_id(mob: types::MobId) -> MobId {
 impl mobs::Host for HostState {
     fn spawn(&mut self, kind: u16, at: WitVec3) -> Option<types::MobId> {
         let kind = content().mob_kind(usize::from(kind))?;
-        if kind.is_projectile() || kind.is_unique() {
+        // a guardian comes, for a mod's own fight (no blow ends it: the mod removes it at 0
+        // health); the boss is one of a kind
+        if kind.is_projectile() || kind.is_boss() {
             return None;
         }
         let feet = point(at)?;
@@ -1985,6 +1987,22 @@ mod tests {
         world::Host::drop_item(&mut state, stone, 1, here);
         assert_eq!(state.world.mobs.len(), 1);
         assert_eq!(state.world.dropped_items.to_saved().len(), 1);
+    }
+
+    #[test]
+    fn a_mod_spawns_a_guardian_but_never_the_boss() {
+        let mut state = state();
+        let kind = |name| content().mob_named(name).expect("a mob").index() as u16;
+        let here = WitVec3 {
+            x: 1.5,
+            y: 1.0,
+            z: 1.5,
+        };
+        assert!(mobs::Host::spawn(&mut state, kind("ember_mother"), here).is_none());
+        let king = mobs::Host::spawn(&mut state, kind("hollow_king"), here).unwrap();
+        let health = mobs::Host::health(&mut state, king).unwrap();
+        assert!(health.health > 0 && health.health == health.max);
+        assert_eq!(state.world.mobs.len(), 1);
     }
 
     #[test]
