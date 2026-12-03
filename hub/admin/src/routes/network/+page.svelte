@@ -20,8 +20,15 @@
 	import Time from '#lib/components/Time.svelte';
 	import { plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
+	import { networkApi, type ConfigPage, type NetworkOverview } from '#lib/network.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
+	import ConfigCard from '#lib/components/network/ConfigCard.svelte';
+	import GamesTable from '#lib/components/network/GamesTable.svelte';
+	import LobbyCard from '#lib/components/network/LobbyCard.svelte';
+	import SeasonCard from '#lib/components/network/SeasonCard.svelte';
 
+	let overview = $state<NetworkOverview | null>(null);
+	let config = $state<ConfigPage | null>(null);
 	let instances = $state<InstanceItem[]>([]);
 	let running = $state(0);
 	let maxRunning = $state(0);
@@ -37,12 +44,16 @@
 		const ticket = ++latest;
 		loading = true;
 		try {
-			const [network, reported, muted] = await Promise.all([
+			const [nextOverview, nextConfig, network, reported, muted] = await Promise.all([
+				networkApi.overview(),
+				networkApi.config(),
 				api.network(allInstances),
 				api.reports(allReports),
 				api.mutes()
 			]);
 			if (ticket !== latest) return;
+			overview = nextOverview;
+			config = nextConfig;
 			instances = network.instances;
 			running = network.running;
 			maxRunning = network.max_running;
@@ -58,7 +69,7 @@
 	}
 
 	onMount(load);
-	onTopics(['network', 'reports'], load);
+	onTopics(['network', 'config', 'realms', 'reports'], load);
 
 	const live = new Set(['starting', 'running', 'stopping']);
 
@@ -177,16 +188,25 @@
 		<p class="card form-error" role="alert">{error}</p>
 	{/if}
 
+	{#if overview && config}
+		<div class="grid two">
+			<LobbyCard {overview} reload={load} />
+			<SeasonCard {overview} {config} reload={load} />
+		</div>
+		<GamesTable {overview} {config} reload={load} />
+		<ConfigCard {config} reload={load} />
+	{/if}
+
 	<section class="card flush">
 		<header>
-			<h2>Instances</h2>
+			<h2>Slots</h2>
 			<label class="toggle">
 				<input type="checkbox" bind:checked={allInstances} onchange={load} />
 				Stopped ones too
 			</label>
 		</header>
 		{#if !loading && instances.length === 0}
-			<p class="empty">No lobby or game is running.</p>
+			<p class="empty">No lobby or game holds a slot.</p>
 		{:else}
 			<div class="table-wrap" aria-busy={loading}>
 				<table aria-label="Instances">

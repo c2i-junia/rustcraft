@@ -210,6 +210,12 @@ export interface AccountDetail extends AccountItem {
 	audit: AuditItem[];
 }
 
+/** What is wrong with a field: `games[2].max_players`, or `` for the whole. */
+export interface Problem {
+	field: string;
+	message: string;
+}
+
 /** An error the hub answered with, or a failed request. */
 export class ApiError extends Error {
 	constructor(
@@ -217,7 +223,9 @@ export class ApiError extends Error {
 		readonly code: string,
 		message: string,
 		/** Seconds to wait, from Retry-After on a 429. */
-		readonly retryAfter: number | null = null
+		readonly retryAfter: number | null = null,
+		/** What is wrong with each field of a refused configuration. */
+		readonly problems: Problem[] = []
 	) {
 		super(message);
 	}
@@ -234,7 +242,12 @@ function failed(error: unknown): ApiError {
 
 type Query = Record<string, string | number | null | undefined>;
 
-async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+export async function request<T>(
+	method: string,
+	path: string,
+	body?: unknown,
+	query?: Query
+): Promise<T> {
 	let url = `/v1/admin${path}`;
 	if (query) {
 		const params = new URLSearchParams();
@@ -277,10 +290,12 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
 
 	let code = 'internal';
 	let message = `The hub answered ${response.status}.`;
+	let problems: Problem[] = [];
 	try {
-		const error = (await response.json()) as { error?: string; message?: string };
+		const error = (await response.json()) as { error?: string; message?: string; problems?: Problem[] };
 		if (error.error) code = error.error;
 		if (error.message) message = error.message;
+		if (Array.isArray(error.problems)) problems = error.problems;
 	} catch {
 		// Not the hub's JSON: keep the status.
 	}
@@ -289,7 +304,8 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
 		response.status,
 		code,
 		message,
-		Number.isFinite(retry) && retry > 0 ? retry : null
+		Number.isFinite(retry) && retry > 0 ? retry : null,
+		problems
 	);
 	if (response.status === 401 && code === 'unauthorized') toLogin();
 	throw failure;
