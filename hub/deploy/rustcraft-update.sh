@@ -19,6 +19,15 @@
 #
 # The worlds take the new image of the server at their next start.
 #
+# A rollback (`request/rollback`, asked from the web admin's Machine page) puts back the images
+# the last update kept, with the same status.json:
+#   rolling_back  the `:previous` images and the current ones trade places, and Compose restarts
+#                 the hub and the agent on them
+#   checking      the hub must answer /healthz within 2 minutes
+# A failure trades them back. The database is left as it is: a migration of the newer version
+# stays (README.md, "Updates from the game"). `built` and `previous` hold the commits of the
+# current and the `:previous` images; a second rollback goes forward again.
+#
 # Environment (/etc/default/rustcraft-update): REPO (/srv/rustcraft-hub), BRANCH (main), REMOTE
 # (origin), STATE (/var/lib/rustcraft-update), BACKUPS (/var/backups/rustcraft-hub), JOBS (2:
 # the jobs of cargo; each rustc of the game takes up to 5 GB), HUB_URL (http://127.0.0.1:8080).
@@ -32,7 +41,7 @@ backups=${BACKUPS:-/var/backups/rustcraft-hub}
 jobs=${JOBS:-2}
 hub_url=${HUB_URL:-http://127.0.0.1:8080}
 
-request=$state/request/update
+request=
 log=$state/update.log
 run=$state/run
 compose=(docker compose -f "$repo/hub/compose.yaml")
@@ -117,9 +126,11 @@ hub_answers() {
     return 1
 }
 
+kind=update
 from_commit=
 switched=
 dumped=
+swapped=
 
 # Before the last status, which the heartbeat must not overwrite.
 stop_heartbeat() {
@@ -137,26 +148,98 @@ on_exit() {
     if ((code == 0)); then
         return
     fi
-    {
-        echo "== failed (exit $code), going back to $from_commit"
-        if [[ -n $switched ]]; then
-            retag previous current
-            if [[ -n $dumped ]] && ! git -C "$repo" diff --quiet "$from_commit" HEAD -- hub/migrations; then
-                echo "== the update brought migrations: restoring the dump"
-                "${compose[@]}" stop hub
-                "${compose[@]}" exec -T db pg_restore -U hub -d hub --clean --if-exists < "$dumped"
+    if [[ $kind == rollback ]]; then
+        {
+            echo "== the rollback failed (exit $code)"
+            if [[ -n $swapped ]]; then
+                echo "== trading the images back"
+                swap_previous
+                "${compose[@]}" up -d --no-build hub realm-agent
+                hub_answers && echo "== the hub answers again" || echo "== the hub does not answer"
             fi
-            "${compose[@]}" up -d --no-build hub realm-agent
-            hub_answers && echo "== the hub answers again" || echo "== the hub does not answer"
-        fi
-        if [[ -n $from_commit ]]; then
-            git -C "$repo" reset --keep "$from_commit"
-        fi
-        untag_next
-    } >> "$log" 2>&1 || true
-    [[ -s $run/error ]] || echo "The update stopped at an unexpected error." > "$run/error"
+        } >> "$log" 2>&1 || true
+    else
+        {
+            echo "== failed (exit $code), going back to $from_commit"
+            if [[ -n $switched ]]; then
+                retag previous current
+                # the version before is gone: the `:previous` images are the current ones again
+                rm -f "$state/previous"
+                if [[ -n $dumped ]] && ! git -C "$repo" diff --quiet "$from_commit" HEAD -- hub/migrations; then
+                    echo "== the update brought migrations: restoring the dump"
+                    "${compose[@]}" stop hub
+                    "${compose[@]}" exec -T db pg_restore -U hub -d hub --clean --if-exists < "$dumped"
+                fi
+                "${compose[@]}" up -d --no-build hub realm-agent
+                hub_answers && echo "== the hub answers again" || echo "== the hub does not answer"
+            fi
+            if [[ -n $from_commit ]]; then
+                git -C "$repo" reset --keep "$from_commit"
+            fi
+            untag_next
+        } >> "$log" 2>&1 || true
+    fi
+    [[ -s $run/error ]] || echo "The $kind stopped at an unexpected error." > "$run/error"
     date +%s > "$run/finished_at"
     write_status failed
+}
+
+# The `:previous` images and the current ones trade places.
+swap_previous() {
+    local image name
+    retag current swap
+    retag previous current
+    retag swap previous
+    for image in "${images[@]}"; do
+        name=${image%%:*}
+        docker image rm "$name:swap" > /dev/null 2>&1 || true
+    done
+}
+
+# The first 8 characters of the commit in the file $1, or nothing.
+short_commit() {
+    local commit
+    commit=$(cat "$1" 2> /dev/null || true)
+    printf '%s' "${commit:0:8}"
+}
+
+# Goes back to the images the last update kept (see the header).
+rollback() {
+    local image
+    step rolling_back
+    fail_with "No previous version of the hub was kept to go back to."
+    for image in "${images[@]}"; do
+        if ! docker image inspect "${image%%:*}:previous" > /dev/null 2>&1; then
+            echo "== there is no ${image%%:*}:previous" >> "$log"
+            return 1
+        fi
+    done
+    short_commit "$state/built" > "$run/from"
+    short_commit "$state/previous" > "$run/to"
+    fail_with "Going back to the previous version failed."
+    swapped=1
+    swap_previous
+    "${compose[@]}" up -d --no-build hub realm-agent >> "$log" 2>&1
+
+    step checking
+    fail_with "The previous hub did not answer."
+    hub_answers
+
+    # the commits trade places as the images did
+    local built previous
+    built=$(cat "$state/built" 2> /dev/null || true)
+    previous=$(cat "$state/previous" 2> /dev/null || true)
+    printf '%s\n' "$previous" > "$state/built"
+    if [[ -n $built ]]; then
+        printf '%s\n' "$built" > "$state/previous"
+    else
+        rm -f "$state/previous"
+    fi
+    rm -f "$run/error" "$run/step"
+    date +%s > "$run/finished_at"
+    echo "== done: the hub runs ${previous:0:8} again" >> "$log"
+    stop_heartbeat
+    write_status done
 }
 
 fail_with() {
@@ -167,7 +250,15 @@ main() {
     install -d -m 755 "$state"
     exec 9> "$state/lock"
     flock -n 9 || exit 0
-    [[ -f $request ]] || exit 0
+    # an update first, should both be asked (the hub asks for one at a time)
+    if [[ -f $state/request/update ]]; then
+        kind=update
+    elif [[ -f $state/request/rollback ]]; then
+        kind=rollback
+    else
+        exit 0
+    fi
+    request=$state/request/$kind
     local id
     id=$(grep -o '"id":"[0-9a-f]\{16\}"' "$request" | cut -d'"' -f4 || true)
     rm -f "$request"
@@ -183,6 +274,11 @@ main() {
     trap on_exit EXIT
     heartbeat &
     heartbeat_pid=$!
+
+    if [[ $kind == rollback ]]; then
+        rollback
+        return
+    fi
 
     step fetching
     fail_with "Fetching the latest code failed."
@@ -233,6 +329,12 @@ main() {
     switched=1
     retag current previous
     retag next current
+    # the commit of the images now `:previous`, which a rollback puts back
+    if [[ -s $state/built ]]; then
+        cp "$state/built" "$state/previous"
+    else
+        rm -f "$state/previous"
+    fi
     "${compose[@]}" up -d --no-build hub realm-agent >> "$log" 2>&1
 
     step checking

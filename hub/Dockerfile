@@ -1,6 +1,8 @@
 # The hub and its realm agent. The build context is the repository root:
 #   docker build --file hub/Dockerfile --target hub --tag rustcraft-hub .
 #   docker build --file hub/Dockerfile --target realm-agent --tag rustcraft-realm-agent .
+# and the machine's probe, which runs outside Docker (README.md, "The machine's probe"):
+#   docker build --file hub/Dockerfile --target probe --output type=local,dest=out .
 # The web admin (hub/admin), served by the hub under /admin/
 FROM oven/bun:1.4.4 AS admin-ui
 
@@ -47,7 +49,14 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/root/.cargo/git \
     --mount=type=cache,target=/app/hub/target \
     cargo build --release --locked --workspace \
-    && cp target/release/rustcraft-hub target/release/rustcraft-realm-agent /
+    && cp target/release/rustcraft-hub target/release/rustcraft-realm-agent \
+        target/release/rustcraft-probe /
+
+
+# The probe's binary alone, for `--output`: it runs on the machine, under systemd
+FROM scratch AS probe
+
+COPY --from=builder /rustcraft-probe /rustcraft-probe
 
 
 # Before `hub`, which stays the image of a build without --target

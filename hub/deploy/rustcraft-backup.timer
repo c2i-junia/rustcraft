@@ -1,0 +1,13 @@
+# Starts rustcraft-backup.service each night; a night the machine was off, at its next boot.
+# Installed by hub/README.md, "Backups".
+[Unit]
+Description=Rustcraft: dump the hub's database each night
+Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

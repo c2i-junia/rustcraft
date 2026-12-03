@@ -1,0 +1,58 @@
+# The machine's probe (hub/probe): tells the hub, read only, its containers and their logs, its
+# disk, memory and load, the sites and the backups, on /run/rustcraft-probe/probe.sock, which
+# the hub's container mounts. Installed by hub/README.md, "The machine's probe".
+#
+# It runs as root for Docker's socket (root:docker 0660) and the backups folder (root, 0700), but
+# with no capability at all: root's files are open to it as their owner, nothing else is. Its
+# group is the hub's (65532), which its folder and socket get, so that the hub can connect.
+# It reads the sites over the internet, and serves nothing on the network.
+[Unit]
+Description=Rustcraft: the machine's probe for the hub (read only)
+Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+After=docker.service network-online.target
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/rustcraft-probe
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=-/etc/default/rustcraft-probe
+User=root
+Group=65532
+# /run/rustcraft-probe, root:65532 0750, kept across restarts: the hub's container mounts it,
+# and a folder made again would be another one than the mounted one
+RuntimeDirectory=rustcraft-probe
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0077
+
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+MemoryMax=128M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

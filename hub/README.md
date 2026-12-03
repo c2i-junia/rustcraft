@@ -67,7 +67,7 @@ rustcraft-hub admin realms                           # id, name, owner, state, s
 The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do. Its sidebar
 groups its pages: **Overview** → Pulse (`/`); **Game** → Official server (`/network`), Players
 (`/accounts`: the inbox of reports, then the accounts; each player's file), Hosted worlds
-(`/worlds`); **Project** → Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the
+(`/worlds`); **Project** → Machine (`/machine`, admins only), Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the
 pages, the players by name (`mute <name>` opens their file on the mute dialog, `open <name>`
 their file), and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`,
 `useCommands`); a command that changes something asks first, as its button does.
@@ -102,7 +102,23 @@ commands still can.
   asleep, starting or open, its slots, the players online and the peak of the day) and the hosted
   worlds; then what needs attention, the gravest first, each with a button to the page that deals
   with it; then the feed of the network (`admin_feed`: new records of the Hall, Game Nights over,
-  peaks of the day; kept 30 days).
+  peaks of the day; kept 30 days). The machine's alerts (the CI red on `main`, the hub behind
+  `main`, an update that failed, the disk of Docker's data over 85 %, the last daily backup older
+  than 36 hours or none, these two only with the probe) lead to the Machine page.
+- The Machine page (`GET /v1/admin/machine`, admins only): the hub's deployment (the commit it
+  runs, `main` and how far behind, the commit kept for a rollback), **Deploy main** (`POST
+  /v1/admin/machine/update`, the request of `POST /v1/update`, audited `hub_update_requested`) and
+  **Roll back** (`POST /v1/admin/machine/rollback` with `{"confirm": "rollback"}`, the word typed
+  in the dialog, audited `hub_rollback_requested` with both commits), whose steps show as they go
+  (the `update` topic); the last run of each workflow of `main` on GitHub; and, from the machine's
+  probe ("The machine's probe" in "Deploy"): disk, memory, load and uptime, the sites, the
+  containers of the project with their memory, a viewer of their logs (`GET
+  /v1/admin/machine/logs/<container>?tail=&level=&q=`: 200 lines by default, 2000 at most, a
+  level or a text), and the backups. Without the probe, the page says so and shows the rest. The
+  palette deploys, rolls back, and opens the logs of a container. Hosted worlds shows each world's
+  size on the disk (`GET /v1/admin/machine/volumes`), its logs, and **Start** for a stopped or
+  failed world (`POST /v1/admin/realms/<id>/start`, as its owner would, audited
+  `realm_started`); the slots of the Official server link to the logs of their containers.
 - The pages update by themselves: `GET /v1/admin/stream` is a stream of Server-Sent Events, on the
   session cookie, that only names what changed (`event: pulse`, `network`, `realms`, `reports`,
   `accounts`, `update` or `config`, `data: {}`), and the page reads it again
@@ -695,6 +711,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
 | `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
 | `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |
+| `--probe-socket` | `HUB_PROBE_SOCKET` | (none: no probe; the socket of the machine's probe, "The machine's probe") |
 | `--status-origins` | `HUB_STATUS_ORIGINS` | `https://rustcraft.dev` (comma-separated: the pages that may read `GET /v1/status`) |
 | `--relay-public` | `HUB_RELAY_PUBLIC` | (none: no relay; `host:port` where players reach it, "Friends' worlds") |
 | `--relay-port` | `HUB_RELAY_PORT` | `24000` (the UDP port the relay listens on, on `0.0.0.0`) |
@@ -998,24 +1015,46 @@ docker network inspect rustcraft-realms --format '{{.Options}}'   # map[com.dock
 
 ### 12. Backups
 
-A nightly dump of the database, kept 14 days (it holds password hashes: the folder is private),
-and the signing key, copied once as step 6 says. A dump cut short stays as a `.part` file,
-removed in its turn after 14 days:
+A dump of the database each night, the last 7 kept (it holds password hashes: the folder is
+private), and the signing key, copied once as step 6 says. `deploy/rustcraft-backup.sh` writes
+`hub-YYYY-MM-DD.dump` (`pg_dump -Fc`, compressed) in `/var/backups/rustcraft-hub`, aside then
+renamed, and removes the older ones; `rustcraft-backup.timer` starts it at 03:17 (a night missed
+while the machine was off runs at its next boot). The updater's `hub-before-update.dump` beside
+them is not counted. The machine's probe lists them on the Machine page, and the Pulse warns
+when the last is more than 36 hours old.
 
 ```sh
+cd /srv/rustcraft-hub/hub
 install -d -m 700 /var/backups/rustcraft-hub
-cat > /etc/cron.d/rustcraft-hub-backup <<'CRON'
-17 3 * * * root umask 077 && cd /srv/rustcraft-hub/hub && d=/var/backups/rustcraft-hub/hub-$(date +\%F).dump && docker compose exec -T db pg_dump -U hub -Fc hub > $d.part && mv $d.part $d && find /var/backups/rustcraft-hub \( -name 'hub-*.dump' -o -name 'hub-*.dump.part' \) -mtime +14 -delete
-CRON
+install -m 755 deploy/rustcraft-backup.sh /usr/local/sbin/
+install -m 644 deploy/rustcraft-backup.service deploy/rustcraft-backup.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now rustcraft-backup.timer
+systemctl start rustcraft-backup.service        # one now, to check
+journalctl -u rustcraft-backup -n 5             # rustcraft-backup: wrote /var/backups/rustcraft-hub/hub-….dump
+ls -l /var/backups/rustcraft-hub
 ```
 
-To restore one, with the hub stopped:
+A machine that had the cron job of an earlier version of this guide removes it:
+`rm /etc/cron.d/rustcraft-hub-backup` (its dumps, kept 14 days, are then removed with the others
+past the 7 newest). `/etc/default/rustcraft-backup` may set `KEEP`, `REPO` or `BACKUPS`.
+
+To restore one, with the hub stopped (the accounts and changes made since the dump are lost):
 
 ```sh
 cd /srv/rustcraft-hub/hub
 docker compose stop hub
 docker compose exec -T db pg_restore -U hub -d hub --clean --if-exists < /var/backups/rustcraft-hub/hub-2026-11-25.dump
 docker compose start hub
+```
+
+To try a dump without touching the hub, restore it into a database of its own and look:
+
+```sh
+docker compose exec -T db createdb -U hub restore_check
+docker compose exec -T db pg_restore -U hub -d restore_check < /var/backups/rustcraft-hub/hub-2026-11-25.dump
+docker compose exec -T db psql -U hub -d restore_check -c 'SELECT count(*) FROM accounts'
+docker compose exec -T db dropdb -U hub restore_check
 ```
 
 The worlds themselves are in Docker volumes (`rustcraft-realm-<uuid>`, archived ones suffixed
@@ -1074,9 +1113,58 @@ curl -fsS https://hub.rustcraft.dev/v1/update
 ```
 
 `/etc/default/rustcraft-update` may set `JOBS`, `BRANCH`, `REPO` (the script's header lists
-them). An update by hand is the same request: `echo '{"id":"0000000000000000"}' >
+them).
+
+The web admin's Machine page asks for the same update (**Deploy main**), and for a **rollback**:
+the hub leaves `request/rollback`, which `rustcraft-update.path` watches too, and the updater
+trades the `:previous` images for the current ones (`rolling_back`), restarts the hub and the
+agent on them, and checks the hub answers (`checking`); a failure trades them back. The
+database is left as it is: a migration the newer version applied stays, so roll back only to a
+version that works with it, or restore a dump as in step 12. Each update writes the commit of
+the images it keeps as `:previous` to `/var/lib/rustcraft-update/previous` (and of the running
+ones to `built`); a rollback trades the two files as well, so a second one goes forward again,
+and the next update rebuilds `main`. There is nothing to roll back to before the first update
+made with this version of the updater. An update by hand is the same request: `echo '{"id":"0000000000000000"}' >
 /var/lib/rustcraft-update/request/update`, then `journalctl -fu rustcraft-update`.
 Without the `built` file, the next update builds even when the commit has not changed.
+
+### 14. The machine's probe
+
+`rustcraft-probe` (`hub/probe`) tells the web admin's Machine page how the machine is, and reads
+only: the containers of the project (`rustcraft-hub-*`, `rustcraft-realm-*`: state, since when,
+image, memory) and the last lines of their logs, the disk of Docker's data, memory, load and
+uptime, the HTTP state of `rustcraft.dev`, `wiki.rustcraft.dev` and the hub's `/healthz` (asked
+every minute), the dumps of step 12 and the sizes of the volumes. It runs no command and starts,
+stops or changes nothing: it reads Docker's API with GETs, `/proc` and the backups folder, and
+refuses any container name outside the project.
+
+It runs on the machine under systemd (`deploy/rustcraft-probe.service`), as root for Docker's
+socket and the private backups folder, but with no capability, a read-only system and the rest
+of systemd's sandbox. Its folder `/run/rustcraft-probe` (root, group 65532, the hub's, 0750) and
+its socket `probe.sock` (0660) are kept across its restarts; `compose.yaml` mounts the folder in
+the hub (read only) and sets `HUB_PROBE_SOCKET`. The probe serves `GET /v1/overview`, `GET
+/v1/volumes` and `GET /v1/logs/<container>?tail=&level=&q=` on that socket only.
+
+Its binary comes from the Dockerfile (no Rust on the machine), then the unit:
+
+```sh
+cd /srv/rustcraft-hub
+docker build --file hub/Dockerfile --target probe --output type=local,dest=/tmp/probe .
+install -m 755 /tmp/probe/rustcraft-probe /usr/local/bin/ && rm -r /tmp/probe
+install -m 644 hub/deploy/rustcraft-probe.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now rustcraft-probe.service
+ls -l /run/rustcraft-probe/                     # srw-rw---- root 65532 probe.sock
+curl -s --unix-socket /run/rustcraft-probe/probe.sock http://probe/v1/overview | head -c 300
+cd hub && docker compose up -d hub              # mounts the folder, with HUB_PROBE_SOCKET
+```
+
+Without it the Machine page says "Probe not installed" and the rest works. Should the hub start
+before the probe, Docker makes `/run/rustcraft-probe` empty and the probe takes it as its own
+folder; a probe started after a reboot is seen by the hub as soon as its socket is there.
+`/etc/default/rustcraft-probe` may set `PROBE_SITES` (comma-separated), `PROBE_BACKUPS` or
+`PROBE_DISK` (`rustcraft-probe --help`). The updater does not update the probe: build and
+install it again after a change of `hub/probe`.
 
 ### Update and roll back by hand
 

@@ -233,6 +233,8 @@ impl TestHub {
             // never GitHub: the tests run offline
             github: Arc::new(GitHub::offline()),
             relay: Default::default(),
+            // no probe: the machine says it is not installed
+            probe: Default::default(),
         };
         Self {
             app: router(state.clone()),

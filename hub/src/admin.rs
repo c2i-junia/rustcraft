@@ -646,6 +646,53 @@ fn no_such_world() -> AdminError {
     AdminError::NotFound("There is no such world.".to_owned())
 }
 
+/// Starts a stopped or failed hosted world, as its owner would (the instances of the official
+/// network are the hub's to start), and writes `realm_started` on its owner once the agent was
+/// asked. Refused while the hub updates, and when every slot is taken, as for its owner.
+pub async fn start_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<(), AppError> {
+    let (owner, name, current, kind): (Option<Uuid>, String, String, String) = sqlx::query_as(
+        "SELECT owner_id, name, state, kind FROM realms WHERE id = $1 AND state <> 'archived'",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(no_such_world)?;
+    if kind != "hosted" {
+        return Err(AdminError::Invalid(
+            "The hub starts the instances of the official server by itself.".to_owned(),
+        )
+        .into());
+    }
+    if !matches!(current.as_str(), "stopped" | "failed") {
+        return Err(AdminError::Invalid("The world is not stopped.".to_owned()).into());
+    }
+    // the worlds stop for an update, which builds with the memory they would take
+    if state
+        .updates
+        .as_deref()
+        .is_some_and(crate::update::Updates::busy)
+    {
+        return Err(crate::update::updating());
+    }
+    // the start runs to its end even if the admin goes away
+    let starting = state.clone();
+    tokio::spawn(async move { realms::start(&starting, id).await })
+        .await
+        .map_err(|_| {
+            AppError::from(AdminError::Internal(anyhow::anyhow!("the start panicked")))
+        })??;
+    let mut conn = state.db.acquire().await?;
+    actor
+        .record(
+            &mut conn,
+            "realm_started",
+            owner,
+            json!({"realm_id": id.to_string(), "name": name}),
+        )
+        .await?;
+    Ok(())
+}
+
 /// Stops a world that is starting or running, in the background, and writes `realm_stopped`
 /// on its owner.
 pub async fn stop_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<(), AdminError> {

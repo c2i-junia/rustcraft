@@ -7,6 +7,7 @@
 //! cannot add without a CORS preflight that the hub never answers.
 
 pub mod files;
+mod machine;
 mod network;
 mod players;
 mod pulse;
@@ -92,6 +93,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/accounts/{id}/sessions", delete(end_sessions))
         .route("/realms", get(realms))
         .route("/realms/{id}", delete(archive_realm))
+        .route("/realms/{id}/start", post(start_realm))
         .route("/realms/{id}/stop", post(stop_realm))
         .route("/audit", get(audit_log))
         .route("/network", get(network_instances))
@@ -101,6 +103,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/network/mutes/{account}", put(mute).delete(unmute))
         .merge(network::routes())
         .merge(players::routes())
+        .merge(machine::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
         .fallback(|| async { AppError::new(ErrorCode::NotFound, "There is no such endpoint.") })
@@ -1048,6 +1051,18 @@ async fn realms(
     Ok(Json(RealmPage {
         realms: realm_items(&state, rows),
     }))
+}
+
+/// Starts a stopped or failed hosted world, as its owner would; audited as `realm_started`.
+async fn start_realm(
+    State(state): State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    admin::start_realm(&state, &actor(&session), realm_id(&id)?).await?;
+    state.notify(Topic::Realms);
+    state.notify(Topic::Pulse);
+    Ok(StatusCode::ACCEPTED)
 }
 
 async fn stop_realm(

@@ -4,6 +4,10 @@
 //! machine (`deploy/rustcraft-update.sh`, which systemd starts when the file appears) fetches,
 //! builds and restarts, writing its progress to `status.json` there. `GET /v1/update` serves
 //! that file, as the reverse proxy does while the hub restarts.
+//!
+//! An admin may also ask the updater to go back to the images it kept of the version before
+//! (`request/rollback`, from the web admin's Machine page): it puts the `:previous` images back
+//! and restarts the hub on them, with the same `status.json`. Each request is audited.
 
 use std::{
     io,
@@ -23,6 +27,10 @@ pub const STATUS_FILE: &str = "status.json";
 /// The folder of the requests, the only one the hub writes to, and the request in it.
 pub const REQUEST_DIR: &str = "request";
 pub const REQUEST_FILE: &str = "update";
+pub const ROLLBACK_FILE: &str = "rollback";
+/// The commit of the running images, and of the `:previous` ones, as the updater writes them.
+pub const BUILT_FILE: &str = "built";
+pub const PREVIOUS_FILE: &str = "previous";
 
 /// A status still `running` this long after it started is that of an updater that died without
 /// a word (killed, or the machine rebooted): the hub no longer waits for it.
@@ -49,22 +57,70 @@ impl Updates {
         }
     }
 
-    fn request_path(&self) -> PathBuf {
-        self.dir.join(REQUEST_DIR).join(REQUEST_FILE)
+    fn request_path(&self, kind: Request) -> PathBuf {
+        self.dir.join(REQUEST_DIR).join(kind.file())
     }
 
-    /// Whether an update is asked for or under way: then the hosted worlds do not start.
+    /// Whether an update or a rollback is asked for or under way: then the hosted worlds do not
+    /// start.
     pub fn busy(&self) -> bool {
-        self.request_path().exists() || self.status().is_ok_and(|status| running(&status, now()))
+        [Request::Update, Request::Rollback]
+            .iter()
+            .any(|&kind| self.request_path(kind).exists())
+            || self.status().is_ok_and(|status| running(&status, now()))
     }
 
     /// Leaves the request for the updater, written aside then renamed, so that the updater never
     /// reads half of it.
-    fn request(&self, id: &str) -> io::Result<()> {
+    fn request(&self, kind: Request, id: &str) -> io::Result<()> {
         let folder = self.dir.join(REQUEST_DIR);
-        let partial = folder.join(format!(".{REQUEST_FILE}.part"));
+        let partial = folder.join(format!(".{}.part", kind.file()));
         std::fs::write(&partial, json!({ "id": id }).to_string())?;
-        std::fs::rename(&partial, self.request_path())
+        std::fs::rename(&partial, self.request_path(kind))
+    }
+
+    /// A commit the updater wrote to `file`, when it is one.
+    fn commit(&self, file: &str) -> Option<String> {
+        let commit = std::fs::read_to_string(self.dir.join(file)).ok()?;
+        let commit = commit.trim();
+        crate::github::is_commit(commit).then(|| commit.to_owned())
+    }
+
+    /// The commit of the running images, as the updater built them.
+    pub fn built(&self) -> Option<String> {
+        self.commit(BUILT_FILE)
+    }
+
+    /// The commit of the `:previous` images, which a rollback puts back; none before the first
+    /// update that kept them.
+    pub fn previous(&self) -> Option<String> {
+        self.commit(PREVIOUS_FILE)
+    }
+}
+
+/// What the hub asks of the updater.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Fetch `main`, build, restart.
+    Update,
+    /// Put the `:previous` images back and restart.
+    Rollback,
+}
+
+impl Request {
+    fn file(self) -> &'static str {
+        match self {
+            Request::Update => REQUEST_FILE,
+            Request::Rollback => ROLLBACK_FILE,
+        }
+    }
+
+    /// The action of the audit log.
+    fn action(self) -> &'static str {
+        match self {
+            Request::Update => "hub_update_requested",
+            Request::Rollback => "hub_rollback_requested",
+        }
     }
 }
 
@@ -109,7 +165,7 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/v1/update", get(status).post(start))
 }
 
-fn updates(state: &AppState) -> Result<&Updates, AppError> {
+pub fn updates(state: &AppState) -> Result<&Updates, AppError> {
     state
         .updates
         .as_deref()
@@ -146,31 +202,58 @@ async fn start(
             "Only an admin of the hub can update it.",
         ));
     }
-    let updates = updates(&state)?;
+    let id = ask(&state, Request::Update, session.account_id, audit::SELF).await?;
+    Ok((StatusCode::ACCEPTED, Json(StartUpdateResponse { id })))
+}
+
+/// Leaves `kind` for the machine's updater, as the admin `account_id` (`actor` in the audit
+/// log), and gives the id its status will take. Refused while another is asked for or under
+/// way, and a rollback when no previous version was kept. The caller checked the admin.
+pub async fn ask(
+    state: &AppState,
+    kind: Request,
+    account_id: uuid::Uuid,
+    actor: &str,
+) -> Result<String, AppError> {
+    let updates = updates(state)?;
     if updates.busy() {
         return Err(AppError::new(
             ErrorCode::UpdateRunning,
             "The hub is updating already.",
         ));
     }
+    let mut details = serde_json::Map::new();
+    if kind == Request::Rollback {
+        let Some(previous) = updates.previous() else {
+            return Err(AppError::new(
+                ErrorCode::InvalidRequest,
+                "No previous version of the hub was kept to go back to.",
+            ));
+        };
+        details.insert("to".into(), previous.into());
+        if let Some(built) = updates.built() {
+            details.insert("from".into(), built.into());
+        }
+    }
     let mut bytes = [0u8; 8];
     rand::thread_rng().fill_bytes(&mut bytes);
     let id = hex::encode(bytes);
+    details.insert("id".into(), id.clone().into());
     updates
-        .request(&id)
+        .request(kind, &id)
         .map_err(|error| unreadable(&updates.dir, error))?;
     let mut conn = state.db.acquire().await?;
     audit::record(
         &mut conn,
-        audit::SELF,
-        "hub_update_requested",
-        Some(session.account_id),
-        json!({ "id": id }),
+        actor,
+        kind.action(),
+        Some(account_id),
+        details.into(),
     )
     .await?;
-    tracing::info!(%id, account = %session.account_id, "an update of the hub was asked for");
+    tracing::info!(%id, account = %account_id, ?kind, "the updater was asked");
     state.notify(Topic::Update);
-    Ok((StatusCode::ACCEPTED, Json(StartUpdateResponse { id })))
+    Ok(id)
 }
 
 #[cfg(test)]

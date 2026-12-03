@@ -1,0 +1,22 @@
+[package]
+name = "rustcraft-probe"
+version = "0.0.0"
+edition = "2021"
+description = "Tells the Rustcraft hub how its machine is: containers, logs, disk, memory, sites, backups. Read only."
+
+[[bin]]
+name = "rustcraft-probe"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive", "env"] }
+libc = "0.2"
+# The sites, over HTTPS with the roots it carries: the probe reads nothing of the machine's
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

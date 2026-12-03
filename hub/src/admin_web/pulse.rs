@@ -3,6 +3,8 @@
 //! gravest first, and the feed of the network ([`crate::feed`]). A moderator reads it too, with
 //! only what it deals with or may look at among what needs attention.
 
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use axum::{extract::State, Json};
 use rustcraft_protocol::api::{UpdateState, UpdateStatus};
 use serde::Serialize;
@@ -11,6 +13,7 @@ use crate::{
     error::AppError,
     feed::{self, FeedItem, FEED_LINES},
     github::{CiRun, Commit},
+    machine::Health,
     sessions::StaffSession,
     status::{network_now, LobbyState},
     AppState, HUB_COMMIT,
@@ -69,8 +72,8 @@ enum Severity {
 #[derive(Debug, Serialize)]
 struct Attention {
     severity: Severity,
-    /// `ci_failed`, `update_failed`, `reports`, `worlds_failed`, `network_failed`,
-    /// `network_full`, `worlds_full`, `hub_behind`.
+    /// `ci_failed`, `update_failed`, `disk_full`, `backup_old`, `reports`, `worlds_failed`,
+    /// `network_failed`, `network_full`, `worlds_full`, `hub_behind`.
     kind: &'static str,
     title: String,
     detail: Option<String>,
@@ -106,7 +109,15 @@ pub(super) async fn pulse(
     session: StaffSession,
 ) -> Result<Json<Pulse>, AppError> {
     let db = &state.db;
-    let repo = state.github.state(HUB_COMMIT).await;
+    // the machine is an admin's: a moderator's Pulse does not ask the probe
+    let machine = async {
+        if session.admin {
+            state.probe.health().await
+        } else {
+            None
+        }
+    };
+    let (repo, machine) = tokio::join!(state.github.state(HUB_COMMIT), machine);
     let update = state.updates.as_deref().and_then(|updates| {
         updates
             .status()
@@ -162,8 +173,8 @@ pub(super) async fn pulse(
             kind: "ci_failed",
             title: "The CI is red on main".into(),
             detail: Some(format!("{} failed on {}", ci.name, short(&ci.sha))),
-            href: ci.url.clone(),
-            action: "Open the run",
+            href: "/machine".into(),
+            action: "See the CI",
         });
     }
     if let Some(update) = update.as_ref().filter(|u| u.state == UpdateState::Failed) {
@@ -172,9 +183,12 @@ pub(super) async fn pulse(
             kind: "update_failed",
             title: "The last update of the hub failed".into(),
             detail: update.error.clone(),
-            href: "/audit?action=hub_update_requested".into(),
+            href: "/machine".into(),
             action: "See the log",
         });
+    }
+    if let Some(machine) = &machine {
+        attention.extend(machine_attention(machine, now_seconds()));
     }
     let reports = count(counts.reports);
     if reports > 0 {
@@ -236,7 +250,7 @@ pub(super) async fn pulse(
             action: "Open them",
         });
     }
-    if let (Some(behind @ 1..), Some(url)) = (repo.behind, repo.compare_url.as_ref()) {
+    if let Some(behind @ 1..) = repo.behind {
         attention.push(Attention {
             severity: Severity::Notice,
             kind: "hub_behind",
@@ -245,8 +259,8 @@ pub(super) async fn pulse(
                 plural(behind, "commit", "commits")
             ),
             detail: Some(format!("It runs {}", short(HUB_COMMIT))),
-            href: url.clone(),
-            action: "Compare",
+            href: "/machine".into(),
+            action: "Deploy",
         });
     }
     // stable: in the order above within a severity
@@ -271,7 +285,98 @@ pub(super) async fn pulse(
     }))
 }
 
+/// The share of the disk of Docker's data used past which the Pulse warns.
+pub const DISK_FULL: f64 = 0.85;
+/// The age of the last daily dump past which the Pulse warns.
+pub const BACKUP_OLD: Duration = Duration::from_secs(36 * 3600);
+
+fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// What needs attention on the machine, as its probe tells it at `now` (Unix seconds): a disk
+/// nearly full, a last backup too old (or none).
+fn machine_attention(machine: &Health, now: u64) -> Vec<Attention> {
+    let mut attention = Vec::new();
+    if let Some(used) = machine.disk_used.filter(|used| *used > DISK_FULL) {
+        attention.push(Attention {
+            severity: Severity::Warning,
+            kind: "disk_full",
+            title: format!("The disk is {:.0} % full", used * 100.0),
+            detail: Some("Docker's images, volumes and logs share it".into()),
+            href: "/machine".into(),
+            action: "See the machine",
+        });
+    }
+    let old = match machine.last_backup {
+        None => Some("No daily backup of the database yet".to_owned()),
+        Some(at) if now.saturating_sub(at) > BACKUP_OLD.as_secs() => Some(format!(
+            "The last backup of the database is {} hours old",
+            now.saturating_sub(at) / 3600
+        )),
+        Some(_) => None,
+    };
+    if let Some(title) = old {
+        attention.push(Attention {
+            severity: Severity::Warning,
+            kind: "backup_old",
+            title,
+            detail: (!machine.backups_readable)
+                .then(|| "The probe cannot read the backups folder".to_owned()),
+            href: "/machine".into(),
+            action: "See the backups",
+        });
+    }
+    attention
+}
+
 /// The first 8 characters of a commit id.
 fn short(sha: &str) -> &str {
     sha.get(..8).unwrap_or(sha)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_machine_needs_attention_for_a_full_disk_or_an_old_backup() {
+        let hour = 3600;
+        let now = 100 * hour;
+        let fine = Health {
+            disk_used: Some(0.5),
+            last_backup: Some(now - 20 * hour),
+            backups_readable: true,
+        };
+        assert!(machine_attention(&fine, now).is_empty());
+        let full = Health {
+            disk_used: Some(0.9),
+            ..fine
+        };
+        let kinds: Vec<_> = machine_attention(&full, now)
+            .iter()
+            .map(|item| item.kind)
+            .collect();
+        assert_eq!(kinds, ["disk_full"]);
+        let old = Health {
+            disk_used: Some(0.5),
+            last_backup: Some(now - 40 * hour),
+            backups_readable: true,
+        };
+        let items = machine_attention(&old, now);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "backup_old");
+        assert!(items[0].title.contains("40 hours"));
+        let none = Health {
+            disk_used: None,
+            last_backup: None,
+            backups_readable: false,
+        };
+        let items = machine_attention(&none, now);
+        assert_eq!(items[0].kind, "backup_old");
+        assert!(items[0].detail.is_some());
+        assert!(items.iter().all(|item| item.href == "/machine"));
+    }
 }

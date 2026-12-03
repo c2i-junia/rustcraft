@@ -1896,6 +1896,7 @@ dependencies = [
  "rustcraft-protocol",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sha2",
  "sqlx",
  "time",
@@ -1907,6 +1908,22 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "zxcvbn",
+]
+
+[[package]]
+name = "rustcraft-probe"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

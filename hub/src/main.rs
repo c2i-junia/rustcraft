@@ -8,7 +8,9 @@ use rustcraft_hub::{
     connect,
     github::GitHub,
     hosting::{self, Relay, RelayConfig},
-    live, maintenance, network,
+    live,
+    machine::Probe,
+    maintenance, network,
     realms::{
         agent::SocketAgent,
         monitor::{self, Timings},
@@ -100,6 +102,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         status: Arc::new(PublicStatus::new(args.status_origins)),
         github: Arc::new(GitHub::default()),
         relay,
+        probe: Arc::new(Probe::new(args.probe_socket)),
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;

@@ -36,11 +36,14 @@ by hand stay `--auth offline` by default (today's behaviour).
 Cargo.toml                 game workspace: shared, client, server, crates/protocol; exclude = ["hub"]
 crates/protocol/           rustcraft-protocol: no Bevy
 hub/                       separate cargo workspace and Cargo.lock
-  Cargo.toml               [workspace] members = [".", "realm-agent"]; package rustcraft-hub
+  Cargo.toml               [workspace] members = [".", "agent-protocol", "probe", "realm-agent"]
   migrations/              sqlx migrations, applied at start
   src/                     binary rustcraft-hub (subcommands `serve`, `admin …`)
   realm-agent/             binary rustcraft-realm-agent
-  Dockerfile               targets `hub` and `realm-agent`, build context = repository root
+  probe/                   binary rustcraft-probe, run on the machine by systemd (read only)
+  deploy/                  the machine's scripts and systemd units (updater, backups, probe, firewall)
+  Dockerfile               targets `hub`, `realm-agent` and `probe` (the binary alone, for
+                           `--output`), build context = repository root
   compose.yaml, realm-agent.example.toml, README.md
 ```
 
@@ -239,4 +242,16 @@ password), `realms`, `users`, and the web admin under `/admin/` with its API und
   files.
 - Caddy: `hub.rustcraft.dev { reverse_proxy 127.0.0.1:8080 }`.
 - Firewall: a `DOCKER-USER` rule only lets in UDP 25000–25039 to published container ports.
-- Backups: nightly `pg_dump`.
+- Backups: nightly `pg_dump -Fc` by `rustcraft-backup.timer`, the last 7 kept in
+  `/var/backups/rustcraft-hub`.
+- Updates: the hub leaves a request file (`request/update`, or `request/rollback` from the web
+  admin's Machine page) in a folder shared with `rustcraft-update.sh`, which systemd starts; the
+  updater builds, keeps the images before as `:previous`, and a rollback trades them back. The
+  hub never sees Docker nor the checkout.
+- The machine's probe, `rustcraft-probe`: a service of the machine (root without capabilities,
+  systemd's sandbox) that reads Docker's API with GETs, `/proc`, the backups folder and the
+  project's sites, and serves them on a Unix socket mounted read only in the hub
+  (`HUB_PROBE_SOCKET`): the containers `rustcraft-hub-*` and `rustcraft-realm-*` and their logs
+  (no other name is accepted, the tail is bounded), disk, memory, load, sites, backups, volume
+  sizes. It acts on nothing. The hub works without it; the web admin's Machine page then says it
+  is not installed. The Machine page and its routes are for admins only.

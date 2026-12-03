@@ -11,6 +11,7 @@ pub mod feed;
 pub mod github;
 pub mod hosting;
 pub mod live;
+pub mod machine;
 pub mod maintenance;
 pub mod network;
 pub mod password;
@@ -73,6 +74,8 @@ pub struct AppState {
     pub github: Arc<github::GitHub>,
     /// The relay of worlds opened from solo to friends (`/v1/hosting`).
     pub relay: Arc<hosting::Relay>,
+    /// The probe of the machine, when `--probe-socket` is given.
+    pub probe: Arc<machine::Probe>,
 }
 
 /// Connects to the database and applies the migrations.

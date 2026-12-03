@@ -170,6 +170,11 @@ pub struct ServeArgs {
     /// does not update itself.
     #[arg(long, env = "HUB_UPDATE_DIR")]
     pub update_dir: Option<PathBuf>,
+    /// The socket of the machine's probe (`rustcraft-probe`, read only): its containers and
+    /// their logs, disk, memory, sites and backups, for the web admin's Machine page. Without it,
+    /// or without a probe behind it, the page says the probe is not installed.
+    #[arg(long, env = "HUB_PROBE_SOCKET")]
+    pub probe_socket: Option<PathBuf>,
     /// The origins (comma-separated) whose pages may read `GET /v1/status`, such as the site's.
     #[arg(
         long,

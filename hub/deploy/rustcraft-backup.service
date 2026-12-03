@@ -1,0 +1,23 @@
+# A dump of the hub's database (see the script). Started each night by rustcraft-backup.timer;
+# `systemctl start rustcraft-backup` takes one now. Installed by hub/README.md, "Backups".
+[Unit]
+Description=Rustcraft: dump the hub's database, keeping the last 7
+Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/rustcraft-backup
+ExecStart=/usr/local/sbin/rustcraft-backup.sh
+TimeoutStartSec=30min
+# It yields to the hub, Postgres and Caddy
+Nice=10
+IOSchedulingClass=idle
+# /usr and /etc read only; Docker's client may keep its state under /root
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
