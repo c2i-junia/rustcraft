@@ -305,6 +305,7 @@ impl HeaderParams<'_, '_> {
         .map(|(name, value)| (name.replace(' ', "_").replace('\'', ""), value))
         .collect();
         let (kind, realm) = session_kind(self.origin.as_deref(), self.friend.is_some());
+        let port = official_port(self.origin.as_deref());
         SessionHeader {
             build: info::build_info(),
             machine: info::machine(
@@ -315,6 +316,7 @@ impl HeaderParams<'_, '_> {
             kind,
             realm,
             game: None,
+            port,
             settings,
         }
     }
@@ -394,6 +396,19 @@ fn session_kind(origin: Option<&SessionOrigin>, friend: bool) -> (SessionKind, O
             };
             (kind, *realm)
         }
+    }
+}
+
+/// The port of the server of the official network the session is on, by which the hub finds
+/// its realm: the game knows only its address.
+fn official_port(origin: Option<&SessionOrigin>) -> Option<u16> {
+    match origin {
+        Some(SessionOrigin::Server {
+            address,
+            network: Some(_),
+            ..
+        }) => Some(address.port()),
+        _ => None,
     }
 }
 
@@ -684,6 +699,36 @@ mod tests {
             session_kind(Some(&server(Some(realm))), false),
             (SessionKind::Realm, Some(realm))
         );
+    }
+
+    #[test]
+    fn an_official_session_tells_its_server_port_and_no_other_does() {
+        use crate::network::session::{Hop, NetworkSession};
+        let official = SessionOrigin::Server {
+            name: "Rustcraft".into(),
+            ip: "play.rustcraft.dev:25004".into(),
+            address: "127.0.0.1:25004".parse().unwrap(),
+            realm: None,
+            network: Some(NetworkSession {
+                host: "play.rustcraft.dev".into(),
+                lobby: "play.rustcraft.dev:25000".into(),
+                hop: Hop::Transferred,
+            }),
+        };
+        assert_eq!(
+            session_kind(Some(&official), false),
+            (SessionKind::Official, None)
+        );
+        assert_eq!(official_port(Some(&official)), Some(25004));
+        let direct = SessionOrigin::Server {
+            name: "s".into(),
+            ip: "example.org:4000".into(),
+            address: "127.0.0.1:4000".parse().unwrap(),
+            realm: None,
+            network: None,
+        };
+        assert_eq!(official_port(Some(&direct)), None);
+        assert_eq!(official_port(None), None);
     }
 
     #[test]

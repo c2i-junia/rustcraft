@@ -208,6 +208,7 @@ fn header(player: &Player, commit: &str, kind: SessionKind, realm: Option<Uuid>)
         kind,
         realm,
         game: None,
+        port: None,
         settings: BTreeMap::from([
             ("render_distance".into(), "24".into()),
             ("shaders".into(), "high".into()),

@@ -455,6 +455,7 @@ pub(super) mod tests {
             kind: SessionKind::Solo,
             realm: None,
             game: None,
+            port: None,
             settings: BTreeMap::new(),
         }
     }

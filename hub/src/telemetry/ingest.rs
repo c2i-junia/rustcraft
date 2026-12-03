@@ -229,6 +229,13 @@ async fn batch(
     Ok(Json(json!({ "stored": stored })))
 }
 
+/// The slot whose game port is `port`: slot `n` is at `base + 2n` (`realms::Hosting`).
+fn realm_slot(port: u16, base: u16, slots: u16) -> Option<i16> {
+    let offset = port.checked_sub(base)?;
+    let slot = offset / 2;
+    (offset % 2 == 0 && slot < slots).then_some(slot as i16)
+}
+
 /// Stores a game's batch; false when it was stored before.
 pub async fn store_batch(
     state: &AppState,
@@ -289,6 +296,24 @@ pub async fn store_batch(
         .bind(serde_json::to_value(&machine.display).unwrap_or(Value::Null))
         .bind(serde_json::to_value(&header.settings).unwrap_or_else(|_| json!({})))
         .bind(started)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(slot) = batch
+        .header
+        .as_ref()
+        .filter(|header| header.realm.is_none())
+        .and_then(|header| header.port)
+        .and_then(|port| realm_slot(port, state.realms.base_port, state.realms.slots))
+    {
+        // a server of the official network: the game knows its port, the hub its slot
+        sqlx::query(
+            "UPDATE telemetry_sessions s SET realm_id = r.id, game = COALESCE(s.game, r.game) \
+             FROM realms r \
+             WHERE s.id = $1 AND r.slot = $2 AND r.state IN ('starting', 'running')",
+        )
+        .bind(batch.session)
+        .bind(slot)
         .execute(&mut *tx)
         .await?;
     }
@@ -669,4 +694,19 @@ pub async fn store_server_batch(
     .await?;
     tx.commit().await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::realm_slot;
+
+    #[test]
+    fn a_game_port_names_its_slot() {
+        assert_eq!(realm_slot(25000, 25000, 20), Some(0));
+        assert_eq!(realm_slot(25006, 25000, 20), Some(3));
+        // the query port, a port below the range, and one past the last slot
+        assert_eq!(realm_slot(25007, 25000, 20), None);
+        assert_eq!(realm_slot(24998, 25000, 20), None);
+        assert_eq!(realm_slot(25040, 25000, 20), None);
+    }
 }

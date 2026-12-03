@@ -122,6 +122,7 @@ fn header_of() -> SessionHeader {
         kind: SessionKind::Solo,
         realm: None,
         game: None,
+        port: None,
         settings: BTreeMap::from([("render_distance".into(), "32".into())]),
     }
 }
@@ -327,6 +328,44 @@ async fn an_installation_registers_and_its_batch_is_stored() {
         (first.unix_timestamp_nanos() / 1_000_000) as i64,
         sent.started_at_ms + 1000
     );
+}
+
+#[tokio::test]
+async fn an_official_session_finds_its_realm_by_the_port_of_its_server() {
+    let hub = TestHub::start().await;
+    let (realm, _) = hosted_realm(&hub).await;
+    let slot: i16 = sqlx::query_scalar("SELECT slot FROM realms WHERE id = $1")
+        .bind(realm)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    let installation = register(&hub).await;
+    let realm_of = |port: u16| {
+        let hub = &hub;
+        let installation = &installation;
+        async move {
+            let session = Uuid::new_v4();
+            let mut sent = batch(session, 0, 1);
+            let header = sent.header.as_mut().unwrap();
+            header.kind = SessionKind::Official;
+            header.port = Some(port);
+            let response = send_batch(hub, installation, None, &sent).await;
+            assert_eq!(response.status(), 200);
+            let found: Option<Uuid> =
+                sqlx::query_scalar("SELECT realm_id FROM telemetry_sessions WHERE id = $1")
+                    .bind(session)
+                    .fetch_one(&hub.state.db)
+                    .await
+                    .unwrap();
+            found
+        }
+    };
+    let port = common::BASE_PORT + 2 * slot as u16;
+    assert_eq!(realm_of(port).await, Some(realm));
+    // the query port of the slot, and a slot no world has
+    assert_eq!(realm_of(port + 1).await, None);
+    let other = (slot as u16 + 1) % common::SLOTS;
+    assert_eq!(realm_of(common::BASE_PORT + 2 * other).await, None);
 }
 
 #[tokio::test]

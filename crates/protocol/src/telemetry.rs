@@ -77,6 +77,10 @@ pub struct SessionHeader {
     pub realm: Option<Uuid>,
     /// The game of the official network, when it is one.
     pub game: Option<String>,
+    /// The port of the server joined, for one of the official network, whose realm the game
+    /// does not know: the hub finds the realm by it (`--realm-base-port`, two ports a slot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
     /// The graphics and game settings that bear on performance, by name.
     pub settings: BTreeMap<String, String>,
 }
@@ -388,6 +392,7 @@ mod tests {
                 kind: SessionKind::Solo,
                 realm: None,
                 game: None,
+                port: None,
                 settings: BTreeMap::from([("render_distance".into(), "32".into())]),
             }),
             seconds: vec![SecondSample {
