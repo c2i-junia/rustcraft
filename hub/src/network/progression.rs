@@ -145,7 +145,8 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("course_fast", "course", Silver, FinishUnder(120_000)),
     trophy("course_blazing", "course", Gold, FinishUnder(60_000)),
     trophy("arena_win", "arena", Bronze, Wins(1)),
-    trophy("arena_five", "arena", Silver, Stat("kills", 5)),
+    // a duel ends at 4 rounds won, with one knock out a round at most: 4 is within a pair's reach
+    trophy("arena_five", "arena", Silver, Stat("kills", 4)),
     trophy("arena_veteran", "arena", Gold, Wins(10)),
     trophy("pass_win", "pass", Bronze, Wins(1)),
     trophy("pass_hat_trick", "pass", Silver, Stat("goals", 3)),
@@ -937,6 +938,25 @@ mod tests {
         assert!(shown.contains(&NIGHT) && shown.contains(&NETWORK) && shown.contains(&"wall"));
         let all = TROPHIES.iter().filter(|trophy| trophy.shown(&games()));
         assert_eq!(all.count(), TROPHIES.len());
+    }
+
+    /// The owners play as a pair: The Cage's silver is within a duel's reach, a duel won 4 to 0
+    /// with a knock out a round.
+    #[test]
+    fn the_silver_of_the_cage_is_earned_in_a_duel() {
+        let mut sweep = result(1, true, None);
+        sweep.stats.insert("kills".to_string(), 4);
+        let facts = Facts {
+            game: Some("arena"),
+            result: Some(&sweep),
+            game_wins: 1,
+            ..Facts::default()
+        };
+        let earned: Vec<&str> = newly_earned(&facts, &HashSet::new())
+            .iter()
+            .map(|trophy| trophy.id)
+            .collect();
+        assert!(earned.contains(&"arena_five"), "{earned:?}");
     }
 
     #[test]
