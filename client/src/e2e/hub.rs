@@ -17,9 +17,10 @@ use crate::player::PlayerBody;
 use crate::state::GameState;
 use crate::world::ClientWorldMap;
 
-/// The hub from the spawn, from above, along a pier, at the frame of an islet, under the cliffs
-/// of La Voie du Vertige, on the side of Givre, from under the islands and at the forge, at the
-/// blue hour the lobby holds. Saved with `UI_SNAPSHOTS=1`, as `hub_*`.
+/// The hub from the spawn (a panorama of four views), from above, each islet from the side of
+/// the Heart, a portal, the crystal, a waterfall, the cliffs of La Voie du Vertige, the Hall and
+/// from under the islands, in the morning light the lobby holds. Saved with `UI_SNAPSHOTS=1`, as
+/// `hub_*`.
 #[test]
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client --release e2e::hub -- --ignored"]
 fn snapshot_the_hub() {
@@ -67,42 +68,108 @@ fn snapshot_the_hub() {
     h.hide_the_view_model();
 
     for (name, from, to) in [
+        // the panorama from the spawn, north to the crystal first
         (
             "hub_spawn",
-            Vec3::new(0.5, 66.6, 10.5),
-            Vec3::new(0.5, 70., -10.),
+            Vec3::new(0.5, 66.6, 12.5),
+            Vec3::new(0.5, 74., -60.),
+        ),
+        (
+            "hub_spawn_west",
+            Vec3::new(0.5, 66.6, 12.5),
+            Vec3::new(-60., 70., 12.5),
+        ),
+        (
+            "hub_spawn_south",
+            Vec3::new(0.5, 66.6, 12.5),
+            Vec3::new(0.5, 70., 80.),
+        ),
+        (
+            "hub_spawn_east",
+            Vec3::new(0.5, 66.6, 12.5),
+            Vec3::new(60., 70., 12.5),
         ),
         (
             "hub_above",
-            Vec3::new(48., 104., 70.),
-            Vec3::new(0., 58., 0.),
+            Vec3::new(70., 128., 120.),
+            Vec3::new(0., 60., 0.),
         ),
         (
-            "hub_pier",
-            Vec3::new(-14., 66.8, -23.),
-            Vec3::new(-31., 68., -54.),
+            "hub_replica",
+            Vec3::new(10.0, 82., -54.0),
+            Vec3::new(0.5, 75., -87.5),
         ),
         (
-            "hub_islet",
-            Vec3::new(-48., 67., -30.5),
-            Vec3::new(-60., 67.5, -30.5),
+            "hub_floor",
+            Vec3::new(-27.4, 79., -47.6),
+            Vec3::new(-56.5, 72., -66.5),
+        ),
+        (
+            "hub_course",
+            Vec3::new(-51.8, 84., -19.1),
+            Vec3::new(-86.5, 77., -14.5),
+        ),
+        (
+            "hub_wall",
+            Vec3::new(-51.6, 80., 18.3),
+            Vec3::new(-75.5, 73., 44.5),
+        ),
+        (
+            "hub_pass",
+            Vec3::new(-27.8, 78., 47.6),
+            Vec3::new(-29.5, 71., 83.5),
+        ),
+        (
+            "hub_arena",
+            Vec3::new(9.0, 81., 54.4),
+            Vec3::new(30.5, 74., 83.5),
+        ),
+        (
+            "hub_trapline",
+            Vec3::new(41.6, 79., 35.6),
+            Vec3::new(76.5, 72., 44.5),
+        ),
+        (
+            "hub_descent",
+            Vec3::new(55.2, 83., 0.6),
+            Vec3::new(87.5, 76., -14.5),
+        ),
+        (
+            "hub_bedwars",
+            Vec3::new(42.6, 81., -34.6),
+            Vec3::new(57.5, 74., -66.5),
+        ),
+        // the portal of Replica from its plaza
+        (
+            "hub_portal",
+            Vec3::new(0.5, 70.8, -77.),
+            Vec3::new(0.5, 73., -86.),
+        ),
+        (
+            "hub_crystal",
+            Vec3::new(9., 68., 9.),
+            Vec3::new(0., 71., 0.),
+        ),
+        (
+            "hub_falls",
+            Vec3::new(44., 60., 48.),
+            Vec3::new(22., 52., 26.),
         ),
         (
             "hub_voie",
-            Vec3::new(-25., 69., 16.),
-            Vec3::new(-33., 57., -2.),
+            Vec3::new(-52., 63., -4.),
+            Vec3::new(-34., 58., -2.),
         ),
         (
-            "hub_givre",
-            Vec3::new(14., 72., 30.),
-            Vec3::new(31., 66., 57.),
+            "hub_hall",
+            Vec3::new(-8., 68., -4.),
+            Vec3::new(-21., 67., -11.),
         ),
         (
             "hub_below",
             Vec3::new(10., 44., 78.),
             Vec3::new(0., 58., 0.),
         ),
-        ("hub_forge", Vec3::new(9., 68., 9.), Vec3::new(0., 70., 0.)),
     ] {
         let world = h.world_mut();
         *world.get_mut::<Transform>(camera).unwrap() =
@@ -112,6 +179,45 @@ fn snapshot_the_hub() {
         world.entity_mut(camera).remove::<CameraController>();
         // the chunks newly in view are meshed
         h.frames(90);
+        h.snapshot(name);
+    }
+}
+
+/// A flight of a jump pad of the hub, from the pad of the Heart to the islet of Replica: the
+/// player on the pad, then in the air, then landing. Saved with `UI_SNAPSHOTS=1`, as
+/// `hub_flight_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client --release e2e::hub -- --ignored"]
+fn snapshot_a_pad_flight() {
+    // an operator, who moves itself to the pad
+    let addr = super::waiting_room::spawn_pack_server_with_ops("lobby", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 10)")
+        .with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Lobby");
+    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for(&L::text("Games (/play <game>):"), SERVER);
+    h.frames(240);
+    // the pad of the Heart to Replica (`common::pads`), north of the crystal, facing north
+    h.command("/tp 0.5 65 -24.5");
+    h.frames(60);
+    let world = h.world_mut();
+    let mut cameras = world.query::<&mut CameraController>();
+    let mut camera = cameras.single_mut(world).unwrap();
+    camera.angle_x = 0.0;
+    camera.angle_y = -0.12;
+    h.frames(10);
+    h.snapshot("hub_flight_pad");
+    h.command("/tp 0.5 65 -26.5");
+    for (frames, name) in [
+        (20, "hub_flight_up"),
+        (35, "hub_flight_air"),
+        (60, "hub_flight_landed"),
+    ] {
+        h.frames(frames);
         h.snapshot(name);
     }
 }
@@ -232,8 +338,8 @@ fn snapshot_the_hall() {
     h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
 
-    // at the entrance of the Hall (centre -13, -11), looking down its aisle to the west
-    h.command("/tp -5.5 65 -10.5");
+    // at the entrance of the Hall (centre -21, -11), looking down its aisle to the west
+    h.command("/tp -12.5 65 -10.5");
     h.frames(120);
     let world = h.world_mut();
     let mut cameras = world.query::<&mut CameraController>();
@@ -241,29 +347,31 @@ fn snapshot_the_hall() {
     camera.angle_x = FRAC_PI_2;
     camera.angle_y = -0.08;
 
-    // the plinths of the lobby (`common::hall_plinths`): two rows of six records, the crowned
-    let holders: [(&str, &str, &str, RecordView); 12] = [
+    // the plinths of the lobby (`common::hall_plinths`): a row of five records and a row of
+    // four, the crowned
+    let holders: [(&str, &str, &str, RecordView); 9] = [
         ("Miner", "Camille", "floor", RecordView::Score(48)),
         ("Sailor", "Audran", "course", RecordView::Time(61_300)),
         ("Ranger", "Bea", "arena", RecordView::Wins(12)),
         ("Scholar", "Camille", "replica", RecordView::Score(9)),
         ("Smith", "Audran", "wall", RecordView::Score(31)),
-        ("Miner", "Eli", "firebrand", RecordView::Wins(7)),
-        ("Healer", "Bea", "front", RecordView::Score(64)),
         ("Guard", "Dani", "pass", RecordView::Score(5)),
-        ("Sailor", "Eli", "rail", RecordView::Time(47_800)),
         ("Ranger", "Dani", "trapline", RecordView::Time(88_400)),
         ("Scholar", "Bea", "descent", RecordView::Score(42)),
-        ("Smith", "Camille", "hearths", RecordView::Wins(9)),
+        ("Smith", "Camille", "bedwars", RecordView::Wins(9)),
     ];
     let mut figures: Vec<_> = holders
         .into_iter()
         .enumerate()
         .map(|(i, (skin, name, game, record))| {
             // the back row looks south, the front row north
-            let (z, yaw) = if i < 6 { (-12.5, PI) } else { (-8.5, 0.0) };
+            let (x, z, yaw) = if i < 5 {
+                (-24.5 + 2.0 * i as f32, -12.5, PI)
+            } else {
+                (-23.5 + 2.0 * (i - 5) as f32, -8.5, 0.0)
+            };
             FigureView {
-                at: Vec3::new(-17.5 + 2.0 * (i % 6) as f32, 66.0, z),
+                at: Vec3::new(x, 66.0, z),
                 yaw,
                 skin: PlayerSkin::BuiltIn(skin.into()),
                 name: name.into(),
@@ -275,7 +383,7 @@ fn snapshot_the_hall() {
         })
         .collect();
     figures.push(FigureView {
-        at: Vec3::new(-17.5, 66.0, -10.5),
+        at: Vec3::new(-25.5, 66.0, -10.5),
         yaw: 3.0 * FRAC_PI_2,
         skin: PlayerSkin::BuiltIn("Gardener".into()),
         name: "Audran".into(),
@@ -286,7 +394,7 @@ fn snapshot_the_hall() {
     h.snapshot("hall_statues");
 
     // in the aisle, before the record of The Cage: the statue looked at says who it is
-    h.command("/tp -13.5 65 -10.2");
+    h.command("/tp -20.5 65 -10.2");
     h.frames(60);
     let world = h.world_mut();
     let mut cameras = world.query::<&mut CameraController>();
@@ -308,13 +416,13 @@ fn snapshot_the_hall() {
     h.frames(10);
 
     // the card of a mode the whim of the week plays in, as its host shows it, by the board of
-    // the Foyer (a lobby off the network has no whim: the card is the one it would send)
-    h.command("/tp 8.5 65 5.5");
+    // the Heart (a lobby off the network has no whim: the card is the one it would send)
+    h.command("/tp 9.5 65 15.5");
     h.frames(60);
     let world = h.world_mut();
     let mut cameras = world.query::<&mut CameraController>();
     let mut camera = cameras.single_mut(world).unwrap();
-    camera.angle_x = FRAC_PI_2;
+    camera.angle_x = -FRAC_PI_2;
     camera.angle_y = 0.05;
     let rule = |icon: &str, text: &str| shared::messages::IntroRuleView {
         icon: icon.into(),

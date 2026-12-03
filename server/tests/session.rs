@@ -4659,13 +4659,13 @@ impl TestServer {
 }
 
 /// The feet of the players of the lobby pack's spawn (`common::SPAWN`), on the gold block south
-/// of the forge; those of a player in the zone of its portal to `floor`, in the opening of the
-/// frame on the islet north-west of the Grand Foyer; on the jump pad of that islet; and at the
-/// first ember of La Voie du Vertige (`common::embers`).
-const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 10.5);
-const LOBBY_FLOOR_PORTAL: &str = "-30.5 65 -56.5";
-const LOBBY_FLOOR_PAD: &str = "-34.5 65 -53.5";
-const LOBBY_FIRST_EMBER: &str = "-9.5 61 -31.5";
+/// of the crystal; those of a player in the zone of its portal to `floor`, in the opening of the
+/// frame on the islet north-west of the Heart; on the jump pad of that islet back to the Heart;
+/// and at the first ember of La Voie du Vertige (`common::embers`).
+const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 12.5);
+const LOBBY_FLOOR_PORTAL: &str = "-56.5 66 -64.5";
+const LOBBY_FLOOR_PAD: Vec3 = Vec3::new(-48.5, 66.0, -57.5);
+const LOBBY_FIRST_EMBER: &str = "-11.5 61 -36.5";
 
 /// Waits until `client`'s own player is in adventure, standing where `feet` are.
 fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
@@ -4756,7 +4756,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     alex.send(chat_message("/play"));
     command_answer(
         &mut alex,
-        "Usage: /play <floor|course|arena|replica|wall|firebrand|front|pass|rail|trapline|descent|hearths>",
+        "Usage: /play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars>",
     );
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, "Looking for a game of The Maze...");
@@ -4779,8 +4779,8 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     );
 
     // Bob finds the first ember of La Voie du Vertige, steps on the jump pad of the islet of
-    // Collapse, which throws him up towards the next islet, then walks into its portal: the
-    // lobby asks the hub a place there
+    // Collapse, which throws him up towards the Heart, then walks into its portal: the lobby
+    // asks the hub a place there
     let mut bob = hub.join(&server, &hub.certificate_of(BOB, "Bob"));
     in_adventure_at(&mut bob, LOBBY_SPAWN);
     bob.send(chat_message(&format!("/tp {LOBBY_FIRST_EMBER}")));
@@ -4792,11 +4792,12 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     });
     assert_eq!(found, ["1", "12"]);
     sidebar_with(&mut bob, "Embers: {ember}1/12");
-    bob.send(chat_message(&format!("/tp {LOBBY_FLOOR_PAD}")));
-    in_adventure_at(&mut bob, Vec3::new(-34.5, 65.0, -53.5));
+    let pad = LOBBY_FLOOR_PAD;
+    bob.send(chat_message(&format!("/tp {} {} {}", pad.x, pad.y, pad.z)));
+    in_adventure_at(&mut bob, pad);
     let risen = (0..20).any(|step| {
         let update = play(&mut bob, 1 + step * 2, &[idle; 2]);
-        update.movement.position.y > 65.0 + 4.0
+        update.movement.position.y > pad.y + 4.0
     });
     assert!(risen, "Bob was not launched by the jump pad");
     bob.send(chat_message(&format!("/tp {LOBBY_FLOOR_PORTAL}")));
@@ -4831,65 +4832,69 @@ fn each_host_of_the_lobby_shows_the_card_of_its_own_islet() {
     let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
     in_adventure_at(&mut alex, LOBBY_SPAWN);
 
-    // two islets share each kind of host but the librarian: each shows its own mode, with the
-    // rule of that mode first; the centre of the islet is where the host faces
+    // two islets share the mason and the cartographer, the shepherd the Workshop's Artisan, the
+    // librarian the hosts of Game Night and of the Hall: each shows its own mode, with the rule of
+    // that mode first; Alex comes from the plaza before the frame, where the host faces
     let mut time_ms = 1;
-    for (game, kind, host, centre, rule) in [
+    for (game, kind, host, plaza, rule) in [
         (
             "replica",
             "mason",
-            [5.5, -61.5],
-            [0.5, -61.5],
+            [7.5, 69.0, -79.5],
+            [0.5, -82.5],
             "replica.intro.copy",
         ),
         (
             "pass",
             "mason",
-            [-4.5, 62.5],
-            [0.5, 62.5],
+            [-22.5, 65.0, 78.5],
+            [-29.5, 78.5],
             "pass.intro.goal_hole",
-        ),
-        (
-            "firebrand",
-            "smith",
-            [-35.5, 54.5],
-            [-30.5, 54.5],
-            "firebrand.intro.pad",
-        ),
-        (
-            "rail",
-            "smith",
-            [54.5, 36.5],
-            [54.5, 31.5],
-            "rail.intro.fork",
         ),
         (
             "course",
             "cartographer",
-            [-53.5, -35.5],
-            [-53.5, -30.5],
+            [-81.5, 71.0, -7.5],
+            [-81.5, -14.5],
             "course.intro.checkpoints",
         ),
         (
             "descent",
             "cartographer",
-            [54.5, -25.5],
-            [54.5, -30.5],
+            [82.5, 70.0, -7.5],
+            [82.5, -14.5],
             "descent.intro.revive",
+        ),
+        (
+            "wall",
+            "shepherd",
+            [-70.5, 67.0, 37.5],
+            [-70.5, 44.5],
+            "wall.intro.holes",
         ),
         (
             "trapline",
             "librarian",
-            [62.5, 5.5],
-            [62.5, 0.5],
+            [71.5, 66.0, 37.5],
+            [71.5, 44.5],
             "trapline.intro.button",
+        ),
+        (
+            "bedwars",
+            "smith",
+            [64.5, 68.0, -61.5],
+            [57.5, -61.5],
+            "bedwars.intro.bed",
         ),
     ] {
         let kind = MobKind::named(kind).unwrap();
-        let host = Vec3::new(host[0], 65.0, host[1]);
-        let inward = (Vec3::new(centre[0], 65.0, centre[1]) - host).normalize();
+        let host = Vec3::from(host);
+        let inward = (Vec3::new(plaza[0], host.y, plaza[1]) - host).normalize();
         let feet = host + inward * 2.0;
-        alex.send(chat_message(&format!("/tp {} 65 {}", feet.x, feet.z)));
+        alex.send(chat_message(&format!(
+            "/tp {} {} {}",
+            feet.x, feet.y, feet.z
+        )));
         in_adventure_at(&mut alex, feet);
         let start = Instant::now();
         let card = loop {
@@ -4911,8 +4916,11 @@ fn each_host_of_the_lobby_shows_the_card_of_its_own_islet() {
             else {
                 continue;
             };
-            let feet = Vec3::new(mob.position.x, 65.0, mob.position.z) + inward * 2.0;
-            alex.send(chat_message(&format!("/tp {} 65 {}", feet.x, feet.z)));
+            let feet = Vec3::new(mob.position.x, host.y, mob.position.z) + inward * 2.0;
+            alex.send(chat_message(&format!(
+                "/tp {} {} {}",
+                feet.x, feet.y, feet.z
+            )));
             in_adventure_at(&mut alex, feet);
             let eye = feet + Vec3::Y * 1.62;
             let camera = Transform::from_translation(eye).looking_at(mob.position, Vec3::Y);
@@ -5596,9 +5604,9 @@ fn the_lobby_tells_the_whim_of_the_week_to_every_arrival_and_by_its_board() {
         _ => None,
     });
     assert_eq!(told, ["whim.leap.name"]);
-    // the board of the Grand Foyer says it, before the daily challenges to come
+    // the board of the Heart says it, before the daily challenges to come
     in_adventure_at(&mut alex, LOBBY_SPAWN);
-    alex.send(chat_message("/tp 8.5 65 5.5"));
+    alex.send(chat_message("/tp 11.5 65 18.5"));
     let board = alex.wait_for("the board's line", |m| match m {
         ServerToClientMessage::ModLangActionBar(text) if text.key == "lobby.place.board_whim" => {
             Some(text.args.clone())
@@ -5609,7 +5617,7 @@ fn the_lobby_tells_the_whim_of_the_week_to_every_arrival_and_by_its_board() {
 }
 
 #[test]
-fn an_arrival_at_the_lobby_does_not_catch_fire_in_the_forge_at_the_origin() {
+fn an_arrival_at_the_lobby_is_not_hurt_in_the_crystal_at_the_origin() {
     let hub_api = server::mods::testing::FakeHub::start(|_| {
         (404, r#"{"error":"not_found","message":"No."}"#.into())
     });
@@ -5617,8 +5625,8 @@ fn an_arrival_at_the_lobby_does_not_catch_fire_in_the_forge_at_the_origin() {
     let (server, _hub_events) =
         TestServer::start_network_lobby(hub.trust.clone(), lobby_config(false), &hub_api.url);
 
-    // The server puts a newcomer of a void world over the origin, in the lava of the forge,
-    // before the lobby moves it to its spawn: it must not have burnt there
+    // The server puts a newcomer of a void world over the origin, in the Heartcrystal, before
+    // the lobby moves it to its spawn: it must not have burnt nor choked there
     let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
     in_adventure_at(&mut alex, LOBBY_SPAWN);
     let idle: &[NetworkAction] = &[];
@@ -5718,9 +5726,9 @@ fn the_lobby_tells_the_featured_mode_of_the_season_to_every_arrival_and_by_its_b
         _ => None,
     });
     assert_eq!(told, ["arena.name", "1", "3"]);
-    // the board of the Grand Foyer says it, with the whim
+    // the board of the Heart says it, with the whim
     in_adventure_at(&mut alex, LOBBY_SPAWN);
-    alex.send(chat_message("/tp 8.5 65 5.5"));
+    alex.send(chat_message("/tp 11.5 65 18.5"));
     let board = alex.wait_for("the board's line", |m| match m {
         ServerToClientMessage::ModLangActionBar(text)
             if text.key == "lobby.place.board_featured" =>

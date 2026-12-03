@@ -1,7 +1,9 @@
-//! The lobby's worldgen, as the pack's `worldgen.wasm`: lays the archipelago of `common` into the
+//! The lobby's worldgen, as the pack's `worldgen.wasm`: lays the islands of `common` into the
 //! chunks over the void, and the sea of clouds under it (`veil`).
 
-use common::{Cell, Column, COLOURS};
+use std::collections::HashMap;
+
+use common::{Cell, Column};
 use rustcraft_modapi::prelude::*;
 
 /// How far from the centre the sea of clouds spreads, in blocks, on x and z: the region the
@@ -12,98 +14,26 @@ const FLOCK: u16 = 48;
 /// The surface the worldgen gives the columns of the void: under the sea.
 const VOID_SURFACE: i32 = common::VEIL_BOTTOM - 32;
 
-/// The blocks of the map's cells, resolved once in `init`.
+/// The blocks of the map's cells, resolved by their names as they are first met.
+#[derive(Default)]
 struct Lobby {
-    basalt: BlockId,
-    polished_basalt: BlockId,
-    gloomrock: BlockId,
-    polished_gloomrock: BlockId,
-    chiseled_gloomrock: BlockId,
-    cobbled_gloomrock: BlockId,
-    obsidian: BlockId,
-    magma: BlockId,
-    lava: BlockId,
-    snow: BlockId,
-    ice: BlockId,
-    glowcrystal: BlockId,
-    planks: BlockId,
-    log: BlockId,
-    fence: BlockId,
-    barrel: BlockId,
-    campfire: BlockId,
-    lantern: BlockId,
-    gold: BlockId,
-    wool: [BlockId; 16],
-    lanterns: [BlockId; 16],
-    glass: [BlockId; 16],
+    blocks: HashMap<Cell, BlockId>,
 }
 
 impl Lobby {
-    fn block_of(&self, cell: Cell) -> Option<BlockId> {
-        Some(match cell {
-            Cell::Keep => return None,
-            Cell::Basalt => self.basalt,
-            Cell::PolishedBasalt => self.polished_basalt,
-            Cell::Gloomrock => self.gloomrock,
-            Cell::PolishedGloomrock => self.polished_gloomrock,
-            Cell::ChiseledGloomrock => self.chiseled_gloomrock,
-            Cell::CobbledGloomrock => self.cobbled_gloomrock,
-            Cell::Obsidian => self.obsidian,
-            Cell::Magma => self.magma,
-            Cell::EmberGlass => self.glass[1],
-            Cell::FlameGlass => self.glass[4],
-            Cell::Lava => self.lava,
-            Cell::Snow => self.snow,
-            Cell::Ice => self.ice,
-            Cell::Glowcrystal => self.glowcrystal,
-            Cell::Planks => self.planks,
-            Cell::Log => self.log,
-            Cell::Fence => self.fence,
-            Cell::Barrel => self.barrel,
-            Cell::Campfire => self.campfire,
-            Cell::Lantern => self.lantern,
-            Cell::Gold => self.gold,
-            Cell::Wool(colour) => self.wool[usize::from(colour)],
-            Cell::ColouredLantern(colour) => self.lanterns[usize::from(colour)],
-            Cell::StainedGlass(colour) => self.glass[usize::from(colour)],
-        })
+    fn block_of(&mut self, cell: Cell) -> Option<BlockId> {
+        if let Some(&id) = self.blocks.get(&cell) {
+            return Some(id);
+        }
+        let id = block(&cell.name()?);
+        self.blocks.insert(cell, id);
+        Some(id)
     }
-}
-
-/// The block of each colour of `COLOURS`, named `<colour><suffix>`; the white wool is `wool`.
-fn coloured(suffix: &str) -> [BlockId; 16] {
-    COLOURS.map(|colour| match (colour, suffix) {
-        ("white", "_wool") => block("wool"),
-        _ => block(&format!("{colour}{suffix}")),
-    })
 }
 
 impl Worldgen for Lobby {
     fn init() -> (Self, Vec<Region>) {
-        let lobby = Lobby {
-            basalt: block("basalt"),
-            polished_basalt: block("polished_basalt"),
-            gloomrock: block("gloomrock"),
-            polished_gloomrock: block("polished_gloomrock"),
-            chiseled_gloomrock: block("chiseled_gloomrock"),
-            cobbled_gloomrock: block("cobbled_gloomrock"),
-            obsidian: block("obsidian"),
-            magma: block("magma"),
-            lava: block("lava"),
-            snow: block("snow"),
-            ice: block("ice"),
-            glowcrystal: block("glowcrystal"),
-            planks: block("spruce_planks"),
-            log: block("spruce_log"),
-            fence: block("fence"),
-            barrel: block("barrel"),
-            campfire: block("campfire"),
-            lantern: block("lantern"),
-            gold: block("gold_block"),
-            wool: coloured("_wool"),
-            lanterns: coloured("_lantern"),
-            glass: coloured("_stained_glass"),
-        };
+        let lobby = Lobby::default();
         let ([_, y0, _], [_, y1, _]) = common::region();
         let region = Region {
             min: BlockPos {
@@ -149,9 +79,8 @@ impl Worldgen for Lobby {
     /// The top of the islands, and under the sea elsewhere, where the void is.
     fn surface(&self, x: i32, z: i32) -> Option<i32> {
         let column = Column::at(x, z);
-        let top = (common::VEIL_BOTTOM..=common::SURFACE_Y + 16)
-            .rev()
-            .find(|&y| column.cell(y) != Cell::Keep);
+        let ([_, bottom, _], [_, top, _]) = common::region();
+        let top = (bottom..=top).rev().find(|&y| column.cell(y) != Cell::Keep);
         Some(top.unwrap_or(VOID_SURFACE))
     }
 

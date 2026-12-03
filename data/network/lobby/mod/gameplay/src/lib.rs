@@ -1,37 +1,43 @@
 //! The lobby's gameplay, as the pack's `gameplay.wasm`: Le Brasier, the hub of the official
-//! network. Every arrival is put in adventure on the gold block of the Grand Foyer
-//! (`common::SPAWN`), facing the forge, healed, fed and emptied; the world's rules are those of a
-//! peaceful place, at the blue hour for good (`common::BLUE_HOUR`).
+//! network. Every arrival is put in adventure on the gold block of the Heart (`common::SPAWN`),
+//! facing the Heartcrystal, healed, fed and emptied; the world's rules are those of a peaceful
+//! place, in a golden late morning for good (`common::MORNING`).
 //!
 //! A player who walks into the frame of an islet's portal, or types `/play <game>`, is queued
 //! for that game (`network::queue`), once at a time: the hub's answer (`queue_result`) tells it
 //! how it went, and a placed player is sent by the host. The host of each islet, a villager,
-//! shows the card of its mode on a right click (`use_mob`); the host of Game Night, by the
-//! forge, starts one for the group of whoever talks to it (`network::start_night`); the Artisan
-//! of the Workshop opens its screen, its cosmetics to try and buy (`network::open_screen`), and
-//! the Archivist of the Hall of Records the Carnet des rivalités of the profile; the statues of
-//! the Hall stand on its plinths (`network::set_hall`). A right click goes to the host of its
-//! kind nearest the player, as two may share a kind. The whim of the week (`network::whim`) is
-//! told to every arrival, by the board of the Foyer, and on the cards of the modes it plays in;
-//! so is the featured mode of the week of the season running (`network::season`), whose rounds
-//! give double experience, on its own card.
-//! The jump pad of an islet launches whoever steps on it to the next islet. The twelve embers of La Voie du
-//! Vertige, the parkour round the cliffs of the Foyer, are kept per account while the lobby
-//! runs. The forge's flame grows with the rounds of the week, all games together, from the
-//! catalogue (`network::games`); `/forge <stage>` shows a stage, for an operator. A player who
-//! falls into the clouds comes back to the spawn. The side panel shows each player its shards,
-//! wins and embers, and the games with their players.
+//! shows the card of its mode on a right click (`use_mob`); the host of Game Night starts one for
+//! the group of whoever talks to it (`network::start_night`); the Herald of the board opens the
+//! profile on the daily challenges, the Artisan of the Workshop its screen, its cosmetics to try
+//! and buy (`network::open_screen`), and the Archivist of the Hall of Records the Carnet des
+//! rivalités of the profile; the statues of the Hall stand on its plinths (`network::set_hall`).
+//! The lobby knows its hosts by their mob, and marks each as something to use
+//! (`scenery::set_mob_interactable`). The whim of the week (`network::whim`) is told to every
+//! arrival, by the board, and on the cards of the modes it plays in; so is the featured mode of
+//! the week of the season running (`network::season`), whose rounds give double experience, on
+//! its own card.
 //!
-//! The titles, the cards and the lines of the action bar are keys of `data/lang/*.ron`
-//! (`lobby.*`), which the clients translate; the chat lines and the side panel are in English,
-//! as the server's other messages.
+//! The jump pads launch whoever steps on them to the island they show (`common::pads`). The
+//! twelve embers of La Voie du Vertige, the parkour round the cliffs of the Heart, are kept per
+//! account while the lobby runs. The Heartcrystal grows with the rounds of the week, all games
+//! together, from the catalogue (`network::games`); `/crystal <stage>` shows a stage, for an
+//! operator. A player who falls into the clouds comes back to the spawn. The side panel shows each
+//! player its shards, wins and embers, and the games with their players.
+//!
+//! Over the world float the titles of the islets with their players, the names of the places,
+//! and over each pad where it sends; the portals hold their films of light (`scenery`).
+//!
+//! The titles, the cards, the labels and the lines of the action bar are keys of
+//! `data/lang/*.ron` (`lobby.*`), which the clients translate; the chat lines and the side panel
+//! are in English, as the server's other messages.
 
 use std::collections::BTreeMap;
 
-use common::{Cell, Islet, Place, EMBERS, ISLETS};
+use common::{Film, Isle, Islet, Pad, Place, EMBERS, ISLETS};
 use rustcraft_modapi::client::{lang, IntroRule, RoundIntro};
 use rustcraft_modapi::network::{self, QueueOutcome};
 use rustcraft_modapi::prelude::*;
+use rustcraft_modapi::scenery::{FilmStyle, Label, PortalFilm};
 
 /// The ticks between two asks of the catalogue, for the players of each game and the rounds of
 /// the week (10 s).
@@ -39,27 +45,30 @@ const GAMES_TICKS: u64 = 200;
 /// The ticks after which the name of the place a player is near is shown again (the action bar
 /// fades after 3 s).
 const HINT_TICKS: u64 = 50;
-/// The line of the board of the Foyer while a whim of the week plays: its name, then the daily
+/// The line of the board of the Heart while a whim of the week plays: its name, then the daily
 /// challenges still to come.
 const BOARD_WHIM: &str = "lobby.place.board_whim";
 /// The lines of the board while a season runs: its featured mode, and the whim when one plays.
 const BOARD_SEASON: &str = "lobby.place.board_season";
 const BOARD_FEATURED: &str = "lobby.place.board_featured";
-/// The ticks between two checks of the hosts, and of the flame where it could not be laid.
+/// The ticks between two checks of the hosts, and of the crystal where it could not be laid.
 const CARE_TICKS: u64 = 40;
 /// The ticks a card of a mode stays, and how far from its host a player may walk before it goes.
 const CARD_TICKS: u64 = 240;
 const CARD_REACH: f32 = 7.0;
 /// The ticks before a jump pad launches the same player again.
 const PAD_TICKS: u64 = 15;
-/// How far from where a host stands it may be and still be counted there.
+/// How far from where a host stands it may wander before it is brought back.
 const HOST_REACH: f32 = 6.0;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
-/// The usage of `/play`, and of `/forge`.
-const PLAY_USAGE: &str =
-    "/play <floor|course|arena|replica|wall|firebrand|front|pass|rail|trapline|descent|hearths>";
-const FORGE_USAGE: &str = "/forge <0-4|auto>";
+/// The usage of `/play`, and of `/crystal`.
+const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars>";
+const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
+/// The gold of Le Brasier, for the marks and the labels of the places.
+const GOLD: u32 = 0xFFC14D;
+/// The colour of the label of the crystal.
+const CRYSTAL_RGB: u32 = 0xBFEFFF;
 
 /// What the card of a mode shows besides its name and its goal (`<game>.intro.goal`): the rule
 /// that says most of it, with its icon, from the mode's own intro.
@@ -69,13 +78,10 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "floor" => ("snow", "floor.intro.crumble"),
         "course" => ("light_blue_wool", "course.intro.checkpoints"),
         "wall" => ("feather", "wall.intro.holes"),
-        "firebrand" => ("bow", "firebrand.intro.pad"),
-        "front" => ("snowball", "front.intro.paint"),
         "pass" => ("orange_wool", "pass.intro.goal_hole"),
-        "rail" => ("rail", "rail.intro.fork"),
         "trapline" => ("stone_button", "trapline.intro.button"),
         "descent" => ("campfire", "descent.intro.revive"),
-        "hearths" => ("coal", "hearths.intro.hearth"),
+        "bedwars" => ("bedroll", "bedwars.intro.bed"),
         _ => ("iron_sword", "arena.intro.knock"),
     }
 }
@@ -108,7 +114,7 @@ fn featured_rule() -> IntroRule {
     }
 }
 
-/// The line of the board of the Foyer: the featured mode of the season running, the whim of the
+/// The line of the board of the Heart: the featured mode of the season running, the whim of the
 /// week, or both; none when neither is.
 fn board_line(
     whim: Option<&network::WeekWhim>,
@@ -168,15 +174,24 @@ pub struct Lobby {
     players: BTreeMap<String, u32>,
     /// The rounds of the week, all games together, from the last catalogue.
     rounds_week: Option<u32>,
-    /// The stage of the flame `/forge` holds, over that of the rounds.
+    /// The stage of the crystal `/crystal` holds, over that of the rounds.
     forced: Option<usize>,
-    /// The stage of the flame laid in the world, once it is.
+    /// The stage of the crystal laid in the world, once it is.
     laid: Option<usize>,
     /// The embers found by each account (or `#<player>` for a player with none), a bit each.
     embers: BTreeMap<String, u16>,
+    /// The mob of each host, by its index in `hosts()`, once spawned (`kept`).
+    host_mobs: BTreeMap<usize, (u64, u64)>,
     /// Whether the time of day was set, at the first tick.
     #[serde(skip)]
     timed: bool,
+    /// Whether the labels, the films and the marks were set since the mod started: a reload
+    /// takes them away.
+    #[serde(skip)]
+    dressed: bool,
+    /// The subtitles of the labels set, by their id, to set again only those that change.
+    #[serde(skip)]
+    subtitles: BTreeMap<String, Option<rustcraft_modapi::LangText>>,
 }
 
 /// A position as the API takes it.
@@ -190,7 +205,16 @@ fn feet(at: Vec3) -> [f32; 3] {
     [at.x, at.y - 0.9, at.z]
 }
 
-/// Sends `player` to the spawn, facing the forge.
+/// A mob as the state keeps it, and back.
+fn kept(mob: MobId) -> (u64, u64) {
+    (mob.hi, mob.lo)
+}
+
+fn mob_id((hi, lo): (u64, u64)) -> MobId {
+    MobId { hi, lo }
+}
+
+/// Sends `player` to the spawn, facing the crystal.
 fn to_spawn(player: PlayerId) {
     players::teleport_facing(player, vec3(common::SPAWN), common::SPAWN_YAW, 0.0);
 }
@@ -219,25 +243,44 @@ enum Host {
     Workshop,
     /// Opens the Carnet des rivalités of the Hall of Records.
     Hall,
+    /// Opens the profile on the daily challenges.
+    Board,
+}
+
+impl Host {
+    /// The hint under the crosshair of a player aiming at it, and the colour of its mark.
+    fn prompt(self) -> (rustcraft_modapi::LangText, u32) {
+        match self {
+            Host::Islet(islet) => (
+                lang("lobby.prompt.card", &[&format!("{}.name", islet.game)]),
+                islet.rgb,
+            ),
+            Host::Night => (lang("lobby.prompt.night", &[]), 0xFFD84A),
+            Host::Workshop => (lang("lobby.prompt.workshop", &[]), GOLD),
+            Host::Hall => (lang("lobby.prompt.hall", &[]), GOLD),
+            Host::Board => (lang("lobby.prompt.board", &[]), GOLD),
+        }
+    }
 }
 
 /// Every host: its kind of mob, what it does, and where its feet stand.
 fn hosts() -> Vec<(MobKind, Host, [f32; 3])> {
     let mut hosts: Vec<_> = ISLETS
         .iter()
-        .filter_map(|islet| Some((mob(islet.host?), Host::Islet(islet), islet.host_feet()?)))
+        .map(|islet| (mob(islet.host), Host::Islet(islet), islet.host_feet()))
         .collect();
-    hosts.push((
-        mob(common::NIGHT_HOST_KIND),
-        Host::Night,
-        common::NIGHT_HOST,
-    ));
-    hosts.push((
-        mob(common::WORKSHOP_HOST_KIND),
-        Host::Workshop,
-        common::WORKSHOP_HOST,
-    ));
-    hosts.push((mob(common::HALL_HOST_KIND), Host::Hall, common::HALL_HOST));
+    for (kind, host, at) in [
+        (common::NIGHT_HOST_KIND, Host::Night, common::NIGHT_HOST),
+        (
+            common::WORKSHOP_HOST_KIND,
+            Host::Workshop,
+            common::WORKSHOP_HOST,
+        ),
+        (common::HALL_HOST_KIND, Host::Hall, common::HALL_HOST),
+        (common::BOARD_HOST_KIND, Host::Board, common::BOARD_HOST),
+    ] {
+        hosts.push((mob(kind), host, at));
+    }
     hosts
 }
 
@@ -249,6 +292,36 @@ fn host_near(kind: MobKind, at: [f32; 3]) -> Option<Host> {
         .filter(|(host_kind, _, _)| *host_kind == kind)
         .min_by(|(_, _, a), (_, _, b)| distance(*a).total_cmp(&distance(*b)))
         .map(|(_, host, _)| host)
+}
+
+/// The style of film of `film`.
+fn film_style(film: Film) -> FilmStyle {
+    match film {
+        Film::Ember => FilmStyle::Ember,
+        Film::Frost => FilmStyle::Frost,
+        Film::Aurora => FilmStyle::Aurora,
+        Film::Verdant => FilmStyle::Verdant,
+        Film::Prism => FilmStyle::Prism,
+        Film::Abyss => FilmStyle::Abyss,
+        Film::Storm => FilmStyle::Storm,
+        Film::Gold => FilmStyle::Gold,
+    }
+}
+
+/// The film of a pad, of the style of where it sends.
+fn pad_film(pad: &Pad) -> FilmStyle {
+    pad.to
+        .islet()
+        .map_or(FilmStyle::Gold, |islet| film_style(islet.film))
+}
+
+/// The id of the label and of the film of a pad.
+fn pad_id(pad: &Pad) -> String {
+    let name = |isle: Isle| match isle {
+        Isle::Heart => "heart".to_string(),
+        Isle::Islet(slot) => ISLETS[slot].game.to_string(),
+    };
+    format!("pad.{}.{}", name(pad.on), name(pad.to))
 }
 
 impl Lobby {
@@ -287,7 +360,7 @@ impl Lobby {
         lines.push(format!("Embers: {{ember}}{found}/{EMBERS}{{/}}"));
         lines.push(String::new());
         lines.push("Games (/play <game>):".to_string());
-        for islet in ISLETS.iter().filter(|islet| islet.open) {
+        for islet in &ISLETS {
             let playing = self.players.get(islet.game).copied().unwrap_or(0);
             lines.push(format!("{:<10}{:<16}{playing:>3}", islet.game, islet.name));
         }
@@ -342,10 +415,10 @@ impl Lobby {
             self.refresh(player);
             return;
         }
-        if let Some(islet) = common::pad_at(feet) {
+        if let Some(pad) = common::pad_at(feet) {
             if now >= visitor.pad_ready {
                 visitor.pad_ready = now + PAD_TICKS;
-                players::launch(player, vec3(common::pad_launch(islet)));
+                players::launch(player, vec3(pad.launch()));
                 client::play_sound("ui/enchant", vec3(feet), 0.6);
             }
         }
@@ -375,10 +448,9 @@ impl Lobby {
         let visitor = self.visitors.entry(player).or_default();
         let board = board_line(whim().as_ref(), network::season().as_ref());
         let key = match (common::islet_near(feet), common::place_near(feet)) {
-            (Some(islet), _) if islet.open => format!("lobby.portal.{}", islet.game),
-            (Some(islet), _) => format!("lobby.soon.{}", islet.game),
-            // the board of the Foyer announces the featured mode and the whim of the week (its
-            // key marks the board's line, whichever of them it shows)
+            (Some(islet), _) => format!("lobby.portal.{}", islet.game),
+            // the board announces the featured mode and the whim of the week (its key marks
+            // the board's line, whichever of them it shows)
             (None, Some(Place::Board)) if board.is_some() => BOARD_WHIM.to_string(),
             (None, Some(place)) => place.key().to_string(),
             (None, None) => {
@@ -422,58 +494,167 @@ impl Lobby {
         self.refresh(player);
     }
 
-    /// Spawns the hosts that are not standing where they should.
+    /// Spawns the hosts that are gone, brings back those that wandered off their stand, and
+    /// marks each as something to use.
     fn care_for_hosts(&mut self) {
-        for (kind, _, at) in hosts() {
-            if mobs::count(kind, vec3(at), HOST_REACH) == 0 {
-                // none where the world is not loaded: again at the next care
-                let _ = mobs::spawn(kind, vec3(at));
+        for (index, (kind, host, at)) in hosts().into_iter().enumerate() {
+            let known = self.host_mobs.get(&index).copied().map(mob_id);
+            let wandered = known
+                .and_then(mobs::position)
+                .map(|p| (p.x - at[0]).powi(2) + (p.z - at[2]).powi(2) > HOST_REACH * HOST_REACH);
+            match (known, wandered) {
+                (Some(_), Some(false)) => continue,
+                (Some(mob), Some(true)) => mobs::remove(mob),
+                _ => {}
+            }
+            self.host_mobs.remove(&index);
+            // none where the world is not loaded: again at the next care
+            if let Some(mob) = mobs::spawn(kind, vec3(at)) {
+                self.host_mobs.insert(index, kept(mob));
+                let (prompt, colour) = host.prompt();
+                scenery::set_mob_interactable(mob, Some(&prompt), colour);
             }
         }
     }
 
-    /// The stage of the flame now: that of `/forge`, else that of the rounds of the week.
-    fn wanted_flame(&self) -> usize {
-        self.forced
-            .unwrap_or_else(|| common::flame_stage(self.rounds_week.unwrap_or(0)))
+    /// Sets the labels, the films of the portals and of the pads, and the marks of the hosts
+    /// known, as the mod starts or reloads.
+    fn dress(&mut self) {
+        self.dressed = true;
+        for islet in &ISLETS {
+            let (min, max) = islet.film_box();
+            let film = PortalFilm {
+                min: vec3(min),
+                max: vec3(max),
+                color: islet.rgb,
+                style: film_style(islet.film),
+            };
+            scenery::set_portal_film(&format!("portal.{}", islet.game), Some(film));
+        }
+        for pad in common::pads() {
+            let id = pad_id(pad);
+            let (min, max) = pad.film_box();
+            let film = PortalFilm {
+                min: vec3(min),
+                max: vec3(max),
+                color: pad.to.rgb(),
+                style: pad_film(pad),
+            };
+            scenery::set_portal_film(&id, Some(film));
+            let label = Label {
+                pos: vec3(pad.label_at()),
+                text: lang("lobby.pad.to", &[&pad.to.name_key()]),
+                color: pad.to.rgb(),
+                size: 0.6,
+                max_distance: 40.0,
+                subtitle: None,
+            };
+            scenery::set_label(&id, Some(&label));
+        }
+        for place in Place::ALL {
+            let (title, hint) = place.label_key();
+            let label = Label {
+                pos: vec3(place.label_at()),
+                text: lang(title, &[]),
+                color: GOLD,
+                size: 0.9,
+                max_distance: 64.0,
+                subtitle: Some(lang(hint, &[])),
+            };
+            scenery::set_label(&format!("place.{}", place.key()), Some(&label));
+        }
+        for (index, (_, host, _)) in hosts().into_iter().enumerate() {
+            if let Some(&mob) = self.host_mobs.get(&index) {
+                let (prompt, colour) = host.prompt();
+                scenery::set_mob_interactable(mob_id(mob), Some(&prompt), colour);
+            }
+        }
+        self.subtitles.clear();
+        self.label_counts();
     }
 
-    /// Lays the stage of the flame wanted, if it is not and its cells are loaded.
-    fn lay_flame(&mut self) {
-        let stage = self.wanted_flame();
+    /// Sets the titles of the islets with their players, and the label of the crystal with the
+    /// rounds of the week, where they changed.
+    fn label_counts(&mut self) {
+        let mut labels: Vec<(String, Label)> = ISLETS
+            .iter()
+            .map(|islet| {
+                let subtitle = self
+                    .players
+                    .get(islet.game)
+                    .map(|playing| lang("lobby.label.players", &[&playing.to_string()]));
+                let label = Label {
+                    pos: vec3(islet.title_at()),
+                    text: lang(&format!("{}.name", islet.game), &[]),
+                    color: islet.rgb,
+                    size: 3.5,
+                    max_distance: 256.0,
+                    subtitle,
+                };
+                (format!("title.{}", islet.game), label)
+            })
+            .collect();
+        let stage = self.laid.unwrap_or(0);
+        let rounds = self
+            .rounds_week
+            .map(|rounds| lang("lobby.label.heart_rounds", &[&rounds.to_string()]));
+        labels.push((
+            format!("crystal.{stage}"),
+            Label {
+                pos: vec3(common::crystal_label_at(stage)),
+                text: lang("lobby.label.heart", &[]),
+                color: CRYSTAL_RGB,
+                size: 1.4,
+                max_distance: 128.0,
+                subtitle: rounds,
+            },
+        ));
+        for (id, label) in labels {
+            if self.subtitles.get(&id) == Some(&label.subtitle) {
+                continue;
+            }
+            self.subtitles.insert(id.clone(), label.subtitle.clone());
+            scenery::set_label(&id, Some(&label));
+        }
+    }
+
+    /// The stage of the crystal now: that of `/crystal`, else that of the rounds of the week.
+    fn wanted_crystal(&self) -> usize {
+        self.forced
+            .unwrap_or_else(|| common::crystal_stage(self.rounds_week.unwrap_or(0)))
+    }
+
+    /// Lays the stage of the crystal wanted, if it is not and its cells are loaded, and moves
+    /// its label over it.
+    fn lay_crystal(&mut self) {
+        let stage = self.wanted_crystal();
         if self.laid == Some(stage) {
             return;
         }
-        let cells = common::flame_cells(stage);
+        let cells = common::crystal_cells(stage);
         let loaded = cells
             .iter()
             .all(|&([x, y, z], _)| world::is_loaded(BlockPos { x, y, z }));
         if !loaded {
             return;
         }
-        let (lava, ember, flame) = (
-            block("lava"),
-            block("orange_stained_glass"),
-            block("yellow_stained_glass"),
-        );
-        // the glass first and the lava last, so that no lava is ever beside the air
-        let order = |cell: &Cell| match cell {
-            Cell::Keep => 0,
-            Cell::Lava => 2,
-            _ => 1,
-        };
-        let mut cells = cells;
-        cells.sort_by_key(|(_, cell)| order(cell));
+        let mut ids: BTreeMap<String, BlockId> = BTreeMap::new();
         for ([x, y, z], cell) in cells {
-            let id = match cell {
-                Cell::Lava => lava,
-                Cell::EmberGlass => ember,
-                Cell::FlameGlass => flame,
-                _ => AIR,
+            let id = match cell.name() {
+                Some(name) => *ids.entry(name.clone()).or_insert_with(|| block(&name)),
+                None => AIR,
             };
             world::set_block(BlockPos { x, y, z }, id);
         }
+        if let Some(old) = self.laid {
+            let id = format!("crystal.{old}");
+            scenery::set_label(&id, None);
+            self.subtitles.remove(&id);
+        }
         self.laid = Some(stage);
+        if self.dressed {
+            self.label_counts();
+        }
     }
 
     /// Shows `player` the card of the mode of `islet`, and its best in it in the chat.
@@ -526,13 +707,22 @@ impl Lobby {
     }
 }
 
+/// Opens the screen `screen` of the hub for `player`, or says `offline` when it cannot.
+fn open_screen(player: PlayerId, screen: &str, offline: &str) {
+    match network::open_screen(player, screen) {
+        // the screen opens once the hub answered
+        Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
+        Err(_) => client::action_bar(player, offline),
+    }
+}
+
 impl Gameplay for Lobby {
     fn init(reg: &mut Registry) -> Self {
         reg.on_players();
         reg.on_network();
         reg.every(1);
         reg.command_for_all("play", PLAY_USAGE);
-        reg.command("forge", FORGE_USAGE);
+        reg.command("crystal", CRYSTAL_USAGE);
         for (kind, _, _) in hosts() {
             reg.on_use_mob(kind);
         }
@@ -620,14 +810,17 @@ impl Gameplay for Lobby {
     fn tick(&mut self, now: u64) {
         if !self.timed {
             self.timed = true;
-            world::set_time_of_day(common::BLUE_HOUR);
+            world::set_time_of_day(common::MORNING);
+        }
+        if !self.dressed {
+            self.dress();
         }
         if now.is_multiple_of(GAMES_TICKS) {
             let _ = network::games();
         }
         if now.is_multiple_of(CARE_TICKS) {
             self.care_for_hosts();
-            self.lay_flame();
+            self.lay_crystal();
         }
         for player in players::all() {
             // one there before a reload that lost the state is known from now on
@@ -643,7 +836,15 @@ impl Gameplay for Lobby {
         let Some(at) = players::position(event.player) else {
             return;
         };
-        let Some(host) = host_near(event.kind, feet(at)) else {
+        // the host clicked, known by its mob, or else the one of its kind nearest the player
+        let hosts = hosts();
+        let known = self
+            .host_mobs
+            .iter()
+            .find(|(_, &mob)| mob == kept(event.mob))
+            .and_then(|(&index, _)| hosts.get(index))
+            .map(|&(_, host, _)| host);
+        let Some(host) = known.or_else(|| host_near(event.kind, feet(at))) else {
             return;
         };
         let player = event.player;
@@ -654,33 +855,27 @@ impl Gameplay for Lobby {
                 Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
                 Err(_) => client::action_bar(player, "lobby.night.offline"),
             },
-            Host::Workshop => match network::open_screen(player, "workshop") {
-                // the screen opens once the hub answered
-                Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
-                Err(_) => client::action_bar(player, "lobby.workshop.offline"),
-            },
-            Host::Hall => match network::open_screen(player, "rivals") {
-                Ok(()) => client::play_sound_for(player, "ui/trade_open", 0.8, 1.0),
-                Err(_) => client::action_bar(player, "lobby.hall.offline"),
-            },
+            Host::Workshop => open_screen(player, "workshop", "lobby.workshop.offline"),
+            Host::Hall => open_screen(player, "rivals", "lobby.hall.offline"),
+            Host::Board => open_screen(player, "profile", "lobby.board.offline"),
         }
     }
 
     fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
-        if name == "forge" {
+        if name == "crystal" {
             let stage = match args.first().map(String::as_str) {
                 Some("auto") => None,
                 Some(stage) => match stage.parse::<usize>() {
-                    Ok(stage) if stage < common::FLAME_STAGES.len() => Some(stage),
-                    _ => return Err(format!("Usage: {FORGE_USAGE}")),
+                    Ok(stage) if stage < common::CRYSTAL_STAGES.len() => Some(stage),
+                    _ => return Err(format!("Usage: {CRYSTAL_USAGE}")),
                 },
-                None => return Err(format!("Usage: {FORGE_USAGE}")),
+                None => return Err(format!("Usage: {CRYSTAL_USAGE}")),
             };
             self.forced = stage;
-            self.lay_flame();
+            self.lay_crystal();
             return Ok(format!(
-                "The flame burns at stage {} ({} rounds this week)",
-                self.wanted_flame(),
+                "The Heartcrystal stands at stage {} ({} rounds this week)",
+                self.wanted_crystal(),
                 self.rounds_week.unwrap_or(0)
             ));
         }
@@ -778,7 +973,10 @@ impl Gameplay for Lobby {
                 .into_iter()
                 .map(|game| (game.id, game.players))
                 .collect();
-            self.lay_flame();
+            self.lay_crystal();
+            if self.dressed {
+                self.label_counts();
+            }
         }
     }
 

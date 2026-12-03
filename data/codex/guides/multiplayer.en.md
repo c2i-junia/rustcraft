@@ -70,11 +70,11 @@ A realm is a world that Rustcraft keeps running for you and your members: it is 
 
 ## The official server
 
-The **Official server**, at the top of the *Servers* tab, is the public server of mini-games: log in to your Rustcraft account first. You arrive in **Le Brasier**, a lobby of islands over the clouds; each islet holds the portal of a game, and its host shows the game's card with a right click. Walk through a portal, or type */play <game>*.
+The **Official server**, at the top of the *Servers* tab, is the public server of mini-games: log in to your Rustcraft account first. You arrive in **Le Brasier**, a green island over the clouds; the jump pads take you to the islet of each game and back, its name floating high over it. Each islet holds the portal of its game, and its host shows the game's card with a right click. Walk through a portal, or type */play <game>*.
 
 **With a friend.** Type */party invite <name>*; your friend types */party accept*. Whoever invited leads: when the leader takes a portal, the whole group goes to the same game. In the waiting room, */start* from everyone skips the countdown, and **Play again** on the results keeps you together.
 
-**Game Night.** The leader right-clicks the host by the forge, or types */night*: five games for the group, a vote for the next one after each, then a finale between the first two. The winner wears a crown for a week.
+**Game Night.** The leader right-clicks the host of the stage by the spawn, or types */night*: five games for the group, a vote for the next one after each, then a finale between the first two. The winner wears a crown for a week.
 
 **Your profile.** Press **J**, or type */profile*: your level, your shards, the daily challenges, the duo challenge of the week, the trophies and your records.
 
