@@ -117,7 +117,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
 
 # Runs the client headless under gamescope for SECONDS with the Bevy Remote Protocol on
 # http://127.0.0.1:15702 (the `brp` feature), for an agent to drive it and take screenshots of it.
-# Run it in the background; CLAUDE.md lists the calls. Extra arguments go to the client.
+# Run it in the background; docs/BRP.md lists the calls. Extra arguments go to the client.
 brp seconds="240" *args="": create-game-folders build-mods
     scripts/headless.sh {{seconds}} cargo run --package client --bin client --features brp -- \
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
