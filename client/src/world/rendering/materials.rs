@@ -1340,6 +1340,39 @@ mod tests {
         }
     }
 
+    /// A solid cube hides the faces next to it (`meshing::should_render_face`): a texel of it
+    /// that lets anything through shows the inside of the terrain behind, as the ice once did
+    /// with MSAA (its alpha to coverage drew 0.65 of it).
+    #[test]
+    fn every_solid_cube_of_the_base_textures_is_wholly_opaque() {
+        use shared::content::Shape;
+        use shared::world::BlockTransparency;
+        let blocks =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures/blocks");
+        let mut seen = HashSet::new();
+        for id in BlockId::all() {
+            let look = id.look();
+            if id.get_visibility() != BlockTransparency::Solid
+                || id.palette().is_some()
+                || look.shape != Shape::Cube
+            {
+                continue;
+            }
+            for face in &look.faces {
+                let path = blocks.join(format!("{face}.png"));
+                if !seen.insert(face.clone()) || !path.is_file() {
+                    continue;
+                }
+                let image = image::open(&path).unwrap().into_rgba8();
+                assert!(
+                    image.pixels().all(|texel| texel[3] == u8::MAX),
+                    "{id:?}: {face}.png is not wholly opaque"
+                );
+            }
+        }
+        assert!(seen.contains("Ice"), "the ice is among them");
+    }
+
     #[test]
     fn each_block_texture_gets_wet_as_its_surface_does() {
         for (name, surface) in [
