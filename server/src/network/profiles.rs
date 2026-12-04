@@ -35,6 +35,8 @@ pub fn set_profile_lookup(lookup: ProfileLookup) {
 /// A command waiting for the account of its player.
 struct Pending {
     author: ClientId,
+    /// The name of the author, which the chat announces the command with.
+    author_name: String,
     admin: Admin,
     name: String,
     /// In a mutex only for the resource to be shared between threads: nobody else reads it.
@@ -58,8 +60,15 @@ impl Default for ProfileLookups {
 }
 
 impl ProfileLookups {
-    /// Asks the hub at `hub` for the account named `name`, to run `admin` for `author` with it.
-    pub(super) fn start(&mut self, hub: &str, author: ClientId, admin: Admin, name: &str) {
+    /// Asks the hub at `hub` for the account named `name`, to run `admin` for `author` (its
+    /// client and its name) with it.
+    pub(super) fn start(
+        &mut self,
+        hub: &str,
+        (author, author_name): (ClientId, &str),
+        admin: Admin,
+        name: &str,
+    ) {
         let (send, answer) = channel();
         let (lookup, hub, asked) = (self.lookup, hub.to_string(), name.to_string());
         std::thread::spawn(move || {
@@ -68,6 +77,7 @@ impl ProfileLookups {
         });
         self.pending.push(Pending {
             author,
+            author_name: author_name.to_string(),
             admin,
             name: name.to_string(),
             answer: Mutex::new(answer),
@@ -122,6 +132,7 @@ pub fn finish_lookups_system(
                 (&mut permissions, &mut dismissals),
                 pending.admin.with_name(profile.username),
                 Some(profile.id),
+                (pending.author, &pending.author_name),
             ),
             Ok(None) => format!("The hub does not know a player named {}", pending.name),
             Err(err) => format!("Could not ask the hub for {}: {err}", pending.name),

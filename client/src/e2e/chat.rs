@@ -72,10 +72,13 @@ impl Harness {
         self.world_mut()
             .resource_mut::<CachedChatConversation>()
             .unread
-            .extend(indices.map(|index| FullChatMessage {
-                content: format!("line {index}"),
-                author: "Bot".into(),
-                timestamp: now,
+            .extend(indices.map(|index| {
+                FullChatMessage {
+                    content: format!("line {index}"),
+                    author: "Bot".into(),
+                    timestamp: now,
+                }
+                .into()
             }));
         self.frames(1);
     }
@@ -245,6 +248,8 @@ fn the_chat_keeps_its_history_with_times_and_scrolls() {
     for message in ["one", "two", "three"] {
         assert!(h.in_log_view(&format!("<Tester> {message}")), "{message}");
     }
+    // the server's own line of the arrival, without an author
+    assert!(h.in_log_view("Tester joined the game"));
     // each line starts with the time of its message
     let world = h.world_mut();
     let times: Vec<String> = world
@@ -252,7 +257,7 @@ fn the_chat_keeps_its_history_with_times_and_scrolls() {
         .iter(world)
         .map(|texts| world.get::<Text>(texts[0]).unwrap().0.clone())
         .collect();
-    assert_eq!(times.len(), 3);
+    assert_eq!(times.len(), 4);
     assert!(times.iter().all(|time| is_time(time)), "{times:?}");
     h.press(KeyCode::Escape);
     // a click on a line shown over the game leaves the chat closed

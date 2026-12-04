@@ -280,6 +280,24 @@ pub fn tr_lang(text: &shared::messages::LangText) -> String {
     trf(&text.key, &args)
 }
 
+/// A line of the server itself (`ServerToClientMessage::SystemChat`): the text of its key, its
+/// parameters `{0}`, `{1}`... replaced by its arguments as they are (names and reasons are not
+/// keys), but for the answer of a command, given in the language of the game when it is known.
+pub fn tr_system(text: &shared::messages::LangText) -> String {
+    let names: Vec<String> = (0..text.args.len()).map(|at| at.to_string()).collect();
+    let values: Vec<String> = text
+        .args
+        .iter()
+        .map(|arg| translate_server_answer(arg).unwrap_or_else(|| arg.clone()))
+        .collect();
+    let args: Vec<(&str, &dyn Display)> = names
+        .iter()
+        .zip(&values)
+        .map(|(name, arg)| (name.as_str(), arg as &dyn Display))
+        .collect();
+    trf(&text.key, &args)
+}
+
 /// `template` with its parameters `{name}` replaced by their values; an unknown one stays.
 pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     let mut out = String::with_capacity(template.len() + 16);
@@ -760,6 +778,28 @@ mod tests {
     fn names_are_compared_without_case_or_accents() {
         assert_eq!(folded("Bûche de Chêne"), "buche de chene");
         assert_eq!(folded("Œuf"), "oeuf");
+    }
+
+    #[test]
+    fn a_line_of_the_server_keeps_its_names_and_translates_the_answers() {
+        let line = |key: &str, args: &[&str]| shared::messages::LangText {
+            key: key.to_string(),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+        };
+        in_language(Language::French, || {
+            // a name that is a key stays a name
+            assert_eq!(
+                tr_system(&line("chat.system.joined", &["chat.server"])),
+                "chat.server a rejoint la partie"
+            );
+            assert_eq!(
+                tr_system(&line(
+                    "chat.system.feedback",
+                    &["alice", "Time set to night"]
+                )),
+                "[alice : Heure réglée sur la nuit]"
+            );
+        });
     }
 
     #[test]

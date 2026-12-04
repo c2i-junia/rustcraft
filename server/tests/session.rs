@@ -14,8 +14,8 @@ use server::hub::{RealmEvent, RealmLink, RealmWatch};
 use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FigureHolds, FullChatMessage,
-    GameNightStage, JoinProof, NetworkAction, PartyPanelMember, PartyPanelPlace, PlayerFrameInput,
-    RecordView, RivalView, ServerToClientMessage,
+    GameNightStage, JoinProof, LangText, NetworkAction, PartyPanelMember, PartyPanelPlace,
+    PlayerFrameInput, RecordView, RivalView, ServerToClientMessage,
 };
 use shared::players::armour::{ArmourPiece, WornArmour};
 use shared::players::blocks::HIT_MS;
@@ -3072,6 +3072,114 @@ fn on_a_dedicated_server_only_an_operator_may_give_and_make_operators() {
     command_answer(&mut alice, "bob is no longer an operator");
     bob.send(chat_message("/time set day"));
     command_answer(&mut bob, "You must be an operator to use /time");
+}
+
+/// The text of the line `chat.system.<key>` of the server with the arguments `args`.
+fn system_line(key: &str, args: &[&str]) -> LangText {
+    LangText {
+        key: format!("chat.system.{key}"),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    }
+}
+
+fn is_line(message: &ServerToClientMessage, line: &LangText) -> bool {
+    matches!(message, ServerToClientMessage::SystemChat(text) if text == line)
+}
+
+fn received_system_line(client: &mut TestClient, key: &str, args: &[&str]) {
+    let line = system_line(key, args);
+    client.wait_for(&format!("{line:?}"), |m| is_line(m, &line).then_some(()));
+}
+
+fn has_system_line(client: &TestClient, key: &str, args: &[&str]) -> bool {
+    let line = system_line(key, args);
+    client.inbox.iter().any(|m| is_line(m, &line))
+}
+
+/// Has `from` say `content` and waits for both to read it: every message sent to `client`
+/// before is in its inbox then.
+fn sync_chat(from: &mut TestClient, client: &mut TestClient, content: &str) {
+    from.send(chat_message(content));
+    received_chat(from, content);
+    received_chat(client, content);
+}
+
+#[test]
+fn every_player_is_told_in_the_chat_who_joins_and_who_leaves() {
+    let server = TestServer::start_dedicated(WORLD_NAME);
+    let mut alice = TestClient::connect(server.addr, PLAYER_ID);
+    join(&mut alice, "alice");
+    received_system_line(&mut alice, "joined", &["alice"]);
+    let mut bob = TestClient::connect(server.addr, PLAYER_ID + 1);
+    join(&mut bob, "bob");
+    received_system_line(&mut alice, "joined", &["bob"]);
+    received_system_line(&mut bob, "joined", &["bob"]);
+    // a line of the server is not a message of the chat: a newcomer is not told who came before
+    assert!(!has_system_line(&bob, "joined", &["alice"]));
+
+    // leaving with `Exit`, or the connection gone
+    bob.send(ClientToServerMessage::Exit);
+    bob.send_packets();
+    received_system_line(&mut alice, "left", &["bob"]);
+    let mut carol = TestClient::connect(server.addr, PLAYER_ID + 2);
+    join(&mut carol, "carol");
+    received_system_line(&mut alice, "joined", &["carol"]);
+    carol.transport.disconnect();
+    received_system_line(&mut alice, "left", &["carol"]);
+}
+
+#[test]
+fn the_chat_tells_who_was_made_an_operator_and_who_was_kicked_and_why() {
+    let server = TestServer::start_dedicated_with_ops(WORLD_NAME, r#"["alice", "dave"]"#);
+    let mut alice = TestClient::connect(server.addr, PLAYER_ID);
+    join(&mut alice, "alice");
+    let mut dave = TestClient::connect(server.addr, PLAYER_ID + 1);
+    join(&mut dave, "dave");
+    let mut bob = TestClient::connect(server.addr, PLAYER_ID + 2);
+    join(&mut bob, "bob");
+    let mut carol = TestClient::connect(server.addr, PLAYER_ID + 3);
+    join(&mut carol, "carol");
+
+    alice.send(chat_message("/op BOB"));
+    command_answer(&mut alice, "Made BOB an operator");
+    received_system_line(&mut bob, "op_you", &[]);
+    // the other operators are told, under the name the player has
+    received_system_line(&mut dave, "op", &["alice", "bob"]);
+    sync_chat(&mut alice, &mut carol, "op done");
+    assert!(!has_system_line(&carol, "op", &["alice", "bob"]));
+    assert!(!has_system_line(&alice, "op", &["alice", "bob"]));
+
+    // what an operator's command did is told to the other operators, not to the players
+    alice.send(chat_message("/time set night"));
+    command_answer(&mut alice, "Time set to night");
+    received_system_line(&mut dave, "feedback", &["alice", "Time set to night"]);
+    received_system_line(&mut bob, "feedback", &["alice", "Time set to night"]);
+    sync_chat(&mut alice, &mut carol, "time done");
+    assert!(!has_system_line(
+        &carol,
+        "feedback",
+        &["alice", "Time set to night"]
+    ));
+
+    alice.send(chat_message("/kick carol too loud"));
+    command_answer(&mut alice, "Kicked carol");
+    for client in [&mut dave, &mut bob] {
+        received_system_line(client, "kicked_reason", &["alice", "carol", "too loud"]);
+    }
+    dismissed(&mut carol);
+    // its departure was said already
+    let carol_id = carol.id;
+    bob.wait_for("carol gone", |m| match m {
+        ServerToClientMessage::PlayerLeft(id) if *id == carol_id => Some(()),
+        _ => None,
+    });
+    sync_chat(&mut alice, &mut bob, "kick done");
+    assert!(!has_system_line(&bob, "left", &["carol"]));
+
+    alice.send(chat_message("/deop bob"));
+    command_answer(&mut alice, "bob is no longer an operator");
+    received_system_line(&mut bob, "deop_you", &[]);
+    received_system_line(&mut dave, "deop", &["alice", "bob"]);
 }
 
 #[test]

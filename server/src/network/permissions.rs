@@ -41,8 +41,7 @@ pub const BANNED_FILE: &str = "banned.ron";
 pub const WHITELIST_FILE: &str = "whitelist.ron";
 
 /// The answer to the commands that change the lists, on a hosted world.
-pub const HOSTED_REFUSAL: &str =
-    "Manage the members of a realm from the game's Realms tab.";
+pub const HOSTED_REFUSAL: &str = "Manage the members of a realm from the game's Realms tab.";
 
 /// What a player is dismissed with when the hub no longer lists it among the members.
 pub const REMOVED: &str = "You were removed from this world.";
@@ -259,12 +258,13 @@ pub enum Admin {
 /// What an `Admin` command did: the answer to its author, and the player to dismiss, by name,
 /// with the message the player is shown. A player banned by account is found by `account`
 /// instead of by name: the name of a connected player is the one of its certificate, which may
-/// be old.
+/// be old. `done` tells whether the command changed something, which the chat announces.
 #[derive(Debug, PartialEq)]
 pub struct AdminOutcome {
     pub answer: String,
     pub dismiss: Option<(String, String)>,
     pub account: Option<Uuid>,
+    pub done: bool,
 }
 
 impl Admin {
@@ -537,6 +537,11 @@ impl Permissions {
             answer,
             dismiss: None,
             account: None,
+            done: false,
+        };
+        let done = |outcome: AdminOutcome| AdminOutcome {
+            done: true,
+            ..outcome
         };
         let (outcome, changed) = match admin {
             Admin::Op(name) => {
@@ -547,14 +552,17 @@ impl Permissions {
                         id: account,
                         name: name.clone(),
                     });
-                    (answer(format!("Made {name} an operator")), Some(OPS_FILE))
+                    (
+                        done(answer(format!("Made {name} an operator"))),
+                        Some(OPS_FILE),
+                    )
                 }
             }
             Admin::Deop(name) => {
                 if self.is_operator(&name, account) {
                     self.ops.retain(|op| !op.is(&name, account));
                     (
-                        answer(format!("{name} is no longer an operator")),
+                        done(answer(format!("{name} is no longer an operator"))),
                         Some(OPS_FILE),
                     )
                 } else {
@@ -568,6 +576,7 @@ impl Permissions {
                         answer: format!("Kicked {name}"),
                         dismiss: Some((name, message)),
                         account: None,
+                        done: true,
                     };
                     (outcome, None)
                 } else {
@@ -592,6 +601,7 @@ impl Permissions {
                     answer: format!("Banned {name}"),
                     dismiss,
                     account,
+                    done: true,
                 };
                 (outcome, Some(BANNED_FILE))
             }
@@ -599,7 +609,7 @@ impl Permissions {
                 let before = self.banned.len();
                 self.banned.retain(|ban| !ban.player.is(&name, account));
                 if self.banned.len() < before {
-                    (answer(format!("Pardoned {name}")), Some(BANNED_FILE))
+                    (done(answer(format!("Pardoned {name}"))), Some(BANNED_FILE))
                 } else {
                     (answer(format!("{name} is not banned")), None)
                 }
@@ -633,16 +643,21 @@ impl Permissions {
             answer: answer.to_string(),
             dismiss: None,
             account: None,
+            done: false,
+        };
+        let done = |text: &str| AdminOutcome {
+            done: true,
+            ..answer(text)
         };
         let list = &mut self.whitelist;
         match action {
             WhitelistAction::On => {
                 list.enabled = true;
-                (answer("The whitelist is on"), Some(WHITELIST_FILE))
+                (done("The whitelist is on"), Some(WHITELIST_FILE))
             }
             WhitelistAction::Off => {
                 list.enabled = false;
-                (answer("The whitelist is off"), Some(WHITELIST_FILE))
+                (done("The whitelist is off"), Some(WHITELIST_FILE))
             }
             WhitelistAction::Add(name) => {
                 if list.players.iter().any(|p| p.is(&name, account)) {
@@ -653,7 +668,7 @@ impl Permissions {
                         name: name.clone(),
                     });
                     let added = format!("Added {name} to the whitelist");
-                    (answer(&added), Some(WHITELIST_FILE))
+                    (done(&added), Some(WHITELIST_FILE))
                 }
             }
             WhitelistAction::Remove(name) => {
@@ -661,7 +676,7 @@ impl Permissions {
                 list.players.retain(|p| !p.is(&name, account));
                 if list.players.len() < before {
                     let removed = format!("Removed {name} from the whitelist");
-                    (answer(&removed), Some(WHITELIST_FILE))
+                    (done(&removed), Some(WHITELIST_FILE))
                 } else {
                     (answer(&format!("{name} is not on the whitelist")), None)
                 }
@@ -681,9 +696,10 @@ impl Permissions {
 }
 
 /// The clients told why they are dismissed (`ServerToClientMessage::Dismissed`), and when the
-/// server disconnects them.
+/// server disconnects them; then those whose departure the chat announced already (a kick, a
+/// ban), until they are gone.
 #[derive(Resource, Debug, Default)]
-pub struct Dismissals(Vec<(ClientId, Instant)>);
+pub struct Dismissals(Vec<(ClientId, Instant)>, HashSet<ClientId>);
 
 impl Dismissals {
     /// Tells `client_id` why it is dismissed, and disconnects it after `DISMISS_DELAY`.
@@ -700,9 +716,17 @@ impl Dismissals {
         self.0.iter().any(|(id, _)| *id == client_id)
     }
 
-    /// Forgets a client that left by itself: it may come back under the same id.
-    pub fn forget(&mut self, client_id: ClientId) {
+    /// Notes that the chat announced why `client_id` is dismissed: its departure is not
+    /// announced again.
+    pub fn announced(&mut self, client_id: ClientId) {
+        self.1.insert(client_id);
+    }
+
+    /// Forgets a client that left, by itself or dismissed: it may come back under the same id.
+    /// Returns whether the chat announced its departure already.
+    pub fn forget(&mut self, client_id: ClientId) -> bool {
         self.0.retain(|(id, _)| *id != client_id);
+        self.1.remove(&client_id)
     }
 
     /// Takes the clients whose time has come at `now`.

@@ -320,7 +320,7 @@ fn handle_connection_events_system(
                 handlers::client_connected(*client_id);
             }
             ServerEventMessage::ClientDisconnected { client_id, reason } => {
-                dismissals.forget(*client_id);
+                let announced = dismissals.forget(*client_id);
                 handlers::client_disconnected(
                     &mut server,
                     client_id,
@@ -328,6 +328,7 @@ fn handle_connection_events_system(
                     &mut lobby,
                     &mut world_map,
                     &mut ev_save_request,
+                    announced,
                 );
             }
         }

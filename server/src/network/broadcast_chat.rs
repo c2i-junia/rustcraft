@@ -2,7 +2,14 @@ use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use shared::messages::{ChatConversation, FullChatMessage, CHAT_MAX_MESSAGE_LENGTH};
+use bevy_renet::renet::ClientId;
+use bevy_renet::RenetServer;
+use shared::messages::{
+    ChatConversation, FullChatMessage, LangText, ServerToClientMessage, CHAT_MAX_MESSAGE_LENGTH,
+};
+
+use crate::init::ServerLobby;
+use crate::network::extensions::SendGameMessageExtension;
 
 /// Number of messages kept by the server and replayed to newly authenticated clients.
 pub const CHAT_MAX_HISTORY: usize = 100;
@@ -67,6 +74,30 @@ pub fn record_chat_message(
         history.messages.remove(0);
     }
     Some(message)
+}
+
+/// A line of the server itself in the chat (`ServerToClientMessage::SystemChat`): the text of the
+/// key `chat.system.<key>` of the language files, `{0}`, `{1}`... replaced by `args`. Not kept in
+/// the history, and not counted by `ChatRate`.
+pub fn system_line(key: &str, args: &[&str]) -> ServerToClientMessage {
+    ServerToClientMessage::SystemChat(LangText {
+        key: format!("chat.system.{key}"),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    })
+}
+
+/// Sends `message` to every player in the lobby but those of `except`.
+pub fn tell_players(
+    server: &mut RenetServer,
+    lobby: &ServerLobby,
+    message: &ServerToClientMessage,
+    except: &[ClientId],
+) {
+    for &id in lobby.players.keys() {
+        if !except.contains(&id) {
+            server.send_game_message(id, message.clone());
+        }
+    }
 }
 
 #[cfg(test)]

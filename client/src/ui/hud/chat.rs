@@ -28,8 +28,8 @@ use super::hotbar::item_name_band;
 use super::inventory::hotbar_top;
 use super::UIMode;
 use crate::input::data::GameAction;
-use crate::network::CachedChatConversation;
 use crate::network::SendGameMessageExtension;
+use crate::network::{CachedChatConversation, ChatEntry};
 use crate::state::KeyMap;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::UiDialog;
@@ -486,7 +486,7 @@ pub fn display_chat_messages_system(
     if conversation.unread.is_empty() {
         return;
     }
-    let incoming: Vec<FullChatMessage> = std::mem::take(&mut conversation.unread);
+    let incoming: Vec<ChatEntry> = std::mem::take(&mut conversation.unread);
     let lines = lines.map(|lines| &lines[..]).unwrap_or_default();
     // the messages that would be dropped at once are never spawned
     let skipped = incoming.len().saturating_sub(CHAT_MAX_MESSAGES);
@@ -502,9 +502,13 @@ pub fn display_chat_messages_system(
         .sum();
 
     let now = Instant::now();
-    for message in &incoming[skipped..] {
-        let said = said(message);
-        let time = chat_time(message.timestamp, local_offset(message.timestamp));
+    for entry in &incoming[skipped..] {
+        // the lines of the server itself have no author, and a colour of their own
+        let (said, timestamp, color) = match entry {
+            ChatEntry::Said(message) => (said(message), message.timestamp, theme::text()),
+            ChatEntry::System { text, timestamp } => (text.clone(), *timestamp, theme::accent()),
+        };
+        let time = chat_time(timestamp, local_offset(timestamp));
         commands.spawn((
             ChatLine { received: now },
             Node {
@@ -527,11 +531,7 @@ pub fn display_chat_messages_system(
                     },
                 ),
                 (
-                    line_text(
-                        said.clone(),
-                        asset_server.load(font_for(&said)),
-                        theme::text()
-                    ),
+                    line_text(said.clone(), asset_server.load(font_for(&said)), color),
                     TextLayout {
                         linebreak: LineBreak::WordOrCharacter,
                         ..default()
@@ -786,7 +786,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<CachedChatConversation>()
             .unread
-            .extend(messages);
+            .extend(messages.into_iter().map(ChatEntry::from));
         app.update();
     }
 
@@ -860,6 +860,30 @@ mod tests {
         assert_eq!(chat_time(afternoon, east(0)), "13:07");
         let late = (23 * 60 + 30) * 60 * 1000;
         assert_eq!(chat_time(late, east(3600)), "00:30");
+    }
+
+    #[test]
+    fn a_line_of_the_server_has_no_author_and_a_colour_of_its_own() {
+        let (mut app, log) = chat_app();
+        // a player cannot pass for the server, whatever its name
+        receive(&mut app, [message("alice joined the game", "hi")]);
+        app.world_mut()
+            .resource_mut::<CachedChatConversation>()
+            .unread
+            .push(ChatEntry::System {
+                text: "alice joined the game".into(),
+                timestamp: 0,
+            });
+        app.update();
+        let shown = lines(&app, log);
+        let color = |line: Entity| {
+            let texts = app.world().get::<Children>(line).unwrap();
+            app.world().get::<TextColor>(texts[1]).unwrap().0
+        };
+        assert_eq!(said(&app, shown[0]), "<alice joined the game> hi");
+        assert_eq!(said(&app, shown[1]), "alice joined the game");
+        assert_eq!(color(shown[0]), theme::text());
+        assert_eq!(color(shown[1]), theme::accent());
     }
 
     #[test]

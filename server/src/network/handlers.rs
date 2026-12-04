@@ -22,16 +22,20 @@ use shared::{GameFolderPaths, GameServerConfig, ServerAuth};
 use crate::content::ContentFiles;
 use crate::init::{LobbyPlayer, ServerLobby, ServerTime};
 use crate::mods::{ModEvent, Mods};
-use crate::network::broadcast_chat::{record_chat_message, ChatRate, CHAT_MUTED, CHAT_TOO_FAST};
+use crate::network::broadcast_chat::{
+    record_chat_message, system_line, tell_players, ChatRate, CHAT_MUTED, CHAT_TOO_FAST,
+};
 use crate::network::cleanup::cleanup_player_from_world;
 use crate::network::commands::{
     command_line, list_players, mod_place_answer, parse_command, refusal, run_command, Command,
-    Place, SERVER_AUTHOR,
+    Place, OPEN_COMMANDS, SERVER_AUTHOR,
 };
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::join::{check_proof, BAD_NAME};
 use crate::network::party::{Parties, CROWN};
-use crate::network::permissions::{same_name, Admin, Dismissals, Permissions, HOSTED_REFUSAL};
+use crate::network::permissions::{
+    same_name, Admin, Dismissals, Permissions, WhitelistAction, HOSTED_REFUSAL,
+};
 use crate::network::profiles::ProfileLookups;
 use crate::network::realm::RealmEvents;
 use crate::network::transfer::{PendingTransfers, TransferRefused};
@@ -43,6 +47,19 @@ use crate::world::portals::all_portals;
 use crate::world::save::SaveRequestEvent;
 use crate::world::simulation::PlayerInputsEvent;
 use crate::world::weather::{send_to_players, ServerWeather};
+
+/// The commands of the operators whose answer the other operators are not told: the admin
+/// commands announce what they did themselves (`announce_admin`), and the others only look.
+const QUIET_COMMANDS: &[&str] = &[
+    "op",
+    "deop",
+    "kick",
+    "ban",
+    "pardon",
+    "whitelist",
+    "locate",
+    "list",
+];
 
 /// The transport and the authenticated players, which most handlers need.
 pub(super) struct Clients<'a> {
@@ -69,35 +86,145 @@ pub(super) struct Access<'a> {
     pub lookups: &'a mut ProfileLookups,
 }
 
-/// Runs `admin`, on the account `account` of its player in hub mode, and dismisses the players
-/// it bans or kicks. Returns the answer to its author.
+/// Runs `admin` for the player `caller` (its client and its name), on the account `account` of
+/// its player in hub mode, dismisses the players it bans or kicks, and announces what it did in
+/// the chat (`announce_admin`). Returns the answer to its author.
 pub(super) fn run_admin(
     server: &mut RenetServer,
     lobby: &ServerLobby,
     (permissions, dismissals): (&mut Permissions, &mut Dismissals),
     admin: Admin,
     account: Option<Uuid>,
+    caller: (ClientId, &str),
 ) -> String {
     let outcome = permissions.apply(
-        admin,
+        admin.clone(),
         |name| lobby.players.values().any(|p| same_name(&p.name, name)),
         account,
     );
-    if let Some((name, message)) = outcome.dismiss {
-        let dismissed = lobby
+    // the players the command is about, by account in hub mode
+    let targets = |name: &str| {
+        lobby
             .players
             .iter()
-            .filter(|(_, p)| match outcome.account {
+            .filter(|(_, p)| match account {
                 Some(account) => p.account == Some(account),
-                None => same_name(&p.name, &name),
+                None => same_name(&p.name, name),
             })
             .map(|(id, _)| *id)
-            .collect::<Vec<_>>();
-        for id in dismissed {
+            .collect::<Vec<_>>()
+    };
+    let mut dismissed = Vec::new();
+    if let Some((name, message)) = &outcome.dismiss {
+        dismissed = targets(name);
+        for &id in &dismissed {
             dismissals.dismiss(server, id, message.clone());
+            // the chat says why it goes: not that it left
+            dismissals.announced(id);
         }
     }
+    if outcome.done {
+        let named = admin_name(&admin).map(|name| {
+            // as the player online spells it
+            let ids = targets(name);
+            let spelt = ids
+                .first()
+                .and_then(|id| lobby.players.get(id))
+                .map_or(name, |p| p.name.as_str());
+            (spelt.to_string(), ids)
+        });
+        let (name, ids) = named.unwrap_or_default();
+        let operators: Vec<ClientId> = lobby
+            .players
+            .iter()
+            .filter(|(_, p)| permissions.is_operator(&p.name, p.account))
+            .map(|(id, _)| *id)
+            .collect();
+        announce_admin(
+            server,
+            lobby,
+            &admin,
+            (caller, &name, &ids),
+            (&operators, &dismissed),
+        );
+    }
     outcome.answer
+}
+
+/// The player an `Admin` command is about, as typed: none for the whitelist on, off or listed.
+fn admin_name(admin: &Admin) -> Option<&str> {
+    match admin {
+        Admin::Op(name)
+        | Admin::Deop(name)
+        | Admin::Kick { name, .. }
+        | Admin::Ban { name, .. }
+        | Admin::Pardon(name)
+        | Admin::Whitelist(WhitelistAction::Add(name))
+        | Admin::Whitelist(WhitelistAction::Remove(name)) => Some(name),
+        Admin::Whitelist(_) => None,
+    }
+}
+
+/// Tells the chat what `admin`, run by `caller` on the player `name` (online as the clients
+/// `targets`), did: a kick, a ban or a pardon to every player, an operator made or removed to
+/// that player and to the other `operators`, a change of the whitelist to the operators. The
+/// caller has its answer, and the players `dismissed` their reason, instead.
+fn announce_admin(
+    server: &mut RenetServer,
+    lobby: &ServerLobby,
+    admin: &Admin,
+    ((caller_id, caller), name, targets): ((ClientId, &str), &str, &[ClientId]),
+    (operators, dismissed): (&[ClientId], &[ClientId]),
+) {
+    let mut except = vec![caller_id];
+    except.extend_from_slice(dismissed);
+    let to_operators =
+        |server: &mut RenetServer, line: ServerToClientMessage, except: &[ClientId]| {
+            for id in operators.iter().filter(|id| !except.contains(id)) {
+                server.send_game_message(*id, line.clone());
+            }
+        };
+    let with_reason = |key: &str, reason: &Option<String>| match reason {
+        Some(reason) => system_line(&format!("{key}_reason"), &[caller, name, reason]),
+        None => system_line(key, &[caller, name]),
+    };
+    match admin {
+        Admin::Op(_) | Admin::Deop(_) => {
+            let (yours, theirs) = match admin {
+                Admin::Op(_) => ("op_you", "op"),
+                _ => ("deop_you", "deop"),
+            };
+            for &id in targets.iter().filter(|id| **id != caller_id) {
+                server.send_game_message(id, system_line(yours, &[]));
+            }
+            except.extend_from_slice(targets);
+            to_operators(server, system_line(theirs, &[caller, name]), &except);
+        }
+        Admin::Kick { reason, .. } => {
+            tell_players(server, lobby, &with_reason("kicked", reason), &except);
+        }
+        Admin::Ban { reason, .. } => {
+            tell_players(server, lobby, &with_reason("banned", reason), &except);
+        }
+        Admin::Pardon(_) => {
+            tell_players(
+                server,
+                lobby,
+                &system_line("pardoned", &[caller, name]),
+                &except,
+            );
+        }
+        Admin::Whitelist(action) => {
+            let line = match action {
+                WhitelistAction::On => system_line("whitelist_on", &[caller]),
+                WhitelistAction::Off => system_line("whitelist_off", &[caller]),
+                WhitelistAction::Add(_) => system_line("whitelist_add", &[caller, name]),
+                WhitelistAction::Remove(_) => system_line("whitelist_remove", &[caller, name]),
+                WhitelistAction::List => return,
+            };
+            to_operators(server, line, &except);
+        }
+    }
 }
 
 pub(super) fn client_connected(client_id: ClientId) {
@@ -113,14 +240,19 @@ pub(super) fn client_disconnected(
     lobby: &mut ServerLobby,
     world_map: &mut ServerWorldMap,
     ev_save_request: &mut MessageWriter<SaveRequestEvent>,
+    announced: bool,
 ) {
     info!("Player {} disconnected: {}", client_id, reason);
-    let joined = lobby.players.remove(client_id).is_some();
+    let left = lobby.players.remove(client_id);
     cleanup_player_from_world(world_map, client_id, ev_save_request);
-    if joined {
+    if let Some(left) = left {
         world_map.mod_events.push(ModEvent::Left(*client_id));
         // The client that left is no longer connected: the others are told
         server.broadcast_game_message(ServerToClientMessage::PlayerLeft(*client_id));
+        // a kick or a ban said so already
+        if !announced {
+            tell_players(server, lobby, &system_line("left", &[&left.name]), &[]);
+        }
     }
 }
 
@@ -295,6 +427,8 @@ pub(super) fn auth_register_request(
     if let Some(joiner) = joiner {
         server.broadcast_game_message(ServerToClientMessage::PlayerSpawn(joiner));
     }
+    // after the history: the newcomer reads it last
+    tell_players(server, lobby, &system_line("joined", &[username]), &[]);
     world_map.mod_events.push(ModEvent::Joined(client_id));
     ControlFlow::Continue(())
 }
@@ -413,6 +547,12 @@ pub(super) fn chat_message(
             .permissions
             .may_run(&author, author_account, access.is_owner);
         let refused = refusal(name, known, is_operator || mods.is_open_command(name));
+        // what an operator's command did is told to the other operators
+        let feedback = known
+            && refused.is_none()
+            && !OPEN_COMMANDS.contains(&name)
+            && !mods.is_open_command(name)
+            && !QUIET_COMMANDS.contains(&name);
         let mut overflow = Vec::new();
         // inside a Game Night, `/start` in its standings is the night's, and the next game comes
         // from it, not from Play again
@@ -553,6 +693,7 @@ pub(super) fn chat_message(
                         (access.permissions, access.dismissals),
                         admin,
                         None,
+                        (client_id, &author),
                     ),
                     Some((hub, name)) => {
                         let online = lobby
@@ -567,9 +708,12 @@ pub(super) fn chat_message(
                                 (access.permissions, access.dismissals),
                                 admin,
                                 online,
+                                (client_id, &author),
                             )
                         } else {
-                            access.lookups.start(hub, client_id, admin, &name);
+                            access
+                                .lookups
+                                .start(hub, (client_id, &author), admin, &name);
                             format!("Looking up {name}...")
                         }
                     }
@@ -638,6 +782,14 @@ pub(super) fn chat_message(
         if answer.is_empty() {
             return;
         }
+        if feedback {
+            let line = system_line("feedback", &[&author, &answer]);
+            for (&id, player) in &lobby.players {
+                if id != client_id && access.permissions.is_operator(&player.name, player.account) {
+                    server.send_game_message(id, line.clone());
+                }
+            }
+        }
         let answer = FullChatMessage {
             author: SERVER_AUTHOR.to_string(),
             content: answer,
@@ -701,7 +853,9 @@ pub(super) fn exit(
         ev_app_exit.write(AppExit::Success);
     } else {
         server.disconnect(client_id);
-        lobby.players.remove(&client_id);
+        if let Some(left) = lobby.players.remove(&client_id) {
+            tell_players(server, lobby, &system_line("left", &[&left.name]), &[]);
+        }
         info!("Player {:?} disconnected", client_id);
     }
 }

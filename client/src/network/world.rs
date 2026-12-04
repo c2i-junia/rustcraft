@@ -318,7 +318,13 @@ pub fn update_world_from_network(
                 ev_dropped_items.write(update);
             }
             ServerToClientMessage::ChatMessage(message) => {
-                chat.unread.push(message);
+                chat.unread.push(message.into());
+            }
+            ServerToClientMessage::SystemChat(text) => {
+                chat.unread.push(super::ChatEntry::System {
+                    text: crate::i18n::tr_system(&text),
+                    timestamp: shared::utils::unix_time_ms(),
+                });
             }
             ServerToClientMessage::TimeSet(tick) => {
                 client_time.0 = tick;
@@ -414,11 +420,14 @@ pub fn update_world_from_network(
                 commands.insert_resource(ModActionBar(Some(tr_lang(&text))));
             }
             ServerToClientMessage::ModLangChat(text) => {
-                chat.unread.push(FullChatMessage {
-                    content: tr_lang(&text),
-                    author: "Server".to_string(),
-                    timestamp: shared::utils::unix_time_ms(),
-                });
+                chat.unread.push(
+                    FullChatMessage {
+                        content: tr_lang(&text),
+                        author: "Server".to_string(),
+                        timestamp: shared::utils::unix_time_ms(),
+                    }
+                    .into(),
+                );
             }
             ServerToClientMessage::ModSidebar { title, lines } => {
                 let sidebar = (!lines.is_empty()).then_some((title, lines));

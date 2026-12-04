@@ -302,6 +302,13 @@ pub enum ServerToClientMessage {
     /// (`world::chest_lid`): those some player has open, sent when they changed. The client
     /// draws their lids opening, and closing once they are gone from the list.
     ChestLids(Vec<IVec3>),
+    /// A line of the server itself in the chat: a player joined or left, an operator kicked one,
+    /// made one an operator... A key of the language files under `chat.system.` with its
+    /// parameters, used as they are (names, reasons, the answer to a command). The client draws
+    /// it without an author, in a colour of its own: a player cannot write one, whatever its
+    /// name. Never in the history replayed to a player who joins, nor counted against the rate
+    /// of the chat.
+    SystemChat(LangText),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -1147,6 +1154,7 @@ mod tests {
             (ServerToClientMessage::CameraShot(None), 63),
             (ServerToClientMessage::MobSlain(0), 64),
             (ServerToClientMessage::ChestLids(vec![]), 65),
+            (ServerToClientMessage::SystemChat(LangText::default()), 66),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

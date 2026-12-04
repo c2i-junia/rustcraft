@@ -73,7 +73,9 @@ pub mod status;
 /// others interpolate it by.
 /// 117: the text of the signs, sent with the furniture (`Decorations::signs`), which the clients
 /// draw on them.
-pub const PROTOCOL_ID: u64 = 117;
+/// 118: the lines of the server in the chat (`ServerToClientMessage::SystemChat`): arrivals,
+/// departures and what the operators did.
+pub const PROTOCOL_ID: u64 = 118;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
