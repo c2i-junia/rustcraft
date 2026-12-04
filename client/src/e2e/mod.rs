@@ -67,6 +67,7 @@ mod staging;
 mod survival;
 mod telemetry;
 mod transfer;
+mod veil;
 mod vines;
 mod waiting_room;
 mod weather;

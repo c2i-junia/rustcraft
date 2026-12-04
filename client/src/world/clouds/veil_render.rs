@@ -306,7 +306,10 @@ fn prepare_veil_bind_groups(
                 sample_count: depth.texture.sample_count(),
                 dimension: TextureDimension::D2,
                 format: depth.texture.format(),
-                usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
+                // (a multisampled texture must be one a pass can draw into)
+                usage: TextureUsages::COPY_DST
+                    | TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             },
         );
