@@ -322,6 +322,9 @@ pub enum ServerToClientMessage {
     /// offers, each click running the shop's command with the offer's id. `open` opens the
     /// screen; else it only updates one already open. `None` closes it.
     Shop(Option<ShopView>),
+    /// Every zipline of the world (`world::zipline`): sent to everyone when one changed, and to
+    /// a player when it joins. The client's ziplines become these.
+    Ziplines(Vec<crate::world::Zipline>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -1280,6 +1283,7 @@ mod tests {
             (ServerToClientMessage::Scenery(vec![]), 67),
             (ServerToClientMessage::RoundSeries(None), 68),
             (ServerToClientMessage::Shop(None), 69),
+            (ServerToClientMessage::Ziplines(vec![]), 70),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

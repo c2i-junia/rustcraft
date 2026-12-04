@@ -36,3 +36,4 @@ pub mod treasure;
 pub mod unload;
 pub mod weather;
 pub mod writer;
+pub mod ziplines;

@@ -158,6 +158,7 @@ fn queue_save(
             boss_defeated: world_map.boss.defeated,
             guardians_defeated: world_map.guardians.to_saved(),
             unborn: world_map.unborn.to_saved(),
+            ziplines: world_map.chunks.ziplines().iter().copied().collect(),
             ..WorldMeta::new(
                 world_map.name.clone(),
                 seed,

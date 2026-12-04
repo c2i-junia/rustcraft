@@ -121,6 +121,8 @@ impl BlockFlags {
     pub const CUSHION: Self = Self(1 << 7);
     /// It is climbed as a ladder is.
     pub const CLIMB: Self = Self(1 << 8);
+    /// A player who lands on it is thrown back up, unless it sneaks (`players::movement`).
+    pub const BOUNCE: Self = Self(1 << 9);
 
     /// Whether every flag of `other` is set.
     #[inline]

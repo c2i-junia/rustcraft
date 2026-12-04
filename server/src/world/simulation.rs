@@ -589,6 +589,7 @@ pub fn handle_player_inputs_system(
         player.gliding_forbidden = !rules.gliding;
         // TODO(mobility lot 6): the per-kit rules of the moves generalise this one
         player.grappling_forbidden = !rules.grappling;
+        player.ziplining_forbidden = !rules.ziplining;
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
         crate::mob::pack::take_back(
             pack,

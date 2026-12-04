@@ -1,0 +1,23 @@
+// The ziplines and the bounce mushrooms of the mobility (`docs/design/mobility.md`, lot 5). Their
+// behaviour is the engine's: a zipline cable used on a post, then on another post within 48
+// blocks and in sight of it, strings a zipline between them (`shared/src/world/zipline.rs`), which
+// a player hangs from by a press of use next to it (`shared/src/players/zipline.rs`); a player who
+// lands on a block that `bounce`s is thrown back up, unless it sneaks
+// (`shared/src/players/movement.rs`). The giant bounce mushrooms grow in the jungles.
+(
+    blocks: {
+        "zipline_post": (look: Decoration, hardness: 2.0, tools: [Axe], collision: Aabb((min: (0.3125, 0, 0.3125), max: (0.6875, 1, 0.6875))), shape: Box, faces: (all: "OakLog")),
+        "bounce_mushroom_cap": (hardness: 0.2, tools: [Axe], bounce: true, faces: (all: "BounceMushroomCap", bottom: "BounceMushroomInside")),
+        "bounce_mushroom_stem": (hardness: 0.2, tools: [Axe], faces: (all: "BounceMushroomStem", top: "BounceMushroomInside", bottom: "BounceMushroomInside")),
+    },
+    items: {
+        "zipline_post": (category: Stations),
+        "zipline_cable": (category: Stations),
+        "bounce_mushroom_cap": (category: Nature),
+        "bounce_mushroom_stem": (category: Nature),
+    },
+    recipes: [
+        (out: "zipline_post", count: 2, pattern: ["I", "L", "L"], key: {'I': "iron_ingot", 'L': "oak_log"}),
+        (out: "zipline_cable", pattern: ["RIR"], key: {'R': "rope", 'I': "iron_ingot"}),
+    ],
+)

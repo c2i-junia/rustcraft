@@ -37,6 +37,9 @@ pub struct WorldRules {
     /// The players may throw the hook of a chain grapple (`players::grapple`): off, it is not
     /// thrown and a chain is let go.
     pub grappling: bool,
+    /// The players may hang from the ziplines (`players::zipline`): off, a cable is not caught
+    /// and a rider lets go.
+    pub ziplining: bool,
 }
 
 impl Default for WorldRules {
@@ -52,13 +55,14 @@ impl Default for WorldRules {
             weather: true,
             gliding: true,
             grappling: true,
+            ziplining: true,
         }
     }
 }
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 10] = [
+    pub const NAMES: [&'static str; 11] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -69,6 +73,7 @@ impl WorldRules {
         "weather",
         "gliding",
         "grappling",
+        "ziplining",
     ];
 
     /// The rule named `name`, for reading and writing.
@@ -84,6 +89,7 @@ impl WorldRules {
             "weather" => &mut self.weather,
             "gliding" => &mut self.gliding,
             "grappling" => &mut self.grappling,
+            "ziplining" => &mut self.ziplining,
             _ => return None,
         })
     }
@@ -131,6 +137,7 @@ mod tests {
                 weather: false,
                 gliding: false,
                 grappling: false,
+                ziplining: false,
             }
         );
         assert!(!rules.set("keep_inventory", true));

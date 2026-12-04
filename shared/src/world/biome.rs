@@ -183,6 +183,8 @@ pub enum Tree {
     Jungle,
     Bush,
     Acacia,
+    /// A giant bounce mushroom (`BlockId::BounceMushroomCap`), of the jungle.
+    BounceMushroom,
 }
 
 /// What grows on a biome. The chances are per column.

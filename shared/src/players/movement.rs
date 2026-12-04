@@ -5,12 +5,13 @@ use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         constants::{
-            COYOTE_MS, DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT,
-            DIVE_STEEP, DRAG_SPEED, FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER,
-            FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY, GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE,
-            GROUND_STEER, JUMP_BUFFER_MS, JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST,
-            LONG_JUMP_TOP_SPEED, MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE,
-            MANTLE_MS, MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
+            BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, COYOTE_MS, DIVE_BONUS,
+            DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP, DRAG_SPEED,
+            FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER, FLY_SPRINT_SPEED_MULTIPLIER,
+            GRAVITY, GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE, GROUND_STEER, JUMP_BUFFER_MS,
+            JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST, LONG_JUMP_TOP_SPEED,
+            MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE, MANTLE_MS,
+            MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
             ROLL_IMPACT_SHARE, ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS, SLIDE_DOWNHILL,
             SLIDE_FRICTION, SLIDE_FRICTION_FLOOR, SLIDE_SLOPE_PROBE, SLIDE_START_BOOST,
             SLIDE_TOP_SPEED, SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED,
@@ -157,6 +158,10 @@ pub struct Footwork {
     /// Left of the last throw of the hook (`GRAPPLE_THROW_MS`), caught or missed: the client
     /// shows it fly.
     pub throw_ms: u32,
+    /// The zipline the player hangs from (`zipline`), while it rides it.
+    pub zip: Option<super::zipline::Zip>,
+    /// Left of the last bounce off a bounce mushroom (`BOUNCE_SHOW_MS`): the client shows it.
+    pub bounce_ms: u32,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -252,6 +257,7 @@ pub fn simulate_player_movement(
     // A dead player waits for its respawn, its grapple let go
     if player.is_dead() {
         player.footwork.rope = None;
+        player.footwork.zip = None;
         return MovementOutcome::default();
     }
     draw_bow(player, action);
@@ -284,6 +290,7 @@ pub fn simulate_player_movement(
         player.footwork.sliding = false;
         player.footwork.mantle = None;
         player.footwork.rope = None;
+        player.footwork.zip = None;
         let held_back = player.footwork.landing.take().map(|landing| landing.fallen);
         outcome.fallen = outcome.fallen.or(held_back);
         return outcome;
@@ -296,6 +303,13 @@ pub fn simulate_player_movement(
         return MovementOutcome {
             regravitated,
             ..default()
+        };
+    }
+    // A player hanging from a zipline slides along it, until it lets go
+    if let Some(outcome) = super::zipline::ride_zipline(player, world_map, action) {
+        return MovementOutcome {
+            regravitated,
+            ..outcome
         };
     }
     MovementOutcome {
@@ -418,6 +432,15 @@ fn move_in_frame(
         // On the chain, a landing hurts as hard as the player goes into the ground, as a
         // glider's, not as high as it swung from
         landed = landed.map(|_| impact_height(impact.min(0.0)));
+    }
+    // A bounce cap takes the fall, and throws a player that does not sneak back up, a glider
+    // with its wings still open
+    if landed.is_some() && lands_on(player, world_map, BlockId::bounces) {
+        if !player.is_sneaking {
+            bounce(player, landed.unwrap_or(0.0));
+            player.is_gliding = gliding;
+        }
+        landed = Some(0.0);
     }
     let walks = !in_liquid && !player.is_flying;
     player.footwork.coyote_ms = match (walks, player.on_ground) {
@@ -859,6 +882,7 @@ fn count_footwork(
     footwork.roll_ms = footwork.roll_ms.saturating_sub(delta_ms);
     footwork.kick_ms = footwork.kick_ms.saturating_sub(delta_ms);
     footwork.burst_ms = footwork.burst_ms.saturating_sub(delta_ms);
+    footwork.bounce_ms = footwork.bounce_ms.saturating_sub(delta_ms);
     let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
     footwork.jump_spent &= held;
     footwork.jump_buffer_ms = if held && !footwork.jump_spent {
@@ -1408,7 +1432,7 @@ fn move_vertically(player: &mut Player, world_map: &Turned, delta: f32) -> Optio
             return None;
         }
         let fallen = std::mem::take(&mut player.fall_distance);
-        let fallen = if lands_on_a_cushion(player, world_map) {
+        let fallen = if lands_on(player, world_map, BlockId::cushions) {
             0.0
         } else {
             fallen
@@ -1419,9 +1443,9 @@ fn move_vertically(player: &mut Player, world_map: &Turned, delta: f32) -> Optio
     None
 }
 
-/// Whether a block that cushions a fall (`BlockId::cushions`) is under the feet of `player`: in
-/// any of the cells its box rests on.
-fn lands_on_a_cushion(player: &Player, world_map: &Turned) -> bool {
+/// Whether a block that is `kind` (`BlockId::cushions`, `BlockId::bounces`) is under the feet
+/// of `player`: in any of the cells its box rests on.
+fn lands_on(player: &Player, world_map: &Turned, kind: impl Fn(&BlockId) -> bool) -> bool {
     let below = (player.position.y - player.height / 2.0 - 0.05).floor() as i32;
     let half_width = player.width / 2.0;
     [-half_width, half_width]
@@ -1433,8 +1457,19 @@ fn lands_on_a_cushion(player: &Player, world_map: &Turned) -> bool {
             let z = (player.position.z + dz).floor() as i32;
             world_map
                 .get_block(IVec3::new(x, below, z))
-                .is_some_and(|block| block.id.cushions())
+                .is_some_and(|block| kind(&block.id))
         })
+}
+
+/// Throws `player`, which landed on a bounce cap from `fallen` blocks, back up along its up:
+/// `BOUNCE_HEIGHT` above the cap, `BOUNCE_GAIN` higher per block fallen, at most
+/// `BOUNCE_MAX_HEIGHT`. Its momentum across is kept, as in the air.
+fn bounce(player: &mut Player, fallen: f32) {
+    let height = (BOUNCE_HEIGHT + fallen * BOUNCE_GAIN).min(BOUNCE_MAX_HEIGHT);
+    player.velocity.y = (2.0 * -GRAVITY * height).sqrt();
+    player.on_ground = false;
+    player.footwork.coyote_ms = 0;
+    player.footwork.bounce_ms = BOUNCE_SHOW_MS;
 }
 
 /// Whether the centre of `player` goes, moving to `candidate`, into an open portal that lets it
@@ -5860,5 +5895,171 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A stone floor from y = 60 to 62 under a layer of bounce caps at y = 63, its top at
+    /// `FLOOR_TOP`, over x and z in -40..=40, loaded up to y = 143.
+    fn mushroom_world() -> ChunkMap {
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-40, 48, -40), IVec3::new(40, 143, 40));
+        world.fill_box(
+            IVec3::new(-40, 60, -40),
+            IVec3::new(40, 62, 40),
+            BlockId::Stone,
+        );
+        world.fill_box(
+            IVec3::new(-40, 63, -40),
+            IVec3::new(40, 63, 40),
+            BlockId::BounceMushroomCap,
+        );
+        world
+    }
+
+    /// Drops `player` onto the caps with `actions` held, and follows it until it falls again or
+    /// a second and a half passed: the highest its feet rose above the caps after the landing,
+    /// and what each input said it fell.
+    fn bounce_off(
+        mut player: Player,
+        world: &ChunkMap,
+        actions: &[NetworkAction],
+    ) -> (f32, Vec<f32>, Player) {
+        let input = frame(actions);
+        let mut fallen = Vec::new();
+        let mut landed = false;
+        let mut peak: f32 = 0.0;
+        for _ in 0..1000 {
+            let was_rising = player.velocity.y > 0.0;
+            let outcome = simulate_player_movement(&mut player, world, &input);
+            fallen.extend(outcome.fallen);
+            landed |= outcome.fallen.is_some();
+            if landed {
+                peak = peak.max(feet(&player) - FLOOR_TOP);
+                if was_rising && player.velocity.y <= 0.0 || player.on_ground {
+                    break;
+                }
+            }
+        }
+        assert!(landed, "never landed");
+        (peak, fallen, player)
+    }
+
+    /// A player falling onto the caps from `height` blocks above them.
+    fn dropped_from(height: f32) -> Player {
+        let mut player = standing_player();
+        player.on_ground = false;
+        player.position.y += height;
+        player
+    }
+
+    #[test]
+    fn a_landing_on_a_bounce_cap_throws_about_14_blocks_up_higher_from_higher_capped() {
+        let world = mushroom_world();
+        let peak = |height| bounce_off(dropped_from(height), &world, &[]).0;
+        // A jump's worth of fall, then a long one, then one past the cap
+        let from_a_jump = peak(1.25);
+        let expected = BOUNCE_HEIGHT + 1.25 * BOUNCE_GAIN;
+        assert!((from_a_jump - expected).abs() < 0.3, "{from_a_jump}");
+        let from_ten = peak(10.0);
+        assert!((from_ten - 19.0).abs() < 0.4, "{from_ten}");
+        assert!(from_ten > from_a_jump);
+        let from_sixty = peak(60.0);
+        assert!((from_sixty - BOUNCE_MAX_HEIGHT).abs() < 0.4, "{from_sixty}");
+        // A jump on a cap bounces too
+        let mut jumper = standing_player();
+        simulate(&mut jumper, &world, &[], 2);
+        assert!(jumper.on_ground, "standing on a cap bounces nothing");
+        let (peak, ..) = bounce_off(jumper, &world, &[NetworkAction::JumpOrFlyUp]);
+        assert!(peak > BOUNCE_HEIGHT, "{peak}");
+    }
+
+    #[test]
+    fn a_bounce_takes_the_fall_and_keeps_the_momentum() {
+        let world = mushroom_world();
+        let mut player = dropped_from(40.0);
+        player.velocity.x = 9.0;
+        let (_, fallen, player) = bounce_off(player, &world, &[]);
+        assert!(
+            fallen.iter().all(|blocks| fall_damage(*blocks) == 0),
+            "{fallen:?}"
+        );
+        assert!(
+            (player.velocity.x - 9.0).abs() < 1e-3,
+            "{}",
+            player.velocity
+        );
+        assert!(player.footwork.bounce_ms > 0 || player.velocity.y <= 0.0);
+    }
+
+    #[test]
+    fn sneaking_lands_on_a_bounce_cap_without_bouncing_or_hurting() {
+        let world = mushroom_world();
+        let (peak, fallen, player) =
+            bounce_off(dropped_from(40.0), &world, &[NetworkAction::SneakOrFlyDown]);
+        assert!(player.on_ground);
+        assert!(peak < 0.1, "{peak}");
+        assert_eq!(fallen, vec![0.0]);
+        assert_eq!(player.footwork.bounce_ms, 0);
+    }
+
+    #[test]
+    fn a_glider_bounces_off_a_cap_with_its_wings_open() {
+        let world = mushroom_world();
+        let mut player = glider(0);
+        player.position.y = FLOOR_TOP + 6.0;
+        simulate_player_movement(&mut player, &world, &frame(&[NetworkAction::Glide]));
+        assert!(player.is_gliding);
+        let input = looking(-60.0, &[]);
+        let mut bounced = false;
+        for _ in 0..200 {
+            let outcome = simulate_player_movement(&mut player, &world, &input);
+            if let Some(fallen) = outcome.fallen {
+                assert_eq!(fallen, 0.0);
+                bounced = true;
+                break;
+            }
+        }
+        assert!(bounced, "never touched the caps");
+        assert!(player.is_gliding && !player.on_ground);
+        assert!(player.velocity.y > 20.0, "{}", player.velocity);
+    }
+
+    #[test]
+    fn under_every_gravity_a_bounce_throws_along_the_up_of_the_player() {
+        let cap = || {
+            Some(BlockData::new(
+                BlockId::BounceMushroomCap,
+                BlockDirection::Front,
+            ))
+        };
+        let mut peaks = Vec::new();
+        for gravity in Gravity::ALL {
+            // Caps under local y = 0, the player falling onto them from 3 blocks up
+            let world = turned_world(gravity, |cell| (cell.y == -1).then(cap).flatten());
+            let mut player = turned_player(gravity, Vec3::new(0.5, 3.9, 0.5));
+            player.on_ground = false;
+            let input = turned_frame(gravity, &[]);
+            let mut landed = false;
+            let mut peak: f32 = 0.0;
+            for _ in 0..300 {
+                let fallen = move_in_frame(&mut player, &world, &input).fallen;
+                if let Some(fallen) = fallen {
+                    assert_eq!(fallen, 0.0, "{gravity:?}");
+                    landed = true;
+                }
+                if landed {
+                    peak = peak.max(local(&player).y - 0.9);
+                }
+            }
+            assert!(landed, "{gravity:?}");
+            // Thrown up its own up, past the 12 blocks of the scene
+            assert!(peak > 10.0, "{gravity:?}: {peak}");
+            peaks.push(peak);
+        }
+        assert!(
+            peaks
+                .windows(2)
+                .all(|pair| (pair[0] - pair[1]).abs() < 1e-3),
+            "{peaks:?}"
+        );
     }
 }

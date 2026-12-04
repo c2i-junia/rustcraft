@@ -13,7 +13,8 @@ potion shattering and a vial filled; and food chewed, a bite at a time; and the 
 that pushes or draws back, and an ejector that throws; and the gravity crystals: the hum of a lit
 one, a seamless loop, and the whoomp of a body whose gravity turns; and the Ember Wings: a flap,
 and the rush and the sparks of an ember dive; and the chain grapple: a throw, the hook catching,
-the chain reeled in a click at a time, and let go.
+the chain reeled in a click at a time, and let go; and the world that carries: the boing of a
+bounce mushroom and the whirr of a zipline's pulley, a seamless loop.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -765,6 +766,39 @@ def build_grapple_release(rng):
     return finish(outdoors(rng, knock + slack * 0.5), -23)
 
 
+# --- the world that carries ---------------------------------------------------
+
+
+def build_bounce(rng):
+    """A body thrown up off a bounce mushroom: the soft thud of the cap giving, then a rubbery
+    boing rising as it springs back, and a puff of air."""
+    d = 0.6
+    give = thump(rng, d, 120, 60, 0.05) * 0.8
+    boing = sweep(d, 140, 420, 0.12) * curve(d, (0, 0), (0.02, 1), (0.18, 0.6), (0.5, 0))
+    wobble = 1 + 0.25 * np.sin(2 * np.pi * 22 * t_axis(d))
+    puff = whoosh(rng, d, 300, 1800, 0.02, 0.1) * 0.3
+    return finish(outdoors(rng, give + boing * wobble * 0.6 + puff, 0.15), -18)
+
+
+def build_zipline_whirr(rng):
+    """Seamless 2 s loop of a pulley running along a steel cable: a hum of 180 Hz and its
+    harmonics, the rollers' ticks, and a hiss of the cable under them. The client speeds it up
+    and makes it louder with the speed of the slide. Every partial has a whole number of cycles
+    in the loop; the hiss is crossfaded at the seam with equal power."""
+    d, xf = 2.0, 0.4
+    t = t_axis(d)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    hum = tone(360, 1.0) + tone(720, 0.45) + tone(1080, 0.25) + tone(722, 0.2)
+    ticks = sum(tone(cycles, 0.05) for cycles in (24 * 40, 24 * 80)) * (0.5 + 0.5 * np.sin(2 * np.pi * 24 * t / d))
+    hiss = band(colored(rng, d + xf, 1), 2500, 8000, order=2)
+    hiss = seam(hiss * loop_swell(rng, d + xf, d, 0.3, (1, 2)), d, xf)
+    y = hum * loop_swell(rng, d, d, 0.15, (1, 2)) + ticks + hiss * 0.12
+    return y * 10 ** ((-24 - loudness(y)) / 20)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1078,6 +1112,8 @@ def main():
     write_ogg("player/grapple_hook", build_grapple_hook)
     write_ogg("player/grapple_reel", build_grapple_reel)
     write_ogg("player/grapple_release", build_grapple_release)
+    write_ogg("player/bounce", build_bounce)
+    write_ogg("player/zipline_whirr", build_zipline_whirr)
 
 
 if __name__ == "__main__":

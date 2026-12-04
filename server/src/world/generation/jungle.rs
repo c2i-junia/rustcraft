@@ -172,6 +172,39 @@ fn cocoa_blocks(top: IVec3, random: &ColumnRandom, blocks: &mut Blocks) {
     }
 }
 
+/// A giant bounce mushroom on `root`: a stem of 3 to 5 blocks under a cap of two layers, a
+/// 5 × 5 square without its corners and a 3 × 3 square over it, whose tops bounce a player who
+/// lands on them.
+pub(super) fn bounce_mushroom_blocks(root: IVec3, random: &ColumnRandom, blocks: &mut Blocks) {
+    let stem = 3 + random.below(SALT_TRUNK_HEIGHT, 3);
+    for dy in 0..stem {
+        blocks.push((
+            root + IVec3::Y * dy,
+            BlockId::BounceMushroomStem,
+            BlockDirection::Front,
+        ));
+    }
+    for dx in -2i32..=2 {
+        for dz in -2i32..=2 {
+            let (x, z) = (dx.abs(), dz.abs());
+            if x == 2 && z == 2 {
+                continue;
+            }
+            let cap = |dy| {
+                (
+                    root + IVec3::new(dx, stem + dy, dz),
+                    BlockId::BounceMushroomCap,
+                    BlockDirection::Front,
+                )
+            };
+            blocks.push(cap(0));
+            if x <= 1 && z <= 1 {
+                blocks.push(cap(1));
+            }
+        }
+    }
+}
+
 /// A jungle log on `root`, in the middle of a diamond of leaves of radius 2 whose 8 outermost
 /// leaves grow one time in two, under a plus of leaves and, one time in two, one more leaf.
 pub(super) fn bush_blocks(root: IVec3, random: &ColumnRandom, blocks: &mut Blocks) {
@@ -441,6 +474,33 @@ mod tests {
         [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
             .map(|(x, z)| IVec2::new(x, z))
             .into()
+    }
+
+    #[test]
+    fn the_bounce_mushroom_is_a_stem_under_a_red_cap_of_two_layers() {
+        let mut stems = HashSet::new();
+        for mushroom in structures(bounce_mushroom_blocks) {
+            let stem = mushroom
+                .iter()
+                .filter(|(_, block)| **block == BlockId::BounceMushroomStem)
+                .inspect(|(pos, _)| assert_eq!(pos.xz(), IVec2::ZERO))
+                .count() as i32;
+            assert!((3..=5).contains(&stem), "{stem}");
+            stems.insert(stem);
+            let cap = |dy: i32| -> HashSet<IVec2> {
+                mushroom
+                    .iter()
+                    .filter(|(pos, block)| pos.y == dy && **block == BlockId::BounceMushroomCap)
+                    .map(|(pos, _)| pos.xz())
+                    .collect()
+            };
+            let lower = cap(stem);
+            assert_eq!(lower.len(), 21);
+            assert!(!lower.contains(&IVec2::new(2, 2)) && lower.contains(&IVec2::new(2, 1)));
+            assert_eq!(cap(stem + 1).len(), 9);
+            assert_eq!(mushroom.len() as i32, stem + 21 + 9);
+        }
+        assert_eq!(stems.len(), 3);
     }
 
     #[test]

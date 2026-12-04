@@ -557,16 +557,18 @@ mod tests {
             matches!(ingot[0], BrowserCard::Crafting(recipe) if recipe.cells == [Some(Ingredient::Item(ItemId::IronBlock))])
         );
         assert_eq!(ingot[1..], [smelting(ItemId::IronOre, ItemId::IronIngot)]);
-        // An oak log makes planks, a campfire and the fish smoker of the villages, smelts into
-        // charcoal, and burns
+        // An oak log makes planks, a campfire, the fish smoker of the villages and zipline posts,
+        // smelts into charcoal, and burns
         let log = cards(ItemId::OakLog, RecipeTab::Uses);
         assert!(
             matches!(log[0], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::OakPlanks)
         );
         let smoker = ItemId::from_name("fish_smoker").unwrap();
         assert!(matches!(log[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == smoker));
+        let post = ItemId::from_name("zipline_post").unwrap();
+        assert!(matches!(log[3], BrowserCard::Crafting(recipe) if recipe.output.item_id == post));
         assert_eq!(
-            log[3..],
+            log[4..],
             [
                 smelting(ItemId::OakLog, ItemId::Charcoal),
                 BrowserCard::Fuel {

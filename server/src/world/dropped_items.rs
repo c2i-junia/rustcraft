@@ -207,6 +207,13 @@ impl DroppedItems {
         }
     }
 
+    /// Drops `stack` at `centre`, thrown in a random direction, as a block's drops.
+    pub fn drop_at(&mut self, stack: ItemStack, centre: Vec3, rng: &mut impl Rng) {
+        if !self.off {
+            self.spawn(DroppedItem::new(stack, centre, pop_velocity(rng)));
+        }
+    }
+
     /// Drops `stack`, which `player` had no room for, thrown from the middle of its box toward
     /// where it looks.
     pub fn drop_from_player(&mut self, stack: ItemStack, player: &Player) {

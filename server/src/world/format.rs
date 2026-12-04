@@ -10,6 +10,7 @@ use shared::players::game_mode::GameMode;
 use shared::world::hostiles::Difficulty;
 use shared::world::{
     Chunk, Container, DroppedItem, MobId, ServerMob, WeatherKind, WorldGenSettings, WorldSeed,
+    Zipline,
 };
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -105,6 +106,10 @@ pub struct WorldMeta {
     /// have their animals in `mobs`.
     #[serde(default)]
     pub unborn: Vec<IVec3>,
+    /// The cables strung between zipline posts (`shared::world::zipline`). Missing from the
+    /// worlds saved before the ziplines, which have none; an older game leaves them out.
+    #[serde(default)]
+    pub ziplines: Vec<Zipline>,
 }
 
 impl WorldMeta {
@@ -126,6 +131,7 @@ impl WorldMeta {
             item_names: None,
             mob_names: None,
             unborn: Vec::new(),
+            ziplines: Vec::new(),
         }
     }
 }
@@ -174,6 +180,9 @@ pub struct WorldData {
     /// formats had none.
     #[serde(default)]
     pub unborn: Vec<IVec3>,
+    /// The ziplines (`WorldMeta::ziplines`). The single-file formats had none.
+    #[serde(default)]
+    pub ziplines: Vec<Zipline>,
 }
 
 impl From<&WorldData> for WorldMeta {
@@ -189,6 +198,7 @@ impl From<&WorldData> for WorldMeta {
             block_names: world.block_names.clone(),
             item_names: world.item_names.clone(),
             unborn: world.unborn.clone(),
+            ziplines: world.ziplines.clone(),
             ..Self::new(
                 world.name.clone(),
                 world.seed,
@@ -217,6 +227,7 @@ impl From<WorldMeta> for WorldData {
             block_names: meta.block_names,
             item_names: meta.item_names,
             unborn: meta.unborn,
+            ziplines: meta.ziplines,
             ..Self::default()
         }
     }

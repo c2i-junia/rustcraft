@@ -212,6 +212,7 @@ pub fn register_systems(app: &mut App) {
             (
                 // After every block change of the tick
                 world::portals::remove_unfit_portals_system,
+                world::ziplines::cut_ziplines_system,
                 // after every source of damage and every block broken or placed of the tick
                 crate::mods::events_system,
                 // the answers of the hub to the mods, whose transfers are sent this tick
@@ -239,6 +240,7 @@ pub fn register_systems(app: &mut App) {
                 broadcast_player_updates_system,
                 broadcast_world_state,
                 world::portals::broadcast_portals_system,
+                world::ziplines::broadcast_ziplines_system,
                 world::chest_lids::broadcast_chest_lids_system,
             ),
             // after every system of the tick that may send a player away

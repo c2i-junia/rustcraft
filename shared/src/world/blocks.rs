@@ -537,6 +537,12 @@ engine_blocks! {
     /// lit; the signal puts it out.
     GravityCrystal,
     GravityCrystalOut,
+    // The mobility: see `players::movement` and `zipline`
+    /// The cap of a giant bounce mushroom of the jungle: a player who lands on it is thrown up.
+    BounceMushroomCap,
+    BounceMushroomStem,
+    /// A post a zipline's cable runs from (`zipline::Zipline`).
+    ZiplinePost,
 }
 
 impl BlockId {
@@ -1127,6 +1133,12 @@ impl BlockId {
         self.has(BlockFlags::CUSHION)
     }
 
+    /// Whether a player who lands on this block is thrown back up (`players::movement`).
+    #[inline]
+    pub fn bounces(&self) -> bool {
+        self.has(BlockFlags::BOUNCE)
+    }
+
     /// Whether this block is climbed as a ladder.
     #[inline]
     pub fn is_climbable(&self) -> bool {
@@ -1172,7 +1184,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 424] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 427] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 3] = [BlockId::Bedrock, BlockId::Water, BlockId::Lava];

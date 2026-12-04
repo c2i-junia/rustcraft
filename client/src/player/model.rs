@@ -892,10 +892,13 @@ pub fn animate_players_system(
                 .footwork
                 .rope
                 .filter(|_| !player.is_dead())
-                .map(|rope| {
+                .map(|rope| rope.anchor)
+                // Hanging from a zipline, the arm holds the cable up the same way
+                .or_else(|| super::zipline::hands_on_cable(player))
+                .map(|hold| {
                     // In the frame of the body, turned to its gravity
                     let shoulder = super::grapple::shoulder(player, position, animation.body_yaw);
-                    gravity.to_local(rope.anchor - shoulder)
+                    gravity.to_local(hold - shoulder)
                 }),
             eat_ms: if player.is_dead() { 0 } else { player.eat_ms },
             mount_heading: player

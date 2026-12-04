@@ -123,6 +123,7 @@ enum Decoration {
     JungleTree,
     Bush,
     GiantTree,
+    BounceMushroom,
     IceSpike,
     Willow,
     Acacia,
@@ -146,6 +147,8 @@ impl Decoration {
             Decoration::Bush => 3,
             // a trunk of up to 9 logs under a plus of leaves
             Decoration::JungleTree => 10,
+            // a stem of up to 5 under a cap of two layers
+            Decoration::BounceMushroom => 7,
             Decoration::GiantTree => jungle::GIANT_HEIGHT,
             // a column of ice (see `ice_spike_blocks`)
             Decoration::IceSpike => ICE_SPIKE_HEIGHT,
@@ -415,8 +418,8 @@ fn terrain_block(y: i32, column: &Column, seed: u32, underground: Underground) -
 }
 
 /// Which of two blocks claiming the same cell stays: the higher rank wins. Terrain (and any
-/// block not listed) beats every decoration, a trunk or a cactus beats a pod of cocoa, which
-/// beats leaves, leaves beat tall grass and tall grass beats flowers. Equal ranks keep the
+/// block not listed) beats every decoration, a trunk or a cactus beats a pod of cocoa or a bounce
+/// mushroom, which beat leaves, leaves beat tall grass and tall grass beats flowers. Equal ranks keep the
 /// block placed first; columns are visited in world coordinate order, so that choice is the
 /// same in every chunk.
 fn precedence(block: BlockId) -> u8 {
@@ -432,7 +435,7 @@ fn precedence(block: BlockId) -> u8 {
         | BlockId::JungleLeaves
         | BlockId::WillowLeaves
         | BlockId::AcaciaLeaves => 3,
-        BlockId::Cocoa => 4,
+        BlockId::Cocoa | BlockId::BounceMushroomCap | BlockId::BounceMushroomStem => 4,
         BlockId::OakLog
         | BlockId::JungleLog
         | BlockId::WillowLog
@@ -582,6 +585,7 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
                     Tree::Jungle => Decoration::JungleTree,
                     Tree::Bush => Decoration::Bush,
                     Tree::Acacia => Decoration::Acacia,
+                    Tree::BounceMushroom => Decoration::BounceMushroom,
                 });
                 return decorations;
             }
@@ -787,6 +791,7 @@ fn decoration_blocks(
         Decoration::Fern => blocks.push((root, BlockId::Fern, BlockDirection::Front)),
         Decoration::JungleTree => jungle::jungle_tree_blocks(root, random, blocks),
         Decoration::Bush => jungle::bush_blocks(root, random, blocks),
+        Decoration::BounceMushroom => jungle::bounce_mushroom_blocks(root, random, blocks),
         Decoration::GiantTree => jungle::giant_tree_blocks(root, random, blocks),
         Decoration::IceSpike => ice_spike_blocks(root, random, blocks),
     }
@@ -2651,6 +2656,7 @@ mod tests {
                             let kind = match decoration {
                                 Decoration::JungleTree => "jungle tree",
                                 Decoration::Bush => "bush",
+                                Decoration::BounceMushroom => "bounce mushroom",
                                 _ => "plant",
                             };
                             let (wide, high) = reached.entry(kind).or_default();
@@ -2676,6 +2682,10 @@ mod tests {
             (STRUCTURE_MARGIN, Decoration::JungleTree.height())
         );
         assert_eq!(reached["bush"], (2, Decoration::Bush.height()));
+        assert_eq!(
+            reached["bounce mushroom"],
+            (2, Decoration::BounceMushroom.height())
+        );
         assert_eq!(reached["plant"], (0, 1));
         assert_eq!(Decoration::GiantTree.height(), STRUCTURE_HEIGHT);
     }
@@ -2693,6 +2703,7 @@ mod tests {
                         let kind = match decoration {
                             Decoration::JungleTree => "jungle tree",
                             Decoration::Bush => "bush",
+                            Decoration::BounceMushroom => "bounce mushroom",
                             Decoration::Fern => "fern",
                             Decoration::TallGrass => "tall grass",
                             other => panic!("{other:?} in the jungle"),
@@ -2705,6 +2716,7 @@ mod tests {
             let expected = [
                 ("jungle tree", 0.03 * depth),
                 ("bush", (0.06 * depth).max(0.01)),
+                ("bounce mushroom", 0.0015),
                 ("fern", fern),
                 // on the columns without a fern
                 ("tall grass", (0.10 + 0.12 * depth) * (1.0 - fern)),

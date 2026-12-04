@@ -273,6 +273,14 @@ pub struct Player {
     /// before each input. Part of the `MovementState`. Not saved.
     #[serde(skip)]
     pub grappling_forbidden: bool,
+    /// Whether a mod forbids the ziplines (`WorldRules::ziplining` off), which the server sets
+    /// before each input. Part of the `MovementState`. Not saved.
+    #[serde(skip)]
+    pub ziplining_forbidden: bool,
+    /// The zipline post a cable in the hand was first used on, which the next post it is used
+    /// on is strung to (`players::blocks`). Not saved.
+    #[serde(skip)]
+    pub cable_from: Option<IVec3>,
     /// The ms of glide that did not add up to a second, which wears the elytra a point
     /// (`Player::wear_elytra`). The server's only, not saved.
     #[serde(skip)]
@@ -487,6 +495,8 @@ pub struct MovementState {
     pub gliding_forbidden: bool,
     /// `Player::grappling_forbidden`.
     pub grappling_forbidden: bool,
+    /// `Player::ziplining_forbidden`.
+    pub ziplining_forbidden: bool,
     pub fall_distance: f32,
     /// `Player::gravity`.
     pub gravity: Gravity,
@@ -559,6 +569,7 @@ impl Player {
             is_gliding: self.is_gliding,
             gliding_forbidden: self.gliding_forbidden,
             grappling_forbidden: self.grappling_forbidden,
+            ziplining_forbidden: self.ziplining_forbidden,
             fall_distance: self.fall_distance,
             gravity: self.gravity,
             portal_rest: self.portal_rest,
@@ -587,6 +598,7 @@ impl Player {
         self.is_gliding = state.is_gliding;
         self.gliding_forbidden = state.gliding_forbidden;
         self.grappling_forbidden = state.grappling_forbidden;
+        self.ziplining_forbidden = state.ziplining_forbidden;
         self.fall_distance = state.fall_distance;
         self.gravity = state.gravity;
         self.portal_rest = state.portal_rest;
@@ -619,9 +631,10 @@ impl Player {
         self.on_ground = false;
         self.fall_distance = 0.0;
         // An edge walked off in the old frame is no ground to jump from in the new one, and a
-        // ledge climbed in it is no ledge in the new one
+        // ledge climbed in it is no ledge in the new one, nor a cable hung from along the old up
         self.footwork.coyote_ms = 0;
         self.footwork.mantle = None;
+        self.footwork.zip = None;
     }
 
     /// What the portals know of the player going through them: its box, and the floor portal it
@@ -777,6 +790,8 @@ impl Player {
             is_gliding: false,
             gliding_forbidden: false,
             grappling_forbidden: false,
+            ziplining_forbidden: false,
+            cable_from: None,
             glide_carry_ms: 0,
             fall_distance: 0.0,
             gravity: Gravity::Down,

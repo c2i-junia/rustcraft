@@ -26,6 +26,7 @@ mod playback;
 pub mod settings;
 pub(crate) mod sounds;
 pub(crate) mod weather;
+mod zipline;
 
 pub(crate) use playback::{PlayNamedSound, PlaySound};
 use sounds::CreatureCall;
@@ -46,6 +47,7 @@ pub fn audio_plugin(app: &mut App) {
         .add_plugins((
             weather::weather_sound_plugin,
             glide::glide_sound_plugin,
+            zipline::zipline_sound_plugin,
             music::music_plugin,
             ambience::ambience_plugin,
         ))

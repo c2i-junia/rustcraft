@@ -7,7 +7,7 @@ use crate::world::crystals::Crystal;
 use crate::world::depths::Underground;
 use crate::world::{
     global_block_to_chunk_pos, to_global_pos, to_local_pos, BlockData, BlockHitbox, BlockId,
-    BlockTransparency, Chunk, Container, Furnace, Portals,
+    BlockTransparency, Chunk, Container, Furnace, Portals, Ziplines,
 };
 
 /// The blocks of a world, on the server as on the client: the loaded chunks, and the global
@@ -18,7 +18,7 @@ use crate::world::{
 /// the contents of every chest, a client only those of the chest its player has open. The
 /// furnaces are held the same way, where a furnace, lit or out, stands.
 ///
-/// And it holds the portals of the world, whose chunks need not be loaded.
+/// And it holds the portals of the world, whose chunks need not be loaded, and its ziplines.
 ///
 /// And it indexes the gravity crystals of the loaded chunks, lit or out, so that the gravity of
 /// a body looks at the few near it rather than at the blocks (`crystals::select_gravity`).
@@ -31,6 +31,8 @@ pub struct ChunkMap {
     containers: Held<Container>,
     furnaces: Held<Furnace>,
     portals: Portals,
+    /// The cables strung between zipline posts, whose chunks need not be loaded.
+    ziplines: Ziplines,
     /// The gravity crystals of each loaded chunk that holds any, by chunk, ordered by cell.
     crystals: HashMap<IVec3, Vec<Crystal>>,
     /// How deep the world goes, which sets its depth tiers (`depths::DepthTier::of`).
@@ -175,6 +177,14 @@ impl ChunkMap {
 
     pub fn portals_mut(&mut self) -> &mut Portals {
         &mut self.portals
+    }
+
+    pub fn ziplines(&self) -> &Ziplines {
+        &self.ziplines
+    }
+
+    pub fn ziplines_mut(&mut self) -> &mut Ziplines {
+        &mut self.ziplines
     }
 
     /// The gravity crystals of the chunk at `chunk_pos`, lit or out, ordered by cell (x, then

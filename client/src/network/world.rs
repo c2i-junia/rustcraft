@@ -535,6 +535,10 @@ pub fn update_world_from_network(
             ServerToClientMessage::LightningStrike { at, seed } => {
                 ev_strike.write(Strike { at, seed });
             }
+            ServerToClientMessage::Ziplines(lines) => {
+                // The server's ziplines win over those the client predicted
+                world.blocks.ziplines_mut().replace(lines);
+            }
             ServerToClientMessage::PortalUpdates(portals) => {
                 // The server's portals win over those the client predicted; the portals drawn
                 // and the walls under them follow

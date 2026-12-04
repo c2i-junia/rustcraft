@@ -670,6 +670,8 @@ GravityCrystal,
 /// Its hook, thrown by the use button, catches on a block; held, its chain swings the player
 /// under it (`players::grapple`). It wears a point a hook that catches.
 ChainGrapple,
+/// Used on a zipline post, then on another, strings a cable between them (`zipline`).
+ZiplineCable,
 }
 
 impl ItemId {

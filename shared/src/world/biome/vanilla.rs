@@ -309,6 +309,8 @@ pub fn definitions() -> Vec<BiomeDef> {
                 trees: vec![
                     (Tree::Jungle, Chance::new(0.0, 0.03)),
                     (Tree::Bush, Chance::new(0.01, 0.06)),
+                    // after the others on the roll: no tree or bush grows any less
+                    (Tree::BounceMushroom, Chance::flat(0.0015)),
                 ],
                 ..Flora::default()
             },

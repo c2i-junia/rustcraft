@@ -185,3 +185,34 @@ pub const ROPE_MAX_PULL: f32 = 12.0;
 pub const GRAPPLE_PUMP: f32 = 6.0;
 /// How long a throw shows, in ms: the hook flies out, or falls back from a miss (the client's).
 pub const GRAPPLE_THROW_MS: u32 = 250;
+
+// The bounce mushroom (`movement::bounce`): a landing on its cap throws the player back up, the
+// higher the harder it landed. The study's feel: about 14 blocks from any landing, a little more
+// from a long fall, never more than a third higher.
+/// How high a landing on a bounce cap throws the player, in blocks above the cap.
+pub const BOUNCE_HEIGHT: f32 = 14.0;
+/// The blocks of height a bounce gains per block fallen onto the cap.
+pub const BOUNCE_GAIN: f32 = 0.5;
+/// The highest a bounce throws, in blocks: bounces in a row grow to it and stay there.
+pub const BOUNCE_MAX_HEIGHT: f32 = 24.0;
+/// How long a bounce shows, in ms of input: the client squashes the cap and puffs spores.
+pub const BOUNCE_SHOW_MS: u32 = 300;
+
+// The zipline (`zipline`): a player hangs under a cable by a press of use next to it, and
+// slides along it by its gravity, braked by the pulley and the air.
+/// How far from the hands a cable is caught, in blocks.
+pub const ZIP_GRAB: f32 = 1.6;
+/// How far above the head the hands hold the cable, in blocks: a body 1.8 high hangs 1.2 under it.
+pub const ZIP_HANDS_ABOVE_HEAD: f32 = 0.3;
+/// The friction of the pulley, in blocks/s per second: a cable sloping less than 2° holds a
+/// player still, and a level one stops a player at 10 blocks/s in about 6 s.
+pub const ZIP_ROLL: f32 = 1.0;
+/// The drag of the air on a rider, the share of its speed it takes per second: down a cable
+/// sloping 10°, a rider reaches about 19 blocks/s over 48 blocks.
+pub const ZIP_DRAG: f32 = 0.04;
+/// How hard forward and back pull the rider along the cable by hand, in blocks/s per second,
+/// the way it looks along it, up to `ZIP_HAND_SPEED`; against the slide they brake it.
+pub const ZIP_NUDGE: f32 = 3.0;
+pub const ZIP_HAND_SPEED: f32 = 4.0;
+/// The fastest a rider goes along a cable, in blocks/s.
+pub const ZIP_TOP_SPEED: f32 = 30.0;

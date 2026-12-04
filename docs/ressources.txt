@@ -68,6 +68,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    icons of the minecarts (items/Minecart.png, ChestMinecart.png, FurnaceMinecart.png), its
    item/minecart, chest_minecart and furnace_minecart. The models of the minecarts are our own,
    built by scripts/generate_minecarts.py.
+-> The bounce mushrooms (blocks/BounceMushroomCap.png, BounceMushroomStem.png,
+   BounceMushroomInside.png), the pack's block/red_mushroom_block, mushroom_stem and
+   mushroom_block_inside, and the icon of the zipline cable (items/ZiplineCable.png), its
+   item/iron_chain.
 -> The palette, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA
    4.0), the edition whose license is verified: the wool, stained glass, terracotta, concrete and
    concrete powder of each colour (blocks/<Colour>Wool.png, ...StainedGlass, ...Terracotta,

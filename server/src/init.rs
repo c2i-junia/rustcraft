@@ -554,6 +554,7 @@ fn load_world(
     for (chunk_pos, chunk) in world_data.map {
         insert_with_contents(&mut chunks, chunk_pos, chunk, Default::default());
     }
+    chunks.ziplines_mut().replace(world_data.ziplines);
     let mut world_map = ServerWorldMap {
         // the folder the world was loaded from, whatever name its file claims
         name: world_name.to_string(),

@@ -22,6 +22,7 @@ use crate::{
         palette::{double_door_partner, hinged_right_when_placed},
         rails, raycast,
         signal::{self, state},
+        zipline::{self, LinkRefusal},
         BannerPatterns, BlockData, BlockDirection, BlockHitbox, BlockId, BlockTransparency,
         ChunkMap, Container, DecorKind, Enchantment, FaceDirectionExt, Form, Furnace, ItemId,
         ItemStack, ItemType, MobKind, PortalColor, RaycastResponse, ServerMob, SignalKind, Tool,
@@ -103,6 +104,10 @@ enum Refusal {
     MayNotBuild,
     /// The cell is outside the build zones a mod gave the player (`Player::may_build_at`).
     OutsideBuildZones,
+    /// A zipline cable is used on a zipline post only.
+    NotAPost,
+    /// The cable cannot be strung between the two posts (`zipline::may_link`).
+    Zipline(LinkRefusal),
 }
 
 /// A refused interaction, and the block a client may have predicted a change at.
@@ -413,6 +418,19 @@ pub fn simulate_player_block_interactions(
                     player.place_wait_ms = UNTIL_RELEASED_MS;
                     continue;
                 }
+                // Done or not, the press is spent: it catches no cable (`zipline`)
+                Some(ItemId::ZiplineCable) => {
+                    player.place_wait_ms = UNTIL_RELEASED_MS;
+                    let strung = string_cable(player, world_map, action);
+                    if strung.is_err() {
+                        // As for a portal, the server tells the ziplines again, to correct a
+                        // client that strung one
+                        if let CallerType::Server = caller_type {
+                            world_map.ziplines_mut().touch();
+                        }
+                    }
+                    ("string a zipline", strung)
+                }
                 _ => {
                     let slot = placing_slot(player, action);
                     hand = Hand::of_slot(slot);
@@ -482,6 +500,44 @@ pub fn simulate_player_block_interactions(
         used,
         used_items,
     }
+}
+
+/// Uses the zipline cable in the hand on the post aimed at: the first post it is used on is
+/// kept (`Player::cable_from`), and the next one is strung to it (`zipline::may_link`), which
+/// takes a cable from the hand. A refusal keeps the post aimed at as the first of the next
+/// cable.
+fn string_cable(
+    player: &mut Player,
+    world_map: &mut ChunkMap,
+    action: &PlayerFrameInput,
+) -> Result<(), Refused> {
+    let target = aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
+        target.position
+    })?;
+    let post = target.position;
+    let refused = |reason| Refused {
+        reason,
+        predicted_at: None,
+    };
+    let is_post = |cell| world_map.get_block(cell).map(|b| b.id) == Some(BlockId::ZiplinePost);
+    if !is_post(post) {
+        return Err(refused(Refusal::NotAPost));
+    }
+    if !player.may_build_at(post) {
+        return Err(refused(Refusal::OutsideBuildZones));
+    }
+    let from = match player.cable_from.replace(post) {
+        Some(from) if from != post && is_post(from) => from,
+        _ => return Ok(()),
+    };
+    let line = zipline::may_link(world_map, from, post)
+        .map_err(|refusal| refused(Refusal::Zipline(refusal)))?;
+    world_map.ziplines_mut().insert(line);
+    player.cable_from = None;
+    player
+        .inventory
+        .remove_item_from_stack(action.hotbar_slot, 1);
+    Ok(())
 }
 
 /// The right click of `player` with the item of a mod it holds, and what it aims at.

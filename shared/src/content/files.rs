@@ -746,6 +746,10 @@ pub(super) struct BlockDef {
     /// `climb`: the block is climbed as a ladder. False by default.
     #[serde(default, deserialize_with = "present")]
     pub climb: Option<bool>,
+    /// `bounce`: a player who lands on the block is thrown back up, unless it sneaks. False by
+    /// default.
+    #[serde(default, deserialize_with = "present")]
+    pub bounce: Option<bool>,
     /// `behaviour`: `None` (the default) or `Furnace(lit: false)`.
     #[serde(default, deserialize_with = "present")]
     pub behaviour: Option<Behaviour>,
@@ -892,6 +896,7 @@ impl BlockDef {
             hangs,
             cushion,
             climb,
+            bounce,
             behaviour,
             sapling,
             soil,
@@ -957,6 +962,7 @@ impl BlockDef {
                 (BlockFlags::HANGS, hangs),
                 (BlockFlags::CUSHION, cushion),
                 (BlockFlags::CLIMB, climb),
+                (BlockFlags::BOUNCE, bounce),
             ]
             .into_iter()
             .fold(BlockFlags::default(), |mut flags, (flag, on)| {
@@ -1013,6 +1019,7 @@ impl Texts for BlockDef {
             hangs: _,
             cushion: _,
             climb: _,
+            bounce: _,
             behaviour: _,
             sapling,
             soil,
@@ -1088,6 +1095,7 @@ impl BlockDef {
             hangs,
             cushion,
             climb,
+            bounce,
             behaviour,
             sapling,
             soil,
@@ -1124,6 +1132,7 @@ impl BlockDef {
             hangs: hangs.or(base.hangs),
             cushion: cushion.or(base.cushion),
             climb: climb.or(base.climb),
+            bounce: bounce.or(base.bounce),
             behaviour: behaviour.or(base.behaviour),
             sapling: sapling.or_else(|| base.sapling.clone()),
             soil: soil.or_else(|| base.soil.clone()),
@@ -1607,6 +1616,7 @@ pub(super) mod tests {
         assert_eq!(flagged(BlockFlags::HANGS), [BlockId::CaveVine]);
         assert_eq!(flagged(BlockFlags::CLIMB), [BlockId::Ladder]);
         assert!(flagged(BlockFlags::CUSHION).is_empty());
+        assert_eq!(flagged(BlockFlags::BOUNCE), [BlockId::BounceMushroomCap]);
         assert_eq!(
             flagged(BlockFlags::CONTAINER),
             [

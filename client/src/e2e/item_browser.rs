@@ -261,7 +261,7 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
     h.reveal(&catalog_slot("Oak Log"));
     h.click(&catalog_slot("Oak Log"));
     h.wait_for(
-        &L::text("Oak Log is gathered, not crafted. It goes into 5 recipes: see Uses."),
+        &L::text("Oak Log is gathered, not crafted. It goes into 6 recipes: see Uses."),
         SCREEN,
     );
     h.frames(10);

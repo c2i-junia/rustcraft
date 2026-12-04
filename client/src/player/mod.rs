@@ -26,6 +26,7 @@ mod pick;
 pub mod skin;
 mod stance;
 mod update;
+pub mod zipline;
 
 pub use controller::*;
 pub use hurt::*;
@@ -46,6 +47,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<dust::Dust>()
         .init_resource::<embers::Embers>()
         .init_resource::<grapple::ChainAssets>()
+        .init_resource::<zipline::CarryAssets>()
         .init_resource::<cosmetics::PlayerLooks>()
         .init_resource::<cosmetics::MoteAssets>()
         .init_resource::<figures::Figures>()
@@ -224,6 +226,8 @@ pub fn player_plugin(app: &mut App) {
                 embers::throw_wing_embers,
                 embers::show_thermals,
                 grapple::draw_chains,
+                zipline::draw_cables,
+                zipline::show_bounces,
             )
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),

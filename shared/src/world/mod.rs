@@ -45,6 +45,7 @@ pub mod ticks;
 pub mod trade;
 mod utils;
 pub mod weather;
+pub mod zipline;
 
 pub use anvil::*;
 pub use biome::*;
@@ -74,3 +75,4 @@ pub use terrain::*;
 pub use trade::{TradeView, Villager};
 pub use utils::*;
 pub use weather::*;
+pub use zipline::{Zipline, Ziplines};

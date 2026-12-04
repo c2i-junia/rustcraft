@@ -277,6 +277,10 @@ pub enum Sound {
     GrappleReel,
     /// A chain grapple let go: the chain going slack.
     GrappleRelease,
+    /// A body thrown up off a bounce mushroom: a rubbery boing.
+    Bounce,
+    /// The pulley of a zipline running along its cable: a loop, faster and louder with speed.
+    ZiplineWhirr,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -455,6 +459,8 @@ impl Sound {
                 Sound::GrappleHook,
                 Sound::GrappleReel,
                 Sound::GrappleRelease,
+                Sound::Bounce,
+                Sound::ZiplineWhirr,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -619,6 +625,8 @@ impl Sound {
             Sound::GrappleHook => one("player/grapple_hook"),
             Sound::GrappleReel => one("player/grapple_reel"),
             Sound::GrappleRelease => one("player/grapple_release"),
+            Sound::Bounce => one("player/bounce"),
+            Sound::ZiplineWhirr => one("player/zipline_whirr"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),
