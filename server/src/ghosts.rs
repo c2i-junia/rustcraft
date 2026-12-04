@@ -810,12 +810,12 @@ impl Ghosts {
         let mut places: HashMap<IVec3, Option<BlockData>> = HashMap::new();
         let mut order = Vec::new();
         for change in &changes {
-            if !places.contains_key(&change.at) {
-                if order.len() >= MAX_SCENE_BLOCKS {
-                    continue;
-                }
+            if order.len() >= MAX_SCENE_BLOCKS {
+                continue;
+            }
+            if let std::collections::hash_map::Entry::Vacant(place) = places.entry(change.at) {
                 order.push(change.at);
-                places.insert(change.at, change.before);
+                place.insert(change.before);
             }
         }
         if order.is_empty() {
