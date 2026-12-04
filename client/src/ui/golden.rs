@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bevy::{
     app::SubApps,
@@ -51,8 +52,15 @@ pub const HEIGHT: u32 = 768;
 const CHANNEL_TOLERANCE: u8 = 16;
 /// How many pixels may still differ: far fewer than a cell moved by a single pixel.
 const MAX_DIFFERING_PIXELS: usize = 50;
-/// The frames that loading the textures or capturing the screen may take.
+/// The frames that capturing the screen may take.
 const MAX_FRAMES: usize = 500;
+/// How long loading the textures, the fonts or the images may take, on the wall clock. Not a
+/// count of frames: the files load on the IO threads that every app of the test process shares,
+/// so a golden that starts beside many others waits for theirs, while its own frames, with
+/// nothing to draw, go by in a few milliseconds. The 500 frames of before, some 3.4 s, ran out
+/// under the load of the whole suite ("the textures did not load", CI run 47257416156): alone,
+/// the textures load in 4 frames and 0.1 s; with 24 goldens at once, in up to 5.3 s.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A headless app holding the game's textures, which renders its UI to an image.
 pub struct UiGolden {
@@ -134,34 +142,13 @@ impl UiGolden {
             target: Handle::default(),
         };
         golden.run_system(setup_materials);
-        for _ in 0..MAX_FRAMES {
-            golden.update();
-            golden.run_system(create_all_atlases);
-            if golden
-                .world()
-                .resource::<PreLoadingCompletion>()
-                .textures_loaded
-            {
-                break;
-            }
-        }
-        assert!(
-            golden
-                .world()
-                .resource::<PreLoadingCompletion>()
-                .textures_loaded,
-            "the textures did not load"
-        );
-        for _ in 0..MAX_FRAMES {
-            if crate::ui::fonts::accents_registered(golden.world()) {
-                break;
-            }
-            golden.update();
-        }
-        assert!(
-            crate::ui::fonts::accents_registered(golden.world()),
-            "the accents font did not load"
-        );
+        golden.update_until("the textures", |world| {
+            world.run_system_once(create_all_atlases).unwrap();
+            world.resource::<PreLoadingCompletion>().textures_loaded
+        });
+        golden.update_until("the accents font", |world| {
+            crate::ui::fonts::accents_registered(world)
+        });
 
         let size = Extent3d {
             width,
@@ -187,10 +174,6 @@ impl UiGolden {
         golden
     }
 
-    pub fn world(&self) -> &World {
-        self.apps.main.world()
-    }
-
     pub fn world_mut(&mut self) -> &mut World {
         self.apps.main.world_mut()
     }
@@ -201,6 +184,19 @@ impl UiGolden {
 
     fn update(&mut self) {
         self.apps.update();
+    }
+
+    /// Runs frames until `loaded`, and fails saying that `what` did not load if it takes longer
+    /// than `LOAD_TIMEOUT`.
+    fn update_until(&mut self, what: &str, mut loaded: impl FnMut(&mut World) -> bool) {
+        let start = Instant::now();
+        while !loaded(self.world_mut()) {
+            assert!(
+                start.elapsed() < LOAD_TIMEOUT,
+                "{what} did not load in {LOAD_TIMEOUT:?}"
+            );
+            self.update();
+        }
     }
 
     /// Runs `n` frames: one lays the UI out.
@@ -222,34 +218,23 @@ impl UiGolden {
     /// Runs frames until the image of every `ImageNode` is loaded, such as the sprites of the
     /// furnace: an image is not drawn before. The atlases, made at runtime, are already there.
     pub fn wait_for_images(&mut self) {
-        for _ in 0..MAX_FRAMES {
-            let world = self.world_mut();
+        self.update_until("the images", |world| {
             let mut nodes = world.query::<&ImageNode>();
             let images = world.resource::<Assets<Image>>();
-            if nodes.iter(world).all(|node| images.contains(&node.image)) {
-                return;
-            }
-            self.update();
-        }
-        panic!("the images did not load");
+            nodes.iter(world).all(|node| images.contains(&node.image))
+        });
     }
 
     /// Runs frames until the font of every `TextFont` is loaded: a text is not drawn before.
     pub fn wait_for_fonts(&mut self) {
-        for _ in 0..MAX_FRAMES {
-            let world = self.world_mut();
+        self.update_until("the fonts", |world| {
             let mut texts = world.query::<&TextFont>();
             let fonts = world.resource::<Assets<Font>>();
-            let loaded = texts.iter(world).all(|text| match &text.font {
+            texts.iter(world).all(|text| match &text.font {
                 FontSource::Handle(handle) => fonts.contains(handle),
                 _ => true,
-            });
-            if loaded {
-                return;
-            }
-            self.update();
-        }
-        panic!("the fonts did not load");
+            })
+        });
     }
 
     /// The image drawn by the next frames.
