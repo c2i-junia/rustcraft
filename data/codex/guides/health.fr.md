@@ -56,6 +56,7 @@ Une chute de 3 blocs ou moins ne fait aucun mal. Au-delà, tu subis **1 point pa
 
 - Atterrir dans l’eau, grimper à une [[Ladder|échelle]] ou voler annule la chute.
 - Monter un [[mob:Horse|cheval]] retire 3 blocs à ta chute.
+- Appuyer sur S’accroupir au moment d’atterrir, un peu avant ou après, te fait **rouler** en avant : les blocs au-delà des 3 sans danger comptent moitié, et la roulade change une part de la chute en vitesse. Voir [[guide:controls|Commandes]].
 - Une chute mortelle dans les 3 secondes qui suivent un coup d’une créature est mise sur le compte de cette créature : « vous a fait tomber dans le vide ».
 
 ## Air et noyade

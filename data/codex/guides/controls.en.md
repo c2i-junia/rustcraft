@@ -65,9 +65,15 @@ but Esc can be changed in the settings, and each action can have two keys.
 
 - **Sprint**: press it while walking forward, or tap the forward key twice quickly; the sprint
   lasts while you keep moving forward. You cannot sprint with 6 food or less.
+- **Jump** (Space) still works a tenth of a second after you walked off an edge, and a jump
+  pressed just before you land jumps as soon as you touch the ground.
 - **Sneak** (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down
   in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a
-  chair.
+  chair. Pressed just as you land from a fall that hurts, it **rolls** you forward: the fall
+  hurts half as much, and you run on faster than a sprint.
+- **Momentum**: speed you get from a glide, a portal, a hit or a roll is kept in the air and
+  when you land. The ground brings it back to a sprint within about a second, faster if you
+  walk against it; at walking speed nothing slides.
 - **Toggle flying** (F) only works in [[guide:game-modes|Creative]]; tapping Jump twice quickly
   toggles it too, as in Minecraft. Space both jumps and flies up: the two actions share the key
   on purpose.

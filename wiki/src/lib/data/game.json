@@ -13906,10 +13906,35 @@
             [
               {
                 "strong": true,
+                "text": "Jump"
+              },
+              {
+                "text": " (Space) still works a tenth of a second after you walked off an edge, and a jump pressed just before you land jumps as soon as you touch the ground."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Sneak"
               },
               {
-                "text": " (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a chair."
+                "text": " (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a chair. Pressed just as you land from a fall that hurts, it "
+              },
+              {
+                "strong": true,
+                "text": "rolls"
+              },
+              {
+                "text": " you forward: the fall hurts half as much, and you run on faster than a sprint."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Momentum"
+              },
+              {
+                "text": ": speed you get from a glide, a portal, a hit or a roll is kept in the air and when you land. The ground brings it back to a sprint within about a second, faster if you walk against it; at walking speed nothing slides."
               }
             ],
             [
@@ -14941,10 +14966,35 @@
             [
               {
                 "strong": true,
+                "text": "Sauter"
+              },
+              {
+                "text": " (Espace) marche encore un dixième de seconde après avoir quitté un bord, et un saut appuyé juste avant d’atterrir ressaute dès que tu touches le sol."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "S’accroupir"
               },
               {
-                "text": " (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise."
+                "text": " (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise. Appuyée juste au moment où tu atterris d’une chute qui fait mal, elle te fait "
+              },
+              {
+                "strong": true,
+                "text": "rouler"
+              },
+              {
+                "text": " en avant : la chute fait moitié moins mal, et tu repars plus vite qu’en courant."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Élan"
+              },
+              {
+                "text": " : la vitesse que te donnent un vol plané, un portail, un coup ou une roulade est gardée en l’air et à l’atterrissage. Le sol la ramène à celle de la course en une seconde environ, plus vite si tu marches contre elle ; à la vitesse de la marche, rien ne glisse."
               }
             ],
             [
@@ -46182,6 +46232,28 @@
             ],
             [
               {
+                "text": "Pressing Sneak just as you land, a little before or after, "
+              },
+              {
+                "strong": true,
+                "text": "rolls"
+              },
+              {
+                "text": " you forward: the blocks beyond the safe 3 count half, and the roll turns part of the fall into speed. See "
+              },
+              {
+                "link": {
+                  "id": "controls",
+                  "kind": "guide"
+                },
+                "text": "Controls"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
                 "text": "A fatal fall within 3 seconds of a hit by a creature is blamed on that creature: \"threw you off a ledge\"."
               }
             ]
@@ -47441,6 +47513,28 @@
               },
               {
                 "text": " retire 3 blocs à ta chute."
+              }
+            ],
+            [
+              {
+                "text": "Appuyer sur S’accroupir au moment d’atterrir, un peu avant ou après, te fait "
+              },
+              {
+                "strong": true,
+                "text": "rouler"
+              },
+              {
+                "text": " en avant : les blocs au-delà des 3 sans danger comptent moitié, et la roulade change une part de la chute en vitesse. Voir "
+              },
+              {
+                "link": {
+                  "id": "controls",
+                  "kind": "guide"
+                },
+                "text": "Commandes"
+              },
+              {
+                "text": "."
               }
             ],
             [

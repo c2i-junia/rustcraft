@@ -63,7 +63,9 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 ### Ce que font certaines d’entre elles
 
 - **Courir** : appuie dessus en marchant vers l’avant, ou appuie deux fois vite sur Avancer ; la course dure tant que tu continues d’avancer. Tu ne peux pas courir avec 6 de nourriture ou moins.
-- **S’accroupir** (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise.
+- **Sauter** (Espace) marche encore un dixième de seconde après avoir quitté un bord, et un saut appuyé juste avant d’atterrir ressaute dès que tu touches le sol.
+- **S’accroupir** (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise. Appuyée juste au moment où tu atterris d’une chute qui fait mal, elle te fait **rouler** en avant : la chute fait moitié moins mal, et tu repars plus vite qu’en courant.
+- **Élan** : la vitesse que te donnent un vol plané, un portail, un coup ou une roulade est gardée en l’air et à l’atterrissage. Le sol la ramène à celle de la course en une seconde environ, plus vite si tu marches contre elle ; à la vitesse de la marche, rien ne glisse.
 - **Changer de main** (X) échange ce que tu tiens avec ta main gauche : tiens-y une torche en minant, et un clic droit avec la pioche la pose. Dans l’inventaire ouvert, X sur une case l’échange avec la main gauche.
 - **Activer le vol** (F) ne marche qu’en [[guide:game-modes|créatif]] ; sauter deux fois vite l’active aussi, comme dans Minecraft. Espace fait à la fois sauter et monter en vol : les deux actions partagent la touche exprès.
 - **Jeter l’objet** (Q) lance un objet de ce que tu tiens ; avec Ctrl, toute la pile.
