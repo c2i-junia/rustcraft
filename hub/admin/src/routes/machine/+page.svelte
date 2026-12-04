@@ -243,7 +243,9 @@
 						? 'none seen in 7 days'
 						: [
 								`${games.current} on ${chain.hub.protocol}`,
-								...older.map((game) => `${game.accounts} on ${game.protocol ?? 'an unknown one'}`)
+								...older.map((game) =>
+									game.protocol === null ? `${game.accounts} unknown` : `${game.accounts} on ${game.protocol}`
+								)
 							].join(', '),
 				tone: games.older > 0 ? 'warn' : games.active > 0 ? 'ok' : 'off'
 			}

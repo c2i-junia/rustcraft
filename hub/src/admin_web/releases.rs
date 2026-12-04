@@ -70,8 +70,11 @@ struct GamesStep {
     active: i64,
     /// Those of them whose game speaks the hub's protocol.
     current: i64,
-    /// Those whose game speaks an older one, or one too old to tell.
+    /// Those whose game speaks an older one.
     older: i64,
+    /// Those whose game does not tell (older than the header, or a session not used since it
+    /// was opened): neither current nor older, as far as the hub knows.
+    unknown: i64,
     /// When the last of the `older` was seen, Unix seconds.
     older_last_seen_at: Option<i64>,
 }
@@ -186,7 +189,10 @@ async fn releases(
         .sum();
     let older: Vec<&GameCount> = games
         .iter()
-        .filter(|game| game.protocol.is_none_or(|protocol| protocol < hub_protocol))
+        .filter(|game| {
+            game.protocol
+                .is_some_and(|protocol| protocol < hub_protocol)
+        })
         .collect();
     let chain = Chain {
         // the CI of `main`, or of the last commit that has runs when GitHub did not tell `main`
@@ -211,6 +217,11 @@ async fn releases(
             active,
             current,
             older: older.iter().map(|game| game.accounts).sum(),
+            unknown: games
+                .iter()
+                .filter(|game| game.protocol.is_none())
+                .map(|game| game.accounts)
+                .sum(),
             older_last_seen_at: older.iter().map(|game| game.last_seen_at).max(),
         },
     };

@@ -62,7 +62,8 @@ export interface Deployment {
 }
 
 export interface GameProtocol {
-	/** Null: games older than the header, which do not tell. */
+	/** Null: a game that does not tell (older than the header, or a session not used since
+	 * it was opened). */
 	protocol: number | null;
 	accounts: number;
 	last_seen_at: number;
@@ -89,7 +90,15 @@ export interface ReleasesPage {
 			deployed_at: number | null;
 			deployed_by: RequestedBy | null;
 		};
-		games: { active: number; current: number; older: number; older_last_seen_at: number | null };
+		/** `older`: on a protocol below the hub's; `unknown`: a game that does not tell, neither
+		 * current nor older. */
+		games: {
+			active: number;
+			current: number;
+			older: number;
+			unknown: number;
+			older_last_seen_at: number | null;
+		};
 	};
 	actions: {
 		/** Whether the hub has an update folder: else it can neither deploy nor roll back. */

@@ -248,9 +248,15 @@ async fn the_active_players_are_counted_by_the_protocol_of_their_last_game() {
         ]
     );
     let chain = &page["chain"]["games"];
+    // an unknown game is not an older one
     assert_eq!(
-        (&chain["active"], &chain["current"], &chain["older"]),
-        (&json!(6), &json!(3), &json!(3))
+        (
+            &chain["active"],
+            &chain["current"],
+            &chain["older"],
+            &chain["unknown"]
+        ),
+        (&json!(6), &json!(3), &json!(1), &json!(2))
     );
     assert_eq!(page["protocols"]["hub"], PROTOCOL_ID);
     assert_eq!(page["protocols"]["servers"], PROTOCOL_ID);

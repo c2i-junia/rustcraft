@@ -152,7 +152,11 @@
 		running ? 'info' : (chain?.hub.behind ?? 0) > 0 ? 'warn' : chain ? 'ok' : 'off'
 	);
 	const gamesTone = $derived<Tone>(
-		!chain || chain.games.active === 0 ? 'off' : chain.games.older > 0 ? 'warn' : 'ok'
+		!chain || chain.games.active - chain.games.unknown === 0
+			? 'off'
+			: chain.games.older > 0
+				? 'warn'
+				: 'ok'
 	);
 
 	function ciNote(ci: ReleasesPage['chain']['ci']): string {
@@ -182,9 +186,20 @@
 
 	function gamesNote(games: ReleasesPage['chain']['games']): string {
 		if (games.active === 0) return 'No player seen in the last 7 days.';
-		if (games.older === 0) return 'Every player seen in 7 days runs the hub’s protocol.';
+		const unknown =
+			games.unknown > 0
+				? `${plural(games.unknown, 'game')} ${games.unknown === 1 ? 'does' : 'do'} not tell ${games.unknown === 1 ? 'its' : 'their'} version`
+				: '';
+		if (games.older === 0) {
+			const known = games.active - games.unknown;
+			if (known === 0) return `${unknown}.`;
+			const all = games.current === known ? 'Every game that tells runs the hub’s protocol' : '';
+			return [all, unknown].filter(Boolean).join(' · ') || 'Some games run a newer protocol.';
+		}
 		const seen = games.older_last_seen_at ? `, last seen ${sinceNow(games.older_last_seen_at)}` : '';
-		return `${plural(games.older, 'player')} still on an older protocol${seen}`;
+		return [`${plural(games.older, 'player')} still on an older protocol${seen}`, unknown]
+			.filter(Boolean)
+			.join(' · ');
 	}
 
 	const resultLabel: Record<DeploymentResult, string> = {
@@ -264,9 +279,19 @@
 		} else {
 			for (const game of protocols.games) {
 				rows.push({
-					who: game.current ? 'Players’ games' : game.protocol === null ? 'Too old to tell' : 'Older games',
+					who: game.current
+						? 'Players’ games'
+						: game.protocol === null
+							? 'Version unknown'
+							: game.protocol > protocols.hub
+								? 'Newer games'
+								: 'Older games',
 					share: game.accounts / active,
-					color: game.current ? 'var(--mode-invites)' : 'var(--warn-dot)',
+					color: game.current
+						? 'var(--mode-invites)'
+						: game.protocol === null
+							? 'var(--off-dot)'
+							: 'var(--warn-dot)',
 					value:
 						game.protocol === null
 							? `${game.accounts} unknown`
@@ -304,6 +329,7 @@
 	{/if}
 
 	{#if data && chain && controls}
+		<div class="chain-frame">
 		<section class="chain" aria-label="From main to the players">
 			<div class="link">
 				<div class="step-label">1 · main on GitHub</div>
@@ -347,13 +373,14 @@
 				<div class="step-value">
 					<span class="dot" aria-hidden="true" style:background="var(--{gamesTone}-dot)"></span>
 					<span>
-						{#if chain.games.active === 0}None seen{:else}{chain.games.current} of {chain.games.active}
-							current{/if}
+						{#if chain.games.active === 0}None seen{:else if chain.games.active === chain.games.unknown}Unknown{:else}{chain.games.current}
+							of {chain.games.active - chain.games.unknown} known current{/if}
 					</span>
 				</div>
 				<div class="step-note">{gamesNote(chain.games)}</div>
 			</div>
 		</section>
+		</div>
 
 		{#if update && (update.state === 'running' || (update.state === 'failed' && last?.id === update.id))}
 			<section class="card live" aria-live="polite" aria-label="The deployment under way">
@@ -516,22 +543,36 @@
 </div>
 
 <style>
+	/* 4 columns when they fit, then 2, then 1: by the width of the page's column, not of the
+	   window (the sidebar takes some) */
+	.chain-frame {
+		container-type: inline-size;
+	}
 	.chain {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 2px;
+		background: var(--line);
 		border: 2px solid var(--line);
 	}
+	@container (max-width: 880px) {
+		.chain {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+	@container (max-width: 440px) {
+		.chain {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
 	.link {
-		flex: 1 1 220px;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 		padding: 16px 18px;
 		background: var(--surface);
-		border-right: 2px solid var(--line);
-	}
-	.link:last-child {
-		border-right: none;
+		overflow-wrap: anywhere;
 	}
 	.link[data-tone='warn'] {
 		background: var(--warn-bg);
