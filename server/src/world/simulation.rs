@@ -5,10 +5,10 @@ use shared::{
     messages::{PlayerFrameInput, PlayerId, PlayerUpdateEvent},
     players::{
         blocks::CallerType,
-        effects::{EffectKind, JUMP_BOOST_PER_LEVEL},
+        effects::EffectKind,
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
-        game_mode::{fall_damage, impact_damage, DamageSource, REGENERATION_TICKS},
+        game_mode::{impact_damage, landing_damage, DamageSource, REGENERATION_TICKS},
         movement::fall_limit,
         progress::Achievement,
         simulation::simulate_player_actions,
@@ -696,9 +696,9 @@ pub fn handle_player_inputs_system(
             player.exhaust(outcome.exhaustion);
         }
         if let Some(fallen) = outcome.fallen.filter(|_| rules.fall_damage) {
-            // a jump boost lets fall from as high as it lets jump
-            let boost = f32::from(player.jump_boost) * JUMP_BOOST_PER_LEVEL;
-            let damage = player.inventory.cushioned_fall(fall_damage(fallen - boost));
+            let damage = player
+                .inventory
+                .cushioned_fall(landing_damage(fallen, player.jump_boost));
             player.hurt(damage, DamageSource::Fall);
         }
         if let Some(speed) = outcome.crashed.filter(|_| rules.fall_damage) {

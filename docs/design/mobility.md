@@ -68,6 +68,28 @@ recommendation is the decision:
 - The current feel stays the default at walking speeds: a player who just walks must not feel any
   drift or ice.
 
+As built: `Player::velocity`'s horizontal part is the momentum, what moves a walker beyond its
+keys. The keys add what it lacks along where they lead, up to the walking speed, never more
+(no stacking). On the ground, momentum up to `walking_limit` (a sprint under the player's
+effects) is dropped at once, so walking is exactly as before; above it, the excess bleeds
+(`GROUND_BLEED` 2.5/s plus `GROUND_BLEED_FLOOR` 2 blocks/s², about 0.9 s from twice a sprint),
+brakes toward a walk the other way when the keys pull against it (`GROUND_BRAKE`), and turns to
+the keys (`GROUND_STEER`). In the air it is kept whole. The timing windows are
+`movement::Footwork`, in the `MovementState`. A hard landing's fall is held back for the roll
+window and reported in `MovementOutcome::fallen` at its end, at the roll, or when the player
+leaves the ground. Later lots that set a speed (slide, long jump, mantle, wall-kick) write it
+into this velocity.
+
+Under the gravity crystals (`shared::gravity`, on main since protocol 125): all of it runs in
+`move_in_frame`, in the frame of the player's gravity, where up is +Y, so the momentum is the
+velocity across the gravity, the ground that brakes it is the face the player stands on, and the
+coyote time and the jump buffer count the same. The roll goes along the look turned into that
+frame (`Gravity::to_local`). A turn of the gravity keeps the velocity as it is in the world (the
+crystals' rule): what was a fall may become momentum along the new floor, which the ground then
+bleeds as any other. A turn clears the coyote time (`Player::set_gravity`): an edge of the old
+frame is no ground in the new one. A hard landing held back for a roll hurts when the turn lifts
+the player off the ground, as when it leaves it.
+
 ### 2. The body
 
 - **Slide**: sneak while sprinting on the ground. Low box (like sneaking), low friction, speeds up

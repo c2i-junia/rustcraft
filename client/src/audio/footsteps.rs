@@ -1,4 +1,4 @@
-//! Footsteps on the block under the feet, and the thud of a landing.
+//! Footsteps on the block under the feet, the thud of a landing and the swish of a roll.
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -59,6 +59,9 @@ fn local_movement_sound(
     }
     if to.is_flying {
         return None;
+    }
+    if to.footwork.roll_ms > from.footwork.roll_ms {
+        return Some(Sound::Roll);
     }
     if to.on_ground && from.velocity.y <= -LANDING_SPEED {
         return Some(Sound::Land);
@@ -208,6 +211,30 @@ mod tests {
             sounds_of(&floor(BlockId::Grass), 200, jump_once),
             vec![Sound::Land]
         );
+    }
+
+    #[test]
+    fn a_roll_is_heard_instead_of_the_landing() {
+        use shared::players::{constants::ROLL_MS, movement::Footwork};
+        let from = MovementState {
+            velocity: Vec3::Y * -20.0,
+            ..default()
+        };
+        let to = MovementState {
+            on_ground: true,
+            footwork: Footwork {
+                roll_ms: ROLL_MS,
+                ..default()
+            },
+            ..default()
+        };
+        let world = floor(BlockId::Stone);
+        let mut stride = Stride::default();
+        let heard =
+            |from, to, stride: &mut Stride| local_movement_sound(stride, from, to, false, &world);
+        assert_eq!(heard(from, to, &mut stride), Some(Sound::Roll));
+        // Once only, as it goes on
+        assert_ne!(heard(to, to, &mut stride), Some(Sound::Roll));
     }
 
     #[test]

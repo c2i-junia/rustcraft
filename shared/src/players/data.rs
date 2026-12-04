@@ -17,6 +17,7 @@ use super::game_mode::{
 use super::hunger::{
     full_food, respawn_saturation, DAMAGE_EXHAUSTION, MAX_FOOD, RESPAWN_SATURATION,
 };
+use super::movement::Footwork;
 use super::progress::Progress;
 use super::riding::Riding;
 use super::skin::PlayerSkin;
@@ -386,6 +387,10 @@ pub struct Player {
     /// (`Player::drag`). Part of the `MovementState`. Not saved.
     #[serde(skip)]
     pub dragged_ms: u32,
+    /// The timing windows of the moves: coyote time, jump buffer, roll (`movement::Footwork`).
+    /// Part of the `MovementState`. Not saved.
+    #[serde(skip)]
+    pub footwork: Footwork,
     /// How long the player has drawn its bow, in ms (`bow::draw_bow`). Part of the
     /// `MovementState`, as it slows the player. Not saved.
     #[serde(skip)]
@@ -481,6 +486,8 @@ pub struct MovementState {
     pub portal_rest: Option<PortalRest>,
     /// `Player::dragged_ms`.
     pub dragged_ms: u32,
+    /// `Player::footwork`: the others see the roll.
+    pub footwork: Footwork,
     /// `Player::bow_draw_ms`: the others see the bow drawn.
     pub bow_draw_ms: u32,
     /// `Player::riding`: the others see the player seated.
@@ -548,6 +555,7 @@ impl Player {
             gravity: self.gravity,
             portal_rest: self.portal_rest,
             dragged_ms: self.dragged_ms,
+            footwork: self.footwork,
             bow_draw_ms: self.bow_draw_ms,
             riding: self.riding,
             slowness: self.slowness,
@@ -574,6 +582,7 @@ impl Player {
         self.gravity = state.gravity;
         self.portal_rest = state.portal_rest;
         self.dragged_ms = state.dragged_ms;
+        self.footwork = state.footwork;
         self.bow_draw_ms = state.bow_draw_ms;
         self.riding = state.riding;
         self.slowness = state.slowness;
@@ -600,6 +609,8 @@ impl Player {
         self.position = position;
         self.on_ground = false;
         self.fall_distance = 0.0;
+        // An edge walked off in the old frame is no ground to jump from in the new one
+        self.footwork.coyote_ms = 0;
     }
 
     /// What the portals know of the player going through them: its box, and the floor portal it
@@ -657,8 +668,10 @@ impl Player {
     }
 
     /// Pushes the player away along the horizontal part of `direction` at `strength` blocks/s,
-    /// half that while it sneaks, and lifts it in a small hop. The movement simulation carries the push on through the air,
-    /// as it does a portal's, and drops it on landing, in a liquid or in flight; as the velocity is part of the `MovementState`, the client resumes from the push.
+    /// half that while it sneaks, and lifts it in a small hop. The movement simulation carries the
+    /// push on through the air, as it does a portal's, brakes it on the ground (at once up to the
+    /// walking speed: `movement::brake_on_the_ground`) and drops it in a liquid or in flight; as
+    /// the velocity is part of the `MovementState`, the client resumes from the push.
     /// Horizontal and up are those of the player's gravity: on a wall, it is pushed along the
     /// wall and hops off it.
     pub fn knock_back(&mut self, direction: Vec3, strength: f32) {
@@ -683,9 +696,9 @@ impl Player {
 
     /// Adds `velocity`, in blocks/s, to the velocity of the player, a launch of a mod
     /// (`players.launch`): its length ends at `LAUNCH_SPEED` at most. As a knock back's, the
-    /// movement simulation carries the horizontal part through the air and drops it on landing;
-    /// a player in flight is not launched. Nothing for a velocity that is not finite, or for a
-    /// dead player. A launch away from the ground of the player's gravity lifts it off.
+    /// movement simulation carries the horizontal part through the air and brakes it on the
+    /// ground; a player in flight is not launched. Nothing for a velocity that is not finite, or
+    /// for a dead player. A launch away from the ground of the player's gravity lifts it off.
     pub fn launch(&mut self, velocity: Vec3) {
         if self.is_dead() || self.is_flying || !velocity.is_finite() {
             return;
@@ -788,6 +801,7 @@ impl Player {
             fire_damage_wait: 0,
             lava_damage_wait: 0,
             dragged_ms: 0,
+            footwork: Footwork::default(),
             bow_draw_ms: 0,
             is_swinging: false,
             hotbar_slot: 0,

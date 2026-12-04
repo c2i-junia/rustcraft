@@ -1839,7 +1839,8 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
             pair[1].0
         );
     }
-    // On the platform, west of the wall, standing still
+    // On the platform, west of the wall, landed with no more than the speed it flew out at,
+    // which the ground brakes from there (`movement::brake_on_the_ground`)
     let shot = h.screenshot();
     keep(&shot, FALLING, "out_of_the_wall");
     let player = local_player(h.world()).unwrap();
@@ -1849,7 +1850,12 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
         "{}",
         player.position
     );
-    assert_eq!(player.velocity, Vec3::ZERO);
+    assert_eq!(player.velocity.y, 0.0);
+    assert!(
+        player.velocity.xz().length() <= flight + 0.1,
+        "{} after flying out at {flight}",
+        player.velocity
+    );
 }
 
 /// A command of the probe's mod that builds from the block its author is in: a stone platform 3

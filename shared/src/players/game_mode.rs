@@ -72,6 +72,13 @@ pub fn fall_damage(distance: f32) -> u32 {
     (distance - SAFE_FALL_DISTANCE).round().max(0.0) as u32
 }
 
+/// The points of health a landing after a fall of `distance` blocks takes from a player under a
+/// jump boost of `jump_boost`: a jump boost lets fall from as high as it lets jump.
+pub fn landing_damage(distance: f32, jump_boost: u8) -> u32 {
+    let boost = f32::from(jump_boost) * crate::players::effects::JUMP_BOOST_PER_LEVEL;
+    fall_damage(distance - boost)
+}
+
 /// The blocks a fall would have to last to end at `speed` blocks/s under `GRAVITY`: what an
 /// impact at that speed hurts as (`impact_damage`).
 pub fn impact_height(speed: f32) -> f32 {

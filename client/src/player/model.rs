@@ -8,8 +8,9 @@
 //! the ground, the head follows the look of the player and the body follows the head, an arm
 //! that holds an item is raised a little to hold it out, the right arm strikes while the player
 //! swings, the arm of the hand used by a right click strikes once (`hands::HandUses`), the torso
-//! leans while it sneaks, a swimmer lies flat, and a sleeper lies on its back in its bed. The left arm moves as the mirror of the right
-//! one (`mirrored_angles`).
+//! leans while it sneaks, a swimmer lies flat, a player rolling out of a hard landing tucks and
+//! turns once over forward, and a sleeper lies on its back in its bed. The left arm moves as the
+//! mirror of the right one (`mirrored_angles`).
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -20,6 +21,7 @@ use bevy::{
     prelude::*,
 };
 use shared::gravity::Gravity;
+use shared::players::constants::ROLL_MS;
 use shared::players::hands::{Hand, HandUses};
 use shared::players::hunger::{BITE_MS, FIRST_BITE_MS};
 use shared::players::sleeping::Rest;
@@ -269,6 +271,10 @@ pub struct PlayerAnimation {
     pub swim: f32,
     /// From 0, standing, to 1, lying along the look to glide.
     pub glide: f32,
+    /// Where the body is in its roll, from 0 to 1, while it rolls.
+    pub roll: Option<f32>,
+    /// Whether the player was seen rolling the frame before: a roll starts once.
+    pub rolling_seen: bool,
     /// Where the player was the frame before, which its speed is read from.
     pub last_position: Option<Vec3>,
     /// The horizontal velocity, in blocks per second, smoothed: the other players move by the
@@ -318,6 +324,8 @@ pub struct Motion {
     pub is_swimming: bool,
     /// Whether the player glides on its elytra: it lies along where it looks.
     pub is_gliding: bool,
+    /// Whether the player rolls out of a hard landing (`Footwork::roll_ms`).
+    pub is_rolling: bool,
     pub is_flying: bool,
     pub is_swinging: bool,
     /// Whether the player draws a bow.
@@ -353,6 +361,9 @@ pub struct Pose {
     /// Where the feet of the model are from the player, in place of under its box: those of a
     /// sleeper (`lying_feet`).
     pub feet: Option<Vec3>,
+    /// How far through a roll forward the whole body is, from 0 to 1: it turns once over about
+    /// its middle, low to the ground.
+    pub tumble: f32,
 }
 
 impl Pose {
@@ -382,6 +393,12 @@ const BODY_FOLLOW: f32 = 8.0;
 const SWING_SECONDS: f32 = 0.3;
 /// How fast the swim pose and the swing width ease, as an exponential rate.
 const POSE_EASING: f32 = 10.0;
+/// Seconds of a roll out of a hard landing.
+const ROLL_SECONDS: f32 = ROLL_MS as f32 / 1000.0;
+/// How far toward the ground the middle of a rolling body goes, at the middle of the roll, for
+/// a body 1 high: it is tucked into a ball.
+const ROLL_DIP: f32 = 0.2;
+
 /// How far the torso leans forward while sneaking, in radians.
 const SNEAK_LEAN: f32 = 0.5;
 /// How far forward an arm that holds an item is raised, in radians: the item is held out ahead
@@ -473,6 +490,15 @@ impl PlayerAnimation {
         }
         self.swim += (f32::from(motion.is_swimming) - self.swim) * ease;
         self.glide += (f32::from(motion.is_gliding) - self.glide) * ease;
+        // A roll runs its course at the frame rate, whatever the updates of the server
+        if motion.is_rolling && !self.rolling_seen {
+            self.roll = Some(0.0);
+        }
+        self.rolling_seen = motion.is_rolling;
+        self.roll = self
+            .roll
+            .map(|t| t + delta / ROLL_SECONDS)
+            .filter(|t| *t < 1.0);
 
         // The body follows the head: at once when it turns too far, and little by little while
         // the player moves
@@ -516,6 +542,7 @@ impl PlayerAnimation {
             body_yaw: self.body_yaw,
             body_pitch: 0.0,
             feet: None,
+            tumble: 0.0,
         };
 
         // An arm that holds an item holds it out ahead
@@ -552,6 +579,18 @@ impl PlayerAnimation {
             pose.left_arm = pose.left_arm.lerp(Vec3::new(0.0, 0.0, -0.3), g);
             pose.right_leg = pose.right_leg.lerp(Vec3::new(0.0, 0.0, 0.05), g);
             pose.left_leg = pose.left_leg.lerp(Vec3::new(0.0, 0.0, -0.05), g);
+        }
+
+        if let Some(t) = self.roll {
+            // Tucked into a ball, the chin in, turning once over forward
+            let tuck = (t * PI).sin();
+            pose.tumble = t;
+            pose.head.x = pose.head.x.lerp(0.6, tuck);
+            pose.torso.x = pose.torso.x.lerp(-0.4, tuck);
+            pose.right_leg = pose.right_leg.lerp(Vec3::new(-1.7, 0.0, 0.1), tuck);
+            pose.left_leg = pose.left_leg.lerp(Vec3::new(-1.7, 0.0, -0.1), tuck);
+            pose.right_arm = pose.right_arm.lerp(Vec3::new(-1.2, 0.0, 0.3), tuck);
+            pose.left_arm = pose.left_arm.lerp(Vec3::new(-1.2, 0.0, -0.3), tuck);
         }
 
         if motion.mount_heading.is_some() {
@@ -775,6 +814,7 @@ pub fn animate_players_system(
             is_sneaking: player.is_sneaking,
             is_swimming: player.is_swimming,
             is_gliding: player.is_gliding,
+            is_rolling: player.footwork.roll_ms > 0,
             is_flying: player.is_flying,
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
@@ -844,6 +884,15 @@ pub fn apply_pose(
                     Some(feet) => feet,
                     None => Vec3::new(0.0, -height / 2.0 + lift * 0.5, 0.0),
                 };
+                if pose.tumble > 0.0 {
+                    // Rolling, it turns about its middle, which dips toward the ground
+                    let t = pose.tumble;
+                    let turn = t * t * (3.0 - 2.0 * t) * TAU;
+                    root.rotation =
+                        Quat::from_rotation_y(pose.body_yaw) * Quat::from_rotation_x(-turn);
+                    let middle = Vec3::Y * (-ROLL_DIP * height * (t * PI).sin());
+                    root.translation = middle - root.rotation * (Vec3::Y * height / 2.0);
+                }
             }
             if let Ok((part, mut transform)) = parts.get_mut(descendant) {
                 let angles = pose.of(*part);
@@ -1242,5 +1291,25 @@ mod tests {
             let lying = -(FRAC_PI_2 + pitch);
             assert!((pose.body_pitch - lying).abs() < 0.01, "{pose:?}");
         }
+    }
+
+    #[test]
+    fn a_roll_tucks_the_body_turns_it_over_once_and_ends() {
+        let mut animation = PlayerAnimation::default();
+        let rolling = Motion {
+            is_rolling: true,
+            on_ground: true,
+            ..default()
+        };
+        let start = walk(&mut animation, rolling, 0.05);
+        assert!(start.tumble > 0.0 && start.tumble < 0.2, "{start:?}");
+        let middle = walk(&mut animation, rolling, ROLL_SECONDS / 2.0 - 0.05);
+        assert!((middle.tumble - 0.5).abs() < 0.05, "{middle:?}");
+        assert!(middle.right_leg.x < -1.5, "the knees up: {middle:?}");
+        // Still seen rolling by a late update, it rolls once only
+        let after = walk(&mut animation, rolling, ROLL_SECONDS);
+        assert_eq!(after.tumble, 0.0);
+        let still = walk(&mut animation, Motion::default(), 0.1);
+        assert_eq!(still.tumble, 0.0);
     }
 }

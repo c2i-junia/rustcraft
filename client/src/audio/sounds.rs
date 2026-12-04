@@ -263,6 +263,8 @@ pub enum Sound {
     Place(SoundMaterial),
     /// The local player lands after a fall.
     Land,
+    /// The local player rolls out of a hard landing: a swish of air.
+    Roll,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -434,6 +436,7 @@ impl Sound {
                 Sound::PortalOpen,
                 Sound::PortalPass,
                 Sound::Extinguish,
+                Sound::Roll,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -591,6 +594,7 @@ impl Sound {
             Sound::PortalOpen => vec!["sounds/place/glass.ogg".to_string()],
             // No sound of its own: the puff of a blade through the air blows the flames out
             Sound::Extinguish => one("combat/sweep"),
+            Sound::Roll => one("combat/sweep"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),
