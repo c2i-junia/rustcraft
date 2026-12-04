@@ -953,45 +953,56 @@ frames stand:
 
 | Item of `common` | What it is |
 |---|---|
-| `SURFACE_Y` (64) | the top of the Heart, the block a new player of a void world stands on; each islet stands `Islet::rise` higher (0 to 6) |
+| `SURFACE_Y` (64) | the top of the Heart, the block a new player of a void world stands on; each islet stands `Islet::rise` higher (6 to 16) |
 | `SPAWN` (`[0.5, 65.0, 12.5]`), `SPAWN_YAW` | the feet of the arrivals, on the gold block of the plaza south of the crystal, facing it (north) and the islet of Replica beyond |
 | `MORNING` (15700) | the time of day the lobby holds (`world::set_time_of_day` at its first tick, the day cycle off): a golden late morning |
 | `VEIL_TOP`, `VEIL_BOTTOM`, `FALL_Y` | the sea of clouds under the islands (the worldgen's `veil`), and the height under which a player fell: back to `SPAWN` |
 | `ISLETS`, `Islet` | the nine islets by their slot, every 40 degrees from the north through the west: `replica`, `floor` (Collapse), `course` (The Maze), `wall`, `pass`, `arena` (The Cage), `trapline`, `descent`, `bedwars`; each with its colour (`colour`, `rgb`), the style of its portal's film (`film`), the kind of its host and its height. Its game id is the hub catalogue's |
-| `Islet::sill`, `zone_holds`, `portal_at(feet)`, `portal(game)` | the frame of each portal on the Heart's side of its islet: two great pillars of white stone, a trim of the mode's colour round an opening of 5 by 7, a pediment of gold crowned with a glowing gem; its zone is the opening and the row just past it |
-| `Islet::film_box`, `title_at`, `host_feet` | the box of the opening the portal's film fills, where the islet's title floats (24 blocks over it, readable from the spawn), and where its host stands, on gold between two lanterns of its colour, beside the plaza before the frame, clear of the pads |
+| `Islet::sill`, `zone_holds`, `portal_at(feet)`, `portal(game)` | the frame of each portal on the Heart's side of its islet (`FRAME_ALONG`): a round arch of white stone three blocks deep, its keystone of gold, round an opening of 7 by 9 trimmed in the mode's colour with a sunburst of gold and colour over it, a beacon of the mode's colour on each side and a glowing gem floating over the arch; its zone is the opening and the row just past it |
+| `Islet::film_box`, `title_at`, `host_feet` | the box of the opening the portal's film fills, where the islet's title floats (36 blocks over its signature, readable from the spawn and over the Heart's horizon), and where its host stands, on gold between two lanterns of its colour, beside the plaza before the frame, clear of the pads |
 | `pads()`, `Pad`, `pad_at(feet)`, `Pad::launch`, `launch_velocity` | the 36 jump pads: a gold block in a ring of the colour of where it sends, glowing corners; one on the Heart toward each islet (27 blocks from the centre, at the end of its path) and one back on each islet, one on each islet toward each neighbour; each throws its player (`players::launch`) to its landing on the other island, rising higher for the longer flights |
-| `crystal_stage(rounds)`, `CRYSTAL_STAGES`, `crystal_cells(stage)`, `crystal_label_at` | the Heartcrystal at the centre, glowcrystal under glass: 5 stages from the rounds of the week (0, 1, 10, 30, 80), 7 to 23 blocks tall, laid again cell by cell when the stage changes |
+| `crystal_stage(rounds)`, `CRYSTAL_STAGES`, `crystal_cells(stage)`, `crystal_label_at` | the Heartcrystal at the centre, glowcrystal under a shell of ice and snow: 5 stages from the rounds of the week (0, 1, 10, 30, 80), 9 to 25 blocks tall, laid again cell by cell when the stage changes |
 | `voie()`, `embers()`, `ember_at(feet)`, `EMBERS` | La Voie du Vertige: mossy stepping stones floating along the Heart's west cliffs, from the north-west round the west to the south, down under the edge and back up, with 12 embers (orange lanterns) to find |
 | `place_near(feet)`, `Place`, `Place::label_at` | the board of the daily challenges and its Herald, the stand of the host of Game Night, the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge: their line shown near them (`lobby.place.*`) and their label over them (`lobby.label.*`); the pontoon and the forge are to come |
 | `NIGHT_HOST`, `BOARD_HOST`, `WORKSHOP_HOST`, `HALL_HOST` | where the hosts of the Heart stand, and their kinds (`*_KIND`) |
-| `maze_steps()` | the steps of the parkour of The Maze's islet, checked jump by jump |
+| `maze_steps()` | the steps of the parkour of The Maze's islet, checked jump by jump; over them, platforms floating up into the sky |
+| `MOTES` | the 20 motes of land floating between and round the islands, each with a tree, a crystal spire, an arch or a waterfall on it |
 | `Column::at(x, z).cell(y)`, `cell(x, y, z)`, `Cell::name`, `region()` | the whole map, which the worldgen lays a column at a time (each `Cell` is a block by its name) and the native tests check; whatever would stand in a pad's flight is left out of it |
 
-The Heart: the crystal on its dais at the centre, a plaza of white stone with rays of gold to the
+The Heart: the crystal on its dais at the centre, and high over it the monument seen from every
+islet: two flat halos (gold rimmed with snow, then ice, studded with light, a lantern of each
+islet's colour hanging from the first toward it) round the Star, a great gem of two points, snow
+ribbed with gold above and ice below, lit at both tips; a plaza of white stone with rays of gold to the
 nine paths, the paths of white stone and gold with lantern posts of each islet's colour, meadows
 of grass and flowers with glowing crystals here and there, three great trees with lanterns under
 their crowns, two ponds whose streams pour off the edge as waterfalls into the clouds, the board
 and its Herald south-east of the spawn, the stage of Game Night south-west, the Workshop east, the
 Hall of Records (a temple of white stone under a roof of glass) north-west, the Trial Forge
 north-east and the Fisher's Pontoon out over the north-east edge. Under it a great cone of
-limestone, moss and glowing crystal goes down into the clouds.
+limestone, moss and glowing crystal goes down into the clouds, vines hanging from its rim.
+Motes of land float about, between the islets and beyond them.
 
-Each islet is a district of its mode, behind its portal as the Heart sees it: Replica a giant of
+Each islet is a district of its mode, behind its portal as the Heart sees it, a plaza before the
+frame, two trees, a pond whose stream pours off its back as a waterfall into the clouds and vines
+under its rim; its signature stands tall enough to be read from the spawn: Replica a giant of
 blocks half built, scaffolds on its unfinished side, cubes of colour floating about it; Collapse
-four floors of colour floating one over the other, crumbling; The Maze a parkour of lime and white
-steps winding up round a column to a landing of gold, for anyone to try; The Wall a giant wall of
-white and orange with holes of every shape, one a figure to walk through; The Pass a pitch with its
-lines and goals and a giant ball over it; The Cage a ring of bars and red posts under two arches;
-Trapline a corridor with its traps shown (plates, rams in the walls, a pit of crystals, lamps, a
-striped lintel); The Descent a shaft into the island, a stair down its wall to a floor of glowing
-crystal, four obelisks of purple glass over it; Bed Wars four small islets floating over it, a bed
-and a generator on each, bridged to the middle one with its diamonds.
+five floors of colour floating one over the other, crumbling, lit at their centres; The Maze a
+parkour of lime and white steps winding up round a column, then platforms floating up into the
+sky, for anyone to try; The Wall a giant wall of white and orange with holes of every shape, one a
+figure to walk through; The Pass a pitch with its lines and goals and a giant glowing ball over it;
+The Cage a ring of bars under a dome of arches crowned with light; Trapline a corridor with its
+traps shown (plates, rams in the walls, a pit of crystals, lamps, a striped lintel, a swinging
+blade) and a watchtower; The Descent a shaft into the island, a stair down its wall to a floor of
+glowing crystal, four obelisks of purple glass and glowing rings rising over it; Bed Wars four
+small islets floating high over it, a great bed and a generator on each, bridged to the middle one
+with its diamonds.
 
 Over the world, the lobby sets things only the clients draw (`scenery`, lot X's interface): the
 title of each islet (`<game>.name`, in its colour, readable from 256 blocks) with its players
 under it (`lobby.label.players`), the film of light of each portal in its style, and a thin film
-and a small label over each pad naming where it sends (`lobby.pad.to`); the names of the places
+over each pad with a small, low label naming where it sends (`lobby.pad.to`, half a block tall,
+read from 24 blocks, gone as one walks onto the pad: the films of the pads lie flat and are
+silent, only the portals hum); the names of the places
 (`lobby.label.*`), and the crystal's with the rounds of the week (`lobby.label.heart_rounds`). Each
 host is marked as something to use (`scenery::set_mob_interactable`, its hint `lobby.prompt.*`):
 the lobby knows its hosts by their mob, spawns them again when they are gone, brings them back when
@@ -1024,12 +1035,14 @@ Its `common` is tested natively, as the Abyss's: `CARGO_TARGET_DIR=target/mods/n
 cargo test --manifest-path data/network/lobby/mod/Cargo.toml -p common --target
 x86_64-unknown-linux-gnu --release` (the spawn, the crystal, every portal, host and pad reached from
 the spawn by walking and by the pads, the 36 flights both ways clear of every block, the parkour of
-The Maze and the stair of The Descent, the jumps of La Voie du Vertige, the waterfalls, every block
+The Maze and the stair of The Descent, the jumps of La Voie du Vertige, the waterfalls of the
+Heart and of each islet, the Star over the crystal, the motes and their crests, every block
 of the content, the region); the pack in a real server by `server/tests/session.rs`
 (`the_lobby_pack_...`, `each_host_of_the_lobby_...`, after `just build-mods lobby`: an ember, a pad,
 a portal, the card of each host); its pictures by `client/src/e2e/hub.rs` (ignored: `UI_SNAPSHOTS=1
-cargo test -p client e2e::hub -- --ignored`: the panorama from the spawn, each islet, a portal, a
-pad's flight, the Hall).
+cargo test -p client e2e::hub -- --ignored`: the panorama from the spawn and up at the monument,
+the whole map from above, each islet, a portal, a pad's flight, the Hall; it prints the frame
+time from the spawn and from a portal with the 45 films shown and hidden).
 
 ## Groups
 

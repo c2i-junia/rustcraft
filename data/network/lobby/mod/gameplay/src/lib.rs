@@ -545,8 +545,8 @@ impl Lobby {
                 pos: vec3(pad.label_at()),
                 text: lang("lobby.pad.to", &[&pad.to.name_key()]),
                 color: pad.to.rgb(),
-                size: 0.6,
-                max_distance: 40.0,
+                size: 0.45,
+                max_distance: 24.0,
                 subtitle: None,
             };
             scenery::set_label(&id, Some(&label));
@@ -587,7 +587,7 @@ impl Lobby {
                     pos: vec3(islet.title_at()),
                     text: lang(&format!("{}.name", islet.game), &[]),
                     color: islet.rgb,
-                    size: 3.5,
+                    size: 5.0,
                     max_distance: 256.0,
                     subtitle,
                 };

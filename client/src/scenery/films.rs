@@ -1,6 +1,8 @@
 //! The films of light of the portals of the mods: a sheet filling the opening of a portal, drawn
 //! by `film.wgsl` in one of eight styles, motes of light drifting about it as its style has them
-//! (sparks rising from an ember film, snow falling from a frost one...), and a low hum near it.
+//! (sparks rising from an ember film, snow falling from a frost one...), and a low hum near a
+//! standing one: a film lying flat, the glow of a jump pad, is silent, so that the pads round a
+//! portal do not drown its hum.
 //! Without the shaders (`ShaderQuality::Off`), the film keeps its look but for the layers seen
 //! behind it and two octaves of its noise, which a software renderer draws at ease.
 
@@ -459,6 +461,11 @@ pub fn hum_volume(distance: f32) -> f32 {
     HUM_VOLUME * k * k
 }
 
+/// Whether a film of shape `shape` hums: one standing, not one lying flat.
+fn is_humming_kind(shape: &FilmShape) -> bool {
+    shape.normal.y == 0.0
+}
+
 /// The nearest point of `shape` to `at`.
 fn nearest_point(shape: &FilmShape, at: Vec3) -> Vec3 {
     let rel = at - shape.centre;
@@ -495,7 +502,11 @@ fn hum(
     let channel = settings.volume_of(Channel::Effects);
     for (entity, sheet) in &sheets {
         let near = nearest_point(&sheet.shape, ears);
-        let target = hum_volume(near.distance(ears));
+        let target = if is_humming_kind(&sheet.shape) {
+            hum_volume(near.distance(ears))
+        } else {
+            0.0
+        };
         let found = hums.iter_mut().find(|(_, hum, _, _)| hum.film == entity);
         match found {
             Some((hum_entity, mut hum, mut transform, sink)) => {
@@ -579,5 +590,10 @@ mod tests {
         assert!(hum_volume(0.0) > hum_volume(5.0));
         assert!(hum_volume(5.0) > 0.0);
         assert_eq!(hum_volume(HUM_DISTANCE + 1.0), 0.0);
+        // a portal hums, the pad lying before it does not
+        let portal = FilmShape::of(&film(Vec3::new(0.0, 64.0, 5.0), Vec3::new(4.0, 69.0, 5.2)));
+        let pad = FilmShape::of(&film(Vec3::ZERO, Vec3::new(3.0, 0.1, 3.0)));
+        assert!(is_humming_kind(&portal));
+        assert!(!is_humming_kind(&pad));
     }
 }

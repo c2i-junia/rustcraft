@@ -14,6 +14,8 @@ use super::shaders::looking;
 use super::waiting_room::spawn_pack_server;
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::player::PlayerBody;
+use crate::scenery::films::FilmSheet;
+use crate::scenery::labels::face_labels;
 use crate::state::GameState;
 use crate::world::ClientWorldMap;
 
@@ -74,6 +76,12 @@ fn snapshot_the_hub() {
             Vec3::new(0.5, 66.6, 12.5),
             Vec3::new(0.5, 74., -60.),
         ),
+        // the Star of the Heart over the crystal, looking up from the spawn
+        (
+            "hub_spawn_up",
+            Vec3::new(0.5, 66.6, 12.5),
+            Vec3::new(0.5, 100., -6.),
+        ),
         (
             "hub_spawn_west",
             Vec3::new(0.5, 66.6, 12.5),
@@ -91,59 +99,65 @@ fn snapshot_the_hub() {
         ),
         (
             "hub_above",
-            Vec3::new(70., 128., 120.),
-            Vec3::new(0., 60., 0.),
+            Vec3::new(70., 135., 110.),
+            Vec3::new(0., 75., 0.),
+        ),
+        // the Star of the Heart and its halos, from the plaza
+        (
+            "hub_star",
+            Vec3::new(14., 70., 24.),
+            Vec3::new(0., 98., 0.),
         ),
         (
             "hub_replica",
-            Vec3::new(10.0, 82., -54.0),
-            Vec3::new(0.5, 75., -87.5),
+            Vec3::new(0.0, 96., -50.0),
+            Vec3::new(0.0, 90., -90.0),
         ),
         (
             "hub_floor",
-            Vec3::new(-27.4, 79., -47.6),
-            Vec3::new(-56.5, 72., -66.5),
+            Vec3::new(-32.1, 91., -38.3),
+            Vec3::new(-57.9, 85., -68.9),
         ),
         (
             "hub_course",
-            Vec3::new(-51.8, 84., -19.1),
-            Vec3::new(-86.5, 77., -14.5),
+            Vec3::new(-49.2, 98., -8.7),
+            Vec3::new(-88.6, 92., -15.6),
         ),
         (
             "hub_wall",
-            Vec3::new(-51.6, 80., 18.3),
-            Vec3::new(-75.5, 73., 44.5),
+            Vec3::new(-43.3, 93., 25.0),
+            Vec3::new(-77.9, 87., 45.0),
         ),
         (
             "hub_pass",
-            Vec3::new(-27.8, 78., 47.6),
-            Vec3::new(-29.5, 71., 83.5),
+            Vec3::new(-17.1, 88., 47.0),
+            Vec3::new(-30.8, 82., 84.6),
         ),
         (
             "hub_arena",
-            Vec3::new(9.0, 81., 54.4),
-            Vec3::new(30.5, 74., 83.5),
+            Vec3::new(17.1, 94., 47.0),
+            Vec3::new(30.8, 88., 84.6),
         ),
         (
             "hub_trapline",
-            Vec3::new(41.6, 79., 35.6),
-            Vec3::new(76.5, 72., 44.5),
+            Vec3::new(43.3, 89., 25.0),
+            Vec3::new(77.9, 83., 45.0),
         ),
         (
             "hub_descent",
-            Vec3::new(55.2, 83., 0.6),
-            Vec3::new(87.5, 76., -14.5),
+            Vec3::new(49.2, 97., -8.7),
+            Vec3::new(88.6, 91., -15.6),
         ),
         (
             "hub_bedwars",
-            Vec3::new(42.6, 81., -34.6),
-            Vec3::new(57.5, 74., -66.5),
+            Vec3::new(32.1, 93., -38.3),
+            Vec3::new(57.9, 87., -68.9),
         ),
         // the portal of Replica from its plaza
         (
             "hub_portal",
-            Vec3::new(0.5, 70.8, -77.),
-            Vec3::new(0.5, 73., -86.),
+            Vec3::new(0.5, 82., -66.),
+            Vec3::new(0.5, 85., -88.),
         ),
         (
             "hub_crystal",
@@ -179,7 +193,40 @@ fn snapshot_the_hub() {
         world.entity_mut(camera).remove::<CameraController>();
         // the chunks newly in view are meshed
         h.frames(90);
+        // the labels face this camera, which they know by its controller
+        let world = h.world_mut();
+        world.entity_mut(camera).insert(CameraController::default());
+        world.run_system_once(face_labels).unwrap();
+        world.entity_mut(camera).remove::<CameraController>();
+        h.frames(2);
         h.snapshot(name);
+    }
+
+    // What the films of the portals and of the pads cost a frame: the time of a frame from the
+    // spawn and from the plaza of Replica, with the films and without them
+    for (place, from, to) in [
+        ("spawn", Vec3::new(0.5, 66.6, 12.5), Vec3::new(0.5, 74., -60.)),
+        ("portal", Vec3::new(0.5, 82., -66.), Vec3::new(0.5, 85., -88.)),
+    ] {
+        let world = h.world_mut();
+        *world.get_mut::<Transform>(camera).unwrap() =
+            Transform::from_translation(from).with_rotation(looking(from, to));
+        let mut times = Vec::new();
+        for shown in [Visibility::Inherited, Visibility::Hidden] {
+            let world = h.world_mut();
+            let mut films = world.query_filtered::<&mut Visibility, With<FilmSheet>>();
+            for mut film in films.iter_mut(world) {
+                *film = shown;
+            }
+            h.frames(30);
+            let start = Instant::now();
+            h.frames(120);
+            times.push(start.elapsed().as_secs_f64() * 1000.0 / 120.0);
+        }
+        println!(
+            "hub frame from the {place}: {:.2} ms with the films, {:.2} ms without",
+            times[0], times[1]
+        );
     }
 }
 

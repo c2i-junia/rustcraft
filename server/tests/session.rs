@@ -4663,8 +4663,8 @@ impl TestServer {
 /// frame on the islet north-west of the Heart; on the jump pad of that islet back to the Heart;
 /// and at the first ember of La Voie du Vertige (`common::embers`).
 const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 12.5);
-const LOBBY_FLOOR_PORTAL: &str = "-56.5 66 -64.5";
-const LOBBY_FLOOR_PAD: Vec3 = Vec3::new(-48.5, 66.0, -57.5);
+const LOBBY_FLOOR_PORTAL: &str = "-56.5 74 -66.5";
+const LOBBY_FLOOR_PAD: Vec3 = Vec3::new(-48.5, 74.0, -57.5);
 const LOBBY_FIRST_EMBER: &str = "-11.5 61 -36.5";
 
 /// Waits until `client`'s own player is in adventure, standing where `feet` are.
@@ -4840,50 +4840,50 @@ fn each_host_of_the_lobby_shows_the_card_of_its_own_islet() {
         (
             "replica",
             "mason",
-            [7.5, 69.0, -79.5],
-            [0.5, -82.5],
+            [8.5, 79.0, -79.5],
+            [0.5, -85.5],
             "replica.intro.copy",
         ),
         (
             "pass",
             "mason",
-            [-22.5, 65.0, 78.5],
-            [-29.5, 78.5],
+            [-21.5, 71.0, 75.5],
+            [-30.5, 80.5],
             "pass.intro.goal_hole",
         ),
         (
             "course",
             "cartographer",
-            [-81.5, 71.0, -7.5],
-            [-81.5, -14.5],
+            [-78.5, 81.0, -6.5],
+            [-84.5, -15.5],
             "course.intro.checkpoints",
         ),
         (
             "descent",
             "cartographer",
-            [82.5, 70.0, -7.5],
-            [82.5, -14.5],
+            [79.5, 80.0, -6.5],
+            [84.5, -15.5],
             "descent.intro.revive",
         ),
         (
             "wall",
             "shepherd",
-            [-70.5, 67.0, 37.5],
-            [-70.5, 44.5],
+            [-72.5, 76.0, 34.5],
+            [-73.5, 44.5],
             "wall.intro.holes",
         ),
         (
             "trapline",
             "librarian",
-            [71.5, 66.0, 37.5],
-            [71.5, 44.5],
+            [73.5, 72.0, 54.5],
+            [73.5, 44.5],
             "trapline.intro.button",
         ),
         (
             "bedwars",
             "smith",
-            [64.5, 68.0, -61.5],
-            [57.5, -61.5],
+            [67.5, 76.0, -63.5],
+            [57.5, -64.5],
             "bedwars.intro.bed",
         ),
     ] {

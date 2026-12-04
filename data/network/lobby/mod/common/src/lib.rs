@@ -1,16 +1,23 @@
 //! The map of Le Brasier, the hub of the official network, shared by the lobby's two mods: a green
 //! island floating in the morning light over a sea of clouds, the Heart, and around it a ring of
-//! nine smaller islands (`ISLETS`), one per mode, each a district of its mode. At the centre of
-//! the Heart grows the Heartcrystal, taller with the rounds of the week (`crystal_stage`); the
-//! spawn faces it from the south. Its meadows hold the host of Game Night, the board of the daily
-//! challenges with its Herald, the Hall of Records, the Workshop, the Fisher's Pontoon and the
-//! Trial Forge, two waterfalls pouring off its edge, three great trees, and along its west cliffs
-//! La Voie du Vertige, a secret parkour with twelve embers to find (`embers`).
+//! nine high islands (`ISLETS`), one per mode, each a district of its mode, with floating motes of
+//! land between and beyond them (`MOTES`). At the centre of the Heart grows the Heartcrystal,
+//! taller with the rounds of the week (`crystal_stage`), under its monument (`monument`): a crown
+//! of obelisks, three halos of light floating one over the other, and over them the Star of the
+//! Heart, a great gem of glass and light seen from every islet. The spawn faces it from the south,
+//! under the great halo. The Heart's meadows hold nine gates of the colours of the islets on the
+//! paths to their pads, the host of Game Night, the board of the daily challenges with its Herald,
+//! the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge, two waterfalls
+//! pouring off its edge, three great trees, and along its west cliffs La Voie du Vertige, a secret
+//! parkour with twelve embers to find (`embers`). Vines hang under every island.
 //!
-//! Each islet holds the majestic frame of its mode's portal, its host, and what tells its mode
-//! from afar (`Signature`): a half-built giant for Replica, crumbling floors for Collapse, a
-//! parkour in the air for The Maze, a wall with shaped holes, a pitch and its ball, a cage, a
-//! trapped corridor, a shaft into the island, islets with beds. Jump pads (`pads`) link the Heart
+//! Each islet holds the majestic frame of its mode's portal (`frame`): pillars of stone with
+//! windows of light of its colour, a crown, and a gem floating over it; its host, a waterfall
+//! pouring off its back into the clouds, and what tells its mode from afar (`signature`), tall
+//! enough to be read from the spawn: a half-built giant for Replica, crumbling floors floating one
+//! over the other for Collapse, a parkour winding up into the air for The Maze, a great wall with
+//! shaped holes, a pitch under a giant ball, a domed cage, a trapped corridor under its tower, a
+//! shaft glowing under rings of light, islets with beds. Jump pads (`pads`) link the Heart
 //! and each islet, and each islet and its two neighbours, both ways; their flights are clear of
 //! every block. `worldgen` lays the map into the chunks (`Column`), `gameplay` tests the players
 //! against its zones and tells the clients where its floating titles and portal films go: both
@@ -49,13 +56,19 @@ const PLAZA: f32 = 12.5;
 const PLAZA_RING: f32 = 13.5;
 /// The distance of the islets from the centre, and their radius before their waves.
 pub const RING: f32 = 88.0;
-const ISLET: f32 = 15.5;
-/// How far along its way from the islet's centre the frame of its portal stands: on the side of
-/// the Heart.
-const FRAME_ALONG: i32 = -2;
+const ISLET: f32 = 18.0;
+/// How far along its way from the islet's centre the frame of its portal stands: at its centre,
+/// facing the Heart.
+const FRAME_ALONG: i32 = 0;
 /// The half width and the height of the opening of a frame.
-const OPENING_HALF: i32 = 2;
-const OPENING_HEIGHT: i32 = 7;
+const OPENING_HALF: i32 = 3;
+const OPENING_HEIGHT: i32 = 9;
+/// The half width of a frame, its beacons left out.
+const FRAME_HALF: i32 = 6;
+/// How far behind its frame, along its way, the signature of an islet stands.
+const SIG: i32 = 9;
+/// How far across from its way the waterfall of an islet pours off its back.
+const FALL_ACROSS: i32 = -9;
 /// How far from the centre of their island the pads stand, and the landings of the flights to
 /// it, toward the island they link.
 const HEART_PAD: f32 = 27.0;
@@ -64,8 +77,8 @@ const ISLET_PAD: f32 = 12.0;
 const ISLET_LANDING: f32 = 6.0;
 const NEIGHBOUR_LANDING: f32 = 8.5;
 /// The box of the whole map, from the centre on x and z, and its top.
-const REACH: i32 = 108;
-const TOP: i32 = SURFACE_Y + 32;
+const REACH: i32 = 128;
+const TOP: i32 = SURFACE_Y + 64;
 
 /// The sixteen dyes, in the order the content names their blocks (`<colour>_wool`,
 /// `<colour>_lantern`, `<colour>_stained_glass`, `<colour>_concrete`...): a colour of the map is
@@ -90,6 +103,7 @@ pub const COLOURS: [&str; 16] = [
 ];
 const WHITE: u8 = 0;
 const ORANGE: u8 = 1;
+const MAGENTA: u8 = 2;
 const LIGHT_BLUE: u8 = 3;
 const YELLOW: u8 = 4;
 const LIME: u8 = 5;
@@ -162,7 +176,7 @@ pub const ISLETS: [Islet; 9] = [
         0xFFD84A,
         Film::Gold,
         "mason",
-        4,
+        14,
     ),
     islet(
         "floor",
@@ -171,7 +185,7 @@ pub const ISLETS: [Islet; 9] = [
         0x6FD3FF,
         Film::Frost,
         "farmer",
-        1,
+        9,
     ),
     islet(
         "course",
@@ -180,7 +194,7 @@ pub const ISLETS: [Islet; 9] = [
         0x9BE23A,
         Film::Verdant,
         "cartographer",
-        6,
+        16,
     ),
     islet(
         "wall",
@@ -189,10 +203,10 @@ pub const ISLETS: [Islet; 9] = [
         0xFF8A2A,
         Film::Ember,
         "shepherd",
-        2,
+        11,
     ),
-    islet("pass", "The Pass", PINK, 0xFF8FC0, Film::Prism, "mason", 0),
-    islet("arena", "The Cage", RED, 0xFF4A3D, Film::Storm, "healer", 3),
+    islet("pass", "The Pass", PINK, 0xFF8FC0, Film::Prism, "mason", 6),
+    islet("arena", "The Cage", RED, 0xFF4A3D, Film::Storm, "healer", 12),
     islet(
         "trapline",
         "Trapline",
@@ -200,7 +214,7 @@ pub const ISLETS: [Islet; 9] = [
         0x3FE0D0,
         Film::Aurora,
         "librarian",
-        1,
+        7,
     ),
     islet(
         "descent",
@@ -209,7 +223,7 @@ pub const ISLETS: [Islet; 9] = [
         0xB678FF,
         Film::Abyss,
         "cartographer",
-        5,
+        15,
     ),
     islet(
         "bedwars",
@@ -218,7 +232,7 @@ pub const ISLETS: [Islet; 9] = [
         0x5A8CFF,
         Film::Aurora,
         "smith",
-        3,
+        11,
     ),
 ];
 
@@ -318,7 +332,7 @@ impl Islet {
 
     /// Where its floating title goes: high over its signature, seen from the spawn.
     pub fn title_at(&self) -> [f32; 3] {
-        self.point(6.0, 0.0, 24.0)
+        self.point(SIG as f32, 0.0, 36.0)
     }
 
     /// Whether the cell `(x, y, z)` is in the zone of this islet's portal: the opening of its
@@ -334,15 +348,26 @@ impl Islet {
     /// shown.
     pub fn near(&self, x: i32, y: i32, z: i32) -> bool {
         let (along, across) = self.local(x, z);
-        (FRAME_ALONG - 8..=FRAME_ALONG + 2).contains(&along)
-            && across.abs() <= 6
-            && (self.top() - 2..=self.top() + 10).contains(&y)
+        (FRAME_ALONG - 9..=FRAME_ALONG + 2).contains(&along)
+            && across.abs() <= 7
+            && (self.top() - 2..=self.top() + 12).contains(&y)
     }
 
     /// The cell of its host's stand, on its top, `(along, across)`: the first of a few spots
-    /// beside the plaza that is clear of its pads and its landings.
+    /// beside the plaza or the frame that is clear of its pads and its landings.
     fn host_cell(&self) -> (i32, i32) {
-        const SPOTS: [(i32, i32); 6] = [(-5, 7), (-5, -7), (-8, 7), (-8, -7), (-10, 5), (-10, -5)];
+        const SPOTS: [(i32, i32); 10] = [
+            (-8, 8),
+            (-8, -8),
+            (-10, 6),
+            (-10, -6),
+            (-12, 5),
+            (-12, -5),
+            (-3, 10),
+            (-3, -10),
+            (-8, 11),
+            (-8, -11),
+        ];
         let slot = self.slot();
         let clear = |&&(along, across): &&(i32, i32)| {
             pads().iter().all(|pad| {
@@ -493,10 +518,11 @@ impl Pad {
         launch_velocity(Pad::feet(self.at), Pad::feet(self.landing))
     }
 
-    /// Where the label over it goes, saying where it sends.
+    /// Where the label over it goes, saying where it sends: low, at the chest of a player
+    /// coming to it, under the eyes of one standing on it.
     pub fn label_at(&self) -> [f32; 3] {
         let [x, y, z] = Pad::feet(self.at);
-        [x, y + 2.4, z]
+        [x, y + 1.2, z]
     }
 
     /// The box of the thin film of light over it, which shows it from afar.
@@ -822,8 +848,8 @@ fn pontoon_end() -> (i32, i32) {
 /// The stages of the Heartcrystal: the rounds of the week from which each shows, its height and
 /// its width at the base.
 pub const CRYSTAL_STAGES: [u32; 5] = [0, 1, 10, 30, 80];
-const CRYSTAL_HEIGHT: [i32; 5] = [7, 10, 14, 18, 23];
-const CRYSTAL_WIDTH: [f32; 5] = [1.7, 2.1, 2.5, 2.9, 3.3];
+const CRYSTAL_HEIGHT: [i32; 5] = [9, 12, 16, 20, 25];
+const CRYSTAL_WIDTH: [f32; 5] = [2.0, 2.3, 2.7, 3.0, 3.3];
 
 /// The stage of the crystal for `rounds` rounds played this week.
 pub fn crystal_stage(rounds: u32) -> usize {
@@ -886,7 +912,7 @@ fn in_crystal(stage: usize, x: i32, h: i32, z: i32) -> bool {
 }
 
 /// What the crystal of `stage` puts at `(x, y, z)`, if anything: a core of glowcrystal under a
-/// shell of glass, pale blue turning white towards its tip, studded with light.
+/// shell of ice, turning to snow towards its tip, studded with light.
 pub fn crystal(stage: usize, x: i32, y: i32, z: i32) -> Option<Cell> {
     let stage = stage.min(CRYSTAL_HEIGHT.len() - 1);
     let h = y - SURFACE_Y - 1;
@@ -900,12 +926,12 @@ pub fn crystal(stage: usize, x: i32, y: i32, z: i32) -> Option<Cell> {
         && inside(0, 0, 1)
         && inside(0, 0, -1)
         && inside(0, 1, 0);
-    Some(if closed || hash(x * 7 + h, z, 5).is_multiple_of(6) {
+    Some(if closed || hash(x * 7 + h, z, 5).is_multiple_of(9) {
         Cell::Glowcrystal
-    } else if (h as f32) < CRYSTAL_HEIGHT[stage] as f32 * 0.5 {
-        Cell::StainedGlass(LIGHT_BLUE)
+    } else if (h as f32) < CRYSTAL_HEIGHT[stage] as f32 * 0.7 {
+        Cell::Ice
     } else {
-        Cell::StainedGlass(WHITE)
+        Cell::Snow
     })
 }
 
@@ -956,6 +982,12 @@ pub enum Cell {
     ColouredLantern(u8),
     StainedGlass(u8),
     Bedroll(u8),
+    Ice,
+    Snow,
+    /// A vine hanging under an island.
+    CaveVine,
+    /// A lantern of a colour of `COLOURS` hanging from the block over it.
+    HangingColouredLantern(u8),
 }
 
 impl Cell {
@@ -996,6 +1028,12 @@ impl Cell {
             // the red bedroll is the bedroll
             Cell::Bedroll(RED) => "bedroll".into(),
             Cell::Bedroll(colour) => dyed(colour, "_bedroll"),
+            Cell::Ice => "ice".into(),
+            Cell::Snow => "snow".into(),
+            Cell::CaveVine => "cave_vine".into(),
+            Cell::HangingColouredLantern(colour) => {
+                format!("hanging_{}_lantern", COLOURS[usize::from(colour)])
+            }
         })
     }
 }
@@ -1205,6 +1243,9 @@ pub struct Column {
     /// The heights the flights of the pads pass at over the column: what stands there is left
     /// out, so that they fly clear.
     flights: Vec<(f32, f32)>,
+    /// The mote of land of the column, off the islands, if any: its index, how far from its
+    /// centre the column is, and its edge towards it (`mote_of`).
+    mote: Option<(usize, f32, f32)>,
 }
 
 impl Column {
@@ -1239,8 +1280,13 @@ impl Column {
         } else {
             Vec::new()
         };
-        let flights = if area == Area::Void && distance > edge + 8.0 {
-            // nothing stands in the void but the ledges, the pontoon and the falls
+        let mote = if area == Area::Void {
+            mote_of(x, z)
+        } else {
+            None
+        };
+        let flights = if area == Area::Void && distance > edge + 8.0 && mote.is_none() {
+            // nothing stands in the void but the ledges, the pontoon, the falls and the motes
             Vec::new()
         } else {
             flights()
@@ -1261,6 +1307,7 @@ impl Column {
             top: Cell::Keep,
             ledges,
             flights,
+            mote,
         };
         column.top = match area {
             Area::Heart => column.heart_top(),
@@ -1331,6 +1378,9 @@ impl Column {
             SURFACE_Y - 7 - (26.0 * depth.powf(0.8)) as i32 - (hash(x, z, 2) % 3) as i32
         };
         if y < bottom {
+            if rim < 2.0 {
+                return hanging_vine(x, y, z, bottom).unwrap_or(Cell::Keep);
+            }
             return Cell::Keep;
         }
         if self.top == Cell::Water && h == -1 {
@@ -1432,13 +1482,16 @@ impl Column {
             return Some(cell);
         }
         // the basin's rim, with a crystal at each quarter
-        if (BASIN..=BASIN_RIM).contains(&self.distance) {
+        if (BASIN..=BASIN_RIM).contains(&self.distance) && h <= 2 {
             let quarter = (x == 0 || z == 0) && (x.abs() == 4 || z.abs() == 4);
             return match h {
                 1 => Some(Cell::ChiseledLimestone),
                 2 if quarter => Some(Cell::CrystalCluster),
                 _ => None,
             };
+        }
+        if let Some(cell) = monument(x, h, z) {
+            return Some(cell);
         }
         if self.in_flight(y) {
             return None;
@@ -1504,7 +1557,97 @@ impl Column {
                 return Cell::Water;
             }
         }
-        Cell::Keep
+        // the fall of the islet, off its back
+        let (along, across) = self.local;
+        if self.from_islet > self.islet_edge
+            && self.from_islet <= self.islet_edge + 1.5
+            && islet_fall(along, across)
+            && (VEIL_TOP + 1..=self.islet.top()).contains(&y)
+        {
+            return Cell::Water;
+        }
+        self.mote_cell(y).unwrap_or(Cell::Keep)
+    }
+
+    /// A mote of land floating off the islands: a disc of meadow over a cone of stone with light
+    /// at its tip and vines under its rim, and its crest; a mote of a fall has a pond whose
+    /// stream pours off its edge away from the Heart.
+    fn mote_cell(&self, y: i32) -> Option<Cell> {
+        let (index, from, edge) = self.mote?;
+        let (_, _, _, radius, crest) = MOTES[index];
+        let ([cx, cz], top) = mote_centre(index);
+        let (fx, fz) = (self.x as f32 + 0.5 - cx, self.z as f32 + 0.5 - cz);
+        // its way out from the Heart
+        let length = (cx * cx + cz * cz).sqrt();
+        let (ux, uz) = (cx / length, cz / length);
+        let (out, across) = (fx * ux + fz * uz, -fx * uz + fz * ux);
+        let stream = crest == Crest::Fall && out >= 0.0 && across.abs() <= 1.0;
+        let h = y - top;
+        if from > edge {
+            return (stream && (VEIL_TOP + 1..=top).contains(&y)).then_some(Cell::Water);
+        }
+        if h > 0 {
+            if self.in_flight(y) {
+                return None;
+            }
+            let (dx, dz) = (self.x - cx.floor() as i32, self.z - cz.floor() as i32);
+            let crest = match crest {
+                Crest::Tree => small_tree(dx, h, dz),
+                Crest::Crystal => {
+                    let width = 1.7 - h as f32 * 0.17;
+                    let r = (fx * fx + fz * fz).sqrt();
+                    if r > width {
+                        None
+                    } else if r < width - 0.9 {
+                        Some(Cell::Glowcrystal)
+                    } else {
+                        Some(Cell::StainedGlass(if h > 5 { WHITE } else { LIGHT_BLUE }))
+                    }
+                }
+                Crest::Arch => {
+                    let (o, c) = (out.abs(), across.abs());
+                    match h {
+                        1..=5 if o <= 0.6 && (1.5..=2.6).contains(&c) => Some(if h == 1 {
+                            Cell::ChiseledLimestone
+                        } else {
+                            Cell::PolishedLimestone
+                        }),
+                        6 if o <= 0.6 && c <= 2.6 => Some(Cell::ChiseledLimestone),
+                        7 if o <= 0.6 && c <= 1.2 => Some(Cell::Gold),
+                        5 if o <= 0.6 && c <= 0.5 => Some(Cell::HangingLantern),
+                        _ => None,
+                    }
+                }
+                Crest::Fall => None,
+            };
+            if crest.is_some() {
+                return crest;
+            }
+            let meadow = !stream && (fx * fx + fz * fz).sqrt() > 1.5;
+            return (h == 1 && meadow).then(|| bloom(self.x, self.z)).flatten();
+        }
+        let pond = crest == Crest::Fall && (fx * fx + fz * fz).sqrt() <= 1.5;
+        if h == 0 {
+            return Some(if stream || pond {
+                Cell::Water
+            } else {
+                meadow(self.x, self.z)
+            });
+        }
+        let rim = edge - from;
+        let depth = 2.0 + radius * 1.8 * (rim / edge).max(0.0).powf(0.7);
+        let bottom = top - depth as i32 - (hash(self.x, self.z, 6) % 2) as i32;
+        if y < bottom {
+            return if rim < 1.8 {
+                hanging_vine(self.x, y, self.z, bottom)
+            } else {
+                None
+            };
+        }
+        if h == -1 && (stream || pond) {
+            return Some(Cell::Limestone);
+        }
+        Some(underside(self.x, y, self.z, top, bottom, rim))
     }
 
     /// The Fisher's Pontoon: a deck of planks from the Heart out over the edge, to a platform with
@@ -1556,10 +1699,16 @@ impl Column {
         if h == 0 {
             return self.top;
         }
+        if h == -1 && self.top == Cell::Water {
+            return Cell::Limestone;
+        }
         let rim = self.islet_edge - self.from_islet;
-        let depth = 3.0 + 20.0 * (rim / self.islet_edge).max(0.0).powf(0.7);
+        let depth = 4.0 + 26.0 * (rim / self.islet_edge).max(0.0).powf(0.7);
         let bottom = top - depth as i32 - (hash(self.x, self.z, 4) % 2) as i32;
         if y < bottom {
+            if rim < 2.5 {
+                return hanging_vine(self.x, y, self.z, bottom).unwrap_or(Cell::Keep);
+            }
             return Cell::Keep;
         }
         underside(self.x, y, self.z, top, bottom, rim)
@@ -1581,17 +1730,23 @@ impl Column {
                 Cell::PolishedLimestone
             };
         }
-        // the plaza before the frame, and its steps under it
-        if (FRAME_ALONG - 5..FRAME_ALONG).contains(&along) && across.abs() <= 4 {
-            let border = along == FRAME_ALONG - 5 || across.abs() == 4;
+        // the plaza before the frame, and its sill of gold under the opening
+        if (FRAME_ALONG - 6..FRAME_ALONG).contains(&along) && across.abs() <= 6 {
+            let border = along == FRAME_ALONG - 6 || across.abs() == 6;
             return if border {
                 Cell::ChiseledLimestone
             } else {
                 Cell::PolishedLimestone
             };
         }
-        if along == FRAME_ALONG && across.abs() <= 4 {
+        if along == FRAME_ALONG && across.abs() <= OPENING_HALF {
+            return Cell::Gold;
+        }
+        if (FRAME_ALONG..=FRAME_ALONG + 1).contains(&along) && across.abs() <= 6 {
             return Cell::ChiseledLimestone;
+        }
+        if let Some(cell) = islet_stream(along, across) {
+            return cell;
         }
         if let Some(cell) = signature_ground(islet, along, across) {
             return cell;
@@ -1686,6 +1841,90 @@ fn tree(x: i32, h: i32, z: i32) -> Option<Cell> {
     None
 }
 
+/// The halos of the monument, floating flat one over the other round the Star: their radius,
+/// the height of their middle over the Heart and their width, of gold rimmed with snow for the
+/// first and of ice for the second, studded with light.
+const HALOS: [(f32, i32, f32); 2] = [(12.0, 40, 1.1), (8.0, 27, 0.9)];
+/// The Star of the Heart: the height of its middle over the Heart, its half width and its half
+/// height.
+const STAR_H: f32 = 40.0;
+const STAR_RADIUS: f32 = 7.0;
+const STAR_HALF: f32 = 12.0;
+
+/// The monument of the Heart over the crystal, `(x, z)` from its centre and `h` over its top: its
+/// halos with a lantern of each islet's colour hanging under the first, and the Star.
+fn monument(x: i32, h: i32, z: i32) -> Option<Cell> {
+    if h < 20 {
+        return None;
+    }
+    let (fx, fz) = (x as f32 + 0.5, z as f32 + 0.5);
+    let r = (fx * fx + fz * fz).sqrt();
+    let degrees = fz.atan2(fx).to_degrees().rem_euclid(360.0);
+    for (index, (radius, level, width)) in HALOS.into_iter().enumerate() {
+        if (r - radius).abs() > width {
+            continue;
+        }
+        let stud = (degrees - 20.0).rem_euclid(40.0) < 3.6;
+        if h == level {
+            return Some(match index {
+                _ if stud => Cell::Glowcrystal,
+                0 if (r - radius).abs() > width - 0.6 => Cell::Snow,
+                0 => Cell::Gold,
+                _ => Cell::Ice,
+            });
+        }
+        // a lantern of each islet's colour hangs under the first, toward it
+        if index == 0 && h == level - 1 && (r - radius).abs() <= 0.5 {
+            for (slot, islet) in ISLETS.iter().enumerate() {
+                let toward = slot_angle(slot).to_degrees().rem_euclid(360.0);
+                let off = (degrees - toward + 180.0).rem_euclid(360.0) - 180.0;
+                if off.abs() < 2.4 {
+                    return Some(Cell::HangingColouredLantern(islet.colour));
+                }
+            }
+        }
+    }
+    star(fx, h, fz)
+}
+
+/// The Star of the Heart at `(fx, h, fz)`, if it is there: a great gem of two points, its shell
+/// of snow with ribs of gold down the edges of its upper point, of ice at its lower point, lit at
+/// both tips.
+fn star(fx: f32, h: i32, fz: f32) -> Option<Cell> {
+    let dh = h as f32 - STAR_H;
+    let shape =
+        |fx: f32, dh: f32, fz: f32| (fx.abs() + fz.abs()) / STAR_RADIUS + dh.abs() / STAR_HALF;
+    if shape(fx, dh, fz) > 1.0 {
+        let tip = (STAR_H + STAR_HALF).round() as i32 + 2;
+        return (h == tip && fx.abs() < 1.0 && fz.abs() < 1.0).then_some(Cell::Glowcrystal);
+    }
+    let shell = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
+        .iter()
+        .any(|&(ox, oz)| shape(fx + ox, dh, fz + oz) > 1.0)
+        || shape(fx, dh + 1.0, fz) > 1.0
+        || shape(fx, dh - 1.0, fz) > 1.0;
+    if !shell {
+        // white, seen through the ice
+        return Some(Cell::Snow);
+    }
+    Some(if dh < -STAR_HALF * 0.75 {
+        Cell::Glowcrystal
+    } else if dh < -STAR_HALF * 0.35 {
+        Cell::Ice
+    } else if fx.abs() < 0.6 || fz.abs() < 0.6 {
+        Cell::Gold
+    } else {
+        Cell::Snow
+    })
+}
+
+/// A vine hanging under an island, under its lowest cell `bottom`, at `y`, if one is there.
+fn hanging_vine(x: i32, y: i32, z: i32, bottom: i32) -> Option<Cell> {
+    let length = (hash(x, z, 77) % 6) as i32;
+    (y < bottom && y >= bottom - length && !hash(x, z, 78).is_multiple_of(3))
+        .then_some(Cell::CaveVine)
+}
+
 /// The board of the daily challenges, `(x, z)` from its centre: a panel facing west to the
 /// spawn, framed by columns of white stone under a lintel of gold.
 fn board(x: i32, h: i32, z: i32) -> Option<Cell> {
@@ -1772,67 +2011,130 @@ fn trial_forge(x: i32, h: i32, z: i32) -> Option<Cell> {
     }
 }
 
-/// The frame of an islet's portal, `h` over its top: two great pillars of white stone, an inner
-/// trim of the mode's colour round the opening, a lintel, a pediment of gold crowned with a
-/// glowing gem, and lanterns of its colour on the pillars.
+/// The frame of an islet's portal, `h` over its top and `d` along its way from its front plane:
+/// a great round arch of white stone three deep on a band of gold, the trim of the mode's colour
+/// round its opening and round the sunburst over it, a keystone of gold, a gem of the mode's
+/// colour floating over it, and on each side a beacon of the mode's colour with its lantern.
 fn frame(islet: &Islet, along: i32, across: i32, h: i32) -> Option<Cell> {
-    if (along - FRAME_ALONG).abs() > 1 || across.abs() > 5 || !(1..=13).contains(&h) {
+    let d = along - FRAME_ALONG;
+    let c = across.abs();
+    if d.abs() > 1 || c > FRAME_HALF + 1 || !(1..=19).contains(&h) {
         return None;
     }
-    let c = across.abs();
-    let front = along == FRAME_ALONG;
-    // the pillars are three deep, the rest of the frame one
-    if !front {
-        return match (c, h) {
-            (4..=5, 1..=9) => Some(if h == 1 || h == 9 {
-                Cell::ChiseledLimestone
-            } else {
-                Cell::PolishedLimestone
-            }),
-            _ => None,
-        };
+    let colour = islet.colour;
+    // the beacons on its sides
+    if c == FRAME_HALF + 1 {
+        return (d == 0)
+            .then_some(match h {
+                1 => Some(Cell::ChiseledLimestone),
+                2..=9 => Some(Cell::PolishedLimestone),
+                10 => Some(Cell::Gold),
+                11..=12 => Some(Cell::Concrete(colour)),
+                13 => Some(Cell::ColouredLantern(colour)),
+                _ => None,
+            })
+            .flatten();
     }
-    let opening = OPENING_HALF;
-    match (c, h) {
-        (0..=2, 1..=7) => Some(Cell::Keep),
-        (3, 1..=8) | (0..=2, 8) => Some(Cell::Concrete(islet.colour)),
-        (4..=5, 1..=9) => Some(if h == 1 || h == 9 {
-            Cell::ChiseledLimestone
+    // the gem floating over the keystone
+    if d.abs() + c + (h - 18).abs() <= 1 {
+        return Some(if (d, c, h) == (0, 0, 18) {
+            Cell::Glowcrystal
         } else {
-            Cell::PolishedLimestone
-        }),
-        (0..=3, 9) => Some(Cell::ChiseledLimestone),
-        (5, 10) => Some(Cell::ColouredLantern(islet.colour)),
-        (0..=3, 10) => Some(Cell::Gold),
-        (0..=1, 11) => Some(Cell::Gold),
-        (0, 12) => Some(Cell::Glowcrystal),
-        (0, 13) => Some(Cell::ColouredLantern(islet.colour)),
-        _ if c <= opening => Some(Cell::Keep),
-        _ => None,
+            Cell::Concrete(colour)
+        });
     }
+    // the arch over the opening, round its top `OPENING_HEIGHT` up: how far from its centre
+    let round = ((c * c + (h - OPENING_HEIGHT).max(0).pow(2)) as f32).sqrt();
+    let opening = OPENING_HALF as f32 + 0.5;
+    if h <= OPENING_HEIGHT && c <= OPENING_HALF {
+        return Some(Cell::Keep);
+    }
+    if round <= opening + 1.0 {
+        if d != 0 {
+            return None;
+        }
+        // the trim of colour, round the opening and round the sunburst of white and gold
+        return Some(if round > opening || h <= OPENING_HEIGHT {
+            Cell::Concrete(colour)
+        } else if round < 1.5 {
+            Cell::Gold
+        } else if c == 0 || c == h - OPENING_HEIGHT {
+            Cell::Concrete(colour)
+        } else {
+            Cell::Concrete(WHITE)
+        });
+    }
+    if round <= opening + 3.0 || (h <= OPENING_HEIGHT && c <= FRAME_HALF) {
+        let top = round > opening + 2.0 && h > OPENING_HEIGHT;
+        return Some(match h {
+            1 => Cell::ChiseledLimestone,
+            2 if d == -1 => Cell::Gold,
+            _ if c == 0 => Cell::Gold,
+            _ if top => Cell::ChiseledLimestone,
+            _ => Cell::PolishedLimestone,
+        });
+    }
+    None
 }
 
-/// What stands on an islet, `h` over its top: its host's posts, and its signature.
+/// Where the two trees of an islet stand, `(along, across)`, on the sides of its signature.
+const ISLET_TREES: [(i32, i32); 2] = [(SIG, 12), (SIG, -12)];
+
+/// What stands on an islet, `h` over its top: its host's posts, the lanterns of its plaza, its
+/// signature and its trees.
 fn islet_building(islet: &Islet, along: i32, across: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
     let (host_along, host_across) = islet.host_cell();
     if (along - host_along).abs() == 2 && across == host_across {
         return post_cell(h, islet.colour);
     }
-    signature(islet, along, across, h, x, z)
+    // a lantern of its colour on each front corner of the plaza
+    if along == FRAME_ALONG - 6 && across.abs() == 6 {
+        return post_cell(h, islet.colour);
+    }
+    signature(islet, along, across, h, x, z).or_else(|| {
+        ISLET_TREES
+            .iter()
+            .find_map(|&(ta, tc)| small_tree(along - ta, h, across - tc))
+    })
 }
 
-/// The ground an islet's signature lays on its top, if any.
+/// The pond of an islet and the stream from it to its waterfall, on its top `(along, across)`:
+/// water, or the stone round it.
+fn islet_stream(along: i32, across: i32) -> Option<Cell> {
+    let (a, c) = (along - SIG - 2, across - FALL_ACROSS);
+    let r = ((a * a + c * c) as f32).sqrt();
+    if r <= 1.9 || (a >= 0 && c.abs() <= 1) {
+        return Some(Cell::Water);
+    }
+    if r <= 2.9 || (a >= 0 && c.abs() <= 2) {
+        return Some(Cell::PolishedLimestone);
+    }
+    None
+}
+
+/// Whether the cell `(along, across)` of an islet's frame is where its waterfall pours, past the
+/// back edge of the islet.
+fn islet_fall(along: i32, across: i32) -> bool {
+    along > SIG && (across - FALL_ACROSS).abs() <= 1
+}
+
+/// Shrinks `v` by two thirds, towards 0: what draws a shape made at its scale half as big again.
+fn shrink(v: i32) -> i32 {
+    v.signum() * ((2 * v.abs() + 1) / 3)
+}
+
+/// The ground an islet's signature lays on its top, `(a, c)` from the centre of its signature,
+/// if any.
 fn signature_ground(islet: &Islet, along: i32, across: i32) -> Option<Cell> {
-    let (a, c) = (along - 7, across);
+    let (a, c) = (along - SIG, across);
     let r = ((a * a + c * c) as f32).sqrt();
     match islet.game {
         // the pitch of The Pass, its lines of white
         "pass" => {
-            if !(2..=13).contains(&along) || c.abs() > 5 {
+            if !(-6..=7).contains(&a) || c.abs() > 6 {
                 return None;
             }
-            let line =
-                along == 2 || along == 13 || c.abs() == 5 || along == 7 || (r - 2.5).abs() < 0.5;
+            let line = a == -6 || a == 7 || c.abs() == 6 || a == 0 || (r - 3.0).abs() < 0.5;
             Some(if line {
                 Cell::Concrete(WHITE)
             } else {
@@ -1840,14 +2142,14 @@ fn signature_ground(islet: &Islet, along: i32, across: i32) -> Option<Cell> {
             })
         }
         // the floor of The Cage
-        "arena" if r <= 6.5 => Some(if a == 0 || c == 0 {
+        "arena" if r <= 7.5 => Some(if a == 0 || c == 0 {
             Cell::Concrete(RED)
         } else {
             Cell::PolishedLimestone
         }),
         // the corridor of Trapline, its pit glowing with crystals
-        "trapline" if (1..=13).contains(&along) && c.abs() <= 1 => Some(match along {
-            6 | 7 => Cell::Keep,
+        "trapline" if (-7..=5).contains(&a) && c.abs() <= 1 => Some(match a {
+            -1 | 0 => Cell::Keep,
             _ => Cell::PolishedLimestone,
         }),
         // the shaft of The Descent and its rim
@@ -1863,9 +2165,9 @@ fn signature_below(islet: &Islet, along: i32, across: i32, h: i32) -> Option<Cel
     if h > 0 {
         return None;
     }
-    let (a, c) = (along - 7, across);
+    let (a, c) = (along - SIG, across);
     match islet.game {
-        "trapline" if (6..=7).contains(&along) && c.abs() <= 1 => match h {
+        "trapline" if (-1..=0).contains(&a) && c.abs() <= 1 => match h {
             0 => Some(Cell::Keep),
             -1 => Some(Cell::Glowcrystal),
             _ => None,
@@ -1896,7 +2198,7 @@ fn descent_shaft(a: i32, c: i32, h: i32) -> Option<Cell> {
             Cell::Limestone
         } else if h % 4 == -2 {
             Cell::Concrete(PURPLE)
-        } else if hash(a, c, h as u32 + 70).is_multiple_of(7) {
+        } else if hash(a, c, h as u32 + 70).is_multiple_of(4) {
             Cell::Glowcrystal
         } else {
             Cell::Limestone
@@ -1928,30 +2230,42 @@ fn descent_shaft(a: i32, c: i32, h: i32) -> Option<Cell> {
 /// The signature of an islet, `h` over its top (`h >= 1`), `along` and `across` from its centre:
 /// what tells its mode from afar.
 fn signature(islet: &Islet, along: i32, across: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
-    let (a, c) = (along - 7, across);
+    let (a, c) = (along - SIG, across);
     match islet.game {
-        "replica" => replica(along - 8, across, h),
+        "replica" => replica(a, c, h),
         "floor" => collapse(a, c, h, x, z),
         "course" => maze(a, c, h),
-        "wall" => wall(along, across, h),
-        "pass" => pitch(along, across, h, x, z),
+        "wall" => wall(a - 3, c, h),
+        "pass" => pitch(a, c, h, x, z),
         "arena" => cage(a, c, h),
-        "trapline" => trapline(along, across, h),
+        "trapline" => trapline(a, c, h),
         "descent" => descent(a, c, h),
-        "bedwars" => bedwars(along, across, h),
+        "bedwars" => bedwars(a, c, h),
         _ => None,
     }
 }
 
 /// Replica: a giant of blocks half built, facing the Heart, scaffolds on its unfinished side,
-/// and cubes of colour floating around it, `(a, c)` from the centre of its body.
+/// and cubes of colour floating around it, `(a, c)` from the centre of its body; drawn at two
+/// thirds of its size and grown half as big again.
 fn replica(a: i32, c: i32, h: i32) -> Option<Cell> {
     // the floating cubes
-    for (ca, cc, ch, colour) in [(-4, -8, 14, PINK), (2, -9, 9, LIGHT_BLUE), (4, 9, 19, LIME)] {
+    for (ca, cc, ch, colour) in [
+        (-5, -11, 21, PINK),
+        (2, -12, 13, LIGHT_BLUE),
+        (4, 11, 29, LIME),
+        (-3, 12, 9, MAGENTA),
+        (5, -6, 31, ORANGE),
+    ] {
         if (0..2).contains(&(a - ca)) && (0..2).contains(&(c - cc)) && (0..2).contains(&(h - ch)) {
             return Some(Cell::Concrete(colour));
         }
     }
+    replica_body(shrink(a), shrink(c), shrink(h - 1) + 1)
+}
+
+/// The giant of Replica and its scaffold, at two thirds of their size.
+fn replica_body(a: i32, c: i32, h: i32) -> Option<Cell> {
     let body = match (a, c.abs(), h) {
         // the head, its eyes on the front, its hair
         (-2, 1, 15) => Some(Cell::Concrete(BLACK)),
@@ -1985,26 +2299,34 @@ fn replica(a: i32, c: i32, h: i32) -> Option<Cell> {
     if deck && (a.abs() == 3 || c == 3 || c == 7) {
         return Some(Cell::Planks);
     }
+    // a lantern on each corner of the top deck
+    if h == 19 && a.abs() == 3 && (c == 3 || c == 7) {
+        return Some(Cell::ColouredLantern(YELLOW));
+    }
     None
 }
 
-/// Collapse: floors of colour floating one over the other, crumbling, with their fallen blocks
-/// under them, `(a, c)` from their centre.
+/// Collapse: floors of colour floating one over the other, crumbling, each with a heart of light,
+/// and their fallen blocks under them, `(a, c)` from their centre.
 fn collapse(a: i32, c: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
     let r = ((a * a + c * c) as f32).sqrt();
     for (floor, radius, colour) in [
-        (4, 5.5, LIGHT_BLUE),
-        (8, 4.5, WHITE),
-        (12, 3.5, PINK),
-        (16, 2.5, YELLOW),
+        (6, 7.5, LIGHT_BLUE),
+        (11, 6.2, WHITE),
+        (16, 5.0, PINK),
+        (21, 3.8, YELLOW),
+        (26, 2.5, LIME),
     ] {
         if h == floor && r <= radius {
+            if r < 1.0 {
+                return Some(Cell::Glowcrystal);
+            }
             let crumbled = hash(x, z, floor as u32).is_multiple_of(5)
                 || (r > radius - 1.2 && hash(x, z, floor as u32 + 1).is_multiple_of(3));
             return (!crumbled).then_some(Cell::Concrete(colour));
         }
-        let fallen = h == floor - 2 - (hash(x, z, floor as u32 + 2) % 2) as i32;
-        if fallen && r <= radius && hash(x, z, floor as u32 + 3).is_multiple_of(17) {
+        let fallen = h == floor - 2 - (hash(x, z, floor as u32 + 2) % 3) as i32;
+        if fallen && r <= radius && hash(x, z, floor as u32 + 3).is_multiple_of(13) {
             return Some(Cell::Concrete(colour));
         }
     }
@@ -2015,11 +2337,11 @@ fn collapse(a: i32, c: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
 /// column and its top `h` over the islet's top. The last is the middle of a landing of 3 by 3.
 pub fn maze_steps() -> Vec<(i32, i32, i32)> {
     let mut steps: Vec<(i32, i32, i32)> = Vec::new();
-    for k in 0..15 {
-        let angle = (200.0 + 34.0 * k as f32).to_radians();
+    for k in 0..30 {
+        let angle = (200.0 + 28.0 * k as f32).to_radians();
         let (a, c) = (
-            (5.0 * angle.cos()).round() as i32,
-            (5.0 * angle.sin()).round() as i32,
+            (6.0 * angle.cos()).round() as i32,
+            (6.0 * angle.sin()).round() as i32,
         );
         let h = 1 + k * 3 / 4;
         steps.push((a, c, h));
@@ -2027,8 +2349,27 @@ pub fn maze_steps() -> Vec<(i32, i32, i32)> {
     steps
 }
 
-/// The Maze: a parkour in the air, steps of lime and white winding up round a column of white
-/// stone to a landing of gold with a lantern on its corner, `(a, c)` from the column.
+/// The platforms of two by two floating on from the top of the parkour of The Maze, winding
+/// higher into the sky, for the eye: `(a, c, h)` of the corner of each.
+fn maze_sky() -> [(i32, i32, i32); 9] {
+    let mut blocks = [(0, 0, 0); 9];
+    let &(_, _, top) = maze_steps().last().unwrap_or(&(0, 0, 0));
+    for (j, block) in blocks.iter_mut().enumerate() {
+        let j = j as i32 + 1;
+        let angle = (200.0 + 28.0 * 29.0 + 44.0 * j as f32).to_radians();
+        let radius = 6.0 + j as f32 * 0.2;
+        *block = (
+            (radius * angle.cos()).round() as i32,
+            (radius * angle.sin()).round() as i32,
+            top + 1 + 2 * j,
+        );
+    }
+    blocks
+}
+
+/// The Maze: a parkour in the air, steps of lime and white winding up round a tall column of
+/// white stone to a landing of gold with a lantern on its corner, and on from it blocks floating
+/// higher into the sky, `(a, c)` from the column.
 fn maze(a: i32, c: i32, h: i32) -> Option<Cell> {
     let steps = maze_steps();
     let &(la, lc, lh) = steps.last()?;
@@ -2049,17 +2390,27 @@ fn maze(a: i32, c: i32, h: i32) -> Option<Cell> {
             return Some(Cell::Concrete(if k % 2 == 0 { LIME } else { WHITE }));
         }
     }
-    if (a, c) == (0, 0) && h <= 9 {
-        return Some(if h == 9 {
-            Cell::Glowcrystal
-        } else {
-            Cell::PolishedLimestone
+    for (j, &(sa, sc, sh)) in maze_sky().iter().enumerate() {
+        if (0..=1).contains(&(a - sa)) && (0..=1).contains(&(c - sc)) && h == sh {
+            return Some(match j % 3 {
+                2 => Cell::Glowcrystal,
+                1 => Cell::Concrete(WHITE),
+                _ => Cell::Concrete(LIME),
+            });
+        }
+    }
+    if a.abs() <= 1 && c.abs() <= 1 && h <= lh + 3 {
+        return Some(match h {
+            _ if h == lh + 3 => Cell::Glowcrystal,
+            _ if h % 5 == 0 => Cell::Concrete(LIME),
+            _ => Cell::PolishedLimestone,
         });
     }
     None
 }
 
-/// The holes of the wall of The Wall, by their shape: cells `(across, h)` of each.
+/// The holes of the wall of The Wall, by their shape: cells `(across, h)` of each, at two thirds
+/// of the wall's size.
 fn wall_hole(across: i32, h: i32) -> bool {
     // a figure, walked through
     let figure = (-7..=-6).contains(&across) && (1..=3).contains(&h);
@@ -2075,16 +2426,20 @@ fn wall_hole(across: i32, h: i32) -> bool {
     figure || figure_head || cross || l || star || square
 }
 
-/// The Wall: a giant wall of white across the back of the islet, framed in orange, with holes of
-/// every shape, one a figure to walk through.
-fn wall(along: i32, across: i32, h: i32) -> Option<Cell> {
-    if along != 9 || across.abs() > 10 || h > 13 {
+/// The Wall: a giant wall of white across the back of the islet, framed and striped in orange,
+/// with holes of every shape, one a figure to walk through, and lanterns on its corners, `a`
+/// along from it and `c` across.
+fn wall(a: i32, c: i32, h: i32) -> Option<Cell> {
+    if a != 0 || c.abs() > 14 || h > 21 {
         return None;
     }
-    if wall_hole(across, h) {
+    if h == 21 {
+        return (c.abs() == 14).then_some(Cell::ColouredLantern(ORANGE));
+    }
+    if wall_hole(shrink(c), shrink(h - 1) + 1) {
         return None;
     }
-    Some(if across.abs() == 10 || h == 13 || h % 4 == 1 && h > 1 {
+    Some(if c.abs() == 14 || h == 20 || h % 6 == 1 && h > 1 {
         Cell::Concrete(ORANGE)
     } else {
         Cell::Concrete(WHITE)
@@ -2092,15 +2447,19 @@ fn wall(along: i32, across: i32, h: i32) -> Option<Cell> {
 }
 
 /// The Pass: the goals at both ends of the pitch, and a giant ball floating over its middle.
-fn pitch(along: i32, across: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
-    if (along == 2 || along == 13) && across.abs() <= 2 {
-        return match (across.abs(), h) {
-            (2, 1..=3) | (0..=2, 3) => Some(Cell::Concrete(WHITE)),
+fn pitch(a: i32, c: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
+    if (a == -6 || a == 7) && c.abs() <= 3 {
+        return match (c.abs(), h) {
+            (3, 1..=4) | (0..=3, 4) => Some(Cell::Concrete(WHITE)),
             _ => None,
         };
     }
-    let (a, c, dh) = (along as f32 - 7.5, across as f32, h as f32 - 8.0);
-    if (a * a + c * c + dh * dh).sqrt() <= 2.6 {
+    let (fa, fc, dh) = (a as f32 - 0.5, c as f32, h as f32 - 22.0);
+    let r = (fa * fa + fc * fc + dh * dh).sqrt();
+    if r <= 4.6 {
+        if r < 3.5 {
+            return Some(Cell::Glowcrystal);
+        }
         return Some(if hash(x, z, h as u32 + 100).is_multiple_of(4) {
             Cell::Concrete(PINK)
         } else {
@@ -2110,26 +2469,43 @@ fn pitch(along: i32, across: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
     None
 }
 
+/// The height of the arches of the dome of The Cage over its centre, `r` from it.
+fn cage_arch(r: f32) -> i32 {
+    CAGE_RING + (9.0 * (1.0 - (r / 8.0).powi(2)).max(0.0).sqrt()).round() as i32
+}
+
+/// The height of the red ring on the bars of The Cage.
+const CAGE_RING: i32 = 12;
+
 /// The Cage: a ring of bars round a floor, its gate toward the Heart, red posts and a red ring
-/// on them, and two red arches over it, `(a, c)` from its centre.
+/// on them, and a dome of red arches over it with a light at its top, `(a, c)` from its centre.
 fn cage(a: i32, c: i32, h: i32) -> Option<Cell> {
     let r = ((a * a + c * c) as f32).sqrt();
-    if (6.0..7.0).contains(&r) {
-        if a < 0 && c.abs() <= 1 && h <= 5 {
+    if (7.5..8.5).contains(&r) {
+        if a < 0 && c.abs() <= 1 && h <= 6 {
             return None;
         }
         let post = a == 0 || c == 0 || a.abs() == c.abs();
         return match h {
-            1..=5 if post => Some(Cell::Concrete(RED)),
-            1..=5 => Some(Cell::Fence),
-            6 => Some(Cell::Concrete(RED)),
+            _ if h < CAGE_RING && post => Some(Cell::Concrete(RED)),
+            _ if h < CAGE_RING => Some(Cell::Fence),
+            CAGE_RING => Some(Cell::Concrete(RED)),
             _ => None,
         };
     }
-    if r < 6.5 && (a == 0 || c == 0) {
-        let span = (a.abs() + c.abs()) as f32 / 6.5;
-        let arch = 6 + (4.0 * (1.0 - span * span).max(0.0).sqrt()).round() as i32;
-        if h == arch {
+    if (a, c) == (0, 0) {
+        let top = cage_arch(0.0);
+        return match h {
+            _ if h == top + 1 => Some(Cell::Glowcrystal),
+            _ if h == top + 2 => Some(Cell::ColouredLantern(RED)),
+            _ if h == top => Some(Cell::Concrete(RED)),
+            _ if h == top - 1 => Some(Cell::HangingColouredLantern(RED)),
+            _ => None,
+        };
+    }
+    if r < 8.0 && (a == 0 || c == 0 || a.abs() == c.abs()) {
+        let (high, low) = (cage_arch(r - 0.7), cage_arch(r + 0.7));
+        if (low..=high.max(low)).contains(&h) {
             return Some(Cell::Concrete(RED));
         }
     }
@@ -2137,63 +2513,102 @@ fn cage(a: i32, c: i32, h: i32) -> Option<Cell> {
 }
 
 /// Trapline: a corridor between walls, its traps shown: plates, rams in the walls, a pit of
-/// crystals, lamps on the walls and a striped lintel at its entrance.
-fn trapline(along: i32, across: i32, h: i32) -> Option<Cell> {
-    if !(1..=13).contains(&along) || across.abs() > 2 {
-        return None;
-    }
-    if across.abs() == 2 {
+/// crystals, a blade hanging over it, lamps on the walls, a striped lintel at its entrance and a
+/// watchtower at its end, `(a, c)` from its middle.
+fn trapline(a: i32, c: i32, h: i32) -> Option<Cell> {
+    // the watchtower at its end
+    if (6..=8).contains(&a) && c.abs() <= 1 {
         return match h {
-            2 if along % 4 == 1 => Some(Cell::Ram),
-            1..=4 => Some(if h == 4 {
+            1..=21 if (a, c) == (7, 0) => Some(Cell::Glowcrystal),
+            1..=21 => Some(if h % 5 == 0 {
                 Cell::Concrete(CYAN)
             } else {
                 Cell::Limestone
             }),
-            5 if along % 3 == 1 => Some(Cell::Lamp),
+            22 => Some(Cell::Concrete(CYAN)),
+            23 if a == 7 || c == 0 => Some(Cell::Lamp),
+            24 if (a, c) == (7, 0) => Some(Cell::ColouredLantern(CYAN)),
+            _ => None,
+        };
+    }
+    if !(-7..=5).contains(&a) || c.abs() > 3 {
+        return None;
+    }
+    // the beam of the blade, over the pit, and its blade on a chain
+    if a == 0 {
+        match (c.abs(), h) {
+            (0..=3, 9) => return Some(Cell::Concrete(CYAN)),
+            (0, 6..=8) => return Some(Cell::Fence),
+            (0..=1, 5) => return Some(Cell::IronBlock),
+            _ => {}
+        }
+    }
+    if c.abs() == 3 {
+        return None;
+    }
+    if c.abs() == 2 {
+        return match h {
+            2 if a % 4 == 1 => Some(Cell::Ram),
+            1..=5 => Some(if h == 5 {
+                Cell::Concrete(CYAN)
+            } else {
+                Cell::Limestone
+            }),
+            6 if a % 3 == 1 => Some(Cell::Lamp),
             _ => None,
         };
     }
     match h {
-        1 if [3, 10, 12].contains(&along) && across == 0 => Some(Cell::PressurePlate),
-        0 if (6..=7).contains(&along) => None,
-        5 if along == 1 => Some(Cell::Concrete(if across == 0 { BLACK } else { YELLOW })),
+        1 if [-4, 3, 5].contains(&a) && c == 0 => Some(Cell::PressurePlate),
+        7 if a == -7 => Some(Cell::Concrete(if (c + h) % 2 == 0 { BLACK } else { YELLOW })),
         _ => None,
     }
 }
 
-/// The Descent: over its shaft, four obelisks of purple glass with glowing tips, `(a, c)` from
-/// its centre.
+/// The Descent: over its shaft, four obelisks of purple glass with glowing tips, and rings of
+/// light floating over it, smaller as they rise, `(a, c)` from its centre.
 fn descent(a: i32, c: i32, h: i32) -> Option<Cell> {
-    let obelisk = a.abs() == 4 && c.abs() == 4;
+    let r = ((a * a + c * c) as f32).sqrt();
+    let obelisk = a.abs() == 5 && c.abs() == 5;
     match h {
-        1..=5 if obelisk => Some(Cell::StainedGlass(PURPLE)),
-        6 if obelisk => Some(Cell::Glowcrystal),
-        1 if (3.0..=4.5).contains(&((a * a + c * c) as f32).sqrt()) && !(a < 0 && c.abs() <= 1) => {
-            ((a + c).rem_euclid(3) == 0).then_some(Cell::ColouredLantern(PURPLE))
+        1..=9 if obelisk => return Some(Cell::StainedGlass(PURPLE)),
+        10 if obelisk => return Some(Cell::Glowcrystal),
+        11 if obelisk => return Some(Cell::ColouredLantern(PURPLE)),
+        1 if (3.0..=4.5).contains(&r) && !(a < 0 && c.abs() <= 1) => {
+            return ((a + c).rem_euclid(3) == 0).then_some(Cell::ColouredLantern(PURPLE));
         }
-        _ => None,
+        _ => {}
     }
+    for (ring, radius) in [(14, 5.5), (20, 4.2), (26, 3.0), (31, 1.8)] {
+        if h == ring && (r - radius).abs() <= 0.6 {
+            return Some(if a == 0 || c == 0 {
+                Cell::Glowcrystal
+            } else {
+                Cell::Concrete(PURPLE)
+            });
+        }
+    }
+    (h == 35 && (a, c) == (0, 0)).then_some(Cell::Glowcrystal)
 }
 
-/// The islets of Bed Wars, floating over the back of its islet: by their centre along and
-/// across, the colour of their team and their generator.
+/// The islets of Bed Wars, floating over its islet: by their centre `(a, c)`, the colour of their
+/// team and their generator.
 const BED_ISLETS: [(i32, i32, u8, Cell); 4] = [
-    (8, 0, WHITE, Cell::DiamondBlock),
-    (8, -8, RED, Cell::IronBlock),
-    (8, 8, BLUE, Cell::IronBlock),
-    (13, 0, YELLOW, Cell::Gold),
+    (0, 0, WHITE, Cell::DiamondBlock),
+    (0, -9, RED, Cell::IronBlock),
+    (0, 9, BLUE, Cell::IronBlock),
+    (6, 0, YELLOW, Cell::Gold),
 ];
 /// The height of their tops over the islet.
-const BED_H: i32 = 5;
+const BED_H: i32 = 15;
 
-/// Bed Wars: small islets floating over the islet, each with its bed and its generator,
-/// bridged to the one in the middle with its diamonds.
-fn bedwars(along: i32, across: i32, h: i32) -> Option<Cell> {
+/// Bed Wars: small islets floating over the islet, each with a great bed of its team and its
+/// generator, bridged to the one in the middle with its diamonds, `(a, c)` from it.
+fn bedwars(a0: i32, c0: i32, h: i32) -> Option<Cell> {
     for (k, &(ca, cc, colour, generator)) in BED_ISLETS.iter().enumerate() {
-        let (a, c) = (along - ca, across - cc);
+        let (a, c) = (a0 - ca, c0 - cc);
         let r = ((a * a + c * c) as f32).sqrt();
-        let radius = if k == 0 { 2.6 } else { 2.2 };
+        let radius = if k == 0 { 3.4 } else { 3.1 };
         if r > radius {
             continue;
         }
@@ -2205,23 +2620,105 @@ fn bedwars(along: i32, across: i32, h: i32) -> Option<Cell> {
                 Cell::Grass
             }),
             1 if r <= radius - 0.8 => Some(Cell::Dirt),
-            2 if r <= radius - 1.6 => Some(Cell::Limestone),
+            2 if r <= radius - 1.4 => Some(Cell::Limestone),
+            3 if r <= radius - 2.2 => Some(Cell::Limestone),
+            4 if r <= 0.9 => Some(Cell::Glowcrystal),
+            5 | 6 if r <= 0.5 && hash(a0, c0, h as u32 + 3) % 3 != 0 => Some(Cell::CaveVine),
             -1 if k == 0 && (a, c) == (0, 0) => Some(generator),
             -2 if k == 0 && (a, c) == (0, 0) => Some(Cell::Glowcrystal),
-            // a bed of two along the bridge, and the generator beside it
-            -1 if k > 0 && c == 0 && (a == 0 || a == 1) && cc != 0 => Some(Cell::Bedroll(colour)),
-            -1 if k > 0 && a == 0 && (c == 0 || c == 1) && cc == 0 => Some(Cell::Bedroll(colour)),
-            -1 if k > 0 && (a, c) == (-1, -1) => Some(generator),
+            // a great bed of two by four, its pillow white, its headboard of planks
+            -1 if k > 0 && (0..=1).contains(&c) && (-1..=2).contains(&a) => {
+                Some(Cell::Wool(if a == -1 { WHITE } else { colour }))
+            }
+            -1 | -2 if k > 0 && (0..=1).contains(&c) && a == -2 => Some(Cell::Planks),
+            -1 if k > 0 && (a, c) == (1, -2) => Some(generator),
+            -2 if k > 0 && (a, c) == (1, -2) => Some(Cell::ColouredLantern(colour)),
             _ => None,
         };
     }
     // the bridges, a line of wool from the middle to each
     if h == BED_H {
-        let bridge =
-            (along == 8 && across.abs() <= 6) || (across == 0 && (8..=11).contains(&along));
+        let bridge = (a0 == 0 && c0.abs() <= 7) || (c0 == 0 && (0..=4).contains(&a0));
         if bridge {
             return Some(Cell::Wool(WHITE));
         }
+    }
+    None
+}
+
+/// A mote of land floating off the islands: what stands on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Crest {
+    Tree,
+    Crystal,
+    Arch,
+    Fall,
+}
+
+/// The motes, by the angle (in degrees) and the distance of their centre from the Heart's, the
+/// height of their top over the Heart's, their radius and their crest: nine between the islets,
+/// two over the Heart's edge, nine beyond the islets. None lies under a flight of the pads.
+const MOTES: [(f32, f32, i32, f32, Crest); 20] = [
+    (290.0, 58.0, 14, 4.5, Crest::Tree),
+    (250.0, 60.0, 20, 3.5, Crest::Crystal),
+    (210.0, 56.0, 9, 5.0, Crest::Arch),
+    (170.0, 60.0, 17, 3.5, Crest::Tree),
+    (130.0, 57.0, 11, 4.5, Crest::Fall),
+    (90.0, 62.0, 22, 3.0, Crest::Crystal),
+    (50.0, 58.0, 8, 4.5, Crest::Arch),
+    (10.0, 60.0, 18, 4.0, Crest::Fall),
+    (330.0, 56.0, 12, 3.5, Crest::Tree),
+    (290.0, 45.0, 30, 2.5, Crest::Crystal),
+    (170.0, 45.0, 26, 2.5, Crest::Tree),
+    (270.0, 117.0, 30, 5.5, Crest::Crystal),
+    (230.0, 116.0, 20, 4.0, Crest::Tree),
+    (190.0, 118.0, 32, 4.5, Crest::Arch),
+    (150.0, 117.0, 24, 5.0, Crest::Fall),
+    (110.0, 118.0, 18, 4.0, Crest::Crystal),
+    (70.0, 116.0, 30, 4.5, Crest::Tree),
+    (30.0, 118.0, 22, 5.0, Crest::Arch),
+    (350.0, 117.0, 26, 4.0, Crest::Fall),
+    (310.0, 118.0, 34, 5.0, Crest::Crystal),
+];
+
+/// The centre of the mote `index`, in blocks, and the height of its top.
+fn mote_centre(index: usize) -> ([f32; 2], i32) {
+    let (degrees, distance, top, _, _) = MOTES[index];
+    let angle = degrees.to_radians();
+    (
+        [distance * angle.cos(), distance * angle.sin()],
+        SURFACE_Y + top,
+    )
+}
+
+/// The mote whose column `(x, z)` is, if any: its index, how far from its centre the column is,
+/// and its edge towards it.
+fn mote_of(x: i32, z: i32) -> Option<(usize, f32, f32)> {
+    let (fx, fz) = (x as f32 + 0.5, z as f32 + 0.5);
+    (0..MOTES.len()).find_map(|index| {
+        let ([cx, cz], _) = mote_centre(index);
+        let (dx, dz) = (fx - cx, fz - cz);
+        let from = (dx * dx + dz * dz).sqrt();
+        let phase = index as f32;
+        let edge = MOTES[index].3 + 0.6 * (3.0 * dz.atan2(dx) + phase).sin();
+        // its fall, just past its edge, away from the Heart
+        (from <= edge + 1.5).then_some((index, from, edge))
+    })
+}
+
+/// A small tree, `(x, z)` from its trunk and `h` over the ground: a trunk of four and a round
+/// crown of oak and apple leaves.
+fn small_tree(x: i32, h: i32, z: i32) -> Option<Cell> {
+    if (x, z) == (0, 0) && (1..=4).contains(&h) {
+        return Some(Cell::Log);
+    }
+    let (dx, dh, dz) = (x as f32, h as f32 - 5.5, z as f32);
+    if dx * dx + dz * dz + dh * dh * 1.6 <= 7.5 {
+        return Some(if hash(x, z, h as u32 + 52).is_multiple_of(4) {
+            Cell::AppleLeaves
+        } else {
+            Cell::Leaves
+        });
     }
     None
 }
@@ -2235,7 +2732,12 @@ mod tests {
     fn blocks_body(cell: Cell) -> bool {
         !matches!(
             cell,
-            Cell::Keep | Cell::Flower(_) | Cell::CrystalCluster | Cell::Water | Cell::PressurePlate
+            Cell::Keep
+                | Cell::Flower(_)
+                | Cell::CrystalCluster
+                | Cell::Water
+                | Cell::PressurePlate
+                | Cell::CaveVine
         )
     }
 
@@ -2248,6 +2750,7 @@ mod tests {
                     | Cell::Lantern
                     | Cell::HangingLantern
                     | Cell::ColouredLantern(_)
+                    | Cell::HangingColouredLantern(_)
                     | Cell::Bedroll(_)
             )
     }
@@ -2320,7 +2823,7 @@ mod tests {
         for ([x, y, z], _) in crystal_cells(0) {
             assert!(matches!(
                 cell(x, y, z),
-                Cell::Keep | Cell::Glowcrystal | Cell::StainedGlass(_)
+                Cell::Keep | Cell::Glowcrystal | Cell::Ice | Cell::Snow
             ));
         }
         assert!(sizes.windows(2).all(|pair| pair[0] < pair[1]), "{sizes:?}");
@@ -2344,8 +2847,9 @@ mod tests {
             assert!(standable(bx, y + 1, bz), "{}", islet.game);
             assert_eq!(portal_at(feet), Some(&islet));
             assert_eq!(portal(islet.game), Some(&islet));
+            let (tx, tz) = islet.world(FRAME_ALONG, OPENING_HALF + 1);
             assert_eq!(
-                cell(x, y + 8, z),
+                cell(tx, y + 1, tz),
                 Cell::Concrete(islet.colour),
                 "{}",
                 islet.game
@@ -2575,7 +3079,7 @@ mod tests {
         let steps = maze_steps();
         let reached = reached();
         let world = |(a, c, h): (i32, i32, i32)| {
-            let (x, z) = islet.world(7 + a, c);
+            let (x, z) = islet.world(SIG + a, c);
             (x, islet.top() + h, z)
         };
         // its first step is a step up from the ground, which is reached
@@ -2598,7 +3102,7 @@ mod tests {
     #[test]
     fn the_stair_of_the_descent_goes_down_its_shaft_and_back() {
         let islet = portal("descent").unwrap();
-        let (x, z) = islet.world(7, 0);
+        let (x, z) = islet.world(SIG, 0);
         let bottom = islet.top() - SHAFT_DEPTH;
         assert_eq!(cell(x, bottom - 1, z), Cell::Glowcrystal);
         // the floor of the shaft is reached from the portal, and its stair climbs back
@@ -2717,6 +3221,84 @@ mod tests {
                 assert_eq!(cell(x, y, z), Cell::Water, "({x}, {y}, {z})");
             }
             assert_eq!(cell(x, VEIL_TOP, z), Cell::Keep);
+        }
+    }
+
+    #[test]
+    fn the_star_floats_over_the_tallest_crystal_and_under_it_the_spawn_is_open() {
+        let tallest = SURFACE_Y + CRYSTAL_HEIGHT[CRYSTAL_HEIGHT.len() - 1];
+        let mut star = 0;
+        for x in -8..8 {
+            for z in -8..8 {
+                for y in SURFACE_Y + 1..=TOP {
+                    let h = y - SURFACE_Y;
+                    if star_at(x, h, z) {
+                        assert!(y > tallest + 1, "({x}, {y}, {z})");
+                        star += 1;
+                    }
+                }
+            }
+        }
+        assert!(star > 300, "{star}");
+        // its middle over the crystal, and the halos round it, all of the map
+        let middle = SURFACE_Y + STAR_H as i32;
+        assert!(matches!(cell(2, middle, 2), Cell::Snow | Cell::Ice | Cell::Gold));
+        let (radius, level, _) = HALOS[0];
+        assert_ne!(cell(radius as i32, SURFACE_Y + level, 0), Cell::Keep);
+        // the spawn sees the sky over it: nothing of the monument hangs low over it
+        let (x, _, z) = feet_cell(SPAWN);
+        for y in SURFACE_Y + 1..SURFACE_Y + 20 {
+            assert_eq!(cell(x, y, z), Cell::Keep, "{y}");
+        }
+    }
+
+    /// Whether the cell `(x, h, z)`, `h` over the Heart, is of the Star.
+    fn star_at(x: i32, h: i32, z: i32) -> bool {
+        star(x as f32 + 0.5, h, z as f32 + 0.5).is_some()
+    }
+
+    #[test]
+    fn each_islet_pours_a_waterfall_off_its_back_into_the_clouds() {
+        for islet in ISLETS {
+            let fall = (SIG..SIG + 20).find(|&along| {
+                let (x, z) = islet.world(along, FALL_ACROSS);
+                (VEIL_TOP + 1..=islet.top()).all(|y| cell(x, y, z) == Cell::Water)
+            });
+            let along = fall.unwrap_or_else(|| panic!("the fall of {}", islet.game));
+            let (x, z) = islet.world(along, FALL_ACROSS);
+            assert_eq!(cell(x, VEIL_TOP, z), Cell::Keep, "{}", islet.game);
+            // fed by the stream of its pond, on the islet
+            let (px, pz) = islet.world(SIG + 2, FALL_ACROSS);
+            assert_eq!(cell(px, islet.top(), pz), Cell::Water, "{}", islet.game);
+            assert_eq!(cell(px, islet.top() - 1, pz), Cell::Limestone, "{}", islet.game);
+        }
+    }
+
+    #[test]
+    fn the_motes_of_land_float_off_the_islands_with_their_crests() {
+        for (index, &(_, _, _, _, crest)) in MOTES.iter().enumerate() {
+            let ([cx, cz], top) = mote_centre(index);
+            let (x, z) = (cx.floor() as i32, cz.floor() as i32);
+            let column = Column::at(x, z);
+            assert_eq!(column.area, Area::Void, "mote {index}");
+            assert!(
+                matches!(cell(x, top, z), Cell::Grass | Cell::Moss | Cell::Water),
+                "mote {index}: {:?}",
+                cell(x, top, z)
+            );
+            let over = cell(x, top + 1, z);
+            match crest {
+                Crest::Tree => assert_eq!(over, Cell::Log, "mote {index}"),
+                Crest::Crystal => assert!(
+                    matches!(over, Cell::Glowcrystal | Cell::StainedGlass(_)),
+                    "mote {index}"
+                ),
+                Crest::Arch | Crest::Fall => {}
+            }
+            // its point goes down under it, lit at its tip
+            assert_ne!(cell(x, top - 2, z), Cell::Keep, "mote {index}");
+            let ([x0, y0, z0], [x1, y1, z1]) = region();
+            assert!((x0..=x1).contains(&x) && (z0..=z1).contains(&z) && (y0..=y1).contains(&top));
         }
     }
 
