@@ -1,7 +1,8 @@
 <!-- The sidebar: the brand, the search (Ctrl K), the pages in their four groups with their dots
      and badges, and at the foot whether the page is live, the hub's build and who is signed in.
      The pages are in src/lib/nav.ts; the badges' numbers are read here, from what the API
-     already gives (the pulse, the inbox of reports, the realms), and stay empty when unknown. -->
+     already gives (the pulse, the inbox of reports, the realms, the invites), and stay empty when
+     unknown. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -11,6 +12,7 @@
 	import { navFor, type NavBadge } from '#lib/nav.ts';
 	import { isAdmin, session } from '#lib/session.svelte.ts';
 	import { Button, ModeDot } from '#lib/ui/index.ts';
+	import { invitesApi } from '#lib/api/invites.ts';
 	import Palette from './Palette.svelte';
 
 	let { onlogout }: { onlogout: () => void } = $props();
@@ -20,6 +22,7 @@
 	let pulse = $state<Pulse | null>(null);
 	let openReports = $state<number | null>(null);
 	let realmPlayers = $state<number | null>(null);
+	let invitePlayers = $state<number | null>(null);
 
 	async function loadPulse() {
 		try {
@@ -46,14 +49,27 @@
 		}
 	}
 
+	/** The hosts and the friends that came, through the relay: an admin's only. */
+	async function loadInvites() {
+		if (!isAdmin()) return;
+		try {
+			const { tiles } = await invitesApi.invites();
+			invitePlayers = tiles.hosts + tiles.friends;
+		} catch {
+			invitePlayers = null;
+		}
+	}
+
 	onMount(() => {
 		loadPulse();
 		loadReports();
 		loadRealms();
+		loadInvites();
 	});
 	onTopics(['pulse', 'network', 'update'], loadPulse);
 	onTopics(['reports'], loadReports);
 	onTopics(['realms'], loadRealms);
+	onTopics(['invites'], loadInvites);
 
 	/** What a badge shows, and whether it is an alert. Empty when there is nothing, or nothing known. */
 	function badge(kind: NavBadge | undefined): { text: string; alert: boolean } | null {
@@ -75,7 +91,8 @@
 					(hub.update?.state === 'failed' ? 1 : 0);
 				return shown(problems, true);
 			}
-			// Friend invites: the hub gives no count of them yet.
+			case 'invites':
+				return shown(invitePlayers);
 			default:
 				return null;
 		}

@@ -3,7 +3,15 @@
 // After a gap (the hub restarted, the network dropped), every listener reads again, since
 // events may have been missed.
 
-export type Topic = 'pulse' | 'network' | 'realms' | 'reports' | 'accounts' | 'update' | 'config';
+export type Topic =
+	| 'pulse'
+	| 'network'
+	| 'realms'
+	| 'reports'
+	| 'accounts'
+	| 'update'
+	| 'config'
+	| 'invites';
 
 export const TOPICS: readonly Topic[] = [
 	'pulse',
@@ -12,7 +20,8 @@ export const TOPICS: readonly Topic[] = [
 	'reports',
 	'accounts',
 	'update',
-	'config'
+	'config',
+	'invites'
 ];
 
 const STREAM = '/v1/admin/stream';
