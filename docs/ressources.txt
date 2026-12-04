@@ -235,7 +235,8 @@ scripts/generate_feature_sounds.py (the armour, the bow and arrows, the experien
 table, the anvil, the trade and the villagers' voices, the breeding and taming, the stings of the
 progress, the saddle and the boat's oars and hull, and the horse armour, the lead, the chest
 of a donkey and the wolf's bite, and a chair sat on and an item framed, and the alembic, a potion
-drunk, a splash potion shattering and a vial filled, and the bites of food chewed),
+drunk, a splash potion shattering and a vial filled, and the bites of food chewed, and the hum
+of a gravity crystal and the whoomp of a gravity turning),
 scripts/generate_bestiary_sounds.py (the voices of the Dunelurker, the Snatchling, the Rimeback,
 the Brinefang, the Gloomborer and the Hushstalker, varied from the voices above),
 scripts/generate_guardian_sounds.py (the voices of the Thornwarden, the Hollow King, the

@@ -10,7 +10,8 @@ Mossback, the Shardling and the Slagcrawler; and the companions: horse armour pu
 tied, a chest strapped on a donkey and a wolf's bite; and the furniture: a chair sat on, and an item
 put in a frame or turned in it; and the alchemy: an alembic bubbling open, a potion drunk, a splash
 potion shattering and a vial filled; and food chewed, a bite at a time; and the signal: the click of a lever or a button, a ram
-that pushes or draws back, and an ejector that throws.
+that pushes or draws back, and an ejector that throws; and the gravity crystals: the hum of a lit
+one, a seamless loop, and the whoomp of a body whose gravity turns.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -47,12 +48,15 @@ from generate_sounds import (
     grains,
     density,
     hurt_of,
+    loop_swell,
+    loudness,
     mix,
     modes,
     n_of,
     outdoors,
     place_at,
     rubble,
+    seam,
     sweep,
     t_axis,
     thump,
@@ -721,6 +725,41 @@ def build_ejector(rng):
     return finish(outdoors(rng, twang * 0.6 + rattle * 0.35 + puff), -22)
 
 
+# --- gravity crystals -------------------------------------------------------
+
+
+def build_gravity_hum(rng):
+    """Seamless 6 s loop of a lit gravity crystal: a glassy drone of 110 Hz and its fifth, each
+    doubled a little off so that they beat slowly, a high ring of the gem swelling in and out, and
+    a breath of air. Every partial has a whole number of cycles in the loop, so the tones wrap at
+    the seam by themselves; the air is crossfaded there with equal power."""
+    d, xf = 6.0, 1.5
+    t = t_axis(d)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    drone = tone(660, 1.0) + tone(662, 0.6) + tone(990, 0.5) + tone(993, 0.35) + tone(1320, 0.2)
+    ring = sum(
+        tone(cycles, gain) * loop_swell(rng, d, d, 0.9, (1, 2, 3))
+        for cycles, gain in ((5280, 0.07), (5283, 0.05), (7920, 0.04), (10560, 0.025))
+    )
+    air = band(colored(rng, d + xf, 1), 1500, 6000, order=2)
+    air = seam(air * loop_swell(rng, d + xf, d, 0.5, (1, 2, 3)), d, xf)
+    y = drone * loop_swell(rng, d, d, 0.2, (1, 2)) + ring + air * 0.05
+    return y * 10 ** ((-28 - loudness(y)) / 20)
+
+
+def build_gravity_turn(rng):
+    """A body's gravity turning: a deep whoomp falling in pitch, air drawn past and a glassy
+    chime of the crystal ringing out."""
+    d = 0.9
+    body = sweep(d, 150, 42, 0.09) * curve(d, (0, 0), (0.025, 1), (0.25, 0.45), (0.7, 0))
+    air = whoosh(rng, d, 250, 2200, 0.06, 0.16) * curve(d, (0, 0.2), (0.08, 1), (0.5, 0.3), (d, 0))
+    chime = place_at(d, modes(rng, 0.8, [(1320, 0.25, 1.0), (1980, 0.18, 0.5), (2640, 0.12, 0.3)], 0.003), 0.03)
+    return finish(outdoors(rng, body + air * 0.35 + chime * 0.08, 0.2), -19)
+
+
 # --- fishing ----------------------------------------------------------------
 
 
@@ -961,6 +1000,8 @@ def main():
     write_ogg("signal/click", build_signal_click)
     write_ogg("signal/ram", build_ram)
     write_ogg("signal/ejector", build_ejector)
+    write_ogg("gravity/hum", build_gravity_hum)
+    write_ogg("gravity/turn", build_gravity_turn)
 
 
 if __name__ == "__main__":

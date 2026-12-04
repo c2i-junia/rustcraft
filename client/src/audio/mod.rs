@@ -19,6 +19,7 @@ mod cues;
 mod decoded;
 mod footsteps;
 mod glide;
+mod gravity;
 mod inventory;
 pub mod music;
 mod playback;
@@ -63,6 +64,8 @@ pub fn audio_plugin(app: &mut App) {
                     blocks::block_sounds,
                     footsteps::local_footsteps,
                     footsteps::other_players_footsteps,
+                    gravity::local_gravity_turns,
+                    gravity::other_players_gravity_turns,
                     cues::pickup_sounds,
                     hurt_sounds,
                     mob_hurt_sounds,

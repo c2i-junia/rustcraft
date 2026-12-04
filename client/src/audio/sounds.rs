@@ -405,6 +405,8 @@ pub enum Sound {
     RamMove,
     /// An ejector throws: a spring's twang and a rattle.
     EjectorFire,
+    /// A player's gravity turns (`world::crystals`): a deep whoomp and a chime of the crystal.
+    GravityTurn,
 }
 
 impl Sound {
@@ -456,7 +458,7 @@ impl Sound {
 
     /// The sounds of the later features (`scripts/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 52] = [
+    pub const FEATURES: [Sound; 53] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -509,6 +511,7 @@ impl Sound {
         Sound::SignalClick,
         Sound::RamMove,
         Sound::EjectorFire,
+        Sound::GravityTurn,
     ];
 
     /// The sounds of the weather, played by `audio::weather`.
@@ -647,6 +650,7 @@ impl Sound {
             Sound::SignalClick => one("signal/click"),
             Sound::RamMove => one("signal/ram"),
             Sound::EjectorFire => one("signal/ejector"),
+            Sound::GravityTurn => one("gravity/turn"),
             Sound::PortalPass => vec!["sounds/player/pickup.ogg".to_string()],
             Sound::Creature(kind, call) => creature_files(creature_folder(kind), kind, call),
         }
