@@ -179,6 +179,8 @@ Not run again to compare their output.
   items/WhiteStainedGlassPane, items/WillowDoor, items/WillowFenceGate, items/WillowSlab,
   items/WillowStairs, items/YellowStainedGlassPane
 - `scripts/generate_trade_icons.py` (2): items/Coin, hud/directions
+- `scripts/generate_title.py` (after the audit): title, the RUSTCRAFT of the main menu, in place
+  of the one of H
 - `scripts/generate_app_icon.py` (after the audit, outside `data/graphics/`): the icon of the game,
   `data/icons/hicolor/` (an SVG and 8 PNGs)
 - `scripts/generate_skins.py` (12): skins/Baker, skins/Courier, skins/Fisher, skins/Gardener,
@@ -218,9 +220,8 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
 
 ## H. Without any source (5)
 
-- `title`: `docs/ressources.txt` names https://textcraft.net for the logo. Its usage terms say its
-  images may be used in personal or commercial projects without permission. Which font and texture
-  it used, and whether the lettering is too near Minecraft's logo, is unknown.
+- `title`: `docs/ressources.txt` named https://textcraft.net for the former logo, whose font and
+  texture were unknown. Since replaced (#218) by a title drawn by `scripts/generate_title.py`.
 - `background`: commit `04038a7e`, no source; not compared (160x96).
 - `blocks/SprucePlanks`, `items/Stick`: commit `40efc081`, no source; unlike any texture compared.
 - `blocks/Moss`: commit `4f123aa8`, no source; unlike any texture compared. Since replaced by one drawn by

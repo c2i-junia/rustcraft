@@ -83,6 +83,7 @@ pub fn menu_plugin(app: &mut App) {
                 .run_if(not(modal_open))
                 .run_if(not(text_field_focused)),
         )
+        .add_systems(Update, fit_the_logo.run_if(in_state(MenuState::Main)))
         .add_observer(activate_main_menu_button)
         .add_systems(
             Update,

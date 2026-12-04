@@ -65,8 +65,16 @@ pub const MAIN_HINTS: [Hint; 4] = [
     },
 ];
 
-/// The size of the title image, shown at its own size: its pixels stay crisp.
-const LOGO_SIZE: Vec2 = Vec2::new(601.0, 94.0);
+/// About how wide the logo is, in pixels of the UI (`fit_the_logo`).
+const LOGO_WIDTH: f32 = 600.0;
+/// The size of the title image in its own pixels (`scripts/generate_title.py`), known before it
+/// is read, so that the menu below it does not move once it shows.
+pub const TITLE_TEXELS: UVec2 = UVec2::new(191, 31);
+
+/// The logo of the main menu, the title image: pixel art, sampled to the nearest.
+#[derive(Component)]
+pub struct Logo;
+
 /// The space above the logo, in percent of the height of the window.
 const LOGO_TOP_VH: f32 = 9.0;
 
@@ -88,6 +96,29 @@ pub fn side_gap() -> f32 {
 /// How far the skin, its name and its button are moved down from the middle of the row, in
 /// hundredths of the window height.
 pub const SKIN_SHIFT_VH: f32 = 4.0;
+
+/// How many pixels of the screen a pixel of the logo takes, for a logo `texels` pixels wide and
+/// `scale` pixels of the screen a pixel of the UI: a whole number, so that each of its pixels
+/// shows as a square of the screen, all of the same size, whatever the window and the scale.
+pub fn logo_zoom(texels: u32, scale: f32) -> u32 {
+    ((LOGO_WIDTH * scale / texels as f32).round() as u32).max(1)
+}
+
+/// Sizes the logo to a whole number of pixels of the screen a pixel of its image (#218): the
+/// size of the window and the scale of the UI would stretch it by any amount, which shows its
+/// pixels unequal. The layout rounds the node to pixels of the screen, where it starts.
+pub fn fit_the_logo(mut logos: Query<(&mut Node, &ComputedNode), With<Logo>>) {
+    for (mut node, computed) in &mut logos {
+        let to_ui = computed.inverse_scale_factor();
+        let zoom = logo_zoom(TITLE_TEXELS.x, to_ui.recip());
+        let size = (TITLE_TEXELS * zoom).as_vec2() * to_ui;
+        let (width, height) = (px(size.x), px(size.y));
+        if node.width != width || node.height != height {
+            node.width = width;
+            node.height = height;
+        }
+    }
+}
 
 /// Spawns the main menu, the focus on Singleplayer: the logo at the top, under it a column of
 /// wide buttons in the middle of the window, and the skin in the middle of the room on its right
@@ -126,10 +157,11 @@ pub fn home_setup(
         ))
         .id();
     commands.spawn((
+        Logo,
         ImageNode::new(load_title_image(&asset_server)),
         Node {
-            width: px(LOGO_SIZE.x),
-            height: px(LOGO_SIZE.y),
+            width: px(TITLE_TEXELS.x * logo_zoom(TITLE_TEXELS.x, 1.)),
+            height: px(TITLE_TEXELS.y * logo_zoom(TITLE_TEXELS.x, 1.)),
             flex_shrink: 0.0,
             ..default()
         },
@@ -394,5 +426,36 @@ mod version_tests {
         assert_eq!(version_label("1.0.0"), "v1.0");
         assert_eq!(version_label("0.26.1"), "v0.26.1");
         assert_eq!(version_label("0.27.0-rc1"), "v0.27.0-rc1");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_title_image_is_as_large_as_said() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/graphics/title.png");
+        let (width, height) = image::image_dimensions(path).unwrap();
+        assert_eq!(UVec2::new(width, height), TITLE_TEXELS);
+    }
+
+    #[test]
+    fn the_logo_is_zoomed_by_a_whole_number_near_its_width() {
+        // 191 pixels of logo: 3 screen pixels a pixel at the scale 1, 4 at 1.25, 5 at 1.5
+        assert_eq!(logo_zoom(191, 1.0), 3);
+        assert_eq!(logo_zoom(191, 1.25), 4);
+        assert_eq!(logo_zoom(191, 1.5), 5);
+        assert_eq!(logo_zoom(191, 2.0), 6);
+        assert_eq!(logo_zoom(191, 3.0), 9);
+        // never less than a pixel a pixel
+        assert_eq!(logo_zoom(4000, 1.0), 1);
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+            let width = (191 * logo_zoom(191, scale)) as f32 / scale;
+            assert!(
+                (width - LOGO_WIDTH).abs() <= 191. / 2. / scale + 0.01,
+                "{scale}"
+            );
+        }
     }
 }

@@ -24,7 +24,10 @@ use crate::ui::menus::player_name::{
 use crate::ui::menus::skins::{SkinPreview, IMPORT_NOTE, SKINS_TITLE};
 use crate::ui::menus::solo::WORLDS_TITLE;
 use crate::ui::menus::MenuState;
-use crate::ui::menus::{side_gap, BUTTON_COLUMN_WIDTH, CREDITS_LABEL, QUIT_TITLE, SKIN_SHIFT_VH};
+use crate::ui::menus::{
+    logo_zoom, side_gap, BUTTON_COLUMN_WIDTH, CREDITS_LABEL, QUIT_TITLE, SKIN_SHIFT_VH,
+    TITLE_TEXELS,
+};
 use crate::ui::quit::QuittingCard;
 use crate::ui::theme;
 use crate::ui::widgets::hints::HintBar;
@@ -433,6 +436,43 @@ fn the_logo_and_the_buttons_share_the_middle_of_the_window() {
     );
     assert!((settings.min.x - wide.min.x).abs() < 1.0 && (quit.max.x - wide.max.x).abs() < 1.0);
     assert!((settings.width() - quit.width()).abs() < 1.0);
+}
+
+/// The logo of the main menu shows each pixel of its image as a square of the screen, all of
+/// the same whole size, at every size of the window and scale of the UI (#218). Saved with
+/// `UI_SNAPSHOTS=1`, as `title_*`, to look at.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_logo_is_sharp_at_every_size() {
+    let mut h = Harness::start(GameFolder::new(), Options::default());
+    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for_ui_images();
+    let texels = {
+        let world = h.world_mut();
+        let title: Handle<Image> = world.resource::<AssetServer>().load(TITLE_IMAGE_PATH);
+        world
+            .resource::<Assets<Image>>()
+            .get(&title)
+            .unwrap()
+            .size()
+    };
+    for (width, height) in [
+        (800, 600),
+        (1280, 720),
+        (1920, 1080),
+        (2560, 1440),
+        (3840, 2160),
+    ] {
+        h.resize(width, height);
+        h.frames(3);
+        let logo = logo_rect(&mut h);
+        let zoom = logo_zoom(texels.x, h.world().resource::<UiScale>().0);
+        let expected = (texels * zoom).as_vec2();
+        assert_eq!(logo.size(), expected, "{width}x{height}");
+        assert_eq!(logo.min, logo.min.round(), "{width}x{height}: {logo:?}");
+        h.hold_the_main_menu_still();
+        h.snapshot("title");
+    }
 }
 
 /// The name saved in the game folder of `h`.
