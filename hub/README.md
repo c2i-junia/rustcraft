@@ -112,17 +112,34 @@ commands still can.
 - Its API is under `/v1/admin`, on a session cookie of its own (`__Host-rustcraft-admin`, 12 hours
   idle, 24 at most), and needs the header `X-Rustcraft-Admin: 1`. Its actions are written in
   `audit_log` as `admin:<username>`.
-- The Map (`GET /v1/admin/pulse`) shows each brick: the hub (the commit it was built from,
-  `RUSTCRAFT_HUB_COMMIT` at build time, which the updater and the CI pass to the Dockerfile; how
-  far it is behind `main`, and the CI of `main`, read from GitHub's public API without a token,
-  kept 5 minutes, nothing shown when GitHub does not answer), the official server (its lobby
-  asleep, starting or open, its slots, the players online and the peak of the day) and the hosted
-  worlds; then what needs attention, the gravest first, each with a button to the page that deals
-  with it; then the feed of the network (`admin_feed`: new records of the Hall, Game Nights over,
-  peaks of the day; kept 30 days). The alerts of the releases (the CI red on `main`, the hub
-  behind `main`, an update that failed) lead to the Releases page, those of the machine (the disk
-  of Docker's data over 85 %, the last daily backup older than 36 hours or none, both only with
-  the probe) to the Machine page.
+- The Map (`/`) reads `GET /v1/admin/pulse`, `/presence`, `/metrics?range=24h` and `/today`.
+  "Online now": the players online by mode, the worlds they are in, and the curve of the last 24
+  hours with its peak (read again at most once a minute). Three tiles, one per mode, each a link
+  to its page: Friend invites (the invitations open and their players, the rate the relay
+  forwards, the first three by their host with how many friends and for how long, and the
+  relay's sessions), the official server (its lobby, players, games, slots, who is in the lobby
+  and in which game) and Realms (failed in warning, players, running, slots, which run). The
+  band of the hub: the accounts and sessions, the relay, the build against `main`, the CI of
+  `main`, the memory, the disk and the last backup. Then three columns: what needs attention, the
+  gravest first, each with a button to the page that deals with it; who is where (the first 8,
+  and all of them on Players); and the day (`GET /v1/admin/today`, StaffSession: the last 24
+  hours, the latest first: the feed of the network, `admin_feed`, new records of the Hall, Game
+  Nights over, peaks of the day, kept 30 days; the lobby waking; for an admin also the realms
+  started or failed as they stand, the deployments, the invitations open now by their host and
+  those over today as totals, never who joined whom). It updates on the topics `pulse`,
+  `network`, `realms`, `invites`, `accounts` and `update`.
+  The pulse gives the hub's commit (`RUSTCRAFT_HUB_COMMIT` at build time, which the updater and
+  the CI pass to the Dockerfile), how far it is behind `main` and the CI of `main` (GitHub's
+  public API without a token, kept 5 minutes, nothing shown when GitHub does not answer), the
+  official server and the hosted worlds, what needs attention and the feed; and, for an admin
+  only (null for a moderator), `machine` (memory, disk, last daily backup and how many are kept,
+  from the probe; null without it), `accounts` (not deleted, and the sessions not expired) and
+  `relay` (on or off, its address, the invitations open of its sessions, their friends, the rate).
+  A moderator's Map has no Friend invites tile, no invitations in the counts nor in who is where,
+  and a day of the feed and the lobby only. The alerts of the releases (the CI red on `main`, the
+  hub behind `main`, an update that failed) lead to the Releases page, those of the machine (the
+  disk of Docker's data over 85 %, the last daily backup older than 36 hours or none, both only
+  with the probe) to the Machine page.
 - The Machine page (`GET /v1/admin/machine`, admins only) shows the machine's resources, not
   its releases: a read-only band of the build it runs (from `GET /v1/admin/releases`, with a link
   to Releases, where Deploy and Roll back are); from the machine's probe ("The machine's probe"

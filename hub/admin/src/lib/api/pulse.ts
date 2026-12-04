@@ -99,6 +99,25 @@ export interface Pulse {
 	attention: Attention[];
 	/** Newest first. */
 	feed: FeedItem[];
+	/** For an admin only (null for a moderator); `machine` null without the probe. */
+	machine: {
+		memory_used: number | null;
+		memory_total: number | null;
+		/** 0 to 1. */
+		disk_used: number | null;
+		last_backup: number | null;
+		backups_kept: number;
+	} | null;
+	accounts: { accounts: number; sessions: number } | null;
+	relay: {
+		enabled: boolean;
+		address: string | null;
+		open: number;
+		max_sessions: number;
+		friends: number;
+		/** Bytes a second. */
+		rate: number;
+	} | null;
 }
 
 export const pulseApi = {
