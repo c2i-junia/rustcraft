@@ -23,6 +23,7 @@ pub mod realms;
 pub mod routes;
 pub mod sessions;
 pub mod status;
+pub mod telemetry;
 pub mod update;
 
 use std::{sync::Arc, time::Duration};
@@ -79,6 +80,8 @@ pub struct AppState {
     pub relay: Arc<hosting::Relay>,
     /// The probe of the machine, when `--probe-socket` is given.
     pub probe: Arc<machine::Probe>,
+    /// The performance telemetry: its snapshots' folder and its limits.
+    pub telemetry: Arc<telemetry::Telemetry>,
 }
 
 /// Connects to the database and applies the migrations.

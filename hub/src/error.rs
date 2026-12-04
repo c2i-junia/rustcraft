@@ -14,6 +14,9 @@ pub struct AppError {
     pub message: String,
     /// Seconds, sent in a `Retry-After` header.
     pub retry_after: Option<u64>,
+    /// The status, when not the code's: 413 for a body too large, whose code is
+    /// `invalid_request`.
+    pub status: Option<StatusCode>,
 }
 
 impl AppError {
@@ -22,6 +25,15 @@ impl AppError {
             code,
             message: message.into(),
             retry_after: None,
+            status: None,
+        }
+    }
+
+    /// A body larger than the route takes: 413, `invalid_request`.
+    pub fn too_large(message: impl Into<String>) -> Self {
+        Self {
+            status: Some(StatusCode::PAYLOAD_TOO_LARGE),
+            ..Self::new(ErrorCode::InvalidRequest, message)
         }
     }
 
@@ -35,6 +47,9 @@ impl AppError {
 
     /// The HTTP status of an error code.
     pub fn status(&self) -> StatusCode {
+        if let Some(status) = self.status {
+            return status;
+        }
         match self.code {
             ErrorCode::InvalidUsername
             | ErrorCode::InvalidPassword

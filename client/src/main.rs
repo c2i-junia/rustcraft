@@ -107,10 +107,9 @@ fn main() {
     }
 
     // Bevy makes the span of a system when the system is added: the report's timing of the
-    // systems (`perf_report::systems`) is decided before any plugin
-    let report_on = world::rendering::render_distance::load_video_settings(&game_folder_paths)
-        .3
-        .perf_report;
+    // systems (`perf_report::systems`), which telemetry sends too, is decided before any plugin
+    let video = world::rendering::render_distance::load_video_settings(&game_folder_paths).3;
+    let report_on = video.perf_report || video.telemetry;
     let spans_wanted = report_on || perf_report::forced() || perf_probe::enabled();
     perf_report::systems::want_spans(spans_wanted);
 

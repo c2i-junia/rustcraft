@@ -308,7 +308,10 @@ pub(crate) fn toggle_pause_menu(
     >,
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
     origin: Option<Res<SessionOrigin>>,
-    recorder: Option<Res<crate::perf_report::recorder::Recorder>>,
+    (recorder, graphics): (
+        Option<Res<crate::perf_report::recorder::Recorder>>,
+        Option<Res<crate::world::GraphicsSettings>>,
+    ),
     room: Option<Res<WaitingRoom>>,
     assets: Res<AssetServer>,
     mut focus_visible: ResMut<InputFocusVisible>,
@@ -327,7 +330,7 @@ pub(crate) fn toggle_pause_menu(
             &mut commands,
             &assets,
             origin.as_deref(),
-            recorder.is_some(),
+            recorder.is_some() && graphics.is_some_and(|g| crate::perf_report::reports(&g)),
             room.as_ref().and_then(|room| room.0.as_ref()),
         );
         // opened from the keyboard: the ring shows where Enter goes

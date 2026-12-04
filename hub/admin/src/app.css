@@ -55,6 +55,8 @@
 	--mode-hub-bg: #1b3a5c;
 	--mode-hub-fg: #b7cde0;
 	--mode-hub-label: #9fc0dd;
+	--mode-perf: #ff8fb1;
+	--mode-perf-bg: #3a1626;
 	--mode-plain: #6b5e53;
 
 	/* States: a ground, a text on it, and a dot */

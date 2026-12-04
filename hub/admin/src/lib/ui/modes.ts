@@ -1,13 +1,14 @@
 // The modes of play and their colors. Each mode has one color across the admin (its dot in the
 // sidebar, its tiles on the Map, its charts): `--mode-<mode>` in app.css.
 
-export type Mode = 'invites' | 'official' | 'realms' | 'hub' | 'plain';
+export type Mode = 'invites' | 'official' | 'realms' | 'hub' | 'perf' | 'plain';
 
 export const MODE_LABEL: Record<Mode, string> = {
 	invites: 'Friend invites',
 	official: 'Official server',
 	realms: 'Realms',
 	hub: 'The hub',
+	perf: 'Performance',
 	plain: ''
 };
 

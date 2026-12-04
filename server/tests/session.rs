@@ -4643,6 +4643,7 @@ impl TestServer {
         let options = server::ServerOptions {
             network_packs: vec![(pack.to_string(), folder)],
             ephemeral: true,
+            telemetry: false,
         };
         let handle = thread::spawn(move || {
             server::init_with_options(socket, None, config, paths, Some(realm), options).unwrap()

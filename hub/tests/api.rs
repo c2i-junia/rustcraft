@@ -93,8 +93,21 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "realm_runs",
             "realms",
             "relay_sessions",
+            "server_telemetry_batches",
+            "server_telemetry_minutes",
+            "server_telemetry_seconds",
+            "server_telemetry_sessions",
             "sessions",
-            "signups"
+            "signups",
+            "telemetry_api_tokens",
+            "telemetry_batches",
+            "telemetry_daily",
+            "telemetry_events",
+            "telemetry_installations",
+            "telemetry_minutes",
+            "telemetry_seconds",
+            "telemetry_sessions",
+            "telemetry_snapshots"
         ]
     );
 }

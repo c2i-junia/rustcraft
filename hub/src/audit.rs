@@ -28,10 +28,12 @@ pub enum Area {
     Staff,
     /// The hub's deployments.
     Machine,
+    /// The performance telemetry: its API tokens.
+    Performance,
 }
 
 impl Area {
-    pub const ALL: [Area; 7] = [
+    pub const ALL: [Area; 8] = [
         Area::Official,
         Area::Realms,
         Area::Invites,
@@ -39,10 +41,11 @@ impl Area {
         Area::Moderation,
         Area::Staff,
         Area::Machine,
+        Area::Performance,
     ];
 
     /// Its name in the API: `official`, `realms`, `invites`, `players`, `moderation`, `staff`,
-    /// `machine`.
+    /// `machine`, `performance`.
     pub fn name(self) -> &'static str {
         match self {
             Area::Official => "official",
@@ -52,6 +55,7 @@ impl Area {
             Area::Moderation => "moderation",
             Area::Staff => "staff",
             Area::Machine => "machine",
+            Area::Performance => "performance",
         }
     }
 
@@ -121,6 +125,9 @@ pub const ACTIONS: &[(&str, Area)] = &[
     // the hub
     ("hub_update_requested", Area::Machine),
     ("hub_rollback_requested", Area::Machine),
+    // the performance telemetry
+    ("telemetry_token_created", Area::Performance),
+    ("telemetry_token_revoked", Area::Performance),
 ];
 
 /// The area of `action`; none for an action the hub does not know (one written by an older

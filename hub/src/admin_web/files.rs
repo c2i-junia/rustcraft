@@ -1,7 +1,7 @@
 //! The static files of the web admin, from `--admin-dir`, under `/admin/`. A path with no file
 //! is client routing and gets `index.html`, but under `_app/`, where the built assets are. No
 //! directory is listed, no path leads out of the directory, and no path with a segment that
-//! starts with `.` is served.
+//! starts with `.` is served. `/admin/perf-viewer/` is the perf viewer's page, copied there.
 
 use std::{fs, path::PathBuf, sync::Arc};
 
@@ -133,6 +133,12 @@ async fn serve(State(ui): State<Arc<AdminUi>>, request: Request) -> Response {
         .strip_prefix("/admin")
         .unwrap_or("/")
         .to_owned();
+    // The perf viewer (tools/perf-viewer/, copied beside the pages) is a page of its own.
+    let path = if path == "/perf-viewer/" {
+        "/perf-viewer/index.html".to_owned()
+    } else {
+        path
+    };
     let Ok(uri) = path.parse::<Uri>() else {
         return harden(&ui, StatusCode::NOT_FOUND.into_response(), "no-cache");
     };

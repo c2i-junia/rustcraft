@@ -35,6 +35,8 @@ pub struct GraphicsSettings {
     /// Whether the last minutes of the game's performance are recorded for a report
     /// (`perf_report`).
     pub perf_report: bool,
+    /// Whether the game sends its measures to the hub each minute (`perf_report::telemetry`).
+    pub telemetry: bool,
     /// Whether the edges are smoothed with four samples a pixel where the shaders smooth them so
     /// (`Antialiasing::Msaa`: with the shaders off).
     pub msaa: Multisampling,
@@ -54,6 +56,7 @@ impl Default for GraphicsSettings {
             shaders: ShaderQuality::default(),
             vsync: VerticalSync::default(),
             perf_report: false,
+            telemetry: false,
             msaa: Multisampling::default(),
             render_scale: 100,
         }

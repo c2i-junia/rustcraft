@@ -117,6 +117,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(staff::routes())
         .merge(realms::routes())
         .merge(releases::routes())
+        .merge(crate::telemetry::admin::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
         .fallback(|| async { AppError::new(ErrorCode::NotFound, "There is no such endpoint.") })
@@ -183,7 +184,7 @@ fn check_request(origin: &str, method: &Method, headers: &HeaderMap) -> Result<(
 }
 
 /// The query string, refused with an `invalid_request` error when it does not parse.
-struct ApiQuery<T>(T);
+pub(crate) struct ApiQuery<T>(pub T);
 
 impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for ApiQuery<T> {
     type Rejection = AppError;

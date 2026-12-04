@@ -62,6 +62,7 @@ mod skins;
 mod solo;
 mod staging;
 mod survival;
+mod telemetry;
 mod transfer;
 mod vines;
 mod waiting_room;

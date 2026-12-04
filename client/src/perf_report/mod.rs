@@ -3,9 +3,12 @@
 //! person or an agent who will make it faster (`report`): when the player leaves a world, quits,
 //! or asks from the pause menu. F9 (`GameAction::MarkLag`) marks the moment the player felt a lag.
 //!
+//! With "Send performance data" on, the recorder runs too, and `telemetry` sends what it holds
+//! to the hub; the report is written only when the report is on.
+//!
 //! Off, the `Recorder` is absent, `shared::perf` is off, and the systems here and in `timing`
 //! do nothing but check that. The bench probe (`perf_probe.rs`) drains the same clocks, so the
-//! report stays off while it runs.
+//! report and telemetry stay off while it runs.
 
 pub mod info;
 pub mod log;
@@ -14,6 +17,7 @@ pub mod recorder;
 mod render_trace;
 pub mod report;
 pub mod systems;
+pub mod telemetry;
 pub mod timing;
 
 use std::any::TypeId;
@@ -108,12 +112,23 @@ pub(crate) fn forced() -> bool {
     std::env::var_os("RUSTCRAFT_PERF_REPORT").is_some()
 }
 
+/// Whether reports are written: the report is on, not only telemetry.
+pub fn reports(graphics: &GraphicsSettings) -> bool {
+    graphics.perf_report || forced()
+}
+
+/// Whether the recorder runs: for the report, or for telemetry.
+fn recording(graphics: &GraphicsSettings) -> bool {
+    (reports(graphics) || graphics.telemetry) && !probe_runs()
+}
+
 pub fn plugin(app: &mut App) {
     timing::plugin(app);
+    telemetry::plugin(app);
     let on_at_start = app
         .world()
         .get_resource::<GraphicsSettings>()
-        .is_some_and(|g| g.perf_report)
+        .is_some_and(|g| g.perf_report || g.telemetry)
         || forced();
     // The time of each render pass needs Bevy's diagnostics from the start; the probe adds
     // them itself
@@ -161,17 +176,18 @@ fn switch_recording(
     recorder: Option<Res<Recorder>>,
     mut commands: Commands,
 ) {
-    let on = (graphics.perf_report || forced()) && !probe_runs();
+    let on = recording(&graphics);
     match (on, recorder.is_some()) {
         (true, false) => {
-            info!("The performance report records");
+            info!("The performance measures record");
             shared::perf::set_enabled(true);
+            info::warm();
             let mut recorder = Recorder::new();
             recorder.push_event(0., EventKind::State("the recording begins".into()));
             commands.insert_resource(recorder);
         }
         (false, true) => {
-            info!("The performance report stops recording");
+            info!("The performance measures stop recording");
             if !crate::perf_probe::enabled() {
                 shared::perf::set_enabled(false);
             }
@@ -358,7 +374,10 @@ fn watch_changes(
     let (old_settings, old_session) = before.get_or_insert_with(|| (Vec::new(), None));
     if session != *old_session {
         let text = session.clone().unwrap_or_else(|| "no session".into());
-        recorder.push_event(t, EventKind::State(format!("session: {text}")));
+        recorder.push_event(
+            t,
+            EventKind::State(format!("{}{text}", telemetry::batch::SESSION_STATE)),
+        );
         *old_session = session;
     }
     if settings_changed || old_settings.is_empty() {
@@ -443,7 +462,7 @@ fn sample_second(
         Query<&MeshTriangles>,
     ),
     mut last: Local<(usize, usize, Option<Vec3>)>,
-    mut cpu: Local<info::CpuUse>,
+    mut usage: Local<info::UsageSampler>,
 ) {
     let now = Instant::now();
     let elapsed = now.saturating_duration_since(recorder.second_started);
@@ -605,8 +624,12 @@ fn sample_second(
         }
     });
     let (chunks_pending, messages_decoding) = pending.map_or((0, 0), |p| p.backlog());
-    let (rss_mib, peak_mib) = info::memory_mib();
-    let (cpu_busy, cpu_game) = cpu.sample();
+    let info::Usage {
+        cpu_busy,
+        cpu_game,
+        rss_mib,
+        peak_mib,
+    } = usage.sample();
 
     let second = Second {
         t,
@@ -804,6 +827,10 @@ fn write_report(
     let Some(mut recorder) = recorder else {
         return;
     };
+    // recording for telemetry only
+    if !reports(&graphics) {
+        return;
+    }
     let reason = event.event().0;
     let refresh_hz = monitor
         .single()
@@ -953,7 +980,10 @@ fn tell_written_reports(
 /// On exit: a report of what was played since the last one, and the reports being written
 /// finished before the process ends.
 fn write_on_exit(world: &mut World) {
-    let dirty = world.get_resource::<Recorder>().is_some_and(|r| r.dirty);
+    let dirty = world.get_resource::<Recorder>().is_some_and(|r| r.dirty)
+        && world
+            .get_resource::<GraphicsSettings>()
+            .is_some_and(reports);
     if dirty {
         world.trigger(WriteReport("the game quit"));
     }

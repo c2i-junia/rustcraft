@@ -732,6 +732,7 @@ impl Pack {
     pub(crate) fn call<R>(
         &mut self,
         world_map: &mut ServerWorldMap,
+        hook: &'static str,
         f: impl FnOnce(&Gameplay, &mut Store<HostState>) -> wasmtime::Result<R>,
     ) -> Option<R> {
         if self.disabled {
@@ -748,7 +749,9 @@ impl Pack {
         }
         let start = Instant::now();
         let result = f(&self.gameplay, self.store.get());
-        self.used += start.elapsed();
+        let elapsed = start.elapsed();
+        self.used += elapsed;
+        crate::perf::note_mod_call(&self.name, hook, elapsed);
         std::mem::swap(world_map, &mut self.store.get().data_mut().world);
         match result {
             Ok(value) => Some(value),
@@ -1047,7 +1050,7 @@ mod tests {
         let mut pack = load("gameplay.wasm").unwrap();
         assert_eq!(pack.commands, ["probe", "probe-open"]);
         let args = ["register".to_string()];
-        let answer = pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+        let answer = pack.call(&mut ServerWorldMap::default(), "test", |gameplay, store| {
             gameplay.call_command(store, "probe", &args, 1)
         });
 
@@ -1065,7 +1068,7 @@ mod tests {
     }
 
     fn count(pack: &mut Pack) -> Option<Result<String, String>> {
-        pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+        pack.call(&mut ServerWorldMap::default(), "test", |gameplay, store| {
             gameplay.call_command(store, "probe", &["count".to_string()], 1)
         })
     }
@@ -1123,7 +1126,7 @@ mod tests {
 
     fn panic_on_save(pack: &mut Pack) {
         let args = ["panic-on-save".to_string()];
-        let answer = pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+        let answer = pack.call(&mut ServerWorldMap::default(), "test", |gameplay, store| {
             gameplay.call_command(store, "probe", &args, 1)
         });
         assert_eq!(answer, Some(Ok("ok".to_string())));
@@ -1170,7 +1173,7 @@ mod tests {
         pack.average_ms = 0.0;
         let now = Instant::now();
         for tick in 0..AVERAGE_TICKS * 2 {
-            pack.call(&mut ServerWorldMap::default(), |gameplay, store| {
+            pack.call(&mut ServerWorldMap::default(), "test", |gameplay, store| {
                 gameplay.call_command(store, "probe", &["count".to_string()], 1)
             });
             pack.end_tick(now + Duration::from_millis(50 * tick as u64));
@@ -1200,7 +1203,7 @@ mod tests {
         world_map.players.insert(1, player);
         let flood = |pack: &mut Pack, world_map: &mut ServerWorldMap| {
             let args = ["flood".to_string(), "1000".to_string()];
-            pack.call(world_map, |gameplay, store| {
+            pack.call(world_map, "test", |gameplay, store| {
                 gameplay.call_command(store, "probe", &args, 1)
             })
         };

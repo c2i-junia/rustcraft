@@ -5,6 +5,8 @@
 // Each test file uses some of the helpers only.
 #![allow(dead_code)]
 
+pub mod seed;
+
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -254,6 +256,10 @@ impl TestHub {
             relay,
             // no probe: the machine says it is not installed
             probe: Default::default(),
+            // the snapshots in a folder of this test's own, removed with it
+            telemetry: Arc::new(rustcraft_hub::telemetry::Telemetry::new(Some(
+                std::env::temp_dir().join(format!("{database}-telemetry")),
+            ))),
         };
         Self {
             app: router(state.clone()),
@@ -263,6 +269,29 @@ impl TestHub {
             admin_options,
             database,
         }
+    }
+
+    /// Keeps the database as `name` (dropping an older one of that name) and the snapshots in
+    /// their folder, instead of dropping them: to serve them with a hub run by hand.
+    pub async fn keep_as(self, name: &str) -> std::path::PathBuf {
+        let dir = self.state.telemetry.dir.clone().unwrap();
+        self.state.db.close().await;
+        let mut admin = PgConnection::connect_with(&self.admin_options)
+            .await
+            .unwrap();
+        sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(&format!(
+            "ALTER DATABASE {} RENAME TO {name}",
+            self.database
+        ))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        std::mem::forget(self);
+        dir
     }
 
     pub async fn get(&self, path: &str) -> Response<Body> {
@@ -328,6 +357,9 @@ async fn drop_stale_databases(admin: &mut PgConnection, ours: &str) {
 
 impl Drop for TestHub {
     fn drop(&mut self) {
+        if let Some(dir) = &self.state.telemetry.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
         let options = self.admin_options.clone();
         let sql = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.database);
         // A thread of its own, because a test's runtime cannot block on this.

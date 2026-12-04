@@ -422,6 +422,7 @@ fn main() -> ExitCode {
             Ok(network_packs) => server::ServerOptions {
                 network_packs,
                 ephemeral: args.ephemeral,
+                telemetry: server::perf::telemetry::wanted(),
             },
             Err(err) => {
                 error!("{err}");

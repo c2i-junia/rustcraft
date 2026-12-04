@@ -13,6 +13,8 @@ anyhow = "1"
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
+# Checking the snapshots of the performance telemetry, gzip, without holding them decompressed.
+flate2 = "1"
 clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "rand_core"] }
 futures-util = "0.3"
@@ -31,7 +33,7 @@ serde_urlencoded = "0.7"
 sha2 = "0.10"
 # `macros` is on only for `sqlx::migrate!`; the queries are checked at runtime.
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls", "uuid", "time", "json", "migrate", "macros"] }
-time = "0.3"
+time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["full"] }
 toml = "1"
 tower = { version = "0.5", features = ["util"] }

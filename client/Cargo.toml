@@ -50,6 +50,9 @@ uuid = { version = "1", default-features = false, features = ["serde"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 # The pages of the wiki, opened in the web browser from the Codex
 opener = "0.8"
+# The machine of the performance report and of telemetry (OS, CPU, memory, CPU use), on every
+# platform: the version Bevy's diagnostics use
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 # The watcher of the language files, in a dev build
 notify = { version = "8", optional = true }
 

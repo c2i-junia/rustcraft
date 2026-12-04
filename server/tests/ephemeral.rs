@@ -76,6 +76,7 @@ fn start_server(ops: &str) -> (tempfile::TempDir, SocketAddr) {
     let options = server::ServerOptions {
         network_packs: Vec::new(),
         ephemeral: true,
+        telemetry: false,
     };
     thread::spawn(move || {
         server::init_with_options(socket, None, config, paths, None, options).unwrap()

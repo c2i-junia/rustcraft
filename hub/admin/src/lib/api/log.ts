@@ -4,7 +4,15 @@
 import { request } from './client.ts';
 
 /** Where the Log files an action, as the hub's `audit::ACTIONS` says. */
-export type Area = 'official' | 'realms' | 'invites' | 'players' | 'moderation' | 'staff' | 'machine';
+export type Area =
+	| 'official'
+	| 'realms'
+	| 'invites'
+	| 'players'
+	| 'moderation'
+	| 'staff'
+	| 'machine'
+	| 'performance';
 
 export interface AuditItem {
 	id: number;

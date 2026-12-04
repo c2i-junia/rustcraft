@@ -1,0 +1,101 @@
+// Embeds the commit the build is made from, for the performance report and telemetry:
+// `RUSTCRAFT_COMMIT` (its short hash, `unknown` without git) and `RUSTCRAFT_DIRTY` (`1` when
+// tracked files differ from it, else `0`). Variables of the same names in the environment win,
+// for CI and Docker builds that have no `.git`.
+//
+// It runs again only when HEAD, the branch HEAD points to or the index change, so that builds
+// stay incremental: an edit not staged yet leaves the dirty flag as it was until then.
+//
+// The client's `build.rs` includes this file.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=RUSTCRAFT_COMMIT");
+    println!("cargo:rerun-if-env-changed=RUSTCRAFT_DIRTY");
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
+    match git_dir(&manifest) {
+        Some(git_dir) => watch(&git_dir),
+        // without it, cargo would run this again at any change of the package
+        None => println!("cargo:rerun-if-changed=build.rs"),
+    }
+    let commit = from_env("RUSTCRAFT_COMMIT")
+        .or_else(|| git(&manifest, &["rev-parse", "--short", "HEAD"]).filter(|c| !c.is_empty()))
+        .unwrap_or_else(|| "unknown".into());
+    let dirty = from_env("RUSTCRAFT_DIRTY").unwrap_or_else(|| {
+        // no optional locks: `status` does not rewrite the index, which would run this again
+        let status = git(
+            &manifest,
+            &[
+                "--no-optional-locks",
+                "status",
+                "--porcelain",
+                "--untracked-files=no",
+            ],
+        );
+        if status.is_some_and(|s| !s.is_empty()) {
+            "1".into()
+        } else {
+            "0".into()
+        }
+    });
+    println!("cargo:rustc-env=RUSTCRAFT_COMMIT={commit}");
+    println!("cargo:rustc-env=RUSTCRAFT_DIRTY={dirty}");
+}
+
+fn from_env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// What git writes, trimmed, when it succeeds.
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// The git folder of the checkout holding `dir`. In a worktree `.git` is a file that names it.
+fn git_dir(dir: &Path) -> Option<PathBuf> {
+    let dot_git = dir
+        .ancestors()
+        .map(|d| d.join(".git"))
+        .find(|p| p.exists())?;
+    if dot_git.is_dir() {
+        return Some(dot_git);
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let target = text.trim().strip_prefix("gitdir:")?.trim();
+    Some(dot_git.parent()?.join(target))
+}
+
+/// Runs this again when HEAD moves: HEAD and its log, the branch it names, the packed refs, the
+/// index.
+fn watch(git_dir: &Path) {
+    // a worktree keeps its refs in the main checkout's git folder
+    let common = std::fs::read_to_string(git_dir.join("commondir"))
+        .map(|c| git_dir.join(c.trim()))
+        .unwrap_or_else(|_| git_dir.to_path_buf());
+    // HEAD's log grows at each commit, checkout or reset, even when the branch is packed
+    let mut files = vec![
+        git_dir.join("HEAD"),
+        git_dir.join("logs").join("HEAD"),
+        git_dir.join("index"),
+        common.join("packed-refs"),
+    ];
+    if let Ok(head) = std::fs::read_to_string(git_dir.join("HEAD")) {
+        if let Some(reference) = head.trim().strip_prefix("ref:") {
+            files.push(common.join(reference.trim()));
+        }
+    }
+    // a file that does not exist would make cargo run this at every build
+    for file in files.into_iter().filter(|f| f.exists()) {
+        println!("cargo:rerun-if-changed={}", file.display());
+    }
+}

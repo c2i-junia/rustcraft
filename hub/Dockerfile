@@ -50,7 +50,8 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/app/hub/target \
     cargo build --release --locked --workspace \
     && cp target/release/rustcraft-hub target/release/rustcraft-realm-agent \
-        target/release/rustcraft-probe /
+        target/release/rustcraft-probe / \
+    && mkdir /telemetry
 
 
 # The probe's binary alone, for `--output`: it runs on the machine, under systemd
@@ -75,6 +76,11 @@ FROM gcr.io/distroless/cc-debian12 AS hub
 
 COPY --from=builder /rustcraft-hub /usr/local/bin/rustcraft-hub
 COPY --from=admin-ui /admin/build /usr/share/rustcraft-hub/admin
+# The perf viewer, which opens a player's snapshot at /admin/perf-viewer/?url=
+COPY tools/perf-viewer/index.html tools/perf-viewer/analysis.js tools/perf-viewer/app.js \
+    /usr/share/rustcraft-hub/admin/perf-viewer/
+# The folder of the telemetry's snapshots, the hub's: a new volume mounted there takes its owner
+COPY --from=builder --chown=65532:65532 /telemetry /var/lib/rustcraft-hub/telemetry
 
 USER nonroot
 ENTRYPOINT ["rustcraft-hub", "serve"]

@@ -348,7 +348,9 @@ main() {
     step building
     fail_with "Building the server failed."
     local build=(docker build --progress=plain --build-arg "CARGO_BUILD_JOBS=$jobs")
-    "${build[@]}" -t rustcraft-server:next "$repo" >> "$log" 2>&1
+    # the commit its telemetry tells (the image has no .git)
+    "${build[@]}" --build-arg "RUSTCRAFT_COMMIT=$(git -C "$repo" rev-parse --short HEAD)" \
+        -t rustcraft-server:next "$repo" >> "$log" 2>&1
     fail_with "Building the hub failed."
     # the commit the hub tells on the admin's Pulse; both targets share the builder stage, so
     # both get it, or the agent's build would build the hub again

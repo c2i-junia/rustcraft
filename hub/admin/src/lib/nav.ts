@@ -132,6 +132,15 @@ export const NAV: NavGroup[] = [
 				badge: 'releases'
 			},
 			{
+				id: 'performance',
+				label: 'Performance',
+				href: resolve('/performance'),
+				mode: 'perf',
+				match: (routeId) => routeId.startsWith('/performance'),
+				keywords: ['telemetry', 'fps', 'hitches', 'lag', 'gpu', 'ticks', 'frames'],
+				adminOnly: true
+			},
+			{
 				id: 'log',
 				label: 'Log',
 				href: resolve('/log'),

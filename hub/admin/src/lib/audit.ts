@@ -9,7 +9,8 @@ export const AREAS: { id: Area; label: string; color: string }[] = [
 	{ id: 'players', label: 'Players', color: 'var(--mode-plain)' },
 	{ id: 'moderation', label: 'Moderation', color: 'var(--mode-plain)' },
 	{ id: 'staff', label: 'Staff', color: 'var(--mode-plain)' },
-	{ id: 'machine', label: 'Machine', color: 'var(--mode-hub)' }
+	{ id: 'machine', label: 'Machine', color: 'var(--mode-hub)' },
+	{ id: 'performance', label: 'Performance', color: 'var(--mode-perf)' }
 ];
 
 export function areaOf(id: Area | null | undefined) {
@@ -83,7 +84,11 @@ const WHAT: Record<string, (details: Record<string, unknown>) => string> = {
 	invite_ended: (d) =>
 		`ended the invitation of {X}${typeof d.friends === 'number' ? `, ${d.friends} friend${d.friends === 1 ? '' : 's'} disconnected` : ''}`,
 	hub_update_requested: () => 'asked to deploy main',
-	hub_rollback_requested: (d) => `asked to roll back${d.to ? ` to ${text(d.to).slice(0, 7)}` : ''}`
+	hub_rollback_requested: (d) => `asked to roll back${d.to ? ` to ${text(d.to).slice(0, 7)}` : ''}`,
+	telemetry_token_created: (d) =>
+		d.name ? `created the telemetry token “${text(d.name)}”` : 'created a telemetry token',
+	telemetry_token_revoked: (d) =>
+		d.name ? `revoked the telemetry token “${text(d.name)}”` : 'revoked a telemetry token'
 };
 
 /** What a row did, split around the account it is about (`account` is true for that part). */

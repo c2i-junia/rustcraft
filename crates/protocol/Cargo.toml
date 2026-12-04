@@ -10,6 +10,8 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 uuid = { version = "1", default-features = false, features = ["serde", "v4"] }
 base64 = "0.22"
 hex = "0.4"
+# The telemetry batches are JSON compressed with gzip, in Rust only (miniz_oxide).
+flate2 = "1"
 # The connect tokens of netcode, which the hub issues (`netcode` feature): the version bevy_renet uses.
 renetcode = { version = "2.0", optional = true }
 

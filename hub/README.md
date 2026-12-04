@@ -70,10 +70,10 @@ groups its pages in four: **Overview** → Map (`/`); **Where players are** → 
 (`/official`), Realms (`/realms`), Friend invites (`/invites`); **People** → Players (`/players`,
 each player's file at `/players/<id>`), Moderation (`/moderation`: the inbox of reports and the
 mutes), Staff and rights (`/staff`); **The hub** → Machine (`/machine`), Releases (`/releases`),
-Log (`/log`). A moderator sees the Map, the Official server, Players and Moderation only. The
-addresses before this rework (`/network`, `/worlds`, `/accounts`, `/accounts/<id>`, `/audit`)
+Performance (`/performance`, "Performance telemetry"), Log (`/log`). A moderator sees the Map,
+the Official server, Players and Moderation only. The addresses before this rework (`/network`, `/worlds`, `/accounts`, `/accounts/<id>`, `/audit`)
 lead to the new ones. Each entry of the sidebar has the dot of its mode (gold for friend invites,
-jade for the official server, amethyst for realms, blue for the hub) and, when the API gives it,
+jade for the official server, amethyst for realms, blue for the hub, pink for performance) and, when the API gives it,
 a badge: the players on the official server and in realms, the open reports, and on Releases the
 CI of `main` failing, the hub behind `main` or an update that failed. Its foot says whether the
 page is live, the build of the hub and who is signed in. The pages are listed in
@@ -87,8 +87,8 @@ first, as its button does.
 The Log (`GET /v1/admin/audit`, `?account=`, `?action=`, `?actor=`, `?area=`, `?before=`)
 holds every action written in `audit_log`, the newest first, by pages of ids (`next_before`),
 with how many rows the filters match (`matching`) and how many the session may read (`total`).
-Each row has its area (`area`: `official`, `realms`, `invites`, `players`, `moderation`, `staff`
-or `machine`), from the table `audit::ACTIONS`, which lists every action the hub writes: a new
+Each row has its area (`area`: `official`, `realms`, `invites`, `players`, `moderation`, `staff`,
+`machine` or `performance`), from the table `audit::ACTIONS`, which lists every action the hub writes: a new
 action goes there with its area, or the tests fail (`record` checks it in debug builds, and a
 test reads the actions written in `src/`). `GET /v1/admin/audit/facets` gives the actions the log
 holds and its actors, the latest to act first, for its filters, and a publication of the
@@ -358,7 +358,7 @@ commands still can.
   instance, the time goes to `realms.queued_at` (the leader and the members who follow it there);
   when the instance's server says its round plays (`PUT /v1/network/phase` `playing`), each time
   becomes a row of `network_waits` (game, seconds, when; no account; migration
-  `0027_network_waits.sql`, kept 30 days), and `games[].avg_wait_secs` and `waits_week` give
+  `0028_network_waits.sql`, kept 30 days), and `games[].avg_wait_secs` and `waits_week` give
   each game's average over 7 days. The time a player asked while an instance started is not
   counted.
 
@@ -939,6 +939,111 @@ uses ports 47310 to 47313 and a random world, and removes all it made:
 cargo test -p rustcraft-realm-agent --test docker -- --ignored
 ```
 
+## Performance telemetry
+
+The games whose player turned Video → "Send performance data" on, and the servers of the hub,
+send what the performance report measures to the hub each minute (the design:
+`docs/superpowers/specs/2026-12-03-perf-telemetry-design.md`; the shared types:
+`crates/protocol/src/telemetry.rs`; the code: `src/telemetry/`, tables of migration
+`0024_telemetry.sql`). A session is one stay in a world; its batches are numbered from 0 and the
+first carries its header (build, machine, kind of world, settings).
+
+- `POST /v1/telemetry/installations` registers an anonymous installation: 201 `{"id", "key"}`, 10
+  an hour per address (IPv4, or IPv6 /64; 429 beyond). The hub keeps the SHA-256 of the key. The
+  other requests of the game carry `X-Rustcraft-Telemetry: <id>:<key>` (401 without a valid one).
+- `POST /v1/telemetry/batches`: a `ClientBatch`, JSON with `Content-Encoding: gzip`, 512 KiB at most
+  once decompressed (413 `invalid_request` beyond), of the schema the hub reads
+  (`TELEMETRY_SCHEMA`, 400 with a message naming both otherwise, as for any batch that does not
+  parse), 4 a minute per installation (429 with `Retry-After`). A batch holds 70 seconds, 2
+  minutes and 1000 events at most; its numbers fit 32 bits (64 for `started_at_ms` and
+  `visible_triangles`), and its session began within the last 31 days or the next one (400
+  otherwise). An installation sends 64 MiB of batches, decompressed, a day (UTC; about 8 hours of
+  play), then 429 until midnight. The answer is 200 `{"stored":
+  true}`, or `false` for a batch already stored (the same session and `seq`): a batch sent again
+  after a timeout is stored once. A session belongs to the installation that sent it first (403
+  to another). With the game session of a logged-in player (`Authorization: Bearer`), the session
+  and the installation are linked to the account; a bearer that is no session is ignored.
+- `POST /v1/telemetry/snapshots?session=&t=&reason=`: a full report of the game (the report's
+  JSON, gzip), 8 MiB at most as sent, 10 per installation in 24 hours, one at a time and a
+  minute apart (429), 4 read and checked at once by the hub (503 after 10 s of waiting, 408 for
+  a body that takes over a minute to come), written as `<id>.json.gz` in `--telemetry-dir`
+  (`HUB_TELEMETRY_DIR`; without it, 503: the hub takes none). 503 too when the snapshots kept
+  would pass 5 GiB. 201 `{"id"}`.
+- `DELETE /v1/telemetry/installations/{id}`, with that installation's key: erases everything it
+  sent, snapshots' files included, and the installation (204). Deleting an account erases the
+  sessions linked to it, and unlinks its installations.
+- `POST /v1/telemetry/server-batches`: a `ServerBatch` of a server of the hub, with the token of
+  its realm (`Authorization: Realm <token>`) of any kind, hosted or of the network, starting or
+  running; the same limits, 4 a minute per realm, but no daily share, and its session began
+  within the last 90 days. The hub never stores an IP address.
+
+The seconds (`telemetry_seconds`, `server_telemetry_seconds`, `at` = the session's start + `t`)
+are partitioned by day (`<table>_pYYYYMMDD`, UTC): a batch makes the partitions of its days when
+they are missing, and a second, minute or event older than 29 days or more than 3 days ahead (a
+clock far off) is left out. Every hour, the retention (`telemetry::run_retention`) makes the partitions of the
+last 30 days and the next 3, drops the older ones (30 days kept), deletes the minutes, events and
+sessions after 90 days, the installations unseen for 90 days with no session left, the
+snapshots after 14 days or past 5 GiB in all (the oldest first) and the files of the snapshots'
+folder left behind for an hour (no row, or a `.part` never renamed), and sums each finished day into `telemetry_daily` (per day, commit, GPU and kind of session: hours,
+sessions, players, median frame, 95th percentile, share of seconds under 30 FPS, hitches per
+minute), kept forever: the last 3 days again at each run, for late batches.
+
+The web admin's **Performance** pages read it (admins only, `GET /v1/admin/telemetry/...`,
+`src/telemetry/admin.rs`; `?days=` 1 to 90, 14 by default; the charts are uPlot,
+`hub/admin/src/lib/components/TimeChart.svelte`):
+
+- Overview (`overview`): the totals of the period, each day, and each commit against the one
+  played before it on the same GPUs and kinds of world (`src/telemetry/stats.rs`): a commit is
+  worse when its frame p95, time under 30 FPS or hitches a minute are over 10 % worse, with half
+  an hour played on each side at least. Finished days come from `telemetry_daily`, today live.
+- Sessions (`sessions?player=&gpu=&commit=&kind=`, the latest 200) and a session
+  (`sessions/{id}`): its timeline (frames, GPU, the server's ticks, hitches, the player's marks,
+  its full reports, loading shaded), a click opening its minute (`sessions/{id}/minute?at=`: the
+  systems, zones and GPU passes of that minute), its machine and settings, its events.
+- Hitches (`culprits`): what made the hitches, ranked by the time they cost past 16.7 ms, over
+  all players: hitches, players, sessions, GPUs, the first commit seen, the worst ones, and the
+  full reports sent near one.
+- Machines (`machines`): each GPU and system in game; "behind" over 20 % of the time under 30 FPS
+  or a typical frame slower than 45 FPS.
+- Servers (`servers`, `servers/{id}`): the servers' runs, their ticks, slow ticks (over 50 ms)
+  and their work, their systems, their mods' hooks.
+- A full report (`snapshots/{id}`, its gzip with `Content-Encoding: gzip` to a client that takes
+  it) opens in the perf viewer, `tools/perf-viewer/` copied into the image as
+  `/admin/perf-viewer/`, at `/admin/perf-viewer/?url=/v1/admin/telemetry/snapshots/<id>` (the
+  viewer reads a report of the same site given by `?url=`).
+
+For an agent, `GET /v1/admin/telemetry/digest?since=<RFC 3339>` (the last 24 hours by default;
+`src/telemetry/digest.rs`) is the period in English text: how to read it; the verdict against
+the period as long before it, on the GPUs and kinds of world both had; the levers in the game
+(the causes of the hitches, ranked by the time they took past the 16.7 ms frame over all
+players) and on the servers (the work that took most of each tick over 50 ms, ranked by the ms
+past 50 times the players online), each with who it hit, the machines, the first build it was
+seen in, the worst moments, the full reports near one and where it is in the code; the builds
+worse than the one before; the machines left behind; the servers. `GET
+/v1/admin/telemetry/export?day=YYYY-MM-DD` (yesterday by default; a day of the last 90 or the next
+3, 400 otherwise) streams that day's sessions
+(without their account), seconds, minutes and events, of the games and of the servers, as JSON
+lines with a `type`.
+
+The Performance page makes read-only tokens for that (`rct_...`, shown once; the hub keeps their
+SHA-256 in `telemetry_api_tokens`; `GET`, `POST {"name"}` and `DELETE
+/v1/admin/telemetry/tokens[/{id}]`, admins only, audited `telemetry_token_created` and
+`telemetry_token_revoked`). With `Authorization: Bearer rct_...` a token reads the telemetry's
+GET routes, and nothing else of the hub (401; a revoked token too). `just telemetry-digest
+[YYYY-MM-DD]` at the root of the repository prints the digest, everything since that day, with
+the token in `RUSTCRAFT_TELEMETRY_TOKEN` from `RUSTCRAFT_HUB` (`https://hub.rustcraft.dev` by
+default). The tokens are kept by the backups.
+
+To look at the pages without players, `scripts/seed-telemetry.sh` fills a database of the test
+Postgres with a week of made-up telemetry (six players, five GPUs, two commits, a cluster of
+`portal_image` hitches on the newer one, `collect_ready` slow ticks on the lobby; with
+a report's `.json` as its argument its full reports are that report) and prints how to serve it
+(copy `tools/perf-viewer/` to `admin/build/perf-viewer/` to open them locally).
+
+The nightly backup leaves out the data of the telemetry's tables but `telemetry_installations`
+and `telemetry_daily` ("Backups"): a restored hub starts its telemetry empty, the installations'
+keys still good.
+
 ## Running it locally
 
 You need Postgres 17 (the extension `citext` comes with it). The test database script starts
@@ -985,6 +1090,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--relay-public` | `HUB_RELAY_PUBLIC` | (none: no relay; `host:port` where players reach it, "Friends' worlds") |
 | `--relay-port` | `HUB_RELAY_PORT` | `24000` (the UDP port the relay listens on, on `0.0.0.0`) |
 | `--relay-max-sessions` | `HUB_RELAY_MAX_SESSIONS` | `50` (sessions of the relay at once) |
+| `--telemetry-dir` | `HUB_TELEMETRY_DIR` | (none: no snapshot taken; the folder of the telemetry's snapshots, "Performance telemetry") |
 
 ## Deploy
 
@@ -1290,7 +1396,10 @@ private), and the signing key, copied once as step 6 says. `deploy/rustcraft-bac
 renamed, and removes the older ones; `rustcraft-backup.timer` starts it at 03:17 (a night missed
 while the machine was off runs at its next boot). The updater's `hub-before-update.dump` beside
 them is not counted. The machine's probe lists them on the Machine page, and the Map warns
-when the last is more than 36 hours old.
+when the last is more than 36 hours old. The data of the performance telemetry is left out
+(`--exclude-table-data`), but the installations and the daily rollup: it would make the dumps
+large, and is worth less than their size; the snapshots' volume, `telemetry-snapshots`, is not
+copied either.
 
 ```sh
 cd /srv/rustcraft-hub/hub

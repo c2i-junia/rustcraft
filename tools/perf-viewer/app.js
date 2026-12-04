@@ -1,6 +1,7 @@
 // The perf viewer's page: four views of a report's data (overview, hitches, systems, compare),
 // drawn from analysis.js's sums. Served by scripts/perf-viewer.py (`just perf-viewer`), which
-// lists the reports of the game folders; opened as a file, it reads the one given or dropped.
+// lists the reports of the game folders; opened as a file, it reads the one given or dropped;
+// with `?url=`, it reads that report (the hub's admin serves it so, for a player's snapshot).
 (function () {
   'use strict';
   const A = window.PerfAnalysis;
@@ -84,7 +85,25 @@
     }
   }
 
+  // `?url=` names a report of this site to open (the hub's admin links a snapshot so); one of
+  // another site is refused, the page's own cookies going with the request.
+  function givenUrl() {
+    const given = new URLSearchParams(location.search).get('url');
+    if (!given) return null;
+    const url = new URL(given, location.href);
+    if (url.origin !== location.origin) throw new Error('?url= must be a report of this site');
+    return url;
+  }
+
   async function init() {
+    let url = null;
+    try { url = givenUrl(); } catch (err) { state.error = err.message; }
+    if (url) {
+      try { setReport(await fetchJson(url.href), url.pathname.split('/').pop(), 'A'); } catch (err) {
+        state.error = err.message; render();
+      }
+      return;
+    }
     try {
       state.reports = await fetchJson('reports.json');
     } catch (_) {
