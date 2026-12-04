@@ -36,13 +36,14 @@
 	import SanctionDialog from '#lib/components/SanctionDialog.svelte';
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { detailPairs, fullTime, place, plural } from '#lib/format.ts';
+	import { day, detailPairs, fullTime, place, plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin, session } from '#lib/session.svelte.ts';
 	import { temporary } from '#lib/temporary.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
 	import { duration } from '#lib/api/machine.ts';
+	import { perfApi, type PlayerGame } from '#lib/api/perf.ts';
 	import type { Role } from '#lib/api/index.ts';
 	import { LinkButton, ModeDot, Panel, Pill, Stat, type Mode } from '#lib/ui/index.ts';
 
@@ -50,6 +51,8 @@
 
 	let account = $state<AccountDetail | null>(null);
 	let file = $state<PlayerFile | null>(null);
+	/** What their game sent of its performance: admins only, and only a linked account. */
+	let game = $state<PlayerGame | null>(null);
 	let missing = $state(false);
 	let error = $state<string | null>(null);
 
@@ -64,6 +67,13 @@
 		try {
 			const [next, nextFile] = await Promise.all([api.account(wanted), api.file(wanted)]);
 			if (!alive || wanted !== id) return;
+			if (isAdmin())
+				perfApi.player(wanted).then(
+					(sent) => {
+						if (alive && wanted === id) game = sent.sends ? sent : null;
+					},
+					() => {}
+				);
 			account = next;
 			file = nextFile;
 			quota = next.realm_quota;
@@ -80,6 +90,7 @@
 		void id;
 		account = null;
 		file = null;
+		game = null;
 		missing = false;
 		error = null;
 		load();
@@ -580,6 +591,44 @@
 							{/each}
 						</div>
 					</Panel>
+
+					{#if game}
+						<Panel title="Their game runs" note="over the last {game.days} days">
+							<dl class="access">
+								<div>
+									<dt>Sends performance data</dt>
+									<dd>yes{#if game.since}, since {day(game.since)}{/if}</dd>
+								</div>
+								{#each game.machines as machine, index (machine.gpu + machine.os)}
+									<div>
+										<dt>{index === 0 ? 'Machine' : 'Also'}</dt>
+										<dd>
+											{machine.gpu} · {machine.os}{#if machine.ram_mib > 0}&nbsp;·
+												{Math.round(machine.ram_mib / 1000)} GB{/if}
+										</dd>
+									</div>
+								{/each}
+								<div>
+									<dt>Median FPS</dt>
+									<dd>
+										{#if game.fps !== null}{Math.round(game.fps)}{#if game.under30_share !== null}&nbsp;·
+												{(game.under30_share * 100).toFixed(1)} % under 30{/if}{:else}—{/if}
+									</dd>
+								</div>
+								<div>
+									<dt>Sessions</dt>
+									<dd>{game.sessions} in {game.days} days, {game.sessions_total} in all</dd>
+								</div>
+							</dl>
+							<div>
+								<LinkButton
+									size="sm"
+									href="{resolve('/performance/sessions')}?player={encodeURIComponent(game.username)}"
+									>Their sessions</LinkButton
+								>
+							</div>
+						</Panel>
+					{/if}
 
 					{@const profile = file.profile}
 					<Panel title="On the official server">

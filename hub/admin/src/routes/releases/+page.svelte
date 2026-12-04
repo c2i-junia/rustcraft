@@ -24,6 +24,7 @@
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { duration } from '#lib/api/machine.ts';
+	import { worstChange, type Verdict } from '#lib/api/perf.ts';
 
 	let data = $state<ReleasesPage | null>(null);
 	let loading = $state(false);
@@ -303,6 +304,23 @@
 	});
 </script>
 
+<!-- The verdict of the telemetry on a deployed commit, against the one played before it. -->
+{#snippet perf(verdict: Verdict | undefined)}
+	{#if !verdict || verdict.state === 'no_data'}
+		<span class="faint">no data</span>
+	{:else if verdict.state === 'too_early'}
+		<span class="muted" title="Under half an hour played: too little to compare"
+			>{verdict.hours.toFixed(1)} h, too early</span
+		>
+	{:else if verdict.state === 'worse'}
+		<a class="perf-link" href={resolve('/performance')} title="Against {verdict.against ?? 'the commit before'}"
+			><Pill tone="warn">{worstChange(verdict.changes) ?? 'worse'}</Pill></a
+		>
+	{:else}
+		<Pill tone="ok">ok</Pill>
+	{/if}
+{/snippet}
+
 <svelte:head>
 	<title>Releases · Rustcraft hub admin</title>
 </svelte:head>
@@ -410,7 +428,7 @@
 							update on.
 						</p>
 					{:else}
-						<Table label="Deployments of the hub" minWidth={640}>
+						<Table label="Deployments of the hub" minWidth={760}>
 							<thead>
 								<tr>
 									<th scope="col">When</th>
@@ -419,6 +437,7 @@
 									<th scope="col">Protocol</th>
 									<th scope="col" class="num">Took</th>
 									<th scope="col">Result</th>
+									<th scope="col">Performance</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -439,6 +458,7 @@
 												title={row.error ?? undefined}>{resultLabel[row.result]}</span
 											>{#if row.failed_step}<span class="faint"> at {stepLabel(row.failed_step).toLowerCase()}</span>{/if}
 										</td>
+										<td class="nowrap">{@render perf(data.performance?.[row.id])}</td>
 									</tr>
 								{/each}
 							</tbody>
@@ -543,6 +563,9 @@
 </div>
 
 <style>
+	.perf-link:hover {
+		text-decoration: none;
+	}
 	/* 4 columns when they fit, then 2, then 1: by the width of the page's column, not of the
 	   window (the sidebar takes some) */
 	.chain-frame {

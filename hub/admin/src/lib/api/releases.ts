@@ -1,6 +1,7 @@
 // The Releases page's calls (GET /v1/admin/releases, admins only): from the code on main to
 // what the players run, the deployments of the hub, and Deploy and Roll back.
 
+import type { Verdict } from './perf.ts';
 import { request } from './client.ts';
 import type { UpdateStatus } from './pulse.ts';
 import type { WorkflowRun } from './machine.ts';
@@ -113,6 +114,9 @@ export interface ReleasesPage {
 	/** The 20 latest, the latest first. */
 	deployments: Deployment[];
 	workflows: WorkflowRun[];
+	/** What the performance telemetry says of the commit each deployment brought, by the id of
+	 * the deployment, against the commit played before it. */
+	performance: Record<string, Verdict>;
 	protocols: { hub: number; servers: number; games: GameProtocol[] };
 }
 

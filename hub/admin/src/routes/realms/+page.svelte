@@ -11,6 +11,7 @@
 		type RealmPage,
 		type RealmState
 	} from '#lib/api/realms.ts';
+	import { perfApi, TICK_BUDGET_MS, type WorldTick } from '#lib/api/perf.ts';
 	import { ask } from '#lib/confirm.ts';
 	import LogViewer from '#lib/components/LogViewer.svelte';
 	import Time from '#lib/components/Time.svelte';
@@ -69,6 +70,11 @@
 			if (ticket !== latest) return;
 			data = next;
 			error = null;
+			// the realms' ticks are a plus: the page shows without them
+			perfApi.ticks().then(
+				(told) => (ticks = new Map(told.realms.map((tick) => [tick.realm_id, tick]))),
+				() => (ticks = new Map())
+			);
 		} catch (failure) {
 			if (ticket !== latest) return;
 			error = messageOf(failure);
@@ -76,6 +82,9 @@
 			if (ticket === latest) loading = false;
 		}
 	}
+
+	/** The tick of each realm whose server sends its telemetry, by realm. */
+	let ticks = $state<Map<string, WorldTick>>(new Map());
 
 	let latestDetail = 0;
 	async function loadDetail(id: string | null) {
@@ -271,6 +280,16 @@
 	const shown = $derived(detail && selected && detail.id === selected.id ? detail : null);
 </script>
 
+<!-- The tick of a realm's server over its last minutes, to its page of the telemetry. -->
+{#snippet tickPill(tick: WorldTick)}
+	<a
+		class="tick"
+		href={resolve('/performance/servers/[id]', { id: tick.server_id })}
+		title="The 95th percentile of its ticks over its last minutes; a tick has 50 ms"
+		><Pill tone={tick.tick_p95 < TICK_BUDGET_MS ? 'ok' : 'warn'}>tick p95 {Math.round(tick.tick_p95)} ms</Pill></a
+	>
+{/snippet}
+
 <svelte:head>
 	<title>Realms · Rustcraft hub admin</title>
 </svelte:head>
@@ -420,7 +439,10 @@
 									>
 								</th>
 								<td>{realm.owner.username}</td>
-								<td><Pill tone={stateTone[realm.state]}>{stateLabel[realm.state]}</Pill></td>
+								<td>
+									<Pill tone={stateTone[realm.state]}>{stateLabel[realm.state]}</Pill>
+									{#if ticks.get(realm.id)}{@render tickPill(ticks.get(realm.id)!)}{/if}
+								</td>
 								<td class="num">{realm.players}</td>
 								<td class="num">{realm.member_count}</td>
 								<td class="num mono-small">{bytes(realm.disk)}</td>
@@ -449,6 +471,9 @@
 							started {clock(shown.last_start.at)}{#if shown.last_start.by}&nbsp;by {shown.last_start.by}{/if}{/if}{#if shown?.memory}&nbsp;·
 							{bytes(shown.memory)} of memory{/if}
 					</p>
+					{#if ticks.get(selected.id)}
+						<p class="by">Its server: {@render tickPill(ticks.get(selected.id)!)}</p>
+					{/if}
 					{#if selected.failed_reason}
 						<p class="failed" role="note">{selected.failed_reason}</p>
 					{/if}
@@ -587,6 +612,12 @@
 </div>
 
 <style>
+	.tick {
+		margin-inline-start: 6px;
+	}
+	.tick:hover {
+		text-decoration: none;
+	}
 	.capacity {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));

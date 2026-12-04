@@ -31,6 +31,7 @@
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
+	import { perfApi, TICK_BUDGET_MS, type WorldTick } from '#lib/api/perf.ts';
 	import { setQuery } from '#lib/url.ts';
 	import { Button, LinkButton, PageHeader, Panel, Pill, Table, Tabs, type TabItem, type Tone } from '#lib/ui/index.ts';
 	import AnnouncementsCard from '#lib/components/network/AnnouncementsCard.svelte';
@@ -71,8 +72,16 @@
 			if (ticket !== latest) return;
 			error = messageOf(failure);
 		}
-		if (isAdmin()) loadCards();
+		if (isAdmin()) {
+			loadCards();
+			perfApi.ticks().then(
+				(next) => (ticks = new Map(next.realms.map((tick) => [tick.realm_id, tick]))),
+				() => (ticks = new Map())
+			);
+		}
 	}
+	/** The tick of each instance whose server sends its telemetry, by realm: admins only. */
+	let ticks = $state<Map<string, WorldTick>>(new Map());
 
 	/** What the cards of Live tell of the other tabs, an admin's only: each a plus. */
 	async function loadCards() {
@@ -442,6 +451,17 @@
 														{#if memory[instance.id] !== undefined}<span>{bytes(memory[instance.id])}</span>{/if}
 													</div>
 													<div class="slot-name">{instanceName(instance)}</div>
+													{#if ticks.get(instance.id)}
+														{@const tick = ticks.get(instance.id)!}
+														<a
+															class="tick"
+															href={resolve('/performance/servers/[id]', { id: tick.server_id })}
+															title="The 95th percentile of its ticks over its last minutes; a tick has 50 ms"
+															><Pill tone={tick.tick_p95 < TICK_BUDGET_MS ? 'ok' : 'warn'}
+																>tick p95 {Math.round(tick.tick_p95)} ms</Pill
+															></a
+														>
+													{/if}
 													<div class="slot-line">{slotLine(instance)}</div>
 													<div class="slot-line faint">
 														{instance.state === 'running' ? 'Open' : 'Since'} for {duration(
@@ -659,6 +679,12 @@
 	}
 	.slot.free .slot-name {
 		color: var(--fg-2);
+	}
+	.tick {
+		align-self: flex-start;
+	}
+	.tick:hover {
+		text-decoration: none;
 	}
 	.slot-line {
 		font-size: 13px;

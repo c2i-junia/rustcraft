@@ -16,11 +16,14 @@
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
+	import { METRIC_LABEL, perfApi, shortCommit, type PerfHealth } from '#lib/api/perf.ts';
 
 	let pulse = $state<Pulse | null>(null);
 	let presence = $state<Presence | null>(null);
 	let metrics = $state<Metrics | null>(null);
 	let today = $state<TodayLine[] | null>(null);
+	/** The health of the build, from the telemetry: admins only. */
+	let perf = $state<PerfHealth | null>(null);
 	let error = $state<string | null>(null);
 	let loading = $state(false);
 	/** When the curve was read last (ms): read again at most every minute. */
@@ -47,6 +50,11 @@
 			error = messageOf(nextPulse.reason);
 		}
 		if (nextPresence.status === 'fulfilled') presence = nextPresence.value;
+		if (isAdmin())
+			perfApi.health().then(
+				(next) => (perf = next),
+				() => (perf = null)
+			);
 		if (nextToday.status === 'fulfilled') today = nextToday.value.lines;
 		if (nextMetrics.status === 'fulfilled' && nextMetrics.value) {
 			metrics = nextMetrics.value;
@@ -82,7 +90,8 @@
 		'/machine': resolve('/machine'),
 		'/releases': resolve('/releases'),
 		'/audit': resolve('/log'),
-		'/log': resolve('/log')
+		'/log': resolve('/log'),
+		'/performance': resolve('/performance')
 	};
 	/** Where each kind of attention is, as its label says. */
 	const where: Record<string, string> = {
@@ -95,8 +104,34 @@
 		worlds_failed: 'Realms',
 		worlds_full: 'Realms',
 		network_failed: 'Official server',
-		network_full: 'Official server'
+		network_full: 'Official server',
+		perf_worse: 'Performance'
 	};
+
+	/** What needs attention: the hub's, then a build the telemetry marked worse (admins only). */
+	const attention = $derived.by((): Attention[] => {
+		const items = [...(pulse?.attention ?? [])];
+		const build = perf?.build;
+		if (build?.state === 'worse' && build.commit) {
+			const worst = [...build.changes].sort((a, b) => b.worse - a.worse)[0];
+			const cause = build.cause;
+			items.push({
+				severity: 'warning',
+				kind: 'perf_worse',
+				title: worst
+					? `Build ${shortCommit(build.commit)} is ${Math.round(worst.worse * 100)} % worse on ${METRIC_LABEL[worst.metric]}`
+					: `Build ${shortCommit(build.commit)} is worse`,
+				detail: cause
+					? `Most of it from ${cause.name} hitches, on ${cause.gpus} of ${plural(cause.of_gpus, 'GPU')}.${build.running ? '' : ' It is not the build the hub runs.'}`
+					: build.running
+						? null
+						: 'It is not the build the hub runs.',
+				href: '/performance',
+				action: 'See the performance'
+			});
+		}
+		return items;
+	});
 
 	function external(href: string): boolean {
 		return /^https?:\/\//.test(href);
@@ -116,7 +151,7 @@
 
 	useCommands('map', () => [
 		{ id: 'map:refresh', label: 'Refresh the map', group: 'Map', run: load },
-		...(pulse?.attention ?? []).map((item, index) => ({
+		...attention.map((item, index) => ({
 			id: `map:attention:${index}`,
 			label: item.title,
 			group: 'Needs attention',
@@ -267,6 +302,13 @@
 				: 'unknown',
 			tone: hub.ci?.state === 'failure' ? 'warn' : hub.ci?.state === 'success' ? 'ok' : 'off'
 		});
+		const week = perf?.week;
+		if (week)
+			items.push({
+				label: 'Perf',
+				value: `${Math.round(week.fps)} FPS · ${(week.under30_share * 100).toFixed(1)} % under 30`,
+				tone: perf?.build?.state === 'worse' && perf.build.running ? 'warn' : 'ok'
+			});
 		const machine = pulse.machine;
 		if (machine) {
 			if (machine.memory_used !== null && machine.memory_total)
@@ -448,11 +490,11 @@
 
 		<div class="columns">
 			<section class="column" aria-labelledby="attention-title">
-				<h2 id="attention-title">Needs attention <span class="count">{pulse.attention.length}</span></h2>
-				{#if pulse.attention.length === 0}
+				<h2 id="attention-title">Needs attention <span class="count">{attention.length}</span></h2>
+				{#if attention.length === 0}
 					<p class="muted">Nothing needs you now.</p>
 				{:else}
-					{#each pulse.attention as item, index (index)}
+					{#each attention as item, index (index)}
 						<div class="attention">
 							<div class="attention-head">
 								<span class="level" data-severity={item.severity}>{severityLabel[item.severity]}</span>
