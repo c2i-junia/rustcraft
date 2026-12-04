@@ -79,7 +79,7 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "course" => ("light_blue_wool", "course.intro.checkpoints"),
         "wall" => ("feather", "wall.intro.holes"),
         "pass" => ("orange_wool", "pass.intro.goal_hole"),
-        "trapline" => ("stone_button", "trapline.intro.button"),
+        "trapline" => ("flint_and_steel", "trapline.intro.button"),
         "descent" => ("campfire", "descent.intro.revive"),
         "bedwars" => ("bedroll", "bedwars.intro.bed"),
         _ => ("iron_sword", "arena.intro.knock"),
