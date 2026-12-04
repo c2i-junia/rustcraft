@@ -1,6 +1,6 @@
 //! What the stance of a player shows: a sneaking player crouches and the camera lowers its
-//! eyes with it, a sprinting one sees wider, and a zooming one narrower. A player whose gravity
-//! turned lies along it.
+//! eyes with it, lower still while it slides, a sprinting one sees wider, and a zooming one
+//! narrower. A player whose gravity turned lies along it.
 
 use bevy::prelude::*;
 use shared::gravity::Gravity;
@@ -11,11 +11,12 @@ use crate::camera::{ease_in_out, CameraController, ViewSettings, Zoom, MAX_EASED
 use super::interpolation::RemoteMotion;
 use super::CurrentPlayerMarker;
 
-/// The body of a player, a child of its entity, squashed toward the feet while it sneaks. The
-/// entity of the player stays at its position, which the other systems read.
+/// The body of a player, a child of its entity, squashed toward the feet while it sneaks or
+/// slides. The entity of the player stays at its position, which the other systems read.
 #[derive(Component)]
 pub struct PlayerBody;
 
+use shared::players::constants::SLIDE_BODY_SCALE;
 pub use shared::players::constants::SNEAK_BODY_SCALE;
 
 /// Field of view of a sprinting player, relative to the one the player set.
@@ -50,7 +51,9 @@ pub fn crouch_bodies_system(
 ) {
     let t = easing(time.delta_secs());
     for (player, children) in &players {
-        let target = if player.is_sneaking {
+        let target = if player.footwork.sliding {
+            SLIDE_BODY_SCALE
+        } else if player.is_sneaking {
             SNEAK_BODY_SCALE
         } else {
             1.0

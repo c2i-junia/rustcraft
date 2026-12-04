@@ -1,4 +1,5 @@
-//! Footsteps on the block under the feet, the thud of a landing and the swish of a roll.
+//! Footsteps on the block under the feet, the thud of a landing, the swish of a roll and of a
+//! wall-kick, the scrape of a slide and the step up of a mantle.
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -60,8 +61,20 @@ fn local_movement_sound(
     if to.is_flying {
         return None;
     }
-    if to.footwork.roll_ms > from.footwork.roll_ms {
+    if to.footwork.roll_ms > from.footwork.roll_ms || to.footwork.kicks > from.footwork.kicks {
         return Some(Sound::Roll);
+    }
+    let material =
+        |position| ground_under(position, PLAYER_HEIGHT, blocks).and_then(SoundMaterial::of);
+    if to.footwork.sliding && !from.footwork.sliding {
+        // The scrape of the ground under the feet, or a swish
+        return Some(material(to.position).map_or(Sound::Roll, Sound::Dig));
+    }
+    if let (Some(mantle), None) = (to.footwork.mantle, from.footwork.mantle) {
+        // A step onto the ledge
+        if let Some(material) = material(mantle.to) {
+            return Some(Sound::Step(material));
+        }
     }
     if to.on_ground && from.velocity.y <= -LANDING_SPEED {
         return Some(Sound::Land);
@@ -317,5 +330,43 @@ mod tests {
             ground_under(on_the_dirt, PLAYER_HEIGHT, &world),
             Some(BlockId::Dirt)
         );
+    }
+
+    #[test]
+    fn a_slide_scrapes_a_mantle_steps_and_a_wall_kick_swishes() {
+        use shared::players::movement::{Footwork, Mantle};
+        let world = floor(BlockId::Stone);
+        let standing = MovementState {
+            on_ground: true,
+            position: Vec3::new(0.5, 64.0 + PLAYER_HEIGHT / 2.0, 0.5),
+            ..default()
+        };
+        let with = |footwork: Footwork| MovementState {
+            footwork,
+            ..standing
+        };
+        let mut stride = Stride::default();
+        let mut heard = |from, to| local_movement_sound(&mut stride, from, to, false, &world);
+        let sliding = with(Footwork {
+            sliding: true,
+            ..default()
+        });
+        assert!(matches!(heard(standing, sliding), Some(Sound::Dig(_))));
+        assert_eq!(heard(sliding, sliding), None);
+        let mantling = with(Footwork {
+            mantle: Some(Mantle {
+                from: standing.position,
+                to: standing.position,
+                elapsed_ms: 0,
+                exit: Vec2::ZERO,
+            }),
+            ..default()
+        });
+        assert!(matches!(heard(standing, mantling), Some(Sound::Step(_))));
+        let kicked = with(Footwork {
+            kicks: 1,
+            ..default()
+        });
+        assert_eq!(heard(standing, kicked), Some(Sound::Roll));
     }
 }

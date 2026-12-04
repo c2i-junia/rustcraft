@@ -1,6 +1,6 @@
 //! The air of a player: it runs out while the eyes are in a liquid, and then the player drowns.
 
-use super::constants::{EYE_HEIGHT, SNEAK_BODY_SCALE};
+use super::constants::{EYE_HEIGHT, SLIDE_BODY_SCALE, SNEAK_BODY_SCALE};
 use super::game_mode::DamageSource;
 use super::Player;
 use bevy::math::Vec3;
@@ -47,10 +47,12 @@ pub(super) fn full_air() -> u16 {
 
 impl Player {
     /// Where the eyes of the player are, once its stance has settled: `EYE_HEIGHT` above the
-    /// centre of its box along the up of its gravity, lower while it sneaks, as the camera of
-    /// the client.
+    /// centre of its box along the up of its gravity, lower while it sneaks and lower still while
+    /// it slides, as the camera of the client.
     pub fn eye_position(&self) -> Vec3 {
-        let scale = if self.is_sneaking {
+        let scale = if self.footwork.sliding {
+            SLIDE_BODY_SCALE
+        } else if self.is_sneaking {
             SNEAK_BODY_SCALE
         } else {
             1.0

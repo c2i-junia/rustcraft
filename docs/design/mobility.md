@@ -102,6 +102,37 @@ the player off the ground, as when it leaves it.
 - Client poses: slide, mantle, roll, wall-kick (`client/src/player/stance.rs`, `model.rs`), with
   sounds.
 
+As built: the three moves are in `movement.rs` with their state in `Footwork` (`sliding`,
+`mantle`, `kicks`, `kick_ms`, `jump_spent`). A **slide** starts when sneak is pressed by a
+player who sprinted on the ground, at its speed or `SLIDE_START_BOOST` above the walking limit,
+and replaces the ground's braking with `slide_on_the_ground`: `SLIDE_FRICTION` plus a floor, and
+`SLIDE_DOWNHILL` times the slope read by `ground_top` (the tops of the blocks' boxes, by
+sixteenths) under the feet and `SLIDE_SLOPE_PROBE` ahead; it still rubs within a step of the
+ground, so that it speeds up down stairs and slabs. The keys do not walk a slider, and a slide
+goes off edges where a sneak stays. It ends below the walking speed or when sneak is let go; a
+jump in an input that began sliding is a long jump (`LONG_JUMP_BOOST`, not past
+`LONG_JUMP_TOP_SPEED`, so that slide-jump chains do not grow for ever). The sliding body is
+`SLIDE_BODY_SCALE` high, for the eyes and the camera only: the collision box is the standing
+one, as a sneak's. A **mantle** (`start_mantle`) is looked for after the move of a player in the
+air, along the axis it goes most along: a ledge whose top is 0 to `MANTLE_MAX_RISE` above the
+feet, not a fence, with room for the standing box above the player and on the ledge, no portal
+crossed or nearby, falling slower than `MANTLE_MAX_FALL_SPEED`; a jump that clears the ledge on
+its own goes on, so a jump onto one block is as before. It runs `MANTLE_MS` in `climb_ledge`,
+outside the rest of the simulation, and ends standing with `MANTLE_KEPT_SPEED` of the approach.
+A **wall-kick** takes the press of jump (`NetworkAction::Glide`) of a player in the air out of
+the coyote time, before the wings, against a side within `WALL_REACH`; for `WALL_KICK_MS` the
+keys do not pull it back to the wall. The press that opened the wings or kicked is spent: it is
+not buffered while it is held.
+
+Under the gravity crystals the three moves run in the turned frame as the rest of
+`move_in_frame`: the slide's slope, the ledges and the walls are read through `Turned`
+(`collides`, `get_block`, and `check_collision_box` for the probes of `ground_top`), so a player
+slides along a wall it stands on, mantles a ledge of that wall and kicks off the blocks around it,
+along the frame's up. `Mantle::from` and `to` are points of the world (the client puts its dust
+and step there), turned into the frame by `climb_ledge`; a mantle is looked for after the move,
+the player turned back into the frame for it. A turn of the gravity drops a mantle under way
+(`Player::set_gravity`): its rise is along the old up. The client's dust follows the player's up.
+
 ### 3. Ember Wings, flaps and thermals
 
 - The elytra become the **Ember Wings**. Item and id migration are up to the lot: keep saves

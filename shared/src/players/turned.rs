@@ -92,6 +92,22 @@ impl<'a> Turned<'a> {
         )
     }
 
+    /// Whether `hitbox`, a box of the frame, collides with a block
+    /// (`ChunkMap::check_collision_box`).
+    pub fn check_collision_box(&self, hitbox: &Aabb3d) -> bool {
+        if self.is_down() {
+            return self.map.check_collision_box(hitbox);
+        }
+        let (a, b) = (
+            self.to_world(hitbox.min.into()),
+            self.to_world(hitbox.max.into()),
+        );
+        self.map.check_collision_box(&Aabb3d {
+            min: a.min(b).into(),
+            max: a.max(b).into(),
+        })
+    }
+
     /// `is_player_in_liquid` for `player` at `position` of the frame.
     pub fn in_liquid(&self, position: &Vec3, player: &Player) -> bool {
         is_player_in_liquid(&self.to_world(*position), player, self.map)

@@ -7,11 +7,15 @@ use crate::{
         constants::{
             COYOTE_MS, DRAG_SPEED, FLY_SPEED_MULTIPLIER, FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY,
             GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE, GROUND_STEER, JUMP_BUFFER_MS,
-            JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY,
-            ROLL_ABSORBED, ROLL_IMPACT_SHARE, ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS,
-            SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED, SPRINT_SPEED_MULTIPLIER,
-            SWIM_DOWN_VELOCITY, SWIM_SPEED, SWIM_UP_VELOCITY, TERMINAL_VELOCITY, WATER_DRAG,
-            WATER_EXIT_VELOCITY, WATER_GRAVITY, WATER_SPEED_MULTIPLIER,
+            JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST, LONG_JUMP_TOP_SPEED,
+            MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE, MANTLE_MS,
+            MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
+            ROLL_IMPACT_SHARE, ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS, SLIDE_DOWNHILL,
+            SLIDE_FRICTION, SLIDE_FRICTION_FLOOR, SLIDE_SLOPE_PROBE, SLIDE_START_BOOST,
+            SLIDE_TOP_SPEED, SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED,
+            SPRINT_SPEED_MULTIPLIER, SWIM_DOWN_VELOCITY, SWIM_SPEED, SWIM_UP_VELOCITY,
+            TERMINAL_VELOCITY, WALL_KICKS, WALL_KICK_AWAY, WALL_KICK_MS, WALL_KICK_UP, WALL_REACH,
+            WATER_DRAG, WATER_EXIT_VELOCITY, WATER_GRAVITY, WATER_SPEED_MULTIPLIER,
         },
         effects::JUMP_BOOST_PER_LEVEL,
         game_mode::{impact_height, landing_damage, SAFE_FALL_DISTANCE},
@@ -20,7 +24,7 @@ use crate::{
     world::{crystals, world_position_to_chunk_position, BlockId, ChunkMap, Passage},
 };
 use bevy::{
-    math::{bounding::Aabb3d, Affine3A},
+    math::{bounding::Aabb3d, Affine3A, Vec3A},
     prelude::*,
 };
 use serde::{Deserialize, Serialize};
@@ -119,6 +123,31 @@ pub struct Footwork {
     pub landing: Option<HardLanding>,
     /// Left of the roll the player shows (`ROLL_MS`).
     pub roll_ms: u32,
+    /// Whether the player slides (`update_slide`): low, braked little by the ground, sped up
+    /// down slopes.
+    pub sliding: bool,
+    /// The ledge the player climbs, while it mantles (`start_mantle`).
+    pub mantle: Option<Mantle>,
+    /// The wall-kicks made since the player last touched the ground (`WALL_KICKS`).
+    pub kicks: u8,
+    /// Left of the last wall-kick (`WALL_KICK_MS`).
+    pub kick_ms: u32,
+    /// Whether the press of jump still held opened the wings or kicked off a wall: it is not
+    /// kept for the landing (`JUMP_BUFFER_MS`).
+    pub jump_spent: bool,
+}
+
+/// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
+/// forward onto it, in `MANTLE_MS`, and comes out at `exit`, its horizontal velocity. `from` and
+/// `to` are points of the world, the rise and `exit` are along the frame of the player's gravity
+/// (`climb_ledge`), which does not turn during a mantle (`Player::set_gravity`).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+pub struct Mantle {
+    pub from: Vec3,
+    pub to: Vec3,
+    /// How far through the mantle the player is, in ms of input.
+    pub elapsed_ms: u32,
+    pub exit: Vec2,
 }
 
 /// A landing whose fall hurts, held back for `ROLL_WINDOW_MS`: a press of sneak within that
@@ -229,6 +258,8 @@ pub fn simulate_player_movement(
         None
     };
     if let Some(mut outcome) = seated {
+        player.footwork.sliding = false;
+        player.footwork.mantle = None;
         let held_back = player.footwork.landing.take().map(|landing| landing.fallen);
         outcome.fallen = outcome.fallen.or(held_back);
         return outcome;
@@ -278,12 +309,40 @@ fn move_in_frame(
     if in_liquid || player.is_flying {
         player.fall_distance = 0.0;
     }
-    update_glide(player, world_map, action, in_liquid);
+    // A mantle climbs on whatever the keys say, until it is over
+    if player.footwork.mantle.is_some() {
+        if !in_liquid && !player.is_flying {
+            count_footwork(player, action, false, delta_ms as u32);
+            climb_ledge(player, world_map, delta_ms as u32);
+            world_map.leave(player);
+            return MovementOutcome::default();
+        }
+        player.footwork.mantle = None;
+    }
+    // A press of jump against a wall kicks off it rather than open the wings
+    let kick = wall_kick_away(player, world_map, action, in_liquid);
+    if let Some(away) = kick {
+        wall_kick(player, away);
+    }
+    update_glide(player, world_map, action, in_liquid, kick.is_some());
     let was_sneaking = player.is_sneaking;
+    let was_sprinting = player.is_sprinting;
     update_stance(player, action, in_liquid);
     let sneak_pressed = player.is_sneaking && !was_sneaking;
     count_footwork(player, action, sneak_pressed, delta_ms as u32);
-    let direction = wished_direction(player, action);
+    let mut direction = wished_direction(player, action);
+    // A jump out of a slide is a long jump, sneak let go with the press or not
+    let was_sliding = player.footwork.sliding;
+    update_slide(player, was_sprinting, sneak_pressed, in_liquid, direction);
+    if player.footwork.sliding {
+        // A slide goes on by its speed, the keys do not walk
+        direction *= Vec3::Y;
+    } else if player.footwork.kick_ms > 0 {
+        // Just kicked off a wall, the keys do not pull the player back to it
+        let heading = player.velocity.xz().normalize_or_zero();
+        let against = direction.xz().dot(heading).min(0.0);
+        direction -= Vec3::new(heading.x, 0.0, heading.y) * against;
+    }
     let mut jumped = false;
     let gliding = player.is_gliding;
     if in_liquid {
@@ -292,9 +351,13 @@ fn move_in_frame(
             player.velocity.y = -DRAG_SPEED;
         }
     } else if gliding {
-        glide(player, action.camera.forward().as_vec3(), delta);
+        glide(
+            player,
+            world_map.to_local(action.camera.forward().as_vec3()),
+            delta,
+        );
     } else {
-        jumped = apply_vertical_velocity(player, delta);
+        jumped = apply_vertical_velocity(player, delta, was_sliding);
         climb(player, world_map, action, direction);
     }
     let impact = player.velocity.y;
@@ -313,6 +376,9 @@ fn move_in_frame(
         (true, false) => player.footwork.coyote_ms,
         (false, _) => 0,
     };
+    if player.on_ground || !walks {
+        player.footwork.kicks = 0;
+    }
     // Where the player looks, in the frame of its gravity
     let forward = player.gravity.to_local(action.camera.forward().as_vec3());
     let landed = settle_landing(player, landed, sneak_pressed, forward, delta_ms as u32);
@@ -321,12 +387,20 @@ fn move_in_frame(
     if !walks {
         player.velocity.x = 0.0;
         player.velocity.z = 0.0;
+    } else if player.footwork.sliding {
+        // Down a stair or off a slab, a slide still rubs on the ground just under it
+        let feet = player.position.y - player.height / 2.0;
+        let near = ground_top(world_map, player.position.xz(), feet, STEP_HEIGHT + 0.1);
+        if player.on_ground || near.is_some() {
+            slide_on_the_ground(player, world_map, delta);
+        }
     } else if player.on_ground {
         brake_on_the_ground(player, direction, delta);
     }
     // Into a floor or a ceiling portal already, the player goes on out of the twin, its
     // velocity whole
     let mut crashed = None;
+    let mut approach = Vec3::ZERO;
     if world_map
         .portals()
         .crossed_by(start, player.position, player.passer())
@@ -334,6 +408,7 @@ fn move_in_frame(
     {
         let in_lava = in_liquid && world_map.touches_block(player, BlockId::Lava);
         let before = player.velocity;
+        approach = before;
         apply_wished_direction(player, world_map, direction, in_liquid, in_lava, delta);
         // A wall stops what goes into it
         let lost = (before - player.velocity).xz().length();
@@ -343,9 +418,16 @@ fn move_in_frame(
     }
     let exhaustion = exhaustion(player, player.position - start, in_liquid, jumped);
     world_map.leave(player);
+    let turned = pass_through_portal(player, world_map, start);
+    if walks && turned.is_none() && !player.on_ground && !player.is_gliding {
+        // Into the frame again, exactly: swaps and sign flips
+        world_map.enter(player);
+        start_mantle(player, world_map, direction, approach);
+        world_map.leave(player);
+    }
     MovementOutcome {
         fallen: landed,
-        turned: pass_through_portal(player, world_map, start),
+        turned,
         exhaustion,
         crashed,
         glided_ms: if gliding { delta_ms as u32 } else { 0 },
@@ -403,14 +485,17 @@ fn regravitate(player: &mut Player, world_map: &ChunkMap) -> Option<Gravity> {
 /// key (`NetworkAction::Glide`), unless it flies, is in a liquid or on a ladder; they fold as
 /// soon as one of these holds, on the ground (`simulate_player_movement`), or once they are
 /// worn to their last point, taken off or forbidden by a mod. An opened glide forgets the fall
-/// so far: it lands by its speed.
+/// so far: it lands by its speed. A press that `kicked` off a wall does not open them, and the
+/// press that opens them is spent (`Footwork::jump_spent`).
 fn update_glide(
     player: &mut Player,
     world_map: &Turned,
     action: &PlayerFrameInput,
     in_liquid: bool,
+    kicked: bool,
 ) {
-    let wants = player.is_gliding || action.is_pressed(NetworkAction::Glide);
+    let was_gliding = player.is_gliding;
+    let wants = was_gliding || action.is_pressed(NetworkAction::Glide) && !kicked;
     player.is_gliding = wants
         && !player.on_ground
         && !player.is_flying
@@ -421,6 +506,11 @@ fn update_glide(
         && !on_ladder(player, world_map);
     if player.is_gliding {
         player.fall_distance = 0.0;
+    }
+    // The press that opened the wings does not jump on the landing
+    if player.is_gliding && !was_gliding {
+        player.footwork.jump_spent = true;
+        player.footwork.jump_buffer_ms = 0;
     }
 }
 
@@ -576,7 +666,8 @@ fn wished_direction(player: &Player, action: &PlayerFrameInput) -> Vec3 {
 }
 
 /// Jump and the first half of the gravity of the frame. A jump pressed within
-/// `JUMP_BUFFER_MS` leaves the ground, or an edge walked off within `COYOTE_MS`. A flying
+/// `JUMP_BUFFER_MS` leaves the ground, or an edge walked off within `COYOTE_MS`; out of a slide
+/// (`sliding` at the start of the input) it is a long jump, `LONG_JUMP_BOOST` faster up to `LONG_JUMP_TOP_SPEED`. A flying
 /// player has no vertical
 /// velocity: it only moves up or down by its wished direction. The gravity pulls a player
 /// standing on the ground too, which keeps it in contact with the ground, and tells at once
@@ -585,7 +676,7 @@ fn wished_direction(player: &Player, action: &PlayerFrameInput) -> Vec3 {
 /// The gravity is added half before the move and half after it, so that the move goes at the
 /// mean velocity of the frame: the height of a jump then does not depend on the frame time.
 /// Returns whether the player jumped.
-fn apply_vertical_velocity(player: &mut Player, delta: f32) -> bool {
+fn apply_vertical_velocity(player: &mut Player, delta: f32, sliding: bool) -> bool {
     if player.is_flying {
         return false;
     }
@@ -598,14 +689,24 @@ fn apply_vertical_velocity(player: &mut Player, delta: f32) -> bool {
         player.on_ground = false;
         footwork.coyote_ms = 0;
         footwork.jump_buffer_ms = 0;
+        footwork.sliding = false;
+        if sliding {
+            let speed = player.velocity.xz().length();
+            let long = (speed * (1.0 + LONG_JUMP_BOOST)).min(LONG_JUMP_TOP_SPEED.max(speed));
+            if speed > 0.0 {
+                player.velocity.x *= long / speed;
+                player.velocity.z *= long / speed;
+            }
+        }
     }
     player.velocity.y += GRAVITY * delta / 2.0;
     jumps
 }
 
 /// Counts the timing windows of the moves down by an input of `delta_ms`, and opens those of
-/// the keys pressed in it: jump, held or not, keeps a jump for `JUMP_BUFFER_MS`, and a press of
-/// sneak opens a roll for `ROLL_WINDOW_MS`.
+/// the keys pressed in it: jump, held or not, keeps a jump for `JUMP_BUFFER_MS` (but a press
+/// spent on the wings or a wall-kick, as long as it is held), and a press of sneak opens a roll
+/// for `ROLL_WINDOW_MS`.
 fn count_footwork(
     player: &mut Player,
     action: &PlayerFrameInput,
@@ -615,7 +716,10 @@ fn count_footwork(
     let footwork = &mut player.footwork;
     footwork.coyote_ms = footwork.coyote_ms.saturating_sub(delta_ms);
     footwork.roll_ms = footwork.roll_ms.saturating_sub(delta_ms);
-    footwork.jump_buffer_ms = if action.is_pressed(NetworkAction::JumpOrFlyUp) {
+    footwork.kick_ms = footwork.kick_ms.saturating_sub(delta_ms);
+    let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
+    footwork.jump_spent &= held;
+    footwork.jump_buffer_ms = if held && !footwork.jump_spent {
         JUMP_BUFFER_MS
     } else {
         footwork.jump_buffer_ms.saturating_sub(delta_ms)
@@ -731,6 +835,287 @@ fn brake_on_the_ground(player: &mut Player, direction: Vec3, delta: f32) {
     let velocity = heading * (limit + over);
     player.velocity.x = velocity.x;
     player.velocity.z = velocity.y;
+}
+
+/// The speed a player walks at under its effects, not sprinting: a slide ends below it.
+fn walking_speed(player: &Player) -> f32 {
+    SPEED * super::effects::StatusEffects::speed_factor_of(player.slowness, player.swiftness)
+}
+
+/// Starts or ends the slide of a walker going in `direction`. Sneak pressed while it sprints on
+/// the ground starts one, at its speed or a little faster than a sprint
+/// (`SLIDE_START_BOOST`), along its velocity or else where it goes. A slide ends as sneak is
+/// let go, in a liquid, in flight, on the wings, or below the walking speed.
+fn update_slide(
+    player: &mut Player,
+    was_sprinting: bool,
+    sneak_pressed: bool,
+    in_liquid: bool,
+    direction: Vec3,
+) {
+    let speed = player.velocity.xz().length();
+    if player.footwork.sliding {
+        player.footwork.sliding = player.is_sneaking
+            && !in_liquid
+            && !player.is_flying
+            && !player.is_gliding
+            && speed >= walking_speed(player);
+        return;
+    }
+    if !(sneak_pressed && was_sprinting && player.on_ground && !in_liquid && !player.is_flying) {
+        return;
+    }
+    let Some(heading) = player
+        .velocity
+        .xz()
+        .try_normalize()
+        .or(direction.xz().try_normalize())
+    else {
+        return;
+    };
+    let speed = speed.max(walking_limit(player) * SLIDE_START_BOOST);
+    player.velocity.x = heading.x * speed;
+    player.velocity.z = heading.y * speed;
+    player.footwork.sliding = true;
+}
+
+/// Brakes the slide of a player on the ground by `delta` seconds: a little
+/// (`SLIDE_FRICTION`), and speeds it up down the slope ahead (`SLIDE_DOWNHILL`), up to
+/// `SLIDE_TOP_SPEED`, or slows it up one.
+fn slide_on_the_ground(player: &mut Player, world_map: &Turned, delta: f32) {
+    let velocity = player.velocity.xz();
+    let speed = velocity.length();
+    if speed == 0.0 {
+        return;
+    }
+    let heading = velocity / speed;
+    let mut gain = SLIDE_DOWNHILL * slope_ahead(player, world_map, heading);
+    if gain > 0.0 && speed >= SLIDE_TOP_SPEED {
+        gain = 0.0;
+    }
+    let mut slid = speed + (gain - SLIDE_FRICTION * speed - SLIDE_FRICTION_FLOOR) * delta;
+    if gain > 0.0 {
+        slid = slid.min(SLIDE_TOP_SPEED.max(speed));
+    }
+    let slid = velocity * (slid.max(0.0) / speed);
+    player.velocity.x = slid.x;
+    player.velocity.z = slid.y;
+}
+
+/// How far the ground goes down along `heading` from under the feet of `player`, per block:
+/// the drop from the top of the blocks under the middle of its feet to the top of those
+/// `SLIDE_SLOPE_PROBE` ahead, stairs and slabs by their boxes, from -1 (up a block a block) to
+/// 1. Level when nothing is under either within a block and a half.
+fn slope_ahead(player: &Player, world_map: &Turned, heading: Vec2) -> f32 {
+    let feet = player.position.y - player.height / 2.0;
+    let top = |point: Vec2| ground_top(world_map, point, feet + 0.5, 1.5);
+    let here = player.position.xz();
+    match (top(here), top(here + heading * SLIDE_SLOPE_PROBE)) {
+        (Some(here), Some(ahead)) => ((here - ahead) / SLIDE_SLOPE_PROBE).clamp(-1.0, 1.0),
+        _ => 0.0,
+    }
+}
+
+/// The height of the highest top of a block's box under `from` within `depth` blocks, in the
+/// column of `point`, by sixteenths of a block (the tops of blocks are whole sixteenths). A
+/// height inside a block gives `from` itself.
+fn ground_top(world_map: &Turned, point: Vec2, from: f32, depth: f32) -> Option<f32> {
+    const LAYER: f32 = 1.0 / 16.0;
+    // The probe is a hair smaller than its layer, so that it does not touch the blocks
+    // around it
+    const HAIR: f32 = 1e-3;
+    let start = (from / LAYER).floor();
+    (0..=(depth / LAYER).ceil() as i32)
+        .map(|layer| (start - layer as f32) * LAYER)
+        .find(|top| {
+            let probe = Aabb3d {
+                min: Vec3A::new(point.x - HAIR, top - LAYER + HAIR, point.y - HAIR),
+                max: Vec3A::new(point.x + HAIR, top - HAIR, point.y + HAIR),
+            };
+            world_map.check_collision_box(&probe)
+        })
+}
+
+/// The ledge `player`, in the air, mantles, as it goes into it in `direction`, or else with the
+/// velocity `approach` it had before a wall stopped it: one along an axis, its top 0 to
+/// `MANTLE_MAX_RISE` above the feet, not a fence, with room for the player on it and above
+/// it, and none of its moves into a portal. A player rising high enough to land on it goes on, as one falling
+/// faster than `MANTLE_MAX_FALL_SPEED`, on a ladder or resting in a portal. It comes out at
+/// `MANTLE_KEPT_SPEED` of its approach toward the ledge.
+fn start_mantle(player: &mut Player, world_map: &Turned, direction: Vec3, approach: Vec3) {
+    let portals = world_map.portals();
+    let passer = player.passer();
+    if player.velocity.y < -MANTLE_MAX_FALL_SPEED
+        || player.portal_rest.is_some()
+        || !portals.passable_cells(player.position, passer).is_empty()
+        || on_ladder(player, world_map)
+    {
+        return;
+    }
+    let Some(going) = direction
+        .xz()
+        .try_normalize()
+        .or(approach.xz().try_normalize())
+    else {
+        return;
+    };
+    // Ledges run along the axes: the one the player goes most along
+    let axis = if going.x.abs() >= going.y.abs() {
+        Vec2::new(going.x.signum(), 0.0)
+    } else {
+        Vec2::new(0.0, going.y.signum())
+    };
+    let axis3 = Vec3::new(axis.x, 0.0, axis.y);
+    if !world_map.collides(&(player.position + axis3 * WALL_REACH), player) {
+        return;
+    }
+    let half_height = player.height / 2.0;
+    let feet = player.position.y - half_height;
+    // The column ahead, in the cell of the wall
+    let front = player.position.xz() + axis * (player.width / 2.0 + WALL_REACH + 0.05);
+    let Some(top) = ground_top(
+        world_map,
+        front,
+        feet + MANTLE_MAX_RISE + CONTACT_GAP,
+        MANTLE_MAX_RISE,
+    ) else {
+        return;
+    };
+    let rise = top - feet;
+    if rise <= 0.0 || rise > MANTLE_MAX_RISE {
+        return;
+    }
+    // A fence or a wall is not climbed: it is made to keep in
+    let under = Vec3::new(front.x, top - 0.5, front.y).floor().as_ivec3();
+    let tall = [under, under - IVec3::Y].into_iter().any(|cell| {
+        world_map
+            .get_block(cell)
+            .is_some_and(|block| block.id.is_tall())
+    });
+    if tall {
+        return;
+    }
+    let vertical = player.velocity.y.max(0.0);
+    if feet + vertical * vertical / (2.0 * -GRAVITY) >= top + STEP_HEIGHT / 4.0 {
+        return;
+    }
+    // On the ledge, the back of the box just over the face of the wall
+    let along = front.dot(axis.abs());
+    let face = if axis.x + axis.y > 0.0 {
+        along.floor()
+    } else {
+        along.floor() + 1.0
+    };
+    let raised = player.position.with_y(top + half_height + CONTACT_GAP);
+    let onto = face + (axis.x + axis.y) * (player.width / 2.0 + CONTACT_GAP);
+    let to = if axis.x != 0.0 {
+        raised.with_x(onto)
+    } else {
+        raised.with_z(onto)
+    };
+    if world_map.collides(&raised, player)
+        || world_map.collides(&to, player)
+        || portals.goes_into(player.position, raised, passer)
+        || portals.goes_into(raised, to, passer)
+    {
+        return;
+    }
+    let exit = axis * approach.xz().dot(axis).max(0.0) * MANTLE_KEPT_SPEED;
+    player.footwork.mantle = Some(Mantle {
+        from: world_map.to_world(player.position),
+        to: world_map.to_world(to),
+        elapsed_ms: 0,
+        exit,
+    });
+    player.footwork.sliding = false;
+    player.velocity = Vec3::ZERO;
+    player.fall_distance = 0.0;
+}
+
+/// One input of `delta_ms` of a mantle: the player rises along the wall for
+/// `MANTLE_RISE_SHARE` of `MANTLE_MS`, then goes onto the ledge, each eased, and stands on it
+/// at the end, at the mantle's exit velocity.
+fn climb_ledge(player: &mut Player, world_map: &Turned, delta_ms: u32) {
+    let Some(mut mantle) = player.footwork.mantle else {
+        return;
+    };
+    mantle.elapsed_ms = (mantle.elapsed_ms + delta_ms).min(MANTLE_MS);
+    let t = mantle.elapsed_ms as f32 / MANTLE_MS as f32;
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (from, to) = (
+        world_map.to_local(mantle.from),
+        world_map.to_local(mantle.to),
+    );
+    let raised = from.with_y(to.y);
+    player.position = if t < MANTLE_RISE_SHARE {
+        from.lerp(raised, ease(t / MANTLE_RISE_SHARE))
+    } else {
+        raised.lerp(
+            to,
+            ease((t - MANTLE_RISE_SHARE) / (1.0 - MANTLE_RISE_SHARE)),
+        )
+    };
+    player.velocity = Vec3::ZERO;
+    player.fall_distance = 0.0;
+    if mantle.elapsed_ms < MANTLE_MS {
+        player.on_ground = false;
+        player.footwork.mantle = Some(mantle);
+        return;
+    }
+    player.footwork.mantle = None;
+    player.on_ground = true;
+    player.velocity.x = mantle.exit.x;
+    player.velocity.z = mantle.exit.y;
+    player.footwork.coyote_ms = COYOTE_MS;
+    player.footwork.kicks = 0;
+}
+
+/// Where a press of jump kicks `player` off a wall, away from it: in the air, out of the coyote
+/// time and with wall-kicks left (`WALL_KICKS`), on foot, neither on the wings nor on a ladder,
+/// against a side of its box within `WALL_REACH`. Zero between two walls, where it kicks up.
+fn wall_kick_away(
+    player: &Player,
+    world_map: &Turned,
+    action: &PlayerFrameInput,
+    in_liquid: bool,
+) -> Option<Vec2> {
+    // A jump from the ground, or just off an edge, takes the press
+    let jumps = player.on_ground || player.footwork.coyote_ms > 0 && player.velocity.y <= 0.0;
+    if !action.is_pressed(NetworkAction::Glide)
+        || jumps
+        || player.is_flying
+        || player.is_gliding
+        || in_liquid
+        || player.footwork.kicks >= WALL_KICKS
+        || on_ladder(player, world_map)
+    {
+        return None;
+    }
+    let mut away = Vec2::ZERO;
+    let mut touches = false;
+    for axis in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+        let probe = player.position + axis * WALL_REACH;
+        if world_map.collides(&probe, player) && !goes_into_portal(player, world_map, probe) {
+            away -= axis.xz();
+            touches = true;
+        }
+    }
+    touches.then(|| away.normalize_or_zero())
+}
+
+/// Kicks `player` off a wall, `away` from it: up at `WALL_KICK_UP` and away at
+/// `WALL_KICK_AWAY`, keeping its speed along the wall. The press is spent.
+fn wall_kick(player: &mut Player, away: Vec2) {
+    let velocity = player.velocity.xz();
+    let kicked = velocity - away * velocity.dot(away) + away * WALL_KICK_AWAY;
+    player.velocity = Vec3::new(kicked.x, WALL_KICK_UP, kicked.y);
+    player.fall_distance = 0.0;
+    let footwork = &mut player.footwork;
+    footwork.kicks += 1;
+    footwork.kick_ms = WALL_KICK_MS;
+    footwork.jump_buffer_ms = 0;
+    footwork.jump_spent = true;
+    footwork.sliding = false;
 }
 
 /// The velocity a jump leaves the ground at under a jump boost of `level`: each level raises
@@ -987,7 +1372,8 @@ fn apply_wished_direction(
     let step = direction.with_y(0.0) * (walk * delta)
         + Vec3::Y * (direction.y * (speed * delta))
         + (player.velocity.with_y(0.0) + carried) * delta;
-    let keeps_to_the_ground = player.is_sneaking && player.on_ground;
+    // A sneak keeps to the ground, a slide goes off it
+    let keeps_to_the_ground = player.is_sneaking && player.on_ground && !player.footwork.sliding;
 
     for axis in [Vec3::X, Vec3::Z] {
         let along = step.dot(axis);
@@ -1035,7 +1421,8 @@ fn apply_wished_direction(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::players::constants::DRAG_MS;
+    use crate::players::constants::{DRAG_MS, SNEAK_BODY_SCALE};
+    use crate::players::MovementState;
     use crate::{
         messages::PlayerId,
         players::{
@@ -1049,6 +1436,7 @@ mod tests {
             ItemStack, ItemType, Portal, PortalColor,
         },
     };
+    use std::f32::consts::PI;
 
     #[test]
     fn each_level_of_jump_boost_raises_a_jump_by_half_a_block() {
@@ -1349,8 +1737,8 @@ mod tests {
     }
 
     #[test]
-    fn a_jump_climbs_onto_a_block_but_not_onto_two() {
-        for (height, climbed) in [(1, true), (2, false)] {
+    fn a_jump_climbs_onto_a_block_a_mantle_onto_two_but_nothing_onto_three() {
+        for (height, climbed) in [(1, true), (2, true), (3, false)] {
             let mut world = flat_world();
             world.fill_box(
                 IVec3::new(-5, 64, -10),
@@ -1658,7 +2046,8 @@ mod tests {
     #[test]
     fn a_jump_reaches_the_top_of_one_block_but_not_of_two() {
         let mut world = flat_world();
-        // A step of one block from z = -2 toward -Z, and a wall of two from z = -6
+        // A step of one block from z = -2 toward -Z, and a wall of three from z = -6, too high
+        // for a mantle (`start_mantle`)
         world.fill_box(
             IVec3::new(-5, 64, -40),
             IVec3::new(5, 64, -2),
@@ -1666,7 +2055,7 @@ mod tests {
         );
         world.fill_box(
             IVec3::new(-5, 65, -40),
-            IVec3::new(5, 66, -6),
+            IVec3::new(5, 67, -6),
             BlockId::Stone,
         );
         let mut player = standing_player();
@@ -4283,6 +4672,573 @@ mod tests {
         assert!(-fast.position.z > 10.0, "{}", fast.position);
     }
 
+    // The body: slide and long jump, mantle, wall-kick (`update_slide`, `start_mantle`,
+    // `wall_kick`)
+
+    const RUN: [NetworkAction; 2] = [NetworkAction::MoveForward, NetworkAction::Sprint];
+    const RUN_AND_SNEAK: [NetworkAction; 3] = [
+        NetworkAction::MoveForward,
+        NetworkAction::Sprint,
+        NetworkAction::SneakOrFlyDown,
+    ];
+
+    /// A player sprinting north on `world` for half a second, then pressing sneak.
+    fn slider(world: &ChunkMap) -> Player {
+        let mut player = standing_player();
+        player.position.z = 30.5;
+        simulate(&mut player, world, &RUN, 30);
+        assert!(player.is_sprinting);
+        simulate(&mut player, world, &RUN_AND_SNEAK, 1);
+        player
+    }
+
+    #[test]
+    fn a_slide_starts_from_a_sprint_only() {
+        let world = flat_world();
+        let player = slider(&world);
+        assert!(player.footwork.sliding && player.is_sneaking);
+        let speed = player.velocity.xz().length();
+        let start = SPEED * SPRINT_SPEED_MULTIPLIER * SLIDE_START_BOOST;
+        assert!((speed - start).abs() < 0.1, "{speed}");
+        assert!(player.velocity.z < 0.0 && player.velocity.x.abs() < 1e-4);
+        // Lower than a sneak, the eyes with it
+        let feet = player.position.y - PLAYER_HEIGHT / 2.0;
+        let sneaking = feet + PLAYER_HEIGHT * SNEAK_BODY_SCALE;
+        assert!(player.eye_position().y < sneaking - 0.2);
+
+        // Walking, or standing, sneak only sneaks
+        for keys in [vec![NetworkAction::MoveForward], vec![]] {
+            let mut player = standing_player();
+            simulate(&mut player, &world, &keys, 30);
+            let mut sneak = keys.clone();
+            sneak.push(NetworkAction::SneakOrFlyDown);
+            simulate(&mut player, &world, &sneak, 5);
+            assert!(!player.footwork.sliding && player.is_sneaking, "{keys:?}");
+            assert_eq!(player.velocity.xz(), Vec2::ZERO);
+        }
+        // Nor in the air
+        let mut player = standing_player();
+        simulate(&mut player, &world, &RUN, 30);
+        simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 3);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+        assert!(!player.footwork.sliding);
+    }
+
+    #[test]
+    fn a_slide_slows_down_to_a_walk_and_ends_there_or_when_sneak_is_let_go() {
+        let world = flat_world();
+        let mut player = slider(&world);
+        let start = player.position;
+        let mut frames = 0;
+        while player.footwork.sliding {
+            simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+            frames += 1;
+            assert!(frames < 200);
+        }
+        // About a second, 5 to 7 blocks, then a sneak
+        assert!((45..75).contains(&frames), "{frames} frames");
+        let slid = start.z - player.position.z;
+        assert!((5.0..7.0).contains(&slid), "{slid}");
+        assert!(player.velocity.xz().length() < SPEED);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+        assert_eq!(player.velocity.xz(), Vec2::ZERO);
+        assert!(player.is_sneaking);
+
+        // Let go of sneak, it runs on, the speed above a sprint bleeding
+        let mut player = slider(&world);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 10);
+        simulate(&mut player, &world, &RUN, 1);
+        assert!(!player.footwork.sliding && !player.is_sneaking);
+    }
+
+    /// Loaded chunks with a slope of slabs going down north from z = 30, half a block a block,
+    /// from y = 80, flat south of it: the top of the column `z` north of 30 is at
+    /// `80 - (30 - z) / 2`.
+    fn slope_down() -> ChunkMap {
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-8, 32, -40), IVec3::new(8, 95, 40));
+        for i in -10..60 {
+            let z = 30 - i;
+            let top = 80.0 - 0.5 * i.max(0) as f32;
+            let full = top.floor() as i32;
+            world.fill_box(
+                IVec3::new(-8, 40, z),
+                IVec3::new(8, full - 1, z),
+                BlockId::Stone,
+            );
+            if top.fract() != 0.0 {
+                world.fill_box(
+                    IVec3::new(-8, full, z),
+                    IVec3::new(8, full, z),
+                    BlockId::HewnStoneSlab,
+                );
+            }
+        }
+        world
+    }
+
+    #[test]
+    fn a_slide_speeds_up_downhill() {
+        let flat = flat_world();
+        let slope = slope_down();
+        let mut on_flat = slider(&flat);
+        let mut downhill = standing_player();
+        downhill.position = Vec3::new(0.5, 80.0 + PLAYER_HEIGHT / 2.0 + 0.01, 34.5);
+        simulate(&mut downhill, &slope, &RUN, 30);
+        simulate(&mut downhill, &slope, &RUN_AND_SNEAK, 1);
+        assert!(downhill.footwork.sliding);
+        let start = downhill.velocity.xz().length();
+        simulate(&mut on_flat, &flat, &RUN_AND_SNEAK, 30);
+        simulate(&mut downhill, &slope, &RUN_AND_SNEAK, 30);
+        let (flat_speed, slope_speed) = (
+            on_flat.velocity.xz().length(),
+            downhill.velocity.xz().length(),
+        );
+        assert!(flat_speed < start, "{flat_speed}");
+        assert!(
+            slope_speed > start + 1.0,
+            "{start} -> {slope_speed}, on the flat {flat_speed}"
+        );
+        assert!(downhill.footwork.sliding);
+        assert!(slope_speed <= SLIDE_TOP_SPEED);
+
+        // Up it, the slide ends sooner than on the flat
+        let mut uphill = standing_player();
+        uphill.position = Vec3::new(0.5, 60.0 + PLAYER_HEIGHT / 2.0 + 0.01, -9.5);
+        let backward = Transform::from_rotation(Quat::from_rotation_y(PI));
+        let mut input = frame(&RUN);
+        input.camera = backward;
+        for _ in 0..30 {
+            simulate_player_movement(&mut uphill, &slope, &input);
+        }
+        let mut slide = frame(&RUN_AND_SNEAK);
+        slide.camera = backward;
+        let mut frames = 0;
+        simulate_player_movement(&mut uphill, &slope, &slide);
+        while uphill.footwork.sliding {
+            simulate_player_movement(&mut uphill, &slope, &slide);
+            frames += 1;
+        }
+        assert!(frames < 30, "{frames} frames up the slope");
+    }
+
+    #[test]
+    fn a_jump_out_of_a_slide_is_a_long_jump() {
+        let world = flat_world();
+        let mut player = slider(&world);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 5);
+        let before = player.velocity.xz().length();
+        let jump = [
+            NetworkAction::MoveForward,
+            NetworkAction::SneakOrFlyDown,
+            NetworkAction::JumpOrFlyUp,
+        ];
+        simulate(&mut player, &world, &jump, 1);
+        let after = player.velocity.xz().length();
+        assert!(player.velocity.y > 0.0 && !player.footwork.sliding);
+        assert!((after / before - 1.1).abs() < 1e-3, "{before} -> {after}");
+        // The speed is kept through the air
+        while !player.on_ground {
+            simulate(&mut player, &world, &[NetworkAction::MoveForward], 1);
+        }
+        assert!(player.velocity.xz().length() > before);
+
+        // A sprint jump has no slide to lengthen
+        let mut player = standing_player();
+        simulate(&mut player, &world, &RUN, 30);
+        simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 1);
+        assert_eq!(player.velocity.xz(), Vec2::ZERO);
+
+        // Fast already, a long jump adds nothing past `LONG_JUMP_TOP_SPEED`
+        let mut player = slider(&world);
+        player.velocity = Vec3::new(0.0, 0.0, -20.0);
+        simulate(&mut player, &world, &jump, 1);
+        assert!((player.velocity.xz().length() - 20.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_slide_goes_off_an_edge_but_a_sneak_at_the_edge_stays() {
+        let world = cliff();
+        let mut player = standing_player();
+        player.position.z = 4.5;
+        simulate(&mut player, &world, &RUN, 30);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 60);
+        assert!(
+            feet(&player) < FLOOR_TOP - 0.5,
+            "slid off: {}",
+            player.position
+        );
+
+        // At the edge, sneak and sprint keys do not slide off it
+        let mut player = standing_player();
+        simulate(
+            &mut player,
+            &world,
+            &[NetworkAction::MoveForward, NetworkAction::SneakOrFlyDown],
+            300,
+        );
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 60);
+        simulate(&mut player, &world, &[NetworkAction::SneakOrFlyDown], 2);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 60);
+        assert!(!player.footwork.sliding && player.on_ground);
+        assert!((feet(&player) - FLOOR_TOP).abs() < 0.01);
+    }
+
+    /// The flat world with a wall `height` blocks high north of z = -3, its top covered by a
+    /// slab of stone 1 block above when `roofed`.
+    fn ledge(height: i32, roofed: bool) -> ChunkMap {
+        let mut world = flat_world();
+        world.fill_box(
+            IVec3::new(-5, 64, -10),
+            IVec3::new(5, 63 + height, -3),
+            BlockId::Stone,
+        );
+        if roofed {
+            let roof = 64 + height + 1;
+            world.fill_box(
+                IVec3::new(-5, roof, -10),
+                IVec3::new(5, roof, -2),
+                BlockId::Stone,
+            );
+        }
+        world
+    }
+
+    /// Runs north and jumps at the wall of `world`, for 2 seconds. Returns the player and
+    /// whether it mantled on the way.
+    fn run_and_jump_at(world: &ChunkMap) -> (Player, bool) {
+        let mut player = standing_player();
+        let mut mantled = false;
+        let keys = [
+            NetworkAction::MoveForward,
+            NetworkAction::Sprint,
+            NetworkAction::JumpOrFlyUp,
+        ];
+        for _ in 0..120 {
+            simulate(&mut player, world, &keys, 1);
+            mantled |= player.footwork.mantle.is_some();
+        }
+        (player, mantled)
+    }
+
+    #[test]
+    fn a_mantle_climbs_a_ledge_of_two_blocks_but_not_three() {
+        // A jump climbs one block on its own
+        let (player, mantled) = run_and_jump_at(&ledge(1, false));
+        assert!(player.position.z < -3.0 && !mantled, "{}", player.position);
+        let (player, mantled) = run_and_jump_at(&ledge(2, false));
+        assert!(mantled && player.position.z < -3.0, "{}", player.position);
+        let (player, mantled) = run_and_jump_at(&ledge(3, false));
+        assert!(!mantled && player.position.z > -2.0, "{}", player.position);
+        // Without room on the ledge, or a ceiling over the player, it does not
+        let (player, mantled) = run_and_jump_at(&ledge(2, true));
+        assert!(!mantled && player.position.z > -2.0, "{}", player.position);
+    }
+
+    /// A player in the air south of the wall of `world`, its feet half a block up, going north
+    /// at `speed`.
+    fn at_the_wall(speed: f32) -> Player {
+        let mut player = standing_player();
+        player.position.z = -1.5;
+        player.position.y += 0.5;
+        player.on_ground = false;
+        player.velocity = Vec3::new(0.0, 0.0, -speed);
+        player
+    }
+
+    #[test]
+    fn a_mantle_takes_a_fifth_of_a_second_and_keeps_some_speed() {
+        let world = ledge(1, false);
+        let mut player = at_the_wall(12.0);
+        let mut frames = 0;
+        let mut started = false;
+        for _ in 0..60 {
+            simulate(&mut player, &world, &[], 1);
+            if player.footwork.mantle.is_some() {
+                started = true;
+                frames += 1;
+            } else if started {
+                break;
+            }
+        }
+        assert!(started);
+        assert!((11..=13).contains(&frames), "{frames} frames");
+        // On the ledge, on north at three quarters of the speed
+        assert!(player.on_ground);
+        assert!((feet(&player) - 65.0).abs() < 0.01, "{}", player.position);
+        assert!(player.position.z < -2.0 - PLAYER_WIDTH / 2.0 + 1e-3);
+        let speed = -player.velocity.z;
+        assert!((speed - 12.0 * MANTLE_KEPT_SPEED).abs() < 0.1, "{speed}");
+        let start = player.position;
+        simulate(&mut player, &world, &[], 1);
+        assert!(start.z - player.position.z > 8.0 * 0.016);
+
+        // A ledge of two climbs as well, slow or fast
+        let world = ledge(2, false);
+        for speed in [2.0, 12.0] {
+            let mut player = at_the_wall(speed);
+            simulate(&mut player, &world, &[NetworkAction::MoveForward], 30);
+            assert!((feet(&player) - 66.0).abs() < 0.01, "{}", player.position);
+        }
+    }
+
+    #[test]
+    fn a_mantle_does_not_climb_in_flight_on_the_wings_or_into_a_ceiling() {
+        let world = ledge(2, true);
+        let mut player = at_the_wall(5.0);
+        simulate(&mut player, &world, &[NetworkAction::MoveForward], 30);
+        assert!(player.position.z > -2.0, "{}", player.position);
+        // A ceiling over the player's head
+        let mut world = ledge(2, false);
+        world.fill_box(IVec3::new(-5, 67, -2), IVec3::new(5, 67, 2), BlockId::Stone);
+        let mut player = at_the_wall(5.0);
+        simulate(&mut player, &world, &[NetworkAction::MoveForward], 30);
+        assert!(player.position.z > -2.0, "{}", player.position);
+
+        let world = ledge(2, false);
+        let mut flying = at_the_wall(0.0);
+        flying.game_mode = GameMode::Creative;
+        flying.is_flying = true;
+        simulate(&mut flying, &world, &[NetworkAction::MoveForward], 1);
+        assert_eq!(flying.footwork.mantle, None);
+        let mut gliding = glider(0);
+        gliding.position = at_the_wall(0.0).position;
+        gliding.is_gliding = true;
+        gliding.velocity = Vec3::new(0.0, -1.0, -5.0);
+        simulate(&mut gliding, &world, &[], 3);
+        assert_eq!(gliding.footwork.mantle, None);
+    }
+
+    #[test]
+    fn a_mantle_does_not_climb_into_a_portal() {
+        // The wall of `portal_world` is 5 blocks high with a portal in it: a ledge of 2 next to
+        // it, its top on the portal's side
+        let mut world = portal_world();
+        world.fill_box(
+            IVec3::new(-3, 64, -3),
+            IVec3::new(4, 65, -3),
+            BlockId::Stone,
+        );
+        let mut player = at_the_wall(5.0);
+        player.position.x = 0.5;
+        player.position.z = -1.5;
+        // Ledge right below the portal: the top of the step is at 66 and the portal opens at
+        // 64 in the wall behind, so the climb would end inside the portal's cells
+        let before = player.clone();
+        simulate(&mut player, &world, &[NetworkAction::MoveForward], 30);
+        let portals = world.portals();
+        assert!(
+            portals
+                .crossed_by(before.position, player.position, player.passer())
+                .is_none(),
+            "{}",
+            player.position
+        );
+    }
+
+    /// A player in the air against a wall north of it, `kicks` wall-kicks made, falling.
+    fn against_a_wall(kicks: u8) -> Player {
+        let mut player = standing_player();
+        player.position = Vec3::new(0.5, 70.0, -1.7 + PLAYER_WIDTH / 2.0);
+        player.on_ground = false;
+        player.velocity.y = -3.0;
+        player.footwork.kicks = kicks;
+        player
+    }
+
+    const PRESS: [NetworkAction; 2] = [NetworkAction::Glide, NetworkAction::JumpOrFlyUp];
+
+    #[test]
+    fn a_jump_pressed_against_a_wall_in_the_air_kicks_off_it_twice() {
+        let world = ledge(12, false);
+        for kicks in 0..WALL_KICKS {
+            let mut player = against_a_wall(kicks);
+            simulate(&mut player, &world, &PRESS, 1);
+            assert_eq!(player.footwork.kicks, kicks + 1);
+            // Up and away from the wall, south
+            assert!(player.velocity.y > 8.0, "{}", player.velocity);
+            assert!((player.velocity.z - WALL_KICK_AWAY).abs() < 1e-3);
+            // Away even if the keys push to the wall
+            let start = player.position;
+            simulate(&mut player, &world, &[NetworkAction::MoveForward], 10);
+            assert!(player.position.z - start.z > 1.0, "{}", player.position);
+        }
+        let mut player = against_a_wall(WALL_KICKS);
+        simulate(&mut player, &world, &PRESS, 1);
+        assert_eq!(player.footwork.kicks, WALL_KICKS);
+        assert!(player.velocity.y < 0.0);
+        // The ground gives them back
+        simulate(&mut player, &world, &[], 120);
+        assert!(player.on_ground);
+        assert_eq!(player.footwork.kicks, 0);
+        // Away from walls, a press does nothing in the air
+        let mut player = against_a_wall(0);
+        player.position.z += 1.0;
+        simulate(&mut player, &world, &PRESS, 1);
+        assert_eq!(player.footwork.kicks, 0);
+    }
+
+    #[test]
+    fn a_wall_kick_comes_before_the_wings_but_not_before_a_jump() {
+        let world = ledge(12, false);
+        let mut player = against_a_wall(0);
+        player.inventory.inner = glider(0).inventory.inner;
+        simulate(&mut player, &world, &PRESS, 1);
+        assert!(!player.is_gliding && player.footwork.kicks == 1);
+        // A jump from the ground beside the wall is a jump
+        let mut player = standing_player();
+        player.position.z = against_a_wall(0).position.z;
+        simulate(&mut player, &world, &PRESS, 1);
+        assert_eq!(player.footwork.kicks, 0);
+        assert!((player.velocity.y - JUMP_VELOCITY).abs() < 1.0);
+        // Just off an edge, beside a wall, the coyote time takes the press
+        let mut world = cliff();
+        world.fill_box(
+            IVec3::new(1, 64, -10),
+            IVec3::new(1, 75, 10),
+            BlockId::Stone,
+        );
+        let mut player = standing_player();
+        player.position.x = 1.0 - PLAYER_WIDTH / 2.0 - 0.01;
+        while player.on_ground {
+            simulate(&mut player, &world, &[NetworkAction::MoveForward], 1);
+        }
+        simulate(&mut player, &world, &PRESS, 1);
+        assert_eq!(player.footwork.kicks, 0);
+        assert!(player.velocity.y > 0.0);
+        // Held, the press of the jump does not kick in the next inputs
+        simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 5);
+        assert_eq!(player.footwork.kicks, 0);
+    }
+
+    #[test]
+    fn a_press_that_opens_the_wings_does_not_jump_on_the_landing() {
+        let world = flat_world();
+        for hold in [false, true] {
+            let mut player = glider(0);
+            player.position.y = FLOOR_TOP + PLAYER_HEIGHT / 2.0 + 0.6;
+            player.velocity.y = -6.0;
+            simulate(&mut player, &world, &PRESS, 1);
+            assert!(player.is_gliding);
+            let keys = if hold {
+                vec![NetworkAction::JumpOrFlyUp]
+            } else {
+                vec![]
+            };
+            let mut frames = 0;
+            while !player.on_ground {
+                simulate(&mut player, &world, &keys, 1);
+                frames += 1;
+                assert!(frames < 30);
+            }
+            assert!(frames * 16 < JUMP_BUFFER_MS, "{frames} frames");
+            for _ in 0..10 {
+                simulate(&mut player, &world, &keys, 1);
+                assert!(player.velocity.y <= 0.0, "held: {hold}");
+            }
+            // A new press jumps
+            simulate(&mut player, &world, &[], 1);
+            simulate(&mut player, &world, &PRESS, 1);
+            assert!(player.velocity.y > 0.0, "held: {hold}");
+        }
+        // Without wings, the press is kept for the landing as before
+        let mut player = standing_player();
+        player.position.y += 0.6;
+        player.on_ground = false;
+        player.velocity.y = -6.0;
+        simulate(&mut player, &world, &PRESS, 1);
+        let mut jumped = false;
+        for _ in 0..10 {
+            simulate(&mut player, &world, &[], 1);
+            jumped |= player.velocity.y > 0.0;
+        }
+        assert!(jumped);
+    }
+
+    /// Runs north, slides, long-jumps, mantles a ledge of two, runs off it to a high wall and
+    /// kicks off it, by inputs of `delta_ms`: the movement state after each input. From the
+    /// input `handover` on, a player rebuilt from the movement state goes on in its place, as a
+    /// client resumes from the server's state.
+    fn the_body_moves(delta_ms: u64, handover: Option<usize>) -> Vec<MovementState> {
+        let mut world = ledge(2, false);
+        world.fill_box(
+            IVec3::new(-5, 64, -16),
+            IVec3::new(5, 80, -16),
+            BlockId::Stone,
+        );
+        let mut player = standing_player();
+        player.position.z = 9.5;
+        let leap = [
+            NetworkAction::MoveForward,
+            NetworkAction::Sprint,
+            NetworkAction::JumpOrFlyUp,
+        ];
+        let script: [(u64, &[NetworkAction]); 9] = [
+            (300, &RUN),
+            (250, &RUN_AND_SNEAK),
+            (
+                16,
+                &[NetworkAction::MoveForward, NetworkAction::JumpOrFlyUp],
+            ),
+            (1500, &leap),
+            (2200, &RUN),
+            (16, &PRESS),
+            (160, &[NetworkAction::JumpOrFlyUp]),
+            (16, &PRESS),
+            (1000, &[]),
+        ];
+        let mut states = Vec::new();
+        for (ms, keys) in script {
+            let mut input = frame(keys);
+            input.delta_ms = delta_ms;
+            for _ in 0..ms.div_ceil(delta_ms) {
+                if handover == Some(states.len()) {
+                    let mut copy = standing_player();
+                    copy.set_movement_state(player.movement_state());
+                    player = copy;
+                }
+                simulate_player_movement(&mut player, &world, &input);
+                states.push(player.movement_state());
+            }
+        }
+        states
+    }
+
+    #[test]
+    fn the_moves_of_the_body_are_deterministic_and_resume_from_the_movement_state() {
+        let states = the_body_moves(16, None);
+        assert_eq!(states, the_body_moves(16, None));
+        let first = |during: fn(&MovementState) -> bool| {
+            states
+                .iter()
+                .position(during)
+                .expect("the moves did not all happen")
+        };
+        let sliding = first(|state| state.footwork.sliding);
+        let mantling = first(|state| state.footwork.mantle.is_some());
+        let kicking = first(|state| state.footwork.kick_ms > 0);
+        // Handed over in the slide, in the mantle, just after the kick: the same moves
+        for handover in [sliding + 3, mantling + 2, kicking + 1] {
+            assert_eq!(states, the_body_moves(16, Some(handover)), "{handover}");
+        }
+        // Up on the ledge, then down to the high wall, and away from it
+        let climbed = states[mantling..]
+            .iter()
+            .position(|state| state.footwork.mantle.is_none())
+            .unwrap();
+        let mantled = &states[mantling + climbed];
+        assert!((mantled.position.y - PLAYER_HEIGHT / 2.0 - 66.0).abs() < 0.01);
+        assert!(states[kicking].velocity.z > 0.0);
+        let (fast, slow) = (the_body_moves(8, None), the_body_moves(16, None));
+        let (fast, slow) = (fast.last().unwrap(), slow.last().unwrap());
+        assert!(
+            fast.position.distance(slow.position) < 1.0,
+            "{} {}",
+            fast.position,
+            slow.position
+        );
+    }
+
     // Momentum under the gravity crystals: the same moves, in the frame of each gravity
 
     #[test]
@@ -4301,7 +5257,11 @@ mod tests {
             // On the floor of the frame, back to a stop within a second and a half
             simulate_turned(&mut player, &world, &[], 90);
             let at = local(&player);
-            assert_eq!(gravity.to_local(player.velocity).xz(), Vec2::ZERO, "{gravity:?}");
+            assert_eq!(
+                gravity.to_local(player.velocity).xz(),
+                Vec2::ZERO,
+                "{gravity:?}"
+            );
             assert!((at.y - ON_THE_FLOOR).abs() < 1e-4, "{gravity:?}: {at}");
             assert!(at.z < -8.0, "{gravity:?}: {at}");
         }
@@ -4327,12 +5287,100 @@ mod tests {
                 }
             }
             let fallen = fallen.expect("landed");
-            assert!((3..=4).contains(&fall_damage(fallen)), "{gravity:?}: {fallen}");
+            assert!(
+                (3..=4).contains(&fall_damage(fallen)),
+                "{gravity:?}: {fallen}"
+            );
             assert!(player.footwork.roll_ms > 0, "{gravity:?}");
             // Forward in the frame is local -Z, where the camera looks
             let velocity = gravity.to_local(player.velocity);
             assert!(
                 velocity.z < -SPEED * SPRINT_SPEED_MULTIPLIER && velocity.x.abs() < 1e-4,
+                "{gravity:?}: {velocity}"
+            );
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_sprint_slides_and_a_jump_out_of_it_is_long() {
+        for gravity in Gravity::ALL {
+            let world = turned_world(gravity, |cell| if cell.y < 0 { stone() } else { None });
+            let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR, 10.5));
+            simulate_turned(&mut player, &world, &RUN, 30);
+            simulate_turned(&mut player, &world, &RUN_AND_SNEAK, 1);
+            assert!(player.footwork.sliding, "{gravity:?}");
+            let velocity = gravity.to_local(player.velocity);
+            assert!(
+                -velocity.z > SPEED * SPRINT_SPEED_MULTIPLIER && velocity.x.abs() < 1e-4,
+                "{gravity:?}: {velocity}"
+            );
+            let mut jump = RUN_AND_SNEAK.to_vec();
+            jump.push(NetworkAction::JumpOrFlyUp);
+            simulate_turned(&mut player, &world, &jump, 1);
+            let velocity = gravity.to_local(player.velocity);
+            assert!(
+                !player.on_ground && velocity.y > 0.0,
+                "{gravity:?}: {velocity}"
+            );
+            assert!(
+                -velocity.z > SPEED * SPRINT_SPEED_MULTIPLIER * 1.1,
+                "{gravity:?}"
+            );
+            assert!((local(&player).x - 0.5).abs() < 1e-4, "{gravity:?}");
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_mantle_climbs_a_ledge_of_two_blocks_of_the_frame() {
+        for gravity in Gravity::ALL {
+            // A ledge two blocks high from local z = -3 on
+            let world = turned_world(gravity, |cell| {
+                if cell.y < 0 || cell.z <= -3 && cell.y <= 1 {
+                    stone()
+                } else {
+                    None
+                }
+            });
+            let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR + 0.5, -1.5));
+            player.on_ground = false;
+            player.velocity = gravity.to_world(Vec3::new(0.0, 0.0, -5.0));
+            let mut mantled = false;
+            for _ in 0..30 {
+                simulate_turned(&mut player, &world, &[NetworkAction::MoveForward], 1);
+                mantled |= player.footwork.mantle.is_some();
+            }
+            let at = local(&player);
+            assert!(mantled && player.on_ground, "{gravity:?}: {at}");
+            assert!(
+                (at.y - 2.0 - ON_THE_FLOOR).abs() < 0.01,
+                "{gravity:?}: {at}"
+            );
+            assert!(at.z < -2.0 - PLAYER_WIDTH / 2.0 + 1e-3, "{gravity:?}: {at}");
+            assert!((at.x - 0.5).abs() < 1e-4, "{gravity:?}: {at}");
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_jump_pressed_against_a_wall_of_the_frame_kicks_off_it() {
+        for gravity in Gravity::ALL {
+            // A wall from local z = -3 on, taller than the scene
+            let world = turned_world(gravity, |cell| {
+                if cell.y < 0 || cell.z <= -3 {
+                    stone()
+                } else {
+                    None
+                }
+            });
+            let mut player = turned_player(gravity, Vec3::new(0.5, 6.0, -1.7 + PLAYER_WIDTH / 2.0));
+            player.on_ground = false;
+            player.velocity = gravity.to_world(Vec3::NEG_Y * 3.0);
+            simulate_turned(&mut player, &world, &PRESS, 1);
+            assert_eq!(player.footwork.kicks, 1, "{gravity:?}");
+            // Up the frame and away from the wall, toward local +Z
+            let velocity = gravity.to_local(player.velocity);
+            assert!(velocity.y > 8.0, "{gravity:?}: {velocity}");
+            assert!(
+                (velocity.z - WALL_KICK_AWAY).abs() < 1e-3,
                 "{gravity:?}: {velocity}"
             );
         }

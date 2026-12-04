@@ -387,7 +387,8 @@ pub struct Player {
     /// (`Player::drag`). Part of the `MovementState`. Not saved.
     #[serde(skip)]
     pub dragged_ms: u32,
-    /// The timing windows of the moves: coyote time, jump buffer, roll (`movement::Footwork`).
+    /// The timing windows and the states of the moves: coyote time, jump buffer, roll, slide,
+    /// mantle, wall-kicks (`movement::Footwork`).
     /// Part of the `MovementState`. Not saved.
     #[serde(skip)]
     pub footwork: Footwork,
@@ -486,7 +487,7 @@ pub struct MovementState {
     pub portal_rest: Option<PortalRest>,
     /// `Player::dragged_ms`.
     pub dragged_ms: u32,
-    /// `Player::footwork`: the others see the roll.
+    /// `Player::footwork`: the others see the roll, the slide, the mantle and the wall-kick.
     pub footwork: Footwork,
     /// `Player::bow_draw_ms`: the others see the bow drawn.
     pub bow_draw_ms: u32,
@@ -609,8 +610,10 @@ impl Player {
         self.position = position;
         self.on_ground = false;
         self.fall_distance = 0.0;
-        // An edge walked off in the old frame is no ground to jump from in the new one
+        // An edge walked off in the old frame is no ground to jump from in the new one, and a
+        // ledge climbed in it is no ledge in the new one
         self.footwork.coyote_ms = 0;
+        self.footwork.mantle = None;
     }
 
     /// What the portals know of the player going through them: its box, and the floor portal it

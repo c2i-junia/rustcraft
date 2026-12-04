@@ -85,3 +85,53 @@ pub const ROLL_MAX_GAIN: f32 = 8.0;
 pub const ROLL_ABSORBED: f32 = 0.5;
 /// How long a roll shows, in ms.
 pub const ROLL_MS: u32 = 450;
+
+// The slide (`movement::update_slide`): sneak pressed while sprinting on the ground.
+/// The speed a slide starts at, against the walking limit (`walking_limit`), when the player
+/// does not already go faster: a small push, as the body drops.
+pub const SLIDE_START_BOOST: f32 = 1.05;
+/// The share of its speed a slide loses per second on flat ground, and what it loses besides, in
+/// blocks/s per second: from a sprint, it slows to a walk in about a second, 6 blocks on.
+pub const SLIDE_FRICTION: f32 = 0.25;
+pub const SLIDE_FRICTION_FLOOR: f32 = 0.3;
+/// How fast a slide speeds up down a slope of one block per block, in blocks/s per second, and
+/// slows down up it: a share of the gravity, as along a slope at 45°.
+pub const SLIDE_DOWNHILL: f32 = 14.0;
+/// How far ahead of the feet the slope a slide is on is read, in blocks.
+pub const SLIDE_SLOPE_PROBE: f32 = 0.75;
+/// The fastest a slope speeds a slide up to, in blocks/s.
+pub const SLIDE_TOP_SPEED: f32 = 16.0;
+/// Height of a sliding body, relative to a standing one: lower than a sneak, its eyes with it.
+pub const SLIDE_BODY_SCALE: f32 = 0.55;
+/// The share of the horizontal speed a jump out of a slide adds: a long jump.
+pub const LONG_JUMP_BOOST: f32 = 0.1;
+/// The speed in blocks/s up to which a long jump adds `LONG_JUMP_BOOST`: twice the sprint. A
+/// chain of slides and long jumps does not speed up for ever.
+pub const LONG_JUMP_TOP_SPEED: f32 = 13.0;
+
+// The mantle (`movement::start_mantle`): a ledge the player goes into in the air.
+/// How long a mantle lasts, in ms of input: it rises for `MANTLE_RISE_SHARE` of it, then goes
+/// forward onto the ledge.
+pub const MANTLE_MS: u32 = 200;
+pub const MANTLE_RISE_SHARE: f32 = 0.6;
+/// The highest a ledge may be above the feet to be mantled, in blocks: a jump at a wall of 2
+/// reaches it, one at a wall of 3 does not.
+pub const MANTLE_MAX_RISE: f32 = 1.6;
+/// The fastest a player may fall and still catch a ledge, in blocks/s: a fall of 4 blocks.
+pub const MANTLE_MAX_FALL_SPEED: f32 = 15.0;
+/// The share of its speed toward the ledge a player keeps out of a mantle.
+pub const MANTLE_KEPT_SPEED: f32 = 0.75;
+
+// The wall-kick (`movement::wall_kick`): jump pressed in the air against a wall.
+/// How many wall-kicks a player has before it touches the ground again.
+pub const WALL_KICKS: u8 = 2;
+/// The velocity a wall-kick gives up, a little more than a jump's, and away from the wall, in
+/// blocks/s.
+pub const WALL_KICK_UP: f32 = 9.0;
+pub const WALL_KICK_AWAY: f32 = 7.5;
+/// How far from a wall the side of the body may be to kick off it, or a ledge ahead of it to
+/// mantle it, in blocks: a fast player is stopped up to a step of its move short of a wall.
+pub const WALL_REACH: f32 = 0.3;
+/// How long a wall-kick shows, in ms, during which the keys do not pull the player back toward
+/// the wall.
+pub const WALL_KICK_MS: u32 = 250;

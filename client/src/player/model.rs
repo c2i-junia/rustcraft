@@ -9,7 +9,9 @@
 //! that holds an item is raised a little to hold it out, the right arm strikes while the player
 //! swings, the arm of the hand used by a right click strikes once (`hands::HandUses`), the torso
 //! leans while it sneaks, a swimmer lies flat, a player rolling out of a hard landing tucks and
-//! turns once over forward, and a sleeper lies on its back in its bed. The left arm moves as the
+//! turns once over forward, a slider leans back with a leg ahead, a player mantling a ledge
+//! reaches over it with a knee up, one kicking off a wall spreads out, and a sleeper lies on
+//! its back in its bed. The left arm moves as the
 //! mirror of the right one (`mirrored_angles`).
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -271,6 +273,12 @@ pub struct PlayerAnimation {
     pub swim: f32,
     /// From 0, standing, to 1, lying along the look to glide.
     pub glide: f32,
+    /// From 0, standing, to 1, leaning back low with a leg ahead to slide.
+    pub slide: f32,
+    /// From 0, standing, to 1, the arms up over a ledge and a knee on it, to mantle.
+    pub mantle: f32,
+    /// From 0, standing, to 1, spread out to kick off a wall.
+    pub kick: f32,
     /// Where the body is in its roll, from 0 to 1, while it rolls.
     pub roll: Option<f32>,
     /// Whether the player was seen rolling the frame before: a roll starts once.
@@ -326,6 +334,12 @@ pub struct Motion {
     pub is_gliding: bool,
     /// Whether the player rolls out of a hard landing (`Footwork::roll_ms`).
     pub is_rolling: bool,
+    /// Whether the player slides (`Footwork::sliding`).
+    pub is_sliding: bool,
+    /// Whether the player climbs onto a ledge (`Footwork::mantle`).
+    pub is_mantling: bool,
+    /// Whether the player just kicked off a wall (`Footwork::kick_ms`).
+    pub is_kicking: bool,
     pub is_flying: bool,
     pub is_swinging: bool,
     /// Whether the player draws a bow.
@@ -393,6 +407,11 @@ const BODY_FOLLOW: f32 = 8.0;
 const SWING_SECONDS: f32 = 0.3;
 /// How fast the swim pose and the swing width ease, as an exponential rate.
 const POSE_EASING: f32 = 10.0;
+/// How fast the poses of the short moves ease, a mantle and a wall-kick, as an exponential
+/// rate: they last a fifth of a second.
+const QUICK_POSE_EASING: f32 = 25.0;
+/// How far back a sliding body leans, in radians.
+const SLIDE_LEAN: f32 = 0.9;
 /// Seconds of a roll out of a hard landing.
 const ROLL_SECONDS: f32 = ROLL_MS as f32 / 1000.0;
 /// How far toward the ground the middle of a rolling body goes, at the middle of the roll, for
@@ -490,6 +509,10 @@ impl PlayerAnimation {
         }
         self.swim += (f32::from(motion.is_swimming) - self.swim) * ease;
         self.glide += (f32::from(motion.is_gliding) - self.glide) * ease;
+        self.slide += (f32::from(motion.is_sliding) - self.slide) * ease;
+        let quick = 1.0 - (-delta * QUICK_POSE_EASING).exp();
+        self.mantle += (f32::from(motion.is_mantling) - self.mantle) * quick;
+        self.kick += (f32::from(motion.is_kicking) - self.kick) * quick;
         // A roll runs its course at the frame rate, whatever the updates of the server
         if motion.is_rolling && !self.rolling_seen {
             self.roll = Some(0.0);
@@ -579,6 +602,39 @@ impl PlayerAnimation {
             pose.left_arm = pose.left_arm.lerp(Vec3::new(0.0, 0.0, -0.3), g);
             pose.right_leg = pose.right_leg.lerp(Vec3::new(0.0, 0.0, 0.05), g);
             pose.left_leg = pose.left_leg.lerp(Vec3::new(0.0, 0.0, -0.05), g);
+        }
+
+        if self.slide > 0.0 {
+            // Leaning back low, the head up to look ahead, the leading leg stretched out ahead
+            // and the other folded, an arm back for balance
+            let s = self.slide;
+            pose.body_pitch = pose.body_pitch.lerp(SLIDE_LEAN, s);
+            pose.head.x -= SLIDE_LEAN * 0.8 * s;
+            pose.torso = pose.torso.lerp(Vec3::ZERO, s);
+            pose.right_leg = pose.right_leg.lerp(Vec3::new(-0.6, 0.0, 0.1), s);
+            pose.left_leg = pose.left_leg.lerp(Vec3::new(0.5, 0.0, -0.1), s);
+            pose.right_arm = pose.right_arm.lerp(Vec3::new(0.8, 0.0, 0.6), s);
+            pose.left_arm = pose.left_arm.lerp(Vec3::new(-1.2, 0.0, -0.2), s);
+        }
+
+        if self.mantle > 0.0 {
+            // The arms up over the ledge, a knee up onto it, leaning into the wall
+            let m = self.mantle;
+            pose.body_pitch = pose.body_pitch.lerp(-0.25, m);
+            pose.right_arm = pose.right_arm.lerp(Vec3::new(-2.6, 0.0, 0.2), m);
+            pose.left_arm = pose.left_arm.lerp(Vec3::new(-2.6, 0.0, -0.2), m);
+            pose.right_leg = pose.right_leg.lerp(Vec3::new(-1.2, 0.0, 0.05), m);
+            pose.left_leg = pose.left_leg.lerp(Vec3::new(0.3, 0.0, -0.05), m);
+        }
+
+        if self.kick > 0.0 {
+            // Spread out off the wall: the arms flung up and apart, the legs split
+            let k = self.kick;
+            pose.torso.y += 0.3 * k;
+            pose.right_arm = pose.right_arm.lerp(Vec3::new(-0.6, 0.0, 1.3), k);
+            pose.left_arm = pose.left_arm.lerp(Vec3::new(-0.6, 0.0, -1.3), k);
+            pose.right_leg = pose.right_leg.lerp(Vec3::new(-1.0, 0.0, 0.2), k);
+            pose.left_leg = pose.left_leg.lerp(Vec3::new(0.5, 0.0, -0.1), k);
         }
 
         if let Some(t) = self.roll {
@@ -815,6 +871,9 @@ pub fn animate_players_system(
             is_swimming: player.is_swimming,
             is_gliding: player.is_gliding,
             is_rolling: player.footwork.roll_ms > 0,
+            is_sliding: player.footwork.sliding,
+            is_mantling: player.footwork.mantle.is_some(),
+            is_kicking: player.footwork.kick_ms > 0,
             is_flying: player.is_flying,
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
@@ -1311,5 +1370,45 @@ mod tests {
         assert_eq!(after.tumble, 0.0);
         let still = walk(&mut animation, Motion::default(), 0.1);
         assert_eq!(still.tumble, 0.0);
+    }
+
+    #[test]
+    fn a_slider_leans_back_a_mantler_reaches_up_and_a_kicker_spreads_out() {
+        let mut animation = PlayerAnimation::default();
+        let sliding = Motion {
+            is_sliding: true,
+            is_sneaking: true,
+            on_ground: true,
+            velocity: Vec2::new(0.0, -7.0),
+            ..default()
+        };
+        let pose = walk(&mut animation, sliding, 0.5);
+        assert!((pose.body_pitch - SLIDE_LEAN).abs() < 0.01, "{pose:?}");
+        assert!(pose.right_leg.x < -0.5 && pose.left_leg.x > 0.4, "{pose:?}");
+        // It stands up again as the slide ends
+        let pose = walk(&mut animation, Motion::default(), 0.5);
+        assert!(pose.body_pitch.abs() < 0.01, "{pose:?}");
+
+        let mut animation = PlayerAnimation::default();
+        let mantling = Motion {
+            is_mantling: true,
+            ..default()
+        };
+        let pose = walk(&mut animation, mantling, 0.2);
+        assert!(
+            pose.right_arm.x < -2.4 && pose.left_arm.x < -2.4,
+            "{pose:?}"
+        );
+        assert!(pose.right_leg.x < -1.0, "{pose:?}");
+
+        let mut animation = PlayerAnimation::default();
+        let kicking = Motion {
+            is_kicking: true,
+            ..default()
+        };
+        let pose = walk(&mut animation, kicking, 0.2);
+        assert!(pose.right_arm.z > 1.2 && pose.left_arm.z < -1.2, "{pose:?}");
+        let pose = walk(&mut animation, Motion::default(), 0.3);
+        assert!(pose.right_arm.z < 0.2, "{pose:?}");
     }
 }
