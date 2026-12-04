@@ -543,6 +543,45 @@ pub async fn warn(
     Ok(id)
 }
 
+/// Withdraws the warning `id`, which no server showed yet: the player never sees it. Writes
+/// `network_warning_withdrawn` on its account, in the transaction of the delete. The account it
+/// was about, or `NotFound` when it was shown already, withdrawn, or never was.
+pub async fn withdraw_warning(db: &PgPool, actor: &Actor, id: i64) -> Result<Uuid, AdminError> {
+    let mut tx = db.begin().await?;
+    let removed: Option<(Uuid, String)> = sqlx::query_as(
+        "DELETE FROM network_warnings WHERE id = $1 AND delivered_at IS NULL \
+         RETURNING account_id, reason",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((account, reason)) = removed else {
+        return Err(AdminError::NotFound(
+            "No warning waits with that id: it was shown already, or withdrawn.".to_owned(),
+        ));
+    };
+    actor
+        .record(
+            &mut tx,
+            "network_warning_withdrawn",
+            Some(account),
+            json!({"warning_id": id, "reason": reason}),
+        )
+        .await?;
+    tx.commit().await?;
+    Ok(account)
+}
+
+/// The account a warning no server showed yet is about.
+pub async fn waiting_warning_account(db: &PgPool, id: i64) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT account_id FROM network_warnings WHERE id = $1 AND delivered_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
 /// The warnings of `account`, the latest first.
 pub async fn warnings(db: &PgPool, account: Uuid) -> Result<Vec<WarningItem>, sqlx::Error> {
     let rows: Vec<(i64, String, String, OffsetDateTime, Option<OffsetDateTime>)> = sqlx::query_as(

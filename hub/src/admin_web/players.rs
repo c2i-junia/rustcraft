@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use rustcraft_protocol::{
@@ -50,6 +50,8 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/moderation/reports/{id}/chat", get(report_chat))
         .route("/moderation/players/{account}/warn", post(warn))
         .route("/moderation/players/{account}/resolve", post(resolve))
+        .route("/moderation/overview", get(overview))
+        .route("/moderation/warnings/{id}", delete(withdraw_warning))
         .route("/accounts/{id}/file", get(file))
         .route("/players/summary", get(summary))
 }
@@ -130,6 +132,23 @@ struct Case {
     mute: Option<MuteItem>,
     /// Its open reports, newest first.
     reports: Vec<ReportItem>,
+    /// What it already got, for the case's "What they already got".
+    history: CaseHistory,
+    /// Where it plays on the network now: `lobby` or a game's id; none when it is not on it.
+    online: Option<String>,
+}
+
+/// What a reported player already got.
+#[derive(Debug, Default, Serialize)]
+struct CaseHistory {
+    /// When its account was made.
+    created_at: i64,
+    /// Its warnings, the latest first, 5 at most, and how many in all.
+    warnings: Vec<WarningItem>,
+    warnings_total: i64,
+    /// The mutes and the suspensions it was given, ever (from the log).
+    mutes: i64,
+    suspensions: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -185,14 +204,55 @@ async fn inbox(
                 latest_at: first.created_at,
                 mute: None,
                 reports,
+                history: CaseHistory::default(),
+                online: None,
             }
         })
         .collect();
+    let histories: Vec<(Uuid, time::OffsetDateTime, i64, i64, i64)> = sqlx::query_as(
+        "SELECT a.id, a.created_at, \
+             (SELECT count(*) FROM network_warnings w WHERE w.account_id = a.id), \
+             (SELECT count(*) FROM audit_log l WHERE l.account_id = a.id \
+                 AND l.action = 'network_muted'), \
+             (SELECT count(*) FROM audit_log l WHERE l.account_id = a.id \
+                 AND l.action = 'suspended') \
+         FROM accounts a WHERE a.id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(db)
+    .await?;
+    let online: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT p.account_id, r.kind, r.game FROM network_presence p \
+         JOIN realms r ON r.id = p.realm_id AND r.state IN ('starting', 'running') \
+         WHERE p.account_id = ANY($1) AND p.seen_at > now() - $2 * interval '1 second'",
+    )
+    .bind(&ids)
+    .bind(crate::network::parties::ONLINE_SECS)
+    .fetch_all(db)
+    .await?;
     for case in &mut cases {
-        case.mute = mutes
+        let id = case.reported.id;
+        case.mute = mutes.iter().find(|mute| mute.account.id == id).cloned();
+        if let Some((_, created, warnings_total, muted, suspended)) =
+            histories.iter().find(|row| row.0 == id)
+        {
+            let mut warnings = moderation::warnings(db, id).await?;
+            warnings.truncate(5);
+            case.history = CaseHistory {
+                created_at: created.unix_timestamp(),
+                warnings,
+                warnings_total: *warnings_total,
+                mutes: *muted,
+                suspensions: *suspended,
+            };
+        }
+        case.online = online
             .iter()
-            .find(|mute| mute.account.id == case.reported.id)
-            .cloned();
+            .find(|row| row.0 == id)
+            .map(|(_, kind, game)| match kind.as_str() {
+                "lobby" => "lobby".to_owned(),
+                _ => game.clone().unwrap_or_else(|| "game".to_owned()),
+            });
     }
     let rank = |case: &Case| match case.severity {
         "high" => 0,
@@ -277,6 +337,184 @@ async fn resolve(
     state.notify(Topic::Reports);
     state.notify(Topic::Pulse);
     Ok(Json(Resolved { resolved }))
+}
+
+/// A warning no server showed yet, as "In force now" lists it.
+#[derive(Debug, Serialize)]
+struct WaitingWarning {
+    id: i64,
+    account: AccountRef,
+    reason: String,
+    warned_by: String,
+    created_at: i64,
+}
+
+/// An account suspended now.
+#[derive(Debug, Serialize)]
+struct SuspendedItem {
+    account: AccountRef,
+    reason: Option<String>,
+    /// Who suspended it and when, from the log; none for a suspension older than it.
+    suspended_by: Option<String>,
+    since: Option<i64>,
+}
+
+/// A moderation action of the log.
+#[derive(Debug, Serialize)]
+struct ClosedItem {
+    at: i64,
+    actor: String,
+    action: String,
+    account: Option<AccountRef>,
+    details: Value,
+}
+
+/// An account suspended: id, name, reason, who and when, from the log.
+type SuspendedRow = (
+    Uuid,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<time::OffsetDateTime>,
+);
+/// A row of the log: when, who, what, on which account and its name, its details.
+type ClosedRow = (
+    time::OffsetDateTime,
+    String,
+    String,
+    Option<Uuid>,
+    Option<String>,
+    Value,
+);
+
+/// `GET /v1/admin/moderation/overview`: the tiles and the right column of the Moderation page.
+#[derive(Debug, Serialize)]
+struct ModerationOverview {
+    /// The players with open reports, and those reports.
+    open_cases: i64,
+    open_reports: i64,
+    mutes: Vec<MuteItem>,
+    /// The warnings no server showed yet, the oldest first.
+    warnings: Vec<WaitingWarning>,
+    suspended: Vec<SuspendedItem>,
+    /// The moderation actions of the last 7 days, the latest first, 50 at most.
+    closed: Vec<ClosedItem>,
+}
+
+/// The actions of the log the Moderation page tells as closed.
+pub(super) const MODERATION_ACTIONS: [&str; 9] = [
+    "network_warned",
+    "network_muted",
+    "network_unmuted",
+    "network_reports_resolved",
+    "network_report_resolved",
+    "network_warning_withdrawn",
+    "network_record_removed",
+    "suspended",
+    "unsuspended",
+];
+
+async fn overview(
+    State(state): State<AppState>,
+    _session: StaffSession,
+) -> Result<Json<ModerationOverview>, AppError> {
+    let db = &state.db;
+    let (open_cases, open_reports): (i64, i64) = sqlx::query_as(
+        "SELECT count(DISTINCT reported_id), count(*) FROM network_reports \
+         WHERE resolved_at IS NULL",
+    )
+    .fetch_one(db)
+    .await?;
+    let warnings: Vec<(i64, Uuid, String, String, String, time::OffsetDateTime)> = sqlx::query_as(
+        "SELECT w.id, a.id, a.username::text, w.reason, w.warned_by, w.created_at \
+         FROM network_warnings w JOIN accounts a ON a.id = w.account_id \
+         WHERE w.delivered_at IS NULL AND a.status <> 'deleted' ORDER BY w.id",
+    )
+    .fetch_all(db)
+    .await?;
+    let suspended: Vec<SuspendedRow> = sqlx::query_as(
+        "SELECT a.id, a.username::text, a.status_reason, l.actor, l.at FROM accounts a \
+             LEFT JOIN LATERAL (SELECT actor, at FROM audit_log \
+                 WHERE account_id = a.id AND action = 'suspended' \
+                 ORDER BY id DESC LIMIT 1) l ON true \
+             WHERE a.status = 'suspended' ORDER BY l.at DESC NULLS LAST, a.username",
+    )
+    .fetch_all(db)
+    .await?;
+    let closed: Vec<ClosedRow> = sqlx::query_as(
+        "SELECT l.at, l.actor, l.action, l.account_id, a.username::text, l.details \
+             FROM audit_log l LEFT JOIN accounts a ON a.id = l.account_id \
+             WHERE l.action = ANY($1) AND l.at > now() - interval '7 days' \
+             ORDER BY l.id DESC LIMIT 50",
+    )
+    .bind(&MODERATION_ACTIONS[..])
+    .fetch_all(db)
+    .await?;
+    Ok(Json(ModerationOverview {
+        open_cases,
+        open_reports,
+        mutes: moderation::mutes(db).await?,
+        warnings: warnings
+            .into_iter()
+            .map(
+                |(id, account, username, reason, warned_by, at)| WaitingWarning {
+                    id,
+                    account: AccountRef {
+                        id: account,
+                        username,
+                    },
+                    reason,
+                    warned_by,
+                    created_at: at.unix_timestamp(),
+                },
+            )
+            .collect(),
+        suspended: suspended
+            .into_iter()
+            .map(|(id, username, reason, by, at)| SuspendedItem {
+                account: AccountRef { id, username },
+                reason,
+                suspended_by: by,
+                since: at.map(time::OffsetDateTime::unix_timestamp),
+            })
+            .collect(),
+        closed: closed
+            .into_iter()
+            .map(
+                |(at, actor, action, account, username, details)| ClosedItem {
+                    at: at.unix_timestamp(),
+                    actor,
+                    action,
+                    account: account
+                        .zip(username)
+                        .map(|(id, username)| AccountRef { id, username }),
+                    details,
+                },
+            )
+            .collect(),
+    }))
+}
+
+/// `DELETE /v1/admin/moderation/warnings/{id}`: withdraws a warning no server showed yet.
+async fn withdraw_warning(
+    State(state): State<AppState>,
+    session: StaffSession,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    let missing = || {
+        AppError::new(
+            ErrorCode::NotFound,
+            "No warning waits with that id: it was shown already, or withdrawn.",
+        )
+    };
+    let id: i64 = id.parse().map_err(|_| missing())?;
+    let account = moderation::waiting_warning_account(&state.db, id)
+        .await?
+        .ok_or_else(missing)?;
+    moderator_may_sanction(&state.db, &session, account).await?;
+    moderation::withdraw_warning(&state.db, &staff_actor(&session), id).await?;
+    notify_sanction(&state);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A member of a group of the network.

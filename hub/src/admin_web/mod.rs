@@ -16,6 +16,7 @@ mod presence;
 mod pulse;
 mod realms;
 mod releases;
+mod staff;
 mod today;
 
 use std::{fmt, sync::Arc, time::Instant};
@@ -113,6 +114,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(machine::routes())
         .merge(presence::routes())
         .merge(invites::routes())
+        .merge(staff::routes())
         .merge(realms::routes())
         .merge(releases::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -1049,6 +1051,9 @@ async fn set_quota(
 #[serde(deny_unknown_fields)]
 struct SuspendRequest {
     reason: String,
+    /// Also marks the open reports about the account as dealt with.
+    #[serde(default)]
+    resolve: bool,
 }
 
 async fn suspend(
@@ -1066,9 +1071,16 @@ async fn suspend(
             "The reason has 1 to {REASON_LENGTH} characters."
         )));
     }
-    admin::suspend_account(&state.db, &staff_actor(&session), target, &request.reason).await?;
+    let actor = staff_actor(&session);
+    admin::suspend_account(&state.db, &actor, target, &request.reason).await?;
+    if request.resolve {
+        let mut tx = state.db.begin().await?;
+        moderation::resolve_about(&mut tx, &actor, id).await?;
+        tx.commit().await?;
+    }
     state.notify(Topic::Accounts);
     state.notify(Topic::Reports);
+    state.notify(Topic::Pulse);
     Ok(StatusCode::NO_CONTENT)
 }
 
