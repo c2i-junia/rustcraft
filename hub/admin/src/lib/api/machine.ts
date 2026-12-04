@@ -1,6 +1,8 @@
-// The Machine page's own calls (GET /v1/admin/machine/*): the hub's deployment, the CI of main
-// by workflow, and what the machine's probe tells: health, containers and their logs, volumes,
-// backups. The probe is optional: without it, `probe.installed` is false.
+// The Machine page's own calls (GET /v1/admin/machine/*): what the machine's probe tells
+// (health, containers and their logs, volumes, backups, sites), the worlds the containers run,
+// the slots, and what the machine sent today. The probe is optional: without it,
+// `probe.installed` is false. Deploying and rolling back are on the Releases page
+// (`releases.ts`).
 
 import { request } from './client.ts';
 import type { Commit, UpdateStatus } from './pulse.ts';
@@ -82,10 +84,25 @@ export interface ProbeView<T> {
 	overview: T | null;
 }
 
+/** A world whose container may run: `rustcraft-realm-<id>`. */
+export interface World {
+	container: string;
+	id: string;
+	/** `hosted` (a realm), `lobby` or `game` (the official server). */
+	kind: 'hosted' | 'lobby' | 'game';
+	name: string;
+	game: string | null;
+}
+
 export interface MachinePage {
 	hub: Deployment;
 	workflows: WorkflowRun[];
 	probe: ProbeView<ProbeOverview>;
+	worlds: World[];
+	/** How many worlds may run at once. */
+	slots: { realms: number; official: number };
+	/** Since midnight UTC, in bytes; null before the probe tells the network. */
+	traffic: { since: number; sent: number | null; relayed: number | null };
 }
 
 export interface Volume {
@@ -107,16 +124,11 @@ export interface Logs {
 
 export type LogLevel = '' | 'error' | 'warn' | 'info' | 'debug';
 
-/** The word typed to confirm a rollback, as the hub checks it. */
-export const ROLLBACK_WORD = 'rollback';
-
 export const machineApi = {
 	machine: () => request<MachinePage>('GET', '/machine'),
 	volumes: () => request<ProbeView<{ at: number; volumes: Volume[] }>>('GET', '/machine/volumes'),
 	logs: (container: string, query: { tail?: number; level?: LogLevel; q?: string }) =>
-		request<Logs>('GET', `/machine/logs/${encodeURIComponent(container)}`, undefined, query),
-	deploy: () => request<{ id: string }>('POST', '/machine/update'),
-	rollback: (confirm: string) => request<{ id: string }>('POST', '/machine/rollback', { confirm })
+		request<Logs>('GET', `/machine/logs/${encodeURIComponent(container)}`, undefined, query)
 };
 
 /** The container of a world, or of an instance of the official server. */

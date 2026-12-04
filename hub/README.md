@@ -119,20 +119,25 @@ commands still can.
   asleep, starting or open, its slots, the players online and the peak of the day) and the hosted
   worlds; then what needs attention, the gravest first, each with a button to the page that deals
   with it; then the feed of the network (`admin_feed`: new records of the Hall, Game Nights over,
-  peaks of the day; kept 30 days). The machine's alerts (the CI red on `main`, the hub behind
-  `main`, an update that failed, the disk of Docker's data over 85 %, the last daily backup older
-  than 36 hours or none, these two only with the probe) lead to the Machine page.
-- The Machine page (`GET /v1/admin/machine`, admins only): the hub's deployment (the commit it
-  runs, `main` and how far behind, the commit kept for a rollback), **Deploy main** (`POST
-  /v1/admin/machine/update`, the request of `POST /v1/update`, audited `hub_update_requested`) and
-  **Roll back** (`POST /v1/admin/machine/rollback` with `{"confirm": "rollback"}`, the word typed
-  in the dialog, audited `hub_rollback_requested` with both commits), whose steps show as they go
-  (the `update` topic); the last run of each workflow of `main` on GitHub; and, from the machine's
-  probe ("The machine's probe" in "Deploy"): disk, memory, load and uptime, the sites, the
-  containers of the project with their memory, a viewer of their logs (`GET
+  peaks of the day; kept 30 days). The alerts of the releases (the CI red on `main`, the hub
+  behind `main`, an update that failed) lead to the Releases page, those of the machine (the disk
+  of Docker's data over 85 %, the last daily backup older than 36 hours or none, both only with
+  the probe) to the Machine page.
+- The Machine page (`GET /v1/admin/machine`, admins only) shows the machine's resources, not
+  its releases: a read-only band of the build it runs (from `GET /v1/admin/releases`, with a link
+  to Releases, where Deploy and Roll back are); from the machine's probe ("The machine's probe"
+  in "Deploy"), the processor's load, the memory, the disk; what the machine sent since midnight
+  UTC (`traffic`: the sum of `metrics_minute.net_sent`, and of `relay_bytes` for the friend
+  invites; null before the probe tells its network bytes); the memory by what uses it (the
+  containers of the project, the worlds by name from `worlds`, the realms of the hub that are not
+  archived, then the system), with an estimate if every slot were taken (`slots`: the realms and
+  the official server's instances that may run; each world counted as those running now);
+  the containers with a viewer of their logs (`GET
   /v1/admin/machine/logs/<container>?tail=&level=&q=`: 200 lines by default, 2000 at most, a
-  level or a text), and the backups. Without the probe, the page says so and shows the rest. The
-  palette deploys, rolls back, and opens the logs of a container. Realms shows each world's
+  level or a text); the latest rows of the Log; the CI of `main`; the backups and the sites.
+  Without the probe, the page says so and shows the rest. The palette opens the logs of a
+  container. `POST /v1/admin/machine/update` and `/rollback` stay, as those of Releases, for the
+  pages of an older admin. Realms shows each world's
   size on the disk (`GET /v1/admin/machine/volumes`), its logs, and **Start** for a stopped or
   failed world (`POST /v1/admin/realms/<id>/start`, as its owner would, audited
   `realm_started`); the slots of the Official server link to the logs of their containers.
@@ -142,8 +147,11 @@ commands still can.
   since when it runs, how far behind `main`, when its deployment ended and who asked), and the
   players' games (the accounts seen in the last 7 days, how many on the hub's protocol, how many
   on an older one or one too old to tell). `actions`: what **Deploy** (`POST
-  /v1/admin/releases/deploy`) and **Roll back** (`POST /v1/admin/releases/rollback`, `{"confirm":
-  "rollback"}`) need; both are those of the Machine page, same code, same audit, under both paths.
+  /v1/admin/releases/deploy`, the request of `POST /v1/update`, audited `hub_update_requested`)
+  and **Roll back** (`POST /v1/admin/releases/rollback`, `{"confirm": "rollback"}`, the word typed
+  in the dialog, audited `hub_rollback_requested` with both commits) need; the page's header has
+  both, and its palette too, and the deployment under way shows its step and its log as it goes
+  (the `update` topic).
   `deployments`: the 20 latest, from the table `deployments` (`src/deployments.rs`), each with who
   asked (the audit row of `hub_update_requested` or `hub_rollback_requested` whose `details.id` is
   the request's id), from and to which commit and protocol, its steps and how long each took, and
@@ -1242,7 +1250,7 @@ curl -fsS https://hub.rustcraft.dev/v1/update
 `/etc/default/rustcraft-update` may set `JOBS`, `BRANCH`, `REPO` (the script's header lists
 them).
 
-The web admin's Machine page asks for the same update (**Deploy main**), and for a **rollback**:
+The web admin's Releases page asks for the same update (**Deploy main**), and for a **rollback**:
 the hub leaves `request/rollback`, which `rustcraft-update.path` watches too, and the updater
 trades the `:previous` images for the current ones (`rolling_back`), restarts the hub and the
 agent on them, and checks the hub answers (`checking`); a failure trades them back. The

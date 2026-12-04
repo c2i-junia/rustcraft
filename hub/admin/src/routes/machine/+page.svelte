@@ -1,29 +1,29 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/ui/index.ts';
 	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
-	import { Button } from '@ui-sdk/svelte/button';
-	import { Meter, MeterIndicator, MeterLabel, MeterTrack } from '@ui-sdk/svelte/meter';
-	import { toast } from '@ui-sdk/svelte/toast';
-	import { messageOf, type UpdateStatus } from '#lib/api/index.ts';
-	import { ask } from '#lib/confirm.ts';
-	import ActionButton from '#lib/components/ActionButton.svelte';
-	import Badge, { type Tone } from '#lib/components/Badge.svelte';
-	import LogViewer from '#lib/components/LogViewer.svelte';
-	import Time from '#lib/components/Time.svelte';
-	import { plural } from '#lib/format.ts';
-	import { onTopics } from '#lib/live.svelte.ts';
+	import { resolve } from '$app/paths';
+	import { Button, PageHeader, Panel, Pill, Stat, Table, type Tone } from '#lib/ui/index.ts';
+	import { messageOf } from '#lib/api/index.ts';
 	import {
 		bytes,
 		duration,
 		machineApi,
-		ROLLBACK_WORD,
+		type Container,
 		type MachinePage,
-		type WorkflowRun
+		type World
 	} from '#lib/api/machine.ts';
+	import { releasesApi, short, sameCommit, type ReleasesPage } from '#lib/api/releases.ts';
+	import { logApi, type AuditItem } from '#lib/api/log.ts';
+	import LogViewer from '#lib/components/LogViewer.svelte';
+	import Time from '#lib/components/Time.svelte';
+	import { plural, sinceNow } from '#lib/format.ts';
+	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
 	let machine = $state<MachinePage | null>(null);
+	/** The release band and the CI card; the page shows without them. */
+	let releases = $state<ReleasesPage | null>(null);
+	let recent = $state<AuditItem[]>([]);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	/** The container of the log viewer. */
@@ -34,17 +34,21 @@
 	async function load() {
 		const ticket = ++latest;
 		loading = true;
-		try {
-			const next = await machineApi.machine();
-			if (ticket !== latest) return;
-			machine = next;
+		const [next, release, log] = await Promise.allSettled([
+			machineApi.machine(),
+			releasesApi.releases(),
+			logApi.audit({ limit: 6 })
+		]);
+		if (ticket !== latest) return;
+		if (next.status === 'fulfilled') {
+			machine = next.value;
 			error = null;
-		} catch (failure) {
-			if (ticket !== latest) return;
-			error = messageOf(failure);
-		} finally {
-			if (ticket === latest) loading = false;
+		} else {
+			error = messageOf(next.reason);
 		}
+		releases = release.status === 'fulfilled' ? release.value : null;
+		recent = log.status === 'fulfilled' ? log.value.entries : [];
+		loading = false;
 	}
 
 	onMount(async () => {
@@ -54,73 +58,15 @@
 			logsCard?.scrollIntoView({ block: 'start' });
 		}
 	});
-	onTopics(['update', 'pulse'], load);
+	onTopics(['update', 'pulse', 'realms'], load);
 
-	const hub = $derived(machine?.hub ?? null);
 	const probe = $derived(machine?.probe ?? null);
 	const overview = $derived(probe?.overview ?? null);
-	const containers = $derived(overview?.containers.map((container) => container.name) ?? []);
+	const host = $derived(overview?.host ?? null);
+	const containers = $derived(overview?.containers ?? []);
+	const names = $derived(containers.map((container) => container.name));
 	/** The viewer's choices: the containers listed, and the one asked by the link if it is gone. */
-	const viewerChoices = $derived(
-		logsOf && !containers.includes(logsOf) ? [logsOf, ...containers] : containers
-	);
-	const running = $derived(hub?.update?.state === 'running' || hub?.busy === true);
-
-	function short(sha: string | null | undefined): string {
-		if (!sha) return '—';
-		return /^[0-9a-f]{7,}$/i.test(sha) ? sha.slice(0, 8) : sha;
-	}
-
-	const deployBlocked = $derived(
-		!hub
-			? 'Loading'
-			: !hub.updates
-				? 'This hub has no updater (HUB_UPDATE_DIR).'
-				: running
-					? 'An update or a rollback is under way.'
-					: null
-	);
-	const rollbackBlocked = $derived(
-		deployBlocked ??
-			(hub && !hub.previous ? 'No previous version was kept: the next update keeps one.' : null)
-	);
-
-	async function deploy() {
-		if (deployBlocked) {
-			toast.error('Not now', { description: deployBlocked });
-			return;
-		}
-		const behind = hub?.behind;
-		const ok = await ask({
-			title: 'Deploy main?',
-			description: `The machine fetches main${behind ? ` (${plural(behind, 'commit')} ahead)` : ''}, stops the running worlds (they save), builds the images, restarts the hub and checks it answers. It takes several minutes; a failure goes back by itself.`,
-			confirmLabel: 'Deploy main',
-			run: () => machineApi.deploy()
-		});
-		if (ok) {
-			toast.success('Deploying main.', { description: 'The steps show here as they go.' });
-			await load();
-		}
-	}
-
-	async function rollback() {
-		if (rollbackBlocked) {
-			toast.error('Not now', { description: rollbackBlocked });
-			return;
-		}
-		const ok = await ask({
-			title: `Roll back to ${short(hub?.previous)}?`,
-			description: `The machine puts back the images of the version before (${short(hub?.previous)}) and restarts the hub and the agent on them. The database stays as it is: a migration of the newer version is not undone. The worlds take the older server at their next start.`,
-			confirmLabel: 'Roll back',
-			destructive: true,
-			confirmWord: ROLLBACK_WORD,
-			run: (typed) => machineApi.rollback(typed)
-		});
-		if (ok) {
-			toast.success('Rolling back.', { description: 'The steps show here as they go.' });
-			await load();
-		}
-	}
+	const viewerChoices = $derived(logsOf && !names.includes(logsOf) ? [logsOf, ...names] : names);
 
 	async function showLogs(name: string) {
 		logsOf = name;
@@ -128,65 +74,190 @@
 		logsCard?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 
-	useCommands('machine', () => [
-		{
-			id: 'machine:deploy',
-			label: 'Deploy main',
-			group: 'Machine',
-			keywords: ['update', 'hub', 'release'],
-			hint: hub?.behind ? `${plural(hub.behind, 'commit')} behind` : undefined,
-			run: deploy
-		},
-		{
-			id: 'machine:rollback',
-			label: 'Roll back the hub',
-			group: 'Machine',
-			keywords: ['rollback', 'previous', 'undo'],
-			hint: hub?.previous ? `to ${short(hub.previous)}` : undefined,
-			run: rollback
-		},
-		...containers.map((name) => ({
+	useCommands('machine', () =>
+		names.map((name) => ({
 			id: `machine:logs:${name}`,
 			label: `Logs ${name}`,
 			group: 'Machine',
 			keywords: ['logs', 'journal', 'container'],
 			run: () => showLogs(name)
 		}))
-	]);
+	);
 
-	const updateTone: Record<UpdateStatus['state'], Tone> = {
-		idle: 'muted',
-		running: 'info',
-		done: 'ok',
-		failed: 'danger',
-		unknown: 'muted'
-	};
-	const ciTone: Record<WorkflowRun['state'], Tone> = {
-		success: 'ok',
-		failure: 'danger',
-		running: 'info',
-		other: 'muted'
-	};
-	const ciLabel: Record<WorkflowRun['state'], string> = {
-		success: 'passed',
-		failure: 'failed',
-		running: 'running',
-		other: 'stopped'
-	};
+	// What each container is.
+	const worlds = $derived(new Map((machine?.worlds ?? []).map((world) => [world.container, world])));
 
-	function stepLabel(step: string | undefined): string {
-		return step ? step.replaceAll('_', ' ') : '';
+	type Group = 'realm' | 'lobby' | 'game' | 'database' | 'hub';
+	interface Kind {
+		group: Group;
+		/** What it is, in a row of the table. */
+		what: string;
+		/** Its slice of the memory bar: worlds alone, the games by name, the rest together. */
+		slice: string;
+		color: string;
+		world: World | null;
 	}
 
-	function seconds(iso: string | null): number | null {
-		if (!iso) return null;
-		const at = Date.parse(iso);
-		return Number.isNaN(at) ? null : Math.floor(at / 1000);
+	function kindOf(container: Container): Kind {
+		const world = worlds.get(container.name) ?? null;
+		if (world?.kind === 'hosted')
+			return { group: 'realm', what: `Realm · ${world.name}`, slice: `Realm ${world.name}`, color: 'var(--mode-realms)', world };
+		if (world?.kind === 'lobby')
+			return { group: 'lobby', what: 'Official server · lobby', slice: 'Lobby', color: 'var(--mode-official)', world };
+		if (world?.kind === 'game') {
+			const game = world.game ?? world.name;
+			return { group: 'game', what: `Official server · ${game}`, slice: game, color: 'var(--mode-official)', world };
+		}
+		if (container.kind === 'realm')
+			return { group: 'realm', what: 'A world the hub no longer knows', slice: 'Other worlds', color: 'var(--mode-realms)', world: null };
+		const name = container.name;
+		if (/realm-agent/.test(name))
+			return { group: 'hub', what: 'Starts and stops worlds', slice: 'Hub, agent, other', color: 'var(--mode-hub-label)', world: null };
+		if (/(^|[-_])db([-_]|$)|postgres/.test(name))
+			return { group: 'database', what: 'The database', slice: 'Database', color: 'var(--mode-hub)', world: null };
+		if (/probe/.test(name))
+			return { group: 'hub', what: 'The machine’s probe', slice: 'Hub, agent, other', color: 'var(--mode-hub-label)', world: null };
+		if (/caddy/.test(name))
+			return { group: 'hub', what: 'The web server', slice: 'Hub, agent, other', color: 'var(--mode-hub-label)', world: null };
+		if (/hub/.test(name))
+			return { group: 'hub', what: 'The hub', slice: 'Hub, agent, other', color: 'var(--mode-hub-label)', world: null };
+		return { group: 'hub', what: container.image, slice: 'Hub, agent, other', color: 'var(--mode-hub-label)', world: null };
 	}
 
-	function used(total: number, available: number): number {
-		return total > 0 ? Math.round(((total - available) / total) * 100) : 0;
+	const rows = $derived(containers.map((container) => ({ container, kind: kindOf(container) })));
+
+	const memoryTotal = $derived(host?.memory?.total ?? 0);
+	const memoryUsed = $derived(host?.memory ? host.memory.total - host.memory.available : 0);
+
+	/** The slices of the memory bar: the containers by what they are, then the system. */
+	const slices = $derived.by(() => {
+		const order: Group[] = ['realm', 'lobby', 'game', 'database', 'hub'];
+		const sums = new Map<string, { label: string; bytes: number; color: string; group: Group }>();
+		for (const { container, kind } of rows) {
+			if (!container.memory || container.state !== 'running') continue;
+			const slice = sums.get(kind.slice) ?? { label: kind.slice, bytes: 0, color: kind.color, group: kind.group };
+			slice.bytes += container.memory;
+			sums.set(kind.slice, slice);
+		}
+		const list = [...sums.values()].sort(
+			(a, b) => order.indexOf(a.group) - order.indexOf(b.group) || b.bytes - a.bytes
+		);
+		const counted = list.reduce((sum, slice) => sum + slice.bytes, 0);
+		if (memoryUsed > counted)
+			list.push({ label: 'The system and the rest', bytes: memoryUsed - counted, color: 'var(--off-dot)', group: 'hub' });
+		return list;
+	});
+
+	/** An estimate of the memory if every slot ran a world, from the worlds running now. */
+	const estimate = $derived.by(() => {
+		if (!machine || !host?.memory) return null;
+		const running = rows.filter(
+			({ container, kind }) => container.state === 'running' && container.memory && kind.world
+		);
+		const average = (group: (g: Group) => boolean) => {
+			const of = running.filter(({ kind }) => group(kind.group));
+			return of.length === 0 ? null : of.reduce((sum, row) => sum + (row.container.memory ?? 0), 0) / of.length;
+		};
+		const official = average((group) => group === 'lobby' || group === 'game');
+		const realm = average((group) => group === 'realm');
+		if (official === null && realm === null) return null;
+		const worldsNow = running.reduce((sum, row) => sum + (row.container.memory ?? 0), 0);
+		const need =
+			memoryUsed -
+			worldsNow +
+			(official ?? realm ?? 0) * machine.slots.official +
+			(realm ?? official ?? 0) * machine.slots.realms;
+		return { need, official, realm, guessed: official === null || realm === null };
+	});
+
+	function upFor(container: Container): string {
+		const match = /^Up (.+?)( \(.*\))?$/.exec(container.status);
+		return match ? match[1] : container.status;
 	}
+
+	function stateTone(container: Container): Tone {
+		if (container.state === 'running') return /unhealthy/.test(container.status) ? 'warn' : 'ok';
+		return container.state === 'exited' ? 'off' : 'warn';
+	}
+
+	function stateWord(container: Container): string {
+		if (container.state !== 'running') return container.state;
+		if (/\(healthy\)/.test(container.status)) return 'Healthy';
+		if (/unhealthy/.test(container.status)) return 'Unhealthy';
+		return 'Running';
+	}
+
+	function percent(part: number, whole: number): number {
+		return whole > 0 ? part / whole : 0;
+	}
+
+	function gb(count: number): string {
+		return (count / 1e9).toFixed(count >= 10e9 ? 0 : 1);
+	}
+
+	/** What an audit row did, in a few words. */
+	function what(entry: AuditItem): string {
+		const action = entry.action.replaceAll('_', ' ');
+		const details = entry.details as Record<string, unknown>;
+		if (entry.action === 'hub_update_requested') return 'asked to deploy main';
+		if (entry.action === 'hub_rollback_requested')
+			return `asked to roll back${typeof details.to === 'string' ? ` to ${short(details.to)}` : ''}`;
+		return entry.username ? `${action}: ${entry.username}` : action;
+	}
+
+	function who(entry: AuditItem): string {
+		return entry.actor === 'self' ? (entry.username ?? 'a player') : entry.actor.replace(/^(admin|moderator):/, '');
+	}
+
+	const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+
+	// The release band, read-only.
+	const band = $derived.by(() => {
+		if (!releases) return null;
+		const { chain, actions } = releases;
+		const current = chain.main ? sameCommit(chain.hub.commit, chain.main.sha) : false;
+		const games = chain.games;
+		const older = releases.protocols.games.filter((game) => !game.current);
+		return [
+			{
+				label: 'Running',
+				value: `${short(chain.hub.commit)}${current ? ', same as main' : chain.hub.behind ? `, ${plural(chain.hub.behind, 'commit')} behind` : ''}`,
+				tone: (chain.hub.behind ?? 0) > 0 ? 'warn' : 'ok'
+			},
+			{ label: 'Protocol', value: String(chain.hub.protocol), tone: 'ok' },
+			{
+				label: 'Up for',
+				value: chain.hub.up_since ? duration(Date.now() / 1000 - chain.hub.up_since) : '—',
+				tone: 'ok'
+			},
+			{ label: 'Kept to go back to', value: actions.previous ? short(actions.previous) : 'nothing yet', tone: actions.previous ? 'ok' : 'off' },
+			{
+				label: 'CI of main',
+				value: chain.ci.state === 'failure' ? 'failing' : chain.ci.state === 'success' ? 'passing' : chain.ci.state === 'running' ? 'running' : 'unknown',
+				tone: chain.ci.state === 'failure' ? 'warn' : chain.ci.state === 'success' ? 'ok' : 'off'
+			},
+			{
+				label: 'Players’ games',
+				value:
+					games.active === 0
+						? 'none seen in 7 days'
+						: [
+								`${games.current} on ${chain.hub.protocol}`,
+								...older.map((game) => `${game.accounts} on ${game.protocol ?? 'an unknown one'}`)
+							].join(', '),
+				tone: games.older > 0 ? 'warn' : games.active > 0 ? 'ok' : 'off'
+			}
+		] satisfies { label: string; value: string; tone: Tone }[];
+	});
+
+	const backups = $derived(overview?.backups ?? null);
+	const daily = $derived(backups?.files.filter((file) => file.kind === 'daily') ?? []);
+	const lastBackup = $derived(
+		backups?.files.reduce<(typeof backups.files)[number] | null>(
+			(best, file) => (!best || file.modified > best.modified ? file : best),
+			null
+		) ?? null
+	);
 </script>
 
 <svelte:head>
@@ -197,7 +268,7 @@
 	<PageHeader
 		title="Machine"
 		mode="hub"
-		subtitle="The one VPS behind everything: what runs on it, what it has left, and which build it runs."
+		subtitle="The one VPS behind everything: what runs on it and what it has left."
 	>
 		{#snippet actions()}<Button onclick={load} disabled={loading}>Refresh</Button>{/snippet}
 	</PageHeader>
@@ -206,372 +277,414 @@
 		<p class="card form-error" role="alert">{error}</p>
 	{/if}
 
-	{#if machine && hub}
-		<section class="card" aria-labelledby="deploy-title">
-			<header class="head">
-				<h2 id="deploy-title">Hub deployment</h2>
-				<div class="actions">
-					<ActionButton variant="solid" blocked={deployBlocked} onclick={deploy}>Deploy main</ActionButton>
-					<ActionButton variant="destructive" blocked={rollbackBlocked} onclick={rollback}
-						>Roll back{#if hub.previous}&nbsp;to {short(hub.previous)}{/if}</ActionButton
-					>
+	{#if band}
+		<section class="band" aria-label="The build it runs">
+			{#each band as item (item.label)}
+				<div class="band-item">
+					<div class="band-label">{item.label}</div>
+					<div class="band-value">
+						<span class="dot" aria-hidden="true" style:background="var(--{item.tone}-dot)"></span>
+						<span>{item.value}</span>
+					</div>
 				</div>
-			</header>
-			<dl class="facts">
-				<dt>Running</dt>
-				<dd class="mono">{short(hub.commit)}</dd>
-				<dt>main</dt>
-				<dd>
-					{#if hub.main}
-						<a class="mono" href={hub.main.url} target="_blank" rel="noopener noreferrer">{short(hub.main.sha)}</a>
-						<span class="muted">{hub.main.title}</span>
-					{:else}<span class="faint">GitHub did not tell</span>{/if}
-				</dd>
-				<dt>Behind</dt>
-				<dd>
-					{#if hub.behind === null}
-						<span class="faint">{hub.commit === 'unknown' ? 'built without its commit' : 'not compared'}</span>
-					{:else if hub.behind === 0}
-						up to date
-					{:else if hub.compare_url}
-						<a href={hub.compare_url} target="_blank" rel="noopener noreferrer">{plural(hub.behind, 'commit')}</a>
-					{:else}
-						{plural(hub.behind, 'commit')}
-					{/if}
-				</dd>
-				<dt>Previous</dt>
-				<dd>
-					{#if hub.previous}<span class="mono">{short(hub.previous)}</span>
-						<span class="faint">kept for a rollback</span>
-					{:else}<span class="faint">none kept yet</span>{/if}
-				</dd>
-			</dl>
-
-			{#if hub.update && hub.update.state !== 'idle'}
-				{@const update = hub.update}
-				<div class="update" aria-live="polite">
-					<p>
-						<Badge tone={updateTone[update.state]}>{update.state}</Badge>
-						{#if update.step}<b>{stepLabel(update.step)}</b>{/if}
-						{#if update.from || update.to}
-							<span class="mono muted">{update.from ?? '?'} → {update.to ?? '?'}</span>
-						{/if}
-						{#if update.started_at}<span class="faint">started <Time at={update.started_at} /></span>{/if}
-						{#if update.finished_at}<span class="faint">· ended <Time at={update.finished_at} /></span>{/if}
-					</p>
-					{#if update.error}<p class="form-error">{update.error}</p>{/if}
-					{#if update.log.length > 0 && update.state !== 'done'}
-						<pre class="update-log">{update.log.join('\n')}</pre>
-					{/if}
-				</div>
-			{/if}
-			{#if !hub.updates}
-				<p class="muted">This hub has no update folder (HUB_UPDATE_DIR): it is updated by hand.</p>
-			{/if}
+			{/each}
+			<a class="band-link" href={resolve('/releases')}>Deploy and roll back on Releases</a>
 		</section>
+	{/if}
 
+	{#if machine}
 		{#if !probe?.installed}
-			<section class="card" aria-labelledby="probe-title">
-				<header><h2 id="probe-title">Probe not installed</h2></header>
+			<Panel title="Probe not installed">
 				<p class="muted">
 					The machine's probe tells its health, containers, logs and backups. It is not installed
 					here, or its socket is not mounted: see “The machine's probe” in hub/README.md. The rest
 					of the hub works without it.
 				</p>
-			</section>
-		{:else if probe.error || !overview}
+			</Panel>
+		{:else if probe.error || !overview || !host}
 			<p class="card form-error" role="alert">The probe did not answer: {probe.error ?? 'no overview'}</p>
 		{:else}
-			{@const host = overview.host}
-			<section class="grid health" aria-label="Health">
-				<div class="card stack-tight">
-					<h2>Disk</h2>
-					{#if host.disk}
-						{@const percent = used(host.disk.total, host.disk.available)}
-						<Meter value={percent} max={100} format={{ style: 'decimal' }}>
-							<div class="meter-head">
-								<MeterLabel>{host.disk.path}</MeterLabel>
-								<span class="meter-value" data-high={percent > 85}>{percent} %</span>
-							</div>
-							<MeterTrack><MeterIndicator /></MeterTrack>
-						</Meter>
-						<p class="muted">{bytes(host.disk.available)} free of {bytes(host.disk.total)}</p>
-					{:else}<p class="faint">Not measured.</p>{/if}
-				</div>
-				<div class="card stack-tight">
-					<h2>Memory</h2>
-					{#if host.memory}
-						{@const percent = used(host.memory.total, host.memory.available)}
-						<Meter value={percent} max={100} format={{ style: 'decimal' }}>
-							<div class="meter-head">
-								<MeterLabel>In use</MeterLabel>
-								<span class="meter-value">{percent} %</span>
-							</div>
-							<MeterTrack><MeterIndicator /></MeterTrack>
-						</Meter>
-						<p class="muted">
-							{bytes(host.memory.available)} available of {bytes(host.memory.total)}{#if host.memory.swap_total > 0}
-								· swap {bytes(host.memory.swap_total - host.memory.swap_free)} used{/if}
-						</p>
-					{:else}<p class="faint">Not read.</p>{/if}
-				</div>
-				<div class="card stack-tight">
-					<h2>Load</h2>
-					<p class="big">{host.load[0].toFixed(2)}<span class="unit">of {host.cpus} cores</span></p>
-					<p class="muted">
-						5 min {host.load[1].toFixed(2)} · 15 min {host.load[2].toFixed(2)} · up {duration(host.uptime_seconds)}
-					</p>
-				</div>
-			</section>
-
-			<section class="card flush" aria-labelledby="sites-title">
-				<header><h2 id="sites-title">Sites</h2></header>
-				<ul class="rows">
-					{#each overview.sites as site (site.url)}
-						<li>
-							<Badge tone={site.checked_at === 0 ? 'muted' : site.ok ? 'ok' : 'danger'}
-								>{site.checked_at === 0 ? 'not yet' : site.ok ? 'up' : 'down'}</Badge
-							>
-							<a class="what" href={site.url} target="_blank" rel="noopener noreferrer">{site.url}</a>
-							<span class="muted nowrap">
-								{#if site.status}{site.status}{/if}{#if site.ms !== null} · {site.ms} ms{/if}{#if site.error}{site.error}{/if}
-							</span>
-							{#if site.checked_at > 0}<span class="faint nowrap hide-sm"><Time at={site.checked_at} /></span>{/if}
-						</li>
-					{/each}
-				</ul>
-			</section>
-
-			<section class="card flush" aria-labelledby="containers-title">
-				<header><h2 id="containers-title">Containers</h2></header>
-				{#if overview.docker_error}
-					<p class="empty form-error" role="alert">Docker did not answer: {overview.docker_error}</p>
-				{:else if overview.containers.length === 0}
-					<p class="empty">No container of the project.</p>
+			<section class="gauges" aria-label="Resources">
+				<Stat
+					label="Processor"
+					value={host.load[0].toFixed(2)}
+					unit="load, {plural(host.cpus, 'core')}"
+					gauge={Math.min(1, percent(host.load[0], host.cpus))}
+					gaugeLabel="Load of the processor"
+					note="5 min {host.load[1].toFixed(2)} · 15 min {host.load[2].toFixed(2)} · up {duration(host.uptime_seconds)}"
+				/>
+				{#if host.memory}
+					<Stat
+						label="Memory"
+						value={gb(memoryUsed)}
+						unit="of {gb(memoryTotal)} GB"
+						gauge={percent(memoryUsed, memoryTotal)}
+						gaugeLabel="Memory in use"
+						note={host.memory.swap_total > 0
+							? `Swap: ${bytes(host.memory.swap_total - host.memory.swap_free)} used of ${bytes(host.memory.swap_total)}.`
+							: 'No swap.'}
+					/>
 				{:else}
-					<div class="table-wrap">
-						<table aria-label="Containers">
-							<thead>
-								<tr>
-									<th scope="col">Name</th>
-									<th scope="col">State</th>
-									<th scope="col" class="hide-sm">Image</th>
-									<th scope="col" class="num">Memory</th>
-									<th scope="col"><span class="visually-hidden">Actions</span></th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each overview.containers as container (container.name)}
-									<tr>
-										<td class="mono">{container.name}</td>
-										<td>
-											<Badge tone={container.state === 'running' ? 'ok' : container.state === 'exited' ? 'muted' : 'warn'}
-												>{container.state}</Badge
-											>
-											<span class="faint nowrap">{container.status}</span>
-										</td>
-										<td class="hide-sm mono-small">{container.image}</td>
-										<td class="num nowrap">{bytes(container.memory)}</td>
-										<td class="actions">
-											<ActionButton onclick={() => showLogs(container.name)}>Logs</ActionButton>
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
+					<Stat label="Memory" value="—" note="Not read." />
+				{/if}
+				{#if host.disk}
+					{@const usedDisk = host.disk.total - host.disk.available}
+					<Stat
+						label="Disk"
+						value={gb(usedDisk)}
+						unit="of {gb(host.disk.total)} GB"
+						gauge={percent(usedDisk, host.disk.total)}
+						gaugeColor={percent(usedDisk, host.disk.total) > 0.85 ? 'var(--danger)' : undefined}
+						gaugeLabel="Disk in use"
+						note="{bytes(host.disk.available)} free on {host.disk.path}."
+					/>
+				{:else}
+					<Stat label="Disk" value="—" note="Not measured." />
+				{/if}
+				{#if machine.traffic.sent !== null}
+					<Stat
+						label="Sent today"
+						value={bytes(machine.traffic.sent).split(' ')[0]}
+						unit={bytes(machine.traffic.sent).split(' ')[1]}
+						note={machine.traffic.relayed
+							? `The relay of friend invites forwarded ${bytes(machine.traffic.relayed)} of it, both ways. Since midnight UTC.`
+							: 'Since midnight UTC.'}
+					/>
+				{:else}
+					<Stat
+						label="Sent today"
+						value="—"
+						note="The probe does not tell the network bytes yet: update it (“The machine's probe”)."
+					/>
+				{/if}
+			</section>
+
+			{#if host.memory}
+				<Panel title="Memory, by what uses it" note="{bytes(memoryUsed)} used of {bytes(memoryTotal)}">
+					<div
+						class="budget"
+						role="img"
+						aria-label="Memory in use: {slices.map((slice) => `${slice.label} ${bytes(slice.bytes)}`).join(', ')}, {bytes(memoryTotal - memoryUsed)} free"
+					>
+						{#each slices as slice (slice.label)}
+							<div style:flex="0 0 {(percent(slice.bytes, memoryTotal) * 100).toFixed(2)}%" style:background={slice.color}></div>
+						{/each}
 					</div>
-				{/if}
-			</section>
-
-			<section class="card flush" id="logs" bind:this={logsCard} aria-labelledby="logs-title">
-				<header><h2 id="logs-title">Logs</h2></header>
-				{#if viewerChoices.length === 0}
-					<p class="empty">No container to read.</p>
-				{:else}
-					<LogViewer containers={viewerChoices} bind:container={logsOf} />
-				{/if}
-			</section>
-
-			<section class="card flush" aria-labelledby="backups-title">
-				<header><h2 id="backups-title">Backups</h2></header>
-				{#if overview.backups.error}
-					<p class="empty form-error" role="alert">
-						The probe cannot read {overview.backups.dir}: {overview.backups.error}
+					<ul class="legend">
+						{#each slices as slice (slice.label)}
+							<li>
+								<span class="swatch" aria-hidden="true" style:background={slice.color}></span>{slice.label} · {bytes(slice.bytes)}
+							</li>
+						{/each}
+					</ul>
+					<p class="muted estimate">
+						{#if estimate}
+							If every slot were taken ({machine.slots.official} on the official server, {plural(machine.slots.realms, 'realm')})
+							it would need about {bytes(estimate.need)} of {bytes(memoryTotal)}, counting each world as
+							much as those running now{#if estimate.guessed}&nbsp;(one kind runs no world: taken as the other){/if}.
+							{#if estimate.need < memoryTotal * 0.8}There is room to raise the limits.{:else if estimate.need < memoryTotal}It fits, with little to spare.{:else}That is more than the machine has: keep the limits.{/if}
+							A world grows with what its players explore: a guess, not a promise.
+						{:else}
+							No world runs now: nothing to estimate a full machine from ({machine.slots.official} slots on the official
+							server, {plural(machine.slots.realms, 'realm')}).
+						{/if}
 					</p>
-				{:else if overview.backups.files.length === 0}
-					<p class="empty">No dump of the database yet: is rustcraft-backup.timer installed?</p>
-				{:else}
-					<div class="table-wrap">
-						<table aria-label="Backups">
-							<thead>
-								<tr>
-									<th scope="col">File</th>
-									<th scope="col" class="hide-sm">Kind</th>
-									<th scope="col" class="num">Size</th>
-									<th scope="col">Written</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each overview.backups.files as file (file.name)}
-									<tr>
-										<td class="mono">{file.name}</td>
-										<td class="hide-sm">
-											<Badge tone={file.kind === 'daily' ? 'info' : 'muted'}
-												>{file.kind === 'update' ? 'before an update' : file.kind}</Badge
-											>
-										</td>
-										<td class="num nowrap">{bytes(file.size)}</td>
-										<td class="nowrap"><Time at={file.modified} /></td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
-				{/if}
-				<footer class="table-foot"><span class="mono-small">{overview.backups.dir}</span></footer>
-			</section>
+				</Panel>
+			{/if}
 		{/if}
 
-		<section class="card flush" aria-labelledby="ci-title">
-			<header><h2 id="ci-title">CI of main</h2></header>
-			{#if machine.workflows.length === 0}
-				<p class="empty">GitHub did not tell.</p>
-			{:else}
-				<div class="table-wrap">
-					<table aria-label="Workflows">
-						<thead>
-							<tr>
-								<th scope="col">Workflow</th>
-								<th scope="col">Last run</th>
-								<th scope="col" class="hide-sm">Commit</th>
-								<th scope="col">When</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each machine.workflows as run (run.name)}
-								<tr>
-									<td><a href={run.url} target="_blank" rel="noopener noreferrer">{run.name}</a></td>
-									<td><Badge tone={ciTone[run.state]}>{ciLabel[run.state]}</Badge></td>
-									<td class="hide-sm mono">{short(run.sha)}</td>
-									<td class="nowrap"><Time at={seconds(run.created_at)} /></td>
-								</tr>
+		<div class="columns">
+			<div class="main-col">
+				{#if overview}
+					<Panel title="Containers" flush>
+						{#if overview.docker_error}
+							<p class="empty form-error" role="alert">Docker did not answer: {overview.docker_error}</p>
+						{:else if rows.length === 0}
+							<p class="empty">No container of the project.</p>
+						{:else}
+							<Table label="Containers" minWidth={620}>
+								<thead>
+									<tr>
+										<th scope="col">Container</th>
+										<th scope="col">What it is</th>
+										<th scope="col">State</th>
+										<th scope="col" class="num">Memory</th>
+										<th scope="col">Up for</th>
+										<th scope="col"><span class="visually-hidden">Logs</span></th>
+									</tr>
+								</thead>
+								<tbody>
+									{#each rows as { container, kind } (container.name)}
+										<tr>
+											<th scope="row" class="mono-small">{container.name}</th>
+											<td>
+												<span class="what"><span class="swatch" aria-hidden="true" style:background={kind.color}></span>{kind.what}</span>
+											</td>
+											<td><span class="state" data-tone={stateTone(container)}>{stateWord(container)}</span></td>
+											<td class="num nowrap">{bytes(container.memory)}</td>
+											<td class="nowrap">{container.state === 'running' ? upFor(container) : '—'}</td>
+											<td class="actions">
+												<Button size="sm" aria-label="Logs of {container.name}" onclick={() => showLogs(container.name)}>Logs</Button>
+											</td>
+										</tr>
+									{/each}
+								</tbody>
+							</Table>
+						{/if}
+					</Panel>
+
+					<section class="card flush" id="logs" bind:this={logsCard} aria-labelledby="logs-title">
+						<header><h2 id="logs-title">Logs of a container</h2></header>
+						{#if viewerChoices.length === 0}
+							<p class="empty">No container to read.</p>
+						{:else}
+							<LogViewer containers={viewerChoices} bind:container={logsOf} />
+						{/if}
+					</section>
+				{/if}
+
+				<Panel title="Log, latest">
+					{#if recent.length === 0}
+						<p class="muted">Nothing written yet.</p>
+					{:else}
+						<ul class="log">
+							{#each recent as entry (entry.id)}
+								<li>
+									<span class="log-at" title={sinceNow(entry.at)}>{clock.format(new Date(entry.at * 1000))}</span>
+									<span class="log-who">{who(entry)}</span>
+									<span class="log-what">{what(entry)}</span>
+								</li>
 							{/each}
-						</tbody>
-					</table>
-				</div>
-			{/if}
-		</section>
+						</ul>
+					{/if}
+					{#snippet footer()}<a href={resolve('/log')}>Every action, with filters</a>{/snippet}
+				</Panel>
+			</div>
+
+			<div class="side-col">
+				{#if releases}
+					{@const ci = releases.chain.ci}
+					<Panel title="CI of main" tone={ci.state === 'failure' ? 'warn' : 'default'}>
+						{#snippet aside()}
+							{#if ci.state}
+								<Pill tone={ci.state === 'failure' ? 'warn' : ci.state === 'success' ? 'ok' : ci.state === 'running' ? 'info' : 'off'}
+									>{ci.state === 'failure' ? 'Failing' : ci.state === 'success' ? 'Passing' : ci.state === 'running' ? 'Running' : 'Stopped'}</Pill
+								>
+							{/if}
+						{/snippet}
+						<p class="fg-2">
+							{#if ci.total === 0}
+								GitHub did not tell.
+							{:else if ci.failing > 0}
+								{ci.failing} of {plural(ci.total, 'workflow')} {ci.failing === 1 ? 'fails' : 'fail'} on {short(ci.sha)}. A deployment is
+								not blocked by them: the hub builds main as it is.
+							{:else}
+								{plural(ci.total, 'workflow')} on {short(ci.sha)}{ci.running > 0 ? `, ${ci.running} still running` : ', all passed'}.
+							{/if}
+						</p>
+						{#snippet footer()}<a href={resolve('/releases')}>Releases and CI runs</a>{/snippet}
+					</Panel>
+				{/if}
+
+				{#if overview && backups}
+					<Panel title="Backups">
+						{#if backups.error}
+							<p class="form-error" role="alert">The probe cannot read {backups.dir}: {backups.error}</p>
+						{:else if !lastBackup}
+							<p class="muted">No dump of the database yet: is rustcraft-backup.timer installed?</p>
+						{:else}
+							<p class="strong">
+								<Time at={lastBackup.modified} /> · {bytes(lastBackup.size)} ·
+								{lastBackup.kind === 'update' ? 'before an update' : 'the database'}
+							</p>
+							<p class="muted">
+								{plural(daily.length, 'daily dump')} kept, one a night. They hold the database only: the
+								worlds of realms and of the official server are not in them.
+							</p>
+						{/if}
+						{#snippet footer()}<span class="mono-small">{backups.dir}</span>{/snippet}
+					</Panel>
+
+					<Panel title="Sites">
+						{#if overview.sites.length === 0}
+							<p class="muted">The probe checks no site.</p>
+						{:else}
+							<ul class="rows">
+								{#each overview.sites as site (site.url)}
+									<li>
+										<span
+											class="dot small"
+											aria-hidden="true"
+											style:background={site.checked_at === 0 ? 'var(--off-dot)' : site.ok ? 'var(--ok-dot)' : 'var(--danger)'}
+										></span>
+										<a class="site mono-small" href={site.url} target="_blank" rel="noopener noreferrer">{site.url.replace(/^https?:\/\//, '')}</a>
+										<span class="faint nowrap">
+											{#if site.checked_at === 0}not checked yet{:else if site.ok}{site.status}{#if site.ms !== null}&nbsp;· {site.ms} ms{/if}{:else}down{#if site.error}: {site.error}{/if}{/if}
+										</span>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</Panel>
+				{/if}
+			</div>
+		</div>
 	{:else if !error}
 		<p class="muted" aria-live="polite">Loading…</p>
 	{/if}
 </div>
 
 <style>
-	.head {
+	.band {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		justify-content: space-between;
-		gap: 8px 12px;
+		gap: 12px 28px;
+		padding: 14px 18px;
+		background: var(--mode-hub-bg);
+		border: 2px solid var(--line);
 	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-	}
-	.facts {
-		display: grid;
-		grid-template-columns: max-content minmax(0, 1fr);
-		gap: 6px 16px;
-		margin: 12px 0 0;
-	}
-	.facts dt {
-		color: var(--muted);
-	}
-	.facts dd {
-		margin: 0;
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-	.update {
+	.band-item {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
-		margin-top: 14px;
-		padding-top: 12px;
-		border-top: 1px solid var(--line);
+		gap: 1px;
 	}
-	.update p {
+	.band-label {
+		font-size: 11px;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--mode-hub-label);
+	}
+	.band-value {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		font-weight: 500;
+	}
+	.band-link {
+		margin-left: auto;
+		font-size: 13px;
+	}
+	.dot {
+		width: 8px;
+		height: 8px;
+		flex: none;
+	}
+	.gauges {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+		gap: 12px;
+	}
+	.budget {
+		display: flex;
+		gap: 2px;
+		height: 26px;
+		overflow: hidden;
+		background: var(--chart-track);
+	}
+	.legend {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px 10px;
+		gap: 6px 22px;
+		margin: 12px 0 0;
+		padding: 0;
+		list-style: none;
+		font-size: 13px;
+		color: var(--fg-2);
 	}
-	.update-log {
-		max-height: 260px;
-		overflow: auto;
-		margin: 0;
-		padding: 8px 10px;
-		border-radius: var(--radius);
-		background: var(--bg);
-		font-family: var(--mono);
-		font-size: 0.75rem;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+	.swatch {
+		display: inline-block;
+		width: 9px;
+		height: 9px;
+		margin-right: 7px;
+		flex: none;
 	}
-	.health {
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	.estimate {
+		margin: 10px 0 0;
+		font-size: 13px;
 	}
-	.big {
-		font-size: 1.5rem;
-		font-weight: 650;
-		font-variant-numeric: tabular-nums;
-	}
-	.unit {
-		margin-inline-start: 0.3em;
-		font-size: 0.875rem;
-		font-weight: 500;
-		color: var(--muted);
-	}
-	.meter-head {
+	.columns {
 		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 8px;
-		margin: 6px 0;
-		font-size: 0.8125rem;
+		flex-wrap: wrap;
+		gap: 16px;
+		align-items: flex-start;
 	}
-	.meter-value {
-		font-variant-numeric: tabular-nums;
+	.main-col {
+		flex: 3 1 560px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+	.side-col {
+		flex: 2 1 320px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+	.what {
+		display: inline-flex;
+		align-items: center;
+	}
+	.state[data-tone='ok'] {
+		color: var(--ok);
+	}
+	.state[data-tone='warn'] {
+		color: var(--warn);
+	}
+	.state[data-tone='off'] {
 		color: var(--muted);
 	}
-	.meter-value[data-high='true'] {
-		color: var(--danger);
-		font-weight: 600;
-	}
+	.log,
 	.rows {
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
+	.log li {
+		display: flex;
+		gap: 12px;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--line-soft);
+	}
+	.log-at {
+		flex: 0 0 42px;
+		font-family: var(--mono);
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.log-who {
+		flex: 0 0 90px;
+		font-weight: 500;
+		overflow-wrap: anywhere;
+	}
+	.log-what {
+		flex: 1 1 auto;
+		min-width: 0;
+		color: var(--fg-2);
+	}
 	.rows li {
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		padding: 10px 16px;
-		border-top: 1px solid var(--line);
+		gap: 10px;
+		min-height: 36px;
+		border-bottom: 1px solid var(--line-soft);
 	}
-	.rows li:first-child {
-		border-top: none;
-	}
-	.what {
-		flex: 1;
+	.site {
+		flex: 1 1 auto;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
+	.strong {
+		font-weight: 500;
+	}
+	.fg-2 {
+		color: var(--fg-2);
+	}
 	@media (max-width: 560px) {
-		.rows li {
-			flex-wrap: wrap;
+		.band-link {
+			margin-left: 0;
 		}
 	}
 </style>

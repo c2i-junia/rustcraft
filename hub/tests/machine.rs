@@ -471,3 +471,50 @@ async fn an_admin_starts_a_stopped_world_and_it_is_audited() {
     assert_eq!(start(instance).await.status(), 400);
     assert_eq!(start(Uuid::new_v4()).await.status(), 404);
 }
+
+#[tokio::test]
+async fn the_machine_page_tells_its_worlds_slots_and_what_it_sent_today() {
+    let hub = TestHub::start().await;
+    let (_, cookie) = new_admin(&hub, "boss").await;
+    let alex = new_account(&hub, "alex").await;
+    let home = world(&hub, alex, "hosted", "stopped").await;
+    let gone = world(&hub, alex, "hosted", "archived").await;
+
+    // before the probe tells the network: nothing sent is known
+    let page = body(call(&hub, "GET", "/v1/admin/machine", Some(&cookie), None).await).await;
+    assert_eq!(page["traffic"]["sent"], Value::Null);
+    assert!(page["traffic"]["since"].as_i64().unwrap() > 0);
+    assert_eq!(
+        page["slots"],
+        json!({"realms": hub.state.realms.max_running, "official": hub.state.realms.network_max_running})
+    );
+    let worlds = page["worlds"].as_array().unwrap();
+    assert_eq!(worlds.len(), 1, "an archived world runs no container");
+    assert_eq!(worlds[0]["container"], format!("rustcraft-realm-{home}"));
+    assert_eq!(worlds[0]["kind"], "hosted");
+    assert_eq!(worlds[0]["name"], "Home");
+    assert_ne!(worlds[0]["id"], gone.to_string());
+
+    // two minutes of today, and one of yesterday that does not count
+    for (at, sent, relayed) in [
+        ("0 minutes", 1000_i64, 10_i64),
+        ("1 minute", 500, 5),
+        ("-1 minute", 7000, 70),
+    ] {
+        sqlx::query(
+            "INSERT INTO metrics_minute (at, official, realm, invite_host, invite_guest, \
+                 realms_running, network_running, relay_bytes, memory_used, net_sent, sessions) \
+             VALUES (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' \
+                 + $1::interval, 0, 0, 0, 0, 0, 0, $3, NULL, $2, 0)",
+        )
+        .bind(at)
+        .bind(sent)
+        .bind(relayed)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    }
+    let page = body(call(&hub, "GET", "/v1/admin/machine", Some(&cookie), None).await).await;
+    assert_eq!(page["traffic"]["sent"], 1500);
+    assert_eq!(page["traffic"]["relayed"], 15);
+}

@@ -165,7 +165,10 @@
 						{hub.main.title}
 					</p>
 				{/if}
-				{#if isAdmin()}<p><a href={resolve('/machine')}>Deploy, logs and backups</a></p>{/if}
+				{#if isAdmin()}<p>
+						<a href={resolve('/releases')}>Deploy and roll back</a> ·
+						<a href={resolve('/machine')}>logs and backups</a>
+					</p>{/if}
 				{#if hub.update && (hub.update.state === 'running' || hub.update.state === 'failed')}
 					<p>
 						<Badge tone={hub.update.state === 'running' ? 'info' : 'danger'}

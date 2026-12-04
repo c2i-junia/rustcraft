@@ -173,7 +173,7 @@ pub(super) async fn pulse(
             kind: "ci_failed",
             title: "The CI is red on main".into(),
             detail: Some(format!("{} failed on {}", ci.name, short(&ci.sha))),
-            href: "/machine".into(),
+            href: "/releases".into(),
             action: "See the CI",
         });
     }
@@ -183,7 +183,7 @@ pub(super) async fn pulse(
             kind: "update_failed",
             title: "The last update of the hub failed".into(),
             detail: update.error.clone(),
-            href: "/machine".into(),
+            href: "/releases".into(),
             action: "See the log",
         });
     }
@@ -256,7 +256,7 @@ pub(super) async fn pulse(
                 plural(behind, "commit", "commits")
             ),
             detail: Some(format!("It runs {}", short(HUB_COMMIT))),
-            href: "/machine".into(),
+            href: "/releases".into(),
             action: "Deploy",
         });
     }

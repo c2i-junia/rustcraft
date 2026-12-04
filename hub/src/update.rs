@@ -6,7 +6,7 @@
 //! that file, as the reverse proxy does while the hub restarts.
 //!
 //! An admin may also ask the updater to go back to the images it kept of the version before
-//! (`request/rollback`, from the web admin's Machine page): it puts the `:previous` images back
+//! (`request/rollback`, from the web admin's Releases page): it puts the `:previous` images back
 //! and restarts the hub on them, with the same `status.json`. Each request is audited.
 
 use std::{

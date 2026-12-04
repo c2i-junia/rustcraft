@@ -1,7 +1,8 @@
-//! The Machine page of the web admin, for admins only: the hub's deployment (the commit it
-//! runs, how far behind `main`, an update or a rollback asked of the machine's updater), the CI
-//! of `main` by workflow, and what the machine's probe tells ([`crate::machine`]): its health,
-//! the containers of the project and their logs, the sizes of the volumes and the backups.
+//! The Machine page of the web admin, for admins only: what the machine's probe tells
+//! ([`crate::machine`]): its health, the containers of the project and their logs, the sizes of
+//! the volumes and the backups; the worlds the containers run, the slots, and what the machine
+//! sent today. It also still gives the hub's deployment and the CI of `main` by workflow, and
+//! takes Deploy and Roll back, which the Releases page now shows ([`super::releases`]).
 
 use axum::{
     extract::{Path, State},
@@ -63,11 +64,46 @@ struct ProbeView {
     overview: Option<Value>,
 }
 
+/// A world of the hub whose container may run (`rustcraft-realm-<id>`), so that the page tells
+/// what each container is.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct World {
+    container: String,
+    id: uuid::Uuid,
+    /// `hosted` (a realm), `lobby` or `game` (the official server).
+    kind: String,
+    name: String,
+    /// The game of a `game`, its id in the catalogue.
+    game: Option<String>,
+}
+
+/// How many worlds may run at once, for the estimate of the memory if every slot were taken.
+#[derive(Debug, Serialize)]
+struct Slots {
+    realms: u16,
+    official: u16,
+}
+
+/// What the machine sent since midnight UTC, from the metrics of each minute (none before the
+/// probe tells its network bytes).
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct Traffic {
+    /// Unix seconds: midnight UTC today.
+    since: i64,
+    /// Bytes sent by the machine's network interfaces.
+    sent: Option<i64>,
+    /// Bytes the relay of friend invites forwarded, both ways.
+    relayed: Option<i64>,
+}
+
 #[derive(Debug, Serialize)]
 struct MachinePage {
     hub: Deployment,
     workflows: Vec<WorkflowRun>,
     probe: ProbeView,
+    worlds: Vec<World>,
+    slots: Slots,
+    traffic: Traffic,
 }
 
 fn view(answer: Result<Value, ProbeError>) -> ProbeView {
@@ -106,7 +142,28 @@ async fn machine(
             .inspect_err(|error| tracing::warn!(%error, "cannot read the updater's status"))
             .ok()
     });
+    let worlds = sqlx::query_as(
+        "SELECT 'rustcraft-realm-' || id::text AS container, id, kind, name, game FROM realms \
+         WHERE state <> 'archived' ORDER BY kind, name",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let traffic = sqlx::query_as(
+        "SELECT extract(epoch FROM date_trunc('day', now() AT TIME ZONE 'UTC') \
+                 AT TIME ZONE 'UTC')::bigint AS since, \
+             sum(net_sent)::bigint AS sent, sum(relay_bytes)::bigint AS relayed \
+         FROM metrics_minute \
+         WHERE at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+    )
+    .fetch_one(&state.db)
+    .await?;
     Ok(Json(MachinePage {
+        worlds,
+        slots: Slots {
+            realms: state.realms.max_running,
+            official: state.realms.network_max_running,
+        },
+        traffic,
         hub: Deployment {
             commit: HUB_COMMIT,
             main: repo.main,
