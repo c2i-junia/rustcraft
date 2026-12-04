@@ -676,7 +676,8 @@ pub async fn start_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<()
     }
     // the start runs to its end even if the admin goes away
     let starting = state.clone();
-    tokio::spawn(async move { realms::start(&starting, id).await })
+    let by = actor.admin_id;
+    tokio::spawn(async move { realms::start(&starting, id, by).await })
         .await
         .map_err(|_| {
             AppError::from(AdminError::Internal(anyhow::anyhow!("the start panicked")))

@@ -1,6 +1,7 @@
 //! The periodic tasks: forgetting old sign-ups, expired sessions and the names of deleted
 //! accounts, the old lines of the admin's feed, the old stretches of presence (90 days), closed
-//! invites (90 days) and metrics (30 days), and archiving and purging hosted worlds.
+//! invites (90 days), metrics (30 days) and the runs of the realms (90 days), and archiving and
+//! purging hosted worlds.
 
 use std::time::{Duration, Instant};
 
@@ -58,11 +59,13 @@ async fn daily(state: &AppState) -> Result<(), sqlx::Error> {
     let spans = presence::purge(&mut conn, now).await?;
     let invites = history::purge(&mut conn, now).await?;
     let minutes = metrics::purge(&mut conn, now).await?;
+    let runs = realms::runs::purge(&mut conn, now).await?;
     tracing::info!(
         spans,
         invites,
         minutes,
-        "forgot the old presence, invites and metrics"
+        runs,
+        "forgot the old presence, invites, metrics and runs of realms"
     );
     // Archives can take minutes: the pool gets its connection back before
     drop(conn);

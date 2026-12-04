@@ -909,3 +909,402 @@ async fn a_start_made_while_the_hub_reconciles_is_not_taken_for_a_stray() {
     assert_eq!(hub.agent.container(id), ContainerState::Running);
     assert_eq!(row(&hub, id).await, ("starting".into(), Some(0)));
 }
+
+/// A request of the web admin: with `X-Rustcraft-Admin: 1` and the cookie when given.
+async fn admin_call(
+    hub: &TestHub,
+    method: &str,
+    path: &str,
+    cookie: Option<&str>,
+    json: Option<Value>,
+) -> Response<Body> {
+    use axum::{
+        extract::ConnectInfo,
+        http::{header, Request as HttpRequest},
+    };
+    use tower::ServiceExt;
+    let mut request = HttpRequest::builder()
+        .method(method)
+        .uri(path)
+        .header("x-rustcraft-admin", "1");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    let mut request = match json {
+        Some(json) => request
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json.to_string())),
+        None => request.body(Body::empty()),
+    }
+    .unwrap();
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(PEER.parse::<std::net::SocketAddr>().unwrap()));
+    hub.app.clone().oneshot(request).await.unwrap()
+}
+
+/// Makes `username` an admin and logs them in to the web admin: the `Cookie` header to send.
+async fn admin_cookie(hub: &TestHub, username: &str) -> String {
+    new_account(hub, username).await;
+    admin::grant(&hub.state.db, username, RoleArg::Admin, None)
+        .await
+        .unwrap();
+    let response = admin_call(
+        hub,
+        "POST",
+        "/v1/admin/session",
+        None,
+        Some(json!({"username": username, "password": PASSWORD})),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    let set_cookie = response.headers()["set-cookie"].to_str().unwrap();
+    set_cookie.split(';').next().unwrap().to_owned()
+}
+
+/// The server of world `id` tells the hub that `accounts` are connected, with `token`.
+async fn put_players(hub: &TestHub, id: Uuid, token: &str, accounts: &[Uuid]) -> Response<Body> {
+    use axum::http::{header, Request as HttpRequest};
+    use tower::ServiceExt;
+    let request = HttpRequest::put(format!("/v1/realms/{id}/players"))
+        .header(header::AUTHORIZATION, format!("Realm {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "accounts": accounts }).to_string()))
+        .unwrap();
+    hub.app.clone().oneshot(request).await.unwrap()
+}
+
+async fn account_id(hub: &TestHub, username: &str) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM accounts WHERE username = $1")
+        .bind(username)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap()
+}
+
+/// A world of `Alex` with `Bob` as its operator, started by Alex and answering with no player.
+async fn running_world(hub: &TestHub) -> (Uuid, String) {
+    let host = new_host(hub, "Alex", 2).await;
+    new_account(hub, "Bob").await;
+    let id = create(hub, &host, "Castle").await;
+    set_member(hub, &host, id, "Bob", "operator").await;
+    start(hub, &host, id).await;
+    hub.probe.answer(0, Some(0));
+    monitor::check_starting(&hub.state, &timings(), later(5))
+        .await
+        .unwrap();
+    assert_eq!(row(hub, id).await.0, "running");
+    (id, host)
+}
+
+#[tokio::test]
+async fn a_world_tells_who_is_connected_and_the_presence_names_them() {
+    let hub = TestHub::start().await;
+    let (id, _) = running_world(&hub).await;
+    let token = token_of(&hub, id);
+    let (alex, bob) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Bob").await,
+    );
+
+    // A wrong token, another world, too many accounts
+    let wrong = URL_SAFE_NO_PAD.encode([3; 32]);
+    assert_eq!(put_players(&hub, id, &wrong, &[alex]).await.status(), 401);
+    assert_eq!(
+        put_players(&hub, Uuid::new_v4(), &token, &[alex])
+            .await
+            .status(),
+        401
+    );
+    let many: Vec<Uuid> = (0..257).map(|_| Uuid::new_v4()).collect();
+    assert_eq!(put_players(&hub, id, &token, &many).await.status(), 400);
+
+    // An account the hub does not know is left out
+    let response = put_players(&hub, id, &token, &[bob, alex, Uuid::new_v4()]).await;
+    assert_eq!(response.status(), 204);
+    hub.probe.answer(0, Some(2));
+    monitor::check_running(&hub.state, &timings(), later(40))
+        .await
+        .unwrap();
+    let now = rustcraft_hub::presence::current(&hub.state).await.unwrap();
+    let names: Vec<(&str, &str)> = now
+        .players
+        .iter()
+        .map(|present| (present.username.as_str(), present.place.as_str()))
+        .collect();
+    assert_eq!(names, [("Alex", "Realm Castle"), ("Bob", "Realm Castle")]);
+    assert_eq!(now.realms[0].accounts.len(), 2);
+    assert_eq!(now.totals.realm, 2);
+
+    // A list told too long ago is not believed
+    sqlx::query("UPDATE realms SET connected_at = now() - interval '2 minutes' WHERE id = $1")
+        .bind(id)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let now = rustcraft_hub::presence::current(&hub.state).await.unwrap();
+    assert!(now.players.is_empty());
+    assert_eq!(
+        now.totals.realm, 2,
+        "the count still comes from the status port"
+    );
+
+    // A stop forgets the list, and the token
+    put_players(&hub, id, &token, &[alex]).await;
+    rustcraft_hub::realms::stop(&hub.state, id, None)
+        .await
+        .unwrap();
+    let connected: Vec<Uuid> = sqlx::query_scalar("SELECT connected FROM realms WHERE id = $1")
+        .bind(id)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert!(connected.is_empty());
+    assert_eq!(put_players(&hub, id, &token, &[alex]).await.status(), 401);
+}
+
+#[tokio::test]
+async fn a_realm_of_the_network_does_not_tell_its_players_here() {
+    let hub = TestHub::start().await;
+    let id = Uuid::new_v4();
+    let token = [5u8; 32];
+    sqlx::query(
+        "INSERT INTO realms (id, kind, name, state, slot, token_hash) \
+         VALUES ($1, 'lobby', 'Lobby', 'running', 3, $2)",
+    )
+    .bind(id)
+    .bind(&Sha256::digest(token)[..])
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    let response = put_players(&hub, id, &URL_SAFE_NO_PAD.encode(token), &[]).await;
+    assert_eq!(response.status(), 403);
+}
+
+type RunRow = (
+    Option<Uuid>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+    Option<String>,
+    Option<String>,
+    i32,
+    i32,
+);
+
+async fn runs(hub: &TestHub, id: Uuid) -> Vec<RunRow> {
+    sqlx::query_as(
+        "SELECT started_by, running_at, ended_at, outcome, reason, peak_players, played_secs \
+         FROM realm_runs WHERE realm_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&hub.state.db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn each_start_is_a_run_with_its_peak_its_time_played_and_how_it_ended() {
+    let hub = TestHub::start().await;
+    let (id, host) = running_world(&hub).await;
+    let alex = account_id(&hub, "Alex").await;
+
+    // Players for two checks of 30 s, then none until the idle stop
+    hub.probe.answer(0, Some(3));
+    monitor::check_running(&hub.state, &timings(), later(35))
+        .await
+        .unwrap();
+    hub.probe.answer(0, Some(1));
+    monitor::check_running(&hub.state, &timings(), later(65))
+        .await
+        .unwrap();
+    hub.probe.answer(0, Some(0));
+    monitor::check_running(&hub.state, &timings(), later(95))
+        .await
+        .unwrap();
+    monitor::check_running(&hub.state, &timings(), later(700))
+        .await
+        .unwrap();
+    assert_eq!(row(&hub, id).await.0, "stopped");
+    let first = runs(&hub, id).await;
+    assert_eq!(first.len(), 1);
+    let (by, running_at, ended_at, outcome, reason, peak, played) = first[0].clone();
+    assert_eq!(by, Some(alex));
+    assert!(running_at.is_some() && ended_at.is_some());
+    assert_eq!(
+        (outcome.as_deref(), reason, peak, played),
+        (Some("idle"), None, 3, 60)
+    );
+
+    // A start whose server never answers fails, with its reason
+    start(&hub, &host, id).await;
+    hub.probe.answer(0, None);
+    monitor::check_starting(&hub.state, &timings(), later(120))
+        .await
+        .unwrap();
+    assert_eq!(row(&hub, id).await.0, "failed");
+    let second = runs(&hub, id).await.pop().unwrap();
+    assert_eq!(second.3.as_deref(), Some("failed"));
+    assert!(second.4.unwrap().contains("did not answer"));
+    assert!(second.1.is_none(), "it never ran");
+
+    // Archived while it runs: the monitor closes its run
+    start(&hub, &host, id).await;
+    let response = hub
+        .send(
+            "DELETE",
+            &format!("/v1/realms/{id}"),
+            PEER,
+            Some(&host),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), 204);
+    monitor::check_running(&hub.state, &timings(), later(130))
+        .await
+        .unwrap();
+    let third = runs(&hub, id).await.pop().unwrap();
+    assert_eq!(third.3.as_deref(), Some("archived"));
+
+    // The week counts them on the day they started; the runs over 90 days are forgotten
+    let week = rustcraft_hub::realms::runs::week(&hub.state.db, id, 7, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    assert_eq!(week.days.len(), 7);
+    assert_eq!((week.starts, week.failures, week.played_secs), (3, 1, 60));
+    assert_eq!(week.days[6].starts, 3);
+    sqlx::query(
+        "UPDATE realm_runs SET started_at = started_at - interval '100 days', \
+             ended_at = ended_at - interval '100 days' WHERE outcome = 'idle'",
+    )
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    let mut conn = hub.state.db.acquire().await.unwrap();
+    let purged = rustcraft_hub::realms::runs::purge(&mut conn, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    assert_eq!(purged, 1);
+    assert_eq!(runs(&hub, id).await.len(), 2);
+}
+
+#[tokio::test]
+async fn the_admin_reads_the_realms_their_counts_and_one_realm() {
+    let hub = TestHub::start().await;
+    let (id, host) = running_world(&hub).await;
+    let away = create(&hub, &host, "Away").await;
+    let cookie = admin_cookie(&hub, "Mira").await;
+    let (alex, bob) = (
+        account_id(&hub, "Alex").await,
+        account_id(&hub, "Bob").await,
+    );
+
+    // Only an admin
+    assert_eq!(
+        admin_call(&hub, "GET", "/v1/admin/realms", None, None)
+            .await
+            .status(),
+        401
+    );
+
+    let page = body(admin_call(&hub, "GET", "/v1/admin/realms", Some(&cookie), None).await).await;
+    let realms = page["realms"].as_array().unwrap();
+    assert_eq!(realms.len(), 2);
+    assert_eq!(realms[0]["name"], "Castle");
+    assert_eq!(realms[0]["members"], 2);
+    assert_eq!(realms[0]["owner"]["username"], "Alex");
+    assert_eq!(realms[0]["disk"], Value::Null, "no probe here");
+    assert_eq!(page["counts"]["all"], 2);
+    assert_eq!(page["counts"]["running"], 1);
+    assert_eq!(page["counts"]["stopped"], 1);
+    assert_eq!(page["capacity"]["slots"], json!({"used": 1, "max": 3}));
+    assert_eq!(page["capacity"]["memory"], Value::Null);
+    let running = body(
+        admin_call(
+            &hub,
+            "GET",
+            "/v1/admin/realms?state=running",
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(running["realms"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        admin_call(
+            &hub,
+            "GET",
+            "/v1/admin/realms?state=gone",
+            Some(&cookie),
+            None
+        )
+        .await
+        .status(),
+        400
+    );
+
+    // One realm: its members, who is in it, when it stops by itself
+    put_players(&hub, id, &token_of(&hub, id), &[bob]).await;
+    hub.probe.answer(0, Some(1));
+    monitor::check_running(&hub.state, &timings(), later(40))
+        .await
+        .unwrap();
+    let path = format!("/v1/admin/realms/{id}");
+    let detail = body(admin_call(&hub, "GET", &path, Some(&cookie), None).await).await;
+    assert_eq!(detail["name"], "Castle");
+    assert_eq!(
+        detail["members"],
+        json!([
+            {"id": alex, "username": "Alex", "role": "owner"},
+            {"id": bob, "username": "Bob", "role": "operator"},
+        ])
+    );
+    assert_eq!(detail["in_now"][0]["username"], "Bob");
+    assert_eq!(detail["stops_at"], Value::Null, "it has a player");
+    assert_eq!(detail["idle_timeout_secs"], 600);
+    assert_eq!(detail["last_start"]["by"], "Alex");
+    assert_eq!(detail["last_start"]["peak_players"], 1);
+    assert_eq!(detail["week"]["starts"], 1);
+    assert_eq!(detail["week"]["days"].as_array().unwrap().len(), 7);
+
+    hub.probe.answer(0, Some(0));
+    monitor::check_running(&hub.state, &timings(), later(70))
+        .await
+        .unwrap();
+    let detail = body(admin_call(&hub, "GET", &path, Some(&cookie), None).await).await;
+    let last_empty: OffsetDateTime =
+        sqlx::query_scalar("SELECT last_empty_at FROM realms WHERE id = $1")
+            .bind(id)
+            .fetch_one(&hub.state.db)
+            .await
+            .unwrap();
+    assert_eq!(detail["stops_at"], json!(last_empty.unix_timestamp() + 600));
+
+    // A world of the network, or none, is not one of these
+    assert_eq!(
+        admin_call(
+            &hub,
+            "GET",
+            &format!("/v1/admin/realms/{}", Uuid::new_v4()),
+            Some(&cookie),
+            None
+        )
+        .await
+        .status(),
+        404
+    );
+    let stopped = body(
+        admin_call(
+            &hub,
+            "GET",
+            &format!("/v1/admin/realms/{away}"),
+            Some(&cookie),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(stopped["last_start"], Value::Null);
+    assert_eq!(stopped["in_now"], json!([]));
+}

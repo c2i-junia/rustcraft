@@ -113,7 +113,7 @@ async fn claim_instance(
         }
     };
     let game = game.map(str::to_owned);
-    claim(tx, hosting, id, RealmSettings::default(), kind, game).await
+    claim(tx, hosting, id, RealmSettings::default(), kind, game, None).await
 }
 
 /// Starts an instance of `game` (a lobby when `None`), on the network's budget: 503

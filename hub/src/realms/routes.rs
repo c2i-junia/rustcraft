@@ -13,8 +13,9 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rustcraft_agent_protocol::check_settings;
 use rustcraft_protocol::{
     api::{
-        AccountSummary, CreateRealmRequest, ErrorCode, MemberRole, Realm, RealmAddress,
-        RealmConfig, RealmList, RealmMember, RealmState, SetMemberRequest, StartRealmResponse,
+        AccountSummary, CreateRealmRequest, ErrorCode, MemberRole, PartyPresence, Realm,
+        RealmAddress, RealmConfig, RealmList, RealmMember, RealmState, SetMemberRequest,
+        StartRealmResponse,
     },
     REALM_AUTH_SCHEME,
 };
@@ -38,6 +39,7 @@ pub fn routes() -> Router<AppState> {
             put(set_member).delete(remove_member),
         )
         .route("/v1/realms/{id}/config", get(config))
+        .route("/v1/realms/{id}/players", put(players))
         .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
@@ -257,7 +259,8 @@ async fn start(
     if state.updates.as_deref().is_some_and(Updates::busy) {
         return Err(crate::update::updating());
     }
-    tokio::spawn(async move { super::start(&state, id).await })
+    let by = session.account_id;
+    tokio::spawn(async move { super::start(&state, id, Some(by)).await })
         .await
         .map_err(|_| super::internal())?
         .map(Json)
@@ -373,6 +376,70 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
+/// The most accounts a world tells at once.
+const PLAYERS_TOLD: usize = 256;
+
+/// The realm token of `headers`, decoded; none when there is none or it is not base64.
+fn realm_token(headers: &HeaderMap) -> Option<Vec<u8>> {
+    headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix(REALM_AUTH_SCHEME))
+        .and_then(|value| value.strip_prefix(' '))
+        .and_then(|token| URL_SAFE_NO_PAD.decode(token.trim()).ok())
+}
+
+/// The server of a hosted world tells who is connected to it now (the accounts of
+/// `PartyPresence`), with its realm token, every 30 s and when it changes: the web admin shows
+/// them (`crate::presence`). Accounts the hub does not know are left out. A wrong token, and a
+/// world that does not run, get 401; a realm of the official network, which tells its players
+/// with its groups, 403.
+async fn players(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    ApiJson(request): ApiJson<PartyPresence>,
+) -> Result<StatusCode, AppError> {
+    let unauthorized = || AppError::new(ErrorCode::Unauthorized, "This is not the world's token.");
+    let id = Uuid::parse_str(&id).map_err(|_| unauthorized())?;
+    let token = realm_token(&headers).ok_or_else(unauthorized)?;
+    if request.accounts.len() > PLAYERS_TOLD {
+        return Err(AppError::new(
+            ErrorCode::InvalidRequest,
+            "A world tells 256 players at most.",
+        ));
+    }
+    let found: Option<(Vec<u8>, String)> = sqlx::query_as(
+        "SELECT token_hash, kind FROM realms \
+         WHERE id = $1 AND state IN ('starting', 'running') AND token_hash IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((hash, kind)) = found else {
+        return Err(unauthorized());
+    };
+    if !same_bytes(&hash, &token_hash(&token)) {
+        return Err(unauthorized());
+    }
+    if kind != "hosted" {
+        return Err(AppError::new(
+            ErrorCode::Forbidden,
+            "The realms of the official network tell their players with their groups.",
+        ));
+    }
+    sqlx::query(
+        "UPDATE realms SET connected = ARRAY(SELECT a.id FROM accounts a \
+             WHERE a.id = ANY($2) ORDER BY a.id), connected_at = now() \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&request.accounts)
+    .execute(&state.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// The members of the world, for its server, which shows its realm token; for a realm of the
 /// official network, `public`, the hub's admins as its operators, the accounts muted, its
 /// netcode key (`network::netcode`), the whim of the week (`network::whims`), the week of the
@@ -386,13 +453,7 @@ async fn config(
 ) -> Result<Json<RealmConfig>, AppError> {
     let unauthorized = || AppError::new(ErrorCode::Unauthorized, "This is not the world's token.");
     let id = Uuid::parse_str(&id).map_err(|_| unauthorized())?;
-    let token = headers
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix(REALM_AUTH_SCHEME))
-        .and_then(|value| value.strip_prefix(' '))
-        .and_then(|token| URL_SAFE_NO_PAD.decode(token.trim()).ok())
-        .ok_or_else(unauthorized)?;
+    let token = realm_token(&headers).ok_or_else(unauthorized)?;
     let found: Option<ConfigRow> = sqlx::query_as(
         "SELECT r.token_hash, r.kind, r.game, o.id, o.username::text, r.slot FROM realms r \
              LEFT JOIN accounts o ON o.id = r.owner_id \

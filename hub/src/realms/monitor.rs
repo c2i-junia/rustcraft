@@ -13,7 +13,7 @@ use rustcraft_protocol::status::status_port;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{finish_stop, stop, SLOTS_LOCK};
+use super::{finish_stop, probe::Status, runs, stop, SLOTS_LOCK};
 use crate::{
     live::Watch,
     network::settings::{self, Sleep},
@@ -85,9 +85,9 @@ async fn active(state: &AppState, states: &[&str]) -> Result<Vec<Active>, sqlx::
     .await
 }
 
-async fn players(state: &AppState, slot: i16) -> Option<u32> {
+async fn players(state: &AppState, slot: i16) -> Option<Status> {
     let port = status_port(state.realms.game_port(slot))?;
-    state.realms.probe.players(port).await
+    state.realms.probe.status(port).await
 }
 
 /// The state of a world's container, or nothing when the agent does not tell.
@@ -127,27 +127,32 @@ async fn gone(state: &AppState, id: Uuid, reason: Option<String>) -> Result<(), 
     finish_stop(&state.db, id).await
 }
 
-/// Records what a probe of a running world found at `now`; a world that does not answer
-/// counts as empty, so that a server that hangs stops too.
+/// Records what a probe of a running world found at `now`, in the world and in its run; a
+/// world that does not answer counts as empty, so that a server that hangs stops too.
 async fn record_players(
     state: &AppState,
     id: Uuid,
-    players: Option<u32>,
+    status: Option<Status>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let players = players.unwrap_or(0);
+    let players = status.map_or(0, |status| status.players);
+    let protocol = status
+        .and_then(|status| status.protocol)
+        .and_then(|protocol| i64::try_from(protocol).ok());
     sqlx::query(
         "UPDATE realms SET players = $2, \
              last_empty_at = CASE WHEN $2 = 0 THEN COALESCE(last_empty_at, $3) END, \
-             last_played_at = CASE WHEN $2 > 0 THEN $3 ELSE last_played_at END \
+             last_played_at = CASE WHEN $2 > 0 THEN $3 ELSE last_played_at END, \
+             protocol = COALESCE($4, protocol) \
          WHERE id = $1",
     )
     .bind(id)
     .bind(i32::try_from(players).unwrap_or(i32::MAX))
     .bind(now)
+    .bind(protocol)
     .execute(&state.db)
     .await?;
-    Ok(())
+    runs::checked(&state.db, id, players, now).await
 }
 
 /// Probes the starting worlds: those that answer are `running`, those whose server is gone or
@@ -167,6 +172,7 @@ pub async fn check_starting(
             .bind(now)
             .execute(&state.db)
             .await?;
+            runs::running(&state.db, realm.id, now).await?;
             record_players(state, realm.id, Some(count), now).await?;
             continue;
         }
@@ -218,7 +224,8 @@ pub async fn check_running(
         }
         let count = players(state, realm.slot).await;
         let idle = realm.idle_timeout(timings, &network);
-        if count.unwrap_or(0) == 0 && realm.last_empty_at.is_some_and(|since| now - since >= idle) {
+        let empty = count.is_none_or(|status| status.players == 0);
+        if empty && realm.last_empty_at.is_some_and(|since| now - since >= idle) {
             tracing::info!(id = %realm.id, "stopping a world without players");
             // told on the web admin: why the lobby sleeps
             sqlx::query("UPDATE realms SET idle_stopped_after = $2 WHERE id = $1")
@@ -231,6 +238,8 @@ pub async fn check_running(
         }
         record_players(state, realm.id, count, now).await?;
     }
+    // the runs of the worlds archived, or stopped elsewhere, end
+    runs::close_ended(&state.db).await?;
     Ok(())
 }
 

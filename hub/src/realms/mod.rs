@@ -8,6 +8,7 @@ pub mod agent;
 pub mod monitor;
 pub mod probe;
 mod routes;
+pub mod runs;
 
 use std::{sync::Arc, time::Instant};
 
@@ -154,7 +155,7 @@ pub(crate) struct Claim {
 /// Takes the lowest free slot for the stopped or failed realm `id`, in `tx`, which holds
 /// [`SLOTS_LOCK`]: at most `max_running` hosted worlds, and `network_max_running` realms of the
 /// official network, have one at once. The realm is `starting`, with a new token, once `tx` is
-/// committed.
+/// committed. Its run (`runs`) opens, started by `by`: a member or an admin, none for the hub.
 pub(crate) async fn claim(
     tx: &mut Transaction<'_, Postgres>,
     hosting: &Hosting,
@@ -162,6 +163,7 @@ pub(crate) async fn claim(
     settings: RealmSettings,
     kind: RealmKind,
     game: Option<String>,
+    by: Option<Uuid>,
 ) -> Result<Claim, AppError> {
     let used: Vec<(i16, String)> =
         sqlx::query_as("SELECT slot, kind FROM realms WHERE slot IS NOT NULL")
@@ -187,18 +189,20 @@ pub(crate) async fn claim(
     hosting.starts.start(id, Instant::now())?;
     let mut token = [0u8; 32];
     OsRng.fill_bytes(&mut token);
+    let now = OffsetDateTime::now_utc();
     sqlx::query(
         "UPDATE realms SET state = 'starting', slot = $2, token_hash = $3, players = 0, \
              state_changed_at = $4, last_empty_at = NULL, failed_reason = NULL, phase = NULL, \
-             idle_stopped_after = NULL \
+             idle_stopped_after = NULL, connected = '{}', connected_at = NULL \
          WHERE id = $1",
     )
     .bind(id)
     .bind(slot)
     .bind(&token_hash(&token)[..])
-    .bind(OffsetDateTime::now_utc())
+    .bind(now)
     .execute(&mut **tx)
     .await?;
+    runs::open(tx, id, by, now).await?;
     Ok(Claim {
         id,
         slot,
@@ -233,9 +237,14 @@ pub(crate) async fn launch(state: &AppState, claim: Claim) -> Result<(), AppErro
     Ok(())
 }
 
-/// Starts a stopped or failed world: takes the lowest free slot, issues a new realm token and
-/// asks the agent. A world that is starting or running already is left as it is.
-pub async fn start(state: &AppState, id: Uuid) -> Result<StartRealmResponse, AppError> {
+/// Starts a stopped or failed world for `by` (a member, or an admin): takes the lowest free
+/// slot, issues a new realm token and asks the agent. A world that is starting or running
+/// already is left as it is.
+pub async fn start(
+    state: &AppState,
+    id: Uuid,
+    by: Option<Uuid>,
+) -> Result<StartRealmResponse, AppError> {
     let hosting = &state.realms;
     let response = |state, slot| StartRealmResponse {
         state,
@@ -273,7 +282,7 @@ pub async fn start(state: &AppState, id: Uuid) -> Result<StartRealmResponse, App
         RealmState::Archived => return Err(not_found()),
         RealmState::Stopped | RealmState::Failed => {}
     }
-    let claim = claim(&mut tx, hosting, id, settings, parse_kind(&kind), game).await?;
+    let claim = claim(&mut tx, hosting, id, settings, parse_kind(&kind), game, by).await?;
     let slot = claim.slot;
     tx.commit().await?;
     launch(state, claim).await?;
@@ -310,19 +319,20 @@ pub async fn stop(
 }
 
 /// Marks a stopping world whose container is gone `stopped`, or `failed` when it stopped for
-/// a failure, and frees its slot and token.
+/// a failure, frees its slot and token, and closes its run.
 pub(crate) async fn finish_stop(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE realms SET \
              state = CASE WHEN failed_reason IS NULL THEN 'stopped' ELSE 'failed' END, \
              slot = NULL, token_hash = NULL, players = 0, last_empty_at = NULL, \
-             state_changed_at = $2 \
+             connected = '{}', connected_at = NULL, state_changed_at = $2 \
          WHERE id = $1 AND state = 'stopping'",
     )
     .bind(id)
     .bind(OffsetDateTime::now_utc())
     .execute(db)
     .await?;
+    runs::close_ended(db).await?;
     Ok(())
 }
 
@@ -367,7 +377,8 @@ pub(crate) async fn archive_volume(state: &AppState, id: Uuid) -> Result<(), sql
 /// The SQL that marks worlds archived: they leave the lists, and their servers lose their
 /// token, at once.
 pub(crate) const MARK_ARCHIVED: &str = "UPDATE realms SET state = 'archived', \
-     token_hash = NULL, players = 0, last_empty_at = NULL, state_changed_at = now()";
+     token_hash = NULL, players = 0, last_empty_at = NULL, connected = '{}', \
+     connected_at = NULL, state_changed_at = now()";
 
 /// Reconciles the worlds with the agent, archives the worlds left marked `archived` but not
 /// archived by the agent, and asks the agent to purge the old archives.

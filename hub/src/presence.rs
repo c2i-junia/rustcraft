@@ -110,8 +110,8 @@ pub struct RealmNow {
     pub players: u32,
     /// Since when it runs (Unix seconds).
     pub running_since: i64,
-    /// Its players by name, once realms tell them (they tell only their number for now): each
-    /// is also in [`PresenceNow::players`] with the mode `realm`.
+    /// Its players' accounts, as its server tells them (an older server tells only their
+    /// number): each is also in [`PresenceNow::players`] with the mode `realm`.
     pub accounts: Vec<Uuid>,
 }
 
@@ -177,13 +177,22 @@ pub fn host_place(friends: usize) -> String {
     }
 }
 
-/// The accounts of each realm that runs, by realm, and since when each is there.
-///
-/// Realms tell only their number of players today (`realms.players`): this is empty. When their
-/// servers tell the hub who is connected (lot 5 of the admin's rework), this reads it, and the
-/// rest follows: the players listed with the mode `realm`, their stretches and their time.
-async fn realm_accounts(_db: &PgPool) -> Result<HashMap<Uuid, Vec<Uuid>>, sqlx::Error> {
-    Ok(HashMap::new())
+/// How long the list a hosted world told of its players is believed: three of its reports.
+pub const CONNECTED_SECS: i64 = 90;
+
+/// The accounts connected to each hosted world that runs, by world, as their servers tell
+/// (`PUT /v1/realms/<id>/players`), when they told within [`CONNECTED_SECS`]. The realms of the
+/// official network are not here: their players are on `network_presence`, once.
+async fn realm_accounts(db: &PgPool) -> Result<HashMap<Uuid, Vec<Uuid>>, sqlx::Error> {
+    let rows: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT id, connected FROM realms \
+         WHERE kind = 'hosted' AND state = 'running' AND cardinality(connected) > 0 \
+             AND connected_at > now() - $1 * interval '1 second'",
+    )
+    .bind(CONNECTED_SECS as f64)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// A player of the network: account, name, realm, its kind, game and phase.

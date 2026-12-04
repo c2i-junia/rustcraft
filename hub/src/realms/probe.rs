@@ -1,4 +1,5 @@
-//! The status probe: how many players a world has, asked on its status port.
+//! The status probe: how many players a world has, and the protocol it speaks, asked on its
+//! status port.
 
 use std::{
     future::Future,
@@ -13,10 +14,32 @@ use tokio::net::UdpSocket;
 /// The number of players, or nothing when the world did not answer.
 pub type ProbeFuture<'a> = Pin<Box<dyn Future<Output = Option<u32>> + Send + 'a>>;
 
+/// What a world answered on its status port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub players: u32,
+    /// Its `PROTOCOL_ID`, when the probe tells it.
+    pub protocol: Option<u64>,
+}
+
+/// The status, or nothing when the world did not answer.
+pub type StatusFuture<'a> = Pin<Box<dyn Future<Output = Option<Status>> + Send + 'a>>;
+
 /// What asks the worlds for their status.
 pub trait StatusProbe: Send + Sync {
     /// Asks the world whose status port is `port`.
     fn players(&self, port: u16) -> ProbeFuture<'_>;
+
+    /// Asks the world whose status port is `port` its players and its protocol; by default its
+    /// players only.
+    fn status(&self, port: u16) -> StatusFuture<'_> {
+        Box::pin(async move {
+            self.players(port).await.map(|players| Status {
+                players,
+                protocol: None,
+            })
+        })
+    }
 }
 
 /// Asks over UDP, with the status exchange of `rustcraft_protocol::status`, at `host`.
@@ -26,7 +49,7 @@ pub struct UdpProbe {
 }
 
 impl UdpProbe {
-    async fn ask(&self, port: u16) -> std::io::Result<Option<u32>> {
+    async fn ask(&self, port: u16) -> std::io::Result<Option<Status>> {
         let Some(address) = tokio::net::lookup_host((self.host.as_str(), port))
             .await?
             .next()
@@ -46,7 +69,12 @@ impl UdpProbe {
             loop {
                 let read = socket.recv(&mut buffer).await?;
                 match StatusReply::decode(&buffer[..read]) {
-                    Some(reply) if reply.nonce == nonce => return Ok(Some(reply.players)),
+                    Some(reply) if reply.nonce == nonce => {
+                        return Ok(Some(Status {
+                            players: reply.players,
+                            protocol: Some(reply.protocol),
+                        }))
+                    }
                     _ => continue,
                 }
             }
@@ -59,6 +87,10 @@ impl UdpProbe {
 
 impl StatusProbe for UdpProbe {
     fn players(&self, port: u16) -> ProbeFuture<'_> {
+        Box::pin(async move { Some(self.ask(port).await.ok().flatten()?.players) })
+    }
+
+    fn status(&self, port: u16) -> StatusFuture<'_> {
         Box::pin(async move { self.ask(port).await.ok().flatten() })
     }
 }
@@ -97,6 +129,13 @@ mod tests {
             timeout: Duration::from_millis(500),
         };
         assert_eq!(probe.players(port).await, Some(3));
+        assert_eq!(
+            probe.status(port).await,
+            Some(Status {
+                players: 3,
+                protocol: Some(1)
+            })
+        );
 
         let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let silent_port = silent.local_addr().unwrap().port();

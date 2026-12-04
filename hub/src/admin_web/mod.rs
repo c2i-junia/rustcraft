@@ -14,6 +14,7 @@ mod official;
 mod players;
 mod presence;
 mod pulse;
+mod realms;
 mod releases;
 
 use std::{fmt, sync::Arc, time::Instant};
@@ -95,8 +96,6 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/accounts/{id}/unsuspend", post(unsuspend))
         .route("/accounts/{id}/reset-password", post(reset_password))
         .route("/accounts/{id}/sessions", delete(end_sessions))
-        .route("/realms", get(realms))
-        .route("/realms/{id}", delete(archive_realm))
         .route("/realms/{id}/start", post(start_realm))
         .route("/realms/{id}/stop", post(stop_realm))
         .route("/audit", get(audit_log))
@@ -112,6 +111,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(machine::routes())
         .merge(presence::routes())
         .merge(invites::routes())
+        .merge(realms::routes())
         .merge(releases::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
@@ -1060,48 +1060,6 @@ async fn end_sessions(
     admin::end_sessions(&state.db, &actor(&session), target).await?;
     state.notify(Topic::Accounts);
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RealmsQuery {
-    state: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct RealmPage {
-    realms: Vec<RealmItem>,
-}
-
-/// The hosted worlds in `state`, or all but the archived ones, oldest first. The realms of the
-/// official network, which have no owner, are on `GET /v1/admin/network`.
-async fn realms(
-    State(state): State<AppState>,
-    _session: AdminSession,
-    ApiQuery(query): ApiQuery<RealmsQuery>,
-) -> Result<Json<RealmPage>, AppError> {
-    let wanted = filter(query.state)?;
-    if wanted.as_deref().is_some_and(|wanted| {
-        !matches!(
-            wanted,
-            "stopped" | "starting" | "running" | "stopping" | "failed" | "archived"
-        )
-    }) {
-        return Err(invalid(
-            "The state is stopped, starting, running, stopping, failed or archived.",
-        ));
-    }
-    let rows = sqlx::query_as(&format!(
-        "{REALM_ROW} WHERE r.kind = 'hosted' AND CASE WHEN $1::text IS NULL THEN r.state <> 'archived' \
-             ELSE r.state = $1 END \
-         ORDER BY r.created_at, r.id"
-    ))
-    .bind(&wanted)
-    .fetch_all(&state.db)
-    .await?;
-    Ok(Json(RealmPage {
-        realms: realm_items(&state, rows),
-    }))
 }
 
 /// Starts a stopped or failed hosted world, as its owner would; audited as `realm_started`.
