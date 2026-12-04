@@ -5,6 +5,7 @@
 use bevy::input::{mouse::MouseButtonInput, ButtonState};
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowEvent};
+use shared::players::constants::ROPE_MIN_LENGTH;
 use shared::players::{Inventory, Player};
 use shared::world::ItemId;
 
@@ -114,19 +115,19 @@ fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     // No hint while the chain is out
     assert_eq!(shown::<GrappleHint>(h.world()), 0);
     h.snapshot("hooked");
-    // Forward reels it in: off the ground, up toward the roof
+    // Forward reels it in, all the way: off the ground, up under the roof, where the swing meets
+    // no ledge to climb (a mantle lets the chain go) however long the frames are under load
     let ground = player(h.world()).position.y;
     h.key_down(KeyCode::KeyW);
     h.wait_until("reeled up", SERVER, |w| {
         let player = player(w);
-        !player.on_ground && player.position.y > ground + 2.0
+        let reeled = player
+            .footwork
+            .rope
+            .is_some_and(|rope| rope.length <= ROPE_MIN_LENGTH);
+        reeled && !player.on_ground && player.position.y > ground + 2.0
     });
     h.key_up(KeyCode::KeyW);
-    let reeled = player(h.world()).footwork.rope.unwrap();
-    assert!(
-        reeled.length < rope.length - 2.0,
-        "{reeled:?} from {rope:?}"
-    );
 
     // Hanging, seen from the side in third person: the arm up the chain. The camera turns, not
     // the player, which a turned look does not move
@@ -139,7 +140,8 @@ fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     controller.angle_x = std::f32::consts::FRAC_PI_2;
     controller.angle_y = 0.2;
     h.frames(10);
-    assert!(player(h.world()).footwork.rope.is_some());
+    let hanging = player(h.world());
+    assert!(hanging.footwork.rope.is_some(), "{:?}", hanging.footwork);
     h.snapshot("hanging");
 
     // Let go: the chain is gone, and the player falls
