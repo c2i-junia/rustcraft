@@ -15,6 +15,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::messages::{GhostStyle, ServerToClientMessage};
 use shared::players::blocks::UsedItem;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
@@ -193,8 +194,10 @@ fn come(mods: &mut Mods, world_map: &mut ServerWorldMap, players: &[(u64, &str)]
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }
 
-/// The clock of a test: ticks the mods `ticks` times, their clock set as the server sets it.
-struct Clock(u64);
+/// The clock of a test: ticks the mods `ticks` times, their clock set as the server sets it,
+/// and the ghosts as `ghosts_system` does, keeping the messages of their replays.
+#[derive(Default)]
+struct Clock(u64, Vec<(u64, ServerToClientMessage)>);
 
 impl Clock {
     fn tick(&mut self, ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap) {
@@ -202,6 +205,10 @@ impl Clock {
             self.0 += 1;
             mods.set_now(self.0);
             mods.tick(self.0, world_map);
+            mods.end_tick();
+            let chunks = Some(&mut world_map.chunks);
+            self.1
+                .extend(world_map.ghosts.tick_world(&world_map.players, chunks));
         }
     }
 
@@ -314,7 +321,7 @@ fn a_game_of_collapse_from_the_waiting_to_the_lobby() {
 
     // The countdown of 20 s and the intro of 5, then the round: each player at its place on the
     // top floor, which is 23 wide for three; 3 s later the go, a shovel in hand
-    let mut clock = Clock(0);
+    let mut clock = Clock::default();
     clock.tick(25 * 20 - 1, &mut mods, &mut world_map);
     assert_eq!(feet(&world_map, 1).y, 65.0, "not yet");
     clock.tick(2, &mut mods, &mut world_map);
@@ -443,7 +450,7 @@ fn two_players_ready_skip_the_countdown() {
     let hub = hub();
     let (mut mods, mut world_map) = floor_server(content.path(), &hub);
     come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
-    let mut clock = Clock(0);
+    let mut clock = Clock::default();
     // the countdown of 20 s runs; a second later, both say they are ready
     clock.tick(20, &mut mods, &mut world_map);
     for id in [1, 2] {
@@ -469,7 +476,7 @@ fn a_duel_of_collapse_counts_the_seconds_up() {
     let hub = hub();
     let (mut mods, mut world_map) = floor_server(content.path(), &hub);
     come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
-    let mut clock = Clock(0);
+    let mut clock = Clock::default();
     for id in [1, 2] {
         mods.run_command("start", id, &mut world_map);
     }
@@ -530,9 +537,27 @@ fn a_duel_of_collapse_counts_the_seconds_up() {
         } else {
             clock.dodge(secs * 20, &at, &mut mods, &mut world_map);
         }
+        clock.1.clear();
         world_map.players.get_mut(&faller).unwrap().position.y = 10.0;
         clock.tick(2, &mut mods, &mut world_map);
         assert_eq!(feet(&world_map, 1), Vec3::new(0.5, 65.0, 0.5), "round over");
+        if round == 2 {
+            // The last fall plays again, each player drawn as itself, to each of them, over
+            // the floor as it was: the floors are gone from the world, not from the replay
+            let replays = clock.1.iter().filter(|(_, message)| {
+                matches!(message, ServerToClientMessage::GhostStart(view)
+                    if view.style == GhostStyle::Replay)
+            });
+            assert_eq!(replays.count(), 4, "two players, to each of them");
+            let edge = IVec3::new(-8, 50, 0);
+            assert_eq!(block_at(&world_map, edge), None);
+            let drawn = clock.1.iter().any(|(_, message)| {
+                matches!(message, ServerToClientMessage::BlockUpdates(updates)
+                    if updates.iter().any(|u| u.position == edge
+                        && u.block.map(|block| block.id) == Some(snow)))
+            });
+            assert!(drawn, "the top floor drawn as it was");
+        }
         assert!(mods.take_notices().is_empty(), "the pack still runs");
         if round < 2 {
             clock.tick(5 * 20, &mut mods, &mut world_map);
@@ -563,7 +588,7 @@ fn two_players_play_again_on_the_floors_laid_again() {
     let (mut mods, mut world_map) = floor_server(content.path(), &hub);
     let snow = BlockId::from_name("snow").unwrap();
     come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
-    let mut clock = Clock(0);
+    let mut clock = Clock::default();
     for id in [1, 2] {
         mods.run_command("start", id, &mut world_map);
     }

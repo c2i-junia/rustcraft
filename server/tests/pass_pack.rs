@@ -14,7 +14,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
-use shared::messages::ServerToClientMessage;
+use shared::messages::{GhostStyle, ServerToClientMessage};
 use shared::players::game_mode::{DamageSource, GameMode};
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{
@@ -240,10 +240,18 @@ impl Game {
             // the end of the server's tick: the events of the mods (`events_system`)
             self.mods.events(&mut self.world_map);
             // the recordings and the playbacks of the ghosts, as `ghosts_system` takes them
-            let messages = self.world_map.ghosts.tick(&self.world_map.players);
+            let chunks = &mut self.world_map.chunks;
+            let messages = self
+                .world_map
+                .ghosts
+                .tick_world(&self.world_map.players, Some(chunks));
+            // a replay shows the players themselves, not ghosts
             self.ghosts_started += messages
                 .iter()
-                .filter(|(_, message)| matches!(message, ServerToClientMessage::GhostStart(_)))
+                .filter(|(_, message)| {
+                    matches!(message, ServerToClientMessage::GhostStart(view)
+                        if view.style == GhostStyle::Replay)
+                })
                 .count();
         }
     }
@@ -399,15 +407,15 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
     assert_eq!(feet(&game.world_map, 2), BOB_START);
 
     // Ann drops into Givre's goal: a goal. Both go to their pens while the last seconds of the
-    // point play again at half speed, as a ghost of each, to each of them; the bridge stays for
-    // the replay
+    // point play again at half speed, each player drawn as itself, to each of them; the bridge
+    // stays for the replay
     game.tick(3 * 20);
     game.ghosts_started = 0;
     game.drop_into(1, IN_GIVRE_GOAL);
     assert_eq!(feet(&game.world_map, 1), ANN_PEN);
     assert_eq!(feet(&game.world_map, 2), BOB_PEN);
     game.tick(1);
-    assert_eq!(game.ghosts_started, 4, "two ghosts, to each player");
+    assert_eq!(game.ghosts_started, 4, "two players, to each of them");
     assert_eq!(game.block(-9, 64, 0), named("orange_wool"));
     // 7 s later the bridge is gone, the keystone stays, and the next point starts from the bases,
     // everyone armed again

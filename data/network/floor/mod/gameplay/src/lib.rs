@@ -665,6 +665,8 @@ impl Game for Floor {
         settings.stage_radius = (common::FLOOR_RADIUS + 2) as f32;
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.display_name = "floor.name".to_string();
+        // The replay of the end: the last fall, the floors as they were
+        settings.replay_secs = 3;
         settings.intro_goal = "floor.intro.goal".to_string();
         settings.intro_rules = vec![
             rule(SHOVEL, "floor.intro.dig"),

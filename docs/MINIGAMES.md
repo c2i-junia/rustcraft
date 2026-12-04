@@ -98,14 +98,24 @@ corridor; none leaves the players their eyes. At the end, a winner connected is 
 rest of `ending_secs`, whose countdown counts the whole of it. The screen is in bands meanwhile;
 the jump key skips a shot, the results at once. The body stays where it is and still moves.
 A game may replay the decisive moment first (`Settings::replay_secs`, 0 by default; 3 in The
-Cage and Firebrand): the kit records the last seconds of every participant in play
-(`Host::record_last`), keeps them as ghosts at each death, and at the end plays them again to
-everyone at half speed (`Host::play_ghost_at_speed`, `REPLAY_SPEED`), the camera turning about
-them, the bodies of the players hidden, under `minigame.shot.replay`: the last death with the one
-who died and its killer first when it came at most 2 s before the end (`MOMENT_FRESH_TICKS`),
-else the last seconds with the winners first, every ghost ending with the others. The turn about
-the winners follows it. A game that records its players itself (The Maze, Trapline, The Pass)
-keeps it 0.
+Cage, Collapse and The Wall): the kit records the last seconds of every participant in play
+(`Host::record_last`), keeps them at each death, and at the end plays them again to everyone at
+half speed (`Host::play_replay`, `REPLAY_SPEED`), the camera turning about them, the bodies of
+the players hidden, under `minigame.shot.replay`: the last death with the one who died and its
+killer first when it came at most 2 s before the end (`MOMENT_FRESH_TICKS`), else the last
+seconds with the winners first (in Collapse and The Wall the last fall, which ends the round),
+every one ending with the others. The turn about the winners follows it. A replay is a video of
+what happened, not ghosts: each player is drawn as itself, opaque in its skin with its name, what
+it held in each hand and its armour, sneaking, walking, its arm striking at each blow and each use,
+flashing red at each hurt and thrown by the knock back, and the blocks around it are drawn as they
+were, breaking and laid as they did (the floors of Collapse, the walls of The Wall, the bridges of
+The Pass), though the game cleared them since; once it ends, everyone sees the world as it is
+again. The bodies of a replay collide with nothing and nothing aims at them; the mobs and the
+arrows in flight are not replayed. A game that records its players itself keeps it 0: The Maze
+and Trapline (their ghosts of a best run stay ghosts), and The Pass, which replays each goal
+itself (`ghosts::play_replay`). Replica keeps it 0, as its rounds are decided by the copies
+scored, not by a moment of the players, and The Descent too, as its moments are fights against
+mobs that a replay does not show.
 
 `Game::hud` makes the bar: by default the clock of the round, each participant when they are 6 or
 fewer (else how many are left), and with teams how many are left of each. A player's colour is
@@ -256,6 +266,7 @@ the kit does not pass them to `Game`.
 nothing on a host without them: `record_start(p)`, `record_last(p, ticks)` (its last ticks
 alone), `record_stop(p)` (the ghost of the run), `play_ghost(viewers, ghost, start_tick, colour)`
 (`ctx.colour_of(owner)` tints it as its owner's place), `play_ghost_at_speed(.., speed)`,
+`play_replay(.., speed)` (the player drawn as itself, for a replay; by default as a ghost),
 `ghost_ticks(ghost)`, `stop_ghost(playback)`, `forget_ghost(ghost)`, `ghost_time_near(ghost, at)`,
 and on the hub `save_ghost(ghost, course, account, time_ms)` and `load_ghost(course, account)`
 (`None` for the course's record), answered in `on_ghost_saved` and `on_ghost_loaded`.
@@ -436,7 +447,9 @@ this round and of each player's score in its mode (the walls passed, the rounds 
 time survived; `wall.hud.solo`, `duel`, `melee`), and in the results the walls passed, the rounds
 won (`wall.results.walls`, `rounds`) or the time survived. Its own countdown of each round
 (`READY_SECS`) follows the kit's intro. `Game::reset` takes the walls and the lane away and lays
-the platform again at its widest, as the worldgen did. `server/tests/wall_pack.rs` plays a duel
+the platform again at its widest, as the worldgen did. Before the turn about the winner, the
+push off the platform that ended the last round plays again (`replay_secs` 3), the walls drawn
+as they swept it. `server/tests/wall_pack.rs` plays a duel
 (one in the doorway goes through, the other is pushed off and loses the round, two rounds and the
 results), a game alone, and a game alone played again on the platform laid again.
 
@@ -462,7 +475,9 @@ A player who falls below the last floor is out, to the box (`floor.fell`, or `fl
 death), with the time it held. The round ends at one up or none (a draw) or at its time, with a title (`floor.round_won`, `floor.round_lost`,
 `floor.round_draw`) and its points (`floor.points`); the floors are cleared and laid again for the
 next one, 5 s later (`Floor::lay_floors`, the one place a round is reset; `reset`, on Play
-again, lays them whole as the worldgen did). The intro card gives the goal and three rules
+again, lays them whole as the worldgen did). Before the turn about the winner, the last fall
+plays again (`replay_secs` 3), over the floors as they were before the game cleared them. The
+intro card gives the goal and three rules
 (`floor.intro.*`), the bar at the top the time left of the round (red over its last 10 s) and
 each player's points so far, and the results each player's points (`floor.results.points`). A
 player left alone, the others gone, wins the game at once. The kit does not pass
@@ -471,9 +486,10 @@ shovel's clicks and forwards every other hook. Its 12 native tests check the map
 floors, the walls' gaps and pushes, the embers' falls, the modifiers and the scoring;
 `server/tests/floor_pack.rs` plays a game of three (falls and a death, three rounds, the
 results and the way back to the lobby), the vote of two that skips the countdown, and a duel of
-three rounds: the modifier of each, the top floor's collapse and the points of the time up; a
-game played again on the floors laid again; and a best of 3 with the walls in every round, its
-second game begun by itself, each game reported.
+three rounds: the modifier of each, the top floor's collapse, the points of the time up and the
+replay of the last fall over the floor as it was; a game played again on the floors laid again;
+and a best of 3 with the walls in every round, its second game begun by itself, each game
+reported.
 
 ## Firebrand
 
@@ -575,10 +591,11 @@ place in the pen, and counts a kill for a killer of the other side. A drop into 
 scores: everyone goes to its pen for `GOAL_SECS` (7 s), each sees the title `pass.goal` over
 `pass.goal.score` (the scorer, the goals of each side), its side hears `ui/victory` and the other
 `ui/refused`, and the last 3 s of the point play again to every player at half speed
-(`REPLAY_SPEED`, 6 s), as a ghost of each player in its side's colour (`ghosts::record_stop`,
-`ghosts::play_at_speed`), over the bridges still standing, the camera turning about them, the
-scorer's first, under `pass.replay` (`client::set_camera_shot`).
-Then the ghosts go, the corridor goes to air and its keystone is laid again (one `world::fill` of
+(`REPLAY_SPEED`, 6 s), each player drawn as itself, with its sword or its wool in hand
+(`ghosts::record_stop`, `ghosts::play_replay`), over the bridges as they were, built block by
+block as they were, the camera turning about them, the scorer's first, under `pass.replay`
+(`client::set_camera_shot`).
+Then the replay goes, the corridor goes to air and its keystone is laid again (one `world::fill` of
 7 337 cells and one of one), and the next point starts from the bases with `minigame.go`. Its
 ceremony: the card's goal and rules (`pass.intro.*`: the wool in the corridor, the goals and the
 first to 5, the pen), a bar of the time left (red in the last minute) and of the goals of Braise
@@ -586,7 +603,7 @@ and Givre (`pass.hud.objective`), and in the results the goals of the player's s
 (`pass.results.goals`). `Game::reset` clears the corridor. Its 7 native tests check the map and
 its symmetry, the goals and the falls, the corridor and its zones, the starts and the pens, the
 scoring and the side panel; `server/tests/pass_pack.rs` plays a duel (an own goal and a fall that
-only pen, a goal that pens both and plays a ghost of each to each, the bridge cleared and the
+only pen, a goal that pens both and replays each player to each, the bridge cleared and the
 next point from the bases, five goals, the results and the way back to the lobby) and a game of
 two teams of two (a kill and its pen, the time limit and its draw, then played again on the
 corridor cleared).

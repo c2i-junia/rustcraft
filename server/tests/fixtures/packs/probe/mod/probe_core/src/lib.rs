@@ -1055,6 +1055,20 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                         .map_or("none".to_owned(), |playback| format!("playback {playback}")),
                 )
             }
+            ["ghost-replay", ghost, start, speed, color, ref viewers @ ..] => {
+                let viewers = viewers
+                    .iter()
+                    .map(|viewer| number(viewer))
+                    .collect::<Result<Vec<PlayerId>, String>>()?;
+                let options = ghosts::PlayOptions {
+                    color: number(color)?,
+                };
+                let speed: f32 = speed.parse().map_err(|_| format!("{speed} is no speed"))?;
+                Ok(
+                    ghosts::play_replay(&viewers, number(ghost)?, number(start)?, options, speed)
+                        .map_or("none".to_owned(), |playback| format!("playback {playback}")),
+                )
+            }
             ["ghost-stop", playback] => {
                 ghosts::stop(number(playback)?);
                 Ok("ok".to_owned())

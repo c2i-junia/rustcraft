@@ -21,9 +21,9 @@ use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
     AuthRegisterRequest, BossBarColour, CameraSubjectView, ChatMessageRequest,
-    ClientToServerMessage, FilmStyle, GhostFrame, InteractMark, LangText, ModBossBarView,
-    NetworkAction, PlayerFrameInput, RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict,
-    SceneryChange, ServerToClientMessage, WaitingRoomView,
+    ClientToServerMessage, FilmStyle, GhostFrame, GhostStyle, InteractMark, LangText,
+    ModBossBarView, NetworkAction, PlayerFrameInput, RoundHudView, RoundIntroView,
+    RoundResultsView, RoundVerdict, SceneryChange, ServerToClientMessage, WaitingRoomView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
@@ -2323,6 +2323,76 @@ fn a_shot_of_the_camera_is_sent_within_its_bounds_and_only_when_it_changed() {
         CameraSubjectView::Players(vec![3, 4])
     );
     client.exit(server);
+}
+
+/// The replay of a moment: the player drawn as itself, with what it held and its blows, and the
+/// blocks around it as they were, then as they are once it ends.
+#[test]
+fn a_mod_replays_a_moment_with_the_player_whole_and_the_world_as_it_was() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let probe = |mods: &mut Mods, world_map: &mut ServerWorldMap, line: &str| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    let floor = IVec3::new(1, 1, 3);
+    let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+    world_map.chunks.set_block(floor, stone);
+    assert_eq!(probe(&mut mods, &mut world_map, "record-last 20"), "true");
+    for tick in 0..10 {
+        let player = world_map.players.get_mut(&1).unwrap();
+        player.is_swinging = tick == 4;
+        if tick == 6 {
+            player.health -= 3;
+        }
+        if tick == 5 {
+            // the block under it breaks
+            world_map.chunks.remove_block(floor);
+        }
+        let chunks = &mut world_map.chunks;
+        world_map
+            .ghosts
+            .tick_world(&world_map.players, Some(chunks));
+    }
+    let stopped = probe(&mut mods, &mut world_map, "record-stop");
+    let ghost = stopped.strip_prefix("ghost ").unwrap().to_string();
+    let viewer = Player::new(2, "alex".into(), Vec3::ZERO, Default::default());
+    world_map.players.insert(2, viewer);
+    let played = probe(
+        &mut mods,
+        &mut world_map,
+        &format!("ghost-replay {ghost} 0 1 16739098 2"),
+    );
+    assert!(played.starts_with("playback "), "{played}");
+    let (mut start, mut acts, mut blocks) = (None, 0, Vec::new());
+    for _ in 0..12 {
+        let chunks = &mut world_map.chunks;
+        for (player, message) in world_map
+            .ghosts
+            .tick_world(&world_map.players, Some(chunks))
+        {
+            assert_eq!(player, 2);
+            match message {
+                ServerToClientMessage::GhostStart(view) => start = Some(view),
+                ServerToClientMessage::GhostFrames(frames) => acts |= frames[0].acts,
+                ServerToClientMessage::BlockUpdates(updates) => blocks.extend(updates),
+                _ => {}
+            }
+        }
+    }
+    let start = start.expect("the replay starts");
+    assert_eq!(start.style, GhostStyle::Replay);
+    assert_eq!(start.color, 0xFF6B1A);
+    assert_eq!(acts & GhostFrame::SWINGING, GhostFrame::SWINGING);
+    assert_eq!(acts & GhostFrame::HURT, GhostFrame::HURT);
+    // the block as it was, then broken as it was
+    let at_floor: Vec<_> = blocks.iter().filter(|u| u.position == floor).collect();
+    assert_eq!(at_floor[0].block, Some(stone));
+    assert_eq!(at_floor[1].block, None);
+    assert_eq!(
+        world_map.chunks.get_block(floor),
+        None,
+        "the world stays as it is"
+    );
 }
 
 /// The last seconds of a player, for a replay: a recording that keeps its last ticks alone, played

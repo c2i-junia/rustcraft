@@ -2,8 +2,9 @@
 //! (`docs/MINIGAMES.md`) in points. Braise against Givre, each side in its base across a corridor
 //! of void: the players build a bridge of their wool to the other base and drop into its goal, a
 //! hole at its back. Each goal puts everyone in the pen over its base while the last seconds of the
-//! point play again as ghosts (`ghosts::play`), then the bridges go, and the next point starts
-//! from the bases. The first side to 5 goals wins, or the side with more after 10 minutes.
+//! point play again, each player drawn as itself (`ghosts::play_replay`), then the bridges go,
+//! and the next point starts from the bases. The first side to 5 goals wins, or the side with
+//! more after 10 minutes.
 //!
 //! The players build only in the corridor (`players::set_build_zones`), the keystone at its middle
 //! left out; a fall into the void, or a death, waits 2 s in the pen; one's own goal scores
@@ -187,7 +188,8 @@ impl Passes {
     }
 
     /// The player `index` dropped into the other side's goal: a goal for its side. Everyone goes
-    /// to its pen, and the last seconds of the point play again from there, as ghosts.
+    /// to its pen, and the last seconds of the point play again from there, each player drawn as
+    /// itself with the bridges as they were.
     fn goal(&mut self, ctx: &mut Ctx, index: usize) {
         let now = ctx.now();
         let (scorer, side) = (self.fighters[index].player, self.fighters[index].side);
@@ -211,10 +213,7 @@ impl Passes {
             };
             let colour = COLOURS[fighter.side];
             let speed = common::REPLAY_SPEED;
-            if let Some(playback) = ctx
-                .host
-                .play_ghost_at_speed(&viewers, ghost, from, colour, speed)
-            {
+            if let Some(playback) = ctx.host.play_replay(&viewers, ghost, from, colour, speed) {
                 self.playbacks.push(playback);
             }
         }
