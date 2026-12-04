@@ -237,7 +237,9 @@ fn step(
     let cell = float.position.floor().as_ivec3();
     match float.action {
         MobAction::Walk => {
-            float.velocity += Vec3::Y * GRAVITY * delta;
+            // down, or along the gravity crystal field it is in
+            let half = Vec3::new(float.width, float.height, float.depth) / 2.0;
+            float.velocity += super::arrow::pull_on(chunks, float.position, half, GRAVITY) * delta;
             float.velocity *= AIR_DRAG.powf(delta);
             let moved = float.velocity * delta;
             let steps = (moved.length() / 0.2).ceil().max(1.0) as u32;

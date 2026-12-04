@@ -684,6 +684,10 @@ pub fn handle_player_inputs_system(
         );
         if let Some(shot) = outcome.arrow {
             let mut shot = arrow(player.id, eyes, input.camera.forward().as_vec3(), shot);
+            // below the eyes along its gravity, for a player turned by a crystal
+            if player.gravity != shared::gravity::Gravity::Down {
+                shot.position = eyes - player.gravity.up() * crate::mob::arrow::BELOW_EYES;
+            }
             // its shooter, whose feathers it wears on the clients (the Workshop's)
             shot.owner = Some(player.name.clone());
             born.push(shot);
