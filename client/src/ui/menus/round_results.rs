@@ -208,10 +208,24 @@ pub fn show_round_results(
                 && !shows_again(&buttons) =>
         {
             commands.entity(root).despawn();
-            spawn_round_results(&mut commands, &assets, view, series, night.0.is_some());
+            spawn_round_results(
+                &mut commands,
+                &assets,
+                &key_map,
+                view,
+                series,
+                night.0.is_some(),
+            );
         }
         (Some(view), Err(_)) => {
-            spawn_round_results(&mut commands, &assets, &key_map, view, series, night.0.is_some());
+            spawn_round_results(
+                &mut commands,
+                &assets,
+                &key_map,
+                view,
+                series,
+                night.0.is_some(),
+            );
             if view.verdict == RoundVerdict::Victory {
                 sounds.write(PlaySound::here(Sound::Victory));
             }
@@ -1168,6 +1182,9 @@ pub(crate) mod tests {
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
         golden.world_mut().init_resource::<GameNight>();
+        golden
+            .world_mut()
+            .insert_resource(crate::input::keyboard::default_bindings());
         // Camille, first of these results, takes it 2-1
         let mut over = series(true);
         over.round = 3;
@@ -1198,7 +1215,7 @@ pub(crate) mod tests {
         );
         assert!(texts.contains(&"Game 3 in 12 s".to_string()), "{texts:?}");
         assert!(!texts.iter().any(|text| text.starts_with("Play again")));
-        assert!(texts.contains(&"Back to lobby".to_string()));
+        assert!(texts.contains(&"[L] Back to lobby".to_string()));
         // the other side left: the series is over, and the results tell it with Play again
         let mut over = series(true);
         over.sides[0].won = true;
