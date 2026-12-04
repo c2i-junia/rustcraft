@@ -14,7 +14,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::{rngs::OsRng, RngCore};
-use rustcraft_protocol::api::ErrorCode;
+use rustcraft_protocol::api::{ErrorCode, GAME_HEADER};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -32,8 +32,48 @@ pub const ADMIN_LIFETIME_HOURS: i32 = 24;
 /// `Path=/` and no `Domain`, so that no other site, subdomains included, can set it.
 pub const ADMIN_COOKIE: &str = "__Host-rustcraft-admin";
 
+/// The game a request comes from, as its [`GAME_HEADER`] tells it: `<protocol>` or
+/// `<protocol>/<commit>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameVersion {
+    /// The game's `PROTOCOL_ID`.
+    pub protocol: i64,
+    /// The commit it was built from, lower case, when it told one that reads as a commit.
+    pub commit: Option<String>,
+}
+
+/// The largest protocol the hub keeps: anything longer is not a `PROTOCOL_ID`.
+const MAX_PROTOCOL: i64 = 999_999_999;
+
+impl GameVersion {
+    /// The version `headers` tell; none when the header is absent or its protocol does not read
+    /// (then the session keeps what it had). A commit that does not read is dropped alone.
+    pub fn from_headers(headers: &HeaderMap) -> Option<Self> {
+        let value = headers.get(GAME_HEADER)?.to_str().ok()?.trim();
+        let (protocol, commit) = match value.split_once('/') {
+            Some((protocol, commit)) => (protocol, Some(commit.trim())),
+            None => (value, None),
+        };
+        let protocol = protocol.trim();
+        if protocol.is_empty()
+            || protocol.len() > 9
+            || !protocol.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let protocol: i64 = protocol.parse().ok()?;
+        if !(1..=MAX_PROTOCOL).contains(&protocol) {
+            return None;
+        }
+        let commit = commit
+            .filter(|commit| crate::github::is_commit(commit))
+            .map(str::to_ascii_lowercase);
+        Some(Self { protocol, commit })
+    }
+}
+
 /// The game session of a request, from its `Authorization: Bearer <token>` header. Using it
-/// extends it by [`SESSION_DAYS`].
+/// extends it by [`SESSION_DAYS`], and keeps the [`GameVersion`] the request tells on it.
 #[derive(Clone, Copy, Debug, sqlx::FromRow)]
 pub struct Session {
     pub id: Uuid,
@@ -53,9 +93,12 @@ impl FromRequestParts<AppState> for Session {
             .and_then(|token| URL_SAFE_NO_PAD.decode(token.trim()).ok())
             .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
             .ok_or_else(unauthorized)?;
+        let game = GameVersion::from_headers(&parts.headers);
         let session = sqlx::query_as(
             "UPDATE sessions s SET last_used_at = now(), \
-                 expires_at = now() + make_interval(days => $2) \
+                 expires_at = now() + make_interval(days => $2), \
+                 game_protocol = COALESCE($3, s.game_protocol), \
+                 game_commit = CASE WHEN $3::bigint IS NULL THEN s.game_commit ELSE $4 END \
              FROM accounts a \
              WHERE s.token_hash = $1 AND s.kind = 'game' AND s.expires_at > now() \
                  AND a.id = s.account_id AND a.status = 'active' \
@@ -63,6 +106,8 @@ impl FromRequestParts<AppState> for Session {
         )
         .bind(&token_hash(&token)[..])
         .bind(SESSION_DAYS)
+        .bind(game.as_ref().map(|game| game.protocol))
+        .bind(game.and_then(|game| game.commit))
         .fetch_optional(&state.db)
         .await?;
         if let Some(session) = session {
@@ -308,4 +353,56 @@ pub async fn purge_expired(conn: &mut PgConnection) -> Result<u64, sqlx::Error> 
         .execute(conn)
         .await?;
     Ok(done.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderValue;
+
+    use super::*;
+
+    fn read(value: &str) -> Option<GameVersion> {
+        let mut headers = HeaderMap::new();
+        headers.insert(GAME_HEADER, HeaderValue::from_str(value).unwrap());
+        GameVersion::from_headers(&headers)
+    }
+
+    #[test]
+    fn the_game_header_reads_a_protocol_and_maybe_a_commit() {
+        assert_eq!(GameVersion::from_headers(&HeaderMap::new()), None);
+        assert_eq!(
+            read("119"),
+            Some(GameVersion {
+                protocol: 119,
+                commit: None
+            })
+        );
+        assert_eq!(
+            read(" 119/86A9B7D1 "),
+            Some(GameVersion {
+                protocol: 119,
+                commit: Some("86a9b7d1".into())
+            })
+        );
+        // a commit that does not read is dropped, the protocol kept
+        assert_eq!(
+            read("119/main"),
+            Some(GameVersion {
+                protocol: 119,
+                commit: None
+            })
+        );
+        for wrong in [
+            "",
+            "0",
+            "-3",
+            "+119",
+            "1.19",
+            "abc",
+            "1234567890",
+            "/86a9b7d1",
+        ] {
+            assert_eq!(read(wrong), None, "{wrong:?}");
+        }
+    }
 }

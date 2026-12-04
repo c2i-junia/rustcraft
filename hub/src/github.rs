@@ -22,6 +22,8 @@ pub struct Commit {
     /// The first line of its message.
     pub title: String,
     pub url: String,
+    /// When it was committed, RFC 3339 as GitHub writes it.
+    pub date: Option<String>,
 }
 
 /// The CI of the last commit of `main` that has runs: its workflows taken together.
@@ -158,6 +160,7 @@ impl GitHub {
         RepoState {
             main: main.map(|main| Commit {
                 title: main.commit.message.lines().next().unwrap_or("").to_owned(),
+                date: main.commit.committer.and_then(|committer| committer.date),
                 sha: main.sha,
                 url: main.html_url,
             }),
@@ -241,6 +244,14 @@ struct CommitJson {
 #[derive(Deserialize)]
 struct CommitInner {
     message: String,
+    #[serde(default)]
+    committer: Option<Committer>,
+}
+
+#[derive(Deserialize)]
+struct Committer {
+    #[serde(default)]
+    date: Option<String>,
 }
 
 #[derive(Deserialize)]

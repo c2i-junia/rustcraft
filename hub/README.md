@@ -124,6 +124,37 @@ commands still can.
   size on the disk (`GET /v1/admin/machine/volumes`), its logs, and **Start** for a stopped or
   failed world (`POST /v1/admin/realms/<id>/start`, as its owner would, audited
   `realm_started`); the slots of the Official server link to the logs of their containers.
+- The Releases page (`GET /v1/admin/releases`, admins only) goes from the code on `main` to what
+  the players run. `chain`: `main` on GitHub (its commit, title and date), its CI (the state of
+  the workflows of that commit, how many fail or run), the hub (its commit and `PROTOCOL_ID`,
+  since when it runs, how far behind `main`, when its deployment ended and who asked), and the
+  players' games (the accounts seen in the last 7 days, how many on the hub's protocol, how many
+  on an older one or one too old to tell). `actions`: what **Deploy** (`POST
+  /v1/admin/releases/deploy`) and **Roll back** (`POST /v1/admin/releases/rollback`, `{"confirm":
+  "rollback"}`) need; both are those of the Machine page, same code, same audit, under both paths.
+  `deployments`: the 20 latest, from the table `deployments` (`src/deployments.rs`), each with who
+  asked (the audit row of `hub_update_requested` or `hub_rollback_requested` whose `details.id` is
+  the request's id), from and to which commit and protocol, its steps and how long each took, and
+  its `result`: `in_progress`, `stalled` (running for 3 hours: the updater died), `running` (the
+  hub runs it), `replaced`, `up_to_date`, `went_back` (failed once the new hub ran, and went back
+  by itself) or `failed` (failed before, nothing changed). The hub writes them from the updater's
+  `status.json` at its start and each time it changes (step 13), so the hub that comes up at the
+  end of an update writes its own; a status of an older updater, without `kind` or `steps`, still
+  makes one. The protocol of a commit the updater did not read (a rollback) comes from
+  `hub_versions`, where each hub writes its commit and protocol at its start. `workflows`: the
+  last run of each workflow of `main`. `protocols`: the hub's, the servers' (the official
+  server's and the realms' image, built with the hub from the same commit) and the active
+  players' games by protocol.
+- The game tells its version on each of its requests: `X-Rustcraft-Game: <PROTOCOL_ID>` or
+  `<PROTOCOL_ID>/<commit>` (the commit when the build was given `RUSTCRAFT_GAME_COMMIT`;
+  `rustcraft_protocol::api::GAME_HEADER`). The hub keeps it on the game session the request uses
+  (`sessions.game_protocol`, `game_commit`) as it extends it. Without the header, or with a
+  protocol that does not read (not 1 to 9 digits), the session keeps what it had and the request
+  goes on; a commit that does not read is dropped alone. An account's game is that of its game
+  session used last: `game` in `GET /v1/admin/accounts` and `/v1/admin/accounts/<id>`
+  (`{"protocol", "commit", "current", "seen_at"}`, `protocol` null for a game older than the
+  header, `game` null without a game session), and `game_protocol` on each session of the
+  detail. A session gone (logged out, expired) takes its game with it.
 - The pages update by themselves: `GET /v1/admin/stream` is a stream of Server-Sent Events, on the
   session cookie, that only names what changed (`event: pulse`, `network`, `realms`, `reports`,
   `accounts`, `update` or `config`, `data: {}`), and the page reads it again
@@ -1162,7 +1193,12 @@ Any failure goes back: before step 4 only the checkout changed, and it is reset;
 `:previous` images take their names again, the dump is restored if the update brought
 migrations, and the hub restarts on them. The game follows the steps in
 `/var/lib/rustcraft-update/status.json` (`GET /v1/update`, which Caddy serves from the file, step
-8), with the last 30 lines of the log; the whole log is `update.log` beside it. Once done, the
+8), with the last 30 lines of the log. The status also tells, for the web admin's Releases page,
+the kind of request (`kind`: `update` or `rollback`), the `PROTOCOL_ID` of the checkout before
+and after the fetch (`from_protocol`, `to_protocol`), whether a failed update had switched to the
+new images and put the old ones back (`reverted`), and when each step started and ended
+(`steps`, `[{"step", "started_at", "finished_at"}]`, the last one without an end; the hub ends it
+at `finished_at`). Readers of the older status ignore them; the whole log is `update.log` beside it. Once done, the
 updater installs its own new version, if the update brought one. The worlds start on the new
 image at their next start.
 

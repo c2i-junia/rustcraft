@@ -13,6 +13,7 @@ mod official;
 mod players;
 mod presence;
 mod pulse;
+mod releases;
 
 use std::{fmt, sync::Arc, time::Instant};
 
@@ -109,6 +110,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(players::routes())
         .merge(machine::routes())
         .merge(presence::routes())
+        .merge(releases::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
         .fallback(|| async { AppError::new(ErrorCode::NotFound, "There is no such endpoint.") })
@@ -553,6 +555,21 @@ struct AccountItem {
     roles: Vec<String>,
     realm_quota: i32,
     created_at: i64,
+    /// The game of its game session used last; none when it has none.
+    game: Option<GameItem>,
+}
+
+/// The game an account plays, as it tells the hub (`X-Rustcraft-Game`).
+#[derive(Debug, Serialize)]
+struct GameItem {
+    /// Its `PROTOCOL_ID`; none for a game too old to tell.
+    protocol: Option<i64>,
+    /// The commit it was built from, when it tells it.
+    commit: Option<String>,
+    /// Whether it speaks the hub's protocol.
+    current: bool,
+    /// When that session was used last, Unix seconds.
+    seen_at: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -565,10 +582,19 @@ struct AccountRow {
     realm_quota: i32,
     created_at: OffsetDateTime,
     deleted_at: Option<OffsetDateTime>,
+    game_protocol: Option<i64>,
+    game_commit: Option<String>,
+    game_seen_at: Option<OffsetDateTime>,
 }
 
 impl AccountRow {
     fn item(self) -> AccountItem {
+        let game = self.game_seen_at.map(|seen_at| GameItem {
+            current: self.game_protocol == Some(rustcraft_protocol::PROTOCOL_ID as i64),
+            protocol: self.game_protocol,
+            commit: self.game_commit,
+            seen_at: unix(seen_at),
+        });
         AccountItem {
             id: self.id,
             username: self.username,
@@ -577,6 +603,7 @@ impl AccountRow {
             roles: self.roles,
             realm_quota: self.realm_quota,
             created_at: unix(self.created_at),
+            game,
         }
     }
 }
@@ -585,8 +612,12 @@ const ACCOUNT_ROW: &str = "SELECT a.id, a.username::text AS username, a.status, 
          a.status_reason, \
          ARRAY(SELECT r.role FROM account_roles r WHERE r.account_id = a.id ORDER BY r.role) \
              AS roles, \
-         a.realm_quota, a.created_at, a.deleted_at \
-     FROM accounts a";
+         a.realm_quota, a.created_at, a.deleted_at, \
+         g.game_protocol, g.game_commit, g.last_used_at AS game_seen_at \
+     FROM accounts a \
+     LEFT JOIN LATERAL (SELECT s.game_protocol, s.game_commit, s.last_used_at FROM sessions s \
+         WHERE s.account_id = a.id AND s.kind = 'game' \
+         ORDER BY s.last_used_at DESC LIMIT 1) g ON true";
 
 /// The filter of [`accounts`]: `$1` a pattern of `ILIKE`, `$2` the status, `$3` the role.
 const ACCOUNTS_FILTER: &str = "WHERE ($1::text IS NULL OR a.username::text ILIKE $1 ESCAPE '\\') \
@@ -667,6 +698,9 @@ struct SessionItem {
     created_at: i64,
     last_used_at: i64,
     expires_at: i64,
+    /// The `PROTOCOL_ID` of the game that used it last; none for an admin session or a game
+    /// too old to tell.
+    game_protocol: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -817,8 +851,10 @@ async fn account(
         OffsetDateTime,
         OffsetDateTime,
         OffsetDateTime,
+        Option<i64>,
     )> = sqlx::query_as(
-        "SELECT id, kind, device_name, created_at, last_used_at, expires_at FROM sessions \
+        "SELECT id, kind, device_name, created_at, last_used_at, expires_at, game_protocol \
+             FROM sessions \
              WHERE account_id = $1 AND expires_at > now() \
              ORDER BY last_used_at DESC, id LIMIT $2",
     )
@@ -829,13 +865,16 @@ async fn account(
     let sessions = session_rows
         .into_iter()
         .map(
-            |(id, kind, device_name, created_at, last_used_at, expires_at)| SessionItem {
-                id,
-                kind,
-                device_name,
-                created_at: unix(created_at),
-                last_used_at: unix(last_used_at),
-                expires_at: unix(expires_at),
+            |(id, kind, device_name, created_at, last_used_at, expires_at, game_protocol)| {
+                SessionItem {
+                    id,
+                    kind,
+                    device_name,
+                    created_at: unix(created_at),
+                    last_used_at: unix(last_used_at),
+                    expires_at: unix(expires_at),
+                    game_protocol,
+                }
             },
         )
         .collect();

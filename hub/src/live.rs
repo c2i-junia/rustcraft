@@ -16,7 +16,7 @@ use axum::{
 use futures_util::{stream, Stream, StreamExt};
 use tokio::sync::broadcast::{self, error::RecvError};
 
-use crate::{feed, sessions::StaffSession, AppState};
+use crate::{feed, sessions::StaffSession, update::UpdaterRecord, AppState};
 
 /// What a page of the web admin reads again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -193,7 +193,8 @@ impl Watch {
 const UPDATE_EVERY: Duration = Duration::from_secs(3);
 
 /// Reads the updater's status every few seconds, when the hub has an update folder, and tells
-/// `update` and `pulse` when it changes.
+/// `update` and `pulse` when it changes. Its deployment is written at the first read and at
+/// each change ([`crate::deployments::sync`]).
 pub fn spawn_update_watch(state: AppState) {
     let Some(updates) = state.updates.clone() else {
         return;
@@ -201,8 +202,18 @@ pub fn spawn_update_watch(state: AppState) {
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(UPDATE_EVERY);
         let mut last: Option<String> = None;
+        let mut last_record: Option<UpdaterRecord> = None;
         loop {
             ticks.tick().await;
+            match updates.record() {
+                Ok(Some(record)) if last_record.as_ref() != Some(&record) => {
+                    match crate::deployments::sync(&state.db, &record).await {
+                        Ok(_) => last_record = Some(record),
+                        Err(error) => tracing::warn!(%error, "cannot write the deployment"),
+                    }
+                }
+                _ => {}
+            }
             let now = match updates.status() {
                 Ok(status) => serde_json::to_string(&status).unwrap_or_default(),
                 Err(_) => continue,

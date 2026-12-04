@@ -181,7 +181,7 @@ async fn logs(
 }
 
 #[derive(Debug, Serialize)]
-struct Asked {
+pub(super) struct Asked {
     id: String,
 }
 
@@ -189,9 +189,10 @@ fn actor(session: &AdminSession) -> String {
     super::actor(session).name().to_owned()
 }
 
-/// `POST /v1/admin/machine/update`: as `POST /v1/update`, from the web admin: the updater
-/// fetches `main`, builds and restarts. Audited as `hub_update_requested`.
-async fn deploy(
+/// `POST /v1/admin/machine/update` and `POST /v1/admin/releases/deploy`: as `POST /v1/update`,
+/// from the web admin: the updater fetches `main`, builds and restarts. Audited as
+/// `hub_update_requested`.
+pub(super) async fn deploy(
     State(state): State<AppState>,
     session: AdminSession,
 ) -> Result<(StatusCode, Json<Asked>), AppError> {
@@ -207,15 +208,16 @@ async fn deploy(
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RollbackBody {
+pub(super) struct RollbackBody {
     /// [`ROLLBACK_WORD`], typed by the admin.
     confirm: String,
 }
 
-/// `POST /v1/admin/machine/rollback` with `{"confirm": "rollback"}`: the updater puts the
+/// `POST /v1/admin/machine/rollback` and `POST /v1/admin/releases/rollback` with
+/// `{"confirm": "rollback"}`: the updater puts the
 /// `:previous` images back and restarts the hub on them. A migration is not undone. Audited as
 /// `hub_rollback_requested`, with the commits.
-async fn rollback(
+pub(super) async fn rollback(
     State(state): State<AppState>,
     session: AdminSession,
     ApiJson(body): ApiJson<RollbackBody>,

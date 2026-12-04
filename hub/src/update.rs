@@ -18,6 +18,7 @@ use std::{
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use rand::RngCore;
 use rustcraft_protocol::api::{ErrorCode, StartUpdateResponse, UpdateState, UpdateStatus};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{audit, error::AppError, live::Topic, sessions::Session, AppState};
@@ -53,6 +54,18 @@ impl Updates {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(idle()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The updater's status as the history of deployments reads it; none when it has written
+    /// none yet.
+    pub fn record(&self) -> io::Result<Option<UpdaterRecord>> {
+        match std::fs::read(self.dir.join(STATUS_FILE)) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -98,6 +111,44 @@ impl Updates {
     }
 }
 
+/// The updater's `status.json` as [`crate::deployments`] reads it: what [`UpdateStatus`] holds
+/// (the step as a word, so that a rollback's `rolling_back` reads too), and what an updater of
+/// this version adds: the kind of request, the protocols of the checkout before and after,
+/// whether a failed update went back by itself, and when each step started and ended. An older
+/// status lacks them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct UpdaterRecord {
+    /// `idle`, `running`, `done` or `failed`.
+    pub state: String,
+    pub id: Option<String>,
+    /// `update` or `rollback`.
+    pub kind: Option<String>,
+    pub step: Option<String>,
+    pub started_at: Option<u64>,
+    pub finished_at: Option<u64>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub error: Option<String>,
+    /// The `PROTOCOL_ID` of the checkout before and after the fetch (an update only).
+    pub from_protocol: Option<u64>,
+    pub to_protocol: Option<u64>,
+    /// A failed update that had switched to the new images, and put the old ones back.
+    #[serde(default)]
+    pub reverted: bool,
+    /// The steps, in their order; the last one has no end while it runs.
+    #[serde(default)]
+    pub steps: Vec<StepTime>,
+}
+
+/// When a step of the updater started and ended, Unix seconds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepTime {
+    pub step: String,
+    pub started_at: u64,
+    #[serde(default)]
+    pub finished_at: Option<u64>,
+}
+
 /// What the hub asks of the updater.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -116,7 +167,7 @@ impl Request {
     }
 
     /// The action of the audit log.
-    fn action(self) -> &'static str {
+    pub fn action(self) -> &'static str {
         match self {
             Request::Update => "hub_update_requested",
             Request::Rollback => "hub_rollback_requested",

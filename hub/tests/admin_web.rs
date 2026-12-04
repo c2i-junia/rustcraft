@@ -1418,6 +1418,7 @@ async fn the_overview_detail_and_worlds_show_the_hub() {
                 "created_at",
                 "device_name",
                 "expires_at",
+                "game_protocol",
                 "id",
                 "kind",
                 "last_used_at"

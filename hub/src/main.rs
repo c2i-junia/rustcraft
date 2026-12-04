@@ -5,7 +5,7 @@ use rustcraft_hub::{
     admin,
     admin_web::files::AdminUi,
     config::{self, Cli, Command, ServeArgs},
-    connect,
+    connect, deployments,
     github::GitHub,
     hosting::{self, Relay, RelayConfig},
     live,
@@ -106,6 +106,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;
+    // this hub's commit and protocol, for the history of deployments
+    deployments::init(&state.db).await?;
     maintenance::spawn(state.clone());
     monitor::spawn(state.clone(), Timings::default());
     presence::spawn(state.clone());

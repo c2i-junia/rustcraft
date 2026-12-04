@@ -6,6 +6,7 @@ pub mod admin_web;
 pub mod audit;
 pub mod certificates;
 pub mod config;
+pub mod deployments;
 pub mod error;
 pub mod feed;
 pub mod github;
