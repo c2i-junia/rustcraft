@@ -807,6 +807,8 @@ const PONTOON_END: f32 = 39.0;
 const TREES: [(i32, i32); 3] = [(-9, -22), (-24, 3), (-18, 21)];
 /// The ponds whose streams pour off the edge, by their angle and their distance from the centre.
 const PONDS: [(f32, f32); 2] = [(50.0, 25.0), (330.0, 26.0)];
+/// How far across from its middle a stream and its fall go: three blocks wide.
+const FALL_HALF: f32 = 1.6;
 const POND: f32 = 2.6;
 
 fn pontoon_end() -> (i32, i32) {
@@ -1380,10 +1382,12 @@ impl Column {
             let (cx, cz) = (from * angle.cos(), from * angle.sin());
             let (dx, dz) = (x as f32 + 0.5 - cx, z as f32 + 0.5 - cz);
             let (along, across) = ray(angle, x, z);
-            if (dx * dx + dz * dz).sqrt() <= POND || (along >= from && across.abs() <= 0.9) {
+            if (dx * dx + dz * dz).sqrt() <= POND || (along >= from && across.abs() <= FALL_HALF) {
                 return Cell::Water;
             }
-            if (dx * dx + dz * dz).sqrt() <= POND + 1.0 || (along >= from && across.abs() <= 1.9) {
+            if (dx * dx + dz * dz).sqrt() <= POND + 1.0
+                || (along >= from && across.abs() <= FALL_HALF + 1.0)
+            {
                 return Cell::PolishedLimestone;
             }
         }
@@ -1439,14 +1443,16 @@ impl Column {
         if self.in_flight(y) {
             return None;
         }
-        // the lantern posts of the plaza's ring, between the paths
+        // the lantern posts of the plaza's ring, between the paths, but the one behind the spawn
+        let spawn = (SPAWN[0].floor() as i32, SPAWN[2].floor() as i32);
         for post in 0..ISLETS.len() {
             let angle = slot_angle(post) + 20f32.to_radians();
             let (px, pz) = (
                 (PLAZA_RING * angle.cos()).floor() as i32,
                 (PLAZA_RING * angle.sin()).floor() as i32,
             );
-            if (x, z) == (px, pz) {
+            let by_spawn = (px - spawn.0).abs() <= 2 && (pz - spawn.1).abs() <= 2;
+            if (x, z) == (px, pz) && !by_spawn {
                 return post_cell(h, WHITE);
             }
         }
@@ -1492,7 +1498,7 @@ impl Column {
             let (along, across) = ray(degrees.to_radians(), self.x, self.z);
             if along >= self.edge
                 && along <= self.edge + 1.5
-                && across.abs() <= 0.9
+                && across.abs() <= FALL_HALF
                 && (VEIL_TOP + 1..=SURFACE_Y).contains(&y)
             {
                 return Cell::Water;
@@ -2268,6 +2274,19 @@ mod tests {
         assert_eq!(pad_at(SPAWN), None);
         // near the origin, where a joining client loads
         assert!(x.abs() < 16 && z.abs() < 16);
+        // nothing stands round it to bump into on arrival
+        for (dx, dz) in [
+            (-1, -1),
+            (-1, 0),
+            (-1, 1),
+            (0, -1),
+            (0, 1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+        ] {
+            assert!(standable(x + dx, y, z + dz), "({}, {})", x + dx, z + dz);
+        }
         // the crystal glows at the centre, over its basin
         assert_eq!(cell(0, SURFACE_Y + 1, 0), Cell::Glowcrystal);
         assert_eq!(cell(0, SURFACE_Y, 0), Cell::Glowcrystal);
