@@ -103,11 +103,7 @@ fn snapshot_the_hub() {
             Vec3::new(0., 75., 0.),
         ),
         // the Star of the Heart and its halos, from the plaza
-        (
-            "hub_star",
-            Vec3::new(14., 70., 24.),
-            Vec3::new(0., 98., 0.),
-        ),
+        ("hub_star", Vec3::new(14., 70., 24.), Vec3::new(0., 98., 0.)),
         (
             "hub_replica",
             Vec3::new(0.0, 96., -50.0),
@@ -205,8 +201,16 @@ fn snapshot_the_hub() {
     // What the films of the portals and of the pads cost a frame: the time of a frame from the
     // spawn and from the plaza of Replica, with the films and without them
     for (place, from, to) in [
-        ("spawn", Vec3::new(0.5, 66.6, 12.5), Vec3::new(0.5, 74., -60.)),
-        ("portal", Vec3::new(0.5, 82., -66.), Vec3::new(0.5, 85., -88.)),
+        (
+            "spawn",
+            Vec3::new(0.5, 66.6, 12.5),
+            Vec3::new(0.5, 74., -60.),
+        ),
+        (
+            "portal",
+            Vec3::new(0.5, 82., -66.),
+            Vec3::new(0.5, 85., -88.),
+        ),
     ] {
         let world = h.world_mut();
         *world.get_mut::<Transform>(camera).unwrap() =

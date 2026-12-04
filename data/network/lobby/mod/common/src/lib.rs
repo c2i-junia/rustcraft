@@ -206,7 +206,15 @@ pub const ISLETS: [Islet; 9] = [
         11,
     ),
     islet("pass", "The Pass", PINK, 0xFF8FC0, Film::Prism, "mason", 6),
-    islet("arena", "The Cage", RED, 0xFF4A3D, Film::Storm, "healer", 12),
+    islet(
+        "arena",
+        "The Cage",
+        RED,
+        0xFF4A3D,
+        Film::Storm,
+        "healer",
+        12,
+    ),
     islet(
         "trapline",
         "Trapline",
@@ -2560,7 +2568,11 @@ fn trapline(a: i32, c: i32, h: i32) -> Option<Cell> {
     }
     match h {
         1 if [-4, 3, 5].contains(&a) && c == 0 => Some(Cell::PressurePlate),
-        7 if a == -7 => Some(Cell::Concrete(if (c + h) % 2 == 0 { BLACK } else { YELLOW })),
+        7 if a == -7 => Some(Cell::Concrete(if (c + h) % 2 == 0 {
+            BLACK
+        } else {
+            YELLOW
+        })),
         _ => None,
     }
 }
@@ -3242,7 +3254,10 @@ mod tests {
         assert!(star > 300, "{star}");
         // its middle over the crystal, and the halos round it, all of the map
         let middle = SURFACE_Y + STAR_H as i32;
-        assert!(matches!(cell(2, middle, 2), Cell::Snow | Cell::Ice | Cell::Gold));
+        assert!(matches!(
+            cell(2, middle, 2),
+            Cell::Snow | Cell::Ice | Cell::Gold
+        ));
         let (radius, level, _) = HALOS[0];
         assert_ne!(cell(radius as i32, SURFACE_Y + level, 0), Cell::Keep);
         // the spawn sees the sky over it: nothing of the monument hangs low over it
@@ -3270,7 +3285,12 @@ mod tests {
             // fed by the stream of its pond, on the islet
             let (px, pz) = islet.world(SIG + 2, FALL_ACROSS);
             assert_eq!(cell(px, islet.top(), pz), Cell::Water, "{}", islet.game);
-            assert_eq!(cell(px, islet.top() - 1, pz), Cell::Limestone, "{}", islet.game);
+            assert_eq!(
+                cell(px, islet.top() - 1, pz),
+                Cell::Limestone,
+                "{}",
+                islet.game
+            );
         }
     }
 
