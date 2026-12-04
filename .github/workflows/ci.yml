@@ -6,12 +6,32 @@ on:
       - main
   pull_request:
 
-# A new push cancels the run of the same branch or pull request still in progress
+# A new push cancels the run of a pull request still in progress, never that of main: on main,
+# with a push every few minutes, the 60 minutes of `check` were nearly always cancelled, and a
+# red main went unseen for days. There, runs wait their turn instead (GitHub keeps the newest
+# pending one).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Formatting on its own, in a minute: when it failed as the first step of `check`, the mods
+  # were not built, clippy did not run, and the tests ran without the mods, burying the real
+  # failures under a hundred "is not built" ones.
+  fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Install Rust
+      run: rustup toolchain install
+
+    - name: Check code formatting
+      run: cargo fmt --all -- --check
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -54,17 +74,16 @@ jobs:
     - name: Cache build artifacts
       uses: Swatinem/rust-cache@v2
 
-    - name: Check code formatting
-      run: cargo fmt --all -- --check
-
     - name: Build the mods
       run: sh scripts/build-mods.sh
 
+    # Every step below runs whatever failed before it: the failures of one hid those of the next
     - name: Run clippy
+      if: success() || failure()
       run: cargo clippy --workspace --all-targets -- -D warnings
 
-    # Every crate, whatever fails in another: the failures of one hid those of the next
     - name: Run the tests of shared
+      if: success() || failure()
       run: cargo test -p shared --no-fail-fast
       env:
         RUST_BACKTRACE: 1

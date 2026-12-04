@@ -18,10 +18,10 @@ on:
       - '.cargo/**'
       - '.github/workflows/hub.yml'
 
-# A new push cancels the run of the same branch or pull request still in progress
+# A new push cancels the run of a pull request still in progress, never that of main (see ci.yml)
 concurrency:
   group: hub-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -68,10 +68,13 @@ jobs:
     - name: Check code formatting
       run: cargo fmt --check
 
+    # Whatever failed before: a failed formatting hid clippy and the tests for a day (0298355e)
     - name: Run clippy
+      if: success() || failure()
       run: cargo clippy --workspace --all-targets -- -D warnings
 
     - name: Run tests
+      if: success() || failure()
       run: cargo test --workspace
 
   admin:
