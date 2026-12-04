@@ -91,6 +91,11 @@ fn material(material: Material) -> [u8; 3] {
         Material::LanternFruit => [255, 240, 120],
         Material::Nest => [180, 150, 70],
         Material::WyvernEgg => [255, 60, 200],
+        Material::Travertine => [226, 218, 196],
+        Material::Glowcap => [95, 224, 214],
+        Material::Reed => [120, 150, 70],
+        Material::TallGrass | Material::Fern => [70, 130, 60],
+        Material::AppleLeaves => [80, 140, 50],
     }
 }
 

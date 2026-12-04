@@ -67,6 +67,12 @@ pub struct Palette {
     pub lantern_fruit: u16,
     pub nest: u16,
     pub wyvern_egg: u16,
+    pub travertine: u16,
+    pub glowcap: u16,
+    pub reed: u16,
+    pub tall_grass: u16,
+    pub fern: u16,
+    pub apple_leaves: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -111,6 +117,12 @@ impl Palette {
             Material::LanternFruit => self.lantern_fruit,
             Material::Nest => self.nest,
             Material::WyvernEgg => self.wyvern_egg,
+            Material::Travertine => self.travertine,
+            Material::Glowcap => self.glowcap,
+            Material::Reed => self.reed,
+            Material::TallGrass => self.tall_grass,
+            Material::Fern => self.fern,
+            Material::AppleLeaves => self.apple_leaves,
         }
     }
 }

@@ -16,6 +16,19 @@
             like: "stone",
             drops: [(1, "abyss_rootstone", 1)],
         ),
+        // the Green Deep's pale stone, travertine, in its basins and on its steps
+        "abyss_travertine": (
+            name: (en: "Travertine", fr: "Travertin"),
+            like: "stone",
+            drops: [(1, "abyss_travertine", 1)],
+        ),
+        // a cyan mushroom lighting the Green Deep, under the roots
+        "abyss_glowcap": (
+            name: (en: "Glowcap", fr: "Luisette"),
+            like: "mushroom",
+            light: 7,
+            drops: [(1, "abyss_glowcap", 1)],
+        ),
         "abyss_root": (
             name: (en: "Abyss Root", fr: "Racine de l’abîme"),
             hardness: 2.0,
