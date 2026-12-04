@@ -99,7 +99,7 @@ pub struct HomeEvents {
     pub drawn: Vec<(PlayerId, u32)>,
     /// The item frames and flower pots clicked (`decor`).
     pub displayed: Vec<(PlayerId, IVec3)>,
-    /// Whether a frame, a pot or a banner changed since the decorations were sent.
+    /// Whether a frame, a pot, a banner or a sign changed since the decorations were sent.
     pub decorations_changed: bool,
     /// The players who were sent the decorations as they are.
     pub sent_decorations: HashSet<PlayerId>,
@@ -250,8 +250,14 @@ pub fn write_sign(world_map: &mut ServerWorldMap, id: PlayerId, text: &str) -> S
         return "Look at a sign to write on it".to_string();
     };
     let text: String = text.trim().chars().take(MAX_SIGN_LENGTH).collect();
-    world_map.places.signs.insert(target.position, text);
+    if text.is_empty() {
+        world_map.places.signs.remove(&target.position);
+    } else {
+        world_map.places.signs.insert(target.position, text);
+    }
     world_map.places.save(world_map.saved.as_deref());
+    // Everyone is sent the text, to draw it on the sign (`decor`)
+    world_map.home.decorations_changed = true;
     "Written on the sign".to_string()
 }
 
@@ -279,6 +285,8 @@ pub fn write_sign_lines(
         world_map.places.signs.insert(at, text);
     }
     world_map.places.save(world_map.saved.as_deref());
+    // Everyone is sent the text, to draw it on the sign (`decor`)
+    world_map.home.decorations_changed = true;
 }
 
 /// The text kept for `lines`: each cleaned and cut, joined by line breaks, without the empty
@@ -381,12 +389,18 @@ pub fn home_system(
             notices.push((id, notice.trim_end().to_string()));
         }
     }
-    // A sign broken since, and another put in its place, starts empty
+    // A sign broken since, and another put in its place, starts empty; the players are told,
+    // so that no text is left where it was
     let chunks = &world_map.chunks;
+    let mut erased = false;
     for pos in chunks.changed_blocks() {
         if chunks.get_block(pos).map(|b| b.id) != Some(BlockId::Sign) {
-            world_map.places.signs.remove(&pos);
+            erased |= world_map.places.signs.remove(&pos).is_some();
         }
+    }
+    if erased {
+        world_map.places.save(world_map.saved.as_deref());
+        world_map.home.decorations_changed = true;
     }
     // Up again: hurt, or by day without a storm; gone once dead, left, or up by itself
     let mut sleepers = std::mem::take(&mut world_map.home.sleepers);

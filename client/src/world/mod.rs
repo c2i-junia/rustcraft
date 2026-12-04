@@ -16,6 +16,7 @@ pub mod clouds;
 pub mod content;
 pub mod data;
 pub mod decor;
+pub mod sign_text;
 pub mod flock;
 pub mod lightning;
 pub mod precipitation;
@@ -83,6 +84,7 @@ pub fn world_plugin(app: &mut App) {
             lightning::lightning_plugin,
             celestial::celestial_material_plugin,
             decor::decor_plugin,
+            sign_text::sign_text_plugin,
             chest_lids::chest_lids_plugin,
             surface_modes::surface_modes_plugin,
             flock::flock_plugin,

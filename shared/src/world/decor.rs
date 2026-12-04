@@ -946,12 +946,15 @@ pub struct Shown {
     pub turn: u8,
 }
 
-/// What the item frames and the flower pots of the world show and the patterns of its banners,
-/// which the server sends to every player when they change.
+/// What the item frames and the flower pots of the world show, the patterns of its banners and
+/// the text of its signs, which the server sends to every player when they change.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Decorations {
     pub displays: Vec<(IVec3, Shown)>,
     pub banners: Vec<(IVec3, BannerPatterns)>,
+    /// The lines of each sign written, as its editor shows them, which the clients draw on its
+    /// face.
+    pub signs: Vec<(IVec3, [String; crate::messages::SIGN_LINES])>,
 }
 
 /// The blocks added with the furniture, as a pattern: for the matches over every block.

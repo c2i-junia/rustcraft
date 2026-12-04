@@ -39,6 +39,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The version Bevy uses: the skins the player imports are read with it, and the tests write the
 # golden screenshots of the UI with it
 image = { version = "0.25", default-features = false, features = ["png"] }
+# The text of the signs, drawn into their pictures; the version winit already brings
+ab_glyph = "0.2.32"
 # The version Bevy uses: the icon of the window, which Bevy does not set
 winit = { version = "0.30", default-features = false }
 # The calls to the hub: rustls with the bundled roots of webpki, no native-tls and no gzip
