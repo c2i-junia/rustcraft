@@ -19,6 +19,7 @@ mod labels;
 pub mod mod_rules;
 pub mod model;
 pub mod off_hand;
+mod pick;
 pub mod skin;
 mod stance;
 mod update;
@@ -27,6 +28,7 @@ pub use controller::*;
 pub use hurt::*;
 pub use interactions::*;
 pub use labels::*;
+pub use pick::*;
 pub use stance::*;
 pub use update::*;
 

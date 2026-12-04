@@ -207,6 +207,13 @@ pub enum InventoryAction {
     /// (`OFFHAND_SLOT`) trade places, without merging. Sent with the selected hotbar slot in the
     /// game, with the slot under the cursor in the open inventory.
     SwapHands(u32),
+    /// Creative only, a middle click on a block in the game (`plan_pick`): a full stack of
+    /// `item` goes into the hotbar slot `hotbar`, and what that slot held into the backpack.
+    /// Refused when the backpack has no room for it.
+    PickFromCatalog {
+        item: ItemId,
+        hotbar: u32,
+    },
 }
 
 /// Why an inventory action changed nothing.
@@ -618,7 +625,9 @@ pub fn apply_inventory_action_dropping(
 ) -> Result<Option<ItemStack>, InventoryRefusal> {
     let creative_only = matches!(
         action,
-        InventoryAction::TakeFromCatalog { .. } | InventoryAction::DestroyFloating
+        InventoryAction::TakeFromCatalog { .. }
+            | InventoryAction::DestroyFloating
+            | InventoryAction::PickFromCatalog { .. }
     );
     if creative_only && !creative {
         return Err(InventoryRefusal::NotInCreative);
@@ -846,6 +855,9 @@ fn apply_action(
             count,
             to_inventory,
         } => take_from_catalog(inventory, &mut floating, item, count, to_inventory),
+        InventoryAction::PickFromCatalog { item, hotbar } => {
+            pick_from_catalog(inventory, item, hotbar)
+        }
         InventoryAction::DestroyFloating => {
             floating = None;
             Ok(())
@@ -987,6 +999,62 @@ fn take_from_catalog(
         Some(_) => return Err(InventoryRefusal::CursorFull),
     }
     Ok(())
+}
+
+/// `InventoryAction::PickFromCatalog`.
+fn pick_from_catalog(
+    inventory: &mut Inventory,
+    item: ItemId,
+    hotbar: u32,
+) -> Result<(), InventoryRefusal> {
+    if hotbar >= HOTBAR_SLOTS {
+        return Err(InventoryRefusal::InvalidSlot(hotbar));
+    }
+    let mut picked = inventory.clone();
+    if let Some(held) = picked.inner.remove(&hotbar) {
+        if picked.add_item_to_range(held, HOTBAR_SLOTS..MAX_INVENTORY_SLOTS) > 0 {
+            return Err(InventoryRefusal::NoRoom);
+        }
+    }
+    let stack = ItemStack {
+        item_id: item,
+        item_type: item.get_default_type(),
+        nb: item.get_max_stack(),
+    };
+    picked.inner.insert(hotbar, stack);
+    *inventory = picked;
+    Ok(())
+}
+
+/// What a middle click on a block whose item is `item` does in Creative, as Minecraft's pick
+/// block, the hotbar slot `selected` selected: the hotbar slot to select, and the action that
+/// brings the item there, if any. A slot of the hotbar holding the item is selected, the
+/// selected one first. Else the item comes into the selected slot if it is empty, else into the
+/// first empty one of the hotbar, else into the selected one all the same: from the backpack,
+/// whose slot it trades with it, or from the catalog.
+pub fn plan_pick(
+    inventory: &Inventory,
+    item: ItemId,
+    selected: u32,
+) -> (u32, Option<InventoryAction>) {
+    let holds = |slot: &u32| {
+        inventory
+            .inner
+            .get(slot)
+            .is_some_and(|stack| stack.item_id == item)
+    };
+    if let Some(slot) = std::iter::once(selected).chain(0..HOTBAR_SLOTS).find(holds) {
+        return (slot, None);
+    }
+    let hotbar = std::iter::once(selected)
+        .chain(0..HOTBAR_SLOTS)
+        .find(|slot| !inventory.inner.contains_key(slot))
+        .unwrap_or(selected);
+    let action = match (HOTBAR_SLOTS..MAX_INVENTORY_SLOTS).find(holds) {
+        Some(slot) => InventoryAction::SwapWithHotbar { slot, hotbar },
+        None => InventoryAction::PickFromCatalog { item, hotbar },
+    };
+    (hotbar, Some(action))
 }
 
 /// What filling the crafting grid with a recipe would do, planned on a copy of the inventory.
@@ -3454,6 +3522,115 @@ mod tests {
             count,
             to_inventory,
         }
+    }
+
+    fn pick(item: ItemId, hotbar: u32) -> InventoryAction {
+        InventoryAction::PickFromCatalog { item, hotbar }
+    }
+
+    #[test]
+    fn a_middle_click_selects_the_hotbar_slot_of_the_item() {
+        let mut inventory = inventory_with(2, stack(ItemId::Stone, 5));
+        inventory.inner.insert(6, stack(ItemId::Stone, 1));
+        assert_eq!(plan_pick(&inventory, ItemId::Stone, 0), (2, None));
+        // the selected slot first
+        assert_eq!(plan_pick(&inventory, ItemId::Stone, 6), (6, None));
+    }
+
+    #[test]
+    fn a_middle_click_brings_the_item_from_the_backpack() {
+        let mut inventory = inventory_with(0, stack(ItemId::Dirt, 5));
+        inventory.inner.insert(20, stack(ItemId::Stone, 5));
+        // into the selected slot when it is empty
+        assert_eq!(
+            plan_pick(&inventory, ItemId::Stone, 4),
+            (
+                4,
+                Some(InventoryAction::SwapWithHotbar {
+                    slot: 20,
+                    hotbar: 4
+                })
+            )
+        );
+        // else into the first empty slot of the hotbar
+        assert_eq!(
+            plan_pick(&inventory, ItemId::Stone, 0),
+            (
+                1,
+                Some(InventoryAction::SwapWithHotbar {
+                    slot: 20,
+                    hotbar: 1
+                })
+            )
+        );
+        // else into the selected one, trading places
+        for slot in 1..HOTBAR_SLOTS {
+            inventory.inner.insert(slot, stack(ItemId::Sand, 1));
+        }
+        assert_eq!(
+            plan_pick(&inventory, ItemId::Stone, 3),
+            (
+                3,
+                Some(InventoryAction::SwapWithHotbar {
+                    slot: 20,
+                    hotbar: 3
+                })
+            )
+        );
+    }
+
+    #[test]
+    fn a_middle_click_takes_a_full_stack_from_the_catalog() {
+        let mut inventory = inventory_with(0, stack(ItemId::Dirt, 5));
+        assert_eq!(
+            plan_pick(&inventory, ItemId::Stone, 0),
+            (1, Some(pick(ItemId::Stone, 1)))
+        );
+        creative(&mut inventory, pick(ItemId::Stone, 1)).unwrap();
+        assert_eq!(inventory.inner[&1], stack(ItemId::Stone, 64));
+        assert_eq!(inventory.inner[&0], stack(ItemId::Dirt, 5));
+
+        // a full hotbar: the selected stack goes into the backpack, onto those of its item
+        for slot in 2..HOTBAR_SLOTS {
+            inventory.inner.insert(slot, stack(ItemId::Sand, 1));
+        }
+        inventory.inner.insert(30, stack(ItemId::Dirt, 10));
+        assert_eq!(
+            plan_pick(&inventory, ItemId::Glass, 0),
+            (0, Some(pick(ItemId::Glass, 0)))
+        );
+        creative(&mut inventory, pick(ItemId::Glass, 0)).unwrap();
+        assert_eq!(inventory.inner[&0], stack(ItemId::Glass, 64));
+        assert_eq!(inventory.inner[&30], stack(ItemId::Dirt, 15));
+    }
+
+    #[test]
+    fn a_pick_from_the_catalog_never_loses_the_stack_it_replaces() {
+        let mut inventory = Inventory::new();
+        for slot in 0..MAX_INVENTORY_SLOTS {
+            inventory.inner.insert(slot, stack(ItemId::Sand, 64));
+        }
+        inventory.inner.insert(0, stack(ItemId::Dirt, 5));
+        let before = inventory.clone();
+        assert_eq!(
+            creative(&mut inventory, pick(ItemId::Stone, 0)),
+            Err(InventoryRefusal::NoRoom)
+        );
+        assert_eq!(inventory, before);
+        assert_eq!(
+            creative(&mut inventory, pick(ItemId::Stone, HOTBAR_SLOTS)),
+            Err(InventoryRefusal::InvalidSlot(HOTBAR_SLOTS))
+        );
+        assert_eq!(
+            apply_inventory_action(
+                &mut inventory,
+                pick(ItemId::Stone, 0),
+                |_, _| false,
+                None,
+                false
+            ),
+            Err(InventoryRefusal::NotInCreative)
+        );
     }
 
     #[test]

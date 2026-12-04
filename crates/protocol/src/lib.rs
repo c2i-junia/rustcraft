@@ -85,7 +85,9 @@ pub mod telemetry;
 /// 122: the replays of the mini-games drawn as whole players (`GhostView::style`), with what each
 /// does and holds in each frame (`GhostFrame::acts`, `GhostFrame::gear`).
 /// 123: the shop of a mod (`ServerToClientMessage::Shop`), a screen of tabs of offers.
-pub const PROTOCOL_ID: u64 = 123;
+/// 124: the middle click of Creative, a full stack into a hotbar slot
+/// (`InventoryAction::PickFromCatalog`).
+pub const PROTOCOL_ID: u64 = 124;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

@@ -26,6 +26,7 @@ pub fn refused_targets(action: InventoryAction) -> Vec<RefusedTarget> {
         | InventoryAction::QuickMoveOne(slot)
         | InventoryAction::SwapWithHotbar { slot, .. }
         | InventoryAction::SwapHands(slot)
+        | InventoryAction::PickFromCatalog { hotbar: slot, .. }
         | InventoryAction::MoveAllOfType { slot, .. }
         | InventoryAction::DropSlot { slot, .. } => vec![RefusedTarget::Cell(slot)],
         InventoryAction::Drag { slots, .. } => (0..u128::BITS)

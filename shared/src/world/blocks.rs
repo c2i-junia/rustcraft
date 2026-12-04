@@ -1047,6 +1047,27 @@ impl BlockId {
         self.props().drops.clone()
     }
 
+    /// The item a middle click on this block takes in Creative, as Minecraft's pick block: the
+    /// item of a block of the palette (the door of an open door's top half); else, among what
+    /// it drops, the item that places a block and whose name its name holds (the torch of a wall
+    /// torch, the furnace of a lit one); else the item of its name, if it places it.
+    pub fn picked_item(&self) -> Option<ItemId> {
+        if let Some(palette) = self.props().palette {
+            return Some(palette.item);
+        }
+        let name = self.name()?;
+        self.get_drop_table()
+            .into_iter()
+            .map(|(_, item, _)| item)
+            .filter(|item| item.get_default_type() != super::ItemType::Generic)
+            .filter(|item| name.contains(item.name().as_str()))
+            .max_by_key(|item| item.name().len())
+            .or_else(|| {
+                ItemId::from_name(name)
+                    .filter(|item| item.get_default_type() == super::ItemType::Block(*self))
+            })
+    }
+
     /// Whether a right click on this block uses it, like a crafting table or a chest, instead of
     /// placing a block against it. Sneaking places the block.
     #[inline]
@@ -1258,6 +1279,27 @@ mod tests {
             assert_eq!(item.get_default_type(), ItemType::Block(block));
         }
         assert_eq!(ItemId::Stick.get_default_type(), ItemType::Generic);
+    }
+
+    #[test]
+    fn a_middle_click_picks_the_item_that_places_the_block_or_its_variant() {
+        let block = |name| BlockId::from_name(name).unwrap();
+        let item = |name| ItemId::from_name(name).unwrap();
+        for (aimed, picked) in [
+            // the item of its name, not what it drops
+            ("stone", "stone"),
+            ("grass", "grass"),
+            ("glowcrystal", "glowcrystal"),
+            // a variant gives the item that places its kind
+            ("wall_torch", "torch"),
+            ("hanging_lantern", "lantern"),
+            ("lit_furnace", "furnace"),
+            ("dawn_painting", "painting"),
+            ("open_door_top", "door"),
+            ("open_spruce_door", "spruce_door"),
+        ] {
+            assert_eq!(block(aimed).picked_item(), Some(item(picked)), "{aimed}");
+        }
     }
 
     #[test]
