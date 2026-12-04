@@ -218,6 +218,8 @@ fn the_keyboard_alone_walks_the_tabs() {
     h.press(KeyCode::Tab);
     assert_eq!(h.focus_label().as_deref(), Some("Field of view"));
     h.press(KeyCode::Tab);
+    assert_eq!(h.focus_label().as_deref(), Some("Gravity turn"));
+    h.press(KeyCode::Tab);
     h.press(KeyCode::Tab);
     assert_eq!(h.focus_label().as_deref(), Some("Render distance"));
     h.press(KeyCode::ArrowLeft);

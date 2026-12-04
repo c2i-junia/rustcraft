@@ -1,4 +1,4 @@
-//! The Video tab of the settings: the field of view and the fullscreen, then the render distance, applied and saved as soon as it is set,
+//! The Video tab of the settings: the field of view, the gravity turn and the fullscreen, then the render distance, applied and saved as soon as it is set,
 //! and a note under it, which says when the server of the game grants less; then the clouds,
 //! with a note saying what each style draws, the biome blend, the shaders, with a note saying
 //! what each quality draws, the smoothing of the edges and the render scale, each with a note,
@@ -14,7 +14,9 @@ use shared::{GameFolderPaths, MIN_RENDER_DISTANCE};
 use super::interface::spawn_row;
 use super::{SettingsContext, SettingsRoot};
 use crate::account::HubUrl;
-use crate::camera::{write_view_settings, ViewSettings, MAX_FOV_DEGREES, MIN_FOV_DEGREES};
+use crate::camera::{
+    write_view_settings, ViewSettings, MAX_FOV_DEGREES, MAX_GRAVITY_TURN_MS, MIN_FOV_DEGREES,
+};
 use crate::constants::MAX_CHUNK_RENDER_DISTANCE_RADIUS;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
@@ -168,6 +170,20 @@ fn fov_label(value: f32) -> String {
     format!("{}", value.round())
 }
 
+/// 10 ms a step, from a turn at once to the slowest.
+const GRAVITY_TURN_SCALE: SliderScale = SliderScale {
+    min: 0.,
+    max: MAX_GRAVITY_TURN_MS,
+    step: 10.,
+    whole: true,
+    readout: ms_label,
+};
+
+/// A duration in milliseconds: "300ms", to fit the readout.
+fn ms_label(value: f32) -> String {
+    format!("{}ms", value.round())
+}
+
 /// A chunk a step, from the least render distance to the largest the player may choose.
 const RENDER_DISTANCE_SCALE: SliderScale = SliderScale {
     min: MIN_RENDER_DISTANCE as f32,
@@ -201,7 +217,7 @@ fn blend_label(value: f32) -> String {
     format!("{side}x{side}")
 }
 
-/// Spawns the field of view slider and the fullscreen control, the render distance slider and the clouds control, each with its note, the biome
+/// Spawns the field of view and gravity turn sliders and the fullscreen control, the render distance slider and the clouds control, each with its note, the biome
 /// blend slider, then the lighting control, the brightness slider and the shadows and effects
 /// controls, under `panel`.
 pub fn spawn_video_tab(
@@ -240,6 +256,17 @@ pub fn spawn_video_tab(
     commands
         .entity(parts.slider)
         .observe(set_fov)
+        .observe(save_view_on_release);
+    let field = SliderField {
+        label: tr("video.gravity_turn"),
+        value: view.gravity_turn_ms,
+        scale: GRAVITY_TURN_SCALE,
+    };
+    let parts = spawn_slider(commands, &field, font.clone());
+    commands.entity(parts.root).insert(ChildOf(column));
+    commands
+        .entity(parts.slider)
+        .observe(set_gravity_turn)
         .observe(save_view_on_release);
     spawn_choice(
         commands,
@@ -560,6 +587,19 @@ fn set_fov(
     paths: Res<GameFolderPaths>,
 ) {
     settings.set_fov(change.value.round());
+    if change.is_final {
+        write_view_settings(&settings, &paths);
+    }
+}
+
+/// Applies how long the view takes to turn to a new gravity, and saves it once the player is
+/// done with it.
+fn set_gravity_turn(
+    change: On<ValueChange<f32>>,
+    mut settings: ResMut<ViewSettings>,
+    paths: Res<GameFolderPaths>,
+) {
+    settings.set_gravity_turn_ms(change.value.round());
     if change.is_final {
         write_view_settings(&settings, &paths);
     }
