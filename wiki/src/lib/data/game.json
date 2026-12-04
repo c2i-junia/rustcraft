@@ -57410,7 +57410,7 @@
               "text": "Le Brasier"
             },
             {
-              "text": ", a lobby of islands over the clouds; each islet holds the portal of a game, and its host shows the game's card with a right click. Walk through a portal, or type "
+              "text": ", a green island over the clouds; the jump pads take you to the islet of each game and back, its name floating high over it. Each islet holds the portal of its game, and its host shows the game's card with a right click. Walk through a portal, or type "
             },
             {
               "em": true,
@@ -57469,7 +57469,7 @@
               "text": "Game Night."
             },
             {
-              "text": " The leader right-clicks the host by the forge, or types "
+              "text": " The leader right-clicks the host of the stage by the spawn, or types "
             },
             {
               "em": true,
@@ -57552,36 +57552,12 @@
             [
               [
                 {
-                  "text": "Firebrand"
-                }
-              ],
-              [
-                {
-                  "text": "One arrow at a time, one hit is out; first to 3 rounds."
-                }
-              ]
-            ],
-            [
-              [
-                {
                   "text": "Collapse"
                 }
               ],
               [
                 {
                   "text": "Stay up on floors of snow that crumble under your feet, three rounds."
-                }
-              ]
-            ],
-            [
-              [
-                {
-                  "text": "The Front"
-                }
-              ],
-              [
-                {
-                  "text": "Paint more ground than the other, best of three rounds."
                 }
               ]
             ],
@@ -57624,18 +57600,6 @@
             [
               [
                 {
-                  "text": "Rail Rush"
-                }
-              ],
-              [
-                {
-                  "text": "Ride each circuit in turn, against the other's ghost."
-                }
-              ]
-            ],
-            [
-              [
-                {
                   "text": "Trapline"
                 }
               ],
@@ -57660,12 +57624,12 @@
             [
               [
                 {
-                  "text": "The Hearths"
+                  "text": "Bed Wars"
                 }
               ],
               [
                 {
-                  "text": "Hold your Hearth together against waves of Cinderlings, and the Ember Mother."
+                  "text": "Guard your bed, buy at your shopkeeper, bridge over and break theirs; a duel base against base."
                 }
               ]
             ]
@@ -58835,7 +58799,7 @@
               "text": "Brasier"
             },
             {
-              "text": ", un lobby d’îles au-dessus des nuages ; chaque îlot porte le portail d’un jeu, et son hôte montre la carte du jeu d’un clic droit. Passe un portail, ou tape "
+              "text": ", une île verdoyante au-dessus des nuages : les tremplins t’emmènent à l’îlot de chaque jeu et en reviennent, son nom flottant haut au-dessus de lui. Chaque îlot porte le portail de son jeu, et son hôte montre la carte du jeu d’un clic droit. Passe un portail, ou tape "
             },
             {
               "em": true,
@@ -58894,7 +58858,7 @@
               "text": "La Soirée."
             },
             {
-              "text": " Le chef du groupe fait un clic droit sur l’hôte près de la forge, ou tape "
+              "text": " Le chef du groupe fait un clic droit sur l’hôte de la scène près de l’arrivée, ou tape "
             },
             {
               "em": true,
@@ -58977,36 +58941,12 @@
             [
               [
                 {
-                  "text": "Brûlot"
-                }
-              ],
-              [
-                {
-                  "text": "Une flèche à la fois, un tir élimine ; le premier à 3 manches."
-                }
-              ]
-            ],
-            [
-              [
-                {
                   "text": "Effondrement"
                 }
               ],
               [
                 {
                   "text": "Restez debout sur des étages de neige qui s’effritent sous vos pieds, en trois manches."
-                }
-              ]
-            ],
-            [
-              [
-                {
-                  "text": "Le Front"
-                }
-              ],
-              [
-                {
-                  "text": "Peignez plus de terrain que l’autre, en trois manches."
                 }
               ]
             ],
@@ -59049,18 +58989,6 @@
             [
               [
                 {
-                  "text": "Rail Rush"
-                }
-              ],
-              [
-                {
-                  "text": "Chaque circuit à tour de rôle, contre le fantôme de l’autre."
-                }
-              ]
-            ],
-            [
-              [
-                {
                   "text": "Traquenard"
                 }
               ],
@@ -59085,12 +59013,12 @@
             [
               [
                 {
-                  "text": "Les Foyers"
+                  "text": "Guerre des lits"
                 }
               ],
               [
                 {
-                  "text": "Tenez votre Foyer ensemble face aux vagues de cinderlings, puis à la Mère des Braises."
+                  "text": "Gardez votre lit, achetez chez votre marchand, construisez un pont et cassez le sien ; un duel base contre base."
                 }
               ]
             ]
