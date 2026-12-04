@@ -93,6 +93,11 @@ pub enum SignalKind {
     Conveyor,
     /// A harvester: it reaps the ripe crops in front of it as an ejector throws.
     Harvester,
+    /// A gravity crystal (`crate::world::crystals`), held on any face of a block: the signal
+    /// puts it out.
+    GravityCrystal {
+        lit: bool,
+    },
 }
 
 /// A block of the signal: its kind, the plain block it breaks and sounds like, and the item it
@@ -114,7 +119,7 @@ pub mod state {
     /// A lever or a button fixed on a wall, toward its direction, rather than on the floor.
     pub const ON_WALL: u8 = 2;
     /// Where a ram, its head or an ejector faces when it does not face its horizontal
-    /// direction: up or down.
+    /// direction: up or down. A gravity crystal faces the block holding it.
     pub const VERTICAL: u8 = 3;
     pub const UP: u8 = 1;
     pub const DOWN: u8 = 2;
@@ -165,12 +170,18 @@ impl SignalKind {
                 | Self::Inverter
                 | Self::Gauge
                 | Self::Rail { .. }
+                | Self::GravityCrystal { .. }
         )
     }
 
     /// Whether it is fixed on a wall when placed against the side of a block.
     pub fn goes_on_walls(self) -> bool {
         matches!(self, Self::Lever | Self::Button { .. })
+    }
+
+    /// Whether it is held by the block it is placed against, whatever face: the block it faces.
+    pub fn goes_on_any_face(self) -> bool {
+        matches!(self, Self::GravityCrystal { .. })
     }
 
     /// Whether a signal goes through it one way, from its back to its front.
@@ -182,7 +193,11 @@ impl SignalKind {
     pub fn faces_six_ways(self) -> bool {
         matches!(
             self,
-            Self::Ram { .. } | Self::RamHead { .. } | Self::Ejector | Self::Funnel
+            Self::Ram { .. }
+                | Self::RamHead { .. }
+                | Self::Ejector
+                | Self::Funnel
+                | Self::GravityCrystal { .. }
         )
     }
 }
@@ -250,6 +265,16 @@ impl BlockId {
             Self::Funnel => (K::Funnel, Self::IronBlock, Some(ItemId::Funnel)),
             Self::Conveyor => (K::Conveyor, Self::OakPlanks, Some(ItemId::Conveyor)),
             Self::Harvester => (K::Harvester, Self::Cobblestone, Some(ItemId::Harvester)),
+            Self::GravityCrystal => (
+                K::GravityCrystal { lit: true },
+                Self::Glass,
+                Some(ItemId::GravityCrystal),
+            ),
+            Self::GravityCrystalOut => (
+                K::GravityCrystal { lit: false },
+                Self::Glass,
+                Some(ItemId::GravityCrystal),
+            ),
             _ => return None,
         };
         Some(SignalBlock { kind, base, item })
@@ -293,13 +318,13 @@ pub fn facing(block: &BlockData) -> IVec3 {
 /// The step from a block to the block that holds it, if it needs one.
 pub fn support(block: &BlockData) -> Option<IVec3> {
     let kind = block.id.signal_kind().filter(|kind| kind.needs_support())?;
-    Some(
-        if kind.goes_on_walls() && block.level & state::ON_WALL != 0 {
-            block.direction.offset()
-        } else {
-            IVec3::NEG_Y
-        },
-    )
+    Some(if kind.goes_on_any_face() {
+        facing(block)
+    } else if kind.goes_on_walls() && block.level & state::ON_WALL != 0 {
+        block.direction.offset()
+    } else {
+        IVec3::NEG_Y
+    })
 }
 
 /// Whether `block` holds a block of the signal on it: a whole block.
@@ -1039,6 +1064,17 @@ impl SignalSim {
                 let level = super::rails::powered_level(world, pos, &block);
                 if level != block.level {
                     self.set(world, pos, with_level(level));
+                }
+            }
+            SignalKind::GravityCrystal { lit } => {
+                let powered = power_at(world, pos) > 0;
+                if powered == lit {
+                    let id = if powered {
+                        BlockId::GravityCrystalOut
+                    } else {
+                        BlockId::GravityCrystal
+                    };
+                    self.set(world, pos, BlockData { id, ..block });
                 }
             }
         }
@@ -1892,6 +1928,49 @@ mod tests {
     }
 
     #[test]
+    fn a_gravity_crystal_goes_out_with_the_signal_and_falls_without_its_support() {
+        let (mut world, mut sim) = floor();
+        let crystal = IVec3::new(2, 1, 0);
+        let lever = IVec3::new(3, 1, 0);
+        put(
+            &mut world,
+            &mut sim,
+            crystal,
+            block(BlockId::GravityCrystal, FRONT, state::DOWN),
+        );
+        put(&mut world, &mut sim, lever, block(BlockId::Lever, FRONT, 0));
+        run(&mut world, &mut sim, 2);
+        assert_eq!(id(&world, crystal), Some(BlockId::GravityCrystal));
+        assert_eq!(BlockId::GravityCrystal.light_emission(), 10);
+        assert_eq!(BlockId::GravityCrystalOut.light_emission(), 0);
+        let lit = |world: &ChunkMap| world.crystals_of_chunk(IVec3::ZERO)[0].lit;
+        assert!(lit(&world));
+
+        put(
+            &mut world,
+            &mut sim,
+            lever,
+            block(BlockId::Lever, FRONT, state::ON),
+        );
+        run(&mut world, &mut sim, 2);
+        assert_eq!(id(&world, crystal), Some(BlockId::GravityCrystalOut));
+        assert_eq!(level(&world, crystal), state::DOWN);
+        assert!(!lit(&world));
+
+        put(&mut world, &mut sim, lever, block(BlockId::Lever, FRONT, 0));
+        run(&mut world, &mut sim, 2);
+        assert_eq!(id(&world, crystal), Some(BlockId::GravityCrystal));
+        assert!(lit(&world));
+
+        world.remove_block(crystal - IVec3::Y);
+        sim.notify(&world, crystal - IVec3::Y);
+        let effects = run(&mut world, &mut sim, 2);
+        assert_eq!(id(&world, crystal), None);
+        assert_eq!(effects.broken, vec![(crystal, BlockId::GravityCrystal)]);
+        assert!(world.crystals_of_chunk(IVec3::ZERO).is_empty());
+    }
+
+    #[test]
     fn every_block_of_the_signal_drops_its_item_and_is_placed_by_it() {
         let mut items = 0;
         for id in BlockId::ENGINE {
@@ -1911,7 +1990,8 @@ mod tests {
                 None => assert!(id.get_drop_table().is_empty()),
             }
         }
-        // each item of the signal places a block of its own, those of the logistics included
-        assert_eq!(items, 18);
+        // each item of the signal places a block of its own, those of the logistics and the
+        // gravity crystal included
+        assert_eq!(items, 19);
     }
 }

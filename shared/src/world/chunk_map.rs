@@ -3,10 +3,11 @@ use bevy_platform::collections::{HashMap, HashSet};
 use bevy::math::{bounding::Aabb3d, IVec3, Vec3, Vec3A};
 
 use crate::world::blocks::FENCE;
+use crate::world::crystals::Crystal;
 use crate::world::depths::Underground;
 use crate::world::{
-    global_block_to_chunk_pos, to_local_pos, BlockData, BlockHitbox, BlockId, BlockTransparency,
-    Chunk, Container, Furnace, Portals,
+    global_block_to_chunk_pos, to_global_pos, to_local_pos, BlockData, BlockHitbox, BlockId,
+    BlockTransparency, Chunk, Container, Furnace, Portals,
 };
 
 /// The blocks of a world, on the server as on the client: the loaded chunks, and the global
@@ -19,6 +20,9 @@ use crate::world::{
 ///
 /// And it holds the portals of the world, whose chunks need not be loaded.
 ///
+/// And it indexes the gravity crystals of the loaded chunks, lit or out, so that the gravity of
+/// a body looks at the few near it rather than at the blocks (`crystals::select_gravity`).
+///
 /// Positions named `pos` are global block positions, `chunk_pos` are chunk coordinates.
 #[derive(Default, Clone, Debug)]
 pub struct ChunkMap {
@@ -27,6 +31,8 @@ pub struct ChunkMap {
     containers: Held<Container>,
     furnaces: Held<Furnace>,
     portals: Portals,
+    /// The gravity crystals of each loaded chunk that holds any, by chunk, ordered by cell.
+    crystals: HashMap<IVec3, Vec<Crystal>>,
     /// How deep the world goes, which sets its depth tiers (`depths::DepthTier::of`).
     underground: Underground,
     /// The lowest height of the world, under which a player or an item falls out of it: the
@@ -131,6 +137,19 @@ impl ChunkMap {
         if let Some(loaded) = &mut self.loaded {
             loaded.push(chunk_pos);
         }
+        self.crystals.remove(&chunk_pos);
+        if chunk.may_hold(|block| block.is_some_and(|b| b.id.is_gravity_crystal())) {
+            let mut crystals: Vec<Crystal> = chunk
+                .iter()
+                .filter_map(|(local, block)| {
+                    Crystal::of_block(to_global_pos(&chunk_pos, &local), block)
+                })
+                .collect();
+            crystals.sort_by_key(|crystal| crystal.cell.to_array());
+            if !crystals.is_empty() {
+                self.crystals.insert(chunk_pos, crystals);
+            }
+        }
         self.chunks.insert(chunk_pos, chunk);
     }
 
@@ -142,6 +161,7 @@ impl ChunkMap {
         self.changed.retain(outside);
         self.containers.remove_chunk(chunk_pos);
         self.furnaces.remove_chunk(chunk_pos);
+        self.crystals.remove(&chunk_pos);
         Some(chunk)
     }
 
@@ -155,6 +175,31 @@ impl ChunkMap {
 
     pub fn portals_mut(&mut self) -> &mut Portals {
         &mut self.portals
+    }
+
+    /// The gravity crystals of the chunk at `chunk_pos`, lit or out, ordered by cell (x, then
+    /// y, then z): none when it is not loaded.
+    pub fn crystals_of_chunk(&self, chunk_pos: IVec3) -> &[Crystal] {
+        self.crystals.get(&chunk_pos).map_or(&[], Vec::as_slice)
+    }
+
+    /// Indexes the crystal `block` is at `pos`, or that none is there any more.
+    fn index_crystal(&mut self, pos: IVec3, block: Option<&BlockData>) {
+        let chunk_pos = global_block_to_chunk_pos(&pos);
+        let crystal = block.and_then(|block| Crystal::of_block(pos, block));
+        let crystals = self.crystals.entry(chunk_pos).or_default();
+        let at = crystals.binary_search_by_key(&pos.to_array(), |c| c.cell.to_array());
+        match (at, crystal) {
+            (Ok(index), Some(crystal)) => crystals[index] = crystal,
+            (Ok(index), None) => {
+                crystals.remove(index);
+            }
+            (Err(index), Some(crystal)) => crystals.insert(index, crystal),
+            (Err(_), None) => {}
+        }
+        if crystals.is_empty() {
+            self.crystals.remove(&chunk_pos);
+        }
     }
 
     /// How many chunks are loaded.
@@ -185,6 +230,9 @@ impl ChunkMap {
             return;
         }
         chunk.set(local, block);
+        if block.id.is_gravity_crystal() || before.is_some_and(|b| b.id.is_gravity_crystal()) {
+            self.index_crystal(pos, Some(&block));
+        }
         self.changed.insert(pos);
         if let Some(journal) = &mut self.journal {
             journal.push((pos, before));
@@ -207,6 +255,9 @@ impl ChunkMap {
     pub fn remove_block(&mut self, pos: IVec3) -> Option<BlockData> {
         let chunk = self.chunks.get_mut(&global_block_to_chunk_pos(&pos))?;
         let removed = chunk.remove(to_local_pos(&pos))?;
+        if removed.id.is_gravity_crystal() {
+            self.index_crystal(pos, None);
+        }
         self.changed.insert(pos);
         if let Some(journal) = &mut self.journal {
             journal.push((pos, Some(removed)));
@@ -947,6 +998,76 @@ mod tests {
         assert!(map.check_collision_box(&unit_box(Vec3::new(-0.05, 0.5, 0.5))));
         assert!(!map.check_collision_box(&unit_box(Vec3::new(1.5, 0.5, 0.5))));
         assert!(!map.check_collision_box(&unit_box(Vec3::new(-0.5, 2.5, 0.5))));
+    }
+
+    /// A gravity crystal held by the block below it.
+    fn crystal(id: BlockId) -> BlockData {
+        BlockData {
+            level: crate::world::signal::state::DOWN,
+            ..block(id)
+        }
+    }
+
+    fn indexed(map: &ChunkMap, chunk_pos: IVec3) -> Vec<(IVec3, bool)> {
+        map.crystals_of_chunk(chunk_pos)
+            .iter()
+            .map(|crystal| {
+                assert_eq!(crystal.pull, crate::gravity::Gravity::Down);
+                (crystal.cell, crystal.lit)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_crystals_set_put_out_replaced_and_removed_are_indexed_by_chunk_and_cell() {
+        let mut map = loaded(IVec3::ZERO, IVec3::new(31, 15, 15));
+        let (a, b, other) = (
+            IVec3::new(5, 1, 1),
+            IVec3::new(2, 3, 4),
+            IVec3::new(20, 1, 1),
+        );
+        map.set_block(a, crystal(BlockId::GravityCrystal));
+        map.set_block(b, crystal(BlockId::GravityCrystalOut));
+        map.set_block(other, crystal(BlockId::GravityCrystal));
+        assert_eq!(indexed(&map, IVec3::ZERO), vec![(b, false), (a, true)]);
+        assert_eq!(indexed(&map, IVec3::X), vec![(other, true)]);
+
+        map.set_block(a, crystal(BlockId::GravityCrystalOut));
+        map.set_block(b, crystal(BlockId::GravityCrystal));
+        assert_eq!(indexed(&map, IVec3::ZERO), vec![(b, true), (a, false)]);
+
+        map.set_block(a, block(BlockId::Stone));
+        map.remove_block(b);
+        assert!(indexed(&map, IVec3::ZERO).is_empty());
+        assert_eq!(indexed(&map, IVec3::X), vec![(other, true)]);
+    }
+
+    #[test]
+    fn the_crystals_of_a_chunk_are_indexed_as_it_loads_and_forgotten_as_it_goes() {
+        let mut map = ChunkMap::default();
+        let mut chunk = Chunk::new();
+        chunk.set(IVec3::new(1, 2, 3), crystal(BlockId::GravityCrystal));
+        chunk.set(IVec3::new(0, 9, 9), crystal(BlockId::GravityCrystalOut));
+        chunk.set(IVec3::new(4, 4, 4), block(BlockId::Stone));
+        map.insert_chunk(IVec3::new(-1, 0, 2), chunk);
+        assert_eq!(
+            indexed(&map, IVec3::new(-1, 0, 2)),
+            vec![
+                (IVec3::new(-16, 9, 41), false),
+                (IVec3::new(-15, 2, 35), true)
+            ]
+        );
+
+        // a chunk inserted again replaces the crystals of the one before
+        map.insert_chunk(IVec3::new(-1, 0, 2), Chunk::new());
+        assert!(indexed(&map, IVec3::new(-1, 0, 2)).is_empty());
+
+        let mut chunk = Chunk::new();
+        chunk.set(IVec3::new(1, 2, 3), crystal(BlockId::GravityCrystal));
+        map.insert_chunk(IVec3::new(-1, 0, 2), chunk);
+        assert_eq!(indexed(&map, IVec3::new(-1, 0, 2)).len(), 1);
+        map.remove_chunk(IVec3::new(-1, 0, 2));
+        assert!(indexed(&map, IVec3::new(-1, 0, 2)).is_empty());
     }
 
     #[test]

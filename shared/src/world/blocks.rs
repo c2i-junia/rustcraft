@@ -532,6 +532,11 @@ engine_blocks! {
     Conveyor,
     /// Reaps the ripe crops in front of it at each signal.
     Harvester,
+    // The gravity: see `crystals`
+    /// Pulls the players near it toward the block holding it, on any of its six faces, while
+    /// lit; the signal puts it out.
+    GravityCrystal,
+    GravityCrystalOut,
 }
 
 impl BlockId {
@@ -903,6 +908,12 @@ pub enum BlockHitbox {
 }
 
 impl BlockId {
+    /// Whether this is a gravity crystal, lit or out (`crystals`).
+    #[inline]
+    pub fn is_gravity_crystal(&self) -> bool {
+        *self == Self::GravityCrystal || *self == Self::GravityCrystalOut
+    }
+
     pub fn is_stairs(&self) -> bool {
         self.form() == Some(Form::Stairs)
     }
@@ -1161,7 +1172,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 422] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 424] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 3] = [BlockId::Bedrock, BlockId::Water, BlockId::Lava];

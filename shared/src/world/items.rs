@@ -665,6 +665,8 @@ Harvester,
 /// glides with them (`players::movement`), wearing them a point a second; repaired with her
 /// embers (`anvil::repair_material`).
 Elytra,
+// The gravity: see `crystals`
+GravityCrystal,
 }
 
 impl ItemId {

@@ -21,6 +21,10 @@
         "ram_head": (look: Decoration, hardness: 1.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), drops: [], faces: (all: "RamSide", front: "Ram")),
         "grappling_ram_head": (like: "ram_head", faces: (all: "RamSide", front: "GrapplingRam")),
         "ejector": (hardness: 3.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, container: true, faces: (all: "FurnaceSide", top: "FurnaceTop", bottom: "FurnaceTop", front: "Ejector")),
+        // Held on any face of a block, it pulls the players near it toward that block while
+        // lit (`shared/src/world/crystals.rs`); the signal puts it out
+        "gravity_crystal": (look: Decoration, light: 10, hardness: 0.3, collision: None, outline: Aabb((min: (0.25, 0.25, 0.25), max: (0.75, 0.75, 0.75)))),
+        "gravity_crystal_out": (like: "gravity_crystal", light: 0, drops: [(1, "gravity_crystal", 1)], faces: (all: "GravityCrystalOut")),
     },
     items: {
         "copper_wire": (category: Stations),
@@ -36,6 +40,7 @@
         "ram": (category: Stations),
         "grappling_ram": (category: Stations),
         "ejector": (category: Stations),
+        "gravity_crystal": (category: Stations),
     },
     recipes: [
         (out: "copper_wire", count: 6, pattern: ["C"], key: {'C': "copper_ingot"}),

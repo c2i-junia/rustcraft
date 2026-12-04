@@ -8,6 +8,7 @@ pub mod chunk;
 pub mod chunk_map;
 pub mod container;
 pub mod crafting;
+pub mod crystals;
 pub mod data;
 pub mod decor;
 pub mod depths;

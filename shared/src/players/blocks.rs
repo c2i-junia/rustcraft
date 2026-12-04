@@ -1213,17 +1213,19 @@ fn place_block(
         },
         _ => return refused(Refusal::NotABlock(item.item_type)),
     };
-    // A block of the signal lies on a whole block, or a lever or a button on its side
+    // A block of the signal lies on a whole block, or a lever or a button on its side, or a
+    // gravity crystal on any face of it
     let signal = block_id.signal_kind();
     let face = target.face.to_ivec3();
     let on_wall = signal.is_some_and(SignalKind::goes_on_walls) && face.y == 0;
+    let on_any_face = signal.is_some_and(SignalKind::goes_on_any_face);
     if signal.is_some_and(SignalKind::needs_support) {
-        let holder = if on_wall {
+        let holder = if on_wall || on_any_face {
             target.position
         } else {
             position - IVec3::Y
         };
-        if face == IVec3::NEG_Y || !signal::holds(world_map.get_block(holder)) {
+        if (face == IVec3::NEG_Y && !on_any_face) || !signal::holds(world_map.get_block(holder)) {
             return refused(Refusal::NoSoil(block_id));
         }
     }
@@ -1336,6 +1338,8 @@ fn place_block(
         },
         // A funnel placed against the side of a block passes its items on into it
         BlockId::Funnel => BlockDirection::toward(-face).unwrap_or(BlockDirection::Front),
+        // A gravity crystal faces the block holding it
+        _ if on_any_face => BlockDirection::toward(-face).unwrap_or(BlockDirection::Front),
         // A relay, an inverter or a gauge gives its power away from the player, a conveyor
         // carries away from it
         BlockId::Conveyor => signal::opposite(facing(&action.camera)),
@@ -1348,6 +1352,12 @@ fn place_block(
     };
     let level = if on_wall {
         state::ON_WALL
+    } else if on_any_face {
+        match face.y {
+            1 => state::DOWN,
+            -1 => state::UP,
+            _ => 0,
+        }
     } else if block_id == BlockId::Funnel {
         // down, unless placed against a side
         if face.y == 0 {
@@ -2669,6 +2679,29 @@ mod tests {
         let (world, _) = place_against(ItemId::Funnel, stone, IVec3::Y);
         let funnel = *world.get_block(stone + IVec3::Y).unwrap();
         assert_eq!(signal::facing(&funnel), IVec3::NEG_Y);
+    }
+
+    #[test]
+    fn a_gravity_crystal_is_held_by_any_face_of_the_block_it_is_placed_against() {
+        let stone = IVec3::new(0, 0, -3);
+        for side in signal::SIDES {
+            let (world, player) = place_against(ItemId::GravityCrystal, stone, side);
+            let crystal = *world.get_block(stone + side).unwrap();
+            assert_eq!(crystal.id, BlockId::GravityCrystal, "{side}");
+            assert_eq!(signal::facing(&crystal), -side, "{side}");
+            assert_eq!(signal::support(&crystal), Some(-side), "{side}");
+            let indexed = world.crystals_of_chunk(global_block_to_chunk_pos(&(stone + side)));
+            assert_eq!(
+                indexed,
+                [crate::world::crystals::Crystal {
+                    cell: stone + side,
+                    pull: crate::gravity::Gravity::from_pull(-side).unwrap(),
+                    lit: true,
+                }],
+                "{side}"
+            );
+            assert!(player.inventory.inner.is_empty(), "{side}");
+        }
     }
 
     #[test]

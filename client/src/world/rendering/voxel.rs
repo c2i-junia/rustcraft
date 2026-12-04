@@ -712,6 +712,25 @@ impl VoxelShape {
             }
             // a whole block with its blades in front, as its faces say
             SignalKind::Harvester => return None,
+            // A gem floating over a slate socket on the block holding it, toward the front or
+            // down or up: the gem of its own texture, lit or out
+            SignalKind::GravityCrystal { .. } => {
+                // `across` twice, then `depth` away from the block holding it
+                let part = |a: [f32; 2], b: [f32; 2], depth: [f32; 2]| match vertical {
+                    state::DOWN => of([a[0], depth[0], b[0]], [a[1], depth[1], b[1]]),
+                    state::UP => of([a[0], 16. - depth[1], b[0]], [a[1], 16. - depth[0], b[1]]),
+                    _ => of([a[0], b[0], depth[0]], [a[1], b[1], depth[1]]),
+                };
+                let mut faces = with("PolishedSlate", &[part([3., 13.], [3., 13.], [0., 1.])]);
+                faces.extend(with(
+                    &own,
+                    &[
+                        part([6., 10.], [6., 10.], [3., 11.]),
+                        part([5., 11.], [5., 11.], [5., 9.]),
+                    ],
+                ));
+                VoxelShape { faces }
+            }
         })
     }
 
@@ -1581,6 +1600,33 @@ mod tests {
             };
             let icon = |folder: &str| textures.join(format!("{folder}/{item:?}.png")).is_file();
             assert!(icon("items") || icon("blocks"), "{item:?}");
+        }
+    }
+
+    #[test]
+    fn a_gravity_crystal_floats_over_its_socket_on_the_block_holding_it() {
+        // the front (-Z) of the unturned shape is the side its direction names
+        for (level, axis, low) in [(state::DOWN, 1, true), (state::UP, 1, false), (0, 2, true)] {
+            for id in [BlockId::GravityCrystal, BlockId::GravityCrystalOut] {
+                let block = BlockData {
+                    level,
+                    ..BlockData::new(id, BlockDirection::Front)
+                };
+                let shape = VoxelShape::create_from_block(&block);
+                let along = |texture: &str| {
+                    shape
+                        .faces
+                        .iter()
+                        .filter(|face| face.texture == texture)
+                        .flat_map(|face| face.vertices.iter().map(|v| v[axis]))
+                        .collect::<Vec<f32>>()
+                };
+                let (socket, gem) = (along("PolishedSlate"), along(&format!("{id:?}")));
+                assert!(!socket.is_empty() && !gem.is_empty(), "{id:?} {level}");
+                let touches = |v: &f32| if low { *v <= 1. / 16. } else { *v >= 15. / 16. };
+                assert!(socket.iter().all(touches), "{id:?} {level}");
+                assert!(!gem.iter().any(touches), "{id:?} {level}");
+            }
         }
     }
 
