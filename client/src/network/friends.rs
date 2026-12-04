@@ -47,9 +47,12 @@ impl FriendsHosting {
     }
 }
 
-/// The bridge of a session joined with a friend's code, while the session lasts.
+/// The bridge of a session joined with a friend's code, while the session lasts. It is only
+/// held: removed with the session, it drops, which stops it.
 #[derive(Resource)]
-pub struct FriendBridge(pub GuestBridge);
+pub struct FriendBridge(
+    #[expect(dead_code, reason = "held for its Drop, which stops the bridge")] pub GuestBridge,
+);
 
 /// What the player is told of a refusal of the hub about friends' worlds.
 pub fn friends_message(error: &HubError, hub: &str) -> String {

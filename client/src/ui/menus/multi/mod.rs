@@ -614,9 +614,9 @@ fn allow_join(commands: &mut Commands, status: &ServerStatus) {
         let mut actions = world.query::<(Entity, &ServerAction)>();
         let buttons: Vec<(Entity, bool)> = actions
             .iter(world)
-            .filter_map(|(entity, action)| match action {
-                ServerAction::Join => Some((entity, join)),
-                ServerAction::Edit | ServerAction::Remove => Some((entity, edit)),
+            .map(|(entity, action)| match action {
+                ServerAction::Join => (entity, join),
+                ServerAction::Edit | ServerAction::Remove => (entity, edit),
             })
             .collect();
         for (button, allowed) in buttons {
