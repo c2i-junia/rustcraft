@@ -284,7 +284,7 @@ mod tests {
             .features("course"));
         // the next season the next six, then round the catalogue
         assert_eq!(featured(&catalogue, 2, 1).as_deref(), Some("front"));
-        assert_eq!(featured(&catalogue, 2, 6).as_deref(), Some("hearths"));
+        assert_eq!(featured(&catalogue, 2, 6).as_deref(), Some("bedwars"));
         assert_eq!(featured(&catalogue, 3, 1).as_deref(), Some("floor"));
         let mut small = Catalogue::default();
         small.games.truncate(4);

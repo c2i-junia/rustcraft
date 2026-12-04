@@ -1647,7 +1647,7 @@ async fn a_game_night_of_two_plays_five_games_and_a_finale_and_crowns_its_winner
     assert!(
         [
             "floor", "course", "arena", "replica", "wall", "front", "pass", "rail", "trapline",
-            "descent", "hearths"
+            "descent", "bedwars"
         ]
         .contains(&first.as_str()),
         "{first}"

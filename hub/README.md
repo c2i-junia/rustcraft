@@ -762,7 +762,7 @@ The network needs nothing the hub of "Deploy" lacks but the realm agent's profil
 secret (the key of the authenticated transport is derived from each start's realm token), no new
 port (its realms take the slots, UDP 25000 to 25039, which step 9 opens), no new DNS record (its
 servers are at `play.rustcraft.dev`, as the hosted worlds). The server's image carries the
-network packs (`lobby`, `floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`, `pass`, `rail`, `trapline`, `descent`, `hearths`), their mods built from `data/network/` by
+network packs (`lobby`, `floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`, `pass`, `rail`, `trapline`, `descent`, `bedwars`), their mods built from `data/network/` by
 `scripts/build-mods.sh`, in `/usr/local/share/rustcraft/network/`, where `--network-pack` finds
 them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (13: a lobby and one of each of the 12 games) and
 `HUB_NETWORK_LOBBY_PLAYERS` (40), and gives the hub the catalogue of the games as

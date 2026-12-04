@@ -121,9 +121,9 @@ CARGO_TARGET_DIR=target/mods/network-trapline cargo test --manifest-path data/ne
 # the revives, likewise
 CARGO_TARGET_DIR=target/mods/network-descent cargo test --manifest-path data/network/descent/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
-# The map and its saved file, the islands, their veins and stalls, the waves, the teams and the
-# scoring of The Hearths, likewise
-CARGO_TARGET_DIR=target/mods/network-hearths cargo test --manifest-path data/network/hearths/mod/Cargo.toml \
+# The map and its saved file, the bases, their beds, forges and stalls, the modes, the timeline,
+# the shop, the throws and the scoring of Bed Wars, likewise
+CARGO_TARGET_DIR=target/mods/network-bedwars cargo test --manifest-path data/network/bedwars/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
 # The kit of the network's mini-games, its rounds played natively against a fake host
 CARGO_TARGET_DIR=target/mods/minigame-kit cargo test --manifest-path crates/minigame-kit/Cargo.toml \

@@ -1,7 +1,7 @@
 # Writing a mini-game
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `firebrand`, `front`,
-`pass`, `rail`, `trapline`, `descent`, `hearths`) is a network pack: a
+`pass`, `rail`, `trapline`, `descent`, `bedwars`) is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -85,8 +85,7 @@ standing still meanwhile, and a line at the bottom of its screen names whom it f
 whose players wait out a part of the round says they are not in play meanwhile: The Cage and
 Firebrand those out of the current round in the gallery, The Wall those out, The Maze its
 finishers, Trapline a runner done with its run (the trapper plays from its catwalk), The Descent
-a fallen player waiting in the cairn. The Hearths keeps the default: a player back in the gallery
-for a few seconds after a death keeps its eyes.
+a fallen player waiting in the cairn, Bed Wars a player waiting 4 s in the gallery to come back.
 
 **Staging.** While the intro card shows, the camera of every connected player leaves its eyes for
 the game's shot (`Game::intro_shot`): by default half a turn about the stage
@@ -843,59 +842,104 @@ while it stands, beaten, the climb, the results and their stats, played again), 
 down the well to the second level until the ember goes out, and a run lost by its last player
 falling.
 
-## The Hearths
+## Bed Wars
 
-The Hearths (`data/network/hearths/`, Les Foyers in French, 2 to 8 players) is a team game in the
-spirit of the bed defences: each team holds an island and its Hearth, a block of ember. While
-the Hearth burns, a player of its team who dies (or falls into the void) waits 4 s in the gallery
-over the forge and comes back to the island; once it is out, the next death is the end. The
-players mine the veins of their island (iron) and of the forge (gold), get an iron ingot from
-the bellows of their Hearth every 4 s, and trade with the Smith of their island, in his stall:
-wool of their colour to bridge, arrows, swords, a chestplate, coal. Coal given to one's own
-Hearth (a right click on it) heals it by 6. Its signature is the Ember Mother, who wakes at the
-central forge in the middle of the game: everyone must deal with her, and her embers, three to
-each player who fought her to her fall, heal a Hearth by 30.
+Bed Wars (`data/network/bedwars/`, Guerre des lits in French, 2 to 8 players) is the classic
+PvP bed game, made first for the duel. Each team holds a base of basalt over the void and its
+bed (two bedrolls of its colour): while the bed stands, a player of the team who dies (or falls)
+waits 4 s in the glass gallery over the middle and comes back to its base; once it is broken, the
+next death is a final kill, and the player watches from the gallery. Nothing joins the islands:
+the players bridge with the blocks they buy. The last team standing wins.
 
-Two or three players play a siege, together on the island of Braise against eight waves of
-Cinderlings that come from the void around the Hearth and burn it while they hover near (a
-point each every 3 s); the waves grow with the players (3 at two, one more each wave, half as
-many more for each player past two), the next comes 12 s after one is beaten (or after 75 s),
-and the Ember Mother wakes with the fifth. The siege is won once the eighth wave and the Mother
-are beaten, lost when the Hearth goes out or after 14 minutes. Four to eight play in teams of
-two (one of three when they are odd; Braise, Givre, Moss, Amethyst, dealt in turn), on two to
-four of the islands: a block of another team's Hearth broken takes 10 of its 100, one's own
-cannot be broken, and the Mother wakes at 5:00 (the forge rumbles 30 s before). The last team
-standing wins, or after 15 minutes the teams still standing and then those put out last, by the
-health of their Hearth.
+**The map.** Four bases 26 blocks from the middle (west, east, north, south), each with its bed
+behind the spawn, its forge (an iron pad that drops iron and gold) at the back, and its
+shopkeeper (a `smith` mob) shut in a stall at its side, traded with over the counter; the
+middle island (slate, four basalt posts to fight around) with the crystal generator at its
+centre; four small islands of diamonds on the diagonals, 16 out each way. A bridge from a base's
+edge to the middle is 12 blocks. A duel plays west against east, and the bases nobody holds are
+taken away for the round (`world.fill`), laid again by `Arena::lay` before the next.
+
+**Modes.** By the players at the start (`Mode`): 2, a duel; 3, three alone; 4, two against two;
+5, three teams (2, 2, 1); 6, three teams of two; 7 and 8, four teams. The players are dealt in
+blocks of their order of arrival, so that two who came together play together.
+
+**Economy.** The forge of a base drops an iron every second and a gold every 8 s (faster with
+its Forge upgrade: iron every 0.7, 0.55, 0.45 s, gold every 5.5, 4.25, 3.5 s; at Forge III a
+crystal every 60 s too). The islands of diamonds drop one every 30 s (23 s at Diamonds II, 15 s
+at III), the middle a crystal every 55 s (40 s, 28 s). A generator stops past its cap (iron 48,
+gold 12, diamonds 4, crystals 3) until a player stands on its pad. The killer takes the iron,
+gold, diamonds and crystals of its victim. Crystals (`crystal_shard`) are the rare currency.
+
+| Time | Event |
+|---|---|
+| 2:30 | Diamonds II |
+| 4:00 | Crystals II |
+| 5:30 | Diamonds III |
+| 7:00 | Crystals III |
+| 9:00 | every bed still standing breaks: sudden death |
+| 12:00 | the round ends: the teams standing first, then those put out last, then a bed standing, then the final kills |
+
+**The shop.** A right click on a shopkeeper (`reg.on_use_mob`) opens the shop of the game
+(`client::set_shop`, protocol 119): eight tabs of offers, each a card with its goods, its name,
+a line (its tier, "kept when you die", "for the whole team"...), its cost green or red. A click
+buys, as do the keys 1 to 9 on the tab shown; the first tab, Quick buy, holds the twelve wares a
+duel buys most. Each purchase runs `/buy <id>` within 6 blocks of a shopkeeper; the shop then
+shows its tiers risen.
+
+| Tab | Wares (cost) |
+|---|---|
+| Blocks | wool of the team ×16 (4 iron, 0.24 s by hand), fired clay ×16 (12 iron, pickaxe), blast glass of the team ×4 (12 iron, a fireball spares it), copper plating ×12 (24 iron, 0.75 s with an iron pickaxe, 15 s by hand), ladders ×8 (4 iron), planks ×16 (4 gold, axe), obsidian ×4 (4 crystals, a diamond pickaxe only) |
+| Melee | stone sword (10 iron), iron sword (7 gold), diamond sword (4 crystals): a sword bought takes the wooden one's place |
+| Armour | bronze (24 iron), iron (12 gold), diamond (6 crystals) leggings and boots, kept through deaths (the helmet and chestplate stay leather) |
+| Tools | pickaxe: wooden, iron (10 iron each), golden (3 gold), diamond (6 gold); axe: wooden, stone (10 iron each), iron (3 gold), diamond (6 gold). A death takes back a tier, never the first |
+| Ranged | arrows ×8 (2 gold), bow (12 gold), bow of power (Power I, 20 gold) |
+| Utility | healing potion (3 gold), swiftness potion (1 crystal), fireball (40 iron), bridge egg (1 crystal), rift pearl (4 crystals) |
+| Upgrades (diamonds, for the team) | Sharpness I (4), Protection I/II/III (2, 4, 8), Haste I/II (2, 4: Efficiency on pickaxes and axes), Forge I/II/III (2, 4, 6), heal pool (1: Regeneration at the base), traps (1, 2, 3 by how many wait, 3 at most): Alarm (the team is told who came), Snare (Slowness II and Weakness for 8 s), Rally (the team runs and jumps faster for 8 s) |
+
+The upgrades are enchantments put on the team's items by `players::enchant` after each purchase
+and each respawn. A trap springs on the first enemy who comes within reach of the base, then
+the next can spring 15 s later.
+
+**Throws.** The mod takes the right clicks with three items (`reg.on_use_item`) and flies them
+itself, cell by cell (`Flight`): the fireball (`mother_ember`) flies straight at 18 blocks a
+second, shown as a magma block, and bursts on a block or a player: it breaks the wool, clay,
+planks and ladders placed within 2.6 blocks (never glass, copper, obsidian, a bed or the map),
+throws the players within 4 blocks away and up (`players::launch`, a fireball jump for its
+thrower) and hurts them up to 4 (1 for its thrower). The bridge egg (`egg`) lays a path of the
+team's wool under the feet's level along the look, 28 blocks at most, two a tick. The rift pearl
+(`tide_pearl`) flies in an arc and brings its thrower where it lands, for 2 of health.
+
+**Combat.** The engine's: recharged blows, criticals, sweeps, axes, knockback, bows, armour.
+A player whose health falls with an enemy within 6 blocks was struck by the nearest: a death
+in the next 8 s (a fall into the void too, below y 40) is that enemy's kill. Breaking a block
+follows its hardness and the tool (`docs/CONTENT.md`); one's own bed cannot be broken, the
+blocks the players place break for good (to the breaker's hand), every other block is put back,
+and no block goes on a spawn, a generator's pad or a stall.
 
 | Item of `common` | What it is |
 |---|---|
-| `ISLANDS`, `Island`, `TEAMS` | four islands 24 blocks from the forge (south, north, east, west), a team each with its colour, wool, concrete and lantern; on each the Hearth (5 out from the middle, on a pedestal), the Smith's stall (enclosed, so that he stays), two veins of iron of two blocks, and where its players come in, looking at the forge |
-| `cell`, `map`, `marks`, `saved_map`, `build_zone` | the map, built in code and kept as the saved map `maps/hearths.ron` (a test checks the file is the code's, `UPDATE_MAP=1` writes it again): the islands and the forge of basalt and slate over a hanging underside, the bridges of the cardinal ways, the gold veins of the forge, and the glass gallery high over the forge (the waiting spawn, near the origin); its marks name the Mother's place, the gallery, and each island's Hearth, spawn and Smith |
-| `Mode`, `wave_size`, `placements`, `SHOP`, `KIT`, `sidebar` | two or three players a siege, more the teams; the waves; the ranking of the teams; the Smith's offers and the kit (a wooden sword, a stone pickaxe, a bow, 12 arrows, 16 wool); the side panel |
+| `BASES`, `Base`, `TEAMS` | the four bases and their frame (`at`, `local`), bed, spawn, forge, shopkeeper, reach of the traps; the teams (Braise, Givre, Moss, Amethyst) and their colours, wool, clay, glass, concrete, bed and lantern |
+| `cell`, `map`, `marks`, `saved_map`, `build_zone`, `protected` | the map, built in code and kept as `maps/bedwars.ron` (a test checks the file is the code's, `UPDATE_MAP=1` writes it again); its marks name the middle, the gallery and each base's bed, spawn and shop; the box the players build in (10 under the islands to 16 over), the cells no block goes in |
+| `Mode`, `TIMELINE`, `tiers`, `next_event`, generator ticks and caps | the modes, the timeline and the generators |
+| `Ware`, `Tab`, `QUICK`, `Holding`, `Offer`, `Upgrades`, `Trap` | the shop: each ware's tab, goods, cost and tier for a buyer |
+| `Flight`, `blast_push`, `blast_breaks`, `egg_cells` | the throws |
+| `placements`, `sidebar` | the ranking of the teams and the side panel |
 
-The map is laid by the kit's `Arena` when the mod starts and put back before each round; the
-blocks the players place are theirs, given back when broken, and every other block broken is
-put back (nothing drops: the rules turn the drops off, and the game gives the ingots of a vein
-mined, spent as cobblestone until it grows back). Each second the Hearths in play stand again
-where the Mother melted them, the veins not mined are there, and a Smith killed comes back. The
-Smith is a villager whose right click the mod takes (`reg.on_use_mob`) to open his offers with
-`players::open_trade` (the villagers' trade screen, offers of the mod); the Mother comes with
-`BossFight::summon` (`mobs::summon_boss`), her bar to everyone. Its ceremony: the card's goal and
-rules (`hearths.intro.*`), a bar with each Hearth's health (and in a siege the wave and the
-Cinderlings left), its clock the time played (a siege) or left (teams, red in the last minute),
-and in the results the waves held or the Hearth left (`hearths.results.*`). Titles tell the
-waves, the Hearths put out, the Mother's waking and fall; the action bar the Hearth's health
-when it burns or is hit, and the seconds before coming back. `Game::stats` reports `waves`,
-`breaks` and `mother`. Its 8 native tests check the saved map against the code, the islands, the
-veins and the stall, the walkways, the wave spawns, the symmetry of the islands, the gallery,
-the modes and the waves, the ranking, the shop and the side panel; `server/tests/hearths_pack.rs`
-plays a siege of two (the map as saved, the kit, the Smith's trade, the bellows, a vein mined,
-a block placed and broken, the island put back, the first wave burning the Hearth and coal
-healing it, a fall into the void and the way back through the gallery, the eight waves, the
-Mother summoned at the forge and her embers, the results and stats, played again) and a game of
-four in two teams (the islands dealt, one's own Hearth refused, a death while the Hearth burns,
-a Hearth broken out in ten blows, its players put out for good, the results).
+Its ceremony: the card's goal and rules (`bedwars.intro.*`), a camera about the middle, a bar
+with the time to the next event as its clock (red in its last 30 s), its objective naming it
+(`bedwars.hud.next.*`), and each team's bed and players (`bedwars.hud.*`); titles for the
+events, a bed broken (`bedwars.bed.*`) and a death (`bedwars.dead`, the seconds to come back),
+the chat for each kill and final kill, bed and team out (`bedwars.chat.*`), and the replay of the
+last 3 s of the round (`replay_secs`). The results read kills / final kills / beds broken
+(`bedwars.results.line`); `Game::stats` reports `kills`, `final_kills` and `beds`. Its 16 native
+tests check the saved map, the bases, the islands apart, the symmetry, the gallery, the
+protected cells, the blast, the modes, the timeline, the shop and its tiers, the flights, the
+egg, the ranking and the side panel; `server/tests/bedwars_pack.rs` plays a duel (the map as
+saved, the kit, the bases taken away, the forge's iron, purchases and their refusals, a bridge,
+the spawn kept free, the map put back, one's own bed refused, a death and its iron to the
+killer, the bed broken, the final kill, the results and stats, played again) and a game of two
+against two (an upgrade, a trap sprung, a fireball, a bridge egg, a fall into the void, the
+results).
 
 ## The hub: Le Brasier
 
@@ -1095,8 +1139,8 @@ rounds). They are data in the hub, keyed by game, so that a new game adds its th
 read a stat of the round, which the game reports with `Game::stats` (`report-stats` of the mod
 API, `docs/MODS.md`): Replica's `perfect` copies, The Wall's `walls`, Firebrand's `flawless`
 win, Collapse's `rounds_won`, The Cage's `kills` (the players it put out), The Pass's `goals`
-(its `kills` too), The Hearths' `waves` held and `mother` (1 for fighting the Ember Mother to
-her fall; `breaks` of the others' Hearths too); The Front's are its wins. The thresholds are a first guess, to tune.
+(its `kills` too), Bed Wars' `kills` (5 in a round for its silver; `final_kills` and `beds`
+too, which its weekly challenge `bedwars_beds` counts); The Front's are its wins. The thresholds are a first guess, to tune.
 
 **Challenges.** Each player has three of the day, drawn from a pool (play, win, play different
 games, play a drawn game, a stat of a game), the same all day (UTC), and two members of a group
@@ -1192,9 +1236,9 @@ it plays in: new for almost nothing, and fun at two.
 
 | Whim | Id | What it does | Its games |
 |---|---|---|---|
-| Pitch-Black Night (Nuit Noire) | `night` | the round is played at midnight, from its intro; the next round without it is played in the morning again | Collapse, The Maze, The Cage, Firebrand, The Front, The Pass, The Hearths |
-| Light Feet (Pieds Légers) | `swift` | every participant runs faster (Swiftness II) from the start, and again after each respawn | Collapse, The Cage, Replica, The Wall, Firebrand, The Front, The Pass, The Descent, The Hearths |
-| Great Leaps (Grands Bonds) | `leap` | every participant jumps higher (Jump Boost II), likewise | Collapse, The Cage, Replica, Firebrand, The Front, The Pass, The Descent, The Hearths |
+| Pitch-Black Night (Nuit Noire) | `night` | the round is played at midnight, from its intro; the next round without it is played in the morning again | Collapse, The Maze, The Cage, Firebrand, The Front, The Pass, Bed Wars |
+| Light Feet (Pieds Légers) | `swift` | every participant runs faster (Swiftness II) from the start, and again after each respawn | Collapse, The Cage, Replica, The Wall, Firebrand, The Front, The Pass, The Descent, Bed Wars |
+| Great Leaps (Grands Bonds) | `leap` | every participant jumps higher (Jump Boost II), likewise | Collapse, The Cage, Replica, Firebrand, The Front, The Pass, The Descent, Bed Wars |
 
 The Maze takes only the night: its records are times, which faster feet or higher jumps over its
 walls would spoil. Replica builds by its colours, which the night hides; The Wall's holes come too
@@ -1265,7 +1309,7 @@ best there.
 | Rail Rush | Each circuit in two heats: one rides while the other watches, then the other rides against the first one's ghost; the faster takes the circuit, two circuits win. |
 | Trapline (Traquenard) | Four heats, the roles swapping each heat: one runs the corridor of traps with a dash and a ward, the other fires its deck at the plates from the catwalk; the lower total time wins, a sudden death when close. |
 | The Descent (La Descente) | Together against the Abyss: go down level by level, revive each other at the brazier for half the loot, and climb back with it before the ember dies. |
-| The Hearths (Les Foyers) | A siege together: hold your Hearth against eight waves of Cinderlings, trade with the Smith, feed it coal, and bring down the Ember Mother when she wakes with the fifth. |
+| Bed Wars (Guerre des lits) | Base against base over the void: buy at your shopkeeper with the iron and gold of your forge, bridge to the other bed and break it, then finish them before they finish you. |
 
 ## Seasons
 

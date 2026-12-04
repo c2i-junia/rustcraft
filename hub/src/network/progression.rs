@@ -170,9 +170,10 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("descent_climb", "descent", Bronze, Wins(1)),
     trophy("descent_rich", "descent", Silver, Stat("banked", 25)),
     trophy("descent_heart", "descent", Gold, Stat("guardians", 5)),
-    trophy("hearths_win", "hearths", Bronze, Wins(1)),
-    trophy("hearths_siege", "hearths", Silver, Stat("waves", 8)),
-    trophy("hearths_mother", "hearths", Gold, Stat("mother", 1)),
+    trophy("bedwars_win", "bedwars", Bronze, Wins(1)),
+    // a bed stands until 9:00: five kills before it falls is a duel fought well
+    trophy("bedwars_kills", "bedwars", Silver, Stat("kills", 5)),
+    trophy("bedwars_veteran", "bedwars", Gold, Wins(10)),
     trophy("night_played", NIGHT, Bronze, NightsPlayed(1)),
     trophy("night_won", NIGHT, Silver, NightsWon(1)),
     trophy("night_dynasty", NIGHT, Gold, NightsWon(5)),
@@ -322,12 +323,7 @@ pub const DAILY: &[ChallengeDef] = &[
         3,
         Measure::Stat("guardians"),
     ),
-    challenge(
-        "hearths_mother",
-        Some("hearths"),
-        1,
-        Measure::Stat("mother"),
-    ),
+    challenge("bedwars_beds", Some("bedwars"), 3, Measure::Stat("beds")),
 ];
 
 /// The challenges of the week of two members of a group, one of which they get.
@@ -923,7 +919,7 @@ mod tests {
             "rail",
             "trapline",
             "descent",
-            "hearths",
+            "bedwars",
         ]
         .map(String::from)
         .to_vec()

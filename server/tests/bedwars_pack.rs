@@ -1,9 +1,9 @@
-//! The Hearths (`data/network/hearths/`), the network pack as a server of the official network
-//! runs it (`--network-pack hearths --ephemeral --world-type void`): its gameplay lays its saved
-//! map, `maps/hearths.ron`, in a void world, and plays a siege (two players against waves of
-//! Cinderlings and the Ember Mother) or a game of teams with a hub of the tests. The mobs do not
-//! move here: the tests kill them, and move the players, as the server would. Its mod is built by
-//! `just build-mods hearths`.
+//! Bed Wars (`data/network/bedwars/`), the network pack as a server of the official network runs
+//! it (`--network-pack bedwars --ephemeral --world-type void`): its gameplay lays its saved map,
+//! `maps/bedwars.ron`, in a void world, and plays a duel (buying, bridging, a bed broken, a final
+//! kill) or a game of two teams of two (upgrades, traps, throws) with a hub of the tests. Nothing
+//! picks up what the generators drop here: the tests give the players their resources. Its mod is
+//! built by `just build-mods bedwars`.
 
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -27,16 +27,16 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 const SEED: u32 = 11;
 
 /// The lowest corner of the map in the world (`common::MAP_AT`).
-const AT: IVec3 = IVec3::new(-33, 48, -33);
+const AT: IVec3 = IVec3::new(-37, 48, -37);
 /// Where the players wait, come back from a death, and watch once out (`common::WAITING_SPAWN`).
-const GALLERY: Vec3 = Vec3::new(0.5, 89.0, 0.5);
+const GALLERY: Vec3 = Vec3::new(0.5, 101.0, 0.5);
 
 /// The folder of the pack, its mod built.
-fn hearths_pack() -> PathBuf {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/hearths");
+fn bedwars_pack() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/bedwars");
     assert!(
         dir.join("gameplay.wasm").is_file(),
-        "{} is not built: run just build-mods hearths",
+        "{} is not built: run just build-mods bedwars",
         dir.join("gameplay.wasm").display()
     );
     dir
@@ -75,12 +75,12 @@ fn hub() -> testing::FakeHub {
 }
 
 fn account(player: u64) -> uuid::Uuid {
-    uuid::Uuid::from_u128(0x4ea7 + u128::from(player))
+    uuid::Uuid::from_u128(0xbed5 + u128::from(player))
 }
 
 /// The map as its file holds it, read apart from the mod.
 fn saved_map() -> SavedMap {
-    let text = std::fs::read_to_string(hearths_pack().join("maps/hearths.ron")).unwrap();
+    let text = std::fs::read_to_string(bedwars_pack().join("maps/bedwars.ron")).unwrap();
     SavedMap::parse(&text).unwrap()
 }
 
@@ -114,12 +114,12 @@ impl Game {
         let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
         let handle = NetworkHandle::new(
             link,
-            NetworkInstance::Game("hearths".into()),
+            NetworkInstance::Game("bedwars".into()),
             Duration::from_millis(20),
         );
         let mut mods = Mods::start_on_network(
             Some(content),
-            &[("hearths".to_string(), hearths_pack())],
+            &[("bedwars".to_string(), bedwars_pack())],
             Some(handle),
             // the budgets of a real server, wide: a test runs slower on a busy machine
             ModLimits {
@@ -143,7 +143,7 @@ impl Game {
             ..Default::default()
         };
         for x in -3..=2 {
-            for y in 3..=5 {
+            for y in 3..=6 {
                 for z in -3..=2 {
                     let at = IVec3::new(x, y, z);
                     world_map
@@ -185,17 +185,6 @@ impl Game {
         }
         let notices = self.mods.take_notices();
         assert!(notices.is_empty(), "the pack still runs: {notices:?}");
-    }
-
-    /// Ticks until `done`, at most `within` ticks.
-    fn until(&mut self, what: &str, within: u64, done: impl Fn(&Game) -> bool) {
-        for _ in 0..within {
-            if done(self) {
-                return;
-            }
-            self.tick(1);
-        }
-        assert!(done(self), "never {what}");
     }
 
     /// Everyone says it is ready: the round starts 3 s later, after the intro of 5.
@@ -263,13 +252,6 @@ impl Game {
             .filter(|(_, mob)| mob.kind == kind)
             .map(|(&id, mob)| (id, mob.position))
             .collect()
-    }
-
-    /// The players kill every mob of `kind`.
-    fn kill_all(&mut self, kind: MobKind) {
-        for (id, _) in self.mobs(kind) {
-            self.world_map.mobs.remove(&id);
-        }
     }
 
     /// `player` breaks the block at `at`, as the server tells the mods.
@@ -357,264 +339,231 @@ fn of(results: &[Result], player: u64) -> &Result {
         .unwrap_or_else(|| panic!("a result for {player}: {results:?}"))
 }
 
-/// The cells of `block` within `radius` columns of `around`, at its height and the one above.
-fn cells_of(game: &Game, block: BlockId, around: IVec3, radius: i32) -> Vec<IVec3> {
-    let mut cells = Vec::new();
-    for x in -radius..=radius {
-        for z in -radius..=radius {
-            for y in 0..=1 {
-                let at = around + IVec3::new(x, y, z);
-                if game.block(at) == Some(block) {
-                    cells.push(at);
-                }
-            }
-        }
+impl Game {
+    /// `player` buys the offer `id` of the shop (`common::Ware`).
+    fn buy(&mut self, player: u64, id: u32) {
+        let answer = self
+            .mods
+            .run_command(&format!("buy {id}"), player, &mut self.world_map);
+        assert!(answer.is_some(), "/buy is the pack's");
+        self.tick(1);
     }
-    cells
+
+    /// The items lying within `radius` of `at`.
+    fn lying(&self, at: Vec3, radius: f32) -> usize {
+        self.world_map
+            .dropped_items
+            .positions()
+            .filter(|p| p.distance(at) <= radius)
+            .count()
+    }
 }
 
+/// The ids of the shop's offers (`common::Ware`).
+const WOOL: u32 = 1;
+const STONE_SWORD: u32 = 8;
+const BRONZE_ARMOUR: u32 = 11;
+const PICKAXE: u32 = 14;
+const SHARPNESS: u32 = 24;
+const ALARM: u32 = 29;
+
 #[test]
-fn two_hold_their_hearth_through_the_waves_and_the_ember_mother() {
+fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     let content = content();
     let hub = hub();
     let mut game = Game::start(content.path(), &hub, &[1, 2]);
 
     // the map stands as saved, the players waiting in its gallery
-    for local in [
-        IVec3::new(33, 16, 57),
-        IVec3::new(33, 16, 33),
-        IVec3::new(33, 40, 33),
-    ] {
-        let saved = game.map.cell(local).map(|block| block.id);
-        assert!(saved.is_some(), "a block at {local}");
-        assert_eq!(game.block(AT + local), saved, "the cell {local}");
-    }
     assert_eq!(game.on_mark("gallery"), GALLERY);
+    for name in ["bed0", "bed1", "middle"] {
+        let local = game.map.marks[name] - IVec3::Y;
+        let saved = game.map.cell(local).map(|block| block.id);
+        assert!(saved.is_some(), "a block under {name}");
+        assert_eq!(game.block(AT + local), saved, "under {name}");
+    }
     for id in [1, 2] {
         assert_eq!(game.feet(id), GALLERY, "{id} waits in the gallery");
     }
 
-    // the siege: both on the island of Braise, in survival, with the kit, its Hearth lit and the
-    // others cold, the Smith in his stall
+    // a duel: west against east, each at its base with its kit, its bed laid
     game.ready(&[1, 2]);
-    let spawn = game.on_mark("spawn0");
+    let (west, east) = (game.on_mark("spawn0"), game.on_mark("spawn1"));
+    assert_eq!(game.feet(1), west);
+    assert_eq!(game.feet(2), east);
     for id in [1, 2] {
-        assert_eq!(game.feet(id), spawn, "{id} is on its island");
         assert_eq!(game.world_map.players[&id].game_mode, GameMode::Survival);
-        for (name, count) in [
-            ("stone_pickaxe", 1),
-            ("bow", 1),
-            ("arrow", 12),
-            ("orange_wool", 16),
-        ] {
-            assert_eq!(game.count(id, item(name)), count, "{id} has its {name}");
+        for kit in ["wooden_sword", "leather_helmet", "leather_chestplate", "leather_boots"] {
+            assert_eq!(game.count(id, item(kit)), 1, "{id}'s {kit}");
         }
     }
-    let hearth = game.mark("hearth0");
-    assert_eq!(
-        game.block(hearth),
-        Some(block("ember_heart")),
-        "the Hearth burns"
-    );
-    for t in 1..4 {
-        let cold = game.mark(&format!("hearth{t}"));
-        assert_eq!(
-            game.block(cold),
-            Some(block("obsidian")),
-            "nobody holds {t}"
-        );
-    }
-    let smiths = game.mobs(MobKind::Smith);
-    assert_eq!(smiths.len(), 1, "one Smith for one Hearth");
-    let (smith, at) = smiths[0];
-    assert!(
-        at.distance(game.on_mark("smith0")) < 1.0,
-        "in his stall: {at}"
-    );
+    let (bed0, bed1) = (game.mark("bed0"), game.mark("bed1"));
+    assert_eq!(game.block(bed0), Some(block("orange_bedroll")));
+    assert_eq!(game.block(bed1), Some(block("light_blue_bedroll")));
+    // the bases of the north and the south are taken away for a duel
+    assert_eq!(game.block(game.mark("spawn2") - IVec3::Y), None);
+    assert_eq!(game.block(game.mark("bed3")), None);
+    assert_eq!(game.mobs(MobKind::Smith).len(), 2, "a shopkeeper at each base");
 
-    // his right click opens his offers
-    game.mods.use_mob(1, smith, &mut game.world_map);
-    assert_eq!(game.world_map.trades.open.get(&1), Some(&smith));
+    // the forges drop iron within a second, on their pads
+    game.tick(30);
+    let forge = west + Vec3::new(-7.0, 0.0, 0.0);
+    assert!(game.lying(forge, 1.5) >= 1, "iron on the west forge");
 
-    // the bellows give iron, a vein two more, spent until it grows back
-    game.tick(4 * 20);
+    // buying: wool of its colour, a stone sword in place of the wooden one, bronze armour worn
     let iron = item("iron_ingot");
-    assert!(game.count(2, iron) >= 1, "the bellows");
-    let before = game.count(1, iron);
-    let veins = cells_of(&game, block("iron_ore"), spawn.as_ivec3(), 8);
-    assert_eq!(veins.len(), 4, "two veins of two blocks");
-    game.break_block(1, veins[0]);
-    assert_eq!(game.count(1, iron), before + 2);
-    assert_eq!(game.block(veins[0]), Some(block("cobblestone")), "spent");
+    game.give(1, iron, 40);
+    game.buy(1, WOOL);
+    assert_eq!(game.count(1, item("orange_wool")), 16);
+    assert_eq!(game.count(1, iron), 36);
+    game.buy(1, STONE_SWORD);
+    assert_eq!(game.count(1, item("stone_sword")), 1);
+    assert_eq!(game.count(1, item("wooden_sword")), 0);
+    game.buy(1, BRONZE_ARMOUR);
+    assert_eq!(game.count(1, item("bronze_boots")), 1);
+    assert_eq!(game.count(1, item("leather_boots")), 0);
+    assert_eq!(game.count(1, iron), 2);
+    // too poor: nothing changes
+    game.buy(1, PICKAXE);
+    assert_eq!(game.count(1, item("wooden_pickaxe")), 0);
+    assert_eq!(game.count(1, iron), 2);
+    // too far from a shopkeeper: likewise
+    game.give(1, iron, 10);
+    game.stand(1, Vec3::new(0.5, 65.0, 0.5));
+    game.buy(1, PICKAXE);
+    assert_eq!(game.count(1, item("wooden_pickaxe")), 0);
+    game.stand(1, west);
+    game.buy(1, PICKAXE);
+    assert_eq!(game.count(1, item("wooden_pickaxe")), 1);
 
-    // a block placed comes back to the hand when broken; one of the map is put back
-    let wool = item("orange_wool");
-    let above = spawn.as_ivec3() + IVec3::new(2, 0, 0);
-    assert_eq!(game.block(above), None);
-    game.place_block(1, above, "orange_wool");
-    game.world_map
-        .players
-        .get_mut(&1)
-        .unwrap()
-        .inventory
-        .inner
-        .retain(|_, s| s.item_id != wool);
-    game.break_block(1, above);
-    assert_eq!(game.count(1, wool), 1, "given back");
-    assert_eq!(game.block(above), None);
-    let floor = spawn.as_ivec3() - IVec3::Y;
-    let floor_block = game.block(floor).expect("the island's floor");
+    // a bridge out of the base stays; nothing goes on the spawn
+    let out = IVec3::new(-19, 64, 0);
+    assert_eq!(game.block(out), None, "the void past the base's edge");
+    game.place_block(1, out, "orange_wool");
+    assert_eq!(game.block(out), Some(block("orange_wool")));
+    let spawn_cell = west.as_ivec3();
+    game.place_block(1, spawn_cell, "orange_wool");
+    assert_eq!(game.block(spawn_cell), None, "the spawn stays free");
+    // the map is put back, what was placed breaks for good
+    let floor = west.as_ivec3() - IVec3::Y;
+    let floor_block = game.block(floor).expect("the base's floor");
     game.break_block(2, floor);
-    assert_eq!(game.block(floor), Some(floor_block), "the island stays");
+    assert_eq!(game.block(floor), Some(floor_block), "the base stays");
+    game.break_block(2, out);
+    assert_eq!(game.block(out), None);
 
-    // the first wave, round its Hearth: three Cinderlings, which burn it
-    game.until("the first wave", 30 * 20, |game| {
-        !game.mobs(MobKind::Cinderling).is_empty()
-    });
-    let wave = game.mobs(MobKind::Cinderling);
-    assert_eq!(wave.len(), 3, "three at two players");
-    let centre = hearth.as_vec3() + Vec3::splat(0.5);
-    for (_, at) in &wave {
-        assert!(
-            at.distance(centre) <= 10.0,
-            "within reach of the Hearth: {at}"
-        );
-    }
-    game.tick(3 * 20 + 1);
-    // burnt, it takes coal: given at the Hearth, not elsewhere
-    let coal = item("coal");
-    game.give(1, coal, 2);
-    game.use_item(1, coal, Some(floor));
-    assert_eq!(game.count(1, coal), 2, "not aimed at the Hearth");
-    game.use_item(1, coal, Some(hearth));
-    assert_eq!(game.count(1, coal), 1, "the Hearth took one");
+    // one's own bed holds
+    game.break_block(1, bed0);
+    assert_eq!(game.block(bed0), Some(block("orange_bedroll")));
 
-    // a player fallen into the void comes back through the gallery a few seconds later
-    game.stand(2, Vec3::new(0.5, 40.0, 30.5));
-    game.tick(3);
-    assert!(!game.world_map.players[&2].is_dead(), "brought back");
-    assert_eq!(game.feet(2), GALLERY, "in the gallery");
-    assert_eq!(game.world_map.players[&2].game_mode, GameMode::Adventure);
+    // while his bed stands, Bob killed comes back, his iron to Ann
+    game.give(2, iron, 5);
+    let before = game.count(1, iron);
+    game.kill(2, DamageSource::Player(1));
+    assert_eq!(game.feet(2), GALLERY);
+    assert_eq!(game.count(1, iron), before + 5, "the killer takes the iron");
     game.tick(4 * 20 + 1);
-    assert_eq!(game.feet(2), spawn, "back on the island");
-    assert_eq!(game.world_map.players[&2].game_mode, GameMode::Survival);
+    assert_eq!(game.feet(2), east, "back at his base");
+    assert_eq!(game.count(2, item("wooden_sword")), 1, "with his kit");
+    assert_eq!(game.count(2, iron), 0);
 
-    // the waves beaten one after the other; the Ember Mother wakes at the forge with the fifth
-    let mut sizes = vec![3];
-    game.kill_all(MobKind::Cinderling);
-    for wave in 2..=8 {
-        game.until(&format!("wave {wave}"), 13 * 20, |game| {
-            !game.mobs(MobKind::Cinderling).is_empty()
-        });
-        sizes.push(game.mobs(MobKind::Cinderling).len());
-        if wave == 5 {
-            game.tick(21);
-            let mothers = game.mobs(MobKind::EmberMother);
-            assert_eq!(mothers.len(), 1, "the Ember Mother wakes");
-            let forge = game.on_mark("mother");
-            let off = (mothers[0].1 - forge) * Vec3::new(1.0, 0.0, 1.0);
-            assert!(off.length() < 1.5, "at the forge: {:?}", mothers[0].1);
-        }
-        game.kill_all(MobKind::Cinderling);
-        if wave == 6 {
-            // she falls: her embers to those who fought her
-            let mother = game.mobs(MobKind::EmberMother)[0].0;
-            let her = game.world_map.mobs.get_mut(&mother).unwrap();
-            her.damage = her.max_health();
-            game.tick(2);
-            for id in [1, 2] {
-                assert_eq!(game.count(id, item("mother_ember")), 3, "{id}'s embers");
-            }
-        }
-    }
-    assert_eq!(sizes, vec![3, 4, 5, 6, 7, 8, 9, 10], "one more each wave");
+    // Ann breaks his bed: both its cells go
+    game.break_block(1, bed1);
+    assert_eq!(game.block(bed1), None);
+    assert_eq!(game.block(bed1 + IVec3::new(1, 0, 0)), None, "its foot");
 
-    // the last wave beaten with the Mother: the siege is won
+    // now his death is final, and Ann wins
+    game.kill(2, DamageSource::Player(1));
+    assert_eq!(game.feet(2), GALLERY);
     let results = game.results(&hub);
     assert_eq!(results.len(), 2);
-    for id in [1, 2] {
-        let result = of(&results, id);
-        assert_eq!((result.placement, result.won, result.score), (1, true, 8));
-        assert_eq!(result.stats["waves"], 8);
-        assert_eq!(result.stats["mother"], 1);
-    }
+    let ann = of(&results, 1);
+    assert_eq!((ann.placement, ann.won, ann.score), (1, true, 2), "kills and final kills");
+    assert_eq!(ann.stats["kills"], 1);
+    assert_eq!(ann.stats["final_kills"], 1);
+    assert_eq!(ann.stats["beds"], 1);
+    let bob = of(&results, 2);
+    assert_eq!((bob.placement, bob.won), (2, false));
 
-    // both play again: the map as saved, what fought gone
+    // both play again: the map as saved, the beds back, the shopkeepers gone
     game.tick(20);
     for id in [1, 2] {
         let chosen = game.mods.run_command("again", id, &mut game.world_map);
         assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
     }
     game.tick(2);
-    assert_eq!(
-        game.block(veins[0]),
-        Some(block("iron_ore")),
-        "the vein is back"
-    );
-    for kind in [MobKind::Cinderling, MobKind::EmberMother, MobKind::Smith] {
-        assert!(game.mobs(kind).is_empty(), "no {kind:?} left");
-    }
+    assert_eq!(game.block(bed1), Some(block("light_blue_bedroll")));
+    assert_eq!(game.block(game.mark("bed3")), Some(block("purple_bedroll")));
+    assert!(game.mobs(MobKind::Smith).is_empty());
 }
 
 #[test]
-fn four_play_in_two_teams_until_a_hearth_is_out_and_its_team_falls() {
+fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     let content = content();
     let hub = hub();
     let mut game = Game::start(content.path(), &hub, &[1, 2, 3, 4]);
     game.ready(&[1, 2, 3, 4]);
 
-    // dealt in turn: Ann and Cid hold the south, Bob and Dan the north; east and west are cold
-    let (south, north) = (game.on_mark("spawn0"), game.on_mark("spawn1"));
-    for (id, spawn) in [(1, south), (2, north), (3, south), (4, north)] {
-        assert_eq!(game.feet(id), spawn, "{id} on its island");
+    // dealt in blocks: Ann and Bob hold the west, Cid and Dan the east
+    let (west, east) = (game.on_mark("spawn0"), game.on_mark("spawn1"));
+    for (id, spawn) in [(1, west), (2, west), (3, east), (4, east)] {
+        assert_eq!(game.feet(id), spawn, "{id} at its base");
     }
-    assert_eq!(game.count(2, item("light_blue_wool")), 16, "Givre's wool");
-    let (braise, givre) = (game.mark("hearth0"), game.mark("hearth1"));
-    for hearth in [braise, givre] {
-        assert_eq!(game.block(hearth), Some(block("ember_heart")));
-    }
-    for t in 2..4 {
-        let cold = game.mark(&format!("hearth{t}"));
-        assert_eq!(game.block(cold), Some(block("obsidian")));
-    }
-    assert_eq!(game.mobs(MobKind::Smith).len(), 2, "a Smith on each island");
 
-    // Cid cannot break his own Hearth
-    game.break_block(3, braise);
-    assert_eq!(game.block(braise), Some(block("ember_heart")), "his own");
+    // a team upgrade, bought by one, for both
+    let diamond = item("diamond");
+    game.give(1, diamond, 4);
+    game.buy(1, SHARPNESS);
+    assert_eq!(game.count(1, diamond), 0, "Sharpness bought");
 
-    // while its Hearth burns, Dan killed comes back
-    game.kill(4, DamageSource::Player(1));
-    assert_eq!(game.feet(4), GALLERY);
+    // a trap: the next comes cheaper once the first sprang
+    game.give(3, diamond, 3);
+    game.buy(3, ALARM);
+    assert_eq!(game.count(3, diamond), 2);
+    game.stand(1, east + Vec3::new(-5.0, 0.0, 0.0));
+    game.tick(25);
+    game.stand(1, west);
+    game.buy(3, ALARM);
+    assert_eq!(game.count(3, diamond), 1, "the queue was empty again");
+
+    // a fireball breaks the wool in its way, not the map
+    let wall = west.as_ivec3() + IVec3::new(3, 1, 0);
+    game.place_block(1, wall, "orange_wool");
+    let fireball = item("mother_ember");
+    game.give(1, fireball, 1);
+    game.use_item(1, fireball, None);
+    game.tick(10);
+    assert_eq!(game.block(wall), None, "blown up");
+    assert_eq!(game.count(1, fireball), 0, "thrown");
+    assert!(game.block(west.as_ivec3() - IVec3::Y).is_some(), "the base stands");
+
+    // a bridge egg lays a path of wool toward the middle
+    game.stand(1, west);
+    let egg = item("egg");
+    game.give(1, egg, 1);
+    game.use_item(1, egg, None);
+    game.tick(20);
+    assert_eq!(game.block(IVec3::new(-15, 64, 0)), Some(block("orange_wool")));
+
+    // the void kills: Cid falls, and comes back while his bed stands
+    game.stand(3, Vec3::new(30.5, 30.0, 30.5));
+    game.tick(3);
+    assert_eq!(game.feet(3), GALLERY, "fallen");
     game.tick(4 * 20 + 1);
-    assert_eq!(game.feet(4), north, "back on his island");
+    assert_eq!(game.feet(3), east);
 
-    // Bob breaks Braise's Hearth ten times: out
-    for blow in 1..=10 {
-        game.break_block(2, braise);
-        let left = if blow < 10 { "ember_heart" } else { "obsidian" };
-        assert_eq!(game.block(braise), Some(block(left)), "after {blow} blows");
-    }
-
-    // now Ann killed is out: in the gallery, for good
-    game.kill(1, DamageSource::Player(2));
-    assert_eq!(game.feet(1), GALLERY);
-    game.tick(5 * 20);
-    assert_eq!(game.feet(1), GALLERY, "she does not come back");
-    assert_ne!(game.world_map.players[&1].game_mode, GameMode::Survival);
-
-    // and Cid, the last of Braise: Givre wins
-    game.kill(3, DamageSource::Void);
+    // the east's bed broken, Cid and Dan fall for good: the west wins
+    game.break_block(2, game.mark("bed1"));
+    game.kill(3, DamageSource::Player(1));
+    game.kill(4, DamageSource::Void);
     let results = game.results(&hub);
     assert_eq!(results.len(), 4);
-    for id in [2, 4] {
+    for id in [1, 2] {
         let result = of(&results, id);
-        assert_eq!((result.placement, result.won, result.score), (1, true, 100));
+        assert_eq!((result.placement, result.won), (1, true), "{id}");
     }
-    for id in [1, 3] {
-        let result = of(&results, id);
-        assert_eq!((result.placement, result.won, result.score), (2, false, 0));
+    for id in [3, 4] {
+        assert_eq!(of(&results, id).placement, 2, "{id}");
     }
-    assert_eq!(of(&results, 2).stats["breaks"], 10);
-    assert_eq!(of(&results, 4).stats["breaks"], 0);
+    assert_eq!(of(&results, 2).stats["beds"], 1);
+    assert_eq!(of(&results, 1).stats["final_kills"], 1);
 }

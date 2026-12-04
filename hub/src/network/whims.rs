@@ -43,7 +43,7 @@ pub const WHIMS: [WhimDef; 3] = [
             "firebrand",
             "front",
             "pass",
-            "hearths",
+            "bedwars",
         ],
     },
     // Light feet: everyone runs faster (Swiftness II)
@@ -60,7 +60,7 @@ pub const WHIMS: [WhimDef; 3] = [
             "front",
             "pass",
             "descent",
-            "hearths",
+            "bedwars",
         ],
     },
     // Great leaps: everyone jumps higher (Jump Boost II)
@@ -76,7 +76,7 @@ pub const WHIMS: [WhimDef; 3] = [
             "front",
             "pass",
             "descent",
-            "hearths",
+            "bedwars",
         ],
     },
 ];

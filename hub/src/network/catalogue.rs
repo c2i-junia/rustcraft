@@ -441,7 +441,7 @@ mod tests {
                 "rail",
                 "trapline",
                 "descent",
-                "hearths"
+                "bedwars"
             ]
         );
         // the default budget of the network runs a lobby and one of each game
