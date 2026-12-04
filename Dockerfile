@@ -32,6 +32,9 @@ COPY . .
 # How many jobs cargo runs at once (`docker build --build-arg CARGO_BUILD_JOBS=16`); left unset,
 # as many as the builder has cores
 ARG CARGO_BUILD_JOBS
+# The commit the server tells in its telemetry (`server/build.rs`), since the image has no `.git`:
+# `--build-arg RUSTCRAFT_COMMIT=$(git rev-parse --short HEAD)`; left unset, `unknown`
+ARG RUSTCRAFT_COMMIT
 
 # Like `just generate-release-folder-server`, but with the features of the server alone: the
 # workspace unification of .cargo/config.toml would turn on the `dev` feature of the client, and
