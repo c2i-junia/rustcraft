@@ -16,6 +16,24 @@ pub fn view_rotation(gravity: Gravity, look: Look) -> Quat {
     gravity.rotation() * look.rotation()
 }
 
+/// The look in the frame of `gravity` of a camera that looks so in the world, as under `Down`:
+/// what a mod turns the player to (`ServerToClientMessage::ModLook`). Where it looks is kept,
+/// its pitch clamped; under `Down` it is the same look.
+pub fn frame_look(gravity: Gravity, world: Look) -> Look {
+    if gravity == Gravity::Down {
+        return world;
+    }
+    let ahead = gravity.to_local(world.rotation() * Vec3::NEG_Z);
+    let max_pitch = MAX_PITCH_DEGREES.to_radians();
+    Look {
+        yaw: (-ahead.x).atan2(-ahead.z),
+        pitch: (-ahead.y)
+            .clamp(-1.0, 1.0)
+            .asin()
+            .clamp(-max_pitch, max_pitch),
+    }
+}
+
 /// The sine of the pitch, in the new frame, past which a kept look is steep: about 45°.
 const STEEP: f32 = 0.7;
 /// The length of the part of a direction across the up under which it gives no heading.
@@ -61,7 +79,7 @@ pub fn reupright(from: Gravity, look: Look, to: Gravity) -> Look {
 
 /// How far a player may move in a frame for its view to ease when its gravity changes: a flip
 /// moves the centre by less than 2 blocks, a respawn or a teleport much more.
-const MAX_EASED_SHIFT: f32 = 4.0;
+pub(crate) const MAX_EASED_SHIFT: f32 = 4.0;
 
 /// The view's ease to a new gravity, and the camera as the simulation knows it while the eased
 /// view is drawn.
@@ -92,7 +110,7 @@ struct Ease {
 }
 
 /// Slow at both ends.
-fn ease_in_out(k: f32) -> f32 {
+pub(crate) fn ease_in_out(k: f32) -> f32 {
     if k < 0.5 {
         2.0 * k * k
     } else {
@@ -302,6 +320,34 @@ mod tests {
         let roll =
             view_rotation(Gravity::Down, level).angle_between(view_rotation(Gravity::Up, after));
         assert!((roll - PI).abs() < 1e-3, "{roll}");
+    }
+
+    /// A mod turns the player to a look in the world (`ModLook`): in any frame, the view then
+    /// looks that way, upright in the frame; under the world's gravity, the look is the mod's.
+    #[test]
+    fn a_look_given_in_the_world_is_kept_in_the_frame() {
+        let max_pitch = MAX_PITCH_DEGREES.to_radians();
+        for world in looks() {
+            assert_eq!(frame_look(Gravity::Down, world), world);
+            let ahead = forward(Gravity::Down, world);
+            for gravity in Gravity::ALL {
+                let look = frame_look(gravity, world);
+                // Steeper than the pitch allows in the frame, the look is clamped
+                if gravity.to_local(ahead).y.abs() >= max_pitch.sin() - 1e-3 {
+                    continue;
+                }
+                assert!(
+                    (forward(gravity, look) - ahead).length() < 1e-4,
+                    "{gravity:?} {world:?} {look:?}"
+                );
+            }
+        }
+        // Standing on an east wall, a mod's look north stays north, level in the frame
+        let north = frame_look(Gravity::East, Look::default());
+        assert!(
+            north.pitch.abs() < 1e-6 && north.yaw.abs() < 1e-6,
+            "{north:?}"
+        );
     }
 
     #[test]

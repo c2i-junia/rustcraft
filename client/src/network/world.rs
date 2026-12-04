@@ -10,7 +10,7 @@ use shared::messages::{
 };
 
 use crate::audio::PlayNamedSound;
-use crate::camera::CameraController;
+use crate::camera::{frame_look, CameraController};
 use crate::i18n::tr_lang;
 use crate::mob::ClientMobs;
 use crate::player::ghost::GhostUpdate;
@@ -34,6 +34,7 @@ use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::hud::TradeUpdated;
 use crate::ui::menus::round_results::RoundResults;
 use shared::players::blocks::PortalShot;
+use shared::players::movement::Look;
 use shared::world::SIX_OFFSETS;
 use shared::{
     payload_to_game_message, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
@@ -415,8 +416,10 @@ pub fn update_world_from_network(
                 commands.queue(move |world: &mut World| {
                     let mut cameras = world.query::<&mut CameraController>();
                     for mut camera in cameras.iter_mut(world) {
-                        camera.angle_x = yaw;
-                        camera.angle_y = pitch;
+                        // The mod's look is in the world, the camera's in the player's frame
+                        let look = frame_look(camera.gravity, Look { yaw, pitch });
+                        camera.angle_x = look.yaw;
+                        camera.angle_y = look.pitch;
                     }
                 });
             }
