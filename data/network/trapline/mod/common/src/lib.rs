@@ -479,7 +479,7 @@ pub fn phase(kind: Kind, fired: u64, now: u64) -> Phase {
     let since = now.saturating_sub(fired);
     if since < TELEGRAPH_TICKS {
         Phase::Telegraph {
-            lit: since / FLASH_TICKS % 2 == 0,
+            lit: (since / FLASH_TICKS).is_multiple_of(2),
         }
     } else if since < TELEGRAPH_TICKS + kind.active_ticks() {
         Phase::Active
