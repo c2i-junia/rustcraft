@@ -1362,8 +1362,9 @@ impl Game for BedWars {
                 let players = self.standing(ctx, t);
                 let value = match (players, side.bed) {
                     (0, _) => "bedwars.hud.out".to_string(),
-                    (n, true) => format!("bedwars.hud.bed.{}", n.min(2)),
-                    (n, false) => format!("bedwars.hud.nobed.{}", n.min(2)),
+                    // a value is 16 characters at most: its keys are short
+                    (n, true) => format!("bedwars.hud.b{}", n.min(2)),
+                    (n, false) => format!("bedwars.hud.n{}", n.min(2)),
                 };
                 HudEntry {
                     label: TEAMS[t].name.to_string(),

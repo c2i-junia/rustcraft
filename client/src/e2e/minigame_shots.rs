@@ -1,12 +1,12 @@
-//! Pictures of Rail Rush, Trapline, The Descent and The Hearths (`data/network/rail/`,
-//! `data/network/trapline/`, `data/network/descent/`, `data/network/hearths/`, built by
-//! `just build-mods rail trapline descent hearths`), each on a server of its pack off the network,
+//! Pictures of Rail Rush, Trapline, The Descent and Bed Wars (`data/network/rail/`,
+//! `data/network/trapline/`, `data/network/descent/`, `data/network/bedwars/`, built by
+//! `just build-mods rail trapline descent bedwars`), each on a server of its pack off the network,
 //! for a human to look at: the minecart at the start, a ride to the first fork and the circuit
 //! from above; the corridor from the catwalk, traps fired at its plates, a runner's view and the
 //! map from above;
 //! the camp, the card, the first level, its guardian awake, its brazier and cairn, and the results
-//! of a run lost; the island and its Hearth, the Smith's offers, the first wave of a siege and the
-//! map from above.
+//! of a run lost; a base and its bed, the shop, the middle, an enemy bed broken and the map from
+//! above.
 
 use std::time::{Duration, Instant};
 
@@ -28,7 +28,6 @@ use crate::state::GameState;
 use crate::ui::hud::boss::ModBossBar;
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::round_intro::RoundIntro;
-use crate::ui::hud::OpenTrade;
 use crate::ui::menus::round_results::RoundResults;
 use crate::world::ClientWorldMap;
 use shared::world::MobKind;
@@ -37,7 +36,11 @@ use shared::world::MobKind;
 /// `friend_first` (and so takes the first place of the round), and waits for the round's bar and
 /// its `entries`.
 fn play(pack: &str, friend_first: bool, entries: usize) -> (Harness, RawClient) {
-    let addr = spawn_pack_server(pack);
+    play_on(spawn_pack_server(pack), friend_first, entries)
+}
+
+/// `play` on the server at `addr`.
+fn play_on(addr: std::net::SocketAddr, friend_first: bool, entries: usize) -> (Harness, RawClient) {
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 8)")
         .with_servers(&[("Game", &format!("127.0.0.1:{}", addr.port()))]);
@@ -144,14 +147,19 @@ fn look_at(h: &mut Harness, at: Vec3) {
 
 /// A click of the right button, which the world reads as a use of the block looked at.
 fn right_click(h: &mut Harness) {
+    click(h, MouseButton::Right, 3);
+}
+
+/// A press of `button`, held `held` frames, then its release.
+fn click(h: &mut Harness, button: MouseButton, held: usize) {
     let window = h
         .world_mut()
         .query_filtered::<Entity, With<PrimaryWindow>>()
         .single(h.world())
         .unwrap();
-    for (state, held) in [(ButtonState::Pressed, 3), (ButtonState::Released, 1)] {
+    for (state, held) in [(ButtonState::Pressed, held), (ButtonState::Released, 1)] {
         let input = MouseButtonInput {
-            button: MouseButton::Right,
+            button,
             state,
             window,
         };
@@ -332,30 +340,38 @@ fn mobs_of(w: &World, kind: MobKind) -> Vec<Vec3> {
         .collect()
 }
 
-/// A siege of two: the island of Braise and its Hearth as the round starts, the Smith's offers
-/// opened with a right click on him, the first wave of Cinderlings round the Hearth, and the map
-/// from above. Saved with `UI_SNAPSHOTS=1`, as `hearths_*`.
+/// A duel: the base of Braise as the round starts, its bed, the shop opened with a right click
+/// on the shopkeeper, the middle, the bed of Givre broken, and the map from above. The player an
+/// operator, to cross to the other base (`/tp`). Saved with `UI_SNAPSHOTS=1`, as `bedwars_*`.
 #[test]
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
-fn snapshot_the_hearths() {
-    // a siege: the Hearth, the wave and the Cinderlings on the bar
-    let (mut h, _friend) = play("hearths", false, 3);
-    h.wait_until("on the island", SERVER, |w| {
+fn snapshot_bed_wars() {
+    let addr = spawn_pack_server_with_ops("bedwars", &["Tester"]);
+    let (mut h, _friend) = play_on(addr, false, 2);
+    h.wait_until("at the base", SERVER, |w| {
         let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
         players
             .as_mut()
             .and_then(|q| q.single(w).ok())
-            .is_some_and(|at| at.translation.y < 70. && at.translation.z > 20.)
+            .is_some_and(|at| at.translation.y < 70. && at.translation.x < -20.)
     });
     settle(&mut h);
-    h.snapshot("hearths_island");
-    // the Hearth, 5 blocks out behind the spawn
-    look_at(&mut h, Vec3::new(0.5, 65.5, 29.5));
-    h.snapshot("hearths_hearth");
-    // to the Smith in his stall, then a right click on him
-    let smith = |w: &World| mobs_of(w, MobKind::Smith).first().copied();
-    h.wait_until("the Smith", SERVER, |w| smith(w).is_some());
-    let shown = |w: &World| w.resource::<OpenTrade>().0.is_some();
+    h.snapshot("bedwars_base");
+    // the bed, behind the spawn
+    look_at(&mut h, Vec3::new(-29.5, 65.3, 0.5));
+    h.snapshot("bedwars_bed");
+    // to the shopkeeper in his stall, then a right click on him
+    let smith = |w: &World| {
+        mobs_of(w, MobKind::Smith)
+            .into_iter()
+            .find(|at| at.x < 0.)
+    };
+    h.wait_until("the shopkeeper", SERVER, |w| smith(w).is_some());
+    let shown = |w: &World| {
+        w.resource::<crate::ui::menus::shop::ModShop>()
+            .0
+            .is_some()
+    };
     for _ in 0..10 {
         if shown(h.world()) {
             break;
@@ -373,18 +389,36 @@ fn snapshot_the_hearths() {
         right_click(&mut h);
         h.frames(10);
     }
-    h.wait_until("the Smith's offers", SERVER, shown);
+    h.wait_until("the shop", SERVER, shown);
     h.frames(10);
-    h.snapshot("hearths_smith");
+    h.snapshot("bedwars_shop");
     h.press(KeyCode::Escape);
     h.frames(10);
-    // the first wave, 30 s in, round the Hearth
-    h.wait_until("the first wave", Duration::from_secs(40), |w| {
-        mobs_of(w, MobKind::Cinderling).len() >= 3
+    // across to the base of Givre, its bed mined
+    h.command("/tp 27.5 65 0.5");
+    h.wait_until("at the base of Givre", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.x > 20.)
     });
-    h.frames(40);
-    overview(&mut h, Vec3::new(-9., 72., 18.), Vec3::new(0.5, 66., 30.));
-    h.snapshot("hearths_wave");
-    overview(&mut h, Vec3::new(30., 100., 40.), Vec3::new(0., 62., 0.));
-    h.snapshot("hearths_overview");
+    settle(&mut h);
+    look_at(&mut h, Vec3::new(29.5, 65.3, 0.5));
+    let bed = IVec3::new(29, 65, 0);
+    // a sword breaks no block: the bare hand, from an empty slot
+    h.press(KeyCode::Digit9);
+    h.frames(5);
+    h.button_down(MouseButton::Left);
+    h.wait_until("the bed broken", SERVER, |w| {
+        w.resource::<ClientWorldMap>().blocks.get_block(bed).is_none()
+    });
+    h.button_up(MouseButton::Left);
+    h.frames(20);
+    h.snapshot("bedwars_bed_broken");
+    // the middle and its crystals, then the map from above
+    overview(&mut h, Vec3::new(-8., 72., -12.), Vec3::new(0.5, 64.5, 0.5));
+    h.snapshot("bedwars_mid");
+    overview(&mut h, Vec3::new(40., 110., 50.), Vec3::new(0., 62., 0.));
+    h.snapshot("bedwars_overview");
 }

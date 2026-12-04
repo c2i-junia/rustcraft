@@ -91,7 +91,7 @@ The **Official server**, at the top of the *Servers* tab, is the public server o
 | Rail Rush | Ride each circuit in turn, against the other's ghost. |
 | Trapline | One runs, the other fires the traps, then you swap; four rounds. |
 | The Descent | Go down into the Abyss together and climb back with the loot. |
-| Bed Wars | Guard your bed, buy at your shopkeeper, bridge over and break theirs; a duel base against base. |
+| Bed Wars | Guard your bed, buy at your shopkeeper, bridge over and break theirs (by hand or with a tool: a sword breaks no block); a duel base against base. |
 
 ## Running your own server
 
