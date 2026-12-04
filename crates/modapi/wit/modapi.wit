@@ -604,8 +604,9 @@ interface client {
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
 /// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, `gliding` (the
-/// elytra open: off, as in an arena, they do not) and `grappling` (the chain grapple hooks). Every
-/// rule is on when the server starts; they are not saved.
+/// elytra open: off, as in an arena, they do not), `grappling` (the chain grapple hooks) and
+/// `ziplining` (the ziplines are ridden). Every rule is on when the server starts; they are not
+/// saved.
 interface rules {
   /// The value of the rule `name`; none for a name of no rule.
   get: func(name: string) -> option<bool>;

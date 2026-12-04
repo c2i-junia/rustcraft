@@ -8,7 +8,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Button | What it does |
 |---|---|
 | Left button | Break the block you aim at (hold it down), or hit a creature. Held, it swings again as soon as the weapon has recharged. |
-| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], throw a [[ChainGrapple]], mount a horse or a boat, sit on a chair. |
+| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], throw a [[ChainGrapple]], hang from a zipline, mount a horse or a boat, sit on a chair. |
 | Left Shift + right button | Place a block against a chest, furnace or other block you could open, instead of opening it. On your own [[mob:Donkey]] or [[mob:Mule]], open the chest on its back. |
 | Wheel | Choose the next or previous hotbar slot. It goes round from the last slot to the first. |
 
@@ -84,6 +84,16 @@ but Esc can be changed in the settings, and each action can have two keys.
   around the cross tell you it would. Hold the button to hang from it and swing; Move forward
   reels you in, Move left and right push the swing. Let go and you fly on with the speed of the
   swing, and can open your wings from there.
+- **Zipline**: a [[ZiplineCable]] used on a [[ZiplinePost]], then on another post up to 48
+  blocks away and in sight of its top, strings a cable between them. Under a cable, the right
+  button hangs you from it: you slide by your weight, faster downhill, slower uphill, until you
+  stop and slide back; a level cable holds you still. Move forward and backward pull you along it
+  by hand, the way you look. Jump or Sneak lets go with the speed of the slide, into a glide or a
+  grapple. You stop at the posts, and let go when a post is broken.
+- **Bounce mushroom**: land on the red cap of a giant mushroom of the jungle, a
+  [[BounceMushroomCap]], and it throws you about 14 blocks up, higher the higher you fell from,
+  keeping your speed across; the fall never hurts. A jump on a cap bounces too, and so does a
+  glider. Hold Sneak as you land to stay on it.
 - **Momentum**: speed you get from a glide, a portal, a hit, a roll or a swing is kept in the
   air and when you land. The ground brings it back to a sprint within about a second, faster if you
   walk against it; at walking speed nothing slides.

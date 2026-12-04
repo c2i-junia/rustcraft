@@ -1620,6 +1620,13 @@
               "edge": 0.009999999776482582,
               "heart": 0.05999999865889549
             }
+          ],
+          [
+            "BounceMushroom",
+            {
+              "edge": 0.001500000013038516,
+              "heart": 0.001500000013038516
+            }
           ]
         ]
       },
@@ -10482,6 +10489,66 @@
       "usable": false
     },
     {
+      "breakTime": 6,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "BounceMushroomCap"
+        }
+      ],
+      "fasterWith": [
+        "Axe"
+      ],
+      "hardness": 0.20000000298023224,
+      "id": "BounceMushroomCap",
+      "light": 0,
+      "requiredTool": null,
+      "texture": "blocks/BounceMushroomCap.png",
+      "usable": false
+    },
+    {
+      "breakTime": 6,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "BounceMushroomStem"
+        }
+      ],
+      "fasterWith": [
+        "Axe"
+      ],
+      "hardness": 0.20000000298023224,
+      "id": "BounceMushroomStem",
+      "light": 0,
+      "requiredTool": null,
+      "texture": "blocks/BounceMushroomStem.png",
+      "usable": false
+    },
+    {
+      "breakTime": 60,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "ZiplinePost"
+        }
+      ],
+      "fasterWith": [
+        "Axe"
+      ],
+      "hardness": 2.0,
+      "id": "ZiplinePost",
+      "light": 0,
+      "requiredTool": null,
+      "texture": null,
+      "usable": false
+    },
+    {
       "breakTime": 150,
       "container": false,
       "drops": [
@@ -13427,7 +13494,7 @@
                   }
                 },
                 {
-                  "text": ", mount a horse or a boat, sit on a chair."
+                  "text": ", hang from a zipline, mount a horse or a boat, sit on a chair."
                 }
               ]
             ],
@@ -14048,6 +14115,51 @@
             [
               {
                 "strong": true,
+                "text": "Zipline"
+              },
+              {
+                "text": ": a "
+              },
+              {
+                "link": {
+                  "id": "ZiplineCable",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " used on a "
+              },
+              {
+                "link": {
+                  "id": "ZiplinePost",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", then on another post up to 48 blocks away and in sight of its top, strings a cable between them. Under a cable, the right button hangs you from it: you slide by your weight, faster downhill, slower uphill, until you stop and slide back; a level cable holds you still. Move forward and backward pull you along it by hand, the way you look. Jump or Sneak lets go with the speed of the slide, into a glide or a grapple. You stop at the posts, and let go when a post is broken."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Bounce mushroom"
+              },
+              {
+                "text": ": land on the red cap of a giant mushroom of the jungle, a "
+              },
+              {
+                "link": {
+                  "id": "BounceMushroomCap",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", and it throws you about 14 blocks up, higher the higher you fell from, keeping your speed across; the fall never hurts. A jump on a cap bounces too, and so does a glider. Hold Sneak as you land to stay on it."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Momentum"
               },
               {
@@ -14566,7 +14678,7 @@
                   "text": "grappin à chaîne"
                 },
                 {
-                  "text": ", monter sur un cheval ou un bateau, s’asseoir sur une chaise."
+                  "text": ", te suspendre à une tyrolienne, monter sur un cheval ou un bateau, s’asseoir sur une chaise."
                 }
               ]
             ],
@@ -15185,6 +15297,54 @@
               },
               {
                 "text": " en main, le bouton droit lance son crochet là où tu regardes ; il s’accroche au premier bloc solide à 18 blocs ou moins, et les quatre coins allumés autour de la croix te disent qu’il prendrait. Garde le bouton enfoncé pour te balancer pendu à la chaîne ; Avancer te hisse vers le crochet, Gauche et Droite relancent le balancement. Lâche et tu files avec la vitesse du balancement, et peux ouvrir tes ailes en l’air."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Tyrolienne"
+              },
+              {
+                "text": " : un "
+              },
+              {
+                "link": {
+                  "id": "ZiplineCable",
+                  "kind": "item"
+                },
+                "text": "câble de tyrolienne"
+              },
+              {
+                "text": " utilisé sur un "
+              },
+              {
+                "link": {
+                  "id": "ZiplinePost",
+                  "kind": "item"
+                },
+                "text": "poteau de tyrolienne"
+              },
+              {
+                "text": ", puis sur un autre poteau à 48 blocs ou moins et en vue de son sommet, tend un câble entre eux. Sous un câble, le bouton droit t’y suspend : tu glisses sous ton poids, plus vite en descente, moins vite en montée, jusqu’à t’arrêter et redescendre ; un câble à plat te tient immobile. Avancer et Reculer te tirent le long du câble à la main, dans le sens où tu regardes. Sauter ou S’accroupir lâche avec la vitesse de la glisse, en vol plané ou au grappin. Tu t’arrêtes aux poteaux, et lâches quand un poteau est cassé."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Champignon rebondissant"
+              },
+              {
+                "text": " : atterris sur le chapeau rouge d’un champignon géant de la jungle, un "
+              },
+              {
+                "link": {
+                  "id": "BounceMushroomCap",
+                  "kind": "item"
+                },
+                "text": "chapeau de champignon rebondissant"
+              },
+              {
+                "text": ", et il te renvoie à environ 14 blocs de haut, plus haut si tu tombes de plus haut, en gardant ta vitesse ; la chute ne fait jamais mal. Un saut sur un chapeau rebondit aussi, tout comme un vol plané. Reste accroupi en atterrissant pour y rester."
               }
             ],
             [
@@ -61050,6 +61210,15 @@
               {
                 "text": ": the hook of a chain grapple catches. Off, it is not thrown, and a chain out is let go."
               }
+            ],
+            [
+              {
+                "em": true,
+                "text": "ziplining"
+              },
+              {
+                "text": ": the players hang from the ziplines. Off, a cable is not caught, and a rider lets go."
+              }
             ]
           ],
           "ordered": false,
@@ -63170,6 +63339,15 @@
               },
               {
                 "text": " : le crochet d’un grappin à chaîne s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "ziplining"
+              },
+              {
+                "text": " : les joueurs se suspendent aux tyroliennes. Coupée, un câble ne s’attrape pas, et qui y pend le lâche."
               }
             ]
           ],
@@ -81626,6 +81804,64 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": null,
+      "category": "Stations",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/ZiplineCable.png",
+      "iconTop": null,
+      "id": "ZiplineCable",
+      "maxStack": 64,
+      "name": {
+        "en": "Zipline Cable",
+        "fr": "Câble de tyrolienne"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Use it on a "
+            },
+            {
+              "link": {
+                "id": "ZiplinePost",
+                "kind": "item"
+              },
+              "text": "zipline post"
+            },
+            {
+              "text": ", then on a second post within 48 blocks, nothing in the way between their tops: a cable runs between them. To ride it, stand under it and press the use button: you hang from it and slide by your weight, faster downhill, slower uphill. Forward and back pull you along by hand. Jump or sneak to let go: you fly on with your speed, into a glide or a grapple. See "
+            },
+            {
+              "link": {
+                "id": "controls",
+                "kind": "guide"
+              },
+              "text": "the controls"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "zipline_cable",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "AbyssAmber",
       "category": "Blocks",
       "durability": null,
@@ -82231,6 +82467,73 @@
       "potionColor": null,
       "repair": null,
       "slug": "abyss_wyvern_scale",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": "BounceMushroomCap",
+      "category": "Nature",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "blocks/BounceMushroomCap.png",
+      "iconTop": null,
+      "id": "BounceMushroomCap",
+      "maxStack": 64,
+      "name": {
+        "en": "Bounce Mushroom Cap",
+        "fr": "Chapeau de champignon rebondissant"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "The red cap of the giant bounce mushrooms of the jungle. Land on it and it throws you about 14 blocks up, higher the harder you land, and the fall never hurts. Sneak as you land to stay on it. Break it to take it home: it bounces wherever you place it."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "bounce_mushroom_cap",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": "BounceMushroomStem",
+      "category": "Nature",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "blocks/BounceMushroomStem.png",
+      "iconTop": null,
+      "id": "BounceMushroomStem",
+      "maxStack": 64,
+      "name": {
+        "en": "Bounce Mushroom Stem",
+        "fr": "Pied de champignon rebondissant"
+      },
+      "note": null,
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "bounce_mushroom_stem",
       "smeltsInto": null,
       "spawns": null,
       "tool": null
@@ -83569,6 +83872,64 @@
       "potionColor": null,
       "repair": null,
       "slug": "weaving_loom",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": "ZiplinePost",
+      "category": "Stations",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": null,
+      "iconTop": null,
+      "id": "ZiplinePost",
+      "maxStack": 64,
+      "name": {
+        "en": "Zipline Post",
+        "fr": "Poteau de tyrolienne"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A post to string a zipline from: use a "
+            },
+            {
+              "link": {
+                "id": "ZiplineCable",
+                "kind": "item"
+              },
+              "text": "zipline cable"
+            },
+            {
+              "text": " on it, then on another post up to 48 blocks away that you can see from its top. Breaking a post drops the cables tied to it. See "
+            },
+            {
+              "link": {
+                "id": "controls",
+                "kind": "guide"
+              },
+              "text": "the controls"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "zipline_post",
       "smeltsInto": null,
       "spawns": null,
       "tool": null
@@ -93513,6 +93874,30 @@
       "count": 1,
       "height": 3,
       "output": "OrderBoard",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        "IronIngot",
+        "OakLog",
+        "OakLog"
+      ],
+      "count": 2,
+      "height": 3,
+      "output": "ZiplinePost",
+      "table": true,
+      "width": 1
+    },
+    {
+      "cells": [
+        "Rope",
+        "IronIngot",
+        "Rope"
+      ],
+      "count": 1,
+      "height": 1,
+      "output": "ZiplineCable",
       "table": true,
       "width": 3
     },

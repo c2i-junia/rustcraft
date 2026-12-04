@@ -69,7 +69,7 @@ A field left out takes its default:
 | `light: 0..15` | Light it emits | 0 |
 | `opacity: 0..15` | Light it takes | from `look` (decoration and glass 0, solid and other 1) |
 | `collision`, `outline` | `FullBlock`, `None` or `Aabb((min: (x, y, z), max: (x, y, z)))`, inside the cell, up to 1.5 high | `FullBlock`; `outline` is `collision` |
-| `usable`, `replaceable`, `tall`, `glass`, `container`, `submerged`, `hangs`, `cushion`, `climb` | The flags: right click uses it, placing replaces it, fence-high, glass panes reach it, holds items, grows under water, hangs from above, a landing on it takes no fall damage whatever the height, it is climbed as a ladder (slow fall, climb by jumping or walking against it, hold on by sneaking) | false |
+| `usable`, `replaceable`, `tall`, `glass`, `container`, `submerged`, `hangs`, `cushion`, `climb`, `bounce` | The flags: right click uses it, placing replaces it, fence-high, glass panes reach it, holds items, grows under water, hangs from above, a landing on it takes no fall damage whatever the height, it is climbed as a ladder (slow fall, climb by jumping or walking against it, hold on by sneaking), a landing on it takes no fall damage and throws the player back up about 14 blocks, higher from higher, unless it sneaks | false |
 | `behaviour` | `None`, `Furnace(lit: false)` or `Scripted` (a right click on it goes to the mod of its pack, `docs/design/wasm-mods.md`); any other behaviour is a Rust change | `None` |
 | `sapling`, `soil: [..]`, `toggled`, `top`, `hardens` | Block or item names for leaves, plants, doors and gates, concrete | none |
 | `palette: (form, base, item)` | A slab, stairs, door, trapdoor or gate of a base block (`Form`) | none |
@@ -99,7 +99,8 @@ held item, and the server hands it to the mod of the pack that registered the bl
 ```
 
 A `cushion: true` block takes a fall: a player who lands on it takes no damage, whatever the
-height. A `climb: true` block is climbed as the ladder is: a slow fall, a climb by jumping or by
+height. A `bounce: true` block takes it too, and throws a player who does not sneak back up, as
+the bounce mushroom does. A `climb: true` block is climbed as the ladder is: a slow fall, a climb by jumping or by
 walking against it, holding on by sneaking, no fall damage (give it `collision: None` to climb
 through it):
 
@@ -108,6 +109,7 @@ through it):
     blocks: {
         "amber_moss": (like: "stone", faces: (all: "AmberBricks"), cushion: true),
         "amber_rope": (like: "ladder", faces: (all: "AmberBricks"), climb: true),
+        "amber_jelly": (like: "stone", faces: (all: "AmberBricks"), bounce: true),
     },
 )
 ```

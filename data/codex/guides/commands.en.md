@@ -70,6 +70,7 @@ Every item is on the [[page:items|items page]].
 - *weather*: the weather changes on its own. Off, it stays as it is.
 - *pvp*: players may hurt each other.
 - *grappling*: the hook of a chain grapple catches. Off, it is not thrown, and a chain out is let go.
+- *ziplining*: the players hang from the ziplines. Off, a cable is not caught, and a rider lets go.
 
 ## /difficulty
 

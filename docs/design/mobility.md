@@ -247,6 +247,71 @@ reaches the arm up it in the frame of the body.
   in line of sight). Use the cable to hang with a pulley and slide along it by gravity, keeping
   momentum. The server stores the segments, like rails.
 
+As built: the blocks are data (`data/content/rustcraft/ziplines.ron`) with engine ids
+(`BlockId::BounceMushroomCap`, `BounceMushroomStem`, `ZiplinePost`, `ItemId::ZiplineCable`),
+textures from Pixel Perfection (the red mushroom block, its stem and inside, the iron chain).
+
+The **bounce mushroom** is a block flag, `bounce` (`BlockFlags::BOUNCE`, `BlockId::bounces`),
+so any block may bounce. In `move_in_frame`, a landing (`landed`) on a block that bounces
+(`lands_on`, the cushion's probe of the cells under the feet) takes the fall whole, and a player
+not sneaking is thrown back up (`bounce`) to `BOUNCE_HEIGHT` 14 blocks plus `BOUNCE_GAIN` 0.5 per
+block fallen, at most `BOUNCE_MAX_HEIGHT` 24: the blocks fallen are the impact (a glider's is the
+height of its speed, `impact_height`), so bounces in a row grow to 24 and stay. The velocity across
+is kept, the ground does not brake it (the player is off it in the same input), and a glider keeps
+its wings open. Sneaking lands on the cap softly: the cap is spongy, it never hurts. It runs in the
+frame of the gravity, so a bounce goes along the player's up under the crystals, with nothing to
+add (a test bounces under the six gravities to the same height). `Footwork::bounce_ms`
+(`BOUNCE_SHOW_MS`) lets the client puff spores and play `player/bounce` for every player; there is
+no squash. The worldgen grows them as a tree of the jungle (`Tree::BounceMushroom`, last on the
+tree roll at 0.15 % of the columns, so no other tree grows less): a stem of 3 to 5 under a 5 × 5
+cap without its corners and a 3 × 3 over it (`jungle::bounce_mushroom_blocks`); its blocks rank
+under the logs and over the leaves (`precedence`). Not planted: a cap or a stem broken drops
+itself, and a cap placed anywhere bounces.
+
+The **ziplines** are cables between two posts (`world::zipline::Zipline`, its posts ordered),
+which the world holds as it holds the portals, whole and whatever chunks are loaded
+(`ChunkMap::ziplines`, a sorted `Ziplines`). A cable is tied `ZIPLINE_TIE_HEIGHT` up its post, a thin
+oak one. A zipline cable used on a post keeps it (`Player::cable_from`, not saved), and used
+on a second one strings them (`players::blocks::string_cable`) when `zipline::may_link` allows it:
+both posts, 3 to `ZIPLINE_REACH` 48 blocks apart from tie to tie, not already linked, and in sight
+(`in_sight`: boxes of 0.1 along the line, every one free of a block with a hitbox but the two
+posts). It takes one cable. A refusal keeps the post aimed at as the first of the next cable; the
+press is spent either way. The server saves them in `world.ron` (`WorldMeta::ziplines`, missing
+from the older worlds, which an older game leaves out: no version bump), takes away those whose
+post is no post any more after the blocks of the tick changed (`server::world::ziplines`, as the
+portals: a post whose chunk is unloaded stays) and drops a cable for each, and tells every client
+all of them when they changed and at the join (`ServerToClientMessage::Ziplines`); a client
+predicts the cable its player strings until then.
+
+Riding is in `players::zipline`, run by `simulate_player_movement` after the crystals and before
+`move_in_frame`, which it replaces while the player hangs. No pulley item: a press of use that
+no block took (`place_wait_ms`) and no grapple threw (`grapple_spent`, which it spends) catches
+the cable nearest the hands within `ZIP_GRAB` 1.6, outside `ZIPLINE_END_CLEAR` 0.8 of the posts;
+the body hangs `hang_depth` under it, its hands `ZIP_HANDS_ABOVE_HEAD` 0.3 over the head. The state
+is `Footwork::zip` (`Zip { line, along, speed }`), so the client predicts it from the
+`MovementState`. Catching takes the velocity along the cable (lot 1's momentum, a glide's or a
+swing's). Each input the gravity along the cable (`-GRAVITY` times the down of the player along
+it) and the hands (`ZIP_NUDGE` 3 blocks/s², forward and back the way the look goes along the
+cable, up to `ZIP_HAND_SPEED` 4) speed it, and the pulley (`ZIP_ROLL` 1 blocks/s²) and the air
+(`ZIP_DRAG` 4 %/s) brake it; the brake holds a rider still when it is more than the rest, so a
+cable under about 2° holds a rider, and a 10° one of 48 blocks brings it to about 19 blocks/s
+(`ZIP_TOP_SPEED` 30 at most). It stops at the ends and against a block. A press of jump
+(`NetworkAction::Glide`, which may open the wings in the same input) or sneak lets go
+(`let_go`): the velocity of the slide is kept, and the fall counts from the speed down, as off a
+chain. The cable gone, creative flight, `/gamerule ziplining false` (`WorldRules::ziplining`,
+through `Player::ziplining_forbidden` in the `MovementState`, as the grapple's; lot 6 folds it
+into the kits' rules) let go too, and death, a seat, a bed and a mount drop it. Under the
+crystals it runs in the world: the rider hangs along its own up and its gravity pulls it along the
+cable; a turn of the gravity lets go (`Player::set_gravity`), as the body would land on the other
+side of the cable.
+
+The client (`client/src/player/zipline.rs`) draws every cable in thin iron pieces, sagging
+`SAG_PER_BLOCK` of its span (at most `MOST_SAG` 0.7) between the posts and the hands of its
+riders, through which it runs taut; it raises the right arm of a rider to the cable (`Motion::reach`,
+the grapple's), and plays the loop `player/zipline_whirr` for the local rider, louder and faster
+with its speed (`client/src/audio/zipline.rs`). Sounds by `scripts/generate_feature_sounds.py`.
+A refused cable says nothing yet; the Codex gives the rules.
+
 ### 6. Wind rivers, Storm Wings, Veil Wings, rules
 
 - **Wind rivers**: long tubes of moving air high in the sky, placed by the world seed and fixed,

@@ -157,7 +157,7 @@ pub mod players {
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
 /// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, `gliding` (the
-/// elytra open) and `grappling` (the chain grapple hooks).
+/// elytra open), `grappling` (the chain grapple hooks) and `ziplining` (the ziplines are ridden).
 pub mod rules {
     pub use crate::api::rules::{get, set};
 }
