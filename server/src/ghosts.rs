@@ -603,16 +603,18 @@ impl Ghosts {
 
     /// Stops recording `player`: the id of the ghost it made, none when it was not recorded.
     /// `now`, the player as it is, is its last sample: a run stopped on the finish ends there.
-    /// A player teleported away since its last sample ends where it was.
+    /// The last seconds of a player (`record_last`, for a replay) teleported away since its last
+    /// sample end where it was, not where the end of a round sent it.
     pub fn record_stop(&mut self, player: PlayerId, now: Option<&Player>) -> Option<u64> {
         let mut recording = self.recordings.remove(&player)?;
         if let Some(now) = now {
             let sample = recording.sample(now);
-            let jumped = recording
-                .ghost
-                .samples
-                .last()
-                .is_some_and(|last| last.position().distance(sample.position()) > TELEPORT);
+            let jumped = recording.window.is_some()
+                && recording
+                    .ghost
+                    .samples
+                    .last()
+                    .is_some_and(|last| last.position().distance(sample.position()) > TELEPORT);
             if !jumped {
                 recording.push(sample, self.now);
             }
