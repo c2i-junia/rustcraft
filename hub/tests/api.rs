@@ -56,7 +56,10 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "admin_feed",
             "audit_log",
             "certificates",
+            "deployments",
             "hub_settings",
+            "hub_versions",
+            "metrics_minute",
             "network_announcements",
             "network_config_draft",
             "network_config_versions",
@@ -84,8 +87,11 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "network_trophies",
             "network_warnings",
             "password_credentials",
+            "presence_spans",
             "realm_members",
+            "realm_runs",
             "realms",
+            "relay_sessions",
             "sessions",
             "signups"
         ]

@@ -832,6 +832,8 @@ struct AuditItem {
     /// The username of `account_id`.
     username: Option<String>,
     details: Value,
+    /// Where the Log files it (`audit::Area::name`); none for an action this hub does not know.
+    area: Option<&'static str>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -851,10 +853,11 @@ impl AuditRow {
             id: self.id,
             at: unix(self.at),
             actor: self.actor,
-            action: self.action,
             account_id: self.account_id,
             username: self.username,
             details: self.details,
+            area: audit::area(&self.action).map(audit::Area::name),
+            action: self.action,
         }
     }
 }
@@ -1313,6 +1316,9 @@ struct AuditQuery {
     /// Only rows of a lower id.
     before: Option<i64>,
     limit: Option<i64>,
+    /// Only the actions of an area: `official`, `realms`, `invites`, `players`, `moderation`,
+    /// `staff`, `machine`.
+    area: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1320,6 +1326,10 @@ struct AuditPage {
     entries: Vec<AuditItem>,
     /// The `before` of the next page, when this one is full.
     next_before: Option<i64>,
+    /// The rows the filters match, on every page.
+    matching: i64,
+    /// Every row the session may read: the whole log for an admin, their own for a moderator.
+    total: i64,
 }
 
 /// The account a filter names, by id or by username.
@@ -1338,36 +1348,69 @@ async fn named_account(db: &PgPool, given: &str) -> Result<Option<Uuid>, AppErro
 /// Audit rows, newest first, a page at a time by id.
 async fn audit_log(
     State(state): State<AppState>,
-    _session: AdminSession,
+    session: StaffSession,
     ApiQuery(query): ApiQuery<AuditQuery>,
 ) -> Result<Json<AuditPage>, AppError> {
     let limit = limit(query.limit, DEFAULT_AUDIT, MAX_AUDIT)?;
+    // a moderator reads their own actions only: the actor is theirs, whatever was asked
+    let own = (!session.admin).then(|| format!("moderator:{}", session.username));
+    let total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE ($1::text IS NULL OR actor = $1)")
+            .bind(&own)
+            .fetch_one(&state.db)
+            .await?;
+    let empty = || {
+        Json(AuditPage {
+            entries: Vec::new(),
+            next_before: None,
+            matching: 0,
+            total,
+        })
+    };
     let account = match filter(query.account)? {
         Some(given) => match named_account(&state.db, &given).await? {
             Some(id) => Some(id),
-            None => {
-                return Ok(Json(AuditPage {
-                    entries: Vec::new(),
-                    next_before: None,
-                }))
-            }
+            None => return Ok(empty()),
         },
         None => None,
     };
     let action = filter(query.action)?;
-    let actor = filter(query.actor)?;
-    let rows: Vec<AuditRow> = sqlx::query_as(&format!(
-        "{AUDIT_ROW} WHERE ($1::uuid IS NULL OR l.account_id = $1) \
+    let actor = own.clone().or(filter(query.actor)?);
+    let area = match filter(query.area)? {
+        Some(name) => Some(
+            audit::Area::parse(&name)
+                .ok_or_else(|| {
+                    invalid(
+                        "The area is official, realms, invites, players, moderation, staff \
+                         or machine.",
+                    )
+                })?
+                .actions(),
+        ),
+        None => None,
+    };
+    const AUDIT_FILTER: &str = "WHERE ($1::uuid IS NULL OR l.account_id = $1) \
              AND ($2::text IS NULL OR l.action = $2) \
-             AND ($3::bigint IS NULL OR l.id < $3) \
-             AND ($5::text IS NULL OR l.actor = $5) \
-         ORDER BY l.id DESC LIMIT $4"
+             AND ($3::text IS NULL OR l.actor = $3) \
+             AND ($4::text[] IS NULL OR l.action = ANY($4))";
+    let matching: i64 =
+        sqlx::query_scalar(&format!("SELECT count(*) FROM audit_log l {AUDIT_FILTER}"))
+            .bind(account)
+            .bind(&action)
+            .bind(&actor)
+            .bind(&area)
+            .fetch_one(&state.db)
+            .await?;
+    let rows: Vec<AuditRow> = sqlx::query_as(&format!(
+        "{AUDIT_ROW} {AUDIT_FILTER} AND ($5::bigint IS NULL OR l.id < $5) \
+         ORDER BY l.id DESC LIMIT $6"
     ))
     .bind(account)
     .bind(&action)
+    .bind(&actor)
+    .bind(&area)
     .bind(query.before)
     .bind(limit)
-    .bind(&actor)
     .fetch_all(&state.db)
     .await?;
     let next_before = (rows.len() as i64 == limit)
@@ -1376,6 +1419,8 @@ async fn audit_log(
     Ok(Json(AuditPage {
         entries: rows.into_iter().map(AuditRow::item).collect(),
         next_before,
+        matching,
+        total,
     }))
 }
 
@@ -1390,18 +1435,25 @@ struct AuditFacets {
     actors: Vec<String>,
 }
 
-/// What the log's filters offer: its actions and its actors.
+/// What the log's filters offer: its actions and its actors; a moderator's own only.
 async fn audit_facets(
     State(state): State<AppState>,
-    _session: AdminSession,
+    session: StaffSession,
 ) -> Result<Json<AuditFacets>, AppError> {
-    let actions = sqlx::query_scalar("SELECT DISTINCT action FROM audit_log ORDER BY action")
-        .fetch_all(&state.db)
-        .await?;
+    let own = (!session.admin).then(|| format!("moderator:{}", session.username));
+    let actions = sqlx::query_scalar(
+        "SELECT DISTINCT action FROM audit_log WHERE ($1::text IS NULL OR actor = $1) \
+         ORDER BY action",
+    )
+    .bind(&own)
+    .fetch_all(&state.db)
+    .await?;
     let actors = sqlx::query_scalar(
-        "SELECT actor FROM audit_log GROUP BY actor ORDER BY max(id) DESC LIMIT $1",
+        "SELECT actor FROM audit_log WHERE ($2::text IS NULL OR actor = $2) \
+         GROUP BY actor ORDER BY max(id) DESC LIMIT $1",
     )
     .bind(AUDIT_ACTORS)
+    .bind(&own)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(AuditFacets { actions, actors }))

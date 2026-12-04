@@ -357,14 +357,38 @@ async fn the_map_tells_an_admin_the_machine_relay_and_day_and_a_moderator_less()
     let moderator = new_moderator(&hub, "mira").await;
     let owner = new_account(&hub, "sol").await;
     running_lobby(&hub, 2).await;
-    sqlx::query(
-        "INSERT INTO realms (id, kind, name, owner_id, state) VALUES ($1, 'hosted', 'Harbor', $2, 'failed')",
-    )
-    .bind(Uuid::new_v4())
-    .bind(owner)
-    .execute(&hub.state.db)
-    .await
-    .unwrap();
+    // a realm that failed to start, and one started by its owner and stopped since: the day
+    // tells both from their runs
+    for (name, run) in [
+        (
+            "Harbor",
+            "now() - interval '30 minutes', NULL, now() - interval '29 minutes', 'failed'",
+        ),
+        (
+            "Castle",
+            "now() - interval '2 hours', now() - interval '119 minutes', now() - interval '1 hour', 'stopped'",
+        ),
+    ] {
+        let realm = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO realms (id, kind, name, owner_id, state) VALUES ($1, 'hosted', $2, $3, 'stopped')",
+        )
+        .bind(realm)
+        .bind(name)
+        .bind(owner)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+        sqlx::query(&format!(
+            "INSERT INTO realm_runs (realm_id, started_by, started_at, running_at, ended_at, outcome) \
+             VALUES ($1, $2, {run})"
+        ))
+        .bind(realm)
+        .bind(owner)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    }
     sqlx::query(
         "INSERT INTO relay_sessions (opened_at, closed_at, friends, bytes) \
          VALUES (now() - interval '1 hour', now() - interval '20 minutes', 2, 1000)",
@@ -414,6 +438,9 @@ async fn the_map_tells_an_admin_the_machine_relay_and_day_and_a_moderator_less()
         .map(|line| line["text"].as_str().unwrap())
         .collect();
     assert!(texts.contains(&"Harbor failed to start"));
+    assert!(texts.contains(&"Harbor started by sol"));
+    assert!(texts.contains(&"Castle started by sol"));
+    assert!(texts.contains(&"Castle stopped"));
     assert!(texts.contains(&"sol started inviting friends"));
     assert!(texts.contains(&"1 invitation of friends over today, 2 friends in all"));
     // the latest first

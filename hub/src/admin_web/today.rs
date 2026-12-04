@@ -1,6 +1,7 @@
 //! `GET /v1/admin/today`: the Map's column "Today", the last 24 hours in a few lines, the
 //! latest first. It mixes the feed of the network ([`crate::feed`]) with what happened worth
-//! telling that the hub knows: the lobby woke up, realms started or failed, the deployments of
+//! telling that the hub knows: the lobby woke up, the runs of the realms (started, stopped,
+//! failed: `realm_runs`), the deployments of
 //! the hub, and the invitations of friends.
 //!
 //! What a line may say: an invitation open now names its host, as the admin sees it live; those
@@ -23,7 +24,8 @@ pub const LINES: usize = 40;
 pub(super) struct Line {
     /// Unix seconds.
     at: i64,
-    /// `record`, `night`, `peak` (the feed); `lobby_woke`, `realm_started`, `realm_failed`,
+    /// `record`, `night`, `peak` (the feed); `lobby_woke`, `realm_started`, `realm_stopped`,
+    /// `realm_failed`,
     /// `deployed`, `deploy_failed`, `invite_open`, `invites_over`.
     kind: String,
     text: String,
@@ -81,35 +83,61 @@ pub(super) async fn today(
     }
 
     if session.admin {
-        // the realms as they stand: started today and still running, or failed today
-        let realms: Vec<(OffsetDateTime, String, String, Option<String>)> = sqlx::query_as(
-            "SELECT r.state_changed_at, r.state, r.name, o.username::text FROM realms r \
-             LEFT JOIN accounts o ON o.id = r.owner_id \
-             WHERE r.kind = 'hosted' AND r.state IN ('running', 'failed') \
-                 AND r.state_changed_at > $1",
+        // the runs of the realms (`realm_runs`): each start of the day, and each end, even of a
+        // realm stopped since
+        #[derive(sqlx::FromRow)]
+        struct Run {
+            name: String,
+            started_at: OffsetDateTime,
+            started_by: Option<String>,
+            running_at: Option<OffsetDateTime>,
+            ended_at: Option<OffsetDateTime>,
+            outcome: Option<String>,
+        }
+        let runs: Vec<Run> = sqlx::query_as(
+            "SELECT r.name, u.started_at, a.username::text AS started_by, u.running_at, \
+                 u.ended_at, u.outcome \
+             FROM realm_runs u JOIN realms r ON r.id = u.realm_id \
+             LEFT JOIN accounts a ON a.id = u.started_by \
+             WHERE r.kind = 'hosted' AND (u.started_at > $1 OR u.ended_at > $1)",
         )
         .bind(since)
         .fetch_all(db)
         .await?;
-        lines.extend(realms.into_iter().map(|(at, realm_state, name, owner)| {
-            match realm_state.as_str() {
-                "failed" => Line {
-                    at: unix(at),
-                    kind: "realm_failed".into(),
-                    text: format!("{name} failed to start"),
-                    href: Some("/realms"),
-                },
-                _ => Line {
-                    at: unix(at),
+        for run in runs {
+            let name = &run.name;
+            if run.started_at > since {
+                lines.push(Line {
+                    at: unix(run.started_at),
                     kind: "realm_started".into(),
-                    text: match owner {
-                        Some(owner) => format!("{name} started, by {owner}"),
+                    text: match &run.started_by {
+                        Some(by) => format!("{name} started by {by}"),
                         None => format!("{name} started"),
                     },
                     href: Some("/realms"),
-                },
+                });
             }
-        }));
+            let (Some(ended), Some(outcome)) =
+                (run.ended_at.filter(|at| *at > since), &run.outcome)
+            else {
+                continue;
+            };
+            let (kind, text) = match outcome.as_str() {
+                "failed" if run.running_at.is_none() => {
+                    ("realm_failed", format!("{name} failed to start"))
+                }
+                "failed" => ("realm_failed", format!("{name} stopped on a failure")),
+                "idle" => ("realm_stopped", format!("{name} stopped, nobody played")),
+                "archived" => ("realm_stopped", format!("{name} was archived")),
+                _ => ("realm_stopped", format!("{name} stopped")),
+            };
+            lines.push(Line {
+                at: unix(ended),
+                kind: kind.into(),
+                text,
+                href: Some("/realms"),
+            });
+        }
 
         for deployment in deployments::list(db, 20).await? {
             let Some(at) = deployment.started_at.filter(|at| *at > unix(since)) else {

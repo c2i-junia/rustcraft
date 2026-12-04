@@ -1627,3 +1627,95 @@ async fn without_an_admin_dir_there_is_no_interface() {
         "a directory without index.html is refused"
     );
 }
+
+#[tokio::test]
+async fn the_log_files_each_action_in_an_area_and_a_moderator_reads_their_own() {
+    let hub = TestHub::start().await;
+    let db = &hub.state.db;
+    new_admin(&hub, "Alex").await;
+    let (mira, _) = new_account(&hub, "Mira").await;
+    admin::grant(db, "Mira", RoleArg::Moderator, None)
+        .await
+        .unwrap();
+    let (sam, _) = new_account(&hub, "Sam").await;
+    let admin = admin_cookie(&hub, "Alex").await;
+    let moderator = admin_cookie(&hub, "Mira").await;
+    let mut conn = db.acquire().await.unwrap();
+    rustcraft_hub::audit::record(
+        &mut conn,
+        "moderator:Mira",
+        "network_warned",
+        Some(sam),
+        json!({}),
+    )
+    .await
+    .unwrap();
+    rustcraft_hub::audit::record(
+        &mut conn,
+        "admin:Alex",
+        "role_granted",
+        Some(mira),
+        json!({"role": "moderator"}),
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    // an admin reads everything, each row with its area, and filters by area
+    let all = body(get(&hub, "/v1/admin/audit?limit=200", &admin).await).await;
+    let entries = all["entries"].as_array().unwrap();
+    assert_eq!(all["matching"], all["total"]);
+    assert_eq!(all["total"], entries.len());
+    assert!(
+        entries.iter().all(|entry| entry["area"].is_string()),
+        "{entries:#?}"
+    );
+    let warned = entries
+        .iter()
+        .find(|e| e["action"] == "network_warned")
+        .unwrap();
+    assert_eq!(warned["area"], "moderation");
+    let staff = body(get(&hub, "/v1/admin/audit?area=staff", &admin).await).await;
+    let staff = staff["entries"].as_array().unwrap();
+    assert!(staff.iter().any(|e| e["action"] == "role_granted"));
+    assert!(staff.iter().all(|e| e["area"] == "staff"));
+    let moderation = body(get(&hub, "/v1/admin/audit?area=moderation", &admin).await).await;
+    assert_eq!(moderation["matching"], 1);
+    assert_eq!(
+        get(&hub, "/v1/admin/audit?area=elsewhere", &admin)
+            .await
+            .status(),
+        400
+    );
+
+    // a moderator reads only their own actions, whatever actor they ask for
+    for path in [
+        "/v1/admin/audit",
+        "/v1/admin/audit?actor=admin:Alex",
+        "/v1/admin/audit?area=staff",
+    ] {
+        let page = body(get(&hub, path, &moderator).await).await;
+        let entries = page["entries"].as_array().unwrap();
+        assert!(
+            entries.iter().all(|e| e["actor"] == "moderator:Mira"),
+            "{path}: {entries:#?}"
+        );
+        assert!(
+            entries.iter().all(|e| e["action"] != "role_granted"),
+            "{path}"
+        );
+    }
+    let own = body(get(&hub, "/v1/admin/audit", &moderator).await).await;
+    assert!(own["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["action"] == "network_warned"));
+    assert_eq!(own["total"], own["entries"].as_array().unwrap().len());
+    let facets = body(get(&hub, "/v1/admin/audit/facets", &moderator).await).await;
+    assert_eq!(facets["actors"], json!(["moderator:Mira"]));
+    assert!(!facets["actions"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("role_granted")));
+}

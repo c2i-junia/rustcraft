@@ -84,10 +84,17 @@ the search field, opens a palette of commands: the pages, the players by name (`
 opens their file on the mute dialog, `open <name>` their file), and what the page shown adds
 (`hub/admin/src/lib/palette.svelte.ts`, `useCommands`); a command that changes something asks
 first, as its button does.
-The Log (`GET /v1/admin/audit`, `?account=`, `?action=`, `?actor=`, `?before=`) holds every
-action written in `audit_log`; `GET /v1/admin/audit/facets` gives the actions it holds and its
-actors, the latest to act first, for its filters, and a publication of the network's
-configuration shows its diff (`details.diff`, a unified diff) in a row that opens.
+The Log (`GET /v1/admin/audit`, `?account=`, `?action=`, `?actor=`, `?area=`, `?before=`)
+holds every action written in `audit_log`, the newest first, by pages of ids (`next_before`),
+with how many rows the filters match (`matching`) and how many the session may read (`total`).
+Each row has its area (`area`: `official`, `realms`, `invites`, `players`, `moderation`, `staff`
+or `machine`), from the table `audit::ACTIONS`, which lists every action the hub writes: a new
+action goes there with its area, or the tests fail (`record` checks it in debug builds, and a
+test reads the actions written in `src/`). `GET /v1/admin/audit/facets` gives the actions the log
+holds and its actors, the latest to act first, for its filters, and a publication of the
+network's configuration shows its diff (`details.diff`, a unified diff) in a row that opens. A
+moderator reads the Log too, but only their own actions (`moderator:<name>`): the actor is
+theirs whatever the query asks, and their facets are their own.
 Log in with the username and password of an account that holds `admin` or `moderator`; give the
 first admin with `rustcraft-hub admin grant <user> admin`. An admin cannot revoke their own
 `admin`, suspend themselves, reset their own password or end their own sessions there: the
