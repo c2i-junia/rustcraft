@@ -962,7 +962,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     cost: item("stick"),
                     cost_count: 1,
                     note: client::lang("", &[]),
-                    enabled: id % 2 == 0,
+                    enabled: id.is_multiple_of(2),
                 };
                 let offers: u32 = number(offers)?;
                 let tabs = (0..number::<u32>(tabs)?)
