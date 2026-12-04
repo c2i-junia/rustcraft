@@ -189,7 +189,7 @@ pub(super) async fn today(
         }
     }
 
-    lines.sort_by(|a, b| b.at.cmp(&a.at));
+    lines.sort_by_key(|line| std::cmp::Reverse(line.at));
     lines.truncate(LINES);
     Ok(Json(Today {
         since: unix(since),
