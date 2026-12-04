@@ -1160,6 +1160,7 @@ mod tests {
             (ServerToClientMessage::MobSlain(0), 64),
             (ServerToClientMessage::ChestLids(vec![]), 65),
             (ServerToClientMessage::SystemChat(LangText::default()), 66),
+            (ServerToClientMessage::Scenery(vec![]), 67),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
