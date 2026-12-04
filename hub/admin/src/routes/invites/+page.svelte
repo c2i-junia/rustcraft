@@ -19,7 +19,7 @@
 	import { duration } from '#lib/api/machine.ts';
 	import { ask } from '#lib/confirm.ts';
 	import Time from '#lib/components/Time.svelte';
-	import { plural, sinceNow } from '#lib/format.ts';
+	import { clock, plural, sinceNow, weekday } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { Bars, Button, PageHeader, Panel, Pill, Stat, Table, type Bar } from '#lib/ui/index.ts';
@@ -136,12 +136,10 @@
 		return Array.from({ length: Math.max(max, came) }, (_, index) => index < came);
 	}
 
-	const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' });
-	const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 
 	const bars = $derived<Bar[]>(
 		(data?.week.by_day ?? []).map((day) => ({
-			label: weekday.format(new Date(`${day.day}T00:00:00Z`)),
+			label: weekday(day.day),
 			value: day.invites
 		}))
 	);
@@ -285,7 +283,7 @@
 				label="Relayed today"
 				value={binary(tiles.relayed_today)}
 				note={tiles.peak_today
-					? `Peak ${mibPerSecond(tiles.peak_today.rate)} MiB/s at ${clock.format(new Date(tiles.peak_today.at * 1000))}.`
+					? `Peak ${mibPerSecond(tiles.peak_today.rate)} MiB/s at ${clock(tiles.peak_today.at)}.`
 					: 'Nothing relayed since midnight (UTC).'}
 			/>
 			<Stat

@@ -27,7 +27,7 @@
 		type NetworkOverview
 	} from '#lib/api/official.ts';
 	import { ask } from '#lib/confirm.ts';
-	import { plural } from '#lib/format.ts';
+	import { plural, when } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
@@ -197,12 +197,12 @@
 		ending: 'Round over'
 	};
 
-	/** Each slot of the network's budget: the instance in it, or none. */
-	const slots = $derived.by(() => {
-		const held = instances.filter((instance) => instance.slot !== null && live.has(instance.state));
-		const count = Math.max(overview?.slots ?? 0, held.length);
-		return Array.from({ length: count }, (_, index) => held[index] ?? null);
-	});
+	/** The slots held, one card each; the free ones are told in one line, so that a budget of
+	 * 13 does not bury the few in use. */
+	const slots = $derived(
+		instances.filter((instance) => instance.slot !== null && live.has(instance.state))
+	);
+	const freeSlots = $derived(Math.max(0, (overview?.slots ?? 0) - slots.length));
 
 	function slotLine(instance: InstanceItem): string {
 		if (instance.state === 'starting') return 'Starting';
@@ -321,7 +321,7 @@
 						? `“${running[0].text}”${running.length > 1 ? ` and ${running.length - 1} more` : ''}`
 						: 'Nothing is shown in the game',
 				detail: next
-					? `Next: “${next.text}”, from ${new Date(next.starts_at * 1000).toLocaleString(undefined, { weekday: 'long', hour: '2-digit', minute: '2-digit' })}.`
+					? `Next: “${next.text}”, from ${when(next.starts_at)}.`
 					: 'None is scheduled.',
 				action: 'See the schedule',
 				tab: 'season'
@@ -435,8 +435,7 @@
 										<span aria-live="polite">{queueLine}</span>
 									{/snippet}
 									<div class="slots">
-										{#each slots as instance, index (instance?.id ?? `free-${index}`)}
-											{#if instance}
+										{#each slots as instance, index (instance.id)}
 												<div class="slot used">
 													<div class="slot-head">
 														<span>Slot {(instance.slot ?? index) + 1}</span>
@@ -458,15 +457,21 @@
 														</div>
 													{/if}
 												</div>
-											{:else}
-												<div class="slot free">
-													<div class="slot-head"><span>Slot {index + 1}</span></div>
-													<div class="slot-name">Free</div>
-													<div class="slot-line">Takes a lobby or a game when players need one.</div>
-												</div>
-											{/if}
 										{/each}
+										{#if freeSlots > 0 && slots.length > 0}
+											<div class="slot free">
+												<div class="slot-name">{freeSlots} free</div>
+												<div class="slot-line">
+													Each takes a lobby or a game when players need one.
+												</div>
+											</div>
+										{/if}
 									</div>
+									{#if slots.length === 0}
+										<p class="muted">
+											{plural(freeSlots, 'free slot')}: each takes a lobby or a game when players need one.
+										</p>
+									{/if}
 								</Panel>
 
 								<Panel title="Games" flush>
@@ -653,7 +658,7 @@
 		color: var(--fg-strong);
 	}
 	.slot.free .slot-name {
-		color: var(--muted);
+		color: var(--fg-2);
 	}
 	.slot-line {
 		font-size: 13px;

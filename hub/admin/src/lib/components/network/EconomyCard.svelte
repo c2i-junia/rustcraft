@@ -3,6 +3,7 @@
 	import { messageOf } from '#lib/api/index.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { networkApi, type Economy } from '#lib/api/official.ts';
+	import { weekday } from '#lib/format.ts';
 	import { Bars, Panel, Stat, Table, type Bar } from '#lib/ui/index.ts';
 
 	let economy = $state<Economy | null>(null);
@@ -28,9 +29,8 @@
 	const number = new Intl.NumberFormat();
 	const week = $derived((economy?.days ?? []).slice(-7));
 	const today = $derived(week.at(-1)?.coins ?? 0);
-	const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' });
 	const bars = $derived<Bar[]>(
-		week.map((day) => ({ label: weekday.format(new Date(`${day.day}T00:00:00Z`)), value: day.coins }))
+		week.map((day) => ({ label: weekday(day.day), value: day.coins }))
 	);
 	const busiest = $derived(
 		bars.reduce<Bar | null>((top, bar) => (top === null || bar.value > top.value ? bar : top), null)

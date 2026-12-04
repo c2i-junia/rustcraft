@@ -12,7 +12,7 @@
 	} from '#lib/api/map.ts';
 	import { short } from '#lib/api/releases.ts';
 	import { Button, PageHeader, Pill, Sparkline, type Tone } from '#lib/ui/index.ts';
-	import { fullTime, plural } from '#lib/format.ts';
+	import { fullTime, plural, when } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
@@ -155,10 +155,8 @@
 		return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
 	}
 
-	const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
-	function at(seconds: number): string {
-		return clock.format(new Date(seconds * 1000));
-	}
+	/** "20:31" today, "Tue 21:15" within the week (`format.ts`). */
+	const at = (seconds: number) => when(seconds);
 
 	// Online now
 	const totals = $derived(presence?.totals ?? null);

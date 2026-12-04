@@ -14,7 +14,7 @@
 	import { ask } from '#lib/confirm.ts';
 	import LogViewer from '#lib/components/LogViewer.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { fullTime, plural } from '#lib/format.ts';
+	import { clock, day, fullTime, plural, weekday } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import {
@@ -153,22 +153,6 @@
 		if (realm.state === 'running' && realm.players > 0) return 'now';
 		if (realm.state === 'failed') return `failed at ${clock(realm.state_changed_at)}`;
 		return null;
-	}
-
-	function clock(seconds: number): string {
-		return new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-	}
-
-	function day(seconds: number): string {
-		return new Date(seconds * 1000).toLocaleDateString([], {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric'
-		});
-	}
-
-	function weekday(iso: string): string {
-		return new Date(`${iso}T12:00:00Z`).toLocaleDateString('en', { weekday: 'short' });
 	}
 
 	function hours(seconds: number): string {

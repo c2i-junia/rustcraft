@@ -36,7 +36,7 @@
 	import SanctionDialog from '#lib/components/SanctionDialog.svelte';
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { detailPairs, place, plural } from '#lib/format.ts';
+	import { detailPairs, fullTime, place, plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin, session } from '#lib/session.svelte.ts';
@@ -404,7 +404,6 @@
 		return { mode, text };
 	});
 
-	const day = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 
 	/** The time by mode over the file's days: the parts of the bar and their lines. */
 	const places = $derived.by(() => {
@@ -510,7 +509,7 @@
 					{/if}
 				</p>
 				<p class="line">
-					Account made {day.format(new Date(account.created_at * 1000))} · {#if account.game?.protocol}game
+					Account made {fullTime(account.created_at)} · {#if account.game?.protocol}game
 						on protocol {account.game.protocol}{:else if account.game}game too old to tell its version{:else}never
 						played{/if} · {rightsLine}
 				</p>

@@ -300,20 +300,8 @@ export function waitText(seconds: number): string {
 	return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
 }
 
-/** "13:33", in the admin's time. */
-export function clock(seconds: number): string {
-	return new Date(seconds * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
-
-/** "Mon 7 Dec", for a day written YYYY-MM-DD. */
-export function shortDay(day: string): string {
-	return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
-		weekday: 'short',
-		day: 'numeric',
-		month: 'short',
-		timeZone: 'UTC'
-	});
-}
+// The admin's times are written in one place.
+export { clock, shortDay } from '../format.ts';
 
 /** The coins of a game's rewards, short: "2 + 10 win". */
 export function rewardText(rewards: Rewards): string {

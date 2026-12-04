@@ -16,7 +16,7 @@
 	import { logApi, type AuditItem } from '#lib/api/log.ts';
 	import LogViewer from '#lib/components/LogViewer.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { plural, sinceNow } from '#lib/format.ts';
+	import { plural, sinceNow, when } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
@@ -209,7 +209,6 @@
 		return entry.actor === 'self' ? (entry.username ?? 'a player') : entry.actor.replace(/^(admin|moderator):/, '');
 	}
 
-	const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
 	// The release band, read-only.
 	const band = $derived.by(() => {
@@ -452,7 +451,7 @@
 						<ul class="log">
 							{#each recent as entry (entry.id)}
 								<li>
-									<span class="log-at" title={sinceNow(entry.at)}>{clock.format(new Date(entry.at * 1000))}</span>
+									<span class="log-at" title={sinceNow(entry.at)}>{when(entry.at)}</span>
 									<span class="log-who">{who(entry)}</span>
 									<span class="log-what">{what(entry)}</span>
 								</li>

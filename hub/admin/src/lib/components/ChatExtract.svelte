@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '@ui-sdk/svelte/button';
 	import { api, messageOf, type ChatLine } from '#lib/api/index.ts';
+	import { clockSeconds } from '#lib/format.ts';
 
 	/** The chat a server joined to a report, hidden until asked for: the lines of the reported
 	 * player stand out. */
@@ -10,11 +11,6 @@
 	let lines = $state<ChatLine[] | null>(null);
 	let error = $state<string | null>(null);
 
-	const clock = new Intl.DateTimeFormat(undefined, {
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit'
-	});
 
 	async function toggle() {
 		shown = !shown;
@@ -48,7 +44,7 @@
 				{#each lines as line, index (index)}
 					<li data-reported={isReported(line.author) ? '' : undefined}>
 						<time class="at" datetime={new Date(line.at_ms).toISOString()}
-							>{clock.format(new Date(line.at_ms))}</time
+							>{clockSeconds(line.at_ms)}</time
 						>
 						<span class="author">{line.author}</span>
 						<span class="text">{line.text}</span>

@@ -1,6 +1,35 @@
-// Times from the hub are unix seconds.
+// Times from the hub are unix seconds. Every date and time of the admin is written here, in
+// English and on 24 hours, whatever the browser's locale: "20:31", "Tue 21:15", "26 Nov",
+// "26 Nov 2025". No other file formats a time itself.
 
-const absolute = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+/** en-GB writes "26 Nov", "Tue" and, with h23, "20:31": never AM or PM. */
+const LOCALE = 'en-GB';
+const HOURS = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
+
+const clockFormat = new Intl.DateTimeFormat(LOCALE, HOURS);
+const secondsFormat = new Intl.DateTimeFormat(LOCALE, { ...HOURS, second: '2-digit' });
+const weekdayClock = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', ...HOURS });
+const dayMonth = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
+const dayMonthYear = new Intl.DateTimeFormat(LOCALE, {
+	day: 'numeric',
+	month: 'short',
+	year: 'numeric'
+});
+const monthYearFormat = new Intl.DateTimeFormat(LOCALE, { month: 'short', year: 'numeric' });
+const fullFormat = new Intl.DateTimeFormat(LOCALE, {
+	weekday: 'short',
+	day: 'numeric',
+	month: 'short',
+	year: 'numeric',
+	...HOURS
+});
+const weekdayUtc = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', timeZone: 'UTC' });
+const shortDayUtc = new Intl.DateTimeFormat(LOCALE, {
+	weekday: 'short',
+	day: 'numeric',
+	month: 'short',
+	timeZone: 'UTC'
+});
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' });
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -12,8 +41,52 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
 	['minute', 60]
 ];
 
+const date = (seconds: number) => new Date(seconds * 1000);
+
+/** "20:31". */
+export function clock(seconds: number): string {
+	return clockFormat.format(date(seconds));
+}
+
+/** "20:31:07", for the lines of a chat. */
+export function clockSeconds(milliseconds: number): string {
+	return secondsFormat.format(new Date(milliseconds));
+}
+
+/** A moment as a list shows it: "20:31" today, "Tue 21:15" within the week, then "26 Nov", or
+ * "26 Nov 2025" in another year. */
+export function when(seconds: number, now = Date.now() / 1000): string {
+	const at = date(seconds);
+	const today = date(now);
+	if (at.toDateString() === today.toDateString()) return clockFormat.format(at);
+	if (Math.abs(now - seconds) < 6 * 24 * 3600) return weekdayClock.format(at).replace(',', '');
+	if (at.getFullYear() === today.getFullYear()) return dayMonth.format(at);
+	return dayMonthYear.format(at);
+}
+
+/** "26 Nov 2026". */
+export function day(seconds: number): string {
+	return dayMonthYear.format(date(seconds));
+}
+
+/** "Nov 2026". */
+export function monthYear(seconds: number): string {
+	return monthYearFormat.format(date(seconds));
+}
+
+/** "Tue 26 Nov 2026, 20:31": in full, for a tooltip or an exact time. */
 export function fullTime(seconds: number): string {
-	return absolute.format(new Date(seconds * 1000));
+	return fullFormat.format(date(seconds)).replace(/^(\w+),/, '$1');
+}
+
+/** "Tue", for a day written YYYY-MM-DD (UTC). */
+export function weekday(isoDay: string): string {
+	return weekdayUtc.format(new Date(`${isoDay}T12:00:00Z`));
+}
+
+/** "Mon 7 Dec", for a day written YYYY-MM-DD (UTC). */
+export function shortDay(isoDay: string): string {
+	return shortDayUtc.format(new Date(`${isoDay}T12:00:00Z`)).replace(',', '');
 }
 
 export function isoTime(seconds: number): string {

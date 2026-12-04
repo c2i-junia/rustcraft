@@ -129,7 +129,9 @@
 	h3.title {
 		font-size: 0.9375rem;
 	}
+	/* Svelte drops the space before the count: the margin puts it back. */
 	.count {
+		margin-inline-start: 0.4em;
 		color: var(--muted);
 		font-weight: 500;
 	}

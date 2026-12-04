@@ -25,7 +25,7 @@
 	} from '#lib/api/index.ts';
 	import { playersApi } from '#lib/api/players.ts';
 	import Time from '#lib/components/Time.svelte';
-	import { plural } from '#lib/format.ts';
+	import { monthYear, plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
 	import { Chip, LinkButton, ModeDot, PageHeader, Panel, Stat, Table, type Mode } from '#lib/ui/index.ts';
@@ -137,12 +137,11 @@
 		invite_guest: 'invites'
 	};
 
-	const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' });
 	function since(created: number): string {
 		const days = (Date.now() / 1000 - created) / 86400;
 		if (days < 1) return 'since today';
 		if (days < 2) return 'since yesterday';
-		return `since ${month.format(new Date(created * 1000))}`;
+		return `since ${monthYear(created)}`;
 	}
 
 	const roleName: Record<Role, string> = {
