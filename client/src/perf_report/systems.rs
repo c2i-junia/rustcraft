@@ -191,9 +191,16 @@ static BY_NAME: Mutex<Option<HashMap<(String, bool), Arc<Timing>>>> = Mutex::new
 static PLACES: Mutex<Option<HashMap<String, Place>>> = Mutex::new(None);
 
 thread_local! {
-    /// The spans entered on this thread and not yet left, with when, and whether this thread
-    /// told `shared::perf` that it runs a system of the main schedule.
-    static ENTERED: RefCell<Vec<(u64, Instant, bool)>> = const { RefCell::new(Vec::new()) };
+    /// The spans entered on this thread and not yet left, with when, and the time of the systems
+    /// run inside them (ns), which is not theirs (`on_exit`).
+    static ENTERED: RefCell<Vec<Entered>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A span entered on this thread (`ENTERED`).
+struct Entered {
+    id: u64,
+    at: Instant,
+    nested_ns: u64,
 }
 
 /// A name's time over a second: total, runs, longest run (ms).
@@ -382,26 +389,37 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
         });
         shared::perf::enter_system(main);
         ENTERED.with(|entered| {
-            entered
-                .borrow_mut()
-                .push((id.into_u64(), Instant::now(), main))
+            entered.borrow_mut().push(Entered {
+                id: id.into_u64(),
+                at: Instant::now(),
+                nested_ns: 0,
+            })
         });
     }
 
     fn on_exit(&self, id: &span::Id, ctx: Context<'_, S>) {
         let id_bits = id.into_u64();
-        let entered = ENTERED.with(|entered| {
+        // A system that waits on a task pool (a `scope`) runs other systems' tasks on its thread
+        // meanwhile: their time is theirs, not the waiting system's, nor that of the spans it is
+        // in. So a span's time is its own, and the span around it is told what to take off.
+        let system = ctx
+            .span(id)
+            .is_some_and(|span| matches!(span.name(), "system" | "system_commands"));
+        let ns = ENTERED.with(|entered| {
             let mut entered = entered.borrow_mut();
-            let at = entered
-                .iter()
-                .rposition(|(entered, _, _)| *entered == id_bits)?;
-            Some(entered.remove(at))
+            let at = entered.iter().rposition(|entered| entered.id == id_bits)?;
+            let left = entered.remove(at);
+            let elapsed = left.at.elapsed().as_nanos() as u64;
+            let own = elapsed.saturating_sub(left.nested_ns);
+            if let Some(around) = at.checked_sub(1).and_then(|at| entered.get_mut(at)) {
+                around.nested_ns += if system { elapsed } else { left.nested_ns };
+            }
+            Some(own)
         });
-        let Some((_, start, _)) = entered else {
+        let Some(ns) = ns else {
             return;
         };
         shared::perf::leave_system();
-        let ns = start.elapsed().as_nanos() as u64;
         if let Some(span) = ctx.span(id) {
             if let Some(timing) = span.extensions().get::<Arc<Timing>>() {
                 if let Some(stage) = timing.render_stage {
@@ -491,6 +509,38 @@ mod tests {
             assert_eq!(ours.calls, 3);
             assert!(ours.total_ms >= 3.);
             assert!(!seconds.iter().any(|s| s.name.contains("refused")));
+        });
+    }
+
+    /// A system waiting on a task pool runs other systems on its thread: their time is theirs
+    /// alone, not that of the waiting system nor of the span of ours it waits in.
+    #[test]
+    fn a_system_run_inside_another_counts_for_itself_alone() {
+        let subscriber = Registry::default().with(SystemTimes);
+        tracing::subscriber::with_default(subscriber, || {
+            want_spans(true);
+            shared::perf::set_enabled(true);
+            take_seconds();
+            let system = |name: &str| tracing::info_span!(target: "bevy_ecs::system::function_system", "system", name = name);
+            {
+                let _waiting = system("nested_waiting").entered();
+                let _ours = tracing::info_span!(target: "client::test", "nested_zone").entered();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                let _stolen = system("nested_stolen").entered();
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            let seconds = take_seconds();
+            let ms = |name: &str| {
+                seconds
+                    .iter()
+                    .find(|s| s.name == name)
+                    .unwrap_or_else(|| panic!("{name} timed"))
+                    .total_ms
+            };
+            assert!(ms("nested_stolen") >= 40.);
+            assert!(ms("nested_waiting") < 30., "{}", ms("nested_waiting"));
+            assert!(ms("client::test::nested_zone") < 30.);
+            assert!(ms("client::test::nested_zone") >= 1.);
         });
     }
 
