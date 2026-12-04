@@ -10446,6 +10446,42 @@
       "usable": false
     },
     {
+      "breakTime": 9,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "GravityCrystal"
+        }
+      ],
+      "fasterWith": [],
+      "hardness": 0.30000001192092896,
+      "id": "GravityCrystal",
+      "light": 10,
+      "requiredTool": null,
+      "texture": "blocks/GravityCrystal.png",
+      "usable": false
+    },
+    {
+      "breakTime": 9,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "GravityCrystal"
+        }
+      ],
+      "fasterWith": [],
+      "hardness": 0.30000001192092896,
+      "id": "GravityCrystalOut",
+      "light": 0,
+      "requiredTool": null,
+      "texture": "blocks/GravityCrystalOut.png",
+      "usable": false
+    },
+    {
       "breakTime": 150,
       "container": false,
       "drops": [
@@ -11495,6 +11531,7 @@
         "EmberforgedLeggings",
         "EmberforgedBoots",
         "Elytra",
+        "ChainGrapple",
         "GravediggerMattock",
         "Sunreaver",
         "Thornblade"
@@ -13381,6 +13418,15 @@
                   }
                 },
                 {
+                  "text": ", throw a "
+                },
+                {
+                  "link": {
+                    "id": "ChainGrapple",
+                    "kind": "item"
+                  }
+                },
+                {
                   "text": ", mount a horse or a boat, sit on a chair."
                 }
               ]
@@ -13984,10 +14030,28 @@
             [
               {
                 "strong": true,
+                "text": "Chain grapple"
+              },
+              {
+                "text": ": with a "
+              },
+              {
+                "link": {
+                  "id": "ChainGrapple",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " in hand, the right button throws its hook along your look; it catches on the first solid block within 18 blocks, and the four corners lit around the cross tell you it would. Hold the button to hang from it and swing; Move forward reels you in, Move left and right push the swing. Let go and you fly on with the speed of the swing, and can open your wings from there."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Momentum"
               },
               {
-                "text": ": speed you get from a glide, a portal, a hit or a roll is kept in the air and when you land. The ground brings it back to a sprint within about a second, faster if you walk against it; at walking speed nothing slides."
+                "text": ": speed you get from a glide, a portal, a hit, a roll or a swing is kept in the air and when you land. The ground brings it back to a sprint within about a second, faster if you walk against it; at walking speed nothing slides."
               }
             ],
             [
@@ -14490,6 +14554,16 @@
                     "kind": "item"
                   },
                   "text": "bouclier"
+                },
+                {
+                  "text": ", lancer un "
+                },
+                {
+                  "link": {
+                    "id": "ChainGrapple",
+                    "kind": "item"
+                  },
+                  "text": "grappin à chaîne"
                 },
                 {
                   "text": ", monter sur un cheval ou un bateau, s’asseoir sur une chaise."
@@ -15097,10 +15171,29 @@
             [
               {
                 "strong": true,
+                "text": "Grappin à chaîne"
+              },
+              {
+                "text": " : un "
+              },
+              {
+                "link": {
+                  "id": "ChainGrapple",
+                  "kind": "item"
+                },
+                "text": "grappin à chaîne"
+              },
+              {
+                "text": " en main, le bouton droit lance son crochet là où tu regardes ; il s’accroche au premier bloc solide à 18 blocs ou moins, et les quatre coins allumés autour de la croix te disent qu’il prendrait. Garde le bouton enfoncé pour te balancer pendu à la chaîne ; Avancer te hisse vers le crochet, Gauche et Droite relancent le balancement. Lâche et tu files avec la vitesse du balancement, et peux ouvrir tes ailes en l’air."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Élan"
               },
               {
-                "text": " : la vitesse que te donnent un vol plané, un portail, un coup ou une roulade est gardée en l’air et à l’atterrissage. Le sol la ramène à celle de la course en une seconde environ, plus vite si tu marches contre elle ; à la vitesse de la marche, rien ne glisse."
+                "text": " : la vitesse que te donnent un vol plané, un portail, un coup, une roulade ou un balancement est gardée en l’air et à l’atterrissage. Le sol la ramène à celle de la course en une seconde environ, plus vite si tu marches contre elle ; à la vitesse de la marche, rien ne glisse."
               }
             ],
             [
@@ -60948,6 +61041,15 @@
               {
                 "text": ": players may hurt each other."
               }
+            ],
+            [
+              {
+                "em": true,
+                "text": "grappling"
+              },
+              {
+                "text": ": the hook of a chain grapple catches. Off, it is not thrown, and a chain out is let go."
+              }
             ]
           ],
           "ordered": false,
@@ -63059,6 +63161,15 @@
               },
               {
                 "text": " : les joueurs peuvent se blesser entre eux."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "grappling"
+              },
+              {
+                "text": " : le crochet d’un grappin à chaîne s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche."
               }
             ]
           ],
@@ -81418,6 +81529,103 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": "GravityCrystal",
+      "category": "Stations",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/GravityCrystal.png",
+      "iconTop": null,
+      "id": "GravityCrystal",
+      "maxStack": 64,
+      "name": {
+        "en": "Gravity Crystal",
+        "fr": "Cristal de gravité"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Place it against any face of a block and that face becomes a floor: within its field, 9 x 9 blocks across and 4 deep from the crystal, you are pulled toward it, and walk on walls and ceilings. Leave the field and the world's gravity takes you back; in water or lava it does not pull. Dropped items, arrows and creatures in the field fall toward it too, though creatures do not walk on walls. A signal puts it out. The Abyss's wyverns sometimes drop one, the Old One often; craft two from one with crystal shards and diamonds."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "gravity_crystal",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 250,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/ChainGrapple.png",
+      "iconTop": null,
+      "id": "ChainGrapple",
+      "maxStack": 1,
+      "name": {
+        "en": "Chain Grapple",
+        "fr": "Grappin à chaîne"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "An iron hook on a chain. Press the use button to throw it along your look: it catches on the first solid block within 18 blocks, as the corners lit on the cross tell. Hold the button to hang on: you swing under the hook, the forward key reels you in, left and right push the swing. Let go and you fly on with its speed, into a glide if you wear the "
+            },
+            {
+              "link": {
+                "id": "Elytra",
+                "kind": "item"
+              }
+            },
+            {
+              "text": ". The chain breaks when its block does, and is let go when you fly, ride or sleep. A hook that catches wears it a point. See "
+            },
+            {
+              "link": {
+                "id": "controls",
+                "kind": "guide"
+              },
+              "text": "the controls"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "chain_grapple",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "AbyssAmber",
       "category": "Blocks",
       "durability": null,
@@ -89255,6 +89463,24 @@
     },
     {
       "cells": [
+        null,
+        "IronIngot",
+        "IronIngot",
+        null,
+        "Rope",
+        "IronIngot",
+        "Rope",
+        null,
+        null
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "ChainGrapple",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
         "#Planks",
         null,
         "#Planks",
@@ -92943,6 +93169,24 @@
       "count": 3,
       "height": 2,
       "output": "GlassVial",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        "CrystalShard",
+        "Diamond",
+        "CrystalShard",
+        "CrystalShard",
+        "GravityCrystal",
+        "CrystalShard",
+        "CrystalShard",
+        "Diamond",
+        "CrystalShard"
+      ],
+      "count": 2,
+      "height": 3,
+      "output": "GravityCrystal",
       "table": true,
       "width": 3
     },

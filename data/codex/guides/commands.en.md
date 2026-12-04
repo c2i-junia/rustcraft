@@ -69,6 +69,7 @@ Every item is on the [[page:items|items page]].
 - *daylight_cycle*: the day goes by. Off, the time of day stands still.
 - *weather*: the weather changes on its own. Off, it stays as it is.
 - *pvp*: players may hurt each other.
+- *grappling*: the hook of a chain grapple catches. Off, it is not thrown, and a chain out is let go.
 
 ## /difficulty
 

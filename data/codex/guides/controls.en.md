@@ -8,7 +8,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Button | What it does |
 |---|---|
 | Left button | Break the block you aim at (hold it down), or hit a creature. Held, it swings again as soon as the weapon has recharged. |
-| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], mount a horse or a boat, sit on a chair. |
+| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], throw a [[ChainGrapple]], mount a horse or a boat, sit on a chair. |
 | Left Shift + right button | Place a block against a chest, furnace or other block you could open, instead of opening it. On your own [[mob:Donkey]] or [[mob:Mule]], open the chest on its back. |
 | Wheel | Choose the next or previous hotbar slot. It goes round from the last slot to the first. |
 
@@ -79,8 +79,13 @@ but Esc can be changed in the settings, and each action can have two keys.
   **slides**: low, you keep your speed for about a second, longer down a slope, until you let
   go or slow to a walk; a slide can take you off an edge. Jump out of a slide for a **long
   jump**, a tenth faster.
-- **Momentum**: speed you get from a glide, a portal, a hit or a roll is kept in the air and
-  when you land. The ground brings it back to a sprint within about a second, faster if you
+- **Chain grapple**: with a [[ChainGrapple]] in hand, the right button throws its hook along
+  your look; it catches on the first solid block within 18 blocks, and the four corners lit
+  around the cross tell you it would. Hold the button to hang from it and swing; Move forward
+  reels you in, Move left and right push the swing. Let go and you fly on with the speed of the
+  swing, and can open your wings from there.
+- **Momentum**: speed you get from a glide, a portal, a hit, a roll or a swing is kept in the
+  air and when you land. The ground brings it back to a sprint within about a second, faster if you
   walk against it; at walking speed nothing slides.
 - **Toggle flying** (F) only works in [[guide:game-modes|Creative]]; tapping Jump twice quickly
   toggles it too, as in Minecraft. Space both jumps and flies up: the two actions share the key

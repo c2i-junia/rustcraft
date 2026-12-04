@@ -69,6 +69,7 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 - *daylight_cycle* : le jour passe. Coupée, l’heure reste figée.
 - *weather* : la météo change seule. Coupée, elle reste telle quelle.
 - *pvp* : les joueurs peuvent se blesser entre eux.
+- *grappling* : le crochet d’un grappin à chaîne s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche.
 
 ## /difficulty
 
