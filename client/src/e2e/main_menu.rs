@@ -26,7 +26,6 @@ use crate::ui::menus::solo::WORLDS_TITLE;
 use crate::ui::menus::MenuState;
 use crate::ui::menus::{
     logo_zoom, side_gap, BUTTON_COLUMN_WIDTH, CREDITS_LABEL, QUIT_TITLE, SKIN_SHIFT_VH,
-    TITLE_TEXELS,
 };
 use crate::ui::quit::QuittingCard;
 use crate::ui::theme;
