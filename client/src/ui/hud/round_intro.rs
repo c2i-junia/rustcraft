@@ -1,6 +1,7 @@
 //! The card that opens a round of a mini-game of the official network
-//! (`ServerToClientMessage::RoundIntro`): a band across the middle of the screen with the game's
-//! name in large, its goal, its rules each after the icon of an item, then the countdown, 3, 2, 1,
+//! (`ServerToClientMessage::RoundIntro`): a card in the middle of the screen, of a bounded width
+//! (`CARD_WIDTH`), with the game's name in large, its goal, its rules one under the other, each
+//! after the icon of an item, then the countdown, 3, 2, 1,
 //! struck like a hammer, higher each time, and the start alone. The server sends each beat; the
 //! card goes when it says.
 
@@ -23,8 +24,13 @@ pub const GOLD: Color = Color::srgb_u8(0xFF, 0xC1, 0x4D);
 /// The dark blue under the name (Nuit).
 const NIGHT: Color = Color::srgb_u8(0x1B, 0x3A, 0x5C);
 
-/// How opaque the band is.
-const BAND_ALPHA: f32 = 0.9;
+/// How opaque the card is.
+const CARD_ALPHA: f32 = 0.9;
+/// The width of the card, in percent of the window's, and its bounds in pixels: 44 % of a
+/// window of 1280 px reaches the largest.
+const CARD_WIDTH: f32 = 44.0;
+const CARD_MIN_WIDTH: f32 = 360.0;
+const CARD_MAX_WIDTH: f32 = 560.0;
 /// The size of the icon of a rule.
 const ICON_SIZE: f32 = 24.0;
 
@@ -120,19 +126,25 @@ pub fn draw_round_intro(
             ));
             continue;
         }
-        let band = commands
+        let card = commands
             .spawn((
                 Node {
-                    width: percent(100),
+                    width: percent(CARD_WIDTH),
+                    min_width: px(CARD_MIN_WIDTH),
+                    max_width: px(CARD_MAX_WIDTH),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     row_gap: px(theme::space_s()),
                     padding: UiRect::axes(px(theme::space_xl()), px(theme::space_l())),
-                    border: UiRect::vertical(px(2.0)),
+                    border: UiRect::all(px(2.0)).with_top(px(4.0)),
                     ..default()
                 },
-                BackgroundColor(theme::panel().with_alpha(BAND_ALPHA)),
-                BorderColor::all(FROST.with_alpha(0.55)),
+                BackgroundColor(theme::panel().with_alpha(CARD_ALPHA)),
+                // lit along its top, as the frost edge the band had
+                BorderColor {
+                    top: FROST,
+                    ..BorderColor::all(FROST.with_alpha(0.55))
+                },
                 Pickable::IGNORE,
                 ChildOf(root),
             ))
@@ -140,36 +152,35 @@ pub fn draw_round_intro(
         commands.spawn((
             text(
                 &tr(&intro.title).to_uppercase(),
-                theme::font_xl() * 2.0,
+                theme::font_xl() * 1.5,
                 FROST,
                 NIGHT,
             ),
-            ChildOf(band),
+            ChildOf(card),
         ));
         if !intro.goal.is_empty() {
             commands.spawn((
                 text(
                     tr(&intro.goal),
-                    theme::font_l(),
+                    theme::font_m(),
                     theme::text(),
                     theme::bevel_lo(),
                 ),
-                ChildOf(band),
+                ChildOf(card),
             ));
         }
         if !intro.rules.is_empty() {
             let rules = commands
                 .spawn((
                     Node {
-                        flex_wrap: FlexWrap::Wrap,
-                        justify_content: JustifyContent::Center,
-                        column_gap: px(theme::space_m()),
-                        row_gap: px(theme::space_s()),
+                        width: percent(100),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(theme::space_xs()),
                         margin: UiRect::top(px(theme::space_xs())),
                         ..default()
                     },
                     Pickable::IGNORE,
-                    ChildOf(band),
+                    ChildOf(card),
                 ))
                 .id();
             for rule in &intro.rules {
@@ -212,7 +223,7 @@ pub fn draw_round_intro(
                 ));
             }
         }
-        // the countdown under the band, its place kept so that the band does not move
+        // the countdown under the card, its place kept so that the card does not move
         let beat = intro.countdown.map(beat_text).unwrap_or_default();
         commands.spawn((
             text(&beat, theme::font_xl() * 2.5, GOLD, theme::bevel_lo()),
