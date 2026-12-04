@@ -135,3 +135,36 @@ pub const WALL_REACH: f32 = 0.3;
 /// How long a wall-kick shows, in ms, during which the keys do not pull the player back toward
 /// the wall.
 pub const WALL_KICK_MS: u32 = 250;
+
+// The Ember Wings (`movement::flap`, `movement::ember_dive`, `thermal`): the flaps, the dive and
+// the thermals of a glide.
+/// How many flaps the wings have before the player touches the ground again or rides a thermal.
+pub const FLAPS: u8 = 3;
+/// The velocity a flap adds up and forward along the look, in blocks/s: together about 9, as in
+/// the study's prototype. Gliding at the horizon, a flap gains about 4 blocks of height.
+pub const FLAP_UP: f32 = 7.5;
+pub const FLAP_FORWARD: f32 = 5.0;
+/// How steeply a glider looks down to dive, as the sine of its pitch (60°), and how far it must
+/// look back up to pull out of it (30°): between the two, the dive holds.
+pub const DIVE_STEEP: f32 = 0.866;
+pub const DIVE_PULL_OUT: f32 = 0.5;
+/// How long a dive must last, in ms of input, for its pull-out to give a burst.
+pub const DIVE_MIN_MS: u32 = 500;
+/// The share of its speed the burst of an ember dive adds forward, and the most it adds, in
+/// blocks/s: once per dive.
+pub const DIVE_BONUS: f32 = 0.15;
+pub const DIVE_MAX_GAIN: f32 = 6.0;
+/// How long the burst of an ember dive shows, in ms: its sparks and its sound.
+pub const DIVE_BURST_MS: u32 = 400;
+/// How deep under the feet of a glider a heat source is looked for, in blocks (`thermal`).
+pub const THERMAL_SCAN_DEPTH: i32 = 32;
+/// The lift of a thermal at its strongest, in blocks/s per second, which eases off as the
+/// glider rises near `THERMAL_RISE` times the strength, over `THERMAL_EASE` blocks/s: about 8
+/// blocks/s up low over lava.
+pub const THERMAL_LIFT: f32 = 14.0;
+pub const THERMAL_RISE: f32 = 11.0;
+pub const THERMAL_EASE: f32 = 4.0;
+/// How many blocks under the top of its reach a thermal fades from full to nothing.
+pub const THERMAL_FADE: f32 = 16.0;
+/// How long a glider rides a thermal for each flap it gives back, in ms of input.
+pub const THERMAL_RECHARGE_MS: u32 = 800;

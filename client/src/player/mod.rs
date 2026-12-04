@@ -10,6 +10,7 @@ mod controller;
 pub mod cosmetics;
 mod dust;
 pub mod eating;
+pub mod embers;
 pub mod figures;
 pub mod ghost;
 pub mod hand;
@@ -42,6 +43,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<hand::ViewModelMaterials>()
         .init_resource::<eating::Crumbs>()
         .init_resource::<dust::Dust>()
+        .init_resource::<embers::Embers>()
         .init_resource::<cosmetics::PlayerLooks>()
         .init_resource::<cosmetics::MoteAssets>()
         .init_resource::<figures::Figures>()
@@ -217,6 +219,8 @@ pub fn player_plugin(app: &mut App) {
                 model::hide_the_body_from_an_eye_through_a_portal,
                 eating::throw_crumbs,
                 dust::kick_up_dust,
+                embers::throw_wing_embers,
+                embers::show_thermals,
             )
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),

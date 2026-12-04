@@ -11,7 +11,8 @@ tied, a chest strapped on a donkey and a wolf's bite; and the furniture: a chair
 put in a frame or turned in it; and the alchemy: an alembic bubbling open, a potion drunk, a splash
 potion shattering and a vial filled; and food chewed, a bite at a time; and the signal: the click of a lever or a button, a ram
 that pushes or draws back, and an ejector that throws; and the gravity crystals: the hum of a lit
-one, a seamless loop, and the whoomp of a body whose gravity turns.
+one, a seamless loop, and the whoomp of a body whose gravity turns; and the Ember Wings: a flap,
+and the rush and the sparks of an ember dive.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -695,6 +696,32 @@ def build_eat(rng):
     return finish(outdoors(rng, jaw + crunch * 0.8 + smack * 0.35), -22)
 
 
+# --- the Ember Wings ---------------------------------------------------------
+
+
+def build_wing_flap(rng):
+    """A flap of the Ember Wings: the feathers pushing the air down in one deep beat, a soft
+    rustle of them, and the low thump of the stroke."""
+    d = 0.5
+    beat = whoosh(rng, d, 180, 1400, 0.07, 0.11)
+    rustling = rustle(rng, d, [(0.02, 0.16), (0.14, 0.12)], 900, 4500) * 0.25
+    thump_ = thump(rng, d, 90, 50, 0.06) * 0.5
+    return finish(outdoors(rng, beat + rustling + thump_), -19)
+
+
+def build_ember_dive(rng):
+    """The burst of an ember dive: air rushing past as the glider pulls out, rising, and a
+    crackle of sparks thrown off the wings."""
+    d = 0.9
+    t = t_axis(d)
+    rush = band(colored(rng, d, 1), 300, 4000, order=2) * curve(d, (0, 0), (0.08, 1), (0.35, 0.6), (d, 0))
+    whistle = np.sin(2 * np.pi * np.cumsum(np.interp(t, [0, d], [700, 1300])) / 44100)
+    whistle *= curve(d, (0, 0), (0.1, 0.12), (0.5, 0.05), (d, 0))
+    sparks = grains(rng, d, curve(d, (0, 0), (0.05, 400), (0.3, 120), (0.7, 0), (d, 0)), 2500, 9000,
+                    (0.0001, 0.0006), 1.0, bands=4)
+    return finish(outdoors(rng, rush * 0.8 + whistle + sparks * 0.35), -18)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1002,6 +1029,8 @@ def main():
     write_ogg("signal/ejector", build_ejector)
     write_ogg("gravity/hum", build_gravity_hum)
     write_ogg("gravity/turn", build_gravity_turn)
+    write_ogg("player/wing_flap", build_wing_flap)
+    write_ogg("player/ember_dive", build_ember_dive)
 
 
 if __name__ == "__main__":

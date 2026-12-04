@@ -1,11 +1,14 @@
 //! The armour on the models of the players: boxes around the parts of the body, larger than the
 //! layers of the skin and cut from the texture of their material, laid out as a skin
 //! (`scripts/generate_armour.py`). The armour of the local player is read from its inventory,
-//! the others' is sent by the server (`PlayerUpdateEvent::worn`). An elytra in the chest slot is
-//! a pair of wings on the back, folded, spread while the player glides (`spread_wings`).
+//! the others' is sent by the server (`PlayerUpdateEvent::worn`). The Ember Wings in the chest
+//! slot are a pair of feathered wings on the back, folded along it, spread wide while the player
+//! glides and beating on each flap (`spread_wings`).
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use shared::messages::PlayerId;
 use shared::players::armour::{Armour, ArmourMaterial, ArmourPiece, WornArmour};
 use shared::players::{Inventory, Player};
 use shared::world::ItemId;
@@ -21,31 +24,57 @@ pub struct Worn(pub WornArmour);
 #[derive(Component, Debug)]
 pub struct WornMesh;
 
-/// A wing of an elytra, on the back of the torso: its joint, at the top of the back, which turns
-/// it from folded, 0, to spread, 1. `side` is 1 for the right one, toward +X, -1 for the left.
+/// A wing of the Ember Wings, on the back of the torso: its joint, at the top of the back, which
+/// turns it from folded, 0, to spread, 1, and beats it on a flap (`stroke`, from 1 as it starts
+/// to 0). `side` is 1 for the right one, toward +X, -1 for the left. In the joint's space, the
+/// wing hangs down (-Y) and its feathers lie side by side toward the spine (-X for the right
+/// one): spread, they trail behind its leading edge.
 #[derive(Component, Debug)]
 pub struct Wing {
     side: f32,
     spread: f32,
+    stroke: f32,
 }
 
-/// The texture of the elytra worn (`scripts/generate_elytra.py`): a wing's box laid out at
-/// `WING_ORIGIN`, `WING_SIZE` pixels, as Minecraft's.
-const ELYTRA_TEXTURE: &str = "./graphics/armour/Elytra.png";
-const WING_ORIGIN: UVec2 = UVec2::new(22, 0);
-const WING_SIZE: Vec3 = Vec3::new(10.0, 20.0, 2.0);
+/// The textures of the Ember Wings (`scripts/generate_ember_wings.py`): feather `k` is a box of
+/// `FEATHER_WIDTH` x `FEATHER_LENGTHS[k]` x 1 pixels laid out from (8 k, 0) as a skin's, from
+/// the leading edge to the trailing one. What glows of them is in the second.
+const WINGS_TEXTURE: &str = "./graphics/armour/EmberWings.png";
+const WINGS_GLOW: &str = "./graphics/armour/EmberWings_glow.png";
+const FEATHER_LENGTHS: [f32; 5] = [24.0, 22.0, 19.0, 16.0, 12.0];
+const FEATHER_WIDTH: f32 = 3.0;
+/// How much each feather turns from the one before it, fanning toward the trailing edge, in
+/// radians, and how far under it it lies, in pixels.
+const FEATHER_FAN: f32 = 0.06;
+const FEATHER_STEP: f32 = 0.2;
+/// How bright the tips of the feathers glow (`WINGS_GLOW`): enough to bloom.
+const WINGS_GLOW_STRENGTH: f32 = 2.5;
 /// Where the joint of the right wing is on the torso, in pixels from the hips: at the top of the
-/// back, beside the spine. The left one's is its mirror.
-const WING_JOINT: Vec3 = Vec3::new(1.0, 12.0, 3.0);
+/// back, on its edge. The left one's is its mirror.
+const WING_JOINT: Vec3 = Vec3::new(3.5, 12.0, 3.0);
+/// The size of a folded wing against a spread one, across its feathers and along them: they
+/// close over the back and fold down to the knees.
+const FOLDED_SCALE: Vec2 = Vec2::new(0.3, 0.6);
 /// How fast a wing spreads or folds, as an exponential rate.
 const WING_EASING: f32 = 8.0;
+/// How long the beat of a flap lasts, in seconds, and how far down it sweeps the wings, in
+/// radians.
+const STROKE_SECONDS: f32 = 0.4;
+const STROKE_SWEEP: f32 = 0.7;
 
-/// The rotation of the joint of a wing of `side` spread by `spread`: folded, it hangs down the
-/// back a little apart from the other; spread, it stands out sideways, swept back.
-fn wing_rotation(side: f32, spread: f32) -> Quat {
-    let out = 0.2 + 1.1 * spread;
+/// The rotation of the joint of a wing of `side` spread by `spread`, `stroke` through a beat:
+/// folded, it lies down the back; spread, it stands out sideways, swept back and a little up.
+/// A beat sweeps it down hard, then back up a little past.
+fn wing_rotation(side: f32, spread: f32, stroke: f32) -> Quat {
+    let out = 0.1 + 1.25 * spread;
     let back = -0.15 - 0.25 * spread;
-    Quat::from_euler(EulerRot::YXZ, 0.0, back, side * out)
+    let beat = (std::f32::consts::TAU * (1.0 - stroke)).sin() * stroke * STROKE_SWEEP;
+    Quat::from_euler(EulerRot::YXZ, side * beat * spread, back, side * out)
+}
+
+/// The scale of the joint of a wing spread by `spread` (`FOLDED_SCALE`).
+fn wing_scale(spread: f32) -> Vec3 {
+    FOLDED_SCALE.lerp(Vec2::ONE, spread).extend(1.0)
 }
 
 /// Where the texture of a piece worn is: that of its material, or the ember layer of the
@@ -107,13 +136,20 @@ pub fn dress_models(
         let height = player.map_or(shared::players::PLAYER_HEIGHT, |player| player.height);
         let scale = height / MODEL_PIXELS;
         let wings = worn.0 .0.contains(&Some(ItemId::Elytra)).then(|| {
-            let texture = assets.load(ELYTRA_TEXTURE);
-            let mut material = skin_material(texture);
+            let mut material = skin_material(assets.load(WINGS_TEXTURE));
             material.cull_mode = None;
-            (
-                meshes.add(box_mesh(WING_ORIGIN, WING_SIZE, 0.0, scale)),
-                materials.add(material),
-            )
+            material.emissive = LinearRgba::gray(WINGS_GLOW_STRENGTH);
+            material.emissive_texture = Some(assets.load(WINGS_GLOW));
+            let feathers: Vec<_> = FEATHER_LENGTHS
+                .iter()
+                .enumerate()
+                .map(|(k, &length)| {
+                    let origin = UVec2::new(8 * k as u32, 0);
+                    let size = Vec3::new(FEATHER_WIDTH, length, 1.0);
+                    meshes.add(box_mesh(origin, size, 0.0, scale))
+                })
+                .collect();
+            (feathers, materials.add(material))
         });
         let worn: Vec<(ItemId, Armour)> = worn
             .0
@@ -137,26 +173,45 @@ pub fn dress_models(
                     continue;
                 };
                 let layers = layers.cloned().unwrap_or_default();
-                if let (BodyPart::Torso, Some((mesh, material))) = (part, &wings) {
+                if let (BodyPart::Torso, Some((feathers, material))) = (part, &wings) {
                     for side in [1.0, -1.0] {
                         let joint = WING_JOINT * Vec3::new(side, 1.0, 1.0) * scale;
-                        let hangs = Vec3::new(side * WING_SIZE.x / 2.0, -WING_SIZE.y / 2.0, 0.0);
-                        commands
+                        let wing = commands
                             .spawn((
                                 WornMesh,
-                                Wing { side, spread: 0.0 },
+                                Wing {
+                                    side,
+                                    spread: 0.0,
+                                    stroke: 0.0,
+                                },
                                 Transform::from_translation(joint)
-                                    .with_rotation(wing_rotation(side, 0.0)),
+                                    .with_rotation(wing_rotation(side, 0.0, 0.0))
+                                    .with_scale(wing_scale(0.0)),
                                 Visibility::default(),
                                 layers.clone(),
                                 ChildOf(entity),
                             ))
-                            .with_child((
+                            .id();
+                        for (k, (mesh, length)) in feathers.iter().zip(FEATHER_LENGTHS).enumerate()
+                        {
+                            let k = k as f32;
+                            // Each feather hangs from the joint, the next one toward the spine,
+                            // a little under it and fanned toward the trailing edge
+                            let fan = Quat::from_rotation_z(-side * FEATHER_FAN * k);
+                            let root = Vec3::new(
+                                -side * FEATHER_WIDTH * (k + 0.5),
+                                0.0,
+                                -FEATHER_STEP * k,
+                            );
+                            let middle = root + fan * Vec3::new(0.0, -length / 2.0, 0.0);
+                            commands.spawn((
                                 Mesh3d(mesh.clone()),
                                 MeshMaterial3d(material.clone()),
-                                Transform::from_translation(hangs * scale),
+                                Transform::from_translation(middle * scale).with_rotation(fan),
                                 layers.clone(),
+                                ChildOf(wing),
                             ));
+                        }
                     }
                 }
                 for (armour, material) in &clothes {
@@ -177,28 +232,41 @@ pub fn dress_models(
     }
 }
 
-/// Spreads the wings of the players who glide, and folds the others'.
+/// Spreads the wings of the players who glide, folds the others', and beats them on each flap
+/// (`Footwork::flaps`).
 pub fn spread_wings(
     time: Res<Time>,
     players: Query<(Entity, &Player), With<Worn>>,
     children: Query<&Children>,
     mut wings: Query<(&mut Wing, &mut Transform)>,
+    mut flaps: Local<HashMap<PlayerId, u8>>,
 ) {
-    let ease = 1.0 - (-time.delta_secs() * WING_EASING).exp();
+    let delta = time.delta_secs();
+    let ease = 1.0 - (-delta * WING_EASING).exp();
+    flaps.retain(|id, _| players.iter().any(|(_, player)| player.id == *id));
     for (entity, player) in &players {
         let target = f32::from(u8::from(player.is_gliding));
+        let spent = player.footwork.flaps;
+        let flapped = flaps
+            .insert(player.id, spent)
+            .is_some_and(|seen| spent > seen);
         for descendant in children.iter_descendants(entity) {
             let Ok((mut wing, mut transform)) = wings.get_mut(descendant) else {
                 continue;
             };
-            if wing.spread == target {
+            if flapped {
+                wing.stroke = 1.0;
+            }
+            if wing.spread == target && wing.stroke == 0.0 {
                 continue;
             }
             wing.spread += (target - wing.spread) * ease;
             if (wing.spread - target).abs() < 1e-3 {
                 wing.spread = target;
             }
-            transform.rotation = wing_rotation(wing.side, wing.spread);
+            wing.stroke = (wing.stroke - delta / STROKE_SECONDS).max(0.0);
+            transform.rotation = wing_rotation(wing.side, wing.spread, wing.stroke);
+            transform.scale = wing_scale(wing.spread);
         }
     }
 }
@@ -209,11 +277,29 @@ mod tests {
 
     #[test]
     fn spread_wings_stand_out_sideways_and_mirror_each_other() {
-        let tip = |side: f32, spread: f32| wing_rotation(side, spread) * Vec3::NEG_Y;
+        let tip = |side: f32, spread: f32| wing_rotation(side, spread, 0.0) * Vec3::NEG_Y;
         // folded, they hang down; spread, the right one stands out to the right
         assert!(tip(1.0, 0.0).y < -0.9);
         assert!(tip(1.0, 1.0).x > 0.8);
         let (right, left) = (tip(1.0, 1.0), tip(-1.0, 1.0));
         assert!((right.x + left.x).abs() < 1e-5 && (right.y - left.y).abs() < 1e-5);
+        // Spread, the feathers trail toward the feet, behind the leading edge; folded, they
+        // close over the back
+        let across = |side: f32, spread: f32| wing_rotation(side, spread, 0.0) * (-side * Vec3::X);
+        assert!(across(1.0, 1.0).y < -0.8 && across(-1.0, 1.0).y < -0.8);
+        assert!(across(1.0, 0.0).x < -0.9 && across(-1.0, 0.0).x > 0.9);
+        assert!(wing_scale(0.0).x < 0.5 && wing_scale(1.0) == Vec3::ONE);
+    }
+
+    #[test]
+    fn a_flap_beats_both_wings_down_then_back() {
+        let tip = |side: f32, stroke: f32| wing_rotation(side, 1.0, stroke) * Vec3::NEG_Y;
+        // A quarter through the beat, both tips are down toward the belly (-Z, the ground while
+        // gliding), three quarters through a little up
+        for side in [1.0, -1.0] {
+            let rest = tip(side, 0.0).z;
+            assert!(tip(side, 0.75).z < rest - 0.3, "{side}");
+            assert!(tip(side, 0.25).z > rest, "{side}");
+        }
     }
 }

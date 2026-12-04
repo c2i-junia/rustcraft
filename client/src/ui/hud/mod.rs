@@ -59,6 +59,7 @@ pub mod spectator;
 pub mod title;
 mod ui_mode;
 pub mod waiting_room;
+pub mod wings;
 
 pub use inventory::*;
 pub use ui_mode::*;
@@ -136,6 +137,7 @@ pub fn hud_plugin(app: &mut App) {
                 armour::spawn_armour_bar,
                 food::spawn_food_bar,
                 air::spawn_air_bar,
+                wings::spawn_flaps_bar,
             )
                 .chain(),
         )
@@ -297,6 +299,7 @@ pub fn hud_plugin(app: &mut App) {
             health::raise_item_name_over_the_hearts,
             food::update_food_bar,
             air::update_air_bar,
+            wings::update_flaps_bar,
             burning::update_burning_flames,
             sleep::update_sleep_veil,
         )

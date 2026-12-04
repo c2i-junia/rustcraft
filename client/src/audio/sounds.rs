@@ -265,6 +265,10 @@ pub enum Sound {
     Land,
     /// The local player rolls out of a hard landing: a swish of air.
     Roll,
+    /// A flap of the Ember Wings: a beat of feathers.
+    WingFlap,
+    /// The burst of an ember dive: a rush of air and a crackle of sparks.
+    EmberDive,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -437,6 +441,8 @@ impl Sound {
                 Sound::PortalPass,
                 Sound::Extinguish,
                 Sound::Roll,
+                Sound::WingFlap,
+                Sound::EmberDive,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -595,6 +601,8 @@ impl Sound {
             // No sound of its own: the puff of a blade through the air blows the flames out
             Sound::Extinguish => one("combat/sweep"),
             Sound::Roll => one("combat/sweep"),
+            Sound::WingFlap => one("player/wing_flap"),
+            Sound::EmberDive => one("player/ember_dive"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

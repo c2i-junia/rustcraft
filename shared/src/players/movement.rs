@@ -5,21 +5,24 @@ use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         constants::{
-            COYOTE_MS, DRAG_SPEED, FLY_SPEED_MULTIPLIER, FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY,
-            GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE, GROUND_STEER, JUMP_BUFFER_MS,
-            JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST, LONG_JUMP_TOP_SPEED,
-            MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE, MANTLE_MS,
-            MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
+            COYOTE_MS, DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT,
+            DIVE_STEEP, DRAG_SPEED, FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER,
+            FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY, GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE,
+            GROUND_STEER, JUMP_BUFFER_MS, JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST,
+            LONG_JUMP_TOP_SPEED, MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE,
+            MANTLE_MS, MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
             ROLL_IMPACT_SHARE, ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS, SLIDE_DOWNHILL,
             SLIDE_FRICTION, SLIDE_FRICTION_FLOOR, SLIDE_SLOPE_PROBE, SLIDE_START_BOOST,
             SLIDE_TOP_SPEED, SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED,
             SPRINT_SPEED_MULTIPLIER, SWIM_DOWN_VELOCITY, SWIM_SPEED, SWIM_UP_VELOCITY,
-            TERMINAL_VELOCITY, WALL_KICKS, WALL_KICK_AWAY, WALL_KICK_MS, WALL_KICK_UP, WALL_REACH,
-            WATER_DRAG, WATER_EXIT_VELOCITY, WATER_GRAVITY, WATER_SPEED_MULTIPLIER,
+            TERMINAL_VELOCITY, THERMAL_EASE, THERMAL_LIFT, THERMAL_RECHARGE_MS, THERMAL_RISE,
+            WALL_KICKS, WALL_KICK_AWAY, WALL_KICK_MS, WALL_KICK_UP, WALL_REACH, WATER_DRAG,
+            WATER_EXIT_VELOCITY, WATER_GRAVITY, WATER_SPEED_MULTIPLIER,
         },
         effects::JUMP_BOOST_PER_LEVEL,
         game_mode::{impact_height, landing_damage, SAFE_FALL_DISTANCE},
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
+        thermal::thermal_under,
     },
     world::{crystals, world_position_to_chunk_position, BlockId, ChunkMap, Passage},
 };
@@ -135,6 +138,15 @@ pub struct Footwork {
     /// Whether the press of jump still held opened the wings or kicked off a wall: it is not
     /// kept for the landing (`JUMP_BUFFER_MS`).
     pub jump_spent: bool,
+    /// The flaps of the wings spent since the player last stood on the ground (`FLAPS`).
+    pub flaps: u8,
+    /// How long the glider has ridden a thermal toward giving a flap back
+    /// (`THERMAL_RECHARGE_MS`).
+    pub thermal_ms: u32,
+    /// How long the glider has looked steeply down (`DIVE_STEEP`): an ember dive.
+    pub dive_ms: u32,
+    /// Left of the burst of the last ember dive (`DIVE_BURST_MS`).
+    pub burst_ms: u32,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -351,11 +363,11 @@ fn move_in_frame(
             player.velocity.y = -DRAG_SPEED;
         }
     } else if gliding {
-        glide(
-            player,
-            world_map.to_local(action.camera.forward().as_vec3()),
-            delta,
-        );
+        // Only under `Gravity::Down` (`update_glide`): the frame is the world's
+        let look = world_map.to_local(action.camera.forward().as_vec3());
+        glide(player, look, delta);
+        rise_in_thermal(player, world_map.map, delta, delta_ms as u32);
+        ember_dive(player, look, delta_ms as u32);
     } else {
         jumped = apply_vertical_velocity(player, delta, was_sliding);
         climb(player, world_map, action, direction);
@@ -378,6 +390,13 @@ fn move_in_frame(
     };
     if player.on_ground || !walks {
         player.footwork.kicks = 0;
+    }
+    if player.on_ground {
+        player.footwork.flaps = 0;
+    }
+    if !player.is_gliding {
+        player.footwork.thermal_ms = 0;
+        player.footwork.dive_ms = 0;
     }
     // Where the player looks, in the frame of its gravity
     let forward = player.gravity.to_local(action.camera.forward().as_vec3());
@@ -486,7 +505,8 @@ fn regravitate(player: &mut Player, world_map: &ChunkMap) -> Option<Gravity> {
 /// soon as one of these holds, on the ground (`simulate_player_movement`), or once they are
 /// worn to their last point, taken off or forbidden by a mod. An opened glide forgets the fall
 /// so far: it lands by its speed. A press that `kicked` off a wall does not open them, and the
-/// press that opens them is spent (`Footwork::jump_spent`).
+/// press that opens them is spent (`Footwork::jump_spent`). A press while they are open flaps
+/// them (`flap`).
 fn update_glide(
     player: &mut Player,
     world_map: &Turned,
@@ -511,7 +531,75 @@ fn update_glide(
     if player.is_gliding && !was_gliding {
         player.footwork.jump_spent = true;
         player.footwork.jump_buffer_ms = 0;
+    } else if player.is_gliding && action.is_pressed(NetworkAction::Glide) {
+        flap(
+            player,
+            world_map.to_local(action.camera.forward().as_vec3()),
+        );
     }
+}
+
+/// A flap of the wings of a glider looking along `look`, if it has one left (`FLAPS`): up by
+/// `FLAP_UP` and forward along the look by `FLAP_FORWARD`. The press is spent.
+fn flap(player: &mut Player, look: Vec3) {
+    if player.footwork.flaps >= FLAPS {
+        return;
+    }
+    let heading = look
+        .xz()
+        .normalize_or(player.velocity.xz().normalize_or_zero());
+    player.velocity += Vec3::new(heading.x * FLAP_FORWARD, FLAP_UP, heading.y * FLAP_FORWARD);
+    let footwork = &mut player.footwork;
+    footwork.flaps += 1;
+    footwork.jump_spent = true;
+    footwork.jump_buffer_ms = 0;
+}
+
+/// The lift of the thermal under a glider (`thermal::thermal_under`), by `delta` seconds: up to
+/// `THERMAL_LIFT` times its strength, easing off as the glider rises near `THERMAL_RISE` times
+/// it. A glider that rides one gets a flap back every `THERMAL_RECHARGE_MS`.
+fn rise_in_thermal(player: &mut Player, world_map: &ChunkMap, delta: f32, delta_ms: u32) {
+    let feet = player.position - Vec3::Y * (player.height / 2.0);
+    let Some(thermal) = thermal_under(world_map, feet) else {
+        player.footwork.thermal_ms = 0;
+        return;
+    };
+    let strength = thermal.strength();
+    let ease = ((THERMAL_RISE * strength - player.velocity.y) / THERMAL_EASE).clamp(0.0, 1.0);
+    player.velocity.y += THERMAL_LIFT * strength * ease * delta;
+    let footwork = &mut player.footwork;
+    if footwork.flaps == 0 {
+        footwork.thermal_ms = 0;
+        return;
+    }
+    footwork.thermal_ms += delta_ms;
+    if footwork.thermal_ms >= THERMAL_RECHARGE_MS {
+        footwork.thermal_ms -= THERMAL_RECHARGE_MS;
+        footwork.flaps -= 1;
+    }
+}
+
+/// The ember dive of a glider looking along `look`: a look steeply down (`DIVE_STEEP`) counts
+/// the dive; pulled back up (`DIVE_PULL_OUT`) after `DIVE_MIN_MS` of it, it bursts forward
+/// along the look by `DIVE_BONUS` of the speed, at most `DIVE_MAX_GAIN`, once.
+fn ember_dive(player: &mut Player, look: Vec3, delta_ms: u32) {
+    let footwork = &mut player.footwork;
+    if look.y < -DIVE_STEEP {
+        footwork.dive_ms = footwork.dive_ms.saturating_add(delta_ms);
+        return;
+    }
+    if look.y < -DIVE_PULL_OUT {
+        return;
+    }
+    let dived = std::mem::take(&mut footwork.dive_ms);
+    let heading = look.xz().normalize_or_zero();
+    if dived < DIVE_MIN_MS || heading == Vec2::ZERO {
+        return;
+    }
+    footwork.burst_ms = DIVE_BURST_MS;
+    let gain = (player.velocity.length() * DIVE_BONUS).min(DIVE_MAX_GAIN);
+    player.velocity.x += heading.x * gain;
+    player.velocity.z += heading.y * gain;
 }
 
 /// One input of a glide, `delta` seconds, for a player looking along `look`: the wings bear
@@ -717,6 +805,7 @@ fn count_footwork(
     footwork.coyote_ms = footwork.coyote_ms.saturating_sub(delta_ms);
     footwork.roll_ms = footwork.roll_ms.saturating_sub(delta_ms);
     footwork.kick_ms = footwork.kick_ms.saturating_sub(delta_ms);
+    footwork.burst_ms = footwork.burst_ms.saturating_sub(delta_ms);
     let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
     footwork.jump_spent &= held;
     footwork.jump_buffer_ms = if held && !footwork.jump_spent {
@@ -5239,6 +5328,263 @@ mod tests {
         );
     }
 
+    /// Open sky from y = 64 up, 32 blocks wide and 176 long toward -Z, for long glides.
+    fn sky() -> ChunkMap {
+        ChunkMap::with_loaded_region(IVec3::new(-16, 64, -160), IVec3::new(15, 127, 15))
+    }
+
+    /// A glider of `glider` gliding at `velocity`.
+    fn gliding_at(position: Vec3, velocity: Vec3) -> Player {
+        let mut player = glider(0);
+        player.position = position;
+        player.velocity = velocity;
+        player.is_gliding = true;
+        player
+    }
+
+    #[test]
+    fn a_glider_flaps_three_times_and_gets_them_back_on_the_ground() {
+        let world = flat_world();
+        let mut player = gliding_at(Vec3::new(0.5, 85.0, 0.5), Vec3::new(0.0, -3.0, -5.0));
+        for flaps in 1..=FLAPS + 1 {
+            let before = player.velocity.y;
+            simulate(&mut player, &world, &PRESS, 1);
+            assert_eq!(player.footwork.flaps, flaps.min(FLAPS));
+            let lifted = player.velocity.y - before;
+            if flaps <= FLAPS {
+                assert!(lifted > FLAP_UP - 1.0, "{flaps}: {lifted}");
+            } else {
+                assert!(lifted < 1.0, "no flap left: {lifted}");
+            }
+            // Held, the press does not flap again
+            simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 10);
+            assert_eq!(player.footwork.flaps, flaps.min(FLAPS));
+        }
+        // Landing gives them back
+        player.position = Vec3::new(0.5, FLOOR_TOP + PLAYER_HEIGHT / 2.0 + 0.5, 0.5);
+        player.velocity = Vec3::new(0.0, -4.0, -3.0);
+        simulate(&mut player, &world, &[], 20);
+        assert!(player.on_ground && !player.is_gliding);
+        assert_eq!(player.footwork.flaps, 0);
+        // A press while falling without wings neither flaps nor counts
+        let mut faller = standing_player();
+        faller.on_ground = false;
+        faller.position.y = 80.0;
+        simulate(&mut faller, &world, &PRESS, 1);
+        assert_eq!(faller.footwork.flaps, 0);
+    }
+
+    #[test]
+    fn a_flap_lifts_a_glider_up_and_forward() {
+        let world = sky();
+        let glide = |flap: bool| {
+            let mut player = gliding_at(Vec3::new(0.5, 100.0, 0.5), Vec3::new(0.0, -3.0, -25.0));
+            let level = looking(0.0, &[]);
+            for _ in 0..30 {
+                simulate_player_movement(&mut player, &world, &level);
+            }
+            let first = if flap {
+                looking(0.0, &PRESS)
+            } else {
+                level.clone()
+            };
+            simulate_player_movement(&mut player, &world, &first);
+            for _ in 0..120 {
+                simulate_player_movement(&mut player, &world, &level);
+            }
+            assert!(player.is_gliding);
+            player.position
+        };
+        let (flapped, glided) = (glide(true), glide(false));
+        let gained = flapped.y - glided.y;
+        assert!((2.0..6.0).contains(&gained), "{gained}");
+        assert!(flapped.z < glided.z, "{flapped} {glided}");
+    }
+
+    /// A lake of lava, its top at y = 64, 80 blocks wide and 112 long toward -Z, in stone.
+    fn lava_lake() -> ChunkMap {
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-48, 48, -112), IVec3::new(47, 127, 15));
+        world.fill_box(
+            IVec3::new(-48, 60, -112),
+            IVec3::new(47, 63, 15),
+            BlockId::Stone,
+        );
+        world.fill_box(
+            IVec3::new(-40, 63, -104),
+            IVec3::new(39, 63, 8),
+            BlockId::Lava,
+        );
+        world
+    }
+
+    #[test]
+    fn a_thermal_lifts_a_glider_and_gives_its_flaps_back() {
+        let ride = |world: &ChunkMap| {
+            let mut player = gliding_at(Vec3::new(0.5, 76.0, 0.5), Vec3::new(0.0, -3.0, -6.0));
+            player.footwork.flaps = FLAPS;
+            let level = looking(0.0, &[]);
+            let mut flaps = Vec::new();
+            for _ in 0..150 {
+                simulate_player_movement(&mut player, world, &level);
+                flaps.push(player.footwork.flaps);
+            }
+            (player, flaps)
+        };
+        let (risen, flaps) = ride(&lava_lake());
+        assert!(risen.position.y > 80.0, "{}", risen.position);
+        assert!(risen.velocity.y > 3.0, "{}", risen.velocity);
+        // A flap back each 800 ms: after 50 inputs of 16 ms, then 100, then 150
+        assert_eq!((flaps[48], flaps[49]), (FLAPS, FLAPS - 1));
+        assert_eq!((flaps[98], flaps[99]), (FLAPS - 1, FLAPS - 2));
+        assert_eq!(flaps[149], 0);
+        // Over stone, the same glide sinks and gets nothing back
+        let mut stone = lava_lake();
+        stone.fill_box(
+            IVec3::new(-40, 63, -104),
+            IVec3::new(39, 63, 8),
+            BlockId::Stone,
+        );
+        let (sunk, flaps) = ride(&stone);
+        assert!(sunk.position.y < 76.0 && sunk.velocity.y < 0.0);
+        assert_eq!(flaps[149], FLAPS);
+    }
+
+    #[test]
+    fn a_thermal_lifts_less_the_higher_the_glider() {
+        let world = lava_lake();
+        let lift = |y: f32| {
+            let mut player = gliding_at(Vec3::new(0.5, y, 0.5), Vec3::new(0.0, -3.0, -6.0));
+            rise_in_thermal(&mut player, &world, 0.1, 100);
+            player.velocity.y + 3.0
+        };
+        let (low, mid, high, out) = (lift(76.0), lift(88.0), lift(94.0), lift(100.0));
+        assert!((low - THERMAL_LIFT * 0.1).abs() < 1e-4, "{low}");
+        assert!(low > mid && mid > high && high > 0.0, "{low} {mid} {high}");
+        assert_eq!(out, 0.0);
+    }
+
+    #[test]
+    fn walkers_and_fallers_feel_no_thermal() {
+        let mut stone = lava_lake();
+        stone.fill_box(
+            IVec3::new(-40, 63, -104),
+            IVec3::new(39, 63, 8),
+            BlockId::Stone,
+        );
+        let fall = |world: &ChunkMap| {
+            let mut player = standing_player();
+            player.inventory.inner = glider(0).inventory.inner;
+            player.on_ground = false;
+            player.position.y = 80.0;
+            let mut states = Vec::new();
+            for _ in 0..40 {
+                simulate(&mut player, world, &RUN, 1);
+                states.push(player.movement_state());
+            }
+            states
+        };
+        assert_eq!(fall(&lava_lake()), fall(&stone));
+    }
+
+    #[test]
+    fn an_ember_dive_bursts_forward_once_when_pulled_out_and_is_capped() {
+        let steep = Quat::from_rotation_x(-70f32.to_radians()) * Vec3::NEG_Z;
+        let half = Quat::from_rotation_x(-45f32.to_radians()) * Vec3::NEG_Z;
+        let level = Vec3::NEG_Z;
+        let dive = |player: &mut Player, inputs: u32| {
+            for _ in 0..inputs {
+                ember_dive(player, steep, 16);
+            }
+        };
+        let mut player = gliding_at(Vec3::ZERO, Vec3::new(0.0, -20.0, -10.0));
+        // Too short a dive gives nothing
+        dive(&mut player, 20);
+        ember_dive(&mut player, level, 16);
+        assert_eq!(player.velocity, Vec3::new(0.0, -20.0, -10.0));
+        assert_eq!(player.footwork.burst_ms, 0);
+        // A dive held between 30° and 60° holds, then bursts once on the pull-out
+        dive(&mut player, 20);
+        ember_dive(&mut player, half, 16);
+        dive(&mut player, 20);
+        assert_eq!(player.footwork.dive_ms, 640);
+        let speed = player.velocity.length();
+        ember_dive(&mut player, level, 16);
+        assert!((player.velocity.z + 10.0 + speed * DIVE_BONUS).abs() < 1e-4);
+        assert_eq!(player.velocity.y, -20.0);
+        assert_eq!(player.footwork.burst_ms, DIVE_BURST_MS);
+        let burst = player.velocity;
+        ember_dive(&mut player, level, 16);
+        assert_eq!(player.velocity, burst, "once");
+        // However fast the dive, the burst gives at most `DIVE_MAX_GAIN`
+        let mut fast = gliding_at(Vec3::ZERO, Vec3::new(0.0, -70.0, -10.0));
+        dive(&mut fast, 40);
+        ember_dive(&mut fast, level, 16);
+        assert!((fast.velocity.z + 10.0 + DIVE_MAX_GAIN).abs() < 1e-4);
+    }
+
+    /// Opens the wings high over a lake of lava, flaps, rides the thermal, dives and pulls out,
+    /// by inputs of `delta_ms`: the movement state after each input. From the input
+    /// `handover` on, a player rebuilt from the movement state goes on in its place.
+    fn the_wings_fly(delta_ms: u64, handover: Option<usize>) -> Vec<MovementState> {
+        let world = lava_lake();
+        let mut player = glider(0);
+        player.position = Vec3::new(0.5, 92.0, 0.5);
+        let script: [(u64, f32, &[NetworkAction]); 9] = [
+            (16, 0.0, &PRESS),
+            (300, 0.0, &[]),
+            (16, 0.0, &PRESS),
+            (400, 0.0, &[]),
+            (16, 0.0, &PRESS),
+            (1600, 0.0, &[]),
+            (800, -75.0, &[]),
+            (300, -10.0, &[]),
+            (1000, -20.0, &[]),
+        ];
+        let mut states = Vec::new();
+        for (ms, degrees, keys) in script {
+            let mut input = looking(degrees, keys);
+            input.delta_ms = delta_ms;
+            for _ in 0..ms.div_ceil(delta_ms) {
+                if handover == Some(states.len()) {
+                    let mut copy = glider(0);
+                    copy.set_movement_state(player.movement_state());
+                    player = copy;
+                }
+                simulate_player_movement(&mut player, &world, &input);
+                states.push(player.movement_state());
+            }
+        }
+        states
+    }
+
+    #[test]
+    fn the_wings_are_deterministic_and_resume_from_the_movement_state() {
+        let states = the_wings_fly(16, None);
+        assert_eq!(states, the_wings_fly(16, None));
+        let first = |during: &dyn Fn(&MovementState) -> bool| {
+            states
+                .iter()
+                .position(during)
+                .expect("the moves did not all happen")
+        };
+        let flapped = first(&|state| state.footwork.flaps == 1);
+        let twice = first(&|state| state.footwork.flaps == 2);
+        let recharging = first(&|state| state.footwork.thermal_ms > 0);
+        let diving = first(&|state| state.footwork.dive_ms > 0);
+        let burst = first(&|state| state.footwork.burst_ms > 0);
+        // Flapping over the lava, the thermal counts at once
+        assert_eq!(flapped, recharging);
+        assert!(twice < diving && diving < burst);
+        // The thermal gave a flap back before the dive
+        assert!(states[twice..diving]
+            .iter()
+            .any(|state| state.footwork.flaps == 1));
+        for handover in [flapped + 1, recharging + 3, diving + 5, burst + 1] {
+            assert_eq!(states, the_wings_fly(16, Some(handover)), "{handover}");
+        }
+    }
+
     // Momentum under the gravity crystals: the same moves, in the frame of each gravity
 
     #[test]
@@ -5383,6 +5729,26 @@ mod tests {
                 (velocity.z - WALL_KICK_AWAY).abs() < 1e-3,
                 "{gravity:?}: {velocity}"
             );
+        }
+    }
+
+    #[test]
+    fn under_a_turned_gravity_the_wings_fold_and_a_press_neither_opens_them_nor_flaps() {
+        for gravity in Gravity::ALL.into_iter().filter(|g| *g != Gravity::Down) {
+            let world = turned_world(gravity, |_| None);
+            let mut player = glider(0);
+            player.gravity = gravity;
+            player.position = gravity.to_world(Vec3::new(0.5, 6.0, 0.5));
+            // Open when its gravity turned: they fold at once
+            player.is_gliding = true;
+            simulate_turned(&mut player, &world, &[], 1);
+            assert!(!player.is_gliding, "{gravity:?}");
+            simulate_turned(&mut player, &world, &PRESS, 1);
+            assert!(!player.is_gliding, "{gravity:?}");
+            assert_eq!(player.footwork.flaps, 0, "{gravity:?}");
+            assert_eq!(player.footwork.dive_ms, 0, "{gravity:?}");
+            // It falls along its gravity
+            assert!(gravity.to_local(player.velocity).y < 0.0, "{gravity:?}");
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Footsteps on the block under the feet, the thud of a landing, the swish of a roll and of a
-//! wall-kick, the scrape of a slide and the step up of a mantle.
+//! wall-kick, the scrape of a slide, the step up of a mantle, and the beat of a flap of the
+//! wings and the rush of an ember dive.
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -60,6 +61,12 @@ fn local_movement_sound(
     }
     if to.is_flying {
         return None;
+    }
+    if to.footwork.burst_ms > from.footwork.burst_ms {
+        return Some(Sound::EmberDive);
+    }
+    if to.footwork.flaps > from.footwork.flaps {
+        return Some(Sound::WingFlap);
     }
     if to.footwork.roll_ms > from.footwork.roll_ms || to.footwork.kicks > from.footwork.kicks {
         return Some(Sound::Roll);
@@ -368,5 +375,44 @@ mod tests {
             ..default()
         });
         assert_eq!(heard(standing, kicked), Some(Sound::Roll));
+    }
+
+    #[test]
+    fn a_flap_beats_and_an_ember_dive_rushes() {
+        use shared::players::movement::Footwork;
+        let world = floor(BlockId::Stone);
+        let gliding = MovementState {
+            is_gliding: true,
+            position: Vec3::new(0.5, 90.0, 0.5),
+            ..default()
+        };
+        let with = |footwork: Footwork| MovementState {
+            footwork,
+            ..gliding
+        };
+        let mut stride = Stride::default();
+        let mut heard = |from, to| local_movement_sound(&mut stride, from, to, false, &world);
+        let flapped = with(Footwork {
+            flaps: 1,
+            ..default()
+        });
+        assert_eq!(heard(gliding, flapped), Some(Sound::WingFlap));
+        // A flap given back by a thermal is not heard
+        assert_eq!(heard(flapped, gliding), None);
+        let burst = with(Footwork {
+            burst_ms: 400,
+            ..default()
+        });
+        assert_eq!(heard(gliding, burst), Some(Sound::EmberDive));
+        assert_eq!(
+            heard(
+                burst,
+                with(Footwork {
+                    burst_ms: 384,
+                    ..default()
+                })
+            ),
+            None
+        );
     }
 }

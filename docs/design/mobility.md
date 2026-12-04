@@ -147,6 +147,44 @@ the player turned back into the frame for it. A turn of the gravity drops a mant
   find the same one. It lifts gliders and recharges flaps; walkers feel nothing. Visible ember
   particles rise above strong sources.
 
+As built: the item keeps its id (`elytra`, `ItemId::Elytra`), so saves load as they are; its names
+(`item.Elytra`), the Codex and the textures make it the Ember Wings. The model
+(`client/src/player/armour.rs`) is five stepped feather boxes per wing, `FEATHER_LENGTHS` long,
+fanned toward the trailing edge, with an emissive texture for the tips (`EmberWings_glow.png`);
+folded, the joint is scaled by `FOLDED_SCALE` so they close over the back, and a flap seen in
+`Footwork::flaps` beats them (`STROKE_SECONDS`, `STROKE_SWEEP`). Textures by
+`scripts/generate_ember_wings.py` (was `generate_elytra.py`). The new state is in `Footwork`:
+`flaps` (spent, 0 is full), `thermal_ms`, `dive_ms` and `burst_ms`. A **flap** is the press of jump
+(`NetworkAction::Glide`) of a player already gliding (`update_glide` → `flap`): it adds `FLAP_UP`
+7.5 up and `FLAP_FORWARD` 5 along the look, about the prototype's 9 blocks/s, which nets about 4
+blocks of height two seconds later on a level glide; the press is spent like the one that opens the
+wings. The wall-kick keeps its place: it is looked for before the wings, and never while gliding.
+The ground (`on_ground`) gives the flaps back. A **thermal** (`players/thermal.rs`) is looked for
+only while gliding: down the feet's column and the eight around it, at most `THERMAL_SCAN_DEPTH` 32
+blocks, the first block met either gives off heat (`heat_reach`: lava 32 blocks, fire and lit
+campfire 24, magma 16) or stops the air; the strongest column wins. Its strength is full up to
+`THERMAL_FADE` 16 blocks under the top of its reach, then fades linearly. `rise_in_thermal` adds
+`THERMAL_LIFT` 14 blocks/s² times the strength, eased off as the climb nears `THERMAL_RISE` 11 times
+it (over `THERMAL_EASE` 4): about 8 blocks/s up low over lava (5.5 at 20 blocks up), against the
+glide's own gravity. It counts `thermal_ms` and gives a flap back each `THERMAL_RECHARGE_MS` 800.
+The **ember dive** (`ember_dive`) counts `dive_ms` while the look is below `DIVE_STEEP` (60°), holds
+it between 30° and 60°, and on a pull-out above `DIVE_PULL_OUT` (30°) after `DIVE_MIN_MS` 500 adds
+`DIVE_BONUS` 15 % of the speed, at most `DIVE_MAX_GAIN` 6 blocks/s, horizontally along the look, and
+sets `burst_ms` (`DIVE_BURST_MS`) for the client. The client (`client/src/player/embers.rs`) throws
+a gold puff on a flap, sparks on a burst and off the tips while gliding, for every player from its
+state, and embers over lava around the local player, sampling 4 random columns within 24 blocks
+every 0.1 s. The HUD shows the flaps left as three feathers where the air's bubbles go
+(`client/src/ui/hud/wings.rs`), hidden while the bubbles show. Sounds `player/wing_flap` and
+`player/ember_dive` are synthesised by `scripts/generate_feature_sounds.py`.
+
+Under the gravity crystals the wings keep the crystals' rule: they open only under
+`Gravity::Down` and fold as soon as a field turns the player (`update_glide`), so there are no
+flaps, no thermal and no dive under another gravity; the flaps come back on any floor, a wall's
+included. Wings along a turned gravity would need a glide, a lift and thermals along an up that is
+not the world's, for a body the next field may turn again: left out. The glide, the flaps and the
+dive read the look turned into the frame (`Gravity::to_local`), which under `Down` is the world's,
+and the thermals are scanned in the world (`Turned::map`), up the world's columns.
+
 ### 4. Chain grapple
 
 - Iron tool (recipe in `data/content/rustcraft/`). Use it to throw a hook along the look: a ray to

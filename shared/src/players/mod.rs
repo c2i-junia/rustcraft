@@ -23,6 +23,7 @@ pub mod simulation;
 pub mod sitting;
 pub mod skin;
 pub mod sleeping;
+pub mod thermal;
 pub mod turned;
 
 pub use data::*;
