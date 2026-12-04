@@ -5,7 +5,6 @@ use shared::{
     messages::{PlayerFrameInput, PlayerId, PlayerUpdateEvent},
     players::{
         blocks::CallerType,
-        constants::EYE_HEIGHT,
         effects::{EffectKind, JUMP_BOOST_PER_LEVEL},
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
@@ -577,7 +576,7 @@ pub fn handle_player_inputs_system(
             &mut rng,
         );
         // The shots of the input are aimed before its move
-        let eyes = player.position + Vec3::Y * EYE_HEIGHT;
+        let eyes = player.standing_eyes();
         // The chest on the back of a donkey the player uses is lent to the map meanwhile
         let pack = crate::mob::pack::lend(player, input, &world_map.mobs, chunks);
         // The items whose clicks go to the mods, as the clients are told them
@@ -957,7 +956,7 @@ mod tests {
     use crate::world::broadcast_world::get_all_active_chunks;
     use shared::messages::NetworkAction;
     use shared::players::game_mode::{DeathCause, GameMode, INVULNERABILITY_TICKS, MAX_HEALTH};
-    use shared::players::{air::MAX_AIR, PLAYER_HEIGHT};
+    use shared::players::{air::MAX_AIR, constants::EYE_HEIGHT, PLAYER_HEIGHT};
     use shared::world::BlockId;
     use shared::world::MobKind;
 

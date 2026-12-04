@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use rand::Rng;
 use shared::{
     messages::{NetworkAction, PlayerFrameInput, PlayerId},
-    players::{constants::EYE_HEIGHT, movement::is_terrain_loaded, Player},
+    players::{movement::is_terrain_loaded, Player},
     world::{
         fishing::{
             bite_wait, catch, Bobber, BITE_DIP, BITE_TICKS, CAST_SPEED, CATCH_WEAR, LINE_LENGTH,
@@ -93,7 +93,7 @@ pub fn use_rod(
         }
     }
     let forward = input.camera.forward().as_vec3();
-    let eyes = player.position + Vec3::Y * EYE_HEIGHT;
+    let eyes = player.standing_eyes();
     let rod = player.inventory.inner.get(&slot);
     let level = |enchantment| rod.map_or(0, |rod| rod.enchantment_level(enchantment));
     let (lure, luck) = (level(Enchantment::Lure), level(Enchantment::Luck));
@@ -378,5 +378,48 @@ mod tests {
         }
         assert!(!bobber.in_water);
         assert_eq!(float.action, MobAction::Idle);
+    }
+
+    #[test]
+    fn a_float_is_cast_from_the_eyes_along_the_up_of_the_gravity() {
+        use shared::{gravity::Gravity, players::constants::EYE_HEIGHT};
+        let mut player = Player::new(
+            1,
+            "angler".into(),
+            Vec3::new(0.5, 3.0, 0.5),
+            Transform::default(),
+        );
+        // Standing on a wall to its east, the head to the west
+        player.gravity = Gravity::East;
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: ItemId::FishingRod,
+                item_type: ItemId::FishingRod.get_default_type(),
+                nb: 1,
+            },
+        );
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::RightClick].into(),
+            camera: Transform::default().looking_to(Vec3::NEG_Z, Vec3::NEG_X),
+            ..Default::default()
+        };
+        let (mut lines, mut mobs, mut changed) = (Lines::default(), HashMap::new(), HashSet::new());
+        use_rod(
+            &mut lines,
+            &mut player,
+            &input,
+            &mut mobs,
+            &mut changed,
+            &mut DroppedItems::default(),
+            &mut StdRng::seed_from_u64(3),
+        );
+        let float = mobs.values().next().expect("a float is cast");
+        let eyes = Vec3::new(0.5 - EYE_HEIGHT, 3.0, 0.5);
+        assert!(
+            float.position.distance(eyes + Vec3::NEG_Z * 0.6) < 1e-5,
+            "{}",
+            float.position
+        );
     }
 }

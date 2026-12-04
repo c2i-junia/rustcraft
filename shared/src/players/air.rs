@@ -47,7 +47,8 @@ pub(super) fn full_air() -> u16 {
 
 impl Player {
     /// Where the eyes of the player are, once its stance has settled: `EYE_HEIGHT` above the
-    /// centre of its box, lower while it sneaks, as the camera of the client.
+    /// centre of its box along the up of its gravity, lower while it sneaks, as the camera of
+    /// the client.
     pub fn eye_position(&self) -> Vec3 {
         let scale = if self.is_sneaking {
             SNEAK_BODY_SCALE
@@ -56,7 +57,16 @@ impl Player {
         };
         // The body is squashed toward the feet, the eyes with it
         let body_centre = -self.height * (1.0 - scale) / 2.0;
-        self.position + Vec3::Y * (body_centre + EYE_HEIGHT * scale)
+        self.position
+            + self
+                .gravity
+                .to_world(Vec3::Y * (body_centre + EYE_HEIGHT * scale))
+    }
+
+    /// Where the eyes of the player standing up are: `EYE_HEIGHT` above the centre of its box
+    /// along the up of its gravity, whatever its stance.
+    pub fn standing_eyes(&self) -> Vec3 {
+        self.position + self.gravity.to_world(Vec3::Y * EYE_HEIGHT)
     }
 
     /// One tick of breathing: with `eyes_in_liquid`, a survival player loses a tick of air,
@@ -265,5 +275,23 @@ mod tests {
         // The squashed body keeps its feet: the eyes keep their height above them, scaled
         let standing = EYE_HEIGHT + player.height / 2.0;
         assert!((eye - feet - standing * SNEAK_BODY_SCALE).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_eyes_are_along_the_up_of_the_gravity() {
+        let mut player = Player {
+            position: Vec3::new(0.5, 65.0, 0.5),
+            gravity: crate::gravity::Gravity::East,
+            ..survivor()
+        };
+        // Pulled east, the head is to the west of the centre
+        let eyes = Vec3::new(0.5 - EYE_HEIGHT, 65.0, 0.5);
+        assert_eq!(player.eye_position(), eyes);
+        assert_eq!(player.standing_eyes(), eyes);
+        player.is_sneaking = true;
+        let eye = player.eye_position();
+        assert!(eye.x > eyes.x && eye.x < 0.5, "{eye}");
+        assert_eq!((eye.y, eye.z), (65.0, 0.5));
+        assert_eq!(player.standing_eyes(), eyes, "whatever the stance");
     }
 }
