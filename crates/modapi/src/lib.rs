@@ -156,10 +156,28 @@ pub mod players {
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
-/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, `gliding` (the
-/// elytra open), `grappling` (the chain grapple hooks) and `ziplining` (the ziplines are ridden).
+/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, and those of the
+/// moves (`MOVES`), one per family.
 pub mod rules {
     pub use crate::api::rules::{get, set};
+
+    /// The rules of the moves, one per family, all on by default: `sliding` (the slide, its long
+    /// jump and the roll), `mantling` (a ledge climbed), `wall_kicking`, `gliding` (the wings
+    /// open), `flapping` (the wings' flaps, the Storm Wings' dash, the Veil Wings' hover),
+    /// `grappling` (the chain grapple hooks), `ziplining` (the ziplines are ridden), `bouncing`
+    /// (the bounce mushrooms throw back up) and `blinking` (the ether step). Off, the shared
+    /// simulation never does the move, for the client nor the server.
+    pub const MOVES: [&str; 9] = [
+        "sliding",
+        "mantling",
+        "wall_kicking",
+        "gliding",
+        "flapping",
+        "grappling",
+        "ziplining",
+        "bouncing",
+        "blinking",
+    ];
 }
 
 /// The mobs of the world.

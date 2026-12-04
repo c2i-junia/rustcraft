@@ -434,13 +434,15 @@ pub fn handle_player_inputs_system(
     generation: Option<Res<WorldGeneration>>,
     mut loader: Local<Option<ChunkLoader>>,
     mut loaded_around: Local<LoadedAround>,
-    (mods, loaded, rules): (
+    (mods, loaded, rules, weather): (
         Option<ResMut<Mods>>,
         Option<Res<LoadedGenerator>>,
         Option<Res<WorldRules>>,
+        Option<Res<super::weather::ServerWeather>>,
     ),
 ) {
     let rules = super::rules::rules_of(rules.as_deref());
+    let storm = weather.is_some_and(|weather| weather.kind == shared::world::WeatherKind::Thunder);
     let generator = generator_of(
         &mut commands,
         loaded.as_deref(),
@@ -585,11 +587,10 @@ pub fn handle_player_inputs_system(
                 .scripted_items
                 .clone_from(&world_map.mod_events.items);
         }
-        // A mod may forbid the elytra, which the client is told with the movement state
-        player.gliding_forbidden = !rules.gliding;
-        // TODO(mobility lot 6): the per-kit rules of the moves generalise this one
-        player.grappling_forbidden = !rules.grappling;
-        player.ziplining_forbidden = !rules.ziplining;
+        // A kit or a mod may forbid moves, which the client is told with the movement state,
+        // and a thunderstorm charges the Storm Wings
+        player.forbidden_moves = rules.forbidden_moves();
+        player.in_storm = storm;
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
         crate::mob::pack::take_back(
             pack,

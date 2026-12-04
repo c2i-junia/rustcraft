@@ -1,6 +1,8 @@
-//! The embers of the Ember Wings and of the thermals: a puff of gold under the wings on each flap
+//! The embers of the wings and of the thermals: a puff of gold under the wings on each flap
 //! (`Footwork::flaps`), a burst of sparks on an ember dive (`Footwork::burst_ms`), sparks off the
-//! tips of the wings while gliding, drawn for every player from the state each shows; and
+//! tips of the wings while gliding, drawn for every player from the state each shows, in the
+//! colours of its wings (`Worn`): embers for the Ember Wings, cyan sparks for the Storm Wings,
+//! which also crackle on a dash (`Footwork::dash_ms`), pale motes for the Veil Wings; and
 //! embers rising over the lava around the local player, where its thermals are. All through
 //! the cheap particles of `portal::particles`.
 
@@ -9,9 +11,12 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use rand::Rng;
 use shared::messages::PlayerId;
+use shared::players::armour::ArmourPiece;
+use shared::players::wings::WingKind;
 use shared::players::Player;
 use shared::world::BlockId;
 
+use super::armour::Worn;
 use super::CurrentPlayerMarker;
 use crate::portal::particles::spawn_particle;
 use crate::world::ClientWorldMap;
@@ -23,11 +28,16 @@ pub struct Embers(
         Handle<Mesh>,
         Handle<StandardMaterial>,
         Handle<StandardMaterial>,
+        Handle<StandardMaterial>,
+        Handle<StandardMaterial>,
     )>,
 );
 
 const EMBER: Color = Color::srgb(1.0, 0.42, 0.1);
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.32);
+/// The sparks of the Storm Wings, and the motes of the Veil Wings.
+const STORM: Color = Color::srgb(0.45, 0.92, 1.0);
+const VEIL: Color = Color::srgb(0.85, 0.85, 1.0);
 
 /// Sparks a second off the tips of the wings of a glider.
 const TIP_SPARK_RATE: f32 = 14.0;
@@ -51,6 +61,7 @@ const EMBERS_PER_COLUMN: usize = 3;
 pub struct Seen {
     flaps: u8,
     burst: bool,
+    dash: bool,
 }
 
 /// Makes the mesh and the materials of the embers once.
@@ -60,6 +71,8 @@ fn assets(
     materials: &mut Assets<StandardMaterial>,
 ) -> (
     Handle<Mesh>,
+    Handle<StandardMaterial>,
+    Handle<StandardMaterial>,
     Handle<StandardMaterial>,
     Handle<StandardMaterial>,
 ) {
@@ -76,6 +89,8 @@ fn assets(
                 meshes.add(Cuboid::from_length(1.0)),
                 materials.add(glowing(EMBER)),
                 materials.add(glowing(GOLD)),
+                materials.add(glowing(STORM)),
+                materials.add(glowing(VEIL)),
             )
         })
         .clone()
@@ -86,7 +101,7 @@ fn assets(
 pub fn throw_wing_embers(
     mut commands: Commands,
     time: Res<Time>,
-    players: Query<(&Player, &Transform)>,
+    players: Query<(&Player, &Transform, Option<&Worn>)>,
     mut seen: Local<HashMap<PlayerId, Seen>>,
     mut embers: ResMut<Embers>,
     (meshes, materials): (
@@ -97,13 +112,22 @@ pub fn throw_wing_embers(
     let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
         return;
     };
-    let (mesh, ember, gold) = assets(&mut embers, &mut meshes, &mut materials);
+    let (mesh, ember, gold, storm, veil) = assets(&mut embers, &mut meshes, &mut materials);
     let mut rng = rand::thread_rng();
-    seen.retain(|id, _| players.iter().any(|(player, _)| player.id == *id));
-    for (player, drawn) in &players {
+    seen.retain(|id, _| players.iter().any(|(player, ..)| player.id == *id));
+    for (player, drawn, worn) in &players {
         let now = Seen {
             flaps: player.footwork.flaps,
             burst: player.footwork.burst_ms > 0,
+            dash: player.footwork.dash_ms > 0,
+        };
+        let kind = worn
+            .and_then(|worn| worn.0 .0[ArmourPiece::Chestplate as usize])
+            .and_then(WingKind::of);
+        let sparks = match kind {
+            Some(WingKind::Storm) => &storm,
+            Some(WingKind::Veil) => &veil,
+            _ => &ember,
         };
         // A player first seen starts nothing
         let before = seen.insert(player.id, now).unwrap_or(now);
@@ -140,13 +164,27 @@ pub fn throw_wing_embers(
                 );
             }
         }
+        if now.dash && !before.dash {
+            // A crackle of lightning left behind along the dash
+            for i in 0..40 {
+                let out = random(1.0).normalize_or_zero();
+                let toward = out * 3.0 - heading * 8.0;
+                throw(
+                    &storm,
+                    body + out * 0.3 - heading * (i as f32 * 0.05),
+                    toward,
+                    0.4,
+                    0.05 + 0.001 * i as f32,
+                );
+            }
+        }
         if now.burst && !before.burst {
             // Sparks thrown out all around and behind the glider
             for i in 0..32 {
                 let out = random(1.0).normalize_or_zero();
                 let toward = out * 6.0 - heading * 4.0;
                 throw(
-                    &ember,
+                    sparks,
                     body + out * 0.4,
                     toward,
                     0.6,
@@ -162,7 +200,7 @@ pub fn throw_wing_embers(
             // Off the tip of one wing or the other, left behind
             let side = heading.cross(Vec3::Y).normalize_or(Vec3::X);
             let tip = side * spark.x.signum();
-            throw(&ember, body + tip * TIP_REACH, -heading * 0.5, 0.5, 0.06);
+            throw(sparks, body + tip * TIP_REACH, -heading * 0.5, 0.5, 0.06);
         }
     }
 }
@@ -193,7 +231,7 @@ pub fn show_thermals(
         return;
     }
     *since = 0.0;
-    let (mesh, ember, gold) = assets(&mut embers, &mut meshes, &mut materials);
+    let (mesh, ember, gold, ..) = assets(&mut embers, &mut meshes, &mut materials);
     let mut rng = rand::thread_rng();
     let from = player.translation.floor().as_ivec3() + IVec3::Y * SAMPLE_ABOVE;
     for _ in 0..SAMPLES {

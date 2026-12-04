@@ -315,6 +315,17 @@ impl Game for Passes {
             ("fall_damage", false),
             ("daylight_cycle", false),
             ("weather", false),
+            // the moves: the slide alone, as fair for all; nothing that saves a player knocked
+            // off the edge (a ledge grabbed, a wall kicked, wings, a hook) nor that flies over
+            // the fight
+            ("mantling", false),
+            ("wall_kicking", false),
+            ("gliding", false),
+            ("flapping", false),
+            ("grappling", false),
+            ("ziplining", false),
+            ("bouncing", false),
+            ("blinking", false),
         ] {
             rules::set(rule, value);
         }

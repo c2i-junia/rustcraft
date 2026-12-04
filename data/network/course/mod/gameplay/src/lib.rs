@@ -295,6 +295,17 @@ impl Game for Maze {
             ("fall_damage", false),
             ("daylight_cycle", false),
             ("weather", false),
+            // the moves: the jumps of the course are made for a plain jump, which a mantle onto
+            // its two-block walls, a wall-kick, a long jump out of a slide, wings or a hook
+            // would skip; a bounce cap a map lays still bounces
+            ("sliding", false),
+            ("mantling", false),
+            ("wall_kicking", false),
+            ("gliding", false),
+            ("flapping", false),
+            ("grappling", false),
+            ("ziplining", false),
+            ("blinking", false),
         ] {
             rules::set(rule, value);
         }

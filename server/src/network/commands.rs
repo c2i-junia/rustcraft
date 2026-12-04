@@ -24,7 +24,7 @@ pub const SERVER_AUTHOR: &str = "Server";
 const TIME_USAGE: &str = "Usage: /time set <day|night>";
 const GIVE_USAGE: &str = "Usage: /give <item> <count>";
 const GAMEMODE_USAGE: &str = "Usage: /gamemode <creative|survival|adventure>";
-const GAMERULE_USAGE: &str = "Usage: /gamerule <pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather|gliding|grappling|ziplining> <true|false>";
+const GAMERULE_USAGE: &str = "Usage: /gamerule <pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather|sliding|mantling|wall_kicking|gliding|flapping|grappling|ziplining|bouncing|blinking> <true|false>";
 const WEATHER_USAGE: &str = "Usage: /weather <clear|rain|thunder>";
 const LOCATE_USAGE: &str = "Usage: /locate <biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>";
 const DIFFICULTY_USAGE: &str = "Usage: /difficulty <peaceful|easy|normal|hard>";
@@ -672,6 +672,23 @@ mod tests {
                 value: None
             })
         );
+        // Every rule of the moves, the older names kept, and the usage names them all
+        for name in shared::world::WorldRules::MOVE_NAMES {
+            assert_eq!(
+                parse_command(&format!("gamerule {name} false")),
+                Ok(Command::GameRule {
+                    name: name.into(),
+                    value: Some(false)
+                })
+            );
+            assert!(GAMERULE_USAGE.contains(name), "{name}");
+        }
+        for name in shared::world::WorldRules::NAMES {
+            assert!(GAMERULE_USAGE.contains(name), "{name}");
+        }
+        for old in ["gliding", "grappling", "ziplining"] {
+            assert!(shared::world::WorldRules::MOVE_NAMES.contains(&old));
+        }
         for wrong in [
             "gamerule",
             "gamerule keep_inventory true",

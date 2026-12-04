@@ -337,6 +337,16 @@ fn a_duel_of_trapline_one_runs_the_other_traps_with_the_deck_then_they_swap() {
     for (rule, value) in [("pvp", false), ("hunger", false), ("fall_damage", false)] {
         assert_eq!(rules.get(rule), Some(value), "{rule}");
     }
+    // The body's moves dodge the traps; nothing flies over the corridor
+    for (rule, value) in [
+        ("sliding", true),
+        ("mantling", true),
+        ("wall_kicking", true),
+        ("gliding", false),
+        ("grappling", false),
+    ] {
+        assert_eq!(rules.get(rule), Some(value), "{rule}");
+    }
 
     // Both ready: Ann runs from the pen with her feather and charm, Bob traps from the catwalk
     // with the five traps of the deck; the pen opens at the go

@@ -26,6 +26,7 @@ pub mod skin;
 pub mod sleeping;
 pub mod thermal;
 pub mod turned;
+pub mod wings;
 pub mod zipline;
 
 pub use data::*;

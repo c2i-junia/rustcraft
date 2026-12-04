@@ -1,15 +1,18 @@
 //! The armour on the models of the players: boxes around the parts of the body, larger than the
 //! layers of the skin and cut from the texture of their material, laid out as a skin
 //! (`scripts/generate_armour.py`). The armour of the local player is read from its inventory,
-//! the others' is sent by the server (`PlayerUpdateEvent::worn`). The Ember Wings in the chest
-//! slot are a pair of feathered wings on the back, folded along it, spread wide while the player
-//! glides and beating on each flap (`spread_wings`).
+//! the others' is sent by the server (`PlayerUpdateEvent::worn`). The wings in the chest slot
+//! are a pair of feathered wings on the back, folded along it, spread wide while the player
+//! glides and beating on each flap (`spread_wings`): the Ember Wings glowing at their tips, the
+//! Storm Wings dark and veined with lightning, the Veil Wings pale and translucent
+//! (`wing_look`).
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use shared::messages::PlayerId;
 use shared::players::armour::{Armour, ArmourMaterial, ArmourPiece, WornArmour};
+use shared::players::wings::WingKind;
 use shared::players::{Inventory, Player};
 use shared::world::ItemId;
 
@@ -36,11 +39,43 @@ pub struct Wing {
     stroke: f32,
 }
 
-/// The textures of the Ember Wings (`scripts/generate_ember_wings.py`): feather `k` is a box of
-/// `FEATHER_WIDTH` x `FEATHER_LENGTHS[k]` x 1 pixels laid out from (8 k, 0) as a skin's, from
-/// the leading edge to the trailing one. What glows of them is in the second.
-const WINGS_TEXTURE: &str = "./graphics/armour/EmberWings.png";
-const WINGS_GLOW: &str = "./graphics/armour/EmberWings_glow.png";
+/// How a species of wings looks: its texture (`scripts/generate_ember_wings.py`), where feather
+/// `k` is a box of `FEATHER_WIDTH` x `FEATHER_LENGTHS[k]` x 1 pixels laid out from (8 k, 0) as a
+/// skin's, from the leading edge to the trailing one; what glows of it, and how bright; and
+/// whether it lets the light through.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WingLook {
+    pub texture: &'static str,
+    pub glow: &'static str,
+    pub glow_strength: f32,
+    pub translucent: bool,
+}
+
+/// How the wings of `kind` look.
+pub fn wing_look(kind: WingKind) -> WingLook {
+    match kind {
+        WingKind::Ember => WingLook {
+            texture: "./graphics/armour/EmberWings.png",
+            glow: "./graphics/armour/EmberWings_glow.png",
+            glow_strength: WINGS_GLOW_STRENGTH,
+            translucent: false,
+        },
+        // Their veins of lightning bloom brighter than the embers
+        WingKind::Storm => WingLook {
+            texture: "./graphics/armour/StormWings.png",
+            glow: "./graphics/armour/StormWings_glow.png",
+            glow_strength: 3.5,
+            translucent: false,
+        },
+        WingKind::Veil => WingLook {
+            texture: "./graphics/armour/VeilWings.png",
+            glow: "./graphics/armour/VeilWings_glow.png",
+            glow_strength: 1.5,
+            translucent: true,
+        },
+    }
+}
+
 const FEATHER_LENGTHS: [f32; 5] = [24.0, 22.0, 19.0, 16.0, 12.0];
 const FEATHER_WIDTH: f32 = 3.0;
 /// How much each feather turns from the one before it, fanning toward the trailing edge, in
@@ -135,11 +170,16 @@ pub fn dress_models(
     for (player, worn, player_children) in &players {
         let height = player.map_or(shared::players::PLAYER_HEIGHT, |player| player.height);
         let scale = height / MODEL_PIXELS;
-        let wings = worn.0 .0.contains(&Some(ItemId::Elytra)).then(|| {
-            let mut material = skin_material(assets.load(WINGS_TEXTURE));
+        let chest = worn.0 .0[ArmourPiece::Chestplate as usize];
+        let wings = chest.and_then(WingKind::of).map(|kind| {
+            let look = wing_look(kind);
+            let mut material = skin_material(assets.load(look.texture));
             material.cull_mode = None;
-            material.emissive = LinearRgba::gray(WINGS_GLOW_STRENGTH);
-            material.emissive_texture = Some(assets.load(WINGS_GLOW));
+            material.emissive = LinearRgba::gray(look.glow_strength);
+            material.emissive_texture = Some(assets.load(look.glow));
+            if look.translucent {
+                material.alpha_mode = AlphaMode::Blend;
+            }
             let feathers: Vec<_> = FEATHER_LENGTHS
                 .iter()
                 .enumerate()
@@ -300,6 +340,65 @@ mod tests {
             let rest = tip(side, 0.0).z;
             assert!(tip(side, 0.75).z < rest - 0.3, "{side}");
             assert!(tip(side, 0.25).z > rest, "{side}");
+        }
+    }
+
+    #[test]
+    fn each_species_dresses_the_back_with_its_own_wings() {
+        for kind in [WingKind::Ember, WingKind::Storm, WingKind::Veil] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_asset::<Mesh>()
+                .init_asset::<StandardMaterial>()
+                .init_asset::<Image>()
+                .add_systems(Update, dress_models);
+            let mut worn = WornArmour::default();
+            worn.0[ArmourPiece::Chestplate as usize] = Some(kind.item());
+            let torso = app.world_mut().spawn(BodyPart::Torso).id();
+            let body = app.world_mut().spawn_empty().add_child(torso).id();
+            app.world_mut().spawn(Worn(worn)).add_child(body);
+            app.update();
+            let wings: Vec<Entity> = app
+                .world_mut()
+                .query_filtered::<Entity, With<Wing>>()
+                .iter(app.world())
+                .collect();
+            assert_eq!(wings.len(), 2, "{kind:?}");
+            let feather = app.world().entity(wings[0]).get::<Children>().unwrap()[0];
+            let material = app
+                .world()
+                .entity(feather)
+                .get::<MeshMaterial3d<StandardMaterial>>()
+                .unwrap()
+                .0
+                .clone();
+            let materials = app.world().resource::<Assets<StandardMaterial>>();
+            let material = materials.get(&material).unwrap();
+            let look = wing_look(kind);
+            let texture = material.base_color_texture.as_ref().unwrap();
+            let file = texture
+                .path()
+                .unwrap()
+                .path()
+                .file_name()
+                .unwrap()
+                .to_owned();
+            assert!(look.texture.ends_with(file.to_str().unwrap()), "{kind:?}");
+            assert_eq!(
+                matches!(material.alpha_mode, AlphaMode::Blend),
+                kind == WingKind::Veil,
+                "{kind:?}"
+            );
+        }
+        // Every look's textures are drawn
+        for kind in [WingKind::Ember, WingKind::Storm, WingKind::Veil] {
+            let look = wing_look(kind);
+            for path in [look.texture, look.glow] {
+                let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../data")
+                    .join(path.trim_start_matches("./"));
+                assert!(file.exists(), "{}", file.display());
+            }
         }
     }
 }

@@ -321,6 +321,17 @@ fn a_round_of_the_maze_from_the_start_to_the_finish() {
     for rule in ["pvp", "hunger", "mob_spawning", "item_drops", "fall_damage"] {
         assert_eq!(rules.get(rule), Some(false), "{rule}");
     }
+    // The jumps are made for a plain jump: no mantle onto the walls of two, no slide's long
+    // jump, no kick
+    for rule in [
+        "sliding",
+        "mantling",
+        "wall_kicking",
+        "gliding",
+        "grappling",
+    ] {
+        assert_eq!(rules.get(rule), Some(false), "{rule}");
+    }
 
     // The round: both on the start, in adventure
     let mut clock = Clock { now, elapsed: 0 };

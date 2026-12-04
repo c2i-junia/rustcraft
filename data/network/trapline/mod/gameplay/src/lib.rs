@@ -1007,6 +1007,13 @@ impl Game for Trapline {
             ("fall_damage", false),
             ("daylight_cycle", false),
             ("weather", false),
+            // the moves: the body's (slide, mantle, wall-kick) dodge the traps; wings, a hook
+            // or a blink would fly over the corridor
+            ("gliding", false),
+            ("flapping", false),
+            ("grappling", false),
+            ("ziplining", false),
+            ("blinking", false),
         ] {
             rules::set(rule, value);
         }

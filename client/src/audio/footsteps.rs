@@ -5,6 +5,7 @@
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use shared::messages::PlayerId;
+use shared::players::constants::STORM_CHARGE_MS;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
 use shared::world::{BlockHitbox, BlockId, ChunkMap};
 
@@ -64,6 +65,14 @@ fn local_movement_sound(
     }
     if to.footwork.burst_ms > from.footwork.burst_ms {
         return Some(Sound::EmberDive);
+    }
+    if to.footwork.dash_ms > from.footwork.dash_ms {
+        return Some(Sound::StormDash);
+    }
+    if to.footwork.storm_charge_ms == STORM_CHARGE_MS
+        && from.footwork.storm_charge_ms < STORM_CHARGE_MS
+    {
+        return Some(Sound::StormCharged);
     }
     if to.footwork.flaps > from.footwork.flaps {
         return Some(Sound::WingFlap);
@@ -414,5 +423,37 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_storm_dash_whooshes_and_a_full_charge_zaps_once() {
+        use shared::players::movement::Footwork;
+        let world = floor(BlockId::Stone);
+        let gliding = MovementState {
+            is_gliding: true,
+            position: Vec3::new(0.5, 90.0, 0.5),
+            ..default()
+        };
+        let with = |footwork: Footwork| MovementState {
+            footwork,
+            ..gliding
+        };
+        let mut stride = Stride::default();
+        let mut heard = |from, to| local_movement_sound(&mut stride, from, to, false, &world);
+        let charging = with(Footwork {
+            storm_charge_ms: STORM_CHARGE_MS - 16,
+            ..default()
+        });
+        let charged = with(Footwork {
+            storm_charge_ms: STORM_CHARGE_MS,
+            ..default()
+        });
+        assert_eq!(heard(charging, charged), Some(Sound::StormCharged));
+        assert_eq!(heard(charged, charged), None);
+        let dashing = with(Footwork {
+            dash_ms: 300,
+            ..default()
+        });
+        assert_eq!(heard(charged, dashing), Some(Sound::StormDash));
     }
 }

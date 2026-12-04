@@ -31,15 +31,53 @@ pub struct WorldRules {
     pub daylight_cycle: bool,
     /// The weather changes by itself: off, it stays as it is (`/weather` still sets it).
     pub weather: bool,
-    /// The players may glide on an elytra (`players::movement`): off, the wings no longer open
+    // The rules of the moves (`MoveRules`), one per family: what a Le Brasier kit or a mod
+    // forbids its players, which the shared simulation then never does for client or server.
+    /// The players may slide, long jump out of a slide and roll out of a hard landing
+    /// (`players::movement`): off, sneak only sneaks. The momentum itself stays.
+    pub sliding: bool,
+    /// The players climb onto a ledge they run or jump into (`movement::start_mantle`): off,
+    /// a ledge too high to step on stops them.
+    pub mantling: bool,
+    /// The players kick off a wall with a jump in the air (`movement::wall_kick`).
+    pub wall_kicking: bool,
+    /// The players may glide on wings (`players::movement`): off, the wings no longer open
     /// and a glide folds them, as in the arena of a minigame.
     pub gliding: bool,
+    /// The wings' powers: the flaps, the Storm Wings' dash and the Veil Wings' hover
+    /// (`players::wings`). Off, the wings only glide.
+    pub flapping: bool,
     /// The players may throw the hook of a chain grapple (`players::grapple`): off, it is not
     /// thrown and a chain is let go.
     pub grappling: bool,
     /// The players may hang from the ziplines (`players::zipline`): off, a cable is not caught
     /// and a rider lets go.
     pub ziplining: bool,
+    /// The bounce mushrooms throw the players back up (`movement::bounce`): off, their caps
+    /// only take the fall.
+    pub bouncing: bool,
+    /// The players may blink, the ether step of the runes (mobility lot 7): off, it is not
+    /// cast.
+    pub blinking: bool,
+}
+
+/// The moves a world forbids its players, from its rules (`WorldRules::forbidden_moves`): the
+/// server sets them on each player before each input (`Player::forbidden_moves`), and they are
+/// part of the `MovementState`, so that the client's prediction forbids the same. All allowed
+/// by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForbiddenMoves {
+    /// The slide, the long jump and the roll (`WorldRules::sliding` off).
+    pub sliding: bool,
+    pub mantling: bool,
+    pub wall_kicking: bool,
+    pub gliding: bool,
+    /// The flaps, the dash and the hover (`WorldRules::flapping` off).
+    pub flapping: bool,
+    pub grappling: bool,
+    pub ziplining: bool,
+    pub bouncing: bool,
+    pub blinking: bool,
 }
 
 impl Default for WorldRules {
@@ -53,16 +91,22 @@ impl Default for WorldRules {
             item_drops: true,
             daylight_cycle: true,
             weather: true,
+            sliding: true,
+            mantling: true,
+            wall_kicking: true,
             gliding: true,
+            flapping: true,
             grappling: true,
             ziplining: true,
+            bouncing: true,
+            blinking: true,
         }
     }
 }
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 11] = [
+    pub const NAMES: [&'static str; 17] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -71,10 +115,45 @@ impl WorldRules {
         "item_drops",
         "daylight_cycle",
         "weather",
+        "sliding",
+        "mantling",
+        "wall_kicking",
         "gliding",
+        "flapping",
         "grappling",
         "ziplining",
+        "bouncing",
+        "blinking",
     ];
+
+    /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
+    /// spells them.
+    pub const MOVE_NAMES: [&'static str; 9] = [
+        "sliding",
+        "mantling",
+        "wall_kicking",
+        "gliding",
+        "flapping",
+        "grappling",
+        "ziplining",
+        "bouncing",
+        "blinking",
+    ];
+
+    /// The moves these rules forbid.
+    pub fn forbidden_moves(&self) -> ForbiddenMoves {
+        ForbiddenMoves {
+            sliding: !self.sliding,
+            mantling: !self.mantling,
+            wall_kicking: !self.wall_kicking,
+            gliding: !self.gliding,
+            flapping: !self.flapping,
+            grappling: !self.grappling,
+            ziplining: !self.ziplining,
+            bouncing: !self.bouncing,
+            blinking: !self.blinking,
+        }
+    }
 
     /// The rule named `name`, for reading and writing.
     fn rule_mut(&mut self, name: &str) -> Option<&mut bool> {
@@ -87,9 +166,15 @@ impl WorldRules {
             "item_drops" => &mut self.item_drops,
             "daylight_cycle" => &mut self.daylight_cycle,
             "weather" => &mut self.weather,
+            "sliding" => &mut self.sliding,
+            "mantling" => &mut self.mantling,
+            "wall_kicking" => &mut self.wall_kicking,
             "gliding" => &mut self.gliding,
+            "flapping" => &mut self.flapping,
             "grappling" => &mut self.grappling,
             "ziplining" => &mut self.ziplining,
+            "bouncing" => &mut self.bouncing,
+            "blinking" => &mut self.blinking,
             _ => return None,
         })
     }
@@ -135,12 +220,41 @@ mod tests {
                 item_drops: false,
                 daylight_cycle: false,
                 weather: false,
+                sliding: false,
+                mantling: false,
+                wall_kicking: false,
                 gliding: false,
+                flapping: false,
                 grappling: false,
                 ziplining: false,
+                bouncing: false,
+                blinking: false,
             }
         );
         assert!(!rules.set("keep_inventory", true));
+        // Every rule of the moves forbids its move, and only it
+        assert_eq!(
+            WorldRules::default().forbidden_moves(),
+            ForbiddenMoves::default()
+        );
+        for name in WorldRules::MOVE_NAMES {
+            assert!(WorldRules::NAMES.contains(&name), "{name}");
+            let mut rules = WorldRules::default();
+            rules.set(name, false);
+            let forbidden = rules.forbidden_moves();
+            let flags = [
+                forbidden.sliding,
+                forbidden.mantling,
+                forbidden.wall_kicking,
+                forbidden.gliding,
+                forbidden.flapping,
+                forbidden.grappling,
+                forbidden.ziplining,
+                forbidden.bouncing,
+                forbidden.blinking,
+            ];
+            assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
+        }
         assert_eq!(rules.get("keep_inventory"), None);
     }
 }

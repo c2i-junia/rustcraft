@@ -25,8 +25,8 @@ use crate::{
     gravity::Gravity,
     messages::PlayerId,
     world::{
-        cartography::Waypoints, depths::DepthTier, ItemId, ItemStack, ItemType, MobKind, Passer,
-        PortalRest,
+        cartography::Waypoints, depths::DepthTier, ForbiddenMoves, ItemId, ItemStack, ItemType,
+        MobKind, Passer, PortalRest,
     },
     HOTBAR_SLOTS, MAX_INVENTORY_SLOTS,
 };
@@ -265,18 +265,16 @@ pub struct Player {
     /// jump key in the air, and they fold on landing or in a liquid.
     #[serde(default)]
     pub is_gliding: bool,
-    /// Whether a mod forbids gliding (`WorldRules::gliding` off), which the server sets before
-    /// each input. Part of the `MovementState`, so that the client predicts it. Not saved.
+    /// The moves the rules of the world forbid (`WorldRules::forbidden_moves`), which the
+    /// server sets before each input. Part of the `MovementState`, so that the client predicts
+    /// them. Not saved.
     #[serde(skip)]
-    pub gliding_forbidden: bool,
-    /// Whether a mod forbids the grapple (`WorldRules::grappling` off), which the server sets
-    /// before each input. Part of the `MovementState`. Not saved.
+    pub forbidden_moves: ForbiddenMoves,
+    /// Whether a thunderstorm rages over the player, which charges the Storm Wings
+    /// (`wings::charge_in_storm`): the server sets it before each input from its weather. Part
+    /// of the `MovementState`. Not saved.
     #[serde(skip)]
-    pub grappling_forbidden: bool,
-    /// Whether a mod forbids the ziplines (`WorldRules::ziplining` off), which the server sets
-    /// before each input. Part of the `MovementState`. Not saved.
-    #[serde(skip)]
-    pub ziplining_forbidden: bool,
+    pub in_storm: bool,
     /// The zipline post a cable in the hand was first used on, which the next post it is used
     /// on is strung to (`players::blocks`). Not saved.
     #[serde(skip)]
@@ -491,12 +489,10 @@ pub struct MovementState {
     pub is_swimming: bool,
     /// `Player::is_gliding`: the others see the wings open.
     pub is_gliding: bool,
-    /// `Player::gliding_forbidden`.
-    pub gliding_forbidden: bool,
-    /// `Player::grappling_forbidden`.
-    pub grappling_forbidden: bool,
-    /// `Player::ziplining_forbidden`.
-    pub ziplining_forbidden: bool,
+    /// `Player::forbidden_moves`.
+    pub forbidden_moves: ForbiddenMoves,
+    /// `Player::in_storm`.
+    pub in_storm: bool,
     pub fall_distance: f32,
     /// `Player::gravity`.
     pub gravity: Gravity,
@@ -567,9 +563,8 @@ impl Player {
             is_sneaking: self.is_sneaking,
             is_swimming: self.is_swimming,
             is_gliding: self.is_gliding,
-            gliding_forbidden: self.gliding_forbidden,
-            grappling_forbidden: self.grappling_forbidden,
-            ziplining_forbidden: self.ziplining_forbidden,
+            forbidden_moves: self.forbidden_moves,
+            in_storm: self.in_storm,
             fall_distance: self.fall_distance,
             gravity: self.gravity,
             portal_rest: self.portal_rest,
@@ -596,9 +591,8 @@ impl Player {
         self.is_sneaking = state.is_sneaking;
         self.is_swimming = state.is_swimming;
         self.is_gliding = state.is_gliding;
-        self.gliding_forbidden = state.gliding_forbidden;
-        self.grappling_forbidden = state.grappling_forbidden;
-        self.ziplining_forbidden = state.ziplining_forbidden;
+        self.forbidden_moves = state.forbidden_moves;
+        self.in_storm = state.in_storm;
         self.fall_distance = state.fall_distance;
         self.gravity = state.gravity;
         self.portal_rest = state.portal_rest;
@@ -788,9 +782,8 @@ impl Player {
             is_sneaking: false,
             is_swimming: false,
             is_gliding: false,
-            gliding_forbidden: false,
-            grappling_forbidden: false,
-            ziplining_forbidden: false,
+            forbidden_moves: ForbiddenMoves::default(),
+            in_storm: false,
             cable_from: None,
             glide_carry_ms: 0,
             fall_distance: 0.0,

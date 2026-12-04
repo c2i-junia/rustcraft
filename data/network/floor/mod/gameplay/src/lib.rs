@@ -622,6 +622,15 @@ impl Game for Floor {
             ("fall_damage", false),
             ("daylight_cycle", false),
             ("weather", false),
+            // the moves: the slide; neither a ledge grabbed, a kick, wings nor a hook climbs
+            // back to the floor above
+            ("mantling", false),
+            ("wall_kicking", false),
+            ("gliding", false),
+            ("flapping", false),
+            ("grappling", false),
+            ("ziplining", false),
+            ("blinking", false),
         ] {
             rules::set(rule, value);
         }

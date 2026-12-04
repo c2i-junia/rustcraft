@@ -187,6 +187,8 @@
             drops: [
                 (item: "abyss_wyvern_scale", count: Range(4, 6)),
                 (item: "gravity_crystal", count: Chance(0.5)),
+                // the wings of the Abyss (`veil_wings`, an engine item): a slow, hovering glide
+                (item: "veil_wings", count: Chance(0.35)),
             ],
         ),
         "abyss_swift": (

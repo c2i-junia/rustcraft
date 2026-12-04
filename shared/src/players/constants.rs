@@ -216,3 +216,27 @@ pub const ZIP_NUDGE: f32 = 3.0;
 pub const ZIP_HAND_SPEED: f32 = 4.0;
 /// The fastest a rider goes along a cable, in blocks/s.
 pub const ZIP_TOP_SPEED: f32 = 30.0;
+
+// The species of wings (`wings`): the Storm Wings' dash, the Veil Wings' hover.
+/// How long a thunderstorm takes to fill the charge of the Storm Wings worn, in ms of input.
+pub const STORM_CHARGE_MS: u32 = 8000;
+/// How fast the dash of the Storm Wings goes straight along the look, in blocks/s, and for how
+/// long, in ms: about 11 blocks without gravity.
+pub const STORM_DASH_SPEED: f32 = 36.0;
+pub const STORM_DASH_MS: u32 = 300;
+/// How long the Veil Wings hover in all before the player touches the ground again, in ms of
+/// input: a thermal gives it back as it gives flaps.
+pub const VEIL_HOVER_MS: u32 = 3000;
+/// The sink a hover eases toward, in blocks/s, and how fast, per second; how much of the speed
+/// across it brakes, per second.
+pub const VEIL_HOVER_SINK: f32 = 0.5;
+pub const VEIL_HOVER_GRIP: f32 = 6.0;
+pub const VEIL_HOVER_BRAKE: f32 = 1.5;
+
+// The wind rivers (`wings::ride_wind`, `world::wind`): the air carries a glider along them.
+/// The speed a river carries a glider at along its axis, in blocks/s, and how fast it brings it
+/// there, per second (the study's prototype: 18 and 1.6).
+pub const WIND_SPEED: f32 = 18.0;
+pub const WIND_GRIP: f32 = 1.6;
+/// How fast a river pulls a glider toward its axis, per second, by the blocks it is off it.
+pub const WIND_CENTRING: f32 = 1.2;

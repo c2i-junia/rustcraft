@@ -325,6 +325,105 @@ A refused cable says nothing yet; the Codex gives the rules.
   grapple, flaps, wings, blink…), sent like `gliding`. Le Brasier kits set them, and the wasm mod
   API exposes them.
 
+As built: the wind rivers are `shared::world::wind`, a pure function of the seed: the sky is cut
+into regions of `REGION` 512 blocks, each holding one or two rivers (`WindRivers::in_region`), a
+chain of `SEGMENTS` 6 straight pieces of `SEGMENT_LENGTH` 40 blocks, each turned up to about 19°
+(`TURN`) and climbing up to 3 blocks from the one before, between `RIVER_LOW` 176 and
+`RIVER_HIGH` 216 (the clouds are at 192), `RADIUS_MIN` 5 to `RADIUS_MAX` 8 blocks across. A
+river starts 64 blocks inside its region, so it reaches no region but the next ones: a lookup
+(`WindRivers::draught_at`) returns at once out of the band of heights, else tests at most the
+rivers of the four regions around, each by its box first, then its six capsules. The numbers come
+from splitmix64 on the seed and the region, the geometry from arithmetic and square roots, as the
+rest of the simulation. The seed reaches the simulation through `ChunkMap::wind_rivers`, which the
+server (`init.rs`) and the client (from `AuthRegisterResponse::seed`, which it already had) set
+from `WorldGenSettings::wind_rivers`: every world type but `Void`, so the maps of the official
+network, made in void worlds, have none. The Abyss is no dimension but a region of the
+overworld, under its surface: its sky has rivers as any other, and nothing below the surface
+does; the Veil Wings are its way down. There is no other dimension. The push
+(`wings::ride_wind`) is for gliders only, so walkers and fallers are not even looked up: toward
+`WIND_SPEED` 18 blocks/s along the axis at `WIND_GRIP` 1.6/s, a lift of what the wings do not
+bear at the horizon (`-GRAVITY * (1 - lift)`, so a level glide holds its height), and a pull of
+`WIND_CENTRING` 1.2/s toward the axis across it, all by the strength of the air (1 inside, fading
+over the 2 blocks inside the edge and the 12 from the ends). It runs after the glide, the
+thermal and the dive, so a Veil glider, capped at 14 blocks/s by its glide each input, gains
+little from a river. The client (`client/src/world/wind_rivers.rs`) draws each river within 384
+blocks as two static meshes, 18 thin ribbons near and 6 broad ones far, swapped by
+`VisibilityRange` at 160 blocks, each ribbon at its own place across the axis, turning slowly
+about it, with a dashed texture that one shared additive material slides along at the speed of
+the wind (`uv_transform`), so no vertex changes after the spawn; the rivers are looked up again
+each 32 blocks the camera goes. The roar (`player/wind_river`, a loop) plays while the local
+player is in one, by its strength (`client/src/audio/glide.rs`).
+
+The species of wings are `players::wings::WingKind`, from the item worn in the chest slot
+(`Inventory::glides_on`, the species if they open): `Elytra` (Ember), `StormWings` and
+`VeilWings`, two engine items appended (`emberforged.ron`). Each has a `Glide`, the constants of
+the glide that were `GLIDE_*` in `movement.rs`: Ember and Storm share `EMBER_GLIDE`, Minecraft's;
+`VEIL_GLIDE` has `lift` 0.9 (0.75), `drag` 0.3 (0.2), `steer` 3 (2), `top_speed` 14 blocks/s
+across and `max_sink` 6 blocks/s: at the horizon it sinks about 1.25 blocks/s at about 8 (a
+block for 6.7 against the Ember Wings' 10 at 30), and looking straight down it falls no faster
+than 6, so a glider circling with the tighter turn spirals slowly down a shaft. The Veil Wings
+do not flap nor dive (`WingKind::flaps`): a press of jump while gliding on them does nothing, and
+jump held, not the press that opened them (`Footwork::jump_spent`), hovers (`wings::hover`): the
+sink eases to `VEIL_HOVER_SINK` 0.5 at `VEIL_HOVER_GRIP` 6/s and the speed across is braked by
+`VEIL_HOVER_BRAKE` 1.5/s, for `VEIL_HOVER_MS` 3000 in all (`Footwork::hover_ms`), given back on
+the ground and, as fast as it is spent, in a thermal. The Storm Wings' charge,
+`Footwork::storm_charge_ms`, fills by the ms of input while worn and `Player::in_storm`, gliding
+or not, full at `STORM_CHARGE_MS` 8000. `Player::in_storm` is set by the server before each
+input from its weather (thunder), as the rules, and is in the `MovementState`. A press of sneak
+(`Footwork::sneak_held`, as sneaking is off while gliding) by a glider on a full charge dashes
+(`wings::storm_dash`): the velocity goes along the look at `STORM_DASH_SPEED` 36 blocks/s (or its
+speed along the look, if more), held as it is, without gravity nor glide, for `STORM_DASH_MS` 300
+(`Footwork::dash_ms`, about 11 blocks), and the charge is spent whole. A wall hit during a dash
+hurts as any glider's crash.
+
+The Storm Wings are obtained by surviving a lightning strike while gliding on the Ember Wings:
+the wings transform (no drop), which keeps their wear and enchantments and leaves nothing on the
+ground to lose in mid-air. Lightning hurt no one before; now `server/src/world/weather.rs`, when
+a strike is due, picks a player that `may_be_struck` (gliding on the Ember Wings with nothing
+over its head) one time in four (`GLIDER_STRIKE_CHANCE`): with a strike every 3 to 15 s, about one
+a minute of storm. The bolt falls at the player, burns it for `STRIKE_DAMAGE` 4 (a fire damage,
+which a fire-proof suit wards off), and if it lives, `strike_glider` turns the item into
+`StormWings` with its charge full; the client hears the charge's zap. The Veil Wings are found in
+the Abyss: the Abyss pack has no chest, so the Old One (`abyss_matriarch`, its precipice's great
+flyer) drops them one time in three (`Chance(0.35)` in `abyss.ron`); without the pack they are
+in the creative catalog only. Repair: the Storm Wings with a Mother's Ember, the Veil Wings with
+parasol silk (`ItemId::from_name`, while the pack is loaded). The models (`armour::wing_look`)
+keep the feathers of the Ember Wings, with their own textures from `generate_ember_wings.py`:
+dark slate veined with cyan lightning that glows (emissive 3.5), and a pale lavender membrane of
+alpha 140 to 215 drawn blended. The HUD's feathers show the hover left in thirds for the Veil
+Wings, and a bolt, lit on a full charge, beside them for the Storm Wings. Sounds
+`player/storm_dash`, `storm_charged`, `veil_hover` (looped while hovering) and `wind_river` are
+synthesised by `generate_feature_sounds.py`.
+
+The rules of the moves are nine `WorldRules`, one per family, each a name of `/gamerule` and of
+the mods' `rules::set`: `sliding` (slide, long jump, roll), `mantling`, `wall_kicking`, `gliding`,
+`flapping` (the flaps, the dash, the hover), `grappling`, `ziplining`, `bouncing` and `blinking`
+(lot 7). The older names are kept. `WorldRules::forbidden_moves` turns them into
+`ForbiddenMoves`, which the server sets on each player before each input
+(`Player::forbidden_moves`, replacing `gliding_forbidden`, `grappling_forbidden` and
+`ziplining_forbidden`) and which is in the `MovementState`, so the client's prediction forbids
+the same. Off, `sliding` starts no slide (so no long jump) and a hard landing hurts at once with
+no roll; `mantling` starts no mantle; `wall_kicking` gives no kick; `flapping` gives no flap,
+dash nor hover (the wings still glide, and the thermals still lift); `bouncing` lands softly on a
+cap, as a sneak would. The mod API has the names in `rules::MOVES` (`crates/modapi`) and in its
+WIT doc. The kits of Le Brasier (`data/network/*/mod/gameplay`, `Game::setup`) set theirs:
+
+| Kit | sliding | mantling | wall_kicking | gliding | flapping | grappling | ziplining | bouncing | blinking |
+|---|---|---|---|---|---|---|---|---|---|
+| The Cage (`arena`), The Pass (`pass`), Bed Wars | on | off | off | off | off | off | off | off | off |
+| The Maze (`course`) | off | off | off | off | off | off | off | on | off |
+| The Wall, Collapse (`floor`) | on | off | off | off | off | off | off | on | off |
+| Trapline | on | on | on | off | off | off | off | on | off |
+| The Descent, Replica, the lobby | on | on | on | on | on | on | on | on | on |
+
+The PvP games over the void decide by knocking a player off: a ledge caught, a wall kicked,
+wings or a hook would save it, and a bounce would fling it; the slide is the same for all. The
+Maze's jumps are made for a plain jump: a mantle climbs its two-block walls, a long jump clears
+its gaps, a kick its shafts. The Wall is beaten through its holes, which a mantle or a kick
+would climb over, and Collapse's floors would be climbed back to. Trapline's runners dodge with
+their body, but wings or a hook would fly over the corridor. The Descent is made for every move
+(the Veil Wings among them), and Replica and the lobby have nothing a move would spoil.
+
 ### 7. Passage spells (ether runes) and the light tether
 
 - **Rune of the ether step**: blink 5 blocks along the look, stopping before solid blocks, keeping

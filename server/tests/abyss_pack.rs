@@ -616,6 +616,11 @@ fn the_pack_defines_its_four_creatures() {
             .map(|(item, min, max)| (item, LootCount::Range(min, max)))
             .into_iter()
             .chain(crystals.map(|p| (crystal, LootCount::Chance(p))))
+            // The Old One also sheds the Veil Wings (the mobility overhaul, lot 6)
+            .chain(
+                (name == "abyss_matriarch")
+                    .then_some((shared::world::ItemId::VeilWings, LootCount::Chance(0.35))),
+            )
             .collect();
         assert_eq!(drops, wanted, "{name}");
         assert_eq!(props.model, format!("models/animated/{model}.glb"));

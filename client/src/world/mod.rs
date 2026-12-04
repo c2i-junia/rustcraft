@@ -24,6 +24,7 @@ pub mod rendering;
 pub mod sign_text;
 pub mod time;
 pub mod weather;
+pub mod wind_rivers;
 
 pub use data::*;
 pub use rendering::*;
@@ -91,6 +92,7 @@ pub fn world_plugin(app: &mut App) {
             flock::flock_plugin,
             crystals::crystals_plugin,
         ))
+        .add_plugins(wind_rivers::wind_rivers_plugin)
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()
         .add_message::<BlockChanged>()

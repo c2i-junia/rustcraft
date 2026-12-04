@@ -14,7 +14,9 @@ that pushes or draws back, and an ejector that throws; and the gravity crystals:
 one, a seamless loop, and the whoomp of a body whose gravity turns; and the Ember Wings: a flap,
 and the rush and the sparks of an ember dive; and the chain grapple: a throw, the hook catching,
 the chain reeled in a click at a time, and let go; and the world that carries: the boing of a
-bounce mushroom and the whirr of a zipline's pulley, a seamless loop.
+bounce mushroom and the whirr of a zipline's pulley, a seamless loop; and the Storm Wings and
+the Veil Wings: an electric dash and the zap of a full charge, the soft hum of a hover, and the
+roaring wind of a wind river, both seamless loops.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -799,6 +801,67 @@ def build_zipline_whirr(rng):
     return y * 10 ** ((-24 - loudness(y)) / 20)
 
 
+# --- the Storm Wings, the Veil Wings and the wind rivers ---------------------
+
+
+def build_storm_dash(rng):
+    """The dash of the Storm Wings: air torn open in a fast rising rush, a zap sliding down
+    through it, and a crackle of sparks."""
+    d = 0.45
+    t = t_axis(d)
+    rush = band(colored(rng, d, 1), 400, 6500, order=2) * curve(d, (0, 0), (0.04, 1), (0.25, 0.6), (d, 0))
+    zap = np.sin(2 * np.pi * np.cumsum(np.interp(t, [0, 0.15, d], [2600, 500, 300])) / 44100)
+    zap *= curve(d, (0, 0), (0.005, 0.5), (0.2, 0.15), (d, 0)) * (1 + 0.5 * np.sign(np.sin(2 * np.pi * 90 * t)))
+    sparks = grains(rng, d, curve(d, (0, 0), (0.02, 900), (0.25, 350), (0.5, 0), (d, 0)), 2500, 11000,
+                    (0.0001, 0.0006), 1.1, bands=4)
+    thump_ = thump(rng, d, 110, 50, 0.05) * 0.4
+    return finish(outdoors(rng, rush * 0.8 + zap * 0.25 + sparks * 0.4 + thump_), -18)
+
+
+def build_storm_charged(rng):
+    """A full charge of the Storm Wings: a zap climbing fast in pitch, a few sparks, and a
+    bright chime on top."""
+    d = 0.25
+    t = t_axis(d)
+    climb = np.sin(2 * np.pi * np.cumsum(np.interp(t, [0, 0.18], [500, 2400])) / 44100)
+    climb *= curve(d, (0, 0), (0.01, 0.6), (0.17, 0.5), (0.22, 0)) * (1 + 0.4 * np.sign(np.sin(2 * np.pi * 70 * t)))
+    sparks = grains(rng, d, curve(d, (0, 600), (0.15, 300), (0.25, 0)), 3000, 10000, (0.0001, 0.0005), 1.0, bands=4)
+    chime = notes(rng, d, [(0.1, 2637, 0.6), (0.14, 3520, 0.45)], 0.12)
+    return finish(outdoors(rng, climb * 0.35 + sparks * 0.3 + chime * 0.5), -21)
+
+
+def build_veil_hover(rng):
+    """Seamless 2 s loop of the Veil Wings hovering: a soft hum of 220 Hz and its fifth, a
+    breathing whisper of air above it. Every partial has a whole number of cycles in the loop;
+    the whisper is crossfaded at the seam with equal power."""
+    d, xf = 2.0, 0.5
+    t = t_axis(d)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    hum = tone(440, 1.0) + tone(442, 0.5) + tone(660, 0.3) + tone(880, 0.12)
+    air = band(colored(rng, d + xf, 1), 1200, 7000, order=2)
+    air = seam(air * loop_swell(rng, d + xf, d, 0.5, (1, 2)), d, xf)
+    y = hum * loop_swell(rng, d, d, 0.25, (1, 2)) * 0.5 + air * 0.35
+    return y * 10 ** ((-29 - loudness(y)) / 20)
+
+
+def build_wind_river(rng):
+    """Seamless 4 s loop of a wind river: a roaring rush of low and middle air, gusting slowly,
+    with a deeper rumble under it and a hiss of it tearing past. The noise is crossfaded at the
+    seam with equal power; the gusts are of whole numbers of cycles."""
+    d, xf = 4.0, 1.0
+    low = band(colored(rng, d + xf, 2), 60, 400, order=2)
+    low = seam(low * loop_swell(rng, d + xf, d, 0.35, (1, 2)), d, xf)
+    mid = band(colored(rng, d + xf, 1), 200, 1400, order=2)
+    mid = seam(mid * loop_swell(rng, d + xf, d, 0.5, (1, 2, 3)), d, xf)
+    hiss = band(colored(rng, d + xf, 1), 1800, 6000, order=2)
+    hiss = seam(hiss * loop_swell(rng, d + xf, d, 0.7, (1, 3)), d, xf)
+    y = low * 0.9 + mid * 1.0 + hiss * 0.25
+    return y * 10 ** ((-23 - loudness(y)) / 20)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1114,6 +1177,10 @@ def main():
     write_ogg("player/grapple_release", build_grapple_release)
     write_ogg("player/bounce", build_bounce)
     write_ogg("player/zipline_whirr", build_zipline_whirr)
+    write_ogg("player/storm_dash", build_storm_dash)
+    write_ogg("player/storm_charged", build_storm_charged)
+    write_ogg("player/veil_hover", build_veil_hover)
+    write_ogg("player/wind_river", build_wind_river)
 
 
 if __name__ == "__main__":

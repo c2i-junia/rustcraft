@@ -25,6 +25,7 @@ use crate::{
         grapple::{hold_rope, pump, reel, tighten_rope, update_grapple},
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
         thermal::thermal_under,
+        wings::{charge_in_storm, dashing, hover, ride_wind, storm_dash, Glide, WingKind},
     },
     world::{crystals, world_position_to_chunk_position, BlockId, ChunkMap, Passage},
 };
@@ -73,22 +74,6 @@ const STEP_HEIGHT: f32 = 0.5 + 2.0 * CONTACT_GAP;
 
 /// Longest vertical move tested at once, in blocks, so that a fast fall cannot cross a block.
 const MAX_VERTICAL_STEP: f32 = 0.5;
-
-// The glide, on the elytra (`glide`): Minecraft's, from its blocks per tick to blocks per second.
-// Looking at the horizon, it sinks a block for ten it goes forward, at about 30 blocks/s.
-/// The share of the gravity the wings bear, looking at the horizon.
-const GLIDE_LIFT: f32 = 0.75;
-/// How fast a sink turns into speed forward, per second, looking at the horizon.
-const GLIDE_DIVE: f32 = 2.0;
-/// How fast the speed forward turns into height, per second, looking straight up, and how many
-/// blocks/s of height a block/s of speed gives.
-const GLIDE_CLIMB: f32 = 0.8;
-const GLIDE_CLIMB_GAIN: f32 = 3.2;
-/// How fast the velocity turns to where the player looks, per second.
-const GLIDE_STEER: f32 = 2.0;
-/// The share of the horizontal and of the vertical velocity the air takes, per second.
-const GLIDE_DRAG: f32 = 0.2;
-const GLIDE_VERTICAL_DRAG: f32 = 0.4;
 
 /// What one input did to the player, beyond its state.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -162,6 +147,17 @@ pub struct Footwork {
     pub zip: Option<super::zipline::Zip>,
     /// Left of the last bounce off a bounce mushroom (`BOUNCE_SHOW_MS`): the client shows it.
     pub bounce_ms: u32,
+    /// Whether sneak was held in the last input: a press of it dashes on the Storm Wings.
+    pub sneak_held: bool,
+    /// The charge of the Storm Wings worn, in ms of thunderstorm (`STORM_CHARGE_MS` is full).
+    pub storm_charge_ms: u32,
+    /// Left of the dash of the Storm Wings under way (`STORM_DASH_MS`).
+    pub dash_ms: u32,
+    /// The hover of the Veil Wings spent since the player last stood on the ground
+    /// (`VEIL_HOVER_MS` in all).
+    pub hover_ms: u32,
+    /// Whether the glider hovers on the Veil Wings in this input: the client shows it.
+    pub hovering: bool,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -329,6 +325,10 @@ fn move_in_frame(
     }
     player.is_flying &= player.game_mode.can_fly();
     player.camera_transform = action.camera;
+    // A press of sneak, which dashes on the Storm Wings: sneaking is off while gliding
+    let sneak_held = action.is_pressed(NetworkAction::SneakOrFlyDown);
+    let sneak_tapped = sneak_held && !player.footwork.sneak_held;
+    player.footwork.sneak_held = sneak_held;
     // The hook is thrown from the eyes and caught in the world, before the player turns into
     // its frame, which takes the anchor of the chain with it
     let hooked = update_grapple(player, world_map, action);
@@ -409,9 +409,18 @@ fn move_in_frame(
     } else if gliding {
         // Only under `Gravity::Down` (`update_glide`): the frame is the world's
         let look = world_map.to_local(action.camera.forward().as_vec3());
-        glide(player, look, delta);
-        rise_in_thermal(player, world_map.map, delta, delta_ms as u32);
-        ember_dive(player, look, delta_ms as u32);
+        let kind = player.inventory.glides_on().unwrap_or(WingKind::Ember);
+        storm_dash(player, look, sneak_tapped);
+        if !dashing(player, delta_ms as u32) {
+            glide(player, look, kind.glide(), delta);
+            let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
+            hover(player, held, delta, delta_ms as u32);
+            rise_in_thermal(player, world_map.map, delta, delta_ms as u32);
+            if kind.flaps() {
+                ember_dive(player, look, delta_ms as u32);
+            }
+            ride_wind(player, world_map.map, kind.glide(), delta);
+        }
     } else {
         jumped = apply_vertical_velocity(player, delta, was_sliding);
         climb(player, world_map, action, direction);
@@ -436,7 +445,7 @@ fn move_in_frame(
     // A bounce cap takes the fall, and throws a player that does not sneak back up, a glider
     // with its wings still open
     if landed.is_some() && lands_on(player, world_map, BlockId::bounces) {
-        if !player.is_sneaking {
+        if !player.is_sneaking && !player.forbidden_moves.bouncing {
             bounce(player, landed.unwrap_or(0.0));
             player.is_gliding = gliding;
         }
@@ -453,11 +462,15 @@ fn move_in_frame(
     }
     if player.on_ground {
         player.footwork.flaps = 0;
+        player.footwork.hover_ms = 0;
     }
     if !player.is_gliding {
         player.footwork.thermal_ms = 0;
         player.footwork.dive_ms = 0;
+        player.footwork.dash_ms = 0;
+        player.footwork.hovering = false;
     }
+    charge_in_storm(player, delta_ms as u32);
     // Where the player looks, in the frame of its gravity
     let forward = player.gravity.to_local(action.camera.forward().as_vec3());
     let landed = settle_landing(player, landed, sneak_pressed, forward, delta_ms as u32);
@@ -503,7 +516,12 @@ fn move_in_frame(
         // A chain does not go through a portal
         player.footwork.rope = None;
     }
-    if walks && turned.is_none() && !player.on_ground && !player.is_gliding {
+    if walks
+        && turned.is_none()
+        && !player.on_ground
+        && !player.is_gliding
+        && !player.forbidden_moves.mantling
+    {
         // Into the frame again, exactly: swaps and sign flips
         world_map.enter(player);
         start_mantle(player, world_map, direction, approach);
@@ -596,7 +614,7 @@ fn update_glide(
         && !player.on_ground
         && !player.is_flying
         && !in_liquid
-        && !player.gliding_forbidden
+        && !player.forbidden_moves.gliding
         && player.gravity == Gravity::Down
         && player.inventory.can_glide()
         && !on_ladder(player, world_map);
@@ -607,7 +625,11 @@ fn update_glide(
     if player.is_gliding && !was_gliding {
         player.footwork.jump_spent = true;
         player.footwork.jump_buffer_ms = 0;
-    } else if player.is_gliding && action.is_pressed(NetworkAction::Glide) {
+    } else if player.is_gliding
+        && action.is_pressed(NetworkAction::Glide)
+        && !player.forbidden_moves.flapping
+        && player.inventory.glides_on().is_some_and(WingKind::flaps)
+    {
         flap(
             player,
             world_map.to_local(action.camera.forward().as_vec3()),
@@ -644,6 +666,8 @@ fn rise_in_thermal(player: &mut Player, world_map: &ChunkMap, delta: f32, delta_
     let ease = ((THERMAL_RISE * strength - player.velocity.y) / THERMAL_EASE).clamp(0.0, 1.0);
     player.velocity.y += THERMAL_LIFT * strength * ease * delta;
     let footwork = &mut player.footwork;
+    // The Veil Wings' hover comes back as fast as it is spent
+    footwork.hover_ms = footwork.hover_ms.saturating_sub(delta_ms);
     if footwork.flaps == 0 {
         footwork.thermal_ms = 0;
         return;
@@ -678,38 +702,47 @@ fn ember_dive(player: &mut Player, look: Vec3, delta_ms: u32) {
     player.velocity.z += heading.y * gain;
 }
 
-/// One input of a glide, `delta` seconds, for a player looking along `look`: the wings bear
+/// One input of a glide, `delta` seconds, for a player looking along `look` on wings gliding as
+/// `glide` (`WingKind::glide`), within their top speed and sink: the wings bear
 /// the gravity the more as the look is level, a dive turns height into speed forward, a look
 /// up turns speed into height until it runs out, and the velocity turns to where the player
 /// looks. Nothing but arithmetic and square roots: the client and the server must compute the
 /// same value.
-fn glide(player: &mut Player, look: Vec3, delta: f32) {
+fn glide(player: &mut Player, look: Vec3, glide: &Glide, delta: f32) {
     let velocity = &mut player.velocity;
     let level = look.xz().length();
     let lift = level * level;
     let speed = velocity.xz().length();
-    velocity.y += GRAVITY * (1.0 - GLIDE_LIFT * lift) * delta;
+    velocity.y += GRAVITY * (1.0 - glide.lift * lift) * delta;
     if level > 1e-4 {
         let heading = look.xz() / level;
         if velocity.y < 0.0 {
-            let dive = -velocity.y * GLIDE_DIVE * lift * delta;
+            let dive = -velocity.y * glide.dive * lift * delta;
             velocity.y += dive;
             velocity.x += heading.x * dive;
             velocity.z += heading.y * dive;
         }
         if look.y > 0.0 {
-            let climb = speed * look.y * GLIDE_CLIMB * delta;
-            velocity.y += climb * GLIDE_CLIMB_GAIN;
+            let climb = speed * look.y * glide.climb * delta;
+            velocity.y += climb * glide.climb_gain;
             velocity.x -= heading.x * climb;
             velocity.z -= heading.y * climb;
         }
-        let steer = (GLIDE_STEER * delta).min(1.0);
+        let steer = (glide.steer * delta).min(1.0);
         velocity.x += (heading.x * speed - velocity.x) * steer;
         velocity.z += (heading.y * speed - velocity.z) * steer;
     }
-    velocity.x *= 1.0 - GLIDE_DRAG * delta;
-    velocity.z *= 1.0 - GLIDE_DRAG * delta;
-    velocity.y *= 1.0 - GLIDE_VERTICAL_DRAG * delta;
+    velocity.x *= 1.0 - glide.drag * delta;
+    velocity.z *= 1.0 - glide.drag * delta;
+    velocity.y *= 1.0 - glide.vertical_drag * delta;
+    // The species' limits: the Veil Wings' slow glide
+    let across = velocity.xz().length();
+    if across > glide.top_speed {
+        let kept = glide.top_speed / across;
+        velocity.x *= kept;
+        velocity.z *= kept;
+    }
+    velocity.y = velocity.y.max(-glide.max_sink);
 }
 
 /// How much a move by `moved` tires the player: a sprint on foot by the blocks run, a move in
@@ -921,7 +954,8 @@ fn settle_landing(
         return landed;
     }
     let fallen = landed?;
-    if landing_damage(fallen, player.jump_boost) == 0 {
+    // Where the roll is forbidden, a hard landing hurts at once
+    if landing_damage(fallen, player.jump_boost) == 0 || player.forbidden_moves.sliding {
         return Some(fallen);
     }
     if player.footwork.sneak_buffer_ms > 0 {
@@ -1025,10 +1059,13 @@ fn update_slide(
             && !in_liquid
             && !player.is_flying
             && !player.is_gliding
+            && !player.forbidden_moves.sliding
             && speed >= walking_speed(player);
         return;
     }
-    if !(sneak_pressed && was_sprinting && player.on_ground && !in_liquid && !player.is_flying) {
+    if !(sneak_pressed && was_sprinting && player.on_ground && !in_liquid && !player.is_flying)
+        || player.forbidden_moves.sliding
+    {
         return;
     }
     let Some(heading) = player
@@ -1252,6 +1289,7 @@ fn wall_kick_away(
         || player.is_flying
         || player.is_gliding
         || in_liquid
+        || player.forbidden_moves.wall_kicking
         || player.footwork.kicks >= WALL_KICKS
         || on_ladder(player, world_map)
     {
@@ -1598,8 +1636,13 @@ fn apply_wished_direction(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::players::constants::{DRAG_MS, SNEAK_BODY_SCALE};
+    use crate::players::constants::{
+        DRAG_MS, SNEAK_BODY_SCALE, STORM_CHARGE_MS, STORM_DASH_SPEED, VEIL_HOVER_MS,
+        VEIL_HOVER_SINK,
+    };
+    use crate::players::wings::{EMBER_GLIDE, VEIL_GLIDE};
     use crate::players::MovementState;
+    use crate::world::{ForbiddenMoves, WindRivers};
     use crate::{
         messages::PlayerId,
         players::{
@@ -3877,7 +3920,7 @@ mod tests {
         simulate(&mut worn_out, &world, &glide, 1);
         assert!(!worn_out.is_gliding);
         let mut forbidden = glider(0);
-        forbidden.gliding_forbidden = true;
+        forbidden.forbidden_moves.gliding = true;
         simulate(&mut forbidden, &world, &glide, 1);
         assert!(!forbidden.is_gliding);
         let mut flying = glider(0);
@@ -3895,7 +3938,7 @@ mod tests {
         let mut player = glider(0);
         simulate(&mut player, &world, &glide, 1);
         assert!(player.is_gliding);
-        player.gliding_forbidden = true;
+        player.forbidden_moves.gliding = true;
         simulate(&mut player, &world, &[], 1);
         assert!(!player.is_gliding);
         let mut player = glider(0);
@@ -3915,7 +3958,7 @@ mod tests {
         let frames = (seconds / delta) as u32;
         let (mut forward, mut down) = (0.0, 0.0);
         for i in 0..frames {
-            glide(&mut player, look, delta);
+            glide(&mut player, look, &EMBER_GLIDE, delta);
             if i >= frames / 2 {
                 forward -= player.velocity.z * delta;
                 down -= player.velocity.y * delta;
@@ -3945,7 +3988,7 @@ mod tests {
         climber.velocity = Vec3::new(0.0, 0.0, -30.0);
         let up = Quat::from_rotation_x(0.5) * Vec3::NEG_Z;
         for _ in 0..30 {
-            glide(&mut climber, up, 0.016);
+            glide(&mut climber, up, &EMBER_GLIDE, 0.016);
         }
         assert!(
             climber.velocity.y > 0.0,
@@ -6061,5 +6104,351 @@ mod tests {
                 .all(|pair| (pair[0] - pair[1]).abs() < 1e-3),
             "{peaks:?}"
         );
+    }
+
+    /// A player gliding at `velocity` from `position` on the wings `kind`.
+    fn gliding_on(kind: WingKind, position: Vec3, velocity: Vec3) -> Player {
+        let mut player = gliding_at(position, velocity);
+        let slot = ArmourPiece::Chestplate.slot();
+        player.inventory.inner.get_mut(&slot).unwrap().item_id = kind.item();
+        player
+    }
+
+    /// Glides `player` on `world` looking `degrees` above the horizon with `actions` held, for
+    /// `frames` inputs.
+    fn glide_on_for(
+        player: &mut Player,
+        world: &ChunkMap,
+        degrees: f32,
+        actions: &[NetworkAction],
+        frames: u32,
+    ) {
+        let input = looking(degrees, actions);
+        for _ in 0..frames {
+            simulate_player_movement(player, world, &input);
+        }
+    }
+
+    #[test]
+    fn the_veil_wings_sink_slower_and_go_slower_than_the_ember_wings() {
+        let world = sky();
+        let start = Vec3::new(0.5, 120.0, 0.5);
+        let mut ember = gliding_on(WingKind::Ember, start, Vec3::new(0.0, -3.0, -10.0));
+        let mut veil = gliding_on(WingKind::Veil, start, Vec3::new(0.0, -3.0, -10.0));
+        // Four seconds level, toward -Z
+        glide_on_for(&mut ember, &world, 0.0, &[], 250);
+        glide_on_for(&mut veil, &world, 0.0, &[], 250);
+        assert!(ember.is_gliding && veil.is_gliding);
+        assert!(
+            veil.velocity.y > ember.velocity.y + 1.0,
+            "{} against {}",
+            veil.velocity,
+            ember.velocity
+        );
+        assert!(
+            veil.velocity.y < 0.0 && veil.velocity.y > -2.0,
+            "{}",
+            veil.velocity
+        );
+        let (ember_speed, veil_speed) = (ember.velocity.xz().length(), veil.velocity.xz().length());
+        assert!(ember_speed > 20.0, "{ember_speed}");
+        assert!(
+            veil_speed > 6.0 && veil_speed <= VEIL_GLIDE.top_speed,
+            "{veil_speed}"
+        );
+        // Looking straight down: the Ember Wings dive, the Veil Wings sink no faster than 6
+        let mut ember = gliding_on(WingKind::Ember, start, Vec3::NEG_Y);
+        let mut veil = gliding_on(WingKind::Veil, start, Vec3::NEG_Y);
+        glide_on_for(&mut ember, &world, -89.0, &[], 60);
+        glide_on_for(&mut veil, &world, -89.0, &[], 60);
+        assert!(ember.velocity.y < -15.0, "{}", ember.velocity);
+        assert!(
+            (veil.velocity.y + VEIL_GLIDE.max_sink).abs() < 1e-3,
+            "{}",
+            veil.velocity
+        );
+        // The Storm Wings glide as the Ember Wings
+        let mut storm = gliding_on(WingKind::Storm, start, Vec3::new(0.0, -3.0, -10.0));
+        let mut ember = gliding_on(WingKind::Ember, start, Vec3::new(0.0, -3.0, -10.0));
+        glide_on_for(&mut storm, &world, 0.0, &[], 120);
+        glide_on_for(&mut ember, &world, 0.0, &[], 120);
+        assert_eq!(storm.movement_state(), ember.movement_state());
+    }
+
+    #[test]
+    fn a_thunderstorm_charges_the_storm_wings_whose_dash_spends_the_whole_charge() {
+        let world = sky();
+        let start = Vec3::new(0.5, 120.0, 0.5);
+        let mut player = gliding_on(WingKind::Storm, start, Vec3::new(0.0, -2.0, -20.0));
+        let sneak = [NetworkAction::SneakOrFlyDown];
+        // Out of a storm, no charge, no dash
+        glide_on_for(&mut player, &world, 0.0, &[], 60);
+        assert_eq!(player.footwork.storm_charge_ms, 0);
+        glide_on_for(&mut player, &world, 0.0, &sneak, 1);
+        assert_eq!(player.footwork.dash_ms, 0);
+        // In one, full in eight seconds, and a half charge does not dash
+        player.in_storm = true;
+        glide_on_for(&mut player, &world, 0.0, &[], 250);
+        assert_eq!(player.footwork.storm_charge_ms, 4000);
+        glide_on_for(&mut player, &world, 0.0, &sneak, 1);
+        assert_eq!(player.footwork.dash_ms, 0);
+        player.footwork.storm_charge_ms = STORM_CHARGE_MS - 16;
+        glide_on_for(&mut player, &world, 0.0, &[], 1);
+        assert_eq!(player.footwork.storm_charge_ms, STORM_CHARGE_MS);
+        // A press of sneak dashes straight along the look, the gravity held off
+        player.in_storm = false;
+        glide_on_for(&mut player, &world, 20.0, &sneak, 1);
+        assert_eq!(player.footwork.storm_charge_ms, 0);
+        assert!(player.footwork.dash_ms > 0);
+        let look = Quat::from_rotation_x(20f32.to_radians()) * Vec3::NEG_Z;
+        let speed = player.velocity.length();
+        assert!(speed >= STORM_DASH_SPEED - 1e-3, "{speed}");
+        assert!(
+            player.velocity.normalize().dot(look) > 0.999,
+            "{}",
+            player.velocity
+        );
+        let during = player.velocity;
+        glide_on_for(&mut player, &world, 20.0, &sneak, 10);
+        assert_eq!(player.velocity, during);
+        // Once per charge: held, pressed again, nothing more
+        glide_on_for(&mut player, &world, 0.0, &[], 20);
+        assert_eq!(player.footwork.dash_ms, 0);
+        let after = player.velocity.length();
+        glide_on_for(&mut player, &world, 0.0, &sneak, 1);
+        assert_eq!(player.footwork.dash_ms, 0);
+        assert!(player.velocity.length() <= after + 0.5);
+        // Other wings never charge
+        let mut ember = gliding_on(WingKind::Ember, start, Vec3::new(0.0, -2.0, -20.0));
+        ember.in_storm = true;
+        glide_on_for(&mut ember, &world, 0.0, &[], 60);
+        assert_eq!(ember.footwork.storm_charge_ms, 0);
+    }
+
+    #[test]
+    fn the_veil_wings_hover_for_three_seconds_and_do_not_flap() {
+        let world = sky();
+        let mut player = gliding_on(
+            WingKind::Veil,
+            Vec3::new(0.5, 120.0, 0.5),
+            Vec3::new(0.0, -5.0, -12.0),
+        );
+        // A press neither flaps nor hovers while it is the one that opened them
+        player.footwork.jump_spent = true;
+        glide_on_for(&mut player, &world, 0.0, &PRESS, 1);
+        assert_eq!(player.footwork.flaps, 0);
+        glide_on_for(&mut player, &world, 0.0, &[NetworkAction::JumpOrFlyUp], 10);
+        assert!(!player.footwork.hovering);
+        // Let go and held again, it hovers: the sink near 0.5, the speed across braked
+        glide_on_for(&mut player, &world, 0.0, &[], 1);
+        glide_on_for(&mut player, &world, 0.0, &PRESS, 1);
+        assert_eq!(player.footwork.flaps, 0, "the Veil Wings do not flap");
+        glide_on_for(&mut player, &world, 0.0, &[NetworkAction::JumpOrFlyUp], 60);
+        assert!(player.footwork.hovering);
+        assert!(
+            (player.velocity.y + VEIL_HOVER_SINK).abs() < 0.3,
+            "{}",
+            player.velocity
+        );
+        assert!(player.velocity.xz().length() < 5.0, "{}", player.velocity);
+        // For three seconds in all, then it sinks again
+        glide_on_for(&mut player, &world, 0.0, &[NetworkAction::JumpOrFlyUp], 150);
+        assert_eq!(player.footwork.hover_ms, VEIL_HOVER_MS);
+        assert!(!player.footwork.hovering);
+        let sink = player.velocity.y;
+        glide_on_for(&mut player, &world, 0.0, &[NetworkAction::JumpOrFlyUp], 30);
+        assert!(player.velocity.y < sink, "{} {}", player.velocity.y, sink);
+        // Other wings do not hover
+        let mut ember = gliding_on(
+            WingKind::Ember,
+            Vec3::new(0.5, 120.0, 0.5),
+            Vec3::new(0.0, -5.0, -12.0),
+        );
+        glide_on_for(&mut ember, &world, 0.0, &[NetworkAction::JumpOrFlyUp], 60);
+        assert!(!ember.footwork.hovering && ember.footwork.hover_ms == 0);
+    }
+
+    /// The sky around the middle of the first river of the seed's region 0, loaded 48 blocks
+    /// around it, its rivers set; and that point and the river's axis there.
+    fn river_sky() -> (ChunkMap, Vec3, Vec3) {
+        let rivers = WindRivers::of(5);
+        let river = rivers.in_region(IVec2::ZERO)[0].unwrap();
+        let (from, to) = (river.points[2], river.points[3]);
+        let middle = (from + to) / 2.0;
+        let cell = middle.floor().as_ivec3();
+        let mut world = ChunkMap::with_loaded_region(cell - 48, cell + 48);
+        world.set_wind_rivers(Some(rivers));
+        (world, middle, (to - from).normalize())
+    }
+
+    #[test]
+    fn a_wind_river_carries_a_glider_along_its_axis_and_not_a_faller() {
+        let (world, middle, axis) = river_sky();
+        // Looking across the river, slowly, a glider is carried along it
+        let across = axis.cross(Vec3::Y).normalize();
+        let yaw = (-across.x).atan2(-across.z);
+        let mut player = gliding_on(WingKind::Ember, middle, across * 8.0);
+        let mut input = frame(&[]);
+        input.camera = Transform::from_rotation(Quat::from_rotation_y(yaw));
+        for _ in 0..30 {
+            simulate_player_movement(&mut player, &world, &input);
+        }
+        let along = player.velocity.dot(axis);
+        assert!(along > 6.0, "{along}");
+        // A faller is not pushed
+        let mut faller = standing_player();
+        faller.position = middle;
+        faller.on_ground = false;
+        simulate(&mut faller, &world, &[], 30);
+        assert!(faller.velocity.xz().length() < 1e-4, "{}", faller.velocity);
+        // Without rivers, the glider goes where it looks
+        let mut calm = world.clone();
+        calm.set_wind_rivers(None);
+        let mut player = gliding_on(WingKind::Ember, middle, across * 8.0);
+        for _ in 0..30 {
+            simulate_player_movement(&mut player, &calm, &input);
+        }
+        assert!(player.velocity.dot(axis).abs() < 1.0, "{}", player.velocity);
+    }
+
+    #[test]
+    fn a_glider_rides_a_wind_river_toward_its_speed_and_stays_in_it() {
+        let (world, middle, axis) = river_sky();
+        let yaw = (-axis.x).atan2(-axis.z);
+        let mut player = gliding_on(WingKind::Ember, middle, axis * 5.0);
+        let mut input = frame(&[]);
+        input.camera = Transform::from_rotation(Quat::from_rotation_y(yaw));
+        let rivers = world.wind_rivers().unwrap();
+        for _ in 0..90 {
+            simulate_player_movement(&mut player, &world, &input);
+            assert!(
+                rivers.draught_at(player.position).is_some(),
+                "{}",
+                player.position
+            );
+        }
+        let along = player.velocity.dot(axis);
+        assert!(along > 12.0, "{along}");
+    }
+
+    #[test]
+    fn each_rule_of_the_moves_forbids_its_move() {
+        let forbid = |player: &mut Player, set: fn(&mut ForbiddenMoves)| {
+            set(&mut player.forbidden_moves);
+        };
+        // Sliding: no slide, and so no long jump, and no roll
+        let world = flat_world();
+        let mut player = standing_player();
+        player.position.z = 30.5;
+        forbid(&mut player, |f| f.sliding = true);
+        simulate(&mut player, &world, &RUN, 30);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 5);
+        assert!(!player.footwork.sliding);
+        let (rolled, _) = drop_and_roll(10.0, Some(-2));
+        let mut probe = standing_player();
+        probe.position.y += 10.0;
+        probe.on_ground = false;
+        forbid(&mut probe, |f| f.sliding = true);
+        let mut fallen = None;
+        for _ in 0..200 {
+            let keys = [NetworkAction::SneakOrFlyDown];
+            let outcome = simulate_player_movement(&mut probe, &world, &frame(&keys));
+            fallen = fallen.or(outcome.fallen);
+        }
+        assert!(fallen.unwrap() > rolled, "{fallen:?} against {rolled}");
+        assert_eq!(probe.footwork.roll_ms, 0);
+        // Mantling
+        let ledge_world = |height| ledge(height, false);
+        let ledge = ledge_world(2);
+        let mut player = standing_player();
+        forbid(&mut player, |f| f.mantling = true);
+        let keys = [
+            NetworkAction::MoveForward,
+            NetworkAction::Sprint,
+            NetworkAction::JumpOrFlyUp,
+        ];
+        for _ in 0..120 {
+            simulate(&mut player, &ledge, &keys, 1);
+            assert!(player.footwork.mantle.is_none());
+        }
+        assert!(player.position.z > -2.0, "{}", player.position);
+        // Wall-kicking
+        let wall = ledge_world(12);
+        let mut player = against_a_wall(0);
+        forbid(&mut player, |f| f.wall_kicking = true);
+        simulate(&mut player, &wall, &PRESS, 1);
+        assert_eq!(player.footwork.kicks, 0);
+        // Flapping: no flap, no dash, no hover; the wings still glide
+        let sky = sky();
+        let start = Vec3::new(0.5, 120.0, 0.5);
+        let mut ember = gliding_on(WingKind::Ember, start, Vec3::new(0.0, -3.0, -5.0));
+        forbid(&mut ember, |f| f.flapping = true);
+        glide_on_for(&mut ember, &sky, 0.0, &PRESS, 1);
+        assert_eq!(ember.footwork.flaps, 0);
+        assert!(ember.is_gliding);
+        let mut storm = gliding_on(WingKind::Storm, start, Vec3::new(0.0, -3.0, -5.0));
+        forbid(&mut storm, |f| f.flapping = true);
+        storm.footwork.storm_charge_ms = STORM_CHARGE_MS;
+        glide_on_for(&mut storm, &sky, 0.0, &[NetworkAction::SneakOrFlyDown], 1);
+        assert_eq!(storm.footwork.dash_ms, 0);
+        let mut veil = gliding_on(WingKind::Veil, start, Vec3::new(0.0, -3.0, -5.0));
+        forbid(&mut veil, |f| f.flapping = true);
+        glide_on_for(&mut veil, &sky, 0.0, &[NetworkAction::JumpOrFlyUp], 30);
+        assert!(!veil.footwork.hovering && veil.footwork.hover_ms == 0);
+        // Gliding
+        let mut player = glider(0);
+        forbid(&mut player, |f| f.gliding = true);
+        simulate(&mut player, &sky, &PRESS, 1);
+        assert!(!player.is_gliding);
+        // Bouncing: the cap takes the fall, and throws nobody
+        let caps = mushroom_world();
+        let mut player = dropped_from(6.0);
+        forbid(&mut player, |f| f.bouncing = true);
+        let (peak, fallen, player) = bounce_off(player, &caps, &[]);
+        assert!(peak < 0.1 && player.on_ground, "{peak}");
+        assert_eq!(fallen, vec![0.0]);
+    }
+
+    /// Glides on the Storm Wings through a storm, dashes, then on the Veil Wings hovers, by
+    /// inputs of 16 ms: the movement state after each. From the input `handover` on, a player
+    /// rebuilt from the movement state goes on in its place, as a client resumes.
+    fn the_species_fly(handover: Option<usize>) -> Vec<MovementState> {
+        let (world, middle, _) = river_sky();
+        let mut states = Vec::new();
+        for kind in [WingKind::Storm, WingKind::Veil] {
+            let mut player = gliding_on(kind, middle, Vec3::new(0.0, -2.0, -10.0));
+            player.in_storm = true;
+            player.footwork.storm_charge_ms = STORM_CHARGE_MS - 500;
+            let script: [(u32, &[NetworkAction]); 5] = [
+                (40, &[]),
+                (1, &[NetworkAction::SneakOrFlyDown]),
+                (30, &[]),
+                (1, &PRESS),
+                (60, &[NetworkAction::JumpOrFlyUp]),
+            ];
+            for (frames, keys) in script {
+                let input = looking(10.0, keys);
+                for _ in 0..frames {
+                    if handover == Some(states.len()) {
+                        let mut copy = gliding_on(kind, Vec3::ZERO, Vec3::ZERO);
+                        copy.set_movement_state(player.movement_state());
+                        player = copy;
+                    }
+                    simulate_player_movement(&mut player, &world, &input);
+                    states.push(player.movement_state());
+                }
+            }
+        }
+        states
+    }
+
+    #[test]
+    fn the_wings_resume_from_the_movement_state() {
+        let states = the_species_fly(None);
+        assert!(states.iter().any(|state| state.footwork.dash_ms > 0));
+        assert!(states.iter().any(|state| state.footwork.hovering));
+        for handover in [10, 41, 45, 150, 200, 240] {
+            assert_eq!(the_species_fly(Some(handover)), states, "{handover}");
+        }
     }
 }

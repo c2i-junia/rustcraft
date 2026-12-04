@@ -84,7 +84,7 @@ fn holds(rope: &Rope, world_map: &ChunkMap) -> bool {
 /// A press, which no block took (`Player::place_wait_ms`), throws it once: it catches or misses,
 /// and the press is spent until it is let go. The chain is let go when the button is, when the
 /// grapple leaves the hand, when its block goes, in flight, in creative flight, or when a mod
-/// forbids it (`Player::grappling_forbidden`). Returns whether the hook caught in this input:
+/// forbids it (`Player::forbidden_moves`). Returns whether the hook caught in this input:
 /// the server wears the grapple by it.
 pub fn update_grapple(
     player: &mut Player,
@@ -100,7 +100,7 @@ pub fn update_grapple(
     let may = pressed
         && in_hand
         && !player.is_flying
-        && !player.grappling_forbidden
+        && !player.forbidden_moves.grappling
         && player.riding.is_none()
         && player.sitting.is_none()
         && player.sleeping.is_none();
@@ -584,7 +584,7 @@ mod tests {
         run(&mut flyer, &world, &[NetworkAction::RightClick], Vec3::X, 1);
         assert_eq!(flyer.footwork.rope, None);
         let mut forbidden = hooked(&world);
-        forbidden.grappling_forbidden = true;
+        forbidden.forbidden_moves.grappling = true;
         run(
             &mut forbidden,
             &world,

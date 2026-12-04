@@ -269,6 +269,14 @@ pub enum Sound {
     WingFlap,
     /// The burst of an ember dive: a rush of air and a crackle of sparks.
     EmberDive,
+    /// The dash of the Storm Wings: an electric whoosh.
+    StormDash,
+    /// The charge of the Storm Wings full: a rising zap.
+    StormCharged,
+    /// The hover of the Veil Wings: a soft airy hum, looped while it lasts.
+    VeilHover,
+    /// The air of a wind river around the local player: a rushing roar, looped.
+    WindRiver,
     /// The hook of a chain grapple thrown: a whip of air and the chain paying out.
     GrappleThrow,
     /// The hook of a chain grapple catching on a block: an iron clank.
@@ -455,6 +463,10 @@ impl Sound {
                 Sound::Roll,
                 Sound::WingFlap,
                 Sound::EmberDive,
+                Sound::StormDash,
+                Sound::StormCharged,
+                Sound::VeilHover,
+                Sound::WindRiver,
                 Sound::GrappleThrow,
                 Sound::GrappleHook,
                 Sound::GrappleReel,
@@ -621,6 +633,10 @@ impl Sound {
             Sound::Roll => one("combat/sweep"),
             Sound::WingFlap => one("player/wing_flap"),
             Sound::EmberDive => one("player/ember_dive"),
+            Sound::StormDash => one("player/storm_dash"),
+            Sound::StormCharged => one("player/storm_charged"),
+            Sound::VeilHover => one("player/veil_hover"),
+            Sound::WindRiver => one("player/wind_river"),
             Sound::GrappleThrow => one("player/grapple_throw"),
             Sound::GrappleHook => one("player/grapple_hook"),
             Sound::GrappleReel => one("player/grapple_reel"),

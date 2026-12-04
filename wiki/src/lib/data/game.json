@@ -11599,6 +11599,8 @@
         "EmberforgedBoots",
         "Elytra",
         "ChainGrapple",
+        "StormWings",
+        "VeilWings",
         "GravediggerMattock",
         "Sunreaver",
         "Thornblade"
@@ -14061,7 +14063,32 @@
                 }
               },
               {
-                "text": ")."
+                "text": "). The "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " flap the same; the "
+              },
+              {
+                "link": {
+                  "id": "VeilWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " do not flap: hold Jump while gliding on them to "
+              },
+              {
+                "strong": true,
+                "text": "hover"
+              },
+              {
+                "text": ", three seconds before you land."
               }
             ],
             [
@@ -14091,7 +14118,23 @@
                 "text": "long jump"
               },
               {
-                "text": ", a tenth faster."
+                "text": ", a tenth faster. Gliding on the "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " with a full charge, it "
+              },
+              {
+                "strong": true,
+                "text": "dashes"
+              },
+              {
+                "text": " straight where you look."
               }
             ],
             [
@@ -14160,10 +14203,41 @@
             [
               {
                 "strong": true,
+                "text": "Wind rivers"
+              },
+              {
+                "text": ": high in the sky, around the clouds, long tubes of wind flow across the world, drawn as streaks rushing along them. Glide into one and it carries you along at about 18 blocks a second, bearing your weight and holding you toward its middle; you hear its roar while inside. They are the same in every world of the same seed, and there are none in the maps of the official network."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Momentum"
               },
               {
                 "text": ": speed you get from a glide, a portal, a hit, a roll or a swing is kept in the air and when you land. The ground brings it back to a sprint within about a second, faster if you walk against it; at walking speed nothing slides."
+              }
+            ],
+            [
+              {
+                "text": "Servers and the games of the official network may turn moves off: see "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": " in the "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commands"
+              },
+              {
+                "text": "."
               }
             ],
             [
@@ -15247,7 +15321,32 @@
                 }
               },
               {
-                "text": ")."
+                "text": "). Les "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " battent de même ; les "
+              },
+              {
+                "link": {
+                  "id": "VeilWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " ne battent pas : garde Saut enfoncé en planant pour "
+              },
+              {
+                "strong": true,
+                "text": "faire du surplace"
+              },
+              {
+                "text": ", trois secondes avant d’atterrir."
               }
             ],
             [
@@ -15277,7 +15376,23 @@
                 "text": "saut long"
               },
               {
-                "text": ", un dixième plus rapide."
+                "text": ", un dixième plus rapide. En planant avec les "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " chargées à bloc, elle te fait "
+              },
+              {
+                "strong": true,
+                "text": "foncer"
+              },
+              {
+                "text": " tout droit là où tu regardes."
               }
             ],
             [
@@ -15350,6 +15465,15 @@
             [
               {
                 "strong": true,
+                "text": "Rivières de vent"
+              },
+              {
+                "text": " : haut dans le ciel, vers les nuages, de longs tubes de vent traversent le monde, dessinés par des traînées qui filent le long d’eux. Entre en planant dans l’un d’eux et il t’emporte à 18 blocs par seconde environ, porte ton poids et te ramène vers son milieu ; tu entends son grondement tant que tu y es. Ce sont les mêmes dans tous les mondes d’une même graine, et il n’y en a aucune dans les cartes du réseau officiel."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Élan"
               },
               {
@@ -15363,6 +15487,28 @@
               },
               {
                 "text": " (X) échange ce que tu tiens avec ta main gauche : tiens-y une torche en minant, et un clic droit avec la pioche la pose. Dans l’inventaire ouvert, X sur une case l’échange avec la main gauche."
+              }
+            ],
+            [
+              {
+                "text": "Les serveurs et les jeux du réseau officiel peuvent couper des mouvements : voir "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": " dans les "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commandes"
+              },
+              {
+                "text": "."
               }
             ],
             [
@@ -35396,7 +35542,25 @@
         {
           "text": [
             {
-              "text": "During a thunderstorm, lightning strikes every 3 to 15 seconds, 16 to 160 blocks from a player. It is seen and heard up to 1500 blocks away. Lightning is only a sight and a sound: it hurts no one and sets nothing on fire."
+              "text": "During a thunderstorm, lightning strikes every 3 to 15 seconds, 16 to 160 blocks from a player. It is seen and heard up to 1500 blocks away. Lightning is mostly a sight and a sound: it sets nothing on fire. But it seeks a glider on the "
+            },
+            {
+              "link": {
+                "id": "Elytra",
+                "kind": "item"
+              }
+            },
+            {
+              "text": " under the open sky, one strike in four: the bolt burns for two hearts, and if you live through it, your wings come out changed into the "
+            },
+            {
+              "link": {
+                "id": "StormWings",
+                "kind": "item"
+              }
+            },
+            {
+              "text": ", fully charged. A thunderstorm charges the Storm Wings you wear, full in eight seconds."
             }
           ],
           "type": "paragraph"
@@ -36114,7 +36278,25 @@
         {
           "text": [
             {
-              "text": "Pendant un orage, la foudre tombe toutes les 3 à 15 secondes, à 16 à 160 blocs d’un joueur. On la voit et on l’entend jusqu’à 1500 blocs. La foudre n’est qu’un spectacle et un bruit : elle ne blesse personne et ne met le feu à rien."
+              "text": "Pendant un orage, la foudre tombe toutes les 3 à 15 secondes, à 16 à 160 blocs d’un joueur. On la voit et on l’entend jusqu’à 1500 blocs. La foudre est surtout un spectacle et un bruit : elle ne met le feu à rien. Mais elle cherche qui plane avec les "
+            },
+            {
+              "link": {
+                "id": "Elytra",
+                "kind": "item"
+              }
+            },
+            {
+              "text": " à ciel ouvert, une fois sur quatre : l’éclair brûle de deux cœurs, et si tu y survis, tes ailes en ressortent changées en "
+            },
+            {
+              "link": {
+                "id": "StormWings",
+                "kind": "item"
+              }
+            },
+            {
+              "text": ", chargées à bloc. Un orage charge les Ailes d’Orage que tu portes, à bloc en huit secondes."
             }
           ],
           "type": "paragraph"
@@ -61201,6 +61383,83 @@
               {
                 "text": ": players may hurt each other."
               }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "text": [
+            {
+              "text": "One rule per family of moves, which the games of the official network set for theirs (no mantle on a parkour course, nothing that saves a player knocked off an arena):"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "items": [
+            [
+              {
+                "em": true,
+                "text": "sliding"
+              },
+              {
+                "text": ": the slide, the long jump out of it and the roll. Off, Sneak only sneaks, and a hard landing hurts at once."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "mantling"
+              },
+              {
+                "text": ": a ledge one or two blocks high is climbed. Off, it stops you."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "wall_kicking"
+              },
+              {
+                "text": ": Jump in the air against a wall kicks off it."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "gliding"
+              },
+              {
+                "text": ": the wings open. Off, they do not, and a glide folds them."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "flapping"
+              },
+              {
+                "text": ": the wings' powers: the flaps, the dash of the "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", the hover of the "
+              },
+              {
+                "link": {
+                  "id": "VeilWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ". Off, the wings only glide."
+              }
             ],
             [
               {
@@ -61218,6 +61477,24 @@
               },
               {
                 "text": ": the players hang from the ziplines. Off, a cable is not caught, and a rider lets go."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "bouncing"
+              },
+              {
+                "text": ": the bounce mushrooms throw you back up. Off, their caps only take the fall."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "blinking"
+              },
+              {
+                "text": ": the ether step of the runes, to come."
               }
             ]
           ],
@@ -63331,6 +63608,83 @@
               {
                 "text": " : les joueurs peuvent se blesser entre eux."
               }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "text": [
+            {
+              "text": "Une règle par famille de mouvements, que les jeux du réseau officiel règlent pour le leur (pas d’escalade sur un parcours, rien qui sauve un joueur poussé hors d’une arène) :"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "items": [
+            [
+              {
+                "em": true,
+                "text": "sliding"
+              },
+              {
+                "text": " : la glissade, le saut long qui en sort et la roulade. Coupée, S’accroupir ne fait que s’accroupir, et une rude chute blesse aussitôt."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "mantling"
+              },
+              {
+                "text": " : un rebord d’un ou deux blocs se gravit. Coupée, il t’arrête."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "wall_kicking"
+              },
+              {
+                "text": " : Sauter en l’air contre un mur rebondit dessus."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "gliding"
+              },
+              {
+                "text": " : les ailes s’ouvrent. Coupée, elles ne s’ouvrent pas, et un vol plané les replie."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "flapping"
+              },
+              {
+                "text": " : les pouvoirs des ailes : les battements, l’élan des "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", le surplace des "
+              },
+              {
+                "link": {
+                  "id": "VeilWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ". Coupée, les ailes ne font que planer."
+              }
             ],
             [
               {
@@ -63348,6 +63702,24 @@
               },
               {
                 "text": " : les joueurs se suspendent aux tyroliennes. Coupée, un câble ne s’attrape pas, et qui y pend le lâche."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "bouncing"
+              },
+              {
+                "text": " : les champignons rebondissants te renvoient en l’air. Coupée, leurs chapeaux ne font qu’amortir la chute."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "blinking"
+              },
+              {
+                "text": " : le pas d’éther des runes, à venir."
               }
             ]
           ],
@@ -81690,6 +82062,15 @@
               }
             },
             {
+              "text": ". Struck by lightning while you glide, and you living through it, they become the "
+            },
+            {
+              "link": {
+                "id": "StormWings",
+                "kind": "item"
+              }
+            },
+            {
               "text": "."
             }
           ],
@@ -81855,6 +82236,114 @@
       "potionColor": null,
       "repair": null,
       "slug": "zipline_cable",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 432,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/StormWings.png",
+      "iconTop": null,
+      "id": "StormWings",
+      "maxStack": 1,
+      "name": {
+        "en": "Storm Wings",
+        "fr": "Ailes d’Orage"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "The "
+            },
+            {
+              "link": {
+                "id": "Elytra",
+                "kind": "item"
+              }
+            },
+            {
+              "text": " struck by lightning in flight: glide through a thunderstorm on them under the open sky, and one strike in four seeks you; live through its burn and they come out changed, dark and veined with lightning. They glide and flap as the Ember Wings and dive the same. A thunderstorm charges them while you wear them, gliding or not, full in eight seconds, which a bolt over the hotbar shows; then press Sneak while gliding to dash straight where you look, about eleven blocks in a third of a second, with no fall. The dash spends the whole charge. They wear and mend as the Ember Wings, with a "
+            },
+            {
+              "link": {
+                "id": "MotherEmber",
+                "kind": "item"
+              }
+            },
+            {
+              "text": ". See "
+            },
+            {
+              "link": {
+                "id": "weather",
+                "kind": "guide"
+              },
+              "text": "the weather"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": "MotherEmber",
+      "slug": "storm_wings",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 600,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/VeilWings.png",
+      "iconTop": null,
+      "id": "VeilWings",
+      "maxStack": 1,
+      "name": {
+        "en": "Veil Wings",
+        "fr": "Ailes du Voile"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "The pale wings of the Abyss, which the Old One of its precipice sometimes leaves. Worn in place of a chestplate, they glide slowly: more lift and more drag, no faster than 14 blocks a second, and looking straight down they sink no faster than 6, so that circling they spiral gently down a shaft. They do not flap: hold Jump while gliding to hover, the fall nearly stopped and the speed braked, three seconds in all before you land, given back in a thermal. They wear a point a second of flight, and are mended at an anvil with parasol silk."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": "AbyssParasolSilk",
+      "slug": "veil_wings",
       "smeltsInto": null,
       "spawns": null,
       "tool": null

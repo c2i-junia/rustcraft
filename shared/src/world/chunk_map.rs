@@ -37,6 +37,9 @@ pub struct ChunkMap {
     crystals: HashMap<IVec3, Vec<Crystal>>,
     /// How deep the world goes, which sets its depth tiers (`depths::DepthTier::of`).
     underground: Underground,
+    /// The wind rivers of its sky (`wind`), by the seed of the world: none in a void world, nor
+    /// until the server or the client sets them.
+    wind_rivers: Option<crate::world::WindRivers>,
     /// The lowest height of the world, under which a player or an item falls out of it: the
     /// engine's bottom, or lower where the worldgen mods declare regions under it; the deepest
     /// world's bottom until the server sets it (`floor`).
@@ -117,6 +120,15 @@ impl ChunkMap {
 
     pub fn set_underground(&mut self, underground: Underground) {
         self.underground = underground;
+    }
+
+    /// The wind rivers of the sky, if it has any.
+    pub fn wind_rivers(&self) -> Option<crate::world::WindRivers> {
+        self.wind_rivers
+    }
+
+    pub fn set_wind_rivers(&mut self, rivers: Option<crate::world::WindRivers>) {
+        self.wind_rivers = rivers;
     }
 
     /// The lowest height of the world: a player falls out of it `FALL_MARGIN` blocks under it,

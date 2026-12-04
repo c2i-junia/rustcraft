@@ -367,6 +367,16 @@ fn a_duel_in_the_cage_where_each_hit_throws_farther_and_the_centre_takes_a_round
     for (rule, value) in [("pvp", true), ("hunger", false), ("fall_damage", false)] {
         assert_eq!(rules.get(rule), Some(value), "{rule}");
     }
+    // Nothing saves a player knocked off the cage: the slide alone of the moves
+    for (rule, value) in [
+        ("sliding", true),
+        ("mantling", false),
+        ("wall_kicking", false),
+        ("gliding", false),
+        ("grappling", false),
+    ] {
+        assert_eq!(rules.get(rule), Some(value), "{rule}");
+    }
     for id in 1..=2 {
         assert_eq!(feet(&game.world_map, id), GALLERY, "{id} waits");
     }

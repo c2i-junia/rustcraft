@@ -91,7 +91,7 @@ pub fn ride_zipline(
         || action.is_pressed(NetworkAction::SneakOrFlyDown)
         || action.is_pressed(NetworkAction::ToggleFlyMode)
         || player.is_flying
-        || player.ziplining_forbidden
+        || player.forbidden_moves.ziplining
         || !world_map.ziplines().contains(&zip.line);
     if lets_go {
         player.footwork.jump_spent |= jump_held;
@@ -116,7 +116,7 @@ fn catch_cable(
         && !player.footwork.grapple_spent
         && player.place_wait_ms == 0
         && !player.is_flying
-        && !player.ziplining_forbidden
+        && !player.forbidden_moves.ziplining
         && player.footwork.mantle.is_none();
     if !may || world_map.ziplines().is_empty() {
         return None;

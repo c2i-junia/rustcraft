@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::game_mode::DamageSource;
 use super::inventory::ARMOUR_SLOT_START;
+use super::wings::WingKind;
 use super::{Inventory, Player};
 use crate::world::{Enchantment, ItemId, PROTECTION_PER_LEVEL};
 
@@ -140,9 +141,9 @@ impl ItemId {
 
 impl ItemId {
     /// The piece of the suit the item is worn as, in that piece's slot: a piece of armour's
-    /// own, the chestplate for the elytra, which takes its place and guards nothing.
+    /// own, the chestplate for the wings, which take its place and guard nothing.
     pub fn worn_piece(&self) -> Option<ArmourPiece> {
-        if *self == ItemId::Elytra {
+        if WingKind::of(*self).is_some() {
             return Some(ArmourPiece::Chestplate);
         }
         self.armour().map(|armour| armour.piece)
@@ -214,15 +215,15 @@ impl Inventory {
         damage * (100 - percent.min(75)) / 100
     }
 
-    /// Adds `wear` to every piece worn: those worn out break. The elytra guards nothing, and
-    /// the hits do not wear it.
+    /// Adds `wear` to every piece worn: those worn out break. The wings guard nothing, and the
+    /// hits do not wear them.
     fn wear_armour(&mut self, wear: u32) {
         for piece in ArmourPiece::ALL {
             let slot = piece.slot();
             if self
                 .inner
                 .get(&slot)
-                .is_some_and(|stack| stack.item_id == ItemId::Elytra)
+                .is_some_and(|stack| WingKind::of(stack.item_id).is_some())
             {
                 continue;
             }
@@ -230,23 +231,34 @@ impl Inventory {
         }
     }
 
-    /// Whether the elytra worn opens: worn in the chest slot, with more than its last point of
-    /// durability left.
-    pub fn can_glide(&self) -> bool {
+    /// The species of the wings worn in the chest slot, whether they open or not.
+    pub fn wings(&self) -> Option<WingKind> {
         self.inner
             .get(&ArmourPiece::Chestplate.slot())
-            .filter(|stack| stack.item_id == ItemId::Elytra)
-            .and_then(|stack| Some((stack.durability()?, stack.item_type.wear()?)))
-            .is_some_and(|(durability, wear)| wear + 1 < durability)
+            .and_then(|stack| WingKind::of(stack.item_id))
     }
 
-    /// Adds `wear` to the elytra worn: it wears down to its last point of durability, where it
-    /// no longer opens but does not break, and is repaired at an anvil.
+    /// The species of the wings worn, if they open: worn in the chest slot, with more than their
+    /// last point of durability left.
+    pub fn glides_on(&self) -> Option<WingKind> {
+        let stack = self.inner.get(&ArmourPiece::Chestplate.slot())?;
+        let kind = WingKind::of(stack.item_id)?;
+        let (durability, wear) = (stack.durability()?, stack.item_type.wear()?);
+        (wear + 1 < durability).then_some(kind)
+    }
+
+    /// Whether the wings worn open (`glides_on`).
+    pub fn can_glide(&self) -> bool {
+        self.glides_on().is_some()
+    }
+
+    /// Adds `wear` to the wings worn: they wear down to their last point of durability, where
+    /// they no longer open but do not break, and are repaired at an anvil.
     pub fn wear_elytra(&mut self, wear: u32) {
         let Some(stack) = self.inner.get_mut(&ArmourPiece::Chestplate.slot()) else {
             return;
         };
-        if stack.item_id != ItemId::Elytra {
+        if WingKind::of(stack.item_id).is_none() {
             return;
         }
         if let (Some(durability), Some(worn)) = (stack.durability(), stack.item_type.wear()) {

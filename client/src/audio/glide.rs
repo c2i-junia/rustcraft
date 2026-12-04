@@ -1,5 +1,6 @@
-//! The wind of a glide: while the local player glides on its elytra, a loop of the wind, the
-//! louder as it goes faster. Its own loop, beside the weather's, on the channel of the effects.
+//! The air around the local player, in loops of their own beside the weather's, on the channel
+//! of the effects: the wind of a glide on its wings, the louder as it goes faster; the hum of the
+//! Veil Wings while they hover; the roar of a wind river while the player is in one.
 
 use bevy::audio::{AudioSinkPlayback, GlobalVolume, Volume};
 use bevy::prelude::*;
@@ -10,15 +11,41 @@ use super::sounds::{Sound, SoundLibrary};
 use super::weather::{ease, sink_gain};
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
+use crate::world::ClientWorldMap;
 
 /// The speed of a glide, in blocks/s, at which its wind is loudest: a dive.
 const LOUDEST_SPEED: f32 = 50.0;
 /// The volume of the wind of a glide at its loudest.
 const LOUDEST: f32 = 0.9;
 
-/// The loop of the wind of a glide, and its volume before the channel's.
+/// The volume of the hum of the Veil Wings' hover, and of a wind river at its strongest.
+const HOVER_LOUDNESS: f32 = 0.6;
+const RIVER_LOUDNESS: f32 = 0.8;
+
+/// What a loop plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Air {
+    Glide,
+    Hover,
+    River,
+}
+
+impl Air {
+    const ALL: [Self; 3] = [Self::Glide, Self::Hover, Self::River];
+
+    fn sound(self) -> Sound {
+        match self {
+            Self::Glide => Sound::Wind,
+            Self::Hover => Sound::VeilHover,
+            Self::River => Sound::WindRiver,
+        }
+    }
+}
+
+/// A loop of the air, and its volume before the channel's.
 #[derive(Component)]
 struct GlideWind {
+    air: Air,
     volume: f32,
 }
 
@@ -47,20 +74,22 @@ fn spawn_glide_wind(
     if !loops.is_empty() {
         return;
     }
-    let Some(source) = library
-        .0
-        .get(&Sound::Wind)
-        .and_then(|variants| variants.first())
-    else {
-        return;
-    };
-    commands.spawn((
-        AudioPlayer::new(source.clone()),
-        PlaybackSettings::LOOP
-            .with_volume(Volume::Linear(0.))
-            .paused(),
-        GlideWind { volume: 0. },
-    ));
+    for air in Air::ALL {
+        let Some(source) = library
+            .0
+            .get(&air.sound())
+            .and_then(|variants| variants.first())
+        else {
+            continue;
+        };
+        commands.spawn((
+            AudioPlayer::new(source.clone()),
+            PlaybackSettings::LOOP
+                .with_volume(Volume::Linear(0.))
+                .paused(),
+            GlideWind { air, volume: 0. },
+        ));
+    }
 }
 
 fn silence_glide_wind(mut loops: Query<(&mut GlideWind, Option<&AudioSink>)>) {
@@ -77,13 +106,23 @@ fn play_glide_wind(
     settings: Res<AudioSettings>,
     global: Res<GlobalVolume>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
+    world_map: Res<ClientWorldMap>,
     mut loops: Query<(&mut GlideWind, Option<&mut AudioSink>)>,
 ) {
-    let target = player.single().map_or(0., |player| {
-        wind_volume(player.is_gliding, player.velocity.length())
-    });
+    let player = player.single().ok();
+    let river = player
+        .and_then(|player| {
+            let rivers = world_map.blocks.wind_rivers()?;
+            rivers.draught_at(player.position)
+        })
+        .map_or(0., |draught| draught.strength);
     let channel = settings.volume_of(Channel::Effects);
     for (mut wind, sink) in &mut loops {
+        let target = player.map_or(0., |player| match wind.air {
+            Air::Glide => wind_volume(player.is_gliding, player.velocity.length()),
+            Air::Hover => HOVER_LOUDNESS * f32::from(u8::from(player.footwork.hovering)),
+            Air::River => RIVER_LOUDNESS * river,
+        });
         wind.volume = ease(wind.volume, target, time.delta_secs());
         let Some(mut sink) = sink else {
             continue;

@@ -672,6 +672,12 @@ GravityCrystal,
 ChainGrapple,
 /// Used on a zipline post, then on another, strings a cable between them (`zipline`).
 ZiplineCable,
+/// Wings worn in the chest slot, the Ember Wings struck by lightning in flight: they glide as
+/// those, and a thunderstorm charges their dash (`players::wings`).
+StormWings,
+/// Wings worn in the chest slot, found in the Abyss: a slow, floating glide that hovers
+/// (`players::wings`).
+VeilWings,
 }
 
 impl ItemId {
@@ -1357,6 +1363,8 @@ mod tests {
             ItemId::Compass,
             ItemId::FishingRod,
             ItemId::Elytra,
+            ItemId::StormWings,
+            ItemId::VeilWings,
             ItemId::ChainGrapple,
             ItemId::MushroomSoup,
             ItemId::Stew,
@@ -1582,6 +1590,8 @@ mod tests {
                     | ItemId::Compass
                     | ItemId::FishingRod
                     | ItemId::Elytra
+                    | ItemId::StormWings
+                    | ItemId::VeilWings
                     | ItemId::ChainGrapple
             );
             assert_eq!(

@@ -8,7 +8,13 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use rand::seq::SliceRandom;
 use rand::Rng;
-use shared::messages::ServerToClientMessage;
+use shared::messages::{PlayerId, ServerToClientMessage};
+use shared::players::armour::ArmourPiece;
+use shared::players::constants::STORM_CHARGE_MS;
+use shared::players::game_mode::DamageSource;
+use shared::players::wings::WingKind;
+use shared::players::Player;
+use shared::world::ItemId;
 use shared::world::{next_kind, spell_ticks, ChunkMap, WeatherKind, LIGHTNING_REACH};
 use shared::CHUNK_SIZE;
 
@@ -128,13 +134,52 @@ pub fn draw_strike(players: &[Vec3], chunks: &ChunkMap, rng: &mut impl Rng) -> O
     struck_block(chunks, column.x, column.y)
 }
 
+/// The chance a strike that falls while a player glides on the Ember Wings under the open sky
+/// goes to that player rather than to the ground around one.
+pub const GLIDER_STRIKE_CHANCE: f64 = 0.25;
+/// The health a strike takes from the player it hits, as a burn: two hearts.
+pub const STRIKE_DAMAGE: u32 = 4;
+
+/// Whether lightning may strike `player`: it glides on the Ember Wings, with nothing over its
+/// head up to the top of the loaded world.
+pub fn may_be_struck(player: &Player, chunks: &ChunkMap) -> bool {
+    if !player.is_gliding || player.inventory.glides_on() != Some(WingKind::Ember) {
+        return false;
+    }
+    let column = player.position.floor().as_ivec3();
+    struck_block(chunks, column.x, column.z)
+        .is_none_or(|top| (top.y + 1) as f32 <= player.position.y - player.height / 2.0)
+}
+
+/// Lightning strikes `player`, which glides on the Ember Wings: it burns
+/// (`STRIKE_DAMAGE`), and if it lives on, the wings turn into the Storm Wings, their wear and
+/// enchantments kept, their charge full. Returns whether they turned.
+pub fn strike_glider(player: &mut Player) -> bool {
+    player.hurt(STRIKE_DAMAGE, DamageSource::Fire);
+    if player.is_dead() {
+        return false;
+    }
+    let slot = ArmourPiece::Chestplate.slot();
+    let Some(stack) = player.inventory.inner.get_mut(&slot) else {
+        return false;
+    };
+    if stack.item_id != ItemId::Elytra {
+        return false;
+    }
+    stack.item_id = ItemId::StormWings;
+    player.footwork.storm_charge_ms = STORM_CHARGE_MS;
+    true
+}
+
 /// Counts the weather down and tells the players when it changes, then lets a lightning
-/// strike fall when one is due, told to the players within `LIGHTNING_REACH` of it.
+/// strike fall when one is due, told to the players within `LIGHTNING_REACH` of it: on a
+/// glider on the Ember Wings out in the storm one time in four (`may_be_struck`), else near a
+/// player.
 pub fn weather_system(
     mut weather: ResMut<ServerWeather>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    world_map: Res<ServerWorldMap>,
+    mut world_map: ResMut<ServerWorldMap>,
     rules: Option<Res<shared::world::WorldRules>>,
 ) {
     let mut rng = rand::thread_rng();
@@ -152,8 +197,30 @@ pub fn weather_system(
         .values()
         .map(|player| player.position)
         .collect();
-    let Some(at) = draw_strike(&players, &world_map.chunks, &mut rng) else {
-        return;
+    // A glider on the Ember Wings out in the storm draws the lightning
+    let gliders: Vec<PlayerId> = world_map
+        .players
+        .values()
+        .filter(|player| may_be_struck(player, &world_map.chunks))
+        .map(|player| player.id)
+        .collect();
+    let target = gliders
+        .choose(&mut rng)
+        .filter(|_| rng.gen_bool(GLIDER_STRIKE_CHANCE));
+    let at = if let Some(player) = target.and_then(|id| world_map.players.get_mut(id)) {
+        let at = player.position.floor().as_ivec3();
+        if strike_glider(player) {
+            info!(
+                "Lightning turns the Ember Wings of {} into the Storm Wings",
+                player.name
+            );
+        }
+        at
+    } else {
+        let Some(at) = draw_strike(&players, &world_map.chunks, &mut rng) else {
+            return;
+        };
+        at
     };
     let message = ServerToClientMessage::LightningStrike {
         at,
@@ -189,8 +256,109 @@ mod tests {
     use crate::init::LobbyPlayer;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
-    use shared::players::Player;
-    use shared::world::{BlockData, BlockDirection, BlockId, CLEAR_TICKS, STORM_TICKS};
+    use shared::world::{
+        BlockData, BlockDirection, BlockId, ItemStack, ItemType, CLEAR_TICKS, STORM_TICKS,
+    };
+
+    /// A player gliding at `at` on the wings `item`, worn `wear`.
+    fn glider_on(item: ItemId, at: Vec3) -> Player {
+        let mut player = Player::new(7, "p".into(), at, Transform::default());
+        player.on_ground = false;
+        player.is_gliding = true;
+        let wings = ItemStack {
+            item_id: item,
+            item_type: ItemType::Tool { wear: 30 },
+            nb: 1,
+        };
+        player
+            .inventory
+            .inner
+            .insert(ArmourPiece::Chestplate.slot(), wings);
+        player
+    }
+
+    #[test]
+    fn lightning_may_strike_a_glider_on_the_ember_wings_under_the_open_sky_only() {
+        let chunks = flat_ground();
+        let up = Vec3::new(0.5, 12.0, 0.5);
+        assert!(may_be_struck(&glider_on(ItemId::Elytra, up), &chunks));
+        // Not on other wings, nor folded, nor under a roof
+        assert!(!may_be_struck(&glider_on(ItemId::StormWings, up), &chunks));
+        assert!(!may_be_struck(&glider_on(ItemId::VeilWings, up), &chunks));
+        let mut walker = glider_on(ItemId::Elytra, up);
+        walker.is_gliding = false;
+        assert!(!may_be_struck(&walker, &chunks));
+        let mut roofed = chunks.clone();
+        roofed.set_block(IVec3::new(0, 14, 0), stone());
+        assert!(!may_be_struck(&glider_on(ItemId::Elytra, up), &roofed));
+    }
+
+    #[test]
+    fn a_glider_that_survives_a_strike_has_its_ember_wings_turned_into_storm_wings() {
+        let mut player = glider_on(ItemId::Elytra, Vec3::new(0.5, 12.0, 0.5));
+        let health = player.health;
+        assert!(strike_glider(&mut player));
+        assert_eq!(player.health, health - STRIKE_DAMAGE);
+        let wings = &player.inventory.inner[&ArmourPiece::Chestplate.slot()];
+        assert_eq!(wings.item_id, ItemId::StormWings);
+        assert_eq!(wings.item_type.wear(), Some(30));
+        assert_eq!(player.footwork.storm_charge_ms, STORM_CHARGE_MS);
+        // One that dies of it keeps the Ember Wings
+        let mut dying = glider_on(ItemId::Elytra, Vec3::new(0.5, 12.0, 0.5));
+        dying.health = 1;
+        assert!(!strike_glider(&mut dying));
+        let wings = &dying.inventory.inner[&ArmourPiece::Chestplate.slot()];
+        assert_eq!(wings.item_id, ItemId::Elytra);
+    }
+
+    #[test]
+    fn the_lightning_of_a_storm_finds_a_glider_on_the_ember_wings() {
+        let mut app = App::new();
+        let mut server = RenetServer::new(shared::get_shared_renet_config());
+        let mut client = server.new_local_client(7);
+        let mut lobby = ServerLobby::default();
+        lobby.players.insert(7, LobbyPlayer::new("p".into()));
+        let mut world_map = ServerWorldMap {
+            chunks: flat_ground(),
+            ..default()
+        };
+        world_map
+            .players
+            .insert(7, glider_on(ItemId::Elytra, Vec3::new(0.5, 12.0, 0.5)));
+        app.insert_resource(server)
+            .insert_resource(lobby)
+            .insert_resource(world_map)
+            .insert_resource(ServerWeather {
+                kind: WeatherKind::Thunder,
+                ticks_left: 100_000,
+                strike_in: 1,
+            })
+            .add_systems(Update, weather_system);
+        // One strike in four goes to it: within a hundred, surely
+        let mut turned = false;
+        for _ in 0..100 {
+            app.world_mut().resource_mut::<ServerWeather>().strike_in = 1;
+            app.world_mut()
+                .resource_mut::<ServerWorldMap>()
+                .players
+                .get_mut(&7)
+                .unwrap()
+                .health = shared::players::game_mode::MAX_HEALTH;
+            app.update();
+            let messages = received(&mut app, 7, &mut client);
+            let player = &app.world().resource::<ServerWorldMap>().players[&7];
+            if player.inventory.inner[&ArmourPiece::Chestplate.slot()].item_id == ItemId::StormWings
+            {
+                let [ServerToClientMessage::LightningStrike { at, .. }] = messages[..] else {
+                    panic!("{messages:?}");
+                };
+                assert_eq!(at, IVec3::new(0, 12, 0));
+                turned = true;
+                break;
+            }
+        }
+        assert!(turned);
+    }
 
     #[test]
     fn a_new_weather_is_clear_for_a_clear_spell() {

@@ -210,6 +210,12 @@ impl WorldGenSettings {
     pub fn underground(&self) -> crate::world::depths::Underground {
         crate::world::depths::Underground::of(self.deep)
     }
+
+    /// The wind rivers of the sky of the world of `seed`: every kind of world has them but the
+    /// void, whose maps (the official network's) have a sky of their own.
+    pub fn wind_rivers(&self, seed: u32) -> Option<crate::world::WindRivers> {
+        (self.preset != WorldPreset::Void).then(|| crate::world::WindRivers::of(seed))
+    }
 }
 
 /// The kinds of worlds.

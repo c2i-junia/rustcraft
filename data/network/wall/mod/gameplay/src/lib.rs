@@ -412,6 +412,15 @@ impl Game for TheWall {
             ("fall_damage", false),
             ("daylight_cycle", false),
             ("weather", false),
+            // the moves: the slide; a mantle or a kick would climb over a wall rather than go
+            // through its hole, wings and a hook would leave the platform
+            ("mantling", false),
+            ("wall_kicking", false),
+            ("gliding", false),
+            ("flapping", false),
+            ("grappling", false),
+            ("ziplining", false),
+            ("blinking", false),
         ] {
             rules::set(rule, value);
         }

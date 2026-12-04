@@ -551,6 +551,7 @@ fn load_world(
     // furnaces
     let mut chunks = ChunkMap::default();
     chunks.set_underground(world_data.generation.underground());
+    chunks.set_wind_rivers(world_data.generation.wind_rivers(world_data.seed.0));
     for (chunk_pos, chunk) in world_data.map {
         insert_with_contents(&mut chunks, chunk_pos, chunk, Default::default());
     }

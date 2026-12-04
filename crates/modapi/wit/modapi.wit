@@ -603,10 +603,13 @@ interface client {
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
-/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, `gliding` (the
-/// elytra open: off, as in an arena, they do not), `grappling` (the chain grapple hooks) and
-/// `ziplining` (the ziplines are ridden). Every rule is on when the server starts; they are not
-/// saved.
+/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, and one per family
+/// of moves, which the shared simulation then never does, for the client nor the server:
+/// `sliding` (the slide, its long jump and the roll), `mantling` (a ledge climbed), `wall_kicking`,
+/// `gliding` (the wings open: off, as in an arena, they do not), `flapping` (the wings' flaps,
+/// the Storm Wings' dash, the Veil Wings' hover), `grappling` (the chain grapple hooks),
+/// `ziplining` (the ziplines are ridden), `bouncing` (the bounce mushrooms throw back up) and
+/// `blinking` (the ether step). Every rule is on when the server starts; they are not saved.
 interface rules {
   /// The value of the rule `name`; none for a name of no rule.
   get: func(name: string) -> option<bool>;

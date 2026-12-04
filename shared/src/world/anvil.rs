@@ -134,7 +134,9 @@ pub fn repair_material(item: ItemId) -> Option<Ingredient> {
         ItemId::FlintAndSteel => Some(one(ItemId::IronIngot)),
         ItemId::Bow => Some(one(ItemId::Rope)),
         // The wings of the Ember Mother, with what else she leaves
-        ItemId::Elytra => Some(one(ItemId::MotherEmber)),
+        ItemId::Elytra | ItemId::StormWings => Some(one(ItemId::MotherEmber)),
+        // The Abyss's wings, with the silk of its parasols, while its pack is loaded
+        ItemId::VeilWings => ItemId::from_name("abyss_parasol_silk").map(one),
         _ => None,
     }
 }

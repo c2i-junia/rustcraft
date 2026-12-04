@@ -343,6 +343,8 @@ fn a_cordee_of_two_beats_a_guardian_revives_a_partner_and_climbs_back_with_the_l
     ] {
         assert_eq!(rules.get(rule), Some(value), "{rule}");
     }
+    // Every move, made for the descent
+    assert_eq!(rules.forbidden_moves(), Default::default());
     for id in [1, 2] {
         assert_eq!(game.feet(id), CAMP_SPAWN, "{id} waits on the camp");
     }
