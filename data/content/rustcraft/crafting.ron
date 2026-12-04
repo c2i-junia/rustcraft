@@ -120,6 +120,7 @@
         (out: "arrow", count: 4, pattern: ["F", "S", "E"], key: {'F': "flint", 'S': "stick", 'E': "feather"}),
         (out: "depths_compass", pattern: [" G ", "GDG", " G "], key: {'G': "gold_ingot", 'D': "diamond"}),
         (out: "fishing_rod", pattern: ["  S", " SR", "S R"], key: {'S': "stick", 'R': "rope"}),
+        (out: "chain_grapple", pattern: [" II", " RI", "R  "], key: {'I': "iron_ingot", 'R': "rope"}),
         (out: "bowl", count: 4, pattern: ["P P", " P "], key: {'P': "#planks"}),
         (out: "mushroom_soup", shapeless: ["bowl", "mushroom", "mushroom"]),
         (out: "stew", shapeless: ["bowl", "carrot", "potato", "mushroom", "#roast_meat"]),

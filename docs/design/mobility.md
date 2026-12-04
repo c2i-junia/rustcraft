@@ -193,6 +193,52 @@ and the thermals are scanned in the world (`Turned::map`), up the world's column
   velocity (fling). The rope breaks if the block goes.
 - The client draws the rope and the hook, with sounds; the item wears per throw.
 
+As built: the item is `chain_grapple` (`ItemId::ChainGrapple`, appended), 250 uses, crafted from
+three iron ingots and two ropes; its texture is drawn by `scripts/generate_grapple.py` (Pixel
+Perfection has no grapple). The throw and the swing are in `shared/src/players/grapple.rs`, with
+the state in `Footwork`: `rope` (`Rope { anchor, block, length }`), `grapple_spent` and `throw_ms`.
+`update_grapple` reads the right button (not while drawing a bow): a press with the grapple in the
+hand, not flying, mounted, seated or asleep, casts `raycast_colliding` from the eyes (the body's
+centre in third person) up to `GRAPPLE_REACH` 18 blocks to the first block with a hitbox; the hook
+catches at once on the hit point, the chain as long as the distance (at least `ROPE_MIN_LENGTH`
+1.5), and the wings fold. A miss spends the press until the button is let go, and `throw_ms`
+(`GRAPPLE_THROW_MS` 250) lets the client show the throw. The chain is a distance constraint: before
+the move, `hold_rope` caps the outward speed so the player ends within the length (pulling back at
+most `ROPE_MAX_PULL` 12 blocks/s); after it, `tighten_rope` projects the player back on the sphere
+when that collides with nothing and moves less than half a block, and takes away what is left of
+the outward speed. So the swing is a pendulum that keeps its energy and never gains, and letting
+go keeps the velocity. Forward reels in at `ROPE_REEL` 8 blocks/s to 1.5; in the air the strafe
+keys pump along the right of the look at `GRAPPLE_PUMP` 6 blocks/s², and the walk does nothing
+else. Collisions still apply; a hooked player neither wall-kicks nor opens the wings, but opens
+them as soon as it lets go. The chain is let go when the button is released, the item leaves the
+hand, the block goes or loses its hitbox (an unloaded chunk counts), on death, a mount, a seat, a
+bed, creative flight, a portal and a mantle. Landing hurts by the speed of the impact
+(`impact_height`), as with the wings, and `fall_distance` follows the falling speed while hooked.
+The server wears the grapple a point for each hook that catches (`MovementOutcome::hooked` →
+`ActionsOutcome::hooked`), and `WorldRules::grappling` (a gamerule, on by default) forbids it,
+through `Player::grappling_forbidden` as with gliding (lot 6 generalises it into per-kit move
+rules).
+The client (`client/src/player/grapple.rs`) draws for every player a chain of links turned a
+quarter from each other from the hand to the hook, sagging by its slack (a parabola, at most 3
+blocks), the hook flying out over 0.12 s and a miss going out and falling back; it raises the
+right arm toward the hook (`Motion::reach`) in third person and holds the item up
+(`hold_the_chain`) in first person. Four small squares around the reticle show where the hook
+would catch (`client/src/ui/hud/grapple_hint.rs`). Sounds `player/grapple_throw`,
+`grapple_hook`, `grapple_reel` (a click every 0.6 blocks reeled) and `grapple_release` are
+synthesised by `scripts/generate_feature_sounds.py`.
+
+Under the gravity crystals the hook is thrown and holds in the world: `update_grapple` runs
+before `move_in_frame` turns the player into its frame, from the eyes along the look as ever,
+and `Rope::anchor` and `block` stay points of the world. The chain works in the frame: the
+anchor turns into it and back with the position and the velocity (`Turned::enter` and `leave`),
+so `reel`, `pump` (the strafe keys along the right of the look turned into the frame),
+`hold_rope` and `tighten_rope` (through `Turned::collides`) swing a player on a wall or a ceiling
+under its hook toward its own floor, exactly as under `Down` (a test runs one swing under the six
+gravities and finds the same path in each frame). The fall a chain counts is along the gravity. A
+turn of the gravity keeps the chain: the re-anchored body is pulled back within it by
+`hold_rope` and `tighten_rope`. The client sags the chain toward the player's gravity and
+reaches the arm up it in the frame of the body.
+
 ### 5. A world that carries
 
 - **Bounce mushroom**: a giant jungle mushroom block (worldgen in jungles, plantable). Landing on

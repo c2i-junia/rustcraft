@@ -264,6 +264,15 @@ pub fn draw_bow(power: f32, time: f32) -> HandOffset {
     }
 }
 
+/// Where the hand goes as it holds the chain of a grapple whose hook caught: raised ahead and
+/// up, the grapple tipped up the chain.
+pub fn hold_the_chain() -> HandOffset {
+    HandOffset {
+        translation: Vec3::new(-0.35, 0.55, -0.25),
+        rotation: Quat::from_rotation_x(0.45),
+    }
+}
+
 /// The whole move of the hand: lowered, bobbing, striking (`swing`) and pushing as `motion`
 /// and the walk say.
 pub fn hand_offset(
@@ -694,6 +703,11 @@ pub fn move_the_hand(
         let offset = match draw {
             Some(_) => offset.then(draw_bow(power(player, motion.shown), time.elapsed_secs())),
             None => offset,
+        };
+        let holds_the_chain = player.footwork.rope.is_some();
+        let offset = match motion.shown {
+            Some(ItemId::ChainGrapple) if holds_the_chain => offset.then(hold_the_chain()),
+            _ => offset,
         };
         let draw = match motion.shown {
             Some(ItemId::DepthsCompass) => Some(needle.0),

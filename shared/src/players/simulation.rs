@@ -51,6 +51,8 @@ pub struct ActionsOutcome {
     pub crashed: Option<f32>,
     /// How long the player glided, in ms, which wears its elytra (`Player::wear_elytra`).
     pub glided_ms: u32,
+    /// Whether the hook of the grapple caught (`MovementOutcome::hooked`), which wears it.
+    pub hooked: bool,
     /// The shots of the portal gun.
     pub shots: Vec<PortalShot>,
     /// The `Scripted` blocks the player clicked (`BlockInteractions::used`).
@@ -108,6 +110,7 @@ pub fn simulate_player_actions(
         fallen: movement.fallen,
         crashed: movement.crashed,
         glided_ms: movement.glided_ms,
+        hooked: movement.hooked,
         shots: interactions.shots,
         used: interactions.used,
         used_items: interactions.used_items,

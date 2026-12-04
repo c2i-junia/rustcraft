@@ -48,16 +48,24 @@ impl<'a> Turned<'a> {
         self.gravity.to_local(world)
     }
 
-    /// Turns the position and the velocity of `player` from the world into the frame.
+    /// Turns the position and the velocity of `player`, and the anchor of its chain
+    /// (`grapple::Rope`), from the world into the frame.
     pub fn enter(&self, player: &mut Player) {
         player.position = self.to_local(player.position);
         player.velocity = self.to_local(player.velocity);
+        if let Some(rope) = &mut player.footwork.rope {
+            rope.anchor = self.to_local(rope.anchor);
+        }
     }
 
-    /// Turns the position and the velocity of `player` from the frame back into the world.
+    /// Turns the position and the velocity of `player`, and the anchor of its chain, from the
+    /// frame back into the world.
     pub fn leave(&self, player: &mut Player) {
         player.position = self.to_world(player.position);
         player.velocity = self.to_world(player.velocity);
+        if let Some(rope) = &mut player.footwork.rope {
+            rope.anchor = self.to_world(rope.anchor);
+        }
     }
 
     /// The block in the cell `cell` of the frame.

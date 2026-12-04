@@ -21,6 +21,7 @@ use crate::{
         },
         effects::JUMP_BOOST_PER_LEVEL,
         game_mode::{impact_height, landing_damage, SAFE_FALL_DISTANCE},
+        grapple::{hold_rope, pump, reel, tighten_rope, update_grapple},
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
         thermal::thermal_under,
     },
@@ -109,6 +110,8 @@ pub struct MovementOutcome {
     /// The gravity the player had, when the crystals turned it to another in this input: for
     /// the client to turn its view, and to play the turn.
     pub regravitated: Option<Gravity>,
+    /// Whether the hook of the grapple caught in this input: for the server to wear it.
+    pub hooked: bool,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -147,6 +150,13 @@ pub struct Footwork {
     pub dive_ms: u32,
     /// Left of the burst of the last ember dive (`DIVE_BURST_MS`).
     pub burst_ms: u32,
+    /// The chain of the grapple whose hook caught (`grapple`), while the use button holds it.
+    pub rope: Option<super::grapple::Rope>,
+    /// Whether the press of use still held threw the hook: it throws again once let go.
+    pub grapple_spent: bool,
+    /// Left of the last throw of the hook (`GRAPPLE_THROW_MS`), caught or missed: the client
+    /// shows it fly.
+    pub throw_ms: u32,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -239,8 +249,9 @@ pub fn simulate_player_movement(
     world_map: &ChunkMap,
     action: &PlayerFrameInput,
 ) -> MovementOutcome {
-    // A dead player waits for its respawn
+    // A dead player waits for its respawn, its grapple let go
     if player.is_dead() {
+        player.footwork.rope = None;
         return MovementOutcome::default();
     }
     draw_bow(player, action);
@@ -272,6 +283,7 @@ pub fn simulate_player_movement(
     if let Some(mut outcome) = seated {
         player.footwork.sliding = false;
         player.footwork.mantle = None;
+        player.footwork.rope = None;
         let held_back = player.footwork.landing.take().map(|landing| landing.fallen);
         outcome.fallen = outcome.fallen.or(held_back);
         return outcome;
@@ -298,6 +310,16 @@ fn move_in_frame(
     world_map: &ChunkMap,
     action: &PlayerFrameInput,
 ) -> MovementOutcome {
+    if action.is_pressed(NetworkAction::ToggleFlyMode) {
+        player.is_flying = !player.is_flying;
+    }
+    player.is_flying &= player.game_mode.can_fly();
+    player.camera_transform = action.camera;
+    // The hook is thrown from the eyes and caught in the world, before the player turns into
+    // its frame, which takes the anchor of the chain with it
+    let hooked = update_grapple(player, world_map, action);
+    let roped = player.footwork.rope.is_some();
+
     let world_map = &Turned::new(world_map, player.gravity);
     world_map.enter(player);
     let start = player.position;
@@ -307,12 +329,6 @@ fn move_in_frame(
 
     let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS);
     let delta = delta_ms as f32 / 1000.0;
-
-    if action.is_pressed(NetworkAction::ToggleFlyMode) {
-        player.is_flying = !player.is_flying;
-    }
-    player.is_flying &= player.game_mode.can_fly();
-    player.camera_transform = action.camera;
 
     // Liquids flow to the world's down: a turned player is not in them
     let in_liquid = !player.is_flying
@@ -327,12 +343,16 @@ fn move_in_frame(
             count_footwork(player, action, false, delta_ms as u32);
             climb_ledge(player, world_map, delta_ms as u32);
             world_map.leave(player);
-            return MovementOutcome::default();
+            return MovementOutcome {
+                hooked,
+                ..default()
+            };
         }
         player.footwork.mantle = None;
     }
-    // A press of jump against a wall kicks off it rather than open the wings
-    let kick = wall_kick_away(player, world_map, action, in_liquid);
+    // A press of jump against a wall kicks off it rather than open the wings; a player on its
+    // chain does neither
+    let kick = wall_kick_away(player, world_map, action, in_liquid || roped);
     if let Some(away) = kick {
         wall_kick(player, away);
     }
@@ -348,6 +368,16 @@ fn move_in_frame(
     update_slide(player, was_sprinting, sneak_pressed, in_liquid, direction);
     if player.footwork.sliding {
         // A slide goes on by its speed, the keys do not walk
+        direction *= Vec3::Y;
+    } else if roped && !player.on_ground && !in_liquid {
+        // Hanging, the keys do not walk: forward reels in, the strafe keys pump the swing
+        let right = world_map
+            .to_local(action.camera.right().as_vec3())
+            .with_y(0.0)
+            .normalize_or_zero();
+        let side = f32::from(action.is_pressed(NetworkAction::MoveRight))
+            - f32::from(action.is_pressed(NetworkAction::MoveLeft));
+        pump(player, right * side, delta);
         direction *= Vec3::Y;
     } else if player.footwork.kick_ms > 0 {
         // Just kicked off a wall, the keys do not pull the player back to it
@@ -372,6 +402,8 @@ fn move_in_frame(
         jumped = apply_vertical_velocity(player, delta, was_sliding);
         climb(player, world_map, action, direction);
     }
+    reel(player, action, delta);
+    hold_rope(player, delta);
     let impact = player.velocity.y;
     let mut landed = move_vertically(player, world_map, delta);
     player.dragged_ms = player.dragged_ms.saturating_sub(delta_ms as u32);
@@ -381,6 +413,11 @@ fn move_in_frame(
         player.is_gliding = !player.on_ground;
     } else if !in_liquid {
         finish_gravity(player, delta);
+    }
+    if roped {
+        // On the chain, a landing hurts as hard as the player goes into the ground, as a
+        // glider's, not as high as it swung from
+        landed = landed.map(|_| impact_height(impact.min(0.0)));
     }
     let walks = !in_liquid && !player.is_flying;
     player.footwork.coyote_ms = match (walks, player.on_ground) {
@@ -435,14 +472,28 @@ fn move_in_frame(
             crashed = Some(lost);
         }
     }
+    tighten_rope(player, world_map);
     let exhaustion = exhaustion(player, player.position - start, in_liquid, jumped);
     world_map.leave(player);
     let turned = pass_through_portal(player, world_map, start);
+    if turned.is_some() {
+        // A chain does not go through a portal
+        player.footwork.rope = None;
+    }
     if walks && turned.is_none() && !player.on_ground && !player.is_gliding {
         // Into the frame again, exactly: swaps and sign flips
         world_map.enter(player);
         start_mantle(player, world_map, direction, approach);
         world_map.leave(player);
+    }
+    if player.footwork.mantle.is_some() {
+        // Climbing onto a ledge, the hand lets the chain go
+        player.footwork.rope = None;
+    }
+    if player.footwork.rope.is_some() {
+        // A fall on the chain is the one its speed ends: let go, it goes on from there
+        let falling = player.gravity.to_local(player.velocity).y.min(0.0);
+        player.fall_distance = impact_height(falling);
     }
     MovementOutcome {
         fallen: landed,
@@ -451,6 +502,7 @@ fn move_in_frame(
         crashed,
         glided_ms: if gliding { delta_ms as u32 } else { 0 },
         regravitated: None,
+        hooked,
     }
 }
 
@@ -517,6 +569,7 @@ fn update_glide(
     let was_gliding = player.is_gliding;
     let wants = was_gliding || action.is_pressed(NetworkAction::Glide) && !kicked;
     player.is_gliding = wants
+        && player.footwork.rope.is_none()
         && !player.on_ground
         && !player.is_flying
         && !in_liquid
@@ -5749,6 +5802,63 @@ mod tests {
             assert_eq!(player.footwork.dive_ms, 0, "{gravity:?}");
             // It falls along its gravity
             assert!(gravity.to_local(player.velocity).y < 0.0, "{gravity:?}");
+        }
+    }
+
+    /// The centres of a player under `gravity`, in its frame, that hooks the ceiling of the frame
+    /// 6 blocks above it and 4 to its side, and hangs on for a second and a half.
+    fn swing_under(gravity: Gravity) -> Vec<Vec3> {
+        let world = turned_world(gravity, |cell| {
+            if cell.y < -4 || cell.y == 10 {
+                stone()
+            } else {
+                None
+            }
+        });
+        let mut player = turned_player(gravity, Vec3::new(0.5, 4.0, 0.5));
+        player.on_ground = false;
+        let grapple = ItemId::ChainGrapple;
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: grapple,
+                item_type: grapple.get_default_type(),
+                nb: 1,
+            },
+        );
+        let hook = gravity.to_world(Vec3::new(4.5, 10.0, 0.5));
+        let mut input = frame(&[NetworkAction::RightClick]);
+        input.camera = Transform::default().looking_to(hook - player.eye_position(), gravity.up());
+        let mut path = Vec::new();
+        for frame in 0..90 {
+            let outcome = move_in_frame(&mut player, &world, &input);
+            assert_eq!(outcome.hooked, frame == 0, "{gravity:?}");
+            let rope = player.footwork.rope.expect("hooked");
+            // The anchor of the chain stays in the world
+            assert!(rope.anchor.distance(hook) < 1e-3, "{gravity:?}: {rope:?}");
+            path.push(local(&player));
+        }
+        path
+    }
+
+    #[test]
+    fn under_every_gravity_the_chain_swings_the_player_under_its_hook_along_its_down() {
+        let down = swing_under(Gravity::Down);
+        let anchor = Vec3::new(4.5, 10.0, 0.5);
+        let length = anchor.distance(Vec3::new(0.5, 4.0, 0.5));
+        // It swings toward under the hook and beyond, within the chain
+        assert!(down.iter().any(|at| at.x > 4.5), "{down:?}");
+        assert!(down
+            .iter()
+            .all(|at| at.distance(anchor) < length + 0.05 && at.y < anchor.y));
+        for gravity in Gravity::ALL {
+            let path = swing_under(gravity);
+            for (at, expected) in path.iter().zip(&down) {
+                assert!(
+                    at.distance(*expected) < 1e-3,
+                    "{gravity:?}: {at} {expected}"
+                );
+            }
         }
     }
 }

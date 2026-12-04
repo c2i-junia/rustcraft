@@ -371,13 +371,14 @@ pub fn simulate_player_block_interactions(
                     }
                 },
                 // `bow::draw_bow` draws them, `shield::raise_shield` raises it; the server casts
-                // and draws in a fishing rod (`server::mob::fishing`)
+                // and draws in a fishing rod (`server::mob::fishing`); `grapple` throws its hook
                 Some(
                     ItemId::Bow
                     | ItemId::Crossbow
                     | ItemId::ThrowingAxe
                     | ItemId::Shield
-                    | ItemId::FishingRod,
+                    | ItemId::FishingRod
+                    | ItemId::ChainGrapple,
                 ) => continue,
                 Some(ItemId::MilkBucket) => (
                     "drink milk",

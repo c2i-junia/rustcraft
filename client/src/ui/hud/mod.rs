@@ -39,6 +39,7 @@ pub mod experience;
 pub mod first_steps;
 pub mod food;
 pub mod fps_counter;
+pub mod grapple_hint;
 pub mod health;
 pub mod hotbar;
 pub mod inventory;
@@ -97,6 +98,7 @@ pub fn hud_plugin(app: &mut App) {
             SpawnHud,
             (
                 spawn_reticle,
+                grapple_hint::spawn_grapple_hint,
                 recharge::spawn_recharge_gauge,
                 // The column first, then what it holds, in order from the top
                 spawn_top_left_column,
@@ -300,6 +302,7 @@ pub fn hud_plugin(app: &mut App) {
             food::update_food_bar,
             air::update_air_bar,
             wings::update_flaps_bar,
+            grapple_hint::show_grapple_hint,
             burning::update_burning_flames,
             sleep::update_sleep_veil,
         )

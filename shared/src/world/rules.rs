@@ -34,6 +34,9 @@ pub struct WorldRules {
     /// The players may glide on an elytra (`players::movement`): off, the wings no longer open
     /// and a glide folds them, as in the arena of a minigame.
     pub gliding: bool,
+    /// The players may throw the hook of a chain grapple (`players::grapple`): off, it is not
+    /// thrown and a chain is let go.
+    pub grappling: bool,
 }
 
 impl Default for WorldRules {
@@ -48,13 +51,14 @@ impl Default for WorldRules {
             daylight_cycle: true,
             weather: true,
             gliding: true,
+            grappling: true,
         }
     }
 }
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 9] = [
+    pub const NAMES: [&'static str; 10] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -64,6 +68,7 @@ impl WorldRules {
         "daylight_cycle",
         "weather",
         "gliding",
+        "grappling",
     ];
 
     /// The rule named `name`, for reading and writing.
@@ -78,6 +83,7 @@ impl WorldRules {
             "daylight_cycle" => &mut self.daylight_cycle,
             "weather" => &mut self.weather,
             "gliding" => &mut self.gliding,
+            "grappling" => &mut self.grappling,
             _ => return None,
         })
     }
@@ -124,6 +130,7 @@ mod tests {
                 daylight_cycle: false,
                 weather: false,
                 gliding: false,
+                grappling: false,
             }
         );
         assert!(!rules.set("keep_inventory", true));

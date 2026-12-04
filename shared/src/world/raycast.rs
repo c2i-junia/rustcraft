@@ -93,6 +93,21 @@ pub fn raycast_far(
     )
 }
 
+/// The first block a player cannot walk through hit by a ray from `origin` along `direction`
+/// within `reach` blocks, as `raycast_far` sees it, and the point of its box the ray hits: what
+/// the hook of a grapple catches on (`players::grapple`).
+pub fn raycast_colliding(
+    world_map: &ChunkMap,
+    origin: Vec3,
+    direction: Vec3,
+    reach: f32,
+) -> Option<(IVec3, Vec3)> {
+    let direction = direction.normalize_or_zero();
+    let hit = traverse(world_map, origin, direction, Stop::Colliding, reach)?;
+    let (point, _) = aabb_ray_hit(&hit.bbox, &origin, &direction, &(1.0 / direction))?;
+    Some((hit.position, point))
+}
+
 /// `raycast`, but the ray also stops at the source of a liquid, water or lava, which it hits as
 /// a whole block: what an empty bucket aims at. A flowing liquid stays transparent to it.
 pub fn raycast_to_source(

@@ -90,7 +90,9 @@ pub mod telemetry;
 /// 125: the gravity of a player (`MovementState::gravity`), turned by the gravity crystals, whose
 /// block and item take new ids.
 /// 126: the timing windows and the states of a walker's moves in its movement state
-/// (`MovementState::footwork`): coyote time, jump buffer, roll, slide, mantle and wall-kicks.
+/// (`MovementState::footwork`): coyote time, jump buffer, roll, slide, mantle, wall-kicks, the
+/// flaps, thermal and dive of the Ember Wings, and the chain of the grapple, whose item takes a
+/// new id.
 pub const PROTOCOL_ID: u64 = 126;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.

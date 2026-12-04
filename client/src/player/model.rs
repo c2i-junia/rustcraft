@@ -344,6 +344,9 @@ pub struct Motion {
     pub is_swinging: bool,
     /// Whether the player draws a bow.
     pub is_drawing: bool,
+    /// Where the hook of the player's grapple holds, seen from its right shoulder, if it does
+    /// (`Footwork::rope`): the right arm reaches up the chain.
+    pub reach: Option<Vec3>,
     /// How long the player has been eating (`Player::eat_ms`), 0 while it eats nothing.
     pub eat_ms: u32,
     /// The heading of the mount the player rides (`Riding::heading`), if it rides one: it sits
@@ -677,6 +680,14 @@ impl PlayerAnimation {
             pose.left_arm = Vec3::new(aim, pose.head.y - 0.7, 0.0);
         }
 
+        if let Some(toward) = motion.reach.and_then(|toward| toward.try_normalize()) {
+            // The right arm holds the chain up toward the hook, as a bow toward the look
+            let yaw = (-toward.x).atan2(-toward.z);
+            let pitch = -toward.y.clamp(-1.0, 1.0).asin();
+            let aim = FRAC_PI_2 - pitch - pose.torso.x;
+            pose.right_arm = Vec3::new(aim, angle_between(self.body_yaw, yaw), 0.0);
+        }
+
         if motion.eat_ms > 0 {
             // The right hand brings the food to the mouth, and goes down a little at each bite
             let chewed = motion.eat_ms.saturating_sub(FIRST_BITE_MS) as f32 / BITE_MS as f32;
@@ -877,6 +888,15 @@ pub fn animate_players_system(
             is_flying: player.is_flying,
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
+            reach: player
+                .footwork
+                .rope
+                .filter(|_| !player.is_dead())
+                .map(|rope| {
+                    // In the frame of the body, turned to its gravity
+                    let shoulder = super::grapple::shoulder(player, position, animation.body_yaw);
+                    gravity.to_local(rope.anchor - shoulder)
+                }),
             eat_ms: if player.is_dead() { 0 } else { player.eat_ms },
             mount_heading: player
                 .riding

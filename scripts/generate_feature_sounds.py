@@ -12,7 +12,8 @@ put in a frame or turned in it; and the alchemy: an alembic bubbling open, a pot
 potion shattering and a vial filled; and food chewed, a bite at a time; and the signal: the click of a lever or a button, a ram
 that pushes or draws back, and an ejector that throws; and the gravity crystals: the hum of a lit
 one, a seamless loop, and the whoomp of a body whose gravity turns; and the Ember Wings: a flap,
-and the rush and the sparks of an ember dive.
+and the rush and the sparks of an ember dive; and the chain grapple: a throw, the hook catching,
+the chain reeled in a click at a time, and let go.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -722,6 +723,48 @@ def build_ember_dive(rng):
     return finish(outdoors(rng, rush * 0.8 + whistle + sparks * 0.35), -18)
 
 
+# --- the chain grapple -------------------------------------------------------
+
+
+def build_grapple_throw(rng):
+    """The hook of a chain grapple thrown: a short whip of air, and the chain paying out after
+    it, its links rattling faster then thinning."""
+    d = 0.45
+    whip = whoosh(rng, d, 500, 3200, 0.03, 0.09)
+    times = [0.03 + 0.32 * (k / 10) ** 0.8 for k in range(10)]
+    chain = clinks(rng, d, times, 2300, 3900, 0.018)
+    return finish(outdoors(rng, whip * 0.7 + chain * 0.45), -21)
+
+
+def build_grapple_hook(rng):
+    """The hook catching on a block: an iron clank against it, a thunk, and the chain pulled
+    taut with a last jingle."""
+    d = 0.5
+    clank = modes(rng, d, [(1350, 0.07, 1.0), (2900, 0.045, 0.6), (4700, 0.025, 0.35)], 0.003)
+    knock = thump(rng, d, 260, 140, 0.02) * 0.6
+    jingle = clinks(rng, d, [0.07, 0.11, 0.16], 2800, 4200, 0.014)
+    return finish(outdoors(rng, clank * 0.6 + knock + jingle * 0.35), -19)
+
+
+def build_grapple_reel(rng):
+    """One click of the reel of a chain grapple: a ratchet's pawl snapping over a tooth, and a
+    link dragged after it."""
+    d = 0.12
+    pawl = modes(rng, d, [(3100, 0.008, 1.0), (5200, 0.005, 0.5), (1800, 0.012, 0.3)], 0.001)
+    link = clinks(rng, d, [0.02], 2200, 3000, 0.01)
+    return finish(outdoors(rng, pawl * 0.7 + link * 0.4), -26)
+
+
+def build_grapple_release(rng):
+    """A chain grapple let go: the hook knocked off its block, and the chain going slack with a
+    falling rattle."""
+    d = 0.45
+    knock = modes(rng, d, [(1150, 0.04, 1.0), (2500, 0.025, 0.5)], 0.003) * 0.5
+    times = [0.02 + 0.3 * (k / 6) ** 1.4 for k in range(6)]
+    slack = clinks(rng, d, times, 1800, 3200, 0.02) * curve(d, (0, 1), (d, 0.4))
+    return finish(outdoors(rng, knock + slack * 0.5), -23)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1031,6 +1074,10 @@ def main():
     write_ogg("gravity/turn", build_gravity_turn)
     write_ogg("player/wing_flap", build_wing_flap)
     write_ogg("player/ember_dive", build_ember_dive)
+    write_ogg("player/grapple_throw", build_grapple_throw)
+    write_ogg("player/grapple_hook", build_grapple_hook)
+    write_ogg("player/grapple_reel", build_grapple_reel)
+    write_ogg("player/grapple_release", build_grapple_release)
 
 
 if __name__ == "__main__":

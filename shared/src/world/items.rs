@@ -667,6 +667,9 @@ Harvester,
 Elytra,
 // The gravity: see `crystals`
 GravityCrystal,
+/// Its hook, thrown by the use button, catches on a block; held, its chain swings the player
+/// under it (`players::grapple`). It wears a point a hook that catches.
+ChainGrapple,
 }
 
 impl ItemId {
@@ -1352,6 +1355,7 @@ mod tests {
             ItemId::Compass,
             ItemId::FishingRod,
             ItemId::Elytra,
+            ItemId::ChainGrapple,
             ItemId::MushroomSoup,
             ItemId::Stew,
             ItemId::BerrySalad,
@@ -1576,6 +1580,7 @@ mod tests {
                     | ItemId::Compass
                     | ItemId::FishingRod
                     | ItemId::Elytra
+                    | ItemId::ChainGrapple
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

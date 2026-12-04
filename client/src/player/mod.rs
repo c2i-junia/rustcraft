@@ -13,6 +13,7 @@ pub mod eating;
 pub mod embers;
 pub mod figures;
 pub mod ghost;
+pub mod grapple;
 pub mod hand;
 mod hurt;
 mod interactions;
@@ -44,6 +45,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<eating::Crumbs>()
         .init_resource::<dust::Dust>()
         .init_resource::<embers::Embers>()
+        .init_resource::<grapple::ChainAssets>()
         .init_resource::<cosmetics::PlayerLooks>()
         .init_resource::<cosmetics::MoteAssets>()
         .init_resource::<figures::Figures>()
@@ -221,6 +223,7 @@ pub fn player_plugin(app: &mut App) {
                 dust::kick_up_dust,
                 embers::throw_wing_embers,
                 embers::show_thermals,
+                grapple::draw_chains,
             )
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),

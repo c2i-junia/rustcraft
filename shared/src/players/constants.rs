@@ -168,3 +168,20 @@ pub const THERMAL_EASE: f32 = 4.0;
 pub const THERMAL_FADE: f32 = 16.0;
 /// How long a glider rides a thermal for each flap it gives back, in ms of input.
 pub const THERMAL_RECHARGE_MS: u32 = 800;
+
+// The chain grapple (`grapple`): a hook thrown along the look, a chain that holds the player
+// within its length of it. The study's prototype: 18 blocks of reach, reeled at 9 blocks/s to
+// 1.5, pumped at 11 blocks/s².
+/// How far the hook reaches from the eyes, in blocks.
+pub const GRAPPLE_REACH: f32 = 18.0;
+/// The shortest the chain is reeled in to, from the hook to the centre of the body, in blocks:
+/// the head stays clear of a ceiling the hook holds.
+pub const ROPE_MIN_LENGTH: f32 = 1.5;
+/// How fast forward reels the chain in, in blocks/s.
+pub const ROPE_REEL: f32 = 8.0;
+/// The fastest the chain pulls back a player beyond its length, in blocks/s.
+pub const ROPE_MAX_PULL: f32 = 12.0;
+/// How hard the strafe keys pump a swing, in blocks/s per second: a little.
+pub const GRAPPLE_PUMP: f32 = 6.0;
+/// How long a throw shows, in ms: the hook flies out, or falls back from a miss (the client's).
+pub const GRAPPLE_THROW_MS: u32 = 250;

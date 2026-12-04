@@ -269,6 +269,10 @@ pub struct Player {
     /// each input. Part of the `MovementState`, so that the client predicts it. Not saved.
     #[serde(skip)]
     pub gliding_forbidden: bool,
+    /// Whether a mod forbids the grapple (`WorldRules::grappling` off), which the server sets
+    /// before each input. Part of the `MovementState`. Not saved.
+    #[serde(skip)]
+    pub grappling_forbidden: bool,
     /// The ms of glide that did not add up to a second, which wears the elytra a point
     /// (`Player::wear_elytra`). The server's only, not saved.
     #[serde(skip)]
@@ -481,6 +485,8 @@ pub struct MovementState {
     pub is_gliding: bool,
     /// `Player::gliding_forbidden`.
     pub gliding_forbidden: bool,
+    /// `Player::grappling_forbidden`.
+    pub grappling_forbidden: bool,
     pub fall_distance: f32,
     /// `Player::gravity`.
     pub gravity: Gravity,
@@ -552,6 +558,7 @@ impl Player {
             is_swimming: self.is_swimming,
             is_gliding: self.is_gliding,
             gliding_forbidden: self.gliding_forbidden,
+            grappling_forbidden: self.grappling_forbidden,
             fall_distance: self.fall_distance,
             gravity: self.gravity,
             portal_rest: self.portal_rest,
@@ -579,6 +586,7 @@ impl Player {
         self.is_swimming = state.is_swimming;
         self.is_gliding = state.is_gliding;
         self.gliding_forbidden = state.gliding_forbidden;
+        self.grappling_forbidden = state.grappling_forbidden;
         self.fall_distance = state.fall_distance;
         self.gravity = state.gravity;
         self.portal_rest = state.portal_rest;
@@ -768,6 +776,7 @@ impl Player {
             is_swimming: false,
             is_gliding: false,
             gliding_forbidden: false,
+            grappling_forbidden: false,
             glide_carry_ms: 0,
             fall_distance: 0.0,
             gravity: Gravity::Down,

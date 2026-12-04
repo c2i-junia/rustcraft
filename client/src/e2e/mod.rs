@@ -26,6 +26,7 @@ mod game;
 mod game_night;
 mod gestures;
 mod ghosts;
+mod grapple;
 mod gravity;
 mod hand;
 mod harness;

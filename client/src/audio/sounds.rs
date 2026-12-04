@@ -269,6 +269,14 @@ pub enum Sound {
     WingFlap,
     /// The burst of an ember dive: a rush of air and a crackle of sparks.
     EmberDive,
+    /// The hook of a chain grapple thrown: a whip of air and the chain paying out.
+    GrappleThrow,
+    /// The hook of a chain grapple catching on a block: an iron clank.
+    GrappleHook,
+    /// A click of the reel of a chain grapple, reeled in.
+    GrappleReel,
+    /// A chain grapple let go: the chain going slack.
+    GrappleRelease,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -443,6 +451,10 @@ impl Sound {
                 Sound::Roll,
                 Sound::WingFlap,
                 Sound::EmberDive,
+                Sound::GrappleThrow,
+                Sound::GrappleHook,
+                Sound::GrappleReel,
+                Sound::GrappleRelease,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -603,6 +615,10 @@ impl Sound {
             Sound::Roll => one("combat/sweep"),
             Sound::WingFlap => one("player/wing_flap"),
             Sound::EmberDive => one("player/ember_dive"),
+            Sound::GrappleThrow => one("player/grapple_throw"),
+            Sound::GrappleHook => one("player/grapple_hook"),
+            Sound::GrappleReel => one("player/grapple_reel"),
+            Sound::GrappleRelease => one("player/grapple_release"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

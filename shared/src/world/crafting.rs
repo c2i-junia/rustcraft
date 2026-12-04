@@ -897,11 +897,11 @@ mod tests {
         // the four horse armours; + 79: the furniture; + 2: the alembic and
         // the glass vials; + 13: the signal; + 5: the rails and the minecarts; + 9: the
         // workstations of the villages and the order board; + 3: the funnel, the conveyor and the
-        // harvester; + 1: the gravity crystal grown from one. The recipes of the base game come
-        // first, those of the packs after.
+        // harvester; + 1: the gravity crystal grown from one; + 1: the chain grapple. The recipes of
+        // the base game come first, those of the packs after.
         assert_eq!(
             all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1
         );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
@@ -955,8 +955,8 @@ mod tests {
         // ram and the ejector; + 1: the harvester
         assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3 + 3 + 1));
         // + 1: the ram; + 6: the rail, the minecart, the smithing bench, the stone saw, the funnel
-        // and the conveyor
-        assert_eq!(counts(ItemId::IronIngot), (1, 23 + 1 + 6));
+        // and the conveyor; + 1: the chain grapple
+        assert_eq!(counts(ItemId::IronIngot), (1, 23 + 1 + 6 + 1));
         // the lantern and the inverter
         assert_eq!(counts(ItemId::Torch), (2, 1 + 1));
         assert_eq!(counts(ItemId::Bedrock), (0, 0));

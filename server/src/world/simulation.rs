@@ -587,6 +587,8 @@ pub fn handle_player_inputs_system(
         }
         // A mod may forbid the elytra, which the client is told with the movement state
         player.gliding_forbidden = !rules.gliding;
+        // TODO(mobility lot 6): the per-kit rules of the moves generalise this one
+        player.grappling_forbidden = !rules.grappling;
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
         crate::mob::pack::take_back(
             pack,
@@ -705,6 +707,9 @@ pub fn handle_player_inputs_system(
             player.hurt(impact_damage(speed), DamageSource::Crash);
         }
         player.wear_elytra(outcome.glided_ms);
+        if outcome.hooked {
+            player.wear_tool(input.hotbar_slot, 1);
+        }
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);
         }
