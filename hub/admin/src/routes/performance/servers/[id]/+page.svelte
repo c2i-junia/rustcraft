@@ -2,13 +2,12 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { messageOf } from '#lib/api/client.ts';
-	import Badge from '#lib/components/Badge.svelte';
 	import TimeChart from '#lib/components/TimeChart.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import WorkTable from '#lib/components/WorkTable.svelte';
-	import { fullTime } from '#lib/format.ts';
+	import { clockSeconds, fullTime } from '#lib/format.ts';
+	import { LinkButton, PageHeader, Panel, Pill, Stat, Table } from '#lib/ui/index.ts';
 	import {
-		clock,
 		hours,
 		ms,
 		plainKind,
@@ -48,83 +47,67 @@
 </svelte:head>
 
 <div class="page">
-	<a class="crumb" href={resolve('/performance/servers')}>← Servers</a>
-
 	{#if error}
-		<p class="card form-error" role="alert">{error}</p>
+		<p class="form-error" role="alert">{error}</p>
 	{:else if !server}
 		<p class="muted" aria-live="polite">Loading…</p>
 	{:else}
-		<div class="page-head">
-			<div class="title">
-				<h1>
-					{server.realm_name ?? server.realm_id.slice(0, 8)}
-					{#if server.realm_kind}<span class="muted">· {plainKind(server.realm_kind)}</span>{/if}
-				</h1>
-				{#if server.ended}<Badge>ended</Badge>{:else}<Badge tone="info">open</Badge>{/if}
-				<span class="sub"
-					>{fullTime(server.started_at)} · {span(length)} · <span class="mono"
-						>{server.build_commit}</span
-					>
-					· {server.cpu}</span
-				>
+		{@const started = server.started_at}
+		<PageHeader
+			eyebrow="Performance · Servers"
+			mode="perf"
+			title="{server.realm_name ?? server.realm_id.slice(0, 8)}{server.realm_kind
+				? ` · ${plainKind(server.realm_kind)}`
+				: ''}"
+			subtitle="{fullTime(server.started_at)} · {span(length)} · build {server.build_commit} · {server.cpu}"
+		>
+			{#snippet actions()}
+				<LinkButton href={resolve('/performance/servers')}>All servers</LinkButton>
+				{#if server!.realm_kind === 'hosted'}
+					<LinkButton href="{resolve('/realms')}?realm={server!.realm_id}">Its realm</LinkButton>
+				{/if}
+			{/snippet}
+			<div class="pills">
+				{#if server.ended}<Pill tone="off">ended</Pill>{:else}<Pill tone="info" dot>open</Pill>{/if}
 			</div>
-		</div>
+		</PageHeader>
 
-		<section class="grid tiles" aria-label="The run in figures">
-			<div class="card stat">
-				<span class="label">Typical tick</span>
-				<span class="value">{ms(server.tick_p50)}<small>{' ms'}</small></span>
-			</div>
-			<div class="card stat">
-				<span class="label">Tick p95</span>
-				<span class="value">{ms(server.tick_p95)}<small>{' ms'}</small></span>
-			</div>
-			<div class="card stat">
-				<span class="label">Slow ticks</span>
-				<span class="value">{server.slow_ticks}</span>
-			</div>
-			<div class="card stat">
-				<span class="label">Most players</span>
-				<span class="value">{server.players}</span>
-			</div>
+		<section class="tiles" aria-label="The run in figures">
+			<Stat label="Typical tick" value={ms(server.tick_p50)} unit="ms" />
+			<Stat label="Tick p95" value={ms(server.tick_p95)} unit="ms" />
+			<Stat label="Slow ticks" value={server.slow_ticks} note="over 50 ms" />
+			<Stat label="Most players" value={server.players} />
 		</section>
 
-		<section class="card">
-			<header>
-				<h2>Ticks</h2>
-				<span class="muted">{hours(server.hours)} measured</span>
-			</header>
+		<Panel title="Ticks" note="{hours(server.hours)} measured">
 			{#if server.series.t.length === 0}
-				<p class="empty">No second of this run was kept: they go after 30 days.</p>
+				<p class="muted">No second of this run was kept: they go after 30 days.</p>
 			{:else}
 				<TimeChart
 					label="Server ticks and players over the run"
 					x={server.series.t}
+					origin={started}
 					logLeft
 					budget={50}
 					right="players"
 					height={260}
 					lines={[
-						{ label: 'Tick p50', values: server.series.tick_p50, color: '--accent', width: 2, format: (v) => `${v.toFixed(1)} ms` },
+						{ label: 'Tick p50', values: server.series.tick_p50, color: '--mode-perf', width: 2, format: (v) => `${v.toFixed(1)} ms` },
 						{ label: 'Tick p95', values: server.series.tick_p95, color: '--info', dash: [5, 4], format: (v) => `${v.toFixed(1)} ms` },
 						{ label: 'Slow tick', values: slowValues, color: '--danger', points: true, format: (v) => `${Math.round(v)} ms` },
 						{ label: 'Players', values: server.series.players, color: '--faint', right: true, width: 1, format: (v) => `${Math.round(v)}` }
 					]}
 				/>
 			{/if}
-		</section>
+		</Panel>
 
-		<section class="card flush">
-			<header>
-				<h2>The slowest ticks</h2>
-				<span class="muted">{server.slow_ticks_list.length}</span>
-			</header>
+		<Panel title="The slowest ticks" count={server.slow_ticks_list.length} flush>
+			{#snippet footer()}Last batch <Time at={server!.last_at} />{/snippet}
 			{#if server.slow_ticks_list.length === 0}
 				<p class="empty">No tick took over 50 ms.</p>
 			{:else}
-				<div class="table-wrap slow">
-					<table aria-label="The slowest ticks">
+				<div class="slow">
+					<Table label="The slowest ticks" minWidth={480}>
 						<thead>
 							<tr>
 								<th scope="col">At</th>
@@ -135,7 +118,7 @@
 						<tbody>
 							{#each server.slow_ticks_list as tick, index (index)}
 								<tr>
-									<td class="nowrap">{clock(tick.t)}</td>
+									<td class="nowrap">{clockSeconds((started + tick.t) * 1000)}</td>
 									<td class="num">{ms(tick.ms)}</td>
 									<td class="work"
 										>{tick.work
@@ -146,15 +129,12 @@
 								</tr>
 							{/each}
 						</tbody>
-					</table>
+					</Table>
 				</div>
 			{/if}
-			<footer class="table-foot">
-				<span>Last batch <Time at={server.last_at} /></span>
-			</footer>
-		</section>
+		</Panel>
 
-		<div class="grid two">
+		<div class="two">
 			<WorkTable title="The work of the slow ticks" items={server.slow_work} ticks />
 			<WorkTable title="Its systems" note="the whole run" items={server.work} />
 		</div>
@@ -163,31 +143,26 @@
 </div>
 
 <style>
-	h1 .muted {
-		font-weight: 500;
+	.pills {
+		margin-top: 8px;
 	}
 	.tiles {
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+		gap: 12px;
 	}
-	.stat {
-		gap: 4px;
-	}
-	.stat small {
-		font-size: 0.875rem;
-		font-weight: 500;
-		color: var(--muted);
+	.two {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+		gap: 16px;
+		align-items: start;
 	}
 	.slow {
 		max-height: 420px;
 		overflow-y: auto;
 	}
 	td.work {
-		font-size: 0.8125rem;
+		font-size: 13px;
 		overflow-wrap: anywhere;
-	}
-	@media (max-width: 640px) {
-		.tiles {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
 	}
 </style>

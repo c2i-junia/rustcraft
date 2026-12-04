@@ -1,10 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Button } from '@ui-sdk/svelte/button';
 	import { messageOf } from '#lib/api/client.ts';
-	import Badge from '#lib/components/Badge.svelte';
-	import PerfNav from '#lib/components/PerfNav.svelte';
+	import { Panel, Tag } from '#lib/ui/index.ts';
 	import Time from '#lib/components/Time.svelte';
 	import {
 		clock,
@@ -55,30 +53,21 @@
 	<title>Hitches · Performance · Rustcraft hub admin</title>
 </svelte:head>
 
-<div class="page">
-	<div class="page-head">
-		<div class="title">
-			<h1>Performance</h1>
-			<span class="sub"
-				>The causes of the hitches, by the time they cost past a frame of 60 FPS, over all
-				players.</span
-			>
-		</div>
-		<Button onclick={load}>Refresh</Button>
-	</div>
+<p class="muted lead">
+	The causes of the hitches, by the time they cost past a frame of 60 FPS (16.7 ms), over every player.
+</p>
 
-	<PerfNav />
-
-	{#if error}
-		<p class="card form-error" role="alert">{error}</p>
-	{:else if !culprits}
-		<p class="muted" aria-live="polite">Loading…</p>
-	{:else if culprits.length === 0}
-		<p class="card empty">No hitch in this period.</p>
-	{:else}
-		<ol class="culprits" aria-busy={loading}>
-			{#each culprits as culprit, rank (culprit.culprit)}
-				<li class="card">
+{#if error}
+	<p class="form-error" role="alert">{error}</p>
+{:else if !culprits}
+	<p class="muted" aria-live="polite">Loading…</p>
+{:else if culprits.length === 0}
+	<Panel title="Hitches"><p class="muted">No hitch in this period.</p></Panel>
+{:else}
+	<ol class="culprits" aria-busy={loading}>
+		{#each culprits as culprit, rank (culprit.culprit)}
+			<li>
+				<Panel label={culprit.name ?? culpritLabel(culprit.by)}>
 					<div class="head">
 						<span class="rank">{rank + 1}</span>
 						<div class="what">
@@ -86,9 +75,7 @@
 								{culprit.name ? shortName(culprit.name) : culpritLabel(culprit.by)}
 							</h2>
 							<span class="muted"
-								><Badge tone={culprit.by === 'unknown' ? 'muted' : 'warn'}
-									>{culpritLabel(culprit.by)}</Badge
-								>
+								><Tag tone={culprit.by === 'unknown' ? 'off' : 'warn'}>{culpritLabel(culprit.by)}</Tag>
 								{#if culprit.name}<span class="mono-small full">{culprit.name}</span>{/if}</span
 							>
 						</div>
@@ -117,7 +104,7 @@
 						<span class="muted">Worst:</span>
 						{#each culprit.worst as worst (worst.session + worst.t)}
 							<a href={resolve('/performance/sessions/[id]', { id: worst.session })}
-								>{Math.round(worst.ms)} ms at {clock(worst.t)}</a
+								>{Math.round(worst.ms)} ms, {clock(worst.t)} into its session</a
 							>
 						{/each}
 						{#each culprit.snapshots as snapshot, index (snapshot)}
@@ -126,13 +113,16 @@
 							>
 						{/each}
 					</div>
-				</li>
-			{/each}
-		</ol>
-	{/if}
-</div>
+				</Panel>
+			</li>
+		{/each}
+	</ol>
+{/if}
 
 <style>
+	.lead {
+		margin: 0;
+	}
 	.culprits {
 		list-style: none;
 		margin: 0;
@@ -140,11 +130,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-	}
-	.culprits li {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
 	}
 	.head {
 		display: flex;
@@ -155,13 +140,13 @@
 		flex: none;
 		width: 28px;
 		height: 28px;
-		border-radius: 50%;
 		background: var(--surface-2);
 		color: var(--muted);
 		display: grid;
 		place-items: center;
+		font-family: var(--display);
 		font-weight: 700;
-		font-size: 0.8125rem;
+		font-size: 14px;
 	}
 	.what {
 		flex: 1;
@@ -172,7 +157,8 @@
 	}
 	.what h2 {
 		margin: 0;
-		font-size: 1rem;
+		font-family: var(--display);
+		font-size: 16px;
 		overflow-wrap: anywhere;
 	}
 	.what .full {
@@ -187,23 +173,24 @@
 		flex-direction: column;
 	}
 	.cost .value {
-		font-size: 1.25rem;
+		font-family: var(--display);
+		font-size: 22px;
 		font-weight: 700;
+		color: var(--fg-strong);
 		font-variant-numeric: tabular-nums;
 	}
 	.cost .muted {
-		font-size: 0.75rem;
+		font-size: 12px;
 	}
 	.bar {
-		height: 6px;
-		border-radius: 3px;
-		background: var(--surface-2);
-		overflow: hidden;
+		height: 8px;
+		margin: 10px 0;
+		background: var(--chart-track);
 	}
 	.bar span {
 		display: block;
 		height: 100%;
-		background: var(--warn);
+		background: var(--mode-perf);
 	}
 	.numbers {
 		margin: 0;
@@ -216,7 +203,7 @@
 		flex-direction: column;
 	}
 	.numbers dt {
-		font-size: 0.75rem;
+		font-size: 12px;
 		color: var(--muted);
 	}
 	.numbers dd {
@@ -225,13 +212,13 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.gpus {
-		margin: 0;
-		font-size: 0.8125rem;
+		margin: 8px 0;
+		font-size: 13px;
 	}
 	.links {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px 14px;
-		font-size: 0.8125rem;
+		font-size: 13px;
 	}
 </style>

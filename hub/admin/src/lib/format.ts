@@ -30,6 +30,11 @@ const shortDayUtc = new Intl.DateTimeFormat(LOCALE, {
 	month: 'short',
 	timeZone: 'UTC'
 });
+const dayMonthUtcFormat = new Intl.DateTimeFormat(LOCALE, {
+	day: 'numeric',
+	month: 'short',
+	timeZone: 'UTC'
+});
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' });
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -87,6 +92,21 @@ export function weekday(isoDay: string): string {
 /** "Mon 7 Dec", for a day written YYYY-MM-DD (UTC). */
 export function shortDay(isoDay: string): string {
 	return shortDayUtc.format(new Date(`${isoDay}T12:00:00Z`)).replace(',', '');
+}
+
+/** "26 Nov", for a midnight UTC in unix seconds (the days of the performance charts). */
+export function dayMonthUtc(seconds: number): string {
+	return dayMonthUtcFormat.format(date(seconds));
+}
+
+/** "26 Nov", for a day written YYYY-MM-DD (UTC). */
+export function isoDayShort(isoDay: string): string {
+	return dayMonthUtcFormat.format(new Date(`${isoDay}T12:00:00Z`));
+}
+
+/** Today (UTC) as YYYY-MM-DD. */
+export function todayUtc(): string {
+	return new Date().toISOString().slice(0, 10);
 }
 
 export function isoTime(seconds: number): string {

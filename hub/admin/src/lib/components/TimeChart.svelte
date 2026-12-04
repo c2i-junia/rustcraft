@@ -32,6 +32,7 @@
 <script lang="ts">
 	import uPlot from 'uplot';
 	import 'uplot/dist/uPlot.min.css';
+	import { clock as wallClock, clockSeconds, dayMonthUtc } from '#lib/format.ts';
 
 	interface Props {
 		/** What the x values are: seconds since a session began, or the unix seconds of midnights UTC. */
@@ -51,6 +52,9 @@
 		label: string;
 		/** Called with the x clicked. */
 		onpick?: (x: number) => void;
+		/** For `clock`: the unix seconds of x = 0, to label the axis with the hour of the day
+		 * (24 h) instead of the time since it. */
+		origin?: number;
 	}
 
 	let {
@@ -65,15 +69,22 @@
 		bands = [],
 		marks = [],
 		label,
-		onpick
+		onpick,
+		origin
 	}: Props = $props();
 
 	let holder = $state<HTMLDivElement>();
-	let dark = $state(false);
 
+	/** A colour of the theme: a custom property of the page (`--mode-perf`), or a colour as is. */
 	function cssColor(value: string): string {
 		if (!value.startsWith('--')) return value;
 		return getComputedStyle(document.documentElement).getPropertyValue(value).trim() || '#888';
+	}
+
+	/** The font of the theme's text, for the canvas of the axes. */
+	function cssFont(size: number): string {
+		const family = getComputedStyle(document.documentElement).getPropertyValue('--body').trim();
+		return `${size}px ${family || 'system-ui, sans-serif'}`;
 	}
 
 	function clockText(t: number): string {
@@ -85,29 +96,24 @@
 	}
 
 	/** Days are midnights UTC, shown as such, one tick a day at least. */
-	const dayFormat = new Intl.DateTimeFormat(undefined, {
-		month: 'short',
-		day: 'numeric',
-		timeZone: 'UTC'
-	});
 	const DAY = 86400;
 
 	$effect(() => {
-		const media = window.matchMedia('(prefers-color-scheme: dark)');
-		dark = media.matches;
-		const changed = () => (dark = media.matches);
-		media.addEventListener('change', changed);
-		return () => media.removeEventListener('change', changed);
-	});
-
-	$effect(() => {
 		if (!holder) return;
-		void dark;
 		const element = holder;
+		// the admin is dark only: its colours are read once, from the theme's variables
 		const ink = cssColor('--muted');
-		const grid = cssColor('--line');
+		const grid = cssColor('--line-soft');
+		const font = cssFont(11);
+		const labelFont = cssFont(12);
 		const xText = (value: number) =>
-			xKind === 'day' ? dayFormat.format(new Date(value * 1000)) : clockText(value);
+			xKind === 'day'
+				? dayMonthUtc(value)
+				: origin !== undefined
+					? wallClock(origin + value)
+					: clockText(value);
+		const xLegend = (value: number) =>
+			xKind === 'clock' && origin !== undefined ? clockSeconds((origin + value) * 1000) : xText(value);
 		const options: uPlot.Options = {
 			width: Math.max(element.clientWidth, 200),
 			height,
@@ -121,6 +127,7 @@
 			axes: [
 				{
 					stroke: ink,
+					font,
 					grid: { stroke: grid, width: 1 },
 					ticks: { stroke: grid },
 					values: (_u, splits) => splits.map(xText),
@@ -128,6 +135,8 @@
 				},
 				{
 					stroke: ink,
+					font,
+					labelFont,
 					grid: { stroke: grid, width: 1 },
 					ticks: { stroke: grid },
 					label: left,
@@ -140,6 +149,8 @@
 								scale: 'r',
 								side: 1,
 								stroke: ink,
+								font,
+								labelFont,
 								grid: { show: false },
 								ticks: { stroke: grid },
 								label: right,
@@ -150,7 +161,7 @@
 					: [])
 			],
 			series: [
-				{ label: xKind === 'day' ? 'Day' : 'Time', value: (_u, v) => (v == null ? '—' : xText(v)) },
+				{ label: xKind === 'day' ? 'Day' : 'Time', value: (_u, v) => (v == null ? '—' : xLegend(v)) },
 				...lines.map((line) => {
 					const color = cssColor(line.color);
 					const series: uPlot.Series = {
@@ -274,7 +285,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.chart :global(.u-select) {
-		background: color-mix(in oklab, var(--accent) 15%, transparent);
+		background: color-mix(in oklab, var(--mode-perf) 15%, transparent);
 	}
 	@media (max-width: 640px) {
 		.chart :global(.u-legend) {

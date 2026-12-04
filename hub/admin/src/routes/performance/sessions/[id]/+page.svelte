@@ -2,13 +2,25 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { messageOf } from '#lib/api/client.ts';
-	import Badge from '#lib/components/Badge.svelte';
 	import TimeChart, { type Band, type Mark } from '#lib/components/TimeChart.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { fullTime } from '#lib/format.ts';
+	import { clock as hourOf, clockSeconds, when } from '#lib/format.ts';
+	import {
+		Facts,
+		LinkButton,
+		MODE_LABEL,
+		ModeDot,
+		PageHeader,
+		Panel,
+		Pill,
+		Stat,
+		Table,
+		type Fact,
+		type Mode,
+		type Tone
+	} from '#lib/ui/index.ts';
 	import { bytes } from '#lib/api/machine.ts';
 	import {
-		clock,
 		fps,
 		ms,
 		percent,
@@ -91,7 +103,7 @@
 	const marks = $derived<Mark[]>([
 		...(session?.events ?? [])
 			.filter((event) => event.kind === 'mark')
-			.map((event) => ({ x: event.t, color: '--accent' })),
+			.map((event) => ({ x: event.t, color: '--mode-perf' })),
 		...(session?.snapshots ?? []).map((snapshot) => ({ x: snapshot.t, color: '--info' }))
 	]);
 
@@ -138,13 +150,58 @@
 		return name ? `${by}: ${shortName(name)}` : by;
 	}
 
-	const EVENT_TONE: Record<string, 'danger' | 'warn' | 'info' | 'accent' | 'muted'> = {
+	const EVENT_TONE: Record<string, Tone> = {
 		hitch: 'warn',
-		mark: 'accent',
+		mark: 'info',
 		panic: 'danger',
-		log: 'muted',
-		snapshot: 'info'
+		log: 'off',
+		snapshot: 'ok'
 	};
+
+	/** The hour of the day (24 h) of a moment `t` seconds into the session. */
+	function at(t: number): string {
+		return session ? clockSeconds((session.started_at + t) * 1000) : '';
+	}
+
+	/** Where the session played, as the mode of the admin. */
+	const MODE: Record<string, Mode> = { official: 'official', realm: 'realms', friend: 'invites' };
+
+	function worldText(detail: SessionDetail): string {
+		const header = detail.header;
+		switch (header.kind) {
+			case 'official':
+				return header.game ? `${header.game} on the official server` : 'lobby of the official server';
+			case 'realm':
+				return header.realm_name ? `realm ${header.realm_name}` : 'a realm';
+			case 'friend':
+				return "a friend's world";
+			case 'solo':
+				return 'solo';
+			case 'direct':
+				return 'a server by its address';
+			default:
+				return plainKind(header.kind);
+		}
+	}
+
+	function machineFacts(detail: SessionDetail): Fact[] {
+		const header = detail.header;
+		const facts: Fact[] = [
+			{ label: 'GPU', value: detail.gpu },
+			{ label: 'Driver', value: `${header.driver} · ${header.backend}` },
+			{ label: 'CPU', value: `${header.cpu} · ${header.cores} threads` },
+			{ label: 'Memory', value: bytes(header.ram_mib * 1024 * 1024) },
+			{ label: 'System', value: header.os }
+		];
+		if (header.display) {
+			const display = header.display;
+			facts.push({
+				label: 'Display',
+				value: `${display.width}×${display.height}${display.refresh_hz ? ` at ${Math.round(display.refresh_hz)} Hz` : ''}${display.scale !== 1 ? `, scale ${display.scale}` : ''}`
+			});
+		}
+		return facts;
+	}
 
 	function perRun(measure: Measure): string {
 		return ms(measure.runs > 0 ? measure.total_ms / measure.runs : 0, 2);
@@ -156,60 +213,58 @@
 </svelte:head>
 
 <div class="page">
-	<a class="crumb" href={resolve('/performance/sessions')}>← Sessions</a>
-
 	{#if error}
-		<p class="card form-error" role="alert">{error}</p>
+		<p class="form-error" role="alert">{error}</p>
 	{:else if !session}
 		<p class="muted" aria-live="polite">Loading…</p>
 	{:else}
 		{@const header = session.header}
-		<div class="page-head">
-			<div class="title">
-				<h1>
-					{session.player ?? `Installation ${session.installation.slice(0, 8)}`}
-					<span class="muted">· {plainKind(session.kind)}{header.realm_name ? ` · ${header.realm_name}` : ''}</span>
-				</h1>
-				{#if session.ended}<Badge>ended</Badge>{:else}<Badge tone="info">open</Badge>{/if}
-				<span class="sub"
-					>{fullTime(session.started_at)} · {span(session.seconds)} · <span class="mono"
-						>{session.build_commit}{session.build_dirty ? '+' : ''}</span
+		{@const name = session.player ?? `Installation ${session.installation.slice(0, 8)}`}
+		<PageHeader
+			eyebrow="Performance · Sessions"
+			mode="perf"
+			title="{name} · {worldText(session)}"
+			subtitle="{when(session.started_at)} – {hourOf(session.last_at)} · {span(session.seconds)} · build {session.build_commit}{session.build_dirty
+				? '+'
+				: ''} {session.build_profile}"
+		>
+			{#snippet actions()}
+				<LinkButton href={resolve('/performance/sessions')}>All sessions</LinkButton>
+				{#if session!.snapshots[0]}
+					<LinkButton href={viewerHref(session!.snapshots[0].id)} external>Open the full report</LinkButton>
+				{/if}
+				{#if header.kind === 'realm' && header.realm_id}
+					<LinkButton href="{resolve('/realms')}?realm={header.realm_id}">Its realm</LinkButton>
+				{/if}
+				{#if header.account_id}
+					<LinkButton variant="primary" href={resolve('/players/[id]', { id: header.account_id })}
+						>{session!.player ?? 'The player'}'s file</LinkButton
 					>
-					{session.build_profile}</span
-				>
+				{/if}
+			{/snippet}
+			<div class="pills">
+				{#if MODE[header.kind]}
+					<span class="mode"><ModeDot mode={MODE[header.kind]} />{MODE_LABEL[MODE[header.kind]]}</span>
+				{/if}
+				{#if session.ended}<Pill tone="off">ended</Pill>{:else}<Pill tone="info" dot>open</Pill>{/if}
 			</div>
-		</div>
+		</PageHeader>
 
-		<section class="grid tiles" aria-label="The session in figures">
-			<div class="card stat">
-				<span class="label">Typical FPS</span>
-				<span class="value">{fps(session.frame_p50)}</span>
-			</div>
-			<div class="card stat">
-				<span class="label">Under 30 FPS</span>
-				<span class="value">{percent(session.under30_share)}</span>
-			</div>
-			<div class="card stat">
-				<span class="label">Hitches</span>
-				<span class="value">{session.hitches}</span>
-			</div>
-			<div class="card stat">
-				<span class="label">Marks</span>
-				<span class="value">{session.marks}</span>
-			</div>
+		<section class="tiles" aria-label="The session in figures">
+			<Stat label="Median FPS" value={fps(session.frame_p50)} unit="fps" />
+			<Stat label="Under 30 FPS" value={percent(session.under30_share)} />
+			<Stat label="Hitches" value={session.hitches} />
+			<Stat label="Marks" value={session.marks} note="lags the player marked (F9)" />
 		</section>
 
-		<section class="card">
-			<header>
-				<h2>Timeline</h2>
-				<span class="muted">Click a moment to see what its minute ran.</span>
-			</header>
+		<Panel title="Timeline" note="Click a moment to see what its minute ran.">
 			{#if session.series.t.length === 0}
-				<p class="empty">No second of this session was kept: they go after 30 days.</p>
+				<p class="muted">No second of this session was kept: they go after 30 days.</p>
 			{:else}
 				<TimeChart
 					label="Frames, GPU, server ticks and hitches over the session"
 					x={session.series.t}
+					origin={session.started_at}
 					logLeft
 					budget={1000 / 60}
 					{bands}
@@ -217,7 +272,7 @@
 					onpick={pick}
 					height={280}
 					lines={[
-						{ label: 'Frame p50', values: session.series.frame_p50, color: '--accent', width: 2, format: (v) => `${v.toFixed(1)} ms` },
+						{ label: 'Frame p50', values: session.series.frame_p50, color: '--mode-perf', width: 2, format: (v) => `${v.toFixed(1)} ms` },
 						{ label: 'Frame p95', values: session.series.frame_p95, color: '--info', dash: [5, 4], format: (v) => `${v.toFixed(1)} ms` },
 						{ label: 'Longest', values: session.series.frame_max, color: '--faint', width: 1, format: (v) => `${v.toFixed(1)} ms` },
 						...(hasGpu
@@ -231,28 +286,27 @@
 				/>
 				<p class="legend muted">
 					<span><i class="swatch band-warn"></i>loading</span>
-					<span><i class="swatch line-accent"></i>player's mark</span>
+					<span><i class="swatch line-mark"></i>player's mark</span>
 					<span><i class="swatch line-info"></i>full report</span>
 					<span><i class="swatch dash-ok"></i>60 FPS</span>
 					<span>{gameSeconds.length} seconds</span>
 				</p>
 			{/if}
-		</section>
+		</Panel>
 
-		<section class="card" bind:this={minuteCard} aria-live="polite">
-			<header>
-				<h2>{minute ? `The minute from ${clock(minute.t)}` : 'A minute'}</h2>
-				{#if minute}<span class="muted">its total time, runs and longest run</span>{/if}
-			</header>
-			{#if minuteError}
-				<p class="form-error" role="alert">{minuteError}</p>
-			{:else if !minute}
-				<p class="muted">Click the timeline, or an event below, to see the systems, zones and passes of its minute.</p>
-			{:else}
-				<div class="grid two minute">
-					{#each [{ title: 'Systems', list: minute.systems }, { title: 'Timed zones', list: minute.zones }, { title: 'GPU passes', list: minute.passes }] as group (group.title)}
-						<div class="table-wrap">
-							<table aria-label={group.title}>
+		<div bind:this={minuteCard} aria-live="polite">
+			<Panel
+				title={minute ? `The minute from ${at(minute.t)}` : 'A minute'}
+				note={minute ? 'its total time, runs and longest run' : undefined}
+			>
+				{#if minuteError}
+					<p class="form-error" role="alert">{minuteError}</p>
+				{:else if !minute}
+					<p class="muted">Click the timeline, or an event below, to see the systems, zones and passes of its minute.</p>
+				{:else}
+					<div class="minute">
+						{#each [{ title: 'Systems', list: minute.systems }, { title: 'Timed zones', list: minute.zones }, { title: 'GPU passes', list: minute.passes }] as group (group.title)}
+							<Table label={group.title} minWidth={360}>
 								<thead>
 									<tr>
 										<th scope="col">{group.title}</th>
@@ -264,7 +318,7 @@
 								<tbody>
 									{#each group.list as measure (measure.name + measure.place)}
 										<tr>
-											<td class="name" title={measure.name}
+											<td class="name mono-small" title={measure.name}
 												>{shortName(measure.name)}{#if measure.place}<span class="faint">{` · ${measure.place}`}</span>{/if}</td
 											>
 											<td class="num">{Math.round(measure.total_ms)}</td>
@@ -275,74 +329,53 @@
 										<tr><td colspan="4" class="faint">None timed.</td></tr>
 									{/each}
 								</tbody>
-							</table>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</section>
-
-		<div class="grid two">
-			<section class="card">
-				<header><h2>Machine</h2></header>
-				<dl class="facts">
-					<dt>GPU</dt>
-					<dd>{session.gpu}</dd>
-					<dt>Driver</dt>
-					<dd>{header.driver} · {header.backend}</dd>
-					<dt>CPU</dt>
-					<dd>{header.cpu} · {header.cores} threads</dd>
-					<dt>Memory</dt>
-					<dd>{bytes(header.ram_mib * 1024 * 1024)}</dd>
-					<dt>System</dt>
-					<dd>{header.os}</dd>
-					{#if header.display}
-						<dt>Display</dt>
-						<dd>
-							{header.display.width}×{header.display.height}{header.display.refresh_hz
-								? ` at ${Math.round(header.display.refresh_hz)} Hz`
-								: ''}{header.display.scale !== 1 ? `, scale ${header.display.scale}` : ''}
-						</dd>
-					{/if}
-				</dl>
-			</section>
-			<section class="card">
-				<header><h2>Game</h2></header>
-				<dl class="facts">
-					<dt>Build</dt>
-					<dd>
-						{header.build_version} · <span class="mono">{session.build_commit}</span>{session.build_dirty
-							? ' (with changes)'
-							: ''} · {session.build_profile}
-					</dd>
-					<dt>World</dt>
-					<dd>
-						{plainKind(header.kind)}{header.game ? ` · ${header.game}` : ''}{header.realm_name
-							? ` · ${header.realm_name}`
-							: ''}
-					</dd>
-					{#if header.account_id}
-						<dt>Account</dt>
-						<dd><a href={resolve('/accounts/[id]', { id: header.account_id })}>{session.player}</a></dd>
-					{/if}
-					<dt>Installation</dt>
-					<dd class="mono-small id">{session.installation}</dd>
-					{#each Object.entries(header.settings) as [name, value] (name)}
-						<dt>{name.replaceAll('_', ' ')}</dt>
-						<dd>{value}</dd>
-					{/each}
-				</dl>
-			</section>
+							</Table>
+						{/each}
+					</div>
+				{/if}
+			</Panel>
 		</div>
 
+		<Panel title="Machine">
+			<Facts facts={machineFacts(session)} label="The machine of the session" />
+		</Panel>
+
+		<Panel title="Game">
+			<dl class="facts">
+				<dt>Build</dt>
+				<dd>
+					{header.build_version} · <span class="mono">{session.build_commit}</span>{session.build_dirty
+						? ' (with changes)'
+						: ''} · {session.build_profile}
+				</dd>
+				<dt>World</dt>
+				<dd>
+					{plainKind(header.kind)}{header.game ? ` · ${header.game}` : ''}{#if header.realm_name}
+						·
+						{#if header.kind === 'realm' && header.realm_id}<a href="{resolve('/realms')}?realm={header.realm_id}"
+								>{header.realm_name}</a
+							>{:else}{header.realm_name}{/if}{/if}
+				</dd>
+				{#if header.account_id}
+					<dt>Account</dt>
+					<dd><a href={resolve('/players/[id]', { id: header.account_id })}>{session.player ?? header.account_id}</a></dd>
+				{/if}
+				<dt>Installation</dt>
+				<dd class="mono-small id">{session.installation}</dd>
+				{#each Object.entries(header.settings) as [setting, value] (setting)}
+					<dt>{setting.replaceAll('_', ' ')}</dt>
+					<dd>{value}</dd>
+				{/each}
+			</dl>
+		</Panel>
+
 		{#if session.snapshots.length > 0 || session.servers.length > 0}
-			<section class="card">
-				<header><h2>Full reports and servers</h2></header>
+			<Panel title="Full reports and servers">
 				<ul class="links">
 					{#each session.snapshots as snapshot (snapshot.id)}
 						<li>
 							<a href={viewerHref(snapshot.id)} target="_blank" rel="noopener"
-								>Open the report of {clock(snapshot.t)} in the viewer</a
+								>Open the report of {at(snapshot.t)} in the viewer</a
 							>
 							<span class="muted">· {snapshot.reason} · {bytes(snapshot.bytes)}</span>
 						</li>
@@ -358,24 +391,21 @@
 						</li>
 					{/each}
 				</ul>
-			</section>
+			</Panel>
 		{/if}
 
-		<section class="card flush">
-			<header>
-				<h2>Events</h2>
-				<span class="muted">{shownEvents.length}</span>
-			</header>
+		<Panel title="Events" count={shownEvents.length} flush>
+			{#snippet footer()}Last batch <Time at={session!.last_at} />{/snippet}
 			{#if shownEvents.length === 0}
 				<p class="empty">Nothing happened worth a line.</p>
 			{:else}
-				<div class="table-wrap events">
-					<table aria-label="Events">
+				<div class="events">
+					<Table label="Events" minWidth={640}>
 						<thead>
 							<tr>
 								<th scope="col">At</th>
 								<th scope="col">What</th>
-								<th scope="col" class="hide-sm">Cause</th>
+								<th scope="col">Cause</th>
 								<th scope="col">Detail</th>
 							</tr>
 						</thead>
@@ -384,40 +414,47 @@
 								<tr>
 									<td class="nowrap"
 										><button class="linkish" onclick={() => pick(event.t)} title="See its minute"
-											>{clock(event.t)}</button
+											>{at(event.t)}</button
 										></td
 									>
-									<td><Badge tone={EVENT_TONE[event.kind] ?? 'muted'}>{event.kind}</Badge></td>
-									<td class="hide-sm mono-small">{culpritText(event.culprit)}</td>
+									<td><Pill tone={EVENT_TONE[event.kind] ?? 'off'}>{event.kind}</Pill></td>
+									<td class="mono-small">{culpritText(event.culprit)}</td>
 									<td class="detail">{eventText(event)}</td>
 								</tr>
 							{/each}
 						</tbody>
-					</table>
+					</Table>
 				</div>
 			{/if}
-			<footer class="table-foot">
-				<span>Last batch <Time at={session.last_at} /></span>
-			</footer>
-		</section>
+		</Panel>
 	{/if}
 </div>
 
 <style>
-	h1 .muted {
-		font-weight: 500;
+	.mode {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		color: var(--fg-2);
+	}
+	.pills {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 8px;
 	}
 	.tiles {
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
-	}
-	.stat {
-		gap: 4px;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+		gap: 12px;
 	}
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px 16px;
-		font-size: 0.75rem;
+		margin: 8px 0 0;
+		font-size: 12px;
 	}
 	.swatch {
 		display: inline-block;
@@ -429,9 +466,9 @@
 	.band-warn {
 		background: color-mix(in oklab, var(--warn) 25%, transparent);
 	}
-	.line-accent {
+	.line-mark {
 		width: 2px;
-		background: var(--accent);
+		background: var(--mode-perf);
 	}
 	.line-info {
 		width: 2px;
@@ -442,7 +479,12 @@
 		border-top: 2px dashed var(--ok);
 		vertical-align: 3px;
 	}
-	.minute table td.name {
+	.minute {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+		gap: 12px;
+	}
+	.minute td.name {
 		max-width: 28ch;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -464,7 +506,7 @@
 		overflow-y: auto;
 	}
 	td.detail {
-		font-size: 0.8125rem;
+		font-size: 13px;
 		overflow-wrap: anywhere;
 		min-width: 200px;
 	}
@@ -472,20 +514,12 @@
 		padding: 0;
 		border: 0;
 		background: none;
-		color: var(--accent);
+		color: var(--link);
 		font: inherit;
 		font-variant-numeric: tabular-nums;
 		cursor: pointer;
 	}
 	.linkish:hover {
 		text-decoration: underline;
-	}
-	@media (max-width: 640px) {
-		.tiles {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-		td.detail {
-			min-width: 0;
-		}
 	}
 </style>
