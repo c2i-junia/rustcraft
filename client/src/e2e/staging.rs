@@ -220,7 +220,10 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     h.wait_for(&L::text("Winner: Tester"), SERVER);
     h.frames(20);
     assert!(shot_plays(h.world()), "the shot lasts 3 seconds");
-    assert!(!h.is_visible(&L::text("Back to lobby")), "the results wait");
+    assert!(
+        !h.is_visible(&L::text("[L] Back to lobby")),
+        "the results wait"
+    );
     assert!(*h.world().resource::<UIMode>() != UIMode::Opened);
     let near = camera(&mut h).distance(centre(&mut h));
     assert!(
@@ -234,7 +237,7 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     h.wait_until("the cursor free", SERVER, |w| {
         *w.resource::<UIMode>() == UIMode::Opened
     });
-    assert!(h.is_visible(&L::text("Back to lobby")));
+    assert!(h.is_visible(&L::text("[L] Back to lobby")));
     assert!(!shot_plays(h.world()));
 }
 

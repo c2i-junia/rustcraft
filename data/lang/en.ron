@@ -68,6 +68,7 @@
     "action.pause": "Pause",
     "action.raycast": "Raycast debug",
     "action.ready": "Ready (mini-games)",
+    "action.back_to_lobby": "Back to lobby (mini-games)",
     "action.profile": "Profile (official server)",
     "action.reload_chunks": "Reload chunks",
     "action.render_down": "Lower render distance",

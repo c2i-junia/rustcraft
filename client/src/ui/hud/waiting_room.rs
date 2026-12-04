@@ -2,7 +2,8 @@
 //! of the side panel (`ServerToClientMessage::WaitingRoom`): the game's name (translated when it
 //! is a key of the language files), its players with a mark for those who are ready, how many
 //! are, the countdown once it runs, and two buttons, Ready (`/start`, also the key of
-//! `GameAction::ToggleReady`) and Back to lobby (`/lobby`). The buttons take a
+//! `GameAction::ToggleReady`) and Back to lobby (`/lobby`, also the key of
+//! `GameAction::BackToLobby`, which works on the results of the round too). The buttons take a
 //! click whenever the cursor is free; the pause menu has both too.
 
 use bevy::input_focus::tab_navigation::TabIndex;
@@ -18,6 +19,7 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::UIMode;
+use crate::ui::menus::round_results::RoundResultsRoot;
 use crate::ui::menus::settings::controls::key_label;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
@@ -70,11 +72,17 @@ pub fn ready_label(ready: bool, key_map: &KeyMap) -> String {
     } else {
         tr("waiting_room.ready")
     };
-    match key_map
-        .map
-        .get(&GameAction::ToggleReady)
-        .and_then(|keys| keys.first())
-    {
+    with_key(label, GameAction::ToggleReady, key_map)
+}
+
+/// The label of the Back to lobby button, after the key that does it too ("[L] Back to lobby").
+pub fn lobby_label(key_map: &KeyMap) -> String {
+    with_key(tr("waiting_room.lobby"), GameAction::BackToLobby, key_map)
+}
+
+/// `label` after the first key of `action`, when it has one.
+fn with_key(label: &str, action: GameAction, key_map: &KeyMap) -> String {
+    match key_map.map.get(&action).and_then(|keys| keys.first()) {
         Some(&key) => format!("[{}] {label}", key_label(key)),
         None => label.to_string(),
     }
@@ -212,11 +220,7 @@ pub fn draw_waiting_room(
         };
         for (label, variant, command) in [
             (ready_label(room.ready, &key_map), variant, READY_COMMAND),
-            (
-                tr("waiting_room.lobby").to_string(),
-                ButtonVariant::Default,
-                LOBBY_COMMAND,
-            ),
+            (lobby_label(&key_map), ButtonVariant::Default, LOBBY_COMMAND),
         ] {
             commands
                 .spawn((
@@ -252,6 +256,23 @@ pub fn toggle_ready_with_the_key(
         && is_action_just_pressed(GameAction::ToggleReady, &keys, &key_map)
     {
         commands.write(READY_COMMAND);
+    }
+}
+
+/// The key of `GameAction::BackToLobby` goes back to the lobby: in the waiting room during
+/// gameplay, as the key of Ready, and while the results of the round show, the cursor free.
+pub fn back_to_lobby_with_the_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
+    room: Res<WaitingRoom>,
+    results: Query<(), With<RoundResultsRoot>>,
+    mut commands: MessageWriter<WaitingRoomCommand>,
+) {
+    let waiting = room.0.is_some() && *ui_mode == UIMode::Closed;
+    let results = !results.is_empty() && *ui_mode != UIMode::Typing;
+    if (waiting || results) && is_action_just_pressed(GameAction::BackToLobby, &keys, &key_map) {
+        commands.write(LOBBY_COMMAND);
     }
 }
 
@@ -296,7 +317,10 @@ mod tests {
 
     fn key_map() -> KeyMap {
         KeyMap {
-            map: BTreeMap::from([(GameAction::ToggleReady, vec![KeyCode::KeyG])]),
+            map: BTreeMap::from([
+                (GameAction::ToggleReady, vec![KeyCode::KeyG]),
+                (GameAction::BackToLobby, vec![KeyCode::KeyL]),
+            ]),
         }
     }
 
@@ -310,7 +334,14 @@ mod tests {
             .insert_resource(UIMode::Closed)
             .add_message::<WaitingRoomCommand>()
             .add_systems(Startup, spawn_waiting_room)
-            .add_systems(Update, (draw_waiting_room, toggle_ready_with_the_key));
+            .add_systems(
+                Update,
+                (
+                    draw_waiting_room,
+                    toggle_ready_with_the_key,
+                    back_to_lobby_with_the_key,
+                ),
+            );
         crate::i18n::on_the_test_thread(&mut app);
         app.update();
         app
@@ -366,7 +397,7 @@ mod tests {
                 "√ Alice",
                 "• Bob",
                 "[G] Ready",
-                "Back to lobby",
+                "[L] Back to lobby",
             ]
         );
         app.insert_resource(WaitingRoom(Some(room(true, Some(3)))));
@@ -404,6 +435,47 @@ mod tests {
         assert_eq!(press(&mut app), [READY_COMMAND]);
         app.insert_resource(UIMode::Typing);
         assert!(press(&mut app).is_empty());
+    }
+
+    /// Presses `key` for a frame: the commands it wrote.
+    fn press_key(
+        app: &mut App,
+        key: KeyCode,
+        cursor: &mut MessageCursor<WaitingRoomCommand>,
+    ) -> Vec<WaitingRoomCommand> {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+        keys.press(key);
+        app.update();
+        written(app, cursor)
+    }
+
+    #[test]
+    fn the_key_of_the_lobby_works_in_the_room_and_on_the_results_only() {
+        let mut app = app();
+        let mut cursor = MessageCursor::default();
+        // nowhere to go back from
+        assert!(press_key(&mut app, KeyCode::KeyL, &mut cursor).is_empty());
+        app.insert_resource(WaitingRoom(Some(room(false, None))));
+        assert_eq!(
+            press_key(&mut app, KeyCode::KeyL, &mut cursor),
+            [LOBBY_COMMAND]
+        );
+        // the chat open, or the inventory, the key is theirs
+        app.insert_resource(UIMode::Typing);
+        assert!(press_key(&mut app, KeyCode::KeyL, &mut cursor).is_empty());
+        app.insert_resource(UIMode::Opened);
+        assert!(press_key(&mut app, KeyCode::KeyL, &mut cursor).is_empty());
+        // the results of the round free the cursor: the key works over them
+        app.insert_resource(WaitingRoom(None));
+        app.world_mut().spawn(RoundResultsRoot);
+        assert_eq!(
+            press_key(&mut app, KeyCode::KeyL, &mut cursor),
+            [LOBBY_COMMAND]
+        );
+        app.insert_resource(UIMode::Typing);
+        assert!(press_key(&mut app, KeyCode::KeyL, &mut cursor).is_empty());
     }
 
     #[test]

@@ -71,7 +71,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     });
     h.wait_for(&L::text("Victory! · Collapse"), SERVER);
     h.wait_for(&L::text("Play again (0/1)"), SERVER);
-    assert!(h.is_visible(&L::text("Back to lobby")));
+    assert!(h.is_visible(&L::text("[L] Back to lobby")));
     let results = h.world().resource::<RoundResults>().0.clone().unwrap();
     assert!(
         results

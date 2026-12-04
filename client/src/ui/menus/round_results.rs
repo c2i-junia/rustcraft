@@ -2,7 +2,8 @@
 //! (`ServerToClientMessage::RoundResults`), in the middle of the screen with the cursor free: the
 //! verdict and the game, the players in their order with their score, the shards (the coins of
 //! the network) the hub credited, how long before the next step, and two buttons, Play again
-//! (`/again`, with how many chose it) and Back to lobby (`/lobby`). The panel is built once; the
+//! (`/again`, with how many chose it) and Back to lobby (`/lobby`, also the key of
+//! `GameAction::BackToLobby`, `waiting_room::back_to_lobby_with_the_key`). The panel is built once; the
 //! countdown, the shards and the count of Play again change in place, so that the keyboard's
 //! focus stays where it is.
 //!
@@ -31,10 +32,11 @@ use shared::messages::{RoundProgressView, RoundResultsView, RoundVerdict};
 use crate::audio::{PlaySound, Sound};
 use crate::i18n::{tr, trf};
 use crate::state::GameState;
+use crate::state::KeyMap;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::round_hud::rgb;
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
-use crate::ui::hud::waiting_room::{WaitingRoomCommand, LOBBY_COMMAND};
+use crate::ui::hud::waiting_room::{lobby_label, WaitingRoomCommand, LOBBY_COMMAND};
 use crate::ui::hud::UiDialog;
 use crate::ui::menus::game_night::GameNight;
 use crate::ui::menus::profile::{challenge_text, LEVEL_MARK};
@@ -166,6 +168,7 @@ pub fn show_round_results(
     mut next: Query<&mut Text, (With<NextText>, Without<ShardsText>)>,
     buttons: Query<(Entity, &ResultsButton)>,
     assets: Res<AssetServer>,
+    key_map: Res<KeyMap>,
     mut focus: ResMut<InputFocus>,
     mut sounds: MessageWriter<PlaySound>,
     mut commands: Commands,
@@ -181,7 +184,7 @@ pub fn show_round_results(
     let shown = results.0.as_ref().filter(|_| !*replaced);
     match (shown, roots.single()) {
         (Some(view), Err(_)) => {
-            spawn_round_results(&mut commands, &assets, view, night.0.is_some());
+            spawn_round_results(&mut commands, &assets, &key_map, view, night.0.is_some());
             if view.verdict == RoundVerdict::Victory {
                 sounds.write(PlaySound::here(Sound::Victory));
             }
@@ -214,6 +217,7 @@ pub fn show_round_results(
 fn spawn_round_results(
     commands: &mut Commands,
     assets: &AssetServer,
+    key_map: &KeyMap,
     view: &RoundResultsView,
     in_night: bool,
 ) {
@@ -385,11 +389,7 @@ fn spawn_round_results(
         ))
         .id();
     let lobby = (
-        button(
-            tr("waiting_room.lobby"),
-            ButtonVariant::Default,
-            font.clone(),
-        ),
+        button(&lobby_label(key_map), ButtonVariant::Default, font.clone()),
         ResultsButton(LOBBY_COMMAND),
         observe(act_on_results_button),
         ChildOf(actions),
@@ -783,6 +783,7 @@ pub(crate) mod tests {
             .init_resource::<RoundResults>()
             .init_resource::<GameNight>()
             .init_resource::<InputFocus>()
+            .insert_resource(crate::input::keyboard::default_bindings())
             .add_message::<PlaySound>()
             .add_message::<WaitingRoomCommand>()
             .add_systems(
@@ -807,6 +808,9 @@ pub(crate) mod tests {
         golden.world_mut().init_resource::<GameNight>();
         golden
             .world_mut()
+            .insert_resource(crate::input::keyboard::default_bindings());
+        golden
+            .world_mut()
             .insert_resource(RoundResults(Some(results(Some(12), 1, false))));
         golden.run_system(show_round_results);
         golden.wait_for_fonts();
@@ -820,6 +824,9 @@ pub(crate) mod tests {
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
         golden.world_mut().init_resource::<GameNight>();
+        golden
+            .world_mut()
+            .insert_resource(crate::input::keyboard::default_bindings());
         golden
             .world_mut()
             .insert_resource(RoundResults(Some(with_progress())));
@@ -855,6 +862,9 @@ pub(crate) mod tests {
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
         golden.world_mut().init_resource::<GameNight>();
+        golden
+            .world_mut()
+            .insert_resource(crate::input::keyboard::default_bindings());
         golden
             .world_mut()
             .insert_resource(RoundResults(Some(with_season())));
@@ -994,7 +1004,7 @@ pub(crate) mod tests {
                 "Shards...",
                 "Back to the lobby in 12 s",
                 "Play again (0/2)",
-                "Back to lobby",
+                "[L] Back to lobby",
             ]
         );
         // a dialog: the cursor is free while it shows
@@ -1051,13 +1061,10 @@ pub(crate) mod tests {
             .iter(world)
             .map(|(entity, button)| (entity, *button))
             .collect();
-        assert_eq!(
-            buttons
-                .iter()
-                .map(|(_, button)| button.0)
-                .collect::<Vec<_>>(),
-            [AGAIN_COMMAND, LOBBY_COMMAND]
-        );
+        // the order of a query is not the order of the panel
+        let mut commands: Vec<&str> = buttons.iter().map(|(_, button)| button.0 .0).collect();
+        commands.sort();
+        assert_eq!(commands, [AGAIN_COMMAND.0, LOBBY_COMMAND.0]);
         let mut cursor = MessageCursor::default();
         for (entity, button) in buttons {
             app.world_mut().trigger(Activate { entity });
@@ -1079,7 +1086,10 @@ pub(crate) mod tests {
         app.update();
         app.update();
         let texts = shown(&mut app);
-        assert!(texts.contains(&"Back to lobby".to_string()), "{texts:?}");
+        assert!(
+            texts.contains(&"[L] Back to lobby".to_string()),
+            "{texts:?}"
+        );
         assert!(
             !texts.iter().any(|text| text.starts_with("Play again")),
             "{texts:?}"

@@ -46,6 +46,8 @@ pub enum GameAction {
     SwapHands,
     /// Opens the profile of the player on the official network (`/profile`).
     OpenProfile,
+    /// Goes back to the lobby from the waiting room or the results of a mini-game (`/lobby`).
+    BackToLobby,
 }
 
 /// The groups the actions are listed in on the Controls tab.
@@ -79,7 +81,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 30] = [
+    pub const LISTED: [GameAction; 31] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -97,6 +99,7 @@ impl GameAction {
         GameAction::OpenMap,
         GameAction::OpenCodex,
         GameAction::ToggleReady,
+        GameAction::BackToLobby,
         GameAction::OpenProfile,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
@@ -144,6 +147,7 @@ impl GameAction {
             GameAction::ReloadChunks => tr("action.reload_chunks"),
             GameAction::MarkLag => tr("action.mark_lag"),
             GameAction::ToggleReady => tr("action.ready"),
+            GameAction::BackToLobby => tr("action.back_to_lobby"),
             GameAction::SwapHands => tr("action.swap_hands"),
             GameAction::OpenProfile => tr("action.profile"),
         }
@@ -170,6 +174,7 @@ impl GameAction {
             | GameAction::OpenMap
             | GameAction::OpenCodex
             | GameAction::ToggleReady
+            | GameAction::BackToLobby
             | GameAction::OpenProfile
             | GameAction::MinimapZoomIn
             | GameAction::MinimapZoomOut => ActionCategory::Interface,
@@ -196,7 +201,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 30);
+        assert_eq!(distinct.len(), 31);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");

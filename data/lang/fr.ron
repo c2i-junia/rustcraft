@@ -68,6 +68,7 @@
     "action.pause": "Pause",
     "action.raycast": "Débogage des rayons",
     "action.ready": "Prêt (mini-jeux)",
+    "action.back_to_lobby": "Retour au lobby (mini-jeux)",
     "action.profile": "Profil (serveur officiel)",
     "action.reload_chunks": "Recharger les chunks",
     "action.render_down": "Réduire la distance d’affichage",

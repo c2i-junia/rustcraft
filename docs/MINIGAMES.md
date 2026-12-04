@@ -30,7 +30,8 @@ waiting,
 sent its waiting room (`Host::set_waiting_room`, `client::set_waiting_room`): the game's name,
 the players and whether each is ready, whether it is, and the seconds of the countdown once it
 runs; the client shows it in place of the side panel, with a Ready button (`/start`, also a key,
-G by default) and a Back to lobby one (`/lobby`), and the pause menu has both. It is sent only
+G by default) and a Back to lobby one (`/lobby`, also a key, L by default, which works on the
+results too), and the pause menu has both. It is sent only
 when it changed, and taken away when the round starts.
 
 **The ceremony.** Each connected player is also sent, only when it changed, what goes with the
@@ -40,7 +41,7 @@ phase, all three taken away after it:
 |---|---|---|---|
 | The intro card (`RoundIntro`) | Intro, then the first second of the round (`GO_TICKS`) | `Host::set_round_intro`, `client::set_round_intro` | a band across the screen with the name, the goal and the rules (each after the icon of the item it names), then the countdown under it, struck like a hammer, higher each beat, and the start alone |
 | The bar at the top (`RoundHud`) | Playing | `Host::set_round_hud`, `client::set_round_hud` | the clock (red when `urgent`), up to 6 scores, each in its colour (the viewer's lit, those out greyed), and the objective |
-| The results (`RoundResults`) | Ending, Closed | `Host::set_round_results`, `client::set_round_results` | the verdict and the name, the standings with each one's score and stat (`Game::result_line`), the shards credited, the seconds left, Play again (`/again`, with how many chose it) and Back to lobby (`/lobby`), the cursor free |
+| The results (`RoundResults`) | Ending, Closed | `Host::set_round_results`, `client::set_round_results` | the verdict and the name, the standings with each one's score and stat (`Game::result_line`), the shards credited, the seconds left, Play again (`/again`, with how many chose it) and Back to lobby (`/lobby`, or the key L), the cursor free |
 | The shots of the camera (`CameraShot`) | Intro (the game's, `Game::intro_shot`), then the first `winners_secs` of Ending (a turn about the winners) | `Host::set_camera_shot`, `client::set_camera_shot` | the camera away from the player's eyes, the screen in black bands with the line of the shot, the jump key to skip it; the results wait for it |
 
 **Watching.** During the round, each connected player not in play (`Game::in_play`: by default

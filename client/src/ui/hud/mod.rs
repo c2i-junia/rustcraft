@@ -330,6 +330,7 @@ pub fn hud_plugin(app: &mut App) {
                 waiting_room::toggle_ready_with_the_key
                     .after(GameSet::UiMode)
                     .run_if(waiting_room::in_waiting_room),
+                waiting_room::back_to_lobby_with_the_key.after(GameSet::UiMode),
                 waiting_room::send_waiting_room_commands,
             )
                 .chain()

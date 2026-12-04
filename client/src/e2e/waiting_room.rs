@@ -110,7 +110,7 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     h.wait_for(&L::text("[G] Ready"), SERVER);
     assert!(h.is_visible(&L::text("Collapse")));
     assert!(h.is_visible(&L::text("0/1 ready")));
-    assert!(h.is_visible(&L::text("Back to lobby")));
+    assert!(h.is_visible(&L::text("[L] Back to lobby")));
 
     // The key says ready, and again takes it back
     h.press(KeyCode::KeyG);
