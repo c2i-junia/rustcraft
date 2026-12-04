@@ -285,9 +285,11 @@ pub fn simulate_player_block_interactions(
             ),
             // A hit puts out the fire aimed at, whatever is held, before it reaches a block
             NetworkAction::LeftClick if put_out_fire(player, world_map, action) => continue,
-            // A sword strikes the mobs and players only: it starts no break, nor its cracks
+            // A sword strikes the mobs and players only: it starts no break, nor its cracks, but
+            // on a bed, which it breaks as a hand would (the beds of Bed Wars)
             NetworkAction::LeftClick
-                if held_tool(player, action).is_some_and(|tool| !tool.breaks_blocks()) =>
+                if held_tool(player, action).is_some_and(|tool| !tool.breaks_blocks())
+                    && !aims_at_bed(player, world_map, action) =>
             {
                 continue
             }
@@ -717,6 +719,16 @@ pub fn held_item(player: &Player, action: &PlayerFrameInput) -> Option<ItemId> {
 }
 
 /// The tool in the selected hotbar slot, if it holds one.
+/// Whether the player aims at a bed, which even a sword breaks.
+fn aims_at_bed(player: &Player, world_map: &ChunkMap, action: &PlayerFrameInput) -> bool {
+    aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
+        target.position
+    })
+    .ok()
+    .and_then(|target| world_map.get_block(target.position))
+    .is_some_and(|block| block.id.is_bedroll())
+}
+
 fn held_tool(player: &Player, action: &PlayerFrameInput) -> Option<Tool> {
     held_item(player, action)?.tool()
 }
@@ -2975,6 +2987,28 @@ mod tests {
                 assert_eq!(sword.item_type, ItemType::Tool { wear: 0 });
             }
         }
+    }
+
+    #[test]
+    fn a_sword_breaks_a_bed() {
+        let (mut player, mut world, input) = left_click_on(BlockId::Bedroll);
+        player
+            .inventory
+            .inner
+            .insert(input.hotbar_slot, stack(ItemId::IronSword, 1));
+        let mut broken = Vec::new();
+        for _ in 0..=hand_hits(BlockId::Bedroll) {
+            broken.extend(
+                simulate_player_block_interactions(
+                    &mut player,
+                    &mut world,
+                    &input,
+                    CallerType::Server,
+                )
+                .broken,
+            );
+        }
+        assert!(!broken.is_empty());
     }
 
     #[test]

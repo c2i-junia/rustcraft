@@ -88,7 +88,7 @@ Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le serveur public
 | La Cage | Faites tomber l’autre, ou tenez le centre ; au meilleur des 7 manches. |
 | Traquenard | L’un court, l’autre déclenche les pièges, puis vous échangez ; quatre manches. |
 | La Descente | Descendez ensemble dans l’Abîme et remontez avec le butin. |
-| Guerre des lits | Gardez votre lit, achetez chez votre marchand, construisez un pont et cassez le sien (à la main ou avec un outil : une épée ne casse aucun bloc) ; un duel base contre base. |
+| Guerre des lits | Gardez votre lit, achetez chez votre marchand, construisez un pont et cassez le sien ; un duel base contre base. |
 
 ## Faire tourner ton propre serveur
 
