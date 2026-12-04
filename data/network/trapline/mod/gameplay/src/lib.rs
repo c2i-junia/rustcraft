@@ -328,8 +328,8 @@ impl Trapline {
                 ctx.host.teleport_facing(
                     player,
                     vec3(common::TRAPPER_SPAWN),
-                    common::EAST_YAW,
-                    35.0,
+                    common::TRAPPER_LOOK[0],
+                    common::TRAPPER_LOOK[1],
                 );
                 ctx.host
                     .set_spawn(player, Some(vec3(common::TRAPPER_SPAWN)));

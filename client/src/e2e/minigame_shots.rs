@@ -2,7 +2,8 @@
 //! `data/network/trapline/`, `data/network/descent/`, `data/network/hearths/`, built by
 //! `just build-mods rail trapline descent hearths`), each on a server of its pack off the network,
 //! for a human to look at: the minecart at the start, a ride to the first fork and the circuit
-//! from above; the corridor from the pen, a trap fired from the gallery and the map from above;
+//! from above; the corridor from the catwalk, traps fired at its plates, a runner's view and the
+//! map from above;
 //! the camp, the card, the first level, its guardian awake, its brazier and cairn, and the results
 //! of a run lost; the island and its Hearth, the Smith's offers, the first wave of a siege and the
 //! map from above.
@@ -161,14 +162,6 @@ fn right_click(h: &mut Harness) {
     }
 }
 
-fn block_at(h: &Harness, at: IVec3) -> Option<shared::world::BlockId> {
-    h.world()
-        .resource::<ClientWorldMap>()
-        .blocks
-        .get_block(at)
-        .map(|block| block.id)
-}
-
 /// The minecart held at the start of a duel, a ride to the first fork with its signal, past it,
 /// and the first circuit from above. Saved with `UI_SNAPSHOTS=1`, as `rail_*`.
 #[test]
@@ -195,44 +188,68 @@ fn snapshot_rail_rush() {
     h.snapshot("rail_overview");
 }
 
-/// The corridor from the gallery as the player, the trapper, walks to the pit; the pit fired
-/// from its button, its lights turning, under the runner; and the map from above. Saved with
-/// `UI_SNAPSHOTS=1`, as `trapline_*`.
+/// The corridor from the catwalk as the player, the trapper, sees it with its deck; the flames
+/// fired at a plate, flashing then burning; the pit opening; the corridor from the pen as a
+/// runner sees it; the fork of the Frost; and the map from above.
+/// Saved with `UI_SNAPSHOTS=1`, as `trapline_*`.
 #[test]
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
 fn snapshot_trapline() {
-    // the friend runs first, the player traps from the gallery
-    let (mut h, _friend) = play("trapline", true, 2);
-    h.wait_until("in the gallery", SERVER, |w| {
+    // the friend runs first, the player traps from the catwalk
+    let (mut h, _friend) = play("trapline", true, 3);
+    h.wait_until("on the catwalk", SERVER, |w| {
         let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
         players
             .as_mut()
             .and_then(|q| q.single(w).ok())
-            .is_some_and(|at| at.translation.y > 69.)
+            .is_some_and(|at| at.translation.y > 70.)
     });
     settle(&mut h);
-    h.snapshot("trapline_gallery");
-    // to the pit's button, then a press on it
-    forward_until(&mut h, 9.35, Duration::from_secs(20));
-    h.frames(20);
-    let x = centre(&mut h).x;
-    look_at(&mut h, Vec3::new(x.clamp(9.35, 9.65), 70.06, 5.5));
-    h.snapshot("trapline_button");
+    h.snapshot("trapline_catwalk");
+    // the go: the flames (the second trap of the hotbar) at the second plate
+    h.frames(90);
+    h.press(KeyCode::Digit2);
+    look_at(&mut h, Vec3::new(16.0, 65.0, 0.5));
     right_click(&mut h);
-    let pit = IVec3::new(9, 64, 0);
+    h.wait_until("the plate flashing", SERVER, |w| {
+        w.resource::<ClientWorldMap>()
+            .blocks
+            .get_block(IVec3::new(14, 64, 0))
+            .is_some_and(|b| b.id != shared::world::BlockId::from_name("chiseled_stone").unwrap())
+    });
+    h.snapshot("trapline_telegraph");
+    h.wait_until("the flames", SERVER, |w| {
+        w.resource::<ClientWorldMap>()
+            .blocks
+            .get_block(IVec3::new(15, 65, 0))
+            .is_some()
+    });
+    h.frames(4);
+    h.snapshot("trapline_flames");
+    // the pit (the first) at the first plate, once the embers came back
+    h.press(KeyCode::Digit1);
+    look_at(&mut h, Vec3::new(8.0, 65.0, 0.5));
+    h.frames(130);
+    right_click(&mut h);
     h.wait_until("the pit open", SERVER, |w| {
         w.resource::<ClientWorldMap>()
             .blocks
-            .get_block(pit)
+            .get_block(IVec3::new(7, 64, 0))
             .is_none()
     });
-    look_at(&mut h, Vec3::new(9.5, 64.5, 0.5));
     h.snapshot("trapline_pit");
-    assert!(block_at(&h, IVec3::new(9, 67, -3)).is_some(), "its light");
-    overview(&mut h, Vec3::new(30., 92., -26.), Vec3::new(30., 64., 3.));
+    // a runner's eyes at the front of the pen (past the friend), the fork of the Frost, and the
+    // whole from above
+    overview(
+        &mut h,
+        Vec3::new(-0.7, 66.6, -0.6),
+        Vec3::new(20., 65., 0.3),
+    );
+    h.snapshot("trapline_runner");
+    overview(&mut h, Vec3::new(38., 72., -10.), Vec3::new(58., 64., 0.));
+    h.snapshot("trapline_fork");
+    overview(&mut h, Vec3::new(68., 120., -50.), Vec3::new(68., 64., 2.));
     h.snapshot("trapline_overview");
-    overview(&mut h, Vec3::new(-6., 67.5, 0.5), Vec3::new(20., 65., 0.5));
-    h.snapshot("trapline_corridor");
 }
 
 /// Alone in The Descent: the camp where the cordée waits, the card of the run, the first level

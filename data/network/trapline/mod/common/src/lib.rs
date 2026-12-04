@@ -55,6 +55,8 @@ pub const WAITING_SPAWN: [f32; 3] = [-2.5, FLOOR_TOP, 0.5];
 pub const TRAPPER_SPAWN: [f32; 3] = [-4.5, (GALLERY_Y + 1) as f32, 8.5];
 /// The yaw facing east, along the corridor, as `players.teleport-facing` takes it.
 pub const EAST_YAW: f32 = 270.0;
+/// The yaw and pitch of the trapper as it starts: down the corridor at its first plates.
+pub const TRAPPER_LOOK: [f32; 2] = [292.0, 20.0];
 /// The height of a player's eyes over its feet, and the most a trapper aims at, in blocks.
 pub const EYE_OVER_FEET: f32 = 1.7;
 pub const AIM_RANGE: f32 = 48.0;
@@ -1085,6 +1087,18 @@ mod tests {
         let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
         let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         assert_eq!(aim(eye, [d[0] / n, d[1] / n, d[2] / n]), Some(0));
+        // as it starts, the trapper looks at its first plates
+        let [yaw, pitch] = TRAPPER_LOOK.map(f32::to_radians);
+        let look = [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        ];
+        let [tx, ty, tz] = TRAPPER_SPAWN;
+        assert!(matches!(
+            aim([tx, ty + EYE_OVER_FEET, tz], look),
+            Some(0..=2)
+        ));
     }
 
     #[test]
