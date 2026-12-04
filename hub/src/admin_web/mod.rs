@@ -11,6 +11,7 @@ mod machine;
 mod network;
 mod official;
 mod players;
+mod presence;
 mod pulse;
 
 use std::{fmt, sync::Arc, time::Instant};
@@ -107,6 +108,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(official::routes())
         .merge(players::routes())
         .merge(machine::routes())
+        .merge(presence::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.
         .fallback(|| async { AppError::new(ErrorCode::NotFound, "There is no such endpoint.") })

@@ -136,6 +136,26 @@ commands still can.
   http://localhost:<port>` and open `http://localhost:<port>/admin/` (a browser keeps the
   `Secure` cookie of `localhost`).
 
+- **Who is where** (`GET /v1/admin/presence`, admins and moderators, `src/presence.rs`): every
+  player online with their mode (`official`, `realm`, `invite_host`, `invite_guest`), a place in
+  English ("Lobby", "Arena, playing", "Inviting 2 friends", "Friend of tob") and since when; the
+  realms that run with their number of players (the realms do not tell the hub who plays yet);
+  and the totals by mode. A moderator gets neither the invites nor their totals. Sources: the
+  network's presence (a player its server told within 15 s), the realms, the relay's sessions.
+- **Presence over time**: every 30 s a task of the hub brings `presence_spans` (account, mode,
+  start, end) in line with who is where: it opens the stretches that start and closes those that
+  end; when the hub starts, it closes those left open at the last minute of metrics written.
+  Kept 90 days after their end. `presence::time_by_mode(db, account, days, now)` gives a player's
+  time in each mode, never where nor with whom.
+- **Metrics** (`metrics_minute`, `src/metrics.rs`): one row a minute with the players by mode, the
+  realms and the network's instances that run, the bytes the relay forwarded during the minute,
+  the machine's memory in use and the bytes it sent during the minute (from the probe's `GET
+  /v1/host`, NULL without it), and the sessions of accounts not expired. Kept 30 days. `GET
+  /v1/admin/metrics?range=24h|7d|30d` (24h by default) answers `{range, step_secs, points, peak}`:
+  each minute over 24 hours, averaged by 5 minutes over 7 days and by the hour over 30, and the
+  peak of players of a single minute with when. A moderator gets the invites, the relay and the
+  machine as `null`, and a peak without the invites.
+
 ## Hosted worlds
 
 - An account with the `host` role creates worlds (`POST /v1/realms`, `{name, settings}`) while it
@@ -220,6 +240,16 @@ restart of the hub ends them all. The packets and the bridges of the game are in
   IPv6 would go through its userland proxy, where every peer has the proxy's address.
 - The relay only needs its socket and the hub's memory: to run it on another machine one day,
   it is enough to move `src/hosting/` behind a service of its own and announce its address.
+- It counts, in memory, without ever reading a packet: per session, when it opened, its guests
+  (their account, when each was given its token and sent its first packet), the bytes and
+  packets forwarded each way, those dropped over the rate, its rate over the last 10 s and the
+  last `Hello` of its host; since the hub started, the bytes forwarded, the sessions opened and
+  the refusals by cause (an unknown code, an address refused with 429, a session full, the relay
+  full). `Relay::snapshot()` reads them for the web admin, never with a code nor a token. A
+  session that ends is written to `relay_sessions` (`src/hosting/history.rs`): when it opened
+  and closed, the friends that came and its bytes, **without an account nor a code**, kept 90
+  days, for the totals of the Friend invites page (`history::summary`). The sessions open when
+  the hub stops are not written.
 
 ## Official network
 
