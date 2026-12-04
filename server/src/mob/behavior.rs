@@ -15,6 +15,7 @@ use bevy_ecs::system::{Res, ResMut};
 use rand::Rng;
 use shared::world::hostiles::Difficulty;
 use shared::{
+    gravity::Gravity,
     messages::PlayerId,
     players::{
         constants::{GRAVITY, JUMP_VELOCITY, MAX_UPWARD_VELOCITY, TERMINAL_VELOCITY},
@@ -22,8 +23,8 @@ use shared::{
         Player,
     },
     world::{
-        BlockHitbox, BlockId, BlockTransparency, ChunkMap, MobAction, MobId, MobKind, MobTarget,
-        Passage, Passer, ServerMob,
+        crystals::body_gravity, BlockHitbox, BlockId, BlockTransparency, ChunkMap, MobAction,
+        MobId, MobKind, MobTarget, Passage, Passer, ServerMob,
     },
     TICKS_PER_SECOND,
 };
@@ -802,7 +803,16 @@ pub(super) fn may_move_to(mob: &ServerMob, chunks: &ChunkMap, position: Vec3) ->
 /// player's, so that a fast fall crosses no block: it stops after the last step a block lets it
 /// make, and a step into a portal that lets it through is made, and ends the move
 /// (`Portals::goes_into`).
+///
+/// In the field of a gravity crystal (`crystals::body_gravity` of its centre) it falls along the
+/// field's pull instead (`fall_along`).
 pub(super) fn apply_gravity(mob: &mut ServerMob, chunks: &ChunkMap, delta: f32) {
+    let half = Vec3::new(mob.width, mob.height, mob.depth) / 2.0;
+    let gravity = body_gravity(chunks, mob.position, half);
+    if gravity != Gravity::Down {
+        fall_along(mob, chunks, gravity, delta);
+        return;
+    }
     if !mob.on_ground {
         mob.velocity.y = (mob.velocity.y + GRAVITY * delta / 2.0).max(-TERMINAL_VELOCITY);
     }
@@ -826,6 +836,30 @@ pub(super) fn apply_gravity(mob: &mut ServerMob, chunks: &ChunkMap, delta: f32) 
     }
     mob.on_ground = false;
     mob.velocity.y = (mob.velocity.y + GRAVITY * delta / 2.0).max(-TERMINAL_VELOCITY);
+}
+
+/// `apply_gravity` in the field of a crystal pulling along `gravity`, not `Down`: the mob does
+/// not turn and walks as before, but falls toward the pull and lands against the first block it
+/// meets that way. Its `velocity.y` is its speed along the up of `gravity` there, so that its
+/// jumps and the hop of a blow take it off that wall; its box is tested by steps of
+/// `MAX_FLIGHT_STEP` at most, as for its fall, so it goes into no block. A mob resting there
+/// is pulled again at each step, and lands again: it stays on the ground.
+fn fall_along(mob: &mut ServerMob, chunks: &ChunkMap, gravity: Gravity, delta: f32) {
+    mob.velocity.y = (mob.velocity.y + GRAVITY * delta).max(-TERMINAL_VELOCITY);
+    mob.velocity.y = mob.velocity.y.min(MAX_UPWARD_VELOCITY);
+    let distance = mob.velocity.y * delta;
+    let steps = (distance.abs() / MAX_FLIGHT_STEP).ceil().max(1.0);
+    for _ in 0..steps as u32 {
+        let moved = mob.position + gravity.up() * (distance / steps);
+        if collides_at(mob, chunks, moved) {
+            // Bumping into what is over it is not landing
+            mob.on_ground = mob.velocity.y <= 0.0;
+            mob.velocity.y = 0.0;
+            return;
+        }
+        mob.position = moved;
+    }
+    mob.on_ground = false;
 }
 
 pub(super) fn jump(mob: &mut ServerMob) {
@@ -1888,6 +1922,44 @@ mod tests {
         assert!(passes > 50, "{passes}");
         let sheep = &map.mobs[&0];
         assert!(!sheep.on_ground, "{}", sheep.position);
+    }
+
+    #[test]
+    fn a_sheep_in_a_crystal_field_falls_onto_its_wall_and_down_once_it_goes() {
+        use shared::world::crystals::Crystal;
+        // A crystal on the east face of the wall at x = -2, pulling west: its field holds x
+        // -1..=2, y -2..=6, z -4..=4
+        let mut map = ground_world(true);
+        let crystal = IVec3::new(-1, 2, 0);
+        map.chunks
+            .set_block(crystal, Crystal::block(Gravity::West, true));
+        map.mobs.insert(0, dropped_sheep(Vec3::new(1.5, 2.5, 0.5)));
+        // And one out of it, which falls as ever
+        map.mobs.insert(1, dropped_sheep(Vec3::new(5.5, 2.5, 0.5)));
+        run_ticks(&mut map, TICKS_PER_SECOND);
+        let sheep = &map.mobs[&0];
+        assert!(
+            (sheep.position.x - sheep.width / 2.0 + 1.0).abs() < 0.1,
+            "against the wall: {}",
+            sheep.position
+        );
+        assert_eq!(sheep.position.y, 2.5, "it does not fall down");
+        assert!(sheep.on_ground);
+        assert!(!collides_at(sheep, &map.chunks, sheep.position));
+        let standing = ServerMob::standing_at(MobKind::Sheep, 0.0, 1.0, 0.0).y;
+        assert!((map.mobs[&1].position.y - standing).abs() < 0.1);
+        assert_eq!(map.mobs[&1].position.x, 5.5);
+
+        // Out goes the crystal, and the sheep falls onto the ground
+        map.chunks.remove_block(crystal);
+        run_ticks(&mut map, TICKS_PER_SECOND);
+        let sheep = &map.mobs[&0];
+        assert!(
+            (sheep.position.y - standing).abs() < 0.1,
+            "{}",
+            sheep.position
+        );
+        assert!(!collides_at(sheep, &map.chunks, sheep.position));
     }
 
     #[test]

@@ -124,18 +124,17 @@ fn fly(
         return false;
     }
     ember.action_ticks -= 1;
-    let pull = Vec3::Y * EMBER_GRAVITY;
     let start = ember.position;
+    let half = Vec3::new(ember.width, ember.height, ember.depth) / 2.0;
+    let pull = super::arrow::pull_on(chunks, start, half, EMBER_GRAVITY);
     let moved = ember.velocity * delta + pull * (delta * delta / 2.0);
     ember.velocity += pull * delta;
     let steps = (moved.length() / EMBER_STEP).ceil().max(1.0) as u32;
-    let half = Vec3::new(ember.width, ember.height, ember.depth) / 2.0;
     for step in 1..=steps {
         let at = start + moved * (step as f32 / steps as f32);
         let body = Aabb3d::new(at, half);
         let struck = players.values_mut().find(|player| {
-            let half = Vec3::new(player.width, player.height, player.width) / 2.0;
-            is_prey(player) && body.intersects(&Aabb3d::new(player.position, half))
+            is_prey(player) && body.intersects(&Aabb3d::new(player.position, player.half_size()))
         });
         if let Some(player) = struck {
             hit(player, start, ember.kind, ember.tier, difficulty);

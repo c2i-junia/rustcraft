@@ -4,11 +4,12 @@
 use bevy::math::{bounding::Aabb3d, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::gravity::Gravity;
 use crate::players::{
     constants::{GRAVITY, TERMINAL_VELOCITY},
     movement::is_terrain_loaded,
 };
-use crate::world::{ChunkMap, ItemId, ItemStack, Passer, PortalRest};
+use crate::world::{crystals::body_gravity, ChunkMap, ItemId, ItemStack, Passer, PortalRest};
 
 pub type DroppedItemId = u64;
 
@@ -134,6 +135,10 @@ fn hitbox(position: Vec3) -> Aabb3d {
 /// other, each stopped against the first block met, then the drag. An item whose terrain is
 /// not loaded stays where it is, and one stuck inside a block rises out of it.
 ///
+/// The gravity is that of the crystal field its centre is in (`crystals::body_gravity`):
+/// there it falls, rests and rises out of a block along the field's pull, and moves along that
+/// axis first. Under `Down` all of it is as it always was.
+///
 /// Portals let an item through as they let a player (`Portals::passable_cells`, of its half
 /// width): a move into one is made whole and ends the motion of the step, and an item whose
 /// centre crossed comes out of the twin, its velocity turned with it (`Portals::pass`).
@@ -156,21 +161,26 @@ pub fn step_dropped_item(item: &mut DroppedItem, chunks: &ChunkMap, delta: f32) 
     let collides = |position: Vec3| {
         chunks.check_collision_box_except(&hitbox(position), |cell| passable.contains(&cell))
     };
+    // The axis its gravity pulls along, and the sign of the up on it: y and 1 under `Down`
+    let (pull, up) = pull_axis(body_gravity(chunks, item.position, extents));
     if collides(item.position) {
         // A block was placed onto the item: it goes up to the top of the cell its bottom is in
-        let bottom = item.position.y - DROPPED_ITEM_SIZE / 2.0;
-        item.position.y = bottom.floor() + 1.0 + DROPPED_ITEM_SIZE / 2.0;
+        let bottom = up * item.position[pull] - DROPPED_ITEM_SIZE / 2.0;
+        item.position[pull] = up * (bottom.floor() + 1.0 + DROPPED_ITEM_SIZE / 2.0);
         item.velocity = Vec3::ZERO;
         return;
     }
 
     // It falls no faster than a player or a mob, which its drag alone nearly keeps it to
     if !item.on_ground {
-        item.velocity.y = (item.velocity.y + GRAVITY * delta).max(-TERMINAL_VELOCITY);
+        let rise = up * item.velocity[pull];
+        item.velocity[pull] = up * (rise + GRAVITY * delta).max(-TERMINAL_VELOCITY);
     }
     let start = item.position;
-    let falling = item.velocity.y <= 0.0;
-    for axis in [1, 0, 2] {
+    let falling = up * item.velocity[pull] <= 0.0;
+    let others = [(pull + 1) % 3, (pull + 2) % 3];
+    let order = [pull, others[0].min(others[1]), others[0].max(others[1])];
+    for axis in order {
         let wished = item.velocity[axis] * delta;
         let mut to = item.position;
         to[axis] += wished;
@@ -182,7 +192,7 @@ pub fn step_dropped_item(item: &mut DroppedItem, chunks: &ChunkMap, delta: f32) 
         if moved != wished {
             item.velocity[axis] = 0.0;
         }
-        if axis == 1 {
+        if axis == pull {
             item.on_ground = falling && moved != wished;
         }
     }
@@ -195,19 +205,29 @@ pub fn step_dropped_item(item: &mut DroppedItem, chunks: &ChunkMap, delta: f32) 
         return;
     }
     // Keep resting on the ground: a still item checks it is still there
-    if item.velocity.y == 0.0 && !item.on_ground {
-        item.on_ground = collides(item.position - Vec3::Y * 0.01);
+    if item.velocity[pull] == 0.0 && !item.on_ground {
+        let mut below = item.position;
+        below[pull] -= up * 0.01;
+        item.on_ground = collides(below);
     }
 
     let ticks = delta * DRAG_TICK_RATE;
-    let horizontal = if item.on_ground {
+    let across = if item.on_ground {
         AIR_DRAG * GROUND_FRICTION
     } else {
         AIR_DRAG
     };
-    item.velocity.x *= horizontal.powf(ticks);
-    item.velocity.z *= horizontal.powf(ticks);
-    item.velocity.y *= AIR_DRAG.powf(ticks);
+    for axis in 0..3 {
+        let drag = if axis == pull { AIR_DRAG } else { across };
+        item.velocity[axis] *= drag.powf(ticks);
+    }
+}
+
+/// The axis `gravity` pulls along, 0 to 2 for x to z, and the sign of its up on that axis.
+fn pull_axis(gravity: Gravity) -> (usize, f32) {
+    let step = gravity.pull();
+    let axis = step.abs().max_position();
+    (axis, -step[axis] as f32)
 }
 
 /// Moves `item` by `distance` along `axis`, or as far as it goes before it meets a block, a
@@ -344,6 +364,80 @@ mod tests {
         step_dropped_item(&mut item, &world, 0.05);
         assert!(!world.check_collision_box(&hitbox(item.position)));
         assert!((item.position.y - DROPPED_ITEM_SIZE / 2.0 - 65.0).abs() < 1e-4);
+    }
+
+    /// `floor` with a stone wall at x = 3 and a stone ceiling at y = 70 over x -2..=1, and two
+    /// lit crystals: one on the wall's west face at (2, 66, 0), pulling east (its field holds x
+    /// -1..=2, y 62..=70, z -4..=4), one under the ceiling at (-1, 69, -8), pulling up (its
+    /// field holds y 66..=69, x -5..=3, z -12..=-4).
+    fn crystal_world() -> ChunkMap {
+        use crate::gravity::Gravity;
+        use crate::world::crystals::Crystal;
+        let mut world = floor();
+        world.fill_box(IVec3::new(3, 64, -6), IVec3::new(3, 72, 6), BlockId::Stone);
+        world.fill_box(
+            IVec3::new(-2, 70, -12),
+            IVec3::new(1, 70, -4),
+            BlockId::Stone,
+        );
+        world.set_block(IVec3::new(2, 66, 0), Crystal::block(Gravity::East, true));
+        world.set_block(IVec3::new(-1, 69, -8), Crystal::block(Gravity::Up, true));
+        world
+    }
+
+    #[test]
+    fn an_item_in_a_crystal_field_falls_toward_its_pull_and_rests_there() {
+        let world = crystal_world();
+        let half = DROPPED_ITEM_SIZE / 2.0;
+        for delta in [0.01, 0.05, 0.1] {
+            // Onto the wall, at the height it was dropped at
+            let start = Vec3::new(0.5, 66.5, 0.5);
+            let mut item = DroppedItem::new(stack(ItemId::Dirt, 1), start, Vec3::ZERO);
+            run(&mut item, &world, delta, 3.0);
+            assert!(item.on_ground, "{delta}");
+            assert!(
+                (item.position.x + half - 3.0).abs() < 0.01,
+                "{delta}: {}",
+                item.position
+            );
+            assert_eq!(item.position.y, start.y, "{delta}");
+            assert_eq!(item.velocity.x, 0.0);
+
+            // Up, onto the ceiling
+            let start = Vec3::new(-0.5, 67.5, -7.5);
+            let mut item = DroppedItem::new(stack(ItemId::Dirt, 1), start, Vec3::ZERO);
+            run(&mut item, &world, delta, 3.0);
+            assert!(item.on_ground, "{delta}");
+            assert!(
+                (item.position.y + half - 70.0).abs() < 0.01,
+                "{delta}: {}",
+                item.position
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_out_of_every_field_falls_as_before_and_leaves_a_field_it_rests_in() {
+        let mut world = crystal_world();
+        // Out of the fields, though near them: down, onto the floor
+        let start = Vec3::new(-3.5, 66.5, 0.5);
+        let mut item = DroppedItem::new(stack(ItemId::Dirt, 1), start, Vec3::ZERO);
+        let mut alone = item.clone();
+        run(&mut item, &world, 0.05, 3.0);
+        run(&mut alone, &floor(), 0.05, 3.0);
+        assert_eq!(item, alone);
+
+        // Resting on the wall, it falls down once the crystal goes
+        let mut item = DroppedItem::new(
+            stack(ItemId::Dirt, 1),
+            Vec3::new(0.5, 66.5, 0.5),
+            Vec3::ZERO,
+        );
+        run(&mut item, &world, 0.05, 2.0);
+        world.remove_block(IVec3::new(2, 66, 0));
+        run(&mut item, &world, 0.05, 3.0);
+        assert!(item.on_ground);
+        assert!((item.position.y - DROPPED_ITEM_SIZE / 2.0 - FLOOR_TOP).abs() < 0.01);
     }
 
     /// The floor of `floor`, three blocks thick, with an open pair of portals: the blue one on

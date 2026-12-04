@@ -183,6 +183,11 @@ impl ChunkMap {
         self.crystals.get(&chunk_pos).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether any loaded chunk holds a gravity crystal, lit or out.
+    pub fn has_crystals(&self) -> bool {
+        !self.crystals.is_empty()
+    }
+
     /// Indexes the crystal `block` is at `pos`, or that none is there any more.
     fn index_crystal(&mut self, pos: IVec3, block: Option<&BlockData>) {
         let chunk_pos = global_block_to_chunk_pos(&pos);

@@ -13,6 +13,7 @@ use bevy::{
 };
 use rand::Rng;
 use shared::{
+    gravity::Gravity,
     messages::PlayerId,
     players::{
         bow::{BowShot, ARROW_SPEED},
@@ -21,8 +22,8 @@ use shared::{
         movement::is_terrain_loaded,
     },
     world::{
-        alchemy, hostiles::is_prey, ArrowFlight, BlockHitbox, BlockTransparency, ChunkMap,
-        DroppedItem, ItemId, ItemStack, MobAction, MobKind, ServerMob,
+        alchemy, crystals::body_gravity, hostiles::is_prey, ArrowFlight, BlockHitbox,
+        BlockTransparency, ChunkMap, DroppedItem, ItemId, ItemStack, MobAction, MobKind, ServerMob,
     },
     TICKS_PER_SECOND,
 };
@@ -76,6 +77,16 @@ pub fn arrow(shooter: PlayerId, from: Vec3, direction: Vec3, shot: BowShot) -> S
         }),
         potion,
         ..ServerMob::new(kind, from - Vec3::Y * BELOW_EYES)
+    }
+}
+
+/// The pull of `strength` (negative, as `ARROW_GRAVITY`) on a small body centred at `centre`
+/// of half size `half`: down, or along the gravity crystal field its centre is in
+/// (`crystals::body_gravity`).
+pub(super) fn pull_on(chunks: &ChunkMap, centre: Vec3, half: Vec3, strength: f32) -> Vec3 {
+    match body_gravity(chunks, centre, half) {
+        Gravity::Down => Vec3::Y * strength,
+        gravity => gravity.up() * strength,
     }
 }
 
@@ -201,7 +212,12 @@ fn fly(
     rng: &mut impl Rng,
 ) -> bool {
     let start = arrow.position;
-    let pull = Vec3::Y * ARROW_GRAVITY;
+    let pull = pull_on(
+        &map.chunks,
+        start,
+        Vec3::new(arrow.width, arrow.height, arrow.depth) / 2.0,
+        ARROW_GRAVITY,
+    );
     let moved = arrow.velocity * delta + pull * (delta * delta / 2.0);
     arrow.velocity += pull * delta;
     if is_liquid(&map.chunks, start) {
@@ -236,11 +252,10 @@ fn fly(
         let body = Aabb3d::new(at, half);
         let duels = &map.duels;
         let struck = map.players.values_mut().find(|player| {
-            let half = Vec3::new(player.width, player.height, player.width) / 2.0;
             is_prey(player)
                 && !(safe && player.id == flight.shooter)
                 && duels.may_hurt(flight.shooter, player.id)
-                && body.intersects(&Aabb3d::new(player.position, half))
+                && body.intersects(&Aabb3d::new(player.position, player.half_size()))
         });
         if flight.shot.ammo.is_splash_potion()
             && (struck.is_some() || near.iter().any(|(_, target)| body.intersects(target)))
@@ -504,6 +519,29 @@ mod tests {
         dropped_items.pick_up(players);
         let held = players[&1].inventory.inner.values().next().unwrap();
         assert_eq!((held.item_id, held.nb), (ItemId::Arrow, 1));
+    }
+
+    #[test]
+    fn an_arrow_in_a_crystal_field_falls_toward_its_pull() {
+        use shared::world::{crystals::Crystal, BlockData, BlockDirection};
+        // A crystal under a block at (4, 6, 0), pulling up: its field holds x 0..=8, y 2..=5,
+        // z -4..=4, where the arrow starts
+        let mut w = world(None);
+        let mut state = w.resource_mut::<ServerWorldMap>();
+        state.chunks.set_block(
+            IVec3::new(4, 6, 0),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        state
+            .chunks
+            .set_block(IVec3::new(4, 5, 0), Crystal::block(Gravity::Up, true));
+        shoot(&mut w, 20);
+        let stuck = &map(&w).mobs[&9];
+        assert_eq!(stuck.action, MobAction::Idle);
+        assert!((11.5..12.0).contains(&stuck.position.x));
+        // It rose in the field, and fell a little once out of it
+        let start = EYES.y - BELOW_EYES;
+        assert!(stuck.position.y > start + 0.3, "{}", stuck.position);
     }
 
     #[test]

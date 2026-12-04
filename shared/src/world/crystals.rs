@@ -9,8 +9,8 @@
 
 use bevy::math::{bounding::Aabb3d, IVec3, Vec3, Vec3Swizzles};
 
-use super::signal::{facing, SignalKind};
-use super::{global_block_to_chunk_pos, BlockData, ChunkMap};
+use super::signal::{facing, state, SignalKind};
+use super::{global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap};
 use crate::gravity::Gravity;
 
 /// How far a field reaches across the pull, from its crystal's cell: 9×9 cells.
@@ -41,6 +41,28 @@ impl Crystal {
         };
         let pull = Gravity::from_pull(facing(block))?;
         Some(Self { cell, pull, lit })
+    }
+
+    /// The block of a crystal held by the block a `pull` away from it, `lit` or out: as one
+    /// placed against that block's face.
+    pub fn block(pull: Gravity, lit: bool) -> BlockData {
+        let id = if lit {
+            BlockId::GravityCrystal
+        } else {
+            BlockId::GravityCrystalOut
+        };
+        let (direction, level) = match pull {
+            Gravity::Down => (BlockDirection::Front, state::DOWN),
+            Gravity::Up => (BlockDirection::Front, state::UP),
+            _ => (
+                BlockDirection::toward(pull.pull()).unwrap_or(BlockDirection::Front),
+                0,
+            ),
+        };
+        BlockData {
+            level,
+            ..BlockData::new(id, direction)
+        }
     }
 
     /// Whether `point` is in its field, lit or not.
@@ -102,6 +124,21 @@ pub fn select_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Gravity 
         }
     }
     nearest.map_or(Gravity::Down, |(_, crystal)| crystal.pull)
+}
+
+/// The gravity of a small body centred at `centre`, of half size `half_size`, that does not turn
+/// with it: a dropped item, an arrow, a mob. That of the nearest lit field holding its centre,
+/// with no sticky rule; `Down` outside every field, and in a liquid, which flows to the world's
+/// down as for a player.
+pub fn body_gravity(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Gravity {
+    if !map.has_crystals() {
+        return Gravity::Down;
+    }
+    match select_gravity(map, centre, Gravity::Down) {
+        Gravity::Down => Gravity::Down,
+        _ if map.touches_liquid(&Aabb3d::new(centre, half_size)) => Gravity::Down,
+        pull => pull,
+    }
 }
 
 /// Where the body `width` wide and `height` high, centred at `position`, goes when its gravity
@@ -171,8 +208,6 @@ pub fn reanchor_where(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::signal::state;
-    use crate::world::{BlockDirection, BlockId};
 
     const WIDTH: f32 = 0.6;
     const HEIGHT: f32 = 1.8;
