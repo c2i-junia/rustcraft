@@ -43,7 +43,7 @@
 		{#if subtitle}<p class="sub">{subtitle}</p>{/if}
 		{#if children}{@render children()}{/if}
 	</div>
-	{#if search}<SearchButton />{/if}
+	{#if search}<div class="search"><SearchButton /></div>{/if}
 	{#if actions}<div class="actions">{@render actions()}</div>{/if}
 </header>
 
@@ -77,6 +77,16 @@
 	}
 	.sub {
 		color: var(--muted);
+	}
+	.search {
+		min-width: 0;
+		max-width: 100%;
+	}
+	/* Under 760px the sidebar is a band at the top with its own search: one is enough */
+	@media (max-width: 760px) {
+		.search {
+			display: none;
+		}
 	}
 	.actions {
 		display: flex;
