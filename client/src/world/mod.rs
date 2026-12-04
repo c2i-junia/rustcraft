@@ -14,6 +14,7 @@ pub mod celestial;
 pub mod chest_lids;
 pub mod clouds;
 pub mod content;
+pub mod crystals;
 pub mod data;
 pub mod decor;
 pub mod flock;
@@ -88,6 +89,7 @@ pub fn world_plugin(app: &mut App) {
             chest_lids::chest_lids_plugin,
             surface_modes::surface_modes_plugin,
             flock::flock_plugin,
+            crystals::crystals_plugin,
         ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()

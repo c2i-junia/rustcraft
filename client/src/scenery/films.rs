@@ -303,7 +303,7 @@ fn mote_colour(color: u32, style: FilmStyle) -> LinearRgba {
 }
 
 /// The image of a mote: a soft round glow, white.
-fn glow_image() -> Image {
+pub(crate) fn glow_image() -> Image {
     const SIDE: usize = 32;
     let mut data = Vec::with_capacity(SIDE * SIDE * 4);
     for y in 0..SIDE {
