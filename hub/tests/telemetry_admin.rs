@@ -516,6 +516,50 @@ async fn the_export_holds_a_day_line_by_line() {
 }
 
 #[tokio::test]
+async fn far_off_days_are_answered_not_panicked_on() {
+    let hub = TestHub::start().await;
+    let cookie = staff_cookie(&hub, "Boss", RoleArg::Admin).await;
+    // a session stored before its times were bounded, at the end of what a date holds
+    let installation = uuid::Uuid::new_v4();
+    let session = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO telemetry_installations (id, key_hash) VALUES ($1, $2)")
+        .bind(installation)
+        .bind(vec![0u8; 32])
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO telemetry_sessions (id, installation_id, started_at, last_at) \
+         VALUES ($1, $2, '9999-12-31 23:00:00+00', '9999-12-31 23:59:30+00')",
+    )
+    .bind(session)
+    .bind(installation)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    get(
+        &hub,
+        &format!("/v1/admin/telemetry/sessions/{session}"),
+        &cookie,
+    )
+    .await;
+    let today = time::OffsetDateTime::now_utc().date();
+    for day in [
+        "9999-12-31".to_owned(),
+        "1900-01-01".to_owned(),
+        (today - time::Duration::days(200)).to_string(),
+    ] {
+        let response = request(
+            &hub,
+            &format!("/v1/admin/telemetry/export?day={day}"),
+            &[("cookie", &cookie)],
+        )
+        .await;
+        assert_eq!(response.status(), 400, "{day}");
+    }
+}
+
+#[tokio::test]
 async fn a_token_reads_the_telemetry_and_nothing_else() {
     let hub = TestHub::start().await;
     seed::seed(&hub.state, Size::TEST, None).await.unwrap();

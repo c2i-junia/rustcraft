@@ -375,7 +375,11 @@ async fn session(
     )
     .bind(id)
     .bind(row.started)
-    .bind(row.last + time::Duration::minutes(1))
+    .bind(
+        row.last
+            .checked_add(time::Duration::minutes(1))
+            .unwrap_or(row.last),
+    )
     .fetch_all(db)
     .await?;
     let column = |f: &dyn Fn(&Second) -> Value| seconds.iter().map(f).collect::<Vec<_>>();
@@ -1031,8 +1035,20 @@ async fn export(
             AppError::new(ErrorCode::InvalidRequest, "day is a date: YYYY-MM-DD.")
         })?,
     };
-    let from = super::midnight(day);
-    let to = from + time::Duration::days(1);
+    // nothing older is kept, nor newer taken
+    let today = OffsetDateTime::now_utc().date();
+    let kept = today - time::Duration::days(super::MINUTES_DAYS)
+        ..=today + time::Duration::days(super::DAYS_AHEAD);
+    let next = day
+        .next_day()
+        .filter(|_| kept.contains(&day))
+        .ok_or_else(|| {
+            AppError::new(
+                ErrorCode::InvalidRequest,
+                format!("day is within the last {} days.", super::MINUTES_DAYS),
+            )
+        })?;
+    let (from, to) = (super::midnight(day), super::midnight(next));
     let (sender, receiver) =
         tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(64);
     let db = state.db.clone();

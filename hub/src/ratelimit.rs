@@ -17,7 +17,7 @@ use ipnet::IpNet;
 use rustcraft_protocol::api::ErrorCode;
 use sha2::Sha256;
 use sqlx::PgConnection;
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::{error::AppError, AppState};
@@ -478,16 +478,22 @@ impl HostingJoinLimiter {
 }
 
 /// The performance telemetry's limits, in memory: new installations per address (10 an hour),
-/// and batches per installation, or per realm for a server's (4 a minute).
+/// batches per installation, or per realm for a server's (4 a minute), and the bytes of batches
+/// an installation sends in a day (UTC).
 pub struct TelemetryLimiter {
     registrations: Mutex<SlidingWindow<IpAddr>>,
     batches: Mutex<SlidingWindow<Uuid>>,
+    /// The bytes of batches stored for each installation, decompressed, and their day.
+    daily: Mutex<HashMap<Uuid, (Date, u64)>>,
 }
 
 /// New installations an address registers in an hour.
 pub const TELEMETRY_REGISTRATIONS: usize = 10;
 /// Batches an installation, or a realm, sends in a minute.
 pub const TELEMETRY_BATCHES: usize = 4;
+/// The bytes of batches, decompressed, an installation sends in a day: a batch of a minute of
+/// play is about 130 KB, so this is about 8 hours of play.
+pub const TELEMETRY_DAILY_BYTES: u64 = 64 * 1024 * 1024;
 
 impl Default for TelemetryLimiter {
     fn default() -> Self {
@@ -500,6 +506,7 @@ impl Default for TelemetryLimiter {
                 TELEMETRY_BATCHES,
                 Duration::from_secs(60),
             )),
+            daily: Default::default(),
         }
     }
 }
@@ -535,10 +542,44 @@ impl TelemetryLimiter {
         Ok(())
     }
 
-    /// Forgets the senders with nothing in their window.
+    /// Refuses a batch of `installation` once it sent [`TELEMETRY_DAILY_BYTES`] on the day of
+    /// `now`, until the next.
+    pub fn daily(&self, installation: Uuid, now: OffsetDateTime) -> Result<(), AppError> {
+        let daily = self.daily.lock().unwrap();
+        match daily.get(&installation) {
+            Some(&(day, bytes)) if day == now.date() && bytes >= TELEMETRY_DAILY_BYTES => {
+                let wait = now.date().next_day().map_or(60 * 60, |next| {
+                    (next.midnight().assume_utc() - now).whole_seconds().max(1) as u64
+                });
+                Err(AppError::new(
+                    ErrorCode::RateLimited,
+                    "This installation sent its share of the day. Send it again tomorrow.",
+                )
+                .retry_after(wait))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Counts `bytes` of a batch of `installation` stored on the day of `now`.
+    pub fn spend(&self, installation: Uuid, now: OffsetDateTime, bytes: u64) {
+        let mut daily = self.daily.lock().unwrap();
+        let sent = daily.entry(installation).or_insert((now.date(), 0));
+        if sent.0 != now.date() {
+            *sent = (now.date(), 0);
+        }
+        sent.1 = sent.1.saturating_add(bytes);
+    }
+
+    /// Forgets the senders with nothing in their window, and the days past.
     pub fn prune(&self, now: Instant) {
         self.registrations.lock().unwrap().prune(now);
         self.batches.lock().unwrap().prune(now);
+        let today = OffsetDateTime::now_utc().date();
+        self.daily
+            .lock()
+            .unwrap()
+            .retain(|_, (day, _)| *day >= today);
     }
 }
 
@@ -606,6 +647,30 @@ mod tests {
             headers.append("x-forwarded-for", HeaderValue::from_str(value).unwrap());
         }
         headers
+    }
+
+    #[test]
+    fn an_installation_sends_its_bytes_of_the_day_then_waits_for_the_next() {
+        let limits = TelemetryLimiter::default();
+        let installation = Uuid::new_v4();
+        let evening = Date::from_calendar_date(2026, time::Month::December, 3)
+            .unwrap()
+            .with_hms(23, 0, 0)
+            .unwrap()
+            .assume_utc();
+        limits.daily(installation, evening).unwrap();
+        limits.spend(installation, evening, TELEMETRY_DAILY_BYTES - 1);
+        limits.daily(installation, evening).unwrap();
+        limits.spend(installation, evening, 1);
+        let refused = limits.daily(installation, evening).unwrap_err();
+        assert_eq!(refused.status(), axum::http::StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.retry_after, Some(60 * 60));
+        // another is not held back, nor is it the next day
+        limits.daily(Uuid::new_v4(), evening).unwrap();
+        let morning = evening + time::Duration::hours(2);
+        limits.daily(installation, morning).unwrap();
+        limits.spend(installation, morning, 10);
+        limits.daily(installation, morning).unwrap();
     }
 
     #[test]

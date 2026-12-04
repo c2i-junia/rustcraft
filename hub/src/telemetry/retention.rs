@@ -1,11 +1,13 @@
 //! What the telemetry keeps: the partitions of the seconds made ahead and dropped after
 //! [`SECONDS_DAYS`], the minutes, events and sessions deleted after [`MINUTES_DAYS`], the
-//! snapshots after [`SNAPSHOT_DAYS`] or past [`SNAPSHOT_BUDGET`], and the finished days rolled up.
+//! installations unseen for as long with no session left, the snapshots after [`SNAPSHOT_DAYS`]
+//! or past [`SNAPSHOT_BUDGET`] (and their files left behind), and the finished days rolled up.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 use sqlx::PgPool;
 use time::{Date, Duration, OffsetDateTime};
+use uuid::Uuid;
 
 use super::{
     create_partition, midnight, remove_files, rollup::roll_up_day, DAYS_AHEAD, MINUTES_DAYS,
@@ -14,6 +16,9 @@ use super::{
 
 /// The days, before `today`, rolled up again at each run: late batches still reach them.
 const ROLLED_AGAIN: i64 = 3;
+
+/// How old a file of the snapshots folder with no row, or a part never renamed, is left behind.
+const STRAY_AFTER: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// The day of a partition's name, `<table>_pYYYYMMDD`.
 fn partition_day(table: &str, name: &str) -> Option<Date> {
@@ -110,6 +115,14 @@ pub async fn run_retention(
         .execute(db)
         .await?
         .rows_affected();
+    deleted += sqlx::query(
+        "DELETE FROM telemetry_installations i WHERE i.last_seen < $1 \
+         AND NOT EXISTS (SELECT 1 FROM telemetry_sessions s WHERE s.installation_id = i.id)",
+    )
+    .bind(old)
+    .execute(db)
+    .await?
+    .rows_affected();
 
     let files: Vec<String> = sqlx::query_scalar(
         "WITH kept AS (SELECT id, sum(bytes) OVER (ORDER BY received_at DESC, id) AS total \
@@ -123,15 +136,67 @@ pub async fn run_retention(
     .await?;
     let snapshots = files.len();
     remove_files(dir, files).await;
+    let strays = match dir {
+        Some(dir) => remove_strays(db, dir).await?,
+        None => 0,
+    };
 
     tracing::info!(
         dropped,
         deleted,
         snapshots,
+        strays,
         since = %midnight(oldest),
         "kept the telemetry within its time"
     );
     Ok(())
+}
+
+/// `<uuid>.json.gz`, the name of a snapshot's file.
+fn is_snapshot_file(name: &str) -> bool {
+    name.strip_suffix(".json.gz")
+        .is_some_and(|id| Uuid::parse_str(id).is_ok())
+}
+
+/// Removes the files of `dir` left behind for [`STRAY_AFTER`]: snapshots with no row (the hub
+/// stopped between the file and its row, or the installation was erased meanwhile), and parts
+/// never renamed (`.<uuid>.json.gz.part`). Returns how many went.
+async fn remove_strays(db: &PgPool, dir: &Path) -> Result<usize, sqlx::Error> {
+    let kept: HashSet<String> = sqlx::query_scalar("SELECT path FROM telemetry_snapshots")
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .collect();
+    let dir = dir.to_owned();
+    let removed = tokio::task::spawn_blocking(move || {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return 0;
+        };
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let stray = match name.strip_prefix('.').and_then(|n| n.strip_suffix(".part")) {
+                Some(file) => is_snapshot_file(file),
+                None => is_snapshot_file(&name) && !kept.contains(&name),
+            };
+            let old = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|at| at.elapsed().ok())
+                .is_some_and(|age| age >= STRAY_AFTER);
+            if stray && old {
+                match std::fs::remove_file(entry.path()) {
+                    Ok(()) => removed += 1,
+                    Err(error) => tracing::warn!(%error, name, "could not remove a stray file"),
+                }
+            }
+        }
+        removed
+    })
+    .await
+    .unwrap_or(0);
+    Ok(removed)
 }
 
 #[cfg(test)]

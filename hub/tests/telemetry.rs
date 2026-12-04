@@ -273,6 +273,19 @@ fn snapshot_bytes() -> Vec<u8> {
     gzip(br#"{"header":{"session":"test"},"frames":[]}"#)
 }
 
+/// Moves the snapshots of the installation `seconds` back in time, past the gap between two.
+async fn age_snapshots(hub: &TestHub, installation: &Registered, seconds: f64) {
+    sqlx::query(
+        "UPDATE telemetry_snapshots p SET received_at = received_at - make_interval(secs => $2) \
+         FROM telemetry_sessions s WHERE s.id = p.session_id AND s.installation_id = $1",
+    )
+    .bind(installation.id)
+    .bind(seconds)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+}
+
 /// The files of the snapshots folder.
 fn snapshot_files(hub: &TestHub) -> Vec<String> {
     let dir = hub.state.telemetry.dir.clone().unwrap();
@@ -575,7 +588,8 @@ async fn snapshots_are_stored_on_disk_within_their_caps() {
     let stored = std::fs::read(hub.state.telemetry.dir.as_ref().unwrap().join(&path)).unwrap();
     assert_eq!(stored, snapshot_bytes());
 
-    // a snapshot of a session not seen yet makes it
+    // a snapshot of a session not seen yet makes it, a minute after the last
+    age_snapshots(&hub, &installation, 61.).await;
     let early = Uuid::new_v4();
     assert_eq!(
         send_snapshot(&hub, &installation, early, snapshot_bytes())
@@ -584,6 +598,7 @@ async fn snapshots_are_stored_on_disk_within_their_caps() {
         201
     );
     assert_eq!(rows(&hub, early).await, [1, 0, 0, 0, 1]);
+    age_snapshots(&hub, &installation, 61.).await;
 
     // 9 MiB is too much
     let mut noise = vec![0u8; 9 * 1024 * 1024];
@@ -597,6 +612,7 @@ async fn snapshots_are_stored_on_disk_within_their_caps() {
     for _ in 2..telemetry::SNAPSHOTS_PER_DAY {
         let response = send_snapshot(&hub, &installation, session, snapshot_bytes()).await;
         assert_eq!(response.status(), 201);
+        age_snapshots(&hub, &installation, 61.).await;
     }
     let response = send_snapshot(&hub, &installation, session, snapshot_bytes()).await;
     assert_eq!(response.status(), 429);
@@ -920,4 +936,287 @@ async fn retention_drops_old_partitions_and_snapshots_and_keeps_the_daily_rollup
     assert_eq!(under30, 1.);
     // today's seconds are still there
     assert_eq!(rows(&hub, session).await[1], 2);
+}
+
+#[tokio::test]
+async fn an_installation_sends_one_snapshot_at_a_time_a_minute_apart() {
+    let hub = TestHub::start().await;
+    let installation = register(&hub).await;
+    let session = Uuid::new_v4();
+    send_batch(&hub, &installation, None, &batch(session, 0, 2)).await;
+    // sent together, they cannot all pass the count before one is stored
+    let sent = futures::future::join_all(
+        (0..5).map(|_| send_snapshot(&hub, &installation, session, snapshot_bytes())),
+    )
+    .await;
+    let mut statuses: Vec<u16> = sent.iter().map(|r| r.status().as_u16()).collect();
+    statuses.sort();
+    assert_eq!(statuses, [201, 429, 429, 429, 429]);
+    assert_eq!(rows(&hub, session).await[4], 1);
+    assert_eq!(snapshot_files(&hub).len(), 1);
+
+    let response = send_snapshot(&hub, &installation, session, snapshot_bytes()).await;
+    assert_eq!(response.status(), 429);
+    assert!(response.headers().contains_key(header::RETRY_AFTER));
+    age_snapshots(&hub, &installation, 61.).await;
+    let response = send_snapshot(&hub, &installation, session, snapshot_bytes()).await;
+    assert_eq!(response.status(), 201);
+    // another installation is not held back
+    let other = register(&hub).await;
+    let response = send_snapshot(&hub, &other, Uuid::new_v4(), snapshot_bytes()).await;
+    assert_eq!(response.status(), 201);
+}
+
+#[tokio::test]
+async fn snapshots_stop_at_their_budget() {
+    let hub = TestHub::start().await;
+    let installation = register(&hub).await;
+    let session = Uuid::new_v4();
+    send_batch(&hub, &installation, None, &batch(session, 0, 2)).await;
+    // the snapshots kept fill the budget but for 10 bytes
+    let kept = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO telemetry_snapshots (id, session_id, at, reason, bytes, path, received_at) \
+         VALUES ($1, $2, now(), 'mark', $3, $4, now() - interval '1 hour')",
+    )
+    .bind(kept)
+    .bind(session)
+    .bind(telemetry::SNAPSHOT_BUDGET - 10)
+    .bind(format!("{kept}.json.gz"))
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    let response = send_snapshot(&hub, &installation, session, snapshot_bytes()).await;
+    assert_eq!(response.status(), 503);
+    // full to the byte
+    sqlx::query("UPDATE telemetry_snapshots SET bytes = $2 WHERE id = $1")
+        .bind(kept)
+        .bind(telemetry::SNAPSHOT_BUDGET)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let response = send_snapshot(&hub, &installation, session, snapshot_bytes()).await;
+    assert_eq!(response.status(), 503);
+    assert_eq!(rows(&hub, session).await[4], 1);
+    assert!(snapshot_files(&hub).is_empty());
+}
+
+fn mark(t: f32) -> EventSample {
+    EventSample {
+        t,
+        kind: EventKind::Mark,
+    }
+}
+
+#[tokio::test]
+async fn a_batch_holds_about_a_minute() {
+    let hub = TestHub::start().await;
+    let installation = register(&hub).await;
+    let session = Uuid::new_v4();
+    let seconds = batch(session, 0, telemetry::MAX_SECONDS as u32 + 1);
+    let mut minutes = batch(session, 0, 2);
+    minutes.minutes = vec![MinuteSample::default(); telemetry::MAX_MINUTES + 1];
+    let mut events = batch(session, 0, 2);
+    events.events = (0..=telemetry::MAX_EVENTS).map(|_| mark(1.)).collect();
+    for sent in [seconds, minutes, events] {
+        let response = send_batch(&hub, &installation, None, &sent).await;
+        assert_eq!(response.status(), 400);
+    }
+    assert_eq!(rows(&hub, session).await, [0, 0, 0, 0, 0]);
+    let mut full = batch(session, 0, telemetry::MAX_SECONDS as u32);
+    full.minutes = vec![MinuteSample::default(); telemetry::MAX_MINUTES];
+    full.events = (0..telemetry::MAX_EVENTS).map(|_| mark(1.)).collect();
+    let response = send_batch(&hub, &installation, None, &full).await;
+    assert_eq!(response.status(), 200);
+
+    let (_, token) = hosted_realm(&hub).await;
+    let mut server = server_batch(Uuid::new_v4(), 0);
+    server.seconds = (0..=telemetry::MAX_SECONDS)
+        .map(|t| ServerSecondSample {
+            t: t as f32,
+            ..Default::default()
+        })
+        .collect();
+    assert_eq!(send_server_batch(&hub, &token, &server).await.status(), 400);
+    let mut server = server_batch(Uuid::new_v4(), 0);
+    server.minutes = vec![ServerMinuteSample::default(); telemetry::MAX_MINUTES + 1];
+    assert_eq!(send_server_batch(&hub, &token, &server).await.status(), 400);
+}
+
+#[tokio::test]
+async fn minutes_and_events_out_of_the_window_are_left_out() {
+    let hub = TestHub::start().await;
+    let installation = register(&hub).await;
+    let session = Uuid::new_v4();
+    let mut sent = batch(session, 0, 2);
+    // 40 days before the session, and 100 days after it
+    sent.minutes.push(MinuteSample {
+        t: -40. * 86400.,
+        ..Default::default()
+    });
+    sent.events.push(mark(100. * 86400.));
+    let response = send_batch(&hub, &installation, None, &sent).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(rows(&hub, session).await, [1, 2, 1, 3, 0]);
+    let last: OffsetDateTime =
+        sqlx::query_scalar("SELECT last_at FROM telemetry_sessions WHERE id = $1")
+            .bind(session)
+            .fetch_one(&hub.state.db)
+            .await
+            .unwrap();
+    assert!(
+        last < OffsetDateTime::now_utc() + time::Duration::days(5),
+        "{last}"
+    );
+
+    let (_, token) = hosted_realm(&hub).await;
+    let server_session = Uuid::new_v4();
+    let mut server = server_batch(server_session, 0);
+    server.minutes.push(ServerMinuteSample {
+        t: -40. * 86400.,
+        ..Default::default()
+    });
+    assert_eq!(send_server_batch(&hub, &token, &server).await.status(), 200);
+    assert_eq!(
+        count(
+            &hub,
+            "SELECT count(*) FROM server_telemetry_minutes WHERE session_id = $1",
+            server_session
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_session_begun_at_a_far_off_time_is_refused() {
+    let hub = TestHub::start().await;
+    let installation = register(&hub).await;
+    let now_ms = OffsetDateTime::now_utc().unix_timestamp() * 1000;
+    let day_ms = 86_400_000;
+    for started in [
+        now_ms - 32 * day_ms,
+        now_ms + 2 * day_ms,
+        i64::MAX,
+        i64::MIN,
+    ] {
+        let session = Uuid::new_v4();
+        let mut sent = batch(session, 0, 2);
+        sent.started_at_ms = started;
+        let response = send_batch(&hub, &installation, None, &sent).await;
+        assert_eq!(response.status(), 400, "{started}");
+        assert_eq!(rows(&hub, session).await, [0, 0, 0, 0, 0]);
+    }
+    // a server runs for longer than a game
+    let (_, token) = hosted_realm(&hub).await;
+    let mut server = server_batch(Uuid::new_v4(), 0);
+    server.started_at_ms = now_ms - 60 * day_ms;
+    assert_eq!(send_server_batch(&hub, &token, &server).await.status(), 200);
+    let mut server = server_batch(Uuid::new_v4(), 0);
+    server.started_at_ms = now_ms - 100 * day_ms;
+    assert_eq!(send_server_batch(&hub, &token, &server).await.status(), 400);
+}
+
+#[tokio::test]
+async fn numbers_out_of_range_are_refused() {
+    let hub = TestHub::start().await;
+    let installations = [register(&hub).await, register(&hub).await];
+    let session = Uuid::new_v4();
+    let sent = serde_json::to_value(batch(session, 0, 2)).unwrap();
+    type Change = fn(&mut Value);
+    let cases: [(&str, Change); 5] = [
+        ("frames", |v| {
+            v["seconds"][0]["frames"] = json!(3_000_000_000u64)
+        }),
+        ("visible_triangles", |v| {
+            v["seconds"][0]["visible_triangles"] = json!(u64::MAX)
+        }),
+        // read as an f32, it is infinite
+        ("frame_p50", |v| v["seconds"][0]["frame_p50"] = json!(1e39)),
+        ("cores", |v| {
+            v["header"]["machine"]["cores"] = json!(u32::MAX)
+        }),
+        ("seq", |v| v["seq"] = json!(u32::MAX)),
+    ];
+    for (i, (field, change)) in cases.into_iter().enumerate() {
+        let mut value = sent.clone();
+        change(&mut value);
+        let response = send_gzip(&hub, &installations[i % 2], None, gzip_json(&value)).await;
+        assert_eq!(response.status(), 400, "{field}");
+        let message = body(response).await["message"].as_str().unwrap().to_owned();
+        assert!(message.contains(field), "{field}: {message}");
+    }
+    assert_eq!(rows(&hub, session).await, [0, 0, 0, 0, 0]);
+}
+
+#[tokio::test]
+async fn retention_removes_snapshot_files_with_no_row_and_stale_parts() {
+    let hub = TestHub::start().await;
+    let dir = hub.state.telemetry.dir.clone().unwrap();
+    let installation = register(&hub).await;
+    let session = Uuid::new_v4();
+    send_batch(&hub, &installation, None, &batch(session, 0, 2)).await;
+    let response = send_snapshot(&hub, &installation, session, snapshot_bytes()).await;
+    assert_eq!(response.status(), 201);
+    let stored = snapshot_files(&hub).pop().unwrap();
+    let two_hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+    let write = |name: &str, old: bool| {
+        let path = dir.join(name);
+        std::fs::write(&path, b"x").unwrap();
+        if old {
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(two_hours_ago)
+                .unwrap();
+        }
+    };
+    // the stored one is old too, but has its row
+    write(&stored, true);
+    write(&format!("{}.json.gz", Uuid::new_v4()), true);
+    write(&format!(".{}.json.gz.part", Uuid::new_v4()), true);
+    // being written: a part, and a file whose row is not committed yet
+    let fresh = format!("{}.json.gz", Uuid::new_v4());
+    write(&fresh, false);
+    let part = format!(".{}.json.gz.part", Uuid::new_v4());
+    write(&part, false);
+    // not one of ours
+    write("notes.txt", true);
+    telemetry::run_retention(&hub.state.db, Some(&dir), OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let mut files = snapshot_files(&hub);
+    files.sort();
+    let mut kept = vec![stored, fresh, part, "notes.txt".to_owned()];
+    kept.sort();
+    assert_eq!(files, kept);
+}
+
+#[tokio::test]
+async fn retention_forgets_installations_long_unseen_with_nothing_kept() {
+    let hub = TestHub::start().await;
+    let idle = register(&hub).await;
+    let busy = register(&hub).await;
+    let recent = register(&hub).await;
+    send_batch(&hub, &busy, None, &batch(Uuid::new_v4(), 0, 2)).await;
+    sqlx::query(
+        "UPDATE telemetry_installations SET last_seen = now() - interval '91 days' \
+         WHERE id = ANY($1)",
+    )
+    .bind(vec![idle.id, busy.id])
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    telemetry::run_retention(&hub.state.db, None, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let mut left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM telemetry_installations")
+        .fetch_all(&hub.state.db)
+        .await
+        .unwrap();
+    left.sort();
+    let mut kept = vec![busy.id, recent.id];
+    kept.sort();
+    assert_eq!(left, kept);
 }

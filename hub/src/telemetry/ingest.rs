@@ -1,7 +1,10 @@
 //! The routes the games and servers send to: installations, batches, snapshots, erasure and the
 //! servers' batches.
 
-use std::{io::Read, time::Instant};
+use std::{
+    io::Read,
+    time::{Duration, Instant},
+};
 
 use axum::{
     body::Body,
@@ -22,13 +25,14 @@ use rustcraft_protocol::{
 };
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{
     auth::{new_key, Installation, MaybeAccount, ServerRealm},
-    remove_files, window, BATCH_LIMIT, SNAPSHOTS_PER_DAY, SNAPSHOT_JSON_LIMIT, SNAPSHOT_LIMIT,
+    remove_files, window, BATCH_LIMIT, MAX_EVENTS, MAX_MINUTES, MAX_SECONDS, MINUTES_DAYS,
+    SNAPSHOTS_PER_DAY, SNAPSHOT_BUDGET, SNAPSHOT_JSON_LIMIT, SNAPSHOT_LIMIT,
 };
 use crate::{error::AppError, ratelimit::ClientIp, AppState};
 
@@ -44,6 +48,16 @@ pub fn routes() -> Router<AppState> {
 fn invalid(message: impl Into<String>) -> AppError {
     AppError::new(ErrorCode::InvalidRequest, message)
 }
+
+/// How far back a game's session may have begun: a stay in a world is shorter.
+const GAME_SESSION_DAYS: i64 = 31;
+/// How far back a server's session may have begun: a server runs for longer.
+const SERVER_SESSION_DAYS: i64 = MINUTES_DAYS;
+/// The least time between two snapshots of an installation.
+const SNAPSHOT_GAP: f64 = 60.;
+/// How long a snapshot waits for its turn to be read, and how long it may take to come.
+const SNAPSHOT_TURN: Duration = Duration::from_secs(10);
+const SNAPSHOT_READ: Duration = Duration::from_secs(60);
 
 /// The body, refused with 413 past `limit` bytes as sent.
 async fn read_body(headers: &HeaderMap, body: Body, limit: usize) -> Result<Vec<u8>, AppError> {
@@ -69,8 +83,38 @@ fn gzipped(headers: &HeaderMap) -> bool {
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("gzip"))
 }
 
-/// A batch's JSON, decompressed when it says it is gzip, of the schema this hub reads.
-async fn read_batch<T: DeserializeOwned>(headers: &HeaderMap, body: Body) -> Result<T, AppError> {
+/// The path of the first number of `value` the hub cannot store, from its end: past what 32
+/// bits hold (64 for `started_at_ms` and `visible_triangles`), or infinite once read as an
+/// `f32`.
+fn out_of_range(value: &Value, wide: bool) -> Option<String> {
+    match value {
+        Value::Number(number) => {
+            let fits = match number.as_i64() {
+                Some(n) => wide || i32::try_from(n).is_ok(),
+                None => number
+                    .as_f64()
+                    .is_some_and(|x| x.abs() <= f64::from(i32::MAX)),
+            };
+            (!fits).then(String::new)
+        }
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, item)| out_of_range(item, wide).map(|rest| format!("[{i}]{rest}"))),
+        Value::Object(fields) => fields.iter().find_map(|(name, item)| {
+            let wide = matches!(name.as_str(), "started_at_ms" | "visible_triangles");
+            out_of_range(item, wide).map(|rest| format!(".{name}{rest}"))
+        }),
+        _ => None,
+    }
+}
+
+/// A batch's JSON, decompressed when it says it is gzip, of the schema this hub reads, and its
+/// length decompressed.
+async fn read_batch<T: DeserializeOwned>(
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<(T, usize), AppError> {
     // gzip grows what does not compress by a few bytes per 16 KiB block
     let bytes = read_body(headers, body, BATCH_LIMIT + BATCH_LIMIT / 64).await?;
     let json = if gzipped(headers) {
@@ -98,22 +142,46 @@ async fn read_batch<T: DeserializeOwned>(headers: &HeaderMap, body: Body) -> Res
         }
         None => return Err(invalid("The batch has no schema.")),
     }
-    serde_json::from_value(value).map_err(|error| invalid(format!("The batch is invalid: {error}")))
+    if let Some(path) = out_of_range(&value, false) {
+        return Err(invalid(format!(
+            "{} is out of range.",
+            path.trim_start_matches('.')
+        )));
+    }
+    let batch = serde_json::from_value(value)
+        .map_err(|error| invalid(format!("The batch is invalid: {error}")))?;
+    Ok((batch, json.len()))
 }
 
-fn timestamp(ms: i64) -> Result<OffsetDateTime, AppError> {
+/// Refuses a batch of more than [`MAX_SECONDS`] seconds, [`MAX_MINUTES`] minutes or
+/// [`MAX_EVENTS`] events.
+fn check_caps(seconds: usize, minutes: usize, events: usize) -> Result<(), AppError> {
+    if seconds > MAX_SECONDS || minutes > MAX_MINUTES || events > MAX_EVENTS {
+        return Err(invalid(format!(
+            "A batch holds {MAX_SECONDS} seconds, {MAX_MINUTES} minutes and {MAX_EVENTS} events \
+             at most."
+        )));
+    }
+    Ok(())
+}
+
+/// When a session sent at `now` began: within the last `days` days or the next one, or refused
+/// as from a clock far off.
+fn started_at(ms: i64, now: OffsetDateTime, days: i64) -> Result<OffsetDateTime, AppError> {
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
-        .map_err(|_| invalid("started_at_ms is out of range."))
+        .ok()
+        .filter(|started| {
+            *started >= now - time::Duration::days(days) && *started <= now + time::Duration::DAY
+        })
+        .ok_or_else(|| invalid(format!("started_at_ms is not within the last {days} days.")))
 }
 
-/// The instant `t` seconds after `started`.
+/// The instant `t` seconds after `started`, `t` taken within [0, 1e7] (115 days).
 fn after(started: OffsetDateTime, t: f32) -> OffsetDateTime {
-    let t = if t.is_finite() {
-        t.clamp(-1e7, 1e7)
-    } else {
-        0.
-    };
-    started + time::Duration::seconds_f32(t)
+    let t = if t.is_finite() { t.clamp(0., 1e7) } else { 0. };
+    started
+        .checked_add(time::Duration::seconds_f32(t))
+        .unwrap_or(started)
 }
 
 /// The days of the instants within the [`window`] of `now`.
@@ -220,12 +288,16 @@ async fn batch(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<Value>, AppError> {
-    state
-        .telemetry
-        .limits
-        .batch(installation.id, Instant::now())?;
-    let batch: ClientBatch = read_batch(&headers, body).await?;
+    let limits = &state.telemetry.limits;
+    let now = OffsetDateTime::now_utc();
+    limits.batch(installation.id, Instant::now())?;
+    limits.daily(installation.id, now)?;
+    let (batch, bytes): (ClientBatch, _) = read_batch(&headers, body).await?;
+    check_caps(batch.seconds.len(), batch.minutes.len(), batch.events.len())?;
     let stored = store_batch(&state, installation.id, account, &batch).await?;
+    if stored {
+        limits.spend(installation.id, now, bytes as u64);
+    }
     Ok(Json(json!({ "stored": stored })))
 }
 
@@ -244,7 +316,7 @@ pub async fn store_batch(
     batch: &ClientBatch,
 ) -> Result<bool, AppError> {
     let now = OffsetDateTime::now_utc();
-    let started = timestamp(batch.started_at_ms)?;
+    let started = started_at(batch.started_at_ms, now, GAME_SESSION_DAYS)?;
     let (from, to) = window(now);
     let days = days_of(batch.seconds.iter().map(|s| after(started, s.t)), now);
     state
@@ -271,6 +343,7 @@ pub async fn store_batch(
             .and_then(|kind| kind.as_str().map(str::to_owned))
             .unwrap_or_else(|| "unknown".into());
         let machine = &header.machine;
+        // the realm is the game's word for it, not checked: a session can name any realm
         sqlx::query(
             "UPDATE telemetry_sessions SET kind = $2, realm_id = $3, game = $4, \
                  build_version = $5, build_commit = $6, build_dirty = $7, build_profile = $8, \
@@ -360,13 +433,17 @@ pub async fn store_batch(
     .rows_affected();
     sqlx::query(
         "INSERT INTO telemetry_minutes (session_id, at, systems, zones, passes, messages) \
-         SELECT $1, $2 + make_interval(secs => x.t), x.systems, x.zones, x.passes, x.messages \
-         FROM jsonb_to_recordset($3) AS x (t real, systems jsonb, zones jsonb, passes jsonb, \
-             messages jsonb)",
+         SELECT $1, r.at, r.systems, r.zones, r.passes, r.messages \
+         FROM (SELECT $2 + make_interval(secs => x.t) AS at, x.* \
+             FROM jsonb_to_recordset($3) AS x (t real, systems jsonb, zones jsonb, \
+                 passes jsonb, messages jsonb)) r \
+         WHERE r.at >= $4 AND r.at < $5",
     )
     .bind(batch.session)
     .bind(started)
     .bind(serde_json::to_value(&batch.minutes).unwrap_or_else(|_| json!([])))
+    .bind(from)
+    .bind(to)
     .execute(&mut *tx)
     .await?;
     let mut hitches = 0;
@@ -400,13 +477,17 @@ pub async fn store_batch(
         .collect();
     sqlx::query(
         "INSERT INTO telemetry_events (session_id, at, kind, ms, culprit, detail) \
-         SELECT $1, $2 + make_interval(secs => x.t), x.kind, x.ms, x.culprit, x.detail \
-         FROM jsonb_to_recordset($3) AS x (t real, kind text, ms real, culprit text, \
-             detail jsonb)",
+         SELECT $1, r.at, r.kind, r.ms, r.culprit, r.detail \
+         FROM (SELECT $2 + make_interval(secs => x.t) AS at, x.* \
+             FROM jsonb_to_recordset($3) AS x (t real, kind text, ms real, culprit text, \
+                 detail jsonb)) r \
+         WHERE r.at >= $4 AND r.at < $5",
     )
     .bind(batch.session)
     .bind(started)
     .bind(Value::Array(events))
+    .bind(from)
+    .bind(to)
     .execute(&mut *tx)
     .await?;
     let last = batch
@@ -424,7 +505,7 @@ pub async fn store_batch(
     .bind(seconds as i32)
     .bind(hitches)
     .bind(marks)
-    .bind(after(started, last))
+    .bind(after(started, last).min(to))
     .bind(batch.ended)
     .execute(&mut *tx)
     .await?;
@@ -467,9 +548,17 @@ async fn snapshot(
     if reason.is_empty() || reason.chars().any(char::is_control) {
         return Err(invalid("A snapshot needs a reason."));
     }
-    let sent: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM telemetry_snapshots p \
-         JOIN telemetry_sessions s ON s.id = p.session_id \
+    // held until the snapshot is stored or refused: the caps below are checked once at a time
+    let Some(_slot) = state.telemetry.snapshots.enter(installation.id) else {
+        return Err(AppError::new(
+            ErrorCode::RateLimited,
+            "This installation is already sending a snapshot.",
+        )
+        .retry_after(SNAPSHOT_GAP as u64));
+    };
+    let (sent, since): (i64, Option<f64>) = sqlx::query_as(
+        "SELECT count(*), extract(epoch FROM now() - max(p.received_at))::float8 \
+         FROM telemetry_snapshots p JOIN telemetry_sessions s ON s.id = p.session_id \
          WHERE s.installation_id = $1 AND p.received_at > now() - interval '1 day'",
     )
     .bind(installation.id)
@@ -482,7 +571,26 @@ async fn snapshot(
         )
         .retry_after(60 * 60));
     }
-    let bytes = read_body(&headers, body, SNAPSHOT_LIMIT).await?;
+    if let Some(since) = since.filter(|since| *since < SNAPSHOT_GAP) {
+        return Err(AppError::new(
+            ErrorCode::RateLimited,
+            format!("An installation sends a snapshot every {SNAPSHOT_GAP} seconds at most."),
+        )
+        .retry_after((SNAPSHOT_GAP - since).ceil().max(1.) as u64));
+    }
+    within_budget(&state.db, 1).await?;
+    let busy =
+        || AppError::new(ErrorCode::Full, "The hub is taking other snapshots.").retry_after(60);
+    let _turn = tokio::time::timeout(SNAPSHOT_TURN, state.telemetry.snapshots.checks.acquire())
+        .await
+        .map_err(|_| busy())?
+        .map_err(|_| busy())?;
+    let bytes = tokio::time::timeout(SNAPSHOT_READ, read_body(&headers, body, SNAPSHOT_LIMIT))
+        .await
+        .map_err(|_| AppError {
+            status: Some(StatusCode::REQUEST_TIMEOUT),
+            ..invalid("The snapshot took too long to come.")
+        })??;
     let (bytes, checked) = tokio::task::spawn_blocking(move || {
         let checked = check_gzip(&bytes, SNAPSHOT_JSON_LIMIT);
         (bytes, checked)
@@ -507,6 +615,7 @@ async fn snapshot(
     let id = Uuid::new_v4();
     let file = format!("{id}.json.gz");
     let length = bytes.len() as i64;
+    within_budget(&state.db, length).await?;
     {
         let dir = dir.clone();
         let file = file.clone();
@@ -568,6 +677,22 @@ async fn snapshot(
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }
 
+/// Refuses a snapshot of `length` bytes that would take the snapshots kept past
+/// [`SNAPSHOT_BUDGET`].
+async fn within_budget(db: &PgPool, length: i64) -> Result<(), AppError> {
+    let kept: i64 =
+        sqlx::query_scalar("SELECT coalesce(sum(bytes), 0)::bigint FROM telemetry_snapshots")
+            .fetch_one(db)
+            .await?;
+    if kept.saturating_add(length) > SNAPSHOT_BUDGET {
+        return Err(
+            AppError::new(ErrorCode::Full, "The hub keeps no more snapshots for now.")
+                .retry_after(60 * 60),
+        );
+    }
+    Ok(())
+}
+
 async fn server_batch(
     State(state): State<AppState>,
     realm: ServerRealm,
@@ -575,7 +700,8 @@ async fn server_batch(
     body: Body,
 ) -> Result<Json<Value>, AppError> {
     state.telemetry.limits.batch(realm.id, Instant::now())?;
-    let batch: ServerBatch = read_batch(&headers, body).await?;
+    let (batch, _): (ServerBatch, _) = read_batch(&headers, body).await?;
+    check_caps(batch.seconds.len(), batch.minutes.len(), 0)?;
     let stored = store_server_batch(&state, &realm, &batch).await?;
     Ok(Json(json!({ "stored": stored })))
 }
@@ -587,7 +713,7 @@ pub async fn store_server_batch(
     batch: &ServerBatch,
 ) -> Result<bool, AppError> {
     let now = OffsetDateTime::now_utc();
-    let started = timestamp(batch.started_at_ms)?;
+    let started = started_at(batch.started_at_ms, now, SERVER_SESSION_DAYS)?;
     let (from, to) = window(now);
     let days = days_of(batch.seconds.iter().map(|s| after(started, s.t)), now);
     state
@@ -674,12 +800,17 @@ pub async fn store_server_batch(
     .await?;
     sqlx::query(
         "INSERT INTO server_telemetry_minutes (session_id, at, work, mods, slow_ticks) \
-         SELECT $1, $2 + make_interval(secs => x.t), x.work, x.mods, x.slow_ticks \
-         FROM jsonb_to_recordset($3) AS x (t real, work jsonb, mods jsonb, slow_ticks jsonb)",
+         SELECT $1, r.at, r.work, r.mods, r.slow_ticks \
+         FROM (SELECT $2 + make_interval(secs => x.t) AS at, x.* \
+             FROM jsonb_to_recordset($3) AS x (t real, work jsonb, mods jsonb, \
+                 slow_ticks jsonb)) r \
+         WHERE r.at >= $4 AND r.at < $5",
     )
     .bind(batch.session)
     .bind(started)
     .bind(serde_json::to_value(&batch.minutes).unwrap_or_else(|_| json!([])))
+    .bind(from)
+    .bind(to)
     .execute(&mut *tx)
     .await?;
     let last = batch.seconds.iter().map(|s| s.t).fold(0f32, f32::max);
@@ -688,7 +819,7 @@ pub async fn store_server_batch(
              ended = ended OR $3 WHERE id = $1",
     )
     .bind(batch.session)
-    .bind(after(started, last))
+    .bind(after(started, last).min(to))
     .bind(batch.ended)
     .execute(&mut *tx)
     .await?;

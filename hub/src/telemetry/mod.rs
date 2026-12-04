@@ -52,6 +52,14 @@ pub const SNAPSHOT_DAYS: i64 = 14;
 pub const SNAPSHOT_BUDGET: i64 = 5 * 1024 * 1024 * 1024;
 /// The days ahead whose partitions are made.
 pub const DAYS_AHEAD: i64 = 3;
+/// The most seconds, minutes and events a batch holds: a minute's, with room for a late one.
+/// A game keeps [`MAX_EVENTS`] events a batch at most.
+pub const MAX_SECONDS: usize = 70;
+pub const MAX_MINUTES: usize = 2;
+pub const MAX_EVENTS: usize = 1000;
+
+/// The snapshots read and checked at once, by all installations.
+const SNAPSHOT_CHECKS: usize = 4;
 
 /// The telemetry's share of the hub's state.
 pub struct Telemetry {
@@ -60,6 +68,7 @@ pub struct Telemetry {
     pub limits: TelemetryLimiter,
     /// The partitions of the seconds known to exist, by table and day.
     partitions: Mutex<HashSet<(&'static str, Date)>>,
+    snapshots: SnapshotGate,
 }
 
 impl Telemetry {
@@ -68,7 +77,46 @@ impl Telemetry {
             dir,
             limits: Default::default(),
             partitions: Default::default(),
+            snapshots: SnapshotGate {
+                in_flight: Default::default(),
+                checks: tokio::sync::Semaphore::new(SNAPSHOT_CHECKS),
+            },
         }
+    }
+}
+
+/// The snapshots being received: one at a time per installation, so that parallel ones cannot
+/// all pass its caps before one is stored, and [`SNAPSHOT_CHECKS`] read and checked at once.
+struct SnapshotGate {
+    in_flight: Mutex<HashSet<Uuid>>,
+    checks: tokio::sync::Semaphore,
+}
+
+/// The snapshot an installation is sending; dropping it frees the installation.
+struct SnapshotSlot<'a> {
+    gate: &'a SnapshotGate,
+    installation: Uuid,
+}
+
+impl SnapshotGate {
+    /// The slot of `installation`, none while it sends another snapshot.
+    fn enter(&self, installation: Uuid) -> Option<SnapshotSlot<'_>> {
+        let entered = self.in_flight.lock().unwrap().insert(installation);
+        // made only once entered: a slot dropped frees its installation
+        entered.then(|| SnapshotSlot {
+            gate: self,
+            installation,
+        })
+    }
+}
+
+impl Drop for SnapshotSlot<'_> {
+    fn drop(&mut self) {
+        self.gate
+            .in_flight
+            .lock()
+            .unwrap()
+            .remove(&self.installation);
     }
 }
 

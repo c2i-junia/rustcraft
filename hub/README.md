@@ -735,29 +735,37 @@ first carries its header (build, machine, kind of world, settings).
 - `POST /v1/telemetry/batches`: a `ClientBatch`, JSON with `Content-Encoding: gzip`, 512 KiB at most
   once decompressed (413 `invalid_request` beyond), of the schema the hub reads
   (`TELEMETRY_SCHEMA`, 400 with a message naming both otherwise, as for any batch that does not
-  parse), 4 a minute per installation (429 with `Retry-After`). The answer is 200 `{"stored":
+  parse), 4 a minute per installation (429 with `Retry-After`). A batch holds 70 seconds, 2
+  minutes and 1000 events at most; its numbers fit 32 bits (64 for `started_at_ms` and
+  `visible_triangles`), and its session began within the last 31 days or the next one (400
+  otherwise). An installation sends 64 MiB of batches, decompressed, a day (UTC; about 8 hours of
+  play), then 429 until midnight. The answer is 200 `{"stored":
   true}`, or `false` for a batch already stored (the same session and `seq`): a batch sent again
   after a timeout is stored once. A session belongs to the installation that sent it first (403
   to another). With the game session of a logged-in player (`Authorization: Bearer`), the session
   and the installation are linked to the account; a bearer that is no session is ignored.
 - `POST /v1/telemetry/snapshots?session=&t=&reason=`: a full report of the game (the report's
-  JSON, gzip), 8 MiB at most as sent, 10 per installation in 24 hours (429), written as
-  `<id>.json.gz` in `--telemetry-dir` (`HUB_TELEMETRY_DIR`; without it, 503: the hub takes none).
-  201 `{"id"}`.
+  JSON, gzip), 8 MiB at most as sent, 10 per installation in 24 hours, one at a time and a
+  minute apart (429), 4 read and checked at once by the hub (503 after 10 s of waiting, 408 for
+  a body that takes over a minute to come), written as `<id>.json.gz` in `--telemetry-dir`
+  (`HUB_TELEMETRY_DIR`; without it, 503: the hub takes none). 503 too when the snapshots kept
+  would pass 5 GiB. 201 `{"id"}`.
 - `DELETE /v1/telemetry/installations/{id}`, with that installation's key: erases everything it
   sent, snapshots' files included, and the installation (204). Deleting an account erases the
   sessions linked to it, and unlinks its installations.
 - `POST /v1/telemetry/server-batches`: a `ServerBatch` of a server of the hub, with the token of
   its realm (`Authorization: Realm <token>`) of any kind, hosted or of the network, starting or
-  running; the same limits, 4 a minute per realm. The hub never stores an IP address.
+  running; the same limits, 4 a minute per realm, but no daily share, and its session began
+  within the last 90 days. The hub never stores an IP address.
 
 The seconds (`telemetry_seconds`, `server_telemetry_seconds`, `at` = the session's start + `t`)
 are partitioned by day (`<table>_pYYYYMMDD`, UTC): a batch makes the partitions of its days when
-they are missing, and a second older than 29 days or more than 3 days ahead (a clock far off) is
-left out. Every hour, the retention (`telemetry::run_retention`) makes the partitions of the
+they are missing, and a second, minute or event older than 29 days or more than 3 days ahead (a
+clock far off) is left out. Every hour, the retention (`telemetry::run_retention`) makes the partitions of the
 last 30 days and the next 3, drops the older ones (30 days kept), deletes the minutes, events and
-sessions after 90 days and the snapshots after 14 days or past 5 GiB in all (the oldest first),
-and sums each finished day into `telemetry_daily` (per day, commit, GPU and kind of session: hours,
+sessions after 90 days, the installations unseen for 90 days with no session left, the
+snapshots after 14 days or past 5 GiB in all (the oldest first) and the files of the snapshots'
+folder left behind for an hour (no row, or a `.part` never renamed), and sums each finished day into `telemetry_daily` (per day, commit, GPU and kind of session: hours,
 sessions, players, median frame, 95th percentile, share of seconds under 30 FPS, hitches per
 minute), kept forever: the last 3 days again at each run, for late batches.
 
@@ -793,7 +801,8 @@ players) and on the servers (the work that took most of each tick over 50 ms, ra
 past 50 times the players online), each with who it hit, the machines, the first build it was
 seen in, the worst moments, the full reports near one and where it is in the code; the builds
 worse than the one before; the machines left behind; the servers. `GET
-/v1/admin/telemetry/export?day=YYYY-MM-DD` (yesterday by default) streams that day's sessions
+/v1/admin/telemetry/export?day=YYYY-MM-DD` (yesterday by default; a day of the last 90 or the next
+3, 400 otherwise) streams that day's sessions
 (without their account), seconds, minutes and events, of the games and of the servers, as JSON
 lines with a `type`.
 
