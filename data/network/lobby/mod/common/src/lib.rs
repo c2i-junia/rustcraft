@@ -2635,7 +2635,9 @@ fn bedwars(a0: i32, c0: i32, h: i32) -> Option<Cell> {
             2 if r <= radius - 1.4 => Some(Cell::Limestone),
             3 if r <= radius - 2.2 => Some(Cell::Limestone),
             4 if r <= 0.9 => Some(Cell::Glowcrystal),
-            5 | 6 if r <= 0.5 && hash(a0, c0, h as u32 + 3) % 3 != 0 => Some(Cell::CaveVine),
+            5 | 6 if r <= 0.5 && !hash(a0, c0, h as u32 + 3).is_multiple_of(3) => {
+                Some(Cell::CaveVine)
+            }
             -1 if k == 0 && (a, c) == (0, 0) => Some(generator),
             -2 if k == 0 && (a, c) == (0, 0) => Some(Cell::Glowcrystal),
             // a great bed of two by four, its pillow white, its headboard of planks
