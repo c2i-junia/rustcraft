@@ -1,7 +1,7 @@
 //! A player on fire: a fire block it touches sets it burning for a while, which hurts it until
 //! it is over or water or rain puts it out. Lava burns it the same, and hurts it more.
 
-use bevy::math::{bounding::Aabb3d, Vec3};
+use bevy::math::bounding::Aabb3d;
 
 use super::game_mode::DamageSource;
 use super::Player;
@@ -109,7 +109,7 @@ mod tests {
     use super::*;
     use crate::players::game_mode::{DeathCause, GameMode, MAX_HEALTH};
     use crate::players::PLAYER_HEIGHT;
-    use bevy::math::IVec3;
+    use bevy::math::{IVec3, Vec3};
     use bevy::prelude::Transform;
 
     fn survivor() -> Player {
