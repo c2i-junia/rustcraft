@@ -1033,7 +1033,7 @@ fn ray(angle: f32, x: i32, z: i32) -> (f32, f32) {
 
 /// The meadow at `(x, z)`: grass, or now and then moss.
 fn meadow(x: i32, z: i32) -> Cell {
-    if hash(x, z, 3) % 23 == 0 {
+    if hash(x, z, 3).is_multiple_of(23) {
         Cell::Moss
     } else {
         Cell::Grass
@@ -1064,7 +1064,7 @@ fn underside(x: i32, y: i32, z: i32, top: i32, bottom: i32, rim: f32) -> Cell {
             _ => Cell::Limestone,
         };
     }
-    if rim < 1.2 && hash(x, z, y as u32 + 7) % 4 == 0 {
+    if rim < 1.2 && hash(x, z, y as u32 + 7).is_multiple_of(4) {
         return Cell::Moss;
     }
     if y >= top - 2 {
@@ -2170,7 +2170,7 @@ fn descent(a: i32, c: i32, h: i32) -> Option<Cell> {
         1..=5 if obelisk => Some(Cell::StainedGlass(PURPLE)),
         6 if obelisk => Some(Cell::Glowcrystal),
         1 if (3.0..=4.5).contains(&((a * a + c * c) as f32).sqrt()) && !(a < 0 && c.abs() <= 1) => {
-            Some(Cell::ColouredLantern(PURPLE)).filter(|_| (a + c).rem_euclid(3) == 0)
+            ((a + c).rem_euclid(3) == 0).then_some(Cell::ColouredLantern(PURPLE))
         }
         _ => None,
     }
