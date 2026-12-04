@@ -150,8 +150,8 @@ pub mod players {
         account, add_effect, all, clear_effects, clear_inventory, count_item, enchant, equip,
         give_item, health, launch, look, mode, name, nearest, open_trade, position, respawn,
         select_slot, set_build_zones, set_cooldown, set_game_mode, set_health, set_hunger,
-        set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing, tell,
-        tell_lang, Effect, Enchantment, TradeOffer,
+        set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing, tell, tell_lang,
+        Effect, Enchantment, TradeOffer,
     };
 }
 
@@ -187,12 +187,11 @@ pub mod maps {
 pub mod client {
     pub use crate::api::client::{
         action_bar, action_bar_lang, play_sound, play_sound_for, set_boss_bar, set_camera_shot,
-        set_round_hud, set_round_intro, set_round_results, set_round_series, set_shop,
-        set_sidebar, set_spectating, set_waiting_room, set_waiting_room_options, show_title,
-        show_title_lang, BossBar, BossColour, CameraKey, CameraOrbit, CameraShot, CameraSubject,
-        HudEntry, IntroRule, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries,
-        SeriesSide, Shop, ShopOffer, ShopTab, Verdict, WaitingOption, WaitingPlayer, WaitingRoom,
-        WatchedPlayer,
+        set_round_hud, set_round_intro, set_round_results, set_round_series, set_shop, set_sidebar,
+        set_spectating, set_waiting_room, set_waiting_room_options, show_title, show_title_lang,
+        BossBar, BossColour, CameraKey, CameraOrbit, CameraShot, CameraSubject, HudEntry,
+        IntroRule, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries, SeriesSide, Shop,
+        ShopOffer, ShopTab, Verdict, WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
     };
 
     /// The text of the key `key` of the language files, its `{0}`, `{1}`... replaced by `args`.
