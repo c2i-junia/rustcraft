@@ -14,8 +14,13 @@
 #   checking      the hub must answer /healthz within 2 minutes
 # A failure before `restarting` changes nothing but the checkout, which goes back. A failure
 # after puts the `:previous` images back, restores the dump when the update brought new
-# migrations, and restarts the hub on them. Either way the status is `failed`, with the step and
-# the last lines of the log.
+# migrations, and restarts the hub on them (`"reverted": true`). Either way the status is
+# `failed`, with the step and the last lines of the log.
+#
+# status.json also tells the kind of request (`update` or `rollback`), the PROTOCOL_ID of the
+# checkout before and after the fetch (`from_protocol`, `to_protocol`), and when each step
+# started and ended (`steps`: the last one has no end; the hub ends it at `finished_at`), for
+# the history of deployments of the web admin.
 #
 # The worlds take the new image of the server at their next start.
 #
@@ -63,15 +68,30 @@ json_string() {
 write_status() {
     local field lines=() line
     local json="{\"state\":\"$1\""
-    for field in id step started_at finished_at from to error; do
+    for field in id kind step started_at finished_at from to from_protocol to_protocol error; do
         [[ -s $run/$field ]] || continue
         # the error of the step under way is written ahead, in case it fails
         [[ $field == error && $1 != failed ]] && continue
         case $field in
-            started_at | finished_at) json+=",\"$field\":$(<"$run/$field")" ;;
+            started_at | finished_at | from_protocol | to_protocol)
+                json+=",\"$field\":$(<"$run/$field")" ;;
             *) json+=",\"$field\":$(json_string "$(<"$run/$field")")" ;;
         esac
     done
+    [[ -f $run/reverted ]] && json+=',"reverted":true'
+    # the steps, one line each in $run/steps: name, start, and end once the next one started
+    local steps=() name started finished
+    if [[ -s $run/steps ]]; then
+        while read -r name started finished; do
+            [[ $name =~ ^[a-z_]+$ && $started =~ ^[0-9]+$ ]] || continue
+            if [[ $finished =~ ^[0-9]+$ ]]; then
+                steps+=("{\"step\":\"$name\",\"started_at\":$started,\"finished_at\":$finished}")
+            else
+                steps+=("{\"step\":\"$name\",\"started_at\":$started}")
+            fi
+        done < "$run/steps"
+    fi
+    json+=",\"steps\":[$(IFS=,; printf '%s' "${steps[*]}")]"
     if [[ -s $log ]]; then
         while IFS= read -r line; do
             lines+=("$(json_string "$line")")
@@ -85,6 +105,13 @@ write_status() {
 }
 
 step() {
+    local now
+    now=$(date +%s)
+    # the step before ends as this one starts
+    if [[ -s $run/steps ]]; then
+        sed -i '$ s/^\([a-z_]* [0-9]*\)$/\1 '"$now"'/' "$run/steps"
+    fi
+    printf '%s %s\n' "$1" "$now" >> "$run/steps"
     echo "== $1" >> "$log"
     printf '%s' "$1" > "$run/step"
     write_status running
@@ -162,6 +189,7 @@ on_exit() {
         {
             echo "== failed (exit $code), going back to $from_commit"
             if [[ -n $switched ]]; then
+                : > "$run/reverted"
                 retag previous current
                 # the version before is gone: the `:previous` images are the current ones again
                 rm -f "$state/previous"
@@ -242,6 +270,12 @@ rollback() {
     write_status done
 }
 
+# The PROTOCOL_ID of the checkout, or nothing.
+protocol_id() {
+    sed -n 's/^pub const PROTOCOL_ID: u64 = \([0-9]\{1,9\}\);.*$/\1/p' \
+        "$repo/crates/protocol/src/lib.rs" 2> /dev/null || true
+}
+
 fail_with() {
     printf '%s' "$1" > "$run/error"
 }
@@ -270,6 +304,7 @@ main() {
     rm -rf "$run" && install -d -m 700 "$run"
     : > "$log" && chmod 600 "$log"
     printf '%s' "$id" > "$run/id"
+    printf '%s' "$kind" > "$run/kind"
     date +%s > "$run/started_at"
     trap on_exit EXIT
     heartbeat &
@@ -284,9 +319,11 @@ main() {
     fail_with "Fetching the latest code failed."
     from_commit=$(git -C "$repo" rev-parse HEAD)
     git -C "$repo" rev-parse --short=8 HEAD > "$run/from"
+    protocol_id > "$run/from_protocol"
     git -C "$repo" fetch "$remote" "$branch" >> "$log" 2>&1
     git -C "$repo" merge --ff-only FETCH_HEAD >> "$log" 2>&1
     git -C "$repo" rev-parse --short=8 HEAD > "$run/to"
+    protocol_id > "$run/to_protocol"
     local built
     built=$(cat "$state/built" 2> /dev/null || true)
     if [[ $built == "$(git -C "$repo" rev-parse HEAD)" ]]; then
