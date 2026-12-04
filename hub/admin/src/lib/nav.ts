@@ -6,7 +6,7 @@ import { resolve } from '$app/paths';
 import type { Mode } from './ui/modes.ts';
 
 /** The numbers the sidebar can show next to a page (see `NavCounts` in Sidebar.svelte). */
-export type NavBadge = 'official' | 'realms' | 'invites' | 'moderation' | 'releases';
+export type NavBadge = 'official' | 'realms' | 'invites' | 'moderation' | 'releases' | 'performance';
 
 export interface NavPage {
 	id: string;
@@ -138,7 +138,8 @@ export const NAV: NavGroup[] = [
 				mode: 'perf',
 				match: (routeId) => routeId.startsWith('/performance'),
 				keywords: ['telemetry', 'fps', 'hitches', 'lag', 'gpu', 'ticks', 'frames'],
-				adminOnly: true
+				adminOnly: true,
+				badge: 'performance'
 			},
 			{
 				id: 'log',

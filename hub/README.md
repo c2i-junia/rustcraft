@@ -1025,7 +1025,7 @@ worse than the one before; the machines left behind; the servers. `GET
 (without their account), seconds, minutes and events, of the games and of the servers, as JSON
 lines with a `type`.
 
-The Performance page makes read-only tokens for that (`rct_...`, shown once; the hub keeps their
+The Staff and rights page makes read-only tokens for that (`rct_...`, shown once; the hub keeps their
 SHA-256 in `telemetry_api_tokens`; `GET`, `POST {"name"}` and `DELETE
 /v1/admin/telemetry/tokens[/{id}]`, admins only, audited `telemetry_token_created` and
 `telemetry_token_revoked`). With `Authorization: Bearer rct_...` a token reads the telemetry's
@@ -1033,6 +1033,29 @@ GET routes, and nothing else of the hub (401; a revoked token too). `just teleme
 [YYYY-MM-DD]` at the root of the repository prints the digest, everything since that day, with
 the token in `RUSTCRAFT_TELEMETRY_TOKEN` from `RUSTCRAFT_HUB` (`https://hub.rustcraft.dev` by
 default). The tokens are kept by the backups.
+
+The other pages of the admin show the telemetry where an admin already looks (admins only, the
+same `Reader` as the Performance pages; `src/telemetry/bridges.rs`):
+
+- `GET /v1/admin/telemetry/health`: the week's play (`week`: hours, FPS from the typical frame,
+  share under 30 FPS) for the hub's band of the Map, and the health of the build (`build`): the
+  one the hub runs when it was played half an hour, else the latest that was, with its verdict
+  against the commit played before it (`state`: `ok`, `worse`, `too_early`, `no_data`, its
+  `changes`) and, when worse, the cause of most of its hitches (`cause`: the culprit, on how many
+  of its GPUs). A worse build is a warning of the Map's "Needs attention", and the build in
+  service marked worse puts an alert on Performance in the sidebar. `snapshot_budget` is the cap
+  of the volume of the full reports, which the Machine page puts beside its size when the probe
+  measures `telemetry-snapshots`.
+- `GET /v1/admin/telemetry/ticks`: each world that runs (a realm, a lobby, a game) whose server
+  sends its telemetry, with the tick p95 of the latest session of its server over its last 10
+  minutes; the Official server's slots and Realms show it, warn above 50 ms, with a link to the
+  server's page.
+- `GET /v1/admin/telemetry/players/<account>`: what a linked account's game sent (`sends`,
+  since when, its machines, its median FPS and share under 30 FPS over 7 days, its sessions);
+  a player's file shows it as "Their game runs" when it sends. An anonymous installation is
+  never linked to anyone.
+- `GET /v1/admin/releases` gives `performance`, by deployment: the verdict of the commit it
+  brought (the updater's short sha matched with the telemetry's longer one by its start).
 
 To look at the pages without players, `scripts/seed-telemetry.sh` fills a database of the test
 Postgres with a week of made-up telemetry (six players, five GPUs, two commits, a cluster of

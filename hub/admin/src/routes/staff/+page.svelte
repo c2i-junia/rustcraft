@@ -8,6 +8,7 @@
 	import { api, messageOf, type AccountRef, type Role } from '#lib/api/index.ts';
 	import { MAX_QUOTA, staffApi, type AdminWebSession, type Holder, type StaffPage } from '#lib/api/staff.ts';
 	import { ask } from '#lib/confirm.ts';
+	import AgentTokens from '#lib/components/AgentTokens.svelte';
 	import { clock as clockOf, day as dayOf, plural, sinceNow } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { NAV } from '#lib/nav.ts';
@@ -379,6 +380,8 @@
 						{/each}
 					</ul>
 				</Panel>
+
+				<AgentTokens />
 			</div>
 
 			<div class="side">

@@ -17,6 +17,7 @@
 	import LogViewer from '#lib/components/LogViewer.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { plural, sinceNow, when } from '#lib/format.ts';
+	import { perfApi } from '#lib/api/perf.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
@@ -49,7 +50,20 @@
 		releases = release.status === 'fulfilled' ? release.value : null;
 		recent = log.status === 'fulfilled' ? log.value.entries : [];
 		loading = false;
+		// the full reports of the telemetry, on a volume of their own: a plus, measured by the probe
+		const [volumes, health] = await Promise.allSettled([machineApi.volumes(), perfApi.health()]);
+		if (ticket !== latest) return;
+		const volume =
+			volumes.status === 'fulfilled'
+				? volumes.value.overview?.volumes.find((item) => item.name.endsWith('_telemetry-snapshots'))
+				: undefined;
+		reports =
+			volume && volume.size !== null && health.status === 'fulfilled'
+				? { bytes: volume.size, budget: health.value.snapshot_budget }
+				: null;
 	}
+	/** The volume of the telemetry's full reports and its cap, when the probe measured it. */
+	let reports = $state<{ bytes: number; budget: number } | null>(null);
 
 	onMount(async () => {
 		await load();
@@ -337,7 +351,9 @@
 						gauge={percent(usedDisk, host.disk.total)}
 						gaugeColor={percent(usedDisk, host.disk.total) > 0.85 ? 'var(--danger)' : undefined}
 						gaugeLabel="Disk in use"
-						note="{bytes(host.disk.available)} free on {host.disk.path}."
+						note="{bytes(host.disk.available)} free on {host.disk.path}.{reports
+							? ` Performance reports: ${bytes(reports.bytes)} of their ${Math.round(reports.budget / 2 ** 30)} GiB.`
+							: ''}"
 					/>
 				{:else}
 					<Stat label="Disk" value="—" note="Not measured." />

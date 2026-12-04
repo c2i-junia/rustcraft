@@ -8,6 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, request, type Pulse } from '#lib/api/index.ts';
+	import { perfApi } from '#lib/api/perf.ts';
 	import { live, onTopics } from '#lib/live.svelte.ts';
 	import { navFor, type NavBadge } from '#lib/nav.ts';
 	import { isAdmin, session } from '#lib/session.svelte.ts';
@@ -23,6 +24,8 @@
 	let openReports = $state<number | null>(null);
 	let realmPlayers = $state<number | null>(null);
 	let invitePlayers = $state<number | null>(null);
+	/** Whether the build the hub runs is marked worse by the telemetry: an admin's only. */
+	let perfWorse = $state(false);
 
 	async function loadPulse() {
 		try {
@@ -61,13 +64,26 @@
 		}
 	}
 
+	/** The health of the build, read with the pulse: the telemetry tells no topic of its own. */
+	async function loadPerf() {
+		if (!isAdmin()) return;
+		try {
+			const health = await perfApi.health();
+			perfWorse = health.build?.running === true && health.build.state === 'worse';
+		} catch {
+			perfWorse = false;
+		}
+	}
+
 	onMount(() => {
 		loadPulse();
+		loadPerf();
 		loadReports();
 		loadRealms();
 		loadInvites();
 	});
 	onTopics(['pulse', 'network', 'update'], loadPulse);
+	onTopics(['pulse', 'update'], loadPerf);
 	onTopics(['reports'], loadReports);
 	onTopics(['realms'], loadRealms);
 	onTopics(['invites'], loadInvites);
@@ -94,6 +110,9 @@
 			}
 			case 'invites':
 				return shown(invitePlayers);
+			// an alert without a number: the build in service got worse
+			case 'performance':
+				return perfWorse ? { text: '!', alert: true } : null;
 			default:
 				return null;
 		}
@@ -131,7 +150,9 @@
 												? ' open reports'
 												: item.badge === 'releases'
 													? ' to look at'
-													: ' players'}</span
+													: item.badge === 'performance'
+														? ': the build in service is worse'
+														: ' players'}</span
 										></span
 									>
 								{/if}
