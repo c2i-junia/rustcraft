@@ -421,6 +421,26 @@ result from the same input.
    takes the server's state and replays the inputs the server has not processed yet
    (`client/src/player/update.rs`).
 
+What this asks of code added to the simulation (`simulate_player_movement` and what it calls):
+
+- **The same numbers on both sides.** Only arithmetic and `sqrt`: no `exp`, `powf`, `sin`,
+  `cos`, `atan2` or any other function whose last bits may differ between machines, or the
+  client is rolled back for nothing. A drag is linear (`swim`), an angle comes from the look
+  vector's components (the elytra's glide), and a curve is tabulated or polynomial.
+- **Everything it carries over is in `MovementState`** (`shared/src/players/data.rs`), which
+  the server sends with each acknowledgement. A new field there is part of the protocol
+  (`PROTOCOL_ID`), and the client resumes its prediction from it.
+- **A decision of the server that the simulation must know** (a world rule, a mod's ban, the
+  game mode) is copied by the server into the `Player` and carried in `MovementState`, never
+  read from the server's resources by the simulation: `WorldRules::gliding` becomes
+  `Player::gliding_forbidden` in `server/src/world/simulation.rs`, and the client predicts it
+  from the last acknowledgement.
+- **A press, not a held key**, starts a one-shot move (a jump that opens the elytra): the inputs
+  carry the keys held, so the client sends an action of its own on the frame the key goes down
+  (`NetworkAction::Glide`).
+- Its tests sit beside it in `movement.rs`, at several frame lengths (8 to 100 ms), since the
+  client and the server do not step by the same `delta`.
+
 Blocks follow the same idea: the client applies its own clicks at once, and the server sends
 `BlockUpdates` for every block that changed. When the server refuses an interaction, it
 restates the block so that a wrong prediction is corrected. The flow of the liquids is not

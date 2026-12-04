@@ -6,7 +6,8 @@
 On Linux, the tests also draw the UI off screen and compare it with the golden screenshots of `client/tests/golden/`. They draw with lavapipe, the software renderer of Mesa (`vulkan-swrast` on Arch, `mesa-vulkan-drivers` on Ubuntu/Debian and Fedora), so that every machine draws the same pixels.
 
 - A test without a golden writes it and fails: look at the image, then commit it.
-- After a deliberate change of the UI, `UPDATE_GOLDEN=1 cargo test -p client golden` rewrites the goldens: look at their diff before committing them.
+- After a deliberate change of the UI, rewrite the goldens of the tests that show it, and only those: `UPDATE_GOLDEN=1 cargo test -p client --bins -- --exact <full name of the test>` (one `--exact` name per test, as `ui::hud::inventory::goldens::the_inventory_crafts_in_a_2x2_grid`). A wide filter such as `golden` rewrites every golden that differs, those of other changes in progress included. Look at each image rewritten before committing it.
+- A change of content can move goldens far from it: an item more changes the item browser's count (`607 / 607`), and a texture more repacks the item atlas, which moves a pixel of icons drawn at 1.5 times their size. After adding an item or a texture, run `cargo test -p client --bins -- golden` (about a minute).
 - A test that fails writes `<name>.actual.png` and `<name>.diff.png`, with the differing pixels in red, next to the golden. The CI uploads them as the `golden-failures` artifact.
 
 ## End-to-end UI tests
@@ -31,6 +32,6 @@ fn singleplayer_opens_the_world_list() {
 }
 ```
 
-- **Goldens**: `h.assert_screenshot("menu_main")` compares the screen with `client/tests/golden/menu_main.png`, as described in "UI screenshots": `UPDATE_GOLDEN=1 cargo test -p client golden` rewrites them.
+- **Goldens**: `h.assert_screenshot("menu_main")` compares the screen with `client/tests/golden/menu_main.png`, as described in "UI screenshots": `UPDATE_GOLDEN=1 cargo test -p client --bins -- --exact <test>` rewrites the one of that test.
 - **Review snapshots**: `h.snapshot("name")` saves the screen as `target/ui-snapshots/<test>/<name>_<width>x<height>.png` when `UI_SNAPSHOTS=1`, and does nothing otherwise. The ignored test `every_screen_at_three_resolutions` saves every screen at 800x600, 1280x720 and 1920x1080 (99 files): run `UI_SNAPSHOTS=1 cargo test -p client review -- --ignored` and look at them after a change of the UI.
 - **What a test freezes**: only the behaviour we want. A known defect is not frozen by a test that passes with it: its test is written with the intended behaviour, `#[ignore = "defect: ..."]`, and enabled by the commit that fixes it.

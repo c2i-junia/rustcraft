@@ -31,6 +31,8 @@ When rules differ, a `CLAUDE.md` above the checkout wins over this file, and thi
   Claude or its session. Keep the git identity already configured.
 - A change players or operators can see gets an entry at the top of `CHANGELOG.txt`.
 - A change of the network protocol increments `PROTOCOL_ID` (`crates/protocol/src/lib.rs`).
+  With several branches at once, the number is the one after main's when the branch is merged,
+  not when it starts: a branch that took it early conflicts with every other one that did.
 
 ## Builds
 
@@ -73,6 +75,17 @@ Worktrees:
 - While iterating, run the targeted tests of what you change (`cargo test -p <crate> <filter>`).
   Run `just test-fast` before a commit, and `just check` (fmt, clippy, the whole suite) once per
   lot, after the last edit. Do not rerun a check without a code change in between.
+- Filters that build only what they need: `cargo test -p server --lib <filter>` (without `--lib`,
+  every integration test of `server/tests/` is built too, minutes for nothing);
+  `cargo test -p client --bins -- <filter>` for the client's unit and end-to-end tests (the
+  client has no library: `--lib` fails); `cargo test -p shared --lib <filter>`.
+- Goldens: rewrite only those of the tests you changed, `UPDATE_GOLDEN=1 cargo test -p client
+  --bins -- --exact <full test name>`, and look at each image. A new item or texture moves goldens
+  far from it (the item browser's count, the item atlas): run `cargo test -p client --bins --
+  golden` (about a minute) after adding one. See `docs/TESTING.md`.
+- `just prepush` checks what the CI refuses first in a minute or two: the formatting of the root
+  and of `hub/`, and clippy on what changed since `origin/main`. `just install-hooks` runs it
+  before each push.
 - `just check` remembers the tree that last passed and returns at once on it (`--force` skips
   the memo). The suites of `just check` and `just test-fast` run under a lock shared by all
   worktrees: a second run waits for the first.
