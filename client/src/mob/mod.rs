@@ -45,6 +45,7 @@ pub fn mob_plugin(app: &mut App) {
                 hearts::show_hearts,
                 hurt::flash_hurt_mobs,
                 hurt::flash_hurt_players,
+                hurt::flash_hurt_replays,
                 dying::fall_corpses,
                 smooth_mob_motion,
                 attitude::tilt_flyers,

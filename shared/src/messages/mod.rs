@@ -649,18 +649,32 @@ pub enum PartyPanelPlace {
 }
 
 /// A ghost shown to a player: the playback `id`, the name of the player it recorded (its label
-/// reads "Ghost: name"), the skin it wears and its tint, as `0xRRGGBB`.
+/// reads "Ghost: name", or the name alone in a replay), the skin it wears, its tint, as
+/// `0xRRGGBB`, and how it is drawn.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct GhostView {
     pub id: u64,
     pub name: String,
     pub skin: crate::players::skin::PlayerSkin,
     pub color: u32,
+    pub style: GhostStyle,
+}
+
+/// How a ghost is drawn: see-through and tinted, as the ghost of a race (`ghosts.play`), or as
+/// the player itself, whole, with what it holds and wears, its blows and its hurts, as the replay
+/// of a moment of a round (`ghosts.play-replay`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GhostStyle {
+    #[default]
+    Ghost,
+    Replay,
 }
 
 /// Where a ghost is in a tick: the centre of its body, as a player's position, its look as the
 /// client's camera counts it (`yaw` about Y, 0 facing -Z and growing toward the left; `pitch`
-/// positive looking down, in radians), and its pose (`GhostFrame::ON_GROUND`...).
+/// positive looking down, in radians), its pose (`GhostFrame::ON_GROUND`...), what it does
+/// (`GhostFrame::SWINGING`...) and, in the frame where it changed and the first, what it holds
+/// and wears.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
 pub struct GhostFrame {
     pub id: u64,
@@ -668,6 +682,17 @@ pub struct GhostFrame {
     pub yaw: f32,
     pub pitch: f32,
     pub pose: u8,
+    pub acts: u8,
+    pub gear: Option<GhostGear>,
+}
+
+/// What the player of a ghost holds in each hand and wears, as the others saw it
+/// (`PlayerUpdateEvent::held`, `off_hand`, `worn`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GhostGear {
+    pub held: Option<crate::players::Held>,
+    pub off_hand: Option<crate::players::Held>,
+    pub worn: crate::players::armour::WornArmour,
 }
 
 impl GhostFrame {
@@ -679,8 +704,25 @@ impl GhostFrame {
     /// Seated on a mount, a minecart or a chair.
     pub const RIDING: u8 = 1 << 4;
 
+    /// The bits of `acts`: the left button down, as `Player::is_swinging`.
+    pub const SWINGING: u8 = 1;
+    /// The main hand, or the off hand, used by a right click since the frame before
+    /// (`Player::hand_uses`): its arm strikes once.
+    pub const USED_MAIN: u8 = 1 << 1;
+    pub const USED_OFF: u8 = 1 << 2;
+    /// Hurt since the frame before: its health dropped, it flashes red.
+    pub const HURT: u8 = 1 << 3;
+    /// Drawing a bow (`Player::bow_draw_ms`).
+    pub const DRAWING: u8 = 1 << 4;
+    pub const SPRINTING: u8 = 1 << 5;
+
     pub fn has(&self, bit: u8) -> bool {
         self.pose & bit != 0
+    }
+
+    /// Whether it does `act`, a bit of `acts`.
+    pub fn does(&self, act: u8) -> bool {
+        self.acts & act != 0
     }
 }
 

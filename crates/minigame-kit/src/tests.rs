@@ -76,6 +76,8 @@ struct FakeHost {
     forgotten: Vec<u64>,
     playbacks: Vec<(Vec<PlayerId>, u64, i32, u32, f32)>,
     stopped: Vec<u64>,
+    /// The playbacks played as replays (`play_replay`), not as ghosts.
+    replays: Vec<u64>,
 }
 
 impl FakeHost {
@@ -287,6 +289,19 @@ impl Host for FakeHost {
         let playback = 900 + self.playbacks.len() as u64;
         self.playbacks
             .push((viewers.to_vec(), ghost, start_tick, color, speed));
+        Some(playback)
+    }
+
+    fn play_replay(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: u64,
+        start_tick: i32,
+        color: u32,
+        speed: f32,
+    ) -> Option<u64> {
+        let playback = self.play_ghost_at_speed(viewers, ghost, start_tick, color, speed)?;
+        self.replays.push(playback);
         Some(playback)
     }
 
@@ -1859,6 +1874,8 @@ fn the_last_blow_plays_again_at_half_speed_then_the_winner_then_the_results() {
         "the recordings end with the round"
     );
     assert!(round.host.forgotten.contains(&ghost_of(1)));
+    // played as the players themselves, not as ghosts
+    assert_eq!(round.host.replays, [900, 901]);
     round.ticks(1);
     let shot = round.host.shot_of(1).0.unwrap().clone();
     assert_eq!(shot.subject, CameraSubject::Ghosts(vec![900, 901]));

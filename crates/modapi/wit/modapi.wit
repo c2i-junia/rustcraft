@@ -579,7 +579,7 @@ interface rules {
 
 /// The ghosts of the races: the way of a player, recorded by the server once a tick, played again
 /// to chosen players as a translucent player of its skin, with no collision and no shadow, its
-/// name over it ("Ghost: Alice"). A ghost lives in the memory of the server, by its id, until
+/// name over it ("Ghost: Alice"), or as the player itself in a replay (`play-replay`). A ghost lives in the memory of the server, by its id, until
 /// the server stops or `forget`; past 64 the oldest one no playback plays is dropped.
 /// `network.save-ghost` keeps one on the hub, `network.load-ghost` brings one back, so that a
 /// race against a friend's ghost works while the friend is away.
@@ -607,8 +607,9 @@ interface ghosts {
     color: u32,
   }
 
-  /// Starts recording `player`: the centre of its body, its look and its pose (sneaking,
-  /// flying, swimming, seated), at the end of each tick from this one, for at most 6000 ticks
+  /// Starts recording `player`: the centre of its body, its look, its pose (sneaking,
+  /// flying, swimming, seated), its blows, the uses of its hands, its hurts and what it holds
+  /// and wears, at the end of each tick from this one, for at most 6000 ticks
   /// (5 minutes), past which the ghost keeps its first 6000. A recording of the player already
   /// running starts over. False when it is not connected.
   record-start: func(player: player-id) -> bool;
@@ -638,6 +639,12 @@ interface ghosts {
   /// holds it at its first sample that many ticks of the ghost, and it stands at its end for 2
   /// seconds, as `play`.
   play-at-speed: func(viewers: list<player-id>, ghost: ghost-id, start-tick: s32, options: play-options, speed: f32) -> option<playback-id>;
+  /// `play-at-speed` as the replay of a moment of a round: the player drawn as itself, not as a
+  /// ghost (opaque, in its skin, with its name, what it holds in each hand, its armour, its blows
+  /// and the uses of its hands, a red flash at each hurt), and the blocks around its way, which
+  /// changed since, as they were then, changing as they did, the world as it is once it ends.
+  /// The world of the server stays as it is: only the viewers see the blocks as they were.
+  play-replay: func(viewers: list<player-id>, ghost: ghost-id, start-tick: s32, options: play-options, speed: f32) -> option<playback-id>;
   /// Stops `playback`: its ghost goes at the end of the tick. Nothing for one that ended.
   stop: func(playback: playback-id);
   /// Lets the server drop `ghost`; a playback of it goes on.

@@ -60,6 +60,7 @@ fn a_ghost_shows_see_through_with_its_name_and_goes_when_stopped() {
         yaw: facing,
         pitch: 0.0,
         pose: GhostFrame::ON_GROUND,
+        ..Default::default()
     };
     send(
         &mut h,

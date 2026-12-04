@@ -91,10 +91,11 @@ pub fn track_the_local_armour(
     }
 }
 
-/// Dresses the model of each player whose armour changed in what it wears.
+/// Dresses the model of each player whose armour changed in what it wears, and the body of a
+/// replay (`ghost`), a player's height.
 pub fn dress_models(
     mut commands: Commands,
-    players: Query<(&Player, &Worn, &Children), Changed<Worn>>,
+    players: Query<(Option<&Player>, &Worn, &Children), Changed<Worn>>,
     children: Query<&Children>,
     parts: Query<(&BodyPart, Option<&RenderLayers>)>,
     dressed: Query<(), With<WornMesh>>,
@@ -103,7 +104,8 @@ pub fn dress_models(
     assets: Res<AssetServer>,
 ) {
     for (player, worn, player_children) in &players {
-        let scale = player.height / MODEL_PIXELS;
+        let height = player.map_or(shared::players::PLAYER_HEIGHT, |player| player.height);
+        let scale = height / MODEL_PIXELS;
         let wings = worn.0 .0.contains(&Some(ItemId::Elytra)).then(|| {
             let texture = assets.load(ELYTRA_TEXTURE);
             let mut material = skin_material(texture);

@@ -1,24 +1,37 @@
 //! The ghosts of the races (the interface `ghosts` of the mod API, `docs/MODS.md`): the way of a
-//! player, recorded once a tick, played again to chosen players as a translucent player.
+//! player, recorded once a tick, played again to chosen players as a translucent player, or as
+//! the player itself, whole, in the replay of a moment of a round (`GhostStyle::Replay`).
 //!
 //! A recording takes a `Sample` of its player at the end of each tick (`ghosts_system`): the
-//! centre of its body to a 32nd of a block, its look to a 256th of a turn and its pose. A ghost
-//! is kept in memory as its samples, and travels as their encoding (`encode`, `decode`): a
-//! header, the first sample whole, then each one as its difference to the one before, in
-//! variable-length numbers, about 6 bytes a tick of a run (22 KB for 3 minutes). A playback sends
-//! its viewers, and them alone, the frame of its tick each tick (`ServerToClientMessage::
-//! GhostFrames`), which their clients ease between.
+//! centre of its body to a 32nd of a block, its look to a 256th of a turn, its pose, what it does
+//! (its blows, the uses of its hands, its hurts) and what it holds and wears, as an index into
+//! the ghost's few `gears`. A ghost is kept in memory as its samples, and travels as their
+//! encoding (`encode`, `decode`): a header, its gears by the names of their items, the first
+//! sample whole, then each one as its difference to the one before, in variable-length numbers,
+//! about 7 bytes a tick of a run (25 KB for 3 minutes). A playback sends its viewers, and them
+//! alone, the frame of its tick each tick (`ServerToClientMessage::GhostFrames`), which their
+//! clients ease between.
+//!
+//! While something is recorded, the server also keeps the blocks changed in the world, with the
+//! block before each (`ChunkMap::keep_journal`), for a minute. A replay draws the world as it
+//! was around the ghost (its `Scene`): its viewers are sent the blocks as they were where they
+//! changed since, then each change as the replay reaches it, and the blocks as they are once it
+//! ends; the world of the server stays as it is.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
-use shared::messages::{GhostFrame, GhostView, PlayerId, ServerToClientMessage};
+use shared::messages::{
+    BlockUpdate, GhostFrame, GhostGear, GhostStyle, GhostView, PlayerId, ServerToClientMessage,
+};
+use shared::players::hands::HandUses;
 use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
-use shared::players::Player;
+use shared::players::{Held, Player};
+use shared::world::{BlockData, ChunkMap, ItemId};
 
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
@@ -37,10 +50,22 @@ pub const LINGER_TICKS: i64 = 40;
 pub const NEAR_RADIUS: f32 = 8.0;
 /// The speeds a ghost plays at, ticks of it a tick, at least and at most.
 pub const SPEEDS: (f32, f32) = (0.1, 4.0);
+/// How long the blocks changed in the world are kept for the replays, in ticks: a minute.
+pub const LOG_TICKS: u64 = 1200;
+/// The most blocks changed kept for the replays; past them, the oldest go.
+pub const MAX_LOG: usize = 65_536;
+/// How far from the box of a ghost's way the blocks its replay draws as they were may be.
+pub const SCENE_REACH: i32 = 16;
+/// The most blocks a replay draws as they were.
+pub const MAX_SCENE_BLOCKS: usize = 16_384;
 /// A move longer than this between two samples is a teleport: a ghost played slower jumps.
 const TELEPORT: f32 = 4.0;
 /// The longest name a ghost keeps, in bytes.
 const NAME_BYTES: usize = 32;
+/// The longest name of an item a ghost keeps, in bytes.
+const ITEM_BYTES: usize = 64;
+/// The most gears a ghost keeps: past them, a new one is shown as the last kept.
+const MAX_GEARS: usize = 256;
 /// The milliseconds of a tick, which a sample stands for.
 const TICK_MS: u32 = 50;
 
@@ -48,9 +73,13 @@ const TICK_MS: u32 = 50;
 const POSITION_STEPS: f32 = 32.0;
 /// The steps of a quarter turn the pitch is kept to, either way of level.
 const PITCH_STEPS: f32 = 127.0;
-/// What an encoding starts with, and its version.
+/// What an encoding starts with, and its version: 1 had no acts and no gears.
 const MAGIC: &[u8; 2] = b"GH";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
+/// The bit of the encoded acts of a sample that says the index of its gear follows.
+const GEAR_FOLLOWS: u8 = 1 << 7;
+/// The acts that happen once, at the sample they came in, unlike the states that last.
+const ONCE: u8 = GhostFrame::USED_MAIN | GhostFrame::USED_OFF | GhostFrame::HURT;
 
 /// A player in a tick, as a ghost keeps it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,10 +92,14 @@ pub struct Sample {
     pub pitch: i8,
     /// The bits of `GhostFrame::pose`.
     pub pose: u8,
+    /// The bits of `GhostFrame::acts`.
+    pub acts: u8,
+    /// What it holds and wears: its index in `Ghost::gears`, none when they are empty.
+    pub gear: u8,
 }
 
 impl Sample {
-    /// The sample of `player` now.
+    /// The sample of `player` now, its acts left out (`Recording::sample`).
     pub fn of(player: &Player) -> Self {
         let forward = player.camera_transform.rotation * Vec3::NEG_Z;
         let yaw = f32::atan2(-forward.x, -forward.z);
@@ -93,6 +126,8 @@ impl Sample {
                 .round()
                 .clamp(-PITCH_STEPS, PITCH_STEPS) as i8,
             pose,
+            acts: 0,
+            gear: 0,
         }
     }
 
@@ -100,7 +135,7 @@ impl Sample {
         self.at.as_vec3() / POSITION_STEPS
     }
 
-    /// The frame of this sample, for the playback `id`.
+    /// The frame of this sample, for the playback `id`, with no gear.
     pub fn frame(&self, id: u64) -> GhostFrame {
         GhostFrame {
             id,
@@ -108,16 +143,34 @@ impl Sample {
             yaw: f32::from(self.yaw) / 256.0 * TAU,
             pitch: f32::from(self.pitch) / PITCH_STEPS * FRAC_PI_2,
             pose: self.pose,
+            acts: self.acts,
+            gear: None,
         }
     }
 }
 
-/// A ghost: the name of the player it recorded, the skin it wears, and a sample per tick.
+/// What `player` holds in each hand and wears now, as the others see it.
+pub fn gear_of(player: &Player) -> GhostGear {
+    GhostGear {
+        held: player.inventory.in_hand(player.hotbar_slot),
+        off_hand: player.inventory.off_hand(),
+        worn: player.inventory.worn(),
+    }
+}
+
+/// A ghost: the name of the player it recorded, the skin it wears, what it held and wore, and a
+/// sample per tick.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ghost {
     pub name: String,
     pub skin: PlayerSkin,
+    /// Each thing held and worn of its way, once, which its samples name by index.
+    pub gears: Vec<GhostGear>,
     pub samples: Vec<Sample>,
+    /// The ticks of the server it was recorded over, for the blocks its replay draws: that of
+    /// its first sample, and the first whose changes it did not see. None for a ghost read from
+    /// bytes, which draws the world as it is.
+    pub ticks: Option<(u64, u64)>,
 }
 
 impl Ghost {
@@ -133,6 +186,11 @@ impl Ghost {
         }
         let (index, distance) = best?;
         (distance <= NEAR_RADIUS * NEAR_RADIUS).then_some(index as u32 * TICK_MS)
+    }
+
+    /// The gear of `sample`, if the ghost kept any.
+    fn gear(&self, sample: &Sample) -> Option<GhostGear> {
+        self.gears.get(usize::from(sample.gear)).copied()
     }
 }
 
@@ -165,24 +223,46 @@ fn put_signed(out: &mut Vec<u8>, value: i64) {
     put_varint(out, zigzag(value));
 }
 
+fn put_text(out: &mut Vec<u8>, text: &str) {
+    out.push(text.len() as u8);
+    out.extend_from_slice(text.as_bytes());
+}
+
+/// The name an item is kept by, empty for none: its name, which outlives the numbers of the
+/// items as the content changes.
+fn put_item(out: &mut Vec<u8>, item: Option<ItemId>) {
+    let name = item.map(|item| item.name()).unwrap_or_default();
+    // A name too long is not kept, rather than kept cut to another item's
+    let name = if name.len() > ITEM_BYTES { "" } else { &name };
+    put_text(out, name);
+}
+
 /// The bytes of `ghost`, as the hub keeps them. A custom skin is not kept: it is too large, and
 /// the ghost of one wears the default skin once read back.
 pub fn encode(ghost: &Ghost) -> Vec<u8> {
-    let mut out = Vec::with_capacity(16 + ghost.samples.len() * 6);
+    let mut out = Vec::with_capacity(32 + ghost.samples.len() * 7);
     out.extend_from_slice(MAGIC);
     out.push(VERSION);
-    let name = cut(&ghost.name, NAME_BYTES);
-    out.push(name.len() as u8);
-    out.extend_from_slice(name.as_bytes());
+    put_text(&mut out, cut(&ghost.name, NAME_BYTES));
     let skin = match &ghost.skin {
         PlayerSkin::BuiltIn(name) => cut(name, NAME_BYTES),
         PlayerSkin::Custom(_) => "",
     };
-    out.push(skin.len() as u8);
-    out.extend_from_slice(skin.as_bytes());
+    put_text(&mut out, skin);
+    let gears = &ghost.gears[..ghost.gears.len().min(MAX_GEARS)];
+    put_varint(&mut out, gears.len() as u64);
+    for gear in gears {
+        let enchanted = |held: Option<Held>| held.is_some_and(|held| held.enchanted);
+        out.push(u8::from(enchanted(gear.held)) | u8::from(enchanted(gear.off_hand)) << 1);
+        put_item(&mut out, gear.held.map(|held| held.item));
+        put_item(&mut out, gear.off_hand.map(|held| held.item));
+        for piece in gear.worn.0 {
+            put_item(&mut out, piece);
+        }
+    }
     put_varint(&mut out, ghost.samples.len() as u64);
     let mut last = Sample::default();
-    for sample in &ghost.samples {
+    for (index, sample) in ghost.samples.iter().enumerate() {
         let moved = sample.at.as_i64vec3() - last.at.as_i64vec3();
         put_signed(&mut out, moved.x);
         put_signed(&mut out, moved.y);
@@ -190,6 +270,13 @@ pub fn encode(ghost: &Ghost) -> Vec<u8> {
         out.push(sample.yaw.wrapping_sub(last.yaw));
         put_signed(&mut out, i64::from(sample.pitch) - i64::from(last.pitch));
         out.push(sample.pose);
+        let gear_changed = index == 0 || sample.gear != last.gear;
+        if gear_changed && !gears.is_empty() {
+            out.push(sample.acts & !GEAR_FOLLOWS | GEAR_FOLLOWS);
+            out.push(sample.gear);
+        } else {
+            out.push(sample.acts & !GEAR_FOLLOWS);
+        }
         last = *sample;
     }
     out
@@ -232,17 +319,50 @@ impl Reader<'_> {
         self.varint().map(unzigzag)
     }
 
-    fn text(&mut self) -> Result<String, String> {
+    fn text_of(&mut self, most: usize) -> Result<String, String> {
         let length = usize::from(self.byte()?);
-        if length > NAME_BYTES {
+        if length > most {
             return Err("a name of the ghost is too long".to_string());
         }
         String::from_utf8(self.take(length)?.to_vec())
             .map_err(|_| "a name of the ghost is not text".to_string())
     }
+
+    fn text(&mut self) -> Result<String, String> {
+        self.text_of(NAME_BYTES)
+    }
+
+    /// An item by its name: none for none, and for a name no item has any more.
+    fn item(&mut self) -> Result<Option<ItemId>, String> {
+        let name = self.text_of(ITEM_BYTES)?;
+        Ok((!name.is_empty())
+            .then(|| ItemId::from_name(&name))
+            .flatten())
+    }
+
+    fn gear(&mut self) -> Result<GhostGear, String> {
+        let enchanted = self.byte()?;
+        let held = |item: Option<ItemId>, bit: u8| {
+            item.map(|item| Held {
+                item,
+                enchanted: enchanted & bit != 0,
+            })
+        };
+        let main = self.item()?;
+        let off = self.item()?;
+        let mut gear = GhostGear {
+            held: held(main, 1),
+            off_hand: held(off, 2),
+            ..GhostGear::default()
+        };
+        for piece in &mut gear.worn.0 {
+            *piece = self.item()?;
+        }
+        Ok(gear)
+    }
 }
 
-/// The ghost of `bytes`, as `encode` wrote it; why not.
+/// The ghost of `bytes`, as `encode` wrote it, or its first version; why not.
 pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
     if bytes.len() > MAX_GHOST_BYTES {
         return Err(format!("a ghost is at most {MAX_GHOST_BYTES} bytes"));
@@ -251,7 +371,8 @@ pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
     if reader.take(MAGIC.len())? != MAGIC {
         return Err("these bytes are not a ghost".to_string());
     }
-    if reader.byte()? != VERSION {
+    let version = reader.byte()?;
+    if version != 1 && version != VERSION {
         return Err("the ghost is of another version".to_string());
     }
     let name = reader.text()?;
@@ -261,6 +382,16 @@ pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
     } else {
         PlayerSkin::default()
     };
+    let mut gears = Vec::new();
+    if version >= 2 {
+        let count = reader.varint()?;
+        if count > MAX_GEARS as u64 {
+            return Err(format!("a ghost has at most {MAX_GEARS} gears"));
+        }
+        for _ in 0..count {
+            gears.push(reader.gear()?);
+        }
+    }
     let count = reader.varint()?;
     if count > u64::from(MAX_GHOST_TICKS) {
         return Err(format!("a ghost is at most {MAX_GHOST_TICKS} ticks"));
@@ -275,6 +406,17 @@ pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
         let yaw = last.yaw.wrapping_add(reader.byte()?);
         let pitch = i64::from(last.pitch) + reader.signed()?;
         let pose = reader.byte()?;
+        let (mut acts, mut gear) = (0, last.gear);
+        if version >= 2 {
+            acts = reader.byte()?;
+            if acts & GEAR_FOLLOWS != 0 {
+                gear = reader.byte()?;
+                if usize::from(gear) >= gears.len() {
+                    return Err("a gear of the ghost is out of range".to_string());
+                }
+            }
+            acts &= !GEAR_FOLLOWS;
+        }
         let pitch = i8::try_from(pitch)
             .ok()
             .filter(|pitch| pitch.unsigned_abs() <= PITCH_STEPS as u8)
@@ -284,6 +426,8 @@ pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
             yaw,
             pitch,
             pose,
+            acts,
+            gear,
         };
         samples.push(last);
     }
@@ -293,14 +437,115 @@ pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
     Ok(Ghost {
         name,
         skin,
+        gears,
         samples,
+        ticks: None,
     })
 }
 
 /// A ghost the server holds, with the size of its encoding.
-struct Held {
+struct HeldGhost {
     ghost: Arc<Ghost>,
     bytes: usize,
+}
+
+/// A player being recorded: its ghost so far, what it was the tick before (its health, the uses
+/// of its hands), and how many of its last samples it keeps, if it keeps only those.
+struct Recording {
+    ghost: Ghost,
+    health: u32,
+    uses: HandUses,
+    window: Option<usize>,
+    /// The tick of the server of its first sample.
+    first: u64,
+}
+
+impl Recording {
+    fn of(player: &Player, window: Option<usize>, now: u64) -> Self {
+        Self {
+            ghost: Ghost {
+                name: cut(&player.name, NAME_BYTES).to_string(),
+                skin: player.skin.clone(),
+                gears: Vec::new(),
+                samples: Vec::new(),
+                ticks: None,
+            },
+            health: player.health,
+            uses: player.hand_uses,
+            window,
+            first: now,
+        }
+    }
+
+    /// The sample of `player` now: what it did since the last, and the index of what it holds
+    /// and wears in the gears of the ghost.
+    fn sample(&mut self, player: &Player) -> Sample {
+        let mut sample = Sample::of(player);
+        let uses = player.hand_uses;
+        for (on, bit) in [
+            (player.is_swinging, GhostFrame::SWINGING),
+            (uses.main != self.uses.main, GhostFrame::USED_MAIN),
+            (uses.off != self.uses.off, GhostFrame::USED_OFF),
+            (player.health < self.health, GhostFrame::HURT),
+            (player.bow_draw_ms > 0, GhostFrame::DRAWING),
+            (player.is_sprinting, GhostFrame::SPRINTING),
+        ] {
+            if on {
+                sample.acts |= bit;
+            }
+        }
+        (self.health, self.uses) = (player.health, uses);
+        let gear = gear_of(player);
+        let gears = &mut self.ghost.gears;
+        let index = match gears.iter().position(|kept| *kept == gear) {
+            Some(index) => index,
+            None if gears.len() < MAX_GEARS => {
+                gears.push(gear);
+                gears.len() - 1
+            }
+            None => gears.len() - 1,
+        };
+        sample.gear = index as u8;
+        sample
+    }
+
+    /// Adds `sample`, of the tick `now`, the oldest dropped past its window.
+    fn push(&mut self, sample: Sample, now: u64) {
+        let samples = &mut self.ghost.samples;
+        match self.window {
+            Some(window) => {
+                if samples.len() >= window {
+                    samples.remove(0);
+                    self.first += 1;
+                }
+            }
+            None if samples.len() >= MAX_GHOST_TICKS as usize => return,
+            None => {}
+        }
+        if samples.is_empty() {
+            self.first = now;
+        }
+        samples.push(sample);
+    }
+}
+
+/// A block changed in the world, in the tick `tick`: where, and the block there before.
+#[derive(Clone, Copy, Debug)]
+struct Change {
+    tick: u64,
+    at: IVec3,
+    before: Option<BlockData>,
+}
+
+/// The world around a ghost played as a replay: the blocks as they were where they changed
+/// since, sent first, then each change, by the index of the sample it came with, and the places
+/// to send as they are once it ends.
+struct Scene {
+    first: Vec<BlockUpdate>,
+    steps: Vec<(u32, BlockUpdate)>,
+    /// The steps sent so far.
+    sent: usize,
+    places: Vec<IVec3>,
 }
 
 /// A ghost being played to some players.
@@ -313,61 +558,68 @@ struct Playback {
     /// The ticks of the ghost a tick of the server plays: 1 as it ran, 0.5 slowed down.
     speed: f64,
     color: u32,
+    style: GhostStyle,
     /// Whether its viewers were told of it (`GhostStart`).
     started: bool,
+    /// The last sample whose acts of a moment were shown: shown once, even played slower.
+    acted: i64,
+    /// The gear last shown, by its index.
+    geared: Option<u8>,
+    scene: Option<Scene>,
 }
 
 /// The ghosts of the server: those it holds, the recordings running and the playbacks.
 #[derive(Default)]
 pub struct Ghosts {
     /// By id, the oldest first.
-    held: BTreeMap<u64, Held>,
+    held: BTreeMap<u64, HeldGhost>,
     last_ghost: u64,
-    recordings: HashMap<PlayerId, Ghost>,
-    /// The recordings that keep their last samples alone, and how many (`record_last`).
-    windows: HashMap<PlayerId, usize>,
+    recordings: HashMap<PlayerId, Recording>,
     playbacks: BTreeMap<u64, Playback>,
     last_playback: u64,
-    /// The playbacks stopped since the last tick, with the viewers they were told to.
-    stopped: Vec<(u64, Vec<PlayerId>)>,
+    /// The playbacks stopped since the last tick, with the viewers they were told to and the
+    /// places of their scene.
+    stopped: Vec<(u64, Vec<PlayerId>, Vec<IVec3>)>,
+    /// The tick of the server, counted by `tick`.
+    now: u64,
+    /// The blocks changed in the last `LOG_TICKS`, the oldest first.
+    log: VecDeque<Change>,
 }
 
 impl Ghosts {
     /// Starts recording `player`, over a recording of it running.
     pub fn record_start(&mut self, player: &Player) {
-        self.windows.remove(&player.id);
-        self.recordings.insert(
-            player.id,
-            Ghost {
-                name: cut(&player.name, NAME_BYTES).to_string(),
-                skin: player.skin.clone(),
-                samples: Vec::new(),
-            },
-        );
+        let recording = Recording::of(player, None, self.now);
+        self.recordings.insert(player.id, recording);
     }
 
     /// Starts recording `player` as `record_start` does, keeping its last `ticks` samples alone
     /// (1 to `MAX_GHOST_TICKS`): the seconds before a moment, for its replay.
     pub fn record_last(&mut self, player: &Player, ticks: u32) {
-        self.record_start(player);
         let window = ticks.clamp(1, MAX_GHOST_TICKS) as usize;
-        self.windows.insert(player.id, window);
+        let recording = Recording::of(player, Some(window), self.now);
+        self.recordings.insert(player.id, recording);
     }
 
     /// Stops recording `player`: the id of the ghost it made, none when it was not recorded.
     /// `now`, the player as it is, is its last sample: a run stopped on the finish ends there.
+    /// A player teleported away since its last sample ends where it was.
     pub fn record_stop(&mut self, player: PlayerId, now: Option<&Player>) -> Option<u64> {
-        let mut ghost = self.recordings.remove(&player)?;
-        let window = self.windows.remove(&player);
+        let mut recording = self.recordings.remove(&player)?;
         if let Some(now) = now {
-            if window.is_some() || ghost.samples.len() < MAX_GHOST_TICKS as usize {
-                ghost.samples.push(Sample::of(now));
+            let sample = recording.sample(now);
+            let jumped = recording
+                .ghost
+                .samples
+                .last()
+                .is_some_and(|last| last.position().distance(sample.position()) > TELEPORT);
+            if !jumped {
+                recording.push(sample, self.now);
             }
         }
-        if let Some(window) = window {
-            let over = ghost.samples.len().saturating_sub(window);
-            ghost.samples.drain(..over);
-        }
+        let mut ghost = recording.ghost;
+        // The changes of this tick came after its last whole sample
+        ghost.ticks = Some((recording.first, self.now));
         Some(self.hold(ghost))
     }
 
@@ -396,7 +648,7 @@ impl Ghosts {
         let bytes = encode(&ghost).len();
         self.held.insert(
             self.last_ghost,
-            Held {
+            HeldGhost {
                 ghost: Arc::new(ghost),
                 bytes,
             },
@@ -430,6 +682,42 @@ impl Ghosts {
         color: u32,
         speed: f32,
     ) -> Option<u64> {
+        self.start_playback(viewers, id, start, color, speed, GhostStyle::Ghost)
+            .map(|(playback, _)| playback)
+    }
+
+    /// `play_at_speed` as a replay: the player drawn whole (`GhostStyle::Replay`), and the
+    /// blocks around its way as they were when it was recorded, from `chunks`, whose changes
+    /// since its last tick are read first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_replay(
+        &mut self,
+        viewers: &[PlayerId],
+        id: u64,
+        start: i32,
+        color: u32,
+        speed: f32,
+        chunks: &mut ChunkMap,
+    ) -> Option<u64> {
+        self.read_journal(chunks);
+        let (playback, ghost) =
+            self.start_playback(viewers, id, start, color, speed, GhostStyle::Replay)?;
+        let scene = self.scene(&ghost, start.max(0) as usize, chunks);
+        if let Some(playback) = self.playbacks.get_mut(&playback) {
+            playback.scene = scene;
+        }
+        Some(playback)
+    }
+
+    fn start_playback(
+        &mut self,
+        viewers: &[PlayerId],
+        id: u64,
+        start: i32,
+        color: u32,
+        speed: f32,
+        style: GhostStyle,
+    ) -> Option<(u64, Arc<Ghost>)> {
         let ghost = self.held.get(&id)?.ghost.clone();
         let mut viewers: Vec<PlayerId> = viewers.to_vec();
         viewers.sort_unstable();
@@ -442,22 +730,27 @@ impl Ghosts {
         self.playbacks.insert(
             self.last_playback,
             Playback {
-                ghost,
+                ghost: ghost.clone(),
                 viewers,
                 cursor: f64::from(start),
                 speed: f64::from(speed.clamp(SPEEDS.0, SPEEDS.1)),
                 color: color & 0xFF_FFFF,
+                style,
                 started: false,
+                acted: i64::from(start.max(0)) - 1,
+                geared: None,
+                scene: None,
             },
         );
-        Some(self.last_playback)
+        Some((self.last_playback, ghost))
     }
 
     /// Stops the playback `id`; its viewers are told at the next tick.
     pub fn stop(&mut self, id: u64) {
         if let Some(playback) = self.playbacks.remove(&id) {
             if playback.started {
-                self.stopped.push((id, playback.viewers));
+                let places = playback.scene.map(|scene| scene.places).unwrap_or_default();
+                self.stopped.push((id, playback.viewers, places));
             }
         }
     }
@@ -467,38 +760,152 @@ impl Ghosts {
         self.recordings.contains_key(&player)
     }
 
-    /// A tick: each recording takes a sample of its player, and each playback the frame of its
-    /// tick, for its viewers still connected. Gives the messages for each player: the ghosts
-    /// that start, their frames, and those that ended.
+    /// Moves the blocks changed in `chunks` since the last call into the log, as changes of
+    /// this tick, and drops those too old. The world keeps its changes only while something is
+    /// recorded.
+    fn read_journal(&mut self, chunks: &mut ChunkMap) {
+        let now = self.now;
+        for (at, before) in chunks.take_journal() {
+            self.log.push_back(Change {
+                tick: now,
+                at,
+                before,
+            });
+        }
+        let old = now.saturating_sub(LOG_TICKS);
+        while self
+            .log
+            .front()
+            .is_some_and(|change| change.tick < old || self.log.len() > MAX_LOG)
+        {
+            self.log.pop_front();
+        }
+        chunks.keep_journal(!self.recordings.is_empty());
+    }
+
+    /// The world around `ghost` as it was, from its sample `start`: the blocks changed since,
+    /// within `SCENE_REACH` of the box of its way, as they were then, and the changes up to its
+    /// last sample. None for a ghost not recorded here, or nothing changed.
+    fn scene(&self, ghost: &Ghost, start: usize, chunks: &ChunkMap) -> Option<Scene> {
+        let (first, end) = ghost.ticks?;
+        let shown = ghost.samples.get(start..).filter(|s| !s.is_empty())?;
+        let from = first + start as u64;
+        let (mut min, mut max) = (IVec3::MAX, IVec3::MIN);
+        for sample in shown {
+            let at = sample.position().floor().as_ivec3();
+            (min, max) = (min.min(at), max.max(at));
+        }
+        let (min, max) = (
+            min - IVec3::splat(SCENE_REACH),
+            max + IVec3::splat(SCENE_REACH),
+        );
+        let inside = |at: IVec3| at.cmpge(min).all() && at.cmple(max).all();
+        let changes: Vec<&Change> = self
+            .log
+            .iter()
+            .filter(|change| change.tick >= from && inside(change.at))
+            .collect();
+        // Each place as it was, then after each change: the block before the next change of
+        // the place, or the block there now
+        let mut places: HashMap<IVec3, Option<BlockData>> = HashMap::new();
+        let mut order = Vec::new();
+        for change in &changes {
+            if !places.contains_key(&change.at) {
+                if order.len() >= MAX_SCENE_BLOCKS {
+                    continue;
+                }
+                order.push(change.at);
+                places.insert(change.at, change.before);
+            }
+        }
+        if order.is_empty() {
+            return None;
+        }
+        let mut next: HashMap<IVec3, Option<BlockData>> = HashMap::new();
+        let mut steps = Vec::new();
+        for change in changes.iter().rev() {
+            if !places.contains_key(&change.at) {
+                continue;
+            }
+            let after = match next.get(&change.at) {
+                Some(after) => *after,
+                None => chunks.get_block(change.at).copied(),
+            };
+            next.insert(change.at, change.before);
+            if change.tick < end {
+                let index = (change.tick - first - start as u64) as u32;
+                let update = BlockUpdate {
+                    position: change.at,
+                    block: after,
+                };
+                steps.push((index, update));
+            }
+        }
+        steps.reverse();
+        let first = order
+            .iter()
+            .map(|&at| BlockUpdate {
+                position: at,
+                block: places[&at],
+            })
+            .collect();
+        Some(Scene {
+            first,
+            steps,
+            sent: 0,
+            places: order,
+        })
+    }
+
+    /// A tick, without the world: as `tick_world`, the blocks of the replays left out.
     pub fn tick(
         &mut self,
         players: &HashMap<PlayerId, Player>,
     ) -> Vec<(PlayerId, ServerToClientMessage)> {
-        let windows = &mut self.windows;
+        self.tick_world(players, None)
+    }
+
+    /// A tick: each recording takes a sample of its player, and each playback the frame of its
+    /// tick, for its viewers still connected, with the blocks of its scene from `chunks`. Gives
+    /// the messages for each player: the ghosts that start, the blocks, their frames, and those
+    /// that ended.
+    pub fn tick_world(
+        &mut self,
+        players: &HashMap<PlayerId, Player>,
+        mut chunks: Option<&mut ChunkMap>,
+    ) -> Vec<(PlayerId, ServerToClientMessage)> {
+        let now = self.now;
         self.recordings.retain(|id, recording| {
             let Some(player) = players.get(id) else {
-                windows.remove(id);
                 return false;
             };
-            match windows.get(id) {
-                Some(&window) => {
-                    if recording.samples.len() >= window {
-                        recording.samples.remove(0);
-                    }
-                    recording.samples.push(Sample::of(player));
-                }
-                None if recording.samples.len() < MAX_GHOST_TICKS as usize => {
-                    recording.samples.push(Sample::of(player));
-                }
-                None => {}
-            }
+            let sample = recording.sample(player);
+            recording.push(sample, now);
             true
         });
+        if let Some(chunks) = chunks.as_deref_mut() {
+            self.read_journal(chunks);
+        }
 
         let mut messages = Vec::new();
-        for (id, viewers) in self.stopped.drain(..) {
+        let mut blocks: BTreeMap<PlayerId, Vec<BlockUpdate>> = BTreeMap::new();
+        let as_they_are = |places: &[IVec3], chunks: &Option<&mut ChunkMap>| -> Vec<BlockUpdate> {
+            let Some(chunks) = chunks else {
+                return Vec::new();
+            };
+            places
+                .iter()
+                .map(|&at| BlockUpdate {
+                    position: at,
+                    block: chunks.get_block(at).copied(),
+                })
+                .collect()
+        };
+        for (id, viewers, places) in std::mem::take(&mut self.stopped) {
+            let restored = as_they_are(&places, &chunks);
             for viewer in viewers {
                 if players.contains_key(&viewer) {
+                    blocks.entry(viewer).or_default().extend(restored.clone());
                     messages.push((viewer, ServerToClientMessage::GhostStop(id)));
                 }
             }
@@ -511,9 +918,13 @@ impl Ghosts {
             if playback.viewers.is_empty() {
                 return false;
             }
-            let last = playback.ghost.samples.len() as f64 - 1.0;
+            let ghost = &playback.ghost;
+            let last = ghost.samples.len() as f64 - 1.0;
             if playback.cursor > last + LINGER_TICKS as f64 * playback.speed {
+                let places = playback.scene.as_ref().map(|s| &s.places[..]);
+                let restored = as_they_are(places.unwrap_or_default(), &chunks);
                 for &viewer in &playback.viewers {
+                    blocks.entry(viewer).or_default().extend(restored.clone());
                     messages.push((viewer, ServerToClientMessage::GhostStop(id)));
                 }
                 return false;
@@ -521,35 +932,71 @@ impl Ghosts {
             if !playback.started {
                 playback.started = true;
                 // The skin the player wears now, when it is here
-                let name = &playback.ghost.name;
+                let name = &ghost.name;
                 let skin = players
                     .values()
                     .find(|player| &player.name == name)
-                    .map_or_else(|| playback.ghost.skin.clone(), |p| p.skin.clone());
+                    .map_or_else(|| ghost.skin.clone(), |p| p.skin.clone());
                 let view = GhostView {
                     id,
                     name: name.clone(),
                     skin,
                     color: playback.color,
+                    style: playback.style,
                 };
+                let first = playback.scene.as_ref().map(|s| &s.first[..]);
                 for &viewer in &playback.viewers {
                     messages.push((viewer, ServerToClientMessage::GhostStart(view.clone())));
+                    if let Some(first) = first {
+                        blocks.entry(viewer).or_default().extend_from_slice(first);
+                    }
                 }
             }
-            let frame = frame_at(
-                &playback.ghost.samples,
-                playback.cursor.clamp(0.0, last),
-                id,
-            );
+            let at = playback.cursor.clamp(0.0, last);
+            let index = at.floor() as i64;
+            let mut frame = frame_at(&ghost.samples, at, id);
+            // The acts of a moment once, those that last as the sample shown
+            frame.acts &= !ONCE;
+            for acted in playback.acted + 1..=index {
+                frame.acts |= ghost.samples[acted as usize].acts & ONCE;
+            }
+            playback.acted = playback.acted.max(index);
+            let sample = &ghost.samples[index as usize];
+            if playback.geared != Some(sample.gear) {
+                if let Some(gear) = ghost.gear(sample) {
+                    frame.gear = Some(gear);
+                    playback.geared = Some(sample.gear);
+                }
+            }
+            if let Some(scene) = &mut playback.scene {
+                let due = scene.steps[scene.sent..]
+                    .iter()
+                    .take_while(|(step, _)| i64::from(*step) <= index)
+                    .count();
+                let updates = &scene.steps[scene.sent..scene.sent + due];
+                if !updates.is_empty() {
+                    for &viewer in &playback.viewers {
+                        let viewer_blocks = blocks.entry(viewer).or_default();
+                        viewer_blocks.extend(updates.iter().map(|(_, update)| update.clone()));
+                    }
+                }
+                scene.sent += due;
+            }
             for &viewer in &playback.viewers {
                 frames.entry(viewer).or_default().push(frame);
             }
             playback.cursor += playback.speed;
             true
         });
+        for (viewer, updates) in blocks {
+            if !updates.is_empty() {
+                messages.push((viewer, ServerToClientMessage::BlockUpdates(updates)));
+            }
+        }
         for (viewer, frames) in frames {
             messages.push((viewer, ServerToClientMessage::GhostFrames(frames)));
         }
+        self.now += 1;
         messages
     }
 }
@@ -580,13 +1027,17 @@ fn frame_at(samples: &[Sample], at: f64, id: u64) -> GhostFrame {
 /// tick, once the players moved and the mods were called.
 pub fn ghosts_system(mut world: ResMut<ServerWorldMap>, mut server: ResMut<RenetServer>) {
     let world = &mut *world;
-    if world.ghosts.recordings.is_empty()
-        && world.ghosts.playbacks.is_empty()
-        && world.ghosts.stopped.is_empty()
+    let ghosts = &mut world.ghosts;
+    if ghosts.recordings.is_empty()
+        && ghosts.playbacks.is_empty()
+        && ghosts.stopped.is_empty()
+        && ghosts.log.is_empty()
     {
+        // The clock goes on, for the ticks of the changes kept
+        ghosts.now += 1;
         return;
     }
-    for (player, message) in world.ghosts.tick(&world.players) {
+    for (player, message) in ghosts.tick_world(&world.players, Some(&mut world.chunks)) {
         server.send_game_message(player, message);
     }
 }
@@ -625,12 +1076,38 @@ mod tests {
                 * Quat::from_rotation_x((t * 1.3).cos() * 0.6);
             p.on_ground = tick % 12 < 3;
             p.is_sneaking = tick % 300 < 10;
-            samples.push(Sample::of(&p));
+            let mut sample = Sample::of(&p);
+            if tick % 40 < 4 {
+                sample.acts |= GhostFrame::SWINGING;
+            }
+            if tick % 97 == 0 {
+                sample.acts |= GhostFrame::HURT;
+            }
+            sample.gear = u8::from(tick % 600 >= 300);
+            samples.push(sample);
         }
+        let sword = Held {
+            item: ItemId::IronSword,
+            enchanted: true,
+        };
+        let mut armoured = GhostGear::default();
+        armoured.worn.0[1] = Some(ItemId::IronChestplate);
+        armoured.off_hand = Some(Held {
+            item: ItemId::Shield,
+            enchanted: false,
+        });
         Ghost {
             name: "Alice".to_string(),
             skin: PlayerSkin::BuiltIn("Miner".to_string()),
+            gears: vec![
+                GhostGear {
+                    held: Some(sword),
+                    ..armoured
+                },
+                armoured,
+            ],
             samples,
+            ticks: None,
         }
     }
 
@@ -642,7 +1119,9 @@ mod tests {
         let empty = Ghost {
             name: String::new(),
             skin: PlayerSkin::default(),
+            gears: vec![],
             samples: vec![],
+            ticks: None,
         };
         assert_eq!(decode(&encode(&empty)).unwrap(), empty);
     }
@@ -767,8 +1246,23 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let first = run(10).samples[0].frame(playback);
-        assert_eq!(frame(0), first, "held at its first sample before its start");
-        assert_eq!(frame(2), first);
+        // what it holds and wears comes with its first frame
+        assert_eq!(frame(0).gear, Some(run(10).gears[0]));
+        assert_eq!(
+            frame(0),
+            GhostFrame {
+                gear: frame(0).gear,
+                ..first
+            },
+            "held at its first sample before its start"
+        );
+        assert_eq!(
+            frame(2),
+            GhostFrame {
+                acts: first.acts & !ONCE,
+                ..first
+            }
+        );
         assert_eq!(frame(5), run(10).samples[3].frame(playback));
         assert_eq!(frame(13), run(10).samples[9].frame(playback), "it lingers");
         assert!(matches!(
@@ -789,7 +1283,9 @@ mod tests {
         let empty = ghosts.hold(Ghost {
             name: "Nobody".into(),
             skin: PlayerSkin::default(),
+            gears: vec![],
             samples: vec![],
+            ticks: None,
         });
         assert_eq!(ghosts.play(&[1], empty, 0, 0), None);
         assert_eq!(ghosts.play(&[], ghost, 0, 0), None);
@@ -854,7 +1350,8 @@ mod tests {
             assert!(ticks < 200, "it never ended");
         }
         let samples = run(10).samples;
-        assert_eq!(frames[0], samples[0].frame(playback));
+        assert_eq!(frames[0].gear, Some(run(10).gears[0]));
+        assert_eq!(frames[0].position, samples[0].frame(playback).position);
         assert_eq!(frames[2], samples[1].frame(playback));
         // halfway between two samples
         let (a, b) = (samples[1].position(), samples[2].position());
@@ -885,5 +1382,252 @@ mod tests {
         assert!(ghosts.get(newest).is_some());
         ghosts.forget(newest);
         assert!(ghosts.get(newest).is_none());
+    }
+
+    /// The bytes of `ghost` as the first version wrote them: no gears, no acts.
+    fn encode_v1(ghost: &Ghost) -> Vec<u8> {
+        let mut out = b"GH\x01".to_vec();
+        put_text(&mut out, &ghost.name);
+        put_text(&mut out, "");
+        put_varint(&mut out, ghost.samples.len() as u64);
+        let mut last = Sample::default();
+        for sample in &ghost.samples {
+            let moved = sample.at.as_i64vec3() - last.at.as_i64vec3();
+            put_signed(&mut out, moved.x);
+            put_signed(&mut out, moved.y);
+            put_signed(&mut out, moved.z);
+            out.push(sample.yaw.wrapping_sub(last.yaw));
+            put_signed(&mut out, i64::from(sample.pitch) - i64::from(last.pitch));
+            out.push(sample.pose);
+            last = *sample;
+        }
+        out
+    }
+
+    #[test]
+    fn a_ghost_of_the_first_version_still_reads_with_no_acts_and_no_gear() {
+        let ghost = run(50);
+        let old = decode(&encode_v1(&ghost)).unwrap();
+        assert!(old.gears.is_empty());
+        assert_eq!(old.samples.len(), 50);
+        for (read, kept) in old.samples.iter().zip(&ghost.samples) {
+            assert_eq!(
+                (read.at, read.yaw, read.pose),
+                (kept.at, kept.yaw, kept.pose)
+            );
+            assert_eq!((read.acts, read.gear), (0, 0));
+        }
+        assert_eq!(old.gear(&old.samples[0]), None);
+        // and it reads the same once written again
+        assert_eq!(decode(&encode(&old)).unwrap(), old);
+    }
+
+    #[test]
+    fn a_recording_keeps_the_blows_the_uses_the_hurts_and_what_is_held() {
+        let mut ghosts = Ghosts::default();
+        let mut players = HashMap::new();
+        let mut alice = player(1, "Alice", Vec3::new(0.5, 65.9, 0.5));
+        alice.health = 20;
+        let sword = shared::world::ItemStack {
+            item_id: ItemId::IronSword,
+            item_type: ItemId::IronSword.get_default_type(),
+            nb: 1,
+        };
+        alice.inventory.inner.insert(0, sword);
+        players.insert(1, alice);
+        ghosts.record_last(&players[&1], 100);
+        let mut step = |change: &dyn Fn(&mut Player)| {
+            change(players.get_mut(&1).unwrap());
+            ghosts.tick(&players);
+        };
+        // its health and its uses as they are when it starts count for nothing
+        step(&|_| {});
+        step(&|p| p.is_swinging = true);
+        step(&|p| {
+            p.is_swinging = false;
+            p.health = 14;
+        });
+        step(&|p| p.hand_uses.count(shared::players::hands::Hand::Off));
+        step(&|p| {
+            p.hotbar_slot = 1;
+            p.is_sprinting = true;
+            p.bow_draw_ms = 300;
+        });
+        step(&|p| p.hotbar_slot = 0);
+        let id = ghosts.record_stop(1, None).unwrap();
+        let ghost = ghosts.get(id).unwrap().0;
+        let acts: Vec<u8> = ghost.samples.iter().map(|s| s.acts).collect();
+        assert_eq!(
+            acts,
+            [
+                0,
+                GhostFrame::SWINGING,
+                GhostFrame::HURT,
+                GhostFrame::USED_OFF,
+                GhostFrame::SPRINTING | GhostFrame::DRAWING,
+                GhostFrame::SPRINTING | GhostFrame::DRAWING,
+            ]
+        );
+        // the sword, then nothing in hand, then the sword again: two gears
+        let gears: Vec<u8> = ghost.samples.iter().map(|s| s.gear).collect();
+        assert_eq!(gears, [0, 0, 0, 0, 1, 0]);
+        assert_eq!(ghost.gears.len(), 2);
+        assert_eq!(
+            ghost.gears[0].held.map(|held| held.item),
+            Some(ItemId::IronSword)
+        );
+        assert_eq!(ghost.gears[1].held, None);
+        assert_eq!(decode(&encode(ghost)).unwrap().samples, ghost.samples);
+    }
+
+    #[test]
+    fn a_player_teleported_away_ends_its_ghost_where_it_was() {
+        let mut ghosts = Ghosts::default();
+        let mut players = HashMap::new();
+        players.insert(1, player(1, "Alice", Vec3::new(0.5, 40.0, 0.5)));
+        ghosts.record_last(&players[&1], 60);
+        for _ in 0..3 {
+            players.get_mut(&1).unwrap().position.y -= 1.0;
+            ghosts.tick(&players);
+        }
+        // knocked out: sent to the gallery in the tick the round ends
+        players.get_mut(&1).unwrap().position = Vec3::new(30.5, 70.0, 0.5);
+        let id = ghosts.record_stop(1, Some(&players[&1])).unwrap();
+        let ghost = ghosts.get(id).unwrap().0;
+        assert_eq!(ghost.samples.len(), 3);
+        assert_eq!(ghost.samples[2].position().y, 37.0);
+    }
+
+    #[test]
+    fn a_replay_shows_its_acts_once_and_its_gear_as_it_changes() {
+        let mut ghosts = Ghosts::default();
+        let mut players = HashMap::new();
+        players.insert(1, player(1, "Bea", Vec3::ZERO));
+        let mut ghost = run(4);
+        for sample in &mut ghost.samples {
+            sample.acts = 0;
+            sample.gear = 0;
+        }
+        ghost.samples[1].acts = GhostFrame::USED_MAIN | GhostFrame::SWINGING;
+        ghost.samples[2].gear = 1;
+        let id = ghosts.hold(ghost);
+        let mut chunks = ChunkMap::default();
+        let playback = ghosts
+            .play_replay(&[1], id, 0, 0x5FE1FF, 0.5, &mut chunks)
+            .unwrap();
+        let mut frames = Vec::new();
+        let mut start = None;
+        for _ in 0..8 {
+            for (_, message) in ghosts.tick_world(&players, Some(&mut chunks)) {
+                match message {
+                    ServerToClientMessage::GhostFrames(sent) => frames.push(sent[0]),
+                    ServerToClientMessage::GhostStart(view) => start = Some(view),
+                    _ => {}
+                }
+            }
+        }
+        let start = start.unwrap();
+        assert_eq!((start.id, start.style), (playback, GhostStyle::Replay));
+        let acts: Vec<u8> = frames.iter().map(|f| f.acts).collect();
+        // at half speed the sample of the use shows twice, its use once, its swing twice
+        let (swing, use_) = (GhostFrame::SWINGING, GhostFrame::USED_MAIN);
+        assert_eq!(acts, [0, 0, swing | use_, swing, 0, 0, 0, 0]);
+        let gears: Vec<bool> = frames.iter().map(|f| f.gear.is_some()).collect();
+        // the first, then the other one of its third sample, then the first again
+        assert_eq!(gears, [true, false, false, false, true, false, true, false]);
+        assert_eq!(frames[4].gear, Some(run(4).gears[1]));
+        assert_eq!(frames[6].gear, Some(run(4).gears[0]));
+    }
+
+    /// A map of one chunk of stone at y 64, whose blocks over x and z 0 to 15 form a floor.
+    fn floor() -> ChunkMap {
+        let mut chunks = ChunkMap::default();
+        for y in [0, 1, 2, 3, 4] {
+            chunks.insert_chunk(IVec3::new(0, y, 0), shared::world::Chunk::new());
+        }
+        for x in 0..16 {
+            for z in 0..16 {
+                chunks.set_block(IVec3::new(x, 64, z), stone());
+            }
+        }
+        chunks.take_changed_blocks();
+        chunks
+    }
+
+    fn stone() -> BlockData {
+        BlockData::new(
+            shared::world::BlockId::Stone,
+            shared::world::BlockDirection::Front,
+        )
+    }
+
+    #[test]
+    fn a_replay_draws_the_world_as_it_was_then_as_it_changed_then_as_it_is() {
+        let mut ghosts = Ghosts::default();
+        let mut chunks = floor();
+        let mut players = HashMap::new();
+        players.insert(1, player(1, "Alice", Vec3::new(4.5, 65.9, 4.5)));
+        players.insert(2, player(2, "Bea", Vec3::new(8.5, 65.9, 8.5)));
+        ghosts.record_last(&players[&1], 10);
+        let crumbled = IVec3::new(5, 64, 4);
+        let far = IVec3::new(4, 64, 4) + IVec3::X * 200;
+        for tick in 0..6 {
+            if tick == 3 {
+                // the snow under the player crumbles
+                chunks.remove_block(crumbled);
+                chunks.set_block(far, stone());
+            }
+            ghosts.tick_world(&players, Some(&mut chunks));
+        }
+        // the round ends: its moment kept, the floor cleared in the same tick, then the replay
+        let id = ghosts.record_stop(1, Some(&players[&1])).unwrap();
+        let cleared = IVec3::new(10, 64, 10);
+        chunks.remove_block(cleared);
+        chunks.remove_block(IVec3::new(4, 64, 4));
+        let playback = ghosts
+            .play_replay(&[2], id, 0, 0xFF6A1A, 1.0, &mut chunks)
+            .unwrap();
+        let mut seen: Vec<Vec<BlockUpdate>> = Vec::new();
+        let mut ended = false;
+        for _ in 0..7 + LINGER_TICKS as usize + 1 {
+            let mut updates = Vec::new();
+            for (viewer, message) in ghosts.tick_world(&players, Some(&mut chunks)) {
+                assert_eq!(viewer, 2);
+                match message {
+                    ServerToClientMessage::BlockUpdates(sent) => updates = sent,
+                    ServerToClientMessage::GhostStop(stopped) => ended = stopped == playback,
+                    _ => {}
+                }
+            }
+            seen.push(updates);
+        }
+        assert!(ended);
+        let at = |updates: &[BlockUpdate], position: IVec3| {
+            updates
+                .iter()
+                .find(|update| update.position == position)
+                .map(|update| update.block)
+        };
+        // first the floor whole, the far block left out
+        assert_eq!(at(&seen[0], crumbled), Some(Some(stone())));
+        assert_eq!(at(&seen[0], cleared), Some(Some(stone())));
+        assert_eq!(at(&seen[0], far), None);
+        // the snow crumbles at the sample of its tick, the clearing after its end is never shown
+        let crumbles = seen.iter().position(|u| at(u, crumbled) == Some(None));
+        assert_eq!(crumbles, Some(3));
+        assert!(seen[1..seen.len() - 1]
+            .iter()
+            .all(|u| at(u, cleared).is_none()));
+        // once over, the world as it is
+        let last = seen.last().unwrap();
+        assert_eq!(at(last, cleared), Some(None));
+        assert_eq!(at(last, crumbled), Some(None));
+        // a ghost played as a ghost draws no world
+        let plain = ghosts.play(&[2], id, 0, 0).unwrap();
+        let messages = ghosts.tick_world(&players, Some(&mut chunks));
+        assert!(messages
+            .iter()
+            .all(|(_, m)| !matches!(m, ServerToClientMessage::BlockUpdates(_))));
+        ghosts.stop(plain);
     }
 }

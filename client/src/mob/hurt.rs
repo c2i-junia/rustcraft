@@ -1,6 +1,6 @@
 //! A mob the server says was hurt flashes red for `HURT_FLASH_SECONDS`, and is heard
 //! (`MobHurt`, played by `audio`). So does a player whose health drops (`PlayerFlash`), struck by
-//! another one or by anything else.
+//! another one or by anything else, and the body of a replay at each hurt it shows.
 
 use std::collections::HashMap;
 
@@ -10,6 +10,7 @@ use shared::players::{melee::Strike, Player};
 use shared::world::MobKind;
 
 use super::Mob;
+use crate::player::ghost::ReplayFlash;
 
 /// How long a hurt mob stays red.
 pub const HURT_FLASH_SECONDS: f32 = 0.3;
@@ -132,6 +133,34 @@ pub fn flash_hurt_players(
         };
         let flashing = elapsed < HURT_FLASH_SECONDS;
         flash.seconds = flashing.then_some(elapsed);
+        dress(
+            &mut commands,
+            entity,
+            flashing,
+            &children,
+            &mut meshes,
+            (&mut materials, &mut red),
+        );
+    }
+}
+
+/// Dresses the body of each replay (`player::ghost`) in red for `HURT_FLASH_SECONDS` from the
+/// frame that told of its hurt, as a hurt player.
+pub fn flash_hurt_replays(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut replays: Query<(Entity, &mut ReplayFlash)>,
+    children: Query<&Children>,
+    mut meshes: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&OwnMaterial>)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut red: ResMut<HurtMaterials>,
+) {
+    for (entity, mut flash) in &mut replays {
+        let Some(elapsed) = flash.seconds else {
+            continue;
+        };
+        let flashing = elapsed < HURT_FLASH_SECONDS;
+        flash.seconds = flashing.then_some(elapsed + time.delta_secs());
         dress(
             &mut commands,
             entity,

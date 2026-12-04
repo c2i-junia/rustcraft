@@ -82,7 +82,9 @@ pub mod telemetry;
 /// and the marks on what a right click uses.
 /// 121: the options of the rules of a waiting room (`WaitingRoomView::options`), and the series
 /// of rounds of a mini-game (`ServerToClientMessage::RoundSeries`).
-pub const PROTOCOL_ID: u64 = 121;
+/// 122: the replays of the mini-games drawn as whole players (`GhostView::style`), with what each
+/// does and holds in each frame (`GhostFrame::acts`, `GhostFrame::gear`).
+pub const PROTOCOL_ID: u64 = 122;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

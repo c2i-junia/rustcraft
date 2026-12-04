@@ -1930,6 +1930,30 @@ impl ghosts::Host for HostState {
             .play_at_speed(&viewers, ghost, start_tick, options.color, speed)
     }
 
+    /// As `play_at_speed`, drawn as the player itself, with the blocks around it as they were.
+    fn play_replay(
+        &mut self,
+        viewers: Vec<PlayerId>,
+        ghost: u64,
+        start_tick: i32,
+        options: ghosts::PlayOptions,
+        speed: f32,
+    ) -> Option<u64> {
+        if !self.spent.spend(Quota::Messages) {
+            return None;
+        }
+        let speed = finite_or(speed, 1.0);
+        let world = &mut self.world;
+        world.ghosts.play_replay(
+            &viewers,
+            ghost,
+            start_tick,
+            options.color,
+            speed,
+            &mut world.chunks,
+        )
+    }
+
     fn stop(&mut self, playback: u64) {
         self.world.ghosts.stop(playback);
     }

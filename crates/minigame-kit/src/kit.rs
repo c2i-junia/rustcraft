@@ -1577,7 +1577,7 @@ impl<G: Game> MiniGame<G> {
     }
 
     /// With a replay, the round over: plays the decisive moment at half speed to everyone
-    /// connected, the last death when it came within `MOMENT_FRESH_TICKS`, else the last
+    /// connected, each participant drawn as itself (`Host::play_replay`), the last death when it came within `MOMENT_FRESH_TICKS`, else the last
     /// seconds now, the winners first; every ghost ends at once with the others.
     fn play_the_replay(&mut self, host: &mut dyn Host) {
         if self.replay_ticks().is_none() {
@@ -1621,9 +1621,7 @@ impl<G: Game> MiniGame<G> {
                 ctx.colour_of(player)
             };
             let start = -((longest - length) as i32);
-            if let Some(playback) =
-                host.play_ghost_at_speed(&viewers, ghost, start, colour, REPLAY_SPEED)
-            {
+            if let Some(playback) = host.play_replay(&viewers, ghost, start, colour, REPLAY_SPEED) {
                 playbacks.push(playback);
             }
             host.forget_ghost(ghost);

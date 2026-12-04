@@ -216,15 +216,16 @@ pub mod scenery {
 
 /// The ghosts of the races: [`record_start`] and [`record_stop`] record a player's way
 /// ([`record_last`] its last seconds alone, for a replay), [`play`] plays a ghost to chosen
-/// players as a translucent player ([`play_at_speed`] slowed down), [`time_near`] gives its
+/// players as a translucent player ([`play_at_speed`] slowed down, [`play_replay`] as the
+/// player itself, for the replay of a moment), [`time_near`] gives its
 /// time where a player stands, to show the gap at a checkpoint. [`network::save_ghost`] and
 /// [`network::load_ghost`](crate::network::load_ghost) keep and bring back ghosts on the hub.
 ///
 /// [`network::save_ghost`]: crate::network::save_ghost
 pub mod ghosts {
     pub use crate::api::ghosts::{
-        forget, info, play, play_at_speed, record_last, record_start, record_stop, stop, time_near,
-        GhostId, GhostInfo, PlayOptions, PlaybackId,
+        forget, info, play, play_at_speed, play_replay, record_last, record_start, record_stop,
+        stop, time_near, GhostId, GhostInfo, PlayOptions, PlaybackId,
     };
 }
 

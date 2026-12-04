@@ -248,6 +248,20 @@ pub trait Host {
         let _ = (viewers, ghost, start_tick, color, speed);
         None
     }
+    /// [`play_ghost_at_speed`](Host::play_ghost_at_speed) as the replay of a moment: the player
+    /// drawn as itself, with what it holds, its blows and its hurts, and the blocks around it as
+    /// they were (`ghosts::play_replay`). The playback, none when it could not; by default played
+    /// as a ghost.
+    fn play_replay(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: GhostId,
+        start_tick: i32,
+        color: u32,
+        speed: f32,
+    ) -> Option<PlaybackId> {
+        self.play_ghost_at_speed(viewers, ghost, start_tick, color, speed)
+    }
     /// The samples of `ghost`, a tick each (`ghosts::info`); none for no ghost, and by default.
     fn ghost_ticks(&self, ghost: GhostId) -> Option<u32> {
         let _ = ghost;
@@ -593,6 +607,18 @@ impl Host for ModHost {
     ) -> Option<PlaybackId> {
         let options = PlayOptions { color };
         rustcraft_modapi::ghosts::play_at_speed(viewers, ghost, start_tick, options, speed)
+    }
+
+    fn play_replay(
+        &mut self,
+        viewers: &[PlayerId],
+        ghost: GhostId,
+        start_tick: i32,
+        color: u32,
+        speed: f32,
+    ) -> Option<PlaybackId> {
+        let options = PlayOptions { color };
+        rustcraft_modapi::ghosts::play_replay(viewers, ghost, start_tick, options, speed)
     }
 
     fn ghost_ticks(&self, ghost: GhostId) -> Option<u32> {

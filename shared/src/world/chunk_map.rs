@@ -44,6 +44,10 @@ pub struct ChunkMap {
     /// The chunks inserted since the last `take_loaded_chunks`, if the map keeps them: the
     /// server's signal evaluates the blocks of each chunk it loads (`signal::SignalSim`).
     loaded: Option<Vec<IVec3>>,
+    /// The blocks changed since the last `take_journal`, each with the block there before it,
+    /// in the order they changed, if the map keeps them: the server's replays draw the world as
+    /// it was (`server::ghosts`).
+    journal: Option<Vec<(IVec3, Option<BlockData>)>>,
 }
 
 /// What blocks of one kind hold, by position, like the contents of the chests, and the
@@ -182,6 +186,9 @@ impl ChunkMap {
         }
         chunk.set(local, block);
         self.changed.insert(pos);
+        if let Some(journal) = &mut self.journal {
+            journal.push((pos, before));
+        }
         if before.is_some_and(|before| before.id != block.id || before.level != block.level) {
             self.part_large_chest(pos, before);
         }
@@ -201,6 +208,9 @@ impl ChunkMap {
         let chunk = self.chunks.get_mut(&global_block_to_chunk_pos(&pos))?;
         let removed = chunk.remove(to_local_pos(&pos))?;
         self.changed.insert(pos);
+        if let Some(journal) = &mut self.journal {
+            journal.push((pos, Some(removed)));
+        }
         self.containers.take(pos);
         self.furnaces.take(pos);
         self.part_large_chest(pos, Some(removed));
@@ -330,6 +340,25 @@ impl ChunkMap {
     /// The chunks inserted since the last call, in order, if the map keeps them.
     pub fn take_loaded_chunks(&mut self) -> Vec<IVec3> {
         self.loaded.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Keeps, or stops keeping, the blocks changed from now on with the block before each, for
+    /// `take_journal`.
+    pub fn keep_journal(&mut self, keep: bool) {
+        if !keep {
+            self.journal = None;
+        } else if self.journal.is_none() {
+            self.journal = Some(Vec::new());
+        }
+    }
+
+    /// The blocks changed since the last call, in the order they changed, each with the block
+    /// there before it (`None` for air), if the map keeps them (`keep_journal`).
+    pub fn take_journal(&mut self) -> Vec<(IVec3, Option<BlockData>)> {
+        self.journal
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// The positions of the chests whose contents changed since the last
@@ -528,6 +557,29 @@ mod tests {
             map.chunk(IVec3::X).unwrap().get(IVec3::ZERO).unwrap().id,
             BlockId::Sand
         );
+    }
+
+    #[test]
+    fn the_journal_keeps_each_change_with_the_block_before_it_once_asked() {
+        let mut map = loaded(IVec3::ZERO, IVec3::ZERO);
+        let at = IVec3::new(1, 2, 3);
+        map.set_block(at, block(BlockId::Stone));
+        assert!(map.take_journal().is_empty(), "not kept unless asked");
+        map.keep_journal(true);
+        map.set_block(at, block(BlockId::Dirt));
+        map.set_block(at, block(BlockId::Dirt));
+        map.remove_block(at);
+        assert_eq!(
+            map.take_journal(),
+            vec![
+                (at, Some(block(BlockId::Stone))),
+                (at, Some(block(BlockId::Dirt)))
+            ]
+        );
+        assert!(map.take_journal().is_empty());
+        map.keep_journal(false);
+        map.set_block(at, block(BlockId::Sand));
+        assert!(map.take_journal().is_empty());
     }
 
     #[test]
