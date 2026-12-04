@@ -2,8 +2,9 @@
 
 mod brackets;
 mod chunk;
-mod flora;
+mod cradles;
 mod galleries;
+mod lagoon;
 mod leaning;
 mod ledges;
 pub mod life;
@@ -20,9 +21,10 @@ mod woods;
 
 pub use brackets::{staircases, Shelf, Staircase};
 pub use chunk::*;
+pub use cradles::{cradles, Cradle};
 pub use galleries::*;
+pub use lagoon::{floor_ground, floor_trees, FloorTree, TreeKind};
 pub use leaning::{leaning_trees, LeaningTree};
-pub use ledges::*;
 pub use needles::{needles, Needle, NeedleTree, DOIGT_TOP};
 pub use nests::{nests, Nest};
 pub use noise::{circle, plane};
@@ -40,8 +42,10 @@ pub const VEIL_BOTTOM: i32 = -90;
 pub const VOID_RADIUS: i32 = 90;
 /// How far from the centre column, along x and z, the abyss changes the world.
 pub const REACH: i32 = 340;
+/// The lowest cell of the shape: the bottom of the Lagoon's plunge pool.
 pub const FLOOR_Y: i32 = -256;
-pub const LAKE_TOP: i32 = -252;
+/// The top of the Lagoon's water.
+pub const WATER_TOP: i32 = -252;
 pub const GALLERY_TOP: i32 = -72;
 pub const REGION_TOP: i32 = 255;
 /// How thick the wall's skin of stone is.
@@ -49,7 +53,8 @@ pub const SKIN: i32 = 4;
 /// No engine liquid is left within this many blocks of the shaft's air: a generated chunk
 /// schedules no flow, so a lake cut open would stand still until touched.
 pub const LIQUID_MARGIN: i32 = 4;
-/// The tops of the four levels of ledges of the Hanging Woods, under the Veil.
+/// The floors of the four levels of galleries under the Veil, each at a cradle on the wall, where
+/// the ledges of the Hanging Woods stood.
 pub const LEDGE_TOPS: [i32; 4] = [-104, -144, -184, -224];
 
 /// What the shaft puts in a block.
@@ -147,13 +152,11 @@ pub struct Column<'a> {
     /// Whether a column near it is carved at the lip (`Column::near_carved`), worked out at the
     /// first cell that asks.
     pub(crate) near_carved: std::cell::OnceCell<bool>,
-    /// The ledges and bridges whose plan holds the column.
-    pub(crate) ledges: ledges::LedgeHits,
     /// The galleries whose plan holds the column.
     pub(crate) galleries: Vec<galleries::GalleryHit>,
-    /// The runs of the hanging forest under the column's ledges and bridges (`flora::runs`),
-    /// worked out at the first cell near them that asks.
-    pub(crate) flora: std::cell::OnceCell<Vec<flora::Run>>,
+    /// The Lagoon's ground in the column (`lagoon::Floor`), worked out at the first cell of the
+    /// floor that asks.
+    pub(crate) floor: std::cell::OnceCell<lagoon::Floor>,
     /// The needles whose plan holds the column (`needles::needle_hits`).
     pub(crate) needles: Vec<needles::NeedleHit>,
     /// The rivers whose plan holds the column (`rivers::river_hits`).
@@ -166,26 +169,38 @@ pub struct Column<'a> {
     /// What the leaning trees and the nests put in the column (`leaning::hits`, `nests::hits`).
     pub(crate) leaning: &'a [leaning::Span],
     pub(crate) nests: &'a [leaning::Span],
+    /// What the floor's trees and the cradles put in the column (`lagoon::garden_hits`).
+    pub(crate) garden: &'a [leaning::Span],
 }
 
-/// The column `(x, z)` of the shape, over the engine's ground `ground`.
-pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
-    let site = &shape.site;
+/// The distance of the column `(x, z)` to the centre column of `site`, and its world angle
+/// `atan2(dz, dx)`.
+pub(crate) fn centre_polar(site: &Site, x: i32, z: i32) -> (f32, f32) {
     let (dx, dz) = (
         i64::from(x) - i64::from(site.x),
         i64::from(z) - i64::from(site.z),
     );
     let r = ((dx * dx + dz * dz) as f64).sqrt() as f32;
-    let angle = (dz as f32).atan2(dx as f32);
+    (r, (dz as f32).atan2(dx as f32))
+}
+
+/// The column `(x, z)` of the shape, over the engine's ground `ground`.
+pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
+    let site = &shape.site;
+    let (r, angle) = centre_polar(site, x, z);
+    let (dx, dz) = (
+        (i64::from(x) - i64::from(site.x)) as f32,
+        (i64::from(z) - i64::from(site.z)) as f32,
+    );
     Column {
-        ledges: ledges::ledge_hits(&shape.plan, dx as f32, dz as f32, r, angle),
         galleries: galleries::gallery_hits(&shape.plan.galleries, x, z),
         needles: needles::needle_hits(shape, x, z),
-        rivers: rivers::river_hits(shape, dx as f32, dz as f32),
+        rivers: rivers::river_hits(shape, dx, dz),
         traces: traces::hits(shape, x, z, r, angle),
         brackets: brackets::hits(shape, x, z),
         leaning: leaning::hits(shape, x, z),
         nests: nests::hits(shape, x, z),
+        garden: lagoon::garden_hits(shape, x, z),
         wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
         shape,
         x,
@@ -197,22 +212,23 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         sides: std::cell::OnceCell::new(),
         hangers: std::cell::Cell::new(None),
         near_carved: std::cell::OnceCell::new(),
-        flora: std::cell::OnceCell::new(),
+        floor: std::cell::OnceCell::new(),
     }
 }
 
 impl Column<'_> {
     /// The cell at `y`: the wall's and the rivers', with the Hanging Woods under y 0, the
-    /// needles and the traces, the leaning trees, the nests, the plumes on the lip's ground, and
-    /// what hangs or grows in the air, out of the rivers' gorges and the Vire's headroom: the
-    /// bracket staircases first, then the chains under the arch.
+    /// needles and the traces, the floor's trees and the cradles, the leaning trees, the nests,
+    /// the plumes on the lip's ground, and what hangs or grows in the air, out of the rivers'
+    /// gorges and the Vire's headroom: the bracket staircases first, then the chains under the
+    /// arch.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
         }
         let bare = woods::bare_cell(self, y);
-        if y < 0 {
-            if let Some(cell) = flora::flora_cell(self, y, bare) {
+        if !self.garden.is_empty() {
+            if let Some(cell) = lagoon::garden_cell(self, y, bare) {
                 return cell;
             }
         }
@@ -317,11 +333,6 @@ pub(crate) fn tested() -> &'static Shape {
     static SHAPE: std::sync::OnceLock<Shape> = std::sync::OnceLock::new();
     SHAPE.get_or_init(test_shape)
 }
-/// The cell `(x, y, z)` of `test_shape`.
-#[cfg(test)]
-pub(crate) fn cell(x: i32, y: i32, z: i32) -> Cell {
-    column(tested(), x, z, TEST_GROUND).cell(y)
-}
 /// Sites of assorted phases and turns, centred on the origin.
 #[cfg(test)]
 pub(crate) const SITES: [Site; 6] = [
@@ -414,14 +425,15 @@ mod tests {
         let shape = test_shape();
         let s = |x: i32, z: i32| column(&shape, x, z, TEST_GROUND).surface(TEST_GROUND);
         assert_eq!([s(300, 0), s(0, -300)], [None, None]);
-        // in the middle, where no needle stands, the sky reaches the lake's floor
-        let open = (-60..=60)
-            .step_by(4)
-            .flat_map(|x| (-60..=60).step_by(4).map(move |z| (x, z)))
+        // in the middle, where no needle stands, the sky reaches the plunge pool's grass
+        let open = (-34..=34)
+            .step_by(2)
+            .flat_map(|x| (-34..=34).step_by(2).map(move |z| (x, z)))
+            .filter(|&(x, z)| x * x + z * z < 35 * 35)
             .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).needles.is_empty())
-            .expect("a column of the middle where no needle stands");
+            .expect("a column of the plunge pool where no needle stands");
         assert_eq!(s(open.0, open.1), Some(-256), "{open:?}");
-        // inside the lip, the sky reaches down to the wall, or to the lake's floor
+        // inside the lip, the sky reaches down to the wall, or to the Lagoon
         for k in 0..12 {
             let angle = k as f32 * std::f32::consts::TAU / 12.0;
             let t = wall_radius(&shape, TEST_GROUND - 3, angle) - 3.0;

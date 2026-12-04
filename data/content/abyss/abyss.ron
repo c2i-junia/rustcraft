@@ -1,6 +1,8 @@
 // The Abyss: a shaft 400 blocks across somewhere in each world, whose worldgen (`mod/worldgen`)
 // carves the Rim, a sheer banded wall over a cloud sea with needles of rock rising out of it,
-// and the Hanging Woods under it, down to a lake on rootstone at y -256. The Rim lives
+// and the Hanging Woods under it, down to the Lagoon on the floor at y -256: a forest-lagoon of
+// grass, channels and a plunge pool under the centre, with galleries opening on the wall over
+// cradles of roots (docs/design/abyss-depths.md). The Rim lives
 // (docs/design/abyss-life.md): the worldgen grows bracket fungus staircases down its wall with
 // cliff beard under them, plumes on its ledges, leaning trees at the lip, lantern fruits under
 // the giants' crowns and the wyverns' nests on the needles; the gameplay (`mod/gameplay`) brings

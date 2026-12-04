@@ -1,9 +1,10 @@
 //! The key points of the abyss of a real world, printed, to place the cameras of `places.txt`
 //! and the points the server's tests look at: its rivers' curtains, the Vire's start and its
 //! floor at y 43, the Belvédère's tip, the south lip, le Doigt and the other needles, the
-//! wyverns' nests, the arch, the bracket staircases, the leaning trees, the swifts' colonies, the ledges of the Hanging Woods with their bridges and their galleries' mouths, and which
-//! columns near the centre are open from the sky to the lake. The engine's ground comes from a
-//! file the server's ignored test `the_ground_around_the_abyss` writes:
+//! wyverns' nests, the arch, the bracket staircases, the leaning trees, the swifts' colonies, the
+//! cradles under the galleries' mouths with their chambers, the Lagoon's trees and water, and
+//! which columns near the centre are open from the sky to the plunge pool. The engine's ground
+//! comes from a file the server's ignored test `the_ground_around_the_abyss` writes:
 //!
 //! ```text
 //! just build-mods abyss
@@ -18,12 +19,9 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use common::{
-    arch, column, galleries, ledges, needles, nests, outline, rivers, staircases, vire, vire_floor,
-    wall_radius, Cell, Material, Shape, DOIGT_TOP,
+    arch, column, cradles, floor_ground, floor_trees, galleries, needles, nests, outline, rivers,
+    staircases, vire, vire_floor, wall_radius, Cell, Material, Shape, DOIGT_TOP, WATER_TOP,
 };
-
-/// How far into the wall a gallery's mouth is looked for, beside its ledge's ray.
-const WALL_SEARCH: i32 = 12;
 
 fn main() {
     let path = std::env::args().nth(1).expect("the ground file");
@@ -203,63 +201,65 @@ fn main() {
         );
     }
 
-    // the Hanging Woods: each ledge's tip on its ray, the root bridge of its level halfway to
-    // the next ledge around (the first root along that ray under the ledge's top), and the
-    // mouth of its gallery
-    for (i, l) in ledges(&shape).iter().enumerate() {
-        let wall = wall_radius(&shape, l.top, l.angle);
-        let tip = point(l.angle, wall - l.reach as f32);
-        let half = l.angle + 60f32.to_radians();
-        let bridge = (40..300).map(|r| point(half, r as f32)).find_map(|(x, z)| {
-            (l.top - 12..=l.top)
-                .find(|&y| cell(x, y, z) == Cell::Put(Material::Root))
-                .map(|y| (x, y, z))
-        });
-        // the air nearest the wall, 2 over the ledge's top, within 0.06 rad of its ray and 3
-        // to `WALL_SEARCH` blocks into the rock: the gallery behind it
-        let mouth = (-60..=60)
-            .flat_map(|k| {
-                let a = l.angle + k as f32 / 1000.0;
-                let wall = wall_radius(&shape, l.top + 2, a);
-                (3..WALL_SEARCH).map(move |d| (d, a, wall + d as f32))
-            })
-            .filter(|&(_, a, r)| {
-                let (x, z) = point(a, r);
-                cell(x, l.top + 2, z) == Cell::Air
-            })
-            .min_by_key(|&(d, ..)| d)
-            .map(|(_, a, r)| {
-                let (x, z) = point(a, r);
-                (x, l.top + 2, z)
-            });
+    // the Hanging Woods: each cradle on the wall, where a ledge stood, the mouth of its
+    // gallery over it and its chamber
+    let galleries = galleries(&shape);
+    for (c, g) in cradles(&shape).iter().zip(&galleries) {
+        let ([mx, my, mz], [ex, ey, ez]) = (g.mouth, g.end);
         println!(
-            "ledge {i}: level {}, top {}, {:.1} deg, wall {wall:.1}, reach {}, half width {}, tip \
-             {tip:?}, bridge at {:.1} deg {bridge:?}, gallery mouth {mouth:?}",
-            l.level,
-            l.top,
-            l.angle.to_degrees().rem_euclid(360.0),
-            l.reach,
-            l.half_width,
-            half.to_degrees().rem_euclid(360.0),
-        );
-    }
-    for g in galleries(&shape) {
-        println!(
-            "gallery of ledge {}: chamber ({}, {}, {})",
-            g.ledge,
-            g.end[0] - cx,
-            g.end[1],
-            g.end[2] - cz
+            "cradle {}: {:.1} deg, top {} at ({}, {}) on the wall, {:.1} along and {:.1} out, \
+             {}, gallery from ({}, {my}, {}) to the chamber ({}, {ey}, {})",
+            c.gallery,
+            c.angle.to_degrees().rem_euclid(360.0),
+            c.y,
+            c.x - cx,
+            c.z - cz,
+            c.along,
+            c.out,
+            if c.tree { "an oak" } else { "glowcaps" },
+            mx - cx,
+            mz - cz,
+            ex - cx,
+            ez - cz,
         );
     }
 
-    // the columns near the centre open from the sky to the lake on rootstone
+    // the Lagoon: its trees, and how much of the floor inside the wall is water
+    let trees = floor_trees(&shape);
+    let (mut wet, mut floor) = (0, 0);
+    for x in -300..=300 {
+        for z in -300..=300 {
+            let angle = (z as f32).atan2(x as f32);
+            if ((x * x + z * z) as f32).sqrt() < wall_radius(&shape, -245, angle) {
+                floor += 1;
+                wet += usize::from(floor_ground(&shape, cx + x, cz + z) <= WATER_TOP);
+            }
+        }
+    }
+    println!(
+        "lagoon: {} trees, water on {:.0} % of the floor",
+        trees.len(),
+        100.0 * wet as f32 / floor as f32
+    );
+    for t in trees.iter().take(8) {
+        println!(
+            "floor tree: {:?} at ({}, {}, {}), trunk {}, crown {:.1}",
+            t.kind,
+            t.x - cx,
+            t.base,
+            t.z - cz,
+            t.trunk,
+            t.crown
+        );
+    }
+
+    // the columns near the centre open from the sky to the plunge pool
     let open = |x: i32, z: i32| {
         [200, 60, 0, -64, -128, -251]
             .iter()
             .all(|&y| cell(x, y, z) == Cell::Air)
             && cell(x, -253, z) == Cell::Put(Material::Water)
-            && cell(x, -256, z) == Cell::Put(Material::Rootstone)
+            && cell(x, -256, z) == Cell::Put(Material::Grass)
     };
     println!(
         "centre column: open {}, at 200 60 0 -64 -128 -251 -253 -256: {:?}",
@@ -272,11 +272,11 @@ fn main() {
         .filter(|&(x, z)| open(x, z))
         .collect();
     println!("open columns near the centre: {near:?}");
-    // the lake at y -254, along the four directions: its first water out from the centre
+    // the Lagoon at y -254, along the four directions: its first water out from the centre
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         let first = (0..340).find(|&r| cell(dx * r, -254, dz * r) == Cell::Put(Material::Water));
         println!(
-            "lake toward ({dx}, {dz}): first water at r {first:?}, at r 300 {:?}",
+            "lagoon toward ({dx}, {dz}): first water at r {first:?}, at r 300 {:?}",
             cell(dx * 300, -254, dz * 300)
         );
     }

@@ -1290,8 +1290,10 @@ mod tests {
                     let what = format!("a liana at ({x}, {y}, {z})");
                     let run = (1..=40).find(|&d| at(y + d) != Put(Liana));
                     let held = run.map(|d| at(y + d));
-                    if held == Some(Put(Leaves)) {
-                        // the hanging forest's, under a ledge (`flora`)
+                    let garden = |y| crate::leaning::span_at(c.garden, y).is_some();
+                    if garden(y) || run.is_some_and(|d| garden(y + d)) {
+                        // the floor's trees' or a cradle's (`lagoon`, `cradles`), or the wall's
+                        // from under a cradle's soil, which faces its rock there
                         continue;
                     }
                     assert!(
@@ -1299,9 +1301,10 @@ mod tests {
                         "{what}: in the Veil, held by {held:?} at {run:?} above"
                     );
                     assert!(y < TEST_GROUND, "{what}: over the ground");
-                    // in the air, or on a shrub's leaves or a plume
+                    // in the air, or on a shrub's leaves or a plume, or reaching down to a
+                    // cradle or a floor's tree, planted over the air it hangs in
                     assert!(
-                        matches!(at(y - 1), Air | Put(Liana | OakLeaves | Plume)),
+                        matches!(at(y - 1), Air | Put(Liana | OakLeaves | Plume)) || garden(y - 1),
                         "{what}: on {:?}",
                         at(y - 1)
                     );

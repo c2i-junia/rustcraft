@@ -1,17 +1,17 @@
-//! The galleries of the Hanging Woods: one behind every ledge, 5 by 5, winding out through the
-//! rock to a round chamber.
+//! The galleries of the Hanging Woods: one behind every ledge's place, 5 by 5, winding out
+//! through the rock from a cradle on the wall to a round chamber.
 
 use std::f32::consts::{PI, TAU};
 
 use crate::ledges::LedgePlan;
 use crate::site::draw;
-use crate::{Shape, Site};
+use crate::{wall_radius, Shape, Site};
 
-/// A gallery: the index of its ledge in `ledges`, and the centre of the floor of its chamber,
-/// in world coordinates.
+/// A gallery, in world coordinates: its mouth, the first point of its floor's line in the rock
+/// of the wall (over its cradle), and the centre of the floor of its chamber.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gallery {
-    pub ledge: usize,
+    pub mouth: [i32; 3],
     pub end: [i32; 3],
 }
 
@@ -38,9 +38,10 @@ const OUTER: f32 = (CHAMBER_RADIUS + GALLERY_SKIN) as f32;
 /// A gallery's plan: its floor's height and the points of its line, in world coordinates, the
 /// last its chamber's centre, with the box that holds it and its skin.
 pub(crate) struct GalleryPlan {
-    ledge: usize,
     top: i32,
     points: Vec<(f32, f32)>,
+    /// Its mouth (`entry`).
+    pub(crate) mouth: (f32, f32),
     end: [i32; 3],
     /// The amber in the dome of its chamber (`chamber_amber`).
     amber: Vec<[i32; 3]>,
@@ -94,8 +95,8 @@ pub(crate) fn gallery_plans(shape: &Shape, ledges: &[LedgePlan]) -> Vec<GalleryP
                 points.iter().map(of).reduce(pick).expect("points")
             };
             GalleryPlan {
-                ledge: n,
                 top: ledge.top,
+                mouth: entry(shape, &points, ledge.top),
                 min: (
                     fold(f32::min, |p| p.0) - OUTER,
                     fold(f32::min, |p| p.1) - OUTER,
@@ -110,6 +111,31 @@ pub(crate) fn gallery_plans(shape: &Shape, ledges: &[LedgePlan]) -> Vec<GalleryP
             }
         })
         .collect()
+}
+
+/// Where the line `points` of a gallery whose floor is at `top` enters the wall, its floor's
+/// cell a block into the rock: its first point, half a block apart, that far out of the wall's
+/// radius at `top`. The line starts in the shaft and may run along the wall a while, where the
+/// wall steps back as fast as it goes out.
+fn entry(shape: &Shape, points: &[(f32, f32)], top: i32) -> (f32, f32) {
+    let site = &shape.site;
+    points
+        .windows(2)
+        .flat_map(|w| {
+            let steps = ((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) * 2.0).ceil() as i32;
+            (0..steps).map(move |k| {
+                let t = k as f32 / steps as f32;
+                (
+                    w[0].0 + t * (w[1].0 - w[0].0),
+                    w[0].1 + t * (w[1].1 - w[0].1),
+                )
+            })
+        })
+        .find(|&(x, z)| {
+            let (dx, dz) = (x - site.x as f32, z - site.z as f32);
+            dx.hypot(dz) >= wall_radius(shape, top, dz.atan2(dx)) + 1.0
+        })
+        .unwrap_or(points[points.len() - 1])
 }
 
 /// The amber of the dome of gallery `n`'s chamber, whose floor's centre is `end`: 2 to 4 cells,
@@ -157,14 +183,14 @@ impl GalleryPlan {
     }
 }
 
-/// The 12 galleries, one behind each ledge.
+/// The 12 galleries, one behind each ledge's place, in the order of the cradles.
 pub fn galleries(shape: &Shape) -> Vec<Gallery> {
     shape
         .plan
         .galleries
         .iter()
         .map(|g| Gallery {
-            ledge: g.ledge,
+            mouth: [g.mouth.0.round() as i32, g.top, g.mouth.1.round() as i32],
             end: g.end,
         })
         .collect()
@@ -247,34 +273,35 @@ pub(crate) fn gallery_skin(hits: &[GalleryHit], y: i32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::ledges::tests::{on_ray, reach_from};
+    use crate::ledges::tests::reach_from;
     use crate::*;
 
     #[test]
-    fn a_gallery_behind_every_ledge() {
+    fn a_gallery_behind_every_cradle() {
         let all = galleries(tested());
-        let ledges = ledges(tested());
-        assert_eq!(
-            all.iter().map(|g| g.ledge).collect::<Vec<_>>(),
-            (0..12).collect::<Vec<_>>()
-        );
-        for gallery in &all {
+        let cradles = cradles(tested());
+        assert_eq!((all.len(), cradles.len()), (12, 12));
+        for (gallery, cradle) in all.iter().zip(cradles) {
             let [ex, ey, ez] = gallery.end;
             let r = f64::from(ex.pow(2) + ez.pow(2)).sqrt();
             // the chamber, of radius 9 under 2 blocks of skin, stays in the region
             assert!(r >= 280.0 && ex.abs().max(ez.abs()) <= 309, "{gallery:?}");
-            let ledge = &ledges[gallery.ledge];
-            // its dome under `GALLERY_TOP`
-            assert!(ey == ledge.top && ey + 9 <= GALLERY_TOP, "{gallery:?}");
-            // walked from the middle of its ledge
-            let wall = crate::ledges::ledge_wall(tested(), ey, ledge.angle, ledge.half_width);
-            let (x, z) = on_ray(ledge.angle, wall - ledge.reach as f32 / 2.0);
-            let walked = reach_from((x, ey, z), |x, y, z| {
-                (ey - 1..=ey + 1).contains(&y) && x.abs().max(z.abs()) <= REACH
+            // its dome under `GALLERY_TOP`, its floor a block over the cradle's top
+            assert!(ey == cradle.y + 1 && ey + 9 <= GALLERY_TOP, "{gallery:?}");
+            // walked from the cradle's grass, halfway out of the wall on the ledge's ray
+            let wall = wall_radius(tested(), cradle.y, cradle.angle);
+            let t = wall - cradle.out / 2.0;
+            let (x, z) = (
+                (t * cradle.angle.cos()).round() as i32,
+                (t * cradle.angle.sin()).round() as i32,
+            );
+            let walked = reach_from((x, cradle.y, z), |x, y, z| {
+                (ey - 2..=ey + 1).contains(&y) && x.abs().max(z.abs()) <= REACH
             });
             assert!(
                 walked.contains(&(ex, ey, ez)),
-                "{gallery:?}: not reached from ({x}, {ey}, {z})"
+                "{gallery:?}: not reached from ({x}, {}, {z}) on {cradle:?}",
+                cradle.y
             );
         }
         // no air of the woods out of the shaft's wall over `GALLERY_TOP`: the galleries' is

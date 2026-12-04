@@ -42,8 +42,8 @@ use crate::site::draw;
 use crate::wall::{apart, bays, column_stone, spurs, uniform, WallAngle, LIP_ROWS};
 use crate::woods::bare_cell;
 use crate::{
-    outline, wall_radius, Cell, Column, Material, Shape, LAKE_TOP, LIQUID_MARGIN, VEIL_BOTTOM,
-    VEIL_TOP,
+    outline, wall_radius, Cell, Column, Material, Shape, LIQUID_MARGIN, VEIL_BOTTOM, VEIL_TOP,
+    WATER_TOP,
 };
 
 /// A Borne: the least corner of its 2 by 2 columns, and its height over the least ground of
@@ -408,7 +408,7 @@ impl VirePlan {
 fn behind_the_curtains(shape: &Shape, start: f32, k: usize, floor: i32, inner: f32) -> f32 {
     shape.rivers.plans.iter().fold(inner, |inner, p| {
         let River { level, curtain, .. } = p.river;
-        if floor > level || floor + HEADROOM <= LAKE_TOP || inner >= curtain {
+        if floor > level || floor + HEADROOM <= WATER_TOP || inner >= curtain {
             return inner;
         }
         let near = p.half + SPILL + 1.0;

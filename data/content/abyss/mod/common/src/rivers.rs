@@ -17,7 +17,7 @@
 use crate::galleries::segment_distance;
 use crate::site::draw;
 use crate::wall::{bays, in_shaft_air, least_wall_radius, uniform, WALL_MOST};
-use crate::{outline, Cell, Column, Material, Shape, LAKE_TOP, LIQUID_MARGIN, REACH, SKIN};
+use crate::{outline, Cell, Column, Material, Shape, LIQUID_MARGIN, REACH, SKIN, WATER_TOP};
 
 /// A river: the world angle of the ray it leaves the lip on, its width, its length from the lip
 /// out, the height `L` of its water, and the radius `rs` its curtain hangs at.
@@ -190,7 +190,7 @@ impl RiverPlan {
         let least = (0..=steps)
             .map(|k| {
                 let off = wide * (2.0 * k as f32 / steps as f32 - 1.0);
-                least_wall_radius(shape, angle + off, LAKE_TOP, level)
+                least_wall_radius(shape, angle + off, WATER_TOP, level)
             })
             .fold(f32::INFINITY, f32::min);
         let curtain = least - CURTAIN_GAP;
@@ -333,7 +333,7 @@ impl RiverPlan {
         use Material::{Cascade, Limestone, Water};
         let River { level, curtain, .. } = self.river;
         let (half, r, ground) = (self.half, column.r, column.ground);
-        if y <= LAKE_TOP {
+        if y <= WATER_TOP {
             return None;
         }
         let site = &column.shape.site;
@@ -425,7 +425,7 @@ pub(crate) mod tests {
 
     use super::distance;
     use crate::galleries::{gallery_air, gallery_amber};
-    use crate::ledges::ledge_cell;
+    use crate::leaning::span_at;
     use crate::ledges::tests::hashed_shape;
     use crate::needles::needle_cell;
     use crate::*;
@@ -471,10 +471,10 @@ pub(crate) mod tests {
         )
     }
 
-    /// Whether the cell at `y` of the column is of the rock of the woods or of a needle, or in
-    /// a gallery: what a curtain goes on under.
+    /// Whether the cell at `y` of the column is of a cradle or of a needle, or in a gallery:
+    /// what a curtain goes on under.
     fn of_the_woods(c: &Column, y: i32) -> bool {
-        y < 0 && ledge_cell(c, y, c.radius(y)).is_some()
+        span_at(c.garden, y).is_some()
             || y < 0 && (gallery_air(&c.galleries, y) || gallery_amber(&c.galleries, y))
             || needle_cell(c, y).is_some_and(|cell| cell != Put(Cascade))
     }
@@ -532,10 +532,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_river_falls_as_a_curtain_to_the_lake() {
+    fn a_river_falls_as_a_curtain_to_the_lagoon() {
         // on its ray, 1 inside the curtain's radius, cascade from the river's water down to
-        // over the lake, but where the rock of the woods or of a needle is in the way; and at y
-        // 0 the curtain is as wide as the river
+        // over the Lagoon's ground or water, but where a cradle or the rock of a needle is in
+        // the way, and the Lagoon's ground or water under it; and at y 0 the curtain is as wide
+        // as the river
         for site in SITES {
             let shape = Shape::new(site, &|_, _| TEST_GROUND);
             assert_eq!(rivers(&shape).len(), 3, "{site:?}");
@@ -543,10 +544,18 @@ pub(crate) mod tests {
                 let what = format!("{site:?}, {river:?}");
                 let (x, z) = on_ray(&shape, river.angle, river.curtain - 1.0);
                 let c = column(&shape, x, z, TEST_GROUND);
-                for y in LAKE_TOP + 1..=river.level {
+                let floor = floor_ground(&shape, x, z).max(WATER_TOP);
+                for y in floor + 1..=river.level {
                     if !of_the_woods(&c, y) {
                         assert_eq!(c.cell(y), Put(Cascade), "{what}: ({x}, {y}, {z})");
                     }
+                }
+                for y in FLOOR_Y..=floor {
+                    let cell = c.cell(y);
+                    assert!(
+                        matches!(cell, Put(Water | Grass | Moss | Dirt | Rootstone)),
+                        "{what}: ({x}, {y}, {z}) is {cell:?}"
+                    );
                 }
                 let half = (river.width / 2.0).floor() as i32;
                 for side in -half..=half {
@@ -707,7 +716,7 @@ pub(crate) mod tests {
                 add(x, river.level, z);
                 add(x, river.level - 8, z);
             }
-            for y in (LAKE_TOP..=river.level).step_by(16) {
+            for y in (WATER_TOP..=river.level).step_by(16) {
                 for side in [-1.0, 0.0, 1.0] {
                     let angle = river.angle + side * river.width / 2.0 / river.curtain;
                     let (x, z) = on_ray(shape, angle, river.curtain - 1.0);

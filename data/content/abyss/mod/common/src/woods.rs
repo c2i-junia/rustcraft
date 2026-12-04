@@ -1,17 +1,18 @@
-//! The Hanging Woods, `FLOOR_Y` <= y < 0: the ledges, bridges and galleries of Act I on the
-//! wall, down to a lake on a rootstone floor.
+//! The Hanging Woods, `FLOOR_Y` <= y < 0: the galleries of Act I behind the wall, down to the
+//! Lagoon on the floor of the shaft.
 
 use crate::galleries::{gallery_air, gallery_amber, gallery_skin};
-use crate::ledges::ledge_cell;
+use crate::lagoon::{cover, floor_cell};
 use crate::needles::needle_cell;
 use crate::rivers::river_cell;
 use crate::traces::{in_headroom, trace_cell, vire_cell};
 use crate::wall::wall_cell;
-use crate::{Cell, Column, Material, FLOOR_Y, LAKE_TOP};
+use crate::{Cell, Column, Material};
 
 /// A cell of the shape without what hangs or grows in its air: `woods_cell`; the needles in the
-/// shaft's air, in its lake and in the rivers' curtains (which never replace their rock), but
-/// in the Vire's headroom; then the arch and the Bornes (`trace_cell`).
+/// shaft's air, in the Lagoon's water and in the rivers' curtains (which never replace their
+/// rock), but in the Vire's headroom; the plants on the Lagoon's grass (`cover`); then the arch
+/// and the Bornes (`trace_cell`).
 pub(crate) fn bare_cell(column: &Column, y: i32) -> Cell {
     let cell = woods_cell(column, y);
     let cell = if column.needles.is_empty()
@@ -25,14 +26,17 @@ pub(crate) fn bare_cell(column: &Column, y: i32) -> Cell {
     } else {
         needle_cell(column, y).unwrap_or(cell)
     };
+    let cell = match cell {
+        Cell::Air => cover(column, y).map_or(cell, Cell::Put),
+        _ => cell,
+    };
     trace_cell(column, y, cell)
 }
 
 /// The wall's cell with the rivers' over it, or else the Vire's (a river's dam excepted, which
-/// the Vire may face or carve), and under y 0 the ledges and their bridges, put
-/// over the shaft's air (and the curtains) and into the wall's skin; then the amber of the
-/// chambers and the galleries' air, in the rock as in the shaft; the floor and the lake in the
-/// shaft's air; and the galleries' skin of rootstone in the rock.
+/// the Vire may face or carve), and under y 0 the amber of the chambers and the galleries' air,
+/// in the rock as in the shaft; the Lagoon's ground and water in the shaft's air and in the
+/// rivers' curtains, which end on them; and the galleries' skin of rootstone in the rock.
 fn woods_cell(column: &Column, y: i32) -> Cell {
     let wall = wall_cell(column, y);
     let wall = match river_cell(column, y, wall) {
@@ -43,19 +47,13 @@ fn woods_cell(column: &Column, y: i32) -> Cell {
     if y >= 0 {
         return wall;
     }
-    if !column.ledges.is_empty() {
-        if let Some(cell) = ledge_cell(column, y, column.radius(y)) {
-            return cell;
-        }
-    }
     if gallery_amber(&column.galleries, y) {
         Cell::Put(Material::Amber)
     } else if gallery_air(&column.galleries, y) {
         Cell::Air
     } else {
         match wall {
-            Cell::Air if y == FLOOR_Y => Cell::Put(Material::Rootstone),
-            Cell::Air if y <= LAKE_TOP => Cell::Put(Material::Water),
+            Cell::Air | Cell::Put(Material::Cascade) => floor_cell(column, y).unwrap_or(wall),
             Cell::Dam | Cell::Keep if gallery_skin(&column.galleries, y) => {
                 Cell::Face(Material::Rootstone)
             }
@@ -69,20 +67,23 @@ mod tests {
     use crate::*;
 
     #[test]
-    fn the_bottom_is_a_lake_four_deep_on_rootstone() {
+    fn the_plunge_pool_is_four_deep_on_grass() {
         use {Cell::*, Material::*};
-        assert_eq!(
-            [
-                cell(0, -251, 0),
-                cell(0, -252, 0),
-                cell(0, -255, 0),
-                cell(0, -256, 0),
-                cell(0, -257, 0)
-            ],
-            [Air, Put(Water), Put(Water), Put(Rootstone), Keep]
-        );
-        // the lake reaches the wall's skin
+        // a column of the plunge pool where no needle stands
         let shape = tested();
+        let (x, z) = (-34..=34)
+            .flat_map(|x| (-34..=34).map(move |z| (x, z)))
+            .filter(|&(x, z)| x * x + z * z < 35 * 35)
+            .find(|&(x, z)| column(shape, x, z, TEST_GROUND).needles.is_empty())
+            .expect("a column of the plunge pool where no needle stands");
+        let c = column(shape, x, z, TEST_GROUND);
+        assert_eq!(
+            [-251, -252, -255, -256, -257].map(|y| c.cell(y)),
+            [Air, Put(Water), Put(Water), Put(Grass), Keep],
+            "({x}, {z})"
+        );
+        // the floor reaches the wall's skin: under the water's top, the shaft holds the
+        // Lagoon's ground or water, never air
         for k in 0..12 {
             let angle = k as f32 * std::f32::consts::TAU / 12.0;
             let rw = wall_radius(shape, -254, angle);
@@ -95,7 +96,10 @@ mod tests {
                 let own = wall_radius(shape, -254, c.angle);
                 let here = c.cell(-254);
                 if c.r < own {
-                    assert_eq!(here, Put(Water), "({x}, -254, {z})");
+                    assert!(
+                        matches!(here, Put(Water | Grass | Moss | Dirt | Rootstone)),
+                        "({x}, -254, {z}): {here:?}"
+                    );
                 } else if c.r < own + SKIN as f32 {
                     assert!(
                         matches!(here, Face(Stone(_) | Moss)),

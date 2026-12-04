@@ -63,7 +63,7 @@ const CACHED_COLUMNS: usize = 4096;
 
 /// The chunk columns whose columns (`common::chunk_columns`) an instance keeps: those of the
 /// chunks it generated last. A column is worked out once for the 16 or so chunks stacked in
-/// the region (its ledges, galleries, needles, rivers, traces and wall, where most of the time
+/// the region (its galleries, needles, rivers, traces and wall, where most of the time
 /// of a chunk went) rather than once for each. The server asks for the nearest chunks first,
 /// shell after shell, so that the chunks of a chunk column come a shell or more apart: the
 /// columns of a shell are to be kept until the next, on each thread. A chunk column's columns

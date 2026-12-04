@@ -3,7 +3,9 @@
 use std::sync::OnceLock;
 
 use crate::brackets::Brackets;
-use crate::leaning::Leaning;
+use crate::cradles::Cradle;
+use crate::lagoon::Lagoon;
+use crate::leaning::{Leaning, Planted, Planter};
 use crate::ledges::Plan;
 use crate::life::swifts::Colony;
 use crate::needles::Needles;
@@ -13,8 +15,9 @@ use crate::traces::Traces;
 use crate::wall::WallPlan;
 use crate::Site;
 
-/// The abyss of a world: its site and the plans of its wall, ledges, bridges, galleries,
-/// needles and rivers, the traces, the bracket staircases, the leaning trees and the nests.
+/// The abyss of a world: its site and the plans of its wall, the ledges the galleries stand
+/// behind, the needles and rivers, the traces, the bracket staircases, the leaning trees, the
+/// nests, the Lagoon, the cradles and the cells of the floor's trees and the cradles.
 pub struct Shape {
     pub site: Site,
     pub(crate) wall: WallPlan,
@@ -25,6 +28,9 @@ pub struct Shape {
     pub(crate) brackets: Brackets,
     pub(crate) leaning: Leaning,
     pub(crate) nests: Nests,
+    pub(crate) lagoon: Lagoon,
+    pub(crate) cradles: Vec<Cradle>,
+    pub(crate) garden: Option<Planted>,
     /// The swifts' colonies, drawn the first time they are asked for (`Shape::colonies`): the
     /// worldgen never asks.
     pub(crate) colonies: OnceLock<Vec<Colony>>,
@@ -41,7 +47,8 @@ impl Shape {
     /// nests, rivers and arch, each planned as `new` plans it, so that the nests, the swifts'
     /// colonies, the thermals and the deck are the worldgen's. What only the cells of a column
     /// look at is left out: the rivers' lips, the Vire, the Bornes, the bracket staircases and
-    /// the leaning trees, which read the most of the ground; `column` is not the world's there.
+    /// the leaning trees, which read the most of the ground, the cradles and the floor's trees;
+    /// `column` is not the world's there.
     pub fn for_life(site: Site, ground: &dyn Fn(i32, i32) -> i32) -> Shape {
         Self::planned(site, ground, false)
     }
@@ -59,6 +66,9 @@ impl Shape {
             brackets: Brackets::default(),
             leaning: Leaning::default(),
             nests: Nests::default(),
+            lagoon: Lagoon::new(&site),
+            cradles: Vec::new(),
+            garden: None,
             colonies: OnceLock::new(),
         };
         // the ledges stand on the wall, and the needles keep clear of both
@@ -79,6 +89,12 @@ impl Shape {
         shape.brackets = Brackets::new(&shape, ground);
         // the leaning trees at the lip, clear of all of them
         shape.leaning = Leaning::new(&shape, ground);
+        // the cradles under the galleries' mouths, and the floor's trees clear of them, the
+        // needles and the curtains
+        let mut planter = Planter::default();
+        shape.cradles = crate::cradles::plan(&shape, ground, &mut planter);
+        shape.lagoon.trees = crate::lagoon::plan_trees(&shape, &shape.cradles, &mut planter);
+        shape.garden = planter.planted();
         shape
     }
 

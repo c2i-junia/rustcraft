@@ -101,8 +101,8 @@ pub(crate) struct Span {
 }
 
 impl Planted {
-    /// The planted cells of `columns`; none where there is no column.
-    pub(crate) fn new(columns: BTreeMap<(i32, i32), Vec<Span>>) -> Option<Self> {
+    /// The planted cells of `columns`, in order; none where there is no column.
+    pub(crate) fn new(columns: impl IntoIterator<Item = ((i32, i32), Vec<Span>)>) -> Option<Self> {
         let columns: Vec<((i32, i32), Vec<Span>)> = columns.into_iter().collect();
         let xs = columns.iter().map(|c| c.0 .0);
         let zs = columns.iter().map(|c| c.0 .1);
@@ -120,6 +120,46 @@ impl Planted {
         }
         let i = self.columns.binary_search_by_key(&(x, z), |c| c.0).ok()?;
         Some(&self.columns[i].1)
+    }
+}
+
+/// Cells planned by several plans, each of a rank: where two meet, the higher rank's is kept.
+#[derive(Default)]
+pub(crate) struct Planter {
+    cells: Vec<PlantedCell>,
+}
+
+/// A planted cell: its column, its height, its rank (the highest first) and its material.
+type PlantedCell = ((i32, i32), i32, std::cmp::Reverse<u8>, Material);
+
+impl Planter {
+    /// Plants `material` at `(x, y, z)`, of `rank`.
+    pub(crate) fn put(&mut self, x: i32, y: i32, z: i32, rank: u8, material: Material) {
+        self.cells
+            .push(((x, z), y, std::cmp::Reverse(rank), material));
+    }
+
+    /// The cells planted, each column's merged into runs from the bottom up; none where none is.
+    pub(crate) fn planted(mut self) -> Option<Planted> {
+        self.cells
+            .sort_unstable_by_key(|&(at, y, rank, _)| (at, y, rank));
+        self.cells.dedup_by_key(|&mut (at, y, ..)| (at, y));
+        let mut columns: Vec<((i32, i32), Vec<Span>)> = Vec::new();
+        for (at, y, _, material) in self.cells {
+            let cell = Span {
+                lo: y,
+                hi: y,
+                what: Some(material),
+            };
+            match columns.last_mut() {
+                Some((column, spans)) if *column == at => match spans.last_mut() {
+                    Some(s) if s.what == Some(material) && s.hi + 1 == y => s.hi = y,
+                    _ => spans.push(cell),
+                },
+                _ => columns.push((at, vec![cell])),
+            }
+        }
+        Planted::new(columns)
     }
 }
 

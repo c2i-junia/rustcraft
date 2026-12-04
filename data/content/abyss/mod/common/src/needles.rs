@@ -19,7 +19,7 @@ use crate::trees::{self, Giant, SmallTree};
 use crate::wall::{bed, least_radius, BED_OFFSET};
 use crate::woods::bare_cell;
 use crate::{
-    wall_radius, Cell, Column, Material, Shape, Site, FLOOR_Y, LAKE_TOP, VEIL_BOTTOM, VEIL_TOP,
+    wall_radius, Cell, Column, Material, Shape, Site, FLOOR_Y, VEIL_BOTTOM, VEIL_TOP, WATER_TOP,
 };
 
 /// The top of le Doigt, the great needle, over the lip.
@@ -593,7 +593,7 @@ fn any_solid(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z
 /// the needle's widest, kept clear of the woods: where a neighbour's skirt swallows the
 /// notch's side farther out, the cascade lands on it.
 fn cascade(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i32) -> bool {
-    if !p.needle.pool || y <= LAKE_TOP || y >= p.top() {
+    if !p.needle.pool || y <= WATER_TOP || y >= p.top() {
         return false;
     }
     let (along, across) = p.notch_at(x, y, z);
@@ -1036,7 +1036,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_pool_spills_into_a_cascade_to_the_lake() {
+    fn a_pool_spills_into_a_cascade_to_the_lagoon() {
         for site in SITES {
             let shape = Shape::new(site, &|_, _| TEST_GROUND);
             let pools: Vec<&Needle> = needles(&shape).iter().filter(|n| n.pool).collect();
@@ -1090,13 +1090,21 @@ pub(crate) mod tests {
                     })
                 });
                 assert!(spills, "{what}: no water meets the cascade");
-                // from the pool down to the lake, the cascade on the notch's ray: unbroken
+                // from the pool down to the Lagoon, the cascade on the notch's ray: unbroken
                 // through the Veil; under it, where a neighbour's skirt meets the needle's
-                // side out past its widest, the cascade lands on it
-                for y in LAKE_TOP + 1..=n.top - 2 {
+                // side out past its widest, the cascade lands on it, and where the Lagoon's
+                // ground rises to the needle's foot, on the ground
+                for y in WATER_TOP + 1..=n.top - 2 {
                     let cells = band(y);
                     let Some(&(x, z, _)) = cells.iter().find(|&&(_, _, cell)| cell == Put(Cascade))
                     else {
+                        let landed = cells.iter().any(|&(x, z, cell)| {
+                            matches!(cell, Put(Grass | Moss | Dirt | Rootstone))
+                                && floor_ground(&shape, x, z) >= y
+                        });
+                        if landed {
+                            continue;
+                        }
                         let (ax, az) = axis(n, y);
                         let edge = ray(y, 0.0)
                             .iter()

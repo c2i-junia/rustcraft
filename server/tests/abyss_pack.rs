@@ -28,15 +28,16 @@ fn abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
     (tmp, paths, centre)
 }
 
-/// A column of the shaft that no needle stands in, at y 0: the nearest to the centre, 30 to 60
-/// out, whose cells at y -128 and -251 are air. The needles stand down to the floor and widen
-/// under the Veil, le Doigt's over the centre column itself in most worlds. Its x and z are 4
-/// past a multiple of 8, where the sky well is sampled.
+/// A column of the shaft that no needle stands in, at y 0: the nearest to the centre, 35 out
+/// at most, in the plunge pool at the bottom of the shaft, whose cells at y -128 and -251 are
+/// air. The needles stand down to the floor and widen under the Veil, le Doigt's over the
+/// centre column itself in most worlds. Its x and z are 4 past a multiple of 8, where the sky
+/// well is sampled.
 fn open_column(generator: &WorldGenerator, centre: IVec3) -> IVec3 {
-    let mut columns: Vec<IVec2> = (-60..=60)
-        .flat_map(|x| (-60..=60).map(move |z| centre.xz() + IVec2::new(x, z)))
+    let mut columns: Vec<IVec2> = (-35..=35)
+        .flat_map(|x| (-35..=35).map(move |z| centre.xz() + IVec2::new(x, z)))
         .filter(|at| at.x.rem_euclid(8) == 4 && at.y.rem_euclid(8) == 4)
-        .filter(|at| (30.0..=60.0).contains(&(*at - centre.xz()).as_vec2().length()))
+        .filter(|at| (*at - centre.xz()).as_vec2().length() <= 35.0)
         .collect();
     columns.sort_by_key(|at| ((*at - centre.xz()).length_squared(), at.x, at.y));
     let column = columns
@@ -46,7 +47,7 @@ fn open_column(generator: &WorldGenerator, centre: IVec3) -> IVec3 {
                 .iter()
                 .all(|&y| block_at(generator, IVec3::new(at.x, y, at.y)).is_none())
         })
-        .expect("a column of the shaft with no needle 30 to 60 from the centre");
+        .expect("a column of the plunge pool with no needle, 35 from the centre at most");
     IVec3::new(column.x, 0, column.y)
 }
 
@@ -93,25 +94,31 @@ fn locate_abyss_points_at_a_mouth_800_to_1100_blocks_out() {
 }
 
 #[test]
-fn the_shaft_is_open_from_the_sky_to_a_lake_on_rootstone() {
+fn the_shaft_is_open_from_the_sky_to_the_plunge_pool() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     // over the Veil, the centre column is open; the needles widen under it
     for y in [200, 60, 0] {
         assert_eq!(block_at(&generator, centre.with_y(y)), None, "{y}");
     }
+    // a dive from the rim ends in 4 of water, on the grass (or moss) of the plunge pool, over
+    // the engine's bedrock
     let open = open_column(&generator, centre);
     let at = |d: IVec3| open + d;
     for y in [200, 60, 0, -64, -128, -251] {
         assert_eq!(block_at(&generator, at(IVec3::new(0, y, 0))), None, "{y}");
     }
-    assert_eq!(
-        block_at(&generator, at(IVec3::new(0, -253, 0))),
-        Some(named("water"))
-    );
-    assert_eq!(
-        block_at(&generator, at(IVec3::new(0, -256, 0))),
-        Some(named("abyss_rootstone"))
+    for y in -255..=-252 {
+        assert_eq!(
+            block_at(&generator, at(IVec3::new(0, y, 0))),
+            Some(named("water")),
+            "{y}"
+        );
+    }
+    let bottom = block_at(&generator, at(IVec3::new(0, -256, 0)));
+    assert!(
+        [Some(named("grass")), Some(named("moss"))].contains(&bottom),
+        "{bottom:?}"
     );
     assert_eq!(
         block_at(&generator, at(IVec3::new(0, -257, 0))),
@@ -158,10 +165,10 @@ fn locate_abyss_points_at_the_middle_of_the_carved_shaft() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     let water = Some(named("water"));
-    // the lake reaches within 170 of the centre in the four directions, where no needle
-    // stands, and stops before 300, at the wall
+    // the top of the Lagoon's water (its plunge pool and channels) reaches within 170 of the
+    // centre in the four directions, and stops before 300, at the wall
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-        let at = |r: i32| centre + IVec3::new(dx * r, -254, dz * r);
+        let at = |r: i32| centre + IVec3::new(dx * r, -252, dz * r);
         assert!(
             (0..=170).any(|r| block_at(&generator, at(r)) == water),
             "{dx} {dz}"

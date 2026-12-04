@@ -6,15 +6,17 @@
 //! Borne close up, the arch in a section along it through le Doigt and from above, and sections
 //! across the Vire down its length; a bracket staircase seen from the void; le Doigt's top from
 //! above, its nest and the lantern fruits under its giant's crown; sections of leaning trees;
-//! written as PNG files to `$ABYSS_PREVIEW` (default `target/mods/abyss/preview/`). It asserts
-//! nothing.
+//! the Lagoon on the floor from above (as seen from under the Veil) and in sections, and each
+//! cradle under a gallery's mouth close up; written as PNG files to `$ABYSS_PREVIEW` (default
+//! `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
 use common::{
-    arch, bornes, column, leaning_trees, needles, outline, rivers, staircases, vire, vire_floor,
-    wall_radius, Cell, Material, Shape, Site, Stone, DOIGT_TOP, LAKE_TOP, VEIL_TOP,
+    arch, bornes, column, cradles, leaning_trees, needles, outline, rivers, staircases, vire,
+    vire_floor, wall_radius, Cell, Material, Shape, Site, Stone, DOIGT_TOP, FLOOR_Y, VEIL_BOTTOM,
+    VEIL_TOP, WATER_TOP,
 };
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
@@ -26,8 +28,10 @@ const SITE: Site = Site {
     turn: 0.3,
 };
 /// Le Doigt's top, the lip, the wall above the Veil, its top and bottom, the four levels of
-/// ledges of the Hanging Woods under it, and the lake.
-const SLICES: [i32; 12] = [100, 78, 60, 30, 0, -30, -60, -104, -144, -184, -224, -254];
+/// cradles of the Hanging Woods under it, over the Lagoon's grass, and in its water.
+const SLICES: [i32; 13] = [
+    100, 78, 60, 30, 0, -30, -60, -105, -145, -185, -225, -250, -254,
+];
 /// Through the centre, in degrees from +x.
 const SECTIONS: [f32; 5] = [0.0, 36.0, 72.0, 108.0, 144.0];
 const WIDTH: usize = 680;
@@ -166,6 +170,8 @@ fn main() {
     staircase_view(&shape, &folder.join("brackets_staircase.png"));
     doigt_top(&shape, &folder.join("doigt_top_plan.png"));
     leaning_sections(&shape, &folder.join("leaning_sections.png"));
+    lagoon_views(&shape, &folder);
+    cradle_views(&shape, &folder.join("cradles.png"));
     println!("preview: written to {}", folder.display());
 }
 
@@ -279,7 +285,7 @@ fn river_section(shape: &Shape, river: &common::River, path: &Path) {
             column(shape, x, z, GROUND)
         })
         .collect();
-    let (top, bottom) = (GROUND + 12, LAKE_TOP - 4);
+    let (top, bottom) = (GROUND + 12, WATER_TOP - 4);
     let mut pixels = Vec::new();
     for y in (bottom..=top).rev() {
         let line: Vec<u8> = columns
@@ -654,6 +660,105 @@ fn leaning_sections(shape: &Shape, path: &Path) {
             for row in 0..ROWS {
                 let y = GROUND + 22 - row;
                 put(ACROSS + 1 + row, col, colour(c.cell(y), y));
+            }
+        }
+    }
+    write(path, w * SCALE, h * SCALE, &scaled(&rgb, w, SCALE));
+}
+
+/// The Lagoon: from above as seen from under the Veil, a block a pixel, lighter the higher (the
+/// plunge pool's grass the darkest), north (-z) at the top; and sections through the centre
+/// along x and along z, from 6 under the floor to y -190, 2 pixels a block.
+fn lagoon_views(shape: &Shape, folder: &Path) {
+    let half = half_width();
+    let mut rgb = Vec::with_capacity(WIDTH * WIDTH * 3);
+    for z in -half..half {
+        for x in -half..half {
+            let c = column(shape, SITE.x + x, SITE.z + z, GROUND);
+            let seen = (FLOOR_Y..VEIL_BOTTOM)
+                .rev()
+                .map(|y| (y, c.cell(y)))
+                .find(|&(_, cell)| cell != Cell::Air);
+            rgb.extend(seen.map_or([0, 0, 0], |(y, cell)| {
+                let light = (0.55 + (y - FLOOR_Y) as f32 / 60.0).clamp(0.55, 1.4);
+                colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+            }));
+        }
+    }
+    write(&folder.join("lagoon_plan.png"), WIDTH, WIDTH, &rgb);
+    let (top, bottom) = (-190, FLOOR_Y - 6);
+    for (name, (ux, uz)) in [("x", (1, 0)), ("z", (0, 1))] {
+        let columns: Vec<_> = (-half..half)
+            .map(|t| column(shape, SITE.x + t * ux, SITE.z + t * uz, GROUND))
+            .collect();
+        let mut rgb = Vec::new();
+        for y in (bottom..=top).rev() {
+            for c in &columns {
+                rgb.extend(colour(c.cell(y), y));
+            }
+        }
+        write(
+            &folder.join(format!("lagoon_section_{name}.png")),
+            WIDTH * 2,
+            (top - bottom + 1) as usize * 2,
+            &scaled(&rgb, WIDTH, 2),
+        );
+    }
+}
+
+/// Each cradle close up, side by side: from above (30 blocks across, from 10 over its top down
+/// to 16 under it, the wall at the top), over a section along its ledge's ray (from 22 in from
+/// the wall to 8 into it, from 10 over its top to 20 under it, the shaft on the left), 6 pixels
+/// a block.
+fn cradle_views(shape: &Shape, path: &Path) {
+    const SCALE: usize = 6;
+    const ACROSS: i32 = 30;
+    const ROWS: i32 = 31;
+    let all = cradles(shape);
+    let w = (ACROSS as usize + 1) * all.len();
+    let h = (2 * ACROSS + 1) as usize;
+    let mut rgb = vec![0u8; w * h * 3];
+    for (i, c) in all.iter().enumerate() {
+        let (cos, sin) = (c.angle.cos(), c.angle.sin());
+        let wall = wall_radius(shape, c.y, c.angle);
+        let mut put = |row: i32, col: i32, p: [u8; 3]| {
+            let at = (row as usize * w + i * (ACROSS as usize + 1) + col as usize) * 3;
+            rgb[at..at + 3].copy_from_slice(&p);
+        };
+        // from above: rows out from the wall, columns across the ray
+        for row in 0..ACROSS {
+            for col in 0..ACROSS {
+                let (t, u) = (wall + 6.0 - row as f32, (col - ACROSS / 2) as f32);
+                let (x, z) = (
+                    SITE.x + (t * cos - u * sin).round() as i32,
+                    SITE.z + (t * sin + u * cos).round() as i32,
+                );
+                let column = column(shape, x, z, GROUND);
+                let seen = (c.y - 16..=c.y + 10)
+                    .rev()
+                    .map(|y| (y, column.cell(y)))
+                    .find(|&(_, cell)| cell != Cell::Air);
+                put(
+                    row,
+                    col,
+                    seen.map_or([0, 0, 0], |(y, cell)| {
+                        let light = (0.6 + (y - c.y + 16) as f32 / 30.0).clamp(0.6, 1.3);
+                        colour(cell, y).map(|v| (f32::from(v) * light).min(255.0) as u8)
+                    }),
+                );
+            }
+        }
+        // the section along the ray
+        for col in 0..ACROSS {
+            let t = wall - 22.0 + col as f32;
+            let (x, z) = (
+                SITE.x + (t * cos).round() as i32,
+                SITE.z + (t * sin).round() as i32,
+            );
+            let column = column(shape, x, z, GROUND);
+            for row in 0..ROWS {
+                let y = c.y + 10 - row;
+                put(ACROSS + row, col, colour(column.cell(y), y));
             }
         }
     }
