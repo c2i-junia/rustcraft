@@ -101,7 +101,7 @@ mod tests {
             .with_sessions(|s| s.open(Uuid::from_u128(1), &mut rand::rngs::OsRng, now, &mut vec![]))
             .unwrap();
         let guest_token = relay
-            .with_sessions(|s| s.join(&code, &mut rand::rngs::OsRng, now))
+            .with_sessions(|s| s.join(&code, Uuid::from_u128(2), &mut rand::rngs::OsRng, now))
             .unwrap();
 
         let host = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -125,7 +125,7 @@ mod tests {
 
         // Closing the session from a route tells both.
         let mut out = Vec::new();
-        relay.with_sessions(|s| s.close(Uuid::from_u128(1), &mut out));
+        relay.with_sessions(|s| s.close(Uuid::from_u128(1), Instant::now(), &mut out));
         relay.send_now(&out);
         assert_eq!(
             Packet::decode(&recv(&host).await).unwrap().kind,

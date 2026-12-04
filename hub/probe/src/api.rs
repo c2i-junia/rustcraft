@@ -1,6 +1,8 @@
 //! The probe's HTTP API, on its Unix socket. GETs only, and nothing in them changes anything:
 //!
 //! - `GET /v1/overview`: the machine, the containers of the project, the sites and the backups;
+//! - `GET /v1/host`: the machine only, which `/proc` gives at once (the hub reads it every
+//!   minute);
 //! - `GET /v1/volumes`: the volumes of the project and their size;
 //! - `GET /v1/logs/{container}?tail=200&level=warn&q=text`: the last lines of a container of the
 //!   project, filtered by level or text.
@@ -74,6 +76,7 @@ fn now() -> u64 {
 pub fn router(probe: Arc<Probe>) -> Router {
     Router::new()
         .route("/v1/overview", get(overview))
+        .route("/v1/host", get(host))
         .route("/v1/volumes", get(volumes))
         .route("/v1/logs/{container}", get(logs))
         .fallback(|| async { refuse(StatusCode::NOT_FOUND, "There is no such endpoint.") })
@@ -141,6 +144,20 @@ async fn overview(State(probe): State<Arc<Probe>>) -> Json<Overview> {
     };
     *kept = Some((Instant::now(), overview.clone()));
     Json(overview)
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct HostNow {
+    /// Unix seconds, when it was read.
+    pub at: u64,
+    pub host: Host,
+}
+
+async fn host(State(probe): State<Arc<Probe>>) -> Json<HostNow> {
+    Json(HostNow {
+        at: now(),
+        host: host::read(&probe.disk),
+    })
 }
 
 #[derive(Clone, Debug, Serialize)]

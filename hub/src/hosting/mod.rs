@@ -8,6 +8,7 @@
 //! answer `relay_unavailable` otherwise. The routes hand out that address, so the relay may run
 //! elsewhere one day without the clients knowing.
 
+pub mod history;
 pub mod relay;
 mod routes;
 pub mod server;
@@ -15,12 +16,16 @@ pub mod server;
 use std::{
     net::SocketAddr,
     sync::{Arc, Mutex, OnceLock},
+    time::Instant,
 };
 
 use tokio::net::UdpSocket;
 
 use crate::ratelimit::HostingJoinLimiter;
-pub use relay::{Outgoing, Sessions};
+pub use relay::{
+    ClosedSession, Flow, GuestSnapshot, Outgoing, Refusal, Refusals, RelaySnapshot,
+    SessionSnapshot, Sessions, Totals,
+};
 pub use routes::routes;
 
 /// The relay's options.
@@ -63,6 +68,14 @@ impl Relay {
     /// The address announced to the bridges, when there is a relay.
     pub fn public(&self) -> Option<&str> {
         self.public.as_deref()
+    }
+
+    /// Its sessions and totals now, for the web admin: never a code nor a token, and what
+    /// crossed, never what. `enabled` is false on a hub without a relay.
+    pub fn snapshot(&self) -> RelaySnapshot {
+        let mut snapshot = self.with_sessions(|sessions| sessions.snapshot(Instant::now()));
+        snapshot.enabled = self.public.is_some();
+        snapshot
     }
 
     /// Works on the sessions; never across an `await`.

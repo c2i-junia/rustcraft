@@ -77,6 +77,60 @@ impl Probe {
             .ok()
             .map(Health::from)
     }
+
+    /// The machine's memory and network counters (`GET /v1/host`, which reads `/proc` only);
+    /// none when the probe is not installed, did not answer, or is older than that endpoint.
+    pub async fn host(&self) -> Option<HostSample> {
+        let now = self.get("/v1/host").await.ok()?;
+        serde_json::from_value::<HostNow>(now)
+            .ok()
+            .map(HostSample::from)
+    }
+}
+
+/// What the metrics of each minute (`crate::metrics`) take of the machine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HostSample {
+    /// The memory in use: the total less what can be had without swapping.
+    pub memory_used: Option<u64>,
+    /// The bytes sent since the machine started, every interface but loopback; none from a
+    /// probe older than this field.
+    pub net_sent: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct HostNow {
+    host: HostCounters,
+}
+
+#[derive(Deserialize)]
+struct HostCounters {
+    memory: Option<MemoryCounters>,
+    #[serde(default)]
+    network: Option<NetworkCounters>,
+}
+
+#[derive(Deserialize)]
+struct MemoryCounters {
+    total: u64,
+    available: u64,
+}
+
+#[derive(Deserialize)]
+struct NetworkCounters {
+    sent: u64,
+}
+
+impl From<HostNow> for HostSample {
+    fn from(now: HostNow) -> Self {
+        Self {
+            memory_used: now
+                .host
+                .memory
+                .map(|memory| memory.total.saturating_sub(memory.available)),
+            net_sent: now.host.network.map(|network| network.sent),
+        }
+    }
 }
 
 /// What the Pulse watches of the machine.
@@ -229,6 +283,28 @@ mod tests {
         assert!((health.disk_used.unwrap() - 0.9).abs() < 1e-9);
         assert_eq!(health.last_backup, Some(700));
         assert!(health.backups_readable);
+    }
+
+    #[test]
+    fn the_host_sample_is_the_memory_used_and_the_bytes_sent() {
+        let now: HostNow = serde_json::from_value(json!({
+            "at": 1,
+            "host": {
+                "memory": {"total": 800, "available": 300, "swap_total": 0, "swap_free": 0},
+                "network": {"received": 5, "sent": 9},
+            },
+        }))
+        .unwrap();
+        assert_eq!(
+            HostSample::from(now),
+            HostSample {
+                memory_used: Some(500),
+                net_sent: Some(9)
+            }
+        );
+        // a probe without the network counters
+        let old: HostNow = serde_json::from_value(json!({"host": {"memory": null}})).unwrap();
+        assert_eq!(HostSample::from(old), HostSample::default());
     }
 
     #[test]

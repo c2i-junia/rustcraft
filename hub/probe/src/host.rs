@@ -1,5 +1,5 @@
-//! The machine: its disk (the partition of Docker's data), its memory, its load and its uptime,
-//! read from `statvfs` and `/proc`.
+//! The machine: its disk (the partition of Docker's data), its memory, its load, its uptime and
+//! the bytes of its network interfaces, read from `statvfs` and `/proc`.
 
 use std::{ffi::CString, io, os::unix::ffi::OsStrExt, path::Path};
 
@@ -14,6 +14,14 @@ pub struct Host {
     pub cpus: usize,
     pub memory: Option<Memory>,
     pub disk: Option<Disk>,
+    /// The bytes of every interface but loopback since the machine started.
+    pub network: Option<Network>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Network {
+    pub received: u64,
+    pub sent: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -55,7 +63,36 @@ pub fn read(disk: &Path) -> Host {
                 |error| tracing::warn!(%error, path = %disk.display(), "cannot measure the disk"),
             )
             .ok(),
+        network: proc("net/dev").ok().and_then(|dev| network_of(&dev)),
     }
+}
+
+/// The bytes received and sent of `/proc/net/dev`, every interface but `lo` together.
+fn network_of(dev: &str) -> Option<Network> {
+    let mut network = Network {
+        received: 0,
+        sent: 0,
+    };
+    let mut any = false;
+    // two lines of headers, then `name: rx_bytes rx_packets … (8 fields) tx_bytes …`
+    for line in dev.lines().skip(2) {
+        let Some((name, fields)) = line.split_once(':') else {
+            continue;
+        };
+        if name.trim() == "lo" {
+            continue;
+        }
+        let fields: Vec<u64> = fields
+            .split_whitespace()
+            .filter_map(|field| field.parse().ok())
+            .collect();
+        if let (Some(received), Some(sent)) = (fields.first(), fields.get(8)) {
+            network.received += received;
+            network.sent += sent;
+            any = true;
+        }
+    }
+    any.then_some(network)
 }
 
 fn load_of(loadavg: &str) -> [f64; 3] {
@@ -117,6 +154,23 @@ mod tests {
         assert_eq!(memory.available, 3_000_000 * 1024);
         assert_eq!(memory.swap_free, 0);
         assert_eq!(memory_of("MemFree: 1 kB"), None);
+    }
+
+    #[test]
+    fn the_network_is_every_interface_but_loopback() {
+        let dev = "Inter-|   Receive                                                |  Transmit\n \
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n \
+    lo: 5000 10 0 0 0 0 0 0 5000 10 0 0 0 0 0 0\n \
+  eth0: 1200 7 0 0 0 0 0 0 3400 9 0 0 0 0 0 0\n \
+docker0: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n";
+        assert_eq!(
+            network_of(dev),
+            Some(Network {
+                received: 1300,
+                sent: 3600
+            })
+        );
+        assert_eq!(network_of("header\nheader\n"), None);
     }
 
     #[test]

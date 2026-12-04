@@ -9,7 +9,7 @@ use rustcraft_protocol::{
     relay::{format_code, parse_code},
 };
 
-use super::relay::{JoinError, TooManySessions};
+use super::relay::{JoinError, Refusal, TooManySessions};
 use crate::{error::AppError, ratelimit::ClientIp, routes::ApiJson, sessions::Session, AppState};
 
 pub fn routes() -> Router<AppState> {
@@ -55,23 +55,32 @@ async fn open(
 /// A guest token for the session of the code.
 async fn join(
     State(state): State<AppState>,
-    _session: Session,
+    session: Session,
     ClientIp(ip): ClientIp,
     ApiJson(request): ApiJson<JoinHostingRequest>,
 ) -> Result<Json<HostingGuest>, AppError> {
     let relay = relay_address(&state)?;
     let now = Instant::now();
-    let attempt = state.relay.joins.attempt(ip, now)?;
+    let attempt = state.relay.joins.attempt(ip, now).inspect_err(|_| {
+        state
+            .relay
+            .with_sessions(|sessions| sessions.refuse(Refusal::RateLimited))
+    })?;
     let unknown = || {
         AppError::new(
             ErrorCode::NotFound,
             "No world is open with this code. Check it with your friend.",
         )
     };
-    let code = parse_code(&request.code).ok_or_else(unknown)?;
+    let Some(code) = parse_code(&request.code) else {
+        state
+            .relay
+            .with_sessions(|sessions| sessions.refuse(Refusal::UnknownCode));
+        return Err(unknown());
+    };
     let joined = state
         .relay
-        .with_sessions(|sessions| sessions.join(&code, &mut OsRng, now));
+        .with_sessions(|sessions| sessions.join(&code, session.account_id, &mut OsRng, now));
     match joined {
         Err(JoinError::UnknownCode) => Err(unknown()),
         // The code was right: only wrong codes count.
@@ -94,7 +103,7 @@ async fn close(State(state): State<AppState>, session: Session) -> StatusCode {
     let mut out = Vec::new();
     state
         .relay
-        .with_sessions(|sessions| sessions.close(session.account_id, &mut out));
+        .with_sessions(|sessions| sessions.close(session.account_id, Instant::now(), &mut out));
     state.relay.send_now(&out);
     StatusCode::NO_CONTENT
 }
