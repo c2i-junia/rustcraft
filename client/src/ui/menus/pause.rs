@@ -942,7 +942,8 @@ mod tests {
     }
 
     /// The buttons of the pause menu from the top, with their label and whether each is
-    /// disabled.
+    /// disabled. The column also holds the line of the code of a world open to friends, which
+    /// is no button.
     fn pause_menu_buttons(app: &mut App) -> Vec<(PauseButton, String, bool)> {
         let world = app.world_mut();
         let column: Vec<Entity> = world
@@ -952,13 +953,13 @@ mod tests {
             .to_vec();
         column
             .into_iter()
-            .map(|button| {
-                let button = world.entity(button);
-                (
-                    *button.get::<PauseButton>().unwrap(),
+            .filter_map(|child| {
+                let button = world.entity(child);
+                Some((
+                    *button.get::<PauseButton>()?,
                     button.get::<AccessibleLabel>().unwrap().0.to_string(),
                     button.contains::<InteractionDisabled>(),
-                )
+                ))
             })
             .collect()
     }
@@ -1233,7 +1234,8 @@ mod tests {
             .iter(world)
             .map(|(&action, disabled)| (action, disabled))
             .collect();
-        assert_eq!(buttons.len(), 6);
+        // the 7 of a world, and Copy code, hidden while the world is not open to friends
+        assert_eq!(buttons.len(), 8);
         assert!(buttons.iter().all(|&(_, disabled)| disabled), "{buttons:?}");
         let leave = world
             .query::<(&PauseButton, &AccessibleLabel)>()

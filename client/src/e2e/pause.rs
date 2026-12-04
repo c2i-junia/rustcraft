@@ -309,7 +309,8 @@ fn save_and_quit_shows_saving_until_the_world_is_saved(
         .iter(world)
         .map(|(_, disabled)| disabled)
         .collect();
-    assert_eq!(disabled, [true; 6]);
+    // the 7 of a world, and Copy code, hidden while the world is not open to friends
+    assert_eq!(disabled, [true; 8]);
 
     h.press(KeyCode::Escape);
     h.click(&button("Back to game"));
