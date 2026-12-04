@@ -24,6 +24,11 @@ pub const MAX_SENSITIVITY: f32 = 2.0;
 /// How far the camera turns for a pixel of the mouse at a sensitivity of 1, in radians.
 const RADIANS_PER_PIXEL: f32 = 0.003;
 
+/// How long the view takes to turn to a new gravity before the player sets it, and at most, in
+/// milliseconds: 0 turns it at once.
+pub const GRAVITY_TURN_MS: f32 = 300.0;
+pub const MAX_GRAVITY_TURN_MS: f32 = 600.0;
+
 #[derive(Resource, Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct ViewSettings {
@@ -32,6 +37,9 @@ pub struct ViewSettings {
     /// The vertical field of view, in degrees: the sprint widens it, and the zoom narrows it.
     pub fov: f32,
     pub fullscreen: bool,
+    /// How long the view takes to turn when the gravity of the player changes, in milliseconds
+    /// (`camera::gravity_turn`); the body turns at once.
+    pub gravity_turn_ms: f32,
 }
 
 impl Default for ViewSettings {
@@ -40,6 +48,7 @@ impl Default for ViewSettings {
             mouse_sensitivity: 1.0,
             fov: FOV_DEGREES,
             fullscreen: false,
+            gravity_turn_ms: GRAVITY_TURN_MS,
         }
     }
 }
@@ -62,6 +71,16 @@ impl ViewSettings {
     /// Sets the field of view in degrees, kept within its bounds.
     pub fn set_fov(&mut self, fov: f32) {
         self.fov = bounded(fov, MIN_FOV_DEGREES, MAX_FOV_DEGREES, FOV_DEGREES);
+    }
+
+    /// Sets how long the view takes to turn to a new gravity, kept within its bounds.
+    pub fn set_gravity_turn_ms(&mut self, ms: f32) {
+        self.gravity_turn_ms = bounded(ms, 0.0, MAX_GRAVITY_TURN_MS, GRAVITY_TURN_MS);
+    }
+
+    /// How long the view takes to turn to a new gravity, in seconds.
+    pub fn gravity_turn_secs(&self) -> f32 {
+        self.gravity_turn_ms / 1000.0
     }
 
     /// How far the camera turns for a pixel of the mouse, in radians.
@@ -93,6 +112,7 @@ pub fn load_view_settings(paths: &GameFolderPaths) -> ViewSettings {
         .unwrap_or_default();
     settings.set_mouse_sensitivity(settings.mouse_sensitivity);
     settings.set_fov(settings.fov);
+    settings.set_gravity_turn_ms(settings.gravity_turn_ms);
     settings
 }
 
@@ -153,6 +173,7 @@ mod tests {
             mouse_sensitivity: 0.55,
             fov: 90.0,
             fullscreen: true,
+            gravity_turn_ms: 150.0,
         };
         write_view_settings(&settings, &paths);
         assert_eq!(load_view_settings(&paths), settings);
@@ -174,6 +195,14 @@ mod tests {
                 ..default
             };
             assert_eq!(load_view_settings(&paths), expected, "{content}");
+        }
+        for (content, ms) in [
+            ("(gravity_turn_ms: 900.0)", MAX_GRAVITY_TURN_MS),
+            ("(gravity_turn_ms: -1.0)", 0.0),
+            ("(gravity_turn_ms: NaN)", GRAVITY_TURN_MS),
+        ] {
+            fs::write(paths.game_folder_path.join(VIEW_SETTINGS_PATH), content).unwrap();
+            assert_eq!(load_view_settings(&paths).gravity_turn_ms, ms, "{content}");
         }
         fs::remove_dir_all(&paths.game_folder_path).unwrap();
     }

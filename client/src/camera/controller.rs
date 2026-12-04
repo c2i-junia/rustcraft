@@ -1,10 +1,11 @@
-use crate::camera::{CameraController, ViewSettings, Zoom};
+use crate::camera::{reupright, view_rotation, CameraController, GravityTurn, ViewSettings, Zoom};
 use crate::player::*;
 use crate::ui::hud::UIMode;
 use crate::world::ClientWorldMap;
 use bevy::math::bounding::Aabb3d;
 use bevy::{input::mouse::MouseMotion, prelude::*, window::PrimaryWindow};
 use shared::players::constants::{EYE_HEIGHT, MAX_PITCH_DEGREES};
+use shared::players::movement::Look;
 use shared::players::ViewMode;
 use shared::world::ChunkMap;
 
@@ -66,7 +67,10 @@ const GLIDE_MAX_ROLL: f32 = 0.35;
 const GLIDE_ROLL_EASING: f32 = 6.0;
 
 /// Turns the camera with the mouse and places it on the player (first person) or on a sphere
-/// around it (third person), behind it or in front of it.
+/// around it (third person), behind it or in front of it, in the frame of the player's gravity:
+/// the mouse turns it about the frame's up, and the eyes are along it. When the gravity
+/// changes, the look is kept in the new frame (`reupright`) and the view eases there
+/// (`ease_the_gravity_turn`).
 pub fn camera_control_system(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut mouse_motion_events: MessageReader<MouseMotion>,
@@ -90,7 +94,7 @@ pub fn camera_control_system(
     ui_mode: Res<UIMode>,
     (zoom, settings): (Res<Zoom>, Res<ViewSettings>),
     world_map: Res<ClientWorldMap>,
-    (time, mut roll): (Res<Time>, Local<f32>),
+    (time, mut roll, mut turn): (Res<Time>, Local<f32>, ResMut<GravityTurn>),
 ) {
     // The window can be missing while the app is closing, the player while it is spawning
     let (Ok(window), Ok((player_transform, children, player))) =
@@ -99,15 +103,18 @@ pub fn camera_control_system(
         return;
     };
     let player_position = player_transform.translation;
-    // The eyes go down with the body of a sneaking player, and lie on the pillow of a sleeper
+    // The eyes go down with the body of a sneaking player, along the up of its gravity, and lie
+    // on the pillow of a sleeper
     let eyes = match player.sleeping {
         Some(rest) => rest.eyes() - player_position,
-        None => bodies
-            .iter_many(children)
-            .next()
-            .map_or(Vec3::Y * EYE_HEIGHT, |body| {
-                body.translation + Vec3::Y * EYE_HEIGHT * body.scale.y
-            }),
+        None => player.gravity.to_world(
+            bodies
+                .iter_many(children)
+                .next()
+                .map_or(Vec3::Y * EYE_HEIGHT, |body| {
+                    body.translation + Vec3::Y * EYE_HEIGHT * body.scale.y
+                }),
+        ),
     };
 
     // if the window is not focused, ignore camera movement
@@ -118,6 +125,18 @@ pub fn camera_control_system(
     let max_pitch = MAX_PITCH_DEGREES.to_radians();
 
     for (mut camera_transform, mut controller) in camera_query.iter_mut() {
+        if controller.gravity != player.gravity {
+            let look = Look {
+                yaw: controller.angle_x,
+                pitch: controller.angle_y,
+            };
+            let look = reupright(controller.gravity, look, player.gravity);
+            controller.angle_x = look.yaw;
+            controller.angle_y = look.pitch;
+            controller.gravity = player.gravity;
+            turn.begin();
+        }
+        let frame = controller.gravity;
         let sensitivity = settings.radians_per_pixel() * zoom.scale();
         // A glider leans into its turns: the camera rolls with the speed of the turn
         let seconds = time.delta_secs();
@@ -145,19 +164,22 @@ pub fn camera_control_system(
                 camera_transform.translation = player_position + eyes;
                 // Horizontal rotation first, then the vertical one, inverted so that moving
                 // the mouse up looks up
-                camera_transform.rotation = Quat::from_rotation_y(controller.angle_x)
-                    * Quat::from_rotation_x(-controller.angle_y)
-                    * Quat::from_rotation_z(*roll);
+                let look = Look {
+                    yaw: controller.angle_x,
+                    pitch: controller.angle_y,
+                };
+                camera_transform.rotation =
+                    view_rotation(frame, look) * Quat::from_rotation_z(*roll);
             }
             ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => {
                 controller.distance = THIRD_PERSON_DISTANCE;
                 // From the player toward the camera behind it, which looks the way the player
                 // does; the camera in front of the player is on the other side, looking back
-                let behind = Vec3::new(
+                let behind = frame.to_world(Vec3::new(
                     controller.angle_y.cos() * controller.angle_x.sin(),
                     controller.angle_y.sin(),
                     controller.angle_y.cos() * controller.angle_x.cos(),
-                );
+                ));
                 let direction = if *view_mode == ViewMode::ThirdPersonFront {
                     -behind
                 } else {
@@ -173,7 +195,7 @@ pub fn camera_control_system(
                 let distance = distance.max(CAMERA_CLEARANCE);
                 *camera_transform =
                     Transform::from_translation(player_position + direction * distance)
-                        .looking_at(player_position, Vec3::Y);
+                        .looking_at(player_position, frame.up());
             }
         }
     }

@@ -367,6 +367,7 @@ mod tests {
             distance: 0.0,
             angle_x: 0.0,
             angle_y: 0.3,
+            ..default()
         };
         let open = follow_pose(&blocks, target, &controller);
         let aim = target + Vec3::Y * FOLLOW_AIM;

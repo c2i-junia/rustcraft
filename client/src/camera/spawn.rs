@@ -1,10 +1,12 @@
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 use bevy_inspector_egui::bevy_egui::PrimaryEguiContext;
+use shared::gravity::Gravity;
 
 use super::{
     apply_fullscreen_system, camera_control_system, draw_the_eye_through_portals,
-    give_the_eye_back, setup_tone_curve, underwater_fog_system, zoom_system, EyeThroughPortal,
-    ViewSettings, Zoom, SKY_COLOR,
+    ease_the_gravity_turn, give_the_eye_back, give_the_turned_view_back, setup_tone_curve,
+    underwater_fog_system, zoom_system, EyeThroughPortal, GravityTurn, ViewSettings, Zoom,
+    SKY_COLOR,
 };
 
 use super::shot::{
@@ -21,11 +23,15 @@ use crate::state::{GameSet, GameState};
 use crate::world::precipitation::render::PrecipitationView;
 use bevy::render::render_resource::TextureUsages;
 
+/// Where the player looks: the yaw (`angle_x`) and the pitch (`angle_y`) of a `Look`, in the
+/// frame of `gravity`, where up is +Y. `camera_control_system` turns them to the gravity of the
+/// player when it changes (`gravity_turn`).
 #[derive(Component)]
 pub struct CameraController {
     pub distance: f32,
     pub angle_x: f32,
     pub angle_y: f32,
+    pub gravity: Gravity,
 }
 
 const DEFAULT_DISTANCE: f32 = 10.0;
@@ -42,6 +48,7 @@ impl Default for CameraController {
             distance: DEFAULT_DISTANCE,
             angle_x: 0.0,
             angle_y: 20.0f32.to_radians(),
+            gravity: Gravity::Down,
         }
     }
 }
@@ -52,6 +59,7 @@ impl From<Quat> for CameraController {
             distance: DEFAULT_DISTANCE,
             angle_x: quat.to_euler(EulerRot::XYZ).0,
             angle_y: quat.to_euler(EulerRot::XYZ).1,
+            gravity: Gravity::Down,
         }
     }
 }
@@ -73,13 +81,23 @@ pub fn camera_plugin(app: &mut App) {
                 .run_if(in_state(GameState::Game)),
         )
         .init_resource::<EyeThroughPortal>()
+        .init_resource::<GravityTurn>()
         .init_resource::<StagedEye>()
         .init_resource::<Spectating>()
         .init_resource::<SpectatorCamera>()
         .init_resource::<CameraAway>()
         .init_resource::<ShotSent>()
         .init_resource::<Shot>()
-        .add_systems(First, (give_the_staged_eye_back, give_the_eye_back).chain())
+        // Given back in the reverse order of the drawing below
+        .add_systems(
+            First,
+            (
+                give_the_staged_eye_back,
+                give_the_eye_back,
+                give_the_turned_view_back,
+            )
+                .chain(),
+        )
         .add_systems(
             OnEnter(GameState::PreGameLoading),
             (forget_spectating, forget_the_shot),
@@ -102,6 +120,7 @@ pub fn camera_plugin(app: &mut App) {
             Update,
             (
                 camera_control_system,
+                ease_the_gravity_turn,
                 draw_the_eye_through_portals,
                 stage_the_camera,
                 play_the_shot,
