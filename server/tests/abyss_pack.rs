@@ -359,6 +359,40 @@ fn the_lip_has_a_cascade_and_the_vire_a_floor() {
     }
 }
 
+/// Each river's curtain falls into the first basin of its stair, which holds still water: under
+/// the curtain, cascade down to over the pool, 7 of water at y -98 to -104 and travertine under
+/// it, and a cascade sheet falling from the basin's notch beside it. The places are as the
+/// pack's example `plan` prints them for seed 7 (`basins of river`), as
+/// `the_lip_has_a_cascade_and_the_vire_a_floor` takes the Vire's.
+#[test]
+fn each_curtain_falls_into_a_basin_of_still_water() {
+    let (_tmp, paths, centre) = abyss();
+    let generator = generator(&paths, SEED);
+    let mut chunks = Chunks::new(&generator);
+    let (cascade, water) = (Some(named("abyss_cascade")), Some(named("water")));
+    for ((x, z), sheet) in [
+        ((-139, 167), (-149, 157)),
+        ((-10, -233), (-22, -229)),
+        ((107, 189), (117, 180)),
+    ] {
+        let at = |y: i32| centre + IVec3::new(x, y, z);
+        for y in -97..=-90 {
+            assert_eq!(chunks.block(at(y)), cascade, "{}", at(y));
+        }
+        for y in -104..=-98 {
+            assert_eq!(chunks.block(at(y)), water, "{}", at(y));
+        }
+        assert_eq!(
+            chunks.block(at(-105)),
+            Some(named("abyss_travertine")),
+            "{}",
+            at(-105)
+        );
+        let sheet = centre + IVec3::new(sheet.0, -102, sheet.1);
+        assert_eq!(chunks.block(sheet), cascade, "{sheet}");
+    }
+}
+
 /// The centre of the shaft of seed 7, and a fresh game folder with the Abyss, whose world was
 /// never started.
 fn fresh_abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {

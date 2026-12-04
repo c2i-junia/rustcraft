@@ -1,10 +1,11 @@
 //! The key points of the abyss of a real world, printed, to place the cameras of `places.txt`
-//! and the points the server's tests look at: its rivers' curtains, the Vire's start and its
-//! floor at y 43, the Belvédère's tip, the south lip, le Doigt and the other needles, the
-//! wyverns' nests, the arch, the bracket staircases, the leaning trees, the swifts' colonies, the
-//! cradles under the galleries' mouths with their chambers, the Lagoon's trees and water, and
-//! which columns near the centre are open from the sky to the plunge pool. The engine's ground
-//! comes from a file the server's ignored test `the_ground_around_the_abyss` writes:
+//! and the points the server's tests look at: its rivers' curtains and the basins under them,
+//! the Vire's start and its floor at y 43, the Belvédère's tip, the south lip, le Doigt and the
+//! other needles, the wyverns' nests, the arch, the bracket staircases, the leaning trees, the
+//! swifts' colonies, the cradles under the galleries' mouths with their chambers, the Lagoon's
+//! trees and water, and which columns near the centre are open from the sky to the plunge pool.
+//! The engine's ground comes from a file the server's ignored test `the_ground_around_the_abyss`
+//! writes:
 //!
 //! ```text
 //! just build-mods abyss
@@ -19,8 +20,8 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use common::{
-    arch, column, cradles, floor_ground, floor_trees, galleries, needles, nests, outline, rivers,
-    staircases, vire, vire_floor, wall_radius, Cell, Material, Shape, DOIGT_TOP, WATER_TOP,
+    arch, basins, column, cradles, floor_ground, floor_trees, galleries, needles, nests, outline,
+    rivers, staircases, vire, vire_floor, wall_radius, Cell, Material, Shape, DOIGT_TOP, WATER_TOP,
 };
 
 fn main() {
@@ -70,6 +71,40 @@ fn main() {
             river.length,
             river.level,
             river.curtain,
+        );
+    }
+
+    // the basins under each curtain: its stair, and where the curtain falls into its first pool
+    for (i, river) in rivers(&shape).iter().enumerate() {
+        let stair: Vec<_> = basins(&shape).iter().filter(|b| b.river == i).collect();
+        let tiers: Vec<(usize, i32)> = stair
+            .iter()
+            .filter(|b| b.side == 0)
+            .map(|b| (b.tier, b.top))
+            .collect();
+        let sides = stair.len() - tiers.len();
+        let (x, z) = point(river.angle, river.curtain - 1.0);
+        let top = tiers.first().map_or(WATER_TOP, |t| t.1);
+        let lowest = (top - 30..=top)
+            .rev()
+            .take_while(|&y| cell(x, y, z) == Cell::Put(Material::Water))
+            .last();
+        // the first tier's sheet, 4 under its water's top, nearest the curtain's point
+        let mut near: Vec<(i32, i32)> = (-40..=40)
+            .flat_map(|dx| (-40..=40).map(move |dz| (x + dx, z + dz)))
+            .collect();
+        near.sort_by_key(|&(a, b)| ((a - x).pow(2) + (b - z).pow(2), a, b));
+        let sheet = near
+            .into_iter()
+            .find(|&(x, z)| cell(x, top - 4, z) == Cell::Put(Material::Cascade));
+        println!(
+            "basins of river {i}: tiers (tier, top) {tiers:?}, {sides} side basins; the curtain \
+             falls at ({x}, {z}): {:?} at {}, water from {top} down to {lowest:?}, {:?} under it; \
+             its first tier's sheet at {sheet:?}, y {}",
+            cell(x, top + 3, z),
+            top + 3,
+            lowest.map(|y| cell(x, y - 1, z)),
+            top - 4,
         );
     }
 

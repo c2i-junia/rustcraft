@@ -9,16 +9,17 @@
 //! the Lagoon on the floor from above (as seen from under the Veil) and in sections, and each
 //! cradle under a gallery's mouth close up; the needles' gardens under the Veil: a needle with
 //! terraces and an island, each in a section through its axis beside an elevation, and the
-//! shaft sliced at y -150 and -200; written as PNG files to `$ABYSS_PREVIEW` (default
+//! shaft sliced at y -150 and -200; each river's stair of basins seen from the void, from above
+//! and in a section across a tier; written as PNG files to `$ABYSS_PREVIEW` (default
 //! `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
 use common::{
-    arch, bornes, column, cradles, islands, leaning_trees, needles, outline, rivers, staircases,
-    terraces, vire, vire_floor, wall_radius, Cell, Material, Shape, Site, Stone, DOIGT_TOP,
-    FLOOR_Y, VEIL_BOTTOM, VEIL_TOP, WATER_TOP,
+    arch, basins, bornes, column, cradles, islands, leaning_trees, needles, outline, rivers,
+    staircases, terraces, vire, vire_floor, wall_radius, Cell, Material, Shape, Site, Stone,
+    DOIGT_TOP, FLOOR_Y, VEIL_BOTTOM, VEIL_TOP, WATER_TOP,
 };
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
@@ -175,6 +176,7 @@ fn main() {
     lagoon_views(&shape, &folder);
     cradle_views(&shape, &folder.join("cradles.png"));
     garden_views(&shape, &folder);
+    basin_views(&shape, &folder);
     println!("preview: written to {}", folder.display());
 }
 
@@ -861,6 +863,140 @@ fn garden_views(shape: &Shape, folder: &Path) {
         }
     }
     write(&folder.join("garden_slices.png"), stride, WIDTH, &rgb);
+}
+
+/// A cell's colour in the basins' views: their water turquoise, their cascade white.
+fn basin_colour(cell: Cell, y: i32) -> [u8; 3] {
+    match cell {
+        Cell::Put(Material::Water) => [64, 196, 196],
+        Cell::Put(Material::Cascade) => [246, 250, 255],
+        _ => colour(cell, y),
+    }
+}
+
+/// Each river's stair of basins: seen from the void (the wall unrolled around the curtain's
+/// angle, as wide as the stair and 12 more either side, from over the first tier down to the
+/// Lagoon; at each angle and y the first cell that is not air going out from 70 in of the wall,
+/// darker the farther out), from above (the first cell under y -90 that is not air, darker the
+/// deeper), both 3 pixels a block; and a section across its fourth tier, along the ray of its
+/// centre (the void on the left, the wall on the right, the air dark), 6 pixels a block.
+fn basin_views(shape: &Shape, folder: &Path) {
+    const SCALE: usize = 3;
+    let all = basins(shape);
+    for (i, river) in rivers(shape).iter().enumerate() {
+        let stair: Vec<_> = all.iter().filter(|b| b.river == i).collect();
+        let Some(first) = stair.first() else {
+            continue;
+        };
+        let radius = first.radius;
+        let arc = stair
+            .iter()
+            .map(|b| {
+                let off = (b.angle - river.angle + std::f32::consts::PI).rem_euclid(TAU)
+                    - std::f32::consts::PI;
+                (off * radius).abs() + b.along
+            })
+            .fold(0.0f32, f32::max)
+            .ceil() as i32
+            + 12;
+        let (top, bottom) = (first.top + 12, FLOOR_Y - 2);
+        let (w, h) = ((2 * arc + 1) as usize, (top - bottom + 1) as usize);
+        let mut rgb = vec![0u8; w * h * 3];
+        for (col, k) in (-arc..=arc).enumerate() {
+            let angle = river.angle + k as f32 / radius;
+            let wall = wall_radius(shape, -150, angle);
+            let ray: Vec<(f32, common::Column)> = (0..200)
+                .map(|j| {
+                    let t = wall - 70.0 + j as f32 * 0.5;
+                    let (x, z) = (
+                        SITE.x + (t * angle.cos()).round() as i32,
+                        SITE.z + (t * angle.sin()).round() as i32,
+                    );
+                    (t, column(shape, x, z, GROUND))
+                })
+                .collect();
+            for (row, y) in (bottom..=top).rev().enumerate() {
+                let p = ray
+                    .iter()
+                    .map(|(t, c)| (t, c.cell(y)))
+                    .find(|(_, cell)| *cell != Cell::Air)
+                    .map_or([0, 0, 0], |(t, cell)| {
+                        let light = (1.2 - (t - wall + 70.0) / 90.0).clamp(0.35, 1.2);
+                        basin_colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+                    });
+                rgb[(row * w + col) * 3..][..3].copy_from_slice(&p);
+            }
+        }
+        write(
+            &folder.join(format!("basins_{i}_elevation.png")),
+            w * SCALE,
+            h * SCALE,
+            &scaled(&rgb, w, SCALE),
+        );
+        // from above, a square around the stair's middle
+        let middle = stair
+            .iter()
+            .map(|b| (b.radius * b.angle.cos(), b.radius * b.angle.sin()))
+            .fold((0.0, 0.0), |(x, z), (a, b)| (x + a, z + b));
+        let (mx, mz) = (middle.0 / stair.len() as f32, middle.1 / stair.len() as f32);
+        let half = arc.max(60);
+        let side = (2 * half + 1) as usize;
+        let mut rgb = vec![0u8; side * side * 3];
+        for (row, z) in (-half..=half).enumerate() {
+            for (col, x) in (-half..=half).enumerate() {
+                let (x, z) = (SITE.x + mx as i32 + x, SITE.z + mz as i32 + z);
+                let c = column(shape, x, z, GROUND);
+                let p = (FLOOR_Y - 2..=VEIL_BOTTOM)
+                    .rev()
+                    .map(|y| (y, c.cell(y)))
+                    .find(|&(_, cell)| cell != Cell::Air)
+                    .map_or([0, 0, 0], |(y, cell)| {
+                        let light = (1.15 - (VEIL_BOTTOM - y) as f32 / 260.0).clamp(0.3, 1.15);
+                        basin_colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+                    });
+                rgb[(row * side + col) * 3..][..3].copy_from_slice(&p);
+            }
+        }
+        write(
+            &folder.join(format!("basins_{i}_plan.png")),
+            side * SCALE,
+            side * SCALE,
+            &scaled(&rgb, side, SCALE),
+        );
+        // across the fourth tier, along the ray of its centre
+        let Some(tier) = stair.iter().find(|b| b.tier == 3 && b.side == 0) else {
+            continue;
+        };
+        const CLOSE: usize = 6;
+        let (from, to) = (tier.radius - tier.out - 12.0, tier.radius + 14.0);
+        let (top, bottom) = (tier.top + 14, tier.top - tier.depth as i32 - 22);
+        let w = (to - from).ceil() as usize;
+        let h = (top - bottom + 1) as usize;
+        let mut rgb = vec![0u8; w * h * 3];
+        for col in 0..w {
+            let t = from + col as f32;
+            let (x, z) = (
+                SITE.x + (t * tier.angle.cos()).round() as i32,
+                SITE.z + (t * tier.angle.sin()).round() as i32,
+            );
+            let c = column(shape, x, z, GROUND);
+            for (row, y) in (bottom..=top).rev().enumerate() {
+                let cell = c.cell(y);
+                let p = if cell == Cell::Air {
+                    [24, 28, 36]
+                } else {
+                    basin_colour(cell, y)
+                };
+                rgb[(row * w + col) * 3..][..3].copy_from_slice(&p);
+            }
+        }
+        write(
+            &folder.join(format!("basins_{i}_section.png")),
+            w * CLOSE,
+            h * CLOSE,
+            &scaled(&rgb, w, CLOSE),
+        );
+    }
 }
 
 /// Writes an 8-bit RGB PNG, its image data in stored (uncompressed) deflate blocks.

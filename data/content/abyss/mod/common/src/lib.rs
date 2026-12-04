@@ -1,5 +1,6 @@
 //! The shape of the Abyss, a pure function of the seed and of the engine's ground.
 
+mod basins;
 mod brackets;
 mod chunk;
 mod cradles;
@@ -20,6 +21,7 @@ mod trees;
 mod wall;
 mod woods;
 
+pub use basins::{basins, Basin};
 pub use brackets::{staircases, Shelf, Staircase};
 pub use chunk::*;
 pub use cradles::{cradles, Cradle};
@@ -174,6 +176,9 @@ pub struct Column<'a> {
     /// What the floor's trees, the cradles and the gardens put in the column
     /// (`lagoon::garden_hits`).
     pub(crate) garden: &'a [leaning::Span],
+    /// The basins whose box holds the column (`basins::hits`), worked out at the first cell of
+    /// theirs that asks.
+    pub(crate) basins: std::cell::OnceCell<Vec<basins::BasinHit>>,
 }
 
 /// The distance of the column `(x, z)` to the centre column of `site`, and its world angle
@@ -216,6 +221,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         hangers: std::cell::Cell::new(None),
         near_carved: std::cell::OnceCell::new(),
         floor: std::cell::OnceCell::new(),
+        basins: std::cell::OnceCell::new(),
     }
 }
 

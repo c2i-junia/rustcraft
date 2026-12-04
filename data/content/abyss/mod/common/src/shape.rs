@@ -2,6 +2,7 @@
 
 use std::sync::OnceLock;
 
+use crate::basins::Basins;
 use crate::brackets::Brackets;
 use crate::cradles::Cradle;
 use crate::lagoon::Lagoon;
@@ -31,6 +32,7 @@ pub struct Shape {
     pub(crate) nests: Nests,
     pub(crate) lagoon: Lagoon,
     pub(crate) cradles: Vec<Cradle>,
+    pub(crate) basins: Basins,
     pub(crate) garden: Option<Planted>,
     /// The swifts' colonies, drawn the first time they are asked for (`Shape::colonies`): the
     /// worldgen never asks.
@@ -69,6 +71,7 @@ impl Shape {
             nests: Nests::default(),
             lagoon: Lagoon::new(&site),
             cradles: Vec::new(),
+            basins: Basins::default(),
             garden: None,
             colonies: OnceLock::new(),
         };
@@ -93,11 +96,14 @@ impl Shape {
         // the islands under the Veil, and the terraces on the needles and the islands
         crate::gardens::plan_islands(&mut shape);
         crate::gardens::plan_terraces(&mut shape);
-        // the cradles under the galleries' mouths, the floor's trees clear of them, the
-        // needles, the islands, the terraces and the curtains, and the terraces' and the
-        // islands' trees
+        // the basins under the rivers' curtains, clear of them all and of the galleries' mouths
+        Basins::plan(&mut shape);
+        // the cradles under the galleries' mouths, the trees on the basins' lips, the floor's
+        // trees clear of them, the needles, the islands, the terraces, the curtains and the
+        // basins, and the terraces' and the islands' trees
         let mut planter = Planter::default();
         shape.cradles = crate::cradles::plan(&shape, ground, &mut planter);
+        shape.basins.trees = crate::basins::plant(&shape, &mut planter);
         shape.lagoon.trees = crate::lagoon::plan_trees(&shape, &shape.cradles, &mut planter);
         crate::gardens::plant(&shape, &mut planter);
         shape.garden = planter.planted();

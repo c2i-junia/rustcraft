@@ -1,5 +1,6 @@
 //! The rivers: three, out of the three deepest bays of the mouth, meandering away from the lip
-//! across the ground for 60 to 90 blocks, and falling at the lip as a curtain to the lake.
+//! across the ground for 60 to 90 blocks, and falling at the lip as a curtain into its basins
+//! (`basins`).
 //!
 //! A river leaves the lip on the ray of its bay's angle `A`. Its centre line `θc(r) = a + 0.10
 //! sin(r / 37 + 3a) + 0.05 sin(r / 13)` is sampled every block of `r` from `R0 - 2` to `R0 - 2 +
@@ -77,6 +78,9 @@ pub(crate) struct RiverPlan {
     pub(crate) line: Vec<(f32, f32)>,
     lip: [Vec<(i32, i32)>; LIP_ROWS as usize],
     closed: Vec<(i32, i32, i32)>,
+    /// The curtain falls down to over this row: the water's top of the first basin under it
+    /// (`basins`), or the Lagoon's.
+    pub(crate) stop: i32,
     pub(crate) min: (f32, f32),
     pub(crate) max: (f32, f32),
 }
@@ -223,6 +227,7 @@ impl RiverPlan {
             line,
             lip,
             closed,
+            stop: WATER_TOP,
             min,
             max,
         }
@@ -345,7 +350,7 @@ impl RiverPlan {
                 .and_then(|k| self.lip.get(k))
                 .is_some_and(|lip| lip.binary_search(&at).is_ok());
             let hangs = (curtain - CURTAIN_THICK..curtain).contains(&r);
-            let falls = lip || d <= half + SPILL && y <= level && hangs;
+            let falls = lip || d <= half + SPILL && y <= level && y > self.stop && hangs;
             return falls.then_some(Cell::Put(Cascade));
         }
         if d <= half {
@@ -532,30 +537,39 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_river_falls_as_a_curtain_to_the_lagoon() {
+    fn a_river_falls_as_a_curtain_to_its_basins() {
         // on its ray, 1 inside the curtain's radius, cascade from the river's water down to
-        // over the Lagoon's ground or water, but where a cradle or the rock of a needle is in
-        // the way, and the Lagoon's ground or water under it; and at y 0 the curtain is as wide
-        // as the river
+        // over the first basin's water (or the Lagoon's ground or water, for a river without
+        // basins), but where a cradle or the rock of a needle is in the way, and that water (or
+        // the Lagoon's ground or water) under it; and at y 0 the curtain is as wide as the river
         for site in SITES {
             let shape = Shape::new(site, &|_, _| TEST_GROUND);
             assert_eq!(rivers(&shape).len(), 3, "{site:?}");
-            for river in rivers(&shape) {
+            for (k, river) in rivers(&shape).iter().enumerate() {
                 let what = format!("{site:?}, {river:?}");
                 let (x, z) = on_ray(&shape, river.angle, river.curtain - 1.0);
                 let c = column(&shape, x, z, TEST_GROUND);
-                let floor = floor_ground(&shape, x, z).max(WATER_TOP);
+                let stop = shape.rivers.plans[k].stop;
+                let floor = if stop > WATER_TOP {
+                    stop
+                } else {
+                    floor_ground(&shape, x, z).max(WATER_TOP)
+                };
                 for y in floor + 1..=river.level {
                     if !of_the_woods(&c, y) {
                         assert_eq!(c.cell(y), Put(Cascade), "{what}: ({x}, {y}, {z})");
                     }
                 }
-                for y in FLOOR_Y..=floor {
-                    let cell = c.cell(y);
-                    assert!(
-                        matches!(cell, Put(Water | Grass | Moss | Dirt | Rootstone)),
-                        "{what}: ({x}, {y}, {z}) is {cell:?}"
-                    );
+                if stop > WATER_TOP {
+                    assert_eq!(c.cell(stop), Put(Water), "{what}: ({x}, {stop}, {z})");
+                } else {
+                    for y in FLOOR_Y..=floor {
+                        let cell = c.cell(y);
+                        assert!(
+                            matches!(cell, Put(Water | Grass | Moss | Dirt | Rootstone)),
+                            "{what}: ({x}, {y}, {z}) is {cell:?}"
+                        );
+                    }
                 }
                 let half = (river.width / 2.0).floor() as i32;
                 for side in -half..=half {

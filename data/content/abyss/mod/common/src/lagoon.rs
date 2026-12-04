@@ -12,9 +12,9 @@
 //!
 //! Its trees, of three kinds, are planned in `Shape::new` (`plan_trees`): one at most in each
 //! cell of a grid of 20, jittered, on dry ground, their crowns out of `VOID_RADIUS` and their
-//! trunks 10 in from the wall, clear of the needles, the rivers' curtains and the cradles. Their
-//! cells and the cradles' are the garden: a column finds its runs of them (`garden_hits`), put
-//! in the shaft's air (`garden_cell`).
+//! trunks 10 in from the wall, clear of the needles, the rivers' curtains, the cradles and the
+//! basins. Their cells and the cradles' are the garden: a column finds its runs of them
+//! (`garden_hits`), put in the shaft's air (`garden_cell`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
@@ -43,7 +43,7 @@ const CHANNEL_UNDER: f32 = -0.12;
 /// wall's radius it rises to.
 const TALUS: f32 = 14.0;
 const TALUS_WIDTH: f32 = 45.0;
-const TALUS_Y: i32 = -245;
+pub(crate) const TALUS_Y: i32 = -245;
 /// The plunge pool's radius, how much it wavers, and its noise around (`N(θ; 7)`).
 const POOL: f32 = 42.0;
 const POOL_WAVER: f32 = 6.0;
@@ -391,7 +391,8 @@ pub(crate) fn plan_trees(
                 highest >= c.lowest() - 2
                     && (wx - c.x as f32).hypot(wz - c.z as f32) < reach + c.along + 3.0
             });
-            if near_needle || near_curtain || near_cradle {
+            let near_basin = crate::basins::near(shape, (wx, wz), (lowest, highest), reach + 2.0);
+            if near_needle || near_curtain || near_cradle || near_basin {
                 continue;
             }
             let tree = FloorTree {
@@ -709,8 +710,9 @@ mod tests {
 
     #[test]
     fn the_floor_is_a_forest_lagoon() {
-        // the floor's cells where the shaft is open, on a grid of 2: about a third water; the dry grass grown with plants, reeds beside
-        // the water, glowcaps near it
+        // the floor's cells where the shaft is open (and no basin stands), on a grid of 2: about
+        // a third water; the dry grass grown with plants, reeds beside the water, glowcaps near
+        // it
         let shape = tested();
         let (mut wet, mut dry) = (0, 0);
         let mut plants: HashMap<&str, usize> = HashMap::new();
@@ -719,7 +721,8 @@ mod tests {
                 let c = column(shape, x, z, TEST_GROUND);
                 let g = c.floor().ground;
                 let shaft = c.r < c.radius(g) && c.r < c.radius(g.max(WATER_TOP) + 1);
-                if !shaft || c.r < 50.0 || !c.needles.is_empty() {
+                let basin = crate::basins::basin_cell(&c, g).is_some();
+                if !shaft || c.r < 50.0 || !c.needles.is_empty() || basin {
                     continue;
                 }
                 if g <= WATER_TOP {
@@ -787,8 +790,9 @@ mod tests {
                 count(TreeKind::BroadOak),
                 count(TreeKind::Flowering)
             );
+            // (fewer where the basins' stairs take the floor under the wall)
             assert!(
-                (60..=200).contains(&trees.len()),
+                (40..=200).contains(&trees.len()),
                 "{site:?}: {}",
                 trees.len()
             );

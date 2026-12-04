@@ -1,6 +1,7 @@
 //! The Hanging Woods, `FLOOR_Y` <= y < 0: the galleries of Act I behind the wall, down to the
 //! Lagoon on the floor of the shaft.
 
+use crate::basins::basin_cell;
 use crate::galleries::{gallery_air, gallery_amber, gallery_skin};
 use crate::lagoon::{cover, floor_cell};
 use crate::needles::needle_cell;
@@ -53,7 +54,9 @@ fn woods_cell(column: &Column, y: i32) -> Cell {
         Cell::Air
     } else {
         match wall {
-            Cell::Air | Cell::Put(Material::Cascade) => floor_cell(column, y).unwrap_or(wall),
+            Cell::Air | Cell::Put(Material::Cascade) => basin_cell(column, y)
+                .or_else(|| floor_cell(column, y))
+                .unwrap_or(wall),
             Cell::Dam | Cell::Keep if gallery_skin(&column.galleries, y) => {
                 Cell::Face(Material::Rootstone)
             }

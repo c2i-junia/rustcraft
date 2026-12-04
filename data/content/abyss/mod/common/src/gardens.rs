@@ -285,13 +285,33 @@ pub(crate) fn near_terrace(
 /// Whether the disc of `radius` around the world point `(x, z)` at `y` keeps clear of the box of
 /// each cradle at a gallery's mouth (the cradles are planned after the gardens, from the
 /// galleries alone).
-fn off_cradles(shape: &Shape, (x, z): (f32, f32), y: i32, radius: f32) -> bool {
+pub(crate) fn off_cradles(shape: &Shape, (x, z): (f32, f32), y: i32, radius: f32) -> bool {
     let plan = &shape.plan;
     plan.galleries.iter().zip(&plan.ledges).all(|(g, l)| {
         let top = l.ledge.top - 1;
         let (mx, mz) = g.mouth;
         !(top - CRADLE_UNDER..=top + CRADLE_OVER).contains(&y)
             || (x - mx).hypot(z - mz) >= radius + CRADLE_ACROSS + OFF_CRADLE
+    })
+}
+
+/// Whether the discs of `radius` around the world points `points`, in the rows `lo` to `hi`,
+/// keep clear of the box of each cradle at a gallery's mouth (as `off_cradles` at each row).
+pub(crate) fn clear_of_cradles(
+    shape: &Shape,
+    points: &[(f32, f32)],
+    (lo, hi): (i32, i32),
+    radius: f32,
+) -> bool {
+    let plan = &shape.plan;
+    plan.galleries.iter().zip(&plan.ledges).all(|(g, l)| {
+        let top = l.ledge.top - 1;
+        let (mx, mz) = g.mouth;
+        hi < top - CRADLE_UNDER
+            || lo > top + CRADLE_OVER
+            || points
+                .iter()
+                .all(|&(x, z)| (x - mx).hypot(z - mz) >= radius + CRADLE_ACROSS + OFF_CRADLE)
     })
 }
 
