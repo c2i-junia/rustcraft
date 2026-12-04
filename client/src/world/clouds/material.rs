@@ -65,6 +65,9 @@ pub struct CloudParams {
     pub overcast: Vec4,
 }
 
+/// The bias of the clouds in the order of the transparent meshes (`depth_bias`).
+pub const CLOUDS_DEPTH_BIAS: f32 = -4e5;
+
 impl Material for CloudMaterial {
     fn vertex_shader() -> ShaderRef {
         embedded_shader(embedded_path!("clouds.wgsl"))
@@ -80,12 +83,16 @@ impl Material for CloudMaterial {
         AlphaMode::Blend
     }
 
-    /// Sorted just before the colour, which has the same mesh at the same place.
+    /// Drawn first of the transparent meshes but the sky's (the overcast, -5e5): their mesh
+    /// spans the sky round the camera, so that its centre would sort them among the near meshes
+    /// and wash over what is drawn before them, a floating label against them. Their depth keeps
+    /// hidden what is behind them. The depth just before the colour, which has the same mesh at
+    /// the same place.
     fn depth_bias(&self) -> f32 {
         if self.depth_only {
-            -1.
+            CLOUDS_DEPTH_BIAS - 1.
         } else {
-            0.
+            CLOUDS_DEPTH_BIAS
         }
     }
 

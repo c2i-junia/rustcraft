@@ -589,12 +589,16 @@ mod tests {
     }
 
     #[test]
-    fn the_depth_of_the_clouds_is_drawn_just_before_their_colour() {
+    fn the_depth_of_the_clouds_is_drawn_just_before_their_colour_before_what_is_near() {
         let mut app = app();
         let [(depth, depth_material), (colour, colour_material)] =
             drawings(&mut app).try_into().unwrap();
         assert!(depth_material.depth_only && !colour_material.depth_only);
         assert!(depth_material.depth_bias() < colour_material.depth_bias());
+        // before the near transparent meshes, a floating label 300 blocks away among them, and
+        // after the overcast of the sky
+        assert!(colour_material.depth_bias() < -1e5);
+        assert!(depth_material.depth_bias() > -5e5);
         // the same mesh at the same place, the drift included
         assert_eq!(app.world().get::<ChildOf>(depth).unwrap().parent(), colour);
         assert_eq!(

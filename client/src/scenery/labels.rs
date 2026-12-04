@@ -1,7 +1,8 @@
 //! The floating labels of the mods: a text and a smaller line under it, drawn in the pixel font
-//! into an image (`draw_label`), with a dark outline and a shadow so that it reads against the
-//! sky as on the ground, by day as by night, on a quad that always faces the camera, unlit,
-//! fading out before the distance it is seen from.
+//! into an image (`draw_label`), with a dark outline and a shadow on a soft dark plate, so that it
+//! reads against a white cloud as against the sky or the ground, by day as by night, on a quad
+//! that always faces the camera, unlit, fading out before the distance it is seen from and as the
+//! camera comes within a few of its heights, so that it never fills the screen.
 //!
 //! The text is drawn on the grid of the pixel font (a pixel of a glyph is 100 units of its em of
 //! 1000), each cell grown to `TITLE_TEXELS` texels (`SUBTITLE_TEXELS` for the line under it), so
@@ -41,6 +42,13 @@ const PAD: usize = 2;
 const GAP: usize = 1;
 /// The fraction of `max-distance` from which a label starts fading out.
 const FADE_FROM: f32 = 0.75;
+/// How near the camera a label is gone, in heights of its title but never under `NEAR_MIN`
+/// blocks; it fades in up to twice as far.
+const NEAR_GONE: f32 = 2.0;
+const NEAR_MIN: f32 = 3.0;
+/// The alpha of the plate behind a label, and the cells of the rounding of its corners.
+const PLATE_ALPHA: f32 = 0.38;
+const PLATE_ROUND: usize = 2;
 
 /// The pixel font and its accents (`ui/fonts.rs`), read once.
 struct Fonts {
@@ -152,14 +160,35 @@ fn cell_colour(mask: &Mask, x: isize, y: isize, colour: [f32; 3]) -> Option<[f32
     let around =
         |dx: isize, dy: isize| (-1..=1).any(|i| (-1..=1).any(|j| mask.ink(x + dx + i, y + dy + j)));
     if around(0, 0) {
-        let [r, g, b] = dark(0.16);
-        return Some([r, g, b, 0.94]);
+        let [r, g, b] = dark(0.14);
+        return Some([r, g, b, 1.0]);
     }
     if around(-1, -1) {
-        let [r, g, b] = dark(0.06);
-        return Some([r, g, b, 0.55]);
+        let [r, g, b] = dark(0.05);
+        return Some([r, g, b, 0.75]);
     }
     None
+}
+
+/// Lays the soft plate behind a label into `rgba`, an image `width` by `height` texels: a dark
+/// rectangle of its colour with rounded corners, `cell` texels to a cell, under its whole text.
+fn plate(rgba: &mut [u8], width: usize, height: usize, cell: usize, colour: [f32; 3]) {
+    let tone = colour.map(|c| (c * 0.12 + 0.02).clamp(0.0, 1.0));
+    let texel = [tone[0], tone[1], tone[2], PLATE_ALPHA].map(|v| (v * 255.0).round() as u8);
+    let round = (PLATE_ROUND * cell) as f32;
+    for y in 0..height {
+        for x in 0..width {
+            // the distance into a corner's square, past which the corner is cut
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let dx = (round - fx).max(fx - (width as f32 - round)).max(0.0);
+            let dy = (round - fy).max(fy - (height as f32 - round)).max(0.0);
+            if dx * dx + dy * dy > round * round {
+                continue;
+            }
+            let at = (y * width + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&texel);
+        }
+    }
 }
 
 /// Draws `line`'s cells into `rgba`, an image `width` texels wide, each cell `texels` square,
@@ -220,6 +249,7 @@ pub fn draw_label(title: &str, subtitle: Option<&str>, colour: u32) -> LabelImag
     let width = width.next_multiple_of(4);
     let mut rgba = vec![0; width * height * 4];
     let colour = rgb(colour);
+    plate(&mut rgba, width, height, SUBTITLE_TEXELS, colour);
     blit(
         &mut rgba,
         width,
@@ -415,8 +445,18 @@ pub fn fade(distance: f32, max_distance: f32) -> f32 {
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
-/// Turns each label to the camera, and fades it out with its distance.
-fn face_labels(
+/// The alpha of a label of title `size` blocks tall, `distance` blocks from the camera: none
+/// within `NEAR_GONE` of its heights (or `NEAR_MIN` blocks), full from twice as far, so that
+/// walking up to a label never fills the screen with it.
+pub fn near_fade(distance: f32, size: f32) -> f32 {
+    let gone = (size * NEAR_GONE).max(NEAR_MIN);
+    let from = gone * 2.0;
+    let t = ((distance - gone) / (from - gone)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Turns each label to the camera, and fades it out with its distance, far or near.
+pub(crate) fn face_labels(
     camera: Query<&GlobalTransform, With<CameraController>>,
     mut sprites: Query<(
         &mut LabelSprite,
@@ -432,7 +472,8 @@ fn face_labels(
     let (eye, turn) = (camera.translation(), camera.rotation());
     for (mut sprite, mut transform, mut visibility, material) in &mut sprites {
         transform.rotation = turn;
-        let alpha = fade(eye.distance(transform.translation), sprite.max_distance);
+        let distance = eye.distance(transform.translation);
+        let alpha = fade(distance, sprite.max_distance) * near_fade(distance, sprite.size);
         visibility.set_if_neq(if alpha > 0.0 {
             Visibility::Inherited
         } else {
@@ -480,10 +521,45 @@ mod tests {
         assert_eq!(label.rgba.len(), label.width * label.height * 4);
         let alphas: Vec<u8> = label.rgba.chunks(4).map(|texel| texel[3]).collect();
         assert!(alphas.contains(&255), "ink");
-        assert!(alphas.iter().any(|&a| a > 200 && a < 255), "outline");
+        assert!(alphas.iter().any(|&a| a > 150 && a < 255), "shadow");
         assert!(label.height > LabelImage::TITLE_HEIGHT, "the line under it");
         let bare = draw_label("Replica", None, 0xFFC14D);
         assert_eq!(bare.height, LabelImage::TITLE_HEIGHT.next_multiple_of(4));
+    }
+
+    #[test]
+    fn a_label_stands_on_a_soft_dark_plate_with_rounded_corners() {
+        // white letters, as over a white cloud: the plate behind them is dark
+        let label = draw_label("Il", Some("x"), 0xFFFFFF);
+        let texel = |x: usize, y: usize| {
+            let at = (y * label.width + x) * 4;
+            [0, 1, 2, 3].map(|c| label.rgba[at + c])
+        };
+        let plate = PLATE_ALPHA * 255.0;
+        let middle = texel(label.width / 2, label.height - 2);
+        assert!(
+            (middle[3] as f32 - plate).abs() <= 1.0,
+            "under the subtitle: {middle:?}"
+        );
+        assert!(middle[..3].iter().all(|&c| c < 60), "dark: {middle:?}");
+        // each texel is covered, but the very corners
+        let covered = label.rgba.chunks(4).filter(|t| t[3] > 0).count();
+        assert_eq!(texel(0, 0)[3], 0, "a rounded corner");
+        assert_eq!(texel(label.width - 1, label.height - 1)[3], 0);
+        assert!(covered > label.width * label.height * 9 / 10);
+    }
+
+    #[test]
+    fn a_label_never_fills_the_screen_up_close() {
+        // a pad's label, half a block tall: gone when walking onto it, whole from six blocks
+        assert_eq!(near_fade(0.4, 0.5), 0.0);
+        assert_eq!(near_fade(2.5, 0.5), 0.0);
+        assert!(near_fade(4.5, 0.5) > 0.0 && near_fade(4.5, 0.5) < 1.0);
+        assert_eq!(near_fade(6.0, 0.5), 1.0);
+        // the title of an islet is read from afar, and fades only well inside its own size
+        assert_eq!(near_fade(80.0, 5.0), 1.0);
+        assert_eq!(near_fade(20.0, 5.0), 1.0);
+        assert_eq!(near_fade(9.0, 5.0), 0.0);
     }
 
     #[test]
