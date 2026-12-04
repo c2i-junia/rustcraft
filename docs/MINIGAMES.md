@@ -52,7 +52,7 @@ before, through a free camera that the movement keys fly and the player's own ey
 standing still meanwhile, and a line at the bottom of its screen names whom it follows. A game
 whose players wait out a part of the round says they are not in play meanwhile: The Cage and
 Firebrand those out of the current round in the gallery, The Wall those out, The Maze its
-finishers, Trapline a runner done with its run (the trapper plays from its gallery), The Descent
+finishers, Trapline a runner done with its run (the trapper plays from its catwalk), The Descent
 a fallen player waiting in the cairn. The Hearths keeps the default: a player back in the gallery
 for a few seconds after a death keeps its eyes.
 
@@ -631,42 +631,110 @@ about 18 s by the main line, 14.5 s through both shortcuts.
 ## Trapline
 
 Trapline (`data/network/trapline/`, Traquenard in French, 2 to 8 players) is asymmetric: runners
-cross a corridor of traps over the void while a trapper fires the traps from a gallery above it,
-behind glass. Its signature is reading the trapper: each trap recharges for a while after it
-fires, and its lights say so, so a runner learns to wait for a trap to spend itself, or to watch
-which button the trapper walks to.
+cross a corridor of traps over the void while a trapper, on a catwalk above it, fires the traps
+at them. Its signature is the duel of reads: the trapper fires a trap a moment before a runner
+reaches its plate, the plate flashes the trap's colours, and the runner reads it and answers
+(stop, jump, dash, ward, or the other lane), while the trapper baits those answers.
+
+**Design.** The first version had the trapper walk from button to button along a gallery, each
+button tied to one trap at one place, behind a short orange flash the runner could rarely read;
+the runner had nothing to do but wait for a trap to spend itself, on a straight grey corridor.
+The overhaul keeps the corridor and the asymmetry and gives both sides decisions:
+
+- *The core loop.* A heat is one run of about 30 s: the runners leave the pen at the go, the
+  trapper fires its deck at them, and the run ends at the finish or at the limit (60 s). Caught
+  (burnt, fallen through a pit, thrown off by a gust), a runner starts again from the last
+  checkpoint it passed: a catch costs the seconds back to it.
+- *The trapper's decisions.* Any trap fits any of the 13 carved plates: the trapper aims at a
+  plate from the catwalk and right-clicks a trap of its hotbar. Each trap costs embers (2 to 4;
+  4 at the start, 10 at most, one back every 1.5 s) and recharges apart (3 to 6 s, the gauge of
+  its item), so it cannot fire everything everywhere: where and when to spend is the game. The
+  deck has five traps, each with its counter: the **pit** (the plate opens for 1.5 s: stop, or
+  dash over it), the **flames** (it burns for 1.2 s: jump, nothing in the air burns), the
+  **gust** (it throws out of the lane over the void: be off the plate when it strikes), the
+  **gate** (a wall rises across it for 2.5 s and pushes back whoever is before it: be through
+  first, or take the other lane), the **frost** (it freezes for 2 s and slows whoever walks on
+  it: go around, or jump). Frost and the gate catch nobody but set up a **combo**: a catch within
+  3 s of them gives the trapper 2 embers back, and a title.
+- *Readable telegraphs.* A trap flashes on its plate for 0.8 s before it strikes, in a chequer
+  of its own colours (the pit black and orange, the flames red and orange, the gust white and
+  grey, the gate yellow and black, the frost light blue and white), with its sound; 0.8 s is more
+  than a sprint takes to cross a plate, so a trap fired as the runner steps on it misses, and
+  the trapper must anticipate. Both sides read the trapper's embers (in the bar at the top) and
+  its deck (in the side panel: each trap ready, too dear, or recharging), so a runner knows when
+  a pit cannot come.
+- *The runner's agency.* A dash (the feather: a leap along the look, 3.5 s to recharge) and a
+  ward (the ember charm, one a section, given back at each checkpoint: for 1.5 s a trap that
+  strikes the runner carries it past its plate instead; the trapper is told, and waits it out).
+  The Frost forks into two lanes over the void, their plates not side by side: the trapper must
+  guess. Three crystals sit on ledges off the way, across a gap (the last a block up): each takes
+  2 s off the run, for the risk of a fall. A checkpoint opens each section.
+- *Pacing.* Short heats, the roles swapping each heat. The second half of the game is the second
+  leg: the trapper holds 12 embers and they come back faster. A duel whose totals end within
+  1.5 s goes to a sudden death: one more run each, the faster wins whatever the totals.
+- *Scoring and comeback.* A duel adds up each player's two runs (a run not finished counts the
+  limit and 0.1 s for each block short; the crystals come off): the lower total wins. The
+  trapper slower on average than its runner gets its grudge, an ember more (to start with and at
+  most) for each 2 s it trails by, four at most: the player behind traps harder. A hunt gives
+  the finishers 5, 4, 3, 2, 1, then 1 each, and 1 more for a run nothing caught; the trapper 1 a
+  catch, 1 more a combo, and 3 when nobody finishes.
+- *The two-player structure.* Each player runs twice and traps twice, against the same corridor,
+  deck and embers (but the grudge), so the totals compare runs made in the same conditions; the
+  best run of the game runs beside the runners as a ghost tinted with its owner's colour, and
+  each checkpoint tells the gap to it.
+- *Spectacle.* Four themed sections, each opened by an arch: the Forge (basalt and magma), the
+  Frost (slate and ice, the fork), the Hanging Gardens (moss and leaves, a ford of stepping
+  stones), the Sanctum (limestone and gold) to the chequered finish under a gold arch; pillars
+  with lights on the far side. The flames burn with real fire over magma, the gate is a wall of
+  slate, the frost is ice; each trap has its sounds. The trapper's catwalk runs the whole length
+  behind glass, a little ahead of and above the runners, so the corridor lies before it; it walks
+  it with swiftness to keep up. The intro flies along the corridor; a runner done watches the
+  others.
 
 | Item of `common` | What it is |
 |---|---|
-| `TRAPS`, `Trap`, `Kind` | eight traps along the corridor (x 0 to `LENGTH` 96, 3 wide, floor at `FLOOR_Y` 64), two of each kind: a pit (its floor opens for 1.5 s), a gust (it throws the runners on it off the corridor, `players::launch`), a gate (a wall closes the corridor for 2.5 s and pushes back whoever stands in it) and flames (its floor burns for 0.8 s: a runner standing on it is caught, one in the air is not). Each kind has its floor block at rest and its cooldown (6, 5, 8 and 4 s from the press) |
-| `phase`, `Phase`, `TELEGRAPH_TICKS` | a trap pressed at a tick shows it is coming for half a second (`orange_concrete`, on its floor too for a pit or flames), strikes, then recharges (`red_concrete`, `yellow_concrete` in its last second) until it is ready again (`lime_concrete`); each trap has two lights, one on a post across the corridor for the runners and one in the gallery's glass over its button for the trapper |
-| `map`, `Cell`, `start_gate`, `region` | the map the worldgen lays: the glass pen at the west end (the waiting spawn, near the origin), its glass gate at x 0, the corridor (`hewn_stone`, the traps' floors, two checkpoints of `lime_wool`), the chequered finish, the posts, and the gallery (`spruce_planks`, glass toward the corridor, a wall behind) with a `stone_button` on a `signal_lamp` in front of each trap |
-| `checkpoint_at`, `checkpoint_feet`, `fallen`, `finished`, `credits` | a caught runner starts again from the last checkpoint it passed; a fall within 3 s of a pit or a gust striking the zone it was in is the trap's catch, another fall just sends it back |
-| `Mode`, `duel_trapper`, `next_trapper`, `run_ms`, `duel_winner`, `finish_points`, `trapper_points`, `sidebar` | two players duel over four rounds, the roles swapping each round: the lower total of the runs wins, a run not finished in `RUN_LIMIT_SECS` (60) counting the limit and 0.1 s for each block it was short; three or more hunt over four rounds: the first runner to finish traps the next round (else the one who got furthest), the finishers score 5, 4, 3, 2, 1 then 1 each, the trapper 1 a catch and 3 more when nobody finishes |
+| `SECTIONS`, `CHECKPOINTS`, `map`, `is_floor`, `region` | the map the worldgen lays: the glass pen at the west end (the waiting spawn, near the origin) and its gate at x 0, the corridor (x 0 to `LENGTH` 136, 3 wide, floor at `FLOOR_Y` 64) in four sections of their own blocks, the checkpoints at x 40, 80 and 120 (`lime_wool` under an arch), the fork of the Frost (`FORK_X`, lanes `LANE_LEFT` and `LANE_RIGHT` over the void), the ford of the Gardens (`FORD_STONES`), the pillars and their lanterns (`pillar_xs`, never where a gust throws), the chequered finish and its arch, and the catwalk (`GALLERY_Y` 70, z 8 and 9, a glass railing, a back wall of each section's block) |
+| `PLATES`, `Plate`, `aim` | the 13 plates (`chiseled_stone`, four blocks long, the width of their lane): four in the Forge, two in each lane of the Frost, three in the Gardens, two in the Sanctum. `aim` is the plate a look from the catwalk meets (where it crosses the floor's top, within 48 blocks and 0.75 of a plate) |
+| `Kind`, `DECK`, `phase`, `Phase`, `telegraph_block` | the deck: each trap's cost, recharge, time striking, item (`spruce_trapdoor`, `flint_and_steel`, `ejector`, `chiseled_slate`, `snowball`), colours, floor while it strikes, and sounds; a plate fired telegraphs for `TELEGRAPH_TICKS` (16) in flashes of 4 ticks, strikes, then rests |
+| `credits`, `combo`, `checkpoint_at`, `checkpoint_feet`, `fallen`, `finished`, `SHARDS`, `takes_shard`, `dash` | a fall within 3 s of a pit or gust striking the plate is its catch, another fall only sends the runner back; a combo; the checkpoints; the crystals; the dash's velocity |
+| `Mode`, `trapper_of`, `leg`, `regen_ticks`, `grudge`, `sudden_death`, `run_ms`, `duel_winner`, `finish_points`, `trapper_points`, `sidebar` | two players duel over four heats (the second traps first), a sudden death when close; three or more hunt, a heat each as the trapper, in their order; the legs and the embers (a hunt's come back faster with more runners); the grudge; the scores; the side panel |
 
-The gameplay reads the lamps each tick: a press on a button lights the lamp it sits on (the
-engine's signal, which works in Adventure), and the lamp's lighting fires its trap, unless it
-recharges (`trapline.recharging` with the seconds left, to the trapper). A round puts the runners
-in the pen and the trapper in the gallery (`trapline.round`, `trapline.you_run` with the
-trapper's name, `trapline.you_trap`), opens the pen after a countdown of 3 s, and reads each
-runner each tick: a catch sends it back to its checkpoint (`trapline.trap.<kind>.caught`, and
-`trapline.got` to the trapper), a fall too (`trapline.fell`), the finish ends its run
-(`trapline.finish`, with `trapline.clean` when nothing caught it), and the limit too
-(`trapline.out_of_time`). The round ends when every runner is done (`trapline.round_first` or
-`trapline.round_swept`, with `trapline.round_catches`), and the next starts 5 s later, the traps
-at rest again. Nothing hurts (no fight, hunger nor fall damage). Its ceremony: the card's goal
-and rules (`trapline.intro.*`: the buttons, the lights, the checkpoints), a bar of the run's
-time (red in its last 10 s) with each player's total or points and an objective by role
-(`trapline.hud.run`, `trapline.hud.trap`), and in the results the total of the runs or the
-points (`trapline.results.*`). `Game::stats` reports `catches` and `clean_runs`, which the
-trophies read. Its 9 native tests check the traps and the checkpoints apart, each button on its
-lamp in front of its trap, the gallery out of reach, the pen, the cycles, the catches, the roles
-and the scores; `server/tests/trapline_pack.rs` plays a duel (the pen's gate, a pit pressed
-twice, its lights through its cycle, flames dodged in the air then burning, a gust's throw and
-fall, a gate's push, the swap of the roles, two rounds out of time, the results and the way back
-to the lobby) and a hunt of three (the first finisher trapping next, rounds nobody crosses, the
-results, played again), and lights a lamp with a press of its button through the engine's
-`SignalSim`.
+The trapper's clicks reach the game through its own `Gameplay` around the kit's
+(`reg.on_use_item` for the five traps, the feather and the charm). A click with a trap reads the
+trapper's look (`players::look`) and fires the plate it aims at, unless it is busy
+(`trapline.aim.busy`), the trapper is short of embers (`trapline.aim.poor`), or it aims at none
+(`trapline.aim.off`); the item recharges (`players::set_cooldown`), and the action bar tells the
+trapper whether it aims at a plate as it looks around (`trapline.aim.on` with its embers). A heat
+puts the runners in the pen with the feather and the charm and the trapper at the west end of the
+catwalk with the deck and swiftness (`trapline.heat` or `trapline.sudden_death`,
+`trapline.you_run` with the trapper's name, `trapline.you_trap`), opens the pen after a countdown
+of 3 s, records every run (`ghosts`) and plays the best of the game to the runners. A catch sends
+the runner back (`trapline.trap.<kind>.caught`, and `trapline.got` or `trapline.combo` to the
+trapper), a fall too (`trapline.fell`); a checkpoint gives the ward back and names the section
+(`trapline.section.*`, `trapline.split` with the gap to the best run); a crystal tells
+`trapline.shard`; a ward raised tells `trapline.ward` and `trapline.ward_up` to the trapper, and a
+trap it carries the runner past `trapline.carried`; the finish ends the run (`trapline.finish`,
+`trapline.clean` when nothing caught it), and so does the limit (`trapline.out_of_time`). The heat
+ends when every runner is done (`trapline.heat_time` in a duel, `trapline.round_first` or
+`trapline.round_swept` in a hunt, with `trapline.round_catches`), and the next starts 5 s later,
+the plates and the crystals back. Nothing hurts but the catches (no fight, hunger nor fall
+damage; everyone's health is kept full). Its ceremony: the card's goal and rules
+(`trapline.intro.*`: the trapper's click, the flashing plates, the runner's feather and charm), a
+bar with the run's time (red in its last 10 s), each player's total or points and the trapper's
+embers (`trapline.hud.embers`) with an objective by role (`trapline.hud.run`,
+`trapline.hud.trap`), and in the results the total of the runs, the run of the sudden death or
+the points (`trapline.results.*`). `Game::stats` reports `catches` and `clean_runs`, which the
+trophies read. The game's options (best of, variants) are constants of `common` until the
+waiting room chooses them. Its 13 native tests check the plates on the floor and apart, the
+corridor whole and open over the void, the catwalk out of reach and its aim at each plate, the
+cycles and colours, the catches, the pen and the checkpoints, the crystals, the dash, the heats
+and the embers, the scores and the side panel; `server/tests/trapline_pack.rs` plays a duel (the
+map, the deck and the runner's items, the pit flashing then open under the runner and its
+catch, a trap refused for its cost, frost then flames for a combo, flames jumped over, a gust's
+throw and fall, a gate's push, a ward carrying the runner past a pit and given back at the
+checkpoint, a crystal, a dash, the swap of the roles, two heats out of time, the results and the
+way back to the lobby), a duel tied into a sudden death, and a hunt of four (a pit catching two
+runners, the finishers and the trapper scored, each trapping in turn, played again).
 
 ## The Descent
 
@@ -1133,7 +1201,7 @@ best there.
 | The Pass (La Passe) | Build a bridge of wool across the void and drop into the other's goal, sword and bow in hand; first to 5 goals. |
 | The Cage (La Cage) | A duel, best of 7 rounds: pick a kit on a pedestal, then knock the other off the floor, or hold the gold centre for 8 s. |
 | Rail Rush | Each circuit in two heats: one rides while the other watches, then the other rides against the first one's ghost; the faster takes the circuit, two circuits win. |
-| Trapline (Traquenard) | Four rounds, the roles swapping each round: one runs the corridor of traps, the other fires them from the gallery; the lower total time wins. |
+| Trapline (Traquenard) | Four heats, the roles swapping each heat: one runs the corridor of traps with a dash and a ward, the other fires its deck at the plates from the catwalk; the lower total time wins, a sudden death when close. |
 | The Descent (La Descente) | Together against the Abyss: go down level by level, revive each other at the brazier for half the loot, and climb back with it before the ember dies. |
 | The Hearths (Les Foyers) | A siege together: hold your Hearth against eight waves of Cinderlings, trade with the Smith, feed it coal, and bring down the Ember Mother when she wakes with the fifth. |
 

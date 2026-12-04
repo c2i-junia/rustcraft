@@ -1,10 +1,10 @@
 //! Trapline (`data/network/trapline/`), the network pack as a server of the official network
 //! runs it (`--network-pack trapline --ephemeral --world-type void`): its worldgen lays the
-//! corridor, its traps, the pen and the gallery in a void world, and its gameplay plays a duel
+//! corridor, its plates, the pen and the catwalk in a void world, and its gameplay plays duels
 //! and a hunt with a hub of the tests. The runners stand where their moves would have taken
-//! them, as a client's moves put them; the trapper's presses light the lamps of the buttons, as
-//! the server's signal does (checked apart with `shared::world::signal::SignalSim`). Its mods
-//! are built by `just build-mods trapline`.
+//! them, as a client's moves put them; the trapper looks at a plate and right-clicks a trap of
+//! its deck, as a client's click hands it to the mod. Its mods are built by
+//! `just build-mods trapline`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,15 +12,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::math::{IVec3, Vec3};
+use bevy::prelude::Transform;
 use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::players::blocks::UsedItem;
+use shared::players::effects::EffectKind;
 use shared::players::{Player, PLAYER_HEIGHT};
-use shared::world::signal::{state, SignalContext, SignalSim};
-use shared::world::{
-    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, WorldGenSettings, WorldPreset, WorldRules,
-};
+use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 const SEED: u32 = 13;
@@ -99,39 +99,28 @@ fn bodies(hub: &testing::FakeHub, route: &str) -> Vec<String> {
         .collect()
 }
 
-/// The map of `common`, as the test reads it: the floor's top, the pen, the checkpoints, the
-/// finish, the gallery's floor, and the traps (their x on the corridor, their lamp's x).
+/// The map of `common`, as the test reads it: the floor's top, the pen, the first checkpoint,
+/// the finish, the catwalk's floor, and some plates (their x, z and middle).
 const FLOOR_TOP: f32 = 65.0;
 const PEN: Vec3 = Vec3::new(-2.5, 65.0, 0.5);
-const CHECKPOINT_1: Vec3 = Vec3::new(33.0, 65.0, 0.5);
-const FINISH_X: f32 = 96.0;
-const GALLERY_Y: f32 = 69.0;
-const PIT: usize = 0;
-const GUST: usize = 1;
-const GATE: usize = 2;
-const FLAMES: usize = 3;
-const TRAPS: [[i32; 2]; 8] = [
-    [8, 11],
-    [18, 21],
-    [26, 27],
-    [38, 42],
-    [50, 54],
-    [59, 62],
-    [72, 73],
-    [82, 87],
-];
-/// The cooldowns of the first four traps, in ticks: the pit, the gust, the gate, the flames.
-const COOLDOWNS: [u64; 4] = [120, 100, 160, 80];
-const TELEGRAPH: u64 = 10;
+const CHECKPOINT_1: f32 = 40.0;
+const FINISH_X: f32 = 136.0;
+const CATWALK_Y: f32 = 71.0;
+/// The first four plates, on the main corridor of the Forge, and the third crystal of the Frost.
+const PLATES: [[i32; 2]; 4] = [[6, 9], [14, 17], [22, 25], [30, 33]];
+const SHARD: IVec3 = IVec3::new(57, 65, -6);
+const TELEGRAPH: u64 = 16;
+/// The ticks an ember takes to come back in the first leg, with one runner.
+const REGEN: u64 = 30;
+/// The heat's run limit, in ticks, and the countdown before the go and the pause after a heat.
+const LIMIT: u64 = 60 * 20;
+const COUNTDOWN: u64 = 3 * 20;
+const PAUSE: u64 = 5 * 20;
 
-fn lamp(trap: usize) -> IVec3 {
-    let [x0, x1] = TRAPS[trap];
-    IVec3::new((x0 + x1) / 2, 69, 5)
-}
-
-fn runner_light(trap: usize) -> IVec3 {
-    let [x0, x1] = TRAPS[trap];
-    IVec3::new((x0 + x1) / 2, 67, -3)
+/// The middle of the top of the plate `p`.
+fn plate(p: usize) -> Vec3 {
+    let [x0, x1] = PLATES[p];
+    Vec3::new((x0 + x1 + 1) as f32 / 2.0, FLOOR_TOP, 0.5)
 }
 
 /// Feet on the corridor at `x`, in its middle.
@@ -181,7 +170,7 @@ impl Game {
             chunks: ChunkMap::default(),
             ..Default::default()
         };
-        for x in -1..=6 {
+        for x in -1..=9 {
             for y in 3..=4 {
                 for z in -1..=0 {
                     let at = IVec3::new(x, y, z);
@@ -232,6 +221,10 @@ impl Game {
         self.world_map.chunks.get_block(at).map(|block| block.id)
     }
 
+    fn feet(&self, player: u64) -> Vec3 {
+        feet(&self.world_map, player)
+    }
+
     /// `player` is where its moves took it: the next tick sees it there.
     fn move_to(&mut self, player: u64, feet: Vec3) {
         let found = self.world_map.players.get_mut(&player).unwrap();
@@ -239,20 +232,40 @@ impl Game {
         self.tick(1);
     }
 
-    /// The trapper presses the button of `trap`: its lamp lights for a second, as the signal
-    /// lights it, then goes out.
-    fn press(&mut self, trap: usize) {
-        let lit = BlockData::new(
-            BlockId::from_name("lit_signal_lamp").unwrap(),
-            BlockDirection::Front,
-        );
-        self.world_map.chunks.set_block(lamp(trap), lit);
-        self.tick(1);
-        let lamp_block = BlockData::new(
-            BlockId::from_name("signal_lamp").unwrap(),
-            BlockDirection::Front,
-        );
-        self.world_map.chunks.set_block(lamp(trap), lamp_block);
+    /// `player` looks along `look` and right-clicks with `item`, as a client's click hands it
+    /// to the mod between two ticks.
+    fn use_item(&mut self, player: u64, item: &str, look: Vec3) {
+        let user = self.world_map.players.get_mut(&player).unwrap();
+        user.camera_transform = Transform::default().looking_to(look, Vec3::Y);
+        let used = UsedItem {
+            item: ItemId::from_name(item).unwrap(),
+            target: None,
+            against: None,
+        };
+        self.mods.use_item(player, used, &mut self.world_map);
+        assert!(self.mods.take_notices().is_empty(), "the pack still runs");
+    }
+
+    /// The trapper `player` stands on the catwalk a few blocks back from `at` and fires the
+    /// trap of `item` at it.
+    fn fire(&mut self, player: u64, item: &str, at: Vec3) {
+        let feet = Vec3::new(at.x - 4.0, CATWALK_Y, 8.5);
+        let found = self.world_map.players.get_mut(&player).unwrap();
+        found.position = feet + Vec3::Y * PLAYER_HEIGHT / 2.0;
+        let eye = found.position + Vec3::Y * 0.8;
+        self.use_item(player, item, (at - eye).normalize());
+    }
+
+    /// How many of `item` `player` has.
+    fn count(&self, player: u64, item: &str) -> u32 {
+        let item = ItemId::from_name(item).unwrap();
+        self.world_map.players[&player]
+            .inventory
+            .inner
+            .values()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.nb)
+            .sum()
     }
 
     fn results(&mut self, hub: &testing::FakeHub, within: u64) -> Vec<(String, u64, bool, i64)> {
@@ -283,129 +296,203 @@ impl Game {
             })
             .collect()
     }
+
+    /// A heat nobody crosses: the countdown, then the run until the limit, then the pause.
+    fn idle_heat(&mut self) {
+        self.tick(COUNTDOWN + LIMIT + 2 + PAUSE);
+    }
 }
 
 #[test]
-fn a_duel_of_trapline_one_runs_the_other_traps_then_they_swap() {
+fn a_duel_of_trapline_one_runs_the_other_traps_with_the_deck_then_they_swap() {
     let content = content();
     let hub = hub();
     let named = |name| BlockId::from_name(name);
     let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
 
-    // The map: the corridor and its traps, the pen's gate, the lights, the gallery's buttons
-    assert_eq!(game.id(IVec3::new(0, 64, 0)), named("hewn_stone"));
-    assert_eq!(game.id(IVec3::new(9, 64, 0)), named("chiseled_stone"));
-    assert_eq!(game.id(IVec3::new(40, 64, 0)), named("basalt"));
+    // The map: the sections' floors, the plates, the pen's gate, the crystals, the catwalk
+    assert_eq!(game.id(IVec3::new(2, 64, 0)), named("polished_basalt"));
+    assert_eq!(game.id(IVec3::new(7, 64, 0)), named("chiseled_stone"));
+    assert_eq!(
+        game.id(IVec3::new(41, 64, 0)),
+        named("lime_wool"),
+        "a checkpoint"
+    );
+    assert_eq!(game.id(IVec3::new(76, 64, 0)), named("polished_slate"));
+    assert_eq!(game.id(IVec3::new(84, 64, 0)), named("moss"));
+    assert_eq!(
+        game.id(IVec3::new(50, 64, 0)),
+        None,
+        "the void between the lanes"
+    );
     assert_eq!(
         game.id(IVec3::new(0, 65, 0)),
         named("glass"),
         "the pen's gate"
     );
-    assert_eq!(game.id(lamp(PIT)), named("signal_lamp"));
-    assert_eq!(game.id(lamp(PIT) + IVec3::Y), named("stone_button"));
-    assert_eq!(game.id(runner_light(PIT)), named("lime_concrete"));
-    assert_eq!(game.id(IVec3::new(0, 68, 6)), named("spruce_planks"));
+    assert_eq!(game.id(SHARD), named("crystal_cluster"));
+    assert_eq!(game.id(IVec3::new(0, 70, 8)), named("spruce_planks"));
     let mut rules = WorldRules::default();
     game.mods.sync_rules(&mut rules);
     for (rule, value) in [("pvp", false), ("hunger", false), ("fall_damage", false)] {
         assert_eq!(rules.get(rule), Some(value), "{rule}");
     }
 
-    // Both ready: Ann runs from the pen, Bob traps from the gallery; the pen opens at the go
+    // Both ready: Ann runs from the pen with her feather and charm, Bob traps from the catwalk
+    // with the five traps of the deck; the pen opens at the go
     game.ready(&[1, 2]);
-    assert!(
-        feet(&game.world_map, 1).distance(PEN) < 1.0,
-        "Ann in the pen"
-    );
-    assert!(
-        feet(&game.world_map, 2).y >= GALLERY_Y - 0.01,
-        "Bob in the gallery"
-    );
-    game.tick(3 * 20);
+    assert!(game.feet(1).distance(PEN) < 1.0, "Ann in the pen");
+    assert!(game.feet(2).y >= CATWALK_Y - 0.01, "Bob on the catwalk");
+    for item in ["feather", "ember_charm"] {
+        assert_eq!(game.count(1, item), 1, "{item}");
+    }
+    for item in [
+        "spruce_trapdoor",
+        "flint_and_steel",
+        "ejector",
+        "chiseled_slate",
+        "snowball",
+    ] {
+        assert_eq!(game.count(2, item), 1, "{item}");
+    }
+    game.tick(COUNTDOWN);
     assert_eq!(game.id(IVec3::new(0, 65, 0)), None, "the pen open");
 
-    // Ann on the pit; Bob presses it: it shows it is coming, then opens; she falls through it
-    // and starts again in the pen, a catch for Bob
-    game.move_to(1, on_floor(9.5));
-    game.press(PIT);
-    let fired = game.now;
-    assert_eq!(game.id(IVec3::new(9, 64, 0)), named("orange_concrete"));
-    assert_eq!(game.id(runner_light(PIT)), named("orange_concrete"));
-    game.tick(TELEGRAPH);
-    assert_eq!(game.id(IVec3::new(9, 64, 0)), None, "the pit open");
-    assert_eq!(game.id(runner_light(PIT)), named("red_concrete"));
-    game.move_to(1, Vec3::new(9.5, 50.0, 0.5));
-    assert!(
-        feet(&game.world_map, 1).distance(PEN) < 1.0,
-        "back in the pen"
-    );
-    // pressed again while it recharges, it does nothing; it closes, then is ready 6 s after
-    // the press, its light yellow in its last second
-    game.press(PIT);
-    game.tick(30);
-    assert_eq!(game.id(IVec3::new(9, 64, 0)), named("chiseled_stone"));
-    game.tick(fired + COOLDOWNS[PIT] - 1 - game.now);
-    assert_eq!(game.id(runner_light(PIT)), named("yellow_concrete"));
+    // Ann on the first plate; Bob fires the pit at it: it flashes black and orange, then opens;
+    // she falls through it and starts again in the pen, a catch for Bob. It recharges.
+    game.move_to(1, plate(0));
+    game.fire(2, "spruce_trapdoor", plate(0));
     game.tick(1);
-    assert_eq!(game.id(runner_light(PIT)), named("lime_concrete"));
-
-    // The flames burn her on the floor, not in the air; she starts again from the checkpoint
-    // she passed
-    game.move_to(1, on_floor(34.5));
-    game.move_to(1, Vec3::new(39.5, FLOOR_TOP + 1.0, 0.5));
-    game.press(FLAMES);
-    game.tick(TELEGRAPH);
-    assert_eq!(game.id(IVec3::new(40, 64, 0)), named("magma"));
-    assert!(feet(&game.world_map, 1).x > 39.0, "in the air, not burnt");
-    game.move_to(1, on_floor(39.5));
+    assert_eq!(game.id(IVec3::new(6, 64, 0)), named("black_concrete"));
+    assert_eq!(game.id(IVec3::new(7, 64, 0)), named("orange_concrete"));
+    game.tick(TELEGRAPH - 1);
+    assert_eq!(game.id(IVec3::new(7, 64, 0)), None, "the pit open");
+    game.move_to(1, Vec3::new(8.0, 50.0, 0.5));
+    assert!(game.feet(1).distance(PEN) < 1.0, "back in the pen");
+    let trapdoor = ItemId::from_name("spruce_trapdoor").unwrap();
     assert!(
-        feet(&game.world_map, 1).distance(CHECKPOINT_1) < 1.0,
-        "burnt"
+        game.world_map.mod_cooldowns[&(2, trapdoor)] > game.now,
+        "it recharges"
     );
+
+    // Its four embers spent, the flames are refused
+    game.fire(2, "flint_and_steel", plate(1));
+    game.tick(1);
+    assert_eq!(
+        game.id(IVec3::new(14, 64, 0)),
+        named("chiseled_stone"),
+        "too dear"
+    );
+
+    // The embers back, the frost slows her on the second plate, then the flames on the third
+    // burn her where she stands: a combo
+    game.tick(5 * REGEN);
+    game.move_to(1, plate(1));
+    game.fire(2, "snowball", plate(1));
+    game.tick(TELEGRAPH);
+    assert_eq!(game.id(IVec3::new(15, 64, 0)), named("ice"));
+    game.tick(1);
+    let slowness = game.world_map.players[&1]
+        .effects
+        .level(EffectKind::Slowness);
+    assert_eq!(slowness, 3, "slowed by the frost");
+    game.move_to(1, plate(2));
+    game.fire(2, "flint_and_steel", plate(2));
+    game.tick(TELEGRAPH - 1);
+    assert!(game.feet(1).x > 20.0, "not yet");
+    game.tick(1);
+    assert_eq!(game.id(IVec3::new(23, 64, 0)), named("magma"));
+    assert_eq!(game.id(IVec3::new(23, 65, 0)), named("fire"));
+    assert!(game.feet(1).distance(PEN) < 1.0, "burnt");
+    game.tick(60);
+    assert_eq!(
+        game.id(IVec3::new(15, 64, 0)),
+        named("chiseled_stone"),
+        "the frost thawed"
+    );
+    assert_eq!(game.id(IVec3::new(23, 65, 0)), None, "the flames out");
+
+    // The flames burn on the floor, not in the air: she jumps over them
+    game.tick(3 * REGEN);
+    game.move_to(1, Vec3::new(plate(2).x, FLOOR_TOP + 1.0, 0.5));
+    game.fire(2, "flint_and_steel", plate(2));
+    game.tick(TELEGRAPH + 2);
+    assert!(game.feet(1).x > 20.0, "in the air, not burnt");
+    game.move_to(1, plate(2) + Vec3::X * 3.0);
 
     // The gust throws her off the corridor: her fall is Bob's catch
-    game.move_to(1, on_floor(19.5));
-    game.press(GUST);
+    game.tick(4 * REGEN);
+    game.move_to(1, plate(0));
+    game.fire(2, "ejector", plate(0));
     game.tick(TELEGRAPH);
     assert!(
         game.world_map.players[&1].velocity.z < -10.0,
-        "thrown across"
+        "thrown out of the corridor"
     );
-    game.move_to(1, Vec3::new(19.5, 50.0, -6.0));
-    assert!(feet(&game.world_map, 1).distance(CHECKPOINT_1) < 1.0);
+    game.move_to(1, Vec3::new(8.0, 50.0, -6.0));
+    assert!(game.feet(1).distance(PEN) < 1.0, "caught");
 
     // The gate pushes her back and closes the corridor for a while
-    game.move_to(1, on_floor(26.5));
-    game.press(GATE);
+    game.tick(3 * REGEN);
+    game.move_to(1, Vec3::new(14.5, FLOOR_TOP, 0.5));
+    game.fire(2, "chiseled_slate", plate(1));
     game.tick(TELEGRAPH);
-    assert!(feet(&game.world_map, 1).x < 26.0, "pushed back");
-    assert_eq!(game.id(IVec3::new(26, 66, 0)), named("polished_slate"));
+    assert!(game.feet(1).x < 14.0, "pushed back");
+    assert_eq!(game.id(IVec3::new(15, 66, 0)), named("chiseled_slate"));
     game.tick(50);
-    assert_eq!(game.id(IVec3::new(26, 66, 0)), None, "open again");
+    assert_eq!(game.id(IVec3::new(15, 66, 0)), None, "open again");
 
-    // She crosses the finish: her round is over; Bob runs the next one and Ann traps
+    // Her ward up, the pit that strikes her carries her past its plate; the charm is spent,
+    // and back at the next checkpoint
+    game.tick(4 * REGEN);
+    game.move_to(1, plate(3));
+    game.use_item(1, "ember_charm", Vec3::X);
+    assert_eq!(game.count(1, "ember_charm"), 0, "spent");
+    game.fire(2, "spruce_trapdoor", plate(3));
+    game.tick(TELEGRAPH);
+    assert!(
+        (game.feet(1).x - 34.8).abs() < 0.1 && game.feet(1).y >= FLOOR_TOP - 0.01,
+        "carried past: {}",
+        game.feet(1)
+    );
+    game.move_to(1, on_floor(CHECKPOINT_1 + 1.0));
+    assert_eq!(game.count(1, "ember_charm"), 1, "the ward back");
+
+    // A crystal off the way, across a gap: taken
+    game.move_to(1, Vec3::new(57.5, FLOOR_TOP, -5.5));
+    assert_eq!(game.id(SHARD), None, "taken");
+
+    // The feather dashes her along her look, then recharges
+    game.move_to(1, Vec3::new(60.0, FLOOR_TOP, -3.0));
+    game.use_item(1, "feather", Vec3::X);
+    let velocity = game.world_map.players[&1].velocity;
+    assert!(velocity.x > 8.0 && velocity.y > 5.0, "{velocity}");
+    let feather = ItemId::from_name("feather").unwrap();
+    assert!(game.world_map.mod_cooldowns[&(1, feather)] > game.now);
+
+    // She crosses the finish: her heat is over; Bob runs the next one and Ann traps, the
+    // crystal back on its ledge
     game.move_to(1, on_floor(FINISH_X + 1.0));
-    game.tick(5 * 20 + 1);
-    assert!(
-        feet(&game.world_map, 2).distance(PEN) < 1.0,
-        "Bob in the pen"
-    );
-    assert!(
-        feet(&game.world_map, 1).y >= GALLERY_Y - 0.01,
-        "Ann in the gallery"
-    );
+    game.tick(PAUSE + 1);
+    assert!(game.feet(2).distance(PEN) < 1.0, "Bob in the pen");
+    assert!(game.feet(1).y >= CATWALK_Y - 0.01, "Ann on the catwalk");
+    assert_eq!(game.count(1, "snowball"), 1, "Ann's deck");
+    assert_eq!(game.count(2, "feather"), 1, "Bob's feather");
     assert_eq!(
         game.id(IVec3::new(0, 65, 0)),
         named("glass"),
         "the pen closed"
     );
-    game.tick(3 * 20);
+    assert_eq!(game.id(SHARD), named("crystal_cluster"));
+    game.tick(COUNTDOWN);
     game.move_to(2, on_floor(50.0));
     game.move_to(2, on_floor(FINISH_X + 1.0));
 
-    // The two last rounds, nobody finishing: Bob's total is the lower, he wins with his catches
-    game.tick(5 * 20 + 1 + 3 * 20 + 60 * 20 + 2);
-    let standings = game.results(&hub, 5 * 20 + 3 * 20 + 60 * 20 + 2);
+    // The two last heats, nobody finishing: Bob's total is the lower by far, he wins with his
+    // catches (the pit, the combo of flames, the gust)
+    game.tick(PAUSE + 1);
+    game.idle_heat();
+    let standings = game.results(&hub, COUNTDOWN + LIMIT + 2);
     assert_eq!(
         standings,
         [
@@ -431,95 +518,93 @@ fn a_duel_of_trapline_one_runs_the_other_traps_then_they_swap() {
     }
 }
 
-/// Three hunt: the first to cross traps the next round; a round nobody crosses is the
-/// trapper's; then they play again.
+/// Two whose four runs total the same go to a sudden death: one more run each, and the faster
+/// wins, whatever the totals.
 #[test]
-fn a_hunt_of_three_hands_the_traps_to_the_first_finisher_then_is_played_again() {
+fn a_duel_of_trapline_neck_and_neck_ends_in_a_sudden_death() {
     let content = content();
     let hub = hub();
-    let named = |name| BlockId::from_name(name);
-    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob"), (3, "cid")]);
-    game.ready(&[1, 2, 3]);
-    // Ann traps first, Bob and Cid run
-    assert!(
-        feet(&game.world_map, 1).y >= GALLERY_Y - 0.01,
-        "Ann in the gallery"
-    );
-    for id in [2, 3] {
-        assert!(
-            feet(&game.world_map, id).distance(PEN) < 1.5,
-            "{id} in the pen"
-        );
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+    game.ready(&[1, 2]);
+    // four heats nobody crosses: the same totals
+    for _ in 0..4 {
+        game.idle_heat();
     }
-    game.tick(3 * 20);
-    // Cid crosses first, then Bob: Cid traps the next round
-    game.move_to(3, on_floor(FINISH_X + 0.5));
-    game.move_to(2, on_floor(FINISH_X + 0.5));
-    game.tick(5 * 20 + 1);
-    assert!(
-        feet(&game.world_map, 3).y >= GALLERY_Y - 0.01,
-        "Cid in the gallery"
-    );
-    // three rounds nobody crosses, each the trapper's: Cid's, then Ann's, then Bob's
-    game.tick(3 * 20 + 60 * 20 + 2);
-    for _ in 0..2 {
-        game.tick(5 * 20 + 1 + 3 * 20 + 60 * 20 + 2);
-    }
-    let standings = game.results(&hub, 1);
+    // the sudden death: Ann runs first, Bob traps
+    assert!(game.feet(1).distance(PEN) < 1.0, "Ann in the pen");
+    assert!(game.feet(2).y >= CATWALK_Y - 0.01, "Bob on the catwalk");
+    game.tick(COUNTDOWN);
+    game.move_to(1, on_floor(70.0));
+    game.move_to(1, on_floor(FINISH_X + 1.0));
+    game.tick(PAUSE + 1);
+    assert!(game.feet(2).distance(PEN) < 1.0, "then Bob runs");
+    let standings = game.results(&hub, COUNTDOWN + LIMIT + 2);
     assert_eq!(
         standings,
         [
-            (account(3).to_string(), 1, true, 5 + 3),
+            (account(1).to_string(), 1, true, 0),
+            (account(2).to_string(), 2, false, 0),
+        ]
+    );
+}
+
+/// Four hunt: each traps one heat while the others race; a pit catches two at once; the
+/// finishers score by their place, the trapper by its catches, a heat nobody crosses is the
+/// trapper's; then they play again.
+#[test]
+fn a_hunt_of_four_hands_the_traps_to_each_in_turn_then_is_played_again() {
+    let content = content();
+    let hub = hub();
+    let named = |name| BlockId::from_name(name);
+    let players = [(1, "ann"), (2, "bob"), (3, "cid"), (4, "dee")];
+    let mut game = Game::start(content.path(), &hub, &players);
+    game.ready(&[1, 2, 3, 4]);
+    // Ann traps first, the others race
+    assert!(game.feet(1).y >= CATWALK_Y - 0.01, "Ann on the catwalk");
+    for id in [2, 3, 4] {
+        assert!(game.feet(id).distance(PEN) < 1.5, "{id} in the pen");
+    }
+    game.tick(COUNTDOWN);
+    // a pit under Bob and Dee: both caught
+    game.move_to(2, plate(0));
+    game.move_to(4, plate(0) - Vec3::Z * 0.8);
+    game.fire(1, "spruce_trapdoor", plate(0));
+    game.tick(TELEGRAPH);
+    for id in [2, 4] {
+        game.move_to(id, Vec3::new(8.0, 50.0, 0.0));
+        assert!(game.feet(id).distance(PEN) < 1.5, "{id} caught");
+    }
+    // Cid crosses first, clean, then Bob; Dee runs out of time
+    game.move_to(3, on_floor(FINISH_X + 0.5));
+    game.move_to(2, on_floor(FINISH_X + 0.5));
+    game.tick(LIMIT + 2 + PAUSE);
+    assert!(
+        game.feet(2).y >= CATWALK_Y - 0.01,
+        "Bob traps the second heat"
+    );
+    // three heats nobody crosses, each the trapper's: Bob's, Cid's, then Dee's
+    game.idle_heat();
+    game.idle_heat();
+    let standings = game.results(&hub, COUNTDOWN + LIMIT + 2);
+    assert_eq!(
+        standings,
+        [
+            (account(3).to_string(), 1, true, 5 + 1 + 3),
             (account(2).to_string(), 2, false, 4 + 3),
-            (account(1).to_string(), 3, false, 3),
+            (account(4).to_string(), 3, false, 3),
+            (account(1).to_string(), 4, false, 2),
         ]
     );
 
     // Everyone plays again: the pen closes, everyone waits in it
     game.tick(20);
-    for id in 1..=3 {
+    for id in 1..=4 {
         let chosen = game.mods.run_command("again", id, &mut game.world_map);
         assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
     }
     game.tick(1);
     assert_eq!(game.id(IVec3::new(0, 65, 0)), named("glass"));
-    for id in 1..=3 {
-        assert!(feet(&game.world_map, id).distance(PEN) < 1.5, "{id} waits");
+    for id in 1..=4 {
+        assert!(game.feet(id).distance(PEN) < 1.5, "{id} waits");
     }
-}
-
-/// A press on a button of the gallery lights the lamp it sits on, for the time the button
-/// stays in, as the server's signal does: what the gameplay reads.
-#[test]
-fn a_button_of_the_gallery_lights_its_lamp_for_a_while() {
-    let content = content();
-    let hub = hub();
-    let mut game = Game::start(content.path(), &hub, &[(1, "ann")]);
-    let chunks = &mut game.world_map.chunks;
-    let mut sim = SignalSim::default();
-    let loaded: Vec<IVec3> = chunks.chunk_positions().collect();
-    for chunk in loaded {
-        sim.load_chunk(chunks, chunk);
-    }
-    let step = |chunks: &mut ChunkMap, sim: &mut SignalSim, ticks: usize| {
-        for _ in 0..ticks {
-            sim.step(chunks, &SignalContext::default());
-        }
-    };
-    step(chunks, &mut sim, 5);
-    let lit = BlockId::from_name("lit_signal_lamp");
-    assert_ne!(chunks.get_block(lamp(GATE)).map(|b| b.id), lit);
-    let button = lamp(GATE) + IVec3::Y;
-    let mut pressed = *chunks.get_block(button).unwrap();
-    pressed.level |= state::ON;
-    chunks.set_block(button, pressed);
-    sim.notify(chunks, button);
-    step(chunks, &mut sim, 3);
-    assert_eq!(chunks.get_block(lamp(GATE)).map(|b| b.id), lit, "lit");
-    // the neighbouring traps' lamps stay out
-    for other in [GUST, FLAMES] {
-        assert_ne!(chunks.get_block(lamp(other)).map(|b| b.id), lit);
-    }
-    step(chunks, &mut sim, 60);
-    assert_ne!(chunks.get_block(lamp(GATE)).map(|b| b.id), lit, "out again");
 }
