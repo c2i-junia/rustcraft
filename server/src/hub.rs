@@ -542,6 +542,20 @@ pub fn party_presence(
     }
 }
 
+/// Tells the hub that `accounts` are the players connected to the hosted world `link` now, and
+/// no other (`PUT /v1/realms/<id>/players`), for the web admin's Realms page. It blocks for as
+/// long as the call: never from a tick.
+pub fn realm_players(link: &RealmLink, accounts: Vec<Uuid>) -> Result<(), String> {
+    let request = network_agent()
+        .put(format!("{}/v1/realms/{}/players", link.url, link.id))
+        .header("Authorization", realm_auth(link))
+        .send_json(PartyPresence { accounts });
+    match network_call(request)? {
+        (200..=299, _) => Ok(()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
 /// Tells the hub of the server of the network `link` that it showed the warnings `ids` of its
 /// config to their players (`POST /v1/network/warnings/delivered`). It blocks for as long as the
 /// call: never from a tick.
@@ -822,6 +836,41 @@ mod tests {
 
     fn link(url: &str) -> RealmLink {
         RealmLink::new(&format!("{url}/"), REALM, "s3cret-token".into())
+    }
+
+    #[test]
+    fn a_hosted_world_puts_its_players_with_its_token() {
+        let (url, requests) = hub_recording(vec![
+            ("204 No Content", String::new()),
+            (
+                "401 Unauthorized",
+                r#"{"error":"unauthorized","message":"This is not the world's token."}"#.into(),
+            ),
+        ]);
+        let players = vec![Uuid::from_u128(1), Uuid::from_u128(2)];
+        assert_eq!(realm_players(&link(&url), players), Ok(()));
+        let request = requests.recv().unwrap();
+        assert!(
+            request.starts_with(&format!("PUT /v1/realms/{REALM}/players HTTP/1.1")),
+            "{request}"
+        );
+        assert!(
+            request
+                .to_lowercase()
+                .contains("authorization: realm s3cret-token\r\n"),
+            "{request}"
+        );
+        // the body may come in a later read than the head: its type tells it is JSON
+        assert!(
+            request
+                .to_lowercase()
+                .contains("content-type: application/json"),
+            "{request}"
+        );
+        assert_eq!(
+            realm_players(&link(&url), Vec::new()),
+            Err("This is not the world's token.".into())
+        );
     }
 
     #[test]

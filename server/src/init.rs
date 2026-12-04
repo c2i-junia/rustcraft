@@ -9,6 +9,7 @@ use crate::{
         party::{Parties, POLL_EVERY as PARTY_POLL_EVERY},
         permissions::Permissions,
         realm::{RealmEvents, RealmNotices},
+        realm_players::{RealmPlayers, REALM_PLAYERS_EVERY},
         status::{publish_player_count, spawn_status_responder, StatusCounter},
         transfer::PendingTransfers,
     },
@@ -375,6 +376,9 @@ fn run_with(
         if let Some(instance) = NetworkInstance::of(&realm.initial) {
             let lobby = instance == NetworkInstance::Lobby;
             app.insert_resource(Parties::new(realm.link.clone(), lobby, PARTY_POLL_EVERY));
+        } else {
+            // a hosted world tells the hub who plays in it, for the web admin
+            app.insert_resource(RealmPlayers::new(realm.link.clone(), REALM_PLAYERS_EVERY));
         }
     }
 

@@ -10,5 +10,6 @@ pub mod permissions;
 pub mod profiles;
 pub mod progression;
 pub mod realm;
+pub mod realm_players;
 pub(crate) mod status;
 pub mod transfer;
