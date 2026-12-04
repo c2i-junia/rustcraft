@@ -23,6 +23,9 @@ ron = "0.6"
 sys-locale = "0.3"
 # The fallback of the pixel font, glyph by glyph (`ui/fonts.rs`)
 fontique = "=0.9.0"
+# The pixel font drawn into the images of the labels of the mods (`scenery/labels.rs`), the version
+# winit already pulls in
+ab_glyph = "0.2"
 shared = { path = "../shared" }
 # The certificates and the JSON types of the hub API
 rustcraft-protocol = { path = "../crates/protocol" }

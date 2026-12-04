@@ -24,6 +24,7 @@ mod perf_probe;
 mod perf_report;
 mod player;
 mod portal;
+mod scenery;
 mod shader_assets;
 mod state;
 mod ui;

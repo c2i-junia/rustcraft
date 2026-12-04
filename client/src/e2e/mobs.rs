@@ -24,7 +24,7 @@ use crate::world::time::ClientTime;
 use accesskit::Role;
 
 /// The animals drawn, with where they are.
-fn animals(w: &World) -> Vec<(MobKind, Vec3)> {
+pub(super) fn animals(w: &World) -> Vec<(MobKind, Vec3)> {
     let Some(mut mobs) = w.try_query::<(&Mob, &Transform)>() else {
         return Vec::new();
     };
@@ -42,7 +42,7 @@ fn player_position(w: &mut World) -> Vec3 {
 
 /// Turns the camera of the player toward `target`, from the camera: the server casts the aim from
 /// the eye, well above the centre of the player's box.
-fn look_at(h: &mut Harness, target: Vec3) {
+pub(super) fn look_at(h: &mut Harness, target: Vec3) {
     let world = h.world_mut();
     let (mut controller, camera) = world
         .query::<(&mut CameraController, &Transform)>()
@@ -55,7 +55,7 @@ fn look_at(h: &mut Harness, target: Vec3) {
 
 /// Looks down at the ground ahead of the player, once it is within reach and the player settled
 /// on the ground, where the player then is.
-fn look_at_the_ground_ahead(h: &mut Harness) -> Vec3 {
+pub(super) fn look_at_the_ground_ahead(h: &mut Harness) -> Vec3 {
     let world = h.world_mut();
     let camera = world
         .query_filtered::<Entity, With<CameraController>>()
@@ -86,7 +86,7 @@ fn local_player(w: &World) -> Player {
 }
 
 /// Clicks the right button over the hotbar, which the world reads as a use of the held item.
-fn right_click(h: &mut Harness) {
+pub(super) fn right_click(h: &mut Harness) {
     let center = h.center_of(&L::marker::<Hotbar>());
     h.move_cursor(center);
     h.frames(1);

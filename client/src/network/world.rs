@@ -307,6 +307,13 @@ pub fn update_world_from_network(
             ServerToClientMessage::Spectating(players) => {
                 commands.insert_resource(crate::camera::staging::Spectating(players));
             }
+            ServerToClientMessage::Scenery(changes) => {
+                commands.queue(move |world: &mut World| {
+                    if let Some(mut scenery) = world.get_resource_mut::<crate::scenery::Scenery>() {
+                        scenery.apply(changes);
+                    }
+                });
+            }
             ServerToClientMessage::CameraShot(shot) => {
                 commands.insert_resource(crate::camera::shot::ShotSent(shot));
             }

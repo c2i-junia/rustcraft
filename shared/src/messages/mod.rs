@@ -2,6 +2,7 @@ mod auth;
 mod chat;
 pub mod mob;
 pub mod player;
+mod scenery;
 mod world;
 
 use crate::content::Content;
@@ -15,6 +16,7 @@ use bevy::math::{IVec3, Vec3};
 pub use chat::*;
 use mob::{MobMotions, MobStates, MobUpdateEvent};
 pub use player::*;
+pub use scenery::*;
 use serde::{Deserialize, Serialize};
 pub use world::*;
 
@@ -309,6 +311,9 @@ pub enum ServerToClientMessage {
     /// name. Never in the history replayed to a player who joins, nor counted against the rate
     /// of the chat.
     SystemChat(LangText),
+    /// Changes of what the mods have the clients draw in the world (`scenery` of the mod API):
+    /// all of it at the join, then what changed, to every player.
+    Scenery(Vec<SceneryChange>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id

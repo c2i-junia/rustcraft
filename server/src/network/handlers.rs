@@ -422,6 +422,10 @@ pub(super) fn auth_register_request(
         );
     }
     server.send_game_message(client_id, all_portals(&world_map.chunks));
+    let scenery = mods.scenery();
+    if !scenery.is_empty() {
+        server.send_game_message(client_id, ServerToClientMessage::Scenery(scenery));
+    }
 
     // The players already there learn about the new one
     if let Some(joiner) = joiner {

@@ -55,6 +55,7 @@ mod progress;
 mod raw_client;
 mod review;
 mod round_ceremony;
+mod scenery;
 mod seed;
 mod settings;
 mod shaders;

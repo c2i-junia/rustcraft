@@ -23,7 +23,8 @@
 //! `spectate` tells the caller it watches, its camera free to follow the players named, and
 //! `shot` plays it a shot of the camera.
 //! The right click on a sheep also opens a trade with it, a stick for two dirt, and `summon`
-//! summons the Ember Mother.
+//! summons the Ember Mother. `label`, `film`, `mark-block`, `mark-spawn`, `mark-mob` and
+//! `remove-mob` call the imports of the scenery.
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
@@ -50,7 +51,11 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      bossbar - | map-place <name> <x> <y> <z> | summon <x> <y> <z> | \
                      spectate - | spectate <id>... | shot - | shot orbit <seconds> <radius> | \
                      shot path <keys> <seconds> | shot lost | shot players <id>... | \
-                     shot ghosts <playback>...";
+                     shot ghosts <playback>... | label <id> - | \
+                     label <id> <x> <y> <z> <key> [<subtitle key>] | film <id> - | \
+                     film <id> <x0> <y0> <z0> <x1> <y1> <z1> <style> | mark-block <x> <y> <z> - | \
+                     mark-block <x> <y> <z> <key> | mark-spawn | mark-mob <hi> <lo> - | \
+                     remove-mob <hi> <lo>";
 
 /// How far from a moth `think` looks for a `probe_block`, in blocks.
 const MOTH_SIGHT: u32 = 16;
@@ -758,6 +763,100 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             }
             ["actionbar-lang", key, ref args @ ..] => {
                 client::action_bar_lang(player, &client::lang(key, args));
+                Ok("ok".to_owned())
+            }
+            // The scenery: a label of the key `key`, the line under it of another, gold, 3 blocks
+            // tall, seen from 96 blocks; `-` takes it away
+            ["label", id, "-"] => {
+                scenery::set_label(id, None);
+                Ok("ok".to_owned())
+            }
+            ["label", id, x, y, z, key, ref sub @ ..] => {
+                let label = scenery::Label {
+                    pos: Vec3 {
+                        x: number(x)?,
+                        y: number(y)?,
+                        z: number(z)?,
+                    },
+                    text: client::lang(key, &[]),
+                    color: 0xFFC14D,
+                    size: 3.0,
+                    max_distance: 96.0,
+                    subtitle: sub.first().map(|sub| client::lang(sub, &["2", "8"])),
+                };
+                scenery::set_label(id, Some(&label));
+                Ok("ok".to_owned())
+            }
+            // A film of `style` filling the box from the first corner to the second, violet
+            ["film", id, "-"] => {
+                scenery::set_portal_film(id, None);
+                Ok("ok".to_owned())
+            }
+            ["film", id, x0, y0, z0, x1, y1, z1, style] => {
+                let style = match style {
+                    "ember" => scenery::FilmStyle::Ember,
+                    "frost" => scenery::FilmStyle::Frost,
+                    "aurora" => scenery::FilmStyle::Aurora,
+                    "verdant" => scenery::FilmStyle::Verdant,
+                    "prism" => scenery::FilmStyle::Prism,
+                    "abyss" => scenery::FilmStyle::Abyss,
+                    "storm" => scenery::FilmStyle::Storm,
+                    "gold" => scenery::FilmStyle::Gold,
+                    other => return Err(format!("no style {other}")),
+                };
+                let corner = |x: &str, y: &str, z: &str| -> Result<Vec3, String> {
+                    Ok(Vec3 {
+                        x: number(x)?,
+                        y: number(y)?,
+                        z: number(z)?,
+                    })
+                };
+                let film = scenery::PortalFilm {
+                    min: corner(x0, y0, z0)?,
+                    max: corner(x1, y1, z1)?,
+                    color: 0x9B5CFF,
+                    style,
+                };
+                scenery::set_portal_film(id, Some(film));
+                Ok("ok".to_owned())
+            }
+            // The block at a cell marked as used with a right click, its hint of the key `key`,
+            // in the Braise's orange; `-` unmarks it
+            ["mark-block", x, y, z, key] => {
+                let pos = BlockPos {
+                    x: number(x)?,
+                    y: number(y)?,
+                    z: number(z)?,
+                };
+                let prompt = (key != "-").then(|| client::lang(key, &[]));
+                scenery::set_block_interactable(pos, prompt.as_ref(), 0xFF6A1A);
+                Ok("ok".to_owned())
+            }
+            // A moth where the caller stands, marked, its hint `probe.talk`, in the Givre's cyan:
+            // answers its id, its two halves
+            ["mark-spawn"] => {
+                let at = players::position(player).ok_or("no such player")?;
+                let mob = mobs::spawn(mob("probe_moth"), at).ok_or("not spawned")?;
+                scenery::set_mob_interactable(
+                    mob,
+                    Some(&client::lang("probe.talk", &[])),
+                    0x5FE1FF,
+                );
+                Ok(format!("{} {}", mob.hi, mob.lo))
+            }
+            ["mark-mob", hi, lo, "-"] => {
+                let mob = MobId {
+                    hi: number(hi)?,
+                    lo: number(lo)?,
+                };
+                scenery::set_mob_interactable(mob, None, 0);
+                Ok("ok".to_owned())
+            }
+            ["remove-mob", hi, lo] => {
+                mobs::remove(MobId {
+                    hi: number(hi)?,
+                    lo: number(lo)?,
+                });
                 Ok("ok".to_owned())
             }
             // The boss bar of the caller, titled `probe.boss` with its fraction as parameter, of

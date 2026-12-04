@@ -1,0 +1,503 @@
+//! The floating labels of the mods: a text and a smaller line under it, drawn in the pixel font
+//! into an image (`draw_label`), with a dark outline and a shadow so that it reads against the
+//! sky as on the ground, by day as by night, on a quad that always faces the camera, unlit,
+//! fading out before the distance it is seen from.
+//!
+//! The text is drawn on the grid of the pixel font (a pixel of a glyph is 100 units of its em of
+//! 1000), each cell grown to `TITLE_TEXELS` texels (`SUBTITLE_TEXELS` for the line under it), so
+//! that the glyphs keep their sharp pixels up close; the image has its mipmaps, so that it does
+//! not shimmer far away.
+
+use std::sync::OnceLock;
+
+use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use shared::messages::SceneryLabel;
+
+use super::Scenery;
+use crate::camera::CameraController;
+use crate::i18n::{language, tr_lang, Language};
+use crate::state::{GameSet, GameState};
+
+static REGULAR: &[u8] = include_bytes!("../../../data/fonts/RustCraftRegular-Bmg3.otf");
+static ACCENTS: &[u8] = include_bytes!("../../../data/fonts/RustCraftAccents.ttf");
+
+/// The units of the em of the pixel font in one of its pixels.
+const UNITS_PER_CELL: f32 = 100.0;
+/// The rows of a line: its ascent of 10 cells and its descent of 2.
+pub const ROWS: usize = 12;
+/// The row of the baseline, from the top.
+const BASELINE: usize = 10;
+/// The texels of a cell of the title, and of the line under it, half as tall.
+pub const TITLE_TEXELS: usize = 4;
+pub const SUBTITLE_TEXELS: usize = 2;
+/// The cells around the ink of a line: the outline, then the shadow.
+const PAD: usize = 2;
+/// The rows of the title between it and the line under it.
+const GAP: usize = 1;
+/// The fraction of `max-distance` from which a label starts fading out.
+const FADE_FROM: f32 = 0.75;
+
+/// The pixel font and its accents (`ui/fonts.rs`), read once.
+struct Fonts {
+    regular: FontRef<'static>,
+    accents: FontRef<'static>,
+}
+
+fn fonts() -> &'static Fonts {
+    static FONTS: OnceLock<Fonts> = OnceLock::new();
+    FONTS.get_or_init(|| Fonts {
+        regular: FontRef::try_from_slice(REGULAR).expect("the pixel font is a font"),
+        accents: FontRef::try_from_slice(ACCENTS).expect("the accents font is a font"),
+    })
+}
+
+/// A line of text on the grid of the pixel font: `width` cells by `ROWS`, true where there is
+/// ink.
+#[derive(Debug)]
+pub struct Mask {
+    pub width: usize,
+    pub cells: Vec<bool>,
+}
+
+impl Mask {
+    fn ink(&self, x: isize, y: isize) -> bool {
+        x >= 0
+            && y >= 0
+            && (x as usize) < self.width
+            && (y as usize) < ROWS
+            && self.cells[y as usize * self.width + x as usize]
+    }
+}
+
+/// `text` on the grid of the pixel font, each character in the pixel font, or in its accents
+/// when it lacks it. The empty columns after the last glyph are left out.
+pub fn line_mask(text: &str) -> Mask {
+    let fonts = fonts();
+    let mut glyphs = Vec::new();
+    let mut x = 0.0;
+    for c in text.chars() {
+        let font = if fonts.regular.glyph_id(c).0 != 0 || fonts.accents.glyph_id(c).0 == 0 {
+            &fonts.regular
+        } else {
+            &fonts.accents
+        };
+        let scale = PxScale::from(font.height_unscaled() / UNITS_PER_CELL);
+        let id = font.glyph_id(c);
+        glyphs.push((
+            font,
+            id.with_scale_and_position(scale, point(x, BASELINE as f32)),
+        ));
+        x += font.as_scaled(scale).h_advance(id).round();
+    }
+    let width = (x.ceil() as usize).max(1);
+    let mut cells = vec![false; width * ROWS];
+    for (font, glyph) in glyphs {
+        let Some(outlined) = font.outline_glyph(glyph) else {
+            continue;
+        };
+        let bounds = outlined.px_bounds();
+        outlined.draw(|gx, gy, coverage| {
+            let (x, y) = (
+                bounds.min.x.round() as i64 + gx as i64,
+                bounds.min.y.round() as i64 + gy as i64,
+            );
+            if coverage > 0.5 && (0..width as i64).contains(&x) && (0..ROWS as i64).contains(&y) {
+                cells[y as usize * width + x as usize] = true;
+            }
+        });
+    }
+    let used = (0..width)
+        .rev()
+        .find(|&x| (0..ROWS).any(|y| cells[y * width + x]))
+        .map_or(0, |x| x + 1);
+    if used < width && used > 0 {
+        let cells = (0..ROWS)
+            .flat_map(|y| cells[y * width..y * width + used].to_vec())
+            .collect();
+        return Mask { width: used, cells };
+    }
+    Mask { width, cells }
+}
+
+/// The image of a label, straight RGBA, and where its title is.
+pub struct LabelImage {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl LabelImage {
+    /// The texels of the height of the title's line, without its outline: what its size is.
+    pub const LINE_TEXELS: f32 = (ROWS * TITLE_TEXELS) as f32;
+
+    /// The height of the title's part of the image, outline and shadow included, in texels.
+    pub const TITLE_HEIGHT: usize = (ROWS + 2 * PAD) * TITLE_TEXELS;
+}
+
+/// The colour of a cell of a line: its ink with a light top, its outline, its shadow, or none.
+fn cell_colour(mask: &Mask, x: isize, y: isize, colour: [f32; 3]) -> Option<[f32; 4]> {
+    let dark = |k: f32| colour.map(|c| c * k);
+    if mask.ink(x, y) {
+        // the top of the letters lighter, as lit from above
+        let t = ((y as f32 - 3.0) / 7.0).clamp(0.0, 1.0);
+        let light = colour.map(|c| c + (1.0 - c) * 0.5);
+        let ink = [0, 1, 2].map(|at| light[at] + (colour[at] - light[at]) * t);
+        return Some([ink[0], ink[1], ink[2], 1.0]);
+    }
+    let around =
+        |dx: isize, dy: isize| (-1..=1).any(|i| (-1..=1).any(|j| mask.ink(x + dx + i, y + dy + j)));
+    if around(0, 0) {
+        let [r, g, b] = dark(0.16);
+        return Some([r, g, b, 0.94]);
+    }
+    if around(-1, -1) {
+        let [r, g, b] = dark(0.06);
+        return Some([r, g, b, 0.55]);
+    }
+    None
+}
+
+/// Draws `line`'s cells into `rgba`, an image `width` texels wide, each cell `texels` square,
+/// its padded box from `(left, top)`.
+fn blit(
+    rgba: &mut [u8],
+    width: usize,
+    (left, top): (usize, usize),
+    mask: &Mask,
+    texels: usize,
+    colour: [f32; 3],
+) {
+    for cy in 0..ROWS + 2 * PAD {
+        for cx in 0..mask.width + 2 * PAD {
+            let (x, y) = (cx as isize - PAD as isize, cy as isize - PAD as isize);
+            let Some(c) = cell_colour(mask, x, y, colour) else {
+                continue;
+            };
+            let texel = [c[0], c[1], c[2], c[3]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            for ty in 0..texels {
+                let row = top + cy * texels + ty;
+                let start = (row * width + left + cx * texels) * 4;
+                for tx in 0..texels {
+                    rgba[start + tx * 4..start + tx * 4 + 4].copy_from_slice(&texel);
+                }
+            }
+        }
+    }
+}
+
+/// The colour `0xRRGGBB` as three fractions, in sRGB.
+fn rgb(colour: u32) -> [f32; 3] {
+    [16, 8, 0].map(|shift| ((colour >> shift) & 0xFF) as f32 / 255.0)
+}
+
+/// The image of the label `title`, and `subtitle` under it, centred, in `colour` (`0xRRGGBB`).
+pub fn draw_label(title: &str, subtitle: Option<&str>, colour: u32) -> LabelImage {
+    let title = line_mask(title);
+    let subtitle = subtitle.filter(|s| !s.is_empty()).map(line_mask);
+    let title_width = (title.width + 2 * PAD) * TITLE_TEXELS;
+    let sub_size = subtitle
+        .as_ref()
+        .map(|sub| {
+            (
+                (sub.width + 2 * PAD) * SUBTITLE_TEXELS,
+                (ROWS + 2 * PAD) * SUBTITLE_TEXELS,
+            )
+        })
+        .unwrap_or((0, 0));
+    let width = title_width.max(sub_size.0);
+    let gap = if subtitle.is_some() {
+        GAP * TITLE_TEXELS
+    } else {
+        0
+    };
+    // a height of a multiple of 4 keeps two levels of mipmaps whole
+    let height = (LabelImage::TITLE_HEIGHT + gap + sub_size.1).next_multiple_of(4);
+    let width = width.next_multiple_of(4);
+    let mut rgba = vec![0; width * height * 4];
+    let colour = rgb(colour);
+    blit(
+        &mut rgba,
+        width,
+        ((width - title_width) / 2, 0),
+        &title,
+        TITLE_TEXELS,
+        colour,
+    );
+    if let Some(sub) = &subtitle {
+        // the line under it whiter, so that the title stands out
+        let soft = colour.map(|c| c + (1.0 - c) * 0.65);
+        let left = (width - sub_size.0) / 2;
+        let top = LabelImage::TITLE_HEIGHT + gap;
+        blit(&mut rgba, width, (left, top), sub, SUBTITLE_TEXELS, soft);
+    }
+    LabelImage {
+        width,
+        height,
+        rgba,
+    }
+}
+
+/// The mipmaps of the straight RGBA image `rgba`, `width` by `height`, each level half the last
+/// one, averaged with the weights of their alpha, down to a side of 1: all the levels, the image
+/// first, and how many there are.
+pub fn mip_chain(width: usize, height: usize, rgba: &[u8]) -> (Vec<u8>, u32) {
+    let mut levels = rgba.to_vec();
+    let (mut w, mut h) = (width, height);
+    let mut last = rgba.to_vec();
+    let mut count = 1;
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut next = vec![0u8; nw * nh * 4];
+        for y in 0..nh {
+            for x in 0..nw {
+                let mut sum = [0.0f32; 4];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                    let at = (sy * w + sx) * 4;
+                    let alpha = last[at + 3] as f32 / 255.0;
+                    for c in 0..3 {
+                        sum[c] += last[at + c] as f32 * alpha;
+                    }
+                    sum[3] += alpha;
+                }
+                let at = (y * nw + x) * 4;
+                if sum[3] > 0.0 {
+                    for c in 0..3 {
+                        next[at + c] = (sum[c] / sum[3]).round() as u8;
+                    }
+                }
+                next[at + 3] = (sum[3] / 4.0 * 255.0).round() as u8;
+            }
+        }
+        levels.extend_from_slice(&next);
+        last = next;
+        (w, h) = (nw, nh);
+        count += 1;
+    }
+    (levels, count)
+}
+
+/// The image of `label` for the GPU: sharp up close, smooth far away.
+fn label_image(label: &LabelImage) -> Image {
+    let (data, levels) = mip_chain(label.width, label.height, &label.rgba);
+    let mut image = Image::new(
+        Extent3d {
+            width: label.width as u32,
+            height: label.height as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        label.rgba.clone(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    // the levels after the image, which `Image::new` would refuse
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Nearest,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+    image
+}
+
+/// A label drawn: its id, and what its image was drawn from.
+#[derive(Component, Debug)]
+pub struct LabelSprite {
+    pub id: String,
+    pub texts: (String, Option<String>),
+    pub colour: u32,
+    pub size: f32,
+    pub max_distance: f32,
+    /// The alpha it was last given.
+    pub alpha: f32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(
+        Update,
+        (sync_labels, face_labels)
+            .chain()
+            .after(GameSet::Camera)
+            .run_if(in_state(GameState::Game)),
+    );
+}
+
+/// Draws the labels of the scenery: a new one, one changed or one whose texts changed in the
+/// language of the game, and takes away those gone.
+pub fn sync_labels(
+    mut commands: Commands,
+    scenery: Res<Scenery>,
+    mut sprites: Query<(Entity, &mut LabelSprite, &mut Transform)>,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut told: Local<Option<Language>>,
+) {
+    let language_changed = *told != Some(language());
+    if !scenery.is_changed() && !language_changed {
+        return;
+    }
+    *told = Some(language());
+    let mut seen = std::collections::HashSet::new();
+    for (entity, mut sprite, mut transform) in &mut sprites {
+        let Some(label) = scenery.labels.get(&sprite.id) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        seen.insert(sprite.id.clone());
+        let texts = texts_of(label);
+        if texts != sprite.texts || label.color != sprite.colour || label.size != sprite.size {
+            commands.entity(entity).despawn();
+            seen.remove(&sprite.id);
+            continue;
+        }
+        transform.translation = label.pos;
+        sprite.max_distance = label.max_distance;
+    }
+    for (id, label) in &scenery.labels {
+        if seen.contains(id) {
+            continue;
+        }
+        let texts = texts_of(label);
+        let drawn = draw_label(&texts.0, texts.1.as_deref(), label.color);
+        let texel = label.size / LabelImage::LINE_TEXELS;
+        let (w, h) = (drawn.width as f32 * texel, drawn.height as f32 * texel);
+        // the title's line is centred on the label's position
+        let title_centre = (LabelImage::TITLE_HEIGHT as f32 / 2.0) * texel;
+        let mesh = Mesh::from(Rectangle::new(w, h))
+            .translated_by(Vec3::Y * (title_centre - h / 2.0) * -1.0);
+        let material = StandardMaterial {
+            base_color_texture: Some(images.add(label_image(&drawn))),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            fog_enabled: false,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        };
+        commands.spawn((
+            LabelSprite {
+                id: id.clone(),
+                texts,
+                colour: label.color,
+                size: label.size,
+                max_distance: label.max_distance,
+                alpha: 1.0,
+            },
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(materials.add(material)),
+            Transform::from_translation(label.pos),
+            NotShadowCaster,
+            DespawnOnExit(GameState::Game),
+        ));
+    }
+}
+
+/// The texts of `label` in the language of the game.
+fn texts_of(label: &SceneryLabel) -> (String, Option<String>) {
+    (tr_lang(&label.text), label.subtitle.as_ref().map(tr_lang))
+}
+
+/// The alpha of a label `distance` blocks from the camera, seen from `max_distance`.
+pub fn fade(distance: f32, max_distance: f32) -> f32 {
+    let from = max_distance * FADE_FROM;
+    let t = ((distance - from) / (max_distance - from)).clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// Turns each label to the camera, and fades it out with its distance.
+fn face_labels(
+    camera: Query<&GlobalTransform, With<CameraController>>,
+    mut sprites: Query<(
+        &mut LabelSprite,
+        &mut Transform,
+        &mut Visibility,
+        &MeshMaterial3d<StandardMaterial>,
+    )>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Ok(camera) = camera.single() else {
+        return;
+    };
+    let (eye, turn) = (camera.translation(), camera.rotation());
+    for (mut sprite, mut transform, mut visibility, material) in &mut sprites {
+        transform.rotation = turn;
+        let alpha = fade(eye.distance(transform.translation), sprite.max_distance);
+        visibility.set_if_neq(if alpha > 0.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        let settled = alpha == 0.0 || alpha == 1.0;
+        if (alpha - sprite.alpha).abs() > 0.01 || (settled && alpha != sprite.alpha) {
+            sprite.alpha = alpha;
+            if let Some(mut material) = materials.get_mut(material) {
+                material.base_color = Color::WHITE.with_alpha(alpha);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_letter_of_the_pixel_font_is_five_cells_by_seven() {
+        let mask = line_mask("H");
+        assert_eq!(mask.width, 5);
+        let rows: Vec<usize> = (0..ROWS)
+            .filter(|&y| (0..mask.width).any(|x| mask.cells[y * mask.width + x]))
+            .collect();
+        assert_eq!(
+            rows,
+            (3..10).collect::<Vec<_>>(),
+            "on the baseline, 7 rows tall"
+        );
+    }
+
+    #[test]
+    fn an_accent_comes_from_the_accents_font() {
+        let plain = line_mask("e");
+        let accented = line_mask("é");
+        let ink = |mask: &Mask| mask.cells.iter().filter(|&&c| c).count();
+        assert!(ink(&accented) > ink(&plain), "the accent adds ink");
+    }
+
+    #[test]
+    fn a_label_has_its_ink_its_outline_and_its_line_under_it() {
+        let label = draw_label("Replica", Some("2-8"), 0xFFC14D);
+        assert_eq!(label.rgba.len(), label.width * label.height * 4);
+        let alphas: Vec<u8> = label.rgba.chunks(4).map(|texel| texel[3]).collect();
+        assert!(alphas.contains(&255), "ink");
+        assert!(alphas.iter().any(|&a| a > 200 && a < 255), "outline");
+        assert!(label.height > LabelImage::TITLE_HEIGHT, "the line under it");
+        let bare = draw_label("Replica", None, 0xFFC14D);
+        assert_eq!(bare.height, LabelImage::TITLE_HEIGHT.next_multiple_of(4));
+    }
+
+    #[test]
+    fn the_mipmaps_go_down_to_one_texel() {
+        let (data, levels) = mip_chain(8, 4, &[255; 8 * 4 * 4]);
+        assert_eq!(levels, 4);
+        assert_eq!(data.len(), (32 + 8 + 2 + 1) * 4);
+        assert!(data.iter().all(|&v| v == 255));
+    }
+
+    #[test]
+    fn a_label_fades_out_before_its_distance() {
+        assert_eq!(fade(10.0, 100.0), 1.0);
+        assert!(fade(90.0, 100.0) < 0.5 && fade(90.0, 100.0) > 0.0);
+        assert_eq!(fade(120.0, 100.0), 0.0);
+    }
+}

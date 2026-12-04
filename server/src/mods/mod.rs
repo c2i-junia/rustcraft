@@ -227,6 +227,9 @@ pub struct Mods {
     /// The plinths of the Hall of Records a mod set last (`network.set-hall`), until
     /// `network::party` takes them.
     pub hall: Option<Vec<HallPlinth>>,
+    /// What the mods have the clients draw (`scenery`), sent to the players who join and as it
+    /// changes.
+    scenery: scenery::Scenery,
 }
 
 /// A plinth of the Hall of Records: where the feet of its statue stand, the way it looks (in
@@ -332,6 +335,7 @@ impl Mods {
             night_asks: Vec::new(),
             screen_asks: Vec::new(),
             hall: None,
+            scenery: scenery::Scenery::default(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -460,6 +464,12 @@ impl Mods {
 
     /// The sky wells of the worldgen mods, as they were loaded or last reloaded: none before
     /// `worldgen`.
+    /// Everything the mods have the clients draw, as the changes that set it: what a player who
+    /// joins is sent (`ServerToClientMessage::Scenery`).
+    pub fn scenery(&self) -> Vec<shared::messages::SceneryChange> {
+        self.scenery.snapshot()
+    }
+
     pub fn sky_wells(&self) -> Vec<SkyWell> {
         self.sky_wells.clone()
     }
@@ -476,6 +486,8 @@ impl Mods {
     /// Puts `pack` in place of the instance of the same pack, or beside the others, in the
     /// order of their names.
     fn put_pack(&mut self, pack: Pack) {
+        // the scenery of the instance it replaces goes, but for what its own outbox sets again
+        self.scenery.replace_pack(&pack.name);
         match self.packs.iter_mut().find(|old| old.name == pack.name) {
             Some(old) => *old = pack,
             None => {
@@ -1593,6 +1605,7 @@ pub fn flush_system(
             }
             Outgoing::OpenScreen { player, screen } => mods.screen_asks.push((player, screen)),
             Outgoing::SetHall(plinths) => mods.hall = Some(plinths),
+            Outgoing::Scenery { pack, change } => mods.scenery.apply(&pack, change),
             Outgoing::Spectating { player, view } => {
                 if lobby.players.contains_key(&player)
                     && changed(&mut mods.ceremonies.spectating, player, &view)
@@ -1630,6 +1643,22 @@ pub fn flush_system(
         .retain(|player| lobby.players.contains_key(player));
     mods.progress
         .retain(|player, _| lobby.players.contains_key(player));
+    // the scenery of the packs that stopped, and the marks of the mobs gone, go
+    let live: Vec<String> = mods
+        .packs
+        .iter()
+        .filter(|pack| !pack.disabled)
+        .map(|pack| pack.name.clone())
+        .collect();
+    let live: Vec<&str> = live.iter().map(String::as_str).collect();
+    mods.scenery.settle();
+    mods.scenery.keep_packs(&live);
+    mods.scenery
+        .forget_mobs(|mob| world_map.mobs.contains_key(&mob));
+    let changes = mods.scenery.take_changes();
+    if !changes.is_empty() {
+        send_to_players(&mut server, &lobby, ServerToClientMessage::Scenery(changes));
+    }
     let names = mods.names();
     if names != mods.told_names {
         send_to_players(

@@ -214,6 +214,11 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         view: Option<shared::messages::CameraShotView>,
     },
+    /// A change of the scenery of the pack `pack`, its id the mod's (`super::Mods::scenery`).
+    Scenery {
+        pack: String,
+        change: shared::messages::SceneryChange,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.

@@ -240,7 +240,7 @@ fn clamped(pos: BlockPos) -> IVec3 {
 }
 
 /// The point `at` a mod gave, if it is finite and within `WORLD_EXTENT`.
-fn point(at: WitVec3) -> Option<Vec3> {
+pub(super) fn point(at: WitVec3) -> Option<Vec3> {
     let at = vec3(at);
     (at.is_finite() && at.abs().max_element() <= WORLD_EXTENT as f32).then_some(at)
 }
@@ -281,7 +281,7 @@ fn camera_shot(shot: client::CameraShot) -> Option<CameraShotView> {
 }
 
 /// `value`, or `or` when it is not finite.
-fn finite_or(value: f32, or: f32) -> f32 {
+pub(super) fn finite_or(value: f32, or: f32) -> f32 {
     if value.is_finite() {
         value
     } else {
@@ -1213,7 +1213,7 @@ fn effect_kind(kind: players::Effect) -> EffectKind {
 
 /// `text`, a text of the language files a mod gave, within `LANG_KEY_BYTES`, `LANG_ARGS` and
 /// `LANG_ARG_BYTES`.
-fn lang_text(text: types::LangText) -> LangText {
+pub(super) fn lang_text(text: types::LangText) -> LangText {
     LangText {
         key: cut(text.key, LANG_KEY_BYTES),
         args: text

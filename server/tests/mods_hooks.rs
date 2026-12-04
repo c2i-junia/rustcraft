@@ -21,9 +21,9 @@ use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
     AuthRegisterRequest, BossBarColour, CameraSubjectView, ChatMessageRequest,
-    ClientToServerMessage, GhostFrame, ModBossBarView, NetworkAction, PlayerFrameInput,
-    RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict, ServerToClientMessage,
-    WaitingRoomView,
+    ClientToServerMessage, FilmStyle, GhostFrame, InteractMark, LangText, ModBossBarView,
+    NetworkAction, PlayerFrameInput, RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict,
+    SceneryChange, ServerToClientMessage, WaitingRoomView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::game_mode::{DamageSource, DeathCause, GameMode};
@@ -647,6 +647,144 @@ fn the_boss_bar_of_a_mod_is_sent_only_when_it_changed_and_a_map_it_lacks_is_refu
     assert!(answer.contains("cannot read maps/room.ron"), "{answer}");
     let answer = client.ask("/probe map-place ../room 0 64 0");
     assert!(answer.contains("is no name of a map"), "{answer}");
+    client.exit(server);
+}
+
+/// The changes of the scenery a client was sent since the last call, in order.
+fn scenery_changes(client: &mut TestClient) -> Vec<SceneryChange> {
+    let mut sent = Vec::new();
+    client.inbox.retain(|m| match m {
+        ServerToClientMessage::Scenery(changes) => {
+            sent.extend(changes.iter().cloned());
+            false
+        }
+        _ => true,
+    });
+    sent
+}
+
+/// Pumps `client` until a round trip went by: what the server sent before it has come.
+fn round_trip(client: &mut TestClient) {
+    assert!(!client.ask("/list").is_empty());
+}
+
+#[test]
+fn the_scenery_of_a_mod_reaches_every_player_those_who_join_later_too_and_goes_with_it() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    // a label twice, a film past its bounds and a marked block: sent once each
+    for _ in 0..2 {
+        assert_eq!(
+            client.ask("/probe label title 0 80 0 probe.title probe.sub"),
+            "ok"
+        );
+    }
+    assert_eq!(client.ask("/probe film gate 10 64 4 0 300 4.2 frost"), "ok");
+    assert_eq!(client.ask("/probe mark-block 3 64 -2 probe.use"), "ok");
+    round_trip(&mut client);
+    let sent = scenery_changes(&mut client);
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    let SceneryChange::Label {
+        id,
+        label: Some(label),
+    } = &sent[0]
+    else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(id, "probe/title", "named after its pack");
+    assert_eq!(label.text.key, "probe.title");
+    assert_eq!(label.subtitle.as_ref().unwrap().args, ["2", "8"]);
+    assert_eq!(
+        (label.size, label.max_distance, label.color),
+        (3.0, 96.0, 0xFFC14D)
+    );
+    let SceneryChange::Film {
+        film: Some(film), ..
+    } = &sent[1]
+    else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(film.min, Vec3::new(0.0, 64.0, 4.0), "its corners in order");
+    assert_eq!(
+        film.max,
+        Vec3::new(10.0, 128.0, 4.2),
+        "its sides within 64 blocks"
+    );
+    assert_eq!(film.style, FilmStyle::Frost);
+    assert_eq!(
+        sent[2],
+        SceneryChange::BlockMark {
+            pos: IVec3::new(3, 64, -2),
+            mark: Some(InteractMark {
+                prompt: LangText {
+                    key: "probe.use".into(),
+                    args: vec![]
+                },
+                color: 0xFF6A1A
+            })
+        }
+    );
+
+    // a player who joins later is sent all of it at once
+    let mut late = TestClient::join_as(addr, "late", 8);
+    round_trip(&mut late);
+    let mut joined = scenery_changes(&mut late);
+    joined.sort_by_key(|change| format!("{change:?}"));
+    let mut expected = sent.clone();
+    expected.sort_by_key(|change| format!("{change:?}"));
+    assert_eq!(joined, expected);
+
+    // a label taken away, a marked mob gone: both players are told
+    assert_eq!(client.ask("/probe label title -"), "ok");
+    let mob = client.ask("/probe mark-spawn");
+    let (hi, lo) = mob.split_once(' ').expect("the id of the mob");
+    let id =
+        (u128::from(hi.parse::<u64>().unwrap()) << 64) | u128::from(lo.parse::<u64>().unwrap());
+    assert_eq!(client.ask(&format!("/probe remove-mob {hi} {lo}")), "ok");
+    round_trip(&mut client);
+    round_trip(&mut late);
+    let label_gone = SceneryChange::Label {
+        id: "probe/title".into(),
+        label: None,
+    };
+    for client in [&mut client, &mut late] {
+        let sent = scenery_changes(client);
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert_eq!(sent[0], label_gone);
+        assert!(matches!(&sent[1], SceneryChange::MobMark { mob, mark: Some(_) } if *mob == id));
+        assert_eq!(
+            sent[2],
+            SceneryChange::MobMark {
+                mob: id,
+                mark: None
+            }
+        );
+    }
+
+    // the mod stops: what it set goes
+    client.send(ClientToServerMessage::ChatMessage(ChatMessageRequest {
+        content: "/probe panic".to_string(),
+    }));
+    let notice = client.wait_for_chat();
+    assert!(notice.starts_with("Mod probe disabled: "), "{notice}");
+    round_trip(&mut late);
+    let mut gone = scenery_changes(&mut late);
+    gone.sort_by_key(|change| format!("{change:?}"));
+    assert_eq!(
+        gone,
+        vec![
+            SceneryChange::BlockMark {
+                pos: IVec3::new(3, 64, -2),
+                mark: None
+            },
+            SceneryChange::Film {
+                id: "probe/gate".into(),
+                film: None
+            },
+        ]
+    );
+    drop(late);
     client.exit(server);
 }
 

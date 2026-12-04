@@ -242,7 +242,8 @@ Obsidian Sentinel, the Dunecaller, the Iron Castellan and the Tidecaller, varied
 above),
 scripts/generate_abyss_sounds.py (the voices of the Strata Wyvern, la Vieille, the Rock Swift and
 the Parasol of the Abyss pack),
-scripts/make_waterfall_sound.py (the waterfall's loop, sounds/waterfall.ogg) and
+scripts/make_waterfall_sound.py (the waterfall's loop, sounds/waterfall.ogg),
+scripts/make_portal_hum.py (the hum of the portal films of the mods, sounds/portal/hum.ogg) and
 scripts/generate_music.py (the eight pieces of music in data/music/).
 
 ---- OTHER ----
