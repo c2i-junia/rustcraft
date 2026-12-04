@@ -19,7 +19,7 @@
 	import ChatExtract from '#lib/components/ChatExtract.svelte';
 	import SanctionDialog from '#lib/components/SanctionDialog.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { place, plural, sinceNow } from '#lib/format.ts';
+	import { clock as clockOf, place, plural, sinceNow, when as whenOf } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { Button, ModeDot, PageHeader, Panel, Stat, Tag } from '#lib/ui/index.ts';
@@ -57,17 +57,9 @@
 		return actor.replace(/^(admin|moderator):/, '');
 	}
 
-	const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
-	const day = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
-	const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-
+	// Today an hour (20:31), then a day of the week or a date: one format for the whole admin
 	function when(seconds: number): string {
-		const at = new Date(seconds * 1000);
-		const today = new Date();
-		if (at.toDateString() === today.toDateString()) return `today ${clock.format(at)}`;
-		const yesterday = new Date(today.getTime() - 24 * 3600 * 1000);
-		if (at.toDateString() === yesterday.toDateString()) return `yesterday ${clock.format(at)}`;
-		return Date.now() / 1000 - seconds < 7 * 24 * 3600 ? day.format(at) : date.format(at);
+		return whenOf(seconds);
 	}
 
 	// The case open
@@ -108,7 +100,7 @@
 		lines.push(`Account made ${made}. ${mutes[0].toUpperCase()}${mutes.slice(1)}, ${suspensions}.`);
 		if (open.mute) {
 			lines.push(
-				`Muted now${open.mute.expires_at ? `, until ${clock.format(new Date(open.mute.expires_at * 1000))}` : ', until unmuted'}, by ${who(open.mute.muted_by)}.`
+				`Muted now${open.mute.expires_at ? `, until ${clockOf(open.mute.expires_at)}` : ', until unmuted'}, by ${who(open.mute.muted_by)}.`
 			);
 		}
 		return lines;
@@ -198,7 +190,7 @@
 				label: 'Muted now',
 				value: overview.mutes.length,
 				note: mute
-					? `${mute.account.username}, ${mute.expires_at ? `until ${clock.format(new Date(mute.expires_at * 1000))}` : 'until unmuted'}${overview.mutes.length > 1 ? ` and ${overview.mutes.length - 1} more` : ''}`
+					? `${mute.account.username}, ${mute.expires_at ? `until ${clockOf(mute.expires_at)}` : 'until unmuted'}${overview.mutes.length > 1 ? ` and ${overview.mutes.length - 1} more` : ''}`
 					: 'Nobody'
 			},
 			{
@@ -403,7 +395,7 @@
 									<span class="force-text">
 										<a href={resolve('/players/[id]', { id: mute.account.id })}>{mute.account.username}</a>
 										<span class="muted"
-											>{mute.expires_at ? `until ${clock.format(new Date(mute.expires_at * 1000))}` : 'until unmuted'} · by
+											>{mute.expires_at ? `until ${clockOf(mute.expires_at)}` : 'until unmuted'} · by
 											{who(mute.muted_by)}{mute.reason ? ` · “${mute.reason}”` : ''}</span
 										>
 									</span>

@@ -8,7 +8,7 @@
 	import { api, messageOf, type AccountRef, type Role } from '#lib/api/index.ts';
 	import { MAX_QUOTA, staffApi, type AdminWebSession, type Holder, type StaffPage } from '#lib/api/staff.ts';
 	import { ask } from '#lib/confirm.ts';
-	import { plural, sinceNow } from '#lib/format.ts';
+	import { clock as clockOf, day as dayOf, plural, sinceNow } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { NAV } from '#lib/nav.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -35,8 +35,6 @@
 	onTopics(['accounts', 'realms'], load);
 
 	const me = $derived(session.me?.id ?? null);
-	const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-	const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
 	function by(actor: string | null): string {
 		return actor ? actor.replace(/^(admin|moderator):/, '') : '';
@@ -85,7 +83,7 @@
 			const creator = data?.creators.find((c) => c.account.id === holder.account.id);
 			if (creator) return `${creator.used} of ${creator.quota}`;
 		}
-		const since = `since ${day.format(new Date(holder.granted_at * 1000))}`;
+		const since = `since ${dayOf(holder.granted_at)}`;
 		return holder.granted_by ? `given by ${by(holder.granted_by)}, ${sinceNow(holder.granted_at)}` : since;
 	}
 
@@ -177,7 +175,7 @@
 	// Sessions of this admin
 
 	function sessionLine(item: AdminWebSession): string {
-		if (item.current) return `This session · opened ${clock.format(new Date(item.created_at * 1000))}`;
+		if (item.current) return `This session · opened ${clockOf(item.created_at)}`;
 		return `Last active ${sinceNow(item.last_used_at)} · ends ${sinceNow(item.expires_at)}`;
 	}
 
@@ -348,7 +346,7 @@
 												>
 											</span>
 										</td>
-										<td>{creator.since ? day.format(new Date(creator.since * 1000)) : '—'}</td>
+										<td>{creator.since ? dayOf(creator.since) : '—'}</td>
 									</tr>
 								{/each}
 							</tbody>
