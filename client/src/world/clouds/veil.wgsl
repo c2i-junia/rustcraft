@@ -5,7 +5,9 @@
 // distance to it in the field of the well); under it all, a darker deck. A ray first looks for
 // the envelope by large steps, then integrates small ones, lit by the sun or the moon through
 // the thickness of the clouds above the step. The colour comes premultiplied by how much the
-// clouds hide what is behind. `docs/design/living-veil.md` says what it is for.
+// clouds hide what is behind; the depth written is that of where they hide most of it, so that
+// what the transmissive and transparent passes draw behind stays under them.
+// `docs/design/living-veil.md` says what it is for.
 
 #import bevy_render::view::View
 #import bevy_render::globals::Globals
@@ -76,6 +78,13 @@ const DECK_FULL: f32 = 12.0;
 const DECK_DENSITY: f32 = 0.11;
 // The faint glow of the depths through the deck at night
 const NIGHT_GLOW: vec3<f32> = vec3(0.10, 0.75, 0.60);
+// How little of what is behind the clouds lets through where their depth is written
+const COVERED: f32 = 0.3;
+
+struct Drawn {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+}
 
 struct Ray {
     origin: vec3<f32>,
@@ -240,6 +249,12 @@ fn world_at(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
     return p.xyz / p.w;
 }
 
+// The depth of the point `t` along `ray`, as the view's.
+fn depth_at(ray: Ray, t: f32) -> f32 {
+    let clip = view.clip_from_world * vec4(ray.origin + ray.dir * t, 1.0);
+    return clip.z / clip.w;
+}
+
 // Where `ray` enters and leaves the box from `lo` to `hi`, if it does.
 fn box_span(ray: Ray, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
     let inv = 1.0 / select(ray.dir, vec3(1e-6), abs(ray.dir) < vec3(1e-6));
@@ -251,7 +266,7 @@ fn box_span(ray: Ray, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
 }
 
 @fragment
-fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
     let pixel = vec2<i32>(position.xy);
 #ifdef MULTISAMPLED
     let depth = textureLoad(depth_texture, pixel, 0);
@@ -278,7 +293,7 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let span = box_span(ray, lo, hi);
     let end = select(min(span.y, scene), span.y, through > 0.001);
     if span.x >= end {
-        return vec4(0.0);
+        discard;
     }
     let jitter = dither(position.xy);
 
@@ -304,7 +319,7 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         found = true;
     }
     if !found {
-        return vec4(0.0);
+        discard;
     }
 
     // The volume, from just before the envelope
@@ -339,6 +354,8 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // The steps in the clouds are counted, those through the air between them are not, up to
     // a few times as many: a ray over a valley still reaches the clouds beyond it
     var dense = 0u;
+    // How far the clouds hide most of what is behind, if they do
+    var covered = -1.0;
     for (var k = 0u; k < veil.steps.x * 4u; k++) {
         if t > end || transmittance < 0.02 || dense >= veil.steps.x {
             break;
@@ -412,6 +429,9 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             let alpha = 1.0 - exp(-density * ds);
             light += transmittance * alpha * c;
             transmittance *= 1.0 - alpha;
+            if covered < 0.0 && transmittance < COVERED {
+                covered = t;
+            }
             last = c;
             last_density = density;
         }
@@ -426,6 +446,9 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let behind = (1.0 - exp(-last_density * max(end - max(t, scene), 0.0))) * through;
         light += transmittance * behind * last;
         transmittance *= 1.0 - behind;
+        if covered < 0.0 && transmittance < COVERED {
+            covered = t;
+        }
     }
     if fogged {
         var fog = 0.0;
@@ -444,5 +467,10 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
         light = mix(light, color * (1.0 - transmittance), fog);
     }
-    return vec4(light, 1.0 - transmittance);
+    // The depth of the sea where it hides most of what is behind, if in front of the world
+    var written = depth;
+    if covered >= 0.0 {
+        written = max(depth, depth_at(ray, covered));
+    }
+    return Drawn(vec4(light, 1.0 - transmittance), written);
 }

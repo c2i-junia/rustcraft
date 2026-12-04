@@ -25,6 +25,9 @@
 //! A line `wait 40` runs the game that many seconds before the next shot: the time for a mod's
 //! creatures to appear around the player and fly. Blank lines and lines starting with `#` are
 //! left out.
+//!
+//! The pictures are drawn with the shaders at High, the physical sky and its horizon skirt
+//! with them, as in a player's game: the harness's default, Off, draws neither.
 
 use std::time::{Duration, Instant};
 
@@ -33,13 +36,14 @@ use bevy::prelude::*;
 use shared::players::game_mode::GameMode;
 use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
-use super::game::enter_world;
-use super::harness::Harness;
+use super::game::enter_world_with;
+use super::harness::{Harness, Options};
 use super::seed::GameFolder;
 use super::shaders::looking;
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::constants::SAVE_PATH;
 use crate::network::TEST_PACKS_FOLDER;
+use crate::world::rendering::graphics::ShaderQuality;
 use crate::world::time::ClientTime;
 use crate::world::ClientWorldMap;
 
@@ -408,7 +412,12 @@ fn enter_at(
     );
     let world = folder.path().join(SAVE_PATH).join(name);
     std::fs::write(world.join("world.ron"), meta).unwrap();
-    let mut h = enter_world(folder, name);
+    // with the physical sky, the water and the shading of a player's game
+    let options = Options {
+        shaders: Some(ShaderQuality::High),
+        ..Options::default()
+    };
+    let mut h = enter_world_with(folder, name, options);
     let world = h.world_mut();
     let camera = world
         .query_filtered::<Entity, With<CameraController>>()

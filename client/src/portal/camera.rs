@@ -52,9 +52,11 @@ pub(super) fn spawn_portal_camera(
     commands
         .spawn((
             Camera3d {
-                // Read by the passes of the rain and of the bolts, as the player's camera's is
+                // Read by the passes of the rain and of the bolts, as the player's camera's is,
+                // and copied by the pass of the seas of the veils
                 depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT
-                    | TextureUsages::TEXTURE_BINDING)
+                    | TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::COPY_SRC)
                     .into(),
                 ..default()
             },

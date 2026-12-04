@@ -144,9 +144,10 @@ fn spawn_camera(mut commands: Commands, settings: Res<ViewSettings>) {
     commands.spawn((
         Camera3d {
             // Read by the pass of the rain and the snow, which draws after the TAA, and by the
-            // pass of the seas of the veils
+            // pass of the seas of the veils, which copies it
             depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT
-                | TextureUsages::TEXTURE_BINDING)
+                | TextureUsages::TEXTURE_BINDING
+                | TextureUsages::COPY_SRC)
                 .into(),
             ..default()
         },

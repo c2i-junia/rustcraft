@@ -4,14 +4,20 @@
 //!
 //! It runs in Bevy's `Core3d` schedule after the opaque pass and the physical sky, which paints
 //! the sky and hazes the world where the depth says (so the clouds must come after it, or the
-//! sky would paint over them), and before the transparent pass: the water, drawn after, shows
-//! over the clouds behind it. The pass of the sky is private to Bevy, so it is found in the
+//! sky would paint over them), and before the transmissive and transparent passes. It reads the
+//! depth of the view from a copy, and writes in the view's the depth of where the clouds hide
+//! most of what is behind: what those passes draw behind the sea stays under it, the water of
+//! the depths and the horizon skirt, which would paint the sky over the sea wherever the chunks
+//! under it are not there yet. The pass of the sky is private to Bevy, so it is found in the
 //! schedule by its name (`order_after_the_sky`).
 
 use bevy::asset::load_embedded_asset;
-use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
+use bevy::core_pipeline::core_3d::{
+    main_opaque_pass_3d, main_transparent_pass_3d, CORE_3D_DEPTH_FORMAT,
+};
 use bevy::core_pipeline::schedule::Core3d;
 use bevy::ecs::schedule::{InternedSystemSet, Schedules};
+use bevy::pbr::main_transmissive_pass_3d;
 use bevy::prelude::*;
 use bevy::render::{
     camera::ExtractedCamera,
@@ -26,13 +32,15 @@ use bevy::render::{
             uniform_buffer,
         },
         BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
-        CachedRenderPipelineId, ColorTargetState, ColorWrites, FragmentState, MultisampleState,
-        PipelineCache, PrimitiveState, RenderPassDescriptor, RenderPipelineDescriptor,
-        SamplerBindingType, ShaderStages, SpecializedRenderPipeline, SpecializedRenderPipelines,
-        TextureFormat, TextureSampleType, UniformBuffer, VertexState,
+        CachedRenderPipelineId, ColorTargetState, ColorWrites, CompareFunction, DepthStencilState,
+        Extent3d, FragmentState, MultisampleState, PipelineCache, PrimitiveState,
+        RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType, ShaderStages,
+        SpecializedRenderPipeline, SpecializedRenderPipelines, StoreOp, TextureDescriptor,
+        TextureDimension, TextureFormat, TextureSampleType, TextureUsages, UniformBuffer,
+        VertexState,
     },
     renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery},
-    texture::GpuImage,
+    texture::{CachedTexture, GpuImage, TextureCache},
     view::{ExtractedView, Msaa, ViewDepthTexture, ViewTarget, ViewUniformOffset, ViewUniforms},
     GpuResourceAppExt, Render, RenderApp, RenderSystems,
 };
@@ -42,7 +50,7 @@ use super::veil::{VeilDraw, VeilParams};
 use crate::shader_assets::embed_shader;
 
 /// Marks the cameras the seas are drawn for: the camera of the player and the cameras of the
-/// portals, whose depth textures are readable.
+/// portals, whose depth textures are readable and copied.
 #[derive(Component, Clone, Copy, Default, ExtractComponent)]
 pub struct VeilView;
 
@@ -85,6 +93,7 @@ impl Plugin for VeilRenderPlugin {
             .and_then(sky_pass_set);
         let draw = draw_veil
             .after(main_opaque_pass_3d)
+            .before(main_transmissive_pass_3d)
             .before(main_transparent_pass_3d);
         match sky {
             Some(sky) => render_app.add_systems(Core3d, draw.after(sky)),
@@ -195,6 +204,14 @@ impl SpecializedRenderPipeline for VeilPipeline {
                 })],
             }),
             primitive: PrimitiveState::default(),
+            // The depth of the sea, where it is in front (`veil.wgsl`)
+            depth_stencil: Some(DepthStencilState {
+                format: CORE_3D_DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(CompareFunction::GreaterEqual),
+                stencil: default(),
+                bias: default(),
+            }),
             multisample: MultisampleState {
                 count: key.samples,
                 ..default()
@@ -235,6 +252,10 @@ pub struct VeilUniforms(Vec<UniformBuffer<VeilParams>>);
 #[derive(Component)]
 pub struct VeilBindGroups(Vec<BindGroup>);
 
+/// The copy of the depth of a view its seas read, while they write theirs in the view's.
+#[derive(Component)]
+pub struct VeilDepthCopy(CachedTexture);
+
 fn prepare_veil_bind_groups(
     mut commands: Commands,
     draw: Option<Res<VeilDraw>>,
@@ -246,6 +267,7 @@ fn prepare_veil_bind_groups(
     images: Res<RenderAssets<GpuImage>>,
     render_device: Res<RenderDevice>,
     render_queue: Res<RenderQueue>,
+    mut textures_cache: ResMut<TextureCache>,
     views: Query<(Entity, &ViewDepthTexture, &Msaa), With<VeilView>>,
 ) {
     let seas = draw.as_ref().map_or(&[][..], |draw| &draw.seas[..]);
@@ -275,6 +297,19 @@ fn prepare_veil_bind_groups(
             &pipeline.layout
         };
         let layout = pipeline_cache.get_bind_group_layout(layout);
+        let copy = textures_cache.get(
+            &render_device,
+            TextureDescriptor {
+                label: Some("veil_depth_copy"),
+                size: depth.texture.size(),
+                mip_level_count: 1,
+                sample_count: depth.texture.sample_count(),
+                dimension: TextureDimension::D2,
+                format: depth.texture.format(),
+                usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+        );
         let groups: Option<Vec<BindGroup>> = seas
             .iter()
             .zip(&uniforms.0)
@@ -293,13 +328,15 @@ fn prepare_veil_bind_groups(
                         &cube.sampler,
                         &field.texture_view,
                         &field.sampler,
-                        depth.view(),
+                        &copy.default_view,
                     )),
                 ))
             })
             .collect();
         match groups {
-            Some(groups) => commands.entity(entity).insert(VeilBindGroups(groups)),
+            Some(groups) => commands
+                .entity(entity)
+                .insert((VeilBindGroups(groups), VeilDepthCopy(copy))),
             // a field not on the GPU yet: no sea this frame
             None => commands.entity(entity).remove::<VeilBindGroups>(),
         };
@@ -322,26 +359,34 @@ fn draw_veil(
     view: ViewQuery<(
         &ExtractedCamera,
         &ViewTarget,
+        &ViewDepthTexture,
         &ViewUniformOffset,
         &VeilPipelineId,
         &VeilBindGroups,
+        &VeilDepthCopy,
     )>,
     pipeline_cache: Res<PipelineCache>,
     mut ctx: RenderContext,
 ) {
-    let (camera, target, offset, pipeline, groups) = view.into_inner();
+    let (camera, target, depth, offset, pipeline, groups, copy) = view.into_inner();
     let Some(pipeline) = pipeline_cache.get_render_pipeline(pipeline.0) else {
         return;
     };
     if groups.0.is_empty() {
         return;
     }
+    let size: Extent3d = depth.texture.size();
+    ctx.command_encoder().copy_texture_to_texture(
+        depth.texture.as_image_copy(),
+        copy.0.texture.as_image_copy(),
+        size,
+    );
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("veil"),
         color_attachments: &[Some(target.get_color_attachment())],
-        depth_stencil_attachment: None,
+        depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
         timestamp_writes: None,
         occlusion_query_set: None,
         multiview_mask: None,
