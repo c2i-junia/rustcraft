@@ -2,8 +2,9 @@
 //! round: [`MiniGame`].
 
 use rustcraft_modapi::client::{
-    lang, CameraShot, CameraSubject, ResultRow, RoundHud, RoundIntro, RoundResults, Verdict,
-    WaitingPlayer, WaitingRoom, WatchedPlayer,
+    lang, CameraShot, CameraSubject, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries,
+    SeriesSide as SeriesSideView, Verdict, WaitingOption, WaitingPlayer, WaitingRoom,
+    WatchedPlayer,
 };
 use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
 use rustcraft_modapi::network::{
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::game::{Ctx, Game, Member, Phase, Role, Roster, Settings, Standing, TICKS_PER_SECOND};
 use crate::host::Host;
+use crate::options::{self, GameOption, Series, SeriesSide, SideKey, MATCH};
 use crate::sidebar;
 use crate::whim::{Whim, MIDNIGHT, MORNING};
 
@@ -33,6 +35,10 @@ pub const REPLAY_SPEED: f32 = 0.5;
 
 /// The beats of the intro's countdown: 3, 2, 1 over its last seconds.
 const INTRO_BEATS: u64 = 3;
+
+/// How long the results of a round of a series show before its next round, in seconds, after
+/// the shots of the camera (the replay, the winners).
+pub const SERIES_RESULTS_SECS: u32 = 5;
 
 /// The kit's part of the state, saved with the game's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,6 +72,16 @@ pub struct KitState {
     /// The replay of the end, while it plays.
     #[serde(default)]
     pub replay: Option<Replay>,
+    /// The choice of each option of the rules, by id ([`Game::options`], and Match).
+    #[serde(default)]
+    pub options: Vec<(String, String)>,
+    /// The series of rounds being played, from the intro of its first round to the end of the
+    /// results of its last; none for a single round.
+    #[serde(default)]
+    pub series: Option<Series>,
+    /// The ticks the results of this round show in all ([`Phase::Ending`] counts them down).
+    #[serde(default)]
+    pub ending_ticks: u64,
 }
 
 /// The last seconds of a round as ghosts: the tick they end at, the ghost of each participant
@@ -103,6 +119,9 @@ impl Default for KitState {
             credits: Vec::new(),
             moment: None,
             replay: None,
+            options: Vec::new(),
+            series: None,
+            ending_ticks: 0,
         }
     }
 }
@@ -114,14 +133,18 @@ pub struct MiniGame<G: Game> {
     game: G,
     state: KitState,
     settings: Settings,
+    /// The options of the rules: Match, then the game's.
+    options: Vec<GameOption>,
     /// The side panel last sent to each player: the same one is not sent again.
     shown: Vec<(PlayerId, Vec<String>)>,
-    /// The waiting room last sent to each player, likewise; none once taken away.
-    rooms: Vec<(PlayerId, Option<WaitingRoom>)>,
+    /// The waiting room and its options last sent to each player, likewise; none once taken
+    /// away.
+    rooms: Vec<(PlayerId, Option<(WaitingRoom, Vec<WaitingOption>)>)>,
     /// The intro card, the bar at the top and the results last sent to each player, likewise.
     intros: Vec<(PlayerId, Option<RoundIntro>)>,
     huds: Vec<(PlayerId, Option<RoundHud>)>,
     results: Vec<(PlayerId, Option<RoundResults>)>,
+    series: Vec<(PlayerId, Option<RoundSeries>)>,
     /// The whim of the week this round plays with (`crate::whim`), from its intro.
     whim: Option<Whim>,
     /// Whether the kit made it night, for a whim: the next round without one is played in the
@@ -137,15 +160,20 @@ impl<G: Game> MiniGame<G> {
     /// The kit around `game`, waiting for players.
     pub fn new(game: G) -> Self {
         let settings = game.settings();
+        let options = options_of(&game);
+        let mut state = KitState::default();
+        state.options = chosen(&options, &[]);
         Self {
             game,
-            state: KitState::default(),
+            state,
             settings,
+            options,
             shown: Vec::new(),
             rooms: Vec::new(),
             intros: Vec::new(),
             huds: Vec::new(),
             results: Vec::new(),
+            series: Vec::new(),
             whim: None,
             night: false,
             spectating: Vec::new(),
@@ -185,11 +213,14 @@ impl<G: Game> MiniGame<G> {
             self.state = state;
             self.game = game;
             self.settings = self.game.settings();
+            self.options = options_of(&self.game);
+            self.state.options = chosen(&self.options, &self.state.options);
             self.shown.clear();
             self.rooms.clear();
             self.intros.clear();
             self.huds.clear();
             self.results.clear();
+            self.series.clear();
             self.spectating.clear();
             self.shots.clear();
         }
@@ -203,6 +234,7 @@ impl<G: Game> MiniGame<G> {
             settings: &self.settings,
             phase: self.state.phase,
             now: self.state.last_now.unwrap_or(0),
+            options: &self.state.options,
         };
         (&mut self.game, ctx)
     }
@@ -295,6 +327,7 @@ impl<G: Game> MiniGame<G> {
         self.intros.retain(|(id, _)| *id != player);
         self.huds.retain(|(id, _)| *id != player);
         self.results.retain(|(id, _)| *id != player);
+        self.series.retain(|(id, _)| *id != player);
         self.spectating.retain(|(id, _)| *id != player);
         self.shots.retain(|(id, _)| *id != player);
         self.state.ready.retain(|&id| id != player);
@@ -430,8 +463,8 @@ impl<G: Game> MiniGame<G> {
                 self.check_over(host);
             }
             Phase::Ending { left } => {
-                let rest = left.saturating_sub(delta);
-                let ending = (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1);
+                let mut rest = left.saturating_sub(delta);
+                let ending = self.state.ending_ticks.max(1);
                 if let Some(replay) = &mut self.state.replay {
                     if ending.saturating_sub(rest) >= replay.ticks {
                         for playback in replay.playbacks.drain(..) {
@@ -439,7 +472,19 @@ impl<G: Game> MiniGame<G> {
                         }
                     }
                 }
-                if rest == 0 || self.everyone_chose() {
+                if self.series_goes_on() && self.end_series_if_deserted() {
+                    // the last results of the series: as long as those of a single round
+                    let more = self.full_ending_ticks().saturating_sub(rest);
+                    self.state.ending_ticks += more;
+                    rest += more;
+                }
+                if self.series_goes_on() {
+                    if rest == 0 {
+                        self.next_in_series(host);
+                    } else {
+                        self.state.phase = Phase::Ending { left: rest };
+                    }
+                } else if rest == 0 || self.everyone_chose() {
                     self.close(host);
                 } else {
                     self.state.phase = Phase::Ending { left: rest };
@@ -551,7 +596,11 @@ impl<G: Game> MiniGame<G> {
     /// card shows, then the round starts. Without an intro, it starts at once.
     fn begin(&mut self, host: &mut dyn Host) {
         let players = self.gathered();
-        if players.len() < self.settings.min_players as usize && !self.unanimous() {
+        let next_in_series = self.state.series.is_some();
+        if players.len() < self.settings.min_players as usize
+            && !self.unanimous()
+            && !next_in_series
+        {
             self.state.phase = Phase::Waiting { countdown: None };
             return;
         }
@@ -560,8 +609,16 @@ impl<G: Game> MiniGame<G> {
         let teams = self.settings.teams.len();
         let at = self.settings.waiting_spawn;
         for (index, &player) in players.iter().enumerate() {
+            // in a series, each player keeps the team of its side
+            let kept = self.state.series.as_ref().and_then(|series| {
+                let side = series.side_of(player)?;
+                match series.sides[side].key {
+                    SideKey::Team(team) => Some(team),
+                    SideKey::Player(_) => None,
+                }
+            });
             if let Some(member) = self.state.roster.get_mut(player) {
-                member.team = (teams > 0).then_some(index % teams.max(1));
+                member.team = (teams > 0).then(|| kept.unwrap_or(index % teams.max(1)));
                 member.out = None;
                 member.survived = 0;
                 let team = member.team.map(|team| self.settings.teams[team].as_str());
@@ -572,6 +629,9 @@ impl<G: Game> MiniGame<G> {
         }
         self.state.roster.elapsed = 0;
         self.state.roster.outs = 0;
+        if !next_in_series {
+            self.open_series(host);
+        }
         self.take_whim(host);
         self.forget_moment(host);
         self.state.replay = None;
@@ -657,10 +717,28 @@ impl<G: Game> MiniGame<G> {
             }
         }
         standings.sort_by_key(|standing| standing.placement);
+        if let Some(series) = &mut self.state.series {
+            let winners: Vec<PlayerId> = standings
+                .iter()
+                .filter(|standing| standing.won)
+                .map(|standing| standing.player)
+                .collect();
+            series.score(&winners);
+        }
+        self.end_series_if_deserted();
         self.state.standings = standings;
         self.play_the_replay(host);
+        let full = self.full_ending_ticks();
+        self.state.ending_ticks = if self.series_goes_on() {
+            // short results between two rounds of a series, after the shots of the camera
+            let replay = self.state.replay.as_ref().map_or(0, |replay| replay.ticks);
+            let shots = replay + u64::from(self.settings.winners_secs) * TICKS_PER_SECOND;
+            full.min(shots + u64::from(SERIES_RESULTS_SECS) * TICKS_PER_SECOND)
+        } else {
+            full
+        };
         self.state.phase = Phase::Ending {
-            left: (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1),
+            left: self.state.ending_ticks,
         };
         if !self.state.reported {
             self.state.reported = true;
@@ -798,6 +876,18 @@ impl<G: Game> MiniGame<G> {
     /// The players who left are forgotten; the others connected, on their way to the lobby,
     /// watch.
     fn wait_again(&mut self, host: &mut dyn Host, stayers: &[PlayerId], ready: bool) {
+        self.state.series = None;
+        self.regroup(host, stayers);
+        self.state.ready = if ready { stayers.to_vec() } else { Vec::new() };
+        self.state.phase = Phase::Waiting { countdown: None };
+        self.update_countdown(host);
+        self.tell_phase(host);
+    }
+
+    /// Makes `stayers` the participants of the next round, back at `waiting_spawn`, and the
+    /// game puts its map back ([`Game::reset`]). The players who left are forgotten; the others
+    /// connected, on their way to the lobby, watch.
+    fn regroup(&mut self, host: &mut dyn Host, stayers: &[PlayerId]) {
         self.state.roster.members.retain(|member| member.connected);
         for member in &mut self.state.roster.members {
             member.role = if stayers.contains(&member.id) {
@@ -819,8 +909,7 @@ impl<G: Game> MiniGame<G> {
             .retain(|player| !stayers.contains(player));
         self.state.credits.clear();
         self.state.voted = false;
-        self.state.ready = if ready { stayers.to_vec() } else { Vec::new() };
-        self.state.phase = Phase::Waiting { countdown: None };
+        self.state.ready.clear();
         let at = self.settings.waiting_spawn;
         for &player in stayers {
             host.set_team(player, None);
@@ -830,8 +919,101 @@ impl<G: Game> MiniGame<G> {
         }
         let (game, mut ctx) = self.parts(host);
         game.reset(&mut ctx);
-        self.update_countdown(host);
-        self.tell_phase(host);
+    }
+
+    /// Opens the series of the round that begins, when Match asks for one: its sides are the
+    /// teams just dealt, or the participants.
+    fn open_series(&mut self, host: &mut dyn Host) {
+        self.state.series = None;
+        let best_of = options::best_of(self.option(MATCH));
+        if best_of <= 1 {
+            return;
+        }
+        let (_, ctx) = self.parts(host);
+        let mut sides: Vec<SeriesSide> = Vec::new();
+        for player in ctx.participants() {
+            let key = match ctx.team_of(player) {
+                Some(team) => SideKey::Team(team),
+                None => SideKey::Player(player),
+            };
+            match sides.iter_mut().find(|side| side.key == key) {
+                Some(side) => side.players.push(player),
+                None => sides.push(SeriesSide {
+                    key,
+                    label: match key {
+                        SideKey::Team(team) => ctx.settings().teams[team].clone(),
+                        SideKey::Player(_) => ctx.name(player),
+                    },
+                    colour: ctx.colour_of(player),
+                    players: vec![player],
+                    wins: 0,
+                }),
+            }
+        }
+        self.state.series = Some(Series::new(best_of, sides));
+    }
+
+    /// The choice of the option `id`.
+    fn option(&self, id: &str) -> &str {
+        let options = self.state.options.iter();
+        options
+            .filter(|(option, _)| option == id)
+            .map(|(_, value)| value.as_str())
+            .next()
+            .unwrap_or("")
+    }
+
+    /// Whether a series runs that is not over: its next round follows these results.
+    fn series_goes_on(&self) -> bool {
+        self.state
+            .series
+            .as_ref()
+            .is_some_and(|series| !series.is_over())
+    }
+
+    /// Ends the series once a side of it is gone: its players left, or are on their way to the
+    /// lobby. True when it ended now.
+    fn end_series_if_deserted(&mut self) -> bool {
+        let present: Vec<PlayerId> = self.staying();
+        match &mut self.state.series {
+            Some(series) => series.end_if_deserted(|player| present.contains(&player)),
+            None => false,
+        }
+    }
+
+    /// The ticks the results of a single round show, as the settings say.
+    fn full_ending_ticks(&self) -> u64 {
+        (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1)
+    }
+
+    /// The results of a round of a series are over: its next round begins at once with the
+    /// players of the series still there, its intro first; there is no vote. Those who came
+    /// meanwhile go back to the lobby.
+    fn next_in_series(&mut self, host: &mut dyn Host) {
+        let stayers: Vec<PlayerId> = self
+            .staying()
+            .into_iter()
+            .filter(|&player| {
+                let member = self.state.roster.get(player);
+                member.is_some_and(|member| member.role == Role::Participant)
+            })
+            .collect();
+        if stayers.is_empty() {
+            self.state.series = None;
+            self.close(host);
+            return;
+        }
+        for player in self.connected() {
+            if !stayers.contains(&player) && !self.state.leaving.contains(&player) {
+                self.send_to_lobby(host, player);
+            }
+        }
+        self.state.round += 1;
+        if let Some(series) = &mut self.state.series {
+            series.round += 1;
+        }
+        self.regroup(host, &stayers);
+        self.begin(host);
     }
 
     /// Asks the hub for a lobby for `player`; asked again later when it fails.
@@ -964,6 +1146,9 @@ impl<G: Game> MiniGame<G> {
         if name == "again" {
             return self.choose_again(host, player);
         }
+        if name == "option" {
+            return self.set_option(host, player, args);
+        }
         let (game, mut ctx) = self.parts(host);
         let answer = game.command(&mut ctx, name, args, player);
         self.check_over(host);
@@ -1012,11 +1197,77 @@ impl<G: Game> MiniGame<G> {
         Ok(String::new())
     }
 
+    /// `/option <id> [choice]`: `player` gives the option `id` its next choice, or `choice`,
+    /// while the players wait. Everyone is told who changed what, and no one is ready any more:
+    /// the rules changed. The answer is empty, since its author is told with them.
+    fn set_option(
+        &mut self,
+        host: &mut dyn Host,
+        player: PlayerId,
+        args: &[String],
+    ) -> Result<String, String> {
+        if !matches!(self.state.phase, Phase::Waiting { .. }) {
+            return Err("The rules are set once the round begins".to_string());
+        }
+        let Some(member) = self.state.roster.get(player) else {
+            return Err("You are not in this game".to_string());
+        };
+        if !member.connected || member.role != Role::Participant {
+            return Err("Only the players of the round can change its rules".to_string());
+        }
+        let name = member.name.clone();
+        let ids: Vec<&str> = self
+            .options
+            .iter()
+            .map(|option| option.id.as_str())
+            .collect();
+        let Some(id) = args.first() else {
+            return Err(format!("/option <{}> [choice]", ids.join("|")));
+        };
+        let Some(spec) = self.options.iter().find(|option| option.id == *id) else {
+            return Err(format!("No option {id}: {}", ids.join(", ")));
+        };
+        let current = self.option(id).to_string();
+        let choice = match args.get(1) {
+            None => spec.next(&current).to_string(),
+            Some(choice) if spec.index_of(choice).is_some() => choice.clone(),
+            Some(_) => {
+                let choices: Vec<&str> = spec.choices.iter().map(|(id, _)| id.as_str()).collect();
+                return Err(format!("{id} is one of: {}", choices.join(", ")));
+            }
+        };
+        if choice == current {
+            return Ok(String::new());
+        }
+        let line = lang(
+            "minigame.option.changed",
+            &[&name, &spec.label, spec.label_of(&choice)],
+        );
+        match self
+            .state
+            .options
+            .iter_mut()
+            .find(|(option, _)| option == id)
+        {
+            Some((_, value)) => *value = choice,
+            None => self.state.options.push((id.clone(), choice)),
+        }
+        self.state.ready.clear();
+        for other in self.connected() {
+            host.tell_lang(other, &line);
+        }
+        self.update_countdown(host);
+        Ok(String::new())
+    }
+
     /// `/again`: `player` chooses to play again once the results are over, or no longer does.
     /// Everyone is told; the answer is empty, since its author is told with them.
     fn choose_again(&mut self, host: &mut dyn Host, player: PlayerId) -> Result<String, String> {
         if !matches!(self.state.phase, Phase::Ending { .. }) {
             return Err("There is no game to play again yet".to_string());
+        }
+        if self.series_goes_on() {
+            return Err("The series goes on: its next game starts by itself".to_string());
         }
         let Some(member) = self.state.roster.get(player).filter(|m| m.connected) else {
             return Err("You are not in this game".to_string());
@@ -1079,6 +1330,14 @@ impl<G: Game> MiniGame<G> {
 
     /// The results as `viewer` sees them, once the round is over.
     fn round_results(&mut self, host: &mut dyn Host, viewer: PlayerId) -> RoundResults {
+        // the last results of a series tell the series
+        let series = self.state.series.as_ref().filter(|series| series.is_over());
+        let series_verdict = series.map(|series| match series.side_of(viewer) {
+            None => Verdict::Over,
+            Some(_) if series.won_by(viewer) => Verdict::Victory,
+            Some(_) if series.winners.as_ref().is_some_and(Vec::is_empty) => Verdict::Draw,
+            Some(_) => Verdict::Defeat,
+        });
         let standings = std::mem::take(&mut self.state.standings);
         let (game, ctx) = self.parts(host);
         let rows = standings
@@ -1096,13 +1355,15 @@ impl<G: Game> MiniGame<G> {
                 }
             })
             .collect();
-        let verdict = game.verdict(&ctx, viewer).unwrap_or_else(|| {
-            match standings.iter().find(|standing| standing.player == viewer) {
-                None => Verdict::Over,
-                Some(standing) if standing.won => Verdict::Victory,
-                Some(_) if standings.iter().all(|standing| !standing.won) => Verdict::Draw,
-                Some(_) => Verdict::Defeat,
-            }
+        let verdict = series_verdict.unwrap_or_else(|| {
+            game.verdict(&ctx, viewer).unwrap_or_else(|| {
+                match standings.iter().find(|standing| standing.player == viewer) {
+                    None => Verdict::Over,
+                    Some(standing) if standing.won => Verdict::Victory,
+                    Some(_) if standings.iter().all(|standing| !standing.won) => Verdict::Draw,
+                    Some(_) => Verdict::Defeat,
+                }
+            })
         });
         self.state.standings = standings;
         let account = self
@@ -1151,6 +1412,10 @@ impl<G: Game> MiniGame<G> {
             if changed(&mut self.intros, player, &intro) {
                 host.set_round_intro(player, intro.as_ref());
             }
+            let series = self.series_view(player);
+            if changed(&mut self.series, player, &series) {
+                host.set_round_series(player, series.as_ref());
+            }
             let hud = match self.state.phase {
                 Phase::Playing => {
                     let (game, ctx) = self.parts(host);
@@ -1178,6 +1443,36 @@ impl<G: Game> MiniGame<G> {
         }
     }
 
+    /// The series as `viewer` sees it, from the intro of its first round to the end of its
+    /// last results.
+    fn series_view(&self, viewer: PlayerId) -> Option<RoundSeries> {
+        let series = self.state.series.as_ref()?;
+        if matches!(self.state.phase, Phase::Waiting { .. }) {
+            return None;
+        }
+        let you = series.side_of(viewer);
+        Some(RoundSeries {
+            best_of: series.best_of,
+            round: series.round,
+            sides: series
+                .sides
+                .iter()
+                .enumerate()
+                .map(|(index, side)| SeriesSideView {
+                    label: sidebar::clip(&side.label),
+                    wins: side.wins,
+                    color: side.colour,
+                    you: you == Some(index),
+                    won: series
+                        .winners
+                        .as_ref()
+                        .is_some_and(|winners| winners.contains(&index)),
+                })
+                .collect(),
+            over: series.is_over(),
+        })
+    }
+
     /// The shot of the camera of the phase: in the intro, the game's ([`Game::intro_shot`]) for
     /// as long as the card shows; at the end, a turn about the winners connected for
     /// [`Settings::winners_secs`], before the results.
@@ -1194,7 +1489,7 @@ impl<G: Game> MiniGame<G> {
             }
             Phase::Ending { left } => {
                 let secs = self.settings.winners_secs;
-                let ending = (u64::from(self.settings.ending_secs) * TICKS_PER_SECOND).max(1);
+                let ending = self.state.ending_ticks.max(1);
                 let elapsed = ending.saturating_sub(left);
                 let replay = self.state.replay.as_ref().map_or(0, |replay| replay.ticks);
                 if let Some(replay) = self.state.replay.as_ref().filter(|_| elapsed < replay) {
@@ -1391,6 +1686,7 @@ impl<G: Game> MiniGame<G> {
                 }
                 Phase::Intro { .. } | Phase::Playing | Phase::Ending { .. } | Phase::Closed => None,
             };
+            let room = room.map(|room| (room, self.waiting_options()));
             match self.rooms.iter_mut().find(|(id, _)| *id == player) {
                 Some((_, shown)) if *shown == room => continue,
                 Some((_, shown)) => *shown = room.clone(),
@@ -1398,8 +1694,23 @@ impl<G: Game> MiniGame<G> {
                 None if room.is_none() => continue,
                 None => self.rooms.push((player, room.clone())),
             }
-            host.set_waiting_room(player, room.as_ref());
+            match &room {
+                Some((room, options)) => host.set_waiting_room_options(player, Some(room), options),
+                None => host.set_waiting_room_options(player, None, &[]),
+            }
         }
+    }
+
+    /// The options of the rules as the waiting room shows them: each with its choice now.
+    fn waiting_options(&self) -> Vec<WaitingOption> {
+        self.options
+            .iter()
+            .map(|option| WaitingOption {
+                id: option.id.clone(),
+                label: option.label.clone(),
+                value: option.label_of(self.option(&option.id)).to_string(),
+            })
+            .collect()
     }
 
     /// Sends each connected player its side panel, when it changed.
@@ -1436,6 +1747,32 @@ impl<G: Game> MiniGame<G> {
             host.set_sidebar(player, &title, &lines);
         }
     }
+}
+
+/// The options of the rules of `game`: Match, then its own (one of its own named `match` is
+/// left out).
+fn options_of<G: Game>(game: &G) -> Vec<GameOption> {
+    let own = game.options().into_iter();
+    let own = own.filter(|option| option.id != MATCH && !option.choices.is_empty());
+    std::iter::once(options::match_option())
+        .chain(own)
+        .collect()
+}
+
+/// The choice of each of `options`: the one of `kept` when it is still one of its choices, else
+/// its default.
+fn chosen(options: &[GameOption], kept: &[(String, String)]) -> Vec<(String, String)> {
+    options
+        .iter()
+        .map(|option| {
+            let kept = kept.iter().find(|(id, _)| *id == option.id);
+            let value = match kept {
+                Some((_, value)) if option.index_of(value).is_some() => value.clone(),
+                _ => option.default_choice().to_string(),
+            };
+            (option.id.clone(), value)
+        })
+        .collect()
 }
 
 /// Whether `view` differs from what `player` was last sent of it in `sent`, which then holds it:

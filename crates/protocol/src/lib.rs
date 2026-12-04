@@ -80,7 +80,9 @@ pub mod telemetry;
 /// opens it (`NetworkAction::Glide`) and the death of a crash (`DeathCause::Crash`).
 /// 120: the scenery of the mods (`ServerToClientMessage::Scenery`): floating labels, portal films
 /// and the marks on what a right click uses.
-pub const PROTOCOL_ID: u64 = 120;
+/// 121: the options of the rules of a waiting room (`WaitingRoomView::options`), and the series
+/// of rounds of a mini-game (`ServerToClientMessage::RoundSeries`).
+pub const PROTOCOL_ID: u64 = 121;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

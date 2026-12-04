@@ -25,7 +25,7 @@ use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::minimap::cartography::Cartography;
 use crate::ui::hud::progress::Earn;
 use crate::ui::hud::recharge::ModCooldowns;
-use crate::ui::hud::round_hud::RoundHud;
+use crate::ui::hud::round_hud::{RoundHud, RoundSeries};
 use crate::ui::hud::round_intro::RoundIntro;
 use crate::ui::hud::sidebar::ModSidebar;
 use crate::ui::hud::sign::SignToEdit;
@@ -454,6 +454,9 @@ pub fn update_world_from_network(
             }
             ServerToClientMessage::RoundHud(hud) => {
                 commands.insert_resource(RoundHud(hud));
+            }
+            ServerToClientMessage::RoundSeries(series) => {
+                commands.insert_resource(RoundSeries(series));
             }
             ServerToClientMessage::RoundResults(results) => {
                 commands.insert_resource(RoundResults(results));

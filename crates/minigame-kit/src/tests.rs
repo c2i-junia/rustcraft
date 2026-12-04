@@ -3,17 +3,17 @@
 use std::collections::HashMap;
 
 use rustcraft_modapi::client::{
-    CameraOrbit, CameraShot, CameraSubject, HudEntry, RoundHud, RoundIntro, RoundResults, Verdict,
-    WaitingPlayer, WaitingRoom, WatchedPlayer,
+    CameraOrbit, CameraShot, CameraSubject, HudEntry, RoundHud, RoundIntro, RoundResults,
+    RoundSeries, Verdict, WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome, RoundStat};
 use rustcraft_modapi::players::Effect;
-use rustcraft_modapi::{GameMode, ItemId, PlayerId, Registry, Vec3};
+use rustcraft_modapi::{GameMode, ItemId, LangText, PlayerId, Registry, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    rule, Ctx, Game, Host, MiniGame, Phase, Role, Settings, Standing, COLOURS, GO_TICKS,
-    LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS,
+    rule, Ctx, Game, GameOption, Host, MiniGame, Phase, Role, Settings, Standing, COLOURS,
+    GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, SERIES_RESULTS_SECS,
 };
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
@@ -45,6 +45,11 @@ struct FakeHost {
     told: Vec<(PlayerId, String)>,
     sidebars: Vec<(PlayerId, String, Vec<String>)>,
     rooms: Vec<(PlayerId, Option<WaitingRoom>)>,
+    /// The options sent with each waiting room.
+    options: Vec<(PlayerId, Vec<WaitingOption>)>,
+    series: Vec<(PlayerId, Option<RoundSeries>)>,
+    /// The lines of the language files written in the chat.
+    told_lang: Vec<(PlayerId, LangText)>,
     intros: Vec<(PlayerId, Option<RoundIntro>)>,
     huds: Vec<(PlayerId, Option<RoundHud>)>,
     results: Vec<(PlayerId, Option<RoundResults>)>,
@@ -130,6 +135,20 @@ impl FakeHost {
         Self::last_of(&self.shots, player)
     }
 
+    fn series_of(&self, player: PlayerId) -> (Option<&RoundSeries>, usize) {
+        Self::last_of(&self.series, player)
+    }
+
+    /// The options last sent to `player` with its waiting room, as `(id, value)`.
+    fn options_of(&self, player: PlayerId) -> Vec<(&str, &str)> {
+        let sent = self.options.iter().rev().find(|(id, _)| *id == player);
+        sent.map(|(_, options)| {
+            let options = options.iter();
+            options.map(|o| (o.id.as_str(), o.value.as_str())).collect()
+        })
+        .unwrap_or_default()
+    }
+
     fn last_phase(&self) -> NetworkPhase {
         *self.phases.last().expect("a phase was told")
     }
@@ -198,6 +217,27 @@ impl Host for FakeHost {
 
     fn set_waiting_room(&mut self, player: PlayerId, room: Option<&WaitingRoom>) {
         self.rooms.push((player, room.cloned()));
+    }
+
+    fn set_waiting_room_options(
+        &mut self,
+        player: PlayerId,
+        room: Option<&WaitingRoom>,
+        options: &[WaitingOption],
+    ) {
+        self.set_waiting_room(player, room);
+        if room.is_some() {
+            self.options.push((player, options.to_vec()));
+        }
+    }
+
+    fn set_round_series(&mut self, player: PlayerId, series: Option<&RoundSeries>) {
+        self.series.push((player, series.cloned()));
+        self.sent.push("series");
+    }
+
+    fn tell_lang(&mut self, player: PlayerId, text: &LangText) {
+        self.told_lang.push((player, text.clone()));
     }
 
     fn set_round_intro(&mut self, player: PlayerId, intro: Option<&RoundIntro>) {
@@ -333,6 +373,9 @@ struct Last {
     gallery: Vec<PlayerId>,
     /// The last seconds replayed at the end, when set.
     replay_secs: Option<u32>,
+    /// Whether it has an option of its own, Pace, and the Pace of each round it started.
+    paced: bool,
+    paces: Vec<String>,
 }
 
 impl Game for Last {
@@ -364,12 +407,25 @@ impl Game for Last {
         settings
     }
 
+    fn options(&self) -> Vec<GameOption> {
+        if !self.paced {
+            return Vec::new();
+        }
+        let pace = GameOption::new(
+            "pace",
+            "last.option.pace",
+            &[("slow", "last.pace.slow"), ("fast", "last.pace.fast")],
+        );
+        vec![pace.with_default("fast")]
+    }
+
     fn reset(&mut self, ctx: &mut Ctx) {
         self.resets.push(ctx.participants());
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
         self.started += 1;
+        self.paces.push(ctx.option("pace").to_string());
         let (x, y, z) = ARENA;
         for player in ctx.alive() {
             ctx.host.teleport(player, v(x, y, z));
@@ -1844,4 +1900,359 @@ fn a_round_that_ends_long_after_its_last_death_replays_its_end_the_winners_first
     // without a replay, nothing is recorded
     let round = Round::playing(&[1, 2], Last::default());
     assert!(round.host.recording.is_empty());
+}
+
+impl Round {
+    /// `player` runs `/option` with `args`.
+    fn option(&mut self, player: PlayerId, args: &[&str]) -> Result<String, String> {
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        self.kit.command(&mut self.host, "option", &args, player)
+    }
+
+    /// The players of a duel gather and choose `choice` of Match, then the intro runs out.
+    fn series(choice: &str, game: Last) -> Self {
+        let mut round = Self::new(game);
+        round.join(1);
+        round.join(2);
+        round.option(1, &["match", choice]).unwrap();
+        round.vote(1).unwrap();
+        round.vote(2).unwrap();
+        round.ticks(u64::from(READY_COUNTDOWN_SECS) * 20);
+        assert_eq!(round.kit.phase(), Phase::Intro { left: INTRO });
+        round.ticks(INTRO);
+        assert_eq!(round.kit.phase(), Phase::Playing);
+        round
+    }
+
+    /// The round that runs is won by `winner`: the other one of the duel dies.
+    fn won_by(&mut self, winner: PlayerId) {
+        self.ticks(20);
+        let loser = 3 - winner;
+        self.kit.player_died(&mut self.host, loser, Some(winner));
+        assert!(matches!(self.kit.phase(), Phase::Ending { .. }));
+    }
+
+    /// The wins of each side of the series `player` was last shown, and whether it is over.
+    fn score_of(&self, player: PlayerId) -> (Vec<u32>, u32, bool) {
+        let series = self.host.series_of(player).0.expect("a series shows");
+        let wins = series.sides.iter().map(|side| side.wins).collect();
+        (wins, series.round, series.over)
+    }
+
+    /// Which sides of the series `player` was last shown took it.
+    fn taken_by(&self, player: PlayerId) -> Vec<bool> {
+        let series = self.host.series_of(player).0.expect("a series shows");
+        series.sides.iter().map(|side| side.won).collect()
+    }
+
+    fn verdict_of(&self, player: PlayerId) -> Verdict {
+        self.host
+            .results_of(player)
+            .0
+            .expect("results show")
+            .verdict
+    }
+}
+
+/// The short results between two rounds of a series, with the turn about the winner: 3 s, then
+/// 5 s.
+const BETWEEN_ROUNDS: u64 = (3 + SERIES_RESULTS_SECS as u64) * 20;
+
+#[test]
+fn the_waiting_room_shows_the_options_and_a_click_changes_one_for_everyone() {
+    let mut round = Round::new(Last {
+        paced: true,
+        ..Last::default()
+    });
+    round.join(1);
+    round.join(2);
+    round.ticks(1);
+    // Match first, every game has it; then the game's own, at its default
+    assert_eq!(
+        round.host.options_of(2),
+        [
+            ("match", "minigame.option.match.single"),
+            ("pace", "last.pace.fast")
+        ]
+    );
+    // a click gives the next choice, and everyone is told who changed what
+    assert_eq!(round.option(1, &["match"]), Ok(String::new()));
+    round.ticks(1);
+    assert_eq!(
+        round.host.options_of(2)[0],
+        ("match", "minigame.option.match.bo3")
+    );
+    let told: Vec<_> = round.host.told_lang.iter().map(|(p, t)| (*p, t)).collect();
+    assert_eq!(told.len(), 2);
+    for (player, text) in told {
+        assert!(player == 1 || player == 2);
+        assert_eq!(text.key, "minigame.option.changed");
+        assert_eq!(
+            text.args,
+            ["P1", "minigame.option.match", "minigame.option.match.bo3"]
+        );
+    }
+    // a choice by its name, and back to the first after the last
+    round.option(2, &["match", "bo5"]).unwrap();
+    round.option(2, &["match"]).unwrap();
+    round.option(1, &["pace"]).unwrap();
+    round.ticks(1);
+    assert_eq!(
+        round.host.options_of(1),
+        [
+            ("match", "minigame.option.match.single"),
+            ("pace", "last.pace.slow")
+        ]
+    );
+    // the same choice again changes nothing, and tells no one
+    let told = round.host.told_lang.len();
+    round.option(1, &["pace", "slow"]).unwrap();
+    assert_eq!(round.host.told_lang.len(), told);
+    assert!(round.option(1, &["pace", "warp"]).is_err());
+    assert!(round.option(1, &["gravity"]).is_err());
+    assert!(round.option(1, &[]).is_err());
+    // the game reads the choice when its round starts
+    round.vote(1).unwrap();
+    round.vote(2).unwrap();
+    round.ticks(u64::from(READY_COUNTDOWN_SECS) * 20 + INTRO);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(round.kit.game().paces, ["slow"]);
+}
+
+#[test]
+fn changing_an_option_takes_back_every_vote() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.vote(1).unwrap();
+    round.vote(2).unwrap();
+    assert_eq!(
+        round.countdown(),
+        Some(u64::from(READY_COUNTDOWN_SECS) * 20)
+    );
+    round.option(2, &["match"]).unwrap();
+    assert!(round.kit.state().ready.is_empty());
+    // the usual countdown again: the rules changed under the votes
+    assert_eq!(round.countdown(), Some(20 * 20));
+    round.ticks(1);
+    let room = round.host.room_of(1).0.unwrap();
+    assert!(!room.ready);
+    assert!(room.players.iter().all(|player| !player.ready));
+}
+
+#[test]
+fn the_options_are_locked_once_the_intro_begins() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.vote(1).unwrap();
+    round.vote(2).unwrap();
+    round.ticks(u64::from(READY_COUNTDOWN_SECS) * 20);
+    assert!(matches!(round.kit.phase(), Phase::Intro { .. }));
+    assert!(round.option(1, &["match"]).is_err());
+    round.ticks(INTRO);
+    assert!(round.option(1, &["match"]).is_err());
+    // and a spectator never changes them
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.join(2);
+    round.ticks(20 * 20);
+    round.ticks(INTRO);
+    round.join(3);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert!(round.option(3, &["match"]).is_err());
+    assert_eq!(round.kit.state().options[0].1, "single");
+}
+
+#[test]
+fn a_single_round_has_no_series() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.won_by(1);
+    round.ticks(ENDING);
+    assert_eq!(round.kit.phase(), Phase::Closed);
+    assert!(round.host.series.is_empty());
+}
+
+#[test]
+fn a_best_of_3_won_two_nil_plays_two_rounds_and_tells_the_series() {
+    let mut round = Round::series("bo3", Last::default());
+    assert_eq!(round.score_of(1), (vec![0, 0], 1, false));
+    let series = round.host.series_of(2).0.unwrap();
+    assert_eq!(series.best_of, 3);
+    let sides: Vec<_> = series
+        .sides
+        .iter()
+        .map(|side| (side.label.as_str(), side.color, side.you))
+        .collect();
+    assert_eq!(sides, [("P1", COLOURS[0], false), ("P2", COLOURS[1], true)]);
+    round.won_by(1);
+    // short results with the score, and no Play again
+    assert_eq!(
+        round.kit.phase(),
+        Phase::Ending {
+            left: BETWEEN_ROUNDS
+        }
+    );
+    round.ticks(1);
+    assert_eq!(round.score_of(2), (vec![1, 0], 1, false));
+    assert_eq!(round.verdict_of(1), Verdict::Victory);
+    assert_eq!(round.verdict_of(2), Verdict::Defeat);
+    assert!(round.kit.command(&mut round.host, "again", &[], 2).is_err());
+    // the series is sent before the results, which show it
+    let at = round
+        .host
+        .sent
+        .iter()
+        .rposition(|&s| s == "series")
+        .unwrap();
+    assert_eq!(round.host.sent[at + 1..].first(), Some(&"results"));
+    // each round goes to the hub
+    assert_eq!(round.host.reports.len(), 1);
+    // then the second round begins by itself, its intro first, with the same players
+    round.ticks(BETWEEN_ROUNDS - 1);
+    assert_eq!(round.kit.phase(), Phase::Intro { left: INTRO });
+    assert_eq!(round.host.results_of(1).0, None);
+    assert_eq!(round.host.at(1), WAITING);
+    assert_eq!(round.kit.state().round, 1);
+    assert_eq!(round.kit.game().resets.len(), 1);
+    assert!(round.host.lobby.is_empty());
+    assert_eq!(round.host.last_phase(), NetworkPhase::Playing);
+    round.ticks(INTRO);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(round.kit.game().started, 2);
+    assert_eq!(round.score_of(1), (vec![1, 0], 2, false));
+    assert_eq!(round.taken_by(1), [false, false]);
+    round.won_by(1);
+    round.ticks(1);
+    // over: the full results, the series won
+    assert_eq!(round.score_of(1), (vec![2, 0], 2, true));
+    assert_eq!(round.taken_by(2), [true, false]);
+    assert_eq!(round.kit.state().ending_ticks, ENDING);
+    assert_eq!(round.verdict_of(1), Verdict::Victory);
+    assert_eq!(round.verdict_of(2), Verdict::Defeat);
+    assert_eq!(round.host.reports.len(), 2);
+    // Play again opens a new series with the same rules
+    round.kit.command(&mut round.host, "again", &[], 1).unwrap();
+    round.kit.command(&mut round.host, "again", &[], 2).unwrap();
+    round.ticks(1);
+    assert!(matches!(round.kit.phase(), Phase::Waiting { .. }));
+    assert_eq!(round.host.series_of(1), (None, 5));
+    assert_eq!(round.kit.state().options[0].1, "bo3");
+    round.ticks(u64::from(READY_COUNTDOWN_SECS) * 20 + INTRO);
+    assert_eq!(round.score_of(2), (vec![0, 0], 1, false));
+}
+
+#[test]
+fn a_best_of_3_won_two_one_plays_three_rounds() {
+    let mut round = Round::series("bo3", Last::default());
+    for (winner, score) in [(2, [0, 1]), (1, [1, 1])] {
+        round.won_by(winner);
+        round.ticks(1);
+        assert_eq!(round.score_of(1).0, score);
+        round.ticks(BETWEEN_ROUNDS - 1 + INTRO);
+        assert_eq!(round.kit.phase(), Phase::Playing);
+    }
+    assert_eq!(round.score_of(1), (vec![1, 1], 3, false));
+    round.won_by(2);
+    round.ticks(1);
+    assert_eq!(round.score_of(1), (vec![1, 2], 3, true));
+    assert_eq!(round.verdict_of(1), Verdict::Defeat);
+    assert_eq!(round.verdict_of(2), Verdict::Victory);
+    assert_eq!(round.host.reports.len(), 3);
+    round.ticks(ENDING);
+    assert_eq!(round.kit.phase(), Phase::Closed);
+}
+
+#[test]
+fn a_round_nobody_won_is_played_again() {
+    let mut round = Round::series(
+        "bo3",
+        Last {
+            draw: true,
+            ..Last::default()
+        },
+    );
+    round.won_by(1);
+    round.ticks(1);
+    // a draw counts for no one: the series goes on
+    assert_eq!(round.score_of(1), (vec![0, 0], 1, false));
+    assert_eq!(round.verdict_of(1), Verdict::Draw);
+    round.ticks(BETWEEN_ROUNDS);
+    assert!(matches!(round.kit.phase(), Phase::Intro { .. }));
+}
+
+#[test]
+fn a_player_who_leaves_ends_the_series_and_the_other_takes_it() {
+    // between two rounds: the one still there wins the series, on full results
+    let mut round = Round::series("bo3", Last::default());
+    round.won_by(1);
+    round.ticks(20);
+    round.leave(1);
+    round.ticks(1);
+    assert_eq!(round.score_of(2), (vec![1, 0], 1, true));
+    assert_eq!(
+        round.taken_by(2),
+        [false, true],
+        "taken by the one still there"
+    );
+    assert_eq!(round.verdict_of(2), Verdict::Victory);
+    let Phase::Ending { left } = round.kit.phase() else {
+        panic!("the results show");
+    };
+    assert!(left >= ENDING - 2, "{left}");
+    // and Play again is open to it
+    round.kit.command(&mut round.host, "again", &[], 2).unwrap();
+    // during a round: the one still there wins it, and the series
+    let mut round = Round::series("bo5", Last::default());
+    round.won_by(2);
+    round.ticks(BETWEEN_ROUNDS + INTRO);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    round.leave(2);
+    round.ticks(1);
+    assert_eq!(round.score_of(1), (vec![1, 1], 2, true));
+    assert_eq!(round.verdict_of(1), Verdict::Victory);
+    assert_eq!(round.kit.state().ending_ticks, ENDING);
+    // going back to the lobby is leaving too
+    let mut round = Round::series("bo3", Last::default());
+    round.won_by(2);
+    round.kit.command(&mut round.host, "lobby", &[], 2).unwrap();
+    round.ticks(1);
+    assert_eq!(round.score_of(1), (vec![0, 1], 1, true));
+    assert_eq!(round.verdict_of(1), Verdict::Victory);
+}
+
+#[test]
+fn a_series_of_teams_keeps_each_player_in_its_team() {
+    let mut round = Round::new(Last {
+        teams: true,
+        ..Last::default()
+    });
+    for player in 1..=4 {
+        round.join(player);
+    }
+    round.option(3, &["match", "bo3"]).unwrap();
+    for player in 1..=4 {
+        round.vote(player).unwrap();
+    }
+    round.ticks(u64::from(READY_COUNTDOWN_SECS) * 20 + INTRO);
+    let series = round.host.series_of(2).0.unwrap();
+    let labels: Vec<_> = series
+        .sides
+        .iter()
+        .map(|s| (s.label.as_str(), s.you))
+        .collect();
+    assert_eq!(labels, [("Red", false), ("Blue", true)]);
+    // the game says red wins: players 1 and 3
+    round.kit.player_died(&mut round.host, 2, None);
+    round.kit.player_died(&mut round.host, 4, None);
+    round.kit.player_died(&mut round.host, 3, None);
+    round.ticks(1);
+    assert_eq!(round.score_of(4).0, [1, 0]);
+    // 1 leaves: its team plays on with 3, who stays red
+    round.leave(1);
+    round.ticks(BETWEEN_ROUNDS + INTRO);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(round.host.teams[&3].as_deref(), Some("Red"));
+    assert_eq!(round.host.teams[&2].as_deref(), Some("Blue"));
+    assert_eq!(round.host.teams[&4].as_deref(), Some("Blue"));
 }

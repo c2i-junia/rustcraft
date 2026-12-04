@@ -314,6 +314,10 @@ pub enum ServerToClientMessage {
     /// Changes of what the mods have the clients draw in the world (`scenery` of the mod API):
     /// all of it at the join, then what changed, to every player.
     Scenery(Vec<SceneryChange>),
+    /// The series of rounds of a mini-game the player of this client plays
+    /// (`client.set-round-series`), under the bar of the round and on its results; `None` takes
+    /// it away. Sent to one player when it changed.
+    RoundSeries(Option<RoundSeriesView>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -774,15 +778,47 @@ pub struct LangText {
 }
 
 /// The waiting room of a mini-game as one player sees it: the game, the players who wait and
-/// whether each said it is ready (`/start`), whether this player did, and the seconds before the
-/// round starts, once the countdown runs. The server cut the title and the names to 40
-/// characters, and the players to 32.
+/// whether each said it is ready (`/start`), whether this player did, the seconds before the
+/// round starts, once the countdown runs, and the options of the rules. The server cut the
+/// title and the names to 40 characters, the players to 32 and the options to 8.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct WaitingRoomView {
     pub title: String,
     pub players: Vec<WaitingRoomPlayer>,
     pub ready: bool,
     pub countdown: Option<u32>,
+    pub options: Vec<WaitingOptionView>,
+}
+
+/// An option of the rules of a waiting room: its id, which a click sends with `/option`, what
+/// it is and its value now, each translated when it is a key of the language files.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct WaitingOptionView {
+    pub id: String,
+    pub label: String,
+    pub value: String,
+}
+
+/// A series of rounds of a mini-game, the best of `best_of`: the round played (from 1), each
+/// side with its wins, and whether it is over.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct RoundSeriesView {
+    pub best_of: u32,
+    pub round: u32,
+    pub sides: Vec<SeriesSideView>,
+    pub over: bool,
+}
+
+/// A side of a series: a player or a team (a key of the language files is translated), the
+/// rounds it won, its colour (`0xRRGGBB`), and whether it is the player's own.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SeriesSideView {
+    pub label: String,
+    pub wins: u32,
+    pub color: u32,
+    pub you: bool,
+    /// Whether it took the series, once it is over.
+    pub won: bool,
 }
 
 /// A player of a waiting room.
@@ -1161,6 +1197,7 @@ mod tests {
             (ServerToClientMessage::ChestLids(vec![]), 65),
             (ServerToClientMessage::SystemChat(LangText::default()), 66),
             (ServerToClientMessage::Scenery(vec![]), 67),
+            (ServerToClientMessage::RoundSeries(None), 68),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

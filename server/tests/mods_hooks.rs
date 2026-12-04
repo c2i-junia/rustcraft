@@ -979,6 +979,54 @@ fn the_waiting_room_is_sent_cut_and_only_when_it_changed() {
 }
 
 #[test]
+fn the_options_of_a_waiting_room_and_a_series_are_sent_cut_and_only_when_they_changed() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    // the same room twice: once, its options cut to 8 and their labels to 40 characters
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe waitingoptions 10"), "ok");
+    }
+    // a series twice, then taken away twice: once each
+    for what in ["all", "all", "-", "-"] {
+        assert_eq!(client.ask(&format!("/probe series {what}")), "ok");
+    }
+    assert_eq!(client.ask("/probe actionbar done"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+        _ => None,
+    });
+    let (mut rooms, mut series) = (Vec::new(), Vec::new());
+    client.inbox.retain(|m| match m {
+        ServerToClientMessage::WaitingRoom(room) => {
+            rooms.push(room.clone());
+            false
+        }
+        ServerToClientMessage::RoundSeries(view) => {
+            series.push(view.clone());
+            false
+        }
+        _ => true,
+    });
+    assert_eq!(rooms.len(), 1, "{rooms:?}");
+    let options = &rooms[0].as_ref().expect("a room").options;
+    assert_eq!(options.len(), 8, "cut to 8 options");
+    assert_eq!(options[7].id, "o7");
+    assert_eq!(options[7].value, "v7");
+    assert_eq!(options[0].label.chars().count(), 40);
+    assert_eq!(series.len(), 2, "{series:?}");
+    let view = series[0].as_ref().expect("a series");
+    assert_eq!((view.best_of, view.round, view.over), (3, 2, false));
+    assert_eq!(view.sides.len(), 6, "cut to 6 sides");
+    assert_eq!(view.sides[0].label.chars().count(), 40);
+    assert_eq!(view.sides[1].color, 0x00_FF6A, "a colour of 24 bits");
+    assert!(view.sides[1].you && !view.sides[0].you);
+    assert!(view.sides[2].won && !view.sides[1].won);
+    assert_eq!(series[1], None, "taken away");
+    client.exit(server);
+}
+
+#[test]
 fn the_ceremony_of_a_round_is_sent_cut_and_only_when_it_changed() {
     let (_tmp, paths) = game_folder();
     let (addr, server) = start_server(&paths);

@@ -17,6 +17,10 @@
 //! In a Game Night, the next game comes from the night: there is no Play again, and the
 //! standings of the night (`game_night`) take the place of the results once they show, for the
 //! rest of the round.
+//!
+//! In a series of rounds (`round_hud::RoundSeries`), the results show its score under the
+//! verdict; between two of its rounds there is no Play again either, the next round coming by
+//! itself, and the last results tell who took the series.
 
 use accesskit::Role;
 use bevy::{
@@ -27,14 +31,14 @@ use bevy::{
 };
 use rustcraft_protocol::progression::LevelProgress;
 use rustcraft_protocol::season::{cosmetic_of_tier, tier_of, TierProgress, TIERS};
-use shared::messages::{RoundProgressView, RoundResultsView, RoundVerdict};
+use shared::messages::{RoundProgressView, RoundResultsView, RoundSeriesView, RoundVerdict};
 
 use crate::audio::{PlaySound, Sound};
 use crate::i18n::{tr, trf};
 use crate::state::GameState;
 use crate::state::KeyMap;
 use crate::ui::assets::FONT_PATH;
-use crate::ui::hud::round_hud::rgb;
+use crate::ui::hud::round_hud::{rgb, spawn_series_line, RoundSeries};
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
 use crate::ui::hud::waiting_room::{lobby_label, WaitingRoomCommand, LOBBY_COMMAND};
 use crate::ui::hud::UiDialog;
@@ -132,8 +136,18 @@ pub fn shards_line(results: &RoundResultsView) -> String {
     }
 }
 
-/// How long before the next round, for a player who chose to play again, or the lobby.
-pub fn next_line(results: &RoundResultsView) -> String {
+/// How long before the next round, for a player who chose to play again or in a series that
+/// goes on, or the lobby.
+pub fn next_line(results: &RoundResultsView, series: Option<&RoundSeriesView>) -> String {
+    if let Some(series) = series.filter(|series| !series.over) {
+        return trf(
+            "minigame.series.next",
+            &[
+                ("round", &(series.round + 1)),
+                ("seconds", &results.seconds),
+            ],
+        );
+    }
     let key = if results.chosen {
         "minigame.next_in"
     } else {
@@ -161,6 +175,7 @@ pub fn again_label(results: &RoundResultsView) -> String {
 #[allow(clippy::too_many_arguments)]
 pub fn show_round_results(
     results: Res<RoundResults>,
+    series: Res<RoundSeries>,
     night: Res<GameNight>,
     mut replaced: Local<bool>,
     roots: Query<Entity, With<RoundResultsRoot>>,
@@ -173,7 +188,8 @@ pub fn show_round_results(
     mut sounds: MessageWriter<PlaySound>,
     mut commands: Commands,
 ) {
-    if !results.is_changed() && !night.is_changed() {
+    let series_changed = series.is_changed();
+    if !results.is_changed() && !night.is_changed() && !series_changed {
         return;
     }
     if results.0.is_none() {
@@ -182,9 +198,20 @@ pub fn show_round_results(
         *replaced = true;
     }
     let shown = results.0.as_ref().filter(|_| !*replaced);
+    let series = series.0.as_ref();
     match (shown, roots.single()) {
+        // the series ended under the results (the other side left): they tell it now
+        (Some(view), Ok(root))
+            if series_changed
+                && series.is_some_and(|series| series.over)
+                && night.0.is_none()
+                && !shows_again(&buttons) =>
+        {
+            commands.entity(root).despawn();
+            spawn_round_results(&mut commands, &assets, view, series, night.0.is_some());
+        }
         (Some(view), Err(_)) => {
-            spawn_round_results(&mut commands, &assets, &key_map, view, night.0.is_some());
+            spawn_round_results(&mut commands, &assets, &key_map, view, series, night.0.is_some());
             if view.verdict == RoundVerdict::Victory {
                 sounds.write(PlaySound::here(Sound::Victory));
             }
@@ -197,7 +224,7 @@ pub fn show_round_results(
                 }
             }
             for mut text in &mut next {
-                text.0 = next_line(view);
+                text.0 = next_line(view, series);
             }
             for (entity, button) in &buttons {
                 if *button == ResultsButton(AGAIN_COMMAND) {
@@ -213,12 +240,21 @@ pub fn show_round_results(
     }
 }
 
-/// The results, without Play again `in_night`.
+/// Whether the results show Play again.
+fn shows_again(buttons: &Query<(Entity, &ResultsButton)>) -> bool {
+    buttons
+        .iter()
+        .any(|(_, button)| *button == ResultsButton(AGAIN_COMMAND))
+}
+
+/// The results, with the score of `series`, without Play again `in_night` or while the series
+/// goes on.
 fn spawn_round_results(
     commands: &mut Commands,
     assets: &AssetServer,
     key_map: &KeyMap,
     view: &RoundResultsView,
+    series: Option<&RoundSeriesView>,
     in_night: bool,
 ) {
     let font: Handle<Font> = assets.load(FONT_PATH);
@@ -285,6 +321,9 @@ fn spawn_round_results(
         ),
         ChildOf(panel),
     ));
+    if let Some(series) = series {
+        spawn_series_line(commands, panel, series, &font);
+    }
     let rows = commands
         .spawn((
             Node {
@@ -373,7 +412,7 @@ fn spawn_round_results(
         ChildOf(panel),
     ));
     commands.spawn((
-        text(&next_line(view), theme::font_s(), theme::muted()),
+        text(&next_line(view, series), theme::font_s(), theme::muted()),
         NextText,
         ChildOf(panel),
     ));
@@ -394,7 +433,7 @@ fn spawn_round_results(
         observe(act_on_results_button),
         ChildOf(actions),
     );
-    if in_night {
+    if in_night || series.is_some_and(|series| !series.over) {
         let lobby = commands.spawn((lobby, AutoFocus)).id();
         keep_focus_inside(commands, root, Some(lobby));
         return;
@@ -782,6 +821,7 @@ pub(crate) mod tests {
             .init_asset::<Font>()
             .init_resource::<RoundResults>()
             .init_resource::<GameNight>()
+            .init_resource::<RoundSeries>()
             .init_resource::<InputFocus>()
             .insert_resource(crate::input::keyboard::default_bindings())
             .add_message::<PlaySound>()
@@ -806,6 +846,7 @@ pub(crate) mod tests {
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
         golden.world_mut().init_resource::<GameNight>();
+        golden.world_mut().init_resource::<RoundSeries>();
         golden
             .world_mut()
             .insert_resource(crate::input::keyboard::default_bindings());
@@ -824,6 +865,7 @@ pub(crate) mod tests {
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
         golden.world_mut().init_resource::<GameNight>();
+        golden.world_mut().init_resource::<RoundSeries>();
         golden
             .world_mut()
             .insert_resource(crate::input::keyboard::default_bindings());
@@ -862,6 +904,7 @@ pub(crate) mod tests {
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
         golden.world_mut().init_resource::<GameNight>();
+        golden.world_mut().init_resource::<RoundSeries>();
         golden
             .world_mut()
             .insert_resource(crate::input::keyboard::default_bindings());
@@ -1056,15 +1099,20 @@ pub(crate) mod tests {
             .count();
         assert_eq!(victories, 1);
         let world = app.world_mut();
-        let buttons: Vec<(Entity, ResultsButton)> = world
+        let mut buttons: Vec<(Entity, ResultsButton)> = world
             .query::<(Entity, &ResultsButton)>()
             .iter(world)
             .map(|(entity, button)| (entity, *button))
             .collect();
-        // the order of a query is not the order of the panel
-        let mut commands: Vec<&str> = buttons.iter().map(|(_, button)| button.0 .0).collect();
-        commands.sort();
-        assert_eq!(commands, [AGAIN_COMMAND.0, LOBBY_COMMAND.0]);
+        // a query goes through its archetypes in no set order
+        buttons.sort_by_key(|(_, button)| button.0 .0);
+        assert_eq!(
+            buttons
+                .iter()
+                .map(|(_, button)| button.0)
+                .collect::<Vec<_>>(),
+            [AGAIN_COMMAND, LOBBY_COMMAND]
+        );
         let mut cursor = MessageCursor::default();
         for (entity, button) in buttons {
             app.world_mut().trigger(Activate { entity });
@@ -1109,6 +1157,74 @@ pub(crate) mod tests {
         app.update();
         app.update();
         assert!(!shown(&mut app).is_empty());
+    }
+
+    /// The last results of a best of 3 taken 2-1.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_golden_of_the_results_of_a_series() {
+        use crate::ui::hud::round_hud::tests::series;
+        let mut golden = crate::ui::golden::UiGolden::new();
+        golden.world_mut().init_resource::<InputFocus>();
+        golden.world_mut().init_resource::<Messages<PlaySound>>();
+        golden.world_mut().init_resource::<GameNight>();
+        // Camille, first of these results, takes it 2-1
+        let mut over = series(true);
+        over.round = 3;
+        over.sides[0].you = false;
+        over.sides[1].wins = 2;
+        over.sides[1].you = true;
+        over.sides[1].won = true;
+        golden.world_mut().insert_resource(RoundSeries(Some(over)));
+        golden
+            .world_mut()
+            .insert_resource(RoundResults(Some(results(Some(12), 1, false))));
+        golden.run_system(show_round_results);
+        golden.wait_for_fonts();
+        golden.assert_matches("round_results_series");
+    }
+
+    #[test]
+    fn between_two_rounds_of_a_series_the_next_one_comes_by_itself() {
+        use crate::ui::hud::round_hud::tests::series;
+        let mut app = app();
+        app.insert_resource(RoundSeries(Some(series(false))));
+        app.insert_resource(RoundResults(Some(results(Some(12), 0, false))));
+        app.update();
+        let texts = shown(&mut app);
+        assert!(
+            texts.contains(&"Best of 3 · game 2".to_string()),
+            "{texts:?}"
+        );
+        assert!(texts.contains(&"Game 3 in 12 s".to_string()), "{texts:?}");
+        assert!(!texts.iter().any(|text| text.starts_with("Play again")));
+        assert!(texts.contains(&"Back to lobby".to_string()));
+        // the other side left: the series is over, and the results tell it with Play again
+        let mut over = series(true);
+        over.sides[0].won = true;
+        app.insert_resource(RoundSeries(Some(over)));
+        app.update();
+        let texts = shown(&mut app);
+        assert!(
+            texts.contains(&"Best of 3 · Audran takes the series".to_string()),
+            "{texts:?}"
+        );
+        assert!(texts.contains(&"Play again (0/2)".to_string()), "{texts:?}");
+        assert!(texts.contains(&"Back to the lobby in 12 s".to_string()));
+        // as the next second comes, the same panel
+        let roots = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<RoundResultsRoot>>()
+                .iter(world)
+                .collect::<Vec<_>>()
+        };
+        let root = roots(&mut app);
+        let mut view = results(Some(12), 0, false);
+        view.seconds = 11;
+        app.insert_resource(RoundResults(Some(view)));
+        app.update();
+        assert_eq!(roots(&mut app), root);
     }
 
     #[test]

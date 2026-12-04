@@ -624,3 +624,108 @@ fn two_players_play_again_on_the_floors_laid_again() {
     assert_eq!(results[0]["results"][0]["account"], account(1).to_string());
     assert_eq!(results[0]["results"][0]["score"], 90, "3 rounds of 30");
 }
+
+/// Whether a wall of the sweeping walls stands over the top floor, on the line of z of each
+/// player.
+fn walls_up(world_map: &ServerWorldMap) -> bool {
+    let walls = ["orange_concrete", "light_blue_concrete"].map(|name| BlockId::from_name(name));
+    (-14..=14).any(|x| {
+        (-14..=14)
+            .any(|z| (51..=53).any(|y| walls.contains(&block_at(world_map, IVec3::new(x, y, z)))))
+    })
+}
+
+/// Two friends choose a best of 3 of Collapse with the sweeping walls in every round: each of
+/// the three rounds of each game sweeps walls, Ann wins the first game, the second begins by
+/// itself after short results, its intro first, and once Ann takes it too the series is over:
+/// each game reported, then the way back to the lobby.
+#[test]
+fn a_best_of_3_of_collapse_with_walls_only() {
+    let content = content();
+    let hub = hub();
+    let (mut mods, mut world_map) = floor_server(content.path(), &hub);
+    come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
+    let mut clock = Clock(0);
+    for (id, line) in [(1, "option match bo3"), (2, "option hazards walls")] {
+        let answer = mods.run_command(line, id, &mut world_map);
+        assert_eq!(answer.as_deref(), Some(""), "everyone was told");
+    }
+    let refused = mods.run_command("option hazards fog", 1, &mut world_map);
+    assert_eq!(
+        refused.as_deref(),
+        Some("hazards is one of: mixed, colours, walls, embers")
+    );
+    for id in [1, 2] {
+        mods.run_command("start", id, &mut world_map);
+    }
+    // 3 s and the intro of 5
+    clock.tick(8 * 20 + 1, &mut mods, &mut world_map);
+    let locked = mods.run_command("option match", 1, &mut world_map);
+    assert_eq!(
+        locked.as_deref(),
+        Some("The rules are set once the round begins")
+    );
+    let mut transfers = PendingTransfers::with_tokens();
+    for game in 1..=2 {
+        for id in [1, 2] {
+            assert_eq!(
+                feet(&world_map, id).y,
+                51.0,
+                "game {game}: {id} on the top floor"
+            );
+        }
+        // three rounds, each with its walls, each lost by Bob
+        for round in 0..3 {
+            clock.tick(3 * 20, &mut mods, &mut world_map);
+            let at = [feet(&world_map, 1), feet(&world_map, 2)];
+            clock.dodge(5 * 20 + 2 * 20, &at, &mut mods, &mut world_map);
+            assert!(walls_up(&world_map), "game {game}, round {round}: walls");
+            world_map.players.get_mut(&2).unwrap().position.y = 10.0;
+            clock.tick(2, &mut mods, &mut world_map);
+            if round < 2 {
+                clock.tick(5 * 20, &mut mods, &mut world_map);
+            }
+        }
+        wait_hub(
+            &mut mods,
+            &mut world_map,
+            &mut transfers,
+            "sent the results of the game",
+            |_| hub.requests("POST /v1/network/results").len() == game,
+        );
+        assert!(mods.take_notices().is_empty(), "the pack still runs");
+        if game == 1 {
+            // no Play again between two games of a series
+            let again = mods.run_command("again", 2, &mut world_map);
+            assert_eq!(
+                again.as_deref(),
+                Some("The series goes on: its next game starts by itself")
+            );
+            // the turn about the winner, 5 s of results, then the intro of 5
+            clock.tick(8 * 20 - 1, &mut mods, &mut world_map);
+            assert_eq!(feet(&world_map, 1), Vec3::new(0.5, 65.0, 0.5), "in the box");
+            clock.tick(5 * 20 + 2, &mut mods, &mut world_map);
+        }
+    }
+    // the series won: the full results, then everyone back to the lobby
+    clock.tick(14 * 20, &mut mods, &mut world_map);
+    assert!(hub.requests("POST /v1/network/lobby").is_empty());
+    clock.tick(20, &mut mods, &mut world_map);
+    wait_hub(
+        &mut mods,
+        &mut world_map,
+        &mut transfers,
+        "sent both to the lobby",
+        |_| hub.requests("POST /v1/network/lobby").len() == 2,
+    );
+    let results: Vec<serde_json::Value> = bodies(&hub, "POST /v1/network/results")
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    for (round, game) in results.iter().enumerate() {
+        // each game a round of its own for the hub
+        assert_eq!(game["round"].as_u64().unwrap_or(0), round as u64);
+        assert_eq!(game["results"][0]["account"], account(1).to_string());
+        assert_eq!(game["results"][0]["won"], true);
+    }
+}

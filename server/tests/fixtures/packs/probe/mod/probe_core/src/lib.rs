@@ -418,6 +418,49 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 client::set_waiting_room(player, room.as_ref());
                 Ok("ok".to_owned())
             }
+            // a waiting room of two with `count` options `o<i>`, their labels of 60 characters;
+            // 10 options are cut to 8
+            ["waitingoptions", count] => {
+                let count = number::<usize>(count)?;
+                let room = client::WaitingRoom {
+                    title: "Probe".to_owned(),
+                    players: vec![client::WaitingPlayer {
+                        name: "p1".to_owned(),
+                        ready: false,
+                    }],
+                    ready: false,
+                    countdown: None,
+                };
+                let options: Vec<client::WaitingOption> = (0..count)
+                    .map(|i| client::WaitingOption {
+                        id: format!("o{i}"),
+                        label: "l".repeat(60),
+                        value: format!("v{i}"),
+                    })
+                    .collect();
+                client::set_waiting_room_options(player, Some(&room), &options);
+                Ok("ok".to_owned())
+            }
+            // a series of 8 sides, their labels of 60 characters, cut to 6 of 40; `series -`
+            // takes it away
+            ["series", what] => {
+                let series = (what != "-").then(|| client::RoundSeries {
+                    best_of: 3,
+                    round: 2,
+                    sides: (0..8)
+                        .map(|i| client::SeriesSide {
+                            label: "s".repeat(60),
+                            wins: i,
+                            color: 0xFF00_FF6A,
+                            you: i == 1,
+                            won: i == 2,
+                        })
+                        .collect(),
+                    over: false,
+                });
+                client::set_round_series(player, series.as_ref());
+                Ok("ok".to_owned())
+            }
             // the intro card, the bar and the results of a round, each too long in all it holds
             // (cut by the host); `ceremony -` takes them away
             ["ceremony", what] => {

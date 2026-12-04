@@ -583,6 +583,15 @@ pub(super) fn chat_message(
                 server.send_game_message(client_id, ServerToClientMessage::ModLangChat(text));
                 String::new()
             }
+            // a game of the night is a single round with the rules it came with
+            _ if name == "option" && night.is_some() => {
+                let text = LangText {
+                    key: "game_night.no_options".to_string(),
+                    args: Vec::new(),
+                };
+                server.send_game_message(client_id, ServerToClientMessage::ModLangChat(text));
+                String::new()
+            }
             _ if refused.is_some() => refused.unwrap_or_default(),
             Ok(Command::List) => {
                 list_players(lobby.players.values().map(|p| p.name.as_str()).collect())

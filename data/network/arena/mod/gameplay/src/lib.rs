@@ -9,6 +9,7 @@
 //! The engine tells a mod no hit: the game reads each player's health each tick, and a fall of 2
 //! or more is a hit, by the nearest player of another side. Two players play the best of 7
 //! rounds; an even count from four, two teams to 3 rounds won; an odd count, each for itself.
+//! The option Length of the waiting room makes it short: 2 rounds won, whatever the count.
 //!
 //! The frost's shard and the ember are the game's own: a right click with one (`reg.on_use_item`,
 //! which the kit does not pass on: the mod is a `Cage` around the `MiniGame<Cages>`) bursts or
@@ -17,8 +18,8 @@
 use common::{Capture, Kit, Mode, Outcome, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing, COLOURS,
-    TICKS_PER_SECOND,
+    rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
+    COLOURS, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::network::{Credit, QueueOutcome};
@@ -72,6 +73,8 @@ struct Fighter {
 #[derive(Serialize, Deserialize)]
 struct Cages {
     mode: Mode,
+    /// The rounds a side must win to take the game: the mode's, or `common::SHORT_WINS`.
+    needed: u32,
     step: Step,
     /// The round, 0 for the first, the rounds played, and the tick the fight began at.
     round: u32,
@@ -437,7 +440,7 @@ impl Cages {
                 ctx.host.clear_inventory(fighter.player);
             }
         }
-        self.step = if common::decided(self.mode, self.played, &self.wins) {
+        self.step = if common::decided_at(self.needed, self.played, &self.wins) {
             Step::Over
         } else {
             Step::Between(ctx.now() + common::BETWEEN_SECS * TICKS_PER_SECOND)
@@ -547,6 +550,7 @@ impl Game for Cages {
         }
         Cages {
             mode: Mode::Duel,
+            needed: Mode::Duel.wins_needed(),
             step: Step::Over,
             round: 0,
             played: 0,
@@ -571,9 +575,26 @@ impl Game for Cages {
         settings
     }
 
+    /// Length: the usual game (the best of 7 in a duel, 3 rounds won in a group), or a short
+    /// one of 2 rounds won.
+    fn options(&self) -> Vec<GameOption> {
+        vec![GameOption::new(
+            "length",
+            "arena.option.length",
+            &[
+                ("normal", "arena.option.length.normal"),
+                ("short", "arena.option.length.short"),
+            ],
+        )]
+    }
+
     fn on_start(&mut self, ctx: &mut Ctx) {
         let players = ctx.alive();
         self.mode = Mode::of(players.len());
+        self.needed = match ctx.option("length") {
+            "short" => common::SHORT_WINS,
+            _ => self.mode.wins_needed(),
+        };
         self.played = 0;
         self.wins = vec![0; self.mode.sides(players.len())];
         let sides: Vec<usize> = (0..players.len()).map(|i| self.mode.side_of(i)).collect();
@@ -601,10 +622,11 @@ impl Game for Cages {
             let team = (self.mode != Mode::Melee).then(|| common::SIDE_NAMES[fighter.side]);
             ctx.host.set_team(fighter.player, team);
         }
-        ctx.tell_all(match self.mode {
-            Mode::Duel => "Braise against Givre: choose a kit, knock the other off the cage or hold the centre. Best of 7",
-            Mode::Teams => "Braise against Givre: choose your kits, knock them off or hold the centre. First team to 3 rounds",
-            Mode::Melee => "Each for themselves: choose a kit, be the last one standing or hold the centre. First to 3 rounds",
+        let needed = self.needed;
+        ctx.tell_all(&match self.mode {
+            Mode::Duel => format!("Braise against Givre: choose a kit, knock the other off the cage or hold the centre. First to {needed} rounds"),
+            Mode::Teams => format!("Braise against Givre: choose your kits, knock them off or hold the centre. First team to {needed} rounds"),
+            Mode::Melee => format!("Each for themselves: choose a kit, be the last one standing or hold the centre. First to {needed} rounds"),
         });
         self.begin_round(ctx, 0);
     }
@@ -792,7 +814,15 @@ impl Game for Cages {
             .collect();
         let names: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
         let viewer = self.index_of(viewer).filter(|_| ctx.is_alive(viewer));
-        common::sidebar(self.mode, self.round, &self.wins, &names, &rows, viewer)
+        common::sidebar(
+            self.mode,
+            self.needed,
+            self.round,
+            &self.wins,
+            &names,
+            &rows,
+            viewer,
+        )
     }
 }
 

@@ -187,6 +187,11 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         view: Option<shared::messages::RoundResultsView>,
     },
+    /// The series of rounds of a player, likewise.
+    RoundSeries {
+        player: PlayerId,
+        view: Option<shared::messages::RoundSeriesView>,
+    },
     /// A Game Night for the group of a player, as its `/night` (`super::Mods::night_asks`).
     StartNight {
         player: PlayerId,

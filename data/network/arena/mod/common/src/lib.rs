@@ -487,9 +487,19 @@ pub fn outcome(
     })
 }
 
+/// The rounds a side must win in a short game (the option Length, Short), whatever the mode: 2
+/// of a best of 3.
+pub const SHORT_WINS: u32 = 2;
+
 /// Whether the game of `mode` is over after `played` rounds, the rounds won by each side `wins`.
 pub fn decided(mode: Mode, played: u32, wins: &[u32]) -> bool {
-    played >= mode.rounds() || wins.iter().any(|&won| won >= mode.wins_needed())
+    decided_at(mode.wins_needed(), played, wins)
+}
+
+/// Whether a game a side takes with `needed` rounds won is over after `played` rounds: a side
+/// has them, or the `2 * needed - 1` rounds are all played.
+pub fn decided_at(needed: u32, played: u32, wins: &[u32]) -> bool {
+    played >= 2 * needed - 1 || wins.iter().any(|&won| won >= needed)
 }
 
 /// The place of each side by its rounds won, 1 for the most, ties sharing it.
@@ -517,21 +527,19 @@ pub struct Row {
     pub down: bool,
 }
 
-/// The side panel: the round and the score, then the players with their kit, their knock back
-/// and their outs, and the viewer's side (`None` for a spectator).
+/// The side panel: the round and the rounds that win (`needed`) and the score, then the players
+/// with their kit, their knock back and their outs, and the viewer's side (`None` for a
+/// spectator).
 pub fn sidebar(
     mode: Mode,
+    needed: u32,
     round: u32,
     wins: &[u32],
     names: &[String],
     rows: &[Row],
     viewer: Option<usize>,
 ) -> Vec<String> {
-    let mut lines = vec![format!(
-        "Round {}, first to {} wins",
-        round + 1,
-        mode.wins_needed()
-    )];
+    let mut lines = vec![format!("Round {}, first to {} wins", round + 1, needed)];
     match mode {
         Mode::Duel | Mode::Teams => lines.push(format!(
             "{{ember}}{} {}{{/}} - {{frost}}{} {}",
@@ -786,6 +794,10 @@ mod tests {
             "draws: seven rounds at most"
         );
         assert!(decided(Mode::Melee, 3, &[3, 0, 0]));
+        // a short game: 2 rounds won, or 3 played
+        assert!(!decided_at(SHORT_WINS, 2, &[1, 1]));
+        assert!(decided_at(SHORT_WINS, 2, &[2, 0]));
+        assert!(decided_at(SHORT_WINS, 3, &[1, 1]));
         assert_eq!(placements(&[4, 2]), [1, 2]);
         assert_eq!(placements(&[1, 3, 1]), [2, 1, 2]);
         assert!(won(1, &placements(&[4, 2])));
@@ -808,7 +820,7 @@ mod tests {
             row("Ann", 0, Kit::Frost, 3, 1, false),
             row("Bob", 1, Kit::Shield, 0, 0, true),
         ];
-        let lines = sidebar(Mode::Duel, 2, &[2, 0], &[], &rows, Some(0));
+        let lines = sidebar(Mode::Duel, 4, 2, &[2, 0], &[], &rows, Some(0));
         assert_eq!(
             lines,
             [
@@ -826,7 +838,7 @@ mod tests {
         let many: Vec<Row> = (0..7)
             .map(|i| row(&format!("a_long_name_{i}"), i, Kit::Blade, 20, 9, false))
             .collect();
-        let lines = sidebar(Mode::Melee, 0, &[1; 7], &names, &many, None);
+        let lines = sidebar(Mode::Melee, 3, 0, &[1; 7], &names, &many, None);
         assert!(lines.len() <= 15, "{lines:?}");
         for line in &lines {
             let tags: usize = ["{ember}", "{frost}", "{grey}", "{/}"]

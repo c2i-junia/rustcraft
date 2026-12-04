@@ -761,7 +761,8 @@ pub const RESULT_STATS: usize = 8;
 pub struct ResultsRequest {
     pub results: Vec<GameResult>,
     /// The rounds the instance reported since its start, before this one: 0 for the first. An
-    /// instance plays again after a round when its players choose to.
+    /// instance plays again after a round when its players choose to, or for the next game of
+    /// a series.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub round: u32,
 }

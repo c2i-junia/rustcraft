@@ -1,7 +1,8 @@
 //! The waiting room of a mini-game of the official network, on a server running Collapse
 //! (`data/network/floor/`, built by `just build-mods floor`) off the network: the panel shows in
 //! place of the side panel, the key G and a click on Ready (the chat open) say the player is
-//! ready, and once the other player is too, the round starts and the panel goes.
+//! ready, a click on an option of the rules changes it for both and takes the votes back, and
+//! once the other player is ready too, the round starts and the panel goes.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -140,6 +141,18 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
         !h.is_visible(&L::text("Players: 2/12")),
         "the side panel gives way to the room"
     );
+
+    // The rules: Match, which every game has, and Collapse's Hazards. A click gives Match its
+    // next value for both, and takes back the votes, the rules having changed under them
+    for text in ["Rules", "Match", "Single game", "Hazards", "One of each"] {
+        assert!(h.is_visible(&L::text(text)), "{text}");
+    }
+    h.click(&L::text("Single game"));
+    h.wait_for(&L::text("Best of 3"), SERVER);
+    h.wait_for(&L::text("0/2 ready"), SERVER);
+    assert!(room(&h).is_some_and(|room| !room.ready));
+    h.click(&L::text("[G] Ready"));
+    h.wait_for(&L::text("[G] Not ready"), SERVER);
     h.snapshot("waiting_room");
 
     // The friend is ready too: the round starts 3 s later, and the room goes

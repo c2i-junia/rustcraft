@@ -17,6 +17,11 @@
 //!   to play again wait for the next round in the same instance ([`Game::reset`] puts the map
 //!   back), and the others are sent back to the lobby (`network::to_lobby`).
 //!
+//! The players of the waiting room choose the rules (`/option`, [`options`]): Match, a single
+//! round or the best of 3 or 5, which the kit plays as a series of rounds (the next one begins
+//! after short results, with no vote), and the game's own options ([`Game::options`]), which it
+//! reads with [`Ctx::option`].
+//!
 //! The whim of the week of the network ([`whim`]), when it plays in the game, adds its rule to
 //! the intro card and is applied to the round by the kit itself.
 //!
@@ -48,6 +53,7 @@ pub mod ghost;
 mod host;
 pub mod hud;
 mod kit;
+pub mod options;
 pub mod sidebar;
 pub mod whim;
 
@@ -60,7 +66,10 @@ pub use game::{
     TICKS_PER_SECOND,
 };
 pub use host::{Host, ModHost};
-pub use kit::{KitState, MiniGame, GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS};
+pub use kit::{
+    KitState, MiniGame, GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, SERIES_RESULTS_SECS,
+};
+pub use options::{GameOption, Series};
 
 use rustcraft_modapi::network::{
     Credit, GameInfo, LoadedGhost, NetworkProfile, QueueOutcome, SavedGhost,
@@ -76,6 +85,7 @@ impl<G: Game> Gameplay for MiniGame<G> {
         reg.command_for_all("lobby", "/lobby");
         reg.command_for_all("start", "/start");
         reg.command_for_all("again", "/again");
+        reg.command_for_all("option", "/option <name> [choice]");
         MiniGame::new(G::setup(reg))
     }
 

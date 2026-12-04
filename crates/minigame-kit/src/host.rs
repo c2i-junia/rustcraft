@@ -2,7 +2,8 @@
 //! API, and the tests put a fake in its place.
 
 use rustcraft_modapi::client::{
-    BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, WaitingRoom, WatchedPlayer,
+    BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, RoundSeries, WaitingOption,
+    WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
@@ -68,6 +69,17 @@ pub trait Host {
     fn set_waiting_room(&mut self, player: PlayerId, room: Option<&WaitingRoom>) {
         let _ = (player, room);
     }
+    /// [`Host::set_waiting_room`], with the options of the round under its players. By default
+    /// the room alone.
+    fn set_waiting_room_options(
+        &mut self,
+        player: PlayerId,
+        room: Option<&WaitingRoom>,
+        options: &[WaitingOption],
+    ) {
+        let _ = options;
+        self.set_waiting_room(player, room);
+    }
     /// Shows the intro card of the round to `player`; none takes it away. Nothing by default.
     fn set_round_intro(&mut self, player: PlayerId, intro: Option<&RoundIntro>) {
         let _ = (player, intro);
@@ -80,6 +92,11 @@ pub trait Host {
     /// Shows the results of the round to `player`; none takes them away. Nothing by default.
     fn set_round_results(&mut self, player: PlayerId, results: Option<&RoundResults>) {
         let _ = (player, results);
+    }
+    /// Shows the series of rounds to `player`, under the bar at the top and on the results; none
+    /// takes it away. Nothing by default.
+    fn set_round_series(&mut self, player: PlayerId, series: Option<&RoundSeries>) {
+        let _ = (player, series);
     }
     /// Tells `player` it watches the round, its camera free to follow one of `players`, those in
     /// play; none gives it back its own eyes (`client::set_spectating`). Nothing by default.
@@ -418,6 +435,15 @@ impl Host for ModHost {
         rustcraft_modapi::client::set_waiting_room(player, room);
     }
 
+    fn set_waiting_room_options(
+        &mut self,
+        player: PlayerId,
+        room: Option<&WaitingRoom>,
+        options: &[WaitingOption],
+    ) {
+        rustcraft_modapi::client::set_waiting_room_options(player, room, options);
+    }
+
     fn set_round_intro(&mut self, player: PlayerId, intro: Option<&RoundIntro>) {
         rustcraft_modapi::client::set_round_intro(player, intro);
     }
@@ -428,6 +454,10 @@ impl Host for ModHost {
 
     fn set_round_results(&mut self, player: PlayerId, results: Option<&RoundResults>) {
         rustcraft_modapi::client::set_round_results(player, results);
+    }
+
+    fn set_round_series(&mut self, player: PlayerId, series: Option<&RoundSeries>) {
+        rustcraft_modapi::client::set_round_series(player, series);
     }
 
     fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {

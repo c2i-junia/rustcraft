@@ -39,7 +39,7 @@ use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
     CameraShotView, ModBossBarView, PlayerId, RoundHudView, RoundIntroView, RoundProgressView,
-    RoundResultsView, ServerToClientMessage, WaitingRoomView, WatchedPlayerView,
+    RoundResultsView, RoundSeriesView, ServerToClientMessage, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
@@ -1391,6 +1391,8 @@ struct Ceremonies {
     intros: HashMap<PlayerId, RoundIntroView>,
     huds: HashMap<PlayerId, RoundHudView>,
     results: HashMap<PlayerId, RoundResultsView>,
+    /// The series of rounds (`set-round-series`).
+    series: HashMap<PlayerId, RoundSeriesView>,
     /// The bars of the bosses (`set-boss-bar`).
     bosses: HashMap<PlayerId, ModBossBarView>,
     /// The players a player who watches may follow (`set-spectating`).
@@ -1404,6 +1406,7 @@ impl Ceremonies {
         self.intros.retain(|player, _| keep(player));
         self.huds.retain(|player, _| keep(player));
         self.results.retain(|player, _| keep(player));
+        self.series.retain(|player, _| keep(player));
         self.bosses.retain(|player, _| keep(player));
         self.spectating.retain(|player, _| keep(player));
         self.shots.retain(|player, _| keep(player));
@@ -1593,6 +1596,13 @@ pub fn flush_system(
                     && changed(&mut mods.ceremonies.results, player, &view)
                 {
                     server.send_game_message(player, ServerToClientMessage::RoundResults(view));
+                }
+            }
+            Outgoing::RoundSeries { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.series, player, &view)
+                {
+                    server.send_game_message(player, ServerToClientMessage::RoundSeries(view));
                 }
             }
             Outgoing::StartNight { player } => mods.night_asks.push(player),

@@ -34,6 +34,37 @@ G by default) and a Back to lobby one (`/lobby`, also a key, L by default, which
 results too), and the pause menu has both. It is sent only
 when it changed, and taken away when the round starts.
 
+**The options of the rules.** The waiting room also shows the options of the rules
+(`Host::set_waiting_room_options`, `client::set_waiting_room_options`), each with its value now,
+under the players: Match, which every game has (`minigame.option.match`: a single game, the best
+of 3 or the best of 5), then the game's own (`Game::options`, `GameOption`s: an id, a label and
+choices, each a key of the language files, and a default). A click on one, or
+`/option <id> [choice]`, from any participant gives it its next choice (or that one): everyone is
+told who changed what (`minigame.option.changed`), and the votes are taken back, the rules having
+changed under them. The options are locked once the intro begins (`/option` answers an error);
+a spectator cannot change them. They are kept for the next game after Play again, and a game
+reads them with `ctx.option(id)` (the id of the choice), in `on_start`. In a Game Night each game
+is a single one with its usual rules: the server refuses `/option` (`game_night.no_options`).
+
+**A series.** With Match at the best of 3 or 5, the kit plays a series of games (`Series`), the
+same players in each: the first side (a team, or a player without teams) to win more than half
+of them takes it. Its sides are made at the intro of the first game, each player keeping its team
+in the next ones. After each game its standings go to the hub as usual (the shards and the
+experience of each game: the hub knows no series), and the side of every player marked as won
+scores a win; a game nobody won counts for no side, and is played again, up to twice `best_of`
+games, past which the most wins take the series (all tied: a draw). While the series goes on,
+the results are short (the shots of the camera, then `SERIES_RESULTS_SECS`, 5 s), without Play
+again (`/again` answers an error), and the next game begins by itself: the map put back
+(`Game::reset`), the intro, the round, with no vote. A player who leaves, or goes back to the
+lobby, ends the series at once: the sides still there take it (a game running ends as the game
+says, with the player out), and the results become the last ones. The series shows to every
+player from the intro of its first game to the end of its last results (`Host::set_round_series`,
+`client::set_round_series`): under the bar at the top, "Best of 3 · game 2" and each side's wins
+in its colour, and on the results, whose verdict, once it is over, is the series' (Victory for its
+winners, Draw, Defeat), the line then naming who took it ("Best of 3 · Ann takes the series").
+Each game of a series is a round of its own for the hub: the server counts a new one when the
+phase goes from Ending to Playing, as it does when it goes back to Waiting.
+
 **The ceremony.** Each connected player is also sent, only when it changed, what goes with the
 phase, all three taken away after it:
 
@@ -174,6 +205,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 |---|---|---|
 | `setup(reg)` | once, in `init` | required |
 | `settings()` | once, when the kit is made and after a reload | required |
+| `options()` | likewise: the options of the rules chosen in the waiting room, after Match (above, "The options of the rules") | none |
 | `on_start(ctx)` | the round starts: teams made, players reset at the waiting spawn | required |
 | `on_tick(ctx)` | each tick of the round | nothing |
 | `on_death(ctx, player, killer)` | a participant not out died | `ctx.eliminate(player)` |
@@ -209,7 +241,7 @@ mode, spawn, items, armour worn (`equip`), respawn of a dead player (`respawn`),
 action bar...), and the roster: `alive()`, `is_alive(p)`,
 `participants()`, `spectators()`, `connected()`, `team_of(p)`, `team(t)`, `name(p)`,
 `member(p)` (account, role, team, when it was out), `elapsed_ticks()`, `elapsed_ms()` (for a
-`time_ms`), `phase()`, `settings()`. `eliminate(p)` puts a participant out: a spectator at once,
+`time_ms`), `phase()`, `settings()`, and `option(id)`, the choice of an option of the rules. `eliminate(p)` puts a participant out: a spectator at once,
 or when it respawns if it is dead. `tell_all` and `title_all` reach every connected player.
 
 `Host` has the second batch of the mod API too (`docs/MODS.md`), each a method that does nothing
@@ -419,7 +451,7 @@ with one of three hazards and a modifier.
 |---|---|
 | `FLOORS`, `radius_for`, `start_positions`, `cell`, `region()` | three disks of snow at y 50, 38 and 26 in a glass box (the worldgen lays them 29 wide; the game lays each round's, 17 wide for two, 23 for three to five, 29 for more), the players spread on a ring of the top floor |
 | `Mode`, `collapse_ticks` | two players, a duel of rounds of 90 s at most; more, a free-for-all of rounds of 120 s at most. Either way the top floor falls whole a third of the way in and the second two thirds in, red `COLLAPSE_WARN_SECS` (5 s) before |
-| `Hazard`, `hazards` | a hazard a round, the three in a random order: `Colours` (3 by 3 patches near a player turn yellow, orange, red and fall), `Walls` (walls of Braise orange or Givre cyan, 3 high, sweep a floor with a gap of 3 to find: the game pushes ahead whom they meet, `Sweep::push`) and `Embers` (magma falls onto a red mark near a player, burns 6 health and blows it away, and digs a hole), faster at 30 and 60 s |
+| `Hazard`, `hazards` | a hazard a round, the three in a random order (or the same one in all three, by the option Hazards of the waiting room, `floor.option.hazards`: one of each, red floor, walls or embers only): `Colours` (3 by 3 patches near a player turn yellow, orange, red and fall), `Walls` (walls of Braise orange or Givre cyan, 3 high, sweep a floor with a gap of 3 to find: the game pushes ahead whom they meet, `Sweep::push`) and `Embers` (magma falls onto a red mark near a player, burns 6 health and blows it away, and digs a hole), faster at 30 and 60 s |
 | `Modifier`, `modifier`, `rocket` | a modifier a round, never twice in a row: low gravity (jump boost 2) or rocket shovels (a golden shovel whose right click launches up and toward the block aimed at, `players::launch`, recharging 3 s). A fog was planned; the engine has no effect that blinds, so there is none |
 | `Score`, `placements`, `won`, `sidebar` | a point a second up and `WIN_BONUS` (30) to the last one up; ranked by the points then the time up. The side panel: the round and its time left, the hazard and the modifier in colour, who stands and each player's points and floor |
 
@@ -439,8 +471,9 @@ shovel's clicks and forwards every other hook. Its 12 native tests check the map
 floors, the walls' gaps and pushes, the embers' falls, the modifiers and the scoring;
 `server/tests/floor_pack.rs` plays a game of three (falls and a death, three rounds, the
 results and the way back to the lobby), the vote of two that skips the countdown, and a duel of
-three rounds: the modifier of each, the top floor's collapse and the points of the time up; and
-a game played again on the floors laid again.
+three rounds: the modifier of each, the top floor's collapse and the points of the time up; a
+game played again on the floors laid again; and a best of 3 with the walls in every round, its
+second game begun by itself, each game reported.
 
 ## Firebrand
 
@@ -568,7 +601,7 @@ last, a few within the rim, many over it.
 |---|---|
 | `cell`, `region()`, `surface` | a floor of 17 by 17 (`HALF` 8) of `polished_stone` at `FLOOR_Y` (64) over the void, ringed by a rim of `polished_basalt` one block high with posts 4 high every 3 cells and at the corners; at each end a base (`|x| >= BASE_U` 6) of its side's concrete (`orange_concrete` Braise west, `light_blue_concrete` Givre east) with the five pedestals of the kits along its edge; the gold centre, 3 by 3 (`ZONE` 1); the glass gallery south, near the origin, where the players wait and those out watch. The map mirrors itself across `x = 0`; the worldgen lays it and the game never changes it |
 | `Kit`, `KITS`, `pedestal_at`, `pedestal`, `kit_under` | the five kits and their pedestals: blade (`iron_block`: an `iron_sword`, swiftness for the round), bow (`oak_planks`: a `bow`, a `wooden_sword`, 16 `arrow`s), frost (`ice`: a `stone_sword`, a `snowball` whose right click slows those of another side in a cone 6 ahead for 3 s, every 6 s), ember (`copper_block`: a `stone_sword`, a `mother_ember` whose right click dashes its player 16 blocks a second ahead and 5 up and burns those of another side within 3 for 3 s, every 5 s), shield (`obsidian`: a `stone_sword`, a `shield`, an `iron_chestplate` worn, and blows that count two hits) |
-| `Mode`, `base_of`, `start`, `melee_start` | two players a duel, the best of 7 rounds (4 to win); an even count from four two teams, first to 3 rounds; an odd count each for itself (two teams would be unfair), first to 3 rounds. A side chooses in the base of its parity (`base_of`); a melee then starts on a ring 5 out from the centre (`melee_start`) |
+| `Mode`, `base_of`, `start`, `melee_start` | two players a duel, the best of 7 rounds (4 to win); an even count from four two teams, first to 3 rounds; an odd count each for itself (two teams would be unfair), first to 3 rounds. The option Length of the waiting room (`arena.option.length`) makes any of them short: first to 2 rounds (`SHORT_WINS`, `decided_at`). A side chooses in the base of its parity (`base_of`); a melee then starts on a ring 5 out from the centre (`melee_start`) |
 | `knock`, `percent`, `HIT_DAMAGE` | the knock back of a hit, away from the one who struck, level, and up: `4 + 2` blocks a second a hit taken this round (at most 30) and `5 + 0.8` up (at most 12); `percent`, 15 a hit, is what the bar shows. A hit is a fall of health of `HIT_DAMAGE` (2) or more in a tick |
 | `Capture`, `feet_in_zone`, `outcome`, `decided` | the centre: a side alone in it fills its bar a tick at a time (wearing down another's hold twice as fast first), several hold it, none lets it wane; full after `CAPTURE_SECS` (8 s) it takes the round. Else the last side standing wins it; at `ROUND_SECS` (90 s) the side with more standing, then the one holding more of the centre, else a draw |
 | `placements`, `won`, `sidebar` | the places by rounds won; the side panel with the round, the rounds won and each player's kit, knock back % and outs |
@@ -1280,7 +1313,7 @@ the lobby tells the featured mode).
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the
 waiting and whether the countdown is theirs, the round's number, the choices of Play again, those
-leaving and the shards credited) and the game's
+leaving, the shards credited, the options of the rules and the series) and the game's
 value are saved together by `save-state`, as `postcard`: a reload of the mod (`just mod-dev`)
 goes on with the round where it was. The game's value is its state: it must be `Serialize` and
 `Deserialize`, and keep in it what it needs across ticks (scores, checkpoints). The players of an

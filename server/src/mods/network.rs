@@ -118,7 +118,7 @@ struct Requests {
     /// Whether the results of this round were sent.
     reported: bool,
     /// The rounds this start reported before this one: the instance plays again once it told
-    /// the hub it waits after a report.
+    /// the hub it waits, or plays, after a report.
     round: u32,
     /// The number of the last ghost asked for (`load_ghost`).
     last_ghost_request: u64,
@@ -402,12 +402,13 @@ impl NetworkHandle {
     }
 
     /// Tells the hub the phase of this game instance, with `players` connected. Waiting after a
-    /// report begins the next round, whose results may be sent in turn.
+    /// report begins the next round, whose results may be sent in turn; so does Playing, the
+    /// next game of a series, which begins without waiting.
     pub(crate) fn set_phase(&self, phase: NetworkPhase, players: u32) -> Result<(), String> {
         if !matches!(self.0.instance, NetworkInstance::Game(_)) {
             return Err("only a game instance has a phase".to_string());
         }
-        if phase == NetworkPhase::Waiting {
+        if phase != NetworkPhase::Ending {
             let mut requests = self.0.requests();
             if requests.reported {
                 requests.reported = false;

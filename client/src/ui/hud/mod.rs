@@ -322,6 +322,7 @@ pub fn hud_plugin(app: &mut App) {
         );
     app.init_resource::<waiting_room::WaitingRoom>()
         .add_message::<waiting_room::WaitingRoomCommand>()
+        .add_message::<waiting_room::WaitingRoomOption>()
         .add_systems(SpawnHud, waiting_room::spawn_waiting_room)
         .add_systems(
             Update,
@@ -332,6 +333,7 @@ pub fn hud_plugin(app: &mut App) {
                     .run_if(waiting_room::in_waiting_room),
                 waiting_room::back_to_lobby_with_the_key.after(GameSet::UiMode),
                 waiting_room::send_waiting_room_commands,
+                waiting_room::send_waiting_room_options,
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),
@@ -342,6 +344,7 @@ pub fn hud_plugin(app: &mut App) {
     );
     app.init_resource::<round_intro::RoundIntro>()
         .init_resource::<round_hud::RoundHud>()
+        .init_resource::<round_hud::RoundSeries>()
         .init_resource::<crate::ui::menus::round_results::RoundResults>()
         .init_resource::<crate::ui::menus::game_night::GameNight>()
         .add_systems(
@@ -412,6 +415,7 @@ pub fn hud_plugin(app: &mut App) {
             party::forget_party,
             round_intro::forget_round_intro,
             round_hud::forget_round_hud,
+            round_hud::forget_round_series,
             crate::ui::menus::round_results::forget_round_results,
             crate::ui::menus::profile::forget_progression,
             crate::player::cosmetics::forget_looks,

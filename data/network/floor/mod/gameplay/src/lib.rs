@@ -13,7 +13,7 @@
 use common::{Ember, Hazard, Mode, Modifier, Panel, Row, Score, Sweep, Viewer, FLOORS};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
+    rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
     TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
@@ -674,12 +674,32 @@ impl Game for Floor {
         settings
     }
 
+    /// Hazards: one of each, in a random order (the game as it was made), or the same one in all
+    /// three rounds, for a pair who likes one best.
+    fn options(&self) -> Vec<GameOption> {
+        vec![GameOption::new(
+            "hazards",
+            "floor.option.hazards",
+            &[
+                ("mixed", "floor.option.hazards.mixed"),
+                ("colours", "floor.option.hazards.colours"),
+                ("walls", "floor.option.hazards.walls"),
+                ("embers", "floor.option.hazards.embers"),
+            ],
+        )]
+    }
+
     fn on_start(&mut self, ctx: &mut Ctx) {
         let players = ctx.alive();
         self.mode = Mode::of(players.len());
         self.radius = common::radius_for(players.len());
         self.rng = common::Rng(terrain::seed() ^ ctx.now());
-        self.hazards = common::hazards(&mut self.rng);
+        self.hazards = match ctx.option("hazards") {
+            "colours" => [Hazard::Colours; 3],
+            "walls" => [Hazard::Walls; 3],
+            "embers" => [Hazard::Embers; 3],
+            _ => common::hazards(&mut self.rng),
+        };
         self.played = 0;
         self.runners = players
             .iter()

@@ -25,8 +25,9 @@ use crate::world::data::ServerWorldMap;
 use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase, RESULT_STATS};
 use shared::messages::{
     BossBarColour, CameraShotView, CameraSubjectView, HudEntryView, IntroRuleView, LangText,
-    ModBossBarView, ResultRowView, RoundHudView, RoundIntroView, RoundResultsView, RoundVerdict,
-    WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
+    ModBossBarView, ResultRowView, RoundHudView, RoundIntroView, RoundResultsView, RoundSeriesView,
+    RoundVerdict, SeriesSideView, WaitingOptionView, WaitingRoomPlayer, WaitingRoomView,
+    WatchedPlayerView,
 };
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
@@ -110,6 +111,9 @@ pub const ACTION_BAR_CHARS: usize = 80;
 /// The players of a waiting room (`set-waiting-room`) at most; its title and their names are cut
 /// to `SIDEBAR_CHARS`.
 pub const WAITING_ROOM_PLAYERS: usize = 32;
+/// The options of the rules of a waiting room (`set-waiting-room-options`) at most; their ids,
+/// labels and values are cut to `SIDEBAR_CHARS`.
+pub const WAITING_OPTIONS: usize = 8;
 /// The intro card of a round (`set-round-intro`): its title and goal, a rule, in characters, and
 /// its rules at most.
 pub const INTRO_CHARS: usize = 80;
@@ -120,6 +124,9 @@ pub const INTRO_RULES: usize = 5;
 /// objective to `INTRO_CHARS`.
 pub const HUD_CHARS: usize = 16;
 pub const HUD_ENTRIES: usize = 6;
+/// The sides of a series of rounds (`set-round-series`) at most; their labels are cut to
+/// `SIDEBAR_CHARS`.
+pub const SERIES_SIDES: usize = 6;
 /// The results of a round (`set-round-results`): a score, in characters, and its rows at most;
 /// the title, the names and the stats (keys of the lang files) are cut to `SIDEBAR_CHARS`.
 pub const RESULT_CHARS: usize = 24;
@@ -1441,6 +1448,15 @@ impl client::Host for HostState {
     }
 
     fn set_waiting_room(&mut self, player: PlayerId, room: Option<client::WaitingRoom>) {
+        self.set_waiting_room_options(player, room, Vec::new());
+    }
+
+    fn set_waiting_room_options(
+        &mut self,
+        player: PlayerId,
+        room: Option<client::WaitingRoom>,
+        options: Vec<client::WaitingOption>,
+    ) {
         if self.spent.spend(Quota::Messages) {
             let room = room.map(|room| WaitingRoomView {
                 title: cut_chars(room.title, SIDEBAR_CHARS),
@@ -1455,6 +1471,15 @@ impl client::Host for HostState {
                     .collect(),
                 ready: room.ready,
                 countdown: room.countdown,
+                options: options
+                    .into_iter()
+                    .take(WAITING_OPTIONS)
+                    .map(|option| WaitingOptionView {
+                        id: cut_chars(option.id, SIDEBAR_CHARS),
+                        label: cut_chars(option.label, SIDEBAR_CHARS),
+                        value: cut_chars(option.value, SIDEBAR_CHARS),
+                    })
+                    .collect(),
             });
             self.outbox.push(Outgoing::WaitingRoom { player, room });
         }
@@ -1500,6 +1525,29 @@ impl client::Host for HostState {
                 objective: cut_chars(hud.objective, INTRO_CHARS),
             });
             self.outbox.push(Outgoing::RoundHud { player, view });
+        }
+    }
+
+    fn set_round_series(&mut self, player: PlayerId, series: Option<client::RoundSeries>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = series.map(|series| RoundSeriesView {
+                best_of: series.best_of,
+                round: series.round,
+                sides: series
+                    .sides
+                    .into_iter()
+                    .take(SERIES_SIDES)
+                    .map(|side| SeriesSideView {
+                        label: cut_chars(side.label, SIDEBAR_CHARS),
+                        wins: side.wins,
+                        color: side.color & 0xFF_FFFF,
+                        you: side.you,
+                        won: side.won,
+                    })
+                    .collect(),
+                over: series.over,
+            });
+            self.outbox.push(Outgoing::RoundSeries { player, view });
         }
     }
 

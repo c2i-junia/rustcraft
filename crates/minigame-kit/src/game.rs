@@ -7,6 +7,7 @@ use rustcraft_modapi::{BlockEvent, GameMode, PlayerId, Registry, Vec3};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::host::Host;
+use crate::options::GameOption;
 
 /// The server's ticks in a second.
 pub const TICKS_PER_SECOND: u64 = 20;
@@ -207,6 +208,8 @@ pub struct Ctx<'a> {
     pub(crate) settings: &'a Settings,
     pub(crate) phase: Phase,
     pub(crate) now: u64,
+    /// The value of each option of the rules, by id.
+    pub(crate) options: &'a [(String, String)],
 }
 
 impl Ctx<'_> {
@@ -223,6 +226,17 @@ impl Ctx<'_> {
     /// The settings of the game.
     pub fn settings(&self) -> &Settings {
         self.settings
+    }
+
+    /// The choice of the option of the rules `id` ([`Game::options`], and `match` for every
+    /// game), as the waiting room set it: the id of the choice, or an empty text for an option
+    /// the game does not have. It changes only while the players wait; a round reads it in
+    /// [`Game::on_start`].
+    pub fn option(&self, id: &str) -> &str {
+        self.options
+            .iter()
+            .find(|(option, _)| option == id)
+            .map_or("", |(_, value)| value.as_str())
     }
 
     /// Every player the round has seen.
@@ -422,6 +436,13 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
 
     /// How the round is run; asked once.
     fn settings(&self) -> Settings;
+
+    /// The options of the rules the players of the waiting room choose, after the one every game
+    /// has, Match (a single round, the best of 3 or of 5, which the kit plays itself). The game
+    /// reads them with [`Ctx::option`]. Asked once, as `settings`; none by default.
+    fn options(&self) -> Vec<GameOption> {
+        Vec::new()
+    }
 
     /// The round starts: the teams are made, every participant is healed, fed, emptied and
     /// still in the idle mode at the waiting spawn. Put them in place and give them their

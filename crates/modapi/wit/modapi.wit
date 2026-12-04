@@ -363,6 +363,14 @@ interface client {
   /// (`/lobby`); none takes it away. The title and each name are cut to 40 characters, the
   /// players to 32. Sent only when it changed.
   set-waiting-room: func(player: player-id, room: option<waiting-room>);
+  /// An option of the rules of a round, as its waiting room shows it: `id` names it to
+  /// `/option`, `label` is what it is (`Match`) and `value` its value now (`Best of 3`), each a
+  /// key of the language files or the text itself.
+  record waiting-option { id: string, label: string, value: string }
+  /// `set-waiting-room`, with the options of the round under its players: a click on one runs
+  /// `/option <id>`, which the mod answers (the kit of the mini-games gives it its next value).
+  /// The ids, labels and values are cut to 40 characters, the options to 8.
+  set-waiting-room-options: func(player: player-id, room: option<waiting-room>, options: list<waiting-option>);
 
   /// A rule of the intro card of a round: a short text, and the item drawn before it (a name of
   /// the content, `iron_shovel`), none when empty. A text that is a key of the language files
@@ -454,6 +462,35 @@ interface client {
   /// names are cut to 40 characters, the scores and the stats to 24, the rows to 8. Sent only
   /// when it changed.
   set-round-results: func(player: player-id, results: option<round-results>);
+
+  /// A side of a series of rounds: a player, or a team, and the rounds it won.
+  record series-side {
+    /// A name, or a key of the language files.
+    label: string,
+    wins: u32,
+    /// Its colour, as `0xRRGGBB`.
+    color: u32,
+    /// The player it is shown to, or its team: highlighted.
+    you: bool,
+    /// Whether it took the series, once it is over: the most wins, or still there when the
+    /// others left.
+    won: bool,
+  }
+  /// A series of rounds played one after the other by the same players, the best of `best-of`.
+  record round-series {
+    /// The rounds of the series at most: 3 or 5; the first side to win more than half takes it.
+    best-of: u32,
+    /// The round played, or last played, from 1.
+    round: u32,
+    /// At most 6 sides, in their order.
+    sides: list<series-side>,
+    /// Whether the series is over: the sides that took it are `won`, none for a draw.
+    over: bool,
+  }
+  /// Shows the series `series` to `player`, under the bar at the top of its screen while a round
+  /// runs and on its results; none takes it away. The labels are cut to 40 characters, the
+  /// sides to 6. Sent only when it changed.
+  set-round-series: func(player: player-id, series: option<round-series>);
 
   /// The colour of the gauge of a boss bar: the Braise's orange, the Givre's cyan, or a neutral
   /// white.
