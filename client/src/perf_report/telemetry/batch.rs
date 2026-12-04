@@ -182,44 +182,13 @@ impl Session {
         places: &HashMap<u16, Place>,
         ended: bool,
     ) -> ClientBatch {
-        let name = |id: u16| names.get(id as usize).cloned().unwrap_or_default();
-        let summed = !self.systems.is_empty()
-            || !self.zones.is_empty()
-            || !self.passes.is_empty()
-            || !self.messages.is_empty();
-        let minutes = if summed {
-            let systems = measures(std::mem::take(&mut self.systems), MAX_SYSTEMS, |id| {
-                let name = name(id);
-                let place = places.get(&id).map(|place| {
-                    if is_wrapper(&name) {
-                        Place::Wrapper.name()
-                    } else {
-                        place.name()
-                    }
-                });
-                (name, place.map(str::to_string))
-            });
-            let zones = measures(std::mem::take(&mut self.zones), MAX_ZONES, |id| {
-                (name(id), None)
-            });
-            let passes = measures(std::mem::take(&mut self.passes), usize::MAX, |(id, gpu)| {
-                (name(id), Some(if gpu { "gpu" } else { "cpu" }.to_string()))
-            });
-            let mut messages: Vec<(String, u32)> = std::mem::take(&mut self.messages)
-                .into_iter()
-                .map(|(id, count)| (name(id), count))
-                .collect();
-            messages.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            vec![MinuteSample {
-                t: self.minute,
-                systems,
-                zones,
-                passes,
-                messages,
-            }]
-        } else {
-            Vec::new()
-        };
+        self.take(ended).finish(names, places)
+    }
+
+    /// What was taken since the last batch, moved out (no copy): the next batch, to be named
+    /// and finished off the main thread (`Taken::finish`).
+    pub fn take(&mut self, ended: bool) -> Taken {
+        let minute = self.minute;
         self.minute = self.seconds.last().map_or(self.minute, |s| s.t);
         let batch = ClientBatch {
             schema: TELEMETRY_SCHEMA,
@@ -228,12 +197,20 @@ impl Session {
             started_at_ms: self.started_at_ms,
             header: self.header.take(),
             seconds: std::mem::take(&mut self.seconds),
-            minutes,
+            minutes: Vec::new(),
             events: std::mem::take(&mut self.events),
             ended,
         };
         self.seq += 1;
-        batch
+        Taken {
+            batch,
+            origin: self.origin,
+            minute,
+            systems: std::mem::take(&mut self.systems),
+            zones: std::mem::take(&mut self.zones),
+            passes: std::mem::take(&mut self.passes),
+            messages: std::mem::take(&mut self.messages),
+        }
     }
 
     /// The last batch of a session that ends in a panic: what was taken since the last batch,
@@ -246,6 +223,74 @@ impl Session {
         self.passes.clear();
         self.messages.clear();
         self.batch(&[], &HashMap::new(), true)
+    }
+}
+
+/// A batch taken from its session, its minute's times still by id.
+pub struct Taken {
+    batch: ClientBatch,
+    /// The session's start, in the recorder's time.
+    origin: f32,
+    minute: f32,
+    systems: HashMap<u16, Sum>,
+    zones: HashMap<u16, Sum>,
+    passes: HashMap<(u16, bool), Sum>,
+    messages: HashMap<u16, u32>,
+}
+
+impl Taken {
+    /// Adds an event at `t` of the recorder.
+    pub fn push(&mut self, t: f32, kind: EventKind) {
+        if self.batch.events.len() < MAX_EVENTS {
+            let t = (t - self.origin).max(0.);
+            self.batch.events.push(EventSample { t, kind });
+        }
+    }
+
+    /// The batch, its minute's times named by `names` and `places`, the recorder's.
+    pub fn finish(self, names: &[String], places: &HashMap<u16, Place>) -> ClientBatch {
+        let Taken {
+            mut batch,
+            minute,
+            systems,
+            zones,
+            passes,
+            messages,
+            ..
+        } = self;
+        let name = |id: u16| names.get(id as usize).cloned().unwrap_or_default();
+        let summed =
+            !systems.is_empty() || !zones.is_empty() || !passes.is_empty() || !messages.is_empty();
+        if summed {
+            let systems = measures(systems, MAX_SYSTEMS, |id| {
+                let name = name(id);
+                let place = places.get(&id).map(|place| {
+                    if is_wrapper(&name) {
+                        Place::Wrapper.name()
+                    } else {
+                        place.name()
+                    }
+                });
+                (name, place.map(str::to_string))
+            });
+            let zones = measures(zones, MAX_ZONES, |id| (name(id), None));
+            let passes = measures(passes, usize::MAX, |(id, gpu)| {
+                (name(id), Some(if gpu { "gpu" } else { "cpu" }.to_string()))
+            });
+            let mut messages: Vec<(String, u32)> = messages
+                .into_iter()
+                .map(|(id, count)| (name(id), count))
+                .collect();
+            messages.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            batch.minutes.push(MinuteSample {
+                t: minute,
+                systems,
+                zones,
+                passes,
+                messages,
+            });
+        }
+        batch
     }
 }
 

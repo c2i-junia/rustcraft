@@ -332,12 +332,17 @@ impl Recorder {
         }
         let hitch = is_hitch(frame.frame, self.typical_frame);
         self.second_hitches += u32::from(hitch);
+        self.keep_frame(frame);
+        hitch
+    }
+
+    /// Keeps `frame` in the ring of frames, the oldest going.
+    pub fn keep_frame(&mut self, frame: Frame) {
         self.frames.push_back(frame);
         if self.frames.len() > MAX_FRAMES {
             self.frames.pop_front();
         }
         forget_before(&mut self.frames, frame.t - WINDOW_SECS, |f| f.t);
-        hitch
     }
 
     pub fn push_event(&mut self, t: f32, kind: EventKind) {

@@ -16,11 +16,13 @@
 //! panic spools the session's last batch before the game dies (`install_panic_hook`).
 
 pub mod batch;
+pub mod mirror;
 pub mod send;
 pub mod snapshot;
 pub mod spool;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, Once, Weak};
 use std::thread::JoinHandle;
@@ -79,24 +81,33 @@ struct Live {
     /// The log's lines from this moment on are the next batch's.
     log_since: Instant,
     triggers: snapshot::Triggers,
-    /// The day of the session's start, and the snapshots taken on it.
-    day: String,
-    taken_today: u32,
 }
 
 /// The session of an app, shared with its threads.
 type Shared = Arc<Mutex<Option<Live>>>;
 
-/// What the spooling thread is given.
+/// What the spooling thread is given. The main thread only moves or copies what it must read
+/// there (the recorder, the ECS); the thread does the rest.
 enum ToSpool {
-    Batch(Box<ClientBatch>),
-    /// The report of a moment, taken on `day`.
-    Snapshot {
-        recording: Box<report::Recording>,
-        item: Item,
-        day: String,
+    /// What the recorder added, for the thread's copy of it (`mirror`).
+    Feed(Box<mirror::Feed>),
+    /// A batch to name, to complete with the log's warnings and errors written from `since` to
+    /// `until`, and to spool.
+    Batch {
+        taken: Box<batch::Taken>,
+        since: Instant,
+        until: Instant,
     },
+    /// A snapshot to make from the copy of the recorder.
+    Snapshot(Box<SnapshotAsked>),
     Stop,
+}
+
+/// A snapshot asked for, with what the main thread read for its header.
+struct SnapshotAsked {
+    reason: &'static str,
+    item: Item,
+    parts: HeaderParts,
 }
 
 /// The threads of telemetry, made when it is first turned on.
@@ -106,6 +117,19 @@ struct Threads {
     spool: Sender<ToSpool>,
     send: Sender<ToSend>,
     spooler: Option<JoinHandle<()>>,
+    /// What the copy of the recorder was given already.
+    follower: mirror::Follower,
+    /// The snapshots taken today, as the spooling thread read them from `snapshots.ron` when
+    /// it began, and those taken since.
+    taken_today: Arc<AtomicU32>,
+}
+
+impl Threads {
+    /// Hands the copy of the recorder what the recorder added.
+    fn feed(&mut self, recorder: &Recorder) {
+        let feed = self.follower.take(recorder);
+        let _ = self.spool.send(ToSpool::Feed(Box::new(feed)));
+    }
 }
 
 /// A request to erase the data sent, under way.
@@ -165,7 +189,7 @@ fn hub_link(hub: &HubUrl, account: &Account) -> HubLink {
 /// session under way ends without a word: nothing more is sent.
 fn switch(
     graphics: Res<GraphicsSettings>,
-    threads: Option<Res<Threads>>,
+    threads: Option<ResMut<Threads>>,
     (paths, hub, account): (
         Res<GameFolderPaths>,
         Option<Res<HubUrl>>,
@@ -176,9 +200,11 @@ fn switch(
 ) {
     let on = active(&graphics);
     match threads {
-        Some(threads) => {
+        Some(mut threads) => {
             if !on {
                 threads.live.lock().unwrap().take();
+                // followed again from the moment it is back on
+                threads.follower = mirror::Follower::default();
             }
             let _ = threads.send.send(ToSend::Enable(on));
         }
@@ -190,7 +216,7 @@ fn switch(
                 .map(|(hub, account)| hub_link(hub, account));
             commands.insert_resource(start_threads(&paths.game_folder_path, link, config.limits));
             // the machine is read once, off the main thread, before a session asks for it
-            std::thread::spawn(|| drop(info::machine(None, None, None)));
+            info::warm();
         }
         None => {}
     }
@@ -217,23 +243,43 @@ fn start_threads(game_folder: &Path, link: Option<HubLink>, limits: send::Limits
     let wake = send.clone();
     let spool_dir = Spool::new(folder.join("spool"));
     let private = private_paths(game_folder);
+    let taken_today = Arc::new(AtomicU32::new(0));
+    let taken = taken_today.clone();
     let spooler = std::thread::Builder::new()
         .name("telemetry spool".into())
         .spawn(move || {
+            taken.fetch_add(
+                snapshot::taken_on(&folder, &snapshot::today()),
+                Ordering::Relaxed,
+            );
+            let mut copy: Option<Recorder> = None;
             for message in batches {
                 match message {
-                    ToSpool::Batch(batch) => {
+                    ToSpool::Feed(feed) => mirror::apply(&mut copy, *feed),
+                    ToSpool::Batch {
+                        taken,
+                        since,
+                        until,
+                    } => {
+                        let batch = finish_batch(*taken, copy.as_ref(), since, until, &private);
                         spool_batch(&spool_dir, &batch);
                         let _ = wake.send(ToSend::Wake);
                     }
-                    ToSpool::Snapshot {
-                        recording,
-                        item,
-                        day,
-                    } => {
+                    ToSpool::Snapshot(asked) => {
+                        let Some(copy) = &copy else {
+                            continue;
+                        };
+                        let SnapshotAsked {
+                            reason,
+                            item,
+                            parts,
+                        } = *asked;
+                        let (lines, refresh_hz, kind) = parts.lines(copy);
+                        let mut recording = super::snapshot(copy, reason, lines, refresh_hz);
+                        anonymise(&mut recording, &kind);
                         let json = scrub_json(&report::json(&recording).to_string(), &private);
                         snapshot::spool_snapshot(&spool_dir, &item, &json);
-                        snapshot::count_one(&folder, &day);
+                        snapshot::count_one(&folder, &snapshot::today());
                         let _ = wake.send(ToSend::Wake);
                     }
                     ToSpool::Stop => return,
@@ -247,6 +293,8 @@ fn start_threads(game_folder: &Path, link: Option<HubLink>, limits: send::Limits
         spool,
         send,
         spooler,
+        follower: mirror::Follower::default(),
+        taken_today,
     }
 }
 
@@ -323,46 +371,66 @@ impl HeaderParams<'_, '_> {
 }
 
 impl HeaderParams<'_, '_> {
-    /// The lines of a report's header, without what says who the player is: the game folder,
-    /// the name of the world or of the server and its address.
-    fn report_header(
-        &self,
-        recorder: &Recorder,
-        graphics: &GraphicsSettings,
-        paths: &GameFolderPaths,
-    ) -> (Vec<(&'static str, String)>, Option<f32>, String) {
-        let refresh_hz = self
-            .monitor
-            .single()
-            .ok()
-            .and_then(|m| m.refresh_rate_millihertz)
-            .map(|mhz| mhz as f32 / 1000.);
-        let settings = settings_words(
-            graphics,
-            &self.distance,
-            self.limit.as_deref(),
-            *self.clouds,
-            &self.blend,
-            &self.view,
-        );
+    /// What a report's header needs from the ECS, copied: the spooling thread writes it.
+    fn parts(&self, graphics: &GraphicsSettings, paths: &GameFolderPaths) -> HeaderParts {
+        let (kind, _) = session_kind(self.origin.as_deref(), self.friend.is_some());
+        HeaderParts {
+            adapter: self.adapter.as_deref().cloned(),
+            window: self.window.single().ok().cloned(),
+            refresh_hz: self
+                .monitor
+                .single()
+                .ok()
+                .and_then(|m| m.refresh_rate_millihertz)
+                .map(|mhz| mhz as f32 / 1000.),
+            settings: settings_words(
+                graphics,
+                &self.distance,
+                self.limit.as_deref(),
+                *self.clouds,
+                &self.blend,
+                &self.view,
+            ),
+            origin: self.origin.as_deref().cloned(),
+            paths: paths.clone(),
+            kind: format!("{kind:?}").to_lowercase(),
+        }
+    }
+}
+
+/// What a report's header is written from, read on the main thread.
+struct HeaderParts {
+    adapter: Option<RenderAdapterInfo>,
+    window: Option<Window>,
+    refresh_hz: Option<f32>,
+    settings: Vec<(&'static str, String)>,
+    origin: Option<SessionOrigin>,
+    paths: GameFolderPaths,
+    /// The kind of session, in a word.
+    kind: String,
+}
+
+impl HeaderParts {
+    /// The lines of a report's header on `recorder`, without what says who the player is: the
+    /// game folder, the name of the world or of the server and its address. With the refresh
+    /// rate of the screen and the kind of session.
+    fn lines(self, recorder: &Recorder) -> (Vec<(&'static str, String)>, Option<f32>, String) {
         let mut lines = super::header(
             recorder,
-            self.adapter.as_deref(),
-            self.window.single().ok(),
-            refresh_hz,
-            settings,
-            self.origin.as_deref(),
-            paths,
+            self.adapter.as_ref(),
+            self.window.as_ref(),
+            self.refresh_hz,
+            self.settings,
+            self.origin.as_ref(),
+            &self.paths,
         );
-        let (kind, _) = session_kind(self.origin.as_deref(), self.friend.is_some());
-        let kind = format!("{kind:?}").to_lowercase();
         lines.retain(|(name, _)| *name != "game folder");
         for (name, value) in &mut lines {
             if *name == "session" {
-                value.clone_from(&kind);
+                value.clone_from(&self.kind);
             }
         }
-        (lines, refresh_hz, kind)
+        (lines, self.refresh_hz, self.kind)
     }
 }
 
@@ -413,14 +481,16 @@ fn official_port(origin: Option<&SessionOrigin>) -> Option<u16> {
 }
 
 /// Begins a session when the game enters a world, takes what the recorder adds at each frame,
-/// hands a batch to the spool each `batch_every`, and the last one when the player leaves.
-#[allow(clippy::too_many_arguments)]
+/// hands a batch to the spool each `batch_every`, and the last one when the player leaves. Each
+/// second, hands the spooling thread what the recorder added, for the snapshots. Only what must
+/// read the recorder or the ECS is done here, in copies of what is new: the batches are named,
+/// the snapshots made and both written on the spooling thread.
 fn follow_session(
     recorder: Res<Recorder>,
     state: Res<State<GameState>>,
     graphics: Res<GraphicsSettings>,
     config: Res<TelemetryConfig>,
-    threads: Res<Threads>,
+    mut threads: ResMut<Threads>,
     paths: Res<GameFolderPaths>,
     header: HeaderParams,
 ) {
@@ -428,8 +498,13 @@ fn follow_session(
         return;
     }
     shared::perf_scope!("report.telemetry");
+    let threads = &mut *threads;
+    if threads.follower.due(&recorder) {
+        threads.feed(&recorder);
+    }
     let in_world = *state.get() != GameState::Menu;
-    let mut live = threads.live.lock().unwrap();
+    let live = threads.live.clone();
+    let mut live = live.lock().unwrap();
     let now = Instant::now();
     match (in_world, live.as_mut()) {
         (true, None) => {
@@ -443,82 +518,92 @@ fn follow_session(
                 started_at_ms,
                 header.header(&graphics),
             );
-            let day = snapshot::today();
-            let taken_today = snapshot::taken_on(&paths.game_folder_path.join(FOLDER), &day);
             *live = Some(Live {
                 session,
                 last_batch: now,
                 log_since: now,
                 triggers: snapshot::Triggers::new(config.snapshots),
-                day,
-                taken_today,
             });
         }
         (true, Some(current)) => {
             let fresh = current.session.pull(&recorder);
             let (seconds, events) = current.session.fresh(fresh);
-            if let Some((reason, t)) = current.triggers.check(seconds, events, current.taken_today)
-            {
-                current.taken_today += 1;
+            let today = threads.taken_today.load(Ordering::Relaxed);
+            if let Some((reason, t)) = current.triggers.check(seconds, events, today) {
+                threads.taken_today.fetch_add(1, Ordering::Relaxed);
                 current.session.push_at(
                     t,
                     EventKind::Snapshot {
                         reason: reason.into(),
                     },
                 );
-                let (lines, refresh_hz, kind) = header.report_header(&recorder, &graphics, &paths);
-                let mut recording = super::snapshot(&recorder, reason, lines, refresh_hz);
-                anonymise(&mut recording, &kind);
-                let item = Item::Snapshot {
-                    session: current.session.id,
-                    t,
-                    reason: reason.into(),
+                // the copy has every frame up to this one
+                threads.feed(&recorder);
+                let asked = SnapshotAsked {
+                    reason,
+                    item: Item::Snapshot {
+                        session: current.session.id,
+                        t,
+                        reason: reason.into(),
+                    },
+                    parts: header.parts(&graphics, &paths),
                 };
-                let _ = threads.spool.send(ToSpool::Snapshot {
-                    recording: Box::new(recording),
-                    item,
-                    day: current.day.clone(),
-                });
+                let _ = threads.spool.send(ToSpool::Snapshot(Box::new(asked)));
             }
             if now.saturating_duration_since(current.last_batch) >= config.batch_every {
-                let batch = make_batch(current, &recorder, &paths, false);
-                let _ = threads.spool.send(ToSpool::Batch(Box::new(batch)));
+                send_batch(threads, current, &recorder, false);
             }
         }
         (false, Some(_)) => {
             let mut ended = live.take().expect("matched");
             ended.session.pull(&recorder);
-            let batch = make_batch(&mut ended, &recorder, &paths, true);
-            let _ = threads.spool.send(ToSpool::Batch(Box::new(batch)));
+            send_batch(threads, &mut ended, &recorder, true);
         }
         (false, None) => {}
     }
 }
 
-/// The batch of `live` now: what it took, and the log's warnings and errors since the last.
-fn make_batch(
-    live: &mut Live,
-    recorder: &Recorder,
-    paths: &GameFolderPaths,
-    ended: bool,
-) -> ClientBatch {
+/// Hands the spooling thread the batch of `live` now: what it took, moved, to be named there
+/// and completed with the log's warnings and errors since the last.
+fn send_batch(threads: &mut Threads, live: &mut Live, recorder: &Recorder, ended: bool) {
     let now = Instant::now();
-    let log = super::log::snapshot(live.log_since);
-    let private = private_paths(&paths.game_folder_path);
-    for problem in log.problems.iter().take(50) {
-        live.session.push(
-            recorder.t(problem.last),
+    // the copy knows every name the batch holds
+    threads.feed(recorder);
+    let taken = live.session.take(ended);
+    let _ = threads.spool.send(ToSpool::Batch {
+        taken: Box::new(taken),
+        since: live.log_since,
+        until: now,
+    });
+    live.log_since = now;
+    live.last_batch = now;
+}
+
+/// On the spooling thread: the batch `taken`, named after the copy of the recorder, with the
+/// log's warnings and errors written from `since` to `until` (50 at most), their paths scrubbed.
+fn finish_batch(
+    mut taken: batch::Taken,
+    copy: Option<&Recorder>,
+    since: Instant,
+    until: Instant,
+    private: &[(String, &'static str)],
+) -> ClientBatch {
+    let log = super::log::snapshot(since);
+    let problems = log.problems.iter().filter(|p| p.last < until).take(50);
+    for problem in problems {
+        taken.push(
+            copy.map_or(0., |copy| copy.t(problem.last)),
             EventKind::Log {
                 level: problem.level.to_string(),
                 target: problem.target.clone(),
-                message: scrub(&problem.message, &private),
+                message: scrub(&problem.message, private),
             },
         );
     }
-    live.log_since = now;
-    live.last_batch = now;
-    live.session
-        .batch(&recorder.names.list, &recorder.places, ended)
+    match copy {
+        Some(copy) => taken.finish(&copy.names.list, &copy.places),
+        None => taken.finish(&[], &Default::default()),
+    }
 }
 
 /// The paths a log line may hold that say who the player is: the game folder, the home folder.
@@ -619,7 +704,6 @@ fn end_on_exit(
     recorder: Option<Res<Recorder>>,
     graphics: Res<GraphicsSettings>,
     threads: Option<ResMut<Threads>>,
-    paths: Res<GameFolderPaths>,
 ) {
     let Some(mut threads) = threads else {
         return;
@@ -627,8 +711,7 @@ fn end_on_exit(
     let ended = threads.live.lock().unwrap().take();
     if let (Some(mut ended), Some(recorder), true) = (ended, recorder, active(&graphics)) {
         ended.session.pull(&recorder);
-        let batch = make_batch(&mut ended, &recorder, &paths, true);
-        let _ = threads.spool.send(ToSpool::Batch(Box::new(batch)));
+        send_batch(&mut threads, &mut ended, &recorder, true);
     }
     let _ = threads.spool.send(ToSpool::Stop);
     if let Some(spooler) = threads.spooler.take() {
@@ -743,8 +826,6 @@ mod tests {
             last_batch: Instant::now(),
             log_since: Instant::now(),
             triggers: snapshot::Triggers::new(snapshot::Caps::default()),
-            day: "2026-12-03".into(),
-            taken_today: 0,
         })));
         let target = PanicTarget {
             live: Arc::downgrade(&live),
@@ -802,5 +883,165 @@ mod tests {
             ),
             "Cannot read \"<game folder>/account.ron\" nor ~/x"
         );
+    }
+}
+
+/// What telemetry costs the main thread when the recorder holds 5 minutes of play: a session's
+/// start, a frame with nothing new, a frame ending a second, a snapshot, a batch. Each stays
+/// under `BUDGET_MS`, as the tests build the game (opt-level 1): the work goes to the spooling
+/// thread, which the test waits for.
+#[cfg(test)]
+mod main_thread_cost {
+    use super::super::recorder::{Event, EventKind as Rec, Frame, Second, Stats};
+    use super::super::systems::Place;
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use std::path::PathBuf;
+
+    const BUDGET_MS: f64 = 5.;
+
+    /// A frame much longer than the others, as the recorder keeps it.
+    fn hitch() -> Rec {
+        Rec::Hitch {
+            frame: 80.,
+            main: 70.,
+            phases: [0.; 5],
+            outside: [0.; 3],
+            render: 5.,
+            scopes: vec![("client.meshing", 3.); 10],
+            main_scopes: vec![("client.meshing", 3.); 10],
+            systems: (0..40)
+                .map(|j| (format!("client::some::system_{j}"), 2., Place::Update))
+                .collect(),
+        }
+    }
+
+    /// A second of a busy game: 1500 systems, 50 zones, 20 passes, 30 kinds of messages.
+    fn second(t: f32, ids: &[u16]) -> Second {
+        Second {
+            t,
+            state: "Game",
+            ui: "Closed",
+            frame: Stats::of(&mut [16., 17., 40.]),
+            systems: ids.iter().map(|&id| (id, 0.1, 60, 0.01)).collect(),
+            scopes: ids[..50].iter().map(|&id| (id, 0.1, 6, 0.01)).collect(),
+            passes: ids[..20].iter().map(|&id| (id, 0.1, 0.1)).collect(),
+            messages: ids[..30].iter().map(|&id| (id, 4)).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The recorder after 5 minutes at 60 FPS, with as many hitches as it keeps.
+    fn full() -> (Recorder, Vec<u16>) {
+        let mut r = Recorder::new();
+        r.origin = Instant::now() - Duration::from_secs(301);
+        for i in 0..18_000 {
+            r.keep_frame(Frame {
+                t: i as f32 / 60.,
+                frame: 16.,
+                main: 8.,
+                ..Default::default()
+            });
+        }
+        let ids: Vec<u16> = (0..1500)
+            .map(|i| r.names.id(&format!("bevy_render::system_number_{i}")))
+            .collect();
+        for &id in &ids {
+            r.places.insert(id, Place::Update);
+        }
+        for t in 1..=300 {
+            r.push_second(second(t as f32, &ids));
+        }
+        for i in 0..2000 {
+            r.events.push_back(Event {
+                t: i as f32 * 0.15,
+                kind: hitch(),
+            });
+        }
+        r.events_pushed = 2000;
+        (r, ids)
+    }
+
+    fn ms(app: &mut App) -> f64 {
+        let start = Instant::now();
+        app.world_mut().run_system_once(follow_session).unwrap();
+        start.elapsed().as_secs_f64() * 1e3
+    }
+
+    /// The times of: the start, a frame with nothing new, a frame ending a second, a snapshot,
+    /// a batch; and the spool once the thread wrote them.
+    fn measure(folder: &Path) -> ([f64; 5], Vec<PathBuf>) {
+        let (recorder, ids) = full();
+        let mut app = App::new();
+        app.insert_resource(recorder)
+            .insert_resource(State::new(GameState::Game))
+            .insert_resource(GraphicsSettings {
+                telemetry: true,
+                ..Default::default()
+            })
+            .insert_resource(TelemetryConfig::default())
+            .insert_resource(GameFolderPaths {
+                game_folder_path: folder.to_path_buf(),
+                assets_folder_path: folder.to_path_buf(),
+            })
+            .insert_resource(RenderDistance::default())
+            .insert_resource(CloudStyle::default())
+            .insert_resource(BiomeBlend::default())
+            .insert_resource(ViewSettings::default())
+            .insert_resource(start_threads(folder, None, send::Limits::default()));
+        let start = ms(&mut app);
+        let steady = ms(&mut app);
+        let ends_second = |app: &mut App, kind: Rec| {
+            let mut r = app.world_mut().resource_mut::<Recorder>();
+            let t = r.t(Instant::now());
+            r.keep_frame(Frame {
+                t,
+                frame: 16.,
+                ..Default::default()
+            });
+            r.push_second(second(t, &ids));
+            r.push_event(t, kind);
+        };
+        ends_second(&mut app, hitch());
+        let second = ms(&mut app);
+        ends_second(&mut app, Rec::Mark);
+        let snapshot = ms(&mut app);
+        app.world_mut()
+            .resource_mut::<TelemetryConfig>()
+            .batch_every = Duration::ZERO;
+        let batch = ms(&mut app);
+        // the thread did the rest
+        let mut threads = app.world_mut().remove_resource::<Threads>().unwrap();
+        let _ = threads.spool.send(ToSpool::Stop);
+        threads.spooler.take().unwrap().join().unwrap();
+        let spooled = Spool::new(folder.join(FOLDER).join("spool")).files();
+        ([start, steady, second, snapshot, batch], spooled)
+    }
+
+    #[test]
+    fn the_main_thread_only_copies_what_is_new() {
+        let mut best = [f64::MAX; 5];
+        for _ in 0..3 {
+            let folder = tempfile::tempdir().unwrap();
+            let (times, spooled) = measure(folder.path());
+            for (best, time) in best.iter_mut().zip(times) {
+                *best = best.min(time);
+            }
+            let names: Vec<String> = spooled
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(names.len(), 2, "{names:?}");
+            assert!(names.iter().any(|n| n.contains(".snap.")), "{names:?}");
+            assert!(names.iter().any(|n| n.ends_with(".batch.gz")), "{names:?}");
+        }
+        let names = ["start", "steady", "second", "snapshot", "batch"];
+        println!(
+            "main thread, best of 3 (ms): {:?}",
+            names.iter().zip(best).collect::<Vec<_>>()
+        );
+        for (name, ms) in names.iter().zip(best) {
+            assert!(ms < BUDGET_MS, "{name}: {ms:.2} ms");
+        }
     }
 }

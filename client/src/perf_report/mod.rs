@@ -181,6 +181,7 @@ fn switch_recording(
         (true, false) => {
             info!("The performance measures record");
             shared::perf::set_enabled(true);
+            info::warm();
             let mut recorder = Recorder::new();
             recorder.push_event(0., EventKind::State("the recording begins".into()));
             commands.insert_resource(recorder);

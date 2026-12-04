@@ -71,6 +71,19 @@ struct Static {
     ram_mib: u32,
 }
 
+/// Reads the machine (`read_static`) on a thread of its own, so that no frame reads it: when
+/// the report or telemetry is turned on.
+pub fn warm() {
+    let spawned = std::thread::Builder::new()
+        .name("machine info".into())
+        .spawn(|| {
+            read_static();
+        });
+    if let Err(error) = spawned {
+        bevy::log::warn!("The machine could not be read ahead: {error}");
+    }
+}
+
 fn read_static() -> &'static Static {
     static STATIC: OnceLock<Static> = OnceLock::new();
     STATIC.get_or_init(|| {
