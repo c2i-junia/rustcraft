@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     hosting::{history, RelaySnapshot},
+    live::Topic,
     metrics,
     network::parties::ONLINE_SECS,
     AppState,
@@ -28,6 +29,9 @@ use crate::{
 
 /// How often the stretches of presence are brought in line.
 pub const TICK: Duration = Duration::from_secs(30);
+/// How often the relay is looked at for a change the Friend invites page shows: the `invites`
+/// topic goes once per look at most, never per packet.
+pub const RELAY_WATCH: Duration = Duration::from_secs(2);
 /// How long the stretches are kept after their end.
 pub const SPAN_DAYS: i64 = 90;
 
@@ -557,8 +561,8 @@ pub async fn tick(state: &AppState) -> Result<(), sqlx::Error> {
     reconcile(&state.db, &present, now).await
 }
 
-/// Closes the stretches left open, then looks every [`TICK`] and writes the metrics every
-/// minute.
+/// Closes the stretches left open, then looks every [`TICK`], writes the metrics every
+/// minute, and tells the `invites` topic when the relay changed, every [`RELAY_WATCH`] at most.
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         match close_left_open(&state.db, OffsetDateTime::now_utc()).await {
@@ -568,8 +572,18 @@ pub fn spawn(state: AppState) {
         let mut look = tokio::time::interval(TICK);
         let mut minute = tokio::time::interval(metrics::EVERY);
         let mut recorder = metrics::Recorder::default();
+        let mut relay = tokio::time::interval(RELAY_WATCH);
+        let mut generation = state.relay.with_sessions(|sessions| sessions.generation());
         loop {
             tokio::select! {
+                _ = relay.tick() => {
+                    // what changed in the UDP task: a friend came or left, a session expired
+                    let now = state.relay.with_sessions(|sessions| sessions.generation());
+                    if now != generation {
+                        generation = now;
+                        state.notify(Topic::Invites);
+                    }
+                }
                 _ = look.tick() => {
                     if let Err(error) = tick(&state).await {
                         tracing::warn!(%error, "could not follow the presence");

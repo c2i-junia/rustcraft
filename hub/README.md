@@ -177,7 +177,7 @@ commands still can.
   detail. A session gone (logged out, expired) takes its game with it.
 - The pages update by themselves: `GET /v1/admin/stream` is a stream of Server-Sent Events, on the
   session cookie, that only names what changed (`event: pulse`, `network`, `realms`, `reports`,
-  `accounts`, `update` or `config`, `data: {}`), and the page reads it again
+  `accounts`, `update`, `config` or `invites`, `data: {}`), and the page reads it again
   (`hub/admin/src/lib/live.svelte.ts`, `onTopics`). A comment `: keepalive` goes every 25 s, and
   a stream ends after 15 minutes, which the browser opens again through the session check. In the
   hub, `AppState::notify(Topic)` tells the streams (`src/live.rs`); what changes outside its
@@ -301,6 +301,28 @@ restart of the hub ends them all. The packets and the bridges of the game are in
   and closed, the friends that came and its bytes, **without an account nor a code**, kept 90
   days, for the totals of the Friend invites page (`history::summary`). The sessions open when
   the hub stops are not written.
+- Its limits change while it runs (`src/hosting/limits.rs`): whether new invites are paused
+  (`POST /v1/hosting` then answers 503 `relay_unavailable`; the invites open go on and their
+  friends still join), the invites at once (1 to 500, `--relay-max-sessions` by default), the
+  friends per world (1 to 4: the host's bridge serves 4), the rate of an invite (128 to 8192
+  KiB/s, 1024 by default, its burst half of it) and how long an invite lasts without its host
+  (30 to 600 s, 60 by default). An admin's are kept in `hub_settings` (`relay.limits`, the whole
+  set), which a hub that starts takes over the command line's. New limits apply to the invites
+  open too; those over a lower most keep their friends.
+- **The Friend invites page** (`/invites`, admins only; a moderator gets 403,
+  `src/admin_web/invites.rs`): `GET /v1/admin/invites` gives the invites open (their host, their
+  friends with when each was invited and came, when it opened, its host last heard, its rate over
+  10 s, its bytes, its packets over the cap; never a code), the tiles (invites open of the most,
+  the rate now, the bytes relayed today, from `metrics_minute`, with the minute of the peak, the
+  hosts and the friends now), the last 7 days (`history::summary`), the limits with their
+  defaults, bounds and who set them, and the refusals since the hub started. `PUT
+  /v1/admin/invites/limits` takes the whole set (audited `relay_limits_set` with before and
+  after, or `relay_paused` / `relay_resumed` when only the pause changes); `POST
+  /v1/admin/invites/{host}/end` ends an invite as `DELETE /v1/hosting` would: its friends are
+  told, the host plays on alone (audited `invite_ended` with the friends' count; 404 when the host
+  has none). The `invites` topic of the live stream goes when an invite opens or ends, a friend
+  comes or leaves, or the limits change, looked at every 2 s: never per packet. The page reads
+  the rates again every 10 s while invites are open.
 
 ## Official network
 

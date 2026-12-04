@@ -43,6 +43,8 @@ use uuid::Uuid;
 
 /// The host the test hub gives for its worlds.
 pub const REALM_HOST: &str = "play.example";
+/// The relay's address of [`TestHub::start_with_relay`].
+pub const RELAY_PUBLIC: &str = "relay.example:24000";
 /// The game port of slot 0 of the test hub.
 pub const BASE_PORT: u16 = 25000;
 /// The slots of the test hub, and how many worlds it runs at once.
@@ -174,6 +176,23 @@ impl TestHub {
     /// As [`TestHub::start`], with the hosting `configure` changes, such as the network's budget
     /// or its seasons (none by default).
     pub async fn start_with(configure: impl FnOnce(&mut Hosting)) -> Self {
+        Self::start_full(configure, Default::default()).await
+    }
+
+    /// As [`TestHub::start`], with a relay announced at [`RELAY_PUBLIC`] and its UDP socket
+    /// not bound: the tests drive its sessions with `state.relay.with_sessions`.
+    pub async fn start_with_relay() -> Self {
+        let relay = rustcraft_hub::hosting::Relay::new(Some(rustcraft_hub::hosting::RelayConfig {
+            public: RELAY_PUBLIC.into(),
+            max_sessions: 50,
+        }));
+        Self::start_full(|_| {}, Arc::new(relay)).await
+    }
+
+    async fn start_full(
+        configure: impl FnOnce(&mut Hosting),
+        relay: Arc<rustcraft_hub::hosting::Relay>,
+    ) -> Self {
         let url = std::env::var("HUB_TEST_DATABASE_URL")
             .expect("HUB_TEST_DATABASE_URL is not set: run hub/scripts/test-db.sh start");
         let admin_options: PgConnectOptions = url.parse().unwrap();
@@ -232,7 +251,7 @@ impl TestHub {
             status: Default::default(),
             // never GitHub: the tests run offline
             github: Arc::new(GitHub::offline()),
-            relay: Default::default(),
+            relay,
             // no probe: the machine says it is not installed
             probe: Default::default(),
         };

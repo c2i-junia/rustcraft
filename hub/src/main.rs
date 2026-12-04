@@ -106,6 +106,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;
+    // the relay's limits an admin set, over the command line's
+    hosting::limits::load(&state.db, &state.relay).await?;
     // this hub's commit and protocol, for the history of deployments
     deployments::init(&state.db).await?;
     maintenance::spawn(state.clone());

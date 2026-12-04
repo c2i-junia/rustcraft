@@ -12,7 +12,7 @@ use rand::{Rng, RngCore};
 use rustcraft_protocol::relay::{
     Packet, PacketKind, RelayToken, CODE_ALPHABET, CODE_LENGTH, IDLE_TIMEOUT_SECS, TOKEN_BYTES,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// The guests a session takes at once, tokens handed out but not used yet counted.
@@ -59,25 +59,114 @@ pub enum JoinError {
     SessionFull,
 }
 
-/// A byte budget refilled at [`RATE_BYTES_PER_SEC`] up to [`BURST_BYTES`].
+/// The bounds of the limits an admin sets ([`Limits::check`]).
+pub const MAX_SESSIONS_BOUNDS: (usize, usize) = (1, 500);
+/// The host's bridge serves 4 guests at most (`relay::bridge::MAX_GUESTS`).
+pub const MAX_GUESTS_BOUNDS: (usize, usize) = (1, MAX_GUESTS);
+/// KiB/s: from what a game of two barely needs to what one machine's uplink spares.
+pub const RATE_KIB_BOUNDS: (u32, u32) = (128, 8 * 1024);
+/// Seconds: three `Hello`s of the host (every 10 s) at least, 10 minutes at most.
+pub const IDLE_SECS_BOUNDS: (u64, u64) = (30, 600);
+
+/// What the relay allows, which an admin changes while it runs (`crate::hosting::limits`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// No new session opens; those open go on, and their friends still join.
+    pub paused: bool,
+    /// The sessions at once.
+    pub max_sessions: usize,
+    /// The guests of a session, tokens handed out and not used yet counted.
+    pub max_guests: usize,
+    /// The bytes a session forwards per second, in KiB, both ways together; its burst is half.
+    pub rate_kib: u32,
+    /// How long a session lives without a `Hello` of its host, and a guest that sent nothing.
+    pub idle_secs: u64,
+}
+
+impl Limits {
+    /// The limits of a hub that holds `max_sessions` (`--relay-max-sessions`), nothing changed.
+    pub fn defaults(max_sessions: usize) -> Self {
+        Self {
+            paused: false,
+            max_sessions,
+            max_guests: MAX_GUESTS,
+            rate_kib: (RATE_BYTES_PER_SEC / 1024.0) as u32,
+            idle_secs: IDLE_TIMEOUT.as_secs(),
+        }
+    }
+
+    pub fn rate(&self) -> f64 {
+        f64::from(self.rate_kib) * 1024.0
+    }
+
+    pub fn burst(&self) -> f64 {
+        self.rate() / 2.0
+    }
+
+    pub fn idle(&self) -> Duration {
+        Duration::from_secs(self.idle_secs)
+    }
+
+    /// Why these limits are refused, in English, or nothing.
+    pub fn check(&self) -> Result<(), String> {
+        let (min, max) = MAX_SESSIONS_BOUNDS;
+        if !(min..=max).contains(&self.max_sessions) {
+            return Err(format!("Invites at once are {min} to {max}."));
+        }
+        let (min, max) = MAX_GUESTS_BOUNDS;
+        if !(min..=max).contains(&self.max_guests) {
+            return Err(format!("Friends per world are {min} to {max}."));
+        }
+        let (min, max) = RATE_KIB_BOUNDS;
+        if !(min..=max).contains(&self.rate_kib) {
+            return Err(format!("The rate of an invite is {min} to {max} KiB/s."));
+        }
+        let (min, max) = IDLE_SECS_BOUNDS;
+        if !(min..=max).contains(&self.idle_secs) {
+            return Err(format!(
+                "An invite ends without its host after {min} to {max} seconds."
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A byte budget refilled at its rate up to its burst: [`RATE_BYTES_PER_SEC`] and
+/// [`BURST_BYTES`] unless the limits say otherwise.
 #[derive(Clone, Copy, Debug)]
 pub struct TokenBucket {
     bytes: f64,
     at: Instant,
+    rate: f64,
+    burst: f64,
 }
 
 impl TokenBucket {
     pub fn full(now: Instant) -> Self {
+        Self::with_rate(now, RATE_BYTES_PER_SEC, BURST_BYTES)
+    }
+
+    pub fn with_rate(now: Instant, rate: f64, burst: f64) -> Self {
         Self {
-            bytes: BURST_BYTES,
+            bytes: burst,
             at: now,
+            rate,
+            burst,
         }
+    }
+
+    /// Takes a new rate and burst from now on, what it holds kept within the burst.
+    pub fn set_rate(&mut self, rate: f64, burst: f64) {
+        self.rate = rate;
+        self.burst = burst;
+        self.bytes = self.bytes.min(burst);
     }
 
     /// Spends `len` bytes at `now`, or nothing when the budget has not that much left.
     pub fn take(&mut self, len: usize, now: Instant) -> bool {
         let elapsed = now.saturating_duration_since(self.at).as_secs_f64();
-        self.bytes = (self.bytes + elapsed * RATE_BYTES_PER_SEC).min(BURST_BYTES);
+        self.bytes = (self.bytes + elapsed * self.rate).min(self.burst);
         self.at = self.at.max(now);
         let len = len as f64;
         if self.bytes < len {
@@ -153,6 +242,8 @@ pub enum Refusal {
     SessionFull,
     /// A new session over the relay's most.
     RelayFull,
+    /// A new session while an admin paused the new invites.
+    Paused,
 }
 
 /// The refusals since the hub started, by cause.
@@ -162,6 +253,7 @@ pub struct Refusals {
     pub rate_limited: u64,
     pub session_full: u64,
     pub relay_full: u64,
+    pub paused: u64,
 }
 
 /// What the relay did since the hub started.
@@ -270,7 +362,9 @@ fn control(to: SocketAddr, token: RelayToken, kind: PacketKind) -> Outgoing {
 
 /// The sessions of the relay, one per account at most.
 pub struct Sessions {
-    max_sessions: usize,
+    limits: Limits,
+    /// Grows at each change an admin's page shows: a session or a guest that comes or goes.
+    generation: u64,
     /// By the account that opened it.
     sessions: HashMap<Uuid, Session>,
     codes: HashMap<String, Uuid>,
@@ -289,7 +383,8 @@ fn secs(now: Instant, then: Instant) -> u64 {
 impl Sessions {
     pub fn new(max_sessions: usize) -> Self {
         Self {
-            max_sessions,
+            limits: Limits::defaults(max_sessions),
+            generation: 0,
             sessions: HashMap::new(),
             codes: HashMap::new(),
             tokens: HashMap::new(),
@@ -298,8 +393,28 @@ impl Sessions {
         }
     }
 
-    pub fn max_sessions(&self) -> usize {
-        self.max_sessions
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Takes `limits` from now on: the sessions open keep their guests, even over a lower
+    /// most, and forward at the new rate.
+    pub fn set_limits(&mut self, limits: Limits) {
+        self.limits = limits;
+        for session in self.sessions.values_mut() {
+            session.bucket.set_rate(limits.rate(), limits.burst());
+        }
+        self.generation += 1;
+    }
+
+    /// Grows at each change of the sessions or their guests that the admin's pages show.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Whether `account` has a session open.
+    pub fn is_open(&self, account: Uuid) -> bool {
+        self.sessions.contains_key(&account)
     }
 
     /// Counts a refusal decided outside the sessions (an address refused by the limiter, a
@@ -311,6 +426,7 @@ impl Sessions {
             Refusal::RateLimited => refused.rate_limited += 1,
             Refusal::SessionFull => refused.session_full += 1,
             Refusal::RelayFull => refused.relay_full += 1,
+            Refusal::Paused => refused.paused += 1,
         }
     }
 
@@ -370,8 +486,8 @@ impl Sessions {
         sessions.sort_by_key(|s| (std::cmp::Reverse(s.open_secs), s.host));
         RelaySnapshot {
             enabled: true,
-            max_sessions: self.max_sessions,
-            max_guests: MAX_GUESTS,
+            max_sessions: self.limits.max_sessions,
+            max_guests: self.limits.max_guests,
             sessions,
             totals: self.totals,
         }
@@ -394,8 +510,12 @@ impl Sessions {
         now: Instant,
         out: &mut Vec<Outgoing>,
     ) -> Result<(String, RelayToken), TooManySessions> {
+        if self.limits.paused {
+            self.refuse(Refusal::Paused);
+            return Err(TooManySessions);
+        }
         self.close(account, now, out);
-        if self.sessions.len() >= self.max_sessions {
+        if self.sessions.len() >= self.limits.max_sessions {
             self.refuse(Refusal::RelayFull);
             return Err(TooManySessions);
         }
@@ -418,7 +538,7 @@ impl Sessions {
                 host: None,
                 last_hello: now,
                 guests: HashMap::new(),
-                bucket: TokenBucket::full(now),
+                bucket: TokenBucket::with_rate(now, self.limits.rate(), self.limits.burst()),
                 opened: now,
                 to_host: Flow::default(),
                 to_guests: Flow::default(),
@@ -428,6 +548,7 @@ impl Sessions {
             },
         );
         self.totals.sessions_opened += 1;
+        self.generation += 1;
         Ok((code, host_token))
     }
 
@@ -444,7 +565,7 @@ impl Sessions {
             self.refuse(Refusal::UnknownCode);
             return Err(JoinError::UnknownCode);
         };
-        if self.sessions[&account].guests.len() >= MAX_GUESTS {
+        if self.sessions[&account].guests.len() >= self.limits.max_guests {
             self.refuse(Refusal::SessionFull);
             return Err(JoinError::SessionFull);
         }
@@ -462,6 +583,7 @@ impl Sessions {
             .unwrap()
             .guests
             .insert(token, guest);
+        self.generation += 1;
         Ok(token)
     }
 
@@ -472,6 +594,7 @@ impl Sessions {
             return;
         };
         session.close_all(out);
+        self.generation += 1;
         if self.closed.len() < MAX_CLOSED_KEPT {
             self.closed.push(ClosedSession {
                 opened: session.opened,
@@ -538,6 +661,7 @@ impl Sessions {
                     self.totals.relayed.add(bytes.len());
                     session.guests.remove(&packet.token);
                     self.tokens.remove(&packet.token);
+                    self.generation += 1;
                 }
                 PacketKind::Hello => {}
             }
@@ -549,6 +673,7 @@ impl Sessions {
                 guest.addr = Some(from);
                 guest.arrived = Some(now);
                 session.friends += 1;
+                self.generation += 1;
             }
             Some(addr) if addr != from => return out,
             Some(_) => {}
@@ -577,6 +702,7 @@ impl Sessions {
                 }
                 session.guests.remove(&packet.token);
                 self.tokens.remove(&packet.token);
+                self.generation += 1;
             }
         }
         out
@@ -586,20 +712,23 @@ impl Sessions {
     /// host which.
     pub fn expire(&mut self, now: Instant) -> Vec<Outgoing> {
         let mut out = Vec::new();
+        let idle = self.limits.idle();
         let silent: Vec<Uuid> = self
             .sessions
             .iter()
-            .filter(|(_, s)| now.saturating_duration_since(s.last_hello) >= IDLE_TIMEOUT)
+            .filter(|(_, s)| now.saturating_duration_since(s.last_hello) >= idle)
             .map(|(&account, _)| account)
             .collect();
         for account in silent {
             self.close(account, now, &mut out);
         }
+        let mut forgotten = 0;
         for session in self.sessions.values_mut() {
             let host = session.host;
             session.guests.retain(|&token, guest| {
-                let alive = now.saturating_duration_since(guest.last_seen) < IDLE_TIMEOUT;
+                let alive = now.saturating_duration_since(guest.last_seen) < idle;
                 if !alive {
+                    forgotten += 1;
                     self.tokens.remove(&token);
                     if let (Some(to), Some(_)) = (host, guest.addr) {
                         out.push(control(to, token, PacketKind::Close));
@@ -608,6 +737,7 @@ impl Sessions {
                 alive
             });
         }
+        self.generation += forgotten;
         out
     }
 
@@ -1127,6 +1257,7 @@ mod tests {
                 rate_limited: 1,
                 session_full: 1,
                 relay_full: 1,
+                paused: 0,
             }
         );
     }
@@ -1158,5 +1289,153 @@ mod tests {
             world.sessions.snapshot(world.at(40)).sessions[0].throttled,
             1
         );
+    }
+
+    #[test]
+    fn the_limits_stay_within_their_bounds() {
+        let fine = Limits::defaults(MAX_SESSIONS);
+        assert_eq!(fine.check(), Ok(()));
+        assert_eq!(fine.rate(), RATE_BYTES_PER_SEC);
+        assert_eq!(fine.burst(), BURST_BYTES);
+        assert_eq!(fine.idle(), IDLE_TIMEOUT);
+        for wrong in [
+            Limits {
+                max_sessions: 0,
+                ..fine
+            },
+            Limits {
+                max_sessions: 501,
+                ..fine
+            },
+            Limits {
+                max_guests: 0,
+                ..fine
+            },
+            Limits {
+                max_guests: 5,
+                ..fine
+            },
+            Limits {
+                rate_kib: 127,
+                ..fine
+            },
+            Limits {
+                rate_kib: 8193,
+                ..fine
+            },
+            Limits {
+                idle_secs: 29,
+                ..fine
+            },
+            Limits {
+                idle_secs: 601,
+                ..fine
+            },
+        ] {
+            assert!(wrong.check().is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_pause_refuses_new_invites_and_keeps_those_open() {
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        let code = world
+            .sessions
+            .sessions
+            .values()
+            .next()
+            .unwrap()
+            .code
+            .clone();
+        let paused = Limits {
+            paused: true,
+            ..world.sessions.limits()
+        };
+        world.sessions.set_limits(paused);
+        let now = world.start;
+        let mut out = Vec::new();
+        // neither a new one nor the same host again, which would end the one open
+        for account in [2, 1] {
+            assert_eq!(
+                world
+                    .sessions
+                    .open(Uuid::from_u128(account), &mut world.rng, now, &mut out),
+                Err(TooManySessions)
+            );
+        }
+        assert!(out.is_empty());
+        assert_eq!(world.sessions.totals().refused.paused, 2);
+        // the one open goes on, and takes its friends
+        assert_eq!(
+            world.send(2000, Packet::data(guest, &[1]), 1),
+            forward(HOST)
+        );
+        assert!(world.join(&code).is_ok());
+        assert!(!world
+            .send(HOST, Packet::control(host, PacketKind::Hello), 1)
+            .is_empty());
+    }
+
+    #[test]
+    fn new_limits_apply_to_the_sessions_open() {
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        let code = world
+            .sessions
+            .sessions
+            .values()
+            .next()
+            .unwrap()
+            .code
+            .clone();
+        let before = world.sessions.generation();
+        let limits = Limits {
+            max_guests: 2,
+            rate_kib: 128,
+            idle_secs: 30,
+            ..world.sessions.limits()
+        };
+        world.sessions.set_limits(limits);
+        assert!(world.sessions.generation() > before);
+        assert!(world.join(&code).is_ok());
+        assert_eq!(world.join(&code), Err(JoinError::SessionFull));
+        // the burst is now 64 KiB
+        let payload = [0u8; MAX_PAYLOAD_BYTES];
+        let mut sent = 0;
+        while !world
+            .send(2000, Packet::data(guest, &payload), 1)
+            .is_empty()
+        {
+            sent += 1;
+        }
+        assert_eq!(sent, 64 * 1024 / (HEADER + MAX_PAYLOAD_BYTES));
+        // and a session ends after 30 s without its host
+        world.send(HOST, Packet::control(host, PacketKind::Hello), 1);
+        assert!(world.sessions.expire(world.at(30)).is_empty());
+        assert!(!world.sessions.expire(world.at(31)).is_empty());
+        assert!(world.sessions.is_empty());
+    }
+
+    #[test]
+    fn the_generation_grows_with_what_the_admin_sees() {
+        let mut world = World::new();
+        let mut last = world.sessions.generation();
+        let mut grew = |world: &World| {
+            let now = world.sessions.generation();
+            let grew = now > last;
+            last = now;
+            grew
+        };
+        let (_, guest) = world.hosted();
+        assert!(grew(&world));
+        world.send(2000, Packet::data(guest, &[1]), 1);
+        assert!(grew(&world), "a friend came");
+        world.send(2000, Packet::data(guest, &[1]), 2);
+        assert!(!grew(&world), "a packet changes nothing");
+        world.send(2000, Packet::control(guest, PacketKind::Close), 3);
+        assert!(grew(&world), "a friend left");
+        world.sessions.expire(world.at(200));
+        assert!(grew(&world), "the session ended");
     }
 }

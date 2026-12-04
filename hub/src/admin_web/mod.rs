@@ -7,6 +7,7 @@
 //! cannot add without a CORS preflight that the hub never answers.
 
 pub mod files;
+mod invites;
 mod machine;
 mod network;
 mod official;
@@ -110,6 +111,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(players::routes())
         .merge(machine::routes())
         .merge(presence::routes())
+        .merge(invites::routes())
         .merge(releases::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         // Inside the guard, so that an unknown path is checked and marked like the others.

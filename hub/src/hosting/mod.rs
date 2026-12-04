@@ -9,6 +9,7 @@
 //! elsewhere one day without the clients knowing.
 
 pub mod history;
+pub mod limits;
 pub mod relay;
 mod routes;
 pub mod server;
@@ -23,7 +24,7 @@ use tokio::net::UdpSocket;
 
 use crate::ratelimit::HostingJoinLimiter;
 pub use relay::{
-    ClosedSession, Flow, GuestSnapshot, Outgoing, Refusal, Refusals, RelaySnapshot,
+    ClosedSession, Flow, GuestSnapshot, Limits, Outgoing, Refusal, Refusals, RelaySnapshot,
     SessionSnapshot, Sessions, Totals,
 };
 pub use routes::routes;
@@ -43,6 +44,10 @@ pub struct Relay {
     sessions: Mutex<Sessions>,
     socket: OnceLock<Arc<UdpSocket>>,
     pub joins: HostingJoinLimiter,
+    /// The limits of the command line, which an admin's take the place of.
+    defaults: Limits,
+    /// When the hub started: the totals count from then.
+    started_at: time::OffsetDateTime,
 }
 
 impl Default for Relay {
@@ -62,7 +67,32 @@ impl Relay {
             sessions: Mutex::new(Sessions::new(max_sessions)),
             socket: OnceLock::new(),
             joins: HostingJoinLimiter::default(),
+            defaults: Limits::defaults(max_sessions),
+            started_at: time::OffsetDateTime::now_utc(),
         }
+    }
+
+    /// The limits of the command line.
+    pub fn defaults(&self) -> Limits {
+        self.defaults
+    }
+
+    /// When the hub started, which the totals count from.
+    pub fn started_at(&self) -> time::OffsetDateTime {
+        self.started_at
+    }
+
+    /// Ends the session of `host`, as `DELETE /v1/hosting` does: its friends are told, the host
+    /// plays on alone. Whether it had one.
+    pub fn end(&self, host: uuid::Uuid) -> bool {
+        let mut out = Vec::new();
+        let ended = self.with_sessions(|sessions| {
+            let open = sessions.is_open(host);
+            sessions.close(host, Instant::now(), &mut out);
+            open
+        });
+        self.send_now(&out);
+        ended
     }
 
     /// The address announced to the bridges, when there is a relay.

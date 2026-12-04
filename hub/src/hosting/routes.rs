@@ -35,15 +35,24 @@ async fn open(
 ) -> Result<Json<HostingSession>, AppError> {
     let relay = relay_address(&state)?;
     let mut out = Vec::new();
-    let opened = state.relay.with_sessions(|sessions| {
-        sessions.open(session.account_id, &mut OsRng, Instant::now(), &mut out)
+    let (paused, opened) = state.relay.with_sessions(|sessions| {
+        let paused = sessions.limits().paused;
+        let opened = sessions.open(session.account_id, &mut OsRng, Instant::now(), &mut out);
+        (paused, opened)
     });
     state.relay.send_now(&out);
     let (code, host_token) = opened.map_err(|TooManySessions| {
-        AppError::new(
-            ErrorCode::Full,
-            "Too many players are inviting friends right now. Try again later.",
-        )
+        if paused {
+            AppError::new(
+                ErrorCode::RelayUnavailable,
+                "Inviting friends is paused on this hub for now. Try again later.",
+            )
+        } else {
+            AppError::new(
+                ErrorCode::Full,
+                "Too many players are inviting friends right now. Try again later.",
+            )
+        }
     })?;
     Ok(Json(HostingSession {
         code: format_code(&code),
