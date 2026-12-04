@@ -12,6 +12,7 @@
 use std::cell::OnceCell;
 use std::f32::consts::TAU;
 
+use crate::gardens::TerracePlan;
 use crate::nests::{POOL_CLEAR, SEAT};
 use crate::noise::plane;
 use crate::site::{draw, mix};
@@ -100,8 +101,14 @@ pub(crate) const CAP_DEPTH: i32 = 8;
 const DIRT: i32 = 3;
 const MOSS_DEPTH: i32 = 18;
 const MOSS_PATCH: f32 = -0.3;
-/// A liana under one in `LIANA_ONE_IN` of the undersides of a needle, 3 to 12 long.
+/// Under the Veil, moss on the skin where the moss's noise is over `DEEP_MOSS_PATCH`.
+pub(crate) const DEEP_MOSS_PATCH: f32 = -0.1;
+/// How far in from its radius a cell of rock may still be on the skin, for the moss.
+const SKIN_DEPTH: f32 = 2.0;
+/// A liana under one in `LIANA_ONE_IN` of the undersides of a needle (one in
+/// `DEEP_LIANA_ONE_IN` under the Veil), 3 to 12 long.
 const LIANA_ONE_IN: u64 = 5;
+const DEEP_LIANA_ONE_IN: u64 = 4;
 const LIANA_SHORTEST: i32 = 3;
 const LIANA_LONGEST: i32 = 12;
 /// The candidates drawn for each needle of a layout, at most, and the layouts.
@@ -112,7 +119,7 @@ const DRAWS: u64 = 100_000;
 /// The noises of the lumps and of the moss (`plane`), clear of the wall's 1 to 8.
 const LUMP_SALT: u64 = 20;
 const BIG_LUMP_SALT: u64 = 21;
-const MOSS_SALT: u64 = 22;
+pub(crate) const MOSS_SALT: u64 = 22;
 /// The key of the hashes of the needles' cells, and their salts.
 const KEY: u64 = 0x4E45_4544_4C45_5321;
 pub(crate) const SMALL_TREE_SALT: u64 = 1;
@@ -123,21 +130,24 @@ pub(crate) const POD_SALT: u64 = 5;
 /// A plume stands on one in `PLUME_ONE_IN` of the cells of a top's grass.
 const PLUME_ONE_IN: u64 = 12;
 
-/// The needles of a shape, and what their cells need.
+/// The needles of a shape, the islands under the Veil, and what their cells need: the plans of
+/// the needles, then those of the islands (`gardens`).
 #[derive(Default)]
 pub(crate) struct Needles {
     list: Vec<Needle>,
+    pub(crate) islands: Vec<Needle>,
     pub(crate) plans: Vec<NeedlePlan>,
     /// Out to this radius from the centre, no cell is within `WALL_GAP` of the wall.
-    safe: f32,
+    pub(crate) safe: f32,
 }
 
-/// A needle and what its cells need: its flutes, its radius under the lumps at each y, the
-/// direction of its pool's notch, its giant tree, the nest its pool keeps clear of (the centre
-/// of its floor, and the height of the grass its seat is cut down to), and how far its plan
-/// reaches from its axis.
+/// A needle (or an island) and what its cells need: its flutes, its radius under the lumps at
+/// each y, the direction of its pool's notch, its giant tree, the nest its pool keeps clear of
+/// (the centre of its floor, and the height of the grass its seat is cut down to), its
+/// terraces, the rows they cover, and how far its plan reaches from its axis.
 pub(crate) struct NeedlePlan {
     pub(crate) needle: Needle,
+    pub(crate) island: bool,
     flutes: f32,
     phase: f32,
     /// `base + skirt` at each y from `FLOOR_Y + 1` to the top.
@@ -145,6 +155,8 @@ pub(crate) struct NeedlePlan {
     notch: (f32, f32),
     pub(crate) giant: Option<Giant>,
     pub(crate) nest: Option<(i32, i32, i32)>,
+    pub(crate) terraces: Vec<TerracePlan>,
+    pub(crate) terrace_rows: (i32, i32),
     pub(crate) reach: f32,
 }
 
@@ -161,22 +173,52 @@ pub(crate) fn hash(site: &Site, salt: u64, x: i32, y: i32, z: i32) -> u64 {
 
 impl NeedlePlan {
     fn new(needle: Needle, flutes: f32, phase: f32, notch: (f32, f32)) -> Self {
+        let top = needle.top;
+        let law = ((top + 80) as f32, SKIRT_FROM, SKIRT_OVER);
+        Self::with_law(needle, flutes, phase, notch, law, false)
+    }
+
+    /// An island's plan: the needles' radius, its narrowing over `taper` rows under its top, its
+    /// skirt from `skirt_from` down over `skirt_over` rows.
+    pub(crate) fn island(
+        needle: Needle,
+        phase: f32,
+        (taper, skirt_from, skirt_over): (f32, i32, f32),
+    ) -> Self {
+        let flutes = (needle.base / 2.0).floor().max(5.0);
+        let law = (taper, skirt_from, skirt_over);
+        Self::with_law(needle, flutes, phase, (0.0, 0.0), law, true)
+    }
+
+    /// The plan, its radius `rb (0.34 + 0.66 f^0.55) + skirt` with `f` over `taper` rows under
+    /// the top and the skirt from `skirt_from` down over `skirt_over` rows.
+    fn with_law(
+        needle: Needle,
+        flutes: f32,
+        phase: f32,
+        notch: (f32, f32),
+        (taper, skirt_from, skirt_over): (f32, i32, f32),
+        island: bool,
+    ) -> Self {
         let (rb, top) = (needle.base, needle.top);
         let core = (FLOOR_Y + 1..=top)
             .map(|y| {
-                let f = ((top - y) as f32 / (top + 80) as f32).clamp(0.0, 1.0);
-                let skirt = (SKIRT_FROM - y) as f32 / SKIRT_OVER;
+                let f = ((top - y) as f32 / taper).clamp(0.0, 1.0);
+                let skirt = (skirt_from - y) as f32 / skirt_over;
                 rb * (0.34 + 0.66 * f.powf(0.55)) + SKIRT * rb * skirt.clamp(0.0, 1.0).powi(2)
             })
             .collect();
         let mut plan = Self {
             needle,
+            island,
             flutes,
             phase,
             core,
             notch,
             giant: None,
             nest: None,
+            terraces: Vec::new(),
+            terrace_rows: (i32::MAX, i32::MIN),
             reach: 0.0,
         };
         plan.reach = plan.widest(FLOOR_Y + 1);
@@ -233,7 +275,12 @@ impl NeedlePlan {
         (self.round(y) * most).max(self.thinnest(y))
     }
 
-    fn least(&self, y: i32) -> f32 {
+    /// The needle's radius at `y` halfway between its least and its most: its skin, on average.
+    pub(crate) fn skin(&self, y: i32) -> f32 {
+        (self.least(y) + self.most(y)) / 2.0
+    }
+
+    pub(crate) fn least(&self, y: i32) -> f32 {
         let lumps = 1.0 - LUMP - BIG_LUMP;
         let least = self.core(y) * lumps + BEDS * BED_OFFSET.0;
         (self.round(y) * least).max(self.thinnest(y))
@@ -245,11 +292,38 @@ impl NeedlePlan {
         self.most(y) + if self.needle.pool { CASCADE_OUT } else { 0.0 }
     }
 
+    /// The farthest from the axis the needle's rock or a terrace reaches at `y`, and the lianas
+    /// under a terrace's edge down to `LIANA_LONGEST` under it.
+    pub(crate) fn outer(&self, y: i32) -> f32 {
+        let (lo, hi) = self.terrace_rows;
+        let rock = self.most(y.min(self.top()));
+        if y < lo - LIANA_LONGEST - 1 || y > hi {
+            return rock;
+        }
+        self.terraces
+            .iter()
+            .filter(|t| (t.lo - LIANA_LONGEST - 1..=t.hi).contains(&y))
+            .fold(rock, |most, t| most.max(t.out))
+    }
+
     /// Where the cell is from the axis at its `y`, along the notch and across it.
     pub(crate) fn notch_at(&self, x: i32, y: i32, z: i32) -> (f32, f32) {
         let (_, dx, dz) = self.off_axis(x, y, z);
         let (nx, nz) = self.notch;
         (dx * nx + dz * nz, dz * nx - dx * nz)
+    }
+
+    /// How far the world point `(x, z)` is from the strip its pool's cascade falls in at `y`
+    /// (from its least radius out to its widest along the notch); infinite for no pool.
+    pub(crate) fn off_cascade(&self, x: f32, z: f32, y: i32) -> f32 {
+        if !self.needle.pool || y >= self.top() || y <= FLOOR_Y {
+            return f32::INFINITY;
+        }
+        let (ax, az) = self.axis(y);
+        let (nx, nz) = self.notch;
+        let t = ((x - ax) * nx + (z - az) * nz).clamp(self.least(y), self.widest(y));
+        let apart = (x - ax - t * nx).hypot(z - az - t * nz);
+        (apart - NOTCH_HALF).max(0.0)
     }
 
     /// Whether the column is under the giant's trunk or beside it, where no water lies.
@@ -442,6 +516,8 @@ pub(crate) struct NeedleHit {
     /// The lianas of the 16 blocks of the last window asked (`lianas`): its lowest y, and a
     /// bit a block.
     lianas: std::cell::Cell<Option<(i32, u16)>>,
+    /// The rows of each of its terraces in the column (`TerracePlan::rows`).
+    terraces: OnceCell<Vec<Option<(i32, i32)>>>,
 }
 
 /// The needles whose plan holds the column `(x, z)`.
@@ -455,13 +531,22 @@ pub(crate) fn needle_hits(shape: &Shape, x: i32, z: i32) -> Vec<NeedleHit> {
             trees: OnceCell::new(),
             pod: OnceCell::new(),
             lianas: std::cell::Cell::new(None),
+            terraces: OnceCell::new(),
         })
         .collect()
 }
 
 /// The needle's radius toward the cell `(x, y, z)`, `dx, dz` from its axis: the whole of it,
 /// and that under the rounding of the top and the thinnest.
-fn radius(shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i32, dx: f32, dz: f32) -> (f32, f32) {
+pub(crate) fn radius(
+    shape: &Shape,
+    p: &NeedlePlan,
+    x: i32,
+    y: i32,
+    z: i32,
+    dx: f32,
+    dz: f32,
+) -> (f32, f32) {
     let site = &shape.site;
     let (rb, cx, cz) = (p.needle.base, p.needle.x, p.needle.z);
     let alpha = dz.atan2(dx);
@@ -480,14 +565,22 @@ fn radius(shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i32, dx: f32, dz: f3
         c * 3.0 + h / 23.0 + 0.1 * cx,
         s * 3.0 + 0.1 * cz,
     );
-    let theta = ((z - site.z) as f32).atan2((x - site.x) as f32);
+    // an island's beds are set back as at its axis, so that every ray from it is of rock out to
+    // its radius: no cell of it is left loose where a bed's offset changes across it
+    let theta = if p.island {
+        let (ax, az) = p.axis(y);
+        (az - site.z as f32).atan2(ax - site.x as f32)
+    } else {
+        ((z - site.z) as f32).atan2((x - site.x) as f32)
+    };
     let (_, offset) = bed(shape, y, theta);
     let flute = FLUTE * (p.flutes * alpha + p.phase).sin().max(0.0);
     let raw = p.core(y) * (1.0 + LUMP * lump + BIG_LUMP * big) + BEDS * offset + flute;
     ((raw * p.round(y)).max(p.thinnest(y)), raw)
 }
 
-/// Whether the cell is of the needle's rock, its pool's water included.
+/// Whether the cell is of the needle's rock or of one of its terraces, its pool's water
+/// included.
 pub(crate) fn solid(
     needles: &Needles,
     shape: &Shape,
@@ -497,32 +590,66 @@ pub(crate) fn solid(
     z: i32,
 ) -> bool {
     let wall = |angle| wall_radius(shape, y, angle);
-    solid_by(needles, shape, p, [x, y, z], wall)
+    let rows = |k: usize| p.terraces[k].rows(shape, x, z);
+    solid_by(needles, shape, p, [x, y, z], wall, rows).is_some()
 }
 
-/// `solid`, the wall's radius at the cell's `y` being `wall(angle)` at the cell's angle (a
-/// column keeps its own).
+/// What of a needle's plan a cell is.
+#[derive(Clone, Copy, PartialEq)]
+enum Solid {
+    /// Its rock; whether deep in it, more than `SKIN_DEPTH` in from its radius.
+    Rock { deep: bool },
+    /// A terrace's, out of the rock: the lowest and the highest row of the terrace in the column.
+    Terrace(i32, i32),
+}
+
+/// What of the needle's plan the cell is, the wall's radius at the cell's `y` being
+/// `wall(angle)` at the cell's angle (a column keeps its own), and the rows of a terrace in its
+/// column `rows(k)` for its terrace `k` (likewise).
 fn solid_by(
     needles: &Needles,
     shape: &Shape,
     p: &NeedlePlan,
     [x, y, z]: [i32; 3],
     wall: impl FnOnce(f32) -> f32,
-) -> bool {
+    rows: impl Fn(usize) -> Option<(i32, i32)>,
+) -> Option<Solid> {
     if y > p.top() || y <= FLOOR_Y {
-        return false;
+        return None;
     }
     let (d, dx, dz) = p.off_axis(x, y, z);
-    if d >= p.most(y) {
-        return false;
+    let rock = d < p.most(y);
+    let terraced = (p.terrace_rows.0..=p.terrace_rows.1).contains(&y);
+    if !rock && !terraced {
+        return None;
     }
     // never within `WALL_GAP` of the wall
     let (rx, rz) = ((x - shape.site.x) as f32, (z - shape.site.z) as f32);
     let r = rx.hypot(rz);
     if r >= needles.safe && r > wall(rz.atan2(rx)) - WALL_GAP {
-        return false;
+        return None;
     }
-    d < p.least(y) || d < radius(shape, p, x, y, z, dx, dz).0
+    if rock {
+        if d < p.least(y) - SKIN_DEPTH {
+            return Some(Solid::Rock { deep: true });
+        }
+        let radius = radius(shape, p, x, y, z, dx, dz).0;
+        if d < radius {
+            return Some(Solid::Rock {
+                deep: d < radius - SKIN_DEPTH,
+            });
+        }
+    }
+    if terraced {
+        return p
+            .terraces
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| (t.lo..=t.hi).contains(&y))
+            .find_map(|(k, _)| rows(k).filter(|&(lo, hi)| (lo..=hi).contains(&y)))
+            .map(|(lo, hi)| Solid::Terrace(lo, hi));
+    }
+    None
 }
 
 /// Whether the cell of the needle's rock is carved: a pool's top over its water, the rim
@@ -536,6 +663,24 @@ fn carved(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i
     }
     let (along, across) = p.notch_at(x, y, z);
     along >= 0.0 && across.abs() <= NOTCH_HALF || water(needles, shape, p, x, y - 1, z)
+}
+
+/// Whether the cell is a terrace's top cell of the needle's plan, out of its rock, under no
+/// cell of the plan: its grass.
+pub(crate) fn terrace_grass(
+    needles: &Needles,
+    shape: &Shape,
+    p: &NeedlePlan,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> bool {
+    let wall = |angle| wall_radius(shape, y, angle);
+    let rows = |k: usize| p.terraces[k].rows(shape, x, z);
+    matches!(
+        solid_by(needles, shape, p, [x, y, z], wall, rows),
+        Some(Solid::Terrace(_, hi)) if hi == y
+    ) && !solid(needles, shape, p, x, y + 1, z)
 }
 
 /// Whether the cell is of the needle's rock and stands: not carved.
@@ -679,8 +824,8 @@ pub(crate) fn spills(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, z
             .any(|&(dx, dz)| cascade(needles, shape, p, x + dx, y, z + dz))
 }
 
-/// The material of a cell of the needle's standing rock.
-fn material(column: &Column, hit: &NeedleHit, p: &NeedlePlan, y: i32) -> Material {
+/// The material of a cell of the needle's standing rock, `deep` in it or not.
+fn material(column: &Column, hit: &NeedleHit, p: &NeedlePlan, y: i32, deep: bool) -> Material {
     let (shape, x, z) = (column.shape, column.x, column.z);
     let needles = &shape.needles;
     if water(needles, shape, p, x, y, z) {
@@ -697,20 +842,32 @@ fn material(column: &Column, hit: &NeedleHit, p: &NeedlePlan, y: i32) -> Materia
             }
         }
     }
-    let site = &shape.site;
-    if y >= p.top() - MOSS_DEPTH
-        && plane(
-            site,
-            MOSS_SALT,
-            5.0,
-            (x as f32) + 0.7 * y as f32,
-            (z as f32) - 0.5 * y as f32,
-        ) > MOSS_PATCH
-        && skin(needles, shape, p, x, y, z)
-    {
-        return Material::Moss;
+    // moss in patches near the top, and more of it under the Veil, where the many cells deep in
+    // the rock are not looked at
+    let patch = if y >= p.top() - MOSS_DEPTH {
+        Some(MOSS_PATCH)
+    } else if y < VEIL_BOTTOM && !deep {
+        Some(DEEP_MOSS_PATCH)
+    } else {
+        None
+    };
+    if let Some(patch) = patch {
+        if moss(&shape.site, x, y, z) > patch && skin(needles, shape, p, x, y, z) {
+            return Material::Moss;
+        }
     }
     Material::Stone(bed(shape, y, column.angle).0)
+}
+
+/// The noise of the moss on the needles' skin at the cell.
+pub(crate) fn moss(site: &Site, x: i32, y: i32, z: i32) -> f32 {
+    plane(
+        site,
+        MOSS_SALT,
+        5.0,
+        (x as f32) + 0.7 * y as f32,
+        (z as f32) - 0.5 * y as f32,
+    )
 }
 
 /// The needles' cell at `y` of the column, over the shaft's air or its lake: a needle's rock
@@ -724,12 +881,22 @@ pub(crate) fn needle_cell(column: &Column, y: i32) -> Option<Cell> {
         if y > p.top() || y <= FLOOR_Y {
             continue;
         }
-        if solid_by(needles, shape, p, [x, y, z], |_| column.radius(y)) {
-            if !carved(needles, shape, p, x, y, z) {
-                return Some(Cell::Put(material(column, hit, p, y)));
+        let rows = |k: usize| {
+            hit.terraces
+                .get_or_init(|| p.terraces.iter().map(|t| t.rows(shape, x, z)).collect())[k]
+        };
+        match solid_by(needles, shape, p, [x, y, z], |_| column.radius(y), rows) {
+            Some(Solid::Rock { deep }) => {
+                if !carved(needles, shape, p, x, y, z) {
+                    return Some(Cell::Put(material(column, hit, p, y, deep)));
+                }
             }
-        } else {
-            falls = falls || cascade(needles, shape, p, x, y, z);
+            Some(Solid::Terrace(lo, hi)) => {
+                let over = |y| solid(needles, shape, p, x, y, z);
+                let m = crate::gardens::terrace_material(column, y, (lo, hi), over);
+                return Some(Cell::Put(m));
+            }
+            None => falls = falls || cascade(needles, shape, p, x, y, z),
         }
     }
     falls.then_some(Cell::Put(Material::Cascade))
@@ -763,7 +930,8 @@ pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
     }
     for hit in &column.needles {
         let p = &needles.plans[hit.n];
-        if !(p.top() - CAP_DEPTH + 1..=p.top() + 1).contains(&y)
+        if p.island
+            || !(p.top() - CAP_DEPTH + 1..=p.top() + 1).contains(&y)
             || !hash(&shape.site, PLUME_SALT, x, y, z).is_multiple_of(PLUME_ONE_IN)
         {
             continue;
@@ -779,7 +947,7 @@ pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
             continue;
         }
         let (d, _, _) = p.off_axis(x, y, z);
-        if d >= p.most(y) + 2.0 {
+        if d >= p.outer(y) + 2.0 {
             continue;
         }
         let lo = y.div_euclid(16) * 16;
@@ -798,9 +966,10 @@ pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
     None
 }
 
-/// The lianas of the column under the needle's undersides in the 16 blocks from `lo`, a bit a
-/// block: from one underside in five, 3 to 12 long, straight down while in the air and a block
-/// short of what is under them; none in the Veil, one from over it stopping over it.
+/// The lianas of the column under the needle's undersides (its terraces' included) in the 16
+/// blocks from `lo`, a bit a block: from one underside in five (one in four under the Veil), 3
+/// to 12 long, straight down while in the air and a block short of what is under them; none in
+/// the Veil, one from over it stopping over it.
 fn lianas(column: &Column, p: &NeedlePlan, lo: i32) -> u16 {
     let (shape, x, z) = (column.shape, column.x, column.z);
     let needles = &shape.needles;
@@ -811,11 +980,16 @@ fn lianas(column: &Column, p: &NeedlePlan, lo: i32) -> u16 {
     for top in (lo.max(FLOOR_Y + 1)..=highest).rev() {
         // the hash first: it rules out most tops for less than a look at the cells
         let h = hash(&shape.site, LIANA_SALT, x, top, z);
-        if !h.is_multiple_of(LIANA_ONE_IN) || (VEIL_BOTTOM..=VEIL_TOP).contains(&top) {
+        let one_in = if top < VEIL_BOTTOM {
+            DEEP_LIANA_ONE_IN
+        } else {
+            LIANA_ONE_IN
+        };
+        if !h.is_multiple_of(one_in) || (VEIL_BOTTOM..=VEIL_TOP).contains(&top) {
             continue;
         }
         let (d, _, _) = p.off_axis(x, top + 1, z);
-        if d >= p.most(top + 1) || !solid(needles, shape, p, x, top + 1, z) || !air(top) {
+        if d >= p.outer(top + 1) || !solid(needles, shape, p, x, top + 1, z) || !air(top) {
             continue;
         }
         let span = (LIANA_LONGEST - LIANA_SHORTEST + 1) as u64;

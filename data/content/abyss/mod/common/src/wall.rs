@@ -1296,6 +1296,10 @@ mod tests {
                         // from under a cradle's soil, which faces its rock there
                         continue;
                     }
+                    if !c.needles.is_empty() && held.is_some_and(|h| matches!(h, Put(_))) {
+                        // a needle's, an island's or a terrace's (`needles::lianas`)
+                        continue;
+                    }
                     assert!(
                         !(VEIL_BOTTOM..=VEIL_TOP).contains(&y),
                         "{what}: in the Veil, held by {held:?} at {run:?} above"

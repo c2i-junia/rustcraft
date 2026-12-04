@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
 
 use crate::cradles::Cradle;
+use crate::gardens::near_terrace;
 use crate::leaning::{span_at, Planter, Span};
 use crate::noise::{plane, Circle};
 use crate::rivers::SPILL;
@@ -124,7 +125,7 @@ impl TreeKind {
 
     /// Its trunk's height and its crown's radius, at least and at most, and its crown's
     /// height over its width.
-    fn sizes(self) -> ((i32, i32), (f32, f32), f32) {
+    pub(crate) fn sizes(self) -> ((i32, i32), (f32, f32), f32) {
         match self {
             Self::Jungle => ((14, 24), (6.0, 9.0), 0.75),
             Self::BroadOak => ((10, 16), (5.0, 7.0), 0.6),
@@ -306,7 +307,8 @@ pub fn floor_trees(shape: &Shape) -> &[FloorTree] {
     &shape.lagoon.trees
 }
 
-/// What the floor's trees and the cradles put in the column `(x, z)`: its runs of cells.
+/// What the floor's trees, the cradles and the gardens put in the column `(x, z)`: its runs of
+/// cells.
 pub(crate) fn garden_hits(shape: &Shape, x: i32, z: i32) -> &[Span] {
     shape
         .garden
@@ -378,7 +380,7 @@ pub(crate) fn plan_trees(
                 (lowest + 1..=top.min(p.top())).any(|y| {
                     let (ax, az) = p.axis(y);
                     (wx - ax).hypot(wz - az) < p.most(y) + FROM_NEEDLE + side as f32 / 2.0
-                })
+                }) || near_terrace(p, (wx, wz), (lowest + 1, highest), reach + 2.0)
             });
             let near_curtain = shape.rivers.plans.iter().any(|p| {
                 let (curtain, a) = (p.river.curtain, p.river.angle);
@@ -400,7 +402,8 @@ pub(crate) fn plan_trees(
                 trunk,
                 crown,
             };
-            plant(shape, &tree, &columns, mix(h ^ 4), planter);
+            let under = |x: i32, z: i32, _| floor_ground(shape, x, z).max(WATER_TOP);
+            plant(shape, &tree, &columns, mix(h ^ 4), &under, planter);
             trees.push(tree);
         }
     }
@@ -409,12 +412,14 @@ pub(crate) fn plan_trees(
 
 /// Plants the cells of `tree`, its trunk's columns and their ground being `columns`, its lumps
 /// drawn from `h`: its trunk from the ground of each column, its crown of lumps around its top,
-/// ragged at their rims, and the lianas under it.
-fn plant(
+/// ragged at their rims, and the lianas under it, a block over `under(x, z, y)`, the highest
+/// cell taken under `y` of the column `(x, z)`.
+pub(crate) fn plant(
     shape: &Shape,
     tree: &FloorTree,
     columns: &[(i32, i32, i32)],
     h: u64,
+    under: &dyn Fn(i32, i32, i32) -> i32,
     planter: &mut Planter,
 ) {
     let site = &shape.site;
@@ -478,7 +483,7 @@ fn plant(
             continue;
         }
         let long = (LIANA.0 + (l >> 8) % (LIANA.1 - LIANA.0 + 1)) as i32;
-        let under = floor_ground(shape, x, z).max(WATER_TOP);
+        let under = under(x, z, low);
         let (r, angle) = centre_polar(site, x, z);
         let wall = WallAngle::new(shape, angle);
         if r >= wall.radius(shape, low) {

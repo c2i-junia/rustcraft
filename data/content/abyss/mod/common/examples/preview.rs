@@ -7,16 +7,18 @@
 //! across the Vire down its length; a bracket staircase seen from the void; le Doigt's top from
 //! above, its nest and the lantern fruits under its giant's crown; sections of leaning trees;
 //! the Lagoon on the floor from above (as seen from under the Veil) and in sections, and each
-//! cradle under a gallery's mouth close up; written as PNG files to `$ABYSS_PREVIEW` (default
+//! cradle under a gallery's mouth close up; the needles' gardens under the Veil: a needle with
+//! terraces and an island, each in a section through its axis beside an elevation, and the
+//! shaft sliced at y -150 and -200; written as PNG files to `$ABYSS_PREVIEW` (default
 //! `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 
 use common::{
-    arch, bornes, column, cradles, leaning_trees, needles, outline, rivers, staircases, vire,
-    vire_floor, wall_radius, Cell, Material, Shape, Site, Stone, DOIGT_TOP, FLOOR_Y, VEIL_BOTTOM,
-    VEIL_TOP, WATER_TOP,
+    arch, bornes, column, cradles, islands, leaning_trees, needles, outline, rivers, staircases,
+    terraces, vire, vire_floor, wall_radius, Cell, Material, Shape, Site, Stone, DOIGT_TOP,
+    FLOOR_Y, VEIL_BOTTOM, VEIL_TOP, WATER_TOP,
 };
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
@@ -172,6 +174,7 @@ fn main() {
     leaning_sections(&shape, &folder.join("leaning_sections.png"));
     lagoon_views(&shape, &folder);
     cradle_views(&shape, &folder.join("cradles.png"));
+    garden_views(&shape, &folder);
     println!("preview: written to {}", folder.display());
 }
 
@@ -763,6 +766,101 @@ fn cradle_views(shape: &Shape, path: &Path) {
         }
     }
     write(path, w * SCALE, h * SCALE, &scaled(&rgb, w, SCALE));
+}
+
+/// The needles' gardens: the needle with the most terraces, and each island, in a section
+/// through its axis (at its terraces' middle height) along the ray of the middle of its widest
+/// terrace (or its first, or the centre's ray for an island without), the terrace on the
+/// right, beside an elevation seen from in front of that terrace looking back along the ray
+/// (the first cell that is not air from 70 in front of the axis to 70 behind it, darker the
+/// farther), from the Veil's bottom to the floor, 3 pixels a block; and the shaft sliced at y
+/// -150 and -200, side by side, a block a pixel.
+fn garden_views(shape: &Shape, folder: &Path) {
+    const SCALE: usize = 3;
+    const HALF: i32 = 70;
+    let all = terraces(shape);
+    // the needle with the most terraces, by the axis at their height
+    let mut views: Vec<(String, f32, f32, f32)> = Vec::new();
+    let busiest = (0..needles(shape).len())
+        .max_by_key(|&k| all.iter().filter(|t| !t.island && t.of == k).count());
+    if let Some(k) = busiest {
+        let on: Vec<_> = all.iter().filter(|t| !t.island && t.of == k).collect();
+        if let Some(widest) = on.iter().max_by(|a, b| a.span.total_cmp(&b.span)) {
+            let x = on.iter().map(|t| t.x).sum::<f32>() / on.len() as f32;
+            let z = on.iter().map(|t| t.z).sum::<f32>() / on.len() as f32;
+            views.push((
+                "garden_needle".into(),
+                x,
+                z,
+                widest.from + widest.span / 2.0,
+            ));
+        }
+    }
+    for (i, n) in islands(shape).iter().enumerate() {
+        let angle = (n.z - SITE.z as f32).atan2(n.x - SITE.x as f32);
+        let facing = all
+            .iter()
+            .filter(|t| t.island && t.of == i)
+            .map(|t| t.from + t.span / 2.0)
+            .next()
+            .unwrap_or(angle);
+        views.push((format!("garden_island_{i}"), n.x, n.z, facing));
+    }
+    let (top, bottom) = (VEIL_BOTTOM, FLOOR_Y - 4);
+    let h = (top - bottom + 1) as usize;
+    for (name, cx, cz, facing) in views {
+        // the section along the ray `f` of the terrace's middle (the terrace on the right), and
+        // the elevation seen from in front of it, across `a`, looking back along `-f`
+        let (fx, fz) = (facing.cos(), facing.sin());
+        let (ax, az) = (-fz, fx);
+        let w = (2 * HALF + 1) as usize;
+        let stride = 2 * w + 1;
+        let mut rgb = vec![0u8; stride * h * 3];
+        let at = |x: f32, z: f32| column(shape, x.round() as i32, z.round() as i32, GROUND);
+        for (i, t) in (-HALF..=HALF).enumerate() {
+            let t = t as f32;
+            let section = at(cx + t * fx, cz + t * fz);
+            let ray: Vec<_> = (-HALF..=HALF)
+                .rev()
+                .map(|s| at(cx + t * ax + s as f32 * fx, cz + t * az + s as f32 * fz))
+                .collect();
+            for (row, y) in (bottom..=top).rev().enumerate() {
+                let p = colour(section.cell(y), y);
+                rgb[(row * stride + i) * 3..][..3].copy_from_slice(&p);
+                let seen = ray
+                    .iter()
+                    .enumerate()
+                    .map(|(k, c)| (k, c.cell(y)))
+                    .find(|(_, cell)| *cell != Cell::Air);
+                let p = seen.map_or([0, 0, 0], |(k, cell)| {
+                    let light = (1.25 - k as f32 / (2 * HALF) as f32 * 0.8).clamp(0.35, 1.25);
+                    colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+                });
+                rgb[(row * stride + w + 1 + i) * 3..][..3].copy_from_slice(&p);
+            }
+        }
+        write(
+            &folder.join(format!("{name}.png")),
+            stride * SCALE,
+            h * SCALE,
+            &scaled(&rgb, stride, SCALE),
+        );
+    }
+    // the slices
+    let half = half_width();
+    let ys = [-150, -200];
+    let stride = WIDTH * 2 + 4;
+    let mut rgb = vec![0u8; stride * WIDTH * 3];
+    for (row, z) in (-half..half).enumerate() {
+        for (col, x) in (-half..half).enumerate() {
+            let c = column(shape, SITE.x + x, SITE.z + z, GROUND);
+            for (k, &y) in ys.iter().enumerate() {
+                let p = colour(c.cell(y), y);
+                rgb[(row * stride + k * (WIDTH + 4) + col) * 3..][..3].copy_from_slice(&p);
+            }
+        }
+    }
+    write(&folder.join("garden_slices.png"), stride, WIDTH, &rgb);
 }
 
 /// Writes an 8-bit RGB PNG, its image data in stored (uncompressed) deflate blocks.

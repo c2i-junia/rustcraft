@@ -4,6 +4,7 @@ mod brackets;
 mod chunk;
 mod cradles;
 mod galleries;
+mod gardens;
 mod lagoon;
 mod leaning;
 mod ledges;
@@ -23,6 +24,7 @@ pub use brackets::{staircases, Shelf, Staircase};
 pub use chunk::*;
 pub use cradles::{cradles, Cradle};
 pub use galleries::*;
+pub use gardens::{islands, terraces, Terrace};
 pub use lagoon::{floor_ground, floor_trees, FloorTree, TreeKind};
 pub use leaning::{leaning_trees, LeaningTree};
 pub use needles::{needles, Needle, NeedleTree, DOIGT_TOP};
@@ -169,7 +171,8 @@ pub struct Column<'a> {
     /// What the leaning trees and the nests put in the column (`leaning::hits`, `nests::hits`).
     pub(crate) leaning: &'a [leaning::Span],
     pub(crate) nests: &'a [leaning::Span],
-    /// What the floor's trees and the cradles put in the column (`lagoon::garden_hits`).
+    /// What the floor's trees, the cradles and the gardens put in the column
+    /// (`lagoon::garden_hits`).
     pub(crate) garden: &'a [leaning::Span],
 }
 
@@ -425,12 +428,17 @@ mod tests {
         let shape = test_shape();
         let s = |x: i32, z: i32| column(&shape, x, z, TEST_GROUND).surface(TEST_GROUND);
         assert_eq!([s(300, 0), s(0, -300)], [None, None]);
-        // in the middle, where no needle stands, the sky reaches the plunge pool's grass
+        // in the middle, where no needle stands (no cell of one from the floor to the Veil: the
+        // plans of the needles, widened to their terraces, may hold the column), the sky
+        // reaches the plunge pool's grass
         let open = (-34..=34)
             .step_by(2)
             .flat_map(|x| (-34..=34).step_by(2).map(move |z| (x, z)))
             .filter(|&(x, z)| x * x + z * z < 35 * 35)
-            .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).needles.is_empty())
+            .find(|&(x, z)| {
+                let c = column(&shape, x, z, TEST_GROUND);
+                (WATER_TOP + 1..VEIL_BOTTOM).all(|y| c.cell(y) == Cell::Air)
+            })
             .expect("a column of the plunge pool where no needle stands");
         assert_eq!(s(open.0, open.1), Some(-256), "{open:?}");
         // inside the lip, the sky reaches down to the wall, or to the Lagoon

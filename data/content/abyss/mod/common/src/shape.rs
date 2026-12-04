@@ -16,8 +16,9 @@ use crate::wall::WallPlan;
 use crate::Site;
 
 /// The abyss of a world: its site and the plans of its wall, the ledges the galleries stand
-/// behind, the needles and rivers, the traces, the bracket staircases, the leaning trees, the
-/// nests, the Lagoon, the cradles and the cells of the floor's trees and the cradles.
+/// behind, the needles (with the islands and the terraces) and rivers, the traces, the bracket
+/// staircases, the leaning trees, the nests, the Lagoon, the cradles and the cells of the
+/// floor's trees, the cradles and the gardens' trees and plants.
 pub struct Shape {
     pub site: Site,
     pub(crate) wall: WallPlan,
@@ -47,8 +48,8 @@ impl Shape {
     /// nests, rivers and arch, each planned as `new` plans it, so that the nests, the swifts'
     /// colonies, the thermals and the deck are the worldgen's. What only the cells of a column
     /// look at is left out: the rivers' lips, the Vire, the Bornes, the bracket staircases and
-    /// the leaning trees, which read the most of the ground, the cradles and the floor's trees;
-    /// `column` is not the world's there.
+    /// the leaning trees, which read the most of the ground, the cradles, the floor's trees, the
+    /// islands and the terraces under the Veil; `column` is not the world's there.
     pub fn for_life(site: Site, ground: &dyn Fn(i32, i32) -> i32) -> Shape {
         Self::planned(site, ground, false)
     }
@@ -89,11 +90,16 @@ impl Shape {
         shape.brackets = Brackets::new(&shape, ground);
         // the leaning trees at the lip, clear of all of them
         shape.leaning = Leaning::new(&shape, ground);
-        // the cradles under the galleries' mouths, and the floor's trees clear of them, the
-        // needles and the curtains
+        // the islands under the Veil, and the terraces on the needles and the islands
+        crate::gardens::plan_islands(&mut shape);
+        crate::gardens::plan_terraces(&mut shape);
+        // the cradles under the galleries' mouths, the floor's trees clear of them, the
+        // needles, the islands, the terraces and the curtains, and the terraces' and the
+        // islands' trees
         let mut planter = Planter::default();
         shape.cradles = crate::cradles::plan(&shape, ground, &mut planter);
         shape.lagoon.trees = crate::lagoon::plan_trees(&shape, &shape.cradles, &mut planter);
+        crate::gardens::plant(&shape, &mut planter);
         shape.garden = planter.planted();
         shape
     }
