@@ -628,7 +628,7 @@ fn two_players_play_again_on_the_floors_laid_again() {
 /// Whether a wall of the sweeping walls stands over the top floor, on the line of z of each
 /// player.
 fn walls_up(world_map: &ServerWorldMap) -> bool {
-    let walls = ["orange_concrete", "light_blue_concrete"].map(|name| BlockId::from_name(name));
+    let walls = ["orange_concrete", "light_blue_concrete"].map(BlockId::from_name);
     (-14..=14).any(|x| {
         (-14..=14)
             .any(|z| (51..=53).any(|y| walls.contains(&block_at(world_map, IVec3::new(x, y, z)))))

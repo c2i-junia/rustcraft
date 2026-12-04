@@ -139,7 +139,7 @@ pub struct MiniGame<G: Game> {
     shown: Vec<(PlayerId, Vec<String>)>,
     /// The waiting room and its options last sent to each player, likewise; none once taken
     /// away.
-    rooms: Vec<(PlayerId, Option<(WaitingRoom, Vec<WaitingOption>)>)>,
+    rooms: Vec<(PlayerId, Option<RoomShown>)>,
     /// The intro card, the bar at the top and the results last sent to each player, likewise.
     intros: Vec<(PlayerId, Option<RoundIntro>)>,
     huds: Vec<(PlayerId, Option<RoundHud>)>,
@@ -156,13 +156,18 @@ pub struct MiniGame<G: Game> {
     shots: Vec<(PlayerId, Option<CameraShot>)>,
 }
 
+/// A waiting room as a player was sent it, with its options.
+type RoomShown = (WaitingRoom, Vec<WaitingOption>);
+
 impl<G: Game> MiniGame<G> {
     /// The kit around `game`, waiting for players.
     pub fn new(game: G) -> Self {
         let settings = game.settings();
         let options = options_of(&game);
-        let mut state = KitState::default();
-        state.options = chosen(&options, &[]);
+        let state = KitState {
+            options: chosen(&options, &[]),
+            ..Default::default()
+        };
         Self {
             game,
             state,
