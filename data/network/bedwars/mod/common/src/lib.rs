@@ -592,9 +592,9 @@ pub fn saved_map() -> String {
     text.push_str(&format!("    size: ({sx}, {sy}, {sz}),\n    palette: [\n"));
     for (block, part) in &palette {
         match part {
-            Some((facing, 0)) => {
-                text.push_str(&format!("        (block: \"{block}\", facing: {facing}),\n"))
-            }
+            Some((facing, 0)) => text.push_str(&format!(
+                "        (block: \"{block}\", facing: {facing}),\n"
+            )),
             Some((facing, level)) => text.push_str(&format!(
                 "        (block: \"{block}\", facing: {facing}, level: {level}),\n"
             )),
@@ -630,7 +630,9 @@ pub fn build_zone() -> ([i32; 3], [i32; 3]) {
 /// pads of the generators (whose drops must stay reachable), and in the shopkeeper's stall.
 pub fn protected([x, y, z]: [i32; 3]) -> bool {
     let near = |[cx, cz]: [i32; 2], reach: i32| {
-        (x - cx).abs() <= reach && (z - cz).abs() <= reach && (SURFACE_Y + 1..=SURFACE_Y + 3).contains(&y)
+        (x - cx).abs() <= reach
+            && (z - cz).abs() <= reach
+            && (SURFACE_Y + 1..=SURFACE_Y + 3).contains(&y)
     };
     let pads = DIAMOND_ISLANDS.iter().copied().chain([[0, 0]]);
     BASES.iter().any(|base| {
@@ -686,8 +688,16 @@ impl Mode {
 pub const IRON_TICKS: [u64; 4] = [20, 14, 11, 9];
 pub const GOLD_TICKS: [u64; 4] = [160, 110, 85, 70];
 pub const FORGE_CRYSTAL_TICKS: u64 = 60 * TICKS_PER_SECOND;
-pub const DIAMOND_TICKS: [u64; 3] = [30 * TICKS_PER_SECOND, 23 * TICKS_PER_SECOND, 15 * TICKS_PER_SECOND];
-pub const CRYSTAL_TICKS: [u64; 3] = [55 * TICKS_PER_SECOND, 40 * TICKS_PER_SECOND, 28 * TICKS_PER_SECOND];
+pub const DIAMOND_TICKS: [u64; 3] = [
+    30 * TICKS_PER_SECOND,
+    23 * TICKS_PER_SECOND,
+    15 * TICKS_PER_SECOND,
+];
+pub const CRYSTAL_TICKS: [u64; 3] = [
+    55 * TICKS_PER_SECOND,
+    40 * TICKS_PER_SECOND,
+    28 * TICKS_PER_SECOND,
+];
 
 /// What happens on the timeline of a round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1088,7 +1098,10 @@ impl Ware {
             ..plain(ARMOUR[tier as usize][1], 1, cost)
         };
         let trap = |goods| Offer {
-            note: ("bedwars.note.traps", format!("{}/{MAX_TRAPS}", holding.traps)),
+            note: (
+                "bedwars.note.traps",
+                format!("{}/{MAX_TRAPS}", holding.traps),
+            ),
             enabled: holding.traps < MAX_TRAPS,
             ..plain(
                 goods,
@@ -1276,7 +1289,11 @@ pub fn blast_push(centre: [f32; 3], body: [f32; 3], own: bool) -> Option<([f32; 
         [0.0, 0.0]
     };
     let throw = BLAST_THROW * (0.35 + 0.65 * near);
-    let velocity = [away[0] * throw, BLAST_LIFT * (0.5 + 0.5 * near), away[1] * throw];
+    let velocity = [
+        away[0] * throw,
+        BLAST_LIFT * (0.5 + 0.5 * near),
+        away[1] * throw,
+    ];
     let damage = if own {
         BLAST_SELF_DAMAGE
     } else {

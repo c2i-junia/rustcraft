@@ -324,7 +324,8 @@ impl BedWars {
                     &lang("bedwars.bed.yours", &[]),
                     &lang("bedwars.bed.yours.sub", &[]),
                 );
-                ctx.host.play_sound_for(player, "mob/ember_mother/cry2", 1.0, 1.0);
+                ctx.host
+                    .play_sound_for(player, "mob/ember_mother/cry2", 1.0, 1.0);
             } else if by.is_some() {
                 ctx.host.play_sound_for(player, "ui/achievement", 0.8, 1.2);
             }
@@ -376,18 +377,21 @@ impl BedWars {
             match fighter.back_at {
                 Some(when) if now >= when => {
                     self.send_home(ctx.host, index);
-                    ctx.host
-                        .action_bar_lang(player, &lang("bedwars.back", &[]));
+                    ctx.host.action_bar_lang(player, &lang("bedwars.back", &[]));
                 }
                 Some(when) => {
                     if (when - now).is_multiple_of(TICKS_PER_SECOND) {
                         let left = (when - now).div_ceil(TICKS_PER_SECOND).to_string();
-                        ctx.host
-                            .show_title_lang(player, &lang("bedwars.dead", &[]), &lang("bedwars.back_in", &[&left]));
+                        ctx.host.show_title_lang(
+                            player,
+                            &lang("bedwars.dead", &[]),
+                            &lang("bedwars.back_in", &[&left]),
+                        );
                     }
                 }
                 None => {
-                    let fell = Self::feet(ctx.host, player).is_some_and(|at| at[1] < common::FALL_Y);
+                    let fell =
+                        Self::feet(ctx.host, player).is_some_and(|at| at[1] < common::FALL_Y);
                     if fell {
                         // the void kills: `on_death` then brings it back, or puts it out
                         ctx.host.set_health(player, 0);
@@ -537,9 +541,8 @@ impl BedWars {
             if self.sides[t].traps.is_empty() || now < self.sides[t].trap_ready {
                 continue;
             }
-            let intruder = (0..self.fighters.len()).find(|&i| {
-                self.fighters[i].team != t && feet[i].is_some_and(|at| base.near(at))
-            });
+            let intruder = (0..self.fighters.len())
+                .find(|&i| self.fighters[i].team != t && feet[i].is_some_and(|at| base.near(at)));
             if let Some(i) = intruder {
                 self.spring(ctx, t, i, now);
             }
@@ -920,7 +923,8 @@ impl BedWars {
         let (resource, price) = offer.cost;
         let cost = item(resource.item());
         if !offer.enabled || players::count_item(player, cost) < price {
-            ctx.host.play_sound_for(player, "ui/trade_refused", 1.0, 1.0);
+            ctx.host
+                .play_sound_for(player, "ui/trade_refused", 1.0, 1.0);
             return Ok(String::new());
         }
         players::take_item(player, cost, price);
@@ -1193,7 +1197,8 @@ impl Game for BedWars {
             } else {
                 self.fighters[k].finals += 1;
             }
-            ctx.host.play_sound_for(by, "bow/hit_player", 1.0, if bed { 1.0 } else { 0.7 });
+            ctx.host
+                .play_sound_for(by, "bow/hit_player", 1.0, if bed { 1.0 } else { 0.7 });
         }
         let victim = ctx.name(player);
         let key = match (killer.is_some(), fell, bed) {
@@ -1205,7 +1210,9 @@ impl Game for BedWars {
             (false, _, false) => "bedwars.chat.final_death",
             (false, false, true) => "bedwars.chat.death",
         };
-        let by = killer.map(|k| ctx.name(self.fighters[k].player)).unwrap_or_default();
+        let by = killer
+            .map(|k| ctx.name(self.fighters[k].player))
+            .unwrap_or_default();
         let told = lang(key, &[&victim, &by]);
         for viewer in ctx.connected() {
             ctx.host.tell_lang(viewer, &told);
@@ -1379,7 +1386,10 @@ impl Game for BedWars {
         let (left, objective) = match common::next_event(secs) {
             Some((event, left)) => (
                 left * TICKS_PER_SECOND - elapsed % TICKS_PER_SECOND,
-                format!("bedwars.hud.next.{}", &event.key()["bedwars.event.".len()..]),
+                format!(
+                    "bedwars.hud.next.{}",
+                    &event.key()["bedwars.event.".len()..]
+                ),
             ),
             None => (0, "bedwars.hud.last".to_string()),
         };
@@ -1443,9 +1453,13 @@ impl Game for BedWars {
             };
             (name, clock(left * TICKS_PER_SECOND))
         });
-        let counts = self
-            .index_of(viewer)
-            .map(|i| [self.fighters[i].kills, self.fighters[i].finals, self.fighters[i].beds]);
+        let counts = self.index_of(viewer).map(|i| {
+            [
+                self.fighters[i].kills,
+                self.fighters[i].finals,
+                self.fighters[i].beds,
+            ]
+        });
         common::sidebar(
             next.as_ref().map(|(name, clock)| (*name, clock.as_str())),
             &rows,

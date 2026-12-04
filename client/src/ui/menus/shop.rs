@@ -229,7 +229,15 @@ fn show_shop(
         fill_header(&mut commands, header, view, &inventory, &materials, &font);
     }
     for grid in &grids {
-        fill_grid(&mut commands, grid, view, root.tab, &inventory, &materials, &font);
+        fill_grid(
+            &mut commands,
+            grid,
+            view,
+            root.tab,
+            &inventory,
+            &materials,
+            &font,
+        );
     }
 }
 
@@ -440,7 +448,9 @@ fn fill_grid(
         return;
     };
     for (index, offer) in tab.offers.iter().enumerate() {
-        spawn_card(commands, grid, view, index, offer, inventory, materials, font);
+        spawn_card(
+            commands, grid, view, index, offer, inventory, materials, font,
+        );
     }
 }
 

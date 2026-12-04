@@ -5,8 +5,8 @@ use std::collections::{HashSet, VecDeque};
 use bevy::math::IVec3;
 use bevy::prelude::*;
 use shared::content::content;
-use shared::world::rails::RailShape;
 use shared::world::enchantments::Enchantment;
+use shared::world::rails::RailShape;
 use shared::world::trade::OwnOffer;
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
@@ -1277,7 +1277,8 @@ impl players::Host for HostState {
             let kind = stack.item_type;
             stack.item_type = ItemType::worked(
                 kind.wear().unwrap_or(0),
-                kind.enchantments().with(enchantment, u32::from(level.min(3))),
+                kind.enchantments()
+                    .with(enchantment, u32::from(level.min(3))),
                 kind.repairs(),
                 kind.name(),
             );

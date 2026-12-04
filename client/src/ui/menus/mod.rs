@@ -15,9 +15,9 @@ pub mod progress;
 pub mod round_results;
 pub mod servers;
 pub mod settings;
+pub mod shop;
 pub mod skins;
 pub mod solo;
-pub mod shop;
 pub mod workshop;
 pub mod worlds;
 

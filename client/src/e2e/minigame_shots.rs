@@ -361,17 +361,9 @@ fn snapshot_bed_wars() {
     look_at(&mut h, Vec3::new(-29.5, 65.3, 0.5));
     h.snapshot("bedwars_bed");
     // to the shopkeeper in his stall, then a right click on him
-    let smith = |w: &World| {
-        mobs_of(w, MobKind::Smith)
-            .into_iter()
-            .find(|at| at.x < 0.)
-    };
+    let smith = |w: &World| mobs_of(w, MobKind::Smith).into_iter().find(|at| at.x < 0.);
     h.wait_until("the shopkeeper", SERVER, |w| smith(w).is_some());
-    let shown = |w: &World| {
-        w.resource::<crate::ui::menus::shop::ModShop>()
-            .0
-            .is_some()
-    };
+    let shown = |w: &World| w.resource::<crate::ui::menus::shop::ModShop>().0.is_some();
     for _ in 0..10 {
         if shown(h.world()) {
             break;
@@ -411,7 +403,10 @@ fn snapshot_bed_wars() {
     h.frames(5);
     h.button_down(MouseButton::Left);
     h.wait_until("the bed broken", SERVER, |w| {
-        w.resource::<ClientWorldMap>().blocks.get_block(bed).is_none()
+        w.resource::<ClientWorldMap>()
+            .blocks
+            .get_block(bed)
+            .is_none()
     });
     h.button_up(MouseButton::Left);
     h.frames(20);

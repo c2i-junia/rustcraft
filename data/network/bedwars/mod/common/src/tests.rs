@@ -81,7 +81,10 @@ fn each_base_has_its_bed_its_forge_its_shopkeeper_and_looks_at_the_middle() {
         // the spawn stands free and reaches the bed, the forge and the counter
         let spawn = feet(base.spawn());
         let walk = walkable(spawn);
-        assert!(walk.contains(&[fx, SURFACE_Y + 1, fz]), "base {t}: the forge");
+        assert!(
+            walk.contains(&[fx, SURFACE_Y + 1, fz]),
+            "base {t}: the forge"
+        );
         let [head, foot] = base.bed();
         let beside = |[x, y, z]: [i32; 3]| {
             [[x + 1, y, z], [x - 1, y, z], [x, y, z + 1], [x, y, z - 1]]
@@ -96,7 +99,10 @@ fn each_base_has_its_bed_its_forge_its_shopkeeper_and_looks_at_the_middle() {
         assert!(solid([shop[0], shop[1] + 2, shop[2]]), "his roof");
         assert_eq!(walkable(shop).len(), 1, "he cannot leave");
         let [cx, cz] = base.at(SHOP_AT[0], SHOP_AT[1] + 2);
-        assert!(walk.contains(&[cx, SURFACE_Y + 1, cz]), "before the counter");
+        assert!(
+            walk.contains(&[cx, SURFACE_Y + 1, cz]),
+            "before the counter"
+        );
         // the spawn's yaw looks at the middle
         let yaw = base.spawn_yaw().to_radians();
         let look = [-yaw.sin(), -yaw.cos()];
@@ -146,9 +152,8 @@ fn the_map_turns_into_itself_but_for_the_colours_of_the_teams() {
         .iter()
         .flat_map(|team| [team.concrete, team.lantern, team.bed])
         .collect();
-    let plain = |block: Option<&'static str>| {
-        block.map(|b| if colours.contains(b) { "colour" } else { b })
-    };
+    let plain =
+        |block: Option<&'static str>| block.map(|b| if colours.contains(b) { "colour" } else { b });
     // over the undersides, which are ragged: a quarter turn, (x, z) to (-z, x)
     for y in SURFACE_Y..=GALLERY_Y + 4 {
         for x in -36..=36 {
@@ -244,11 +249,20 @@ fn the_timeline_rises_then_takes_the_beds_then_ends() {
     assert_eq!(next_event(539), Some((Event::BedsGone, 1)));
     assert_eq!(next_event(720), None);
     // a duel lasts between eight and twelve minutes
-    let beds = TIMELINE.iter().find(|(_, e)| *e == Event::BedsGone).unwrap().0;
+    let beds = TIMELINE
+        .iter()
+        .find(|(_, e)| *e == Event::BedsGone)
+        .unwrap()
+        .0;
     let end = TIMELINE.last().unwrap().0;
     assert!((480..=600).contains(&beds) && end == 720);
     // the generators give faster as they rise
-    for ticks in [&IRON_TICKS[..], &GOLD_TICKS[..], &DIAMOND_TICKS[..], &CRYSTAL_TICKS[..]] {
+    for ticks in [
+        &IRON_TICKS[..],
+        &GOLD_TICKS[..],
+        &DIAMOND_TICKS[..],
+        &CRYSTAL_TICKS[..],
+    ] {
         assert!(ticks.windows(2).all(|w| w[0] > w[1]));
     }
 }
@@ -276,10 +290,7 @@ fn every_ware_has_an_offer_and_a_tab_and_the_quick_buy_comes_first() {
     assert_eq!(QUICK[0], Ware::Wool, "the first key buys wool");
     // wool is of the buyer's colour
     for (t, team) in TEAMS.iter().enumerate() {
-        let wool = Ware::Wool.offer(&Holding {
-            team: t,
-            ..holding
-        });
+        let wool = Ware::Wool.offer(&Holding { team: t, ..holding });
         assert_eq!(wool.goods, team.wool);
     }
 }
@@ -317,7 +328,14 @@ fn the_tiers_rise_and_stop_greyed_at_their_top() {
         .map(|traps| Ware::Alarm.offer(&Holding { traps, ..holding }).cost.1)
         .collect();
     assert_eq!(costs, [1, 2, 3]);
-    assert!(!Ware::Snare.offer(&Holding { traps: 3, ..holding }).enabled);
+    assert!(
+        !Ware::Snare
+            .offer(&Holding {
+                traps: 3,
+                ..holding
+            })
+            .enabled
+    );
     // a death takes a tier of tools, never the first
     assert_eq!(tool_after_death(0), 0);
     assert_eq!(tool_after_death(1), 1);
@@ -450,7 +468,14 @@ fn each_bed_is_whole_and_turned_and_its_copy_hides_in_the_rock() {
             assert_eq!(cell(x, y, z), Some(TEAMS[t].bed));
             assert_eq!(bed_part([x, y, z]), Some((base.bed_facing(), i as u8)));
             // shut in: nothing of it shows
-            for [dx, dy, dz] in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
+            for [dx, dy, dz] in [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, -1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ] {
                 let next = [x + dx, y + dy, z + dz];
                 assert!(solid(next), "{t}: {next:?} beside its copy");
             }

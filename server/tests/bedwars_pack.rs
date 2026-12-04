@@ -392,7 +392,12 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     assert_eq!(game.feet(2), east);
     for id in [1, 2] {
         assert_eq!(game.world_map.players[&id].game_mode, GameMode::Survival);
-        for kit in ["wooden_sword", "leather_helmet", "leather_chestplate", "leather_boots"] {
+        for kit in [
+            "wooden_sword",
+            "leather_helmet",
+            "leather_chestplate",
+            "leather_boots",
+        ] {
             assert_eq!(game.count(id, item(kit)), 1, "{id}'s {kit}");
         }
     }
@@ -402,7 +407,11 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     // the bases of the north and the south are taken away for a duel
     assert_eq!(game.block(game.mark("spawn2") - IVec3::Y), None);
     assert_eq!(game.block(game.mark("bed3")), None);
-    assert_eq!(game.mobs(MobKind::Smith).len(), 2, "a shopkeeper at each base");
+    assert_eq!(
+        game.mobs(MobKind::Smith).len(),
+        2,
+        "a shopkeeper at each base"
+    );
 
     // the forges drop iron within a second, on their pads
     game.tick(30);
@@ -477,7 +486,11 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     let results = game.results(&hub);
     assert_eq!(results.len(), 2);
     let ann = of(&results, 1);
-    assert_eq!((ann.placement, ann.won, ann.score), (1, true, 2), "kills and final kills");
+    assert_eq!(
+        (ann.placement, ann.won, ann.score),
+        (1, true, 2),
+        "kills and final kills"
+    );
     assert_eq!(ann.stats["kills"], 1);
     assert_eq!(ann.stats["final_kills"], 1);
     assert_eq!(ann.stats["beds"], 1);
@@ -534,7 +547,10 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     game.tick(10);
     assert_eq!(game.block(wall), None, "blown up");
     assert_eq!(game.count(1, fireball), 0, "thrown");
-    assert!(game.block(west.as_ivec3() - IVec3::Y).is_some(), "the base stands");
+    assert!(
+        game.block(west.as_ivec3() - IVec3::Y).is_some(),
+        "the base stands"
+    );
 
     // a bridge egg lays a path of wool toward the middle
     game.stand(1, west);
@@ -542,7 +558,10 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     game.give(1, egg, 1);
     game.use_item(1, egg, None);
     game.tick(20);
-    assert_eq!(game.block(IVec3::new(-15, 64, 0)), Some(block("orange_wool")));
+    assert_eq!(
+        game.block(IVec3::new(-15, 64, 0)),
+        Some(block("orange_wool"))
+    );
 
     // the void kills: Cid falls, and comes back while his bed stands
     game.stand(3, Vec3::new(30.5, 30.0, 30.5));

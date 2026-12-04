@@ -2427,7 +2427,10 @@ fn a_shop_is_sent_within_its_bounds_when_it_opens_or_changed() {
         assert!(shop.open, "each opening is sent");
         assert_eq!(shop.command, "buy");
         assert_eq!(shop.tabs.len(), 8, "8 tabs at most");
-        assert!(shop.tabs.iter().all(|tab| tab.offers.len() == 27), "27 offers a tab");
+        assert!(
+            shop.tabs.iter().all(|tab| tab.offers.len() == 27),
+            "27 offers a tab"
+        );
         let offer = &shop.tabs[0].offers[1];
         assert_eq!((offer.id, offer.goods_count, offer.cost_count), (1, 2, 1));
         assert!(!offer.enabled);
