@@ -13923,7 +13923,32 @@
                 "text": "climb"
               },
               {
-                "text": " onto it on your own, keeping some of your speed."
+                "text": " onto it on your own, keeping some of your speed. Wearing the "
+              },
+              {
+                "link": {
+                  "id": "Elytra",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", pressed while falling it opens them, and pressed while gliding it "
+              },
+              {
+                "strong": true,
+                "text": "flaps"
+              },
+              {
+                "text": " them, up and forward, three times before you land or ride a thermal (see the "
+              },
+              {
+                "link": {
+                  "id": "Elytra",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ")."
               }
             ],
             [
@@ -15011,7 +15036,32 @@
                 "text": "hisses"
               },
               {
-                "text": " tout seul, en gardant un peu de ta vitesse."
+                "text": " tout seul, en gardant un peu de ta vitesse. Avec les "
+              },
+              {
+                "link": {
+                  "id": "Elytra",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " sur le dos, appuyé en tombant il les ouvre, et appuyé en planant il les fait "
+              },
+              {
+                "strong": true,
+                "text": "battre"
+              },
+              {
+                "text": ", vers le haut et l’avant, trois fois avant d’atterrir ou de monter dans un courant chaud (voir les "
+              },
+              {
+                "link": {
+                  "id": "Elytra",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ")."
               }
             ],
             [
@@ -44373,7 +44423,7 @@
                 }
               },
               {
-                "text": ": worn in the chest slot, they let you glide. Press Jump while falling to open them; her embers mend them at an anvil."
+                "text": ": worn in the chest slot, they let you glide. Press Jump while falling to open them, and again while gliding to flap them, three times; the hot air over lava, fire and magma lifts you and gives the flaps back. Her embers mend them at an anvil."
               }
             ],
             [
@@ -45504,10 +45554,10 @@
                   "id": "Elytra",
                   "kind": "item"
                 },
-                "text": "élytres"
+                "text": "Ailes de Braise"
               },
               {
-                "text": " : portées à la place du plastron, elles permettent de planer. Appuie sur Saut en tombant pour les ouvrir ; ses braises les réparent à une enclume."
+                "text": " : portées à la place du plastron, elles permettent de planer. Appuie sur Saut en tombant pour les ouvrir, puis en planant pour battre des ailes, trois fois ; l’air chaud au-dessus de la lave, du feu et du magma te soulève et rend les battements. Ses braises les réparent à une enclume."
               }
             ],
             [
@@ -60580,6 +60630,21 @@
               [
                 {
                   "link": {
+                    "id": "Elytra",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "elytra"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
                     "id": "CastellanSignet",
                     "kind": "item"
                   }
@@ -62670,6 +62735,21 @@
               [
                 {
                   "text": "mother_ember"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "Elytra",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "elytra"
                 }
               ]
             ],
@@ -81305,14 +81385,14 @@
       "id": "Elytra",
       "maxStack": 1,
       "name": {
-        "en": "Elytra",
-        "fr": "Élytres"
+        "en": "Ember Wings",
+        "fr": "Ailes de Braise"
       },
       "note": [
         {
           "text": [
             {
-              "text": "The wings the Ember Mother leaves when she falls, once per world. Worn in the chest slot in place of a chestplate, they guard nothing; press Jump while falling to open them and glide. Look down to dive and gain speed, up to trade it for height, at the horizon to sink a block for ten gone forward. They fold on landing or in water. Landing softly does not hurt, but hitting the ground or a wall fast does. A second of flight wears them a point; at their last one they no longer open, until mended at an anvil with a "
+              "text": "The wings the Ember Mother leaves when she falls, once per world. Worn in the chest slot in place of a chestplate, they guard nothing; press Jump while falling to open them and glide. Look down to dive and gain speed, up to trade it for height, at the horizon to sink a block for ten gone forward. Press Jump while gliding to flap them, up and forward: three flaps, shown as feathers over the hotbar, which come back on landing, or one every second or so in a thermal, the hot air that rises above lava, fire, campfires and magma and lifts you. Look steeply down for half a second, then pull out, for an ember dive: a burst of sparks and of speed. They fold on landing or in water. Landing softly does not hurt, but hitting the ground or a wall fast does. A second of flight wears them a point; at their last one they no longer open, until mended at an anvil with a "
             },
             {
               "link": {

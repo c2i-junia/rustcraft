@@ -69,7 +69,9 @@ but Esc can be changed in the settings, and each action can have two keys.
   pressed just before you land jumps as soon as you touch the ground. Pressed in the air against
   a wall, it **kicks** you up and away from it, twice before you touch the ground again. Run or
   jump into a ledge one or two blocks high with room on top, and you **climb** onto it on your
-  own, keeping some of your speed.
+  own, keeping some of your speed. Wearing the [[Elytra]], pressed while falling it opens them,
+  and pressed while gliding it **flaps** them, up and forward, three times before you land or
+  ride a thermal (see the [[Elytra]]).
 - **Sneak** (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down
   in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a
   chair. Pressed just as you land from a fall that hurts, it **rolls** you forward: the fall
