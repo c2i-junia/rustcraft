@@ -180,6 +180,27 @@ test:
 test-fast:
     scripts/check.sh test-fast
 
+# What the CI refuses first, in a minute or two: the formatting of the root and of the hub, and
+# clippy on what changed since origin/main (scripts/prepush.sh).
+prepush:
+    scripts/prepush.sh
+
+# Makes git run `just prepush` before each push, in every worktree of this clone (they share
+# .git/hooks). `git push --no-verify` skips it. Leaves another pre-push hook alone.
+install-hooks:
+    #!/usr/bin/env bash
+    set -eu
+    hook="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-push"
+    marker="# rustcraft: scripts/prepush.sh"
+    if [ -e "$hook" ] && ! grep -qF "$marker" "$hook"; then
+        echo "install-hooks: $hook exists and is not ours; left alone" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$hook")"
+    printf '#!/bin/sh\n%s\nexec "$(git rev-parse --show-toplevel)/scripts/prepush.sh"\n' "$marker" > "$hook"
+    chmod +x "$hook"
+    echo "install-hooks: $hook runs scripts/prepush.sh before each push"
+
 # Runs the client under the Dioxus CLI with hot patching: a saved change to a system's body is
 # patched into the running game, and the screen shown is rebuilt (the menu screen, or the HUD and
 # the pause menu). Needs dioxus-cli 0.7.10 (`cargo install dioxus-cli --version 0.7.10 --locked`).
