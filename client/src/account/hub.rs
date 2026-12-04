@@ -9,7 +9,7 @@ use rustcraft_protocol::api::{
     HostingGuest, HostingSession, JoinHostingRequest, LoginRequest, Me, MemberRole, NetworkProfile,
     NetworkStatus, Realm, RealmList, RecoveryRequest, SessionResponse, SessionWithRecovery,
     SetMemberRequest, SignUpRequest, StartRealmResponse, StartUpdateResponse, UpdateStatus,
-    WellKnown,
+    WellKnown, GAME_HEADER,
 };
 use rustcraft_protocol::identity::key_to_hex;
 use serde::de::DeserializeOwned;
@@ -81,12 +81,32 @@ pub struct HubClient {
     agent: ureq::Agent,
 }
 
+/// The value of [`GAME_HEADER`]: the game's `PROTOCOL_ID`, and the commit it was built from when
+/// the build was given one (`RUSTCRAFT_GAME_COMMIT`).
+pub fn game_version() -> String {
+    let protocol = rustcraft_protocol::PROTOCOL_ID;
+    match option_env!("RUSTCRAFT_GAME_COMMIT") {
+        Some(commit) if !commit.is_empty() => format!("{protocol}/{commit}"),
+        _ => protocol.to_string(),
+    }
+}
+
 impl HubClient {
     pub fn new(base: &str) -> Self {
+        let version = ureq::http::HeaderValue::from_str(&game_version())
+            .expect("a protocol and a commit make a header value");
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
             // The error status codes carry an `ErrorBody` that is read like any answer
             .http_status_as_error(false)
+            // Every call tells the game's version, which the hub keeps on the session it uses
+            .middleware(
+                move |mut request: ureq::http::Request<ureq::SendBody>,
+                      next: ureq::middleware::MiddlewareNext| {
+                    request.headers_mut().insert(GAME_HEADER, version.clone());
+                    next.handle(request)
+                },
+            )
             .build()
             .into();
         Self {
@@ -497,6 +517,26 @@ mod tests {
         let hub = TestHub::start(vec![Canned::error(401, "unauthorized", "Log in again.")]);
         let error = HubClient::new(&hub.url).me("old").unwrap_err();
         assert!(error.is_unauthorized());
+    }
+
+    #[test]
+    fn every_call_tells_the_game_version() {
+        let hub = TestHub::start(vec![
+            Canned::ok(
+                r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Alex","roles":["host"],"realm_quota":1,"created_at":7}"#,
+            ),
+            Canned::ok(r#"{"state":"idle","log":[]}"#),
+        ]);
+        let client = HubClient::new(&hub.url);
+        client.me("tok").unwrap();
+        client.update_status().unwrap();
+        let requests = hub.requests();
+        assert_eq!(requests.len(), 2);
+        let version = rustcraft_protocol::PROTOCOL_ID.to_string();
+        for request in &requests {
+            let header = request.header(GAME_HEADER).unwrap();
+            assert_eq!(header.split('/').next(), Some(version.as_str()));
+        }
     }
 
     #[test]

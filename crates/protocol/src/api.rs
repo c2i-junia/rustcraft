@@ -15,6 +15,12 @@ use crate::relay::RelayToken;
 /// The version of the API the well-known document announces.
 pub const API_VERSION: u32 = 1;
 
+/// The header the game adds to each of its requests to the hub: its [`crate::PROTOCOL_ID`], then
+/// `/` and the commit it was built from when it knows it (`119`, `119/86a9b7d1`). The hub keeps
+/// it on the game session the request uses, for the web admin; a value it cannot read is
+/// ignored, never refused. Not part of the game's network protocol.
+pub const GAME_HEADER: &str = "x-rustcraft-game";
+
 /// The machine-readable reason of an error, serialized in snake_case. A code a client does not
 /// know reads as `Unknown`, and the message of the [`ErrorBody`] still tells what happened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
