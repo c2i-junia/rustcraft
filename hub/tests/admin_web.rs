@@ -1299,7 +1299,12 @@ async fn the_lists_page_within_their_bounds() {
             .status(),
         200
     );
-    for wrong in ["limit=0", "limit=201", "before=x", "actor=me"] {
+    // the rows of one actor (0fa4d407); an unknown parameter is still refused
+    let by_cli = body(get(&hub, "/v1/admin/audit?actor=admin-cli", &cookie).await).await;
+    let by_cli = by_cli["entries"].as_array().unwrap();
+    assert!(!by_cli.is_empty());
+    assert!(by_cli.iter().all(|entry| entry["actor"] == "admin-cli"));
+    for wrong in ["limit=0", "limit=201", "before=x", "author=me"] {
         let response = get(&hub, &format!("/v1/admin/audit?{wrong}"), &cookie).await;
         assert_eq!(response.status(), 400, "{wrong}");
     }

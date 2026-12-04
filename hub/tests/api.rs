@@ -57,6 +57,7 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "audit_log",
             "certificates",
             "hub_settings",
+            "network_announcements",
             "network_config_draft",
             "network_config_versions",
             "network_cosmetics",
