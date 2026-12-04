@@ -602,13 +602,22 @@ td .reason {
 [data-slot='input'],
 [data-slot='password-input'],
 [data-slot='select-trigger'],
-[data-slot='number-input-group'] {
+[data-slot='number-input-group'],
+[data-slot='input-group'] {
 	height: 36px;
 }
 :is([data-slot='input'], [data-slot='textarea'], [data-slot='password-input'], [data-slot='select-trigger'], [data-slot='number-input-group'], [data-slot='input-group']) {
 	border-width: 2px;
 	border-radius: 0;
 	background: var(--inset);
+}
+/* A field inside a group (the search of Players, the Log's filters): the group draws the box,
+   and the field fills it. At its own 36px, with the group's border, it ran over the bottom
+   border, which vanished. */
+:is([data-slot='input-group'], [data-slot='password-input']) [data-slot='input'] {
+	height: 100%;
+	border: 0;
+	background: transparent;
 }
 
 [data-blocked] {

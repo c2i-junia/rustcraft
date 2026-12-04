@@ -1,5 +1,5 @@
-// The Players pages' calls: the accounts, a player's file, roles, quotas, passwords, sessions
-// and suspensions (GET /v1/admin/accounts…).
+// The Players pages' calls: the summary of the page, the accounts, who is where now, a player's
+// file, roles, quotas, passwords, sessions and suspensions (GET /v1/admin/accounts…).
 
 import { request } from './client.ts';
 import type { AuditItem } from './log.ts';
@@ -33,6 +33,57 @@ export interface TimelineItem {
 	details: Record<string, unknown>;
 }
 
+/** Where players play. */
+export type PresenceMode = 'official' | 'realm' | 'invite_host' | 'invite_guest';
+
+/** A player online now (GET /v1/admin/presence): a moderator gets no `invite_*` one. */
+export interface Present {
+	account_id: string;
+	username: string;
+	mode: PresenceMode;
+	/** "Lobby", "Arena, playing", "Realm Castle", "Inviting 2 friends", "Friend of tob". */
+	place: string;
+	/** Since when it is in this mode (Unix seconds). */
+	since: number | null;
+	realm_id: string | null;
+}
+
+/** The players by mode; the invites are none for a moderator. */
+export interface ModeTotals {
+	official: number;
+	realm: number;
+	invite_host: number | null;
+	invite_guest: number | null;
+	total: number;
+}
+
+export interface Presence {
+	at: number;
+	players: Present[];
+	totals: ModeTotals;
+}
+
+/** GET /v1/admin/players/summary: the tiles and the right column of the Players page. */
+export interface PlayersSummary {
+	/** Every account, the deleted ones included. */
+	accounts: { total: number; new_week: number; suspended: number; deleted: number };
+	online: ModeTotals;
+	reports: { open: number; players: number; latest_at: number | null };
+	/** Among the games used in the last `seen_days`: older than `current`, and too old to tell
+	 * (not counted as old). */
+	versions: { current: number; old: number; unknown: number; seen_days: number };
+	filters: { all: number; online: number; staff: number; muted: number; suspended: number };
+	staff: {
+		admins: string[];
+		moderators: string[];
+		hosts: number;
+		realms_used: number;
+		realms_quota: number;
+	};
+	/** The last 24 hours; `limited_now` is now: the hub keeps no history of refusals. */
+	door: { signups: number; failed_logins: number; limited_now: number };
+}
+
 export interface PlayerFile {
 	profile: {
 		level: number;
@@ -56,6 +107,29 @@ export interface PlayerFile {
 	reports_sent: ReportItem[];
 	/** Newest first. */
 	timeline: TimelineItem[];
+	/** Where they are now; none when offline. */
+	now: Present | null;
+	/** Seconds by mode over `days`, never with whom; the invites are none for a moderator. */
+	time: {
+		days: number;
+		official: number;
+		realm: number;
+		invite_host: number | null;
+		invite_guest: number | null;
+	};
+	/** The hosted worlds they are a member of (not the owner). */
+	member_of: { id: string; name: string; owner: string; role: 'member' | 'operator'; state: string }[];
+	access: { failed_logins_24h: number; certificate_expires_at: number | null };
+}
+
+/** The game an account last played with, as it tells the hub. */
+export interface GameItem {
+	/** Its `PROTOCOL_ID`; none for a game too old to tell. */
+	protocol: number | null;
+	commit: string | null;
+	/** Whether it speaks the hub's protocol. */
+	current: boolean;
+	seen_at: number;
 }
 
 export interface AccountItem {
@@ -65,7 +139,13 @@ export interface AccountItem {
 	status_reason: string | null;
 	roles: Role[];
 	realm_quota: number;
+	/** The hosted worlds it owns, archived ones not counted. */
+	realms_owned: number;
+	/** Muted on the official network now. */
+	muted: boolean;
 	created_at: number;
+	/** The game of its game session used last; none when it has none. */
+	game: GameItem | null;
 }
 
 export interface SessionItem {
@@ -75,6 +155,8 @@ export interface SessionItem {
 	created_at: number;
 	last_used_at: number;
 	expires_at: number;
+	/** The `PROTOCOL_ID` of the game that used it last. */
+	game_protocol?: number | null;
 }
 
 export interface AccountDetail extends AccountItem {
@@ -88,7 +170,17 @@ export interface AccountDetail extends AccountItem {
 }
 
 export const playersApi = {
-	accounts: (query: { q?: string; status?: string; role?: string; offset?: number; limit?: number }) =>
+	summary: () => request<PlayersSummary>('GET', '/players/summary'),
+	presence: () => request<Presence>('GET', '/presence'),
+	/** The online first, then the newest; `show` is `online`, `staff` or `muted`. */
+	accounts: (query: {
+		q?: string;
+		status?: string;
+		role?: string;
+		show?: string;
+		offset?: number;
+		limit?: number;
+	}) =>
 		request<{ total: number; accounts: AccountItem[] }>('GET', '/accounts', undefined, query),
 	account: (id: string) => request<AccountDetail>('GET', `/accounts/${encodeURIComponent(id)}`),
 	grant: (id: string, role: Role, realmQuota?: number) =>
