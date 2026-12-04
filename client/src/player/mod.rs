@@ -194,7 +194,11 @@ pub fn player_plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (armour::track_the_local_armour, armour::dress_models)
+            (
+                armour::track_the_local_armour,
+                armour::dress_models,
+                armour::spread_wings,
+            )
                 .chain()
                 .after(GameSet::Reconciliation)
                 .before(GameSet::Camera)

@@ -18,6 +18,11 @@ pub use shared::players::constants::SNEAK_BODY_SCALE;
 /// Field of view of a sprinting player, relative to the one the player set.
 pub(crate) const SPRINT_FOV_SCALE: f32 = 1.1;
 
+/// Field of view of a gliding player at `GLIDE_FOV_SPEED` and faster, relative to the one the
+/// player set: it widens with the speed of the glide.
+const GLIDE_FOV_SCALE: f32 = 1.25;
+const GLIDE_FOV_SPEED: f32 = 50.0;
+
 /// How fast the body and the field of view follow the stance: the share of the way left that
 /// is covered in a second, as an exponential decay rate.
 const STANCE_EASING: f32 = 15.0;
@@ -72,7 +77,10 @@ pub fn fov_system(
     let Ok(player) = player.single() else {
         return;
     };
-    let scale = if player.is_sprinting {
+    let scale = if player.is_gliding {
+        let speed = (player.velocity.length() / GLIDE_FOV_SPEED).min(1.0);
+        1.0 + (GLIDE_FOV_SCALE - 1.0) * speed
+    } else if player.is_sprinting {
         SPRINT_FOV_SCALE
     } else {
         1.0

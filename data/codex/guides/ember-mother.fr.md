@@ -1,6 +1,6 @@
 # La Mère des Braises
 
-{{table ember-mother.facts | Santé | {health}, +{extra} par joueur en plus | Coup | 7, toutes les 1,5 s | Braise | 2, et brûlure | Expérience | 500 | Butin | [[EmberHeart]], 10 à 12 [[MotherEmber]] | Où | Son antre, au niveau de la lave}}
+{{table ember-mother.facts | Santé | {health}, +{extra} par joueur en plus | Coup | 7, toutes les 1,5 s | Braise | 2, et brûlure | Expérience | 500 | Butin | [[EmberHeart]], 10 à 12 [[MotherEmber]], [[Elytra]] | Où | Son antre, au niveau de la lave}}
 
 La [[mob:EmberMother]] dort sur une île au milieu d’un lac de lave, dans une caverne tout au fond du monde. Il y en a une dans chaque monde qui a des donjons, et une fois vaincue, elle ne revient jamais. C’est le combat le plus difficile du jeu : viens avec ta meilleure armure et de la résistance au feu.
 
@@ -98,6 +98,9 @@ L’armure retire sa part des deux. Voir [[guide:combat|le combat]].
 
 - Elle laisse le [[EmberHeart]], un bloc qui émet une lumière de 12, et une orbe de **500 points d’expérience**.
 - Elle laisse de dix à douze [[MotherEmber|Braises mères]] : à une [[Anvil|enclume]], chacune trempe un outil ou une pièce d’armure en diamant en équipement forgebraise, qui dure deux fois plus et ne brûle jamais. Portée entière, l’armure forgebraise épargne la moitié de ce que le feu et la lave laissent. Voir [[guide:progression]].
+- Elle laisse ses ailes, les [[Elytra|élytres]] : portées à la place du plastron, elles
+  permettent de planer. Appuie sur Saut en tombant pour les ouvrir ; ses braises les réparent à
+  une enclume.
 - Toute la lave de l’antre se change en [[Obsidian]].
 - Ses Escarbilles, ses braises et ses feux disparaissent.
 - Chaque joueur dans l’antre voit un message de victoire et obtient [[page:achievements|La dernière braise]].

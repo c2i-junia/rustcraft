@@ -58,6 +58,13 @@ pub(crate) fn unobstructed_distance(
     distance
 }
 
+/// How far the camera of a glider rolls, in radians, for a turn of a radian a second, and at
+/// most; and how fast it follows the turn, as an exponential rate. The roll is drawn only: about
+/// the look, it changes nothing of where the glider goes.
+const GLIDE_ROLL_PER_TURN: f32 = 0.12;
+const GLIDE_MAX_ROLL: f32 = 0.35;
+const GLIDE_ROLL_EASING: f32 = 6.0;
+
 /// Turns the camera with the mouse and places it on the player (first person) or on a sphere
 /// around it (third person), behind it or in front of it.
 pub fn camera_control_system(
@@ -83,6 +90,7 @@ pub fn camera_control_system(
     ui_mode: Res<UIMode>,
     (zoom, settings): (Res<Zoom>, Res<ViewSettings>),
     world_map: Res<ClientWorldMap>,
+    (time, mut roll): (Res<Time>, Local<f32>),
 ) {
     // The window can be missing while the app is closing, the player while it is spawning
     let (Ok(window), Ok((player_transform, children, player))) =
@@ -111,6 +119,22 @@ pub fn camera_control_system(
 
     for (mut camera_transform, mut controller) in camera_query.iter_mut() {
         let sensitivity = settings.radians_per_pixel() * zoom.scale();
+        // A glider leans into its turns: the camera rolls with the speed of the turn
+        let seconds = time.delta_secs();
+        let turn = if seconds > 0.0 {
+            -delta.x * sensitivity / seconds
+        } else {
+            0.0
+        };
+        let lean = if player.is_gliding {
+            (turn * GLIDE_ROLL_PER_TURN).clamp(-GLIDE_MAX_ROLL, GLIDE_MAX_ROLL)
+        } else {
+            0.0
+        };
+        *roll += (lean - *roll) * (1.0 - (-seconds * GLIDE_ROLL_EASING).exp());
+        if roll.abs() < 1e-4 {
+            *roll = 0.0;
+        }
         controller.angle_x -= delta.x * sensitivity;
         controller.angle_y =
             (controller.angle_y + delta.y * sensitivity).clamp(-max_pitch, max_pitch);
@@ -122,7 +146,8 @@ pub fn camera_control_system(
                 // Horizontal rotation first, then the vertical one, inverted so that moving
                 // the mouse up looks up
                 camera_transform.rotation = Quat::from_rotation_y(controller.angle_x)
-                    * Quat::from_rotation_x(-controller.angle_y);
+                    * Quat::from_rotation_x(-controller.angle_y)
+                    * Quat::from_rotation_z(*roll);
             }
             ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => {
                 controller.distance = THIRD_PERSON_DISTANCE;

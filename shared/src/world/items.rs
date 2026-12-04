@@ -661,6 +661,10 @@ EmberforgedBoots,
 Funnel,
 Conveyor,
 Harvester,
+/// Wings worn in the chest slot, which the Ember Mother leaves when she falls: a player falling
+/// glides with them (`players::movement`), wearing them a point a second; repaired with her
+/// embers (`anvil::repair_material`).
+Elytra,
 }
 
 impl ItemId {
@@ -1345,6 +1349,7 @@ mod tests {
             ItemId::TreasureMap,
             ItemId::Compass,
             ItemId::FishingRod,
+            ItemId::Elytra,
             ItemId::MushroomSoup,
             ItemId::Stew,
             ItemId::BerrySalad,
@@ -1568,6 +1573,7 @@ mod tests {
                     | ItemId::TreasureMap
                     | ItemId::Compass
                     | ItemId::FishingRod
+                    | ItemId::Elytra
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

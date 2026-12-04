@@ -18,6 +18,7 @@ mod creatures;
 mod cues;
 mod decoded;
 mod footsteps;
+mod glide;
 mod inventory;
 pub mod music;
 mod playback;
@@ -43,6 +44,7 @@ pub fn audio_plugin(app: &mut App) {
         .init_resource::<sounds::NamedSounds>()
         .add_plugins((
             weather::weather_sound_plugin,
+            glide::glide_sound_plugin,
             music::music_plugin,
             ambience::ambience_plugin,
         ))

@@ -9,7 +9,7 @@ use shared::{
         effects::{EffectKind, JUMP_BOOST_PER_LEVEL},
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
-        game_mode::{fall_damage, DamageSource, REGENERATION_TICKS},
+        game_mode::{fall_damage, impact_damage, DamageSource, REGENERATION_TICKS},
         movement::fall_limit,
         progress::Achievement,
         simulation::simulate_player_actions,
@@ -586,6 +586,8 @@ pub fn handle_player_inputs_system(
                 .scripted_items
                 .clone_from(&world_map.mod_events.items);
         }
+        // A mod may forbid the elytra, which the client is told with the movement state
+        player.gliding_forbidden = !rules.gliding;
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
         crate::mob::pack::take_back(
             pack,
@@ -696,6 +698,10 @@ pub fn handle_player_inputs_system(
             let damage = player.inventory.cushioned_fall(fall_damage(fallen - boost));
             player.hurt(damage, DamageSource::Fall);
         }
+        if let Some(speed) = outcome.crashed.filter(|_| rules.fall_damage) {
+            player.hurt(impact_damage(speed), DamageSource::Crash);
+        }
+        player.wear_elytra(outcome.glided_ms);
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);
         }

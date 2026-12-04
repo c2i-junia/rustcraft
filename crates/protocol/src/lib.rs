@@ -75,7 +75,9 @@ pub mod status;
 /// draw on them.
 /// 118: the lines of the server in the chat (`ServerToClientMessage::SystemChat`): arrivals,
 /// departures and what the operators did.
-pub const PROTOCOL_ID: u64 = 118;
+/// 119: the elytra: the glide (`MovementState::is_gliding`, `gliding_forbidden`), the press that
+/// opens it (`NetworkAction::Glide`) and the death of a crash (`DeathCause::Crash`).
+pub const PROTOCOL_ID: u64 = 119;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

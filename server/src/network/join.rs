@@ -55,7 +55,8 @@ const SHOWN_ADDRESS_CHARS: usize = 100;
 pub const EXPIRED: &str = "The certificate of your account has expired: the game renews it as soon as it reaches the account service.";
 pub const NOT_YET_VALID: &str =
     "The certificate of your account is not valid yet: check the clock of your computer.";
-pub const UNKNOWN_HUB: &str = "Your Rustcraft account is not from the account service of this server.";
+pub const UNKNOWN_HUB: &str =
+    "Your Rustcraft account is not from the account service of this server.";
 pub const MALFORMED: &str = "The certificate of your account could not be read.";
 pub const REVOKED: &str =
     "The certificate of your account was revoked: log in again from the main menu.";

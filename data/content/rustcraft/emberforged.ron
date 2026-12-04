@@ -19,5 +19,10 @@
         "emberforged_chestplate": (stack: 1, durability: 1024, category: Tools, default_type: Tool(wear: 0)),
         "emberforged_leggings": (stack: 1, durability: 960, category: Tools, default_type: Tool(wear: 0)),
         "emberforged_boots": (stack: 1, durability: 832, category: Tools, default_type: Tool(wear: 0)),
+        // Her wings, which she also leaves: worn in the chest slot, they let a falling player
+        // glide (`shared/src/players/movement.rs`). A point of wear a second of flight, 432 s in
+        // all; at one point left they no longer open, and are repaired with her embers. Drawn by
+        // `scripts/generate_elytra.py`.
+        "elytra": (stack: 1, durability: 432, category: Tools, default_type: Tool(wear: 0)),
     },
 )

@@ -266,6 +266,8 @@ pub struct PlayerAnimation {
     pub used: [bool; 2],
     /// From 0, standing, to 1, lying flat to swim.
     pub swim: f32,
+    /// From 0, standing, to 1, lying along the look to glide.
+    pub glide: f32,
     /// Where the player was the frame before, which its speed is read from.
     pub last_position: Option<Vec3>,
     /// The horizontal velocity, in blocks per second, smoothed: the other players move by the
@@ -307,6 +309,8 @@ pub struct Motion {
     pub on_ground: bool,
     pub is_sneaking: bool,
     pub is_swimming: bool,
+    /// Whether the player glides on its elytra: it lies along where it looks.
+    pub is_gliding: bool,
     pub is_flying: bool,
     pub is_swinging: bool,
     /// Whether the player draws a bow.
@@ -461,6 +465,7 @@ impl PlayerAnimation {
             self.walk_phase = (self.walk_phase + speed * delta * STRIDE).rem_euclid(TAU);
         }
         self.swim += (f32::from(motion.is_swimming) - self.swim) * ease;
+        self.glide += (f32::from(motion.is_gliding) - self.glide) * ease;
 
         // The body follows the head: at once when it turns too far, and little by little while
         // the player moves
@@ -528,6 +533,18 @@ impl PlayerAnimation {
             let stroke = self.walk_phase;
             pose.right_arm.x = pose.right_arm.x.lerp(-PI + stroke.sin() * 0.6, self.swim);
             pose.left_arm.x = pose.left_arm.x.lerp(-PI - stroke.sin() * 0.6, self.swim);
+        }
+
+        if self.glide > 0.0 {
+            // Stretched out along where it looks, face first, the head raised to look ahead,
+            // the arms along the body and a little apart, the legs together
+            let g = self.glide;
+            pose.body_pitch = pose.body_pitch.lerp(-(FRAC_PI_2 + motion.look.pitch), g);
+            pose.head.x = pose.head.x.lerp(FRAC_PI_2 * 0.8, g);
+            pose.right_arm = pose.right_arm.lerp(Vec3::new(0.0, 0.0, 0.3), g);
+            pose.left_arm = pose.left_arm.lerp(Vec3::new(0.0, 0.0, -0.3), g);
+            pose.right_leg = pose.right_leg.lerp(Vec3::new(0.0, 0.0, 0.05), g);
+            pose.left_leg = pose.left_leg.lerp(Vec3::new(0.0, 0.0, -0.05), g);
         }
 
         if motion.mount_heading.is_some() {
@@ -727,6 +744,7 @@ pub fn animate_players_system(
             on_ground: player.on_ground,
             is_sneaking: player.is_sneaking,
             is_swimming: player.is_swimming,
+            is_gliding: player.is_gliding,
             is_flying: player.is_flying,
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
@@ -1144,5 +1162,20 @@ mod tests {
         let pose = walk(&mut animation, sneaking, 0.2);
         assert_eq!(pose.torso.x, -SNEAK_LEAN);
         assert_eq!(pose.body_pitch, 0.0);
+    }
+
+    #[test]
+    fn a_glider_lies_along_where_it_looks() {
+        for pitch in [0.0, 0.5] {
+            let mut animation = PlayerAnimation::default();
+            let gliding = Motion {
+                is_gliding: true,
+                look: Look { yaw: 0.0, pitch },
+                ..default()
+            };
+            let pose = walk(&mut animation, gliding, 1.0);
+            let lying = -(FRAC_PI_2 + pitch);
+            assert!((pose.body_pitch - lying).abs() < 0.01, "{pose:?}");
+        }
     }
 }

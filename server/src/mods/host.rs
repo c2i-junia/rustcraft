@@ -1000,14 +1000,14 @@ impl players::Host for HostState {
         else {
             return false;
         };
-        let Some(armour) = item.armour() else {
+        let Some(piece) = item.worn_piece() else {
             return false;
         };
         if player.is_dead() {
             return false;
         }
         let worn = player.inventory.inner.insert(
-            armour.piece.slot(),
+            piece.slot(),
             ItemStack {
                 item_id: item,
                 item_type: item.get_default_type(),

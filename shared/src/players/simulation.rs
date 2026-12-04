@@ -47,6 +47,10 @@ pub struct ActionsOutcome {
     pub placed_at: Vec<IVec3>,
     /// How many blocks the player fell, when it landed.
     pub fallen: Option<f32>,
+    /// The speed at which the player gliding hit a wall (`MovementOutcome::crashed`).
+    pub crashed: Option<f32>,
+    /// How long the player glided, in ms, which wears its elytra (`Player::wear_elytra`).
+    pub glided_ms: u32,
     /// The shots of the portal gun.
     pub shots: Vec<PortalShot>,
     /// The `Scripted` blocks the player clicked (`BlockInteractions::used`).
@@ -102,6 +106,8 @@ pub fn simulate_player_actions(
             .collect(),
         smelted: inventory.iter().filter_map(|o| o.smelted).collect(),
         fallen: movement.fallen,
+        crashed: movement.crashed,
+        glided_ms: movement.glided_ms,
         shots: interactions.shots,
         used: interactions.used,
         used_items: interactions.used_items,

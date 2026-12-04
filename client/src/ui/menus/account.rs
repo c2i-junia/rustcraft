@@ -676,7 +676,9 @@ fn failure(error: &HubError, kind: FormKind, host: &str) -> Failure {
                 None => Failure::Toast(message.clone()),
             }
         }
-        HubError::Unreachable(_) => Failure::Toast(format!("Cannot reach the Rustcraft account service at {host}.")),
+        HubError::Unreachable(_) => Failure::Toast(format!(
+            "Cannot reach the Rustcraft account service at {host}."
+        )),
         HubError::Malformed(_) => Failure::Toast(error.to_string()),
     }
 }

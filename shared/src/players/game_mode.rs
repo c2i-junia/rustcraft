@@ -72,6 +72,19 @@ pub fn fall_damage(distance: f32) -> u32 {
     (distance - SAFE_FALL_DISTANCE).round().max(0.0) as u32
 }
 
+/// The blocks a fall would have to last to end at `speed` blocks/s under `GRAVITY`: what an
+/// impact at that speed hurts as (`impact_damage`).
+pub fn impact_height(speed: f32) -> f32 {
+    speed * speed / (2.0 * -crate::players::constants::GRAVITY)
+}
+
+/// The points of health hitting something at `speed` blocks/s takes, a glider's landing or its
+/// crash into a wall: as much as the fall that ends at that speed (`impact_height`). A landing
+/// at a glide's sink rate does not hurt; a crash at full speed kills.
+pub fn impact_damage(speed: f32) -> u32 {
+    fall_damage(impact_height(speed))
+}
+
 /// Ticks after a hit during which a player ignores the next ones: half a second.
 pub const INVULNERABILITY_TICKS: u32 = 10;
 
@@ -101,6 +114,8 @@ pub enum DamageSource {
     Poison,
     /// A blow of this player hit it (`server::mob::combat`, while `WorldRules::pvp`).
     Player(PlayerId),
+    /// It flew into a wall too fast, gliding (`movement::MovementOutcome::crashed`).
+    Crash,
 }
 
 impl DamageSource {
@@ -147,6 +162,8 @@ pub enum DeathCause {
     Poison,
     /// A blow of this player hit it last.
     Slain(PlayerId),
+    /// It flew into a wall too fast, gliding.
+    Crash,
 }
 
 impl DeathCause {
@@ -165,6 +182,7 @@ impl DeathCause {
             (DamageSource::Arrow(shooter), _) => DeathCause::Shot(shooter),
             (DamageSource::Poison, _) => DeathCause::Poison,
             (DamageSource::Player(striker), _) => DeathCause::Slain(striker),
+            (DamageSource::Crash, _) => DeathCause::Crash,
         }
     }
 
@@ -189,6 +207,7 @@ impl DeathCause {
             DeathCause::Shot(_) => "An arrow got you".into(),
             DeathCause::Poison => "The poison got you".into(),
             DeathCause::Slain(_) => "Another player got you".into(),
+            DeathCause::Crash => "You hit a wall too fast".into(),
             DeathCause::Mob(kind) => format!("A {} got you", kind.display_name()),
             DeathCause::ThrownOff(kind) => {
                 format!("A {} threw you off a ledge", kind.display_name())
@@ -218,6 +237,17 @@ mod tests {
     }
 
     #[test]
+    fn an_impact_hurts_as_the_fall_that_ends_at_its_speed() {
+        // A glide sinks a few blocks a second: its landing does not hurt
+        assert_eq!(impact_damage(3.0), 0);
+        assert_eq!(impact_damage(-3.0), 0);
+        // The speed of a fall of 10 blocks, sqrt(2 * 30 * 10)
+        assert_eq!(impact_damage(600f32.sqrt()), fall_damage(10.0));
+        // A glide at full speed into a wall kills
+        assert!(impact_damage(60.0) >= MAX_HEALTH);
+    }
+
+    #[test]
     fn modes_are_found_by_their_names() {
         for mode in GameMode::ALL {
             assert_eq!(GameMode::from_name(mode.name()), Some(mode));
@@ -239,6 +269,7 @@ mod tests {
             (DamageSource::Fire, DeathCause::Fire),
             (DamageSource::Lava, DeathCause::Lava),
             (DamageSource::Starvation, DeathCause::Starvation),
+            (DamageSource::Crash, DeathCause::Crash),
             (
                 DamageSource::Mob(MobKind::Wolf),
                 DeathCause::Mob(MobKind::Wolf),

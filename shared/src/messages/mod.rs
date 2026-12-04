@@ -1174,6 +1174,7 @@ mod tests {
             (NetworkAction::RightClick, 8),
             (NetworkAction::Sprint, 9),
             (NetworkAction::LowerBow, 10),
+            (NetworkAction::Glide, 11),
         ] {
             assert_eq!(variant_index(&action), expected, "{ENCODING_WARNING}");
         }
@@ -1264,6 +1265,7 @@ mod tests {
             (DeathCause::Shot(1), 8),
             (DeathCause::Poison, 9),
             (DeathCause::Slain(1), 10),
+            (DeathCause::Crash, 11),
         ] {
             assert_eq!(variant_index(&cause), expected, "{ENCODING_WARNING}");
         }

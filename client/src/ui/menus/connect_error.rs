@@ -609,7 +609,9 @@ mod tests {
             network: None,
         };
         says(
-            ConnectError::HostedWorldFailed("All the realms that can run at once are running.".into()),
+            ConnectError::HostedWorldFailed(
+                "All the realms that can run at once are running.".into(),
+            ),
             &hosted,
             "Cannot start \"Castle\"",
             "All the realms that can run at once are running.",

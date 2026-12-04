@@ -138,6 +138,17 @@ impl ItemId {
     }
 }
 
+impl ItemId {
+    /// The piece of the suit the item is worn as, in that piece's slot: a piece of armour's
+    /// own, the chestplate for the elytra, which takes its place and guards nothing.
+    pub fn worn_piece(&self) -> Option<ArmourPiece> {
+        if *self == ItemId::Elytra {
+            return Some(ArmourPiece::Chestplate);
+        }
+        self.armour().map(|armour| armour.piece)
+    }
+}
+
 /// The armour a player wears, as the others see it: one item per piece, in the order of
 /// `ArmourPiece::ALL`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -203,10 +214,44 @@ impl Inventory {
         damage * (100 - percent.min(75)) / 100
     }
 
-    /// Adds `wear` to every piece worn: those worn out break.
+    /// Adds `wear` to every piece worn: those worn out break. The elytra guards nothing, and
+    /// the hits do not wear it.
     fn wear_armour(&mut self, wear: u32) {
         for piece in ArmourPiece::ALL {
-            self.wear_tool(piece.slot(), wear);
+            let slot = piece.slot();
+            if self
+                .inner
+                .get(&slot)
+                .is_some_and(|stack| stack.item_id == ItemId::Elytra)
+            {
+                continue;
+            }
+            self.wear_tool(slot, wear);
+        }
+    }
+
+    /// Whether the elytra worn opens: worn in the chest slot, with more than its last point of
+    /// durability left.
+    pub fn can_glide(&self) -> bool {
+        self.inner
+            .get(&ArmourPiece::Chestplate.slot())
+            .filter(|stack| stack.item_id == ItemId::Elytra)
+            .and_then(|stack| Some((stack.durability()?, stack.item_type.wear()?)))
+            .is_some_and(|(durability, wear)| wear + 1 < durability)
+    }
+
+    /// Adds `wear` to the elytra worn: it wears down to its last point of durability, where it
+    /// no longer opens but does not break, and is repaired at an anvil.
+    pub fn wear_elytra(&mut self, wear: u32) {
+        let Some(stack) = self.inner.get_mut(&ArmourPiece::Chestplate.slot()) else {
+            return;
+        };
+        if stack.item_id != ItemId::Elytra {
+            return;
+        }
+        if let (Some(durability), Some(worn)) = (stack.durability(), stack.item_type.wear()) {
+            let worn = worn.saturating_add(wear).min(durability.saturating_sub(1));
+            stack.item_type = stack.item_type.with_wear(worn);
         }
     }
 }
@@ -324,6 +369,46 @@ mod tests {
             20
         );
         const { assert!(MAX_ARMOUR_POINTS * ABSORBED_PER_POINT < 100) };
+    }
+
+    fn wearing_elytra(wear: u32) -> Player {
+        let mut player = Player {
+            health: MAX_HEALTH,
+            ..Default::default()
+        };
+        let stack = ItemStack {
+            item_id: ItemId::Elytra,
+            item_type: ItemType::Tool { wear },
+            nb: 1,
+        };
+        player
+            .inventory
+            .inner
+            .insert(ArmourPiece::Chestplate.slot(), stack);
+        player
+    }
+
+    #[test]
+    fn the_elytra_is_worn_in_the_chest_slot_guards_nothing_and_wears_to_its_last_point() {
+        assert_eq!(ItemId::Elytra.worn_piece(), Some(ArmourPiece::Chestplate));
+        assert_eq!(ItemId::Elytra.armour(), None);
+        let durability = ItemId::Elytra.durability().unwrap();
+        let mut player = wearing_elytra(0);
+        assert!(player.inventory.can_glide());
+        assert_eq!(player.inventory.armour_points(), 0);
+        // A hit does not wear it
+        player.hurt(3, DamageSource::Mob(MobKind::Stumpling));
+        let slot = ArmourPiece::Chestplate.slot();
+        assert_eq!(player.inventory.inner[&slot].item_type.wear(), Some(0));
+        // A glide wears it down to its last point, where it stops opening but stays
+        player.inventory.wear_elytra(durability - 2);
+        assert!(player.inventory.can_glide());
+        player.inventory.wear_elytra(5);
+        assert_eq!(
+            player.inventory.inner[&slot].item_type.wear(),
+            Some(durability - 1)
+        );
+        assert!(!player.inventory.can_glide());
     }
 
     #[test]

@@ -65,7 +65,10 @@ pub fn hub_message(error: &HubError, hub: &str) -> String {
         HubError::Api { message, .. } => message.clone(),
         HubError::Unreachable(_) => {
             let host = hub.split_once("://").map_or(hub, |(_, rest)| rest);
-            format!("Cannot reach the Rustcraft account service at {}.", host.trim_end_matches('/'))
+            format!(
+                "Cannot reach the Rustcraft account service at {}.",
+                host.trim_end_matches('/')
+            )
         }
         HubError::Malformed(_) => error.to_string(),
     }

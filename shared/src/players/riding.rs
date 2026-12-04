@@ -241,6 +241,7 @@ pub fn simulate_riding(
     player.is_sprinting = false;
     player.is_sneaking = false;
     player.is_swimming = false;
+    player.is_gliding = false;
     if action.is_pressed(NetworkAction::SneakOrFlyDown) {
         dismount(player, world);
         return MovementOutcome::default();
@@ -440,6 +441,7 @@ pub fn simulate_riding(
         fallen,
         turned: None,
         exhaustion: 0.0,
+        ..Default::default()
     }
 }
 

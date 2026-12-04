@@ -780,8 +780,8 @@ fn tooltip_of(
 fn can_wear(stack: &ItemStack, inventory: &Inventory) -> bool {
     stack
         .item_id
-        .armour()
-        .is_some_and(|armour| !inventory.inner.contains_key(&armour.piece.slot()))
+        .worn_piece()
+        .is_some_and(|piece| !inventory.inner.contains_key(&piece.slot()))
 }
 
 /// What a weapon or a piece of armour does, then a line per enchantment of the stack.

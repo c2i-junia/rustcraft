@@ -1148,12 +1148,12 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
             Lent::Nothing if inventory.open_anvil.is_some() => {
                 anvil_slot_for(inventory, &stack).map(|range| vec![range])
             }
-            // A piece of armour is put on, if none is worn in its slot, and a shield taken in
-            // the off hand, if it is free
+            // A piece of armour or the elytra is put on, if none is worn in its slot, and a
+            // shield taken in the off hand, if it is free
             Lent::Nothing => stack
                 .item_id
-                .armour()
-                .map(|armour| armour.piece.slot())
+                .worn_piece()
+                .map(|piece| piece.slot())
                 .or((stack.item_id == ItemId::Shield).then_some(OFFHAND_SLOT))
                 .filter(|worn| !inventory.inner.contains_key(worn))
                 .map(|worn| vec![worn..worn + 1]),
@@ -1598,9 +1598,9 @@ fn takes(inventory: &Inventory, slot: u32, item: ItemId) -> bool {
         FURNACE_FUEL_SLOT => fuel_ticks(item).is_some(),
         ENGRAVING_SLOT => item.is_enchantable(),
         ANVIL_LEFT_SLOT => item.durability().is_some(),
-        _ if armour_slots().contains(&slot) => item
-            .armour()
-            .is_some_and(|armour| armour.piece.slot() == slot),
+        _ if armour_slots().contains(&slot) => {
+            item.worn_piece().is_some_and(|piece| piece.slot() == slot)
+        }
         _ => true,
     }
 }

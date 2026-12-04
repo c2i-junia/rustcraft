@@ -164,6 +164,10 @@ pub fn player_movement_system(
         if is_action_just_pressed(GameAction::ToggleFlyMode, &keyboard_input, &key_map) {
             frame_inputs.0.inputs.insert(NetworkAction::ToggleFlyMode);
         }
+        // The press of the jump key, which opens the elytra in the air
+        if is_action_just_pressed(GameAction::Jump, &keyboard_input, &key_map) {
+            frame_inputs.0.inputs.insert(NetworkAction::Glide);
+        }
         for (key, action) in HELD_ACTIONS {
             if is_action_pressed(key, &keyboard_input, &key_map) {
                 frame_inputs.0.inputs.insert(action);

@@ -133,6 +133,8 @@ pub fn repair_material(item: ItemId) -> Option<Ingredient> {
     match item {
         ItemId::FlintAndSteel => Some(one(ItemId::IronIngot)),
         ItemId::Bow => Some(one(ItemId::Rope)),
+        // The wings of the Ember Mother, with what else she leaves
+        ItemId::Elytra => Some(one(ItemId::MotherEmber)),
         _ => None,
     }
 }

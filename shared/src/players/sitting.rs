@@ -52,6 +52,7 @@ pub fn sit(player: &mut Player, at: IVec3, direction: BlockDirection) -> bool {
     player.is_sprinting = false;
     player.is_sneaking = false;
     player.is_swimming = false;
+    player.is_gliding = false;
     true
 }
 
@@ -96,6 +97,7 @@ pub fn simulate_sitting(
     player.is_sprinting = false;
     player.is_sneaking = false;
     player.is_swimming = false;
+    player.is_gliding = false;
     let Some(seat) = player.sitting else {
         return MovementOutcome::default();
     };

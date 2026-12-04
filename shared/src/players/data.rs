@@ -259,6 +259,18 @@ pub struct Player {
     pub is_sneaking: bool,
     #[serde(default)]
     pub is_swimming: bool,
+    /// Whether the player glides on the elytra it wears (`movement`): it opened them with the
+    /// jump key in the air, and they fold on landing or in a liquid.
+    #[serde(default)]
+    pub is_gliding: bool,
+    /// Whether a mod forbids gliding (`WorldRules::gliding` off), which the server sets before
+    /// each input. Part of the `MovementState`, so that the client predicts it. Not saved.
+    #[serde(skip)]
+    pub gliding_forbidden: bool,
+    /// The ms of glide that did not add up to a second, which wears the elytra a point
+    /// (`Player::wear_elytra`). The server's only, not saved.
+    #[serde(skip)]
+    pub glide_carry_ms: u32,
     /// Blocks fallen since the player last stood on the ground, swam or flew.
     #[serde(default)]
     pub fall_distance: f32,
@@ -453,6 +465,10 @@ pub struct MovementState {
     pub is_sprinting: bool,
     pub is_sneaking: bool,
     pub is_swimming: bool,
+    /// `Player::is_gliding`: the others see the wings open.
+    pub is_gliding: bool,
+    /// `Player::gliding_forbidden`.
+    pub gliding_forbidden: bool,
     pub fall_distance: f32,
     pub portal_rest: Option<PortalRest>,
     /// `Player::dragged_ms`.
@@ -498,6 +514,17 @@ impl Player {
         !self.game_mode.is_creative() && self.inventory.wear_tool(slot, wear)
     }
 
+    /// Counts `glided_ms` more of glide, and wears the elytra a point a whole second
+    /// (`Inventory::wear_elytra`); in creative it does not wear.
+    pub fn wear_elytra(&mut self, glided_ms: u32) {
+        self.glide_carry_ms += glided_ms;
+        let seconds = self.glide_carry_ms / 1000;
+        self.glide_carry_ms %= 1000;
+        if seconds > 0 && !self.game_mode.is_creative() {
+            self.inventory.wear_elytra(seconds);
+        }
+    }
+
     pub fn movement_state(&self) -> MovementState {
         MovementState {
             position: self.position,
@@ -507,6 +534,8 @@ impl Player {
             is_sprinting: self.is_sprinting,
             is_sneaking: self.is_sneaking,
             is_swimming: self.is_swimming,
+            is_gliding: self.is_gliding,
+            gliding_forbidden: self.gliding_forbidden,
             fall_distance: self.fall_distance,
             portal_rest: self.portal_rest,
             dragged_ms: self.dragged_ms,
@@ -530,6 +559,8 @@ impl Player {
         self.is_sprinting = state.is_sprinting;
         self.is_sneaking = state.is_sneaking;
         self.is_swimming = state.is_swimming;
+        self.is_gliding = state.is_gliding;
+        self.gliding_forbidden = state.gliding_forbidden;
         self.fall_distance = state.fall_distance;
         self.portal_rest = state.portal_rest;
         self.dragged_ms = state.dragged_ms;
@@ -687,6 +718,9 @@ impl Player {
             is_sprinting: false,
             is_sneaking: false,
             is_swimming: false,
+            is_gliding: false,
+            gliding_forbidden: false,
+            glide_carry_ms: 0,
             fall_distance: 0.0,
             game_mode: GameMode::default(),
             health: MAX_HEALTH,

@@ -27,6 +27,9 @@ pub enum NetworkAction {
     Sprint,
     /// Sent while a UI is open: a bow being drawn is let down without shooting.
     LowerBow,
+    /// Sent in the input where the jump key goes down: in the air, it opens the elytra worn
+    /// (`movement`). The simulation needs the press, which the held `JumpOrFlyUp` does not tell.
+    Glide,
 }
 
 #[derive(Serialize, Deserialize, Default, PartialEq, Debug, Clone)]

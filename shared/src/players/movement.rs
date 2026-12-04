@@ -11,6 +11,7 @@ use crate::{
             WATER_SPEED_MULTIPLIER,
         },
         effects::JUMP_BOOST_PER_LEVEL,
+        game_mode::impact_height,
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
     },
     world::{world_position_to_chunk_position, BlockId, ChunkMap, Passage},
@@ -51,6 +52,22 @@ const STEP_HEIGHT: f32 = 0.5 + 2.0 * CONTACT_GAP;
 /// Longest vertical move tested at once, in blocks, so that a fast fall cannot cross a block.
 const MAX_VERTICAL_STEP: f32 = 0.5;
 
+// The glide, on the elytra (`glide`): Minecraft's, from its blocks per tick to blocks per second.
+// Looking at the horizon, it sinks a block for ten it goes forward, at about 30 blocks/s.
+/// The share of the gravity the wings bear, looking at the horizon.
+const GLIDE_LIFT: f32 = 0.75;
+/// How fast a sink turns into speed forward, per second, looking at the horizon.
+const GLIDE_DIVE: f32 = 2.0;
+/// How fast the speed forward turns into height, per second, looking straight up, and how many
+/// blocks/s of height a block/s of speed gives.
+const GLIDE_CLIMB: f32 = 0.8;
+const GLIDE_CLIMB_GAIN: f32 = 3.2;
+/// How fast the velocity turns to where the player looks, per second.
+const GLIDE_STEER: f32 = 2.0;
+/// The share of the horizontal and of the vertical velocity the air takes, per second.
+const GLIDE_DRAG: f32 = 0.2;
+const GLIDE_VERTICAL_DRAG: f32 = 0.4;
+
 /// What one input did to the player, beyond its state.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct MovementOutcome {
@@ -63,6 +80,12 @@ pub struct MovementOutcome {
     /// How much the move tired the player (`Player::exhaust`): for the server to apply, the
     /// client's prediction drops it.
     pub exhaustion: f32,
+    /// The speed, in blocks/s, at which a gliding player hit a wall in this input: for the
+    /// server to hurt it (`game_mode::impact_damage`). A glider's landing is in `fallen`, as the
+    /// height of the fall that ends at its speed.
+    pub crashed: Option<f32>,
+    /// How long the player glided in this input, in ms: for the server to wear its elytra.
+    pub glided_ms: u32,
 }
 
 /// Where a camera looks, as the client's camera controller keeps it: the yaw, in radians about
@@ -170,21 +193,30 @@ pub fn simulate_player_movement(
     if in_liquid || player.is_flying {
         player.fall_distance = 0.0;
     }
+    update_glide(player, world_map, action, in_liquid);
     update_stance(player, action, in_liquid);
     let direction = wished_direction(player, action);
     let mut jumped = false;
+    let gliding = player.is_gliding;
     if in_liquid {
         swim(player, world_map, action, direction, delta);
         if player.dragged_ms > 0 {
             player.velocity.y = -DRAG_SPEED;
         }
+    } else if gliding {
+        glide(player, action.camera.forward().as_vec3(), delta);
     } else {
         jumped = apply_vertical_velocity(player, action, delta);
         climb(player, world_map, action, direction);
     }
-    let landed = move_vertically(player, world_map, delta);
+    let impact = player.velocity.y;
+    let mut landed = move_vertically(player, world_map, delta);
     player.dragged_ms = player.dragged_ms.saturating_sub(delta_ms as u32);
-    if !in_liquid {
+    if gliding {
+        // A glider lands as hard as it goes into the ground, not as high as it came from
+        landed = landed.map(|_| impact_height(impact.min(0.0)));
+        player.is_gliding = !player.on_ground;
+    } else if !in_liquid {
         finish_gravity(player, delta);
     }
     // Only a portal gives a horizontal velocity, which the player keeps in the air
@@ -194,26 +226,93 @@ pub fn simulate_player_movement(
     }
     // Into a floor or a ceiling portal already, the player goes on out of the twin, its
     // velocity whole
+    let mut crashed = None;
     if world_map
         .portals()
         .crossed_by(start, player.position, player.passer())
         .is_none()
     {
         let in_lava = in_liquid && world_map.touches_block(&player.body(), BlockId::Lava);
+        let before = player.velocity;
         apply_wished_direction(player, world_map, direction, in_liquid, in_lava, delta);
+        // A wall stops what goes into it
+        let lost = (before - player.velocity).xz().length();
+        if player.is_gliding && lost > 0.0 {
+            crashed = Some(lost);
+        }
     }
     let exhaustion = exhaustion(player, player.position - start, in_liquid, jumped);
     MovementOutcome {
         fallen: landed,
         turned: pass_through_portal(player, world_map, start),
         exhaustion,
+        crashed,
+        glided_ms: if gliding { delta_ms as u32 } else { 0 },
     }
+}
+
+/// Opens or folds the elytra the player wears. A player in the air opens them with the jump
+/// key (`NetworkAction::Glide`), unless it flies, is in a liquid or on a ladder; they fold as
+/// soon as one of these holds, on the ground (`simulate_player_movement`), or once they are
+/// worn to their last point, taken off or forbidden by a mod. An opened glide forgets the fall
+/// so far: it lands by its speed.
+fn update_glide(
+    player: &mut Player,
+    world_map: &ChunkMap,
+    action: &PlayerFrameInput,
+    in_liquid: bool,
+) {
+    let wants = player.is_gliding || action.is_pressed(NetworkAction::Glide);
+    player.is_gliding = wants
+        && !player.on_ground
+        && !player.is_flying
+        && !in_liquid
+        && !player.gliding_forbidden
+        && player.inventory.can_glide()
+        && !on_ladder(player, world_map);
+    if player.is_gliding {
+        player.fall_distance = 0.0;
+    }
+}
+
+/// One input of a glide, `delta` seconds, for a player looking along `look`: the wings bear
+/// the gravity the more as the look is level, a dive turns height into speed forward, a look
+/// up turns speed into height until it runs out, and the velocity turns to where the player
+/// looks. Nothing but arithmetic and square roots: the client and the server must compute the
+/// same value.
+fn glide(player: &mut Player, look: Vec3, delta: f32) {
+    let velocity = &mut player.velocity;
+    let level = look.xz().length();
+    let lift = level * level;
+    let speed = velocity.xz().length();
+    velocity.y += GRAVITY * (1.0 - GLIDE_LIFT * lift) * delta;
+    if level > 1e-4 {
+        let heading = look.xz() / level;
+        if velocity.y < 0.0 {
+            let dive = -velocity.y * GLIDE_DIVE * lift * delta;
+            velocity.y += dive;
+            velocity.x += heading.x * dive;
+            velocity.z += heading.y * dive;
+        }
+        if look.y > 0.0 {
+            let climb = speed * look.y * GLIDE_CLIMB * delta;
+            velocity.y += climb * GLIDE_CLIMB_GAIN;
+            velocity.x -= heading.x * climb;
+            velocity.z -= heading.y * climb;
+        }
+        let steer = (GLIDE_STEER * delta).min(1.0);
+        velocity.x += (heading.x * speed - velocity.x) * steer;
+        velocity.z += (heading.y * speed - velocity.z) * steer;
+    }
+    velocity.x *= 1.0 - GLIDE_DRAG * delta;
+    velocity.z *= 1.0 - GLIDE_DRAG * delta;
+    velocity.y *= 1.0 - GLIDE_VERTICAL_DRAG * delta;
 }
 
 /// How much a move by `moved` tires the player: a sprint on foot by the blocks run, a move in
 /// a liquid by the blocks swum, a jump, more while sprinting. Flying does not tire.
 fn exhaustion(player: &Player, moved: Vec3, in_liquid: bool, jumped: bool) -> f32 {
-    if player.is_flying {
+    if player.is_flying || player.is_gliding {
         return 0.0;
     }
     let distance = if in_liquid {
@@ -270,7 +369,9 @@ fn update_stance(player: &mut Player, action: &PlayerFrameInput, in_liquid: bool
         && !action.is_pressed(NetworkAction::MoveBackward);
     player.is_sneaking =
         action.is_pressed(NetworkAction::SneakOrFlyDown) && !player.is_flying && !in_liquid;
+    player.is_sneaking &= !player.is_gliding;
     player.is_sprinting = forward
+        && !player.is_gliding
         && !player.is_sneaking
         && player.bow_draw_ms == 0
         && player.shield_ms == 0
@@ -283,6 +384,10 @@ fn update_stance(player: &mut Player, action: &PlayerFrameInput, in_liquid: bool
 /// down for the fly keys. The horizontal part has length 1 or 0, so diagonals are not faster.
 /// A swimmer goes where the camera looks, up and down included, and the keys add no height.
 fn wished_direction(player: &Player, action: &PlayerFrameInput) -> Vec3 {
+    // A glider goes where it looks, not where the keys say
+    if player.is_gliding {
+        return Vec3::ZERO;
+    }
     // Looking exactly up or down leaves no horizontal component: no horizontal movement then
     let horizontal = |direction: Dir3| direction.xyz().with_y(0.0).normalize_or_zero();
     let forward = if player.is_swimming {
@@ -350,13 +455,7 @@ pub fn jump_velocity(level: u8) -> f32 {
 /// On a ladder, or any block that `climb`s, a player falls slowly, climbs by jumping or by
 /// walking against a block, and holds on by sneaking.
 fn climb(player: &mut Player, world_map: &ChunkMap, action: &PlayerFrameInput, direction: Vec3) {
-    let feet = player.position - Vec3::Y * (player.height / 2.0 - 0.1);
-    let on_ladder = [feet, player.position].into_iter().any(|point| {
-        world_map
-            .get_block(point.floor().as_ivec3())
-            .is_some_and(|block| block.id.is_climbable())
-    });
-    if player.is_flying || !on_ladder {
+    if player.is_flying || !on_ladder(player, world_map) {
         return;
     }
     player.fall_distance = 0.0;
@@ -370,6 +469,16 @@ fn climb(player: &mut Player, world_map: &ChunkMap, action: &PlayerFrameInput, d
     } else {
         player.velocity.y = player.velocity.y.max(-LADDER_SPEED);
     }
+}
+
+/// Whether the feet or the middle of the player are in a block that `climb`s.
+fn on_ladder(player: &Player, world_map: &ChunkMap) -> bool {
+    let feet = player.position - Vec3::Y * (player.height / 2.0 - 0.1);
+    [feet, player.position].into_iter().any(|point| {
+        world_map
+            .get_block(point.floor().as_ivec3())
+            .is_some_and(|block| block.id.is_climbable())
+    })
 }
 
 /// The second half of the gravity of the frame, for a player still in the air after its move,
@@ -635,13 +744,14 @@ mod tests {
     use crate::{
         messages::PlayerId,
         players::{
+            armour::ArmourPiece,
             constants::{WATER_DRAG, WATER_GRAVITY, WATER_SPEED_MULTIPLIER},
-            game_mode::GameMode,
+            game_mode::{fall_damage, impact_damage, GameMode, MAX_HEALTH},
             PLAYER_HEIGHT, PLAYER_WIDTH,
         },
         world::{
-            world_position_to_chunk_position, BlockHitbox, BlockId, Chunk, FaceDirection, Portal,
-            PortalColor,
+            world_position_to_chunk_position, BlockHitbox, BlockId, Chunk, FaceDirection, ItemId,
+            ItemStack, ItemType, Portal, PortalColor,
         },
     };
 
@@ -2827,5 +2937,217 @@ mod tests {
             "{}",
             player.velocity
         );
+    }
+
+    /// A player falling in the open air at y = 100, the elytra worn `wear`.
+    fn glider(wear: u32) -> Player {
+        let mut player = standing_player();
+        player.on_ground = false;
+        player.position.y = 100.0;
+        let elytra = ItemStack {
+            item_id: ItemId::Elytra,
+            item_type: ItemType::Tool { wear },
+            nb: 1,
+        };
+        player
+            .inventory
+            .inner
+            .insert(ArmourPiece::Chestplate.slot(), elytra);
+        player
+    }
+
+    /// A frame looking `degrees` above the horizon, toward -Z.
+    fn looking(degrees: f32, actions: &[NetworkAction]) -> PlayerFrameInput {
+        let mut input = frame(actions);
+        input.camera = Transform::from_rotation(Quat::from_rotation_x(degrees.to_radians()));
+        input
+    }
+
+    #[test]
+    fn jump_pressed_in_the_air_opens_the_elytra_and_the_glide_sinks_slowly() {
+        let world = open_air();
+        let mut player = glider(0);
+        simulate(&mut player, &world, &[], 10);
+        assert!(!player.is_gliding, "the wings wait for the jump key");
+        let outcome =
+            simulate_player_movement(&mut player, &world, &frame(&[NetworkAction::Glide]));
+        assert!(player.is_gliding);
+        assert_eq!(outcome.glided_ms, 16);
+        // A glide forgets the fall before it: only this frame's sink is counted
+        assert!(player.fall_distance < 0.2, "{}", player.fall_distance);
+        // The keys no longer steer: the glider goes where it looks
+        let input = looking(0.0, &[NetworkAction::MoveRight, NetworkAction::Sprint]);
+        let mut glided_ms = 0;
+        for _ in 0..60 {
+            glided_ms += simulate_player_movement(&mut player, &world, &input).glided_ms;
+        }
+        assert!(player.is_gliding && !player.is_sprinting);
+        assert!(player.velocity.x.abs() < 1e-3 && player.velocity.z < -1.0);
+        assert!(player.velocity.y > -10.0, "{}", player.velocity);
+        // A second of glide wears the elytra a point, and keeps the rest for the next
+        assert_eq!(glided_ms + 16, 976);
+        player.wear_elytra(glided_ms);
+        let slot = ArmourPiece::Chestplate.slot();
+        assert_eq!(player.inventory.inner[&slot].item_type.wear(), Some(0));
+        player.wear_elytra(40);
+        assert_eq!(player.inventory.inner[&slot].item_type.wear(), Some(1));
+
+        // Without an elytra, on the ground, the same key only jumps
+        let mut wingless = glider(0);
+        wingless.inventory.inner.clear();
+        simulate(&mut wingless, &world, &[NetworkAction::Glide], 1);
+        assert!(!wingless.is_gliding);
+        let mut standing = glider(0);
+        standing.position = standing_player().position;
+        standing.on_ground = true;
+        let jump = [NetworkAction::Glide, NetworkAction::JumpOrFlyUp];
+        simulate(&mut standing, &flat_world(), &jump, 1);
+        assert!(!standing.is_gliding && standing.velocity.y > 0.0);
+    }
+
+    #[test]
+    fn the_elytra_does_not_open_in_a_liquid_in_flight_worn_out_or_where_a_mod_forbids_it() {
+        let world = open_air();
+        let glide = [NetworkAction::Glide];
+        let durability = ItemId::Elytra.durability().unwrap();
+        let mut worn_out = glider(durability - 1);
+        simulate(&mut worn_out, &world, &glide, 1);
+        assert!(!worn_out.is_gliding);
+        let mut forbidden = glider(0);
+        forbidden.gliding_forbidden = true;
+        simulate(&mut forbidden, &world, &glide, 1);
+        assert!(!forbidden.is_gliding);
+        let mut flying = glider(0);
+        flying.game_mode = GameMode::Creative;
+        flying.is_flying = true;
+        simulate(&mut flying, &world, &glide, 1);
+        assert!(!flying.is_gliding);
+        let mut swimmer = diver();
+        swimmer.on_ground = false;
+        swimmer.inventory.inner = glider(0).inventory.inner;
+        simulate(&mut swimmer, &pool(), &glide, 1);
+        assert!(!swimmer.is_gliding);
+
+        // A glide folds once forbidden, or once the elytra is worn to its last point
+        let mut player = glider(0);
+        simulate(&mut player, &world, &glide, 1);
+        assert!(player.is_gliding);
+        player.gliding_forbidden = true;
+        simulate(&mut player, &world, &[], 1);
+        assert!(!player.is_gliding);
+        let mut player = glider(0);
+        simulate(&mut player, &world, &glide, 1);
+        player.inventory.wear_elytra(durability);
+        simulate(&mut player, &world, &[], 1);
+        assert!(!player.is_gliding);
+    }
+
+    /// Glides `seconds` looking `degrees` above the horizon from a sink of 5 blocks/s, by frames
+    /// of `delta` seconds; returns the distance gone forward and down over the last half, and
+    /// the velocity at the end.
+    fn glide_for(degrees: f32, seconds: f32, delta: f32) -> (f32, f32, Vec3) {
+        let mut player = glider(0);
+        player.velocity = Vec3::new(0.0, -5.0, 0.0);
+        let look = Quat::from_rotation_x(degrees.to_radians()) * Vec3::NEG_Z;
+        let frames = (seconds / delta) as u32;
+        let (mut forward, mut down) = (0.0, 0.0);
+        for i in 0..frames {
+            glide(&mut player, look, delta);
+            if i >= frames / 2 {
+                forward -= player.velocity.z * delta;
+                down -= player.velocity.y * delta;
+            }
+        }
+        (forward, down, player.velocity)
+    }
+
+    #[test]
+    fn a_glide_at_the_horizon_goes_ten_blocks_forward_for_one_down() {
+        for delta in [0.008, 0.016, 0.05, 0.1] {
+            let (forward, down, velocity) = glide_for(0.0, 60.0, delta);
+            let ratio = forward / down;
+            assert!((9.0..11.5).contains(&ratio), "{delta}: {ratio}");
+            assert!((20.0..35.0).contains(&-velocity.z), "{delta}: {velocity}");
+        }
+        // Looking down trades height for speed, looking up speed for height, until it stalls
+        let (.., dive) = glide_for(-40.0, 20.0, 0.016);
+        let (.., level) = glide_for(0.0, 20.0, 0.016);
+        let (.., stall) = glide_for(40.0, 20.0, 0.016);
+        assert!(dive.length() > 1.5 * level.length(), "{dive} {level}");
+        assert!(
+            stall.xz().length() < 0.5 * level.xz().length(),
+            "{stall} {level}"
+        );
+        let mut climber = glider(0);
+        climber.velocity = Vec3::new(0.0, 0.0, -30.0);
+        let up = Quat::from_rotation_x(0.5) * Vec3::NEG_Z;
+        for _ in 0..30 {
+            glide(&mut climber, up, 0.016);
+        }
+        assert!(
+            climber.velocity.y > 0.0,
+            "speed turns into height: {}",
+            climber.velocity
+        );
+    }
+
+    #[test]
+    fn a_glider_lands_by_its_speed_not_by_its_height_and_folds_its_wings() {
+        let world = flat_world();
+        let landing = |sink: f32| {
+            let mut player = glider(0);
+            player.is_gliding = true;
+            player.position.y = FLOOR_TOP + PLAYER_HEIGHT / 2.0 + 0.2;
+            player.velocity = Vec3::new(0.0, -sink, -10.0);
+            player.fall_distance = 60.0;
+            let input = looking(-5.0, &[]);
+            for _ in 0..30 {
+                let outcome = simulate_player_movement(&mut player, &world, &input);
+                if let Some(fallen) = outcome.fallen {
+                    assert!(player.on_ground && !player.is_gliding);
+                    return fall_damage(fallen);
+                }
+            }
+            panic!("never landed: {}", player.position);
+        };
+        assert_eq!(landing(3.0), 0, "a gentle landing does not hurt");
+        let hard = landing(35.0);
+        // By the speed it hits the ground at: the frame's gravity added to its sink
+        assert!(hard.abs_diff(impact_damage(35.0)) <= 1, "{hard}");
+        assert!(hard > 10, "{hard}");
+    }
+
+    #[test]
+    fn a_glider_that_flies_into_a_wall_is_hurt_by_its_speed() {
+        let mut world = flat_world();
+        world.fill_box(
+            IVec3::new(-5, 64, -6),
+            IVec3::new(5, 80, -6),
+            BlockId::Stone,
+        );
+        let crash = |speed: f32| {
+            let mut player = glider(0);
+            player.is_gliding = true;
+            player.position = Vec3::new(0.5, 72.0, 0.5);
+            player.velocity = Vec3::new(0.0, -1.0, -speed);
+            let input = looking(0.0, &[]);
+            for _ in 0..60 {
+                let outcome = simulate_player_movement(&mut player, &world, &input);
+                if let Some(crashed) = outcome.crashed {
+                    assert!(player.position.z > -5.0 + PLAYER_WIDTH / 2.0 - 0.01);
+                    return crashed;
+                }
+            }
+            panic!("never hit the wall: {}", player.position);
+        };
+        let fast = crash(40.0);
+        assert!((35.0..41.0).contains(&fast), "{fast}");
+        assert!(
+            impact_damage(fast) >= MAX_HEALTH / 2,
+            "{}",
+            impact_damage(fast)
+        );
+        let slow = crash(5.0);
+        assert_eq!(impact_damage(slow), 0, "{slow}");
     }
 }

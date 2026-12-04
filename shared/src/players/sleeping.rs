@@ -124,6 +124,7 @@ pub fn lie_down(player: &mut Player, rest: Rest) -> bool {
     player.is_sprinting = false;
     player.is_sneaking = false;
     player.is_swimming = false;
+    player.is_gliding = false;
     true
 }
 
@@ -173,6 +174,7 @@ pub fn simulate_sleeping(
     player.is_sprinting = false;
     player.is_sneaking = false;
     player.is_swimming = false;
+    player.is_gliding = false;
     let Some(mut rest) = player.sleeping else {
         return MovementOutcome::default();
     };
