@@ -34,7 +34,8 @@ The artifact asked four questions; the owner's go took them as proposed.
 | Direction | The synthesis: needles' gardens + root bridges + basins + forest-lagoon |
 | The floor | A forest-lagoon replaces the lake |
 | Amber and cyan glows on the roots | Kept |
-| The light lot (Veil shadows, rays) | Not in this slice: see Non-goals |
+| The light lot (Veil shadows, rays) | Yes, as lot 7, on the raymarched Veil now on main |
+| Polish | A last lot of rounds on real in-game captures, until the game matches the vision |
 
 ## Goals
 
@@ -52,9 +53,6 @@ The artifact asked four questions; the owner's go took them as proposed.
 
 ## Non-goals
 
-- Light: the dappled sun and the rays through the Veil's gaps. The Veil is the box sea on main;
-  its raymarched successor (`feat/living-veil`) is not merged. Shadows of the Veil on the
-  chunks belong on top of it, as a follow-up.
 - New creatures, Rappel, seals; the bands below y -256.
 - The band's title ("Hanging Woods") is unchanged.
 
@@ -202,3 +200,15 @@ the sky.
 5. The Roots: wrapping roots, root bridges with cradles, aerial roots, amber, glowcaps.
 6. Views and finish: `places.txt`, the `preview` and `plan` examples, `abyss_pack.rs`, the pack's
    header comment, `CHANGELOG.txt`, `just check`.
+7. Light under the Veil (engine, client): the Veil's coverage shades what lies under it. Chunks
+   under a Veil sample its coverage along the sun's direction to the Veil's bottom: lit patches
+   under its gaps, a cool, dimmer light elsewhere (never black: the sky still lights the depths
+   through the cloud). The fog under the Veil scatters light in the gaps' shafts (rays) when the
+   sun is up. Generic: it reads the veils a worldgen declares, names no Abyss. Driven by the
+   world clock, cheap (budget measured on the real GPU with the e2e bench), off with the shaders
+   preset Off.
+8. Polish: rounds of real captures (`e2e::places` at the vision's views: across from y -110,
+   straight down, a basin stair, a root bridge, the Lagoon from a terrace, at noon and in the
+   evening), each compared with the artifact's renders and fixed (shapes, densities, colours,
+   light) until the game looks as good as the vision. The final captures go beside the concept
+   art.
