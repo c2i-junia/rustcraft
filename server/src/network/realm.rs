@@ -108,7 +108,7 @@ impl RealmNotices {
     /// The messages to send now: each announcement running to each player of `players` not told
     /// it yet. The players gone and the announcements over are forgotten, so that a player who
     /// comes back is told again.
-    fn to_tell(&mut self, players: &[ClientId]) -> Vec<(ClientId, String)> {
+    fn announcements_due(&mut self, players: &[ClientId]) -> Vec<(ClientId, String)> {
         let announcements = &self.announcements;
         self.told.retain(|(client, id)| {
             players.contains(client) && announcements.iter().any(|told| told.id == *id)
@@ -129,7 +129,7 @@ impl RealmNotices {
 
     /// The warnings of `warnings` to show now, each to its player among `players` (by account),
     /// with their ids: those of a player connected, not shown yet.
-    fn to_warn(
+    fn warnings_due(
         &mut self,
         warnings: &[PlayerWarning],
         players: &[(ClientId, Option<Uuid>)],
@@ -166,7 +166,7 @@ pub fn announce_system(
         return;
     }
     let players: Vec<ClientId> = lobby.players.keys().copied().collect();
-    for (client, content) in notices.to_tell(&players) {
+    for (client, content) in notices.announcements_due(&players) {
         server.send_game_message(client, server_chat(content));
     }
 }
@@ -238,7 +238,7 @@ pub fn realm_system(
                 .iter()
                 .map(|(id, player)| (*id, player.account))
                 .collect();
-            notices.to_warn(&config.warnings, &players)
+            notices.warnings_due(&config.warnings, &players)
         }
         None => Vec::new(),
     };
@@ -285,17 +285,20 @@ mod tests {
             announcements: vec![announcement(1, "Maintenance at 21:00")],
             ..default()
         };
-        let told = notices.to_tell(&[10, 11]);
+        let told = notices.announcements_due(&[10, 11]);
         assert_eq!(told.len(), 2);
         assert_eq!(told[0].1, "[Announcement] Maintenance at 21:00");
-        assert!(notices.to_tell(&[10, 11]).is_empty());
+        assert!(notices.announcements_due(&[10, 11]).is_empty());
         // 11 leaves, 12 joins
-        assert_eq!(notices.to_tell(&[10, 12]), vec![(12, told[0].1.clone())]);
+        assert_eq!(
+            notices.announcements_due(&[10, 12]),
+            vec![(12, told[0].1.clone())]
+        );
         // 11 comes back
-        assert_eq!(notices.to_tell(&[10, 11, 12]).len(), 1);
+        assert_eq!(notices.announcements_due(&[10, 11, 12]).len(), 1);
         // an announcement over is told no more
         notices.announcements.clear();
-        assert!(notices.to_tell(&[10, 11, 12]).is_empty());
+        assert!(notices.announcements_due(&[10, 11, 12]).is_empty());
         assert!(notices.told.is_empty());
     }
 
@@ -317,10 +320,10 @@ mod tests {
         let mut notices = RealmNotices::default();
         let players = [(10, Some(alex)), (11, None)];
         assert_eq!(
-            notices.to_warn(&warnings, &players),
+            notices.warnings_due(&warnings, &players),
             vec![(10, 7, format!("{WARNING_PREFIX}Spam"))]
         );
-        assert!(notices.to_warn(&warnings, &players).is_empty());
-        assert_eq!(notices.to_warn(&warnings, &[(12, Some(bob))]).len(), 1);
+        assert!(notices.warnings_due(&warnings, &players).is_empty());
+        assert_eq!(notices.warnings_due(&warnings, &[(12, Some(bob))]).len(), 1);
     }
 }
