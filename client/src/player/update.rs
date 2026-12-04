@@ -1675,4 +1675,77 @@ mod tests {
     fn a_repeated_acknowledgement_does_not_repeat_the_correction() {
         a_move_made_by_the_server_alone(true);
     }
+
+    /// The flat world with a stone wall at x = 3..=4 along the z axis, and on its west face a
+    /// gravity crystal at (2, 65, 0) pulling east: its field holds x -1..=2, y 61..=69,
+    /// z -4..=4, across the walk north at x = 0.5.
+    fn crystal_world() -> ChunkMap {
+        use shared::gravity::Gravity;
+        use shared::world::{BlockData, BlockDirection};
+        let mut world = flat_world();
+        world.fill_box(
+            IVec3::new(3, 64, -30),
+            IVec3::new(4, 75, 20),
+            BlockId::Stone,
+        );
+        let face = BlockDirection::toward(Gravity::East.pull()).unwrap();
+        world.set_block(
+            IVec3::new(2, 65, 0),
+            BlockData::new(BlockId::GravityCrystal, face),
+        );
+        world
+    }
+
+    /// A walk north into the field of a crystal: the client turns east, lands on the wall and
+    /// walks along it, at the same inputs as the server.
+    #[test]
+    fn a_walk_into_the_field_of_a_crystal_is_predicted_without_a_single_correction() {
+        use shared::gravity::Gravity;
+        let mut session = Session::new(Vec3::new(0.5, 64.9, 8.5));
+        session.set_client_world(crystal_world());
+        session.server_world = crystal_world();
+        session.hold(KeyCode::KeyW, true);
+
+        let mut turned_at = None;
+        for frame in 0..200 {
+            session.frame();
+            if session.client_player().gravity == Gravity::East {
+                turned_at.get_or_insert(frame);
+            }
+        }
+
+        assert!(turned_at.is_some(), "the walk turned east");
+        assert!(session.checked_updates > 50);
+        assert_eq!(session.corrections, 0);
+        session.assert_the_client_predicted_the_server();
+    }
+
+    /// The server moves the player back alone just before the border: the inputs the client
+    /// replays from the server's state cross it, and the prediction ends where the server does.
+    #[test]
+    fn a_replay_across_the_border_of_a_field_ends_where_the_server_does() {
+        use shared::gravity::Gravity;
+        let mut session = Session::new(Vec3::new(0.5, 64.9, 8.5));
+        session.set_client_world(crystal_world());
+        session.server_world = crystal_world();
+        session.hold(KeyCode::KeyW, true);
+
+        let (mut corrected, mut turned_after) = (false, false);
+        for _ in 0..200 {
+            let client_turned = session.client_player().gravity == Gravity::East;
+            let server = &mut session.server_player;
+            if !corrected && client_turned && server.gravity == Gravity::Down {
+                // Pushed back a little, still outside the field, which the client does not
+                // foresee: it has crossed the border already, and crosses it again in its replay
+                server.position.z += 0.25;
+                corrected = true;
+            }
+            session.frame();
+            turned_after |= corrected && session.client_player().gravity == Gravity::East;
+        }
+
+        assert!(corrected && turned_after);
+        assert_eq!(session.corrections, 1);
+        session.assert_the_client_predicted_the_server();
+    }
 }

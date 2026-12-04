@@ -3685,4 +3685,74 @@ mod tests {
         assert_eq!(player.gravity, Gravity::Down);
         assert!((player.position - before).length() < 0.05);
     }
+
+    /// The client replays the inputs the server has not acknowledged from the state the server
+    /// sent (`MovementState`): across the border of a crystal's field, the replay turns the
+    /// gravity at the same input as the server, and ends bit for bit where it does.
+    #[test]
+    fn a_replay_from_a_state_crosses_a_field_border_exactly_as_the_server() {
+        // A wall at x = 3..=4 along the walk, a crystal on its west face at (2, 65, 0) pulling
+        // east: its field holds x -1..=2, y 61..=69, z -4..=4
+        let mut world = flat_world();
+        world.fill_box(
+            IVec3::new(3, 64, -20),
+            IVec3::new(4, 75, 20),
+            BlockId::Stone,
+        );
+        world.set_block(IVec3::new(2, 65, 0), crystal(Gravity::East));
+        // Walking north from z = 8.5, uneven frames, a jump on the way
+        let inputs: Vec<_> = (0..240)
+            .map(|i| {
+                let mut actions = vec![NetworkAction::MoveForward];
+                if (30..36).contains(&i) {
+                    actions.push(NetworkAction::JumpOrFlyUp);
+                }
+                PlayerFrameInput {
+                    delta_ms: [16, 17, 15, 21][i % 4],
+                    ..frame(&actions)
+                }
+            })
+            .collect();
+        let mut server = standing_player();
+        server.position.z = 8.5;
+        let states: Vec<_> = inputs
+            .iter()
+            .map(|input| {
+                simulate_player_movement(&mut server, &world, input);
+                server.movement_state()
+            })
+            .collect();
+        let turn = states
+            .iter()
+            .position(|state| state.gravity == Gravity::East)
+            .expect("the walk turns east in the field");
+        assert!(turn > 10, "{turn}");
+
+        // The client resumes from a state of the server a few inputs before the border, or
+        // just after it, standing elsewhere under the world's gravity
+        for from in [turn - 6, turn + 3] {
+            let mut client = standing_player();
+            client.position = Vec3::new(-7.0, 80.0, 3.0);
+            client.set_movement_state(states[from]);
+            assert_eq!(client.gravity, states[from].gravity);
+            for (input, server_state) in inputs.iter().zip(&states).skip(from + 1) {
+                simulate_player_movement(&mut client, &world, input);
+                let state = client.movement_state();
+                assert_eq!(state.gravity, server_state.gravity, "from {from}");
+                assert_eq!(
+                    state.position.to_array().map(f32::to_bits),
+                    server_state.position.to_array().map(f32::to_bits)
+                );
+                assert_eq!(
+                    state.velocity.to_array().map(f32::to_bits),
+                    server_state.velocity.to_array().map(f32::to_bits)
+                );
+                assert_eq!(state, *server_state);
+            }
+        }
+        // The walk went on along the wall
+        assert!(states[turn..]
+            .iter()
+            .any(|state| state.gravity == Gravity::East && state.on_ground));
+    }
 }
