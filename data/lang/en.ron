@@ -1031,6 +1031,7 @@
     "hub_update.step.checking": "Checking that it answers",
     "hub_update.step.fetching": "Getting the latest code",
     "hub_update.step.restarting": "Restarting the Hub",
+    "hub_update.step.rolling_back": "Going back to the previous version",
     "hub_update.step.saving_worlds": "Saving the worlds",
     "hub_update.unavailable": "The Hub is unavailable until this ends. You can leave: the update goes on.",
     "hub_update.up_to_date": "The Hub is up to date",

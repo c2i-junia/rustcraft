@@ -165,6 +165,10 @@ pub enum StepMark {
 /// How each of `STEPS` shows in `view`.
 pub fn step_marks(view: &UpdateView) -> [StepMark; 5] {
     let current = match view {
+        // a rollback swaps the images and restarts the hub: it shows as the restart
+        UpdateView::Running(Some(UpdateStep::RollingBack)) => {
+            STEPS.iter().position(|s| *s == UpdateStep::Restarting)
+        }
         UpdateView::Running(Some(step)) => STEPS.iter().position(|s| s == step),
         UpdateView::Running(None) => return [StepMark::Pending; 5],
         UpdateView::Done(_) => return [StepMark::Done; 5],
@@ -186,6 +190,7 @@ pub fn step_label(step: UpdateStep) -> &'static str {
         UpdateStep::Building => "hub_update.step.building",
         UpdateStep::Restarting => "hub_update.step.restarting",
         UpdateStep::Checking => "hub_update.step.checking",
+        UpdateStep::RollingBack => "hub_update.step.rolling_back",
     })
 }
 
@@ -1202,6 +1207,14 @@ mod tests {
             [Done, Done, Done, Done, Current]
         );
         assert_eq!(step_marks(&UpdateView::Done(None)), [Done; 5]);
+        assert_eq!(
+            step_marks(&UpdateView::Running(Some(UpdateStep::RollingBack))),
+            [Done, Done, Done, Current, Pending]
+        );
+        assert_eq!(
+            step_label(UpdateStep::RollingBack),
+            "Going back to the previous version"
+        );
         let labels: Vec<_> = STEPS.into_iter().map(step_label).collect();
         assert_eq!(
             labels,

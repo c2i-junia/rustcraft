@@ -1374,6 +1374,9 @@ pub enum UpdateStep {
     Restarting,
     /// Checking that the new hub answers.
     Checking,
+    /// A rollback: putting the images of the version before back, and restarting the hub on
+    /// them (then `Checking`).
+    RollingBack,
 }
 
 /// Where the last update of the hub stands.
@@ -1547,6 +1550,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(running.step, Some(UpdateStep::SavingWorlds));
+        let rollback: UpdateStatus =
+            serde_json::from_str(r#"{"state":"failed","step":"rolling_back","log":[]}"#).unwrap();
+        assert_eq!(rollback.step, Some(UpdateStep::RollingBack));
         let later: UpdateStatus = serde_json::from_str(r#"{"state":"paused"}"#).unwrap();
         assert_eq!(later.state, UpdateState::Unknown);
     }
