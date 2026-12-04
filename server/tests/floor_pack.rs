@@ -670,7 +670,7 @@ fn a_best_of_3_of_collapse_with_walls_only() {
     let hub = hub();
     let (mut mods, mut world_map) = floor_server(content.path(), &hub);
     come(&mut mods, &mut world_map, &[(1, "ann"), (2, "bob")]);
-    let mut clock = Clock(0);
+    let mut clock = Clock::default();
     for (id, line) in [(1, "option match bo3"), (2, "option hazards walls")] {
         let answer = mods.run_command(line, id, &mut world_map);
         assert_eq!(answer.as_deref(), Some(""), "everyone was told");
@@ -726,8 +726,9 @@ fn a_best_of_3_of_collapse_with_walls_only() {
                 again.as_deref(),
                 Some("The series goes on: its next game starts by itself")
             );
-            // the turn about the winner, 5 s of results, then the intro of 5
-            clock.tick(8 * 20 - 1, &mut mods, &mut world_map);
+            // the replay of the last fall (3 s at half speed), the turn about the winner, 5 s
+            // of results, then the intro of 5
+            clock.tick((6 + 8) * 20 - 1, &mut mods, &mut world_map);
             assert_eq!(feet(&world_map, 1), Vec3::new(0.5, 65.0, 0.5), "in the box");
             clock.tick(5 * 20 + 2, &mut mods, &mut world_map);
         }
