@@ -29,7 +29,7 @@
 		type AccountDetail,
 		type PlayerFile,
 		type ReportItem
-	} from '#lib/api.ts';
+	} from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import AuditTable from '#lib/components/AuditTable.svelte';
@@ -398,7 +398,7 @@
 </svelte:head>
 
 <div class="page">
-	<nav class="crumb" aria-label="Breadcrumb"><a href={resolve('/accounts')}>Players</a> /</nav>
+	<nav class="crumb" aria-label="Breadcrumb"><a href={resolve('/players')}>Players</a> /</nav>
 
 	{#if missing}
 		<div class="card"><h1>No such account</h1><p class="muted">It may have been removed.</p></div>
@@ -647,7 +647,7 @@
 						<dd>
 							{#if profile.party.length === 0}<span class="faint">none</span>{:else}
 								{#each profile.party as member, index (member.id)}{#if index > 0},
-									{/if}<a href={resolve('/accounts/[id]', { id: member.id })}>{member.username}</a
+									{/if}<a href={resolve('/players/[id]', { id: member.id })}>{member.username}</a
 									>{#if member.leader}<span class="faint"> (leader)</span>{/if}{/each}
 							{/if}
 						</dd>
@@ -709,7 +709,7 @@
 									<li>
 										<p>
 											{side.received ? 'By' : 'About'}
-											<a href={resolve('/accounts/[id]', { id: other.id })}>{other.username}</a>: “{report.reason}”
+											<a href={resolve('/players/[id]', { id: other.id })}>{other.username}</a>: “{report.reason}”
 											<span class="muted">· {place(report.place)} · <Time at={report.created_at} /></span>
 											{#if report.resolved_at === null}<Badge tone="warn">open</Badge>{:else}<span class="faint"
 													>· dismissed by {report.resolved_by}</span
@@ -802,7 +802,7 @@
 					<AuditTable entries={account.audit} showAccount={false} label="Audit log of the account" />
 					<div class="table-foot">
 						<span>The latest 50 entries.</span>
-						<a href="{resolve('/audit')}?account={encodeURIComponent(account.username)}">All of them</a>
+						<a href="{resolve('/log')}?account={encodeURIComponent(account.username)}">All of them</a>
 					</div>
 				</TabsPanel>
 			</Tabs>
@@ -996,7 +996,7 @@
 	.count {
 		margin-inline-start: 4px;
 		padding: 0 6px;
-		border-radius: 999px;
+		border-radius: 0;
 		background: var(--surface-2);
 		color: var(--muted);
 		font-size: 0.75rem;

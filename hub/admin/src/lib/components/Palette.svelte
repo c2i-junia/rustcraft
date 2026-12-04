@@ -18,7 +18,7 @@
 		DialogTitle,
 		DialogTrigger
 	} from '@ui-sdk/svelte/dialog';
-	import { api, type AccountItem } from '#lib/api.ts';
+	import { api, type AccountItem } from '#lib/api/index.ts';
 	import { palette, type PaletteCommand } from '#lib/palette.svelte.ts';
 
 	/** How long typing pauses before the accounts are searched. */
@@ -80,13 +80,13 @@
 	function onAction(value: string) {
 		if (value.startsWith('account:')) {
 			palette.open = false;
-			goto(resolve('/accounts/[id]', { id: value.slice('account:'.length) }));
+			goto(resolve('/players/[id]', { id: value.slice('account:'.length) }));
 			return;
 		}
 		// the file opens with its mute dialog, which asks the length and the reason
 		if (value.startsWith('mute:')) {
 			palette.open = false;
-			goto(`${resolve('/accounts/[id]', { id: value.slice('mute:'.length) })}?act=mute`);
+			goto(`${resolve('/players/[id]', { id: value.slice('mute:'.length) })}?act=mute`);
 			return;
 		}
 		const command = byId(value);
@@ -101,7 +101,10 @@
 	}}
 >
 	<DialogTrigger class="palette-trigger" shortcut="mod+k">
-		<span>Search or jump to…</span>
+		<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+			><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg
+		>
+		<span class="trigger-label">Search or jump to…</span>
 		<kbd><DialogShortcut /></kbd>
 	</DialogTrigger>
 	<DialogBackdrop />
@@ -157,34 +160,51 @@
 </Dialog>
 
 <style>
-	:global(.palette-trigger) {
+	/* The search field of the mockup's header: square, 2px border, the shortcut on the right. */
+	:global([data-slot='dialog-trigger'].palette-trigger) {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
+		justify-content: flex-start;
+		gap: 10px;
 		width: 100%;
-		padding: 6px 8px 6px 10px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius);
-		background: var(--surface-2);
+		height: auto;
+		min-height: 36px;
+		padding: 0 10px;
+		border: 2px solid var(--line);
+		border-radius: 0;
+		background: var(--surface);
 		color: var(--muted);
 		font: inherit;
+		font-family: var(--display);
+		font-size: 0.8125rem;
+		font-weight: 400;
 		cursor: pointer;
 	}
-	:global(.palette-trigger:hover) {
+	:global([data-slot='dialog-trigger'].palette-trigger:hover) {
 		border-color: var(--line-strong);
+		background: var(--surface);
 		color: var(--fg);
 	}
+	.trigger-label {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-align: left;
+		text-overflow: ellipsis;
+	}
 	kbd {
-		padding: 0 5px;
-		border: 1px solid var(--line-strong);
-		border-radius: 4px;
+		flex: none;
+		padding: 1px 6px;
+		border: 2px solid var(--line);
+		color: var(--fg-2);
 		font-family: var(--mono);
 		font-size: 0.6875rem;
 	}
 	:global(.palette) {
 		width: min(560px, calc(100vw - 32px));
 		padding: 8px;
+		border: 2px solid var(--line);
+		background: var(--surface);
 		align-self: start;
 		margin-top: 12vh;
 	}

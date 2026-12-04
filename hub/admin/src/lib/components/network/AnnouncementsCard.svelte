@@ -2,13 +2,13 @@
 	import { onMount } from 'svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { messageOf } from '#lib/api.ts';
+	import { messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import Badge, { type Tone } from '#lib/components/Badge.svelte';
 	import { fullTime } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
-	import { networkApi, type AnnouncementItem, type AnnouncementState } from '#lib/network.ts';
+	import { networkApi, type AnnouncementItem, type AnnouncementState } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
 	const MAX_LENGTH = 200;
@@ -216,7 +216,7 @@
 		height: 32px;
 		padding: 0 8px;
 		border: 1px solid var(--line-strong);
-		border-radius: 4px;
+		border-radius: 0;
 		background: var(--surface);
 		color: var(--fg);
 	}

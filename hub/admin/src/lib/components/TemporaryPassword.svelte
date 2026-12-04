@@ -95,7 +95,7 @@
 		height: 42px;
 		padding: 0 12px;
 		border: 1px dashed var(--line-strong);
-		border-radius: 4px;
+		border-radius: 0;
 		background: var(--surface-2);
 		color: var(--fg);
 		font-family: var(--mono);

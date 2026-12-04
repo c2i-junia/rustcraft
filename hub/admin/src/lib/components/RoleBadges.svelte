@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Role } from '#lib/api.ts';
+	import type { Role } from '#lib/api/index.ts';
 	import Badge from './Badge.svelte';
 
 	let { roles }: { roles: Role[] } = $props();

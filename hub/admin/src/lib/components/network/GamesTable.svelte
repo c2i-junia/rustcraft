@@ -9,7 +9,7 @@
 		DialogTitle
 	} from '@ui-sdk/svelte/dialog';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { ApiError, messageOf } from '#lib/api.ts';
+	import { ApiError, messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -23,7 +23,7 @@
 		type GameConfig,
 		type GameItem,
 		type NetworkOverview
-	} from '#lib/network.ts';
+	} from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
 	let {
@@ -274,7 +274,7 @@
 		height: 32px;
 		padding: 0 8px;
 		border: 1px solid var(--line-strong);
-		border-radius: 4px;
+		border-radius: 0;
 		background: var(--surface);
 		color: var(--fg);
 		min-width: 0;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PageHeader } from '#lib/ui/index.ts';
 	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -14,9 +15,8 @@
 		PaginationNext,
 		PaginationPrevious
 	} from '@ui-sdk/svelte/pagination';
-	import { api, messageOf, type AccountItem } from '#lib/api.ts';
+	import { api, messageOf, type AccountItem } from '#lib/api/index.ts';
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
-	import ReportInbox from '#lib/components/ReportInbox.svelte';
 	import RoleBadges from '#lib/components/RoleBadges.svelte';
 	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
@@ -91,7 +91,7 @@
 	}
 
 	function open(account: AccountItem) {
-		goto(resolve('/accounts/[id]', { id: account.id }));
+		goto(resolve('/players/[id]', { id: account.id }));
 	}
 
 	const first = $derived(total === 0 ? 0 : (pageNumber - 1) * PAGE_SIZE + 1);
@@ -103,11 +103,7 @@
 </svelte:head>
 
 <div class="page">
-	<div class="page-head">
-		<h1>Players</h1>
-	</div>
-
-	<ReportInbox />
+	<PageHeader title="Players" subtitle="Every account, with its file: what they played, their roles and their history." />
 
 	<section class="card flush">
 		<form class="filters" role="search" onsubmit={(event) => event.preventDefault()}>
@@ -160,7 +156,7 @@
 						{#each accounts as account (account.id)}
 							<tr class="clickable" onclick={() => open(account)}>
 								<td>
-									<a href={resolve('/accounts/[id]', { id: account.id })} onclick={(e) => e.stopPropagation()}
+									<a href={resolve('/players/[id]', { id: account.id })} onclick={(e) => e.stopPropagation()}
 										>{account.username}</a
 									>
 								</td>

@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { PageHeader } from '#lib/ui/index.ts';
 	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Meter, MeterIndicator, MeterLabel, MeterTrack } from '@ui-sdk/svelte/meter';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { messageOf, type UpdateStatus } from '#lib/api.ts';
+	import { messageOf, type UpdateStatus } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import Badge, { type Tone } from '#lib/components/Badge.svelte';
@@ -19,7 +20,7 @@
 		ROLLBACK_WORD,
 		type MachinePage,
 		type WorkflowRun
-	} from '#lib/machine.ts';
+	} from '#lib/api/machine.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
 	let machine = $state<MachinePage | null>(null);
@@ -193,10 +194,13 @@
 </svelte:head>
 
 <div class="page">
-	<div class="page-head">
-		<h1>Machine</h1>
-		<Button onclick={load} disabled={loading}>Refresh</Button>
-	</div>
+	<PageHeader
+		title="Machine"
+		mode="hub"
+		subtitle="The one VPS behind everything: what runs on it, what it has left, and which build it runs."
+	>
+		{#snippet actions()}<Button onclick={load} disabled={loading}>Refresh</Button>{/snippet}
+	</PageHeader>
 
 	{#if error}
 		<p class="card form-error" role="alert">{error}</p>

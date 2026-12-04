@@ -2,7 +2,8 @@
 // by workflow, and what the machine's probe tells: health, containers and their logs, volumes,
 // backups. The probe is optional: without it, `probe.installed` is false.
 
-import { request, type Commit, type UpdateStatus } from './api.ts';
+import { request } from './client.ts';
+import type { Commit, UpdateStatus } from './pulse.ts';
 
 export interface Deployment {
 	/** The commit the hub was built from, or `unknown`. */

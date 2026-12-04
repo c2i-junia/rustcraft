@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { PageHeader } from '#lib/ui/index.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { api, messageOf, type RealmItem } from '#lib/api.ts';
+	import { api, messageOf, type RealmItem } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
@@ -11,7 +12,7 @@
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { onTopics } from '#lib/live.svelte.ts';
-	import { bytes, machineApi, realmContainer } from '#lib/machine.ts';
+	import { bytes, machineApi, realmContainer } from '#lib/api/machine.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
 
@@ -164,10 +165,9 @@
 </svelte:head>
 
 <div class="page">
-	<div class="page-head">
-		<h1>Realms</h1>
-		<Button onclick={load}>Refresh</Button>
-	</div>
+	<PageHeader title="Realms" mode="realms" subtitle="The worlds hosts run on the hub, one container each.">
+		{#snippet actions()}<Button onclick={load}>Refresh</Button>{/snippet}
+	</PageHeader>
 
 	<section class="card flush">
 		<div class="filters">
@@ -205,7 +205,7 @@
 							<tr>
 								<td>{realm.name}</td>
 								<td>
-									<a href={resolve('/accounts/[id]', { id: realm.owner.id })}>{realm.owner.username}</a>
+									<a href={resolve('/players/[id]', { id: realm.owner.id })}>{realm.owner.username}</a>
 								</td>
 								<td>
 									<RealmStateBadge state={realm.state} />

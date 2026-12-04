@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { PageHeader } from '#lib/ui/index.ts';
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Field, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input, InputClear, InputGroup } from '@ui-sdk/svelte/input';
-	import { api, messageOf, type AuditItem } from '#lib/api.ts';
+	import { api, messageOf, type AuditItem } from '#lib/api/index.ts';
 	import AuditTable from '#lib/components/AuditTable.svelte';
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
 	import { onTopics } from '#lib/live.svelte.ts';
@@ -129,10 +130,13 @@
 </svelte:head>
 
 <div class="page">
-	<div class="page-head">
-		<h1>Log</h1>
-		<Button onclick={() => fetchPage()}>Refresh</Button>
-	</div>
+	<PageHeader
+		title="Log"
+		mode="hub"
+		subtitle="Everything anyone did through this admin, the command line or the game's Update screen. Nothing here can be edited."
+	>
+		{#snippet actions()}<Button onclick={() => fetchPage()}>Refresh</Button>{/snippet}
+	</PageHeader>
 
 	<section class="card flush">
 		<form class="filters" role="search" onsubmit={(event) => event.preventDefault()}>

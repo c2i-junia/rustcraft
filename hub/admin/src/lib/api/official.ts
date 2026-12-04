@@ -1,7 +1,25 @@
-// The Official server page's own calls: the lobby, when the network sleeps, the season and the
-// whim, the games and the versioned configuration of the network (GET /v1/admin/network/*).
+// The Official server page's own calls: its instances (GET /v1/admin/network), the lobby, when
+// the network sleeps, the season and the whim, the games and the versioned configuration of the network (GET /v1/admin/network/*).
 
-import { request } from './api.ts';
+import { request } from './client.ts';
+import type { RealmState } from './realms.ts';
+
+export type NetworkKind = 'lobby' | 'game';
+export type NetworkPhase = 'waiting' | 'playing' | 'ending';
+
+export interface InstanceItem {
+	id: string;
+	kind: NetworkKind;
+	/** The game of a game instance: floor, course, arena… */
+	game: string | null;
+	state: RealmState;
+	phase: NetworkPhase | null;
+	slot: number | null;
+	port: number | null;
+	players: number;
+	failed_reason: string | null;
+	state_changed_at: number;
+}
 
 export type LobbyCardState = 'asleep' | 'starting' | 'open' | 'stopping' | 'failed';
 export type SeasonPhase = 'upcoming' | 'running' | 'over';
@@ -187,6 +205,14 @@ export interface Economy {
 }
 
 export const networkApi = {
+	/** The lobby and game instances, running ones only unless `all`. */
+	instances: (all = false) =>
+		request<{ instances: InstanceItem[]; running: number; max_running: number }>(
+			'GET',
+			'/network',
+			undefined,
+			{ all: all ? 'true' : undefined }
+		),
 	overview: () => request<NetworkOverview>('GET', '/network/overview'),
 	wake: () => request<{ started: boolean; realm_id: string | null }>('POST', '/network/lobby/wake'),
 	setSleep: (idle_seconds: number, ending_grace_seconds: number) =>

@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { Button } from '@ui-sdk/svelte/button';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { ApiError, messageOf } from '#lib/api.ts';
+	import { ApiError, messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Time from '#lib/components/Time.svelte';
-	import { networkApi, type ConfigPage, type Hunk } from '#lib/network.ts';
+	import { networkApi, type ConfigPage, type Hunk } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import Diff from './Diff.svelte';
 
@@ -217,7 +217,7 @@
 		height: 32px;
 		padding: 0 8px;
 		border: 1px solid var(--line-strong);
-		border-radius: 4px;
+		border-radius: 0;
 		background: var(--surface);
 		color: var(--fg);
 		min-width: 0;
@@ -228,7 +228,7 @@
 		font-size: 0.8125rem;
 		padding: 8px;
 		border: 1px solid var(--line-strong);
-		border-radius: 4px;
+		border-radius: 0;
 		background: var(--surface);
 		color: var(--fg);
 		box-sizing: border-box;

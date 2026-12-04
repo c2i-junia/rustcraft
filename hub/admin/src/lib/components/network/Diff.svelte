@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Hunk } from '#lib/network.ts';
+	import type { Hunk } from '#lib/api/official.ts';
 
 	let { hunks }: { hunks: Hunk[] } = $props();
 </script>

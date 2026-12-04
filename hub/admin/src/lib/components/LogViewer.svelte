@@ -3,8 +3,8 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Field, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
-	import { messageOf } from '#lib/api.ts';
-	import { machineApi, type LogLevel, type Logs } from '#lib/machine.ts';
+	import { messageOf } from '#lib/api/index.ts';
+	import { machineApi, type LogLevel, type Logs } from '#lib/api/machine.ts';
 	import FilterSelect from './FilterSelect.svelte';
 
 	interface Props {

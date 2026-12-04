@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { PageHeader } from '#lib/ui/index.ts';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { api, messageOf, type InstanceItem } from '#lib/api.ts';
+	import { api, messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -11,8 +12,13 @@
 	import Time from '#lib/components/Time.svelte';
 	import { plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
-	import { networkApi, type ConfigPage, type NetworkOverview } from '#lib/network.ts';
-	import { realmContainer } from '#lib/machine.ts';
+	import {
+		networkApi,
+		type ConfigPage,
+		type InstanceItem,
+		type NetworkOverview
+	} from '#lib/api/official.ts';
+	import { realmContainer } from '#lib/api/machine.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
 	import AnnouncementsCard from '#lib/components/network/AnnouncementsCard.svelte';
@@ -41,7 +47,7 @@
 			const [nextOverview, nextConfig, network, reported] = await Promise.all([
 				networkApi.overview(),
 				networkApi.config(),
-				api.network(allInstances),
+				networkApi.instances(allInstances),
 				api.reports()
 			]);
 			if (ticket !== latest) return;
@@ -104,10 +110,13 @@
 </svelte:head>
 
 <div class="page">
-	<div class="page-head">
-		<h1>Official server</h1>
-		<Button onclick={load}>Refresh</Button>
-	</div>
+	<PageHeader
+		title="Official server"
+		mode="official"
+		subtitle="The public server: one lobby and the mini-games it sends players to."
+	>
+		{#snippet actions()}<Button onclick={load}>Refresh</Button>{/snippet}
+	</PageHeader>
 
 	{#if error}
 		<p class="card form-error" role="alert">{error}</p>
@@ -205,7 +214,7 @@
 
 	<section class="card moved">
 		<p>
-			Reports and mutes are on the <a href={resolve('/accounts')}>Players</a> page{#if openReports > 0}:
+			Reports and mutes are on the <a href={resolve('/moderation')}>Moderation</a> page{#if openReports > 0}:
 				<b>{plural(openReports, 'open report')}</b>{/if}.
 		</p>
 	</section>

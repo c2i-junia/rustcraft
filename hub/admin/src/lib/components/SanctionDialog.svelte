@@ -11,7 +11,7 @@
 	import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { api, messageOf, type AccountRef, type MuteHours } from '#lib/api.ts';
+	import { api, messageOf, type AccountRef, type MuteHours } from '#lib/api/index.ts';
 	import { plural } from '#lib/format.ts';
 	import FilterSelect from './FilterSelect.svelte';
 

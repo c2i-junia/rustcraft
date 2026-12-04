@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { api, messageOf, type AccountRef, type Case, type MuteItem } from '#lib/api.ts';
+	import { api, messageOf, type AccountRef, type Case, type MuteItem } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import { place, plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
@@ -83,7 +83,7 @@
 	}
 
 	function file(account: AccountRef) {
-		return goto(resolve('/accounts/[id]', { id: account.id }));
+		return goto(resolve('/players/[id]', { id: account.id }));
 	}
 
 	// Sanctioning asks first, as the buttons do.
@@ -130,7 +130,7 @@
 					<div class="case-head">
 						<div class="who">
 							<Badge tone={severityTone[item.severity]}>{item.severity}</Badge>
-							<a href={resolve('/accounts/[id]', { id: item.reported.id })}>{item.reported.username}</a>
+							<a href={resolve('/players/[id]', { id: item.reported.id })}>{item.reported.username}</a>
 							{#if item.status === 'suspended'}<Badge tone="danger">suspended</Badge>{/if}
 							{#if item.mute}
 								<Badge tone="warn"
@@ -166,7 +166,7 @@
 							{#each item.reports as report (report.id)}
 								<li>
 									<p>
-										<a href={resolve('/accounts/[id]', { id: report.reporter.id })}>{report.reporter.username}</a>:
+										<a href={resolve('/players/[id]', { id: report.reporter.id })}>{report.reporter.username}</a>:
 										“{report.reason}”
 										<span class="muted">· {place(report.place)} · <Time at={report.created_at} /></span>
 									</p>
@@ -198,7 +198,7 @@
 				<tbody>
 					{#each mutes as mute (mute.account.id)}
 						<tr>
-							<td><a href={resolve('/accounts/[id]', { id: mute.account.id })}>{mute.account.username}</a></td>
+							<td><a href={resolve('/players/[id]', { id: mute.account.id })}>{mute.account.username}</a></td>
 							<td class="reason-cell">{mute.reason ?? '—'}</td>
 							<td class="nowrap">
 								{#if mute.expires_at}<Time at={mute.expires_at} />{:else}<span class="faint">unmuted by hand</span>{/if}

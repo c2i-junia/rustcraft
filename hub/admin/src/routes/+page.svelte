@@ -4,9 +4,10 @@
 	import { resolve } from '$app/paths';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from '@ui-sdk/svelte/meter';
-	import { api, messageOf, type Attention, type CiRun, type LobbyState, type Pulse } from '#lib/api.ts';
+	import { api, messageOf, type Attention, type CiRun, type LobbyState, type Pulse } from '#lib/api/index.ts';
 	import Badge, { type Tone } from '#lib/components/Badge.svelte';
 	import Time from '#lib/components/Time.svelte';
+	import { PageHeader } from '#lib/ui/index.ts';
 	import { plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
@@ -36,14 +37,21 @@
 	onMount(load);
 	onTopics(['pulse', 'network', 'realms', 'reports', 'update'], load);
 
-	/** The pages of this admin an attention item may lead to, by path. */
+	/** The pages of this admin an attention item may lead to, by the path the hub gives (the
+	 * names before the rework of the admin, which the hub still uses). */
 	const pages: Record<string, string> = {
 		'/': resolve('/'),
-		'/network': resolve('/network'),
-		'/accounts': resolve('/accounts'),
-		'/worlds': resolve('/worlds'),
+		'/network': resolve('/official'),
+		'/official': resolve('/official'),
+		'/accounts': resolve('/moderation'),
+		'/moderation': resolve('/moderation'),
+		'/players': resolve('/players'),
+		'/worlds': resolve('/realms'),
+		'/realms': resolve('/realms'),
 		'/machine': resolve('/machine'),
-		'/audit': resolve('/audit')
+		'/releases': resolve('/releases'),
+		'/audit': resolve('/log'),
+		'/log': resolve('/log')
 	};
 
 	function external(href: string): boolean {
@@ -64,7 +72,7 @@
 	}
 
 	useCommands('pulse', () => [
-		{ id: 'pulse:refresh', label: 'Refresh the pulse', group: 'Pulse', run: load },
+		{ id: 'pulse:refresh', label: 'Refresh the map', group: 'Map', run: load },
 		...(pulse?.attention ?? []).map((item, index) => ({
 			id: `pulse:attention:${index}`,
 			label: item.title,
@@ -109,14 +117,13 @@
 </script>
 
 <svelte:head>
-	<title>Pulse · Rustcraft hub admin</title>
+	<title>Map · Rustcraft hub admin</title>
 </svelte:head>
 
 <div class="page">
-	<div class="page-head">
-		<h1>Pulse</h1>
-		<Button onclick={load} disabled={loading}>Refresh</Button>
-	</div>
+	<PageHeader title="Map" subtitle="Every world players are in right now." search>
+		{#snippet actions()}<Button onclick={load} disabled={loading}>Refresh</Button>{/snippet}
+	</PageHeader>
 
 	{#if error}
 		<p class="card form-error" role="alert">{error}</p>
@@ -169,7 +176,7 @@
 				{/if}
 			</div>
 
-			<a class="card brick link" href={resolve('/network')}>
+			<a class="card brick link" href={resolve('/official')}>
 				<header>
 					<h2>Official server</h2>
 					<Badge tone={lobbyTone[network.lobby]}>{lobbyLabel[network.lobby]}</Badge>
@@ -193,7 +200,7 @@
 				this={isAdmin() ? 'a' : 'div'}
 				class="card brick"
 				class:link={isAdmin()}
-				href={isAdmin() ? resolve('/worlds') : undefined}
+				href={isAdmin() ? resolve('/realms') : undefined}
 			>
 				<header>
 					<h2>Realms</h2>

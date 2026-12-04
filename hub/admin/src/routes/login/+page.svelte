@@ -10,7 +10,7 @@
 		PasswordInputControl,
 		PasswordInputToggle
 	} from '@ui-sdk/svelte/password-input';
-	import { api, ApiError, messageOf } from '#lib/api.ts';
+	import { api, ApiError, messageOf } from '#lib/api/index.ts';
 	import { waitFor } from '#lib/format.ts';
 	import { session } from '#lib/session.svelte.ts';
 

@@ -1,4 +1,4 @@
-import type { Me } from './api';
+import type { Me } from './api/session.ts';
 
 /** Who is logged in, once GET /me has answered. */
 export const session = $state<{ me: Me | null }>({ me: null });

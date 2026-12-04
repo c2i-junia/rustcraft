@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { messageOf } from '#lib/api.ts';
+	import { messageOf } from '#lib/api/index.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
-	import { networkApi, shortDay, type Economy } from '#lib/network.ts';
+	import { networkApi, shortDay, type Economy } from '#lib/api/official.ts';
 
 	let economy = $state<Economy | null>(null);
 	let error = $state<string | null>(null);
@@ -115,7 +115,7 @@
 		width: 100%;
 		min-height: 1px;
 		background: var(--info);
-		border-radius: 2px 2px 0 0;
+		border-radius: 0;
 	}
 	.axis {
 		display: flex;

@@ -66,12 +66,24 @@ rustcraft-hub admin realms                           # id, name, owner, state, s
 ## Web admin
 
 The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do. Its sidebar
-groups its pages: **Overview** → Pulse (`/`); **Game** → Official server (`/network`), Players
-(`/accounts`: the inbox of reports, then the accounts; each player's file), Realms
-(`/worlds`); **Project** → Machine (`/machine`, admins only), Log (`/audit`). `Ctrl K` (`Cmd K`) opens a palette of commands: the
-pages, the players by name (`mute <name>` opens their file on the mute dialog, `open <name>`
-their file), and what the page shown adds (`hub/admin/src/lib/palette.svelte.ts`,
-`useCommands`); a command that changes something asks first, as its button does.
+groups its pages in four: **Overview** → Map (`/`); **Where players are** → Official server
+(`/official`), Realms (`/realms`), Friend invites (`/invites`); **People** → Players (`/players`,
+each player's file at `/players/<id>`), Moderation (`/moderation`: the inbox of reports and the
+mutes), Staff and rights (`/staff`); **The hub** → Machine (`/machine`), Releases (`/releases`),
+Log (`/log`). A moderator sees the Map, the Official server, Players and Moderation only. The
+addresses before this rework (`/network`, `/worlds`, `/accounts`, `/accounts/<id>`, `/audit`)
+lead to the new ones. Each entry of the sidebar has the dot of its mode (gold for friend invites,
+jade for the official server, amethyst for realms, blue for the hub) and, when the API gives it,
+a badge: the players on the official server and in realms, the open reports, and on Releases the
+CI of `main` failing, the hub behind `main` or an update that failed. Its foot says whether the
+page is live, the build of the hub and who is signed in. The pages are listed in
+`hub/admin/src/lib/nav.ts`, the components they share are in `hub/admin/src/lib/ui/` and the calls
+of the API in `hub/admin/src/lib/api/`, one module per zone. Dark only, in the Brasier palette,
+square, with Pixelify Sans and Rubik served from the admin's own files. `Ctrl K` (`Cmd K`), or
+the search field, opens a palette of commands: the pages, the players by name (`mute <name>`
+opens their file on the mute dialog, `open <name>` their file), and what the page shown adds
+(`hub/admin/src/lib/palette.svelte.ts`, `useCommands`); a command that changes something asks
+first, as its button does.
 The Log (`GET /v1/admin/audit`, `?account=`, `?action=`, `?actor=`, `?before=`) holds every
 action written in `audit_log`; `GET /v1/admin/audit/facets` gives the actions it holds and its
 actors, the latest to act first, for its filters, and a publication of the network's
@@ -82,8 +94,8 @@ first admin with `rustcraft-hub admin grant <user> admin`. An admin cannot revok
 commands still can.
 
 - **Moderators** (`rustcraft-hub admin grant <user> moderator`, or Grant in a player's file, by
-  an admin only) read the Pulse (what needs attention keeps the reports and the official server),
-  the official server, and the Players page with the files, and sanction players: warn, mute,
+  an admin only) read the Map (what needs attention keeps the reports and the official server),
+  the official server, the Players page with the files and Moderation, and sanction players: warn, mute,
   suspend and unsuspend, dismiss reports. They do not sanction an admin or a moderator, and nobody
   sanctions themselves (403). The rest is an admin's, and the hub refuses a moderator there with
   403 `forbidden` ("Only an admin can do this.", the `AdminSession` extractor; the routes a
@@ -100,7 +112,7 @@ commands still can.
 - Its API is under `/v1/admin`, on a session cookie of its own (`__Host-rustcraft-admin`, 12 hours
   idle, 24 at most), and needs the header `X-Rustcraft-Admin: 1`. Its actions are written in
   `audit_log` as `admin:<username>`.
-- The Pulse (`GET /v1/admin/pulse`) shows each brick: the hub (the commit it was built from,
+- The Map (`GET /v1/admin/pulse`) shows each brick: the hub (the commit it was built from,
   `RUSTCRAFT_HUB_COMMIT` at build time, which the updater and the CI pass to the Dockerfile; how
   far it is behind `main`, and the CI of `main`, read from GitHub's public API without a token,
   kept 5 minutes, nothing shown when GitHub does not answer), the official server (its lobby
@@ -1130,7 +1142,7 @@ private), and the signing key, copied once as step 6 says. `deploy/rustcraft-bac
 `hub-YYYY-MM-DD.dump` (`pg_dump -Fc`, compressed) in `/var/backups/rustcraft-hub`, aside then
 renamed, and removes the older ones; `rustcraft-backup.timer` starts it at 03:17 (a night missed
 while the machine was off runs at its next boot). The updater's `hub-before-update.dump` beside
-them is not counted. The machine's probe lists them on the Machine page, and the Pulse warns
+them is not counted. The machine's probe lists them on the Machine page, and the Map warns
 when the last is more than 36 hours old.
 
 ```sh

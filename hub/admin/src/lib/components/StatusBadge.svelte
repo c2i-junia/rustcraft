@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Status } from '#lib/api.ts';
+	import type { Status } from '#lib/api/index.ts';
 	import Badge, { type Tone } from './Badge.svelte';
 
 	let { status }: { status: Status } = $props();

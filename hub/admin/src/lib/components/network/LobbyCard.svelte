@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { Button } from '@ui-sdk/svelte/button';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { messageOf } from '#lib/api.ts';
+	import { messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import Badge, { type Tone } from '#lib/components/Badge.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { plural } from '#lib/format.ts';
-	import { clock, duration, networkApi, type LobbyCardState, type NetworkOverview } from '#lib/network.ts';
+	import { clock, duration, networkApi, type LobbyCardState, type NetworkOverview } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
 	let { overview, reload }: { overview: NetworkOverview; reload: () => unknown } = $props();
@@ -190,7 +190,7 @@
 		height: 32px;
 		padding: 0 8px;
 		border: 1px solid var(--line-strong);
-		border-radius: 4px;
+		border-radius: 0;
 		background: var(--surface);
 		color: var(--fg);
 	}

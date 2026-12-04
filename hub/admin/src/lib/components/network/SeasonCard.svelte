@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from '@ui-sdk/svelte/button';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { ApiError, messageOf } from '#lib/api.ts';
+	import { ApiError, messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import Badge, { type Tone } from '#lib/components/Badge.svelte';
 	import {
@@ -11,7 +11,7 @@
 		type ConfigPage,
 		type NetworkOverview,
 		type SeasonPhase
-	} from '#lib/network.ts';
+	} from '#lib/api/official.ts';
 
 	let {
 		overview,
@@ -201,7 +201,7 @@
 		flex-direction: column;
 		padding: 6px 8px;
 		border: 1px solid var(--line);
-		border-radius: 4px;
+		border-radius: 0;
 		font-size: 0.875rem;
 	}
 	.weeks li.current {
@@ -231,7 +231,7 @@
 		height: 32px;
 		padding: 0 8px;
 		border: 1px solid var(--line-strong);
-		border-radius: 4px;
+		border-radius: 0;
 		background: var(--surface);
 		color: var(--fg);
 		max-width: 100%;

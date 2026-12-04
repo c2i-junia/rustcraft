@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { RealmState } from '#lib/api.ts';
+	import type { RealmState } from '#lib/api/index.ts';
 	import Badge, { type Tone } from './Badge.svelte';
 
 	let { state }: { state: RealmState } = $props();

@@ -10,7 +10,7 @@
 	import type { DialogContentState } from '@ui-sdk/svelte/dialog';
 	import { Field, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
-	import { messageOf } from '#lib/api.ts';
+	import { messageOf } from '#lib/api/index.ts';
 	import { ask, type Question } from '#lib/confirm.ts';
 
 	/** What the admin typed, and for which question: another question starts empty. */

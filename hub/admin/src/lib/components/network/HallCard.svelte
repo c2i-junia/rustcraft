@@ -2,11 +2,11 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { toast } from '@ui-sdk/svelte/toast';
-	import { messageOf } from '#lib/api.ts';
+	import { messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import { onTopics } from '#lib/live.svelte.ts';
-	import { networkApi, type HallRecord, type RecordValue } from '#lib/network.ts';
+	import { networkApi, type HallRecord, type RecordValue } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
 	/** The games of the catalogue, for their names. */
@@ -112,7 +112,7 @@
 						<tr>
 							<td>{gameName(record.game)} <span class="faint mono-small">{record.game}</span></td>
 							<td>
-								<a href={resolve('/accounts/[id]', { id: record.holder.account })}>{record.holder.name}</a>
+								<a href={resolve('/players/[id]', { id: record.holder.account })}>{record.holder.name}</a>
 							</td>
 							<td class="num">{valueText(record.value)}</td>
 							<td class="actions">

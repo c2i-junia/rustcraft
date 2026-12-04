@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Button } from '@ui-sdk/svelte/button';
-	import { api, messageOf, type ChatLine } from '#lib/api.ts';
+	import { api, messageOf, type ChatLine } from '#lib/api/index.ts';
 
 	/** The chat a server joined to a report, hidden until asked for: the lines of the reported
 	 * player stand out. */
@@ -81,7 +81,7 @@
 		grid-template-columns: auto auto 1fr;
 		gap: 8px;
 		padding: 2px 4px;
-		border-radius: 4px;
+		border-radius: 0;
 	}
 	.lines li[data-reported] {
 		background: color-mix(in oklab, var(--warn) 16%, transparent);

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
-	import type { AuditItem } from '#lib/api.ts';
+	import type { AuditItem } from '#lib/api/index.ts';
 	import { detailPairs } from '#lib/format.ts';
-	import { hunksOf } from '#lib/network.ts';
+	import { hunksOf } from '#lib/api/official.ts';
 	import Diff from './network/Diff.svelte';
 	import Time from './Time.svelte';
 
@@ -71,7 +71,7 @@
 						{#if showAccount}
 							<td class="acct">
 								{#if entry.account_id && entry.username}
-									<a href={resolve('/accounts/[id]', { id: entry.account_id })}>{entry.username}</a>
+									<a href={resolve('/players/[id]', { id: entry.account_id })}>{entry.username}</a>
 								{:else}
 									<span class="faint">—</span>
 								{/if}
