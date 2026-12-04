@@ -15,6 +15,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
+use shared::gravity::Gravity;
 use shared::messages::{GhostFrame, GhostGear, GhostStyle, GhostView};
 use shared::players::PLAYER_HEIGHT;
 
@@ -310,7 +311,7 @@ pub fn move_ghosts(
                 yaw: shown.yaw,
                 pitch: shown.pitch,
             },
-            velocity: animation.measure(shown.position, delta),
+            velocity: animation.measure(shown.position, Gravity::Down, delta),
             on_ground: shown.has(GhostFrame::ON_GROUND),
             is_sneaking: shown.has(GhostFrame::SNEAKING),
             is_swimming: shown.has(GhostFrame::SWIMMING),

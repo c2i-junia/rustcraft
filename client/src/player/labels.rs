@@ -67,7 +67,8 @@ pub fn player_labels_system(
             warn!("Entity not found: {:?}", label);
             continue;
         };
-        let world_position = entity.translation() + offset;
+        // above the head, along the up of a player's gravity (`BodyTurn`)
+        let world_position = entity.translation() + entity.rotation() * offset;
         if near.is_some() && read != Some(label.entity) {
             vis.set_if_neq(Visibility::Hidden);
             continue;

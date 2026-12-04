@@ -1,11 +1,14 @@
 //! What the stance of a player shows: a sneaking player crouches and the camera lowers its
-//! eyes with it, a sprinting one sees wider, and a zooming one narrower.
+//! eyes with it, a sprinting one sees wider, and a zooming one narrower. A player whose gravity
+//! turned lies along it.
 
 use bevy::prelude::*;
+use shared::gravity::Gravity;
 use shared::players::Player;
 
-use crate::camera::{CameraController, ViewSettings, Zoom};
+use crate::camera::{ease_in_out, CameraController, ViewSettings, Zoom, MAX_EASED_SHIFT};
 
+use super::interpolation::RemoteMotion;
 use super::CurrentPlayerMarker;
 
 /// The body of a player, a child of its entity, squashed toward the feet while it sneaks. The
@@ -66,6 +69,66 @@ pub fn crouch_bodies_system(
     }
 }
 
+/// The turn of the body of a player to its gravity (`Player::gravity`): the entity of the player
+/// is turned by the frame's rotation, so that its body, its label, what it holds and wears lie
+/// along it, and its model looks and walks in the frame.
+#[derive(Component, Default, Debug)]
+pub struct BodyTurn {
+    /// The gravity the body turns to, none before the body is first placed.
+    gravity: Option<Gravity>,
+    /// The rotation the body turns from, and the seconds since it started.
+    from: Quat,
+    elapsed: f32,
+    /// Where the body was the frame before.
+    last: Vec3,
+}
+
+/// Turns the body of each player to its gravity, the others' to the one of the state they are
+/// drawn at (`interpolation`). When the gravity changes, the body turns from where it was over
+/// the view's turn (`ViewSettings::gravity_turn_ms`), at once after a teleport or a respawn, and
+/// the first time it is placed.
+pub fn turn_bodies_to_their_gravity(
+    time: Res<Time>,
+    settings: Res<ViewSettings>,
+    mut players: Query<(
+        &Player,
+        Option<&RemoteMotion>,
+        &mut Transform,
+        &mut BodyTurn,
+    )>,
+) {
+    let duration = settings.gravity_turn_secs();
+    for (player, remote, mut transform, mut turn) in &mut players {
+        let gravity = match remote {
+            Some(remote) => match remote.shown() {
+                Some(shown) => shown.gravity,
+                None => continue,
+            },
+            None => player.gravity,
+        };
+        let position = transform.translation;
+        let moved = position.distance(std::mem::replace(&mut turn.last, position));
+        if turn.gravity != Some(gravity) {
+            let eased = turn.gravity.is_some() && moved < MAX_EASED_SHIFT;
+            turn.gravity = Some(gravity);
+            turn.from = transform.rotation;
+            turn.elapsed = if eased { 0.0 } else { f32::INFINITY };
+        } else {
+            turn.elapsed += time.delta_secs();
+        }
+        let target = gravity.rotation();
+        let rotation = if duration > 0.0 && turn.elapsed < duration {
+            turn.from
+                .slerp(target, ease_in_out(turn.elapsed / duration))
+        } else {
+            target
+        };
+        if transform.rotation != rotation {
+            transform.rotation = rotation;
+        }
+    }
+}
+
 /// Widens the field of view of the camera while the local player sprints, and narrows it while
 /// they zoom, from the one the player set (`ViewSettings::fov`).
 pub fn fov_system(
@@ -109,6 +172,7 @@ pub fn fov_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f32::consts::FRAC_PI_2;
 
     #[test]
     fn a_crouched_body_keeps_its_feet_on_the_ground() {
@@ -132,6 +196,111 @@ mod tests {
                 scale = scale.lerp(SNEAK_BODY_SCALE, easing(delta));
             }
             assert!((scale - SNEAK_BODY_SCALE).abs() < 1e-3, "{delta}: {scale}");
+        }
+    }
+
+    mod in_an_app {
+        use super::*;
+        use crate::player::interpolation::{interpolate_remote_players, RemoteClock, Snapshot};
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+
+        const CENTRE: Vec3 = Vec3::new(0.5, 70.5, 0.5);
+
+        /// Frames of 50 ms, the bodies turning over the default 300 ms.
+        fn app() -> App {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                    50,
+                )))
+                .init_resource::<ViewSettings>()
+                .init_resource::<RemoteClock>()
+                .add_systems(
+                    Update,
+                    (interpolate_remote_players, turn_bodies_to_their_gravity).chain(),
+                );
+            app
+        }
+
+        fn player() -> Player {
+            Player::new(2, "other".into(), CENTRE, Transform::default())
+        }
+
+        fn rotation(app: &App, entity: Entity) -> Quat {
+            app.world().get::<Transform>(entity).unwrap().rotation
+        }
+
+        #[test]
+        fn another_player_lies_along_its_gravity_from_the_first_state_drawn() {
+            for gravity in Gravity::ALL {
+                let mut app = app();
+                // The time drawn is long past the states: the last one is drawn
+                app.world_mut()
+                    .resource_mut::<RemoteClock>()
+                    .observe(0.0, 1000);
+                let mut motion = RemoteMotion::default();
+                motion.push(Snapshot {
+                    tick: 1,
+                    position: CENTRE,
+                    orientation: Quat::IDENTITY,
+                    gravity,
+                });
+                let other = app
+                    .world_mut()
+                    .spawn((
+                        player(),
+                        Transform::from_translation(CENTRE),
+                        motion,
+                        BodyTurn::default(),
+                    ))
+                    .id();
+                app.update();
+                let turned = rotation(&app, other);
+                assert_eq!(turned, gravity.rotation(), "{gravity:?}");
+                assert!((turned * Vec3::Y - gravity.up()).length() < 1e-6);
+                // The feet of the body, below its centre in the frame, are on the pull side
+                let feet = turned * (Vec3::NEG_Y * 0.9);
+                assert!((feet - gravity.pull().as_vec3() * 0.9).length() < 1e-6);
+                if gravity == Gravity::Down {
+                    assert_eq!(turned, Quat::IDENTITY, "the world's bodies are not turned");
+                }
+            }
+        }
+
+        #[test]
+        fn a_body_turns_to_a_new_gravity_over_the_views_turn_and_at_once_after_a_teleport() {
+            let mut app = app();
+            let me = app
+                .world_mut()
+                .spawn((
+                    player(),
+                    Transform::from_translation(CENTRE),
+                    BodyTurn::default(),
+                ))
+                .id();
+            app.update();
+            assert_eq!(rotation(&app, me), Quat::IDENTITY);
+
+            app.world_mut().get_mut::<Player>(me).unwrap().gravity = Gravity::East;
+            let east = Gravity::East.rotation();
+            app.update();
+            assert!(rotation(&app, me).angle_between(Quat::IDENTITY) < 1e-3);
+            app.update();
+            app.update();
+            let halfway = rotation(&app, me).angle_between(Quat::IDENTITY);
+            assert!(halfway > 0.1 && halfway < FRAC_PI_2 - 0.1, "{halfway}");
+            for _ in 0..5 {
+                app.update();
+            }
+            assert_eq!(rotation(&app, me), east);
+
+            // A respawn far away under the world's gravity: no turn on the way
+            let world = app.world_mut();
+            world.get_mut::<Player>(me).unwrap().gravity = Gravity::Down;
+            world.get_mut::<Transform>(me).unwrap().translation = CENTRE + Vec3::X * 50.0;
+            app.update();
+            assert_eq!(rotation(&app, me), Quat::IDENTITY);
         }
     }
 }

@@ -16,6 +16,7 @@
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
+use shared::gravity::Gravity;
 use shared::TICKS_PER_SECOND;
 
 use super::CurrentPlayerMarker;
@@ -47,6 +48,8 @@ pub struct Snapshot {
     pub tick: u64,
     pub position: Vec3,
     pub orientation: Quat,
+    /// The gravity of the player (`Player::gravity`), which its body lies along.
+    pub gravity: Gravity,
 }
 
 /// Where a remote player is drawn and how it looks, at the time drawn.
@@ -54,6 +57,8 @@ pub struct Snapshot {
 pub struct Shown {
     pub position: Vec3,
     pub orientation: Quat,
+    /// The gravity of the state at or before the time drawn.
+    pub gravity: Gravity,
 }
 
 /// The last states of a remote player, oldest first, and where it is drawn.
@@ -125,6 +130,7 @@ impl RemoteMotion {
             return Some(Shown {
                 position: last.position + velocity * ahead as f32,
                 orientation: last.orientation,
+                gravity: last.gravity,
             });
         }
         let after = self
@@ -136,6 +142,7 @@ impl RemoteMotion {
         Some(Shown {
             position: from.position.lerp(to.position, t),
             orientation: from.orientation.slerp(to.orientation, t),
+            gravity: from.gravity,
         })
     }
 
@@ -149,6 +156,7 @@ fn shown(snapshot: &Snapshot) -> Shown {
     Shown {
         position: snapshot.position,
         orientation: snapshot.orientation,
+        gravity: snapshot.gravity,
     }
 }
 
@@ -221,6 +229,7 @@ mod tests {
             tick,
             position: Vec3::new(x, 0.0, 0.0),
             orientation: Quat::IDENTITY,
+            gravity: Gravity::Down,
         }
     }
 
@@ -250,6 +259,16 @@ mod tests {
         motion.snapshots[1].orientation = Quat::from_rotation_y(1.0);
         let half = motion.sample(1.5).unwrap().orientation;
         assert!(half.angle_between(Quat::from_rotation_y(0.5)) < 1e-4);
+    }
+
+    #[test]
+    fn its_gravity_is_that_of_the_state_at_or_before_the_time_drawn() {
+        let mut motion = motion(&[at(1, 0.0), at(2, 0.0)]);
+        motion.snapshots[1].gravity = Gravity::East;
+        assert_eq!(motion.sample(1.0).unwrap().gravity, Gravity::Down);
+        assert_eq!(motion.sample(1.9).unwrap().gravity, Gravity::Down);
+        assert_eq!(motion.sample(2.0).unwrap().gravity, Gravity::East);
+        assert_eq!(motion.sample(2.5).unwrap().gravity, Gravity::East);
     }
 
     #[test]

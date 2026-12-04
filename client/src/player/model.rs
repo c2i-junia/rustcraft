@@ -19,13 +19,14 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
+use shared::gravity::Gravity;
 use shared::players::hands::{Hand, HandUses};
 use shared::players::hunger::{BITE_MS, FIRST_BITE_MS};
 use shared::players::sleeping::Rest;
 use shared::players::{Player, ViewMode};
 use shared::world::decor::BED_HEIGHT;
 
-use crate::camera::{CameraController, EyeThroughPortal};
+use crate::camera::{view_rotation, CameraController, EyeThroughPortal};
 use crate::ui::hud::UIMode;
 
 use super::hand::{mirrored, Grip, HeldItem, ItemHolder};
@@ -290,6 +291,12 @@ pub struct Look {
 }
 
 impl Look {
+    /// The look of a camera turned by `rotation`, in the world, as a body turned by `body` (the
+    /// rotation of the frame of its gravity, or on its way to it) sees it.
+    pub fn relative_to(body: Quat, rotation: Quat) -> Self {
+        Self::of_rotation(body.inverse() * rotation)
+    }
+
     /// The look of a camera turned by `rotation`.
     pub fn of_rotation(rotation: Quat) -> Self {
         let forward = rotation * Vec3::NEG_Z;
@@ -425,10 +432,10 @@ fn angle_between(a: f32, b: f32) -> f32 {
 
 impl PlayerAnimation {
     /// Takes the position of the player this frame, `delta` seconds after the last, and gives
-    /// its horizontal velocity.
-    pub fn measure(&mut self, position: Vec3, delta: f32) -> Vec2 {
+    /// its velocity across the up of its `gravity`.
+    pub fn measure(&mut self, position: Vec3, gravity: Gravity, delta: f32) -> Vec2 {
         if let Some(last) = self.last_position.replace(position) {
-            let moved = (position - last).xz();
+            let moved = gravity.to_local(position - last).xz();
             if delta > 0.0 && moved.length() < TELEPORT {
                 let t = 1.0 - (-delta * VELOCITY_SMOOTHING).exp();
                 self.velocity = self.velocity.lerp(moved / delta, t);
@@ -701,17 +708,23 @@ pub fn skin_material(texture: Handle<Image>) -> StandardMaterial {
 }
 
 /// Poses each player's model from what it does: the local player from its camera and its
-/// buttons, the others from the last update of the server.
+/// buttons, the others from the last update of the server. The model looks and walks in the
+/// frame its body is turned to (`stance::turn_bodies_to_their_gravity`).
+#[allow(clippy::type_complexity)]
 pub fn animate_players_system(
     time: Res<Time>,
-    mut players: Query<(
-        &Player,
-        &mut PlayerAnimation,
-        &Children,
-        Has<CurrentPlayerMarker>,
-        (Option<&HeldItem>, Option<&OffHandItem>),
-        Option<&RemoteMotion>,
-    )>,
+    mut players: Query<
+        (
+            &Player,
+            &mut PlayerAnimation,
+            &Children,
+            Has<CurrentPlayerMarker>,
+            (Option<&HeldItem>, Option<&OffHandItem>),
+            Option<&RemoteMotion>,
+            &Transform,
+        ),
+        (Without<PlayerModelRoot>, Without<BodyPart>),
+    >,
     camera: Query<&CameraController>,
     mouse: Res<ButtonInput<MouseButton>>,
     ui_mode: Res<UIMode>,
@@ -720,16 +733,33 @@ pub fn animate_players_system(
     mut parts: Query<(&BodyPart, &mut Transform), Without<PlayerModelRoot>>,
 ) {
     let delta = time.delta_secs();
-    for (player, mut animation, player_children, local, (held, off_hand), remote) in &mut players {
+    for (player, mut animation, player_children, local, (held, off_hand), remote, body) in
+        &mut players
+    {
         // The others as drawn, a little behind the server's latest (`interpolation`)
         let shown = remote.and_then(RemoteMotion::shown);
         let position = shown.map_or(player.position, |shown| shown.position);
+        let gravity = shown.map_or(player.gravity, |shown| shown.gravity);
         let look = match (local, camera.single()) {
-            (true, Ok(controller)) => Look {
-                yaw: controller.angle_x,
-                pitch: controller.angle_y,
-            },
-            _ => Look::of_rotation(
+            (true, Ok(controller)) => {
+                let look = Look {
+                    yaw: controller.angle_x,
+                    pitch: controller.angle_y,
+                };
+                // The camera's look is in the frame of its gravity, which the body may still
+                // be turning to
+                if body.rotation == controller.gravity.rotation() {
+                    look
+                } else {
+                    let look = shared::players::movement::Look {
+                        yaw: look.yaw,
+                        pitch: look.pitch,
+                    };
+                    Look::relative_to(body.rotation, view_rotation(controller.gravity, look))
+                }
+            }
+            _ => Look::relative_to(
+                body.rotation,
                 shown.map_or(player.camera_transform.rotation, |shown| shown.orientation),
             ),
         };
@@ -740,7 +770,7 @@ pub fn animate_players_system(
         };
         let motion = Motion {
             look,
-            velocity: animation.measure(position, delta),
+            velocity: animation.measure(position, gravity, delta),
             on_ground: player.on_ground,
             is_sneaking: player.is_sneaking,
             is_swimming: player.is_swimming,
@@ -931,6 +961,41 @@ mod tests {
         let look = Look::of_rotation(rotation);
         assert!((look.yaw - 0.7).abs() < 1e-5, "{look:?}");
         assert!((look.pitch - 0.3).abs() < 1e-5, "{look:?}");
+    }
+
+    /// A body turned to its gravity reads the look of a camera of the world in its frame.
+    #[test]
+    fn a_turned_body_looks_in_the_frame_of_its_gravity() {
+        let look = shared::players::movement::Look {
+            yaw: 0.7,
+            pitch: 0.3,
+        };
+        for gravity in Gravity::ALL {
+            let camera = view_rotation(gravity, look);
+            let read = Look::relative_to(gravity.rotation(), camera);
+            assert!((read.yaw - 0.7).abs() < 1e-5, "{gravity:?} {read:?}");
+            assert!((read.pitch - 0.3).abs() < 1e-5, "{gravity:?} {read:?}");
+        }
+        // Under the world's gravity, the look of before
+        let camera = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.3);
+        assert_eq!(
+            Look::relative_to(Gravity::Down.rotation(), camera),
+            Look::of_rotation(camera)
+        );
+    }
+
+    #[test]
+    fn walking_on_a_wall_is_measured_across_its_up() {
+        let mut animation = PlayerAnimation::default();
+        let position = Vec3::new(0.5, 70.0, 0.5);
+        animation.measure(position, Gravity::East, 1.0 / 60.0);
+        // Along the wall, up the world's y: across the east gravity's up (-X)
+        let mut velocity = Vec2::ZERO;
+        for i in 1..=120 {
+            let at = position + Vec3::Y * (i as f32 * 0.05);
+            velocity = animation.measure(at, Gravity::East, 1.0 / 60.0);
+        }
+        assert!((velocity.length() - 3.0).abs() < 0.05, "{velocity}");
     }
 
     fn walk(animation: &mut PlayerAnimation, motion: Motion, seconds: f32) -> Pose {
@@ -1135,11 +1200,11 @@ mod tests {
         let mut position = Vec3::ZERO;
         for _ in 0..60 {
             position.z -= 4.0 / 60.0;
-            animation.measure(position, 1.0 / 60.0);
+            animation.measure(position, Gravity::Down, 1.0 / 60.0);
         }
         assert!((animation.velocity - Vec2::new(0.0, -4.0)).length() < 0.01);
         let before = animation.velocity;
-        animation.measure(position + Vec3::X * 50.0, 1.0 / 60.0);
+        animation.measure(position + Vec3::X * 50.0, Gravity::Down, 1.0 / 60.0);
         assert_eq!(animation.velocity, before);
     }
 

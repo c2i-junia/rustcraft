@@ -12,7 +12,7 @@ use crate::{
         model::{skin_material, spawn_player_model, PlayerAnimation},
         off_hand::OffHandItem,
         skin::skin_texture,
-        PlayerLabel,
+        BodyTurn, PlayerLabel,
     },
     state::GameState,
     ui::assets::MONO_FONT_PATH,
@@ -94,6 +94,7 @@ pub fn spawn_players_system(
             player,
             Name::new(event.name.clone()),
             PlayerAnimation::default(),
+            BodyTurn::default(),
             HeldItem::default(),
             OffHandItem::default(),
             Worn::default(),
@@ -238,6 +239,7 @@ pub fn update_players_system(
                         tick: event.tick,
                         position: event.movement.position,
                         orientation: event.orientation,
+                        gravity: event.movement.gravity,
                     });
                     if let (true, Some(clock), Some(time)) =
                         (taken, remote_clock.as_deref_mut(), real_time.as_deref())

@@ -310,7 +310,7 @@ pub fn draw_player_cosmetics(
     let flare = winners.is_some() && winners != state.flared;
     state.flared = winners.clone();
     for (player, transform) in &players {
-        let feet = transform.translation() - Vec3::Y * PLAYER_HEIGHT / 2.0;
+        let feet = transform.translation() - player.gravity.to_world(Vec3::Y * PLAYER_HEIGHT / 2.0);
         let Some(look) = looks.0.get(&player.id) else {
             continue;
         };

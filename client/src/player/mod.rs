@@ -141,6 +141,9 @@ pub fn player_plugin(app: &mut App) {
                 crouch_bodies_system,
                 fov_system,
                 interpolation::interpolate_remote_players.before(model::animate_players_system),
+                turn_bodies_to_their_gravity
+                    .after(interpolation::interpolate_remote_players)
+                    .before(model::animate_players_system),
                 model::animate_players_system,
             )
                 .after(GameSet::Reconciliation)

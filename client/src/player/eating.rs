@@ -120,7 +120,7 @@ pub fn throw_crumbs(
             _ => {
                 let forward = player.camera_transform.forward().as_vec3();
                 // Where the head is drawn, a little behind the server's for the others
-                let head = drawn.translation + Vec3::Y * (EYE_HEIGHT - 0.15);
+                let head = drawn.translation + drawn.rotation * Vec3::Y * (EYE_HEIGHT - 0.15);
                 (head + forward * 0.35, forward)
             }
         };
