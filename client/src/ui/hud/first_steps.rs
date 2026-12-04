@@ -1,6 +1,7 @@
 //! The hints of the first minutes of a new player in a survival world, at the top left of the
 //! game: one at a time, each fading once done, or after a while. The server keeps which are done
-//! (`Progress::steps`), so that none comes back.
+//! (`Progress::steps`), so that none comes back. They never show on the official network, in
+//! its lobby or its mini-games, which are not survival worlds to learn.
 
 use crate::i18n::tr;
 use bevy::prelude::*;
@@ -15,6 +16,7 @@ use super::progress::PlayerProgress;
 use super::{InventoryRoot, UIMode};
 use crate::camera::CameraController;
 use crate::input::data::GameAction;
+use crate::network::session::SessionOrigin;
 use crate::network::SendGameMessageExtension;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState, KeyMap};
@@ -87,6 +89,18 @@ fn next_step(progress: &Progress, done: &[FirstStep]) -> Option<FirstStep> {
     })
 }
 
+/// Whether the hints show: on, to a player in survival, and in a session that is not one of the
+/// official network.
+fn hints_show(
+    settings: &InterfaceSettings,
+    player: &Player,
+    origin: Option<&SessionOrigin>,
+) -> bool {
+    settings.hints == HintsChoice::On
+        && player.game_mode == GameMode::Survival
+        && origin.is_none_or(|origin| origin.network().is_none())
+}
+
 /// What the player did of the steps the server cannot see, and how long the current hint showed.
 #[derive(Resource, Default)]
 struct FirstSteps {
@@ -126,6 +140,7 @@ fn follow_steps(
     mut steps: ResMut<FirstSteps>,
     progress: Res<PlayerProgress>,
     settings: Res<InterfaceSettings>,
+    origin: Option<Res<SessionOrigin>>,
     time: Res<Time>,
     ui_mode: Res<UIMode>,
     players: Query<&Player, With<CurrentPlayerMarker>>,
@@ -154,7 +169,7 @@ fn follow_steps(
     if steps.shown == Some(FirstStep::Achievements) && !pause.is_empty() {
         did.push(FirstStep::Achievements);
     }
-    let shows = settings.hints == HintsChoice::On && player.game_mode == GameMode::Survival;
+    let shows = hints_show(&settings, player, origin.as_deref());
     let step = next_step(progress, &steps.done).filter(|_| shows);
     if steps.shown != step {
         steps.shown = step;
@@ -168,7 +183,7 @@ fn follow_steps(
             did.push(step);
         }
     }
-    // In creative, or with the hints off, nothing is learnt
+    // In creative, with the hints off, or on the network, nothing is learnt
     for step in did.into_iter().filter(|_| shows) {
         if !progress.steps.contains(&step) && !steps.done.contains(&step) {
             steps.done.push(step);
@@ -335,5 +350,44 @@ mod tests {
         assert_eq!(next_step(&progress, &[]), Some(FirstStep::Torch));
         progress.steps = FirstStep::ALL.to_vec();
         assert_eq!(next_step(&progress, &[]), None);
+    }
+
+    #[test]
+    fn the_hints_never_show_on_the_official_network() {
+        use crate::network::session::{Hop, NetworkSession};
+        let settings = InterfaceSettings {
+            hints: HintsChoice::On,
+            ..default()
+        };
+        let mut player = Player::new(1, "Tester".into(), Vec3::ZERO, Transform::default());
+        player.game_mode = GameMode::Survival;
+        let server = |network: Option<NetworkSession>| SessionOrigin::Server {
+            name: "Server".to_string(),
+            ip: "127.0.0.1:8000".to_string(),
+            address: "127.0.0.1:8000".parse().unwrap(),
+            realm: None,
+            network,
+        };
+        let world = SessionOrigin::World {
+            name: "World".to_string(),
+        };
+        assert!(hints_show(&settings, &player, Some(&world)));
+        assert!(hints_show(&settings, &player, Some(&server(None))));
+        assert!(hints_show(&settings, &player, None));
+        // the lobby, and a mini-game it sent the player to
+        for hop in [Hop::Opened, Hop::Transferred, Hop::BackToLobby] {
+            let network = NetworkSession {
+                host: "127.0.0.1".to_string(),
+                lobby: "127.0.0.1:8000".to_string(),
+                hop,
+            };
+            assert!(!hints_show(
+                &settings,
+                &player,
+                Some(&server(Some(network)))
+            ));
+        }
+        player.game_mode = GameMode::Creative;
+        assert!(!hints_show(&settings, &player, Some(&world)));
     }
 }
