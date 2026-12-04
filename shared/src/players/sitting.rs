@@ -8,6 +8,7 @@ use bevy::math::{bounding::Aabb3d, IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    gravity::Gravity,
     messages::{NetworkAction, PlayerFrameInput},
     players::{movement::MovementOutcome, Player},
     world::{
@@ -36,9 +37,10 @@ pub fn seated_centre(at: IVec3, height: f32) -> Vec3 {
     at.as_vec3() + Vec3::new(0.5, SEAT_HEIGHT - HIPS + height / 2.0, 0.5)
 }
 
-/// Seats `player` on the chair at `at`, turned to `direction`. A rider stays on its mount.
+/// Seats `player` on the chair at `at`, turned to `direction`. A rider stays on its mount, and a
+/// player whose gravity is not the world's stands.
 pub fn sit(player: &mut Player, at: IVec3, direction: BlockDirection) -> bool {
-    if player.riding.is_some() || player.is_dead() {
+    if player.riding.is_some() || player.is_dead() || player.gravity != Gravity::Down {
         return false;
     }
     player.sitting = Some(Seat {

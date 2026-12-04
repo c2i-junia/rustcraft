@@ -1,8 +1,9 @@
 use super::bow::{draw_bow, DRAW_SPEED_MULTIPLIER};
+use super::turned::Turned;
 use crate::{
+    gravity::Gravity,
     messages::{NetworkAction, PlayerFrameInput},
     players::{
-        collision::{check_player_collision, is_player_in_liquid},
         constants::{
             DRAG_SPEED, FLY_SPEED_MULTIPLIER, FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY, JUMP_VELOCITY,
             LAVA_SPEED_MULTIPLIER, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, SNEAK_GROUND_PROBE,
@@ -26,8 +27,14 @@ pub const MAX_FRAME_DELTA_MS: u64 = 100;
 /// Whether the terrain `position` is in and the terrain below it are in `world_map`. A player
 /// is not simulated without them: it would fall through chunks that are only missing, not empty.
 pub fn is_terrain_loaded(position: Vec3, world_map: &ChunkMap) -> bool {
+    is_terrain_loaded_toward(position, Gravity::Down, world_map)
+}
+
+/// `is_terrain_loaded` for a body under `gravity`: the terrain it falls toward is on the side
+/// the gravity pulls to.
+pub fn is_terrain_loaded_toward(position: Vec3, gravity: Gravity, world_map: &ChunkMap) -> bool {
     let chunk = world_position_to_chunk_position(position);
-    world_map.is_chunk_loaded(chunk) && world_map.is_chunk_loaded(chunk - IVec3::Y)
+    world_map.is_chunk_loaded(chunk) && world_map.is_chunk_loaded(chunk + gravity.pull())
 }
 
 /// How far under the floor of its world (`ChunkMap::floor`) a player has fallen out of it.
@@ -143,6 +150,13 @@ impl Look {
 
 /// Advances `player` by one input. The client (prediction) and the server (authority) both
 /// run it, and they must agree on its result: keep it free of randomness and of wall-clock time.
+///
+/// The player moves in the frame of its gravity (`Player::gravity`), where up is +Y: its
+/// position and its velocity are turned into it (`Turned::enter`) and back out of it at the end,
+/// and the world is asked through a `Turned`. Swaps and sign flips only: under `Gravity::Down`
+/// nothing changes, and under any gravity the algorithms are the same. A turned player neither
+/// swims nor glides, and goes through no portal: their cells are walls for it. Its camera stays
+/// in the world (`camera_transform`); only the directions of the keys are turned.
 pub fn simulate_player_movement(
     player: &mut Player,
     world_map: &ChunkMap,
@@ -155,7 +169,7 @@ pub fn simulate_player_movement(
     draw_bow(player, action);
     super::shield::raise_shield(player, action);
     // Hold the player still until its terrain has arrived
-    if !is_terrain_loaded(player.position, world_map) {
+    if !is_terrain_loaded_toward(player.position, player.gravity, world_map) {
         log::trace!(
             "The chunk at {} or the one below is not loaded, skipping movement simulation",
             player.position
@@ -175,6 +189,8 @@ pub fn simulate_player_movement(
         let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS);
         return super::riding::simulate_riding(player, world_map, action, delta_ms);
     }
+    let world_map = &Turned::new(world_map, player.gravity);
+    world_map.enter(player);
     let start = player.position;
     player.portal_rest = world_map
         .portals()
@@ -189,7 +205,10 @@ pub fn simulate_player_movement(
     player.is_flying &= player.game_mode.can_fly();
     player.camera_transform = action.camera;
 
-    let in_liquid = !player.is_flying && is_player_in_liquid(&player.position, player, world_map);
+    // Liquids flow to the world's down: a turned player is not in them
+    let in_liquid = !player.is_flying
+        && player.gravity == Gravity::Down
+        && world_map.in_liquid(&player.position, player);
     if in_liquid || player.is_flying {
         player.fall_distance = 0.0;
     }
@@ -232,7 +251,7 @@ pub fn simulate_player_movement(
         .crossed_by(start, player.position, player.passer())
         .is_none()
     {
-        let in_lava = in_liquid && world_map.touches_block(&player.body(), BlockId::Lava);
+        let in_lava = in_liquid && world_map.touches_block(player, BlockId::Lava);
         let before = player.velocity;
         apply_wished_direction(player, world_map, direction, in_liquid, in_lava, delta);
         // A wall stops what goes into it
@@ -242,6 +261,7 @@ pub fn simulate_player_movement(
         }
     }
     let exhaustion = exhaustion(player, player.position - start, in_liquid, jumped);
+    world_map.leave(player);
     MovementOutcome {
         fallen: landed,
         turned: pass_through_portal(player, world_map, start),
@@ -258,7 +278,7 @@ pub fn simulate_player_movement(
 /// so far: it lands by its speed.
 fn update_glide(
     player: &mut Player,
-    world_map: &ChunkMap,
+    world_map: &Turned,
     action: &PlayerFrameInput,
     in_liquid: bool,
 ) {
@@ -268,6 +288,7 @@ fn update_glide(
         && !player.is_flying
         && !in_liquid
         && !player.gliding_forbidden
+        && player.gravity == Gravity::Down
         && player.inventory.can_glide()
         && !on_ladder(player, world_map);
     if player.is_gliding {
@@ -335,7 +356,7 @@ fn exhaustion(player: &Player, moved: Vec3, in_liquid: bool, jumped: bool) -> f3
 /// velocity and its camera go through the portal, and come out of the twin turned with it. The
 /// camera keeps where it looks, set upright, and is returned. The eyes keep their height above
 /// the centre.
-fn pass_through_portal(player: &mut Player, world_map: &ChunkMap, from: Vec3) -> Option<Look> {
+fn pass_through_portal(player: &mut Player, world_map: &Turned, from: Vec3) -> Option<Look> {
     let Passage {
         through,
         position,
@@ -380,18 +401,20 @@ fn update_stance(player: &mut Player, action: &PlayerFrameInput, in_liquid: bool
     player.is_swimming = in_liquid && player.is_sprinting;
 }
 
-/// Where the pressed keys ask to go: horizontally relative to the camera, and straight up or
-/// down for the fly keys. The horizontal part has length 1 or 0, so diagonals are not faster.
-/// A swimmer goes where the camera looks, up and down included, and the keys add no height.
+/// Where the pressed keys ask to go, in the frame of the player's gravity: horizontally
+/// relative to the camera, and straight up or down for the fly keys. The horizontal part has
+/// length 1 or 0, so diagonals are not faster. A swimmer goes where the camera looks, up and
+/// down included, and the keys add no height.
 fn wished_direction(player: &Player, action: &PlayerFrameInput) -> Vec3 {
     // A glider goes where it looks, not where the keys say
     if player.is_gliding {
         return Vec3::ZERO;
     }
     // Looking exactly up or down leaves no horizontal component: no horizontal movement then
-    let horizontal = |direction: Dir3| direction.xyz().with_y(0.0).normalize_or_zero();
+    let turned = |direction: Dir3| player.gravity.to_local(direction.xyz());
+    let horizontal = |direction: Dir3| turned(direction).with_y(0.0).normalize_or_zero();
     let forward = if player.is_swimming {
-        action.camera.forward().xyz()
+        turned(action.camera.forward())
     } else {
         horizontal(action.camera.forward())
     };
@@ -454,14 +477,14 @@ pub fn jump_velocity(level: u8) -> f32 {
 
 /// On a ladder, or any block that `climb`s, a player falls slowly, climbs by jumping or by
 /// walking against a block, and holds on by sneaking.
-fn climb(player: &mut Player, world_map: &ChunkMap, action: &PlayerFrameInput, direction: Vec3) {
+fn climb(player: &mut Player, world_map: &Turned, action: &PlayerFrameInput, direction: Vec3) {
     if player.is_flying || !on_ladder(player, world_map) {
         return;
     }
     player.fall_distance = 0.0;
     let ahead = player.position + direction.with_y(0.0) * 0.1;
     let climbs = action.is_pressed(NetworkAction::JumpOrFlyUp)
-        || direction != Vec3::ZERO && check_player_collision(&ahead, player, world_map);
+        || direction != Vec3::ZERO && world_map.collides(&ahead, player);
     if climbs {
         player.velocity.y = LADDER_SPEED;
     } else if player.is_sneaking {
@@ -472,7 +495,7 @@ fn climb(player: &mut Player, world_map: &ChunkMap, action: &PlayerFrameInput, d
 }
 
 /// Whether the feet or the middle of the player are in a block that `climb`s.
-fn on_ladder(player: &Player, world_map: &ChunkMap) -> bool {
+fn on_ladder(player: &Player, world_map: &Turned) -> bool {
     let feet = player.position - Vec3::Y * (player.height / 2.0 - 0.1);
     [feet, player.position].into_iter().any(|point| {
         world_map
@@ -495,7 +518,7 @@ fn finish_gravity(player: &mut Player, delta: f32) {
 /// water, so that it can climb onto the shore.
 fn swim(
     player: &mut Player,
-    world_map: &ChunkMap,
+    world_map: &Turned,
     action: &PlayerFrameInput,
     direction: Vec3,
     delta: f32,
@@ -511,7 +534,7 @@ fn swim(
     }
     if action.is_pressed(NetworkAction::JumpOrFlyUp) {
         let ahead = player.position + direction.with_y(0.0) * 0.1;
-        let against_a_block = check_player_collision(&ahead, player, world_map);
+        let against_a_block = world_map.collides(&ahead, player);
         let up = if against_a_block {
             WATER_EXIT_VELOCITY
         } else {
@@ -525,7 +548,7 @@ fn swim(
 /// top of it when falling, which lands the player, right under it when rising, from where it
 /// falls back. Returns the blocks fallen when the player lands. It rises no faster than
 /// `MAX_UPWARD_VELOCITY` and falls no faster than `TERMINAL_VELOCITY`.
-fn move_vertically(player: &mut Player, world_map: &ChunkMap, delta: f32) -> Option<f32> {
+fn move_vertically(player: &mut Player, world_map: &Turned, delta: f32) -> Option<f32> {
     player.velocity.y = player
         .velocity
         .y
@@ -547,7 +570,7 @@ fn move_vertically(player: &mut Player, world_map: &ChunkMap, delta: f32) -> Opt
         let new_y = player.position.y + step;
         let candidate = player.position.with_y(new_y);
         let into_portal = goes_into_portal(player, world_map, candidate);
-        if into_portal || !check_player_collision(&candidate, player, world_map) {
+        if into_portal || !world_map.collides(&candidate, player) {
             player.position.y = new_y;
             player.fall_distance += (-step).max(0.0);
             if into_portal {
@@ -571,7 +594,7 @@ fn move_vertically(player: &mut Player, world_map: &ChunkMap, delta: f32) -> Opt
             (player.position.y, new_y)
         };
         if (low..=high).contains(&contact)
-            && !check_player_collision(&player.position.with_y(contact), player, world_map)
+            && !world_map.collides(&player.position.with_y(contact), player)
         {
             player.fall_distance += (player.position.y - contact).max(0.0);
             player.position.y = contact;
@@ -581,7 +604,7 @@ fn move_vertically(player: &mut Player, world_map: &ChunkMap, delta: f32) -> Opt
             let top = (1..=8)
                 .map(|step| (feet + step as f32) / 16.0 + half_height + CONTACT_GAP)
                 .take_while(|y| *y <= player.position.y)
-                .find(|y| !check_player_collision(&player.position.with_y(*y), player, world_map));
+                .find(|y| !world_map.collides(&player.position.with_y(*y), player));
             if let Some(top) = top {
                 player.fall_distance += player.position.y - top;
                 player.position.y = top;
@@ -606,7 +629,7 @@ fn move_vertically(player: &mut Player, world_map: &ChunkMap, delta: f32) -> Opt
 
 /// Whether a block that cushions a fall (`BlockId::cushions`) is under the feet of `player`: in
 /// any of the cells its box rests on.
-fn lands_on_a_cushion(player: &Player, world_map: &ChunkMap) -> bool {
+fn lands_on_a_cushion(player: &Player, world_map: &Turned) -> bool {
     let below = (player.position.y - player.height / 2.0 - 0.05).floor() as i32;
     let half_width = player.width / 2.0;
     [-half_width, half_width]
@@ -624,7 +647,7 @@ fn lands_on_a_cushion(player: &Player, world_map: &ChunkMap) -> bool {
 
 /// Whether the centre of `player` goes, moving to `candidate`, into an open portal that lets it
 /// through (`Portals::goes_into`).
-fn goes_into_portal(player: &Player, world_map: &ChunkMap, candidate: Vec3) -> bool {
+fn goes_into_portal(player: &Player, world_map: &Turned, candidate: Vec3) -> bool {
     world_map
         .portals()
         .goes_into(player.position, candidate, player.passer())
@@ -677,7 +700,7 @@ fn speed(player: &Player, in_liquid: bool, in_lava: bool) -> f32 {
 /// the move (`goes_into_portal`). A flying player goes through blocks.
 fn apply_wished_direction(
     player: &mut Player,
-    world_map: &ChunkMap,
+    world_map: &Turned,
     direction: Vec3,
     in_liquid: bool,
     in_lava: bool,
@@ -686,7 +709,7 @@ fn apply_wished_direction(
     // A running conveyor carries a player standing on it (`logistics::conveyor_push`)
     let carried = if player.on_ground && !player.is_flying && !in_liquid {
         let feet = player.position - Vec3::Y * player.height / 2.0;
-        crate::world::logistics::conveyor_push(world_map, feet)
+        world_map.conveyor_push(feet)
     } else {
         Vec3::ZERO
     };
@@ -710,13 +733,13 @@ fn apply_wished_direction(
                 player.position = moved;
                 return;
             }
-            if check_player_collision(&moved, player, world_map) {
+            if world_map.collides(&moved, player) {
                 let up = moved + Vec3::Y * STEP_HEIGHT;
                 let over = player.position + Vec3::Y * STEP_HEIGHT;
                 if player.on_ground
                     && along != 0.0
-                    && !check_player_collision(&over, player, world_map)
-                    && !check_player_collision(&up, player, world_map)
+                    && !world_map.collides(&over, player)
+                    && !world_map.collides(&up, player)
                 {
                     player.position = up;
                     continue;
@@ -725,7 +748,7 @@ fn apply_wished_direction(
                 break;
             }
             let below = moved - Vec3::Y * SNEAK_GROUND_PROBE;
-            if keeps_to_the_ground && !check_player_collision(&below, player, world_map) {
+            if keeps_to_the_ground && !world_map.collides(&below, player) {
                 break;
             }
             player.position = moved;
@@ -3149,5 +3172,334 @@ mod tests {
         );
         let slow = crash(5.0);
         assert_eq!(impact_damage(slow), 0, "{slow}");
+    }
+
+    // The frames of the gravities: the same scenes, built in the frame of each gravity, where
+    // up is +Y, and run there. The cells of a scene are those of the frame, which
+    // `turned_world` puts where they are in the world; its floor is the layer under local y = 0.
+
+    use crate::world::{BlockData, BlockDirection};
+
+    /// Chunks loaded around the origin, the cells of the frame of `gravity` within 12 blocks of
+    /// it holding the blocks `scene` gives them.
+    fn turned_world(gravity: Gravity, scene: impl Fn(IVec3) -> Option<BlockData>) -> ChunkMap {
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-32), IVec3::splat(31));
+        for x in -12..=12 {
+            for y in -12..=12 {
+                for z in -12..=12 {
+                    let cell = IVec3::new(x, y, z);
+                    if let Some(block) = scene(cell) {
+                        world.set_block(gravity.cell_to_world(cell), block);
+                    }
+                }
+            }
+        }
+        world
+    }
+
+    fn stone() -> Option<BlockData> {
+        Some(BlockData::new(BlockId::Stone, BlockDirection::Front))
+    }
+
+    /// A player under `gravity` whose centre is at `local` in its frame, standing.
+    fn turned_player(gravity: Gravity, local: Vec3) -> Player {
+        let mut player = standing_player();
+        player.gravity = gravity;
+        player.position = gravity.to_world(local);
+        player
+    }
+
+    /// Where the centre of `player` is in the frame of its gravity.
+    fn local(player: &Player) -> Vec3 {
+        player.gravity.to_local(player.position)
+    }
+
+    /// An input of `actions` whose camera looks forward in the frame of `gravity`: toward
+    /// local -Z, its top toward the local up.
+    fn turned_frame(gravity: Gravity, actions: &[NetworkAction]) -> PlayerFrameInput {
+        let mut input = frame(actions);
+        input.camera = Transform::from_rotation(gravity.rotation());
+        input
+    }
+
+    fn simulate_turned(
+        player: &mut Player,
+        world: &ChunkMap,
+        actions: &[NetworkAction],
+        frames: u32,
+    ) {
+        let input = turned_frame(player.gravity, actions);
+        for _ in 0..frames {
+            simulate_player_movement(player, world, &input);
+        }
+    }
+
+    /// The centre of a player standing on the floor of the frame, at local y = 0.
+    const ON_THE_FLOOR: f32 = PLAYER_HEIGHT / 2.0 + CONTACT_GAP;
+
+    #[test]
+    fn under_every_gravity_a_player_falls_onto_the_face_it_is_pulled_to_and_stands_there() {
+        for gravity in Gravity::ALL {
+            let world = turned_world(gravity, |cell| if cell.y < 0 { stone() } else { None });
+            let mut player = turned_player(gravity, Vec3::new(0.5, 3.0, 0.5));
+            player.on_ground = false;
+            let mut fallen = None;
+            for _ in 0..60 {
+                let input = turned_frame(gravity, &[]);
+                fallen = fallen.or(simulate_player_movement(&mut player, &world, &input).fallen);
+            }
+            assert!(player.on_ground, "{gravity:?}");
+            let at = local(&player);
+            assert!((at.y - ON_THE_FLOOR).abs() < 1e-4, "{gravity:?}: {at}");
+            assert_eq!(at.xz(), Vec2::splat(0.5), "{gravity:?}");
+            // The fall counts along the gravity
+            let fallen = fallen.expect("landed");
+            assert!(
+                (fallen - (3.0 - ON_THE_FLOOR)).abs() < 1e-3,
+                "{gravity:?}: {fallen}"
+            );
+            // In the world, the box lies along the pull, its side toward it against the face,
+            // the plane through the origin across the pull
+            let pull = gravity.pull().as_vec3();
+            assert_eq!(player.half_size().dot(pull.abs()), PLAYER_HEIGHT / 2.0);
+            let toward = player.position + player.half_size() * pull;
+            assert!(
+                (toward.dot(pull) + CONTACT_GAP).abs() < 1e-4,
+                "{gravity:?}: {toward}"
+            );
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_jump_rises_along_the_frame_as_high_as_under_down_and_lands_back() {
+        let apex = |gravity: Gravity| {
+            let world = turned_world(gravity, |cell| if cell.y < 0 { stone() } else { None });
+            let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR, 0.5));
+            simulate_turned(&mut player, &world, &[], 5);
+            let start = local(&player);
+            simulate_turned(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 1);
+            assert!(!player.on_ground, "{gravity:?}");
+            let mut peak = local(&player).y;
+            for _ in 0..120 {
+                simulate_turned(&mut player, &world, &[], 1);
+                peak = peak.max(local(&player).y);
+                assert_eq!(local(&player).xz(), start.xz(), "{gravity:?}");
+            }
+            assert!(player.on_ground, "{gravity:?}");
+            assert!((local(&player) - start).length() < 1e-4, "{gravity:?}");
+            peak - start.y
+        };
+        let down = apex(Gravity::Down);
+        assert!((down - 1.25).abs() < 0.05, "{down}");
+        for gravity in Gravity::ALL {
+            let height = apex(gravity);
+            assert!(
+                (height - down).abs() < 1e-4,
+                "{gravity:?}: {height} against {down}"
+            );
+        }
+    }
+
+    /// A block of the frame of `gravity` whose box lies against the floor of its cell, lower
+    /// than a step, and its height: a slab under `Down`, a shut door laid on the face under a
+    /// gravity across. None under `Up`: no block lies against the top of its cell so thin.
+    fn low_step(gravity: Gravity) -> Option<(BlockData, f32)> {
+        let (id, directions) = match gravity {
+            Gravity::Down => (BlockId::OakSlab, [BlockDirection::Front].as_slice()),
+            Gravity::Up => return None,
+            _ => (
+                BlockId::Door,
+                [
+                    BlockDirection::Front,
+                    BlockDirection::Right,
+                    BlockDirection::Back,
+                    BlockDirection::Left,
+                ]
+                .as_slice(),
+            ),
+        };
+        directions.iter().find_map(|&direction| {
+            let block = BlockData::new(id, direction);
+            let BlockHitbox::Aabb(hitbox) = block.get_hitbox() else {
+                return None;
+            };
+            // Its box in the frame, within its cell
+            let turned = |corner: Vec3| gravity.to_local(corner - 0.5) + 0.5;
+            let (a, b) = (turned(hitbox.min.into()), turned(hitbox.max.into()));
+            let (min, max) = (a.min(b), a.max(b));
+            (min.y == 0.0 && max.y <= 0.5).then_some((block, max.y))
+        })
+    }
+
+    #[test]
+    fn under_every_gravity_a_wall_stops_a_walker_and_a_step_lower_than_half_a_block_does_not() {
+        for gravity in Gravity::ALL {
+            // A wall two blocks high, from local z = -3 on
+            let world = turned_world(gravity, |cell| {
+                let wall = cell.z <= -3 && cell.y <= 1;
+                if cell.y < 0 || wall {
+                    stone()
+                } else {
+                    None
+                }
+            });
+            let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR, 0.5));
+            simulate_turned(&mut player, &world, &[NetworkAction::MoveForward], 100);
+            let at = local(&player);
+            let against = -2.0 + PLAYER_WIDTH / 2.0;
+            assert!(
+                at.z >= against && at.z < against + 0.08,
+                "{gravity:?}: {at}"
+            );
+            assert!((at.y - ON_THE_FLOOR).abs() < 1e-4, "{gravity:?}: {at}");
+            assert!((at.x - 0.5).abs() < 1e-4, "{gravity:?}: {at}");
+
+            // A step lower than half a block, from local z = -3 on, is walked onto
+            let Some((step, height)) = low_step(gravity) else {
+                continue;
+            };
+            let world = turned_world(gravity, |cell| {
+                if cell.y < 0 {
+                    stone()
+                } else if cell.y == 0 && cell.z <= -3 {
+                    Some(step)
+                } else {
+                    None
+                }
+            });
+            let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR, 0.5));
+            simulate_turned(&mut player, &world, &[NetworkAction::MoveForward], 100);
+            simulate_turned(&mut player, &world, &[], 20);
+            let at = local(&player);
+            assert!(player.on_ground, "{gravity:?}");
+            assert!(at.z < -4.0, "{gravity:?}: {at}");
+            assert!(
+                (at.y - ON_THE_FLOOR - height).abs() < 1e-3,
+                "{gravity:?}: {at}"
+            );
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_player_drops_into_a_hole_a_block_wide() {
+        for gravity in Gravity::ALL {
+            let hole = IVec3::new(0, -1, 0);
+            let world = turned_world(gravity, |cell| {
+                if cell.y < 0 && cell != hole {
+                    stone()
+                } else {
+                    None
+                }
+            });
+            let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR, 0.5));
+            let mut fallen = None;
+            for _ in 0..60 {
+                let input = turned_frame(gravity, &[]);
+                fallen = fallen.or(simulate_player_movement(&mut player, &world, &input).fallen);
+            }
+            assert!(player.on_ground, "{gravity:?}");
+            let at = local(&player);
+            assert!(
+                (at.y - (ON_THE_FLOOR - 1.0)).abs() < 1e-4,
+                "{gravity:?}: {at}"
+            );
+            let fallen = fallen.expect("landed");
+            assert!((fallen - 1.0).abs() < 1e-3, "{gravity:?}: {fallen}");
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_sneaking_player_does_not_walk_off_an_edge() {
+        for gravity in Gravity::ALL {
+            // The floor ends at local z = -2
+            let world = turned_world(gravity, |cell| {
+                if cell.y < 0 && cell.z >= -2 {
+                    stone()
+                } else {
+                    None
+                }
+            });
+            let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR, 0.5));
+            let sneak = [NetworkAction::MoveForward, NetworkAction::SneakOrFlyDown];
+            simulate_turned(&mut player, &world, &sneak, 300);
+            let at = local(&player);
+            assert!(player.on_ground, "{gravity:?}");
+            assert!((at.y - ON_THE_FLOOR).abs() < 1e-4, "{gravity:?}: {at}");
+            assert!(at.z < -2.0 && at.z > -2.5, "{gravity:?}: {at}");
+            // Without sneaking, it walks off
+            simulate_turned(&mut player, &world, &[NetworkAction::MoveForward], 30);
+            assert!(!player.on_ground && local(&player).y < 0.0, "{gravity:?}");
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_the_fly_keys_go_along_the_up_of_the_frame() {
+        for gravity in Gravity::ALL {
+            let world = turned_world(gravity, |_| None);
+            let mut player = turned_player(gravity, Vec3::new(0.5, 2.0, 0.5));
+            player.game_mode = GameMode::Creative;
+            player.is_flying = true;
+            player.on_ground = false;
+            simulate_turned(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 10);
+            let at = local(&player);
+            assert!(at.y > 3.0, "{gravity:?}: {at}");
+            assert_eq!(at.xz(), Vec2::splat(0.5), "{gravity:?}");
+            simulate_turned(&mut player, &world, &[NetworkAction::SneakOrFlyDown], 10);
+            assert!((local(&player).y - 2.0).abs() < 1e-4, "{gravity:?}");
+        }
+    }
+
+    #[test]
+    fn a_player_is_held_still_until_the_chunk_its_gravity_pulls_it_toward_is_loaded() {
+        // The chunks at the origin and under it only
+        let world = ChunkMap::with_loaded_region(IVec3::new(0, -16, 0), IVec3::splat(15));
+        let centre = Vec3::splat(8.0);
+        assert!(is_terrain_loaded_toward(centre, Gravity::Down, &world));
+        assert!(is_terrain_loaded(centre, &world));
+        assert!(!is_terrain_loaded_toward(centre, Gravity::East, &world));
+        assert!(!is_terrain_loaded_toward(centre, Gravity::Up, &world));
+
+        let mut player = standing_player();
+        player.position = centre;
+        player.gravity = Gravity::East;
+        player.on_ground = false;
+        simulate(&mut player, &world, &[], 10);
+        assert_eq!(player.position, centre);
+    }
+
+    #[test]
+    fn a_turned_player_neither_glides_nor_sits_down() {
+        let world = open_air();
+        // West: the chunks it falls toward are loaded
+        let mut player = glider(0);
+        player.gravity = Gravity::West;
+        let start = player.position;
+        simulate(&mut player, &world, &[NetworkAction::Glide], 1);
+        assert!(!player.is_gliding);
+        assert!(player.position.x < start.x, "it falls west");
+
+        let mut sitter = standing_player();
+        sitter.gravity = Gravity::East;
+        assert!(!super::super::sitting::sit(
+            &mut sitter,
+            IVec3::ZERO,
+            BlockDirection::Front
+        ));
+        assert!(sitter.sitting.is_none());
+    }
+
+    #[test]
+    fn set_gravity_turns_the_player_where_it_is_told_and_keeps_its_velocity() {
+        let mut player = standing_player();
+        player.velocity = Vec3::new(1.0, 2.0, 3.0);
+        player.fall_distance = 4.0;
+        player.set_gravity(Gravity::North, Vec3::new(0.5, 70.0, 0.5));
+        assert_eq!(player.gravity, Gravity::North);
+        assert_eq!(player.position, Vec3::new(0.5, 70.0, 0.5));
+        assert_eq!(player.velocity, Vec3::new(1.0, 2.0, 3.0));
+        assert!(!player.on_ground);
+        assert_eq!(player.fall_distance, 0.0);
+        assert_eq!(player.half_size(), Vec3::new(0.4, 0.4, 0.9));
+        assert_eq!(player.movement_state().gravity, Gravity::North);
     }
 }

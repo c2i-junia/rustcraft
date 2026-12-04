@@ -33,13 +33,17 @@ fn heading_of(mob: &ServerMob) -> f32 {
     ahead.x.atan2(ahead.z)
 }
 
-/// Puts `player` on the free seat of `mob`, whose id is `id`, if it has one.
+/// Puts `player` on the free seat of `mob`, whose id is `id`, if it has one. A player whose
+/// gravity is not the world's does not mount.
 pub fn mount(
     player: &mut shared::players::Player,
     id: MobId,
     mob: &mut ServerMob,
     rng: &mut impl Rng,
 ) {
+    if player.gravity != shared::gravity::Gravity::Down {
+        return;
+    }
     let Some(seat) = free_seat(mob, &player.name) else {
         return;
     };

@@ -21,6 +21,7 @@ use super::progress::Progress;
 use super::riding::Riding;
 use super::skin::PlayerSkin;
 use crate::{
+    gravity::Gravity,
     messages::PlayerId,
     world::{
         cartography::Waypoints, depths::DepthTier, ItemId, ItemStack, ItemType, MobKind, Passer,
@@ -274,6 +275,11 @@ pub struct Player {
     /// Blocks fallen since the player last stood on the ground, swam or flew.
     #[serde(default)]
     pub fall_distance: f32,
+    /// Where the gravity pulls the player (`movement`): it walks on the face of the blocks on
+    /// that side, its box lying along it. Part of the `MovementState`; saved, so that the box of
+    /// a player saved on a wall stays out of it. Change it with `Player::set_gravity`.
+    #[serde(default)]
+    pub gravity: Gravity,
     #[serde(default)]
     pub game_mode: GameMode,
     /// From 0, dead, to `MAX_HEALTH`. Only the server changes it.
@@ -470,6 +476,8 @@ pub struct MovementState {
     /// `Player::gliding_forbidden`.
     pub gliding_forbidden: bool,
     pub fall_distance: f32,
+    /// `Player::gravity`.
+    pub gravity: Gravity,
     pub portal_rest: Option<PortalRest>,
     /// `Player::dragged_ms`.
     pub dragged_ms: u32,
@@ -537,6 +545,7 @@ impl Player {
             is_gliding: self.is_gliding,
             gliding_forbidden: self.gliding_forbidden,
             fall_distance: self.fall_distance,
+            gravity: self.gravity,
             portal_rest: self.portal_rest,
             dragged_ms: self.dragged_ms,
             bow_draw_ms: self.bow_draw_ms,
@@ -562,6 +571,7 @@ impl Player {
         self.is_gliding = state.is_gliding;
         self.gliding_forbidden = state.gliding_forbidden;
         self.fall_distance = state.fall_distance;
+        self.gravity = state.gravity;
         self.portal_rest = state.portal_rest;
         self.dragged_ms = state.dragged_ms;
         self.bow_draw_ms = state.bow_draw_ms;
@@ -573,6 +583,23 @@ impl Player {
         self.shield_disabled_ms = state.shield_disabled_ms;
         self.sitting = state.sitting;
         self.sleeping = state.sleeping;
+    }
+
+    /// The half size, in the world, of the collision box of the player: `width` across and
+    /// `height` along its gravity.
+    pub fn half_size(&self) -> Vec3 {
+        self.gravity.half_size(self.width, self.height)
+    }
+
+    /// Turns the player to `gravity`, its centre moved to `position`, which the caller chose for
+    /// its box along the new gravity to fit there. The velocity is kept as it is in the world,
+    /// so a jump across goes on in the new frame; the player is in the air, and its fall starts
+    /// over.
+    pub fn set_gravity(&mut self, gravity: Gravity, position: Vec3) {
+        self.gravity = gravity;
+        self.position = position;
+        self.on_ground = false;
+        self.fall_distance = 0.0;
     }
 
     /// What the portals know of the player going through them: its box, and the floor portal it
@@ -722,6 +749,7 @@ impl Player {
             gliding_forbidden: false,
             glide_carry_ms: 0,
             fall_distance: 0.0,
+            gravity: Gravity::Down,
             game_mode: GameMode::default(),
             health: MAX_HEALTH,
             armour_carry: 0,

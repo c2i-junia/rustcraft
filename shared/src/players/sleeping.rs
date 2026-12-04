@@ -9,6 +9,7 @@ use bevy::math::{bounding::Aabb3d, IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    gravity::Gravity,
     messages::{NetworkAction, PlayerFrameInput},
     players::{movement::MovementOutcome, Player},
     world::{
@@ -106,9 +107,10 @@ pub fn darkness(slept_ms: u32) -> f32 {
     (slept_ms as f32 / FALL_ASLEEP_MS as f32).min(1.0)
 }
 
-/// Lies `player` down in the bed `rest`, from now. A rider or a dead player does not.
+/// Lies `player` down in the bed `rest`, from now. A rider, a dead player or one whose gravity
+/// is not the world's does not.
 pub fn lie_down(player: &mut Player, rest: Rest) -> bool {
-    if player.riding.is_some() || player.is_dead() {
+    if player.riding.is_some() || player.is_dead() || player.gravity != Gravity::Down {
         return false;
     }
     player.sitting = None;

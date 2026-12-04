@@ -23,10 +23,7 @@ pub const LAVA_DAMAGE_INTERVAL: u16 = 10;
 impl Player {
     /// The collision box of the player, where it is.
     pub(crate) fn body(&self) -> Aabb3d {
-        Aabb3d::new(
-            self.position,
-            Vec3::new(self.width, self.height, self.width) / 2.0,
-        )
+        Aabb3d::new(self.position, self.half_size())
     }
 
     /// Whether the player is on fire.

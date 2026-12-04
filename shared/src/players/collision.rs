@@ -21,16 +21,34 @@ pub fn check_player_collision(
     player: &Player,
     world_map: &ChunkMap,
 ) -> bool {
-    let half_size = Vec3::new(player.width, player.height, player.width) / 2.0;
     let passable = world_map
         .portals()
         .passable_cells(player.position, player.passer());
+    check_box_collision(
+        candidate_position,
+        player.position,
+        player.half_size(),
+        &passable,
+        world_map,
+    )
+}
+
+/// Whether a box of `half_size` centred on `candidate_position` would overlap a block, as
+/// `check_player_collision` decides it for a body whose box is centred on `position` now: the
+/// cells of `passable` let it through.
+pub fn check_box_collision(
+    candidate_position: &Vec3,
+    position: Vec3,
+    half_size: Vec3,
+    passable: &[IVec3],
+    world_map: &ChunkMap,
+) -> bool {
     let let_through = |cell: IVec3| passable.contains(&cell);
     let candidate = Aabb3d::new(*candidate_position, half_size);
     if !world_map.check_collision_box_except(&candidate, let_through) {
         return false;
     }
-    let current = Aabb3d::new(player.position, half_size);
+    let current = Aabb3d::new(position, half_size);
     if !world_map.check_collision_box_except(&current, let_through) {
         return true;
     }
@@ -46,8 +64,5 @@ pub fn check_player_collision(
 
 /// Whether the collision box of `player` at `position` touches a liquid.
 pub fn is_player_in_liquid(position: &Vec3, player: &Player, world_map: &ChunkMap) -> bool {
-    world_map.touches_liquid(&Aabb3d::new(
-        *position,
-        Vec3::new(player.width, player.height, player.width) / 2.0,
-    ))
+    world_map.touches_liquid(&Aabb3d::new(*position, player.half_size()))
 }
