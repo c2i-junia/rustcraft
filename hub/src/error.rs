@@ -77,7 +77,10 @@ impl From<sqlx::Error> for AppError {
     /// The cause is logged and never sent to the client.
     fn from(error: sqlx::Error) -> Self {
         tracing::error!(%error, "database error");
-        Self::new(ErrorCode::Internal, "Something went wrong on Rustcraft's side.")
+        Self::new(
+            ErrorCode::Internal,
+            "Something went wrong on Rustcraft's side.",
+        )
     }
 }
 

@@ -123,7 +123,10 @@ pub(crate) fn token_hash(token: &[u8]) -> [u8; 32] {
 }
 
 pub(crate) fn internal() -> AppError {
-    AppError::new(ErrorCode::Internal, "Something went wrong on Rustcraft's side.")
+    AppError::new(
+        ErrorCode::Internal,
+        "Something went wrong on Rustcraft's side.",
+    )
 }
 
 fn not_found() -> AppError {

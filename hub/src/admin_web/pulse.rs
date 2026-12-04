@@ -205,10 +205,7 @@ pub(super) async fn pulse(
         attention.push(Attention {
             severity: Severity::Warning,
             kind: "worlds_failed",
-            title: format!(
-                "{} failed",
-                plural(worlds.failed, "realm", "realms")
-            ),
+            title: format!("{} failed", plural(worlds.failed, "realm", "realms")),
             detail: None,
             href: "/worlds?state=failed".into(),
             action: "See them",

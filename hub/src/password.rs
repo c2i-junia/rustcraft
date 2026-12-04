@@ -145,7 +145,10 @@ impl Hasher {
         .await;
         result.map_err(|error| {
             tracing::error!(%error, "a password hash failed");
-            AppError::new(ErrorCode::Internal, "Something went wrong on Rustcraft's side.")
+            AppError::new(
+                ErrorCode::Internal,
+                "Something went wrong on Rustcraft's side.",
+            )
         })
     }
 
