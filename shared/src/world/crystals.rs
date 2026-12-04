@@ -120,6 +120,22 @@ pub fn reanchor(
     width: f32,
     height: f32,
 ) -> Option<Vec3> {
+    reanchor_where(map, position, from, to, width, height, |place| {
+        select_gravity(map, place, to)
+    })
+}
+
+/// `reanchor`, the gravity a place would choose given by `chosen` instead of `select_gravity`:
+/// for a body that knows more of where it is, as a player in a liquid.
+pub fn reanchor_where(
+    map: &ChunkMap,
+    position: Vec3,
+    from: Gravity,
+    to: Gravity,
+    width: f32,
+    height: f32,
+    chosen: impl Fn(Vec3) -> Gravity,
+) -> Option<Vec3> {
     if from == to {
         return Some(position);
     }
@@ -148,8 +164,7 @@ pub fn reanchor(
         .chain(nudges)
         .map(|nudge| base + nudge)
         .find(|&place| {
-            !map.check_collision_box(&Aabb3d::new(place, half_size))
-                && select_gravity(map, place, to) == to
+            !map.check_collision_box(&Aabb3d::new(place, half_size)) && chosen(place) == to
         })
 }
 

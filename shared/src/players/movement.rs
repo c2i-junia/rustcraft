@@ -15,9 +15,12 @@ use crate::{
         game_mode::impact_height,
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
     },
-    world::{world_position_to_chunk_position, BlockId, ChunkMap, Passage},
+    world::{crystals, world_position_to_chunk_position, BlockId, ChunkMap, Passage},
 };
-use bevy::{math::Affine3A, prelude::*};
+use bevy::{
+    math::{bounding::Aabb3d, Affine3A},
+    prelude::*,
+};
 
 use super::Player;
 
@@ -93,6 +96,9 @@ pub struct MovementOutcome {
     pub crashed: Option<f32>,
     /// How long the player glided in this input, in ms: for the server to wear its elytra.
     pub glided_ms: u32,
+    /// The gravity the player had, when the crystals turned it to another in this input: for
+    /// the client to turn its view, and to play the turn.
+    pub regravitated: Option<Gravity>,
 }
 
 /// Where a camera looks, as the client's camera controller keeps it: the yaw, in radians about
@@ -189,6 +195,28 @@ pub fn simulate_player_movement(
         let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS);
         return super::riding::simulate_riding(player, world_map, action, delta_ms);
     }
+    // The crystals around decide where the gravity pulls
+    let regravitated = regravitate(player, world_map);
+    if regravitated.is_some()
+        && !is_terrain_loaded_toward(player.position, player.gravity, world_map)
+    {
+        return MovementOutcome {
+            regravitated,
+            ..default()
+        };
+    }
+    MovementOutcome {
+        regravitated,
+        ..move_in_frame(player, world_map, action)
+    }
+}
+
+/// Moves `player` by one input in the frame of its gravity, which the crystals do not change.
+fn move_in_frame(
+    player: &mut Player,
+    world_map: &ChunkMap,
+    action: &PlayerFrameInput,
+) -> MovementOutcome {
     let world_map = &Turned::new(world_map, player.gravity);
     world_map.enter(player);
     let start = player.position;
@@ -268,7 +296,44 @@ pub fn simulate_player_movement(
         exhaustion,
         crashed,
         glided_ms: if gliding { delta_ms as u32 } else { 0 },
+        regravitated: None,
     }
+}
+
+/// The gravity the crystals give `player` centred at `position` under `current`: none in a
+/// liquid, which flows to the world's down (`crystals::select_gravity` else).
+fn gravity_at(player: &Player, world_map: &ChunkMap, position: Vec3, current: Gravity) -> Gravity {
+    let body = Aabb3d::new(position, current.half_size(player.width, player.height));
+    if world_map.touches_liquid(&body) {
+        Gravity::Down
+    } else {
+        crystals::select_gravity(world_map, position, current)
+    }
+}
+
+/// Turns `player` to the gravity the crystals around give it, if it has room for its body
+/// there (`crystals::reanchor_where`), and returns the gravity it had. A flyer keeps its frame.
+fn regravitate(player: &mut Player, world_map: &ChunkMap) -> Option<Gravity> {
+    if player.is_flying {
+        return None;
+    }
+    let from = player.gravity;
+    let to = gravity_at(player, world_map, player.position, from);
+    if to == from {
+        return None;
+    }
+    let (width, height) = (player.width, player.height);
+    let position = crystals::reanchor_where(
+        world_map,
+        player.position,
+        from,
+        to,
+        width,
+        height,
+        |place| gravity_at(player, world_map, place, to),
+    )?;
+    player.set_gravity(to, position);
+    Some(from)
 }
 
 /// Opens or folds the elytra the player wears. A player in the air opens them with the jump
@@ -3230,7 +3295,7 @@ mod tests {
     ) {
         let input = turned_frame(player.gravity, actions);
         for _ in 0..frames {
-            simulate_player_movement(player, world, &input);
+            move_in_frame(player, world, &input);
         }
     }
 
@@ -3246,7 +3311,7 @@ mod tests {
             let mut fallen = None;
             for _ in 0..60 {
                 let input = turned_frame(gravity, &[]);
-                fallen = fallen.or(simulate_player_movement(&mut player, &world, &input).fallen);
+                fallen = fallen.or(move_in_frame(&mut player, &world, &input).fallen);
             }
             assert!(player.on_ground, "{gravity:?}");
             let at = local(&player);
@@ -3395,7 +3460,7 @@ mod tests {
             let mut fallen = None;
             for _ in 0..60 {
                 let input = turned_frame(gravity, &[]);
-                fallen = fallen.or(simulate_player_movement(&mut player, &world, &input).fallen);
+                fallen = fallen.or(move_in_frame(&mut player, &world, &input).fallen);
             }
             assert!(player.on_ground, "{gravity:?}");
             let at = local(&player);
@@ -3474,7 +3539,7 @@ mod tests {
         let mut player = glider(0);
         player.gravity = Gravity::West;
         let start = player.position;
-        simulate(&mut player, &world, &[NetworkAction::Glide], 1);
+        move_in_frame(&mut player, &world, &frame(&[NetworkAction::Glide]));
         assert!(!player.is_gliding);
         assert!(player.position.x < start.x, "it falls west");
 
@@ -3501,5 +3566,123 @@ mod tests {
         assert_eq!(player.fall_distance, 0.0);
         assert_eq!(player.half_size(), Vec3::new(0.4, 0.4, 0.9));
         assert_eq!(player.movement_state().gravity, Gravity::North);
+    }
+
+    // The crystals: the gravity they give a player, chosen at the start of each input
+
+    /// A lit gravity crystal held by the block a `pull` away from it.
+    fn crystal(pull: Gravity) -> BlockData {
+        use crate::world::signal::state;
+        let (direction, level) = match pull {
+            Gravity::Down => (BlockDirection::Front, state::DOWN),
+            Gravity::Up => (BlockDirection::Front, state::UP),
+            _ => (BlockDirection::toward(pull.pull()).unwrap(), 0),
+        };
+        BlockData {
+            level,
+            ..BlockData::new(BlockId::GravityCrystal, direction)
+        }
+    }
+
+    /// The flat world with a stone wall at x = 3..=4 up to y = 75, and a crystal on its west
+    /// face at (2, 70, 0) pulling east: its field holds x -1..=2, y 66..=74, z -4..=4.
+    fn wall_world() -> ChunkMap {
+        let mut world = flat_world();
+        world.fill_box(IVec3::new(3, 64, -6), IVec3::new(4, 75, 6), BlockId::Stone);
+        world.set_block(IVec3::new(2, 70, 0), crystal(Gravity::East));
+        world
+    }
+
+    /// The x of the centre of a player standing on the wall of `wall_world`.
+    const ON_THE_WALL: f32 = 3.0 - PLAYER_HEIGHT / 2.0 - CONTACT_GAP;
+
+    #[test]
+    fn a_player_in_the_field_of_a_crystal_falls_onto_the_face_that_holds_it() {
+        let world = wall_world();
+        let mut player = standing_player();
+        player.on_ground = false;
+        player.position = Vec3::new(0.5, 70.0, 0.5);
+        let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(outcome.regravitated, Some(Gravity::Down));
+        assert_eq!(player.gravity, Gravity::East);
+        // a quarter turn keeps the feet where they were
+        assert!(
+            (player.position.y - 69.1).abs() < 1e-4,
+            "{}",
+            player.position
+        );
+        simulate(&mut player, &world, &[], 120);
+        assert_eq!(player.gravity, Gravity::East);
+        assert!(player.on_ground);
+        assert!(
+            (player.position.x - ON_THE_WALL).abs() < 1e-4,
+            "{}",
+            player.position
+        );
+        let landed = simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(landed.regravitated, None, "the gravity holds");
+    }
+
+    #[test]
+    fn a_player_out_of_the_field_of_its_crystal_falls_back_to_the_floor() {
+        let world = wall_world();
+        let mut player = standing_player();
+        player.gravity = Gravity::East;
+        // walked along the wall out of the side of the field, at z = 5
+        player.position = Vec3::new(ON_THE_WALL, 70.0, 5.5);
+        let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(outcome.regravitated, Some(Gravity::East));
+        assert_eq!(player.gravity, Gravity::Down);
+        simulate(&mut player, &world, &[], 200);
+        assert!(player.on_ground);
+        assert!((player.position.y - (FLOOR_TOP + ON_THE_FLOOR)).abs() < 1e-4);
+        assert!(
+            player.position.x + player.width / 2.0 < 3.0,
+            "beside the wall"
+        );
+    }
+
+    #[test]
+    fn a_player_in_water_falls_down_even_in_the_field_of_a_crystal() {
+        let mut world = wall_world();
+        world.fill_box(IVec3::new(-1, 66, -2), IVec3::new(2, 74, 2), BlockId::Water);
+        world.set_block(IVec3::new(2, 70, 0), crystal(Gravity::East));
+        let mut player = standing_player();
+        player.gravity = Gravity::East;
+        player.on_ground = false;
+        player.position = Vec3::new(0.5, 70.0, 0.5);
+        simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(player.gravity, Gravity::Down);
+    }
+
+    #[test]
+    fn a_flyer_keeps_its_frame_in_the_field_of_a_crystal() {
+        let world = wall_world();
+        let mut player = flyer();
+        player.position = Vec3::new(0.5, 70.0, 0.5);
+        simulate(&mut player, &world, &[], 10);
+        assert_eq!(player.gravity, Gravity::Down);
+        assert_eq!(player.position, Vec3::new(0.5, 70.0, 0.5));
+    }
+
+    #[test]
+    fn a_crystal_turns_no_player_without_room_for_its_body() {
+        // a tunnel two blocks high and one wide along x, a crystal on its north wall: lying
+        // along z, the body would not fit
+        let mut world = flat_world();
+        world.fill_box(IVec3::new(-6, 64, -6), IVec3::new(6, 67, 6), BlockId::Stone);
+        for x in -6..=6 {
+            for y in 64..=65 {
+                world.remove_block(IVec3::new(x, y, 0));
+            }
+        }
+        world.set_block(IVec3::new(0, 64, 0), crystal(Gravity::North));
+        let mut player = standing_player();
+        player.position.x = 2.5;
+        let before = player.position;
+        let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(outcome.regravitated, None);
+        assert_eq!(player.gravity, Gravity::Down);
+        assert!((player.position - before).length() < 0.05);
     }
 }
