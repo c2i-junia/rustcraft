@@ -12,6 +12,9 @@
 	--bg: #15110f;
 	--surface: #231b17;
 	--surface-2: #2c221d;
+	/* Under the pointer: a panel that is a link, a button */
+	--surface-hover: #281f1a;
+	--surface-2-hover: #352a24;
 	--inset: #15110f;
 
 	/* Lines */
@@ -35,6 +38,7 @@
 	--accent-fg: #1a0c04;
 	--accent-edge: #b8440a;
 	--accent-hi: #ff9552;
+	--accent-hover: #ff7d36;
 
 	/* The bevel of a plain button */
 	--bevel-lo: #1b1513;
@@ -71,6 +75,7 @@
 	--danger-bg: #2c1a15;
 	--danger-line: #7a2f22;
 	--danger-lo: #1d100c;
+	--danger-hover: #3a2019;
 
 	/* Charts */
 	--chart-line: #5fe1ff;
@@ -522,7 +527,7 @@ td .reason {
 	cursor: pointer;
 }
 :is(.btn, [data-slot='button']):hover:not([disabled], [data-disabled]) {
-	background: #352a24;
+	background: var(--surface-2-hover);
 	color: var(--fg-strong);
 	text-decoration: none;
 }
@@ -541,7 +546,7 @@ td .reason {
 	font-weight: 600;
 }
 :is(.btn[data-variant='primary'], [data-slot='button'][data-variant='solid']):hover:not([disabled], [data-disabled]) {
-	background: #ff7d36;
+	background: var(--accent-hover);
 	color: var(--accent-fg);
 }
 :is(.btn[data-variant='danger'], [data-slot='button'][data-variant='destructive']) {
@@ -551,7 +556,7 @@ td .reason {
 	color: var(--danger);
 }
 :is(.btn[data-variant='danger'], [data-slot='button'][data-variant='destructive']):hover:not([disabled], [data-disabled]) {
-	background: #3a2019;
+	background: var(--danger-hover);
 	color: var(--danger);
 }
 .btn[data-size='sm'] {

@@ -109,7 +109,7 @@
 	}
 	.link:hover {
 		border-color: var(--line-strong);
-		background: #281f1a;
+		background: var(--surface-hover);
 		color: var(--fg);
 		text-decoration: none;
 	}
