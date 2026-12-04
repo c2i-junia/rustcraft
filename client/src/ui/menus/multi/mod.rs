@@ -36,7 +36,7 @@ use super::background::menu_background;
 use super::servers::{offer_official_server, read_servers, ServerItem};
 use super::{
     follow_focus_with_hints, list_hint_bar, neighbour, returning_card, text, ListEmpty, ListFocus,
-    ListHints, ListUnreadable, MenuState,
+    ListHints, ListUnreadable, LockedCard, MenuState,
 };
 use crate::account::Account;
 use crate::constants::SERVER_LIST_SAVE_NAME;
@@ -149,6 +149,20 @@ pub const CARD_HINTS: [Hint; 5] = [
     BACK_HINT,
 ];
 
+/// The key hints while the official server has the focus: it cannot be removed.
+pub const OFFICIAL_CARD_HINTS: [Hint; 4] = [
+    Hint {
+        keys: "↑↓",
+        action: "Select",
+    },
+    Hint {
+        keys: "Enter",
+        action: "Join",
+    },
+    REFRESH_HINT,
+    BACK_HINT,
+];
+
 /// The key hints while anything else has the focus.
 pub const SCREEN_HINTS: [Hint; 5] = [
     Hint {
@@ -199,6 +213,7 @@ const UNREADABLE_HINTS: [Hint; 3] = [
 
 impl ListHints for MultiHints {
     const CARDS: &'static [Hint] = &CARD_HINTS;
+    const LOCKED_CARD: &'static [Hint] = &OFFICIAL_CARD_HINTS;
     const SCREEN: &'static [Hint] = &SCREEN_HINTS;
     const EMPTY: &'static [Hint] = &EMPTY_HINTS;
     const UNREADABLE: &'static [Hint] = &UNREADABLE_HINTS;
@@ -505,6 +520,10 @@ fn show_servers(
         .iter()
         .map(|server| {
             let card = spawn_list_card(commands, list, &server.name);
+            // the official server stays: no key removes it
+            if server.is_official() {
+                commands.entity(card).insert(LockedCard);
+            }
             let status = board.status(&server.ip);
             // each text in a box of its own: a text that shrinks itself adds its height at the
             // narrowest, a letter a line, to the content size of the list
@@ -585,8 +604,9 @@ fn show_detail(
     });
 }
 
-/// Enables Join in the detail pane for a server of `status`, or disables it; Edit too, which the
-/// official server does not have: it has no address to change.
+/// Enables Join in the detail pane for a server of `status`, or disables it; Edit and Remove too,
+/// which the official server does not have: it has no address to change, and removed it would
+/// never come back (`offer_official_server`).
 fn allow_join(commands: &mut Commands, status: &ServerStatus) {
     let join = can_join(status);
     let edit = !matches!(status, ServerStatus::Official);
@@ -596,8 +616,7 @@ fn allow_join(commands: &mut Commands, status: &ServerStatus) {
             .iter(world)
             .filter_map(|(entity, action)| match action {
                 ServerAction::Join => Some((entity, join)),
-                ServerAction::Edit => Some((entity, edit)),
-                ServerAction::Remove => None,
+                ServerAction::Edit | ServerAction::Remove => Some((entity, edit)),
             })
             .collect();
         for (button, allowed) in buttons {
@@ -988,7 +1007,8 @@ fn join_or_remove_on_key(
                 );
             }
         }
-        KeyCode::Delete => {
+        // the official server stays
+        KeyCode::Delete if !card.0.is_official() => {
             let next = neighbour(&card_names(&lists, &children, &cards), &card.0.name);
             open_remove_server_dialog(&mut commands, &assets, &focus, &card.0, next);
         }
@@ -1030,6 +1050,8 @@ fn act_on_selected_server(
                 );
             }
         }
+        // disabled for the official server, which stays as it is
+        ServerAction::Edit | ServerAction::Remove if card.0.is_official() => {}
         ServerAction::Edit => {
             let others = cards
                 .iter()

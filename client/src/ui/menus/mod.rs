@@ -218,6 +218,9 @@ fn neighbour(names: &[String], name: &str) -> Option<String> {
 /// those shown while it cannot be read.
 trait ListHints: Component + Default {
     const CARDS: &'static [Hint];
+    /// The hints while a `LockedCard` has the focus: those of the cards without the keys that
+    /// change it.
+    const LOCKED_CARD: &'static [Hint] = Self::CARDS;
     const SCREEN: &'static [Hint];
     const EMPTY: &'static [Hint] = Self::SCREEN;
     const UNREADABLE: &'static [Hint] = Self::SCREEN;
@@ -233,11 +236,18 @@ struct ListEmpty;
 #[derive(Component)]
 struct ListUnreadable;
 
+/// On a card of a list screen that cannot be removed nor edited (the official server): its hint
+/// bar shows `ListHints::LOCKED_CARD` while it has the focus.
+#[derive(Component)]
+struct LockedCard;
+
 /// Which key hints the hint bar of a list screen shows.
 #[derive(Component, PartialEq, Eq, Clone, Copy)]
 enum HintsShown {
     /// A card has the focus.
     Cards,
+    /// A `LockedCard` has it.
+    LockedCard,
     /// Anything else has it.
     Elsewhere,
     /// The list is empty.
@@ -264,7 +274,7 @@ fn list_hint_bar<S: ListHints>(assets: &AssetServer) -> impl Bundle {
 /// otherwise.
 fn follow_focus_with_hints<S: ListHints>(
     focus: Res<InputFocus>,
-    cards: Query<(), With<ListCard>>,
+    cards: Query<Has<LockedCard>, With<ListCard>>,
     unreadable: Query<(), With<ListUnreadable>>,
     empty: Query<(), With<ListEmpty>>,
     bars: Query<(Entity, &HintsShown, &ChildOf), With<S>>,
@@ -275,8 +285,12 @@ fn follow_focus_with_hints<S: ListHints>(
         HintsShown::Unreadable
     } else if !empty.is_empty() {
         HintsShown::Empty
-    } else if focus.get().is_some_and(|entity| cards.contains(entity)) {
-        HintsShown::Cards
+    } else if let Some(locked) = focus.get().and_then(|entity| cards.get(entity).ok()) {
+        if locked {
+            HintsShown::LockedCard
+        } else {
+            HintsShown::Cards
+        }
     } else {
         HintsShown::Elsewhere
     };
@@ -288,6 +302,7 @@ fn follow_focus_with_hints<S: ListHints>(
     }
     let hints = match wanted {
         HintsShown::Cards => S::CARDS,
+        HintsShown::LockedCard => S::LOCKED_CARD,
         HintsShown::Elsewhere => S::SCREEN,
         HintsShown::Empty => S::EMPTY,
         HintsShown::Unreadable => S::UNREADABLE,

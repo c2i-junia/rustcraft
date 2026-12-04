@@ -246,10 +246,10 @@ fn the_default_server_list_shows_the_official_server_first() {
     h.wait_for(&card("localhost"), SCREEN);
     wait_for_answers(&mut h);
     assert_eq!(card_names(&mut h), ["Official server", "localhost"]);
-    // selected, it can be joined and removed, but has no address to edit
+    // selected, it can be joined, but neither edited nor removed
     assert!(!is_disabled(&mut h, &pane_button("Join")));
     assert!(is_disabled(&mut h, &pane_button("Edit")));
-    assert!(!is_disabled(&mut h, &pane_button("Remove")));
+    assert!(is_disabled(&mut h, &pane_button("Remove")));
     h.hover_at(Vec2::ZERO);
     h.assert_screenshot("menu_multi_default");
 }
@@ -662,16 +662,21 @@ fn a_failed_remove_keeps_the_server_and_says_why_in_the_pane() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_removed_localhost_and_official_server_stay_removed() {
+fn a_removed_localhost_stays_removed_and_the_official_server_stays() {
     let mut h = open_server_list_with(GameFolder::new(), StatusProbe(fixed_status));
     h.wait_for(&card("localhost"), SCREEN);
     assert_eq!(card_names(&mut h), ["Official server", "localhost"]);
     remove_through_the_pane(&mut h, "localhost");
-    remove_through_the_pane(&mut h, "Official server");
+    // neither its button nor its key removes the official server
+    h.click(&card("Official server"));
+    assert!(is_disabled(&mut h, &pane_button("Remove")));
+    h.press(KeyCode::Delete);
+    h.frames(2);
+    assert!(!h.is_visible(&remove_dialog("Official server")));
     h.press(KeyCode::Escape);
     h.click_when_ready(&L::text("Multiplayer"));
-    h.wait_for(&L::text("No servers yet"), SCREEN);
-    assert_eq!(saved_file(&h), "[]");
+    h.wait_for(&card("Official server"), SCREEN);
+    assert_eq!(card_names(&mut h), ["Official server"]);
 }
 
 #[test]

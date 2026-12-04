@@ -106,6 +106,18 @@ fn position(servers: &[ServerItem], name: &str) -> io::Result<usize> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no server {name:?}")))
 }
 
+/// An error for the official server, which is neither removed nor changed: removed, it would
+/// never come back (`offer_official_server`), and it has no address to change.
+fn stays_official(server: &ServerItem) -> io::Result<()> {
+    if server.is_official() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the official server stays in the list",
+        ));
+    }
+    Ok(())
+}
+
 /// Appends `server` to the list of `path`.
 pub fn add_server(path: &Path, server: ServerItem) -> io::Result<()> {
     let mut servers = read_servers(path)?;
@@ -114,17 +126,21 @@ pub fn add_server(path: &Path, server: ServerItem) -> io::Result<()> {
 }
 
 /// Replaces the server `name` of the list of `path`, whatever its case, by `server` in its place.
+/// The official server is not changed (`stays_official`).
 pub fn edit_server(path: &Path, name: &str, server: ServerItem) -> io::Result<()> {
     let mut servers = read_servers(path)?;
     let index = position(&servers, name)?;
+    stays_official(&servers[index])?;
     servers[index] = server;
     write_servers(path, &servers)
 }
 
-/// Removes the server `name`, whatever its case, from the list of `path`.
+/// Removes the server `name`, whatever its case, from the list of `path`. The official server is
+/// not removed (`stays_official`).
 pub fn remove_server(path: &Path, name: &str) -> io::Result<()> {
     let mut servers = read_servers(path)?;
     let index = position(&servers, name)?;
+    stays_official(&servers[index])?;
     servers.remove(index);
     write_servers(path, &servers)
 }
@@ -311,10 +327,36 @@ mod tests {
         let servers = read_servers(&path).unwrap();
         assert_eq!(servers, [official(), server("Friends", "10.0.0.2")]);
 
-        // removed, it stays removed
-        remove_server(&path, &official().name).unwrap();
+        // removed by hand from the file, it stays removed
+        write_servers(&path, &[server("Friends", "10.0.0.2")]).unwrap();
         offer_official_server(folder.path()).unwrap();
         assert_eq!(names(&read_servers(&path).unwrap()), ["Friends"]);
+    }
+
+    #[test]
+    fn the_official_server_can_be_neither_removed_nor_edited() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(SERVER_LIST_SAVE_NAME);
+        write_servers(&path, &[official(), server("Friends", "10.0.0.2")]).unwrap();
+        let name = official().name.to_uppercase();
+        assert_eq!(
+            remove_server(&path, &name).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            edit_server(&path, &name, server("Mine", "10.0.0.3"))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            read_servers(&path).unwrap(),
+            [official(), server("Friends", "10.0.0.2")]
+        );
+        // the others still are
+        edit_server(&path, "friends", server("Pals", "10.0.0.2")).unwrap();
+        remove_server(&path, "Pals").unwrap();
+        assert_eq!(read_servers(&path).unwrap(), [official()]);
     }
 
     #[test]
