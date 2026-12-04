@@ -16,6 +16,7 @@ mod presence;
 mod pulse;
 mod realms;
 mod releases;
+mod today;
 
 use std::{fmt, sync::Arc, time::Instant};
 
@@ -84,6 +85,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/me", get(me))
         .route("/overview", get(overview))
         .route("/pulse", get(pulse::pulse))
+        .route("/today", get(today::today))
         .route("/stream", get(live::stream))
         .route("/accounts", get(accounts))
         .route("/accounts/{id}", get(account))

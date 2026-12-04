@@ -83,6 +83,44 @@ struct Attention {
     action: &'static str,
 }
 
+/// The machine, as its probe tells it; for an admin only.
+#[derive(Debug, Serialize)]
+struct MachineBrick {
+    /// Bytes.
+    memory_used: Option<u64>,
+    memory_total: Option<u64>,
+    /// From 0 to 1.
+    disk_used: Option<f64>,
+    /// When the last daily dump was written, Unix seconds.
+    last_backup: Option<u64>,
+    backups_kept: usize,
+}
+
+/// The accounts and their sessions; for an admin only.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct AccountsBrick {
+    /// The accounts not deleted.
+    accounts: i64,
+    /// The sessions not expired, game and web admin.
+    sessions: i64,
+}
+
+/// The relay of friend invites now; for an admin only. Never a code nor who joined whom.
+#[derive(Debug, Serialize)]
+struct RelayBrick {
+    /// Whether the hub runs a relay.
+    enabled: bool,
+    /// The address the games are given (`relay.example:24000`).
+    address: Option<String>,
+    /// The invitations open, of `max_sessions`.
+    open: usize,
+    max_sessions: usize,
+    /// The friends in them now.
+    friends: usize,
+    /// Bytes a second, over the last seconds, all invitations together.
+    rate: f64,
+}
+
 #[derive(Debug, Serialize)]
 pub(super) struct Pulse {
     hub: HubBrick,
@@ -90,6 +128,10 @@ pub(super) struct Pulse {
     worlds: WorldsBrick,
     attention: Vec<Attention>,
     feed: Vec<FeedItem>,
+    /// For an admin only: null for a moderator, and `machine` without the probe.
+    machine: Option<MachineBrick>,
+    accounts: Option<AccountsBrick>,
+    relay: Option<RelayBrick>,
 }
 
 /// What needs attention that a moderator sees: the reports, and the official server, which it
@@ -190,6 +232,33 @@ pub(super) async fn pulse(
     if let Some(machine) = &machine {
         attention.extend(machine_attention(machine, now_seconds()));
     }
+    let accounts = if session.admin {
+        Some(
+            sqlx::query_as(
+                "SELECT (SELECT count(*) FROM accounts WHERE status <> 'deleted') AS accounts, \
+                     (SELECT count(*) FROM sessions WHERE expires_at > now()) AS sessions",
+            )
+            .fetch_one(db)
+            .await?,
+        )
+    } else {
+        None
+    };
+    let relay = session.admin.then(|| {
+        let snapshot = state.relay.snapshot();
+        RelayBrick {
+            enabled: snapshot.enabled,
+            address: state.relay.public().map(str::to_owned),
+            open: snapshot.sessions.len(),
+            max_sessions: snapshot.max_sessions,
+            friends: snapshot
+                .sessions
+                .iter()
+                .map(|session| session.guests.len())
+                .sum(),
+            rate: snapshot.sessions.iter().map(|session| session.rate).sum(),
+        }
+    });
     let reports = count(counts.reports);
     if reports > 0 {
         attention.push(Attention {
@@ -279,6 +348,15 @@ pub(super) async fn pulse(
         worlds,
         attention,
         feed: feed::latest(db, FEED_LINES).await?,
+        machine: machine.map(|machine| MachineBrick {
+            memory_used: machine.memory_used,
+            memory_total: machine.memory_total,
+            disk_used: machine.disk_used,
+            last_backup: machine.last_backup,
+            backups_kept: machine.backups_kept,
+        }),
+        accounts,
+        relay,
     }))
 }
 
@@ -346,6 +424,7 @@ mod tests {
             disk_used: Some(0.5),
             last_backup: Some(now - 20 * hour),
             backups_readable: true,
+            ..Default::default()
         };
         assert!(machine_attention(&fine, now).is_empty());
         let full = Health {
@@ -361,6 +440,7 @@ mod tests {
             disk_used: Some(0.5),
             last_backup: Some(now - 40 * hour),
             backups_readable: true,
+            ..Default::default()
         };
         let items = machine_attention(&old, now);
         assert_eq!(items.len(), 1);
@@ -370,6 +450,7 @@ mod tests {
             disk_used: None,
             last_backup: None,
             backups_readable: false,
+            ..Default::default()
         };
         let items = machine_attention(&none, now);
         assert_eq!(items[0].kind, "backup_old");

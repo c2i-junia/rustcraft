@@ -337,3 +337,101 @@ async fn the_stream_tells_an_admin_what_to_read_again() {
     // the new peak of the day, then the network's players and the Pulse that shows them
     assert_eq!(seen, ["network", "pulse", "pulse"]);
 }
+
+/// A moderator's `Cookie` header.
+async fn new_moderator(hub: &TestHub, username: &str) -> String {
+    let cookie = new_admin(hub, username).await;
+    admin::revoke(&hub.state.db, username, RoleArg::Admin)
+        .await
+        .unwrap();
+    admin::grant(&hub.state.db, username, RoleArg::Moderator, None)
+        .await
+        .unwrap();
+    cookie
+}
+
+#[tokio::test]
+async fn the_map_tells_an_admin_the_machine_relay_and_day_and_a_moderator_less() {
+    let hub = TestHub::start().await;
+    let admin_cookie = new_admin(&hub, "boss").await;
+    let moderator = new_moderator(&hub, "mira").await;
+    let owner = new_account(&hub, "sol").await;
+    running_lobby(&hub, 2).await;
+    sqlx::query(
+        "INSERT INTO realms (id, kind, name, owner_id, state) VALUES ($1, 'hosted', 'Harbor', $2, 'failed')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(owner)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO relay_sessions (opened_at, closed_at, friends, bytes) \
+         VALUES (now() - interval '1 hour', now() - interval '20 minutes', 2, 1000)",
+    )
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO presence_spans (account_id, mode, started_at) \
+         VALUES ($1, 'invite_host', now() - interval '5 minutes')",
+    )
+    .bind(owner)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+
+    let pulse = body(admin_get(&hub, "/v1/admin/pulse", Some(&admin_cookie)).await).await;
+    assert_eq!(pulse["accounts"]["accounts"], 3);
+    assert!(pulse["accounts"]["sessions"].as_i64().unwrap() >= 3);
+    assert_eq!(pulse["relay"]["enabled"], false);
+    assert_eq!(pulse["relay"]["open"], 0);
+    // no probe in the tests
+    assert_eq!(pulse["machine"], Value::Null);
+    let pulse = body(admin_get(&hub, "/v1/admin/pulse", Some(&moderator)).await).await;
+    assert_eq!(
+        (&pulse["accounts"], &pulse["relay"], &pulse["machine"]),
+        (&Value::Null, &Value::Null, &Value::Null)
+    );
+
+    let kinds = |today: &Value| -> Vec<String> {
+        today["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| line["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let today = body(admin_get(&hub, "/v1/admin/today", Some(&admin_cookie)).await).await;
+    let all = kinds(&today);
+    for kind in ["lobby_woke", "realm_failed", "invite_open", "invites_over"] {
+        assert!(all.iter().any(|k| k == kind), "{kind} in {all:?}");
+    }
+    let texts: Vec<&str> = today["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap())
+        .collect();
+    assert!(texts.contains(&"Harbor failed to start"));
+    assert!(texts.contains(&"sol started inviting friends"));
+    assert!(texts.contains(&"1 invitation of friends over today, 2 friends in all"));
+    // the latest first
+    let ats: Vec<i64> = today["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["at"].as_i64().unwrap())
+        .collect();
+    assert!(ats.windows(2).all(|pair| pair[0] >= pair[1]));
+
+    let today = body(admin_get(&hub, "/v1/admin/today", Some(&moderator)).await).await;
+    assert!(
+        kinds(&today)
+            .iter()
+            .all(|kind| ["record", "night", "peak", "lobby_woke"].contains(&kind.as_str())),
+        "{:?}",
+        kinds(&today)
+    );
+    assert_eq!(admin_get(&hub, "/v1/admin/today", None).await.status(), 401);
+}

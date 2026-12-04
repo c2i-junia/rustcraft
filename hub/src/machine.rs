@@ -142,6 +142,11 @@ pub struct Health {
     pub last_backup: Option<u64>,
     /// Whether the probe could read the backups folder.
     pub backups_readable: bool,
+    /// The daily dumps kept.
+    pub backups_kept: usize,
+    /// The machine's memory in use (the total less what is available), and its total, in bytes.
+    pub memory_used: Option<u64>,
+    pub memory_total: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -153,6 +158,14 @@ struct OverviewHealth {
 #[derive(Deserialize)]
 struct HostHealth {
     disk: Option<DiskHealth>,
+    #[serde(default)]
+    memory: Option<MemoryHealth>,
+}
+
+#[derive(Deserialize)]
+struct MemoryHealth {
+    total: u64,
+    available: u64,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +202,18 @@ impl From<OverviewHealth> for Health {
                 .map(|file| file.modified)
                 .max(),
             backups_readable: overview.backups.error.is_none(),
+            backups_kept: overview
+                .backups
+                .files
+                .iter()
+                .filter(|file| file.kind == "daily")
+                .count(),
+            memory_used: overview
+                .host
+                .memory
+                .as_ref()
+                .map(|memory| memory.total.saturating_sub(memory.available)),
+            memory_total: overview.host.memory.as_ref().map(|memory| memory.total),
         }
     }
 }
