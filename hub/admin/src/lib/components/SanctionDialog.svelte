@@ -19,12 +19,16 @@
 	 * player has open reports, they can be dismissed with it. */
 	interface Props {
 		open: boolean;
-		kind: 'warn' | 'mute';
+		kind: 'warn' | 'mute' | 'suspend';
 		account: AccountRef;
 		/** Its open reports, which the sanction may dismiss. */
 		openReports?: number;
 		/** The reason to start from, such as the report's. */
 		reason?: string;
+		/** A mute's length to start from, in hours: `1`, `24`, `168` or `permanent`. */
+		hours?: string;
+		/** The open reports are always dismissed with it: no box to tick. */
+		alwaysResolve?: boolean;
 		ondone?: () => unknown;
 	}
 
@@ -34,8 +38,12 @@
 		account,
 		openReports = 0,
 		reason: given = '',
+		hours = '24',
+		alwaysResolve = false,
 		ondone
 	}: Props = $props();
+
+	const label = { warn: 'Warn', mute: 'Mute', suspend: 'Suspend' } as const;
 
 	const durations = [
 		{ value: '1', label: '1 hour' },
@@ -54,7 +62,7 @@
 	$effect(() => {
 		if (!open) return;
 		reason = given;
-		duration = '24';
+		duration = hours;
 		resolve = true;
 		error = null;
 	});
@@ -63,9 +71,14 @@
 		event.preventDefault();
 		error = null;
 		busy = true;
-		const dismiss = resolve && openReports > 0;
+		const dismiss = (alwaysResolve || resolve) && openReports > 0;
 		try {
-			if (kind === 'warn') {
+			if (kind === 'suspend') {
+				await api.suspend(account.id, reason.trim(), dismiss);
+				toast.success(`${account.username} is suspended.`, {
+					description: 'Their sessions end and they cannot log in until unsuspended.'
+				});
+			} else if (kind === 'warn') {
 				await api.warn(account.id, reason.trim(), dismiss);
 				toast.success(`${account.username} is warned.`, {
 					description: 'The warning is in their file.'
@@ -91,9 +104,12 @@
 	<DialogBackdrop />
 	<DialogContent>
 		<div class="stack-tight">
-			<DialogTitle>{kind === 'warn' ? 'Warn' : 'Mute'} {account.username}</DialogTitle>
+			<DialogTitle>{label[kind]} {account.username}</DialogTitle>
 			<DialogDescription>
-				{#if kind === 'warn'}
+				{#if kind === 'suspend'}
+					Their account closes everywhere: the game, realms and invites. Their sessions end at once.
+					It can be unsuspended.
+				{:else if kind === 'warn'}
 					The warning is kept in their file. The game will show it to them the next time they
 					play on the official server.
 				{:else}
@@ -110,18 +126,20 @@
 				<FieldLabel>Reason</FieldLabel>
 				<Input
 					bind:value={reason}
-					required={kind === 'warn'}
+					required={kind !== 'mute'}
 					maxlength={200}
 					autocomplete="off"
 					onValueChange={() => (error = null)}
 				/>
 				<FieldDescription
-					>{kind === 'warn' ? 'Up to' : 'Optional, up to'} 200 characters. {200 - reason.length} left.</FieldDescription
+					>{kind !== 'mute' ? 'Up to' : 'Optional, up to'} 200 characters. {200 - reason.length} left.</FieldDescription
 				>
 				<FieldError match="valueMissing">Give a reason.</FieldError>
 				{#if error}<FieldError match>{error}</FieldError>{/if}
 			</Field>
-			{#if openReports > 0}
+			{#if openReports > 0 && alwaysResolve}
+				<p class="toggle">Their {plural(openReports, 'open report')} close with it.</p>
+			{:else if openReports > 0}
 				<label class="toggle">
 					<input type="checkbox" bind:checked={resolve} />
 					Dismiss their {plural(openReports, 'open report')}
@@ -130,7 +148,7 @@
 			<div class="dialog-actions">
 				<DialogClose>Cancel</DialogClose>
 				<Button type="submit" data-variant="destructive" disabled={busy}
-					>{kind === 'warn' ? 'Warn' : 'Mute'}</Button
+					>{label[kind]}</Button
 				>
 			</div>
 		</form>

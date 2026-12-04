@@ -263,6 +263,17 @@ commands still can.
   peak of players of a single minute with when. A moderator gets the invites, the relay and the
   machine as `null`, and a peak without the invites.
 
+- **Staff and rights** (`/staff`, admins only, `src/admin_web/staff.rs`): `GET /v1/admin/staff`
+  gives who holds each role (`roles.admin`, `.moderator`, `.host`: the account, since when, and
+  who gave it, from the log's `role_granted`), the realm creators (`creators`: their realms not
+  archived, used of their quota, since when) with `totals` (realms, quotas together,
+  `--max-running`), and the `sessions` signed in to the web admin (who, with which role, opened,
+  last active, ends, and `current` for the session asking). `DELETE /v1/admin/sessions/{id}` ends
+  one, never the admin's own (403: log out instead; 404 for no session of the web admin),
+  audited `admin_session_ended` on its account. Giving and taking back a role and the quota are
+  the routes of the accounts, as before; an admin cannot take their own `admin`. The page's
+  table of what each role opens is read from the sidebar's pages (`hub/admin/src/lib/nav.ts`).
+
 ## Hosted worlds
 
 - An account with the `host` role creates worlds (`POST /v1/realms`, `{name, settings}`) while it
@@ -673,6 +684,20 @@ does) and links to the Players page, which holds the moderation:
   `network_muted` (with `hours`), `network_unmuted`, `suspended`, `network_reports_resolved`
   (with the ids) and `network_report_resolved`, each followed by the `reports`, `accounts` and
   `pulse` events of the stream.
+- The Moderation page (`/moderation`, admins and moderators): each case of the inbox also has
+  `history` (when the account was made, its 5 latest warnings and how many in all, the mutes and
+  suspensions it was given, from the log) and `online` (`lobby` or a game's id when it plays on
+  the network now). `GET /v1/admin/moderation/overview` gives the tiles and the right column:
+  `open_cases` and `open_reports`, `mutes`, `warnings` not shown yet, `suspended` (the reason, who
+  and since when, from the log) and `closed`, the moderation actions of the log of the last 7
+  days (`network_warned`, `network_muted`, `network_unmuted`, `network_reports_resolved`,
+  `network_report_resolved`, `network_warning_withdrawn`, `network_record_removed`,
+  `suspended`, `unsuspended`; 50 at most). `DELETE /v1/admin/moderation/warnings/{id}`
+  withdraws a warning no server showed yet (404 once shown or withdrawn; a moderator not on an
+  admin or a moderator; audited `network_warning_withdrawn` with its reason). `POST
+  /accounts/{id}/suspend` takes `"resolve": true` too, which closes the open reports with the
+  suspension, as a warning and a mute do: the page's choices (Warn, Mute 1 h, Mute 24 h,
+  Suspend…, Dismiss the reports) all close the reports of the case.
 - The file of a player (`GET /v1/admin/accounts/{id}/file`, beside `GET /accounts/{id}`): its
   profile on the network (Braise level and experience, coins, rounds and wins, Game Nights,
   trophies unlocked, cosmetics owned and worn, its group now), its mute, its warnings, the 50

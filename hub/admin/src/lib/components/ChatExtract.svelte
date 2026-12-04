@@ -5,9 +5,18 @@
 
 	/** The chat a server joined to a report, hidden until asked for: the lines of the reported
 	 * player stand out. */
-	let { reportId, reported }: { reportId: number; reported: string } = $props();
+	let {
+		reportId,
+		reported,
+		open = false
+	}: { reportId: number; reported: string; /** Shown at once, without its button. */ open?: boolean } =
+		$props();
 
 	let shown = $state(false);
+
+	$effect(() => {
+		if (open && !shown) toggle();
+	});
 	let lines = $state<ChatLine[] | null>(null);
 	let error = $state<string | null>(null);
 
@@ -31,7 +40,9 @@
 </script>
 
 <div class="chat">
-	<Button onclick={toggle} aria-expanded={shown}>{shown ? 'Hide the chat' : 'Show the chat'}</Button>
+	{#if !open}
+		<Button onclick={toggle} aria-expanded={shown}>{shown ? 'Hide the chat' : 'Show the chat'}</Button>
+	{/if}
 	{#if shown}
 		{#if error}
 			<p class="form-error" role="alert">{error}</p>

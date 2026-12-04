@@ -2,7 +2,7 @@
 // (GET /v1/admin/moderation/…, /v1/admin/network/reports and /mutes). A moderator may use them.
 
 import { request } from './client.ts';
-import type { AccountRef, Status } from './players.ts';
+import type { AccountRef, Status, WarningItem } from './players.ts';
 
 export interface ReportItem {
 	id: number;
@@ -49,6 +49,54 @@ export interface Case {
 	mute: MuteItem | null;
 	/** Newest first. */
 	reports: ReportItem[];
+	/** What they already got. */
+	history: CaseHistory;
+	/** Where they play on the network now: `lobby` or a game's id; null when not on it. */
+	online: string | null;
+}
+
+export interface CaseHistory {
+	created_at: number;
+	/** The latest 5. */
+	warnings: WarningItem[];
+	warnings_total: number;
+	/** Ever, from the log. */
+	mutes: number;
+	suspensions: number;
+}
+
+export interface WaitingWarning {
+	id: number;
+	account: AccountRef;
+	reason: string;
+	warned_by: string;
+	created_at: number;
+}
+
+export interface SuspendedItem {
+	account: AccountRef;
+	reason: string | null;
+	suspended_by: string | null;
+	since: number | null;
+}
+
+export interface ClosedItem {
+	at: number;
+	actor: string;
+	action: string;
+	account: AccountRef | null;
+	details: Record<string, unknown>;
+}
+
+export interface ModerationOverview {
+	open_cases: number;
+	open_reports: number;
+	mutes: MuteItem[];
+	/** Not seen yet, the oldest first. */
+	warnings: WaitingWarning[];
+	suspended: SuspendedItem[];
+	/** The last 7 days, the latest first. */
+	closed: ClosedItem[];
 }
 
 /** How long a mute lasts, in hours; null until unmuted. */
@@ -77,6 +125,9 @@ export const moderationApi = {
 			reason,
 			resolve: resolve || undefined
 		}),
+	moderationOverview: () => request<ModerationOverview>('GET', '/moderation/overview'),
+	/** Withdraws a warning the game has not shown yet. */
+	withdrawWarning: (id: number) => request<void>('DELETE', `/moderation/warnings/${id}`),
 	/** Dismisses every open report about the account. */
 	dismissReports: (account: string) =>
 		request<{ resolved: number }>(

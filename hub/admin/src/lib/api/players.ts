@@ -193,8 +193,12 @@ export const playersApi = {
 		request<void>('DELETE', `/accounts/${encodeURIComponent(id)}/roles/${role}`),
 	setQuota: (id: string, realmQuota: number) =>
 		request<void>('PUT', `/accounts/${encodeURIComponent(id)}/quota`, { realm_quota: realmQuota }),
-	suspend: (id: string, reason: string) =>
-		request<void>('POST', `/accounts/${encodeURIComponent(id)}/suspend`, { reason }),
+	/** With `resolve`, the open reports about the account are dismissed too. */
+	suspend: (id: string, reason: string, resolve = false) =>
+		request<void>('POST', `/accounts/${encodeURIComponent(id)}/suspend`, {
+			reason,
+			resolve: resolve || undefined
+		}),
 	unsuspend: (id: string) => request<void>('POST', `/accounts/${encodeURIComponent(id)}/unsuspend`),
 	resetPassword: (id: string) =>
 		request<{ password: string }>('POST', `/accounts/${encodeURIComponent(id)}/reset-password`),
