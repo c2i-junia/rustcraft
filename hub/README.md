@@ -156,6 +156,21 @@ commands still can.
   container. `POST /v1/admin/machine/update` and `/rollback` stay, as those of Releases, for the
   pages of an older admin. The slots of the Official
   server link to the logs of their containers.
+- The Players page (`/players`, `src/admin_web/players.rs`, admins and moderators). `GET
+  /v1/admin/players/summary` gives its tiles: the accounts (new this week, suspended, deleted),
+  who is online by mode (the presence, without the invites for a moderator), the open reports,
+  and the games older than the hub's `PROTOCOL_ID` among those used in the last 30 days (a game
+  too old to tell its version is counted apart, not as old); the numbers of its filters; the
+  staff (admins and moderators by name, the realm creators with their realms used of their
+  quotas); and the door of the last 24 hours: sign-ups, failed logins, and the addresses whose
+  logins are refused now (the login limiter keeps no history, so this one is now). `GET
+  /v1/admin/accounts` lists the online first, then the newest, takes `show=online|staff|muted`,
+  and tells for each account the realms it owns (`realms_owned`) and whether it is muted. A
+  player's file (`GET /v1/admin/accounts/<id>/file`) adds where they are now (`now`, the
+  presence), their time by mode over 7 days (`time`, from `presence_spans`: never with whom),
+  the realms they are a member of (`member_of`) and their access (`failed_logins_24h`,
+  `certificate_expires_at`). A moderator sees no friend invite there: no time with invites, and
+  no row of the log about them (`invite_*`), in the file and the account's detail.
 - The Realms page (`/realms`, `src/admin_web/realms.rs`, admins only). `GET
   /v1/admin/realms?state=` lists the hosted worlds of a state (all but the archived ones without
   one), each with its owner, state, players, `member_count` (the owner included), `disk` (its

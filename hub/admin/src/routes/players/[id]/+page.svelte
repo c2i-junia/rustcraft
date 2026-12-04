@@ -20,7 +20,6 @@
 		NumberInputGroup,
 		NumberInputIncrement
 	} from '@ui-sdk/svelte/number-input';
-	import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/svelte/tabs';
 	import { toast } from '@ui-sdk/svelte/toast';
 	import {
 		api,
@@ -32,12 +31,10 @@
 	} from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
-	import AuditTable from '#lib/components/AuditTable.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import ChatExtract from '#lib/components/ChatExtract.svelte';
 	import SanctionDialog from '#lib/components/SanctionDialog.svelte';
 	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
-	import StatusBadge from '#lib/components/StatusBadge.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { detailPairs, place, plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
@@ -45,6 +42,9 @@
 	import { isAdmin, session } from '#lib/session.svelte.ts';
 	import { temporary } from '#lib/temporary.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
+	import { duration } from '#lib/api/machine.ts';
+	import type { Role } from '#lib/api/index.ts';
+	import { LinkButton, ModeDot, Panel, Pill, Stat, type Mode } from '#lib/ui/index.ts';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -368,6 +368,89 @@
 		return received ? report.reporter : report.reported;
 	}
 
+	// The head of the file and its panels
+
+	const roleName: Record<Role, string> = {
+		admin: 'Admin',
+		moderator: 'Moderator',
+		host: 'Realm creator'
+	};
+
+	/** "Admin · Realm creator", or "no rights". */
+	const rightsLine = $derived.by(() => {
+		const roles = (['admin', 'moderator', 'host'] as Role[]).filter((role) =>
+			account?.roles.includes(role)
+		);
+		return roles.length ? roles.map((role) => roleName[role]).join(' · ') : 'no rights';
+	});
+
+	const nowSecs = $derived(Date.now() / 1000);
+
+	/** "In the lobby of the official server, for 31 min", from the presence. */
+	const whereNow = $derived.by((): { mode: Mode; text: string } | null => {
+		const now = file?.now;
+		if (!now) return null;
+		const mode: Mode =
+			now.mode === 'official' ? 'official' : now.mode === 'realm' ? 'realms' : 'invites';
+		let text: string;
+		if (now.mode === 'official')
+			text =
+				now.place === 'Lobby'
+					? 'In the lobby of the official server'
+					: `On the official server: ${now.place}`;
+		else if (now.mode === 'realm') text = `In the ${now.place.replace(/^Realm /, 'realm ')}`;
+		else text = now.place;
+		if (now.since) text += `, for ${duration(Math.max(60, nowSecs - now.since))}`;
+		return { mode, text };
+	});
+
+	const day = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
+
+	/** The time by mode over the file's days: the parts of the bar and their lines. */
+	const places = $derived.by(() => {
+		if (!file) return [];
+		const time = file.time;
+		const parts: { mode: Mode; label: string; secs: number; note: string }[] = [
+			{
+				mode: 'official',
+				label: 'Official server',
+				secs: time.official,
+				note: `${plural(file.profile.played, 'round')} played in all`
+			},
+			{
+				mode: 'realms',
+				label: 'Realms',
+				secs: time.realm,
+				note:
+					(account?.realms.filter((realm) => realm.state !== 'archived').length ?? 0) +
+						file.member_of.length >
+					0
+						? `owns ${account?.realms.filter((realm) => realm.state !== 'archived').length ?? 0}, member of ${file.member_of.length}`
+						: 'member of no realm'
+			}
+		];
+		// never with whom: only the time, inviting or invited
+		if (time.invite_host !== null && time.invite_guest !== null)
+			parts.push({
+				mode: 'invites',
+				label: 'Friend invites',
+				secs: time.invite_host + time.invite_guest,
+				note:
+					time.invite_host + time.invite_guest === 0
+						? 'none'
+						: `${duration(time.invite_host)} inviting, ${duration(time.invite_guest)} invited`
+			});
+		return parts;
+	});
+	const placesTotal = $derived(places.reduce((sum, part) => sum + part.secs, 0));
+
+	function spent(secs: number): string {
+		return secs === 0 ? 'none' : secs < 60 ? 'under a minute' : duration(secs);
+	}
+
+	const gameSessions = $derived(account?.sessions.filter((item) => item.kind === 'game') ?? []);
+	const lastDevice = $derived(gameSessions[0] ?? null);
+
 	// What changes the account asks first, as the buttons do.
 	useCommands('account', () => {
 		if (!account || deleted || self) return [];
@@ -398,30 +481,56 @@
 </svelte:head>
 
 <div class="page">
-	<nav class="crumb" aria-label="Breadcrumb"><a href={resolve('/players')}>Players</a> /</nav>
+	<a class="back" href={resolve('/players')}>Back to Players</a>
 
 	{#if missing}
-		<div class="card"><h1>No such account</h1><p class="muted">It may have been removed.</p></div>
+		<Panel title="No such account"><p class="muted">It may have been removed.</p></Panel>
 	{:else if error && !account}
 		<p class="card form-error" role="alert">{error}</p>
 	{:else if !account}
 		<p class="muted" aria-live="polite">Loading…</p>
 	{:else}
-		<div class="page-head">
-			<div class="title">
-				<h1>{account.username}</h1>
-				<StatusBadge status={account.status} />
-				{#each account.roles as role (role)}
-					<span class="badge" data-tone={role === 'admin' ? 'accent' : role === 'moderator' ? 'warn' : 'info'}
-						>{role}</span
+		<header class="head">
+			<div class="avatar" aria-hidden="true">{account.username.charAt(0).toUpperCase()}</div>
+			<div class="who">
+				<div class="title">
+					<h1>{account.username}</h1>
+					<Pill tone={account.status === 'active' ? 'ok' : account.status === 'suspended' ? 'warn' : 'off'}
+						>{account.status === 'active' ? 'Active' : account.status === 'suspended' ? 'Suspended' : 'Deleted'}</Pill
 					>
-				{/each}
-				{#if self}<span class="faint">(you)</span>{/if}
+					{#if openReports > 0}<Pill tone="warn">{plural(openReports, 'open report')}</Pill>{/if}
+					{#if file?.mute}<Pill tone="warn">Muted</Pill>{/if}
+					{#if self}<span class="faint">(you)</span>{/if}
+				</div>
+				<p class="now">
+					{#if whereNow}
+						<ModeDot mode={whereNow.mode} />{whereNow.text}
+					{:else}
+						<ModeDot />Offline{#if account.game}, seen <Time at={account.game.seen_at} />{/if}
+					{/if}
+				</p>
+				<p class="line">
+					Account made {day.format(new Date(account.created_at * 1000))} · {#if account.game?.protocol}game
+						on protocol {account.game.protocol}{:else if account.game}game too old to tell its version{:else}never
+						played{/if} · {rightsLine}
+				</p>
 			</div>
-			<p class="sub">
-				Joined <Time at={account.created_at} exact /> · <span class="mono-small">{account.id}</span>
-			</p>
-		</div>
+			<div class="head-actions">
+				<ActionButton blocked={sanctionBlocked} onclick={() => sanction('warn')}>Warn</ActionButton>
+				{#if file?.mute}
+					<ActionButton blocked={sanctionBlocked} onclick={unmute}>Unmute</ActionButton>
+				{:else}
+					<ActionButton blocked={sanctionBlocked} onclick={() => sanction('mute')}>Mute…</ActionButton>
+				{/if}
+				{#if account.status === 'suspended'}
+					<ActionButton variant="solid" blocked={sanctionBlocked} onclick={unsuspend}>Unsuspend</ActionButton>
+				{:else}
+					<ActionButton variant="destructive" blocked={sanctionBlocked} onclick={openSuspend}
+						>Suspend…</ActionButton
+					>
+				{/if}
+			</div>
+		</header>
 
 		{#if error}
 			<div class="card refresh-error" role="alert">
@@ -432,381 +541,365 @@
 
 		{#if account.status === 'suspended'}
 			<div class="banner" role="status">
-				<div>
-					<strong>Suspended.</strong>
-					{account.status_reason ?? 'No reason was given.'}
-				</div>
-				<ActionButton variant="solid" blocked={sanctionBlocked} onclick={unsuspend}>Unsuspend</ActionButton>
+				<strong>Suspended.</strong>
+				{account.status_reason ?? 'No reason was given.'}
 			</div>
 		{:else if account.status === 'deleted'}
 			<div class="banner muted-banner" role="status">
-				<div>
-					<strong>Deleted</strong>
-					{#if account.deleted_at}<Time at={account.deleted_at} />{/if}. The account is kept for the
-					record; nothing can be changed.
-				</div>
+				<strong>Deleted</strong>
+				{#if account.deleted_at}<Time at={account.deleted_at} />{/if}. The account is kept for the
+				record; nothing can be changed.
 			</div>
 		{/if}
 
-		<div class="grid two">
-			{#if admin}
-			<section class="card" aria-labelledby="roles-title">
-				<header><h2 id="roles-title">Roles</h2></header>
-				<div class="role-row">
-					<div>
-						<div class="role-name">Admin</div>
-						<p class="muted small">Logs in here and changes everything.</p>
-					</div>
-					{#if isAdmin_}
-						<ActionButton
-							variant="destructive"
-							blocked={blockedFor('You cannot revoke your own admin role.')}
-							onclick={() => revoke('admin')}>Revoke</ActionButton
-						>
-					{:else}
-						<ActionButton blocked={blockedFor(null)} onclick={grantAdmin}>Grant</ActionButton>
-					{/if}
-				</div>
-				<div class="role-row">
-					<div>
-						<div class="role-name">Moderator</div>
-						<p class="muted small">Logs in here, reads the players and sanctions them.</p>
-					</div>
-					{#if isModerator}
-						<ActionButton variant="destructive" blocked={blockedFor(null)} onclick={() => revoke('moderator')}
-							>Revoke</ActionButton
-						>
-					{:else}
-						<ActionButton blocked={blockedFor(null)} onclick={grantModerator}>Grant</ActionButton>
-					{/if}
-				</div>
-				<div class="role-row">
-					<div>
-						<div class="role-name">Realm creator</div>
-						<p class="muted small">Creates and runs realms, up to a quota.</p>
-					</div>
-					{#if isHost}
-						<ActionButton variant="destructive" blocked={blockedFor(null)} onclick={() => revoke('host')}
-							>Revoke</ActionButton
-						>
-					{:else}
-						<ActionButton
-							blocked={blockedFor(null)}
-							onclick={() => {
-								grantQuota = 1;
-								grantError = null;
-								grantOpen = true;
-							}}>Grant</ActionButton
-						>
-					{/if}
-				</div>
-				<form
-					class="quota"
-					onsubmit={(event) => {
-						event.preventDefault();
-						saveQuota();
-					}}
-				>
-					<Field disabled={deleted}>
-						<FieldLabel>World quota</FieldLabel>
-						<div class="row">
-							<NumberInput bind:value={quota} min={0} max={100} step={1}>
-								<NumberInputGroup>
-									<NumberInputDecrement aria-label="Fewer worlds" />
-									<NumberInputControl />
-									<NumberInputIncrement aria-label="More worlds" />
-								</NumberInputGroup>
-							</NumberInput>
-							<Button type="submit" disabled={!quotaChanged || deleted}>Save</Button>
-						</div>
-						<FieldDescription
-							>How many worlds {account.username} may own, 0 to 100.{isHost
-								? ''
-								: ' It counts once the account is a host.'}</FieldDescription
-						>
-					</Field>
-				</form>
-			</section>
-			{/if}
-
-			<section class="card" aria-labelledby="security-title">
-				<header><h2 id="security-title">Access</h2></header>
-				<dl class="facts">
-					<dt>Live sessions</dt>
-					<dd>{account.sessions_total}</dd>
-					<dt>Certificates</dt>
-					<dd>{plural(account.active_certificates, 'active certificate')}</dd>
-					<dt>Worlds</dt>
-					<dd>
-						{account.realms.length} owned{#if archivedWorlds > 0}, {archivedWorlds} of them archived{/if}
-					</dd>
-				</dl>
-				{#if admin}
-					<div class="danger-zone">
-						<ActionButton
-							variant="destructive"
-							blocked={blockedFor('You cannot reset your own password here.')}
-							onclick={resetPassword}>Reset password…</ActionButton
-						>
-						<ActionButton
-							variant="destructive"
-							blocked={blockedFor('You cannot end your own sessions here.')}
-							onclick={endSessions}>End all sessions…</ActionButton
-						>
-					</div>
-				{/if}
-			</section>
-
-			<section class="card" aria-labelledby="sanctions-title">
-				<header><h2 id="sanctions-title">Sanctions</h2></header>
-				<dl class="facts">
-					<dt>Chat</dt>
-					<dd>
-						{#if file?.mute}
-							<Badge tone="warn">muted</Badge>
-							{#if file.mute.expires_at}until <Time at={file.mute.expires_at} exact />{:else}until unmuted{/if}
-							{#if file.mute.reason}· “{file.mute.reason}”{/if}
-							<span class="faint">by {file.mute.muted_by}</span>
-						{:else}
-							free
+		<div class="columns">
+			<div class="column wide">
+				{#if file}
+					<Panel title="Where they play" note="{spent(placesTotal)} over the last {file.time.days} days">
+						{#if placesTotal > 0}
+							<div
+								class="bar"
+								role="img"
+								aria-label="Time by place over the last {file.time.days} days: {places
+									.map((part) => `${part.label} ${spent(part.secs)}`)
+									.join(', ')}"
+							>
+								{#each places as part (part.mode)}
+									{#if part.secs > 0}
+										<span style:flex-grow={part.secs} style:background="var(--mode-{part.mode})"></span>
+									{/if}
+								{/each}
+							</div>
 						{/if}
-					</dd>
-					<dt>Warnings</dt>
-					<dd>{file?.warnings.length ?? 0}</dd>
-					<dt>Open reports</dt>
-					<dd>{openReports}</dd>
-				</dl>
-				{#if file && file.warnings.length > 0}
-					<ul class="warnings" aria-label="Warnings">
-						{#each file.warnings as warning (warning.id)}
-							<li>
-								“{warning.reason}”
-								<span class="muted"
-									>· {warning.warned_by} · <Time at={warning.created_at} /> ·
-									{#if warning.delivered_at}seen <Time at={warning.delivered_at} />{:else}not seen yet{/if}</span
-								>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-				<div class="danger-zone">
-					<ActionButton blocked={sanctionBlocked} onclick={() => sanction('warn')}>Warn…</ActionButton>
-					{#if file?.mute}
-						<ActionButton blocked={sanctionBlocked} onclick={unmute}>Unmute</ActionButton>
-					{:else}
-						<ActionButton variant="destructive" blocked={sanctionBlocked} onclick={() => sanction('mute')}
-							>Mute…</ActionButton
-						>
-					{/if}
-					{#if account.status !== 'suspended'}
-						<ActionButton variant="destructive" blocked={sanctionBlocked} onclick={openSuspend}
-							>Suspend…</ActionButton
-						>
-					{/if}
-					{#if openReports > 0}
-						<ActionButton blocked={sanctionBlocked} onclick={dismissReports}>Dismiss reports</ActionButton>
-					{/if}
-				</div>
-			</section>
+						<div class="places">
+							{#each places as part (part.mode)}
+								<div>
+									<div class="place-label"><ModeDot mode={part.mode} />{part.label}</div>
+									<div class="place-value">{spent(part.secs)}</div>
+									<div class="place-note">{part.note}</div>
+								</div>
+							{/each}
+						</div>
+					</Panel>
 
-			{#if file}
-				{@const profile = file.profile}
-				<section class="card" aria-labelledby="profile-title">
-					<header><h2 id="profile-title">Official server</h2></header>
-					<dl class="facts">
-						<dt>Braise level</dt>
-						<dd>{profile.level} <span class="faint">({profile.xp} xp)</span></dd>
-						<dt>Coins</dt>
-						<dd>{profile.coins} <span class="faint">(the Workshop's shards)</span></dd>
-						<dt>Rounds</dt>
-						<dd>{profile.played} played, {profile.wins} won</dd>
-						<dt>Game Nights</dt>
-						<dd>{profile.nights_played} played, {profile.nights_won} won</dd>
-						<dt>Trophies</dt>
-						<dd>
-							{#if profile.trophies.length === 0}<span class="faint">none</span>{:else}<span class="ids"
-									>{profile.trophies.join(', ')}</span
-								>{/if}
-						</dd>
-						<dt>Cosmetics</dt>
-						<dd>
-							{#if profile.cosmetics.length === 0}<span class="faint">none</span>{:else}<span class="ids"
-									>{profile.cosmetics.join(', ')}</span
-								>{/if}
-						</dd>
-						<dt>Wears</dt>
-						<dd>
-							{#if Object.keys(profile.looks).length === 0}<span class="faint">nothing</span>{:else}<span
-									class="ids"
+					{@const profile = file.profile}
+					<Panel title="On the official server">
+						<div class="stats">
+							<Stat tile={false} size="sm" label="Level" value={profile.level} note="{profile.xp} xp" />
+							<Stat tile={false} size="sm" label="Coins" value={profile.coins} note="the Workshop's shards" />
+							<Stat tile={false} size="sm" label="Rounds" value={profile.played} />
+							<Stat tile={false} size="sm" label="Wins" value={profile.wins} />
+							<Stat
+								tile={false}
+								size="sm"
+								label="Game Nights"
+								value={profile.nights_played}
+								note="{profile.nights_won} won"
+							/>
+						</div>
+						<p class="muted">
+							Wears {#if Object.keys(profile.looks).length === 0}nothing special{:else}<span class="ids"
 									>{Object.entries(profile.looks)
 										.map(([kind, id]) => `${kind}: ${id}`)
 										.join(', ')}</span
-								>{/if}
-						</dd>
-						<dt>Group</dt>
-						<dd>
-							{#if profile.party.length === 0}<span class="faint">none</span>{:else}
-								{#each profile.party as member, index (member.id)}{#if index > 0},
+								>{/if}. Owns {plural(profile.cosmetics.length, 'cosmetic')}{#if profile.cosmetics.length > 0}
+								(<span class="ids">{profile.cosmetics.join(', ')}</span>){/if},
+							{#if profile.trophies.length === 0}no trophy yet{:else}{plural(profile.trophies.length, 'trophy', 'trophies')}
+								(<span class="ids">{profile.trophies.join(', ')}</span>){/if}.
+							{#if profile.party.length === 0}Not in a group right now.{:else}In a group with
+								{#each profile.party.filter((member) => member.id !== account?.id) as member, index (member.id)}{#if index > 0},
 									{/if}<a href={resolve('/players/[id]', { id: member.id })}>{member.username}</a
-									>{#if member.leader}<span class="faint"> (leader)</span>{/if}{/each}
-							{/if}
-						</dd>
-					</dl>
-				</section>
-			{/if}
-		</div>
+									>{#if member.leader}<span class="faint"> (leader)</span>{/if}{/each}.{/if}
+						</p>
+					</Panel>
 
-		<section class="card flush">
-			<Tabs defaultValue="timeline">
-				<TabsList aria-label="Details of the account">
-					<TabsTab value="timeline">Timeline <span class="count">{file?.timeline.length ?? 0}</span></TabsTab>
-					<TabsTab value="reports"
-						>Reports <span class="count"
-							>{(file?.reports_received.length ?? 0) + (file?.reports_sent.length ?? 0)}</span
-						></TabsTab
-					>
-					<TabsTab value="sessions">Sessions <span class="count">{account.sessions_total}</span></TabsTab>
-					<TabsTab value="worlds">Worlds <span class="count">{account.realms.length}</span></TabsTab>
-					<TabsTab value="audit">Audit log <span class="count">{account.audit.length}</span></TabsTab>
-				</TabsList>
-				<TabsPanel value="timeline">
-					{#if !file || file.timeline.length === 0}
-						<p class="empty">Nothing yet.</p>
-					{:else}
-						<ol class="timeline" aria-label="Timeline of the player">
-							{#each file.timeline as item, index (index)}
-								<li
-									data-kind={item.kind}
-									data-sanction={item.action && sanctionActions.has(item.action) ? '' : undefined}
-								>
-									<span class="when nowrap"><Time at={item.at} /></span>
-									<span class="what">
-										{eventText(item)}
-										{#if item.kind === 'audit'}
-											<span class="faint">· {item.actor}</span>
-											{#each detailPairs(item.details) as [key, value] (key)}
-												<span class="pair"><span class="faint">{key}:</span> {value}</span>
-											{/each}
-										{:else}
-											<span class="faint">· {place((item.details.place as string | null) ?? null)}</span>
-										{/if}
-									</span>
-								</li>
-							{/each}
-						</ol>
-						<div class="table-foot"><span>The latest 100 events.</span></div>
-					{/if}
-				</TabsPanel>
-				<TabsPanel value="reports">
-					{#each [{ received: true, list: file?.reports_received ?? [] }, { received: false, list: file?.reports_sent ?? [] }] as side (side.received)}
-						<h3 class="sub-title">{side.received ? 'Received' : 'Sent'}</h3>
-						{#if side.list.length === 0}
-							<p class="empty">{side.received ? 'Nobody reported them.' : 'They reported nobody.'}</p>
+					<Panel title="History" flush>
+						{#if file.timeline.length === 0}
+							<p class="empty">Nothing yet.</p>
 						{:else}
-							<ol class="report-list">
-								{#each side.list as report (report.id)}
-									{@const other = reportOther(report, side.received)}
-									<li>
-										<p>
-											{side.received ? 'By' : 'About'}
-											<a href={resolve('/players/[id]', { id: other.id })}>{other.username}</a>: “{report.reason}”
-											<span class="muted">· {place(report.place)} · <Time at={report.created_at} /></span>
-											{#if report.resolved_at === null}<Badge tone="warn">open</Badge>{:else}<span class="faint"
-													>· dismissed by {report.resolved_by}</span
-												>{/if}
-										</p>
-										{#if report.has_chat}
-											<ChatExtract reportId={report.id} reported={report.reported.username} />
-										{/if}
+							<ol class="timeline" aria-label="History of the player">
+								{#each file.timeline as item, index (index)}
+									<li
+										data-kind={item.kind}
+										data-sanction={item.action && sanctionActions.has(item.action) ? '' : undefined}
+									>
+										<span class="when nowrap"><Time at={item.at} /></span>
+										<span class="what">
+											{eventText(item)}
+											{#if item.kind === 'audit'}
+												<span class="faint">· {item.actor}</span>
+												{#each detailPairs(item.details) as [key, value] (key)}
+													<span class="pair"><span class="faint">{key}:</span> {value}</span>
+												{/each}
+											{:else}
+												<span class="faint">· {place((item.details.place as string | null) ?? null)}</span>
+											{/if}
+										</span>
 									</li>
 								{/each}
 							</ol>
 						{/if}
-					{/each}
-				</TabsPanel>
-				<TabsPanel value="sessions">
-					{#if account.sessions.length === 0}
-						<p class="empty">No live session.</p>
-					{:else}
-						{#if account.sessions.length < account.sessions_total}
-							<p class="capped">
-								The {account.sessions.length} most recently used of {account.sessions_total} live sessions.
-							</p>
+						{#snippet footer()}
+							The latest 100 events.
+							{#if admin}<a href="{resolve('/log')}?account={encodeURIComponent(account?.username ?? '')}"
+									>Everything about {account?.username} in the log</a
+								>{/if}
+						{/snippet}
+					</Panel>
+				{/if}
+			</div>
+
+			<div class="column">
+				<Panel title="Reports and sanctions">
+					{#if file}
+						<p>
+							{#if openReports > 0}{plural(openReports, 'report')} open.{:else}No report open.{/if}
+							{file.reports_received.length > 0
+								? `${plural(file.reports_received.length, 'report')} received in all`
+								: 'Never reported'}, {file.reports_sent.length > 0
+								? `${plural(file.reports_sent.length, 'report')} sent`
+								: 'sent no report themselves'}.
+						</p>
+						<p>
+							{#if file.mute}
+								Muted {#if file.mute.expires_at}until <Time at={file.mute.expires_at} exact />{:else}until unmuted{/if}
+								by {file.mute.muted_by}{#if file.mute.reason}: “{file.mute.reason}”{/if}.
+							{:else}
+								Not muted.
+							{/if}
+							{account.status === 'suspended' ? 'Suspended.' : 'Not suspended.'}
+						</p>
+						{#if file.warnings.length > 0}
+							<ul class="warnings" aria-label="Warnings">
+								{#each file.warnings as warning (warning.id)}
+									<li>
+										Warned by {warning.warned_by}, <Time at={warning.created_at} />: “{warning.reason}”.
+										<span class="muted"
+											>{#if warning.delivered_at}Seen <Time at={warning.delivered_at} />.{:else}Not seen yet.{/if}</span
+										>
+									</li>
+								{/each}
+							</ul>
+						{:else}
+							<p class="muted">Never warned.</p>
 						{/if}
-						<div class="table-wrap">
-							<table aria-label="Live sessions">
-								<thead>
-									<tr>
-										<th scope="col">Kind</th>
-										<th scope="col">Device</th>
-										<th scope="col">Started</th>
-										<th scope="col">Last used</th>
-										<th scope="col">Expires</th>
-									</tr>
-								</thead>
-								<tbody>
-									{#each account.sessions as item (item.id)}
-										<tr>
-											<td>
-												<span class="badge" data-tone={item.kind === 'admin_web' ? 'accent' : 'info'}
-													>{item.kind === 'admin_web' ? 'web admin' : 'game'}</span
-												>
-											</td>
-											<td>{item.device_name ?? '—'}</td>
-											<td class="nowrap"><Time at={item.created_at} /></td>
-											<td class="nowrap"><Time at={item.last_used_at} /></td>
-											<td class="nowrap"><Time at={item.expires_at} /></td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
+						{#each [{ received: true, list: file.reports_received }, { received: false, list: file.reports_sent }] as side (side.received)}
+							{#if side.list.length > 0}
+								<details class="reports">
+									<summary>{side.received ? 'Reports about them' : 'Reports they sent'} ({side.list.length})</summary>
+									<ol class="report-list">
+										{#each side.list as report (report.id)}
+											{@const other = reportOther(report, side.received)}
+											<li>
+												<p>
+													{side.received ? 'By' : 'About'}
+													<a href={resolve('/players/[id]', { id: other.id })}>{other.username}</a>: “{report.reason}”
+													<span class="muted">· {place(report.place)} · <Time at={report.created_at} /></span>
+													{#if report.resolved_at === null}<Badge tone="warn">open</Badge>{:else}<span class="faint"
+															>· dismissed by {report.resolved_by}</span
+														>{/if}
+												</p>
+												{#if report.has_chat}
+													<ChatExtract reportId={report.id} reported={report.reported.username} />
+												{/if}
+											</li>
+										{/each}
+									</ol>
+								</details>
+							{/if}
+						{/each}
 					{/if}
-				</TabsPanel>
-				<TabsPanel value="worlds">
-					{#if account.realms.length === 0}
-						<p class="empty">{account.username} owns no world.</p>
-					{:else}
-						<div class="table-wrap">
-							<table aria-label="Worlds owned">
-								<thead>
-									<tr>
-										<th scope="col">Name</th>
-										<th scope="col">State</th>
-										<th scope="col" class="num">Players</th>
-										<th scope="col">Last played</th>
-										<th scope="col">Created</th>
-									</tr>
-								</thead>
-								<tbody>
-									{#each account.realms as realm (realm.id)}
-										<tr>
-											<td>{realm.name}</td>
-											<td>
-												<RealmStateBadge state={realm.state} />
-												{#if realm.failed_reason}<span class="reason" title={realm.failed_reason}
-														>{realm.failed_reason}</span
-													>{/if}
-											</td>
-											<td class="num">{realm.players}</td>
-											<td class="nowrap"><Time at={realm.last_played_at} /></td>
-											<td class="nowrap"><Time at={realm.created_at} /></td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
-					{/if}
-				</TabsPanel>
-				<TabsPanel value="audit">
-					<AuditTable entries={account.audit} showAccount={false} label="Audit log of the account" />
-					<div class="table-foot">
-						<span>The latest 50 entries.</span>
-						<a href="{resolve('/log')}?account={encodeURIComponent(account.username)}">All of them</a>
+					<div class="row-actions">
+						<LinkButton size="sm" href={resolve('/moderation')}>Open the case</LinkButton>
+						{#if openReports > 0}
+							<ActionButton blocked={sanctionBlocked} onclick={dismissReports}>Dismiss reports</ActionButton>
+						{/if}
 					</div>
-				</TabsPanel>
-			</Tabs>
-		</section>
+				</Panel>
+
+				<Panel title="Account and access">
+					<dl class="access">
+						<div>
+							<dt>Sessions</dt>
+							<dd>
+								{#if account.sessions_total === 0}none{:else}{account.sessions_total}: {gameSessions.length} in the
+									game, {account.sessions.length - gameSessions.length} in this admin{/if}
+							</dd>
+						</div>
+						<div>
+							<dt>Device</dt>
+							<dd>
+								{#if lastDevice}{lastDevice.device_name ?? 'unnamed'}, since <Time at={lastDevice.created_at} />{:else}—{/if}
+							</dd>
+						</div>
+						<div>
+							<dt>Certificate</dt>
+							<dd>
+								{#if file?.access.certificate_expires_at}valid until <Time
+										at={file.access.certificate_expires_at}
+										exact
+									/>{:else}none valid{/if}
+							</dd>
+						</div>
+						<div>
+							<dt>Game version</dt>
+							<dd>
+								{#if account.game?.protocol}protocol {account.game.protocol}{:else if account.game}too old to tell{:else}—{/if}
+							</dd>
+						</div>
+						<div>
+							<dt>Failed logins, 24 h</dt>
+							<dd>{file?.access.failed_logins_24h ?? '—'}</dd>
+						</div>
+					</dl>
+					{#if account.sessions.length > 0}
+						<details class="sessions">
+							<summary>Live sessions</summary>
+							{#if account.sessions.length < account.sessions_total}
+								<p class="capped">
+									The {account.sessions.length} most recently used of {account.sessions_total} live sessions.
+								</p>
+							{/if}
+							<div class="table-wrap">
+								<table aria-label="Live sessions">
+									<thead>
+										<tr>
+											<th scope="col">Kind</th>
+											<th scope="col">Device</th>
+											<th scope="col">Last used</th>
+											<th scope="col">Expires</th>
+										</tr>
+									</thead>
+									<tbody>
+										{#each account.sessions as item (item.id)}
+											<tr>
+												<td>{item.kind === 'admin_web' ? 'web admin' : 'game'}</td>
+												<td>{item.device_name ?? '—'}</td>
+												<td class="nowrap"><Time at={item.last_used_at} /></td>
+												<td class="nowrap"><Time at={item.expires_at} /></td>
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+						</details>
+					{/if}
+					{#if admin}
+						<div class="row-actions">
+							<ActionButton
+								variant="destructive"
+								blocked={blockedFor('You cannot reset your own password here.')}
+								onclick={resetPassword}>Reset the password</ActionButton
+							>
+							<ActionButton
+								variant="destructive"
+								blocked={blockedFor('You cannot end your own sessions here.')}
+								onclick={endSessions}>End every session</ActionButton
+							>
+						</div>
+					{/if}
+				</Panel>
+
+				<Panel title="Rights and realms">
+					<p>
+						{account.roles.length === 0 ? 'No right.' : `${rightsLine}.`}
+						{#if isHost}May own {plural(account.realm_quota, 'realm')}{:else}Cannot create a realm{/if}, owns
+						{account.realms.filter((realm) => realm.state !== 'archived').length}{#if archivedWorlds > 0}
+							(and {archivedWorlds} archived){/if}, member of {#if file && file.member_of.length > 0}{#each file.member_of as realm, index (realm.id)}{index > 0 ? ', ' : ''}{realm.name}
+								<span class="faint">({realm.role} · {realm.owner})</span>{/each}{:else}none{/if}.
+					</p>
+					<p class="muted">Can invite friends to their own worlds, like any account.</p>
+					{#if account.realms.length > 0}
+						<ul class="owned" aria-label="Realms owned">
+							{#each account.realms as realm (realm.id)}
+								<li>
+									<span>{realm.name}</span>
+									<RealmStateBadge state={realm.state} />
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if admin}
+						<div class="role-rows" aria-label="Give a right">
+							<div class="role-row">
+								<div>
+									<div class="role-name">Admin</div>
+									<p class="muted small">Logs in here and changes everything.</p>
+								</div>
+								{#if isAdmin_}
+									<ActionButton
+										variant="destructive"
+										blocked={blockedFor('You cannot revoke your own admin role.')}
+										onclick={() => revoke('admin')}>Revoke</ActionButton
+									>
+								{:else}
+									<ActionButton blocked={blockedFor(null)} onclick={grantAdmin}>Give</ActionButton>
+								{/if}
+							</div>
+							<div class="role-row">
+								<div>
+									<div class="role-name">Moderator</div>
+									<p class="muted small">Logs in here, reads the players and sanctions them.</p>
+								</div>
+								{#if isModerator}
+									<ActionButton variant="destructive" blocked={blockedFor(null)} onclick={() => revoke('moderator')}
+										>Revoke</ActionButton
+									>
+								{:else}
+									<ActionButton blocked={blockedFor(null)} onclick={grantModerator}>Give</ActionButton>
+								{/if}
+							</div>
+							<div class="role-row">
+								<div>
+									<div class="role-name">Realm creator</div>
+									<p class="muted small">Creates and runs realms, up to a quota.</p>
+								</div>
+								{#if isHost}
+									<ActionButton variant="destructive" blocked={blockedFor(null)} onclick={() => revoke('host')}
+										>Revoke</ActionButton
+									>
+								{:else}
+									<ActionButton
+										blocked={blockedFor(null)}
+										onclick={() => {
+											grantQuota = 1;
+											grantError = null;
+											grantOpen = true;
+										}}>Give</ActionButton
+									>
+								{/if}
+							</div>
+							<form
+								class="quota"
+								onsubmit={(event) => {
+									event.preventDefault();
+									saveQuota();
+								}}
+							>
+								<Field disabled={deleted}>
+									<FieldLabel>Realm quota</FieldLabel>
+									<div class="row">
+										<NumberInput bind:value={quota} min={0} max={100} step={1}>
+											<NumberInputGroup>
+												<NumberInputDecrement aria-label="Fewer realms" />
+												<NumberInputControl />
+												<NumberInputIncrement aria-label="More realms" />
+											</NumberInputGroup>
+										</NumberInput>
+										<Button type="submit" disabled={!quotaChanged || deleted}>Save</Button>
+									</div>
+									<FieldDescription
+										>How many realms {account.username} may own, 0 to 100.{isHost
+											? ''
+											: ' It counts once the account is a realm creator.'}</FieldDescription
+									>
+								</Field>
+							</form>
+						</div>
+					{/if}
+				</Panel>
+			</div>
+		</div>
 
 		<SanctionDialog
 			bind:open={sanctionOpen}
@@ -884,80 +977,146 @@
 </div>
 
 <style>
-	.capped {
-		padding: 12px 16px 0;
+	.back {
+		align-self: flex-start;
+		font-size: 0.8125rem;
+	}
+	.head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: 16px;
+	}
+	.avatar {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 56px;
+		height: 56px;
+		background: var(--surface-2);
+		border: 2px solid var(--line);
+		font-family: var(--display);
+		font-size: 1.75rem;
+		font-weight: 700;
+	}
+	.who {
+		flex: 1 1 320px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 10px;
+	}
+	.now {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--fg-2);
+	}
+	.line {
+		font-size: 0.8125rem;
 		color: var(--muted);
-		font-size: 0.875rem;
+	}
+	.head-actions,
+	.row-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
 	}
 	.refresh-error {
 		flex-direction: row;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		border-color: color-mix(in oklab, var(--danger) 45%, transparent);
+		border-color: var(--danger-line);
 		color: var(--danger);
 	}
-	.small {
-		font-size: 0.8125rem;
-	}
 	.banner {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
 		padding: 12px 16px;
-		border: 1px solid color-mix(in oklab, var(--warn) 40%, transparent);
-		border-radius: var(--radius);
-		background: color-mix(in oklab, var(--warn) 10%, var(--surface));
+		border: 2px solid var(--warn-line);
+		background: var(--warn-bg);
+		color: var(--warn);
 	}
 	.muted-banner {
 		border-color: var(--line);
 		background: var(--surface-2);
+		color: var(--fg-2);
 	}
-	.role-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding-bottom: 12px;
-		border-bottom: 1px solid var(--line);
-	}
-	.role-name {
-		font-weight: 600;
-	}
-	.quota :global([data-slot='number-input-group']) {
-		width: 130px;
-	}
-	.danger-zone {
+	.columns {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 8px;
-		padding-top: 12px;
-		border-top: 1px solid var(--line);
+		gap: 16px;
+		align-items: flex-start;
 	}
-	.warnings {
-		margin: 0;
-		padding-inline-start: 18px;
-		font-size: 0.875rem;
-		overflow-wrap: anywhere;
+	.column {
+		flex: 2 1 320px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+	.column.wide {
+		flex: 3 1 480px;
+	}
+	.bar {
+		display: flex;
+		gap: 2px;
+		height: 14px;
+		background: var(--chart-track);
+	}
+	.bar span {
+		flex-basis: 0;
+		min-width: 4px;
+	}
+	.places {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+		gap: 12px;
+	}
+	.place-label {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	.place-value {
+		font-family: var(--display);
+		font-size: 1.375rem;
+		font-weight: 700;
+	}
+	.place-note {
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	.stats {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+		gap: 12px;
 	}
 	.ids {
 		overflow-wrap: anywhere;
-		font-size: 0.875rem;
 	}
 	.timeline,
 	.report-list {
 		margin: 0;
-		padding: 8px 16px 12px;
+		padding: 4px 16px 8px;
 		list-style: none;
+	}
+	.report-list {
+		padding: 0;
 	}
 	.timeline li {
 		display: grid;
-		grid-template-columns: 9ch 1fr;
+		grid-template-columns: 11ch 1fr;
 		gap: 10px;
-		padding: 6px 0;
-		border-bottom: 1px solid var(--line);
+		padding: 8px 0;
+		border-bottom: 1px solid var(--line-soft);
 		font-size: 0.875rem;
 	}
 	.timeline li[data-sanction] .what {
@@ -967,44 +1126,97 @@
 		color: var(--warn);
 	}
 	.when {
+		font-family: var(--mono);
+		font-size: 0.75rem;
 		color: var(--muted);
 	}
 	.what {
 		min-width: 0;
+		color: var(--fg-2);
 		overflow-wrap: anywhere;
 	}
 	.pair {
 		margin-inline-start: 6px;
 		font-weight: 400;
 	}
+	.warnings {
+		margin: 0;
+		padding-inline-start: 18px;
+		font-size: 0.875rem;
+		overflow-wrap: anywhere;
+	}
+	.reports summary,
+	.sessions summary {
+		cursor: pointer;
+		color: var(--fg-2);
+	}
 	.report-list li {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 		padding: 8px 0;
-		border-bottom: 1px solid var(--line);
+		border-bottom: 1px solid var(--line-soft);
 	}
 	.report-list p {
 		margin: 0;
 		overflow-wrap: anywhere;
 	}
-	.sub-title {
-		margin: 12px 16px 0;
-		font-size: 0.875rem;
+	.access {
+		display: flex;
+		flex-direction: column;
+		margin: 0;
+	}
+	.access div {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 7px 0;
+		border-bottom: 1px solid var(--line-soft);
+	}
+	.access dt {
 		color: var(--muted);
 	}
-	.count {
-		margin-inline-start: 4px;
-		padding: 0 6px;
-		border-radius: 0;
-		background: var(--surface-2);
-		color: var(--muted);
-		font-size: 0.75rem;
-		font-variant-numeric: tabular-nums;
+	.access dd {
+		margin: 0;
+		text-align: right;
 	}
-	.card :global([data-slot='tabs-list']) {
-		padding: 0 8px;
-		border-bottom: 1px solid var(--line);
-		overflow-x: auto;
+	.capped {
+		padding: 8px 0 0;
+		color: var(--muted);
+		font-size: 0.8125rem;
+	}
+	.owned {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.owned li {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 6px 0;
+		border-bottom: 1px solid var(--line-soft);
+	}
+	.role-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding-top: 12px;
+		border-top: 1px solid var(--line-soft);
+	}
+	.role-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.role-name {
+		font-weight: 600;
+	}
+	.small {
+		font-size: 0.8125rem;
+	}
+	.quota :global([data-slot='number-input-group']) {
+		width: 130px;
 	}
 </style>
