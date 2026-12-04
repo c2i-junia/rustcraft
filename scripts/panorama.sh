@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Takes the panorama of the main menu again from the game (#209): the six blurred faces of
-# `data/graphics/panorama/`, seen from above a lake of the world of seed 1 in the morning, by
-# the e2e test `e2e::panorama` (where the point, the hour and the blur are set). Like every e2e
+# `data/graphics/panorama/`, seen from above the lake of lava of the lair of a deep world of seed 1
+# (#217), by the e2e test `e2e::panorama` (where the place, the falls of lava, the point, the glow
+# and the blur are set; `PANORAMA_EYE=x,y,z` tries another point without a build). Like every e2e
 # test it opens no window. It draws on the GPU (`BENCH_GPU=1`), with the shaders the players
 # have at first: lavapipe takes too long to enter the world with them. The sharp pictures are
 # left in `target/ui-snapshots/panorama/` to look at. Look at the faces before committing them.
