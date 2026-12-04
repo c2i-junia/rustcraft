@@ -1110,7 +1110,7 @@ fn underside(x: i32, y: i32, z: i32, top: i32, bottom: i32, rim: f32) -> Cell {
             _ => Cell::Limestone,
         };
     }
-    if rim < 1.2 && hash(x, z, y as u32 + 7).is_multiple_of(4) {
+    if rim < 1.2 && hash(x, z, (y as u32).wrapping_add(7)).is_multiple_of(4) {
         return Cell::Moss;
     }
     if y >= top - 2 {
@@ -1832,15 +1832,17 @@ fn tree(x: i32, h: i32, z: i32) -> Option<Cell> {
     }
     let leaf = |x: i32, h: i32, z: i32| {
         let (dx, dh, dz) = (x as f32 - 0.5, h as f32 - 11.0, z as f32 - 0.5);
-        let wobble = (hash(x, z, h as u32 + 40) % 3) as f32 * 0.3;
+        let wobble = (hash(x, z, (h as u32).wrapping_add(40)) % 3) as f32 * 0.3;
         (dx * dx + dz * dz) / 30.0 + dh * dh / 11.0 <= 1.0 - wobble * 0.15
     };
     if leaf(x, h, z) {
-        return Some(if hash(x, z, h as u32 + 50).is_multiple_of(4) {
-            Cell::AppleLeaves
-        } else {
-            Cell::Leaves
-        });
+        return Some(
+            if hash(x, z, (h as u32).wrapping_add(50)).is_multiple_of(4) {
+                Cell::AppleLeaves
+            } else {
+                Cell::Leaves
+            },
+        );
     }
     let (dx, dz) = (x as f32 - 0.5, z as f32 - 0.5);
     if leaf(x, h + 1, z) && (dx * dx + dz * dz) > 6.0 && hash(x, z, 60).is_multiple_of(5) {
@@ -2206,7 +2208,7 @@ fn descent_shaft(a: i32, c: i32, h: i32) -> Option<Cell> {
             Cell::Limestone
         } else if h % 4 == -2 {
             Cell::Concrete(PURPLE)
-        } else if hash(a, c, h as u32 + 70).is_multiple_of(4) {
+        } else if hash(a, c, (h as u32).wrapping_add(70)).is_multiple_of(4) {
             Cell::Glowcrystal
         } else {
             Cell::Limestone
@@ -2292,7 +2294,7 @@ fn replica_body(a: i32, c: i32, h: i32) -> Option<Cell> {
         _ => None,
     };
     // its right half is still being built, from the shoulders up
-    let unfinished = c > 0 && h >= 10 && !hash(a, c, h as u32 + 90).is_multiple_of(3);
+    let unfinished = c > 0 && h >= 10 && !hash(a, c, (h as u32).wrapping_add(90)).is_multiple_of(3);
     if let Some(cell) = body {
         if !unfinished {
             return Some(cell);
@@ -2330,11 +2332,12 @@ fn collapse(a: i32, c: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
                 return Some(Cell::Glowcrystal);
             }
             let crumbled = hash(x, z, floor as u32).is_multiple_of(5)
-                || (r > radius - 1.2 && hash(x, z, floor as u32 + 1).is_multiple_of(3));
+                || (r > radius - 1.2
+                    && hash(x, z, (floor as u32).wrapping_add(1)).is_multiple_of(3));
             return (!crumbled).then_some(Cell::Concrete(colour));
         }
-        let fallen = h == floor - 2 - (hash(x, z, floor as u32 + 2) % 3) as i32;
-        if fallen && r <= radius && hash(x, z, floor as u32 + 3).is_multiple_of(13) {
+        let fallen = h == floor - 2 - (hash(x, z, (floor as u32).wrapping_add(2)) % 3) as i32;
+        if fallen && r <= radius && hash(x, z, (floor as u32).wrapping_add(3)).is_multiple_of(13) {
             return Some(Cell::Concrete(colour));
         }
     }
@@ -2468,11 +2471,13 @@ fn pitch(a: i32, c: i32, h: i32, x: i32, z: i32) -> Option<Cell> {
         if r < 3.5 {
             return Some(Cell::Glowcrystal);
         }
-        return Some(if hash(x, z, h as u32 + 100).is_multiple_of(4) {
-            Cell::Concrete(PINK)
-        } else {
-            Cell::Concrete(WHITE)
-        });
+        return Some(
+            if hash(x, z, (h as u32).wrapping_add(100)).is_multiple_of(4) {
+                Cell::Concrete(PINK)
+            } else {
+                Cell::Concrete(WHITE)
+            },
+        );
     }
     None
 }
@@ -2635,7 +2640,7 @@ fn bedwars(a0: i32, c0: i32, h: i32) -> Option<Cell> {
             2 if r <= radius - 1.4 => Some(Cell::Limestone),
             3 if r <= radius - 2.2 => Some(Cell::Limestone),
             4 if r <= 0.9 => Some(Cell::Glowcrystal),
-            5 | 6 if r <= 0.5 && !hash(a0, c0, h as u32 + 3).is_multiple_of(3) => {
+            5 | 6 if r <= 0.5 && !hash(a0, c0, (h as u32).wrapping_add(3)).is_multiple_of(3) => {
                 Some(Cell::CaveVine)
             }
             -1 if k == 0 && (a, c) == (0, 0) => Some(generator),
@@ -2728,11 +2733,13 @@ fn small_tree(x: i32, h: i32, z: i32) -> Option<Cell> {
     }
     let (dx, dh, dz) = (x as f32, h as f32 - 5.5, z as f32);
     if dx * dx + dz * dz + dh * dh * 1.6 <= 7.5 {
-        return Some(if hash(x, z, h as u32 + 52).is_multiple_of(4) {
-            Cell::AppleLeaves
-        } else {
-            Cell::Leaves
-        });
+        return Some(
+            if hash(x, z, (h as u32).wrapping_add(52)).is_multiple_of(4) {
+                Cell::AppleLeaves
+            } else {
+                Cell::Leaves
+            },
+        );
     }
     None
 }
