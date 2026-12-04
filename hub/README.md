@@ -107,7 +107,7 @@ commands still can.
   sanctions themselves (403). The rest is an admin's, and the hub refuses a moderator there with
   403 `forbidden` ("Only an admin can do this.", the `AdminSession` extractor; the routes a
   moderator may use take a `StaffSession`): the roles and quotas, passwords and sessions of
-  accounts, the hosted worlds, the log, the overview, stopping an instance; the admin's pages hide
+  accounts, the hosted worlds, the overview, stopping an instance; the admin's pages hide
   it. A moderator's actions are written as `moderator:<username>`.
 
 - Its source is `hub/admin/`, a SvelteKit app built to static files (`bun install && bun run

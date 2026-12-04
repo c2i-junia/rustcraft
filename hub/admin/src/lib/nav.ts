@@ -137,8 +137,8 @@ export const NAV: NavGroup[] = [
 				href: resolve('/log'),
 				mode: 'hub',
 				match: exactly('/log'),
-				keywords: ['audit', 'history'],
-				adminOnly: true
+				// a moderator reads their own actions (the hub gives them only those)
+				keywords: ['audit', 'history']
 			}
 		]
 	}

@@ -511,7 +511,7 @@
 						{/each}
 					</ul>
 				{/if}
-				{#if isAdmin()}<a class="small" href={resolve('/log')}>Full log</a>{/if}
+				<a class="small" href={resolve('/log')}>{isAdmin() ? 'Full log' : 'Your actions in the log'}</a>
 			</section>
 		</div>
 	{:else if !error}

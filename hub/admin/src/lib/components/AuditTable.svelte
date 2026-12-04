@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import type { AuditItem } from '#lib/api/index.ts';
 	import { detailPairs } from '#lib/format.ts';
+	import { actorName, areaOf, TOLD, whatOf } from '#lib/audit.ts';
 	import { hunksOf } from '#lib/api/official.ts';
 	import Diff from './network/Diff.svelte';
 	import Time from './Time.svelte';
@@ -13,19 +14,6 @@
 		label = 'Audit log'
 	}: { entries: AuditItem[]; showAccount?: boolean; label?: string } = $props();
 
-	const destructive = new Set([
-		'suspended',
-		'password_reset',
-		'sessions_ended',
-		'role_revoked',
-		'realm_archived',
-		'realm_stopped',
-		'account_deleted',
-		'login_failed',
-		'admin_login_refused',
-		'network_muted',
-		'network_record_removed'
-	]);
 
 	/** The rows whose diff is shown. */
 	const expanded = new SvelteSet<number>();
@@ -41,7 +29,14 @@
 		else expanded.add(id);
 	}
 
-	const columns = $derived(showAccount ? 5 : 4);
+	const columns = 5;
+
+	/** The details a sentence does not already tell. */
+	function details(entry: AuditItem): [string, string][] {
+		return detailPairs(
+			Object.fromEntries(Object.entries(entry.details).filter(([key]) => !TOLD.has(key)))
+		);
+	}
 </script>
 
 {#if entries.length === 0}
@@ -52,34 +47,34 @@
 			<thead>
 				<tr>
 					<th scope="col">When</th>
-					<th scope="col">Action</th>
-					{#if showAccount}<th scope="col">Account</th>{/if}
-					<th scope="col">By</th>
+					<th scope="col">Who</th>
+					<th scope="col">Area</th>
+					<th scope="col">What</th>
 					<th scope="col">Details</th>
 				</tr>
 			</thead>
 			<tbody>
 				{#each entries as entry (entry.id)}
 					{@const diff = diffOf(entry)}
+					{@const who = actorName(entry)}
+					{@const area = areaOf(entry.area)}
 					<tr>
 						<td class="when nowrap"><Time at={entry.at} /></td>
-						<td class="act">
-							<code class="action" data-tone={destructive.has(entry.action) ? 'danger' : undefined}
-								>{entry.action}</code
-							>
+						<td class="by">
+							<span class="who">{who.name}</span>{#if who.role}<span class="faint role"> · {who.role}</span>{/if}
 						</td>
-						{#if showAccount}
-							<td class="acct">
-								{#if entry.account_id && entry.username}
-									<a href={resolve('/players/[id]', { id: entry.account_id })}>{entry.username}</a>
-								{:else}
-									<span class="faint">—</span>
-								{/if}
-							</td>
-						{/if}
-						<td class="by mono-small"><span class="phone-only faint by-word">by</span>{entry.actor}</td>
+						<td class="area nowrap">
+							{#if area}<span class="swatch" aria-hidden="true" style:background={area.color}></span>{area.label}{:else}<span class="faint">—</span>{/if}
+						</td>
+						<td class="what">
+							<span title={entry.action}>
+								{#each whatOf(entry) as part, index (index)}{#if part.account && entry.account_id && entry.username && showAccount}<a
+											href={resolve('/players/[id]', { id: entry.account_id })}>{part.text}</a
+										>{:else}{part.text}{/if}{/each}
+							</span>
+						</td>
 						<td class="details">
-							{#each detailPairs(entry.details) as [key, value] (key)}
+							{#each details(entry) as [key, value] (key)}
 								<span class="pair"><span class="faint">{key}</span> {value}</span>
 							{/each}
 							{#if diff}
@@ -105,6 +100,19 @@
 {/if}
 
 <style>
+	.swatch {
+		display: inline-block;
+		width: 9px;
+		height: 9px;
+		margin-right: 7px;
+	}
+	.who {
+		font-weight: 500;
+	}
+	.role {
+		font-size: 12px;
+	}
+
 	.diff-toggle {
 		padding: 0;
 		border: 0;

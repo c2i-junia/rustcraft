@@ -1,98 +1,73 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/ui/index.ts';
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { Button } from '@ui-sdk/svelte/button';
 	import { Field, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input, InputClear, InputGroup } from '@ui-sdk/svelte/input';
-	import { api, messageOf, type AuditItem } from '#lib/api/index.ts';
+	import { Button, PageHeader } from '#lib/ui/index.ts';
+	import { messageOf } from '#lib/api/index.ts';
+	import { logApi, type Area, type AuditItem } from '#lib/api/log.ts';
+	import { actorLabel, AREAS } from '#lib/audit.ts';
 	import AuditTable from '#lib/components/AuditTable.svelte';
 	import FilterSelect from '#lib/components/FilterSelect.svelte';
+	import { plural } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
+	import { isAdmin } from '#lib/session.svelte.ts';
 	import { setQuery } from '#lib/url.ts';
 
 	const PAGE_SIZE = 50;
 
-	// The actions known here, then those the log holds (`/audit/facets`): the lots after these
-	// (the official server, the players, the machine) add theirs.
-	const known = [
-		'signup',
-		'login',
-		'login_failed',
-		'password_changed',
-		'recovery_used',
-		'certificate_issued',
-		'account_deleted',
-		'admin_login',
-		'admin_login_refused',
-		'admin_logout',
-		'role_granted',
-		'role_revoked',
-		'realm_quota_set',
-		'suspended',
-		'unsuspended',
-		'password_reset',
-		'sessions_ended',
-		'realm_stopped',
-		'realm_archived',
-		'network_config_published',
-		'network_lobby_woken',
-		'network_warned',
-		'network_muted',
-		'network_announcement_created',
-		'network_announcement_stopped',
-		'network_record_removed'
-	];
-
 	let facets = $state<{ actions: string[]; actors: string[] }>({ actions: [], actors: [] });
 	async function loadFacets() {
 		try {
-			facets = await api.auditFacets();
+			facets = await logApi.auditFacets();
 		} catch {
-			// the filters keep the actions known here
+			// the filter keeps "Anyone"
 		}
 	}
 
 	const accountFilter = $derived(page.url.searchParams.get('account') ?? '');
-	const action = $derived(page.url.searchParams.get('action') ?? 'all');
+	/** An action asked by a link from elsewhere: shown as a filter that can be removed. */
+	const action = $derived(page.url.searchParams.get('action') ?? '');
 	const actor = $derived(page.url.searchParams.get('actor') ?? 'all');
+	const area = $derived((page.url.searchParams.get('area') ?? '') as Area | '');
+	const before = $derived(Number(page.url.searchParams.get('before')) || undefined);
 
-	const actionItems = $derived.by(() => {
-		const all = new Set([...known, ...facets.actions]);
-		if (action !== 'all') all.add(action);
-		return [
-			{ value: 'all', label: 'Any action' },
-			...[...all].sort().map((name) => ({ value: name, label: name }))
-		];
-	});
 	const actorItems = $derived.by(() => {
 		const all = [...facets.actors];
 		if (actor !== 'all' && !all.includes(actor)) all.push(actor);
-		return [{ value: 'all', label: 'Anyone' }, ...all.map((name) => ({ value: name, label: name }))];
+		return [
+			{ value: 'all', label: 'Anyone' },
+			...all.map((name) => ({ value: name, label: actorLabel(name) }))
+		];
 	});
 
 	// svelte-ignore state_referenced_locally
 	let accountText = $state(accountFilter);
 	let entries = $state<AuditItem[]>([]);
 	let nextBefore = $state<number | null>(null);
+	let matching = $state<number | null>(null);
+	let total = $state<number | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
 	let latest = 0;
-	async function fetchPage(before?: number) {
+	async function fetchPage() {
 		const ticket = ++latest;
 		loading = true;
 		try {
-			const result = await api.audit({
+			const result = await logApi.audit({
 				account: accountFilter || undefined,
-				action: action === 'all' ? undefined : action,
-				actor: actor === 'all' ? undefined : actor,
+				action: action || undefined,
+				actor: isAdmin() && actor !== 'all' ? actor : undefined,
+				area: area || undefined,
 				before,
 				limit: PAGE_SIZE
 			});
 			if (ticket !== latest) return;
-			entries = before === undefined ? result.entries : [...entries, ...result.entries];
+			entries = result.entries;
 			nextBefore = result.next_before;
+			matching = result.matching;
+			total = result.total;
 			error = null;
 		} catch (failure) {
 			if (ticket !== latest) return;
@@ -106,13 +81,15 @@
 		void accountFilter;
 		void action;
 		void actor;
+		void area;
+		void before;
 		fetchPage();
 	});
 
 	onMount(loadFacets);
-	// what an admin does elsewhere comes in at once
-	onTopics(['accounts', 'network', 'config', 'realms', 'reports', 'update'], () => {
-		fetchPage();
+	// what is done elsewhere comes in at once, on the newest page
+	onTopics(['accounts', 'network', 'config', 'realms', 'reports', 'update', 'invites'], () => {
+		if (before === undefined) fetchPage();
 		loadFacets();
 	});
 
@@ -121,7 +98,11 @@
 	onDestroy(() => clearTimeout(timer));
 	function typed(value: string) {
 		clearTimeout(timer);
-		timer = setTimeout(() => setQuery({ account: value.trim() }), 300);
+		timer = setTimeout(() => setQuery({ account: value.trim(), before: null }), 300);
+	}
+
+	function pick(next: Area | '') {
+		setQuery({ area: next || null, before: null });
 	}
 </script>
 
@@ -133,40 +114,63 @@
 	<PageHeader
 		title="Log"
 		mode="hub"
-		subtitle="Everything anyone did through this admin, the command line or the game's Update screen. Nothing here can be edited."
+		subtitle={isAdmin()
+			? 'Everything anyone did through this admin, the command line or the game’s Update screen. Nothing here can be edited.'
+			: 'What you did as a moderator. Nothing here can be edited.'}
 	>
-		{#snippet actions()}<Button onclick={() => fetchPage()}>Refresh</Button>{/snippet}
-	</PageHeader>
-
-	<section class="card flush">
-		<form class="filters" role="search" onsubmit={(event) => event.preventDefault()}>
-			<Field class="grow">
-				<FieldLabel>Account</FieldLabel>
+		{#snippet actions()}
+			{#if isAdmin()}
+				<FilterSelect
+					label="Done by"
+					items={actorItems}
+					value={actor}
+					onchange={(next) => setQuery({ actor: next === 'all' ? null : next, before: null })}
+				/>
+			{/if}
+			<Field class="fixed">
+				<FieldLabel>Player</FieldLabel>
 				<InputGroup>
 					<Input
 						type="search"
 						bind:value={accountText}
 						onValueChange={typed}
-						placeholder="Exact username or account id"
+						placeholder="Exact username or id"
 						autocomplete="off"
 						spellcheck={false}
 					/>
-					<InputClear aria-label="Clear the account" />
+					<InputClear aria-label="Clear the player" />
 				</InputGroup>
 			</Field>
-			<FilterSelect
-				label="Action"
-				items={actionItems}
-				value={action}
-				onchange={(next) => setQuery({ action: next === 'all' ? null : next })}
-			/>
-			<FilterSelect
-				label="By"
-				items={actorItems}
-				value={actor}
-				onchange={(next) => setQuery({ actor: next === 'all' ? null : next })}
-			/>
-		</form>
+		{/snippet}
+	</PageHeader>
+
+	<div class="areas" role="group" aria-label="About">
+		{#each [{ id: '' as const, label: 'All', color: 'var(--mode-plain)' }, ...AREAS] as item (item.id)}
+			<button type="button" class="area" aria-pressed={area === item.id} onclick={() => pick(item.id)}
+				><span class="dot" aria-hidden="true" style:background={item.color}></span>{item.label}</button
+			>
+		{/each}
+		{#if action}
+			<button type="button" class="area" aria-pressed="true" onclick={() => setQuery({ action: null, before: null })}
+				>Action: {action.replaceAll('_', ' ')} <span aria-hidden="true">×</span><span class="visually-hidden"
+					>, remove</span
+				></button
+			>
+		{/if}
+	</div>
+
+	<section class="card flush" aria-labelledby="entries-title">
+		<header class="head">
+			<h2 id="entries-title">
+				{matching === null ? 'Entries' : plural(matching, 'entry', 'entries')}
+			</h2>
+			{#if total !== null}
+				<span class="muted small" aria-live="polite"
+					>{total}
+					{isAdmin() ? 'since the hub opened' : 'of yours in all'} · newest first{#if before}&nbsp;· an older page{/if}</span
+				>
+			{/if}
+		</header>
 
 		{#if error}
 			<p class="empty form-error" role="alert">{error}</p>
@@ -177,12 +181,70 @@
 		{/if}
 
 		<footer class="table-foot">
-			<span aria-live="polite">{entries.length} entr{entries.length === 1 ? 'y' : 'ies'} shown</span>
-			{#if nextBefore !== null}
-				<Button onclick={() => fetchPage(nextBefore ?? undefined)} disabled={loading}>
-					{loading ? 'Loading…' : 'Load more'}
-				</Button>
-			{/if}
+			<span class="muted small"
+				>Actions of the command line show as “admin-cli”, those of a moderator under their name.</span
+			>
+			<span class="pager">
+				{#if before}
+					<Button size="sm" onclick={() => setQuery({ before: null })}>Newest</Button>
+				{/if}
+				{#if nextBefore !== null}
+					<Button size="sm" onclick={() => setQuery({ before: nextBefore })} disabled={loading}>
+						{loading ? 'Loading…' : 'Older entries'}
+					</Button>
+				{/if}
+			</span>
 		</footer>
 	</section>
 </div>
+
+<style>
+	.areas {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.area {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		min-height: 34px;
+		padding: 0 12px;
+		border: 2px solid var(--line-strong);
+		background: var(--surface-2);
+		color: var(--fg-2);
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+	.area[aria-pressed='true'] {
+		border-color: var(--mode-invites);
+		background: var(--mode-invites-bg);
+		color: var(--fg-strong);
+	}
+	.dot {
+		width: 9px;
+		height: 9px;
+	}
+	.head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 4px 12px;
+		padding: 14px 16px;
+	}
+	.head h2 {
+		margin: 0;
+		font-family: var(--display);
+		font-size: 16px;
+		font-weight: 600;
+	}
+	.small {
+		font-size: 13px;
+	}
+	.pager {
+		display: flex;
+		gap: 8px;
+	}
+</style>
