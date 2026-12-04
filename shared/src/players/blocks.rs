@@ -55,8 +55,9 @@ pub const INTERACTION_DISTANCE: f32 = 5.0;
 pub const PORTAL_GUN_REACH: f32 = 32.0;
 /// Time the left button must be held on a block for one mining hit, a server tick.
 pub const HIT_MS: u64 = 50;
-/// The pause after a fire put out before the left button held hits again, five server ticks
-/// as in Minecraft: a click puts out the fire and does not go on into the block behind it.
+/// The pause after a fire put out, or a block broken in creative, before the left button held
+/// hits again, five server ticks as in Minecraft: a click puts out the fire, or breaks the
+/// block, and does not go on into the block behind it.
 pub const BREAK_DELAY_MS: u64 = 250;
 /// Time between two blocks placed while the right button is held, four server ticks.
 pub const PLACE_REPEAT_MS: u64 = 200;
@@ -495,8 +496,8 @@ fn used_item(player: &Player, world_map: &ChunkMap, action: &PlayerFrameInput) -
 }
 
 /// Mining hits the time held in `action` adds up to; what is left of it is kept for the next
-/// input. The hits of a pause (`Player::mining_wait_ms`) are lost. Releasing the left button
-/// drops the time held and the pause.
+/// input. A pause (`Player::mining_wait_ms`) gives no hit, and ends with one. Releasing the
+/// left button drops the time held and the pause.
 fn mining_hits(player: &mut Player, action: &PlayerFrameInput) -> u8 {
     if !action.is_pressed(NetworkAction::LeftClick) {
         player.mining_carry_ms = 0;
@@ -506,13 +507,20 @@ fn mining_hits(player: &mut Player, action: &PlayerFrameInput) -> u8 {
         return 0;
     }
     let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS);
+    if player.mining_wait_ms > 0 {
+        if delta_ms < player.mining_wait_ms {
+            player.mining_wait_ms -= delta_ms;
+            return 0;
+        }
+        // The pause ends with a hit, and the time held past it counts from there
+        let past = delta_ms - player.mining_wait_ms;
+        player.mining_wait_ms = 0;
+        player.mining_carry_ms = past % HIT_MS;
+        return (1 + past / HIT_MS) as u8;
+    }
     player.mining_carry_ms += delta_ms;
     let hits = player.mining_carry_ms / HIT_MS;
     player.mining_carry_ms %= HIT_MS;
-    player.mining_wait_ms = player.mining_wait_ms.saturating_sub(delta_ms);
-    if player.mining_wait_ms > 0 {
-        return 0;
-    }
     // At most (HIT_MS - 1 + MAX_FRAME_DELTA_MS) / HIT_MS, 2 hits
     hits as u8
 }
@@ -803,6 +811,10 @@ fn break_block(
     }
     player.mining_at = None;
     player.mining_carry_steps = 0;
+    // In creative, the button held breaks the next block after a pause only
+    if player.game_mode.is_creative() {
+        player.mining_wait_ms = BREAK_DELAY_MS;
+    }
 
     let harvested = block.id.is_harvested_by(tool);
     // Like in Minecraft, the plants that break at once do not wear a tool out
@@ -2821,6 +2833,71 @@ mod tests {
             player.game_mode = GameMode::Creative;
             simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
             assert_eq!(world.get_block(TARGET).is_none(), broken, "{block:?}");
+        }
+    }
+
+    #[test]
+    fn in_creative_the_button_held_breaks_a_block_every_break_delay_and_a_click_only_one() {
+        let row = |world: &mut ChunkMap| {
+            world.fill_box(TARGET + IVec3::NEG_Z * 3, TARGET, BlockId::Stone);
+            world.take_changed_blocks();
+        };
+        let standing = |world: &ChunkMap| {
+            (0..4)
+                .filter(|&i| world.get_block(TARGET + IVec3::NEG_Z * i).is_some())
+                .count()
+        };
+        for delta_ms in [7, 16, 33] {
+            let (mut player, mut world, mut input) = left_click_on(BlockId::Stone);
+            player.game_mode = GameMode::Creative;
+            row(&mut world);
+            input.delta_ms = delta_ms;
+            // Held: the first block breaks at the first hit, each next one a pause later
+            let mut broken_at = Vec::new();
+            let mut held_ms = 0;
+            while held_ms < HIT_MS + 2 * BREAK_DELAY_MS + delta_ms {
+                held_ms += delta_ms;
+                let done = simulate_player_block_interactions(
+                    &mut player,
+                    &mut world,
+                    &input,
+                    CallerType::Server,
+                );
+                broken_at.extend(done.broken.iter().map(|_| held_ms));
+            }
+            assert_eq!(broken_at.len(), 3, "{delta_ms} ms: {broken_at:?}");
+            for pair in broken_at.windows(2) {
+                let gap = pair[1] - pair[0];
+                assert!(
+                    gap + delta_ms > BREAK_DELAY_MS && gap < BREAK_DELAY_MS + delta_ms,
+                    "{delta_ms} ms: {broken_at:?}"
+                );
+            }
+
+            // A click of 150 ms breaks the aimed block only; the next click the next one
+            let (mut player, mut world, mut input) = left_click_on(BlockId::Stone);
+            player.game_mode = GameMode::Creative;
+            row(&mut world);
+            input.delta_ms = delta_ms;
+            let mut released = input.clone();
+            released.inputs.clear();
+            for left in [3, 2] {
+                for _ in 0..150 / delta_ms {
+                    simulate_player_block_interactions(
+                        &mut player,
+                        &mut world,
+                        &input,
+                        CallerType::Server,
+                    );
+                }
+                assert_eq!(standing(&world), left, "{delta_ms} ms");
+                simulate_player_block_interactions(
+                    &mut player,
+                    &mut world,
+                    &released,
+                    CallerType::Server,
+                );
+            }
         }
     }
 
