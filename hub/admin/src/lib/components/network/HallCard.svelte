@@ -6,6 +6,7 @@
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import { onTopics } from '#lib/live.svelte.ts';
+	import { Panel, Table } from '#lib/ui/index.ts';
 	import { networkApi, type HallRecord, type RecordValue } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 
@@ -87,18 +88,16 @@
 	);
 </script>
 
-<section class="card flush" aria-labelledby="hall-title">
-	<header>
-		<h2 id="hall-title">Hall of Records</h2>
-		<span class="faint">A suspect record is removed with its ghosts; the next best takes its place.</span>
-	</header>
+<Panel title="Hall of Records" count={records.length} flush>
+	{#snippet footer()}
+		A record that looks wrong is removed with its ghosts; the next best takes its place.
+	{/snippet}
 	{#if error}
 		<p class="empty form-error" role="alert">{error}</p>
 	{:else if loaded && records.length === 0}
 		<p class="empty">No record yet.</p>
 	{:else}
-		<div class="table-wrap">
-			<table aria-label="Records">
+		<Table label="Records" minWidth={520}>
 				<thead>
 					<tr>
 						<th scope="col">Game</th>
@@ -125,7 +124,6 @@
 						</tr>
 					{/each}
 				</tbody>
-			</table>
-		</div>
+		</Table>
 	{/if}
-</section>
+</Panel>

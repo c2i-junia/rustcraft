@@ -75,6 +75,25 @@ export interface GameItem extends GameConfig {
 	rounds_week: number;
 	players: number;
 	instances: number;
+	/** The average wait for a round over 7 days, in seconds; none without one. */
+	avg_wait_secs: number | null;
+	waits_week: number;
+}
+
+/** A game instance that waits for players. */
+export interface WaitingInstance {
+	instance: string;
+	game: string;
+	name: string;
+	players: number;
+	min_players: number;
+	/** When its first player was placed. */
+	since: number | null;
+}
+
+export interface QueueNow {
+	waiting: WaitingInstance[];
+	longest_today: { game: string; secs: number; at: number } | null;
 }
 
 export interface WhimItem {
@@ -101,8 +120,15 @@ export interface NetworkOverview {
 		lobbies: number;
 		failed_reason: string | null;
 		idle_stopped_after: number | null;
+		/** `admin:<name>` who woke the lobby open or starting; none when a player did. */
+		woken_by: string | null;
+		/** `admin:<name>` who put the lobby asleep to sleep; none when it slept by itself. */
+		slept_by: string | null;
 	};
 	players: number;
+	/** The most players on the network today (UTC). */
+	peak_today: number;
+	queue: QueueNow;
 	slots_used: number;
 	slots: number;
 	sleep: SleepView;
@@ -207,7 +233,13 @@ export interface Economy {
 export const networkApi = {
 	/** The lobby and game instances, running ones only unless `all`. */
 	instances: (all = false) =>
-		request<{ instances: InstanceItem[]; running: number; max_running: number }>(
+		request<{
+			instances: InstanceItem[];
+			running: number;
+			max_running: number;
+			/** Bytes of each instance's container, by id: an admin's, with the probe. */
+			memory: Record<string, number>;
+		}>(
 			'GET',
 			'/network',
 			undefined,
@@ -215,6 +247,9 @@ export const networkApi = {
 		),
 	overview: () => request<NetworkOverview>('GET', '/network/overview'),
 	wake: () => request<{ started: boolean; realm_id: string | null }>('POST', '/network/lobby/wake'),
+	/** Stops the lobby now; with players in it only when `force`. */
+	sleepLobby: (force: boolean) =>
+		request<{ stopped: number; players: number }>('POST', '/network/lobby/sleep', { force }),
 	setSleep: (idle_seconds: number, ending_grace_seconds: number) =>
 		request<SleepView>('PUT', '/network/settings', { idle_seconds, ending_grace_seconds }),
 	setEnabled: (game: string, enabled: boolean) =>
@@ -248,6 +283,21 @@ export function duration(seconds: number): string {
 	if (minutes < 60) return `${minutes} min`;
 	const hours = Math.floor(minutes / 60);
 	return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`;
+}
+
+/** "1:55", "0:40", a wait in minutes and seconds. */
+export function minutesSeconds(seconds: number): string {
+	const whole = Math.round(seconds);
+	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** "3 min 10", "45 s", "1 h 05". */
+export function waitText(seconds: number): string {
+	const whole = Math.round(seconds);
+	if (whole < 60) return `${whole} s`;
+	const minutes = Math.floor(whole / 60);
+	if (minutes < 60) return `${minutes} min ${String(whole % 60).padStart(2, '0')}`;
+	return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
 }
 
 /** "13:33", in the admin's time. */

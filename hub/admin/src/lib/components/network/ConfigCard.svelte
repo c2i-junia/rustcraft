@@ -4,11 +4,12 @@
 	import { ApiError, messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
-	import Badge from '#lib/components/Badge.svelte';
+	
 	import Time from '#lib/components/Time.svelte';
 	import { networkApi, type ConfigPage, type Hunk } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import Diff from './Diff.svelte';
+	import { Panel, Pill } from '#lib/ui/index.ts';
 
 	let { config, reload }: { config: ConfigPage; reload: () => unknown } = $props();
 
@@ -123,12 +124,14 @@
 	}
 </script>
 
-<section class="card" aria-labelledby="config-title">
-	<header class="row">
-		<h2 id="config-title">Configuration</h2>
-		<Badge tone="ok">version {current.version}</Badge>
-		{#if draft}<Badge tone="accent">draft</Badge>{/if}
-	</header>
+<Panel title="Published: version {current.version}">
+	{#snippet aside()}
+		{#if draft}<Pill tone="info">draft</Pill>{/if}
+	{/snippet}
+	{#snippet footer()}
+		Games, seasons and whims live here. A draft shows its diff before it is published; the lobby's
+		sleep is set on its own, below.
+	{/snippet}
 	<p class="muted">
 		Published <Time at={current.created_at} /> by {current.author}{#if current.note}: “{current.note}”{/if}
 	</p>
@@ -138,7 +141,7 @@
 			<h3>Draft</h3>
 			<p class="faint">
 				By {draft.author}, <Time at={draft.updated_at} />, from version {draft.base_version}.
-				{#if draft.stale}<Badge tone="warn">version {current.version} was published since</Badge>{/if}
+				{#if draft.stale}<Pill tone="warn">version {current.version} was published since</Pill>{/if}
 			</p>
 			<Diff hunks={draft.diff} />
 			<div class="row">
@@ -195,10 +198,9 @@
 			{/each}
 		</ul>
 	</details>
-</section>
+</Panel>
 
 <style>
-	h2,
 	h3 {
 		margin: 0;
 	}
@@ -216,9 +218,9 @@
 		flex: 1 1 16rem;
 		height: 32px;
 		padding: 0 8px;
-		border: 1px solid var(--line-strong);
+		border: 2px solid var(--line-strong);
 		border-radius: 0;
-		background: var(--surface);
+		background: var(--inset);
 		color: var(--fg);
 		min-width: 0;
 	}
@@ -227,9 +229,9 @@
 		font-family: var(--mono);
 		font-size: 0.8125rem;
 		padding: 8px;
-		border: 1px solid var(--line-strong);
+		border: 2px solid var(--line-strong);
 		border-radius: 0;
-		background: var(--surface);
+		background: var(--inset);
 		color: var(--fg);
 		box-sizing: border-box;
 	}

@@ -3,11 +3,11 @@
 	import { toast } from '@ui-sdk/svelte/toast';
 	import { messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
-	import Badge, { type Tone } from '#lib/components/Badge.svelte';
-	import Time from '#lib/components/Time.svelte';
+	import type { Tone } from '#lib/ui/index.ts';
 	import { plural } from '#lib/format.ts';
 	import { clock, duration, networkApi, type LobbyCardState, type NetworkOverview } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
+	import { Panel, Pill } from '#lib/ui/index.ts';
 
 	let { overview, reload }: { overview: NetworkOverview; reload: () => unknown } = $props();
 
@@ -19,7 +19,7 @@
 		failed: 'Failed'
 	};
 	const tone: Record<LobbyCardState, Tone> = {
-		asleep: 'muted',
+		asleep: 'off',
 		starting: 'info',
 		open: 'ok',
 		stopping: 'warn',
@@ -104,16 +104,13 @@
 	);
 </script>
 
-<section class="card lobby" aria-labelledby="lobby-title">
-	<header class="row head">
-		<h2 id="lobby-title">Lobby</h2>
-		<Badge tone={tone[lobby.state]}>{label[lobby.state]}</Badge>
-		{#if lobby.since !== null}<span class="faint">since <Time at={lobby.since} /></span>{/if}
-		<span class="grow"></span>
+<Panel title="Lobby and its sleep">
+	{#snippet aside()}
+		<Pill tone={tone[lobby.state]}>{label[lobby.state]}</Pill>
 		{#if !awake}
 			<Button data-variant="solid" onclick={wake}>Wake it now</Button>
 		{/if}
-	</header>
+	{/snippet}
 	<p class="muted why">{why}</p>
 	<dl class="facts">
 		<dt>Players</dt>
@@ -159,15 +156,9 @@
 			{/if}
 		</dd>
 	</dl>
-</section>
+</Panel>
 
 <style>
-	.head h2 {
-		margin: 0;
-	}
-	.grow {
-		flex: 1;
-	}
 	.why {
 		margin: 0;
 	}
@@ -189,9 +180,9 @@
 		width: 6em;
 		height: 32px;
 		padding: 0 8px;
-		border: 1px solid var(--line-strong);
+		border: 2px solid var(--line-strong);
 		border-radius: 0;
-		background: var(--surface);
+		background: var(--inset);
 		color: var(--fg);
 	}
 </style>

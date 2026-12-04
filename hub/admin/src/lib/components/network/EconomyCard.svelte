@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { messageOf } from '#lib/api/index.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
-	import { networkApi, shortDay, type Economy } from '#lib/api/official.ts';
+	import { networkApi, type Economy } from '#lib/api/official.ts';
+	import { Bars, Panel, Stat, Table, type Bar } from '#lib/ui/index.ts';
 
 	let economy = $state<Economy | null>(null);
 	let error = $state<string | null>(null);
@@ -25,101 +26,97 @@
 	onTopics(['network'], load);
 
 	const number = new Intl.NumberFormat();
-	const most = $derived(Math.max(1, ...(economy?.days ?? []).map((day) => day.coins)));
-	const fortnight = $derived((economy?.days ?? []).reduce((sum, day) => sum + day.coins, 0));
+	const week = $derived((economy?.days ?? []).slice(-7));
+	const today = $derived(week.at(-1)?.coins ?? 0);
+	const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' });
+	const bars = $derived<Bar[]>(
+		week.map((day) => ({ label: weekday.format(new Date(`${day.day}T00:00:00Z`)), value: day.coins }))
+	);
+	const busiest = $derived(
+		bars.reduce<Bar | null>((top, bar) => (top === null || bar.value > top.value ? bar : top), null)
+	);
 </script>
 
-<section class="card" aria-labelledby="economy-title">
-	<header class="row">
-		<h2 id="economy-title">Economy</h2>
-		<span class="faint">Coins (shards in the game): earned in rounds, held, spent in the Workshop.</span>
-	</header>
-	{#if error}
-		<p class="form-error" role="alert">{error}</p>
-	{:else if economy}
-		<dl class="facts">
-			<dt>In circulation</dt>
-			<dd>{number.format(economy.circulation)} coins, held by {number.format(economy.holders)} players</dd>
-			<dt>Earned, 14 days</dt>
-			<dd>{number.format(fortnight)} coins from rounds</dd>
-			<dt>Workshop</dt>
-			<dd>{number.format(economy.bought)} cosmetics bought for {number.format(economy.spent)} coins</dd>
-		</dl>
-
-		<ol class="bars" aria-label="Coins earned per day">
-			{#each economy.days as day (day.day)}
-				<li title={`${shortDay(day.day)}: ${number.format(day.coins)} coins`}>
-					<span class="bar" style:height={`${Math.round((day.coins / most) * 100)}%`}></span>
-					<span class="visually-hidden">{shortDay(day.day)}: {day.coins} coins</span>
-				</li>
-			{/each}
-		</ol>
-		<div class="axis faint" aria-hidden="true">
-			<span>{shortDay(economy.days[0]?.day ?? '')}</span>
-			<span>today</span>
-		</div>
-
-		{#if economy.top.length > 0}
-			<div class="table-wrap">
-				<table aria-label="Cosmetics bought the most">
-					<thead>
-						<tr>
-							<th scope="col">Cosmetic</th>
-							<th scope="col">Kind</th>
-							<th scope="col" class="num">Bought</th>
-							<th scope="col" class="num">Coins</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each economy.top as sale (sale.cosmetic)}
+{#if error}
+	<p class="form-error" role="alert">{error}</p>
+{:else if economy}
+	<div class="economy">
+		<section class="tiles" aria-label="Coins">
+			<Stat label="Earned today" value={number.format(today)} note="coins, from the rounds of the day (UTC)" />
+			<Stat label="In circulation" value={number.format(economy.circulation)} note="coins held by players" />
+			<Stat label="Holders" value={number.format(economy.holders)} note="players with at least 1 coin" />
+			<Stat
+				label="Spent at the Workshop"
+				value={number.format(economy.spent)}
+				note="on {number.format(economy.bought)} cosmetics, ever"
+			/>
+		</section>
+		<div class="columns">
+			<Panel title="Coins earned, 7 days" class="grow">
+				{#snippet footer()}
+					A round gives each game's coins (Games tab): taking part, winning, finishing, best time, score.
+					Coins are the shards of the game.
+				{/snippet}
+				<Bars
+					{bars}
+					color="var(--mode-official)"
+					format={(value) => number.format(value)}
+					label={busiest && busiest.value > 0
+						? `Coins earned per day over 7 days, most on ${busiest.label} with ${busiest.value}`
+						: 'No coin earned over 7 days'}
+				/>
+			</Panel>
+			<Panel title="Most bought at the Workshop" flush class="grow">
+				{#if economy.top.length > 0}
+					<Table label="Cosmetics bought the most" minWidth={380}>
+						<thead>
 							<tr>
-								<td class="mono-small">{sale.cosmetic}</td>
-								<td>{sale.kind ?? '—'}</td>
-								<td class="num">{number.format(sale.bought)}</td>
-								<td class="num">{number.format(sale.coins)}</td>
+								<th scope="col">Cosmetic</th>
+								<th scope="col">Kind</th>
+								<th scope="col" class="num">Bought</th>
+								<th scope="col" class="num">Coins</th>
 							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{:else}
-			<p class="empty">No cosmetic bought yet.</p>
-		{/if}
-	{:else}
-		<p class="empty" aria-live="polite">Loading…</p>
-	{/if}
-</section>
+						</thead>
+						<tbody>
+							{#each economy.top as sale (sale.cosmetic)}
+								<tr>
+									<th scope="row" class="mono-small">{sale.cosmetic}</th>
+									<td>{sale.kind ?? '—'}</td>
+									<td class="num">{number.format(sale.bought)}</td>
+									<td class="num">{number.format(sale.coins)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</Table>
+				{:else}
+					<p class="empty">No cosmetic bought yet.</p>
+				{/if}
+			</Panel>
+		</div>
+	</div>
+{:else}
+	<p class="empty" aria-live="polite">Loading…</p>
+{/if}
 
 <style>
-	.row h2 {
-		margin: 0;
+	.economy {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
 	}
-	.bars {
-		list-style: none;
-		margin: 0;
-		padding: 0;
+	.tiles {
 		display: grid;
-		grid-template-columns: repeat(14, 1fr);
-		gap: 4px;
-		align-items: end;
-		height: 96px;
-		border-bottom: 1px solid var(--line);
+		grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+		gap: 12px;
 	}
-	.bars li {
-		height: 100%;
+	.columns {
 		display: flex;
-		align-items: flex-end;
+		flex-wrap: wrap;
+		gap: 16px;
+		align-items: flex-start;
 	}
-	.bar {
-		display: block;
-		width: 100%;
-		min-height: 1px;
-		background: var(--info);
-		border-radius: 0;
-	}
-	.axis {
-		display: flex;
-		justify-content: space-between;
-		font-size: 0.75rem;
+	.columns :global(.grow) {
+		flex: 1 1 360px;
+		min-width: 0;
 	}
 </style>

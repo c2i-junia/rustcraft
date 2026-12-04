@@ -305,6 +305,29 @@ commands still can.
   rounds of the last 7 days, each edited in the draft; and the configuration below, its draft,
   diff and history. `GET /v1/admin/network/overview` reads all of it. The palette wakes the
   lobby, turns a game off or on, and publishes the draft.
+- That page (`/official`) has five tabs: **Live** (the lobby, since when and who woke it or put it
+  to sleep, its players and the peak of the day, the slots, one card each with its world, state,
+  memory from the probe (`memory` of `GET /v1/admin/network`, by instance, admins only), Logs and
+  Stop, the queue, the games now with their average wait, and cards that open the other tabs),
+  **Games** (each game, its switch and Edit, and the Hall of Records), **Season and events** (the
+  season, the whim of the week, the announcements), **Economy** (admins only) and **Configuration
+  · vN** (the version published, its draft, diff and history, and the lobby's sleep). A moderator
+  reads Live, Games, Season and Configuration without their controls.
+- **Put the lobby to sleep** (`POST /v1/admin/network/lobby/sleep {"force"}`, admins only): every
+  lobby starting or running stops now, as the monitor stops one after its time without a player.
+  With players in it, 400 `invalid_request` ("The lobby has 2 players: confirm…") unless
+  `force`, which disconnects them; the next player who comes wakes a lobby again. Audited
+  `network_lobby_slept` (`realm_ids`, `players`) when one stopped. The overview says who woke the
+  lobby (`lobby.woken_by`, from `network_lobby_woken`) or put it to sleep (`lobby.slept_by`).
+- **The queue** (`queue` of the overview): the game instances that wait for players (`phase`
+  waiting or none) with their players, what their round needs (`min_players`) and since when the
+  first was placed; and the longest wait of the day (UTC). When the queue places a player in an
+  instance, the time goes to `realms.queued_at` (the leader and the members who follow it there);
+  when the instance's server says its round plays (`PUT /v1/network/phase` `playing`), each time
+  becomes a row of `network_waits` (game, seconds, when; no account; migration
+  `0027_network_waits.sql`, kept 30 days), and `games[].avg_wait_secs` and `waits_week` give
+  each game's average over 7 days. The time a player asked while an instance started is not
+  counted.
 
 ## Friends' worlds
 

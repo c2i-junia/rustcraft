@@ -5,18 +5,19 @@
 	import { messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
-	import Badge, { type Tone } from '#lib/components/Badge.svelte';
+	import type { Tone } from '#lib/ui/index.ts';
 	import { fullTime } from '#lib/format.ts';
 	import { onTopics } from '#lib/live.svelte.ts';
 	import { networkApi, type AnnouncementItem, type AnnouncementState } from '#lib/api/official.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
+	import { Panel, Pill } from '#lib/ui/index.ts';
 
 	const MAX_LENGTH = 200;
 
 	const tone: Record<AnnouncementState, Tone> = {
 		scheduled: 'info',
 		running: 'ok',
-		over: 'muted'
+		over: 'off'
 	};
 
 	let announcements = $state<AnnouncementItem[]>([]);
@@ -116,16 +117,16 @@
 	]);
 </script>
 
-<section class="card" aria-labelledby="announcements-title">
-	<header class="row">
-		<h2 id="announcements-title">Announcements</h2>
-		<span class="faint">Told in the chat of every server of the network, and to each player who joins while it runs.</span>
-	</header>
+<Panel title="Announcements">
+	{#snippet footer()}
+		Told in the chat of every server of the network, and to each player who joins while it runs.
+	{/snippet}
 
 	<form class="announce" onsubmit={announce}>
 		<label class="field wide">
 			<span>Text</span>
 			<input
+				id="announcement-text"
 				bind:this={textInput}
 				bind:value={text}
 				maxlength={MAX_LENGTH}
@@ -161,7 +162,7 @@
 		<ul class="items" aria-label="Announcements running or to come">
 			{#each live as item (item.id)}
 				<li>
-					<Badge tone={tone[item.state]}>{item.state}</Badge>
+					<Pill tone={tone[item.state]}>{item.state}</Pill>
 					<span class="text">{item.text}</span>
 					<span class="faint">{when(item)} · {item.created_by}</span>
 					<ActionButton variant="destructive" onclick={() => stop(item)}
@@ -178,7 +179,7 @@
 			<ul class="items" aria-label="Past announcements">
 				{#each past as item (item.id)}
 					<li>
-						<Badge tone={tone[item.state]}>over</Badge>
+						<Pill tone={tone[item.state]}>over</Pill>
 						<span class="text">{item.text}</span>
 						<span class="faint"
 							>{when(item)} · {item.created_by}{#if item.stopped_by} · stopped by {item.stopped_by}{/if}</span
@@ -188,12 +189,9 @@
 			</ul>
 		</details>
 	{/if}
-</section>
+</Panel>
 
 <style>
-	.row h2 {
-		margin: 0;
-	}
 	.announce {
 		display: flex;
 		flex-wrap: wrap;
@@ -215,9 +213,9 @@
 	.field input {
 		height: 32px;
 		padding: 0 8px;
-		border: 1px solid var(--line-strong);
+		border: 2px solid var(--line-strong);
 		border-radius: 0;
-		background: var(--surface);
+		background: var(--inset);
 		color: var(--fg);
 	}
 	.submit {

@@ -3,7 +3,7 @@
 	import { toast } from '@ui-sdk/svelte/toast';
 	import { ApiError, messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
-	import Badge, { type Tone } from '#lib/components/Badge.svelte';
+	import type { Tone } from '#lib/ui/index.ts';
 	import {
 		draftBase,
 		networkApi,
@@ -12,6 +12,7 @@
 		type NetworkOverview,
 		type SeasonPhase
 	} from '#lib/api/official.ts';
+	import { Panel, Pill } from '#lib/ui/index.ts';
 
 	let {
 		overview,
@@ -27,7 +28,7 @@
 		running: 'running',
 		over: 'over'
 	};
-	const phaseTone: Record<SeasonPhase, Tone> = { upcoming: 'info', running: 'ok', over: 'muted' };
+	const phaseTone: Record<SeasonPhase, Tone> = { upcoming: 'info', running: 'ok', over: 'off' };
 
 	const headline = $derived.by(() => {
 		if (season.number === null || season.phase === null) return 'No season planned.';
@@ -101,11 +102,11 @@
 	}
 </script>
 
-<section class="card" aria-labelledby="season-title">
-	<header class="row">
-		<h2 id="season-title">Season and whim</h2>
-		{#if season.phase}<Badge tone={phaseTone[season.phase]}>{phaseLabel[season.phase]}</Badge>{/if}
-	</header>
+<div class="season-grid">
+<Panel title="Season">
+	{#snippet aside()}
+		{#if season.phase}<Pill tone={phaseTone[season.phase]}>{phaseLabel[season.phase]}</Pill>{/if}
+	{/snippet}
 	<p class="muted headline">{headline}</p>
 
 	{#if season.schedule.length}
@@ -119,32 +120,6 @@
 		</ol>
 	{/if}
 
-	<div class="whim">
-		<h3>Whim of the week <span class="faint">from {shortDay(whim.week)}</span></h3>
-		<p>
-			{#if whim.current}
-				<b>{whim.current.name}</b> · {whim.current.text}
-				<span class="faint">({whim.current.games.length} games)</span>
-			{:else}
-				<b>No whim</b> this week.
-			{/if}
-			{#if whim.forced}<Badge tone="warn">forced</Badge>{/if}
-		</p>
-		<div class="row">
-			<label class="visually-hidden" for="whim-choice">Whim of this week</label>
-			<select id="whim-choice" bind:value={wanted}>
-				<option value="turn">{whimLabel('turn')}</option>
-				{#each whim.options as option (option.id)}
-					<option value={option.id}>{option.name} · {option.text}</option>
-				{/each}
-				<option value="none">No whim</option>
-			</select>
-			<Button onclick={forceWhim} disabled={wanted === (!whim.forced ? 'turn' : (whim.current?.id ?? 'none'))}
-				>Set for this week</Button
-			>
-		</div>
-	</div>
-
 	<div class="seasons">
 		<h3>Seasons</h3>
 		{#if season.seasons.length === 0}
@@ -154,7 +129,7 @@
 				{#each season.seasons as planned (planned.number)}
 					<li>
 						Season {planned.number}: {shortDay(planned.start)} → {shortDay(planned.end)}
-						<Badge tone={phaseTone[planned.phase]}>{phaseLabel[planned.phase]}</Badge>
+						<Pill tone={phaseTone[planned.phase]}>{phaseLabel[planned.phase]}</Pill>
 					</li>
 				{/each}
 			</ul>
@@ -173,10 +148,48 @@
 		{#if planError}<p class="form-error" role="alert">{planError}</p>{/if}
 		<p class="faint">A season lasts six weeks and begins on a Monday (UTC), once the one before is over.</p>
 	</div>
-</section>
+</Panel>
+<Panel title="Whim of the week">
+	<div class="whim">
+		<p class="faint">The week from {shortDay(whim.week)}. A whim applies to the worlds that start after the change.</p>
+		<p>
+			{#if whim.current}
+				<b>{whim.current.name}</b> · {whim.current.text}
+				<span class="faint">({whim.current.games.length} games)</span>
+			{:else}
+				<b>No whim</b> this week.
+			{/if}
+			{#if whim.forced}<Pill tone="warn">forced</Pill>{/if}
+		</p>
+		<div class="row">
+			<label class="visually-hidden" for="whim-choice">Whim of this week</label>
+			<select id="whim-choice" bind:value={wanted}>
+				<option value="turn">{whimLabel('turn')}</option>
+				{#each whim.options as option (option.id)}
+					<option value={option.id}>{option.name} · {option.text}</option>
+				{/each}
+				<option value="none">No whim</option>
+			</select>
+			<Button onclick={forceWhim} disabled={wanted === (!whim.forced ? 'turn' : (whim.current?.id ?? 'none'))}
+				>Set for this week</Button
+			>
+		</div>
+	</div>
+
+</Panel>
+</div>
 
 <style>
-	h2,
+	.season-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 16px;
+		align-items: flex-start;
+	}
+	.season-grid > :global(*) {
+		flex: 1 1 360px;
+		min-width: 0;
+	}
 	h3 {
 		margin: 0;
 	}
@@ -205,8 +218,8 @@
 		font-size: 0.875rem;
 	}
 	.weeks li.current {
-		border-color: var(--accent);
-		background: color-mix(in oklab, var(--accent) 8%, transparent);
+		border-color: var(--mode-official);
+		background: var(--mode-official-bg);
 	}
 	.whim,
 	.seasons {
@@ -230,9 +243,9 @@
 	input {
 		height: 32px;
 		padding: 0 8px;
-		border: 1px solid var(--line-strong);
+		border: 2px solid var(--line-strong);
 		border-radius: 0;
-		background: var(--surface);
+		background: var(--inset);
 		color: var(--fg);
 		max-width: 100%;
 	}

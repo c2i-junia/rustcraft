@@ -1,26 +1,38 @@
+<!-- Official server: the public lobby and the mini-games it sends players to, in five tabs. Live:
+     the lobby, the slots (one world in a container each), the queue, the games now, and cards that
+     open the other tabs. Games: every game with its switch, coins and records. Season and events:
+     the season, the whim of the week, the announcements. Economy: the coins. Configuration: the
+     published version, its draft and history, and the lobby's sleep. A moderator reads Live,
+     Games, Season and Configuration without their controls, which the hub refuses them. -->
 <script lang="ts">
-	import { PageHeader } from '#lib/ui/index.ts';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { Button } from '@ui-sdk/svelte/button';
+	import { page } from '$app/state';
 	import { toast } from '@ui-sdk/svelte/toast';
 	import { api, messageOf } from '#lib/api/index.ts';
-	import { ask } from '#lib/confirm.ts';
-	import ActionButton from '#lib/components/ActionButton.svelte';
-	import Badge from '#lib/components/Badge.svelte';
-	import RealmStateBadge from '#lib/components/RealmStateBadge.svelte';
-	import Time from '#lib/components/Time.svelte';
-	import { plural } from '#lib/format.ts';
-	import { onTopics } from '#lib/live.svelte.ts';
+	import { bytes, realmContainer } from '#lib/api/machine.ts';
 	import {
+		clock,
+		duration,
+		minutesSeconds,
 		networkApi,
+		waitText,
+		type AnnouncementItem,
 		type ConfigPage,
+		type Economy,
+		type GameItem,
+		type HallRecord,
 		type InstanceItem,
+		type LobbyCardState,
 		type NetworkOverview
 	} from '#lib/api/official.ts';
-	import { realmContainer } from '#lib/api/machine.ts';
+	import { ask } from '#lib/confirm.ts';
+	import { plural } from '#lib/format.ts';
+	import { onTopics } from '#lib/live.svelte.ts';
 	import { useCommands } from '#lib/palette.svelte.ts';
 	import { isAdmin } from '#lib/session.svelte.ts';
+	import { setQuery } from '#lib/url.ts';
+	import { Button, LinkButton, PageHeader, Panel, Pill, Table, Tabs, type TabItem, type Tone } from '#lib/ui/index.ts';
 	import AnnouncementsCard from '#lib/components/network/AnnouncementsCard.svelte';
 	import ConfigCard from '#lib/components/network/ConfigCard.svelte';
 	import EconomyCard from '#lib/components/network/EconomyCard.svelte';
@@ -32,47 +44,171 @@
 	let overview = $state<NetworkOverview | null>(null);
 	let config = $state<ConfigPage | null>(null);
 	let instances = $state<InstanceItem[]>([]);
-	let running = $state(0);
-	let maxRunning = $state(0);
-	let openReports = $state(0);
-	let allInstances = $state(false);
-	let loading = $state(true);
+	let memory = $state<Record<string, number>>({});
+	let announcements = $state<AnnouncementItem[] | null>(null);
+	let economy = $state<Economy | null>(null);
+	let records = $state<HallRecord[] | null>(null);
 	let error = $state<string | null>(null);
+	let now = $state(Date.now() / 1000);
 
 	let latest = 0;
 	async function load() {
 		const ticket = ++latest;
-		loading = true;
 		try {
-			const [nextOverview, nextConfig, network, reported] = await Promise.all([
+			const [nextOverview, nextConfig, network] = await Promise.all([
 				networkApi.overview(),
 				networkApi.config(),
-				networkApi.instances(allInstances),
-				api.reports()
+				networkApi.instances(false)
 			]);
 			if (ticket !== latest) return;
 			overview = nextOverview;
 			config = nextConfig;
 			instances = network.instances;
-			running = network.running;
-			maxRunning = network.max_running;
-			openReports = reported.reports.length;
+			memory = network.memory ?? {};
+			now = Date.now() / 1000;
 			error = null;
 		} catch (failure) {
 			if (ticket !== latest) return;
 			error = messageOf(failure);
-		} finally {
-			if (ticket === latest) loading = false;
 		}
+		if (isAdmin()) loadCards();
+	}
+
+	/** What the cards of Live tell of the other tabs, an admin's only: each a plus. */
+	async function loadCards() {
+		const [told, coins, hall] = await Promise.all([
+			networkApi.announcements().catch(() => null),
+			networkApi.economy().catch(() => null),
+			networkApi.hall().catch(() => null)
+		]);
+		announcements = told?.announcements ?? null;
+		economy = coins;
+		records = hall?.records ?? null;
 	}
 
 	onMount(load);
-	onTopics(['network', 'config', 'realms', 'reports'], load);
+	onTopics(['network', 'config', 'realms'], load);
+
+	// The tabs, kept in the address (?tab=games)
+
+	const tabs = $derived<TabItem[]>([
+		{ id: 'live', label: 'Live' },
+		{ id: 'games', label: 'Games' },
+		{ id: 'season', label: 'Season and events' },
+		...(isAdmin() ? [{ id: 'economy', label: 'Economy' }] : []),
+		{ id: 'config', label: overview ? `Configuration · v${overview.config.version}` : 'Configuration' }
+	]);
+	const tab = $derived(page.url.searchParams.get('tab') ?? 'live');
+	function go(id: string) {
+		setQuery({ tab: id === 'live' ? null : id });
+	}
+
+	// The lobby
+
+	const lobbyLabel: Record<LobbyCardState, string> = {
+		asleep: 'Lobby asleep',
+		starting: 'Lobby starting',
+		open: 'Lobby open',
+		stopping: 'Lobby stopping',
+		failed: 'Lobby failed'
+	};
+	const lobbyTone: Record<LobbyCardState, Tone> = {
+		asleep: 'off',
+		starting: 'info',
+		open: 'ok',
+		stopping: 'warn',
+		failed: 'danger'
+	};
+	const awake = $derived(overview?.lobby.state === 'open' || overview?.lobby.state === 'starting');
+
+	function who(actor: string): string {
+		return actor.replace(/^(admin|moderator):/, '');
+	}
+
+	const lobbyLine = $derived.by(() => {
+		const lobby = overview?.lobby;
+		if (!lobby) return '';
+		const at = lobby.since === null ? null : clock(lobby.since);
+		switch (lobby.state) {
+			case 'open':
+			case 'starting':
+				return `since ${at ?? '?'}, ${lobby.woken_by ? `woken by ${who(lobby.woken_by)}` : 'woken by a player'}`;
+			case 'asleep':
+				if (at === null) return 'no lobby has run yet; the first player wakes it';
+				if (lobby.slept_by) return `since ${at}, put to sleep by ${who(lobby.slept_by)}`;
+				if (lobby.idle_stopped_after !== null)
+					return `since ${at}, after ${duration(lobby.idle_stopped_after)} without a player`;
+				return `since ${at}; the next player wakes it`;
+			case 'failed':
+				return `at ${at ?? '?'}${lobby.failed_reason ? `: ${lobby.failed_reason}` : ''}`;
+			default:
+				return at ? `since ${at}` : '';
+		}
+	});
+
+	async function sleepNow() {
+		if (!overview) return;
+		const players = overview.lobby.players;
+		const ok = await ask({
+			title: 'Put the lobby to sleep now?',
+			description:
+				players > 0
+					? `Its ${plural(players, 'player')} ${players === 1 ? 'is' : 'are'} disconnected. The next player who comes wakes a lobby again.`
+					: 'Nobody is in it. Its server stops now; the next player who comes wakes it again.',
+			confirmLabel: 'Put it to sleep',
+			destructive: players > 0,
+			run: () => networkApi.sleepLobby(players > 0)
+		});
+		if (ok) {
+			toast.success('The lobby is going to sleep.');
+			await load();
+		}
+	}
+
+	async function wake() {
+		try {
+			const woke = await networkApi.wake();
+			if (woke.started) toast.success('The lobby is starting.', { description: 'It opens in a few seconds.' });
+			else toast.info('The lobby is already up.');
+			await load();
+		} catch (failure) {
+			toast.error('Not woken', { description: messageOf(failure) });
+		}
+	}
+
+	async function newAnnouncement() {
+		go('season');
+		await tick();
+		document.getElementById('announcement-text')?.focus();
+	}
+
+	// The slots
 
 	const live = new Set(['starting', 'running', 'stopping']);
+	const gameNames = $derived(new Map((overview?.games ?? []).map((game) => [game.id, game.name])));
 
 	function instanceName(instance: InstanceItem): string {
-		return instance.kind === 'lobby' ? 'Lobby' : `Game “${instance.game}”`;
+		return instance.kind === 'lobby' ? 'Lobby' : (gameNames.get(instance.game ?? '') ?? instance.game ?? 'A game');
+	}
+
+	const phaseText: Record<string, string> = {
+		waiting: 'Waiting for players',
+		playing: 'Playing',
+		ending: 'Round over'
+	};
+
+	/** Each slot of the network's budget: the instance in it, or none. */
+	const slots = $derived.by(() => {
+		const held = instances.filter((instance) => instance.slot !== null && live.has(instance.state));
+		const count = Math.max(overview?.slots ?? 0, held.length);
+		return Array.from({ length: count }, (_, index) => held[index] ?? null);
+	});
+
+	function slotLine(instance: InstanceItem): string {
+		if (instance.state === 'starting') return 'Starting';
+		if (instance.state === 'stopping') return 'Stopping';
+		const phase = instance.kind === 'game' && instance.phase ? phaseText[instance.phase] : 'Open';
+		return `${phase} · ${plural(instance.players, 'player')}`;
 	}
 
 	async function stop(instance: InstanceItem) {
@@ -80,7 +216,7 @@
 		const ok = await ask({
 			title: `Stop ${name}?`,
 			description: `It shuts down${instance.players > 0 ? `, and its ${plural(instance.players, 'player')} are disconnected` : ''}. Nothing of it is saved. The hub starts another one when players need it.`,
-			confirmLabel: 'Stop instance',
+			confirmLabel: 'Stop it',
 			destructive: true,
 			run: () => api.stopRealm(instance.id)
 		});
@@ -90,9 +226,146 @@
 		}
 	}
 
-	// Stopping asks first, as the button does. Only an admin stops one.
-	useCommands('network', () =>
-		instances
+	// The queue and the games now
+
+	const queueLine = $derived.by(() => {
+		const queue = overview?.queue;
+		if (!queue) return '';
+		const waiting = queue.waiting.map((item) => {
+			const wait = item.since === null ? '' : `, for ${waitText(Math.max(0, now - item.since))}`;
+			return `${plural(item.players, 'player')} ${item.players === 1 ? 'waits' : 'wait'} for ${item.name} (needs ${item.min_players})${wait}`;
+		});
+		const head = waiting.length > 0 ? `Queue: ${waiting.join('; ')}.` : 'Queue: nobody waits for a round.';
+		const longest = queue.longest_today
+			? ` Longest wait today: ${waitText(queue.longest_today.secs)}, for ${gameNames.get(queue.longest_today.game) ?? queue.longest_today.game}.`
+			: '';
+		return head + longest;
+	});
+
+	function gameNow(game: GameItem): string {
+		if (!game.enabled) return 'off';
+		const mine = instances.filter((instance) => instance.game === game.id && live.has(instance.state));
+		const playing = mine
+			.filter((instance) => instance.phase === 'playing' || instance.phase === 'ending')
+			.reduce((sum, instance) => sum + instance.players, 0);
+		const waiting = (overview?.queue.waiting ?? [])
+			.filter((item) => item.game === game.id)
+			.reduce((sum, item) => sum + item.players, 0);
+		const parts = [];
+		if (playing > 0) parts.push(`${playing} playing`);
+		if (waiting > 0) parts.push(`${waiting} waiting`);
+		if (parts.length === 0 && mine.length > 0) parts.push('starting');
+		return parts.length > 0 ? parts.join(', ') : 'idle';
+	}
+
+	const mostRounds = $derived(Math.max(1, ...(overview?.games ?? []).map((game) => game.rounds_week)));
+	const liveGames = $derived(
+		[...(overview?.games ?? [])].sort(
+			(a, b) => Number(b.enabled) - Number(a.enabled) || b.rounds_week - a.rounds_week
+		)
+	);
+
+	// The cards of Live
+
+	interface Card {
+		id: string;
+		title: string;
+		main: string;
+		detail: string;
+		action: string;
+		tab: string;
+	}
+
+	const cards = $derived.by(() => {
+		if (!overview) return [];
+		const season = overview.season;
+		const whim = overview.whim;
+		const list: Card[] = [
+			{
+				id: 'season',
+				title: 'Season',
+				main:
+					season.number === null || season.phase === null
+						? 'No season is planned'
+						: season.phase === 'running'
+							? `Season ${season.number}, week ${season.week} of ${season.weeks}`
+							: season.phase === 'upcoming'
+								? `Season ${season.number} begins in ${plural(season.days, 'day')}`
+								: 'No season is running',
+				detail:
+					season.phase === 'running'
+						? `${plural(season.days, 'day')} left. The featured game of the week shows on the season board.`
+						: 'Featured games and the season board are hidden until the next one.',
+				action: season.phase === 'running' ? 'See the season' : 'Plan a season',
+				tab: 'season'
+			},
+			{
+				id: 'whim',
+				title: 'Whim of the week',
+				main: whim.current?.name ?? 'No whim this week',
+				detail: `${whim.current ? `${whim.current.text}. ` : ''}${whim.forced ? 'Forced by an admin. ' : ''}Applies to worlds that start from now on.`,
+				action: 'Change it',
+				tab: 'season'
+			}
+		];
+		if (announcements) {
+			const running = announcements.filter((item) => item.state === 'running');
+			const next = announcements
+				.filter((item) => item.state === 'scheduled')
+				.sort((a, b) => a.starts_at - b.starts_at)[0];
+			list.push({
+				id: 'announce',
+				title: 'Announcements',
+				main:
+					running.length > 0
+						? `“${running[0].text}”${running.length > 1 ? ` and ${running.length - 1} more` : ''}`
+						: 'Nothing is shown in the game',
+				detail: next
+					? `Next: “${next.text}”, from ${new Date(next.starts_at * 1000).toLocaleString(undefined, { weekday: 'long', hour: '2-digit', minute: '2-digit' })}.`
+					: 'None is scheduled.',
+				action: 'See the schedule',
+				tab: 'season'
+			});
+		}
+		if (economy) {
+			const today = economy.days.at(-1)?.coins ?? 0;
+			list.push({
+				id: 'economy',
+				title: 'Economy',
+				main: `${number.format(today)} coins earned today`,
+				detail: `${number.format(economy.circulation)} in circulation among ${plural(economy.holders, 'player')}.${economy.top[0] ? ` Most bought: ${economy.top[0].cosmetic}.` : ''}`,
+				action: 'Open the economy',
+				tab: 'economy'
+			});
+		}
+		if (records) {
+			list.push({
+				id: 'hall',
+				title: 'Hall of Records',
+				main: records.length > 0 ? plural(records.length, 'record') : 'No record yet',
+				detail: 'A record that looks wrong can be removed, with its ghosts.',
+				action: 'See all records',
+				tab: 'games'
+			});
+		}
+		return list;
+	});
+
+	const number = new Intl.NumberFormat();
+
+	useCommands('network', () => [
+		...(isAdmin() && awake
+			? [
+					{
+						id: 'network:sleep',
+						label: 'Put the lobby to sleep',
+						group: 'Official server',
+						keywords: ['stop', 'lobby', 'official'],
+						run: sleepNow
+					}
+				]
+			: []),
+		...instances
 			.filter((instance) => isAdmin() && live.has(instance.state))
 			.map((instance) => ({
 				id: `network:stop:${instance.id}`,
@@ -102,7 +375,7 @@
 				keywords: ['instance', 'shut down'],
 				run: () => stop(instance)
 			}))
-	);
+	]);
 </script>
 
 <svelte:head>
@@ -115,132 +388,307 @@
 		mode="official"
 		subtitle="The public server: one lobby and the mini-games it sends players to."
 	>
-		{#snippet actions()}<Button onclick={load}>Refresh</Button>{/snippet}
+		{#snippet actions()}
+			{#if isAdmin() && overview}
+				{#if awake}
+					<Button onclick={sleepNow}>Put the lobby to sleep</Button>
+				{:else}
+					<Button onclick={wake}>Wake the lobby</Button>
+				{/if}
+				<Button variant="primary" onclick={newAnnouncement}>New announcement</Button>
+			{/if}
+		{/snippet}
 	</PageHeader>
 
 	{#if error}
-		<p class="card form-error" role="alert">{error}</p>
+		<p class="form-error" role="alert">{error}</p>
 	{/if}
 
 	{#if overview && config}
-		{#if isAdmin()}
-			<div class="grid two">
-				<LobbyCard {overview} reload={load} />
-				<SeasonCard {overview} {config} reload={load} />
-			</div>
-			<AnnouncementsCard />
-			<GamesTable {overview} {config} reload={load} />
-			<ConfigCard {config} reload={load} />
-			<div class="grid two">
-				<HallCard games={overview.games} />
-				<EconomyCard />
-			</div>
-		{:else}
-			<!-- a moderator reads them, without their controls, which the hub refuses it -->
-			<div class="readonly" inert>
-				<div class="grid two">
-					<LobbyCard {overview} reload={load} />
-					<SeasonCard {overview} {config} reload={load} />
-				</div>
-				<GamesTable {overview} {config} reload={load} />
-			</div>
-		{/if}
+		<Tabs label="Official server" {tabs} value={tab} onchange={go}>
+			{#snippet children(id)}
+				{#if id === 'live' && overview}
+					<div class="tab">
+						<section class="state" aria-label="State">
+							<div class="state-lobby">
+								<Pill tone={lobbyTone[overview.lobby.state]} size="lg" dot>{lobbyLabel[overview.lobby.state]}</Pill>
+								<span class="muted">{lobbyLine}</span>
+							</div>
+							<div class="figure">
+								<span class="big">{overview.players}</span>
+								<span class="muted">players · peak today {overview.peak_today}</span>
+							</div>
+							<div class="figure">
+								<span class="big">{overview.slots_used}/{overview.slots}</span>
+								<span class="muted">slots used</span>
+							</div>
+							<div class="sleeps muted">
+								Sleeps {duration(overview.sleep.idle_seconds)} after the last player leaves.
+								<Button size="sm" onclick={() => go('config')}>Change</Button>
+							</div>
+						</section>
+
+						<div class="columns">
+							<div class="main">
+								<Panel title="Slots" note="One slot = one world running in a container">
+									{#snippet footer()}
+										<span aria-live="polite">{queueLine}</span>
+									{/snippet}
+									<div class="slots">
+										{#each slots as instance, index (instance?.id ?? `free-${index}`)}
+											{#if instance}
+												<div class="slot used">
+													<div class="slot-head">
+														<span>Slot {(instance.slot ?? index) + 1}</span>
+														{#if memory[instance.id] !== undefined}<span>{bytes(memory[instance.id])}</span>{/if}
+													</div>
+													<div class="slot-name">{instanceName(instance)}</div>
+													<div class="slot-line">{slotLine(instance)}</div>
+													<div class="slot-line faint">
+														{instance.state === 'running' ? 'Open' : 'Since'} for {duration(
+															Math.max(0, Math.round(now - instance.state_changed_at))
+														)}
+													</div>
+													{#if isAdmin()}
+														<div class="slot-actions">
+															<LinkButton size="sm" href="{resolve('/machine')}?logs={realmContainer(instance.id)}#logs"
+																>Logs</LinkButton
+															>
+															<Button size="sm" variant="danger" onclick={() => stop(instance)}>Stop</Button>
+														</div>
+													{/if}
+												</div>
+											{:else}
+												<div class="slot free">
+													<div class="slot-head"><span>Slot {index + 1}</span></div>
+													<div class="slot-name">Free</div>
+													<div class="slot-line">Takes a lobby or a game when players need one.</div>
+												</div>
+											{/if}
+										{/each}
+									</div>
+								</Panel>
+
+								<Panel title="Games" flush>
+									{#snippet aside()}
+										<Button size="sm" onclick={() => go('games')}>All {overview?.games.length} games</Button>
+									{/snippet}
+									{#snippet footer()}
+										Turning a game off (Games tab) closes its portal in the lobby at once. Rounds already running
+										finish. The average wait runs from a player's place in a game to the start of its round.
+									{/snippet}
+									<Table label="Games now" minWidth={640}>
+										<thead>
+											<tr>
+												<th scope="col">Game</th>
+												<th scope="col">On</th>
+												<th scope="col">Players</th>
+												<th scope="col">Rounds, 7 days</th>
+												<th scope="col">Now</th>
+												<th scope="col" class="num">Avg wait</th>
+											</tr>
+										</thead>
+										<tbody>
+											{#each liveGames as game (game.id)}
+												<tr class:off={!game.enabled}>
+													<th scope="row">{game.name}</th>
+													<td><Pill tone={game.enabled ? 'ok' : 'off'}>{game.enabled ? 'On' : 'Off'}</Pill></td>
+													<td>{game.min_players === game.max_players ? game.min_players : `${game.min_players} to ${game.max_players}`}</td>
+													<td>
+														<span class="rounds">
+															<span
+																class="rounds-bar"
+																aria-hidden="true"
+																style:width="{Math.max(4, Math.round((game.rounds_week / mostRounds) * 80))}px"
+															></span>
+															{game.rounds_week}
+														</span>
+													</td>
+													<td>{gameNow(game)}</td>
+													<td class="num" title={game.waits_week > 0 ? `${plural(game.waits_week, 'wait')} over 7 days` : undefined}
+														>{game.avg_wait_secs === null ? 'n/a' : minutesSeconds(game.avg_wait_secs)}</td
+													>
+												</tr>
+											{/each}
+										</tbody>
+									</Table>
+								</Panel>
+							</div>
+
+							<div class="side">
+								{#each cards as card (card.id)}
+									<Panel title={card.title} level={2}>
+										<div class="card-main">{card.main}</div>
+										<p class="card-detail">{card.detail}</p>
+										<div><Button size="sm" onclick={() => go(card.tab)}>{card.action}</Button></div>
+									</Panel>
+								{/each}
+							</div>
+						</div>
+					</div>
+				{:else if id === 'games'}
+					<div class="tab" class:readonly={!isAdmin()} inert={!isAdmin()}>
+						<GamesTable overview={overview!} config={config!} reload={load} />
+						{#if isAdmin()}<HallCard games={overview!.games} />{/if}
+					</div>
+				{:else if id === 'season'}
+					<div class="tab" class:readonly={!isAdmin()} inert={!isAdmin()}>
+						<SeasonCard overview={overview!} config={config!} reload={load} />
+						{#if isAdmin()}<AnnouncementsCard />{/if}
+					</div>
+				{:else if id === 'economy' && isAdmin()}
+					<div class="tab"><EconomyCard /></div>
+				{:else if id === 'config'}
+					<div class="tab" class:readonly={!isAdmin()} inert={!isAdmin()}>
+						<ConfigCard config={config!} reload={load} />
+						<LobbyCard overview={overview!} reload={load} />
+					</div>
+				{/if}
+			{/snippet}
+		</Tabs>
+	{:else if !error}
+		<p class="muted">Loading…</p>
 	{/if}
 
-	<section class="card flush">
-		<header>
-			<h2>Slots</h2>
-			<label class="toggle">
-				<input type="checkbox" bind:checked={allInstances} onchange={load} />
-				Stopped ones too
-			</label>
-		</header>
-		{#if !loading && instances.length === 0}
-			<p class="empty">No lobby or game holds a slot.</p>
-		{:else}
-			<div class="table-wrap" aria-busy={loading}>
-				<table aria-label="Instances">
-					<thead>
-						<tr>
-							<th scope="col">Instance</th>
-							<th scope="col">State</th>
-							<th scope="col" class="hide-sm">Phase</th>
-							<th scope="col" class="num hide-sm">Slot / port</th>
-							<th scope="col" class="num">Players</th>
-							<th scope="col" class="hide-sm">Since</th>
-							<th scope="col"><span class="visually-hidden">Actions</span></th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each instances as instance (instance.id)}
-							<tr>
-								<td>{instanceName(instance)}</td>
-								<td>
-									<RealmStateBadge state={instance.state} />
-									{#if instance.failed_reason}
-										<span class="reason" title={instance.failed_reason}>{instance.failed_reason}</span>
-									{/if}
-								</td>
-								<td class="hide-sm">
-									{#if instance.phase}<Badge tone="info">{instance.phase}</Badge>{:else}<span class="faint">—</span>{/if}
-								</td>
-								<td class="num hide-sm">
-									{#if instance.slot !== null}{instance.slot}{#if instance.port !== null}<span class="faint"> / {instance.port}</span>{/if}{:else}<span class="faint">—</span>{/if}
-								</td>
-								<td class="num">{instance.players}</td>
-								<td class="hide-sm nowrap"><Time at={instance.state_changed_at} /></td>
-								<td class="actions">
-									{#if isAdmin()}
-										<a
-											class="logs-link"
-											href="{resolve('/machine')}?logs={realmContainer(instance.id)}#logs"
-											title="The log of its container">Logs</a
-										>
-									{/if}
-									{#if live.has(instance.state) && isAdmin()}
-										<ActionButton variant="destructive" onclick={() => stop(instance)}>Stop</ActionButton>
-									{/if}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{/if}
-		<footer class="table-foot">
-			<span aria-live="polite">{loading ? 'Loading…' : `${running} of ${maxRunning} slots of the network in use`}</span>
-		</footer>
-	</section>
-
-	<section class="card moved">
-		<p>
-			Reports and mutes are on the <a href={resolve('/moderation')}>Moderation</a> page{#if openReports > 0}:
-				<b>{plural(openReports, 'open report')}</b>{/if}.
+	{#if !isAdmin()}
+		<p class="muted small">
+			Reports and mutes are on the <a href={resolve('/moderation')}>Moderation</a> page.
 		</p>
-	</section>
+	{/if}
 </div>
 
 <style>
-	.logs-link {
-		align-self: center;
-		padding: 4px 8px;
-		font-weight: 500;
-		white-space: nowrap;
-	}
-	.toggle {
-		display: inline-flex;
-		gap: 0.4em;
-		align-items: center;
-		font-size: 0.875rem;
-		color: var(--muted);
-	}
-	.moved p {
-		margin: 0;
-	}
-	.readonly {
+	.tab {
 		display: flex;
 		flex-direction: column;
-		gap: inherit;
+		gap: 16px;
+		padding-top: 16px;
+	}
+	.state {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 14px 28px;
+		padding: 16px 18px;
+		border: 2px solid var(--line);
+		background: var(--mode-official-bg);
+	}
+	.state-lobby {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
+	}
+	.figure {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+	}
+	.big {
+		font-family: var(--display);
+		font-size: 28px;
+		font-weight: 700;
+		line-height: 1;
+		color: var(--fg-strong);
+	}
+	.sleeps {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin-left: auto;
+	}
+	.columns {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 16px;
+		align-items: flex-start;
+	}
+	.main {
+		flex: 3 1 560px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+	.side {
+		flex: 1 1 280px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+	.slots {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+		gap: 10px;
+	}
+	.slot {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 12px;
+		min-height: 128px;
+	}
+	.slot.used {
+		background: var(--mode-official-bg);
+		border: 2px solid var(--mode-official);
+	}
+	.slot.free {
+		border: 2px dashed var(--line-strong);
+		color: var(--muted);
+	}
+	.slot-head {
+		display: flex;
+		justify-content: space-between;
+		font-size: 11px;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.slot-name {
+		font-family: var(--display);
+		font-weight: 600;
+		font-size: 16px;
+		color: var(--fg-strong);
+	}
+	.slot.free .slot-name {
+		color: var(--muted);
+	}
+	.slot-line {
+		font-size: 13px;
+	}
+	.slot-actions {
+		display: flex;
+		gap: 6px;
+		margin-top: auto;
+		padding-top: 6px;
+	}
+	.rounds {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.rounds-bar {
+		display: inline-block;
+		height: 8px;
+		background: var(--mode-official);
+	}
+	tr.off th {
+		color: var(--muted);
+	}
+	.card-main {
+		font-weight: 600;
+		color: var(--fg-strong);
+	}
+	.card-detail {
+		margin: 4px 0 10px;
+		font-size: 13px;
+		color: var(--fg-2);
+	}
+	.small {
+		font-size: 13px;
+		margin: 0;
 	}
 	.readonly :global(button),
 	.readonly :global(form) {

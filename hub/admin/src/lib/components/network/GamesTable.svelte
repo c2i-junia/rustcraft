@@ -12,7 +12,7 @@
 	import { ApiError, messageOf } from '#lib/api/index.ts';
 	import { ask } from '#lib/confirm.ts';
 	import ActionButton from '#lib/components/ActionButton.svelte';
-	import Badge from '#lib/components/Badge.svelte';
+	import { Panel, Table, Tag } from '#lib/ui/index.ts';
 	import { plural } from '#lib/format.ts';
 	import {
 		draftBase,
@@ -121,13 +121,12 @@
 	}
 </script>
 
-<section class="card flush" aria-labelledby="games-title">
-	<header>
-		<h2 id="games-title">Games</h2>
-		<span class="faint">The switch publishes at once; Edit changes the draft.</span>
-	</header>
-	<div class="table-wrap">
-		<table aria-label="Games">
+<Panel title="All games" count={overview.games.length} flush>
+	{#snippet footer()}
+		Turning a game off closes its portal in the lobby at once; rounds already running finish. Edit
+		writes to the draft of the configuration: nothing changes for players until it is published.
+	{/snippet}
+	<Table label="All games" minWidth={720}>
 			<thead>
 				<tr>
 					<th scope="col">Game</th>
@@ -144,7 +143,7 @@
 					<tr class:off={!game.enabled}>
 						<td>
 							{game.name} <span class="faint mono-small">{game.id}</span>
-							{#if changedInDraft(game)}<Badge tone="accent">draft</Badge>{/if}
+							{#if changedInDraft(game)}<Tag tone="info">draft</Tag>{/if}
 						</td>
 						<td>
 							<label class="switch">
@@ -171,9 +170,8 @@
 					</tr>
 				{/each}
 			</tbody>
-		</table>
-	</div>
-</section>
+	</Table>
+</Panel>
 
 <Dialog bind:open>
 	<DialogBackdrop />
@@ -233,9 +231,6 @@
 </Dialog>
 
 <style>
-	header .faint {
-		font-size: 0.8125rem;
-	}
 	tr.off td:first-child {
 		color: var(--muted);
 	}
@@ -273,9 +268,9 @@
 	input {
 		height: 32px;
 		padding: 0 8px;
-		border: 1px solid var(--line-strong);
+		border: 2px solid var(--line-strong);
 		border-radius: 0;
-		background: var(--surface);
+		background: var(--inset);
 		color: var(--fg);
 		min-width: 0;
 	}
