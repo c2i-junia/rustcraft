@@ -6,6 +6,7 @@
 
 pub mod admin;
 mod auth;
+pub mod bridges;
 pub mod digest;
 mod ingest;
 pub mod retention;

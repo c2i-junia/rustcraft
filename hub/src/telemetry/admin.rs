@@ -43,6 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/telemetry/export", get(export))
         .route("/telemetry/digest", get(super::digest::digest))
         .merge(super::tokens::routes())
+        .merge(super::bridges::routes())
 }
 
 /// The most days a page looks back.

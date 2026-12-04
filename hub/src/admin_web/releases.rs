@@ -4,6 +4,8 @@
 //! workflow, and which protocol each part speaks. Deploy and Roll back are those of the Machine
 //! page ([`super::machine`]), under this page's path too.
 
+use std::collections::HashMap;
+
 use axum::{
     extract::State,
     routing::{get, post},
@@ -11,6 +13,7 @@ use axum::{
 };
 use rustcraft_protocol::{api::UpdateStatus, PROTOCOL_ID};
 use serde::Serialize;
+use time::OffsetDateTime;
 
 use super::machine;
 use crate::{
@@ -18,6 +21,7 @@ use crate::{
     error::AppError,
     github::{Commit, WorkflowRun},
     sessions::AdminSession,
+    telemetry::bridges::{self, Verdict},
     update, AppState, HUB_COMMIT,
 };
 
@@ -134,6 +138,9 @@ struct ReleasesPage {
     deployments: Vec<Deployment>,
     /// The last run of each workflow of `main`, by name.
     workflows: Vec<WorkflowRun>,
+    /// What the performance telemetry says of the commit each deployment brought, by the id
+    /// of the deployment: against the commit played before it.
+    performance: HashMap<String, Verdict>,
     protocols: Protocols,
 }
 
@@ -171,6 +178,15 @@ async fn releases(
 ) -> Result<Json<ReleasesPage>, AppError> {
     let repo = state.github.state(HUB_COMMIT).await;
     let deployments = deployments::list(&state.db, DEPLOYMENTS).await?;
+    let shas: Vec<&str> = deployments
+        .iter()
+        .filter_map(|row| row.to.as_deref())
+        .collect();
+    let verdicts = bridges::verdicts(&state.db, &shas, OffsetDateTime::now_utc()).await?;
+    let performance = deployments
+        .iter()
+        .filter_map(|row| Some((row.id.clone(), verdicts.get(row.to.as_deref()?)?.clone())))
+        .collect();
     let games = deployments::games(&state.db).await?;
     let updates = state.updates.as_deref();
     let update = updates.and_then(|updates| {
@@ -236,6 +252,7 @@ async fn releases(
         },
         deployments,
         workflows: repo.workflows,
+        performance,
         protocols: Protocols {
             hub: PROTOCOL_ID,
             servers: PROTOCOL_ID,
