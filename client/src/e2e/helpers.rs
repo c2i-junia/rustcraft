@@ -79,6 +79,18 @@ impl Harness {
         }
     }
 
+    /// Hides the streaks of the wind rivers drawn, which cross the sky as the clouds do, for a
+    /// test that measures the sky itself. They stay hidden until the camera goes far enough for
+    /// the rivers around it to be looked up again (`world::wind_rivers`).
+    pub fn hide_the_wind_rivers(&mut self) {
+        use crate::world::wind_rivers::WindRiverStreaks;
+        let world = self.world_mut();
+        let mut rivers = world.query_filtered::<Entity, With<WindRiverStreaks>>();
+        for river in rivers.iter(world).collect::<Vec<_>>() {
+            world.entity_mut(river).insert(Visibility::Hidden);
+        }
+    }
+
     /// Waits for the locator to be visible, then clicks it: a screen takes a few frames to appear.
     #[track_caller]
     pub fn click_when_ready(&mut self, locator: &L) {

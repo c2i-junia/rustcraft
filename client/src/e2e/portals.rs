@@ -1488,6 +1488,8 @@ fn the_view_through_a_portal_reaches_a_far_place() {
     h.frames(5);
     // The arm and the item in the player's own hand are not of the world
     h.hide_the_view_model();
+    // Nor the wind rivers, sky as the clouds turned off above
+    h.hide_the_wind_rivers();
 
     let shot = h.screenshot();
     keep(
