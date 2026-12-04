@@ -102,7 +102,7 @@ commands still can.
 
 - **Moderators** (`rustcraft-hub admin grant <user> moderator`, or Grant in a player's file, by
   an admin only) read the Map (what needs attention keeps the reports and the official server),
-  the official server, the Players page with the files and Moderation, and sanction players: warn, mute,
+  the official server, the Players page with the files, Moderation and the Log of their own actions, and sanction players: warn, mute,
   suspend and unsuspend, dismiss reports. They do not sanction an admin or a moderator, and nobody
   sanctions themselves (403). The rest is an admin's, and the hub refuses a moderator there with
   403 `forbidden` ("Only an admin can do this.", the `AdminSession` extractor; the routes a
