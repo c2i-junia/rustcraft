@@ -13909,7 +13909,21 @@
                 "text": "Jump"
               },
               {
-                "text": " (Space) still works a tenth of a second after you walked off an edge, and a jump pressed just before you land jumps as soon as you touch the ground."
+                "text": " (Space) still works a tenth of a second after you walked off an edge, and a jump pressed just before you land jumps as soon as you touch the ground. Pressed in the air against a wall, it "
+              },
+              {
+                "strong": true,
+                "text": "kicks"
+              },
+              {
+                "text": " you up and away from it, twice before you touch the ground again. Run or jump into a ledge one or two blocks high with room on top, and you "
+              },
+              {
+                "strong": true,
+                "text": "climb"
+              },
+              {
+                "text": " onto it on your own, keeping some of your speed."
               }
             ],
             [
@@ -13925,7 +13939,21 @@
                 "text": "rolls"
               },
               {
-                "text": " you forward: the fall hurts half as much, and you run on faster than a sprint."
+                "text": " you forward: the fall hurts half as much, and you run on faster than a sprint. Pressed while you sprint, it "
+              },
+              {
+                "strong": true,
+                "text": "slides"
+              },
+              {
+                "text": ": low, you keep your speed for about a second, longer down a slope, until you let go or slow to a walk; a slide can take you off an edge. Jump out of a slide for a "
+              },
+              {
+                "strong": true,
+                "text": "long jump"
+              },
+              {
+                "text": ", a tenth faster."
               }
             ],
             [
@@ -14969,7 +14997,21 @@
                 "text": "Sauter"
               },
               {
-                "text": " (Espace) marche encore un dixième de seconde après avoir quitté un bord, et un saut appuyé juste avant d’atterrir ressaute dès que tu touches le sol."
+                "text": " (Espace) marche encore un dixième de seconde après avoir quitté un bord, et un saut appuyé juste avant d’atterrir ressaute dès que tu touches le sol. Appuyé en l’air contre un mur, il te fait "
+              },
+              {
+                "strong": true,
+                "text": "rebondir"
+              },
+              {
+                "text": " vers le haut en t’en éloignant, deux fois avant de retoucher le sol. Cours ou saute contre un rebord haut d’un ou deux blocs, avec de la place dessus, et tu t’y "
+              },
+              {
+                "strong": true,
+                "text": "hisses"
+              },
+              {
+                "text": " tout seul, en gardant un peu de ta vitesse."
               }
             ],
             [
@@ -14985,7 +15027,21 @@
                 "text": "rouler"
               },
               {
-                "text": " en avant : la chute fait moitié moins mal, et tu repars plus vite qu’en courant."
+                "text": " en avant : la chute fait moitié moins mal, et tu repars plus vite qu’en courant. Appuyée en courant, elle te fait "
+              },
+              {
+                "strong": true,
+                "text": "glisser"
+              },
+              {
+                "text": " : bas, tu gardes ta vitesse une seconde environ, plus longtemps en descente, jusqu’à ce que tu la lâches ou ralentisses à la marche ; une glissade peut te faire passer un bord. Saute en glissant pour un "
+              },
+              {
+                "strong": true,
+                "text": "saut long"
+              },
+              {
+                "text": ", un dixième plus rapide."
               }
             ],
             [
