@@ -85,6 +85,7 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "network_seasons",
             "network_stats",
             "network_trophies",
+            "network_waits",
             "network_warnings",
             "password_credentials",
             "presence_spans",
