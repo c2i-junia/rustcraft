@@ -219,6 +219,17 @@ impl<K: Hash + Eq> SlidingWindow<K> {
         }
     }
 
+    /// The keys that have reached the limit at `now`.
+    fn limited(&self, now: Instant) -> impl Iterator<Item = &K> {
+        self.hits.iter().filter_map(move |(key, hits)| {
+            let recent = hits
+                .iter()
+                .filter(|&&t| now.saturating_duration_since(t) < self.window)
+                .count();
+            (recent >= self.limit).then_some(key)
+        })
+    }
+
     /// Drops the keys with no event left in the window.
     fn prune(&mut self, now: Instant) {
         let window = self.window;
@@ -371,6 +382,16 @@ impl LoginLimiter {
         let mut failures = self.failures.lock().unwrap();
         failures.per_name.prune(now);
         failures.per_address.prune(now);
+    }
+
+    /// How many addresses (by subnet) have their logins refused at `now`, for a name or for all:
+    /// the limiter keeps no history, so this is now, not over a day.
+    pub fn limited_addresses(&self, now: Instant) -> usize {
+        let failures = self.failures.lock().unwrap();
+        let mut addresses: std::collections::HashSet<IpAddr> =
+            failures.per_address.limited(now).copied().collect();
+        addresses.extend(failures.per_name.limited(now).map(|(_, ip)| *ip));
+        addresses.len()
     }
 }
 
@@ -669,6 +690,30 @@ mod tests {
         assert!(limiter
             .attempt("Sam", here, now + Duration::from_secs(900))
             .is_ok());
+    }
+
+    #[test]
+    fn the_addresses_refused_now_are_counted_once() {
+        let limiter = LoginLimiter::default();
+        let now = Instant::now();
+        assert_eq!(limiter.limited_addresses(now), 0);
+        // one address limited for a name, then for all names: still one address
+        for _ in 0..5 {
+            limiter.attempt("Alex", ip("203.0.113.1"), now).unwrap();
+        }
+        assert_eq!(limiter.limited_addresses(now), 1);
+        for i in 0..25 {
+            limiter
+                .attempt(&format!("name{i}"), ip("203.0.113.1"), now)
+                .unwrap();
+        }
+        limiter.attempt("Sam", ip("198.51.100.7"), now).unwrap();
+        assert_eq!(limiter.limited_addresses(now), 1);
+        assert_eq!(
+            limiter.limited_addresses(now + Duration::from_secs(900)),
+            0,
+            "the window has passed"
+        );
     }
 
     #[test]

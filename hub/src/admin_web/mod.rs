@@ -544,6 +544,8 @@ struct AccountsQuery {
     q: Option<String>,
     status: Option<String>,
     role: Option<String>,
+    /// `online` (in the presence now), `staff` (an admin or a moderator) or `muted`.
+    show: Option<String>,
     offset: Option<i64>,
     limit: Option<i64>,
 }
@@ -558,6 +560,10 @@ struct AccountItem {
     /// `admin` and `host`, sorted.
     roles: Vec<String>,
     realm_quota: i32,
+    /// The hosted worlds it owns, archived ones not counted: what its quota bounds.
+    realms_owned: i64,
+    /// Whether it is muted on the official network now.
+    muted: bool,
     created_at: i64,
     /// The game of its game session used last; none when it has none.
     game: Option<GameItem>,
@@ -584,6 +590,8 @@ struct AccountRow {
     status_reason: Option<String>,
     roles: Vec<String>,
     realm_quota: i32,
+    realms_owned: i64,
+    muted: bool,
     created_at: OffsetDateTime,
     deleted_at: Option<OffsetDateTime>,
     game_protocol: Option<i64>,
@@ -606,6 +614,8 @@ impl AccountRow {
             status_reason: self.status_reason,
             roles: self.roles,
             realm_quota: self.realm_quota,
+            realms_owned: self.realms_owned,
+            muted: self.muted,
             created_at: unix(self.created_at),
             game,
         }
@@ -616,18 +626,30 @@ const ACCOUNT_ROW: &str = "SELECT a.id, a.username::text AS username, a.status, 
          a.status_reason, \
          ARRAY(SELECT r.role FROM account_roles r WHERE r.account_id = a.id ORDER BY r.role) \
              AS roles, \
-         a.realm_quota, a.created_at, a.deleted_at, \
+         a.realm_quota, \
+         (SELECT count(*) FROM realms o WHERE o.owner_id = a.id AND o.state <> 'archived') \
+             AS realms_owned, \
+         EXISTS (SELECT 1 FROM network_mutes m WHERE m.account_id = a.id \
+             AND (m.expires_at IS NULL OR m.expires_at > now())) AS muted, \
+         a.created_at, a.deleted_at, \
          g.game_protocol, g.game_commit, g.last_used_at AS game_seen_at \
      FROM accounts a \
      LEFT JOIN LATERAL (SELECT s.game_protocol, s.game_commit, s.last_used_at FROM sessions s \
          WHERE s.account_id = a.id AND s.kind = 'game' \
          ORDER BY s.last_used_at DESC LIMIT 1) g ON true";
 
-/// The filter of [`accounts`]: `$1` a pattern of `ILIKE`, `$2` the status, `$3` the role.
+/// The filter of [`accounts`]: `$1` a pattern of `ILIKE`, `$2` the status, `$3` the role, `$4`
+/// what to show (`online`, `staff`, `muted`), `$5` the accounts online now.
 const ACCOUNTS_FILTER: &str = "WHERE ($1::text IS NULL OR a.username::text ILIKE $1 ESCAPE '\\') \
      AND ($2::text IS NULL OR a.status = $2) \
      AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM account_roles r \
-         WHERE r.account_id = a.id AND r.role = $3))";
+         WHERE r.account_id = a.id AND r.role = $3)) \
+     AND ($4::text IS NULL \
+         OR ($4 = 'online' AND a.id = ANY($5)) \
+         OR ($4 = 'staff' AND EXISTS (SELECT 1 FROM account_roles r \
+             WHERE r.account_id = a.id AND r.role IN ('admin', 'moderator'))) \
+         OR ($4 = 'muted' AND EXISTS (SELECT 1 FROM network_mutes m WHERE m.account_id = a.id \
+             AND (m.expires_at IS NULL OR m.expires_at > now()))))";
 
 #[derive(Debug, Serialize)]
 struct AccountPage {
@@ -636,10 +658,11 @@ struct AccountPage {
     accounts: Vec<AccountItem>,
 }
 
-/// A page of the accounts, newest first.
+/// A page of the accounts: those online now first (as the presence shows them to the session:
+/// a moderator does not see who invites friends), then the newest.
 async fn accounts(
     State(state): State<AppState>,
-    _session: StaffSession,
+    session: StaffSession,
     ApiQuery(query): ApiQuery<AccountsQuery>,
 ) -> Result<Json<AccountPage>, AppError> {
     let pattern = filter(query.q)?.map(|q| {
@@ -663,26 +686,39 @@ async fn accounts(
     {
         return Err(invalid("The role is admin, host or moderator."));
     }
+    let show = filter(query.show)?;
+    if show
+        .as_deref()
+        .is_some_and(|show| !matches!(show, "online" | "staff" | "muted"))
+    {
+        return Err(invalid("Show is online, staff or muted."));
+    }
     let limit = limit(query.limit, DEFAULT_ACCOUNTS, MAX_ACCOUNTS)?;
     let offset = query.offset.unwrap_or(0);
     if offset < 0 {
         return Err(invalid("The offset cannot be negative."));
     }
+    let online = online_accounts(&state, session.admin).await?;
     let total: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM accounts a {ACCOUNTS_FILTER}"
     ))
     .bind(&pattern)
     .bind(&status)
     .bind(&role)
+    .bind(&show)
+    .bind(&online)
     .fetch_one(&state.db)
     .await?;
     let rows: Vec<AccountRow> = sqlx::query_as(&format!(
-        "{ACCOUNT_ROW} {ACCOUNTS_FILTER} ORDER BY a.created_at DESC, a.id DESC \
-         LIMIT $4 OFFSET $5"
+        "{ACCOUNT_ROW} {ACCOUNTS_FILTER} \
+         ORDER BY a.id = ANY($5) DESC, a.created_at DESC, a.id DESC \
+         LIMIT $6 OFFSET $7"
     ))
     .bind(&pattern)
     .bind(&status)
     .bind(&role)
+    .bind(&show)
+    .bind(&online)
     .bind(limit)
     .bind(offset)
     .fetch_all(&state.db)
@@ -691,6 +727,21 @@ async fn accounts(
         total,
         accounts: rows.into_iter().map(AccountRow::item).collect(),
     }))
+}
+
+/// The accounts online now, as the presence shows them to an admin, or to a moderator (without
+/// the friend invites).
+async fn online_accounts(state: &AppState, admin: bool) -> Result<Vec<Uuid>, AppError> {
+    let now = crate::presence::current(state).await?;
+    let now = if admin { now } else { now.for_moderator() };
+    let mut online: Vec<Uuid> = now
+        .players
+        .iter()
+        .map(|present| present.account_id)
+        .collect();
+    online.sort_unstable();
+    online.dedup();
+    Ok(online)
 }
 
 #[derive(Debug, Serialize)]
@@ -812,6 +863,10 @@ const AUDIT_ROW: &str = "SELECT l.id, l.at, l.actor, l.action, l.account_id, \
          a.username::text AS username, l.details \
      FROM audit_log l LEFT JOIN accounts a ON a.id = l.account_id";
 
+/// The audit rows that are not about friend invites (`invite_ended`…), which a moderator does
+/// not see.
+const NOT_INVITES: &str = "l.action NOT LIKE 'invite\\_%'";
+
 #[derive(Debug, Serialize)]
 struct AccountDetail {
     #[serde(flatten)]
@@ -831,7 +886,7 @@ struct AccountDetail {
 
 async fn account(
     State(state): State<AppState>,
-    _session: StaffSession,
+    session: StaffSession,
     Path(id): Path<String>,
 ) -> Result<Json<AccountDetail>, AppError> {
     let id = account_id(&id)?;
@@ -898,10 +953,12 @@ async fn account(
     .fetch_all(db)
     .await?;
     let audit: Vec<AuditRow> = sqlx::query_as(&format!(
-        "{AUDIT_ROW} WHERE l.account_id = $1 ORDER BY l.id DESC LIMIT $2"
+        "{AUDIT_ROW} WHERE l.account_id = $1 AND ($3 OR {NOT_INVITES}) \
+         ORDER BY l.id DESC LIMIT $2"
     ))
     .bind(id)
     .bind(ACCOUNT_AUDIT)
+    .bind(session.admin)
     .fetch_all(db)
     .await?;
     Ok(Json(AccountDetail {

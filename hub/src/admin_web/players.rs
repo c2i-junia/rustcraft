@@ -1,7 +1,8 @@
-//! The Players page of the web admin: the inbox of reports, the file of a player, and the
-//! sanctions (warn, mute for a time, suspend, dismiss the reports), which an admin or a
-//! moderator gives ([`StaffSession`]). A moderator does not sanction an admin or another
-//! moderator, and nobody sanctions themselves.
+//! The Players page of the web admin: its summary (`GET /v1/admin/players/summary`), the inbox
+//! of reports, the file of a player, and the sanctions (warn, mute for a time, suspend, dismiss
+//! the reports), which an admin or a moderator gives ([`StaffSession`]). A moderator does not
+//! sanction an admin or another moderator, and nobody sanctions themselves; nor do they see
+//! anything of friend invites.
 
 use std::collections::HashMap;
 
@@ -19,9 +20,10 @@ use rustcraft_protocol::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{account_id, staff_actor, unix, AuditRow, AUDIT_ROW};
+use super::{account_id, staff_actor, unix, AuditRow, AUDIT_ROW, NOT_INVITES};
 use crate::{
     error::AppError,
     live::Topic,
@@ -29,6 +31,7 @@ use crate::{
         moderation::{self, AccountRef, MuteItem, ReportItem, Reports, Sanction, WarningItem},
         progression, workshop,
     },
+    presence::{self, ModeTotals, Present},
     routes::ApiJson,
     sessions::StaffSession,
     AppState,
@@ -48,6 +51,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/moderation/players/{account}/warn", post(warn))
         .route("/moderation/players/{account}/resolve", post(resolve))
         .route("/accounts/{id}/file", get(file))
+        .route("/players/summary", get(summary))
 }
 
 /// Refuses when a moderator acts on an admin or another moderator: only an admin does.
@@ -305,6 +309,42 @@ struct Profile {
     party: Vec<PartyMember>,
 }
 
+/// The days of the time by mode of a file.
+const TIME_DAYS: u32 = 7;
+/// How recently a game must have been used to count on the tile of old versions.
+const GAME_SEEN_DAYS: i64 = 30;
+
+/// Where a player played over the last [`TIME_DAYS`], in seconds, by mode, never with whom.
+/// The invites are none for a moderator.
+#[derive(Debug, Serialize)]
+struct TimeSpent {
+    days: u32,
+    official: i64,
+    realm: i64,
+    invite_host: Option<i64>,
+    invite_guest: Option<i64>,
+}
+
+/// A hosted world the player is a member of (not its owner).
+#[derive(Debug, Serialize)]
+struct Membership {
+    id: Uuid,
+    name: String,
+    owner: String,
+    /// `member` or `operator`.
+    role: String,
+    state: String,
+}
+
+/// What the file says of how the account reaches the hub.
+#[derive(Debug, Serialize)]
+struct Access {
+    /// The failed logins of the last 24 hours on this account.
+    failed_logins_24h: i64,
+    /// When its last certificate neither revoked nor expired expires (Unix seconds).
+    certificate_expires_at: Option<i64>,
+}
+
 /// One thing in the history of a player, the newest first: a row of the audit log on its account
 /// (`kind` `audit`, the sanctions among them), or a report it received (`report_received`) or
 /// sent (`report_sent`).
@@ -331,6 +371,12 @@ struct PlayerFile {
     reports_received: Vec<ReportItem>,
     reports_sent: Vec<ReportItem>,
     timeline: Vec<TimelineItem>,
+    /// Where it is now, as the presence shows it to the session; none when offline.
+    now: Option<Present>,
+    time: TimeSpent,
+    /// The hosted worlds it is a member of.
+    member_of: Vec<Membership>,
+    access: Access,
 }
 
 async fn profile(db: &PgPool, account: Uuid) -> Result<Profile, AppError> {
@@ -413,7 +459,7 @@ fn report_event(report: &ReportItem, received: bool) -> TimelineItem {
 
 async fn file(
     State(state): State<AppState>,
-    _session: StaffSession,
+    session: StaffSession,
     Path(id): Path<String>,
 ) -> Result<Json<PlayerFile>, AppError> {
     let id = account_id(&id)?;
@@ -434,10 +480,12 @@ async fn file(
     let reports_received = moderation::reports_where(db, Reports::About(id), FILE_REPORTS).await?;
     let reports_sent = moderation::reports_where(db, Reports::By(id), FILE_REPORTS).await?;
     let audit: Vec<AuditRow> = sqlx::query_as(&format!(
-        "{AUDIT_ROW} WHERE l.account_id = $1 ORDER BY l.id DESC LIMIT $2"
+        "{AUDIT_ROW} WHERE l.account_id = $1 AND ($3 OR {NOT_INVITES}) \
+         ORDER BY l.id DESC LIMIT $2"
     ))
     .bind(id)
     .bind(TIMELINE as i64)
+    .bind(session.admin)
     .fetch_all(db)
     .await?;
     let mut timeline: Vec<TimelineItem> = audit
@@ -455,6 +503,47 @@ async fn file(
     // stable: the audit rows keep their order within a second
     timeline.sort_by_key(|item| std::cmp::Reverse(item.at));
     timeline.truncate(TIMELINE);
+
+    let presence = presence::current(&state).await?;
+    let presence = if session.admin {
+        presence
+    } else {
+        presence.for_moderator()
+    };
+    let now = presence
+        .players
+        .into_iter()
+        .find(|present| present.account_id == id);
+    let spent = presence::time_by_mode(db, id, TIME_DAYS, OffsetDateTime::now_utc()).await?;
+    let time = TimeSpent {
+        days: TIME_DAYS,
+        official: spent.official,
+        realm: spent.realm,
+        invite_host: session.admin.then_some(spent.invite_host),
+        invite_guest: session.admin.then_some(spent.invite_guest),
+    };
+    let member_of: Vec<(Uuid, String, String, String, String)> = sqlx::query_as(
+        "SELECT r.id, r.name, o.username::text, m.role, r.state FROM realm_members m \
+         JOIN realms r ON r.id = m.realm_id JOIN accounts o ON o.id = r.owner_id \
+         WHERE m.account_id = $1 AND r.state <> 'archived' ORDER BY r.name, r.id",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    let failed_logins_24h: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log \
+         WHERE action = 'login_failed' AND account_id = $1 AND at > now() - interval '24 hours'",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?;
+    let certificate_expires_at: Option<OffsetDateTime> = sqlx::query_scalar(
+        "SELECT max(expires_at) FROM certificates \
+         WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?;
     Ok(Json(PlayerFile {
         profile,
         mute,
@@ -462,6 +551,214 @@ async fn file(
         reports_received,
         reports_sent,
         timeline,
+        now,
+        time,
+        member_of: member_of
+            .into_iter()
+            .map(|(id, name, owner, role, state)| Membership {
+                id,
+                name,
+                owner,
+                role,
+                state,
+            })
+            .collect(),
+        access: Access {
+            failed_logins_24h,
+            certificate_expires_at: certificate_expires_at.map(unix),
+        },
+    }))
+}
+
+#[derive(Debug, Serialize)]
+struct AccountTotals {
+    /// Every account, the deleted ones included, as the list shows them.
+    total: i64,
+    /// Made in the last 7 days.
+    new_week: i64,
+    suspended: i64,
+    deleted: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct OpenReports {
+    open: i64,
+    /// The players they are about.
+    players: i64,
+    latest_at: Option<i64>,
+}
+
+/// The games the accounts last played with, among those used in the last [`GAME_SEEN_DAYS`].
+#[derive(Debug, Serialize)]
+struct Versions {
+    /// The hub's `PROTOCOL_ID`.
+    current: i64,
+    /// Older than `current`: they cannot join the official server until updated.
+    old: i64,
+    /// Too old to tell their version: not counted as old.
+    unknown: i64,
+    seen_days: i64,
+}
+
+/// The numbers of the filters of the list.
+#[derive(Debug, Serialize)]
+struct FilterCounts {
+    all: i64,
+    online: i64,
+    staff: i64,
+    muted: i64,
+    suspended: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct StaffSummary {
+    admins: Vec<String>,
+    moderators: Vec<String>,
+    /// The accounts with the `host` role, the worlds they own (archived ones not counted) and
+    /// the sum of their quotas.
+    hosts: i64,
+    realms_used: i64,
+    realms_quota: i64,
+}
+
+/// The last 24 hours at the door. The hub keeps no history of the addresses it refused: the
+/// last number is now.
+#[derive(Debug, Serialize)]
+struct Door {
+    signups: i64,
+    failed_logins: i64,
+    /// The addresses whose logins are refused right now (too many failures in 15 minutes).
+    limited_now: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct Summary {
+    accounts: AccountTotals,
+    /// The players online now, by mode, as the presence shows them to the session.
+    online: ModeTotals,
+    reports: OpenReports,
+    versions: Versions,
+    filters: FilterCounts,
+    staff: StaffSummary,
+    door: Door,
+}
+
+/// `GET /v1/admin/players/summary`: the tiles and the right column of the Players page.
+async fn summary(
+    State(state): State<AppState>,
+    session: StaffSession,
+) -> Result<Json<Summary>, AppError> {
+    let db = &state.db;
+    let (total, new_week, suspended, deleted): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE created_at > now() - interval '7 days'), \
+             count(*) FILTER (WHERE status = 'suspended'), \
+             count(*) FILTER (WHERE status = 'deleted') \
+         FROM accounts",
+    )
+    .fetch_one(db)
+    .await?;
+    let presence = presence::current(&state).await?;
+    let presence = if session.admin {
+        presence
+    } else {
+        presence.for_moderator()
+    };
+    let mut online: Vec<Uuid> = presence.players.iter().map(|p| p.account_id).collect();
+    online.sort_unstable();
+    online.dedup();
+    let (open, players, latest): (i64, i64, Option<OffsetDateTime>) = sqlx::query_as(
+        "SELECT count(*), count(DISTINCT reported_id), max(created_at) FROM network_reports \
+         WHERE resolved_at IS NULL",
+    )
+    .fetch_one(db)
+    .await?;
+    let current = rustcraft_protocol::PROTOCOL_ID as i64;
+    let (old, unknown): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE g.game_protocol < $1), \
+             count(*) FILTER (WHERE g.game_protocol IS NULL) \
+         FROM accounts a JOIN LATERAL (SELECT s.game_protocol FROM sessions s \
+             WHERE s.account_id = a.id AND s.kind = 'game' \
+                 AND s.last_used_at > now() - $2 * interval '1 day' \
+             ORDER BY s.last_used_at DESC LIMIT 1) g ON true \
+         WHERE a.status <> 'deleted'",
+    )
+    .bind(current)
+    .bind(GAME_SEEN_DAYS as f64)
+    .fetch_one(db)
+    .await?;
+    let (staff, muted): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(DISTINCT account_id) FROM account_roles \
+                 WHERE role IN ('admin', 'moderator')), \
+             (SELECT count(*) FROM network_mutes \
+                 WHERE expires_at IS NULL OR expires_at > now())",
+    )
+    .fetch_one(db)
+    .await?;
+    let names = |role: &'static str| {
+        sqlx::query_scalar::<_, String>(
+            "SELECT a.username::text FROM account_roles r JOIN accounts a ON a.id = r.account_id \
+             WHERE r.role = $1 ORDER BY lower(a.username::text)",
+        )
+        .bind(role)
+        .fetch_all(db)
+    };
+    let admins = names("admin").await?;
+    let moderators = names("moderator").await?;
+    let (hosts, realms_used, realms_quota): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), \
+             COALESCE(sum((SELECT count(*) FROM realms o \
+                 WHERE o.owner_id = a.id AND o.state <> 'archived')), 0)::bigint, \
+             COALESCE(sum(a.realm_quota), 0)::bigint \
+         FROM account_roles r JOIN accounts a ON a.id = r.account_id WHERE r.role = 'host'",
+    )
+    .fetch_one(db)
+    .await?;
+    let (signups, failed_logins): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM accounts WHERE created_at > now() - interval '24 hours'), \
+             (SELECT count(*) FROM audit_log \
+                 WHERE action = 'login_failed' AND at > now() - interval '24 hours')",
+    )
+    .fetch_one(db)
+    .await?;
+    let online_count = i64::try_from(online.len()).unwrap_or(i64::MAX);
+    Ok(Json(Summary {
+        accounts: AccountTotals {
+            total,
+            new_week,
+            suspended,
+            deleted,
+        },
+        online: presence.totals,
+        reports: OpenReports {
+            open,
+            players,
+            latest_at: latest.map(unix),
+        },
+        versions: Versions {
+            current,
+            old,
+            unknown,
+            seen_days: GAME_SEEN_DAYS,
+        },
+        filters: FilterCounts {
+            all: total,
+            online: online_count,
+            staff,
+            muted,
+            suspended,
+        },
+        staff: StaffSummary {
+            admins,
+            moderators,
+            hosts,
+            realms_used,
+            realms_quota,
+        },
+        door: Door {
+            signups,
+            failed_logins,
+            limited_now: state.logins.limited_addresses(std::time::Instant::now()),
+        },
     }))
 }
 

@@ -642,3 +642,216 @@ async fn a_moderator_deals_with_players_and_nothing_else() {
         "{users}"
     );
 }
+
+#[tokio::test]
+async fn the_players_page_counts_its_tiles_and_lists_the_online_first() {
+    let hub = TestHub::start().await;
+    let (_, cookie) = new_admin(&hub, "Ada").await;
+    let (_, moderator) = new_staff(&hub, "Noe", RoleArg::Moderator).await;
+    let (alex, _) = new_account(&hub, "Alex").await;
+    let (bo, _) = new_account(&hub, "Bryn").await;
+    let (sam, _) = new_account(&hub, "Sam").await;
+
+    // Alex plays in the lobby; Sam's game is old; Bryn's never told its version; Bryn is muted
+    let lobby = running_lobby(&hub, 1).await;
+    let (status, _) = realm_call(
+        &hub,
+        "PUT",
+        "/v1/network/parties",
+        lobby,
+        Some(json!({"accounts": [alex]})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let current = rustcraft_protocol::PROTOCOL_ID as i64;
+    sqlx::query("UPDATE sessions SET game_protocol = $2 WHERE account_id = $1 AND kind = 'game'")
+        .bind(sam)
+        .bind(current - 1)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE sessions SET game_protocol = $1 WHERE kind = 'game' AND account_id <> ALL($2)",
+    )
+    .bind(current)
+    .bind(vec![sam, bo])
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    let (status, _) = admin_call(
+        &hub,
+        "PUT",
+        &format!("/v1/admin/network/mutes/{bo}"),
+        Some(&cookie),
+        Some(json!({"reason": "spam"})),
+    )
+    .await;
+    assert_eq!(status, 204);
+    sqlx::query(
+        "INSERT INTO audit_log (actor, action, account_id, details) \
+         VALUES ('anonymous', 'login_failed', $1, '{}')",
+    )
+    .bind(alex)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+
+    let (status, summary) = admin_call(
+        &hub,
+        "GET",
+        "/v1/admin/players/summary",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{summary}");
+    assert_eq!(summary["accounts"]["total"], 5);
+    assert_eq!(summary["accounts"]["new_week"], 5);
+    assert_eq!(summary["accounts"]["suspended"], 0);
+    assert_eq!(summary["online"]["official"], 1);
+    assert_eq!(summary["online"]["invite_host"], 0);
+    assert_eq!(summary["versions"]["current"], current);
+    assert_eq!(summary["versions"]["old"], 1, "Sam");
+    assert_eq!(
+        summary["versions"]["unknown"], 1,
+        "Bryn, not counted as old"
+    );
+    assert_eq!(
+        summary["filters"],
+        json!({"all": 5, "online": 1, "staff": 2, "muted": 1, "suspended": 0})
+    );
+    assert_eq!(summary["staff"]["admins"], json!(["Ada"]));
+    assert_eq!(summary["staff"]["moderators"], json!(["Noe"]));
+    assert_eq!(summary["door"]["signups"], 5);
+    assert_eq!(summary["door"]["failed_logins"], 1);
+    assert_eq!(summary["door"]["limited_now"], 0);
+
+    // A moderator reads them too, without the friend invites
+    let (status, summary) = admin_call(
+        &hub,
+        "GET",
+        "/v1/admin/players/summary",
+        Some(&moderator),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(summary["online"]["invite_host"], Value::Null);
+
+    // The list: the online first, then the newest; and its filters
+    let names = |page: &Value| -> Vec<String> {
+        page["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|account| account["username"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (_, page) = admin_call(&hub, "GET", "/v1/admin/accounts", Some(&cookie), None).await;
+    assert_eq!(names(&page), ["Alex", "Sam", "Bryn", "Noe", "Ada"]);
+    let bo_row = &page["accounts"][2];
+    assert_eq!(bo_row["muted"], true);
+    assert_eq!(bo_row["realms_owned"], 0);
+    for (show, expected) in [
+        ("online", vec!["Alex"]),
+        ("staff", vec!["Noe", "Ada"]),
+        ("muted", vec!["Bryn"]),
+    ] {
+        let (status, page) = admin_call(
+            &hub,
+            "GET",
+            &format!("/v1/admin/accounts?show={show}"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(names(&page), expected, "{show}");
+        assert_eq!(page["total"], expected.len());
+    }
+    let (status, _) = admin_call(
+        &hub,
+        "GET",
+        "/v1/admin/accounts?show=gone",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn a_file_says_where_they_are_and_their_time_by_mode_without_invites_for_a_moderator() {
+    let hub = TestHub::start().await;
+    let (_, cookie) = new_admin(&hub, "Ada").await;
+    let (_, moderator) = new_staff(&hub, "Noe", RoleArg::Moderator).await;
+    let (alex, _) = new_account(&hub, "Alex").await;
+    let lobby = running_lobby(&hub, 1).await;
+    realm_call(
+        &hub,
+        "PUT",
+        "/v1/network/parties",
+        lobby,
+        Some(json!({"accounts": [alex]})),
+    )
+    .await;
+    // 50 minutes as a friend yesterday, and an invite an admin ended
+    sqlx::query(
+        "INSERT INTO presence_spans (account_id, mode, started_at, ended_at) \
+         VALUES ($1, 'invite_guest', now() - interval '1 day', \
+             now() - interval '1 day' + interval '50 minutes')",
+    )
+    .bind(alex)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO audit_log (actor, action, account_id, details) \
+         VALUES ('admin:Ada', 'invite_ended', $1, '{\"friends\": 1}')",
+    )
+    .bind(alex)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    let path = format!("/v1/admin/accounts/{alex}/file");
+
+    let (status, file) = admin_call(&hub, "GET", &path, Some(&cookie), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(file["now"]["mode"], "official");
+    assert_eq!(file["now"]["place"], "Lobby");
+    assert_eq!(file["time"]["days"], 7);
+    assert_eq!(file["time"]["invite_guest"], 3000);
+    assert_eq!(file["access"]["failed_logins_24h"], 0);
+    assert_eq!(file["member_of"], json!([]));
+    let actions = |file: &Value| -> Vec<String> {
+        file["timeline"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["action"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert!(actions(&file).contains(&"invite_ended".to_owned()));
+    // nothing in it names whom they played with
+    assert!(!file.to_string().contains("host_id\":\""), "{file}");
+
+    let (status, file) = admin_call(&hub, "GET", &path, Some(&moderator), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(file["now"]["place"], "Lobby");
+    assert_eq!(file["time"]["invite_guest"], Value::Null);
+    assert_eq!(file["time"]["invite_host"], Value::Null);
+    assert!(!actions(&file).contains(&"invite_ended".to_owned()));
+    let (_, detail) = admin_call(
+        &hub,
+        "GET",
+        &format!("/v1/admin/accounts/{alex}"),
+        Some(&moderator),
+        None,
+    )
+    .await;
+    assert!(!detail["audit"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["action"] == "invite_ended"));
+}
