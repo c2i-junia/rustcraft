@@ -1277,7 +1277,7 @@ impl players::Host for HostState {
             let kind = stack.item_type;
             stack.item_type = ItemType::worked(
                 kind.wear().unwrap_or(0),
-                kind.enchantments().with(enchantment, u32::from(level)),
+                kind.enchantments().with(enchantment, u32::from(level.min(3))),
                 kind.repairs(),
                 kind.name(),
             );

@@ -49,6 +49,8 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      ghost-forget <id> | ghost-save <id> <course> <ms> | \
                      ghost-load <course> [me] | time <tick> | night | bossbar <fraction> <colour> | \
                      bossbar - | map-place <name> <x> <y> <z> | summon <x> <y> <z> | \
+                     shop - | shop <command> <tabs> <offers> | shop-update <command> <tabs> <offers> | \
+                     enchant <item> <level> | \
                      spectate - | spectate <id>... | shot - | shot orbit <seconds> <radius> | \
                      shot path <keys> <seconds> | shot lost | shot players <id>... | \
                      shot ghosts <playback>... | label <id> - | \
@@ -943,6 +945,51 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     .collect::<Result<Vec<_>, String>>()?;
                 client::set_spectating(player, Some(&players));
                 Ok("ok".to_owned())
+            }
+            // The caller's shop: `tabs` tabs of `offers` offers of dirt for sticks, run by
+            // `command`, opened (`shop`) or updating the one open (`shop-update`); `shop -`
+            // closes it
+            ["shop", "-"] => {
+                client::set_shop(player, None);
+                Ok("ok".to_owned())
+            }
+            [kind @ ("shop" | "shop-update"), command, tabs, offers] => {
+                let offer = |id: u32| client::ShopOffer {
+                    id,
+                    goods: item("dirt"),
+                    goods_count: 2,
+                    name: client::lang("probe.offer", &[]),
+                    cost: item("stick"),
+                    cost_count: 1,
+                    note: client::lang("", &[]),
+                    enabled: id % 2 == 0,
+                };
+                let offers: u32 = number(offers)?;
+                let tabs = (0..number::<u32>(tabs)?)
+                    .map(|_| client::ShopTab {
+                        name: client::lang("probe.tab", &[]),
+                        icon: item("dirt"),
+                        offers: (0..offers).map(offer).collect(),
+                    })
+                    .collect();
+                let shop = client::Shop {
+                    title: client::lang("probe.shop", &[]),
+                    command: command.to_owned(),
+                    tabs,
+                    open: kind == "shop",
+                };
+                client::set_shop(player, Some(&shop));
+                Ok("ok".to_owned())
+            }
+            // Sharpness at `level` on the caller's stacks of `item`: how many changed
+            ["enchant", name, level] => {
+                let changed = players::enchant(
+                    player,
+                    item(name),
+                    players::Enchantment::Sharpness,
+                    number(level)?,
+                );
+                Ok(format!("enchanted {changed}"))
             }
             ["shot", "-"] => {
                 client::set_camera_shot(player, None);

@@ -2393,6 +2393,91 @@ fn a_mod_replays_a_moment_with_the_player_whole_and_the_world_as_it_was() {
         None,
         "the world stays as it is"
     );
+
+#[test]
+fn a_shop_is_sent_within_its_bounds_when_it_opens_or_changed() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+    // opened twice, too big; the same as an update; a smaller one as an update; a command that
+    // cannot be one; closed again; a line over the hotbar after them tells they were all sent
+    for _ in 0..2 {
+        assert_eq!(client.ask("/probe shop buy 10 30"), "ok");
+    }
+    assert_eq!(client.ask("/probe shop-update buy 10 30"), "ok");
+    assert_eq!(client.ask("/probe shop-update buy 1 2"), "ok");
+    assert_eq!(client.ask("/probe shop Buy! 1 2"), "ok");
+    assert_eq!(client.ask("/probe shop -"), "ok");
+    assert_eq!(client.ask("/probe actionbar done"), "ok");
+    client.wait_for("the action bar", |m| match m {
+        ServerToClientMessage::ModActionBar { text } => Some(text.clone()),
+        _ => None,
+    });
+    let mut sent = Vec::new();
+    client.inbox.retain(|m| match m {
+        ServerToClientMessage::Shop(shop) => {
+            sent.push(shop.clone());
+            false
+        }
+        _ => true,
+    });
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    for opened in &sent[..2] {
+        let shop = opened.as_ref().unwrap();
+        assert!(shop.open, "each opening is sent");
+        assert_eq!(shop.command, "buy");
+        assert_eq!(shop.tabs.len(), 8, "8 tabs at most");
+        assert!(shop.tabs.iter().all(|tab| tab.offers.len() == 27), "27 offers a tab");
+        let offer = &shop.tabs[0].offers[1];
+        assert_eq!((offer.id, offer.goods_count, offer.cost_count), (1, 2, 1));
+        assert!(!offer.enabled);
+    }
+    let update = sent[2].as_ref().unwrap();
+    assert!(!update.open, "an update opens nothing");
+    assert_eq!((update.tabs.len(), update.tabs[0].offers.len()), (1, 2));
+    assert_eq!(sent[3], None, "no shop of a command that cannot be one");
+    client.exit(server);
+}
+
+#[test]
+fn enchant_puts_an_enchantment_on_every_stack_that_can_carry_it() {
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let sword = ItemId::from_name("wooden_sword").unwrap();
+    let dirt = ItemId::from_name("dirt").unwrap();
+    let player = world_map.players.get_mut(&1).unwrap();
+    for (slot, item) in [(0, sword), (5, sword), (6, dirt)] {
+        player.inventory.inner.insert(
+            slot,
+            shared::world::ItemStack {
+                item_id: item,
+                item_type: item.get_default_type(),
+                nb: 1,
+            },
+        );
+    }
+    let mut probe = |line: &str| {
+        mods.run_command(&format!("probe {line}"), 1, &mut world_map)
+            .expect("the probe runs")
+    };
+    assert_eq!(probe("enchant wooden_sword 9"), "enchanted 2");
+    assert_eq!(probe("enchant dirt 1"), "enchanted 0", "dirt carries none");
+    let sharpness = |world_map: &ServerWorldMap, slot: u32| {
+        world_map.players[&1].inventory.inner[&slot]
+            .item_type
+            .enchantments()
+            .level(shared::world::enchantments::Enchantment::Sharpness)
+    };
+    assert_eq!(
+        (sharpness(&world_map, 0), sharpness(&world_map, 5)),
+        (3, 3),
+        "3 at most"
+    );
+    assert_eq!(
+        mods.run_command("probe enchant wooden_sword 0", 1, &mut world_map)
+            .as_deref(),
+        Some("enchanted 2")
+    );
+    assert_eq!(sharpness(&world_map, 0), 0, "0 takes it away");
 }
 
 /// The last seconds of a player, for a replay: a recording that keeps its last ticks alone, played
