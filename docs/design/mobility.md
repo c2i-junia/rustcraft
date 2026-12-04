@@ -1,0 +1,142 @@
+# Mobility: "Le Grand Élan"
+
+Design of the movement overhaul on `feat/mobility`. Study artifact (French, with 2D and 3D
+playable prototypes): https://claude.ai/artifact/Vq75jcxPXrZeF3hqVn15gU. The prototypes'
+sources (`playground.js`, `playground3d.js`) hold the tuning that felt right; the numbers below
+are starting points, to tune by hand.
+
+## Why
+
+`shared/src/players/movement.rs` moves a walker by its wished direction times its speed, with no
+velocity of its own. Only portals, knock-back and the glide give a horizontal velocity, and a
+landing zeroes it. Nothing a move gains is handed to the next one, so nothing chains. A 27
+blocks/s glide that lands goes on at 6.5.
+
+Three rules:
+
+1. **Momentum is kept.** The horizontal velocity is a real quantity. The ground brakes it toward
+   the walking speed instead of cutting it.
+2. **Every move opens the next.** Each move enters with speed and leaves with speed. Generous
+   windows (coyote time, jump buffer) make chains easy to land.
+3. **The world carries.** Hot air rises, wind rivers link regions, mushrooms bounce.
+
+## Constraints (all lots)
+
+- Everything that moves the player lives in the shared simulation (`simulate_player_movement`),
+  run by the client (prediction) and the server (authority). It must stay deterministic:
+  arithmetic and square roots, no randomness, no wall-clock time. Timers count simulated ms.
+- New player inputs are `NetworkAction`s, like `NetworkAction::Glide`. New per-player state
+  lives in `Player`, and whatever the client predicts goes into the `MovementState` it receives.
+- What a mod or a Le Brasier kit may forbid generalises `WorldRules::gliding` /
+  `gliding_forbidden` (lot 6): one rule per move family.
+- Creative flight, riding, sleeping, sitting, ladders and liquids keep their behaviour unless a
+  lot says otherwise.
+- Every lot: targeted tests in `shared` (movement maths, client/server parity), the client's
+  poses/sounds/HUD, `CHANGELOG.txt`, `data/lang/{en,fr}.ron`, the Codex/wiki pages that describe
+  the moves, and `just check` green at the end.
+- `PROTOCOL_ID` is bumped once per lot that changes the protocol, on top of main's value at
+  merge time (see `CLAUDE.md`).
+
+## Decisions taken
+
+The owner said "implement all of it" (2026-12-04). Where the study left a choice open, its
+recommendation is the decision:
+
+- Lot 1 (momentum) first, on its own, tuned before the rest is stacked on it.
+- Wings recover height with **3 flaps**, recharged on the ground and in thermals. No consumable
+  rocket.
+- **Three wing species.** The Ember Mother's elytra become the Ember Wings; Storm Wings and Veil
+  Wings are new.
+- The grapple is **an iron tool first** and a **light tether** later (lot 7).
+- Arenas: **per-kit mobility rules**, generalising `WorldRules::gliding`.
+- Passage spells: the glyph casting of the spells study is not decided yet, so lot 7 ships them as
+  **ether runes**. These are items with a cooldown, whose effects are written so that a glyph can
+  trigger them later.
+
+## Lots
+
+### 1. Momentum (`Élan`)
+
+- Persistent horizontal velocity for walkers. On the ground, friction pulls it toward the wished
+  velocity (fast when slower than the input, slow when faster, so extra speed bleeds over about
+  1 s). In the air it is kept, with limited air control.
+- A landing keeps the horizontal velocity (today it is zeroed). Portals, knock-back and the
+  glide's exit speed feed the same velocity.
+- Coyote time 100 ms, jump buffer 120 ms.
+- **Roll**: sneak pressed within 150 ms of a hard landing (a fall that would hurt) turns part of
+  the impact into forward speed and lowers the fall damage. It gives a short roll pose.
+- The current feel stays the default at walking speeds: a player who just walks must not feel any
+  drift or ice.
+
+### 2. The body
+
+- **Slide**: sneak while sprinting on the ground. Low box (like sneaking), low friction, speeds up
+  downhill (slope read from the blocks under the feet), ends below walking speed. A jump out of a
+  slide is a **long jump** (+10 % speed).
+- **Auto-mantle**: running or jumping into a ledge 1–2 blocks high, with room above it, climbs it
+  over about 200 ms and keeps some speed. Never into a ceiling, never through a portal.
+- **Wall-kick**: jump pressed in the air against a wall kicks up and away; 2 before touching the
+  ground again.
+- Client poses: slide, mantle, roll, wall-kick (`client/src/player/stance.rs`, `model.rs`), with
+  sounds.
+
+### 3. Ember Wings, flaps and thermals
+
+- The elytra become the **Ember Wings**. Item and id migration are up to the lot: keep saves
+  loading.
+  - Large feathered ember wings on the player model, replacing the shells.
+  - **3 flaps**: jump while gliding gives an upward-forward impulse. Charges show on the HUD and
+    recharge on the ground or in a thermal.
+  - **Ember dive**: fold (look steeply down) and reopen, which gives a burst of sparks and a speed
+    bonus.
+- **Thermals**: rising air above lava, fire, campfires/braziers and magma. A thermal is found by
+  scanning at most 32 blocks under the player, from chunk data only, so the client and the server
+  find the same one. It lifts gliders and recharges flaps; walkers feel nothing. Visible ember
+  particles rise above strong sources.
+
+### 4. Chain grapple
+
+- Iron tool (recipe in `data/content/rustcraft/`). Use it to throw a hook along the look: a ray to
+  the first solid block within 18 blocks. Hold to stay attached, release to let go.
+- Rope constraint in the shared simulation: pendulum swing, forward reels in, release keeps the
+  velocity (fling). The rope breaks if the block goes.
+- The client draws the rope and the hook, with sounds; the item wears per throw.
+
+### 5. A world that carries
+
+- **Bounce mushroom**: a giant jungle mushroom block (worldgen in jungles, plantable). Landing on
+  it launches about 14 blocks up, higher with the impact speed. Sneaking on it cancels the bounce.
+- **Ziplines**: a zipline post block and a cable placed between two posts (up to about 48 blocks,
+  in line of sight). Use the cable to hang with a pulley and slide along it by gravity, keeping
+  momentum. The server stores the segments, like rails.
+
+### 6. Wind rivers, Storm Wings, Veil Wings, rules
+
+- **Wind rivers**: long tubes of moving air high in the sky, placed by the world seed and fixed,
+  so they stay deterministic. Inside, gliders are pushed along the axis. They are drawn as flowing
+  streaks.
+- **Storm Wings**: recharge in thunderstorms (weather state). A full charge gives a **dash**, a
+  fast straight burst. Obtained by surviving a lightning strike while gliding.
+- **Veil Wings**: more lift and more drag, a low top speed, hover and slow spiral descent. Found in
+  the Abyss.
+- **Mobility rules**: `WorldRules` gains one switch per family (momentum extras, wall-kick,
+  grapple, flaps, wings, blink…), sent like `gliding`. Le Brasier kits set them, and the wasm mod
+  API exposes them.
+
+### 7. Passage spells (ether runes) and the light tether
+
+- **Rune of the ether step**: blink 5 blocks along the look, stopping before solid blocks, keeping
+  the velocity, cooldown 1.2 s, with afterimages.
+- **Rune of the rising column**: a temporary thermal at the feet for a few seconds, for everyone
+  in it.
+- **Rune of the ether bridge**: while sprinting over the void, each step lays an ephemeral light
+  slab that fades behind the player. The server places and removes them.
+- **Light tether**: the grapple's later tier, with longer reach and faster reel.
+
+### 8. Ice axes and the tamed wyvern
+
+- **Ice axes**: held in both hands, any solid wall can be climbed, at the cost of a stamina gauge
+  (HUD). It is a variant of the ladder code. Made for the Abyss.
+- **Tamed wyvern** (Abyss pack): the pack's wyverns can be tamed and ridden. `riding` gains a
+  flying mount: endless flaps, a passenger seat, climbing. The mod exposes the taming through the
+  mod API.
