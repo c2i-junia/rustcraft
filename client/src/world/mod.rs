@@ -16,11 +16,11 @@ pub mod clouds;
 pub mod content;
 pub mod data;
 pub mod decor;
-pub mod sign_text;
 pub mod flock;
 pub mod lightning;
 pub mod precipitation;
 pub mod rendering;
+pub mod sign_text;
 pub mod time;
 pub mod weather;
 
