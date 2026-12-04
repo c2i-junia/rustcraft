@@ -575,7 +575,8 @@ fn the_leaning_planks_join_the_planks_tag() {
 }
 
 /// The four creatures of the precipice fly, with the healths, boxes, speeds, strikes and drops
-/// of the spec; each has its model, its three clips and its sounds.
+/// of the spec, and the wyverns now and then a gravity crystal of the base game; each has its
+/// model, its three clips and its sounds.
 #[test]
 fn the_pack_defines_its_four_creatures() {
     use shared::world::{hostiles::Strike, LootCount};
@@ -588,14 +589,15 @@ fn the_pack_defines_its_four_creatures() {
     };
     let scale = content.item_named("abyss_wyvern_scale").expect("the scale");
     let silk = content.item_named("abyss_parasol_silk").expect("the silk");
+    let crystal = content.item_named("gravity_crystal").expect("the crystal");
     #[rustfmt::skip]
     let kinds = [
-        ("abyss_wyvern", 30, [2.4, 1.4, 2.4], 8.0, Some(strike(2, 2.5, 1.6)), Some((scale, 1, 2)), "AbyssWyvern"),
-        ("abyss_matriarch", 90, [3.2, 1.8, 3.2], 7.0, Some(strike(4, 3.5, 2.2)), Some((scale, 4, 6)), "AbyssMatriarch"),
-        ("abyss_swift", 2, [0.5, 0.3, 0.5], 10.0, None, None, "AbyssSwift"),
-        ("abyss_parasol", 4, [1.2, 1.2, 1.2], 1.2, None, Some((silk, 1, 2)), "AbyssParasol"),
+        ("abyss_wyvern", 30, [2.4, 1.4, 2.4], 8.0, Some(strike(2, 2.5, 1.6)), Some((scale, 1, 2)), Some(0.05), "AbyssWyvern"),
+        ("abyss_matriarch", 90, [3.2, 1.8, 3.2], 7.0, Some(strike(4, 3.5, 2.2)), Some((scale, 4, 6)), Some(0.5), "AbyssMatriarch"),
+        ("abyss_swift", 2, [0.5, 0.3, 0.5], 10.0, None, None, None, "AbyssSwift"),
+        ("abyss_parasol", 4, [1.2, 1.2, 1.2], 1.2, None, Some((silk, 1, 2)), None, "AbyssParasol"),
     ];
-    for (name, health, size, speed, strike, drop, model) in kinds {
+    for (name, health, size, speed, strike, drop, crystals, model) in kinds {
         let kind = content
             .mob_named(name)
             .unwrap_or_else(|| panic!("the mob {name}"));
@@ -613,6 +615,7 @@ fn the_pack_defines_its_four_creatures() {
         let wanted: Vec<_> = drop
             .map(|(item, min, max)| (item, LootCount::Range(min, max)))
             .into_iter()
+            .chain(crystals.map(|p| (crystal, LootCount::Chance(p))))
             .collect();
         assert_eq!(drops, wanted, "{name}");
         assert_eq!(props.model, format!("models/animated/{model}.glb"));

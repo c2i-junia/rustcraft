@@ -103,6 +103,9 @@
         // Alchemy: the alembic and the glass vials
         (out: "alembic", pattern: [" G ", "CGC", "OOO"], key: {'G': "glass", 'C': "copper_ingot", 'O': "#cobble"}),
         (out: "glass_vial", count: 3, pattern: ["G G", " G "], key: {'G': "glass"}),
+        // The gravity crystal: grown from one found in the Abyss (its creatures drop them), so
+        // that the first has to be found
+        (out: "gravity_crystal", count: 2, pattern: ["SDS", "SGS", "SDS"], key: {'S': "crystal_shard", 'D': "diamond", 'G': "gravity_crystal"}),
     ],
     smelting: [
         ("sand", "glass"),

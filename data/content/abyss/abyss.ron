@@ -171,7 +171,12 @@
             model: "models/animated/AbyssWyvern.glb", clips: [Attack, Idle, Walk],
             sounds: "abyss_wyvern",
             strike: (damage: 2, reach: 2.5, cooldown: 40, knock_back: 1.6),
-            drops: [(item: "abyss_wyvern_scale", count: Range(1, 2))],
+            // now and then the gravity crystal of the base game, rare: the first one a player
+            // finds, which a recipe then grows into more
+            drops: [
+                (item: "abyss_wyvern_scale", count: Range(1, 2)),
+                (item: "gravity_crystal", count: Chance(0.05)),
+            ],
         ),
         "abyss_matriarch": (
             name: (en: "The Old One", fr: "La Vieille"),
@@ -179,7 +184,10 @@
             model: "models/animated/AbyssMatriarch.glb", clips: [Attack, Idle, Walk],
             sounds: "abyss_matriarch",
             strike: (damage: 4, reach: 3.5, cooldown: 40, knock_back: 2.2),
-            drops: [(item: "abyss_wyvern_scale", count: Range(4, 6))],
+            drops: [
+                (item: "abyss_wyvern_scale", count: Range(4, 6)),
+                (item: "gravity_crystal", count: Chance(0.5)),
+            ],
         ),
         "abyss_swift": (
             name: (en: "Rock Swift", fr: "Pique-roc"),

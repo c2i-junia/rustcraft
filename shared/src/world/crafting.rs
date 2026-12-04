@@ -897,10 +897,11 @@ mod tests {
         // the four horse armours; + 79: the furniture; + 2: the alembic and
         // the glass vials; + 13: the signal; + 5: the rails and the minecarts; + 9: the
         // workstations of the villages and the order board; + 3: the funnel, the conveyor and the
-        // harvester. The recipes of the base game come first, those of the packs after.
+        // harvester; + 1: the gravity crystal grown from one. The recipes of the base game come
+        // first, those of the packs after.
         assert_eq!(
             all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1
         );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
