@@ -2,9 +2,11 @@
 //! network's packs off the network (built by `just build-mods`). On The Cage, out of a melee of
 //! three, the player follows the two still in play, then flies free, then looks through its own
 //! eyes again, its body still in the gallery all along. On Collapse, the camera turns about the
-//! arena while the intro card shows, then about the winner before the results, which wait for
-//! it, until the jump key skips it. In a world of its own, a replay turns about the ghosts it
-//! plays, the players' bodies hidden meanwhile.
+//! arena while the intro card shows, then plays the replay of the end, the player drawn as
+//! itself, then turns about the winner before the results, which wait for it, until the jump
+//! key skips it. In a world of its own, a replay turns about the players it plays, drawn whole
+//! with their sword and armour, striking and flashing red when hurt, the players' bodies hidden
+//! meanwhile.
 
 use std::time::Duration;
 
@@ -206,9 +208,29 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     assert!(eyes < 1.0, "the camera is {eyes} from the body");
     assert!(!h.is_visible(&L::text("Space: skip")));
 
-    // the friend leaves: the camera turns about the winner, the results wait for it
+    // the friend leaves: the end plays again, the winner drawn as itself, not as a ghost
     friend.leave();
-    h.wait_until("the turn about the winner", SERVER, shot_plays);
+    h.wait_until("the replay", SERVER, |w| {
+        w.resource::<Shot>()
+            .view
+            .as_ref()
+            .is_some_and(|view| matches!(view.subject, CameraSubjectView::Ghosts(_)))
+    });
+    h.wait_until("the replay's body", SERVER, |w| {
+        let mut ghosts = w.try_query::<&crate::player::ghost::Ghost>().unwrap();
+        ghosts
+            .iter(w)
+            .any(|ghost| ghost.seen() && ghost.style == shared::messages::GhostStyle::Replay)
+    });
+    h.frames(30);
+    h.snapshot("shot_replay");
+    // then the camera turns about the winner, the results wait for it
+    h.wait_until("the turn about the winner", SERVER, |w| {
+        w.resource::<Shot>()
+            .view
+            .as_ref()
+            .is_some_and(|view| matches!(view.subject, CameraSubjectView::Players(_)))
+    });
     let view = h.world().resource::<Shot>().view.clone().unwrap();
     assert!(
         matches!(&view.subject, CameraSubjectView::Players(ids) if ids.len() == 1),
@@ -243,13 +265,24 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_replay_turns_about_its_ghosts_the_bodies_of_the_players_hidden() {
+fn a_replay_turns_about_the_players_it_plays_drawn_whole_their_bodies_hidden() {
     use super::game::enter_world;
     use super::harness::SCREEN;
-    use crate::player::ghost::GhostUpdate;
+    use crate::player::ghost::{Ghost, GhostUpdate, ReplayFlash};
+    use crate::player::hand::{HeldItemMesh, ItemHolder};
+    use crate::player::model::PlayerAnimation;
     use crate::player::PlayerBody;
+    use shared::messages::{GhostGear, GhostStyle};
+    use shared::players::Held;
+    use shared::world::ItemId;
 
-    let mut h = enter_world(GameFolder::new().with_world("Replay"), "Replay");
+    use crate::world::ClientWorldMap;
+    use shared::constants::NOON_IN_DAY;
+    use shared::world::{BlockData, BlockDirection, BlockId};
+
+    // by day, to be seen
+    let folder = GameFolder::new().with_played_world("Replay", NOON_IN_DAY, Duration::ZERO);
+    let mut h = enter_world(folder, "Replay");
     h.wait_until("the player on the ground", SERVER, |w| {
         let mut players = w
             .try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
@@ -263,24 +296,62 @@ fn a_replay_turns_about_its_ghosts_the_bodies_of_the_players_hidden() {
     };
     assert!(!bodies(&mut h).is_empty(), "the player's body");
 
-    // A ghost five blocks away, played back, and the replay of it
+    // A player five blocks away, played back as a replay: a sword in hand, a shield in the other,
+    // in iron armour, striking
     let at = centre(&mut h) + Vec3::new(5.0, 0.0, 0.0);
+    // on a floor of stone, the grass about it cleared, for the pictures
+    let feet = (at - Vec3::Y * 0.85).floor().as_ivec3();
+    {
+        let mut world = h.world_mut().resource_mut::<ClientWorldMap>();
+        for x in -4..=4 {
+            for z in -4..=4 {
+                let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+                world.blocks.set_block(feet + IVec3::new(x, -1, z), stone);
+                for y in 0..3 {
+                    world.blocks.remove_block(feet + IVec3::new(x, y, z));
+                }
+            }
+        }
+    }
     let w = h.world_mut();
     w.write_message(GhostUpdate::Start(GhostView {
         id: 7,
         name: "Alice".into(),
         color: 0xFF6A1A,
+        style: GhostStyle::Replay,
         ..default()
     }));
     h.frames(2);
+    let held = |item| {
+        Some(Held {
+            item,
+            enchanted: false,
+        })
+    };
+    let mut gear = GhostGear {
+        held: held(ItemId::IronSword),
+        off_hand: held(ItemId::Shield),
+        ..default()
+    };
+    gear.worn.0 = [
+        Some(ItemId::IronHelmet),
+        Some(ItemId::IronChestplate),
+        Some(ItemId::IronLeggings),
+        Some(ItemId::IronBoots),
+    ];
+    let frame = GhostFrame {
+        id: 7,
+        // the centre of the body, as a player's position
+        position: at,
+        // facing the camera's side, a little turned
+        yaw: 1.2,
+        pitch: 0.0,
+        pose: GhostFrame::ON_GROUND,
+        acts: GhostFrame::SWINGING,
+        gear: Some(gear),
+    };
     h.world_mut()
-        .write_message(GhostUpdate::Frames(vec![GhostFrame {
-            id: 7,
-            position: at - Vec3::Y * 0.9,
-            yaw: 0.0,
-            pitch: 0.0,
-            pose: GhostFrame::ON_GROUND,
-        }]));
+        .write_message(GhostUpdate::Frames(vec![frame]));
     h.frames(5);
     h.world_mut().insert_resource(ShotSent(Some(CameraShotView {
         subject: CameraSubjectView::Ghosts(vec![7]),
@@ -303,7 +374,36 @@ fn a_replay_turns_about_its_ghosts_the_bodies_of_the_players_hidden() {
         bodies(&mut h).iter().all(|v| *v == Visibility::Hidden),
         "the bodies hidden"
     );
+    // whole: the sword and the shield drawn in its hands, its arm striking
+    let w = h.world_mut();
+    let holders = w
+        .query::<(&ItemHolder, &Children)>()
+        .iter(w)
+        .filter(|(holder, _)| holder.wanted.is_some())
+        .count();
+    assert_eq!(holders, 2, "a sword and a shield");
+    let drawn = w.query::<&HeldItemMesh>().iter(w).count();
+    assert!(drawn >= 2, "drawn in its hands: {drawn}");
+    let mut replays = w.query_filtered::<&PlayerAnimation, With<Ghost>>();
+    assert!(replays.single(w).unwrap().swing.is_some(), "striking");
     h.snapshot("replay");
+    // hurt: it flashes red, for 0.3 s of a clock that lavapipe's slow frames do not run past
+    let step = Duration::from_millis(16);
+    h.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step));
+    h.world_mut()
+        .write_message(GhostUpdate::Frames(vec![GhostFrame {
+            acts: GhostFrame::HURT,
+            gear: None,
+            ..frame
+        }]));
+    h.frames(3);
+    let w = h.world_mut();
+    let mut flashes = w.query::<&ReplayFlash>();
+    assert!(flashes.single(w).unwrap().seconds.is_some(), "hurt");
+    h.snapshot("replay_hurt");
+    h.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::Automatic);
 
     // Over: the bodies and the eyes come back
     h.world_mut().insert_resource(ShotSent(None));
