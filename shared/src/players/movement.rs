@@ -323,6 +323,10 @@ fn regravitate(player: &mut Player, world_map: &ChunkMap) -> Option<Gravity> {
         return None;
     }
     let (width, height) = (player.width, player.height);
+    // Out of a liquid's reach once stood up, a body that touched it with its side would turn
+    // back at once: a liquid takes it down wherever it fits
+    let liquid = to == Gravity::Down
+        && world_map.touches_liquid(&Aabb3d::new(player.position, player.half_size()));
     let position = crystals::reanchor_where(
         world_map,
         player.position,
@@ -330,7 +334,13 @@ fn regravitate(player: &mut Player, world_map: &ChunkMap) -> Option<Gravity> {
         to,
         width,
         height,
-        |place| gravity_at(player, world_map, place, to),
+        |place| {
+            if liquid {
+                Gravity::Down
+            } else {
+                gravity_at(player, world_map, place, to)
+            }
+        },
     )?;
     player.set_gravity(to, position);
     Some(from)
@@ -3652,6 +3662,23 @@ mod tests {
         player.on_ground = false;
         player.position = Vec3::new(0.5, 70.0, 0.5);
         simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(player.gravity, Gravity::Down);
+    }
+
+    #[test]
+    fn a_player_on_a_wall_whose_head_dips_into_water_is_taken_down() {
+        // standing, its body would be dry, and the wall's field would turn it back at once: the
+        // liquid takes it down all the same
+        let mut world = wall_world();
+        world.set_block(
+            IVec3::new(1, 70, 0),
+            BlockData::new(BlockId::Water, BlockDirection::Front),
+        );
+        let mut player = standing_player();
+        player.gravity = Gravity::East;
+        player.position = Vec3::new(ON_THE_WALL, 70.5, 0.5);
+        let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(outcome.regravitated, Some(Gravity::East));
         assert_eq!(player.gravity, Gravity::Down);
     }
 

@@ -89,7 +89,7 @@ pub fn body_in_fire(world: &ChunkMap, player: &Player) -> bool {
 
 /// Whether `player` stands on magma without sneaking, which burns it as a fire does.
 pub fn stands_on_magma(world: &ChunkMap, player: &Player) -> bool {
-    let feet = player.position - Vec3::Y * (player.height / 2.0 + 0.05);
+    let feet = player.position - player.gravity.up() * (player.height / 2.0 + 0.05);
     player.on_ground
         && !player.is_sneaking
         && world

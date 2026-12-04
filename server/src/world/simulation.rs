@@ -576,7 +576,7 @@ pub fn handle_player_inputs_system(
             &mut rng,
         );
         // The shots of the input are aimed before its move
-        let eyes = player.standing_eyes();
+        let (eyes, eyes_gravity) = (player.standing_eyes(), player.gravity);
         // The chest on the back of a donkey the player uses is lent to the map meanwhile
         let pack = crate::mob::pack::lend(player, input, &world_map.mobs, chunks);
         // The items whose clicks go to the mods, as the clients are told them
@@ -685,8 +685,8 @@ pub fn handle_player_inputs_system(
         if let Some(shot) = outcome.arrow {
             let mut shot = arrow(player.id, eyes, input.camera.forward().as_vec3(), shot);
             // below the eyes along its gravity, for a player turned by a crystal
-            if player.gravity != shared::gravity::Gravity::Down {
-                shot.position = eyes - player.gravity.up() * crate::mob::arrow::BELOW_EYES;
+            if eyes_gravity != shared::gravity::Gravity::Down {
+                shot.position = eyes - eyes_gravity.up() * crate::mob::arrow::BELOW_EYES;
             }
             // its shooter, whose feathers it wears on the clients (the Workshop's)
             shot.owner = Some(player.name.clone());

@@ -11,7 +11,7 @@ use crate::ui::hud::UIMode;
 use crate::world::ClientWorldMap;
 use bevy::prelude::*;
 use shared::messages::{NetworkAction, PlayerFrameInput};
-use shared::players::movement::{is_terrain_loaded, simulate_player_movement};
+use shared::players::movement::{is_terrain_loaded_toward, simulate_player_movement};
 use shared::players::{MovementState, Player, ViewMode};
 
 use super::{CurrentPlayerMarker, PlayerBody};
@@ -55,7 +55,8 @@ pub fn local_player_is_simulated(
 ) -> bool {
     frame_inputs.0.delta_ms != 0
         && player.single().is_ok_and(|player| {
-            !player.is_dead() && is_terrain_loaded(player.position, &world_map.blocks)
+            !player.is_dead()
+                && is_terrain_loaded_toward(player.position, player.gravity, &world_map.blocks)
         })
 }
 
@@ -201,6 +202,8 @@ pub fn player_movement_system(
     if let Some(look) = outcome.turned {
         // `camera_control_system` places the camera from its yaw and pitch later in the frame
         for mut camera in &mut cameras {
+            // a portal's look is in the frame the player came out in
+            camera.gravity = player.gravity;
             camera.angle_x = look.yaw;
             camera.angle_y = look.pitch;
         }
