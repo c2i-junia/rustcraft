@@ -78,6 +78,19 @@ impl Probe {
             .map(Health::from)
     }
 
+    /// The memory of each container of the project that runs, by name, as the probe's overview
+    /// tells it (kept 10 s by the probe); none without the probe.
+    pub async fn container_memory(&self) -> Option<std::collections::HashMap<String, u64>> {
+        let overview = self.get("/v1/overview").await.ok()?;
+        Some(
+            overview["containers"]
+                .as_array()?
+                .iter()
+                .filter_map(|c| Some((c["name"].as_str()?.to_owned(), c["memory"].as_u64()?)))
+                .collect(),
+        )
+    }
+
     /// The machine's memory and network counters (`GET /v1/host`, which reads `/proc` only);
     /// none when the probe is not installed, did not answer, or is older than that endpoint.
     pub async fn host(&self) -> Option<HostSample> {

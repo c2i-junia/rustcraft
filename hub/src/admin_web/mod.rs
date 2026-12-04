@@ -1110,6 +1110,9 @@ struct NetworkQuery {
 #[derive(Debug, Serialize)]
 struct NetworkPage {
     instances: Vec<moderation::InstanceItem>,
+    /// The memory of each instance's container in bytes, by its id, as the machine's probe tells
+    /// it: an admin's only, and empty without the probe.
+    memory: std::collections::HashMap<Uuid, u64>,
     /// The realms of the network that hold a slot, and how many may.
     running: i64,
     max_running: u16,
@@ -1118,15 +1121,28 @@ struct NetworkPage {
 /// The lobbies and game instances of the official network: those not stopped, or all.
 async fn network_instances(
     State(state): State<AppState>,
-    _session: StaffSession,
+    session: StaffSession,
     ApiQuery(query): ApiQuery<NetworkQuery>,
 ) -> Result<Json<NetworkPage>, AppError> {
     let hosting = &state.realms;
     let instances =
         moderation::instances(&state.db, |slot| hosting.game_port(slot), query.all).await?;
     let running = instances.iter().filter(|item| item.slot.is_some()).count() as i64;
+    let memory = if session.admin {
+        let containers = state.probe.container_memory().await.unwrap_or_default();
+        instances
+            .iter()
+            .filter_map(|item| {
+                let bytes = containers.get(&format!("rustcraft-realm-{}", item.id))?;
+                Some((item.id, *bytes))
+            })
+            .collect()
+    } else {
+        Default::default()
+    };
     Ok(Json(NetworkPage {
         instances,
+        memory,
         running,
         max_running: hosting.network_max_running,
     }))

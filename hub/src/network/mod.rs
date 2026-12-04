@@ -29,6 +29,7 @@ mod routes;
 pub mod seasons;
 pub mod settings;
 pub mod versions;
+pub mod waits;
 pub mod whims;
 pub mod workshop;
 
@@ -251,6 +252,62 @@ pub async fn wake_lobby(state: &AppState, admin: &Actor) -> Result<Wake, AppErro
     Ok(Wake::Started(start_lobby(state, tx, Some(admin)).await?))
 }
 
+/// What putting the lobby to sleep did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slept {
+    /// The lobbies stopped.
+    pub stopped: Vec<Uuid>,
+    /// The players they held, disconnected.
+    pub players: i64,
+}
+
+/// Puts the lobby to sleep at once for `admin`: every lobby starting or running stops, as the
+/// monitor stops one after its time without a player. With players in them, only when `force`
+/// (they are disconnected; the next player who comes wakes a lobby again). Audited
+/// `network_lobby_slept` when one stopped.
+pub async fn sleep_lobby(state: &AppState, admin: &Actor, force: bool) -> Result<Slept, AppError> {
+    let lobbies: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT id, players FROM realms \
+         WHERE kind = 'lobby' AND state IN ('starting', 'running') ORDER BY id",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let players: i64 = lobbies.iter().map(|&(_, n)| i64::from(n)).sum();
+    if players > 0 && !force {
+        return Err(AppError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "The lobby has {players} player{}: confirm to disconnect {}.",
+                if players == 1 { "" } else { "s" },
+                if players == 1 { "them" } else { "them all" }
+            ),
+        ));
+    }
+    let mut stopped = Vec::new();
+    for &(id, _) in &lobbies {
+        // asleep by an admin's hand, not for its time without a player
+        sqlx::query("UPDATE realms SET idle_stopped_after = NULL WHERE id = $1")
+            .bind(id)
+            .execute(&state.db)
+            .await?;
+        realms::stop(state, id, None).await?;
+        stopped.push(id);
+    }
+    if !stopped.is_empty() {
+        let mut conn = state.db.acquire().await?;
+        let ids: Vec<String> = stopped.iter().map(Uuid::to_string).collect();
+        admin
+            .record(
+                &mut conn,
+                "network_lobby_slept",
+                None,
+                serde_json::json!({"realm_ids": ids, "players": players}),
+            )
+            .await?;
+    }
+    Ok(Slept { stopped, players })
+}
+
 /// The games that have instances starting or running, with their players, by id.
 pub async fn games(db: &PgPool) -> Result<Vec<NetworkGame>, sqlx::Error> {
     let rows: Vec<(String, i64, i64)> = sqlx::query_as(
@@ -389,10 +446,17 @@ pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<Networ
         .collect();
     let chosen = parties::choose_instance(&candidates, size, max_players);
     if let Some((id, _, slot, _, _, token_hash)) = chosen.map(|at| &instances[at]) {
-        sqlx::query("UPDATE realms SET players = players + 1 WHERE id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        // the players placed, the leader and those who follow it there, wait from now
+        // (`waits`)
+        let placed = i32::try_from(size.saturating_sub(group.there(*id)).max(1)).unwrap_or(1);
+        sqlx::query(
+            "UPDATE realms SET players = players + 1, \
+                 queued_at = queued_at || array_fill(now(), ARRAY[$2]) WHERE id = $1",
+        )
+        .bind(id)
+        .bind(placed)
+        .execute(&mut *tx)
+        .await?;
         let address = |account| RealmAddress {
             host: hosting.host.clone(),
             port: hosting.game_port(*slot),

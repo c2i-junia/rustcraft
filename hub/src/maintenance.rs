@@ -9,7 +9,8 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use crate::{
-    feed, hosting::history, metrics, presence, ratelimit::purge_signups, realms, sessions, AppState,
+    feed, hosting::history, metrics, network, presence, ratelimit::purge_signups, realms, sessions,
+    AppState,
 };
 
 /// How long a deleted account keeps its name.
@@ -60,6 +61,8 @@ async fn daily(state: &AppState) -> Result<(), sqlx::Error> {
     let invites = history::purge(&mut conn, now).await?;
     let minutes = metrics::purge(&mut conn, now).await?;
     let runs = realms::runs::purge(&mut conn, now).await?;
+    let waits = network::waits::purge(&mut conn, now).await?;
+    tracing::info!(waits, "forgot the old waits of the network's queue");
     tracing::info!(
         spans,
         invites,

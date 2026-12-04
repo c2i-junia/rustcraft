@@ -22,12 +22,13 @@ use uuid::Uuid;
 use super::{actor, invalid, unix};
 use crate::{
     error::AppError,
+    feed,
     live::Topic,
     network::{
         self, rounds_week, seasons,
         settings::{self, SleepView},
         versions::{self, Draft, Hunk, Refusal, Version, VersionSummary},
-        whims, Catalogue, Problem, Rewards, Wake, WhimWeek, NO_WHIM,
+        waits, whims, Catalogue, Problem, Rewards, Wake, WhimWeek, NO_WHIM,
     },
     routes::ApiJson,
     sessions::{AdminSession, StaffSession},
@@ -38,6 +39,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/network/overview", get(overview))
         .route("/network/lobby/wake", post(wake))
+        .route("/network/lobby/sleep", post(sleep_lobby))
         .route("/network/settings", put(set_sleep))
         .route("/network/games/{id}/enabled", put(set_enabled))
         .route("/network/whim", put(set_whim))
@@ -88,20 +90,54 @@ struct Lobby {
     failed_reason: Option<String>,
     /// How long the last one had been without a player when it was stopped for it, in seconds.
     idle_stopped_after: Option<i32>,
+    /// The admin who woke the lobby open or starting (`admin:<name>`); none when a player's
+    /// arrival started it.
+    woken_by: Option<String>,
+    /// The admin who put the lobby asleep to sleep at once; none when it slept by itself.
+    slept_by: Option<String>,
 }
 
-type LobbyRow = (String, OffsetDateTime, i32, Option<String>, Option<i32>);
+type LobbyRow = (
+    Uuid,
+    String,
+    OffsetDateTime,
+    i32,
+    Option<String>,
+    Option<i32>,
+);
+
+/// The actor of the last `action` on the lobby `realm` in the `window` before `at`.
+async fn lobby_actor(
+    state: &AppState,
+    action: &str,
+    realm: Uuid,
+    at: OffsetDateTime,
+    window: Duration,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT actor FROM audit_log WHERE action = $1 \
+             AND (details->>'realm_id' = $2 OR details->'realm_ids' ? $2) \
+             AND at BETWEEN $3 AND $4 ORDER BY at DESC, id DESC LIMIT 1",
+    )
+    .bind(action)
+    .bind(realm.to_string())
+    .bind(at - window)
+    .bind(at + Duration::seconds(5))
+    .fetch_optional(&state.db)
+    .await
+}
 
 async fn lobby(state: &AppState) -> Result<Lobby, sqlx::Error> {
     let rows: Vec<LobbyRow> = sqlx::query_as(
-        "SELECT state, state_changed_at, players, failed_reason, idle_stopped_after FROM realms \
+        "SELECT id, state, state_changed_at, players, failed_reason, idle_stopped_after \
+         FROM realms \
          WHERE kind = 'lobby' AND state <> 'archived' ORDER BY state_changed_at DESC, id",
     )
     .fetch_all(&state.db)
     .await?;
-    let up = |wanted: &'static str| rows.iter().filter(move |row| row.0 == wanted);
+    let up = |wanted: &'static str| rows.iter().filter(move |row| row.1 == wanted);
     let lobbies = up("running").count() + up("starting").count();
-    let players = up("running").map(|row| i64::from(row.2)).sum();
+    let players = up("running").map(|row| i64::from(row.3)).sum();
     // the oldest of those open, else the newest of the others
     let (shown, row) = if let Some(row) = up("running").next_back() {
         ("open", Some(row))
@@ -109,20 +145,49 @@ async fn lobby(state: &AppState) -> Result<Lobby, sqlx::Error> {
         ("starting", Some(row))
     } else {
         match rows.first() {
-            Some(row) if row.0 == "stopping" => ("stopping", Some(row)),
-            Some(row) if row.0 == "failed" => ("failed", Some(row)),
+            Some(row) if row.1 == "stopping" => ("stopping", Some(row)),
+            Some(row) if row.1 == "failed" => ("failed", Some(row)),
             row => ("asleep", row),
         }
     };
+    // a wake comes before the lobby starts, and its start before it runs
+    let woken_by = match row {
+        Some(row) if matches!(shown, "open" | "starting") => {
+            lobby_actor(
+                state,
+                "network_lobby_woken",
+                row.0,
+                row.2,
+                Duration::minutes(10),
+            )
+            .await?
+        }
+        _ => None,
+    };
+    let slept_by = match row {
+        Some(row) if shown == "asleep" => {
+            lobby_actor(
+                state,
+                "network_lobby_slept",
+                row.0,
+                row.2,
+                Duration::minutes(2),
+            )
+            .await?
+        }
+        _ => None,
+    };
     Ok(Lobby {
         state: shown,
-        since: row.map(|row| unix(row.1)),
+        since: row.map(|row| unix(row.2)),
         players,
         lobbies: lobbies as i64,
         failed_reason: row
-            .filter(|row| row.0 == "failed")
-            .and_then(|row| row.3.clone()),
-        idle_stopped_after: row.filter(|_| shown == "asleep").and_then(|row| row.4),
+            .filter(|row| row.1 == "failed")
+            .and_then(|row| row.4.clone()),
+        idle_stopped_after: row.filter(|_| shown == "asleep").and_then(|row| row.5),
+        woken_by,
+        slept_by,
     })
 }
 
@@ -311,6 +376,10 @@ struct GameItem {
     rounds_week: u32,
     players: u32,
     instances: u32,
+    /// The average wait of its players for their round over 7 days, in seconds, and how many
+    /// waits it averages (`network::waits`); none without one.
+    avg_wait_secs: Option<f64>,
+    waits_week: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -328,6 +397,10 @@ struct Overview {
     lobby: Lobby,
     /// The players of the lobbies and the games.
     players: i64,
+    /// The most players online on the network today (UTC).
+    peak_today: u32,
+    /// Who waits for a round now, and the longest wait of the day.
+    queue: waits::QueueNow,
     /// The realms of the network that hold a slot, and how many may.
     slots_used: i64,
     slots: u16,
@@ -354,6 +427,7 @@ async fn overview(
     .await?;
     let live = network::games(&state.db).await?;
     let week = rounds_week(&state.db).await?;
+    let waited = waits::average_week(&state.db).await?;
     let games = catalogue
         .games
         .iter()
@@ -372,15 +446,22 @@ async fn overview(
                     .map_or(0, |&(_, rounds)| rounds),
                 players: now.map_or(0, |now| now.players),
                 instances: now.map_or(0, |now| now.instances),
+                avg_wait_secs: waited.get(&game.id).map(|&(avg, _)| avg),
+                waits_week: waited.get(&game.id).map_or(0, |&(_, n)| n),
             }
         })
         .collect();
     let today = seasons::today(&mut *state.db.acquire().await?).await?;
     let monday = whims::this_monday(&state.db).await?;
     let draft = versions::draft(&state.db).await?.is_some();
+    let peak_today = feed::peak_today(&state.db)
+        .await?
+        .max(u32::try_from(players).unwrap_or(0));
     Ok(Json(Overview {
         lobby: lobby(&state).await?,
         players,
+        peak_today,
+        queue: waits::now(&state.db, &catalogue).await?,
         slots_used,
         slots: state.realms.network_max_running,
         sleep: settings::view(&state.db).await?,
@@ -421,6 +502,41 @@ async fn wake(
             started: false,
             realm_id: None,
         },
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SleepNowRequest {
+    /// Put it to sleep even with players in it, who are disconnected.
+    #[serde(default)]
+    force: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct SleepNowResponse {
+    /// The lobbies stopped.
+    stopped: usize,
+    /// The players they held.
+    players: i64,
+}
+
+/// `POST /v1/admin/network/lobby/sleep` `{"force"}`: stops the lobbies starting or running at
+/// once, as the monitor does after the time without a player. With players in them and without
+/// `force`, 400 `invalid_request`, which says how many. Audited `network_lobby_slept`.
+async fn sleep_lobby(
+    State(state): State<AppState>,
+    session: AdminSession,
+    ApiJson(request): ApiJson<SleepNowRequest>,
+) -> Result<Json<SleepNowResponse>, AppError> {
+    let force = request.force;
+    let actor = actor(&session);
+    let slept = network::sleep_lobby(&state, &actor, force).await?;
+    state.notify(Topic::Network);
+    state.notify(Topic::Pulse);
+    Ok(Json(SleepNowResponse {
+        stopped: slept.stopped.len(),
+        players: slept.players,
     }))
 }
 

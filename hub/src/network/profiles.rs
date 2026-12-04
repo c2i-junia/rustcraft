@@ -24,12 +24,17 @@ pub async fn set_phase(
     phase: NetworkPhase,
     players: u32,
 ) -> Result<(), AppError> {
+    let mut tx = db.begin().await?;
     sqlx::query("UPDATE realms SET phase = $2, players = $3 WHERE id = $1 AND kind = 'game'")
         .bind(realm)
         .bind(phase.name())
         .bind(i32::try_from(players).unwrap_or(i32::MAX))
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
+    if phase.name() == "playing" {
+        super::waits::round_began(&mut tx, realm).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
