@@ -1,13 +1,13 @@
 <!-- The sidebar: the brand, the search (Ctrl K), the pages in their four groups with their dots
      and badges, and at the foot whether the page is live, the hub's build and who is signed in.
      The pages are in src/lib/nav.ts; the badges' numbers are read here, from what the API
-     already gives (the pulse, the inbox of reports, the realms, the invites), and stay empty when
-     unknown. -->
+     already gives (the pulse, the inbox of reports, the presence, the invites), and stay empty
+     when unknown. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, type Pulse } from '#lib/api/index.ts';
+	import { api, request, type Pulse } from '#lib/api/index.ts';
 	import { live, onTopics } from '#lib/live.svelte.ts';
 	import { navFor, type NavBadge } from '#lib/nav.ts';
 	import { isAdmin, session } from '#lib/session.svelte.ts';
@@ -42,8 +42,9 @@
 	async function loadRealms() {
 		if (!isAdmin()) return;
 		try {
-			const { realms } = await api.realms('running');
-			realmPlayers = realms.reduce((sum, realm) => sum + realm.players, 0);
+			// the presence counts them as the realms' servers do, without measuring the disk
+			const presence = await request<{ totals: { realm: number } }>('GET', '/presence');
+			realmPlayers = presence.totals.realm;
 		} catch {
 			realmPlayers = null;
 		}

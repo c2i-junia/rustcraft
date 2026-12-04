@@ -137,10 +137,27 @@ commands still can.
   level or a text); the latest rows of the Log; the CI of `main`; the backups and the sites.
   Without the probe, the page says so and shows the rest. The palette opens the logs of a
   container. `POST /v1/admin/machine/update` and `/rollback` stay, as those of Releases, for the
-  pages of an older admin. Realms shows each world's
-  size on the disk (`GET /v1/admin/machine/volumes`), its logs, and **Start** for a stopped or
-  failed world (`POST /v1/admin/realms/<id>/start`, as its owner would, audited
-  `realm_started`); the slots of the Official server link to the logs of their containers.
+  pages of an older admin. The slots of the Official
+  server link to the logs of their containers.
+- The Realms page (`/realms`, `src/admin_web/realms.rs`, admins only). `GET
+  /v1/admin/realms?state=` lists the hosted worlds of a state (all but the archived ones without
+  one), each with its owner, state, players, `member_count` (the owner included), `disk` (its
+  volume, from the probe) and last game; `counts` of each state, for the filters; and
+  `capacity`: the slots used of `--max-running`, the memory if every slot ran (the mean of what
+  the running worlds' containers take now, from the probe, times the slots, against the
+  machine's available memory), and the worlds' files and the archives left on the disk (count,
+  size, the oldest). `GET /v1/admin/realms/<id>` adds its settings, its members and their roles
+  (read-only: the owner changes them from the game), who is in it now and since when (the
+  presence), `stops_at` (`last_empty_at` plus the 10 minutes of the idle timeout, while nobody is
+  in it), the memory of its container, the `PROTOCOL_ID` it answered with, when it was
+  archived, its last start (`last_start`: when, by whom, how it ended, its peak of players) and
+  its last 7 days (`week`: time played, starts and crashes per day, each run on the day it
+  started). Its actions: **Start** a stopped or failed world (`POST
+  /v1/admin/realms/<id>/start`, as its owner would, audited `realm_started`), **Save and stop**
+  (`…/stop`, audited `realm_stopped`), **Archive** (`DELETE /v1/admin/realms/<id>`, audited
+  `realm_archived`), and its logs. An archive is not deleted by the hub: the agent's daily purge
+  removes it after its `archive_days` (30 by default), which the hub does not know, so the page
+  says so rather than a date.
 - The Releases page (`GET /v1/admin/releases`, admins only) goes from the code on `main` to what
   the players run. `chain`: `main` on GitHub (its commit, title and date), its CI (the state of
   the workflows of that commit, how many fail or run), the hub (its commit and `PROTOCOL_ID`,
@@ -228,6 +245,19 @@ commands still can.
 - The world's server reads `GET /v1/realms/{id}/config` with `Authorization: Realm <token>`: the
   owner and the members with their roles. A wrong token, a stopped or archived world and an
   unknown one all get 401. A stop ends the token.
+- The world's server tells who is connected to it, `PUT /v1/realms/{id}/players` with
+  `{"accounts": [...]}` (256 at most) and its realm token, every 30 s and when its players
+  change (`server/src/network/realm_players.rs`); accounts the hub does not know are left out,
+  a list older than 90 s is not believed, and a stop forgets it. The presence lists them in the
+  mode `realm` (`crate::presence`), and their stretches follow. A realm of the official network
+  gets 403: its players come with its groups (`PUT /v1/network/parties`).
+- Each start is a run (`realm_runs`, `src/realms/runs.rs`): opened when the start takes its slot,
+  with who asked (a member, an admin; none for the network's instances), told when the world
+  answers, then at each check of the monitor its peak of players and the time played (the time
+  between two checks that found players, 2 minutes at most), and closed when the world has no
+  container any more: `stopped`, `idle` (stopped for want of players), `failed` with its reason,
+  or `archived`. Runs are kept 90 days after their end. The status probe also keeps the
+  `PROTOCOL_ID` a world answers with (`realms.protocol`).
 - The monitor probes each starting world's status port every 5 s: the world is `running` when
   it answers, `failed` (and stopped) after 60 s without an answer or when its container ends. It
   looks at each running world every 30 s: 10 minutes at 0 players (or without an answer) stop

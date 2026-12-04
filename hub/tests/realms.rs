@@ -1210,7 +1210,7 @@ async fn the_admin_reads_the_realms_their_counts_and_one_realm() {
     let realms = page["realms"].as_array().unwrap();
     assert_eq!(realms.len(), 2);
     assert_eq!(realms[0]["name"], "Castle");
-    assert_eq!(realms[0]["members"], 2);
+    assert_eq!(realms[0]["member_count"], 2);
     assert_eq!(realms[0]["owner"]["username"], "Alex");
     assert_eq!(realms[0]["disk"], Value::Null, "no probe here");
     assert_eq!(page["counts"]["all"], 2);

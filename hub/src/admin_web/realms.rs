@@ -63,7 +63,7 @@ struct RealmItem {
     port: Option<u16>,
     players: i32,
     /// The owner and the members.
-    members: i64,
+    member_count: i64,
     /// The size of its world on the disk; none without the probe, or before its first start.
     disk: Option<u64>,
     last_played_at: Option<i64>,
@@ -258,7 +258,7 @@ fn item(row: RealmRow, state: &AppState, measures: &Measures) -> RealmItem {
         slot: row.slot,
         port: row.slot.map(|slot| state.realms.game_port(slot)),
         players: row.players,
-        members: row.members,
+        member_count: row.members,
         last_played_at: row.last_played_at.map(unix),
         failed_reason: row.failed_reason,
         created_at: unix(row.created_at),
