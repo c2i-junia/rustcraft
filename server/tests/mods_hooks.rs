@@ -2393,6 +2393,7 @@ fn a_mod_replays_a_moment_with_the_player_whole_and_the_world_as_it_was() {
         None,
         "the world stays as it is"
     );
+}
 
 #[test]
 fn a_shop_is_sent_within_its_bounds_when_it_opens_or_changed() {
