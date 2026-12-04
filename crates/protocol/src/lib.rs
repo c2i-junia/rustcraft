@@ -87,7 +87,9 @@ pub mod telemetry;
 /// 123: the shop of a mod (`ServerToClientMessage::Shop`), a screen of tabs of offers.
 /// 124: the middle click of Creative, a full stack into a hotbar slot
 /// (`InventoryAction::PickFromCatalog`).
-pub const PROTOCOL_ID: u64 = 124;
+/// 125: the gravity of a player (`MovementState::gravity`), turned by the gravity crystals, whose
+/// block and item take new ids.
+pub const PROTOCOL_ID: u64 = 125;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
