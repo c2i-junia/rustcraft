@@ -2,14 +2,14 @@
 //! API, and the tests put a fake in its place.
 
 use rustcraft_modapi::client::{
-    BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, RoundSeries, WaitingOption,
+    BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, RoundSeries, Shop, WaitingOption,
     WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
 use rustcraft_modapi::mobs::MobHealth;
 use rustcraft_modapi::network::{GameResult, Phase, RoundStat};
-use rustcraft_modapi::players::{Effect, TradeOffer};
+use rustcraft_modapi::players::{Effect, Enchantment, TradeOffer};
 use rustcraft_modapi::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
 };
@@ -336,6 +336,22 @@ pub trait Host {
     fn open_trade(&mut self, player: PlayerId, mob: MobId, offers: &[TradeOffer]) -> bool {
         let _ = (player, mob, offers);
         false
+    }
+    /// Shows `shop` to `player`, or closes it (`client::set_shop`). Nothing by default.
+    fn set_shop(&mut self, player: PlayerId, shop: Option<&Shop>) {
+        let _ = (player, shop);
+    }
+    /// Puts `enchantment` at `level` on every stack of `item` `player` carries
+    /// (`players::enchant`): how many it changed, 0 by default.
+    fn enchant(
+        &mut self,
+        player: PlayerId,
+        item: ItemId,
+        enchantment: Enchantment,
+        level: u8,
+    ) -> u32 {
+        let _ = (player, item, enchantment, level);
+        0
     }
     /// Places the saved map `name` of the pack, its lowest corner at `at`, turned by `turns`
     /// quarter turns (`maps::place`): its placement. Unavailable by default.
@@ -673,6 +689,20 @@ impl Host for ModHost {
 
     fn open_trade(&mut self, player: PlayerId, mob: MobId, offers: &[TradeOffer]) -> bool {
         rustcraft_modapi::players::open_trade(player, mob, offers)
+    }
+
+    fn set_shop(&mut self, player: PlayerId, shop: Option<&Shop>) {
+        rustcraft_modapi::client::set_shop(player, shop);
+    }
+
+    fn enchant(
+        &mut self,
+        player: PlayerId,
+        item: ItemId,
+        enchantment: Enchantment,
+        level: u8,
+    ) -> u32 {
+        rustcraft_modapi::players::enchant(player, item, enchantment, level)
     }
 
     fn place_map(&mut self, name: &str, at: BlockPos, turns: u8) -> Result<PlacementId, String> {

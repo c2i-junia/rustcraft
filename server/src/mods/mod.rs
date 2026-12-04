@@ -39,7 +39,8 @@ use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
     CameraShotView, ModBossBarView, PlayerId, RoundHudView, RoundIntroView, RoundProgressView,
-    RoundResultsView, RoundSeriesView, ServerToClientMessage, WaitingRoomView, WatchedPlayerView,
+    RoundResultsView, RoundSeriesView, ServerToClientMessage, ShopView, WaitingRoomView,
+    WatchedPlayerView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
@@ -1399,6 +1400,8 @@ struct Ceremonies {
     spectating: HashMap<PlayerId, Vec<WatchedPlayerView>>,
     /// The shots of the camera (`set-camera-shot`).
     shots: HashMap<PlayerId, CameraShotView>,
+    /// The shops of the mods, kept as if they did not open (`set-shop`).
+    shops: HashMap<PlayerId, ShopView>,
 }
 
 impl Ceremonies {
@@ -1410,6 +1413,7 @@ impl Ceremonies {
         self.bosses.retain(|player, _| keep(player));
         self.spectating.retain(|player, _| keep(player));
         self.shots.retain(|player, _| keep(player));
+        self.shops.retain(|player, _| keep(player));
     }
 }
 
@@ -1628,6 +1632,18 @@ pub fn flush_system(
                     && changed(&mut mods.ceremonies.shots, player, &view)
                 {
                     server.send_game_message(player, ServerToClientMessage::CameraShot(view));
+                }
+            }
+            Outgoing::Shop { player, view } => {
+                let opens = view.as_ref().is_some_and(|view| view.open);
+                let kept = view.clone().map(|view| ShopView {
+                    open: false,
+                    ..view
+                });
+                if lobby.players.contains_key(&player)
+                    && (changed(&mut mods.ceremonies.shops, player, &kept) || opens)
+                {
+                    server.send_game_message(player, ServerToClientMessage::Shop(view));
                 }
             }
             Outgoing::Sound { name, at, volume } => {

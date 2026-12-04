@@ -280,6 +280,14 @@ interface players {
   /// empty list ends it. False for a player not connected or dead, a mob not there, or an offer
   /// of a number that is no item or a count of 0.
   open-trade: func(player: player-id, mob: mob-id, offers: list<trade-offer>) -> bool;
+  /// An enchantment a mod puts on the items of a player (`enchant`): sharpness on a sword or an
+  /// axe, protection on armour, efficiency on a tool, power on a bow, knockback on a sword.
+  enum enchantment { sharpness, protection, efficiency, power, knockback }
+  /// Puts `enchantment` at `level` (at most its last, 3; 0 takes it away) on every stack of
+  /// `item` `player` carries, the armour it wears included, keeping their wear and their other
+  /// enchantments: the upgrades of a team. Returns how many stacks it changed; 0 for a player
+  /// not connected, or an item that cannot carry it.
+  enchant: func(player: player-id, item: item-id, enchantment: enchantment, level: u8) -> u32;
 }
 
 /// The mobs of the world.
@@ -317,7 +325,7 @@ interface mobs {
 
 /// What the players see and hear.
 interface client {
-  use types.{player-id, vec3, lang-text};
+  use types.{player-id, item-id, vec3, lang-text};
 
   /// Plays the sound of the assets `name` (`abyss/seal_open` is `sounds/abyss/seal_open.ogg`)
   /// at `at`, at `volume` (1 is full), to the players within 48 blocks of it.
@@ -563,6 +571,35 @@ interface client {
   /// (`set-round-results`) wait until it ends. None ends a shot that plays. The keys are cut to
   /// 64, the points out of the world or not finite make it none. Sent only when it changed.
   set-camera-shot: func(player: player-id, shot: option<camera-shot>);
+
+  /// An offer of a shop: `id`, the number the mod knows it by; what it gives, `goods-count` of
+  /// `goods` (its icon), named by `name` (the item's own name when its key is empty); what it
+  /// costs, `cost-count` of `cost` (free at 0); a line under it, `note` (none when its key is
+  /// empty: `Owned`, `Sharpness I`); and whether it can be had now, `enabled` (false greys it).
+  record shop-offer {
+    id: u32,
+    goods: item-id,
+    goods-count: u32,
+    name: lang-text,
+    cost: item-id,
+    cost-count: u32,
+    note: lang-text,
+    enabled: bool,
+  }
+  /// A tab of a shop: its name, the item drawn before it, and its offers (at most 27).
+  record shop-tab { name: lang-text, icon: item-id, offers: list<shop-offer> }
+  /// The shop of a mod as one player sees it: its title; the command a click on an offer runs,
+  /// with the offer's id after it (`buy` runs `/buy 12`, which the mod registers); its tabs (at
+  /// most 8), the first the quick buy by habit; and whether it opens the screen (`open`), or
+  /// only updates the one the player has open.
+  record shop { title: lang-text, command: string, tabs: list<shop-tab>, open: bool }
+  /// Shows `shop` to `player`, a screen in the middle of its own with the cursor free: a tab of
+  /// offers at a time, each a card with its icon, its name, its note and its cost (red while the
+  /// player cannot pay it); a click or the keys 1 to 9 on the offers of the tab shown run its
+  /// command, Escape closes it. None closes it. A shop that does not `open` is sent only when it
+  /// changed, and the client keeps it only while its screen is open. Commands of more than 32
+  /// characters, or of other than `a-z`, `0-9`, `_` and `-`, close it.
+  set-shop: func(player: player-id, shop: option<shop>);
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,

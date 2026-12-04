@@ -492,6 +492,9 @@ pub fn update_world_from_network(
                     looks.into_iter().collect(),
                 ));
             }
+            ServerToClientMessage::Shop(shop) => {
+                commands.queue(crate::ui::menus::shop::ShopUpdate(shop));
+            }
             ServerToClientMessage::Workshop(workshop) => {
                 commands.insert_resource(crate::ui::menus::workshop::Workshop(Some(workshop)));
             }

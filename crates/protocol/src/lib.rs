@@ -84,7 +84,8 @@ pub mod telemetry;
 /// of rounds of a mini-game (`ServerToClientMessage::RoundSeries`).
 /// 122: the replays of the mini-games drawn as whole players (`GhostView::style`), with what each
 /// does and holds in each frame (`GhostFrame::acts`, `GhostFrame::gear`).
-pub const PROTOCOL_ID: u64 = 122;
+/// 123: the shop of a mod (`ServerToClientMessage::Shop`), a screen of tabs of offers.
+pub const PROTOCOL_ID: u64 = 123;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

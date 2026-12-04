@@ -224,6 +224,11 @@ pub(crate) enum Outgoing {
         pack: String,
         change: shared::messages::SceneryChange,
     },
+    /// The shop of a mod shown to a player, likewise; one that opens is sent even unchanged.
+    Shop {
+        player: PlayerId,
+        view: Option<shared::messages::ShopView>,
+    },
 }
 
 /// What `init` registered, as it asked, before it is checked against the content.

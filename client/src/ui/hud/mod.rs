@@ -421,6 +421,7 @@ pub fn hud_plugin(app: &mut App) {
             crate::player::cosmetics::forget_looks,
             crate::player::figures::forget_figures,
             crate::ui::menus::workshop::forget_workshop,
+            crate::ui::menus::shop::forget_shop,
             crate::ui::menus::game_night::forget_game_night,
             action_bar::forget_action_bar,
             progress::forget_progress,
@@ -434,6 +435,7 @@ pub fn hud_plugin(app: &mut App) {
     crate::ui::menus::progress::progress_screen_plugin(app);
     crate::ui::menus::profile::profile_plugin(app);
     crate::ui::menus::workshop::workshop_plugin(app);
+    crate::ui::menus::shop::shop_plugin(app);
     death_plugin(app);
     chat_completion_plugin(app);
     minimap_plugin(app);

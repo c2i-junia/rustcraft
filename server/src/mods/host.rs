@@ -6,6 +6,7 @@ use bevy::math::IVec3;
 use bevy::prelude::*;
 use shared::content::content;
 use shared::world::rails::RailShape;
+use shared::world::enchantments::Enchantment;
 use shared::world::trade::OwnOffer;
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
@@ -26,8 +27,8 @@ use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase
 use shared::messages::{
     BossBarColour, CameraShotView, CameraSubjectView, HudEntryView, IntroRuleView, LangText,
     ModBossBarView, ResultRowView, RoundHudView, RoundIntroView, RoundResultsView, RoundSeriesView,
-    RoundVerdict, SeriesSideView, WaitingOptionView, WaitingRoomPlayer, WaitingRoomView,
-    WatchedPlayerView,
+    RoundVerdict, SeriesSideView, ShopOfferView, ShopTabView, ShopView, WaitingOptionView,
+    WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
@@ -39,6 +40,10 @@ use shared::world::WorldRules;
 
 /// The number of air in the contract.
 pub(super) const AIR: u16 = 0xFFFF;
+/// The most tabs of a shop (`set-shop`), the most offers of a tab, and the longest command.
+pub const SHOP_TABS: usize = 8;
+pub const SHOP_OFFERS: usize = 27;
+pub const SHOP_COMMAND_BYTES: usize = 32;
 /// The largest radius `find-nearest` searches, in blocks; a larger one is clamped.
 pub const FIND_NEAREST_RADIUS: u32 = 24;
 /// The most cells `find-in-box` reads, and the most it returns; past them it stops.
@@ -250,6 +255,57 @@ fn clamped(pos: BlockPos) -> IVec3 {
 pub(super) fn point(at: WitVec3) -> Option<Vec3> {
     let at = vec3(at);
     (at.is_finite() && at.abs().max_element() <= WORLD_EXTENT as f32).then_some(at)
+}
+
+/// The shop a mod gave, within `SHOP_TABS` tabs of `SHOP_OFFERS` offers, its texts within the
+/// bounds of the texts of the language files; none for a command that is not one
+/// (`is_shop_command`). An offer of a number that is no item is left out, and a tab's icon of no
+/// item is none.
+fn shop_view(shop: client::Shop) -> Option<ShopView> {
+    if !is_shop_command(&shop.command) {
+        return None;
+    }
+    let tabs = shop
+        .tabs
+        .into_iter()
+        .take(SHOP_TABS)
+        .map(|tab| ShopTabView {
+            name: lang_text(tab.name),
+            icon: item_of(tab.icon),
+            offers: tab
+                .offers
+                .into_iter()
+                .take(SHOP_OFFERS)
+                .filter_map(|offer| {
+                    Some(ShopOfferView {
+                        id: offer.id,
+                        goods: item_of(offer.goods)?,
+                        goods_count: offer.goods_count,
+                        name: lang_text(offer.name),
+                        cost: item_of(offer.cost)?,
+                        cost_count: offer.cost_count,
+                        note: lang_text(offer.note),
+                        enabled: offer.enabled,
+                    })
+                })
+                .collect(),
+        })
+        .collect();
+    Some(ShopView {
+        title: lang_text(shop.title),
+        command: shop.command,
+        tabs,
+        open: shop.open,
+    })
+}
+
+/// Whether `command` may be the command of a shop: 1 to `SHOP_COMMAND_BYTES` of `a-z`, `0-9`,
+/// `_` and `-`, so that the line a click sends is always `/<command> <id>`.
+pub fn is_shop_command(command: &str) -> bool {
+    (1..=SHOP_COMMAND_BYTES).contains(&command.len())
+        && command
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
 /// The shot of the camera a mod gave, its keys cut to `SHOT_KEYS` and its length brought into
@@ -1197,6 +1253,49 @@ impl players::Host for HostState {
         self.world.trades.open_own(player, id, own);
         true
     }
+
+    fn enchant(
+        &mut self,
+        player: PlayerId,
+        item: u16,
+        enchantment: players::Enchantment,
+        level: u8,
+    ) -> u32 {
+        let (Some(player), Some(item)) = (self.world.players.get_mut(&player), item_of(item))
+        else {
+            return 0;
+        };
+        let enchantment = enchantment_kind(enchantment);
+        if !enchantment.fits(item) {
+            return 0;
+        }
+        let mut changed = 0;
+        for stack in player.inventory.inner.values_mut() {
+            if stack.item_id != item {
+                continue;
+            }
+            let kind = stack.item_type;
+            stack.item_type = ItemType::worked(
+                kind.wear().unwrap_or(0),
+                kind.enchantments().with(enchantment, u32::from(level)),
+                kind.repairs(),
+                kind.name(),
+            );
+            changed += 1;
+        }
+        changed
+    }
+}
+
+/// The enchantment of the engine that `kind` names.
+fn enchantment_kind(kind: players::Enchantment) -> Enchantment {
+    match kind {
+        players::Enchantment::Sharpness => Enchantment::Sharpness,
+        players::Enchantment::Protection => Enchantment::Protection,
+        players::Enchantment::Efficiency => Enchantment::Efficiency,
+        players::Enchantment::Power => Enchantment::BowPower,
+        players::Enchantment::Knockback => Enchantment::Knockback,
+    }
 }
 
 /// The effect of the engine that `kind` names.
@@ -1622,6 +1721,13 @@ impl client::Host for HostState {
         if self.spent.spend(Quota::Messages) {
             let view = shot.and_then(camera_shot);
             self.outbox.push(Outgoing::CameraShot { player, view });
+        }
+    }
+
+    fn set_shop(&mut self, player: PlayerId, shop: Option<client::Shop>) {
+        if self.spent.spend(Quota::Messages) {
+            let view = shop.and_then(shop_view);
+            self.outbox.push(Outgoing::Shop { player, view });
         }
     }
 }

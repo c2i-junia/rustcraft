@@ -147,10 +147,11 @@ pub mod world {
 /// The players of the server.
 pub mod players {
     pub use crate::api::players::{
-        account, add_effect, all, clear_effects, clear_inventory, count_item, equip, give_item,
-        health, launch, look, mode, name, nearest, open_trade, position, respawn, select_slot,
-        set_build_zones, set_cooldown, set_game_mode, set_health, set_hunger, set_slot, set_spawn,
-        set_team, take_item, team, teleport, teleport_facing, tell, tell_lang, Effect, TradeOffer,
+        account, add_effect, all, clear_effects, clear_inventory, count_item, enchant, equip,
+        give_item, health, launch, look, mode, name, nearest, open_trade, position, respawn,
+        select_slot, set_build_zones, set_cooldown, set_game_mode, set_health, set_hunger,
+        set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing, tell,
+        tell_lang, Effect, Enchantment, TradeOffer,
     };
 }
 
@@ -179,18 +180,19 @@ pub mod maps {
 
 /// What the players see and hear: sounds of the assets, titles, the side panel, the action bar,
 /// the waiting room and its options, the intro card, the bar at the top, the series and the
-/// results of a mini-game, the bar of a boss, the camera of a player who watches a round, and
-/// the shots of the camera. The texts of `*_lang` are keys of the language files with
-/// parameters ([`LangText`](crate::LangText), made by [`lang`]), which each client shows in its
-/// language.
+/// results of a mini-game, the bar of a boss, the camera of a player who watches a round, the
+/// shots of the camera, and the shop of a mod. The texts of `*_lang` are keys of the language
+/// files with parameters ([`LangText`](crate::LangText), made by [`lang`]), which each client
+/// shows in its language.
 pub mod client {
     pub use crate::api::client::{
         action_bar, action_bar_lang, play_sound, play_sound_for, set_boss_bar, set_camera_shot,
-        set_round_hud, set_round_intro, set_round_results, set_round_series, set_sidebar,
-        set_spectating, set_waiting_room, set_waiting_room_options, show_title, show_title_lang,
-        BossBar, BossColour, CameraKey, CameraOrbit, CameraShot, CameraSubject, HudEntry,
-        IntroRule, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries, SeriesSide, Verdict,
-        WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
+        set_round_hud, set_round_intro, set_round_results, set_round_series, set_shop,
+        set_sidebar, set_spectating, set_waiting_room, set_waiting_room_options, show_title,
+        show_title_lang, BossBar, BossColour, CameraKey, CameraOrbit, CameraShot, CameraSubject,
+        HudEntry, IntroRule, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries,
+        SeriesSide, Shop, ShopOffer, ShopTab, Verdict, WaitingOption, WaitingPlayer, WaitingRoom,
+        WatchedPlayer,
     };
 
     /// The text of the key `key` of the language files, its `{0}`, `{1}`... replaced by `args`.

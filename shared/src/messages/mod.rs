@@ -318,6 +318,10 @@ pub enum ServerToClientMessage {
     /// (`client.set-round-series`), under the bar of the round and on its results; `None` takes
     /// it away. Sent to one player when it changed.
     RoundSeries(Option<RoundSeriesView>),
+    /// The shop of a mod for the player of this client (`client.set-shop`): a screen of tabs of
+    /// offers, each click running the shop's command with the offer's id. `open` opens the
+    /// screen; else it only updates one already open. `None` closes it.
+    Shop(Option<ShopView>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -819,6 +823,41 @@ pub struct LangText {
     pub args: Vec<String>,
 }
 
+/// The shop of a mod as one player sees it (`client.set-shop`): its title, the command a click
+/// on an offer runs with the offer's id (`buy` runs `/buy 12`), its tabs (the first the quick
+/// buy, by habit), and whether it opens the screen or only updates one open.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShopView {
+    pub title: LangText,
+    pub command: String,
+    pub tabs: Vec<ShopTabView>,
+    pub open: bool,
+}
+
+/// A tab of a shop: its name, the item drawn before it, and its offers.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShopTabView {
+    pub name: LangText,
+    pub icon: Option<crate::world::ItemId>,
+    pub offers: Vec<ShopOfferView>,
+}
+
+/// An offer of a shop: the id the mod knows it by, what it gives (its icon and how many), its
+/// name (the item's when its key is empty), what it costs (`cost_count` of `cost`; free at 0), a
+/// line under it (none when its key is empty), and whether it can be had now (an offer owned,
+/// at its last tier or locked is greyed).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ShopOfferView {
+    pub id: u32,
+    pub goods: crate::world::ItemId,
+    pub goods_count: u32,
+    pub name: LangText,
+    pub cost: crate::world::ItemId,
+    pub cost_count: u32,
+    pub note: LangText,
+    pub enabled: bool,
+}
+
 /// The waiting room of a mini-game as one player sees it: the game, the players who wait and
 /// whether each said it is ready (`/start`), whether this player did, the seconds before the
 /// round starts, once the countdown runs, and the options of the rules. The server cut the
@@ -1240,6 +1279,7 @@ mod tests {
             (ServerToClientMessage::SystemChat(LangText::default()), 66),
             (ServerToClientMessage::Scenery(vec![]), 67),
             (ServerToClientMessage::RoundSeries(None), 68),
+            (ServerToClientMessage::Shop(None), 69),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
