@@ -48,7 +48,7 @@ A new world starts clear. Then the weather changes on its own:
 
 ### Lightning
 
-During a thunderstorm, lightning strikes every 3 to 15 seconds, 16 to 160 blocks from a player. It is seen and heard up to 1500 blocks away. Lightning is only a sight and a sound: it hurts no one and sets nothing on fire.
+During a thunderstorm, lightning strikes every 3 to 15 seconds, 16 to 160 blocks from a player. It is seen and heard up to 1500 blocks away. Lightning is mostly a sight and a sound: it sets nothing on fire. But it seeks a glider on the [[Elytra]] under the open sky, one strike in four: the bolt burns for two hearts, and if you live through it, your wings come out changed into the [[StormWings]], fully charged. A thunderstorm charges the Storm Wings you wear, full in eight seconds.
 
 ### Rain and snow
 

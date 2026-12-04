@@ -48,7 +48,7 @@ Un nouveau monde commence par un temps clair. Ensuite, le temps change tout seul
 
 ### La foudre
 
-Pendant un orage, la foudre tombe toutes les 3 à 15 secondes, à 16 à 160 blocs d’un joueur. On la voit et on l’entend jusqu’à 1500 blocs. La foudre n’est qu’un spectacle et un bruit : elle ne blesse personne et ne met le feu à rien.
+Pendant un orage, la foudre tombe toutes les 3 à 15 secondes, à 16 à 160 blocs d’un joueur. On la voit et on l’entend jusqu’à 1500 blocs. La foudre est surtout un spectacle et un bruit : elle ne met le feu à rien. Mais elle cherche qui plane avec les [[Elytra]] à ciel ouvert, une fois sur quatre : l’éclair brûle de deux cœurs, et si tu y survis, tes ailes en ressortent changées en [[StormWings]], chargées à bloc. Un orage charge les Ailes d’Orage que tu portes, à bloc en huit secondes.
 
 ### Pluie et neige
 

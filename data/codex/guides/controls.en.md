@@ -71,14 +71,16 @@ but Esc can be changed in the settings, and each action can have two keys.
   jump into a ledge one or two blocks high with room on top, and you **climb** onto it on your
   own, keeping some of your speed. Wearing the [[Elytra]], pressed while falling it opens them,
   and pressed while gliding it **flaps** them, up and forward, three times before you land or
-  ride a thermal (see the [[Elytra]]).
+  ride a thermal (see the [[Elytra]]). The [[StormWings]] flap the same; the [[VeilWings]] do not
+  flap: hold Jump while gliding on them to **hover**, three seconds before you land.
 - **Sneak** (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down
   in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a
   chair. Pressed just as you land from a fall that hurts, it **rolls** you forward: the fall
   hurts half as much, and you run on faster than a sprint. Pressed while you sprint, it
   **slides**: low, you keep your speed for about a second, longer down a slope, until you let
   go or slow to a walk; a slide can take you off an edge. Jump out of a slide for a **long
-  jump**, a tenth faster.
+  jump**, a tenth faster. Gliding on the [[StormWings]] with a full charge, it **dashes**
+  straight where you look.
 - **Chain grapple**: with a [[ChainGrapple]] in hand, the right button throws its hook along
   your look; it catches on the first solid block within 18 blocks, and the four corners lit
   around the cross tell you it would. Hold the button to hang from it and swing; Move forward
@@ -94,9 +96,16 @@ but Esc can be changed in the settings, and each action can have two keys.
   [[BounceMushroomCap]], and it throws you about 14 blocks up, higher the higher you fell from,
   keeping your speed across; the fall never hurts. A jump on a cap bounces too, and so does a
   glider. Hold Sneak as you land to stay on it.
+- **Wind rivers**: high in the sky, around the clouds, long tubes of wind flow across the world,
+  drawn as streaks rushing along them. Glide into one and it carries you along at about 18
+  blocks a second, bearing your weight and holding you toward its middle; you hear its roar
+  while inside. They are the same in every world of the same seed, and there are none in the
+  maps of the official network.
 - **Momentum**: speed you get from a glide, a portal, a hit, a roll or a swing is kept in the
   air and when you land. The ground brings it back to a sprint within about a second, faster if you
   walk against it; at walking speed nothing slides.
+- Servers and the games of the official network may turn moves off: see */gamerule* in the
+  [[guide:commands|commands]].
 - **Toggle flying** (F) only works in [[guide:game-modes|Creative]]; tapping Jump twice quickly
   toggles it too, as in Minecraft. Space both jumps and flies up: the two actions share the key
   on purpose.

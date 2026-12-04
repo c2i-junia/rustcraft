@@ -69,8 +69,18 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 - *daylight_cycle* : le jour passe. Coupée, l’heure reste figée.
 - *weather* : la météo change seule. Coupée, elle reste telle quelle.
 - *pvp* : les joueurs peuvent se blesser entre eux.
+
+Une règle par famille de mouvements, que les jeux du réseau officiel règlent pour le leur (pas d’escalade sur un parcours, rien qui sauve un joueur poussé hors d’une arène) :
+
+- *sliding* : la glissade, le saut long qui en sort et la roulade. Coupée, S’accroupir ne fait que s’accroupir, et une rude chute blesse aussitôt.
+- *mantling* : un rebord d’un ou deux blocs se gravit. Coupée, il t’arrête.
+- *wall_kicking* : Sauter en l’air contre un mur rebondit dessus.
+- *gliding* : les ailes s’ouvrent. Coupée, elles ne s’ouvrent pas, et un vol plané les replie.
+- *flapping* : les pouvoirs des ailes : les battements, l’élan des [[StormWings]], le surplace des [[VeilWings]]. Coupée, les ailes ne font que planer.
 - *grappling* : le crochet d’un grappin à chaîne s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche.
 - *ziplining* : les joueurs se suspendent aux tyroliennes. Coupée, un câble ne s’attrape pas, et qui y pend le lâche.
+- *bouncing* : les champignons rebondissants te renvoient en l’air. Coupée, leurs chapeaux ne font qu’amortir la chute.
+- *blinking* : le pas d’éther des runes, à venir.
 
 ## /difficulty
 
