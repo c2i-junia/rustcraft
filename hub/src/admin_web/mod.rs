@@ -844,7 +844,8 @@ async fn account(
     .bind(id)
     .fetch_one(db)
     .await?;
-    let session_rows: Vec<(
+    // id, kind, device, created, last used, expires, game protocol
+    type SessionRow = (
         Uuid,
         String,
         Option<String>,
@@ -852,7 +853,8 @@ async fn account(
         OffsetDateTime,
         OffsetDateTime,
         Option<i64>,
-    )> = sqlx::query_as(
+    );
+    let session_rows: Vec<SessionRow> = sqlx::query_as(
         "SELECT id, kind, device_name, created_at, last_used_at, expires_at, game_protocol \
              FROM sessions \
              WHERE account_id = $1 AND expires_at > now() \
