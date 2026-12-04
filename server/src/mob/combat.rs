@@ -96,10 +96,7 @@ pub fn foes<'a>(
         .filter(|player| player.id != striker && !player.is_dead())
         .map(|player| Foe {
             id: player.id,
-            hitbox: Aabb3d::new(
-                player.position,
-                Vec3::new(player.width, player.height, player.width) / 2.0,
-            ),
+            hitbox: Aabb3d::new(player.position, player.half_size()),
         })
         .collect()
 }

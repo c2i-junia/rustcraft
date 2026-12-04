@@ -410,9 +410,9 @@ fn stumpling(
     )
 }
 
-/// Half the size of the box of `player`.
+/// Half the size of the box of `player`, along its gravity.
 fn half_box(player: &Player) -> Vec3 {
-    Vec3::new(player.width, player.height, player.width) / 2.0
+    player.half_size()
 }
 
 /// How far the centre of `mob` is from the box of `player`.

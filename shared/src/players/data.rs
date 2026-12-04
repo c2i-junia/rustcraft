@@ -659,6 +659,8 @@ impl Player {
     /// Pushes the player away along the horizontal part of `direction` at `strength` blocks/s,
     /// half that while it sneaks, and lifts it in a small hop. The movement simulation carries the push on through the air,
     /// as it does a portal's, and drops it on landing, in a liquid or in flight; as the velocity is part of the `MovementState`, the client resumes from the push.
+    /// Horizontal and up are those of the player's gravity: on a wall, it is pushed along the
+    /// wall and hops off it.
     pub fn knock_back(&mut self, direction: Vec3, strength: f32) {
         if self.is_dead() {
             return;
@@ -668,25 +670,28 @@ impl Player {
         } else {
             strength
         };
-        let push = direction.with_y(0.0).normalize_or_zero() * strength;
-        self.velocity.x = push.x;
-        self.velocity.z = push.z;
+        let frame = self.gravity;
+        let push = frame.to_local(direction).with_y(0.0).normalize_or_zero() * strength;
+        let mut velocity = frame.to_local(self.velocity);
+        velocity.x = push.x;
+        velocity.z = push.z;
         if !self.is_flying {
-            self.velocity.y = self.velocity.y.max(KNOCK_BACK_HOP);
+            velocity.y = velocity.y.max(KNOCK_BACK_HOP);
         }
+        self.velocity = frame.to_world(velocity);
     }
 
     /// Adds `velocity`, in blocks/s, to the velocity of the player, a launch of a mod
     /// (`players.launch`): its length ends at `LAUNCH_SPEED` at most. As a knock back's, the
     /// movement simulation carries the horizontal part through the air and drops it on landing;
     /// a player in flight is not launched. Nothing for a velocity that is not finite, or for a
-    /// dead player.
+    /// dead player. A launch away from the ground of the player's gravity lifts it off.
     pub fn launch(&mut self, velocity: Vec3) {
         if self.is_dead() || self.is_flying || !velocity.is_finite() {
             return;
         }
         self.velocity = (self.velocity + velocity).clamp_length_max(LAUNCH_SPEED);
-        if self.velocity.y > 0.0 {
+        if self.gravity.to_local(self.velocity).y > 0.0 {
             self.on_ground = false;
         }
     }
@@ -1086,6 +1091,35 @@ mod tests {
         };
         dead.knock_back(Vec3::X, 10.0);
         assert_eq!(dead.velocity, Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_knock_back_on_a_wall_pushes_along_it_and_hops_off_it() {
+        // Standing on the wall at +x: its up is -x
+        let mut player = Player {
+            gravity: Gravity::East,
+            ..survivor()
+        };
+        player.knock_back(Vec3::new(5.0, 3.0, 4.0), 10.0);
+        assert!(
+            (player.velocity.y - 6.0).abs() < 1e-5,
+            "{}",
+            player.velocity
+        );
+        assert!(
+            (player.velocity.z - 8.0).abs() < 1e-5,
+            "{}",
+            player.velocity
+        );
+        assert_eq!(player.velocity.x, -KNOCK_BACK_HOP);
+
+        // A launch off the wall lifts it off; one into it does not
+        player.on_ground = true;
+        player.velocity = Vec3::ZERO;
+        player.launch(Vec3::new(2.0, 1.0, 0.0));
+        assert!(player.on_ground);
+        player.launch(Vec3::new(-4.0, 0.0, 0.0));
+        assert!(!player.on_ground);
     }
 
     #[test]

@@ -121,8 +121,7 @@ fn apply_effects(map: &mut ServerWorldMap, effects: SignalEffects) {
             low.cmplt(max).all() && high.cmpgt(min).all()
         };
         for player in map.players.values_mut() {
-            let half = Vec3::new(player.width, player.height, player.width) / 2.0;
-            if inside(player.position, half) {
+            if inside(player.position, player.half_size()) {
                 let mut moved = player.movement_state();
                 moved.position += step.as_vec3();
                 player.set_movement_state(moved);

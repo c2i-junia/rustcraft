@@ -1729,7 +1729,7 @@ const OVERLAP_MARGIN: f32 = 1e-4;
 /// is its centre: by its collision boxes, what the player would bump into, not its cell. A block
 /// the player walks through, as a torch, a flower or a rail, never does.
 fn block_overlaps_player(block: &BlockData, block_position: IVec3, player: &Player) -> bool {
-    let half = Vec3::new(player.width, player.height, player.width) / 2.0;
+    let half = player.half_size();
     let (low, high) = (player.position - half, player.position + half);
     let cell = block_position.as_vec3();
     let boxes = match block.get_hitbox() {
@@ -4474,6 +4474,23 @@ mod use_tests {
         // the feet just at its top, as at the end of a jump's rise, or above it
         assert_eq!(place_under_feet(2.0, ItemId::Dirt), Some(BlockId::Dirt));
         assert_eq!(place_under_feet(2.2, ItemId::Dirt), Some(BlockId::Dirt));
+    }
+
+    #[test]
+    fn a_block_is_refused_in_the_body_of_a_player_on_a_wall_and_placed_beside_it() {
+        // Standing on the west face of a wall at x = 3: its body lies along x, 1.8 long
+        let position = Vec3::new(3.0 - crate::players::PLAYER_HEIGHT / 2.0, 70.5, 0.5);
+        let mut player = Player::new(1, "tester".to_string(), position, Transform::default());
+        player.gravity = crate::gravity::Gravity::East;
+        let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        // Where its head is, 1.8 from the wall
+        assert!(block_overlaps_player(&stone, IVec3::new(1, 70, 0), &player));
+        // Over it, where an upright body would be, but not this one
+        assert!(!block_overlaps_player(
+            &stone,
+            IVec3::new(2, 71, 0),
+            &player
+        ));
     }
 
     #[test]
