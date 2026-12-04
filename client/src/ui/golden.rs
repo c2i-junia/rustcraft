@@ -276,7 +276,7 @@ pub fn assert_image_matches(name: &str, shot: &RgbImage) {
 
     let expected = image::open(&golden).unwrap().to_rgb8();
     let (actual, diff) = (golden_path(name, ".actual"), golden_path(name, ".diff"));
-    let (diff_image, differing) = compare(&expected, shot);
+    let (diff_image, differing, rect) = compare(&expected, shot);
     if differing <= MAX_DIFFERING_PIXELS {
         // Those of an earlier failure
         let _ = std::fs::remove_file(&actual);
@@ -286,7 +286,7 @@ pub fn assert_image_matches(name: &str, shot: &RgbImage) {
     shot.save(&actual).unwrap();
     diff_image.save(&diff).unwrap();
     panic!(
-        "{name}: {differing} pixels differ from {}, see {} and {}",
+        "{name}: {differing} pixels differ in {rect} from {}, see {} and {}",
         golden.display(),
         actual.display(),
         diff.display()
@@ -299,14 +299,21 @@ fn golden_path(name: &str, suffix: &str) -> PathBuf {
         .join(format!("{name}{suffix}.png"))
 }
 
-/// The pixels of `actual` that differ from `expected`, in red over a faded `actual`, and their
-/// count.
-fn compare(expected: &RgbImage, actual: &RgbImage) -> (RgbImage, usize) {
+/// The pixels of `actual` that differ from `expected`, in red over a faded `actual`, their count,
+/// and the rectangle that holds them. Images of different sizes differ everywhere.
+fn compare(expected: &RgbImage, actual: &RgbImage) -> (RgbImage, usize, DiffRect) {
     if expected.dimensions() != actual.dimensions() {
-        return (actual.clone(), usize::MAX);
+        let mut everywhere = DiffRect::default();
+        everywhere.add(0, 0);
+        everywhere.add(
+            actual.width().saturating_sub(1),
+            actual.height().saturating_sub(1),
+        );
+        return (actual.clone(), usize::MAX, everywhere);
     }
     let mut diff = RgbImage::new(actual.width(), actual.height());
     let mut differing = 0;
+    let mut rect = DiffRect::default();
     for (x, y, pixel) in actual.enumerate_pixels() {
         let alike = pixel
             .0
@@ -315,7 +322,101 @@ fn compare(expected: &RgbImage, actual: &RgbImage) -> (RgbImage, usize) {
             .all(|(a, e)| a.abs_diff(e) <= CHANNEL_TOLERANCE);
         let faded = Rgb(pixel.0.map(|channel| channel / 4));
         diff.put_pixel(x, y, if alike { faded } else { Rgb([255, 0, 0]) });
-        differing += usize::from(!alike);
+        if !alike {
+            differing += 1;
+            rect.add(x, y);
+        }
     }
-    (diff, differing)
+    (diff, differing, rect)
+}
+
+/// The smallest rectangle holding the pixels added to it, its ends excluded: empty when none
+/// were. Shown as `x 1080..1139, y 12..23 (59×11)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DiffRect {
+    x: (u32, u32),
+    y: (u32, u32),
+}
+
+impl Default for DiffRect {
+    fn default() -> Self {
+        Self {
+            x: (u32::MAX, 0),
+            y: (u32::MAX, 0),
+        }
+    }
+}
+
+impl DiffRect {
+    fn add(&mut self, x: u32, y: u32) {
+        self.x = (self.x.0.min(x), self.x.1.max(x + 1));
+        self.y = (self.y.0.min(y), self.y.1.max(y + 1));
+    }
+
+    fn is_empty(&self) -> bool {
+        self.x.0 >= self.x.1
+    }
+
+    /// Its width and height.
+    fn size(&self) -> (u32, u32) {
+        if self.is_empty() {
+            return (0, 0);
+        }
+        (self.x.1 - self.x.0, self.y.1 - self.y.0)
+    }
+}
+
+impl std::fmt::Display for DiffRect {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if self.is_empty() {
+            return write!(f, "no rectangle");
+        }
+        let (width, height) = self.size();
+        write!(
+            f,
+            "x {}..{}, y {}..{} ({width}×{height})",
+            self.x.0, self.x.1, self.y.0, self.y.1
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alike_images_differ_in_an_empty_rectangle() {
+        let image = RgbImage::from_pixel(8, 6, Rgb([10, 20, 30]));
+        let mut close = image.clone();
+        close.put_pixel(3, 2, Rgb([10 + CHANNEL_TOLERANCE, 20, 30]));
+        let (_, differing, rect) = compare(&image, &close);
+        assert_eq!(differing, 0);
+        assert!(rect.is_empty());
+        assert_eq!(rect.size(), (0, 0));
+        assert_eq!(rect.to_string(), "no rectangle");
+    }
+
+    #[test]
+    fn the_rectangle_holds_every_differing_pixel() {
+        let expected = RgbImage::from_pixel(8, 6, Rgb([0, 0, 0]));
+        let mut actual = expected.clone();
+        for (x, y) in [(2, 4), (5, 1), (3, 3)] {
+            actual.put_pixel(x, y, Rgb([255, 255, 255]));
+        }
+        let (_, differing, rect) = compare(&expected, &actual);
+        assert_eq!(differing, 3);
+        assert_eq!(rect.size(), (4, 4));
+        assert_eq!(rect.to_string(), "x 2..6, y 1..5 (4×4)");
+
+        let mut single = DiffRect::default();
+        single.add(7, 0);
+        assert_eq!(single.to_string(), "x 7..8, y 0..1 (1×1)");
+    }
+
+    #[test]
+    fn images_of_different_sizes_differ_everywhere() {
+        let (_, differing, rect) = compare(&RgbImage::new(4, 4), &RgbImage::new(5, 3));
+        assert_eq!(differing, usize::MAX);
+        assert_eq!(rect.to_string(), "x 0..5, y 0..3 (5×3)");
+    }
 }
